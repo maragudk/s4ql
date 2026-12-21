@@ -354,20 +354,25 @@ type readTx interface {
 
 // check that the transaction can go on, and use its connection for the call, which gives it back
 // with [ReadTx.leave].
-func (r *ReadTx) check(_ context.Context, _ string) error {
+func (r *ReadTx) check(ctx context.Context, _ string) error {
 	if r.done {
 		return ErrTxDone
 	}
 	if err := r.d.stoppedError(); err != nil {
 		return err
 	}
-	return r.d.use(r.c)
+	if err := r.d.use(r.c); err != nil {
+		return err
+	}
+	r.c.enterBudget(ctx)
+	return nil
 }
 
 // leave a call of the transaction, which [ReadTx.check] began. If the transaction ended while the
 // call ran, the last call to leave forgets its statements and frees the reader for the next
 // transaction.
 func (r *ReadTx) leave(_ context.Context) {
+	r.c.leaveBudget()
 	d := r.d
 	d.mu.Lock()
 	release := r.waitRelease && r.c.users == 1

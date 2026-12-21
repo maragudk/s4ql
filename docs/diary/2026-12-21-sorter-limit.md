@@ -106,3 +106,57 @@ Recheck the output flags on a SQLite update. Check that the VFS releases its han
 ### Future work
 
 Exercise the combined budget, the writer at every offset, and replay.
+
+## Step 3. Share the statement budget and check rollback
+
+**Author:** sorter-limit
+
+### Prompt Context
+
+**Verbatim prompt:** Lead here. The machine is fine again. Continue from where you paused, under the decision in answer-1.md, and write the report when you are done.
+
+**Interpretation:** Finish the shared limit on read spools and disposable files on readers and the writer. Show that refusing any write to those files preserves earlier changes and their log.
+
+**Inferred intent:** The caller can recover from a large statement by changing its query or its budget. Replay must always be able to apply a commit that a writer accepted.
+
+### What I did
+
+I passed the statement's SpoolUsage through the context of scans and writes in /internal/engine. In /internal/core/readspool.go the cache and each read spool reserve bytes on one TempBudget. The connection restores the previous budget on leaving a call, since one scan can yield to another. A sorter file keeps the budget it opened with. Commit, rollback and replay have no statement budget.
+
+I kept the existing logical spool counters and added statement.sort_bytes to the statement event and span. It measures the peak of live SQLite sorter and transient files. A write refused before the first byte can have a peak of zero. I changed the error text to “statement spool size limit exceeded” since it now covers writes.
+
+### Why
+
+Two independent checks could let the sum pass the limit. The mutex around growth reservations also covers SQLite's own sorter threads. The default build uses zero worker threads. TestTempBudgetThreaded asks SQLite for two.
+
+### What worked
+
+TestSorterSharedBudget fits a sort and a spool separately under 3,000,000 bytes. It refuses their overlap, then delivers all 40 groups after an index removes the sort. TestSorterReaders keeps one query open while eight readers sort and checks both CREATE INDEX and a DELETE with a sorted subquery on the writer.
+
+TestSorterLimit checks the live file handles, reuses the same reader, refuses CREATE INDEX and the window in KeysBy, checks the log, then replays a committed index into a fresh cache with a one-byte limit. TestSorterDiskFull stops the instance on a real SQLITE_FULL from the lower VFS.
+
+In TestSorterRollbackOffsets I made the lower VFS return the private code once per attempt, advancing by one write each time. This gives SQLite the same failure and also tests that the binding requires its own refusal marker. All 267 writes of CREATE INDEX, 267 of the row_number window and 81 of INSERT RETURNING allowed rollback to the statement savepoint. Each attempt checked the earlier rows and the final commit checked the earlier insert, delete and annotation. The large value returned here forces SQLite's ephemeral table to spill. The real touch statement returns one integer. The engine holds application RETURNING rows in Go.
+
+### What didn't work
+
+`go test -run '^TestSorter' ./internal/core` first failed with `usage.Context undefined` and `usage.SortBytes undefined`. With `go test -short -run '^TestSorter' -v .` the DELETE test first got `s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t to the ORDER BY, such as its primary key k (at offset 56)`. I added k.
+
+The reviewer spotted that failed growth was counted in the peak. With `go test -count=1 -short -run '^(TestSorterDiskFull|TestSorterSharedBudget|TestSorterRollbackOffsets)$' ./internal/core .` the new assertion failed with `Expected "0", but got "4096"`. I split the reservation from the successful size change. The reviewer also asked for a count of the faults actually triggered at each offset, the error text change and corrections to comments. I made all four changes. The lead runs the other two review families.
+
+`make lint` reported `conn_test.go:6276:29: SA1019: (go.opentelemetry.io/otel/attribute.Value).Emit is deprecated: Use [Value.String] instead. (staticcheck)`. The span assertion uses String now.
+
+### What I learned
+
+Returning the same SQLite code below the wrapper never matched the limit. Injecting a real disk failure also showed that the transaction ending unexpectedly has an independent safeguard.
+
+### What was tricky
+
+A write outside a statement savepoint still needs its whole transaction rolled back. Inside a savepoint the writer must stay usable until the engine rolls back just that statement. A scan changes nothing. In each case an unexpected return to autocommit takes the stop path.
+
+### What warrants review
+
+The peak and the final number of logical bytes need not occur at the same time. Their sum can exceed the limit even when the statement fits.
+
+### Future work
+
+The writer's TEMP database and recovery files remain unbounded beyond transaction size. Step 1 shows why a simple cap on them is unsafe.

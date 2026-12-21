@@ -188,7 +188,11 @@ func (tx *Tx) check(ctx context.Context, operation string) error {
 	if err := tx.d.usable(); err != nil {
 		return tx.d.refused(ctx, operation, err)
 	}
-	return tx.use()
+	if err := tx.use(); err != nil {
+		return err
+	}
+	tx.c.enterBudget(ctx)
+	return nil
 }
 
 // state of the transaction: [ErrTxDone] if it has ended, the error of the stop if the instance has
@@ -247,13 +251,18 @@ func (tx *Tx) useToEnd() error {
 		return tx.lease.err
 	}
 	tx.ending = true
-	return tx.d.useLocked(tx.c)
+	if err := tx.d.useLocked(tx.c); err != nil {
+		return err
+	}
+	tx.c.pushBudget(nil)
+	return nil
 }
 
 // leave a call of the transaction, which [Tx.check] began. If the lease task or the caller has
 // ended the transaction while the call ran, the last call to leave cleans up the connection and
 // gives back the writer lock.
 func (tx *Tx) leave(ctx context.Context) {
+	tx.c.leaveBudget()
 	d := tx.d
 	d.mu.Lock()
 	var lease, release bool
@@ -420,14 +429,28 @@ func (tx *Tx) checkOpen() error {
 	if err := tx.state(); err != nil {
 		return err
 	}
-	return tx.use()
+	if err := tx.use(); err != nil {
+		return err
+	}
+	tx.c.pushBudget(nil)
+	return nil
 }
 
-// fail the transaction for an error of the cache during the given operation: it can then only be
-// rolled back. A local I/O failure also stops the instance.
+// fail leaves the transaction rollback-only after a cache error. A local
+// I/O failure also stops the instance. A temporary space refusal on a
+// scan or inside a statement savepoint leaves the transaction usable.
 func (tx *Tx) fail(ctx context.Context, operation string, err error) error {
 	if err == nil {
 		return nil
+	}
+	if errors.Is(err, sqlite.ErrTempLimit) {
+		// A scan changes nothing. A write needs its savepoint to undo
+		// earlier changes. In both cases the transaction must still exist.
+		if tx.c.c.Autocommit() {
+			err = errTxEnded
+		} else if tx.saved != nil || operation == "scan" {
+			return tx.d.cacheError(ctx, operation, err)
+		}
 	}
 	if tx.d.bugs.writeFailsTxOnly && isWriteFailure(err) {
 		// The planted bug.

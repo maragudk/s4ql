@@ -107,7 +107,7 @@ var (
 	// ErrSpoolLimit is matched when a statement exceeds [Options.SpoolLimit]
 	// or a single encoded spool row would exceed SQLite's record limit.
 	// The transaction can continue.
-	ErrSpoolLimit = errors.New("s4ql: read spool size limit exceeded")
+	ErrSpoolLimit = errors.New("s4ql: statement spool size limit exceeded")
 
 	// ErrTooLarge is matched by the error of a commit whose commit object is larger than the object
 	// store takes in one write: the commit of a transaction, or of a statement of its own. Nothing is

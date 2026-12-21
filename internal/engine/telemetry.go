@@ -430,6 +430,9 @@ func (r *report) end(ctx context.Context, err error) {
 // level.
 func (r *report) attrs(level slog.Level, outcome string, err error, now time.Duration) []slog.Attr {
 	var attrs []slog.Attr
+	if n := r.spool.SortBytes(); n > 0 || errors.Is(err, core.ErrSpoolLimit) {
+		attrs = append(attrs, slog.Int64("statement.sort_bytes", n))
+	}
 	if r.spool.Used {
 		attrs = append(attrs, slog.Int64("statement.spool_rows", r.spool.Rows), slog.Int64("statement.spool_bytes", r.spool.Bytes))
 	}

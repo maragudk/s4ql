@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -3176,4 +3177,162 @@ func TestReplay_indexFaults(t *testing.T) {
 			is.True(t, failed > 0, "no replay failed")
 		})
 	}
+}
+
+func TestSorterLimit(t *testing.T) {
+	w := newWorld(t)
+	v, err := faultvfs.New()
+	is.NotError(t, err)
+	t.Cleanup(func() { is.NotError(t, v.Close()) })
+	d := w.serve(t, "a", core.Options{VFS: v.Name(), SpoolLimit: 4096})
+	body := make([]byte, 64000)
+	write(t, d, func(tx *core.Tx) {
+		is.NotError(t, tx.CreateTable(t.Context(), typedTable("big", s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_BLOB)))
+		for i := range 40 {
+			is.NotError(t, tx.Upsert(t.Context(), "big", row(i, body)))
+		}
+	})
+	transact(t, d, create("small", 1, "k"))
+	r, err := startRead(t, d)
+	is.NotError(t, err)
+	before := v.OpenFiles()
+	scan := core.IndexScan{Order: orderOf(1)}
+	var usage core.SpoolUsage
+	is.Error(t, core.ErrSpoolLimit, onlyErr(t, r.ScanIndex(usage.Context(t.Context()), "big", scan)))
+	is.Equal(t, int64(4096), usage.SortBytes())
+	is.Equal(t, before, v.OpenFiles())
+	is.NotError(t, d.Err())
+	_, err = r.Get(t.Context(), "big", row(1))
+	is.NotError(t, err)
+	tx, err := d.Begin(t.Context())
+	is.NotError(t, err)
+	upsert("small", 1)(t, tx)
+	note("before")(t, tx)
+	is.NotError(t, tx.Savepoint(t.Context()))
+	upsert("small", 2)(t, tx)
+	is.Error(t, core.ErrSpoolLimit, tx.CreateIndex(t.Context(), indexOf("i", "big", 1)))
+	is.NotError(t, tx.RollbackTo(t.Context()))
+	// KeysBy writes the transaction's TEMP tables before its window
+	// sorts. Only the disposable sort should hit the limit.
+	is.NotError(t, tx.Savepoint(t.Context()))
+	by := []core.KeyColumn{{Position: 1}, {Position: 0}}
+	err = tx.KeysBy(t.Context(), "big", by, func(k *core.KeySet) error {
+		for i := range 40 {
+			is.NotError(t, k.Add(t.Context(), row(body, i)))
+		}
+		return onlyErr(t, k.All(t.Context()))
+	})
+	is.Error(t, core.ErrSpoolLimit, err)
+	is.NotError(t, tx.RollbackTo(t.Context()))
+	is.Error(t, core.ErrSpoolLimit, onlyErr(t, tx.ScanIndex(t.Context(), "big", scan)))
+	upsert("small", 3)(t, tx)
+	is.NotError(t, tx.Commit(t.Context()))
+	is.EqualSlice(t, []string{"upsert small [0] 1", "upsert small [0] 3", "note before"}, w.commits(t)[2])
+	is.NotError(t, r.Close(t.Context()))
+	is.NotError(t, d.Close(t.Context()))
+
+	// Build the index without the small budget, then replay into an
+	// empty cache under the small budget. The reader must use the index.
+	d = w.serve(t, "a", core.Options{})
+	transact(t, d, createIndex("i", "big", 1))
+	is.NotError(t, d.Close(t.Context()))
+	d = w.serve(t, "b", core.Options{SpoolLimit: 1})
+	r, err = startRead(t, d)
+	is.NotError(t, err)
+	ix, err := r.Index(t.Context(), "i")
+	is.NotError(t, err)
+	is.NotNil(t, ix)
+	is.NotError(t, r.Close(t.Context()))
+}
+
+func TestSorterDiskFull(t *testing.T) {
+	v, err := faultvfs.New()
+	is.NotError(t, err)
+	t.Cleanup(func() { is.NotError(t, v.Close()) })
+	d := newWorld(t).serve(t, "a", core.Options{VFS: v.Name()})
+	write(t, d, func(tx *core.Tx) {
+		is.NotError(t, tx.CreateTable(t.Context(), typedTable("big", s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_BLOB)))
+		for i := range 40 {
+			is.NotError(t, tx.Upsert(t.Context(), "big", row(i, make([]byte, 64000))))
+		}
+	})
+	r, err := startRead(t, d)
+	is.NotError(t, err)
+	v.Fail(faultvfs.Fault{Ops: faultvfs.Write, Files: faultvfs.Temp, Code: 13})
+	var usage core.SpoolUsage
+	err = onlyErr(t, r.ScanIndex(usage.Context(t.Context()), "big", core.IndexScan{Order: orderOf(1)}))
+	is.Error(t, core.ErrLocal, err)
+	is.Equal(t, int64(0), usage.SortBytes())
+	is.True(t, !errors.Is(err, core.ErrSpoolLimit))
+	is.Error(t, core.ErrStopped, d.Err())
+}
+
+// TestSorterRollbackOffsets makes the lower VFS return the exact code
+// of a refusal at every write in turn, including unaligned writes and
+// overwrites. SQLite sees the same failure. The binding must still give
+// the raw code because its own budget did not refuse the write.
+func TestSorterRollbackOffsets(t *testing.T) {
+	w := newWorld(t)
+	v, err := faultvfs.New()
+	is.NotError(t, err)
+	t.Cleanup(func() { is.NotError(t, v.Close()) })
+	d := w.serve(t, "a", core.Options{VFS: v.Name()})
+	transact(t, d, create("small", 1, "k"), upsert("small", 0))
+	write(t, d, func(tx *core.Tx) {
+		is.NotError(t, tx.CreateTable(t.Context(), typedTable("big", s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_BLOB)))
+		for i := range 17 {
+			is.NotError(t, tx.Upsert(t.Context(), "big", row(i, make([]byte, 64000))))
+		}
+	})
+	tx, err := d.Begin(t.Context())
+	is.NotError(t, err)
+	is.NotError(t, tx.ExecCache(t.Context(), "pragma cache_size=8"))
+	upsert("small", 1)(t, tx)
+	remove("small", true, 0)(t, tx)
+	note("before")(t, tx)
+	const refused = 18 | (0x534 << 8)
+	body := 2100000
+	if runtime.GOARCH == "wasm" {
+		// The browser build gives ephemeral B-trees a 16 MiB cache.
+		body = 17 << 20
+	}
+	for _, tc := range []struct {
+		name, q string
+		file    faultvfs.File
+	}{
+		{"index", "create index main.i on big(c1)", 0x1000},
+		{"window", "insert into main.small select 10+row_number() over (order by +c1,c0) from main.big", 0x1000},
+		// Tracking a touched key returns one integer. Force the
+		// same ephemeral table to spill with a larger value.
+		{"returning", fmt.Sprintf("insert into main.small values(3) returning zeroblob(%d)", body), 0x400},
+	} {
+		for at := 0; ; at++ {
+			is.NotError(t, tx.Savepoint(t.Context()))
+			upsert("small", 2)(t, tx)
+			before := v.Failures()
+			v.Fail(faultvfs.Fault{Ops: faultvfs.Write, Files: tc.file, After: at, Times: 1, Code: refused})
+			err := tx.ExecCache(t.Context(), tc.q)
+			failures := v.Failures() - before
+			v.Fail(faultvfs.Fault{})
+			is.NotError(t, tx.RollbackTo(t.Context()), fmt.Sprint(tc.name, " write ", at))
+			if err == nil {
+				is.Equal(t, 0, failures, tc.name)
+				is.True(t, at > 0, tc.name)
+				t.Logf("%s: %d writes", tc.name, at)
+				break
+			}
+			is.Equal(t, 1, failures, tc.name)
+			var se *sqlite.Error
+			is.True(t, errors.As(err, &se) && se.Code == refused, fmt.Sprint(tc.name, " write ", at, ": ", err))
+			var keys []int64
+			for r, err := range tx.Scan(t.Context(), "small") {
+				is.NotError(t, err)
+				keys = append(keys, r[0].GetInteger())
+			}
+			is.EqualSlice(t, []int64{1}, keys)
+		}
+	}
+	upsert("small", 4)(t, tx)
+	is.NotError(t, tx.Commit(t.Context()))
+	is.EqualSlice(t, []string{"upsert small [0] 1", "upsert small [0] 4", "delete small 0", "note before"}, w.commits(t)[2])
 }

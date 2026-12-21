@@ -23,7 +23,7 @@ type TempBudget struct {
 func NewTempBudget(limit int64) *TempBudget { return &TempBudget{remaining: limit} }
 
 // Reserve n logical bytes. A negative n releases space.
-func (b *TempBudget) Reserve(n int64) bool { return b.change(n, false) }
+func (b *TempBudget) Reserve(n int64) bool { return b.change(n, 0) }
 
 // Peak number of bytes held in disposable files at once.
 func (b *TempBudget) Peak() int64 {
@@ -32,17 +32,17 @@ func (b *TempBudget) Peak() int64 {
 	return b.peak
 }
 
-func (b *TempBudget) change(n int64, file bool) bool {
+// Reserve growth before calling the lower VFS, but count only
+// successful writes in the peak. Shrinks release both counts at once.
+func (b *TempBudget) change(reserved, written int64) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if n > b.remaining {
+	if reserved > b.remaining {
 		return false
 	}
-	b.remaining -= n
-	if file {
-		b.files += n
-		b.peak = max(b.peak, b.files)
-	}
+	b.remaining -= reserved
+	b.files += written
+	b.peak = max(b.peak, b.files)
 	return true
 }
 
@@ -59,8 +59,8 @@ func s4qlTempOpen(h C.uintptr_t) C.uintptr_t {
 }
 
 //export s4qlTempChange
-func s4qlTempChange(h C.uintptr_t, n C.int64_t) C.int {
-	if cgo.Handle(h).Value().(*TempBudget).change(int64(n), true) {
+func s4qlTempChange(h C.uintptr_t, reserved, written C.int64_t) C.int {
+	if cgo.Handle(h).Value().(*TempBudget).change(int64(reserved), int64(written)) {
 		return 1
 	}
 	return 0
@@ -69,6 +69,6 @@ func s4qlTempChange(h C.uintptr_t, n C.int64_t) C.int {
 //export s4qlTempClose
 func s4qlTempClose(h C.uintptr_t, size C.int64_t) {
 	handle := cgo.Handle(h)
-	handle.Value().(*TempBudget).change(-int64(size), true)
+	handle.Value().(*TempBudget).change(-int64(size), -int64(size))
 	handle.Delete()
 }

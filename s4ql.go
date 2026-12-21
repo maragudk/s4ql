@@ -308,8 +308,11 @@ type Options struct {
 	// object store.
 	CacheDir string
 
-	// SpoolLimit bounds the bytes a statement may spool across its query and subqueries, including
-	// sort keys and row numbers, before SQLite page overhead. The default is 1 GiB.
+	// SpoolLimit bounds the combined bytes of a statement and its subqueries in SQLite
+	// sorter files, transient tables and indexes, and read spools. Read spools count sort
+	// keys and row numbers before SQLite page overhead. The other files count their live
+	// sizes. Transaction key tables, recovery journals, and replay are exempt.
+	// Zero selects the default of 1 GiB.
 	// Each encoded row must also fit in a SQLite record. Exceeding either
 	// limit fails the statement with [ErrSpoolLimit].
 	SpoolLimit int64

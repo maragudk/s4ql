@@ -19,6 +19,54 @@ import (
 type SpoolUsage struct {
 	Used        bool
 	Rows, Bytes int64
+	budget      *sqlite.TempBudget
+}
+
+type spoolKey struct{}
+
+// Context carries this statement's budget through scans and writes,
+// including subqueries. Each statement gets a fresh [SpoolUsage].
+func (u *SpoolUsage) Context(ctx context.Context) context.Context {
+	return context.WithValue(ctx, spoolKey{}, u)
+}
+
+// SortBytes is the peak size of the statement's live SQLite sorter and
+// transient files. Logical bytes of the read spools are separate.
+func (u *SpoolUsage) SortBytes() int64 {
+	if u.budget == nil {
+		return 0
+	}
+	return u.budget.Peak()
+}
+
+func (u *SpoolUsage) tempBudget(limit int64) *sqlite.TempBudget {
+	if u.budget == nil {
+		u.budget = sqlite.NewTempBudget(limit - u.Bytes)
+	}
+	return u.budget
+}
+
+// enterBudget and leaveBudget bracket a call on an active transaction.
+// A scan may yield to another call. Commit, rollback, and replay never
+// install a limit. Direct calls without a statement share the connection's
+// fallback budget while their files are open.
+func (c *conn) enterBudget(ctx context.Context) {
+	b := c.fallback
+	if u, ok := ctx.Value(spoolKey{}).(*SpoolUsage); ok {
+		b = u.tempBudget(c.spoolLimit)
+	}
+	c.pushBudget(b)
+}
+
+func (c *conn) pushBudget(b *sqlite.TempBudget) {
+	c.budgets = append(c.budgets, c.c.SetTempBudget(b))
+}
+
+func (c *conn) leaveBudget() {
+	i := len(c.budgets) - 1
+	c.c.SetTempBudget(c.budgets[i])
+	c.budgets[i] = nil
+	c.budgets = c.budgets[:i]
 }
 
 // ReadSpool orders a statement's rows on its own connection. Put every row
@@ -57,6 +105,7 @@ func (d *DB) NewReadSpool(ctx context.Context, descending []bool, usage *SpoolUs
 		usage = &SpoolUsage{}
 	}
 	usage.Used = true
+	c.SetTempBudget(usage.tempBudget(d.options.SpoolLimit))
 	s := &ReadSpool{usage: usage, d: d, c: c, keys: len(descending)}
 	if err := s.setup(descending); err != nil {
 		return nil, s.fail(ctx, err)
@@ -192,13 +241,13 @@ func (s *ReadSpool) key(key []*s4qlpb.Value) ([]any, int64) {
 // already count one byte each (SQLite stores 0 and 1 in the header).
 func (s *ReadSpool) checkSize(ctx context.Context, n int64) error {
 	limit := s.d.options.SpoolLimit
-	if n <= limit-s.usage.Bytes && n <= maxLength-int64(5*s.keys+8) {
+	if n <= maxLength-int64(5*s.keys+8) && s.usage.budget.Reserve(n) {
 		return nil
 	}
 	if err := s.Close(ctx); err != nil {
 		return err
 	}
-	if n > limit-s.usage.Bytes {
+	if n <= maxLength-int64(5*s.keys+8) {
 		return fmt.Errorf("%w (%d bytes)", ErrSpoolLimit, limit)
 	}
 	return fmt.Errorf("%w (single record exceeds %d bytes)", ErrSpoolLimit, maxLength)
@@ -241,6 +290,7 @@ func (s *ReadSpool) Candidate(ctx context.Context, key []*s4qlpb.Value, n int64)
 		s.bytes -= size
 		s.usage.Rows--
 		s.usage.Bytes -= size
+		s.usage.budget.Reserve(-size)
 	}
 	if err := s.evict.Reset(); err != nil {
 		return false, s.fail(ctx, err)
@@ -277,6 +327,7 @@ func (s *ReadSpool) Put(ctx context.Context, key, row []*s4qlpb.Value) error {
 		err = s.put.Reset()
 	}
 	if err != nil {
+		s.usage.budget.Reserve(-n)
 		return s.fail(ctx, err)
 	}
 	s.sequence++

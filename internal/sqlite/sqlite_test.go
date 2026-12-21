@@ -2732,3 +2732,21 @@ func shellRun(t *testing.T, script string) []string {
 	}
 	return strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
 }
+
+func TestTempBudgetThreaded(t *testing.T) {
+	c := open(t, filepath.Join(t.TempDir(), "threads.db"))
+	for _, q := range []string{
+		"pragma threads=2", "pragma cache_size=8",
+		"create table t(v blob) strict",
+		"with recursive n(i) as (values(1) union all select i+1 from n where i<160) insert into t select zeroblob(64000) from n",
+	} {
+		is.NotError(t, c.Exec(q))
+	}
+	const limit = 3000000
+	b := sqlite.NewTempBudget(limit)
+	c.SetTempBudget(b)
+	is.Error(t, sqlite.ErrTempLimit, c.Exec("select v from t order by v"))
+	is.True(t, b.Peak() <= limit && b.Peak() > 0)
+	is.True(t, b.Reserve(limit))
+	is.NotError(t, c.Exec("select count(*) from t"))
+}

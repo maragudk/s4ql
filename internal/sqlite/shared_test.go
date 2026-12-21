@@ -2,6 +2,7 @@ package sqlite_test
 
 import (
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"maragu.dev/is"
@@ -40,7 +41,13 @@ func TestTempBudget(t *testing.T) {
 	} {
 		is.NotError(t, c.Exec(q))
 	}
-	for _, q := range []string{"select * from t order by v", "select * from t order by v limit 319"} {
+	// Ephemeral B-trees get the compile-time cache size, 16 MiB
+	// in the browser. The main database's PRAGMA does not change it.
+	limited := "select * from t order by v limit 319"
+	if runtime.GOARCH == "wasm" {
+		limited = "select zeroblob(60000) from t order by v limit 319"
+	}
+	for _, q := range []string{"select * from t order by v", limited} {
 		b := sqlite.NewTempBudget(1 << 30)
 		c.SetTempBudget(b)
 		is.NotError(t, c.Exec(q))

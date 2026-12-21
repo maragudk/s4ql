@@ -35,7 +35,10 @@ const maxOrderedTerms = 63
 // conn is a connection to the cache, with the prepared statements and the tables that the
 // transaction that uses it has looked up. It is used by one goroutine at a time.
 type conn struct {
-	c *sqlite.Conn
+	c          *sqlite.Conn
+	spoolLimit int64
+	fallback   *sqlite.TempBudget
+	budgets    []*sqlite.TempBudget
 	// rollbackSQL overrides the next ROLLBACK when set.
 	rollbackSQL string
 	// stmts that are prepared and at rest, by their SQL.
@@ -68,6 +71,8 @@ func openConn(open func(path, vfs string) (*sqlite.Conn, error), path string, op
 		return nil, err
 	}
 	cn := &conn{c: c, stmts: map[string]*sqlite.Stmt{}, tables: map[string]*table{}, limit: options.LengthLimit, bugs: options.bugs}
+	cn.spoolLimit = options.SpoolLimit
+	cn.fallback = sqlite.NewTempBudget(options.SpoolLimit)
 	if options.progressPeriod != 0 {
 		c.SetProgressPeriod(options.progressPeriod)
 	}

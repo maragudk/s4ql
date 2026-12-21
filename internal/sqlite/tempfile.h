@@ -6,7 +6,7 @@
 #include <stdatomic.h>
 
 extern uintptr_t s4qlTempOpen(uintptr_t);
-extern int s4qlTempChange(uintptr_t, int64_t);
+extern int s4qlTempChange(uintptr_t, int64_t, int64_t);
 extern void s4qlTempClose(uintptr_t, int64_t);
 
 typedef struct {
@@ -31,7 +31,7 @@ static int s4ql_file_close(sqlite3_file *f) {
 static int s4ql_file_resize(sqlite3_file *f, sqlite3_int64 size, const void *p, int n, sqlite3_int64 off) {
 	s4ql_temp_file *t = (s4ql_temp_file *)f;
 	sqlite3_int64 delta = size - t->size;
-	if (delta > 0 && !s4qlTempChange(t->budget, delta)) {
+	if (delta > 0 && !s4qlTempChange(t->budget, delta, 0)) {
 		atomic_store(t->refused, true);
 		return S4QL_TEMP_LIMIT;
 	}
@@ -39,9 +39,9 @@ static int s4ql_file_resize(sqlite3_file *f, sqlite3_int64 size, const void *p, 
 	int rc = p ? r->pMethods->xWrite(r, p, n, off) : r->pMethods->xTruncate(r, size);
 	if (rc == SQLITE_OK) {
 		t->size = size;
-		if (delta < 0) s4qlTempChange(t->budget, delta);
+		if (delta) s4qlTempChange(t->budget, MIN(delta, 0), delta);
 	} else if (delta > 0) {
-		s4qlTempChange(t->budget, -delta);
+		s4qlTempChange(t->budget, -delta, 0);
 	}
 	return rc;
 }
