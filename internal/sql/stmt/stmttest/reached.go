@@ -139,7 +139,7 @@ func (c Reached) Least(names []string, runs map[string]map[string]int) ([]string
 	return c.least(names, runs, "")
 }
 
-// LeastFor checks the least numbers of run and its cells (run/name), and
+// LeastFor checks the least numbers of run and its subruns (run/name), and
 // the handwritten totals specific to it (kinds prefixed with "run: ").
 // Shared totals need all runs and are checked by [Reached.Least].
 func (c Reached) LeastFor(run string, runs map[string]map[string]int) ([]string, error) {
@@ -149,6 +149,7 @@ func (c Reached) LeastFor(run string, runs map[string]map[string]int) ([]string,
 			names = append(names, name)
 		}
 	}
+	slices.Sort(names)
 	return c.least(names, runs, run+": ")
 }
 

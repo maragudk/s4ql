@@ -2795,6 +2795,13 @@ func (b build) reach(ctx context.Context, s *scan, conditions []condition) error
 // [forcedAccess] gives it. It reads the indexes of the table only if the access depends on them, so
 // a statement that the rules give no row, or the row of a primary key, reads none.
 func (b build) access(ctx context.Context, t *s4qlpb.CreateTable, conditions []condition) (access, error) {
+	if b.how.bugs.accessKept {
+		if _, writing := b.r.(writer); !writing {
+			// The planted bug chooses a read path by the old primary key.
+			kept, _ := b.how.e.kept.LoadOrStore(keptAccess(t.GetTable()), t)
+			t = kept.(*s4qlpb.CreateTable)
+		}
+	}
 	p, o := b.how.path, b.order
 	// rules is what the rules choose for: the statement without its ORDER BY, for a path that sorts.
 	rules := o

@@ -1377,8 +1377,13 @@ func (p *pair) checkDefault(c stmttest.Call, s *stmt.Insert, args []any, got ans
 	case why != "":
 		return excusedDefault, fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%q), and %v", c.Src, args, got, got.message, why)
 	}
-	if got.dflt == nil || got.dflt.Table != table || got.dflt.Column != column || got.dflt.Err.Kind != due.Kind || got.dflt.Err.Op.String() != due.Op.String() || got.dflt.Error() != stmttest.DefaultMessage(table, column, *due) {
-		return excusedDefault, fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%q), and by the rules the default of the column %v.%v fails first: %v in %v", c.Src, args, got, got.message, table, column, due.Kind, due.Op)
+	want := stmttest.DefaultMessage(table, column, *due)
+	if got.dflt == nil || got.dflt.Table != table || got.dflt.Column != column || got.dflt.Err.Kind != due.Kind || got.dflt.Err.Op.String() != due.Op.String() || got.dflt.Error() != want {
+		difference := ""
+		if got.dflt != nil && got.dflt.Error() != want && strings.EqualFold(got.dflt.Error(), want) {
+			difference = "different spelling in DEFAULT: "
+		}
+		return excusedDefault, fmt.Sprintf("%v%q with the arguments %#v: the engine gives %v (%q), and by the rules the default of the column %v.%v fails first: %v in %v", difference, c.Src, args, got, got.message, table, column, due.Kind, due.Op)
 	}
 	return excusedDefault, ""
 }

@@ -204,4 +204,10 @@ func TestReached_LeastFor(t *testing.T) {
 	is.Equal(t, 2, len(failures), strings.Join(failures, "\n"))
 	is.True(t, strings.Contains(failures[0], `a/cell reaches "shared" 2 times`))
 	is.True(t, strings.Contains(failures[1], `the runs reach "a: read" 3 times in all`))
+	failures, err = r.LeastFor("a", map[string]map[string]int{
+		"a": {"a: read": 1}, "a/z": {"a: read": 2}, "a/cell": {"shared": 3, "a: read": 3},
+	})
+	is.NotError(t, err)
+	is.Equal(t, 2, len(failures))
+	is.True(t, strings.Contains(failures[1], "the runs reach it a 1, a/cell 3, a/z 2 times"), failures[1])
 }

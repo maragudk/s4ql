@@ -462,6 +462,7 @@ var plantable = map[string]func(b *bugs){
 	"aliasLost":             func(b *bugs) { b.aliasLost = true },
 	"nullTakesDefault":      func(b *bugs) { b.nullTakesDefault = true },
 	"uniqueFirst":           func(b *bugs) { b.uniqueFirst = true },
+	"accessKept":            func(b *bugs) { b.accessKept = true },
 	"tableKept":             func(b *bugs) { b.tableKept = true },
 	"indexesKept":           func(b *bugs) { b.indexesKept = true },
 	"columnsKept":           func(b *bugs) { b.columnsKept = true },

@@ -115,7 +115,8 @@ type Engine struct {
 	observe func(context.Context, []*s4qlpb.Value) []*s4qlpb.Value
 	// started is the hook of the tests of [Options.started], or nil.
 	started *func()
-	// kept holds the planted bugs' subquery values by plan and schema by table.
+	// kept stores subquery values by plan and defaults, table definitions,
+	// indexes, and column descriptions by table for the planted bugs.
 	kept sync.Map
 }
 
@@ -549,11 +550,16 @@ func planOf(s stmt.Statement, src string) (Plan, string) {
 // the direction of a query; see [returned]. If returns is false, the statement gives no rows and
 // holds none, as [dropReturns] says, and fails and counts its changes as with them.
 func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []*s4qlpb.Value, returns bool) (_ Result, _ *returned, err error) {
-	if b := &c.e.bugs; b.tableKept || b.indexesKept || b.columnsKept {
+	if b := &c.e.bugs; b.tableKept || b.accessKept || b.indexesKept || b.columnsKept {
 		switch p.(type) {
 		case *CreateTable, *DropTable, *CreateIndex, *DropIndex:
-			// The planted bugs miss DDL committed by a peer.
-			c.e.kept.Clear()
+			// The planted bugs miss DDL by a peer. A failed statement
+			// or a no-op leaves the local schema unchanged.
+			defer func() {
+				if err == nil && !r.nothing {
+					c.e.kept.Clear()
+				}
+			}()
 		}
 	}
 	if c.tx != nil {

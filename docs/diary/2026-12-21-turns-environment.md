@@ -237,3 +237,55 @@ The Codex reviewer reported no further issues. The least frequent new kind occur
 ### Future work
 
 The lead runs the Claude and Gemini reviews. Keep checking new failures against the same seed without the plant.
+
+## Step 6. Check the holder through renewal, catch-up, and a commit in flight
+
+**Author** turns-environment
+
+### Prompt Context
+
+**Verbatim prompt**
+
+> Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-turns-environment-3/brief.md and carry it out. You are in a linked git worktree: git add and git commit write to the main checkout's .git directory, which your sandbox blocks, so run them with escalated permissions.
+
+**Interpretation** Exercise the lease transitions and stale read plan that survived the second review. Replay each failure and count how often the ordinary and nightly samples reach the checks.
+
+**Inferred intent** A change that lets a stale holder serve or loses an open transaction should fail in the generated workload even when the new holder's Wait still works.
+
+### What I did
+
+In /internal/engine/simulation_test.go a timeout of the peer's Wait now requires a renewal in the store history and no peer write. After renewal the holder must read and commit its open insert or complete a read and a write on their own. The insert uses a distinct negative key because the next turn can commit one too. The existing log and SQLite checks cover these writes. A spare probe after reconnection waits on the simulated clock for the core's loss event. Another connection tries both a read and a delete while the incoming holder fetches a commit. A separate delay holds a commit swap for 12 simulated seconds and checks the refusal and the caller's error.
+
+I planted `accessKept` in /internal/engine/operator.go, moved the primary key and `v` into each other's positions, and selected by the default of `v` on takeover. I changed the four schema plants to keep entries across failed and ineffective local DDL. In /internal/sql/stmt/stmttest/reached.go the names that appear in a failure of LeastFor are now sorted.
+
+### Why
+
+A renewal can win even after a clock expires. The spec leaves the transaction open in that case. Once the instance observes another holder it must retire an idle transaction. A commit already under way has a different rule. The core simulation's `lateWrites` counts delayed manifest swaps together, so its floor can be met by renewals alone.
+
+### What worked
+
+I used `go test -overlay <overlay.json> -count=1 -run '^TestSimulation$/^turns$' -timeout 2m ./internal/engine/` with five separate temporary faults. Seed 12800018 exposed all five. Rolling back before adopting a renewal gave `b lost its open write after renewal`. Allowing a read after loss gave `a spare read after another instance committed: succeeded`. Letting Read past the gate during catch-up gave `a admitted or blocked "select * from relay" during catch-up: succeeded`. Letting Begin queue on the writer gave `a admitted or blocked "delete from relay" during catch-up: failed (timeout)`. Acknowledging a refused swap gave `b commit across takeover: swap refused true, commit <nil>`. I removed the overlays.
+
+`S4QL_ENGINE_SIM_SEEDS=1000 go test -count=1 -run '^TestSimulation$/^turns$' -timeout 40m -v ./internal/engine/` passed with 1,047 open writes committed after renewal, 1,577 discarded after observed loss, 554 swaps refused after takeover, and 3,518 pairs of refusals during catch-up. The stale read plan missed a row in 628 of 1,000 seeds. The review found it once in 200 seeds with the old turns.
+
+### What didn't work
+
+The first renewal overlay passed a background context to the transaction end and gave `panic: sim: the context does not belong to a task of this scheduler`. I moved the plant to the successful send with the task's context. `go test -run '^TestSchemaSpelling$' ./internal/engine/` first gave `undefined: returningSpelling` and `undefined: uniqueSpelling`. The joint run with `TestReached_LeastFor` got `operation not permitted` opening a Go build cache entry. It passed outside the sandbox.
+
+`S4QL_ENGINE_SIM_SEEDS=1000 go test -count=1 -run '^TestSimulation_plantedBugs$/^(tableKept|accessKept|indexesKept|columnsKept)$' -timeout 150m -v ./internal/engine/` gave `seed 9490 finds the bug by another violation`. The same command with `-run '^TestSimulation_plantedBugs$/^(defaultKept|leaseKept|positionKept)$'` gave `seed 27314 finds the bug by another violation`. I replayed both with and without the bugs using a temporary `TestTurnsEvidence`. The spelling test failed at `Not true` for `INT` and `INTEGER` before I included both spellings. The rerun with `-run '^TestSimulation_plantedBugs$/^(tableKept)$'` then gave `seed 23154 finds the bug by another violation`. `go test -run '^TestSimulation$' -v ./internal/engine/ -replay 23154 -workload turns -bug tableKept` showed the right overflow for `pRagMA.WIndOW` after the table and column had become `pragma.window`. The clean replay gave the current spelling. /internal/engine/defaults_test.go now marks a difference in case only when the two error messages match apart from case.
+
+### What I learned
+
+In seed 9490 the holder recreated the table with `release INT` where its peer had seen `release INTEGER`. The peer's RETURNING gave the right rows and the old names and type spelling. In 27314 the peer kept the default `1 - 7` for a column now declared REAL. Both controls passed. The final 1,000-seed runs found 933 stale defaults, 995 stale leases, 1,000 stale cache positions, 934 stale insert definitions, 628 stale read plans, 905 stale index lists, and 931 stale result descriptions. Every detecting control passed. The six cases from the previous review also passed their controls and reproduced their symptoms with the old workload and the new diagnostics. The checks of spelling compare the actual answers before printing the violation, so a change of row values cannot pass as a change of spelling.
+
+### What was tricky
+
+I counted probes following delayed commit swaps as healed because the connection was live. Those swaps never cut the connection. Excluding them changed the ordinary count of healed reads from 166 to 157 and the count in 1,000 seeds from 8,496 to 7,942. All 8,496 were still refusals for `not_holder`.
+
+### What warrants review
+
+`S4QL_RECOUNT=1 go test -count=1 -run '^TestSimulation$' -timeout 30m ./internal/engine/` changed only the two runs of turns. I compared the other 5,031 lines of /internal/engine/testdata/reached/TestSimulation.tsv including its header byte for byte with 318b3739. All 22 handwritten floors agree with the minima of both runs. The drop in discarded writes reflects the two new outcomes of an open transaction. The engine, core, and statement generator suites passed, as did 20 runs of turns and the seven plants under the race detector. The build, vet, lint, and browser check passed. I reviewed the diff without a panel as requested.
+
+### Future work
+
+Keep the detecting controls when the generated schema changes. The counts and replay examples are in /docs/todo/generated-workload.md.

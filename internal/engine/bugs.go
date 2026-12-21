@@ -280,9 +280,9 @@ type bugs struct {
 	uniqueFirst bool
 	// defaultKept remembers a default expression until a local CREATE or DROP.
 	defaultKept bool
-	// tableKept, indexesKept, and columnsKept invalidate the schema only
+	// tableKept, accessKept, indexesKept, and columnsKept invalidate the schema only
 	// on local DDL. Each holds one part of it across transactions.
-	tableKept, indexesKept, columnsKept bool
+	tableKept, accessKept, indexesKept, columnsKept bool
 	// defaultErrorNull makes the evaluation error of a default, such as a division by zero or an
 	// overflow, give NULL, as SQLite gives it for a division by zero, in place of the error. A text or
 	// a blob longer than the length limit still fails.
@@ -534,6 +534,7 @@ func (c *Conn) undo(ctx context.Context) {
 
 // Different parts of the schema occupy separate keys in [Engine.kept].
 type keptTable string
+type keptAccess string
 type keptIndexes string
 type keptColumns string
 
