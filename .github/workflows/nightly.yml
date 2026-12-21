@@ -133,17 +133,15 @@ jobs:
 
   # TestSimulation_plantedBugs of the engine with S4QL_ENGINE_SIM_SEEDS, under which each planted bug
   # runs all the seeds, where CI stops at the second of at most 100 that finds it by its own
-  # violation, and each seed that finds it runs again without the bug. Split from three shards to
-  # six on 2026-12-17: three shards had grown to 133 minutes against the 150-minute timeout before
-  # the nine step-3 aggregate bugs brought the total to 91 planted bugs (~17 additional minutes at
-  # 1,000 seeds locally).
+  # violation. Each shard checks a detecting seed once without the bug per workload. At six shards
+  # the longest took 127 minutes against the 150-minute timeout on 2026-12-21. See docs/todo/ci.md.
   simulation-engine:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 
     steps:
       - uses: actions/checkout@v7
