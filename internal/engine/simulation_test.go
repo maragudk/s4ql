@@ -541,7 +541,7 @@ func (r *run) open(ctx context.Context, n *node) error {
 	})
 	var options engine.Options
 	for _, bug := range r.w.bugs {
-		if !coretest.PlantReadSpool(&opts, bug) {
+		if !coretest.PlantReadSpool(&opts, bug) && !coretest.PlantHandover(&opts, bug) {
 			options.Plant(bug)
 		}
 	}
@@ -1909,8 +1909,15 @@ func (r *run) takeTurns(ctx context.Context) {
 				defer cancel()
 				return r.statement(sctx, n, c, n.gen, q, nil)
 			}
-			exec := func(src string) {
-				call(stmttest.Call{Src: src, Supported: true})
+			// Every scripted write must land before we probe the spare.
+			// Generated statements can fail in the ordinary ways.
+			wrote := true
+			exec := func(src string, args ...any) {
+				a := call(stmttest.Call{Src: src, Args: args, Supported: true})
+				if a.state != succeeded {
+					r.violate(ctx, "%v failed to write on turn %v: %q: %v (%v): %v", n.name, i, a.src, a.state, a.reason, a.answer)
+					wrote = false
+				}
 			}
 			create := func() {
 				// Each incarnation has a different default, even if a draw repeats.
@@ -1928,7 +1935,7 @@ func (r *run) takeTurns(ctx context.Context) {
 				}
 			}
 			insert := func(k int) {
-				call(stmttest.Call{Src: "insert into relay (k) values (?)", Args: []any{int64(k)}, Supported: true})
+				exec("insert into relay (k) values (?)", int64(k))
 			}
 			insert(i)
 			for range 1 + rnd.IntN(3) {
@@ -1946,7 +1953,7 @@ func (r *run) takeTurns(ctx context.Context) {
 				create()
 				insert(-i)
 			}
-			served = true
+			served = wrote
 		})
 		if !served {
 			return
@@ -1969,7 +1976,7 @@ func (r *run) takeTurns(ctx context.Context) {
 			if left := reconnect - r.world.Monotonic(); left > 0 {
 				_ = r.world.Sleep(ctx, left)
 			}
-			cut := time.Duration(45+rnd.IntN(16))*time.Second
+			cut := time.Duration(45+rnd.IntN(16)) * time.Second
 			n.client.CutOff(ctx, cut)
 			reconnect = r.world.Monotonic() + cut
 		}
@@ -4293,7 +4300,7 @@ type simEnvironment struct {
 // planted bugs, run the same sequences; its cells, each a profile and the number of its seeds; and
 // the largest share of its statements that may be refused for want of the lease, about twice what
 // its seeds gave on 2026-11-21, 0.034, 0.106, and 0.032. Each profile runs in the default and in the
-// hammer environment, and the idle one, whose kinds are those of the lease, runs five. The cells of
+// hammer environment. Idle runs five profiles and turns runs computed. The cells of
 // the mixed profile, the only one in which every area meets the others, hold 100 seeds, two thirds
 // of the 150 of the one sequence of all areas before the profiles. A cell that is added to an
 // environment adds to what the environment reaches, and takes nothing from another cell.
@@ -4308,8 +4315,8 @@ var simEnvironments = []simEnvironment{
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}}, 0.25},
 }
 
-// TestSimulation runs each environment of [simEnvironments], on seeds of the profiles of its cells, and the first seed of each cell twice, whose
-// traces must be the same. What must be reached is in testdata/reached/TestSimulation.tsv, as
+// TestSimulation runs each environment of [simEnvironments] on seeds of the profiles of its
+// cells, and the first seed of each cell twice, whose traces must be the same. What must be reached is in testdata/reached/TestSimulation.tsv, as
 // [stmttest.Reached] says: by the seeds of each cell, and by those of each environment together,
 // every kind of outcome, of fault of the store, and of event of
 // testdata/reached/TestSimulation.kinds, which [tallyOf] counts, at least a third as often as when
@@ -5181,6 +5188,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// Seed 5363 also exposes a lost DESC in the spool of the scalar alone.
 		{"spoolFirstDirection", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows ascending spool suffix", "scalar ascending spool suffix"}},
 		{"spoolEvictBest", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows evicted best candidate"}},
+		// A stale default changes a row in the log. A stale lease admits a
+		// spare read, and a stale cache position stops the new holder.
+		{"defaultKept", turnsWorkload, "turns", stmttest.Computed, []string{"of the table relay, and SQLite holds"}},
+		{"leaseKept", turnsWorkload, "turns", stmttest.Computed, []string{"spare read after another instance committed: succeeded"}},
+		{"positionKept", turnsWorkload, "turns", stmttest.Computed, []string{"so the file at its path is not the one that the instance writes to"}},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile. spoolEvictBest needs 151 seeds.

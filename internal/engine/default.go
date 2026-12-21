@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
@@ -198,6 +199,10 @@ func (e *DefaultError) Unwrap() error {
 	return e.Err
 }
 
+// defaultTable keys the defaults of one table separately from the
+// subqueries in [Engine.kept].
+type defaultTable string
+
 // computes reports whether the insert has a default to compute: a column that its statement leaves
 // out and whose default is an expression, before [insert.compute] has computed it.
 func (i *insert) computes() bool {
@@ -244,6 +249,14 @@ func (i *insert) compute() error {
 				return internalError("an insert with a value and a default to compute for the column %v", columns[position].GetName())
 			}
 			if bound[position] == nil {
+				if i.keepDefaults != nil {
+					// The planted bug clears defaults only on local CREATE or DROP.
+					key := defaultTable(stmt.Name{Value: i.table.GetTable()}.Fold())
+					table, _ := i.keepDefaults.kept.LoadOrStore(key, new(sync.Map))
+					name := stmt.Name{Value: columns[position].GetName()}.Fold()
+					tree, _ := table.(*sync.Map).LoadOrStore(name, d)
+					d = tree.(*s4qlpb.Expression)
+				}
 				e, err := defaultExpression(d)
 				if err != nil {
 					return err

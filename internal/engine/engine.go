@@ -115,7 +115,7 @@ type Engine struct {
 	observe func(context.Context, []*s4qlpb.Value) []*s4qlpb.Value
 	// started is the hook of the tests of [Options.started], or nil.
 	started *func()
-	// kept holds the values of the subqueries of the planted bug keepValue, by the plan of each.
+	// kept holds the planted bugs' subquery values by plan and default trees by table.
 	kept sync.Map
 }
 

@@ -1086,6 +1086,8 @@ type insert struct {
 	// uniqueFirst, defaultErrorNull, and operandsReversed are the planted bugs of their names: see
 	// [bugs].
 	uniqueFirst, defaultErrorNull, operandsReversed bool
+	// keepDefaults is the engine of the planted bug defaultKept.
+	keepDefaults *Engine
 }
 
 // check each row as SQLite's constraint checks do: first the NOT NULL of each column, in the order
@@ -2997,6 +2999,9 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			}
 			ct.Columns = append(ct.Columns, column.Build())
 		}
+		if b.defaultKept {
+			how.e.kept.Delete(defaultTable(p.Table.Fold()))
+		}
 		create := createTable{w: w, ct: ct.Build()}
 		if replace {
 			return &replaceTable{drop: dropTable{w: w, name: existing.GetTable()}, create: create}, nil
@@ -3013,6 +3018,9 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			return nothing{}, nil
 		case t == nil:
 			return nil, noSuchTable(p.Table.Value)
+		}
+		if b.defaultKept {
+			how.e.kept.Delete(defaultTable(p.Table.Fold()))
 		}
 		return &dropTable{w: w, name: t.GetTable()}, nil
 	case *Insert:
@@ -3135,6 +3143,9 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		}
 		i := insert{w: w, table: t, key: key, src: src, exprs: exprs, defaults: defaults, limit: limit, env: env, ret: ret, skipUnique: b.skipUnique, convertReal: b.convertReal,
 			uniqueFirst: b.uniqueFirst && p.Conflict == nil, defaultErrorNull: b.defaultErrorNull, operandsReversed: b.operandsReversed}
+		if b.defaultKept {
+			i.keepDefaults = how.e
+		}
 		if p.Conflict == nil {
 			return &i, nil
 		}

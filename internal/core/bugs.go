@@ -10,6 +10,10 @@ import "maragu.dev/s4ql/internal/core/internal/testonly"
 // through a test file or the internal test key. The wrong branches are compiled
 // into the package, each behind a test of one boolean.
 type bugs struct {
+	// leaseKept trusts a reader's last known lease after both clocks expire.
+	leaseKept bool
+	// positionKept retains the last writer position when catching up again.
+	positionKept bool
 	// spoolReverseTies returns equal keys in reverse insertion order.
 	spoolReverseTies bool
 	// spoolFirstDirection loses descending directions after the first key.
@@ -124,6 +128,19 @@ type bugs struct {
 	// closeHidesStop makes [Tx.Rollback] and [ReadTx.Close] return nil once [DB.Close] has begun,
 	// also after a stop for another cause before it.
 	closeHidesStop bool
+}
+
+// PlantHandover sets a lease or cache position fault for tests with the package key.
+func PlantHandover(o *Options, name string, _ testonly.Key) bool {
+	switch name {
+	case "leaseKept":
+		o.bugs.leaseKept = true
+	case "positionKept":
+		o.bugs.positionKept = true
+	default:
+		return false
+	}
+	return true
 }
 
 // PlantReadSpool sets a read spool fault for tests with the package key.

@@ -14,6 +14,11 @@ func SyncOff(o core.Options) core.Options {
 	return core.SyncOff(o, testonly.Key{})
 }
 
+// PlantHandover sets a named handover fault and reports whether it recognized the name.
+func PlantHandover(o *core.Options, name string) bool {
+	return core.PlantHandover(o, name, testonly.Key{})
+}
+
 // PlantReadSpool sets a named read spool fault and reports whether it recognized the name.
 func PlantReadSpool(o *core.Options, name string) bool {
 	return core.PlantReadSpool(o, name, testonly.Key{})

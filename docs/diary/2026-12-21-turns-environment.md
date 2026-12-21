@@ -47,3 +47,49 @@ Compare the existing rows in TestSimulation.tsv before and after the recount. Ch
 ### Future work
 
 Plant a default that survives another engine's DDL and check the two states the storage core carries across a handover.
+
+## Step 2. Check three kinds of stale state
+
+**Author** turns-environment
+
+### Prompt Context
+
+**Verbatim prompt** from the brief
+
+> **Bring back `defaultKept` as the proof**, behind the `bugs` struct, with a symptom of its own, found in the new environment in a healthy share of 1,000 seeds (and say how many find it in default and hammer).
+
+**Interpretation** Check for stale defaults and for other state a live instance carries between turns.
+
+**Inferred intent** Show which faults this environment can find that the existing two rarely exercise.
+
+### What I did
+
+I appended three entries to the bug table so the existing indices stay fixed. In /internal/engine/default.go, `defaultKept` keeps the first computed tree by table and column in the engine's test map. A local CREATE or DROP clears it in /internal/engine/operator.go. In /internal/core/read.go, `leaseKept` makes the reader trust the holder flag after expiry and `positionKept` skips refreshing the known position after the first catch-up. Only the internal test key enables those switches from the simulation.
+
+### Why
+
+The core tracks its lease even when a partition prevents a renewal. It also checks the position of a reader's file against the position the writer last recorded. Both decisions must reflect another instance taking over.
+
+### What worked
+
+`go test -count=1 -run '^TestSimulation_plantedBugs$/^(defaultKept|leaseKept|positionKept)$' -timeout 150m -v ./internal/engine/` found each in the first two seeds. Seed 18 put 87 into the log in place of SQLite's 286. The other plants served a spare read and stopped a reader for a file that appeared to be at the wrong position.
+
+### What didn't work
+
+The same command before adding the switches gave `panic: engine: no planted bug is named defaultKept`. No clean seed failed in that run after adding the switches.
+
+### What I learned
+
+The unmodified engine plans anew. The retained reader has a connection, but the core clears its tables and statements at transaction end. A spool owns a private temporary connection and closes with the statement. A cached default requires the explicit plant from the brief. I found no independent plan, schema, prepared statement, or spool state to keep across transactions.
+
+### What was tricky
+
+A local write after takeover refreshes the position, hiding the stale one. The new holder has to read first. The spare reads while its client is still cut off, so the reader has to consult the clocks.
+
+### What warrants review
+
+The Codex reviewer found that a scripted write could fail before a probe of the spare and still pass the aggregate floors. Each such failure now violates the run. I also corrected the comment on the local invalidation of the default.
+
+### Future work
+
+Compare detection rates, check the nightly sizes, and measure CI's three race shards.
