@@ -93,3 +93,51 @@ The Codex reviewer found that a scripted write could fail before a probe of the 
 ### Future work
 
 Compare detection rates, check the nightly sizes, and measure CI's three race shards.
+
+## Step 3. Count detections and measure the cost
+
+**Author** turns-environment
+
+### Prompt Context
+
+**Verbatim prompt** from the brief
+
+> Existing seeds of the default and hammer environments must draw exactly what they drew before: show it with the profile digests or the planted bugs' unchanged counts on a sample, so that no existing planted bug's symptom moves.
+
+**Interpretation** Check existing results, the new bugs on the three workloads, and the time added to the shards.
+
+**Inferred intent** Preserve the usefulness of the nightly, including the scope of each symptom.
+
+### What I did
+
+I recounted /internal/engine/testdata/reached/TestSimulation.tsv and compared the first 20 seeds of `skipUnique` and `operandsReversed` before and after the change. I ran the three new bugs at 1,000 seeds and used a temporary counter in /internal/engine/turns_control_test.go to try each on the first 1,000 computed seeds of default and hammer, rerunning each detection without its bug. I removed the counter. The writer updated /internal/engine/README.md and /docs/todo/generated-workload.md and I checked both against the code and results.
+
+### Why
+
+The nightly of December 21 showed how changing a draw could produce an unfamiliar symptom of a known bug. Appending a separate environment and three bugs keeps every prior cell and shard assignment intact.
+
+### What worked
+
+The recount added only the two runs of turns. Both 20-seed samples matched, including primary symptoms. Default found `skipUnique` 16 times, all by uniqueness, and hammer found `operandsReversed` 11 times, ten by a row in the log. Each of the new bugs was found by its own symptom on all 1,000 seeds. The default and hammer runs found neither stale defaults nor stale lease reads. They found the position bug on 186 and 403 seeds. Every detecting control passed.
+
+The build, vet, lint, browser check, engine, core, simulation, and store packages passed, with S3 under `-short`. The filtered new simulation and bug subtests passed `-race -count=20`. The 100-seed nightly simulation took 413.63 seconds in the test, including 12.87 in turns. The new bug subtests ran in 215.15, 103.20, and 51.98 seconds together with the shared cache. A separate 1,000 clean seeds of turns passed in 102.72 seconds after the review.
+
+### What didn't work
+
+No further failures. The reviewer asked for a stricter check of the scripted writes after the nightly run started. The isolated 1,000 clean seeds, race repeats, full engine run, and final shards included that check.
+
+### What I learned
+
+One engine can catch up after an unknown outcome. That explains why hammer also exposes stale positions.
+
+### What was tricky
+
+Each nightly shard needs its own clean runs. Adding the measured cost of 1,000 clean runs to the last two bug times gives estimates of 215, 206, and 155 seconds on shards 2, 3, and 4. The other seven get no new tests.
+
+### What warrants review
+
+`make test-engine-race RACESHARD=i/3` took 273.31, 327.55, and 354.61 seconds before and 281.32, 339.03, and 356.46 after on the shared machine. Load differs. Running only the added tests under the race detector took 1.24, 2.11, and 0.97 seconds in those shards.
+
+### Future work
+
+Check actual runner times when the branch reaches CI. The lead runs the Claude and Gemini reviews.
