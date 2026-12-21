@@ -80,3 +80,39 @@ func TestTempBudget(t *testing.T) {
 		is.NotError(t, c.Exec(q), q)
 	}
 }
+
+func TestTempBudgetChange(t *testing.T) {
+	c := open(t, filepath.Join(t.TempDir(), "cache.db"))
+	// DISTINCT grows one transient table across steps, even with the
+	// browser's 16 MiB page cache.
+	s, err := c.Prepare("with recursive n(i) as (values(1) union all select i+1 from n where i<400) select distinct i,zeroblob(60000) from n")
+	is.NotError(t, err)
+	defer func() { is.NotError(t, s.Finalize()) }()
+	const limit = 32 << 20
+	b := sqlite.NewTempBudget(limit)
+	c.SetTempBudget(b)
+	for b.Peak() == 0 {
+		ok, err := s.Step()
+		is.NotError(t, err)
+		is.True(t, ok, "DISTINCT did not spill")
+	}
+	// The open file still charges b. Its next growth must report a
+	// refusal even though new files would have no limit.
+	is.True(t, b.Reserve(limit-b.Peak()))
+	c.SetTempBudget(nil)
+	stepToLimit := func() {
+		t.Helper()
+		for {
+			ok, err := s.Step()
+			if !ok {
+				is.Error(t, sqlite.ErrTempLimit, err)
+				return
+			}
+		}
+	}
+	stepToLimit()
+	is.Error(t, sqlite.ErrTempLimit, s.Reset())
+	c.SetTempBudget(sqlite.NewTempBudget(1))
+	stepToLimit()
+	is.Error(t, sqlite.ErrTempLimit, s.Finalize())
+}

@@ -225,3 +225,51 @@ Recheck the output flags and rollback tests when replacing the SQLite amalgamati
 ### Future work
 
 Bound transaction state only with a design that keeps rollback possible. The lead runs the remaining review families.
+
+## Step 5. Check the journal exemptions and keep refusals with their connection
+
+**Author:** sorter-limit
+
+### Prompt Context
+
+**Verbatim prompt:** Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-sorter-limit-2/brief.md and carry it out. You are in a linked git worktree: git add and git commit write to the main checkout's .git directory, which your sandbox blocks, so run them with escalated permissions.
+
+**Interpretation:** Cover the journal exemptions in the core, fix how the browser reports a refusal across budget changes, and check the result codes of reset and finalize.
+
+**Inferred intent:** A statement that runs out of space must preserve earlier writes. An unrelated SQLite error must reach the caller unchanged.
+
+### What I did
+
+In /internal/core/index_test.go I committed TEMP pages on the writer, then changed them and the main table inside a savepoint under a one-byte limit. A sort hit the limit. The writer rolled back to the savepoint and committed the writes on either side of it.
+
+In /internal/sqlite/browser/vfs.js each file keeps its opening budget and reports a refusal on the connection. In both bindings, reset and finalize check the private result code as well as the statement marker. In /internal/sqlite/tempfile.h I used SQLite's own `sqlite3OsSectorSize`, which checks for a missing method. I corrected the comments on reservations and statement budgets.
+
+### Why
+
+A transient table can grow across several calls to step. The connection can have a different budget by then, or none. The shared test grows a DISTINCT table, reserves the opening budget's remaining bytes, and clears the connection budget before stepping again.
+
+### What worked
+
+The build, vet, lint, browser compilation, binding and core tests, and short root tests passed. The three new tests passed 50 times under the race detector. The binding, fault VFS, and core passed under Clang's address sanitizer. A C probe checked the sector size with a missing callback and an 8192-byte callback. A JavaScriptCore probe opened a file after a nested step on another connection, changed the budget, forced a refusal, and checked the marker and the refund on close.
+
+### What didn't work
+
+`go test -count=1 -overlay=.scratch-sorter-limit/journal.json -run '^TestSorterJournals$' ./internal/core` first failed opening the Go build cache with `operation not permitted`. With cache access the overlay that dropped `&& out` failed the TEMP update with `sqlite: temporary file size limit exceeded`. Repeating with `-overlay=.scratch-sorter-limit/subjournal.json` to charge savepoint journals failed the main update with the same error. I removed both overlays.
+
+Before the fix, `go test -count=1 -run '^Test(Stmt_RefusalCode|TempBudgetChange|SorterJournals)$' ./internal/sqlite ./internal/core` reported `sqlite: temporary file size limit exceeded` for the integer overflow with a stale marker. The first core fixture also yielded a row at `index.go:979`. Twelve 33,000-byte blobs fit in the sorter's minimum buffer. I increased the main update to 200,000 bytes per row. Running `.scratch-sorter-limit/probe .scratch-sorter-limit/before.js .scratch-sorter-limit/probe.js` against the original JavaScript with its three-argument step wrapper gave `Error: wrong refusal marker`.
+
+### What I learned
+
+Committing the TEMP pages before the savepoint makes the test sensitive to charging either journal independently.
+
+### What was tricky
+
+A small page cache forces journal writes but does not guarantee a sorter spill. The test needs both.
+
+### What warrants review
+
+Chromium is unavailable locally. CI runs the shared tests against the browser binding. The JavaScriptCore probe exercised only the VFS.
+
+### Future work
+
+Before enabling SQLite sorter threads, move the refusal marker to the statement. I recorded this in /docs/todo/operators.md and the upgrade checklist in /internal/sqlite/README.md.

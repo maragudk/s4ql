@@ -13,7 +13,7 @@ import (
 )
 
 // TempBudget shares one limit across connections and sorter threads.
-// The budget counts logical spool bytes and the sizes of live files.
+// The budget counts explicit reservations and the sizes of live files.
 type TempBudget struct {
 	mu                     sync.Mutex
 	remaining, files, peak int64

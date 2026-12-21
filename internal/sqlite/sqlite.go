@@ -894,8 +894,9 @@ func (s *Stmt) Reset() error {
 	}
 	s.row = false
 	rc := C.sqlite3_reset(s.stmt)
-	if s.refused {
-		s.refused = false
+	refused := s.refused
+	s.refused = false
+	if refused && rc == C.S4QL_TEMP_LIMIT {
 		return ErrTempLimit
 	}
 	if rc != C.SQLITE_OK {
@@ -915,7 +916,7 @@ func (s *Stmt) Finalize() error {
 	rc := C.sqlite3_finalize(s.stmt)
 	s.stmt = nil
 	s.row = false
-	if s.refused {
+	if s.refused && rc == C.S4QL_TEMP_LIMIT {
 		return ErrTempLimit
 	}
 	if rc != C.SQLITE_OK {

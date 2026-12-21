@@ -311,7 +311,7 @@ func (s *ReadSpool) Handles() (c *sqlite.Conn, put, evict *sqlite.Stmt) {
 }
 
 // ExecCache runs a single SQLite statement inside the transaction.
-// The caller rolls back to its savepoint before using the transaction again.
+// The caller must roll back any changes to main before committing.
 func (tx *Tx) ExecCache(ctx context.Context, q string) error {
 	if err := tx.check(ctx, "test"); err != nil {
 		return err

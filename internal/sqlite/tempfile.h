@@ -77,7 +77,7 @@ static int s4ql_file_control(sqlite3_file *f, int op, void *arg) {
 
 static int s4ql_file_sector(sqlite3_file *f) {
 	sqlite3_file *r = ((s4ql_temp_file *)f)->real;
-	return r->pMethods->xSectorSize(r);
+	return sqlite3OsSectorSize(r);
 }
 
 static int s4ql_file_device(sqlite3_file *f) {

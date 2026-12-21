@@ -24,8 +24,8 @@ type SpoolUsage struct {
 
 type spoolKey struct{}
 
-// Context carries this statement's budget through scans and writes,
-// including subqueries. Each statement gets a fresh [SpoolUsage].
+// Context carries this statement's budget through scans and writes.
+// Each statement gets a fresh [SpoolUsage].
 func (u *SpoolUsage) Context(ctx context.Context) context.Context {
 	return context.WithValue(ctx, spoolKey{}, u)
 }

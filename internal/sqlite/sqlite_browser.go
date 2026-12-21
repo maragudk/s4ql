@@ -49,14 +49,15 @@ import (
 
 // Result codes from https://sqlite.org/rescode.html that the binding uses.
 const (
-	codeOK      = 0
-	codeNoMem   = 7
-	codeBusy    = 5
-	codeLocked  = 6
-	codeTooBig  = 18
-	codeRow     = 100
-	codeDone    = 101
-	limitLength = 0 // SQLITE_LIMIT_LENGTH
+	codeOK        = 0
+	codeNoMem     = 7
+	codeBusy      = 5
+	codeLocked    = 6
+	codeTooBig    = 18
+	codeTempLimit = codeTooBig | (0x534 << 8) // S4QL_TEMP_LIMIT in tempfile.h
+	codeRow       = 100
+	codeDone      = 101
+	limitLength   = 0 // SQLITE_LIMIT_LENGTH
 )
 
 // pragmas are the PRAGMAs that every connection runs when it is opened, for the compile options of
@@ -228,14 +229,14 @@ func errorFromCode(rc int) error {
 	return errorFromConn(0, rc)
 }
 
-// TempBudget is shared by the anonymous files of a statement in the
-// browser VFS and its logical spools. All run on the page's one thread.
+// TempBudget counts explicit reservations and the sizes of live files
+// in the browser VFS. All run on the page's one thread.
 type TempBudget struct{ value js.Value }
 
 // NewTempBudget permits up to limit bytes. The browser's two Wasm heaps
 // together cannot hold more than JavaScript's largest exact integer.
 func NewTempBudget(limit int64) *TempBudget {
-	return &TempBudget{value: js.ValueOf(map[string]any{"remaining": min(limit, 1<<53-1), "files": 0, "peak": 0, "refused": false})}
+	return &TempBudget{value: js.ValueOf(map[string]any{"remaining": min(limit, 1<<53-1), "files": 0, "peak": 0})}
 }
 
 // Reserve n logical bytes. A negative n releases space.
@@ -254,6 +255,7 @@ func (b *TempBudget) Peak() int64 { return int64(b.value.Get("peak").Float()) }
 // Conn is a connection to a database.
 type Conn struct {
 	budget *TempBudget
+	temp   js.Value // VFS state shared by this connection's files across budget changes.
 	// db is the address of the sqlite3 in SQLite's memory, and 0 once the connection is closed.
 	db int
 }
@@ -295,7 +297,7 @@ func openDatabase(path, vfs string, flags int, temporary bool) (*Conn, error) {
 		l.closeV2.Invoke(db)
 		return nil, err
 	}
-	return &Conn{db: db}, nil
+	return &Conn{db: db, temp: js.ValueOf(map[string]any{"refused": false})}, nil
 }
 
 // Close the connection. It fails with SQLITE_BUSY, and leaves the connection open, if any statement
@@ -527,7 +529,7 @@ func (s *Stmt) Step() (bool, error) {
 	if b := s.conn.budget; b != nil {
 		budget = b.value
 	}
-	switch rc := call(lib().budgetStep, lib().step, s.stmt, budget); rc {
+	switch rc := call(lib().budgetStep, lib().step, s.stmt, s.conn.temp, budget); rc {
 	case codeRow:
 		s.row = true
 		return true, nil
@@ -535,8 +537,9 @@ func (s *Stmt) Step() (bool, error) {
 		s.halted = true
 		return false, nil
 	default:
-		if rc == codeTooBig|(0x534<<8) && !budget.IsNull() && budget.Get("refused").Bool() {
-			budget.Set("refused", false)
+		refused := s.conn.temp.Get("refused").Bool()
+		s.conn.temp.Set("refused", false)
+		if refused && rc == codeTempLimit {
 			s.refused, s.halted = true, true
 			return false, ErrTempLimit
 		}
@@ -669,8 +672,9 @@ func (s *Stmt) Reset() error {
 	s.row = false
 	s.halted = false
 	rc := call(lib().reset, s.stmt)
-	if s.refused {
-		s.refused = false
+	refused := s.refused
+	s.refused = false
+	if refused && rc == codeTempLimit {
 		return ErrTempLimit
 	}
 	if rc != codeOK {
@@ -690,7 +694,7 @@ func (s *Stmt) Finalize() error {
 	s.stmt = 0
 	s.row = false
 	s.halted = false
-	if s.refused {
+	if s.refused && rc == codeTempLimit {
 		return ErrTempLimit
 	}
 	if rc != codeOK {

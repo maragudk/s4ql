@@ -3245,6 +3245,34 @@ func TestSorterLimit(t *testing.T) {
 	is.NotError(t, r.Close(t.Context()))
 }
 
+func TestSorterJournals(t *testing.T) {
+	w := newWorld(t)
+	d := w.serve(t, "a", core.Options{SpoolLimit: 1})
+	write(t, d, func(tx *core.Tx) {
+		create("small", 1, "k")(t, tx)
+		is.NotError(t, tx.CreateTable(t.Context(), typedTable("big", s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_BLOB)))
+		for i := range 12 {
+			is.NotError(t, tx.Upsert(t.Context(), "big", row(i, make([]byte, 32000))))
+		}
+		// Commit the TEMP pages first so the next transaction must journal them.
+		is.NotError(t, tx.ExecCache(t.Context(), "pragma cache_size=8"))
+		is.NotError(t, tx.ExecCache(t.Context(), "pragma temp.cache_size=8"))
+		is.NotError(t, tx.ExecCache(t.Context(), "create table temp.keys as select * from main.big"))
+	})
+	write(t, d, func(tx *core.Tx) {
+		upsert("small", 1)(t, tx)
+		is.NotError(t, tx.Savepoint(t.Context()))
+		// Force both the TEMP rollback journal and the savepoint journal to spill.
+		is.NotError(t, tx.ExecCache(t.Context(), "update temp.keys set c1=zeroblob(33000)"))
+		is.NotError(t, tx.ExecCache(t.Context(), "update main.big set c1=zeroblob(200000)"))
+		scan := core.IndexScan{Order: orderOf(1)}
+		is.Error(t, core.ErrSpoolLimit, onlyErr(t, tx.ScanIndex(t.Context(), "big", scan)))
+		is.NotError(t, tx.RollbackTo(t.Context()))
+		upsert("small", 2)(t, tx)
+	})
+	is.EqualSlice(t, []string{"upsert small [0] 1", "upsert small [0] 2"}, w.commits(t)[1])
+}
+
 func TestSorterDiskFull(t *testing.T) {
 	v, err := faultvfs.New()
 	is.NotError(t, err)

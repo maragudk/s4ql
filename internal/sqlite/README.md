@@ -113,7 +113,8 @@ Run these steps from the repository root:
 1. Run `make sqlite-update VERSION=x.y.z`. It reads the URL and the SHA3-256 from the PRODUCT lines on https://sqlite.org/download.html, downloads the zip, checks its size and SHA3-256, writes the files into `c/`, and rewrites `c/source.json` and `source.h`.
 2. Bump `github.com/mattn/go-sqlite3` in `crosscheck/go.mod` to a release that bundles the same SQLite version. The cross-check tests fail until the versions and the C source match.
 3. Check that the [sorter and rollback journal](#temporary-files-of-a-statement) still differ in how they request output flags from `xOpen`. The cgo and browser builds both rely on this distinction.
-4. Run `make test`, `make test-asan`, and `make lint`.
+4. Check that `SQLITE_DEFAULT_WORKER_THREADS` is zero and that only tests set `pragma threads`. Any failing step clears the connection's refusal marker. Move the marker to the statement before enabling sorter threads.
+5. Run `make test`, `make test-asan`, and `make lint`.
 
 SQLite upgrades wait for mattn: the cross-check fails unless mattn bundles exactly the vendored version, so the project moves to a new SQLite only once a mattn release bundles it. This is deliberate, because the check guards against drift between the two references. The project pins SQLite on its own terms and does not chase releases. The one exception is an urgent SQLite fix that arrives before mattn has it: for that upgrade only, the version and source checks against mattn are skipped on purpose, and restored when mattn catches up.
 

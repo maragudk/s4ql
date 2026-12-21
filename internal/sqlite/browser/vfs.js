@@ -66,19 +66,22 @@
   };
 
   // SQLite steps synchronously. A sleep may yield to another connection,
-  // so restore the outer budget even when a nested step has none.
-  let currentBudget = null;
-  globalThis.s4qlBudgetStep = (step, stmt, budget) => {
-    const outer = currentBudget;
-    currentBudget = budget;
-    try { return step(stmt); } finally { currentBudget = outer; }
+  // so restore the outer connection when a nested step returns.
+  let current = null;
+  globalThis.s4qlBudgetStep = (step, stmt, conn, budget) => {
+    const outer = current;
+    current = conn;
+    conn.budget = budget;
+    try { return step(stmt); } finally { conn.budget = null; current = outer; }
   };
   const resizeBudget = (h, size) => {
     const b = h.budget;
     if (!b) return OK;
     const delta = size - h.n.size;
     if (delta > b.remaining) {
-      b.refused = true;
+      // The file keeps its opening budget, even if the connection
+      // steps it again with a different budget or none at all.
+      h.conn.refused = true;
       return 18 | (0x534 << 8); // S4QL_TEMP_LIMIT in tempfile.h
     }
     b.remaining -= delta;
@@ -335,7 +338,8 @@
           path: p, n, level: NONE, shm: false, fault, check: (op) => check(kind, op), readOnly,
           // As in tempvfs.h, only the sorter asks for output flags
           // when opening an anonymous TEMP_JOURNAL.
-          budget: !zName && (kind === 0x400 || (kind === 0x1000 && pOutFlags)) ? currentBudget : null,
+          conn: current,
+          budget: !zName && (kind === 0x400 || (kind === 0x1000 && pOutFlags)) ? current?.budget : null,
           deleteOnClose: !!(flags & OPEN_DELETEONCLOSE),
         });
         fault.open++;
