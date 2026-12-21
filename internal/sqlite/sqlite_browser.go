@@ -90,7 +90,7 @@ type library struct {
 	free, openV2, closeV2, nextStmt, dbFilename, exec, prepareV3, extendedErrcode, errstr, errmsg, errorOffset,
 	dbHandle, limit, bindText, bindBlob, bindNull, step, columnCount, columnName, columnType, columnText,
 	columnBlob, columnBytes, reset, finalize, libversion, sourceid, complete, keywordCount, keywordName,
-	compileoptionGet, status64, dbConfigIP, getAutocommit js.Value
+	compileoptionGet, status64, dbConfigIP, getAutocommit, budgetStep js.Value
 
 	// transfer is a Uint8Array of transferLen bytes. A method uses it only between two calls into
 	// JavaScript that cannot call back into Go, so no other goroutine can use it meanwhile.
@@ -131,6 +131,7 @@ var lib = sync.OnceValue(func() *library {
 		bindBlob:         x.Get("sqlite3_bind_blob"),
 		bindNull:         x.Get("sqlite3_bind_null"),
 		step:             x.Get("sqlite3_step"),
+		budgetStep:       js.Global().Get("s4qlBudgetStep"),
 		columnCount:      x.Get("sqlite3_column_count"),
 		columnName:       x.Get("sqlite3_column_name"),
 		columnType:       x.Get("sqlite3_column_type"),
@@ -227,8 +228,32 @@ func errorFromCode(rc int) error {
 	return errorFromConn(0, rc)
 }
 
+// TempBudget is shared by the anonymous files of a statement in the
+// browser VFS and its logical spools. All run on the page's one thread.
+type TempBudget struct{ value js.Value }
+
+// NewTempBudget permits up to limit bytes. The browser's two Wasm heaps
+// together cannot hold more than JavaScript's largest exact integer.
+func NewTempBudget(limit int64) *TempBudget {
+	return &TempBudget{value: js.ValueOf(map[string]any{"remaining": min(limit, 1<<53-1), "files": 0, "peak": 0, "refused": false})}
+}
+
+// Reserve n logical bytes. A negative n releases space.
+func (b *TempBudget) Reserve(n int64) bool {
+	left := int64(b.value.Get("remaining").Float())
+	if n > left {
+		return false
+	}
+	b.value.Set("remaining", left-n)
+	return true
+}
+
+// Peak number of bytes held in disposable files at once.
+func (b *TempBudget) Peak() int64 { return int64(b.value.Get("peak").Float()) }
+
 // Conn is a connection to a database.
 type Conn struct {
+	budget *TempBudget
 	// db is the address of the sqlite3 in SQLite's memory, and 0 once the connection is closed.
 	db int
 }
@@ -326,7 +351,7 @@ func (c *Conn) PrepareFirst(sql string) (*Stmt, int, error) {
 	if stmt == 0 {
 		return nil, tail, nil
 	}
-	return &Stmt{stmt: stmt, db: c.db}, tail, nil
+	return &Stmt{stmt: stmt, db: c.db, conn: c}, tail, nil
 }
 
 // NoCheckpointOnClose for the connection from now on, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE. Without
@@ -377,6 +402,8 @@ func (c *Conn) SetProgressPeriod(n int) {
 
 // Stmt is a prepared statement.
 type Stmt struct {
+	conn    *Conn
+	refused bool
 	// stmt is the address of the sqlite3_stmt in SQLite's memory, and 0 once it is finalized, and db
 	// that of its connection.
 	stmt, db int
@@ -496,7 +523,11 @@ func (s *Stmt) Step() (bool, error) {
 	if s.halted {
 		return false, errorFromConn(s.db, codeMisuse)
 	}
-	switch rc := call(lib().step, s.stmt); rc {
+	budget := js.Null()
+	if b := s.conn.budget; b != nil {
+		budget = b.value
+	}
+	switch rc := call(lib().budgetStep, lib().step, s.stmt, budget); rc {
 	case codeRow:
 		s.row = true
 		return true, nil
@@ -504,6 +535,11 @@ func (s *Stmt) Step() (bool, error) {
 		s.halted = true
 		return false, nil
 	default:
+		if rc == codeTooBig|(0x534<<8) && !budget.IsNull() && budget.Get("refused").Bool() {
+			budget.Set("refused", false)
+			s.refused, s.halted = true, true
+			return false, ErrTempLimit
+		}
 		if p := ResultCode(rc).Primary(); p != codeBusy && p != codeLocked {
 			s.halted = true
 		}
@@ -632,7 +668,12 @@ func (s *Stmt) Reset() error {
 	}
 	s.row = false
 	s.halted = false
-	if rc := call(lib().reset, s.stmt); rc != codeOK {
+	rc := call(lib().reset, s.stmt)
+	if s.refused {
+		s.refused = false
+		return ErrTempLimit
+	}
+	if rc != codeOK {
 		return errorFromConn(s.db, rc)
 	}
 	return nil
@@ -649,6 +690,9 @@ func (s *Stmt) Finalize() error {
 	s.stmt = 0
 	s.row = false
 	s.halted = false
+	if s.refused {
+		return ErrTempLimit
+	}
 	if rc != codeOK {
 		return errorFromConn(s.db, rc)
 	}

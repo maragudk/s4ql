@@ -1,6 +1,6 @@
 package sqlite
 
-// This file exports the one Go function that the C code of sqlite.go calls. A file with //export
+// This file exports a Go function that the C code of sqlite.go calls. A file with //export
 // has its preamble copied into a second C file, so the preamble here must declare and not define,
 // and sqlite.go, whose preamble holds all of SQLite, has no //export.
 
@@ -18,6 +18,7 @@ import (
 // [Stmt.StepContext]: the context of the step, which is nil between steps, and the number of
 // instructions between two calls of the handler.
 type progress struct {
+	conn   *Conn
 	ctx    context.Context
 	handle cgo.Handle
 	period int

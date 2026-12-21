@@ -3,15 +3,22 @@
 // leaving creation, permissions, and unlink-on-open to the Unix VFS.
 
 #include <stdbool.h>
+#include "tempfile.h"
 
 typedef struct {
 	sqlite3_vfs base;
 	sqlite3_vfs *real;
 	char name[64];
 	char *prefix;
+	uintptr_t handle;
+	atomic_bool refused;
 } s4ql_temp_vfs;
 
-static int s4ql_temp_open(sqlite3_vfs *v, sqlite3_filename name, sqlite3_file *f, int flags, int *out) {
+static int s4ql_temp_refused(s4ql_temp_vfs *t) {
+	return t && atomic_exchange(&t->refused, false);
+}
+
+static int s4ql_temp_open_real(sqlite3_vfs *v, sqlite3_filename name, sqlite3_file *f, int flags, int *out) {
 	s4ql_temp_vfs *t = (s4ql_temp_vfs *)v;
 	sqlite3_vfs *real = t->real;
 	if (name) return real->xOpen(real, name, f, flags, out);
@@ -26,7 +33,7 @@ static int s4ql_temp_open(sqlite3_vfs *v, sqlite3_filename name, sqlite3_file *f
 	memset(path-4, 0, 4);
 	sqlite3_uint64 r[2];
 	sqlite3_randomness(sizeof(r), r);
-	sqlite3_snprintf(v->szOsFile-real->szOsFile-5, path, "%s%016llx%016llx", t->prefix, r[0], r[1]);
+	sqlite3_snprintf(v->mxPathname+1, path, "%s%016llx%016llx", t->prefix, r[0], r[1]);
 	path[strlen(path)+1] = 0;
 
 #if SQLITE_OS_WIN
@@ -50,8 +57,32 @@ static int s4ql_temp_open(sqlite3_vfs *v, sqlite3_filename name, sqlite3_file *f
 #endif
 }
 
+static int s4ql_temp_open(sqlite3_vfs *v, sqlite3_filename name, sqlite3_file *f, int flags, int *out) {
+	s4ql_temp_vfs *t = (s4ql_temp_vfs *)v;
+	uintptr_t budget = 0;
+	if (!name && t->handle && ((flags & SQLITE_OPEN_TRANSIENT_DB) ||
+			((flags & SQLITE_OPEN_TEMP_JOURNAL) && out))) {
+		budget = s4qlTempOpen(t->handle);
+	}
+	if (!budget) return s4ql_temp_open_real(v, name, f, flags, out);
+
+	s4ql_temp_file *file = (s4ql_temp_file *)f;
+	file->base.pMethods = NULL;
+	file->real = (sqlite3_file *)((char *)f + ROUND8(sizeof(*file)));
+	int rc = s4ql_temp_open_real(v, name, file->real, flags, out);
+	if (rc != SQLITE_OK) {
+		s4qlTempClose(budget, 0);
+		return rc;
+	}
+	file->size = 0;
+	file->budget = budget;
+	file->refused = &t->refused;
+	file->base.pMethods = &s4ql_file_methods;
+	return SQLITE_OK;
+}
+
 // Forward the other VFS methods with the original receiver, also when the
-// underlying VFS has state of its own. No file method needs a wrapper.
+// underlying VFS has state of its own.
 #define S4QL_BASE(v) (((s4ql_temp_vfs *)(v))->real)
 
 static int s4ql_temp_delete(sqlite3_vfs *v, const char *path, int syncDir) {
@@ -112,7 +143,7 @@ static int s4ql_open(const char *path, sqlite3 **db, int flags, const char *vfs,
 	t->base.mxPathname = real->mxPathname;
 	// Four leading zeros for SQLite's URI helpers, two trailing zeros,
 	// and padding for SQLite allocations of several consecutive files.
-	t->base.szOsFile = ROUND8(real->szOsFile + 4 + real->mxPathname + 2);
+	t->base.szOsFile = ROUND8(sizeof(s4ql_temp_file)) + ROUND8(real->szOsFile + 4 + real->mxPathname + 2);
 	t->base.xOpen = s4ql_temp_open;
 	if (real->xDelete) t->base.xDelete = s4ql_temp_delete;
 	t->base.xAccess = s4ql_temp_access;

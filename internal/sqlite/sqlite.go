@@ -19,8 +19,8 @@ package sqlite
 // SQLite's public functions and variables are made static, so they are local to this translation
 // unit and cannot clash with another copy of SQLite in the same binary. Because of this, all C calls
 // in this package must be in this file, and this file must not use //export, which would copy this
-// preamble into a second translation unit. The one Go function that C calls, s4qlInterrupted, is
-// exported in progress.go, whose preamble has declarations only.
+// preamble into a second translation unit. The Go callbacks are exported in progress.go and
+// tempbudget_native.go, whose preamble has declarations only.
 #define SQLITE_API static
 
 #include "options.h"
@@ -300,8 +300,9 @@ func errorFromCode(rc int) error {
 
 // Conn is a connection to a database.
 type Conn struct {
-	db   *C.sqlite3
-	temp *C.s4ql_temp_vfs
+	db     *C.sqlite3
+	temp   *C.s4ql_temp_vfs
+	budget *TempBudget
 	// progress is what the progress handler of a step that [Stmt.StepContext] runs reads, through
 	// its handle. Every statement of the connection shares it, which is one reason why a Conn and
 	// its statements are not safe for concurrent use.
@@ -363,7 +364,12 @@ func openDatabase(path, vfs string, flags int, temporary bool) (*Conn, error) {
 	}
 	p := &progress{period: progressPeriod}
 	p.handle = cgo.NewHandle(p)
-	return &Conn{db: db, temp: temp, progress: p}, nil
+	c := &Conn{db: db, temp: temp, progress: p}
+	if temp != nil {
+		temp.handle = C.uintptr_t(p.handle)
+		p.conn = c
+	}
+	return c, nil
 }
 
 // Filename of the main database as resolved by the VFS.
@@ -451,7 +457,7 @@ func (c *Conn) PrepareFirst(sql string) (*Stmt, int, error) {
 	if stmt == nil {
 		return nil, int(tail), nil
 	}
-	return &Stmt{stmt: stmt, progress: c.progress}, int(tail), nil
+	return &Stmt{stmt: stmt, progress: c.progress, temp: c.temp}, int(tail), nil
 }
 
 // DenyProcessPragmas on the connection from now on: the PRAGMAs soft_heap_limit, hard_heap_limit,
@@ -588,7 +594,9 @@ func (c *Conn) SetProgressPeriod(n int) {
 
 // Stmt is a prepared statement.
 type Stmt struct {
-	stmt *C.sqlite3_stmt
+	temp    *C.s4ql_temp_vfs
+	refused bool
+	stmt    *C.sqlite3_stmt
 	// row is true while the most recent step returned a row.
 	row bool
 	// progress is that of the connection of the statement.
@@ -764,6 +772,10 @@ func (s *Stmt) result(rc C.int) (bool, error) {
 	case C.SQLITE_DONE:
 		return false, nil
 	default:
+		if C.s4ql_temp_refused(s.temp) != 0 && rc == C.S4QL_TEMP_LIMIT {
+			s.refused = true
+			return false, ErrTempLimit
+		}
 		return false, s.error(rc)
 	}
 }
@@ -881,7 +893,12 @@ func (s *Stmt) Reset() error {
 		return errorFromConn(nil, C.SQLITE_MISUSE)
 	}
 	s.row = false
-	if rc := C.sqlite3_reset(s.stmt); rc != C.SQLITE_OK {
+	rc := C.sqlite3_reset(s.stmt)
+	if s.refused {
+		s.refused = false
+		return ErrTempLimit
+	}
+	if rc != C.SQLITE_OK {
 		return s.error(rc)
 	}
 	return nil
@@ -898,6 +915,9 @@ func (s *Stmt) Finalize() error {
 	rc := C.sqlite3_finalize(s.stmt)
 	s.stmt = nil
 	s.row = false
+	if s.refused {
+		return ErrTempLimit
+	}
 	if rc != C.SQLITE_OK {
 		return errorFromConn(db, rc)
 	}

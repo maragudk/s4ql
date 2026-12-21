@@ -65,6 +65,28 @@
     return out;
   };
 
+  // SQLite steps synchronously. A sleep may yield to another connection,
+  // so restore the outer budget even when a nested step has none.
+  let currentBudget = null;
+  globalThis.s4qlBudgetStep = (step, stmt, budget) => {
+    const outer = currentBudget;
+    currentBudget = budget;
+    try { return step(stmt); } finally { currentBudget = outer; }
+  };
+  const resizeBudget = (h, size) => {
+    const b = h.budget;
+    if (!b) return OK;
+    const delta = size - h.n.size;
+    if (delta > b.remaining) {
+      b.refused = true;
+      return 18 | (0x534 << 8); // S4QL_TEMP_LIMIT in tempfile.h
+    }
+    b.remaining -= delta;
+    b.files += delta;
+    b.peak = Math.max(b.peak, b.files);
+    return OK;
+  };
+
   // handles maps the pointer of an sqlite3_file to its handle, for every VFS of this kind.
   const handles = new Map();
   let io = null;
@@ -100,6 +122,7 @@
         const h = handle(pFile);
         if (!h) return OK;
         methods.xUnlock(pFile, NONE);
+        resizeBudget(h, 0);
         handles.delete(pFile);
         h.fault.open--;
         if (h.deleteOnClose && h.path !== null && files().nodes.get(h.path) === h.n) files().nodes.delete(h.path);
@@ -119,6 +142,8 @@
         const h = handle(pFile);
         const rc = h.check(OP.write); if (rc) return rc;
         if (h.readOnly) return IOERR_WRITE;
+        const refused = resizeBudget(h, Math.max(h.n.size, Number(offset) + n));
+        if (refused) return refused;
         const p = Number(pSrc);
         files().writeAt(h.n, wasm.heap8u().subarray(p, p + n), Number(offset));
         return OK;
@@ -127,6 +152,8 @@
         const h = handle(pFile);
         const rc = h.check(OP.truncate); if (rc) return rc;
         if (h.readOnly) return IOERR_TRUNCATE;
+        const refused = resizeBudget(h, Number(size));
+        if (refused) return refused;
         files().resize(h.n, Number(size));
         return OK;
       },
@@ -306,6 +333,9 @@
         }
         handles.set(pFile, {
           path: p, n, level: NONE, shm: false, fault, check: (op) => check(kind, op), readOnly,
+          // As in tempvfs.h, only the sorter asks for output flags
+          // when opening an anonymous TEMP_JOURNAL.
+          budget: !zName && (kind === 0x400 || (kind === 0x1000 && pOutFlags)) ? currentBudget : null,
           deleteOnClose: !!(flags & OPEN_DELETEONCLOSE),
         });
         fault.open++;

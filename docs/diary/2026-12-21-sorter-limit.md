@@ -62,3 +62,47 @@ The temporary database holding transaction keys has a longer lifetime than a sta
 ### Future work
 
 Decide whether to exempt the writer's transaction state from the statement limit or reserve enough space before modifying that state to guarantee rollback. The brief asks for a decision here.
+
+## Step 2. Bound disposable files
+
+**Author:** sorter-limit
+
+### Prompt Context
+
+**Verbatim prompt:** Lead here. Read the answer at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-sorter-limit/answer-1.md and carry on.
+
+**Interpretation:** Exempt the writer's temporary database and recovery journals. Keep disposable sorts and transient B-trees subject to the statement limit on all connections.
+
+**Inferred intent:** A refusal must preserve earlier statements even on the writer.
+
+### What I did
+
+Added the file wrapper in /internal/sqlite/tempfile.h and a budget shared by the Go binding and its files. The browser's VFS keeps a budget on each anonymous disposable file too.
+
+### Why
+
+The sorter and the TEMP rollback journal both use SQLITE_OPEN_TEMP_JOURNAL. In the pinned source only vdbeSorterOpenTempFile asks for output flags. Both paths from sqlite3JournalOpen pass a null pointer. OpenEphemeral uses TRANSIENT_DB with journaling omitted.
+
+### What worked
+
+The binding test passed at, above, and one byte below each measured peak. The same test rolls back changes to main and temp under a one-byte budget. `make check-browser` compiled the WebAssembly packages and tests.
+
+### What didn't work
+
+`go test -run '^TestTempBudget$' ./internal/sqlite` first gave `undefined: sqlite.NewTempBudget`. During editing, `gofmt` gave `internal/sqlite/sqlite.go:453:10: expected ';', found bool`. I moved the fields from the local statement declaration to the struct.
+
+### What I learned
+
+The sorter has a minimum run of 250 pages. Lowering cache_size alone cannot force a tiny sort to spill.
+
+### What was tricky
+
+A file keeps its budget while a query yields. The refusal has a private extended code and a connection marker. A genuine I/O failure still travels through SQLite.
+
+### What warrants review
+
+Recheck the output flags on a SQLite update. Check that the VFS releases its handle after a failed open and on close.
+
+### Future work
+
+Exercise the combined budget, the writer at every offset, and replay.
