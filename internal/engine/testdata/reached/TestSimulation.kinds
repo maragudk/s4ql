@@ -537,3 +537,9 @@
 15	groups: sort forward
 13	groups: sort inside a group
 8	groups: text keys differing only in case
+60	turns: lease taken from a live holder
+60	turns: commit following the other live instance
+40	turns: insert after the other instance recreated the table
+20	turns: read after the other instance created an index
+20	turns: read after the other instance dropped an index
+60	turns: spare refused a read

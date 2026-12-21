@@ -75,7 +75,9 @@ type workload struct {
 	crashes int
 	// closes of a random instance, each followed by opening it again on its cache.
 	closes int
-	// bugs planted in the engine or its read spool.
+	// turns gives one caller on each of two live engines alternating bursts.
+	turns bool
+	// bugs planted in the engine or its storage core.
 	bugs []string
 	// idlers is the number of callers of each instance that hold a write transaction open and idle
 	// across a cut-off of their instance from the store, for up to idle, and leave the last one open
@@ -108,6 +110,15 @@ var defaultWorkload = &workload{
 	faults:    simstore.AllFaults(),
 	crashes:   1,
 	closes:    1,
+}
+
+// turnsWorkload keeps both engines and their readers across handovers.
+// The only store faults are the partitions in [run.takeTurns].
+var turnsWorkload = &workload{
+	instances: 2,
+	turns:     true,
+	timeout:   10 * time.Second,
+	durations: []time.Duration{5 * time.Second, 8 * time.Second},
 }
 
 // idleWorkload is the default workload with an idler on each instance, whose write transactions sit
@@ -661,7 +672,11 @@ func (r *run) statement(ctx context.Context, n *node, c *engine.Conn, gen int, c
 		if rows != nil {
 			res = rows.Result()
 		}
-		if err == nil {
+		if err == nil && r.w.turns {
+			// Compare every row across handovers and leave the index in
+			// place for the next statement to drop.
+			got, err = readRows(rows, nil)
+		} else if err == nil {
 			// One query in four is not read to its end: its loop stops at the first row, it is closed
 			// unread, or its consumer panics. Its rows are then not compared. The others are read to
 			// their end, and the index that one reads by is dropped while its rows are open.
@@ -1559,6 +1574,17 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 	r.mu.Lock()
 	r.nodes = append(r.nodes, n)
 	r.mu.Unlock()
+	if r.w.turns {
+		// Give the first instance the lease before opening its peer.
+		if len(r.nodes) == 1 {
+			n.do(ctx, "initial", func(ctx context.Context) {
+				if !r.waitServing(ctx, n) {
+					r.violate(ctx, "%v did not take the initial lease", name)
+				}
+			})
+		}
+		return n, nil
+	}
 	var tasks []host.Task
 	n.callers.Store(int64(r.w.callers))
 	for i := range r.w.callers {
@@ -1856,6 +1882,100 @@ func integrityCheck(path string) (faults []string, err error) {
 	}
 }
 
+// takeTurns keeps a connection on each engine. Only the current holder
+// loses access to the store. Its peer must watch the unchanged manifest,
+// take the lease, and catch up before Wait returns. No caller reopens a DB.
+func (r *run) takeTurns(ctx context.Context) {
+	rnd := hostRand{r.world}
+	clients := []*client{r.nodes[0].newClient(), r.nodes[1].newClient()}
+	var reconnect time.Duration
+	turns := 10 + rnd.IntN(4)
+	for i := range turns {
+		n := r.nodes[i%2]
+		served := false
+		n.do(ctx, "turn", func(ctx context.Context) {
+			wait, cancel := n.inst.WithTimeout(ctx, 2*time.Minute)
+			defer cancel()
+			if err := n.d.Wait(wait); err != nil {
+				r.violate(ctx, "%v did not take the lease on turn %v: %v", n.name, i, err)
+				return
+			}
+			if i > 0 {
+				r.event("turns: lease taken from a live holder")
+			}
+			c := clients[i%2].conn(ctx, r, n.e)
+			call := func(q stmttest.Call) *attempt {
+				sctx, cancel := n.inst.WithTimeout(ctx, r.w.timeout)
+				defer cancel()
+				return r.statement(sctx, n, c, n.gen, q, nil)
+			}
+			exec := func(src string) {
+				call(stmttest.Call{Src: src, Supported: true})
+			}
+			create := func() {
+				// Each incarnation has a different default, even if a draw repeats.
+				exec(fmt.Sprintf("create table relay (k int primary key, v int default (%d + %d), c%d text) strict, without rowid", i*100, rnd.IntN(100), i))
+			}
+			if i == 0 {
+				create()
+			} else {
+				// This read precedes any local write that could refresh the
+				// remembered position. With the index it must use the new path.
+				a := call(stmttest.Call{Src: "select * from relay where v >= 0", Query: true, Supported: true})
+				if a.state != succeeded {
+					r.violate(ctx, "%v failed to read after takeover: %v (%v): %v", n.name, a.state, a.reason, n.d.Err())
+					return
+				}
+			}
+			insert := func(k int) {
+				call(stmttest.Call{Src: "insert into relay (k) values (?)", Args: []any{int64(k)}, Supported: true})
+			}
+			insert(i)
+			for range 1 + rnd.IntN(3) {
+				call(r.q.Next())
+			}
+			// Leave a schema change for the other engine. In particular,
+			// insert on both sides of each change of default.
+			switch i % 3 {
+			case 0:
+				exec("create index relay_v on relay (v)")
+			case 1:
+				exec("drop index relay_v")
+			case 2:
+				exec("drop table relay")
+				create()
+				insert(-i)
+			}
+			served = true
+		})
+		if !served {
+			return
+		}
+		if i > 0 {
+			spare := r.nodes[1-i%2]
+			spare.do(ctx, "spare", func(ctx context.Context) {
+				sctx, cancel := spare.inst.WithTimeout(ctx, r.w.timeout)
+				defer cancel()
+				a := r.statement(sctx, spare, clients[1-i%2].c, spare.gen, stmttest.Call{Src: "select * from relay", Query: true, Supported: true}, nil)
+				if a.reason != "no lease" {
+					r.violate(ctx, "%v spare read after another instance committed: %v (%v)", spare.name, a.state, a.reason)
+					return
+				}
+				r.event("turns: spare refused a read")
+			})
+		}
+		if i+1 < turns {
+			// Let the previous partition heal before starting another.
+			if left := reconnect - r.world.Monotonic(); left > 0 {
+				_ = r.world.Sleep(ctx, left)
+			}
+			cut := time.Duration(45+rnd.IntN(16))*time.Second
+			n.client.CutOff(ctx, cut)
+			reconnect = r.world.Monotonic() + cut
+		}
+	}
+}
+
 // do the workload, and check what happened: see [run.verify].
 func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir string, t testing.TB) *run {
 	r := &run{t: t, w: w, world: world, seed: seed, dir: dir, attempts: map[uint64]*attempt{}, events: map[string]int{}, endedForLease: map[string][]uint64{}, ways: map[string]string{}, engines: map[string]*engine.Engine{},
@@ -1865,6 +1985,9 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 		name := string(rune('a' + i))
 		_, nodeTasks := r.start(ctx, name, filepath.Join(dir, name+".db"))
 		tasks = append(tasks, nodeTasks...)
+	}
+	if w.turns && len(r.nodes) == 2 {
+		r.takeTurns(ctx)
 	}
 	if w.crashes > 0 && !asanEnabled {
 		tasks = append(tasks, world.Go(ctx, "crasher", func(ctx context.Context) {
@@ -3954,6 +4077,9 @@ func tallyOf(s simulation) map[string]int {
 	}
 	log := readLog(r.store)
 	counts["commits"] = len(log)
+	if r.w.turns {
+		r.countTurns(log, counts)
+	}
 	counts["rows of several columns"] = r.wide
 	counts["NULL values in the log"] = r.nulls
 	counts["values of a default in the log"] = r.defaults
@@ -3972,6 +4098,61 @@ func tallyOf(s simulation) map[string]int {
 		counts[what] += n
 	}
 	return counts
+}
+
+// countTurns measures actual changes of writer in the log. The calls
+// are serial and each has its own transaction. Match a schema change to
+// the peer's next use of relay, ignoring refusals on the spare.
+func (r *run) countTurns(log []logCommit, counts map[string]int) {
+	last := ""
+	for _, c := range log {
+		a, _ := r.noteOf(c.notes[0])
+		if last != "" && last != a.node {
+			counts["turns: commit following the other live instance"]++
+		}
+		last = a.node
+	}
+	var created, indexed, dropped string
+	used := map[string]bool{}
+	for _, a := range r.order {
+		if a.state != succeeded || a.nothing {
+			continue
+		}
+		switch s := stmtOf(a.src).(type) {
+		case *stmt.CreateTable:
+			if s.Table.Fold() == "relay" {
+				created = a.node
+			}
+		case *stmt.Insert:
+			if s.Table.Fold() == "relay" {
+				if created != "" && created != a.node && used[a.node] {
+					counts["turns: insert after the other instance recreated the table"]++
+					created = ""
+				}
+				used[a.node] = true
+			}
+		case *stmt.CreateIndex:
+			if s.Index.Fold() == "relay_v" {
+				indexed, dropped = a.node, ""
+			}
+		case *stmt.DropIndex:
+			if s.Index.Fold() == "relay_v" {
+				dropped, indexed = a.node, ""
+			}
+		case *stmt.Select:
+			if s.Table.Fold() != "relay" || a.partial {
+				continue
+			}
+			if indexed != "" && indexed != a.node && a.access == "index" {
+				counts["turns: read after the other instance created an index"]++
+				indexed = ""
+			}
+			if dropped != "" && dropped != a.node && a.access != "index" {
+				counts["turns: read after the other instance dropped an index"]++
+				dropped = ""
+			}
+		}
+	}
 }
 
 // severalKinds of the texts of several statements of the run r, whose log is log, for [tallyOf]: the
@@ -4124,10 +4305,10 @@ var simEnvironments = []simEnvironment{
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
 		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}}, 0.06},
+	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}}, 0.25},
 }
 
-// TestSimulation runs each environment of [simEnvironments], the default, the idle, and the hammer
-// workload, on seeds of the profiles of its cells, and the first seed of each cell twice, whose
+// TestSimulation runs each environment of [simEnvironments], on seeds of the profiles of its cells, and the first seed of each cell twice, whose
 // traces must be the same. What must be reached is in testdata/reached/TestSimulation.tsv, as
 // [stmttest.Reached] says: by the seeds of each cell, and by those of each environment together,
 // every kind of outcome, of fault of the store, and of event of
@@ -4252,7 +4433,7 @@ func TestSimulation(t *testing.T) {
 // The flags of the test binary that replay one seed of [TestSimulation]: see [replaySeed].
 var (
 	replay         = flag.String("replay", "", "replay this one seed in TestSimulation, and nothing else, and log its trace")
-	replayWorkload = flag.String("workload", "default", "workload of the replay: default, hammer, or idle")
+	replayWorkload = flag.String("workload", "default", "workload of the replay: default, hammer, idle, or turns")
 	replayBug      = flag.String("bug", "", "planted bug of the replay")
 )
 
@@ -4270,6 +4451,8 @@ func replaySeed(t *testing.T) {
 		w = *hammerWorkload
 	case "idle":
 		w = idleWorkload
+	case "turns":
+		w = *turnsWorkload
 	default:
 		t.Fatalf("no workload is named %v", *replayWorkload)
 	}
