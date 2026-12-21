@@ -537,3 +537,27 @@
 15	groups: sort forward
 13	groups: sort inside a group
 8	groups: text keys differing only in case
+# Turns uses a third of the 20-seed sample. Some open writes now commit
+# after renewal or race takeover. These calls also change the draws of DDL.
+69	turns: lease taken from a live holder
+69	turns: commit following the other live instance
+23	turns: insert after the other instance recreated the table
+12	turns: read after the other instance created an index
+8	turns: read after the other instance dropped an index
+7	turns: read after the other instance removed the table
+84	turns: spare refused a read
+52	turns: spare refused a read after healing
+44	turns: spare refused a write
+9	turns: open write lost across takeover
+22	turns: store fault fetching a commit during catch-up
+27	turns: old holder renewed after a short cut
+9	turns: takeover after a cut near expiry
+4	turns: partition healed during catch-up
+3	turns: commit swap refused after takeover
+22	turns: incoming holder refused a read and a write during catch-up
+8	turns: open write committed after renewal
+19	turns: read and write after renewal
+29	turns: spare refused a read: lease_expired_monotonic
+55	turns: spare refused a read: not_holder
+16	turns: spare refused a write: lease_expired_monotonic
+27	turns: spare refused a write: not_holder

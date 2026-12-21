@@ -4918,6 +4918,212 @@ hammer/aggregates	799	266	upserts with DO NOTHING that succeeded and changed a r
 hammer/aggregates	524	174	upserts with DO NOTHING that succeeded and changed no row
 hammer/aggregates	680	226	upserts with SQLite's error
 hammer/aggregates	222	74	writes with arithmetic in the log
+turns	880	293	NULL values in the log
+turns	317	105	SQLite's error
+turns	1322	440	commits
+turns	561	187	commits of an insert that computed a default expression
+turns	153	51	commits with a parameter
+turns	1441	480	committed writes
+turns	11	3	create index: 1/1: index … already exists
+turns	14	4	create index: 1/1: there is already a table named …
+turns	83	27	create index: ok
+turns	143	47	create tables with a default expression in the log
+turns	162	54	create tables with a default in the log
+turns	7	2	deletes with arithmetic that succeeded of their own
+turns	16	5	drop index: 1/1: no such index: …
+turns	36	12	drop index: ok
+turns	9	3	evaluation errors that SQLite's result of their operator justifies
+turns	550	183	failed: no lease
+turns	29	9	inserts that compute a default judged by the rules
+turns	5	1	inserts with an evaluation error of a default: s4ql: division by zero
+turns	16	5	inserts with an evaluation error of a default: s4ql: integer overflow
+turns	20	=	integrity checks after the replay
+turns	40	=	integrity checks at the end
+turns	205	68	refused for the type
+turns	11	3	replays of a log with an index
+turns	967	322	rows of several columns
+turns	167	55	selects read by an index
+turns	26	8	selects with WHERE in a transaction compared with SQLite
+turns	8	2	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
+turns	7	2	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
+turns	26	8	selects with WHERE in a transaction that give rows, compared with SQLite
+turns	836	278	selects with WHERE of their own compared with SQLite
+turns	195	65	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
+turns	221	73	selects with WHERE of their own compared with SQLite, on an engine that reads every row
+turns	164	54	selects with WHERE of their own compared with SQLite, read by an index
+turns	732	244	selects with WHERE of their own that give rows, compared with SQLite
+turns	29	9	selects with arithmetic that succeeded of their own
+turns	317	105	skipped
+turns	115	38	statements in a transaction
+turns	12	4	statements of the select list judged by the rules, listed: a select without FROM
+turns	688	229	statements on an engine that forces an index path
+turns	80	26	statements read by the index that their engine forces
+turns	175	58	statements with RETURNING
+turns	66	22	statements with RETURNING of their own that gave rows
+turns	66	22	statements with RETURNING of their own whose rows are compared with the log
+turns	31	10	statements with RETURNING with SQLite's error
+turns	244	81	statements with arithmetic
+turns	71	23	statements with arithmetic refused by the rules of its types
+turns	71	23	statements with arithmetic refused for its types of their own
+turns	12	4	statements with arithmetic with SQLite's error
+turns	25	8	statements with randomblob in SET refused for the type
+turns	20	6	statements with randomblob in SET that found no row
+turns	18	6	statements with randomblob in SET that found rows
+turns	46	15	statements with randomblob in WHERE refused for the type
+turns	7	2	statements with randomblob in WHERE that failed: s4ql: length of randomblob that is NULL or below 1
+turns	34	11	statements with randomblob in WHERE that found no row
+turns	10	3	statements with randomblob in WHERE that found rows
+turns	2445	815	succeeded
+turns	26	8	transactions committed
+turns	36	12	transactions not committed
+turns	208	69	turns: commit following the other live instance
+turns	9	3	turns: commit swap refused after takeover
+turns	68	22	turns: incoming holder refused a read and a write during catch-up
+turns	69	23	turns: insert after the other instance recreated the table
+turns	208	69	turns: lease taken from a live holder
+turns	83	27	turns: old holder renewed after a short cut
+turns	26	8	turns: open write committed after renewal
+turns	27	9	turns: open write lost across takeover
+turns	12	4	turns: partition healed during catch-up
+turns	38	12	turns: read after the other instance created an index
+turns	24	8	turns: read after the other instance dropped an index
+turns	22	7	turns: read after the other instance removed the table
+turns	57	19	turns: read and write after renewal
+turns	254	84	turns: spare refused a read
+turns	157	52	turns: spare refused a read after healing
+turns	88	29	turns: spare refused a read: lease_expired_monotonic
+turns	166	55	turns: spare refused a read: not_holder
+turns	133	44	turns: spare refused a write
+turns	50	16	turns: spare refused a write: lease_expired_monotonic
+turns	83	27	turns: spare refused a write: not_holder
+turns	68	22	turns: store fault fetching a commit during catch-up
+turns	28	9	turns: takeover after a cut near expiry
+turns	621	207	updates and deletes
+turns	174	58	updates and deletes of their own whose count of changes is compared with SQLite
+turns	107	35	updates and deletes that change no row, compared with SQLite
+turns	174	58	updates and deletes that succeeded and changed rows
+turns	33	11	updates and deletes with SQLite's error
+turns	7	2	updates read by an index
+turns	85	28	updates with arithmetic that changed rows of their own
+turns	116	38	updates with arithmetic that succeeded of their own
+turns	112	37	upserts
+turns	26	8	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
+turns	4	1	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
+turns	44	14	upserts of their own in the log, checked by the rules
+turns	44	14	upserts of their own whose count of changes is compared with SQLite
+turns	29	9	upserts refused by s4ql's rules
+turns	12	4	upserts that change no row, compared with SQLite
+turns	10	3	upserts with DO NOTHING that succeeded and changed a row
+turns	6	2	upserts with DO NOTHING that succeeded and changed no row
+turns	34	11	upserts with DO UPDATE that succeeded and changed a row
+turns	6	2	upserts with DO UPDATE that succeeded and changed no row
+turns	17	5	upserts with SQLite's error
+turns	10	3	upserts with an evaluation error
+turns	90	30	values of a default in the log
+turns	86	28	writes with arithmetic in the log
+turns/computed	880	293	NULL values in the log
+turns/computed	317	105	SQLite's error
+turns/computed	1322	440	commits
+turns/computed	561	187	commits of an insert that computed a default expression
+turns/computed	153	51	commits with a parameter
+turns/computed	1441	480	committed writes
+turns/computed	11	3	create index: 1/1: index … already exists
+turns/computed	14	4	create index: 1/1: there is already a table named …
+turns/computed	83	27	create index: ok
+turns/computed	143	47	create tables with a default expression in the log
+turns/computed	162	54	create tables with a default in the log
+turns/computed	7	2	deletes with arithmetic that succeeded of their own
+turns/computed	16	5	drop index: 1/1: no such index: …
+turns/computed	36	12	drop index: ok
+turns/computed	9	3	evaluation errors that SQLite's result of their operator justifies
+turns/computed	550	183	failed: no lease
+turns/computed	29	9	inserts that compute a default judged by the rules
+turns/computed	5	1	inserts with an evaluation error of a default: s4ql: division by zero
+turns/computed	16	5	inserts with an evaluation error of a default: s4ql: integer overflow
+turns/computed	20	=	integrity checks after the replay
+turns/computed	40	=	integrity checks at the end
+turns/computed	205	68	refused for the type
+turns/computed	11	3	replays of a log with an index
+turns/computed	967	322	rows of several columns
+turns/computed	167	55	selects read by an index
+turns/computed	26	8	selects with WHERE in a transaction compared with SQLite
+turns/computed	8	2	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
+turns/computed	7	2	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
+turns/computed	26	8	selects with WHERE in a transaction that give rows, compared with SQLite
+turns/computed	836	278	selects with WHERE of their own compared with SQLite
+turns/computed	195	65	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
+turns/computed	221	73	selects with WHERE of their own compared with SQLite, on an engine that reads every row
+turns/computed	164	54	selects with WHERE of their own compared with SQLite, read by an index
+turns/computed	732	244	selects with WHERE of their own that give rows, compared with SQLite
+turns/computed	29	9	selects with arithmetic that succeeded of their own
+turns/computed	317	105	skipped
+turns/computed	115	38	statements in a transaction
+turns/computed	12	4	statements of the select list judged by the rules, listed: a select without FROM
+turns/computed	688	229	statements on an engine that forces an index path
+turns/computed	80	26	statements read by the index that their engine forces
+turns/computed	175	58	statements with RETURNING
+turns/computed	66	22	statements with RETURNING of their own that gave rows
+turns/computed	66	22	statements with RETURNING of their own whose rows are compared with the log
+turns/computed	31	10	statements with RETURNING with SQLite's error
+turns/computed	244	81	statements with arithmetic
+turns/computed	71	23	statements with arithmetic refused by the rules of its types
+turns/computed	71	23	statements with arithmetic refused for its types of their own
+turns/computed	12	4	statements with arithmetic with SQLite's error
+turns/computed	25	8	statements with randomblob in SET refused for the type
+turns/computed	20	6	statements with randomblob in SET that found no row
+turns/computed	18	6	statements with randomblob in SET that found rows
+turns/computed	46	15	statements with randomblob in WHERE refused for the type
+turns/computed	7	2	statements with randomblob in WHERE that failed: s4ql: length of randomblob that is NULL or below 1
+turns/computed	34	11	statements with randomblob in WHERE that found no row
+turns/computed	10	3	statements with randomblob in WHERE that found rows
+turns/computed	2445	815	succeeded
+turns/computed	26	8	transactions committed
+turns/computed	36	12	transactions not committed
+turns/computed	208	69	turns: commit following the other live instance
+turns/computed	9	3	turns: commit swap refused after takeover
+turns/computed	68	22	turns: incoming holder refused a read and a write during catch-up
+turns/computed	69	23	turns: insert after the other instance recreated the table
+turns/computed	208	69	turns: lease taken from a live holder
+turns/computed	83	27	turns: old holder renewed after a short cut
+turns/computed	26	8	turns: open write committed after renewal
+turns/computed	27	9	turns: open write lost across takeover
+turns/computed	12	4	turns: partition healed during catch-up
+turns/computed	38	12	turns: read after the other instance created an index
+turns/computed	24	8	turns: read after the other instance dropped an index
+turns/computed	22	7	turns: read after the other instance removed the table
+turns/computed	57	19	turns: read and write after renewal
+turns/computed	254	84	turns: spare refused a read
+turns/computed	157	52	turns: spare refused a read after healing
+turns/computed	88	29	turns: spare refused a read: lease_expired_monotonic
+turns/computed	166	55	turns: spare refused a read: not_holder
+turns/computed	133	44	turns: spare refused a write
+turns/computed	50	16	turns: spare refused a write: lease_expired_monotonic
+turns/computed	83	27	turns: spare refused a write: not_holder
+turns/computed	68	22	turns: store fault fetching a commit during catch-up
+turns/computed	28	9	turns: takeover after a cut near expiry
+turns/computed	621	207	updates and deletes
+turns/computed	174	58	updates and deletes of their own whose count of changes is compared with SQLite
+turns/computed	107	35	updates and deletes that change no row, compared with SQLite
+turns/computed	174	58	updates and deletes that succeeded and changed rows
+turns/computed	33	11	updates and deletes with SQLite's error
+turns/computed	7	2	updates read by an index
+turns/computed	85	28	updates with arithmetic that changed rows of their own
+turns/computed	116	38	updates with arithmetic that succeeded of their own
+turns/computed	112	37	upserts
+turns/computed	26	8	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
+turns/computed	4	1	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
+turns/computed	44	14	upserts of their own in the log, checked by the rules
+turns/computed	44	14	upserts of their own whose count of changes is compared with SQLite
+turns/computed	29	9	upserts refused by s4ql's rules
+turns/computed	12	4	upserts that change no row, compared with SQLite
+turns/computed	10	3	upserts with DO NOTHING that succeeded and changed a row
+turns/computed	6	2	upserts with DO NOTHING that succeeded and changed no row
+turns/computed	34	11	upserts with DO UPDATE that succeeded and changed a row
+turns/computed	6	2	upserts with DO UPDATE that succeeded and changed no row
+turns/computed	17	5	upserts with SQLite's error
+turns/computed	10	3	upserts with an evaluation error
+turns/computed	90	30	values of a default in the log
+turns/computed	86	28	writes with arithmetic in the log
 all/aggregates	18	6	groups: HAVING NOT IN
 all/aggregates	179	59	groups: HAVING keeps all
 all/aggregates	68	22	groups: HAVING keeps none

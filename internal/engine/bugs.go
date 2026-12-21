@@ -278,6 +278,11 @@ type bugs struct {
 	// row of the key, so that an error of a default, and NOT NULL, which come first, are never given
 	// there.
 	uniqueFirst bool
+	// defaultKept remembers a default expression until a local CREATE or DROP.
+	defaultKept bool
+	// tableKept, accessKept, indexesKept, and columnsKept invalidate the schema only
+	// on local DDL. Each holds one part of it across transactions.
+	tableKept, accessKept, indexesKept, columnsKept bool
 	// defaultErrorNull makes the evaluation error of a default, such as a division by zero or an
 	// overflow, give NULL, as SQLite gives it for a division by zero, in place of the error. A text or
 	// a blob longer than the length limit still fails.
@@ -526,6 +531,12 @@ func (c *Conn) undo(ctx context.Context) {
 		_ = c.Begin(ctx)
 	}
 }
+
+// Different parts of the schema occupy separate keys in [Engine.kept].
+type keptTable string
+type keptAccess string
+type keptIndexes string
+type keptColumns string
 
 // reader of a query on r: r, or with the planted bug openBound r as [openBounds] reads it.
 func (b bugs) reader(r reader) reader {

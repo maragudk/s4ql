@@ -193,3 +193,21 @@ func TestReached_Least(t *testing.T) {
 		is.Equal(t, counts, string(written))
 	})
 }
+
+func TestReached_LeastFor(t *testing.T) {
+	dir := t.TempDir()
+	r := stmttest.Reached{Kinds: filepath.Join(dir, "kinds"), Counts: filepath.Join(dir, "counts"), Totaled: func(run string) bool { return !strings.Contains(run, "/") }}
+	is.NotError(t, os.WriteFile(r.Kinds, []byte("4\ta: read\n1\tb: write\n8\tshared\n"), 0o644))
+	is.NotError(t, os.WriteFile(r.Counts, []byte("a\t9\t3\ta: read\na/cell\t9\t3\tshared\nb\t3\t1\tb: write\n"), 0o644))
+	failures, err := r.LeastFor("a", map[string]map[string]int{"a": {"a: read": 3}, "a/cell": {"shared": 2, "a: read": 3}})
+	is.NotError(t, err)
+	is.Equal(t, 2, len(failures), strings.Join(failures, "\n"))
+	is.True(t, strings.Contains(failures[0], `a/cell reaches "shared" 2 times`))
+	is.True(t, strings.Contains(failures[1], `the runs reach "a: read" 3 times in all`))
+	failures, err = r.LeastFor("a", map[string]map[string]int{
+		"a": {"a: read": 1}, "a/z": {"a: read": 2}, "a/cell": {"shared": 3, "a: read": 3},
+	})
+	is.NotError(t, err)
+	is.Equal(t, 2, len(failures))
+	is.True(t, strings.Contains(failures[1], "the runs reach it a 1, a/cell 3, a/z 2 times"), failures[1])
+}

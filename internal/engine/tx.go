@@ -452,6 +452,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 		}
 	}()
 	planted := bugs{skipUnique: c.e.bugs.skipUnique, convertReal: c.e.bugs.convertReal, changeNothing: c.e.bugs.changeNothing, keepOldKey: c.e.bugs.keepOldKey}
+	planted.defaultKept = c.e.bugs.defaultKept
 	planted.replaceExisting = c.e.bugs.replaceExisting
 	planted.nullDefault = c.e.bugs.nullDefault
 	planted.oldValues, planted.deleteNone, planted.starKeyFirst = c.e.bugs.oldValues, c.e.bugs.deleteNone, c.e.bugs.starKeyFirst

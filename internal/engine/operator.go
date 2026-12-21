@@ -1086,6 +1086,8 @@ type insert struct {
 	// uniqueFirst, defaultErrorNull, and operandsReversed are the planted bugs of their names: see
 	// [bugs].
 	uniqueFirst, defaultErrorNull, operandsReversed bool
+	// keepDefaults is the engine of the planted bug defaultKept.
+	keepDefaults *Engine
 }
 
 // check each row as SQLite's constraint checks do: first the NOT NULL of each column, in the order
@@ -2793,6 +2795,13 @@ func (b build) reach(ctx context.Context, s *scan, conditions []condition) error
 // [forcedAccess] gives it. It reads the indexes of the table only if the access depends on them, so
 // a statement that the rules give no row, or the row of a primary key, reads none.
 func (b build) access(ctx context.Context, t *s4qlpb.CreateTable, conditions []condition) (access, error) {
+	if b.how.bugs.accessKept {
+		if _, writing := b.r.(writer); !writing {
+			// The planted bug chooses a read path by the old primary key.
+			kept, _ := b.how.e.kept.LoadOrStore(keptAccess(t.GetTable()), t)
+			t = kept.(*s4qlpb.CreateTable)
+		}
+	}
 	p, o := b.how.path, b.order
 	// rules is what the rules choose for: the statement without its ORDER BY, for a path that sorts.
 	rules := o
@@ -2813,6 +2822,13 @@ func (b build) access(ctx context.Context, t *s4qlpb.CreateTable, conditions []c
 	indexes, err := b.r.indexes(ctx, t.GetTable())
 	if err != nil {
 		return access{}, err
+	}
+	if b.how.bugs.indexesKept {
+		if _, writing := b.r.(writer); !writing {
+			// The planted bug chooses a read path from the first index list.
+			kept, _ := b.how.e.kept.LoadOrStore(keptIndexes(t.GetTable()), indexes)
+			indexes = kept.([]*s4qlpb.CreateIndex)
+		}
 	}
 	if b.how.bugs.lastIndexWins {
 		// The planted bug lastIndexWins.
@@ -2997,6 +3013,9 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			}
 			ct.Columns = append(ct.Columns, column.Build())
 		}
+		if b.defaultKept {
+			how.e.kept.Delete(defaultTable(p.Table.Fold()))
+		}
 		create := createTable{w: w, ct: ct.Build()}
 		if replace {
 			return &replaceTable{drop: dropTable{w: w, name: existing.GetTable()}, create: create}, nil
@@ -3014,6 +3033,9 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		case t == nil:
 			return nil, noSuchTable(p.Table.Value)
 		}
+		if b.defaultKept {
+			how.e.kept.Delete(defaultTable(p.Table.Fold()))
+		}
 		return &dropTable{w: w, name: t.GetTable()}, nil
 	case *Insert:
 		t, err := w.table(ctx, p.Table.Value)
@@ -3022,6 +3044,11 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		}
 		if t == nil {
 			return nil, noSuchTable(p.Table.Value)
+		}
+		if how.bugs.tableKept {
+			// The planted bug binds inserts against the first definition.
+			kept, _ := how.e.kept.LoadOrStore(keptTable(p.Table.Fold()), t)
+			t = kept.(*s4qlpb.CreateTable)
 		}
 		var positions []int
 		if p.Columns != nil {
@@ -3135,6 +3162,9 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		}
 		i := insert{w: w, table: t, key: key, src: src, exprs: exprs, defaults: defaults, limit: limit, env: env, ret: ret, skipUnique: b.skipUnique, convertReal: b.convertReal,
 			uniqueFirst: b.uniqueFirst && p.Conflict == nil, defaultErrorNull: b.defaultErrorNull, operandsReversed: b.operandsReversed}
+		if b.defaultKept {
+			i.keepDefaults = how.e
+		}
 		if p.Conflict == nil {
 			return &i, nil
 		}

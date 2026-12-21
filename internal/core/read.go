@@ -139,7 +139,7 @@ func (rd *Reader) Read(ctx context.Context) (_ *ReadTx, err error) {
 	d.host.Yield(ctx, "core: a read before it starts")
 	r := &ReadTx{d: d, rd: rd, c: c}
 	d.mu.Lock()
-	err = d.servingLocked()
+	err = d.readServingLocked()
 	switch {
 	case err != nil:
 	case rd.tx != nil:
@@ -184,7 +184,7 @@ func (rd *Reader) Read(ctx context.Context) (_ *ReadTx, err error) {
 		}
 		d.host.Yield(ctx, "core: a read before the check of the lease")
 		d.mu.Lock()
-		err = d.servingLocked()
+		err = d.readServingLocked()
 		now := d.cache
 		d.mu.Unlock()
 		if err != nil {
@@ -214,6 +214,15 @@ func (rd *Reader) Read(ctx context.Context) (_ *ReadTx, err error) {
 		}
 		before = now
 	}
+}
+
+// readServingLocked checks the lease at both ends of fixing a snapshot.
+func (d *DB) readServingLocked() error {
+	if d.bugs.leaseKept && d.holder && d.serving && !d.unresolved && d.stopped == nil {
+		// The planted bug trusts the holder flag until a lost renewal.
+		return nil
+	}
+	return d.servingLocked()
 }
 
 // holds reports whether the file of the write connection can be at the position while p is what
@@ -264,6 +273,10 @@ func (d *DB) moved(at format.Name) {
 func (d *DB) caughtUp(at format.Name) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.bugs.positionKept && d.cache.moves != 0 {
+		// The planted bug keeps the position from the previous lease.
+		return
+	}
 	moves := d.cache.moves + 1
 	if at != d.cache.at {
 		moves += 2
