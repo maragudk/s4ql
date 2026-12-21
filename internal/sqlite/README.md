@@ -55,6 +55,16 @@ The API fits the engine, not `database/sql`, and stays small. It can change shap
 - `fixedrandom/` is a package for tests that gives the same bytes in Go: `Fill` gives the bytes of a blob of a length. With it on s4ql's side and `AddTestRandomblob` on SQLite's, both give the same blob for every call of `randomblob`. A rule of `depguard` in `.golangci.yml` lets only test files import it.
 - `crosscheck/` is a separate Go module with the tests against `github.com/mattn/go-sqlite3`, and in `crosscheck/drivercheck` the differential test of the `database/sql` driver against it. `crosscheck/mattnrandom` gives mattn's copy of SQLite the `randomblob` of `fixedrandom.h`, through an automatic extension (`sqlite3_auto_extension`), since mattn's connect hook gives no handle of its connection.
 
+## Temporary files of a statement
+
+`Conn.SetTempBudget` sets the budget for files the connection opens from then on. A nil budget leaves them unlimited. Each file keeps its original budget until close, even when a scan yields to another statement on the connection. In the cgo build, a mutex in `tempbudget_native.go` protects the count shared by connections and sorter threads. The [core](../core/README.md#temporary-space-per-statement) reserves logical read spool bytes against the same budget.
+
+The VFS counts only files SQLite can discard on a statement error. Transient tables and indexes use `SQLITE_OPEN_TRANSIENT_DB`. Sorter files and the TEMP database's rollback journal both use `SQLITE_OPEN_TEMP_JOURNAL`. Of the callers that open these files in the pinned SQLite, only `vdbeSorterOpenTempFile` asks `xOpen` for output flags. Both `sqlite3JournalOpen` and `memjrnlCreateFile` pass a null pointer. The TEMP database, its rollback journal, and the savepoint subjournal stay outside the limit so SQLite can [roll back a statement](../../docs/diary/2026-12-21-sorter-limit.md#step-1-check-what-happens-when-the-writer-reaches-the-limit).
+
+`tempfile.h` reserves only the growth before a write or truncate. Shrinking or closing a file releases bytes. `TempBudget.Peak` records the most bytes the files held at once. The browser VFS in `browser/vfs.js` applies the same checks to anonymous files in memory. It installs the budget around each SQLite step and restores the previous one when the step returns.
+
+The binding returns `ErrTempLimit` only when the VFS marks a refusal and SQLite returns the private extended code `S4QL_TEMP_LIMIT`. The code extends `SQLITE_TOOBIG` because `SQLITE_FULL` and `SQLITE_IOERR` can roll back the whole transaction. A real disk failure still reaches the core as a local I/O error.
+
 ## Symbols
 
 `sqlite.go` includes the amalgamation into its cgo preamble with `SQLITE_API` defined as `static`, so all of SQLite's symbols are local to that translation unit. Another copy of SQLite, such as mattn's, can therefore be linked into the same test binary. Without the `static`, the link fails with 271 duplicate symbols.
@@ -64,7 +74,7 @@ The API fits the engine, not `database/sql`, and stays small. It can change shap
 Two rules follow:
 
 - Every call of a function of SQLite by its symbol must stay in the translation unit of `sqlite.go`, which includes `tempvfs.h`. Other C code calls SQLite only through the function pointers that SQLite hands out, as `faultvfs/` does.
-- `sqlite.go` must not use `//export`, which would copy the preamble into a second translation unit. The progress handler of `StepContext` calls the one exported Go function, which is in `progress.go`, whose preamble only declares.
+- `sqlite.go` must not use `//export`, which would copy the preamble into a second translation unit. The progress handler and the temporary file wrapper call Go functions exported from `progress.go` and `tempbudget_native.go`. Both preambles contain only declarations.
 
 ## Tests
 
@@ -102,7 +112,8 @@ Run these steps from the repository root:
 
 1. Run `make sqlite-update VERSION=x.y.z`. It reads the URL and the SHA3-256 from the PRODUCT lines on https://sqlite.org/download.html, downloads the zip, checks its size and SHA3-256, writes the files into `c/`, and rewrites `c/source.json` and `source.h`.
 2. Bump `github.com/mattn/go-sqlite3` in `crosscheck/go.mod` to a release that bundles the same SQLite version. The cross-check tests fail until the versions and the C source match.
-3. Run `make test`, `make test-asan`, and `make lint`.
+3. Check that the [sorter and rollback journal](#temporary-files-of-a-statement) still differ in how they request output flags from `xOpen`. The cgo and browser builds both rely on this distinction.
+4. Run `make test`, `make test-asan`, and `make lint`.
 
 SQLite upgrades wait for mattn: the cross-check fails unless mattn bundles exactly the vendored version, so the project moves to a new SQLite only once a mattn release bundles it. This is deliberate, because the check guards against drift between the two references. The project pins SQLite on its own terms and does not chase releases. The one exception is an urgent SQLite fix that arrives before mattn has it: for that upgrade only, the version and source checks against mattn are skipped on purpose, and restored when mattn catches up.
 

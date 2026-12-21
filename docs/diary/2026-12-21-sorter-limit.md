@@ -160,3 +160,68 @@ The peak and the final number of logical bytes need not occur at the same time. 
 ### Future work
 
 The writer's TEMP database and recovery files remain unbounded beyond transaction size. Step 1 shows why a simple cap on them is unsafe.
+
+## Step 4. Measure the files and check the tests
+
+**Author:** sorter-limit
+
+### Prompt Context
+
+**Verbatim prompt:** Lead here. The machine is fine again. Continue from where you paused, under the decision in answer-1.md, and write the report when you are done.
+
+**Interpretation:** Measure the cost of counting and the sizes that the default covers. Check that the tests catch each planted failure.
+
+**Inferred intent:** Make the scope of the limit and the evidence for the rollback exemption available to the next person changing SQLite or the writer.
+
+### What I did
+
+I used a Go test overlay to measure 300,000 rows of a STRICT WITHOUT ROWID table with integer primary key k, integer g equal to (k*7919)%300000, and a 32-byte text v. Each timed sort ran `select k,+g,v from t order by +g,k` to completion on the same connection. I alternated the order of pairs, discarded one warm-up per mode and took ten timings each. The baseline left the connection's budget nil. I recorded Go TotalAlloc deltas, SQLite's allocation high water and the sizes of temporary files. I removed the overlays.
+
+The package READMEs and /docs/todo/operators.md record the sharing rule, the output flags that distinguish the sorter from rollback, the new telemetry and the remaining transaction state question.
+
+### Why
+
+The page cache governs when a file opens. It gives no useful upper bound on the disk space that sorting a large result requires.
+
+### What worked
+
+`go test -v -count=1 -overlay=.scratch-sorter-limit/measure.json -run '^TestMeasureSorter$' ./internal/sqlite` took 3.339 s. The median was 62.461 ms without counting and 63.267 ms with it. Warm Go allocations were 96 and 144 bytes respectively. SQLite peaked at 4,265,368 bytes in either case.
+
+| Operation | Peak bytes in counted files |
+| --- | ---: |
+| Unindexed order | 12,834,237 |
+| Same order with LIMIT 299999 | 16,322,560 |
+| CREATE INDEX on v | 11,667,132 |
+| Number keys by g and k | 4,101,327 |
+| INSERT SELECT RETURNING k and a 40-byte blob | 17,129,472 |
+| INSERT SELECT RETURNING 1 | 3,772,416 |
+
+Separate peaks of exempt files were 15,297,100 bytes for the savepoint journal, 4,445,144 for the TEMP rollback journal and 7,163,904 for TEMP itself. Updating all main rows within a savepoint used zero counted bytes.
+
+The full Go test run passed with only the root and the two S3 packages under -short. The binding, fault VFS and core passed Clang's address sanitizer. Both simulations passed. The new tests passed 50 times under -race. After review the focused tests passed again under the sanitizer and race detector, as did the build, vet, lint and browser compilation. The last KeysBy extension passed the same focused checks.
+
+### What didn't work
+
+I ran `go test -count=1 -short -timeout=90s -overlay=.scratch-sorter-limit/NAME.json -run '^TEST$' PACKAGE` with these changes, one at a time.
+
+- Treat a refusal as a disk error. TestSorterLimit got `the instance has stopped: local I/O failure: refusal`.
+- Treat disk full as a refusal. Changing just the local error classifier left the independent guard on a lost transaction. Changing both made TestSorterDiskFull get `read spool size limit exceeded` where it wanted `local I/O failure`.
+- Keep the charge on close. TestTempBudget reported `closed file still charged`.
+- Ignore the logical spool reservation. TestSorterSharedBudget got `<nil>` for the query that should fail.
+- Apply the limit during replay. TestSorterLimit got `the log is broken: sqlite: temporary file size limit exceeded`.
+
+### What I learned
+
+The largest counted peak was about 1.6 percent of 1 GiB for these narrow rows. A different row width or several live spools can change that substantially.
+
+### What was tricky
+
+Under load the medians moved by tens of milliseconds in either direction. The final paired measurement is one observation, with no speed guarantee.
+
+### What warrants review
+
+Recheck the output flags and rollback tests when replacing the SQLite amalgamation. The browser build compiled locally. Only CI has Chromium for the runtime tests.
+
+### Future work
+
+Bound transaction state only with a design that keeps rollback possible. The lead runs the remaining review families.
