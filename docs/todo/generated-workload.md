@@ -129,32 +129,65 @@ The simulation and the driver run beyond the 48 and 60 calls of the two differen
 
 Only 6 of 200 seeds of `computed` in the default environment let one live engine commit again after the other committed. None of the first 1,000 found `defaultKept`. A crash or close discards the very state that would expose a stale default.
 
-In [the engine simulation](../../internal/engine/simulation_test.go), `turns` keeps both engines and their connections open. Each seed gives them 10 to 13 turns. Cutting the holder off from the simulated store lets the other instance take the lease by watching the manifest stand still. The new holder reads before its first write. The spare must refuse a read after the new holder commits. Each turn mixes one to three calls of `computed` with changes to `relay`. Its index comes and goes, and each recreation changes the name of a column and the default expression of another.
+In [the engine simulation](../../internal/engine/simulation_test.go), `turns` keeps both engines and their connections open for 10 to 13 turns. The simulated store cuts off the holder. If the cut ends near lease expiry, either instance can win the lease. If the holder renews, a longer cut gives its peer another chance. The former holder can regain access to the store while its peer fetches commits. A separate fault can interrupt the first fetch. After its peer commits, the former holder must refuse reads and writes even after it reconnects. When it learns it has lost the lease, it must discard any open write transaction.
 
-The 20 seeds of `turns/computed` produced 766 commits. The [recount](../../internal/engine/testdata/reached/TestSimulation.tsv) added only the rows of `turns` and `turns/computed`. The two runs have identical counts because the environment has one profile. Each must reach a third of its count, rounded down. The [handwritten floors](../../internal/engine/testdata/reached/TestSimulation.kinds) also hold across recounts.
+The new holder reads `relay` before writing. It checks for a missing table or uses the peer's last row. Each turn mixes four to eight calls from `computed` with a possible change to the table or its index. The key can change name and position, and a column can come or go. Tables created on different turns have different defaults for `v` and different text column names. The second engine scans every row or forces `relay_v` when available. The simulation checks both engines against SQLite. Of 648 comparisons of standalone selects with `where`, 174 ran on the engine that reads every row and 149 on the one that forces an index where it can.
 
-| What the two live instances did | Count | Minimum per run | Handwritten floor |
-| --- | ---: | ---: | ---: |
-| Took the lease from the other instance | 208 | 69 | 60 |
-| Committed immediately after the other instance in log order | 208 | 69 | 60 |
-| Refused a read on the spare | 208 | 69 | 60 |
-| Inserted after the other instance recreated a table both had used | 65 | 21 | 40 |
-| Read by an index the other instance created | 75 | 25 | 20 |
-| Read without the index after the other instance dropped it | 68 | 22 | 20 |
+The 20 seeds of `turns/computed` produced 1,241 commits. The [recount](../../internal/engine/testdata/reached/TestSimulation.tsv) gives 89 rows each for `turns` and `turns/computed`. Their counts match because the environment has one profile. For the 14 kinds below, each minimum is a third of its count, rounded down. The [handwritten floors](../../internal/engine/testdata/reached/TestSimulation.kinds) match those minima and hold across recounts. To check them alone, run `go test -count=1 -run '^TestSimulation$/^turns$' ./internal/engine/` with the usual 20 seeds or more.
 
-`TestSimulation_plantedBugs` checks three distinct failures. With `defaultKept`, the engine forgets the expression for a column only when it creates or drops the table itself. In seed 18, the next insert into `relay` puts 87 in the log where SQLite computes 286. With `leaseKept`, the former holder serves a read on its expired lease. With `positionKept`, the new holder catches up but checks the file against the old position and stops on its first read.
+| What the two live instances did | Count | Minimum and floor |
+| --- | ---: | ---: |
+| Took the lease from the other instance | 208 | 69 |
+| Committed immediately after the other instance in log order | 208 | 69 |
+| Renewed after a short cut | 83 | 27 |
+| Took over after a cut near expiry | 14 | 4 |
+| Regained access to the store while the peer caught up | 4 | 1 |
+| Failed to fetch a commit during catch-up | 63 | 21 |
+| Refused a read on the spare | 249 | 83 |
+| Refused a read on the spare after the cut ended | 156 | 52 |
+| Refused a write on the spare | 111 | 37 |
+| Discarded an open write transaction after takeover | 59 | 19 |
+| Inserted after the other instance recreated a table both had used | 64 | 21 |
+| Read by an index the other instance created | 34 | 11 |
+| Read without the index after the other instance dropped it | 31 | 10 |
+| Found the table missing after the other instance dropped it | 27 | 9 |
 
-We ran each bug on the same first 1,000 seeds of `computed` in each environment. Every detection in `turns` showed the bug's own symptom. The other columns count seeds with any violation. Every seed that found a bug passed without it in that environment.
+### Planted bugs of lease transfers
+
+With `defaultKept`, only a local create or drop of a table makes the engine forget its default expressions. In seed 50 the log holds `(7, 2, NULL)` for `relay` where SQLite gives `(7, 237, NULL)`.
+
+Seed 15890 exposes the same bug on a table from the generated sequence. Instance `a` inserts into `QUERY` using the default `randomblob(32)` for `savepoint`. Instance `b` drops the table and recreates it with `randomblob(4)`. In commit 37, `a` writes 32 bytes where SQLite stores four. The seed passes without the bug. For tables other than `relay`, the test accepts this symptom only when the logged row differs from SQLite's and the commit holds a single insert that computes a default.
+
+Replay the failure with `go test -run '^TestSimulation$' -v ./internal/engine/ -replay 15890 -workload turns -bug defaultKept`. Omit `-bug defaultKept` for the same run without the bug.
+
+With `leaseKept`, the spare serves a read on an expired lease. With `positionKept`, the new holder catches up but checks the file against the old position and stops on its first read.
+
+Three more bugs each keep part of the schema until the next local schema change. The old script missed all three in ten seeds apiece. Every turn ended with a schema change. Now, if `relay` remains, the holder inserts and reads after the last generated call. When that holder takes over again, it can reuse information its peer has since made stale.
+
+| Bug | What the old script missed | What exposes it now |
+| --- | --- | --- |
+| `tableKept` | Only the holder that recreated the table inserted again that turn. Its peer then added an index, leaving the table definition intact. | The old definition lacks the new key name. If the key keeps its name, the insert can fail on the row width or log a row that differs from SQLite's. |
+| `indexesKept` | The final schema change cleared the list of indexes after the last read. | A read tries a dropped index or misses the new one. The test checks the path even when the rows agree. |
+| `columnsKept` | The final schema change cleared the columns of `select *` after the last read. | In seed 50 the first `select *` after takeover returns column descriptions that differ from SQLite's. |
+
+Seed 5010 also exposes `tableKept` on a generated table. Instance `a` drops `attach` and recreates it with column `"X.Y"` changed from BLOB to TEXT. On instance `b`, inserts 46 and 47 omit that column. The engine supplies the old blob default, which the core rejects. The test accepts this exact type error for that column and table. The seed passes without the bug.
+
+Five other seeds expose `tableKept` on generated tables and pass without it. Seed 16658 changes a column's type, and seeds 14706 and 25426 change whether a column takes NULL. The old spelling survives in the columns of `returning` in seed 16370 and in a `UNIQUE` error in seed 19602.
+
+The `turns` column counts seeds that found each bug in the first 1,000 seeds of `computed`. For the original three bugs we also ran those seeds in default and hammer, counting any violation. A dash means we did not run that comparison. Every seed that found a bug passed without it in the same environment.
 
 | Bug | Turns | Default | Hammer |
 | --- | ---: | ---: | ---: |
-| `defaultKept` | 1,000 | 0 | 0 |
+| `defaultKept` | 935 | 0 | 0 |
 | `leaseKept` | 1,000 | 0 | 0 |
 | `positionKept` | 1,000 | 186 | 403 |
+| `tableKept` | 938 | – | – |
+| `indexesKept` | 920 | – | – |
+| `columnsKept` | 934 | – | – |
 
 A single instance can expose `positionKept`. When a commit returns “outcome unknown”, the core rolls back the cache transaction. If the manifest shows that the swap succeeded, [`DB.resumeLocked`](../../internal/core/lease.go) catches up the cache from the log. The next read can then see a position beyond the one the writer remembers.
 
-Only the planted bug keeps a default across transactions. The engine builds each plan anew. A connection keeps its reader, but the core clears its table definitions and prepared statements at transaction end. Each read spool owns a temporary connection for that statement. The core retains the lease and its view of the cache position across transactions.
+Only the planted bugs reuse a previous transaction's table definition, index list, or result columns. The engine builds each plan anew. A connection keeps its reader, but the core clears its table definitions and prepared statements at transaction end. Each read spool owns a temporary connection for that statement. The core retains the lease and its view of the cache position across transactions.
 
 ## Open
 

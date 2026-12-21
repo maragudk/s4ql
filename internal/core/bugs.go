@@ -10,7 +10,7 @@ import "maragu.dev/s4ql/internal/core/internal/testonly"
 // through a test file or the internal test key. The wrong branches are compiled
 // into the package, each behind a test of one boolean.
 type bugs struct {
-	// leaseKept trusts a reader's last known lease after both clocks expire.
+	// leaseKept trusts a reader's last known lease after either clock expires.
 	leaseKept bool
 	// positionKept retains the last writer position when catching up again.
 	positionKept bool

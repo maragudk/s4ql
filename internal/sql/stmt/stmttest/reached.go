@@ -136,6 +136,23 @@ func (c Reached) Check(names []string, runs map[string]map[string]int) ([]string
 // the file of the counts, each of which they hold too, so that they reach each kind at least as
 // often, and give an exact kind more often. It never writes the file.
 func (c Reached) Least(names []string, runs map[string]map[string]int) ([]string, error) {
+	return c.least(names, runs, "")
+}
+
+// LeastFor checks the least numbers of run and its cells (run/name), and
+// the handwritten totals specific to it (kinds prefixed with "run: ").
+// Shared totals need all runs and are checked by [Reached.Least].
+func (c Reached) LeastFor(run string, runs map[string]map[string]int) ([]string, error) {
+	names := []string{run}
+	for name := range runs {
+		if strings.HasPrefix(name, run+"/") {
+			names = append(names, name)
+		}
+	}
+	return c.least(names, runs, run+": ")
+}
+
+func (c Reached) least(names []string, runs map[string]map[string]int, prefix string) ([]string, error) {
 	lines, _, err := c.kinds()
 	if err != nil {
 		return nil, err
@@ -150,6 +167,7 @@ func (c Reached) Least(names []string, runs map[string]map[string]int) ([]string
 			failures = append(failures, fmt.Sprintf("%v reaches %q %v times, and at least %v were expected, a third of %v: something that the run did stopped happening", row.run, row.kind, got, row.least, row.reached))
 		}
 	}
+	lines = slices.DeleteFunc(lines, func(k requiredKind) bool { return !strings.HasPrefix(k.kind, prefix) })
 	return append(failures, c.totals(names, runs, lines)...), nil
 }
 

@@ -2816,6 +2816,13 @@ func (b build) access(ctx context.Context, t *s4qlpb.CreateTable, conditions []c
 	if err != nil {
 		return access{}, err
 	}
+	if b.how.bugs.indexesKept {
+		if _, writing := b.r.(writer); !writing {
+			// The planted bug chooses a read path from the first index list.
+			kept, _ := b.how.e.kept.LoadOrStore(keptIndexes(t.GetTable()), indexes)
+			indexes = kept.([]*s4qlpb.CreateIndex)
+		}
+	}
 	if b.how.bugs.lastIndexWins {
 		// The planted bug lastIndexWins.
 		indexes = slices.Clone(indexes)
@@ -3030,6 +3037,11 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		}
 		if t == nil {
 			return nil, noSuchTable(p.Table.Value)
+		}
+		if how.bugs.tableKept {
+			// The planted bug binds inserts against the first definition.
+			kept, _ := how.e.kept.LoadOrStore(keptTable(p.Table.Fold()), t)
+			t = kept.(*s4qlpb.CreateTable)
 		}
 		var positions []int
 		if p.Columns != nil {

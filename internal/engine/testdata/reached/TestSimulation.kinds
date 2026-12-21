@@ -537,9 +537,17 @@
 15	groups: sort forward
 13	groups: sort inside a group
 8	groups: text keys differing only in case
-60	turns: lease taken from a live holder
-60	turns: commit following the other live instance
-40	turns: insert after the other instance recreated the table
-20	turns: read after the other instance created an index
-20	turns: read after the other instance dropped an index
-60	turns: spare refused a read
+69	turns: lease taken from a live holder
+69	turns: commit following the other live instance
+21	turns: insert after the other instance recreated the table
+11	turns: read after the other instance created an index
+10	turns: read after the other instance dropped an index
+9	turns: read after the other instance removed the table
+83	turns: spare refused a read
+52	turns: spare refused a read after healing
+37	turns: spare refused a write
+19	turns: open write lost across takeover
+21	turns: store fault fetching a commit during catch-up
+27	turns: old holder renewed after a short cut
+4	turns: takeover after a cut near expiry
+1	turns: partition healed during catch-up

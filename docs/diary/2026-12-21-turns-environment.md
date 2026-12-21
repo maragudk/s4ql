@@ -141,3 +141,99 @@ Each nightly shard needs its own clean runs. Adding the measured cost of 1,000 c
 ### Future work
 
 Check actual runner times when the branch reaches CI. The lead runs the Claude and Gemini reviews.
+
+## Step 4. Exercise both sides of a change of schema
+
+**Author** turns-environment
+
+### Prompt Context
+
+**Verbatim prompt**
+
+> Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-turns-environment-2/brief.md and carry it out. You are in a linked git worktree: git add and git commit write to the main checkout's .git directory, which your sandbox blocks, so run them with escalated permissions.
+
+**Interpretation** Let the seed decide which state the two callers take into a handover. Check that the generated workload exposes each kind of stale schema that escaped the original script.
+
+**Inferred intent** A future cache can go stale in more ways than a stored default. Keep the tests sensitive to changes in the workload that hide those bugs.
+
+### What I did
+
+I planted three caches in /internal/engine/engine.go and /internal/engine/operator.go. An insert remembers the table definition, a read remembers the index list, or a star projection remembers its column descriptions. Each forgets on any local DDL. In /internal/engine/simulation_test.go I changed the timing and choice of DDL, the primary key, column names and count, and the default. I left rowid tables out because /docs/roadmap.md rejects them. A table can stay gone until the peer tries to read it. Each caller uses the peer's last row when it exists and runs four to eight generated calls. The last insert and read fill both sides of the cache after any local DDL. The second engine draws a full scan or the path of relay_v. The oracle already compared every complete query. This adds comparisons under paths that neither engine could take through reopening here.
+
+### Why
+
+With the original cadence, creating or dropping an index emptied all three caches. Recreating the table filled the writer's cache, but the peer changed only the index on its next turn, so the definition still matched when the writer came back. Neither read cache saw a read after the last DDL.
+
+### What worked
+
+The first 20 seeds of the revised turns gave 1,241 commits and 208 changes of writer. They gave 174 comparisons of a select with WHERE on the engine that reads every row and 149 on the one that forces an index path. The recount changed only the two runs of turns. The digest checks of /internal/sql/stmt/stmttest/profile_internal_test.go passed.
+
+### What didn't work
+
+With the plants and the original script, `S4QL_ENGINE_SIM_SEEDS=10 go test -count=1 -run '^TestRun_countTurns$|^TestSimulation_plantedBugs$/^(tableKept|indexesKept|columnsKept)$' -v ./internal/engine/` gave `0 of 10 seeds of the profile computed find the bug` for all three. Before the guard on annotations, `go test -count=1 -run '^TestRun_countTurns$' ./internal/engine/` gave `panic: runtime error: index out of range [0] with length 0`. Before adding the filtered check, `go test -count=1 -run '^TestReached_LeastFor$' ./internal/sql/stmt/stmttest/` gave `r.LeastFor undefined (type stmttest.Reached has no field or method LeastFor)`.
+
+### What I learned
+
+The filtered run now checks the rows of its environment and its cells, plus the handwritten totals named for that environment. It caught the drop of an index happening too rarely. With `go test -count=1 -run '^TestReached|^TestRun_countTurns$|^TestSimulation$/^turns$' -v ./internal/sql/stmt/stmttest/ ./internal/engine/` I got `turns reaches "turns: read after the other instance dropped an index" 17 times, and at least 22 were expected`. I gave an explicit drop more weight when an index exists. The count rose to 31. The handwritten floors now match a third of each count, rounded down, including 21 of 64 inserts after recreation.
+
+### What was tricky
+
+A first-time user can insert twice on the same turn. Only the first peer insert can show that a caller used a table before its recreation. Clearing the pending recreation on that first insert removed two false counts. A drop clears the pending index changes too.
+
+### What warrants review
+
+The Codex reviewer also found that double count. I followed its two other suggestions and narrowed the symptoms. An insert must report the missing column, the wrong row width, or a row in the log that disagrees with SQLite. A difference of column descriptions now has a message of its own.
+
+### Future work
+
+Check that the orders of events around the cut occur often enough in the ordinary run, and measure detections on the first 1,000 seeds.
+
+## Step 5. Let renewal race takeover and check the discarded write
+
+**Author** turns-environment
+
+### Prompt Context
+
+**Verbatim prompt** from the brief
+
+> Add, drawn from the seed, as far as the simulation's scheduler allows without real time:
+>    - a cut close to the lease's length, so that the old holder returns around its lease's expiry, during the peer's watch, or during its catch-up;
+>    - the old holder asked to write, which it must refuse or fail as the spec says, and its open write transaction across a handover (the spec: it is rolled back, and its state is discarded);
+>    - a spare's read after the partition has healed;
+>    - a store fault during the incoming holder's catch-up, if the environment's store can inject one as the default environment does.
+
+**Interpretation** Give each order of events a count and a floor. Demand the same lease refusals as the spec.
+
+**Inferred intent** Put strain on the live instances when the lease changes hands, especially while one still has a writer.
+
+### What I did
+
+In /internal/engine/simulation_test.go the watch runs every half second. A short cut can let the holder renew. I count the write of the manifest in the store history and give the peer another chance with a long cut. I record the first fetch of a commit and compare its time and the return of Wait with the end of the cut. A short cut of the incoming client can make the fetch itself fail. The spare now gets read and write probes, sometimes after healing. When a write transaction spans the handover, a second connection probes the spare. The caller waits for the event that the instance ended its transaction and checks the next statement and the commit. The usual checks of transactions exclude its insert from the log.
+
+### Why
+
+An instance that has only run out of time can renew and keep its transaction. The spec requires rollback once it finds out it lost the lease. A write by the incoming holder and the old holder learning of its loss are different events.
+
+### What worked
+
+`S4QL_ENGINE_SIM_SEEDS=1000 go test -count=1 -run '^TestSimulation$/^turns$' -timeout 40m -v ./internal/engine/` passed in 213.74 seconds with 10,530 changes of writer, 3,169 discarded transactions, 3,542 failed fetches, and 335 cuts that ended during catch-up. The six bugs exposed 935 stale defaults, 1,000 stale leases, 1,000 stale positions, 938 stale table definitions, 920 stale index lists, and 934 stale column descriptions in 1,000 seeds each. Every detecting control passed. The environment and its plants passed 20 runs under the race detector. The three race shards took 276.63, 336.76, and 355.00 seconds. The build, vet, lint, and browser check passed. The full engine and core suites took 502.28 and 101.67 seconds. Both new counter tests passed 50 runs under the race detector.
+
+### What didn't work
+
+`S4QL_ENGINE_SIM_SEEDS=1000 go test -count=1 -run '^TestSimulation_plantedBugs$/^(tableKept|columnsKept|indexesKept|defaultKept|leaseKept|positionKept)$' -timeout 150m -v ./internal/engine/` gave `seed 15890 finds the bug by another violation` for defaultKept and `seed 5010 finds the bug by another violation` for tableKept. The run of defaultKept, tableKept, and columnsKept with the default and column matchers corrected still had the second failure. After I checked 5010, the same command with `-run '^TestSimulation_plantedBugs$/^tableKept$'` gave `seed 14706 finds the bug by another violation`.
+
+### What I learned
+
+The generated calls had exposed stale state on tables outside the script. In seed 15890 the old default produced 32 bytes where SQLite produced four. The extra match requires a row that disagrees with SQLite on a single insert computing a default. In seed 5010 an old blob default reached a text column. In seed 14706 the old definition allowed NULL where the new one refused it. I ran `go test -count=1 -run '^TestTurnsEvidence$' -v ./internal/engine/` with temporary diagnostics to check the DDL, the clean controls, and the rest of the table seeds. I removed the diagnostics. /docs/todo/generated-workload.md records each additional case.
+
+### What was tricky
+
+Some old definitions give the right values and the wrong spelling of a column in RETURNING or a uniqueness error. I kept those matches specific to the differences the seeds showed. With the new matches, tableKept passed in 301.07 seconds. A missing key column in the old definition exposed it on 582 seeds.
+
+### What warrants review
+
+The Codex reviewer reported no further issues. The least frequent new kind occurred four times in the ordinary run, enough for a floor of one. Run the filtered check in /internal/engine/README.md to see if a change loses it.
+
+### Future work
+
+The lead runs the Claude and Gemini reviews. Keep checking new failures against the same seed without the plant.

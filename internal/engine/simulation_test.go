@@ -37,6 +37,7 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 	"maragu.dev/s4ql/internal/sqlite"
+	"maragu.dev/s4ql/internal/store"
 	"maragu.dev/s4ql/internal/store/simstore"
 	"maragu.dev/s4ql/internal/testshard"
 )
@@ -113,7 +114,7 @@ var defaultWorkload = &workload{
 }
 
 // turnsWorkload keeps both engines and their readers across handovers.
-// The only store faults are the partitions in [run.takeTurns].
+// The partitions and failed fetches are drawn in [run.handover].
 var turnsWorkload = &workload{
 	instances: 2,
 	turns:     true,
@@ -270,11 +271,12 @@ type idKey struct{}
 
 // node is one process: an instance of the host, its cache, its database, and its engine.
 type node struct {
-	name   string
-	inst   *sim.Instance
-	path   string
-	lease  time.Duration
-	client *simstore.Client
+	name      string
+	inst      *sim.Instance
+	path      string
+	lease     time.Duration
+	client    *simstore.Client
+	turnStore *turnStore
 
 	callers atomic.Int64
 	// running is the number of statements that the node's callers run, and between the number of
@@ -545,7 +547,13 @@ func (r *run) open(ctx context.Context, n *node) error {
 			options.Plant(bug)
 		}
 	}
-	d, err := core.Open(ctx, n.inst, n.client, n.path, "db", opts)
+	var storage store.Store = n.client
+	if r.w.turns {
+		opts.Watch = 500 * time.Millisecond
+		n.turnStore = &turnStore{Client: n.client, r: r}
+		storage = n.turnStore
+	}
+	d, err := core.Open(ctx, n.inst, storage, n.path, "db", opts)
 	if err != nil {
 		return err
 	}
@@ -567,7 +575,13 @@ func (r *run) open(ctx context.Context, n *node) error {
 	draw ^= draw >> 31
 	way := "rules"
 	// A sequence of a profile without indexes has no name of an index to force a path of.
-	if names := r.q.IndexNames(); other && (draw%2 == 0 || len(names) == 0) {
+	names := r.q.IndexNames()
+	if r.w.turns {
+		// Neither node reopens. Give the second one a different path.
+		other = n.name == "b"
+		names = []string{"relay_v"}
+	}
+	if other && (draw%2 == 0 || len(names) == 0) {
 		way = "every row"
 		options.ScanAll()
 	} else if other {
@@ -1882,105 +1896,326 @@ func integrityCheck(path string) (faults []string, err error) {
 	}
 }
 
-// takeTurns keeps a connection on each engine. Only the current holder
-// loses access to the store. Its peer must watch the unchanged manifest,
-// take the lease, and catch up before Wait returns. No caller reopens a DB.
+// turnStore cuts off one incoming holder just as it fetches a commit.
+// The other environments use the unwrapped client.
+type turnStore struct {
+	*simstore.Client
+	r          *run
+	fault      atomic.Bool
+	firstFetch atomic.Int64
+}
+
+func (s *turnStore) Get(ctx context.Context, key string) (io.ReadCloser, store.Version, error) {
+	if !strings.HasPrefix(key, "db/commits/") {
+		return s.Client.Get(ctx, key)
+	}
+	s.firstFetch.CompareAndSwap(0, int64(s.r.world.Monotonic()))
+	cut := s.fault.Swap(false)
+	if cut {
+		s.CutOff(ctx, 200*time.Millisecond)
+	}
+	body, version, err := s.Client.Get(ctx, key)
+	if cut && err != nil {
+		s.r.event("turns: store fault fetching a commit during catch-up")
+	}
+	return body, version, err
+}
+
+// relay is the schema and the last committed key of the table shared by
+// both callers. An empty key name means the table is gone.
+type relay struct {
+	key   string
+	last  int64
+	index bool
+}
+
+// takeTurns keeps a caller on each engine. Only the holder loses access
+// for a whole lease. The peer must take over before its caller proceeds.
 func (r *run) takeTurns(ctx context.Context) {
 	rnd := hostRand{r.world}
 	clients := []*client{r.nodes[0].newClient(), r.nodes[1].newClient()}
-	var reconnect time.Duration
+	var table relay
 	turns := 10 + rnd.IntN(4)
-	for i := range turns {
-		n := r.nodes[i%2]
-		served := false
+	turn := func(i int) bool {
+		n, c := r.nodes[i%2], clients[i%2]
+		ok := false
 		n.do(ctx, "turn", func(ctx context.Context) {
-			wait, cancel := n.inst.WithTimeout(ctx, 2*time.Minute)
-			defer cancel()
-			if err := n.d.Wait(wait); err != nil {
-				r.violate(ctx, "%v did not take the lease on turn %v: %v", n.name, i, err)
+			ok = r.turn(ctx, n, c.conn(ctx, r, n.e), i, &table, rnd)
+		})
+		return ok
+	}
+	if !turn(0) {
+		return
+	}
+	for i := 1; i < turns; i++ {
+		n, peer := r.nodes[1-i%2], r.nodes[i%2]
+		c := clients[1-i%2]
+		var tx *txRecord
+		if table.key != "" && rnd.IntN(3) == 0 {
+			n.do(ctx, "leave open", func(ctx context.Context) {
+				tx = r.leaveOpen(ctx, n, c.c, table.key)
+			})
+			if tx == nil {
 				return
 			}
-			if i > 0 {
-				r.event("turns: lease taken from a live holder")
-			}
-			c := clients[i%2].conn(ctx, r, n.e)
-			call := func(q stmttest.Call) *attempt {
-				sctx, cancel := n.inst.WithTimeout(ctx, r.w.timeout)
-				defer cancel()
-				return r.statement(sctx, n, c, n.gen, q, nil)
-			}
-			// Every scripted write must land before we probe the spare.
-			// Generated statements can fail in the ordinary ways.
-			wrote := true
-			exec := func(src string, args ...any) {
-				a := call(stmttest.Call{Src: src, Args: args, Supported: true})
-				if a.state != succeeded {
-					r.violate(ctx, "%v failed to write on turn %v: %q: %v (%v): %v", n.name, i, a.src, a.state, a.reason, a.answer)
-					wrote = false
-				}
-			}
-			create := func() {
-				// Each incarnation has a different default, even if a draw repeats.
-				exec(fmt.Sprintf("create table relay (k int primary key, v int default (%d + %d), c%d text) strict, without rowid", i*100, rnd.IntN(100), i))
-			}
-			if i == 0 {
-				create()
-			} else {
-				// This read precedes any local write that could refresh the
-				// remembered position. With the index it must use the new path.
-				a := call(stmttest.Call{Src: "select * from relay where v >= 0", Query: true, Supported: true})
-				if a.state != succeeded {
-					r.violate(ctx, "%v failed to read after takeover: %v (%v): %v", n.name, a.state, a.reason, n.d.Err())
-					return
-				}
-			}
-			insert := func(k int) {
-				exec("insert into relay (k) values (?)", int64(k))
-			}
-			insert(i)
-			for range 1 + rnd.IntN(3) {
-				call(r.q.Next())
-			}
-			// Leave a schema change for the other engine. In particular,
-			// insert on both sides of each change of default.
-			switch i % 3 {
-			case 0:
-				exec("create index relay_v on relay (v)")
-			case 1:
-				exec("drop index relay_v")
-			case 2:
-				exec("drop table relay")
-				create()
-				insert(-i)
-			}
-			served = wrote
-		})
-		if !served {
+		}
+		reconnect, taken := r.handover(ctx, n, peer, rnd)
+		if !taken || !turn(i) {
 			return
 		}
-		if i > 0 {
-			spare := r.nodes[1-i%2]
-			spare.do(ctx, "spare", func(ctx context.Context) {
-				sctx, cancel := spare.inst.WithTimeout(ctx, r.w.timeout)
-				defer cancel()
-				a := r.statement(sctx, spare, clients[1-i%2].c, spare.gen, stmttest.Call{Src: "select * from relay", Query: true, Supported: true}, nil)
-				if a.reason != "no lease" {
-					r.violate(ctx, "%v spare read after another instance committed: %v (%v)", spare.name, a.state, a.reason)
-					return
-				}
-				r.event("turns: spare refused a read")
+		// Probe before healing on some turns, and again after healing on
+		// others. An open transaction has a separate connection for probes.
+		probe := c
+		if tx != nil {
+			probe = n.newClient()
+		}
+		before := r.world.Monotonic() < reconnect && rnd.IntN(2) == 0
+		if before {
+			r.probeSpare(ctx, n, probe, false, rnd.IntN(2) == 0)
+		}
+		if left := reconnect - r.world.Monotonic(); left > 0 {
+			_ = r.world.Sleep(ctx, left)
+		}
+		if !before || rnd.IntN(2) == 0 {
+			r.probeSpare(ctx, n, probe, true, rnd.IntN(2) == 0)
+		}
+		if tx != nil {
+			n.do(ctx, "lost transaction", func(ctx context.Context) {
+				r.checkLost(ctx, n, c.c, tx)
 			})
 		}
-		if i+1 < turns {
-			// Let the previous partition heal before starting another.
-			if left := reconnect - r.world.Monotonic(); left > 0 {
-				_ = r.world.Sleep(ctx, left)
-			}
-			cut := time.Duration(45+rnd.IntN(16)) * time.Second
-			n.client.CutOff(ctx, cut)
-			reconnect = r.world.Monotonic() + cut
+	}
+}
+
+// turn first checks what the peer left, before any local write. Draw
+// where to change the schema among the generated calls, or leave it alone.
+func (r *run) turn(ctx context.Context, n *node, c *engine.Conn, i int, t *relay, rnd hostRand) bool {
+	ok := true
+	call := func(q stmttest.Call) *attempt {
+		sctx, cancel := n.inst.WithTimeout(ctx, r.w.timeout)
+		defer cancel()
+		return r.statement(sctx, n, c, n.gen, q, nil)
+	}
+	exec := func(src string) {
+		if a := call(stmttest.Call{Src: src, Supported: true}); a.state != succeeded {
+			r.violate(ctx, "%v failed to %v on turn %v: %v (%v): %v", n.name, src, i, a.state, a.reason, a.answer)
+			ok = false
 		}
 	}
+	read := func() {
+		a := call(stmttest.Call{Src: "select * from relay where v >= 0", Query: true, Supported: true})
+		if t.key == "" {
+			if a.state != sqliteFailed || a.answer.err != "1/1: no such table: relay" {
+				r.violate(ctx, "%v expected a missing relay: %v (%v): %v", n.name, a.state, a.reason, n.d.Err())
+				ok = false
+			} else {
+				r.event("turns: read after the other instance removed the table")
+			}
+			return
+		}
+		if a.state != succeeded {
+			r.violate(ctx, "%v failed to read relay: %v (%v): %v", n.name, a.state, a.reason, n.d.Err())
+			ok = false
+		} else if want := t.index && r.way(a) != "every row"; want != (a.access == "index" && a.index == "relay_v") {
+			r.violate(ctx, "%v wrong access to relay: %v %q, want index %v", n.name, a.access, a.index, want)
+			ok = false
+		}
+	}
+	create := func() {
+		t.key = []string{"k", "p"}[rnd.IntN(2)]
+		cols := fmt.Sprintf("v int default (%d + %d), c%d text", i*100, rnd.IntN(100), i)
+		if t.key == "k" {
+			cols = "k int primary key, " + cols
+		} else {
+			cols += ", p int primary key"
+		}
+		if rnd.IntN(2) == 0 {
+			cols += ", extra int"
+		}
+		exec("create table relay (" + cols + ") strict, without rowid")
+	}
+	insert := func() {
+		t.last++
+		exec(fmt.Sprintf("insert into relay (%s) values (%d)", t.key, t.last))
+	}
+	if i > 0 {
+		read()
+		if !ok {
+			return false
+		}
+	}
+	if t.key == "" {
+		create()
+	} else {
+		// Exercise the peer's last row with generated bounds or a change.
+		src := []string{"select v from relay where %s = %d", "select * from relay where %s <= %d", "update relay set v = v + 1 where %s = %d"}[rnd.IntN(3)]
+		a := call(stmttest.Call{Src: fmt.Sprintf(src, t.key, t.last), Query: strings.HasPrefix(src, "select"), Supported: true})
+		if a.state != succeeded || a.query && len(a.answer.rows) == 0 || !a.query && a.changes != 1 {
+			r.violate(ctx, "%v failed to use the peer's row: %q: %v (%v): %v", n.name, a.src, a.state, a.reason, a.answer)
+			return false
+		}
+	}
+	insert()
+	calls := 4 + rnd.IntN(5)
+	change := []int{0, calls / 2, calls, -1}[rnd.IntN(4)]
+	for j := 0; j <= calls && ok; j++ {
+		if j == change {
+			switch draw := rnd.IntN(5); {
+			case draw < 2 || t.index && draw == 2:
+				if t.index {
+					exec("drop index relay_v")
+				} else {
+					exec("create index relay_v on relay (v)")
+				}
+				t.index = !t.index
+			default:
+				exec("drop table relay")
+				t.key, t.index = "", false
+				if rnd.IntN(4) != 0 {
+					create()
+				}
+			}
+		}
+		if j < calls {
+			call(r.q.Next())
+		}
+	}
+	// A later local DDL can flush the schema of any table. Warm both
+	// sides after the last generated call, even on a turn without DDL.
+	if ok && t.key != "" {
+		insert()
+		read()
+	}
+	return ok
+}
+
+// handover lets a short partition race the watch. If renewal wins,
+// cut the same holder off again for long enough to make progress.
+func (r *run) handover(ctx context.Context, n, peer *node, rnd hostRand) (time.Duration, bool) {
+	peer.turnStore.firstFetch.Store(0)
+	peer.turnStore.fault.Store(rnd.IntN(3) == 0)
+	short := rnd.IntN(2) == 0
+	for {
+		cut := time.Duration(45+rnd.IntN(16)) * time.Second
+		wait := 2 * time.Minute
+		if short {
+			cut = n.lease + time.Duration(rnd.IntN(3001)-500)*time.Millisecond
+			wait = 20 * time.Second
+		}
+		n.client.CutOff(ctx, cut)
+		reconnect := r.world.Monotonic() + cut
+		var err error
+		peer.do(ctx, "take", func(ctx context.Context) {
+			wctx, cancel := peer.inst.WithTimeout(ctx, wait)
+			defer cancel()
+			err = peer.d.Wait(wctx)
+		})
+		if short && errors.Is(err, context.DeadlineExceeded) {
+			// Count a successful renewal, not just a timeout of Wait.
+			for _, w := range r.store.History() {
+				if w.Time >= reconnect && w.Client == n.name && w.Key == "db/manifest.json" {
+					r.event("turns: old holder renewed after a short cut")
+					break
+				}
+			}
+			short = false
+			continue
+		}
+		if err != nil {
+			r.violate(ctx, "%v did not take the lease: %v", peer.name, err)
+			return 0, false
+		}
+		if short {
+			r.event("turns: takeover after a cut near expiry")
+			first := time.Duration(peer.turnStore.firstFetch.Load())
+			if first > 0 && first <= reconnect && reconnect < r.world.Monotonic() {
+				r.event("turns: partition healed during catch-up")
+			}
+		}
+		r.event("turns: lease taken from a live holder")
+		return reconnect, true
+	}
+}
+
+func (r *run) probeSpare(ctx context.Context, n *node, c *client, healed, write bool) {
+	n.do(ctx, "spare", func(ctx context.Context) {
+		sctx, cancel := n.inst.WithTimeout(ctx, r.w.timeout)
+		defer cancel()
+		conn := c.conn(ctx, r, n.e)
+		a := r.statement(sctx, n, conn, n.gen, stmttest.Call{Src: "select * from relay", Query: true, Supported: true}, nil)
+		if a.reason != "no lease" {
+			r.violate(ctx, "%v spare read after another instance committed: %v (%v) %v", n.name, a.state, a.reason, a.answer.err)
+		} else {
+			r.event("turns: spare refused a read")
+			if healed {
+				r.event("turns: spare refused a read after healing")
+			}
+		}
+		if write {
+			a = r.statement(sctx, n, conn, n.gen, stmttest.Call{Src: "delete from relay", Supported: true}, nil)
+			if a.reason != "no lease" {
+				r.violate(ctx, "%v spare write after takeover: %v (%v)", n.name, a.state, a.reason)
+			} else {
+				r.event("turns: spare refused a write")
+			}
+		}
+	})
+}
+
+// leaveOpen makes an uncommitted change that must disappear when the
+// instance learns of the takeover.
+func (r *run) leaveOpen(ctx context.Context, n *node, c *engine.Conn, key string) *txRecord {
+	r.mu.Lock()
+	r.nextTx++
+	tx := &txRecord{id: r.nextTx, node: n.name, gen: n.gen, committed: len(r.committed), start: r.tick()}
+	r.txs = append(r.txs, tx)
+	r.mu.Unlock()
+	ctx, cancel := n.inst.WithTimeout(ctx, r.w.timeout)
+	defer cancel()
+	if err := c.Begin(ctx); err != nil {
+		r.violate(ctx, "%v failed to leave a write open: %v", n.name, err)
+		return nil
+	}
+	r.mu.Lock()
+	tx.began = r.tick()
+	r.mu.Unlock()
+	a := r.statement(ctx, n, c, n.gen, stmttest.Call{Src: "insert into relay (" + key + ") values (-1)", Supported: true}, tx)
+	if a.state != succeeded {
+		r.violate(ctx, "%v failed to insert into relay in an open transaction: %v", n.name, a.state)
+		_ = c.Rollback(ctx)
+		return nil
+	}
+	return tx
+}
+
+func (r *run) checkLost(ctx context.Context, n *node, c *engine.Conn, tx *txRecord) {
+	// Expiry by the clocks alone need not abort a transaction. Wait
+	// for the instance to observe the loss and end it on its own.
+	key := fmt.Sprint(n.name, "/", n.gen)
+	for range 120 {
+		r.mu.Lock()
+		ended := slices.ContainsFunc(r.endedForLease[key], func(at uint64) bool { return at > tx.began })
+		r.mu.Unlock()
+		if ended {
+			break
+		}
+		_ = n.inst.Sleep(ctx, time.Second)
+	}
+	ctx, cancel := n.inst.WithTimeout(ctx, r.w.timeout)
+	defer cancel()
+	a := r.statement(ctx, n, c, n.gen, stmttest.Call{Src: "delete from relay", Supported: true}, tx)
+	r.mu.Lock()
+	tx.commit, tx.ending = true, r.tick()
+	r.mu.Unlock()
+	err := c.Commit(ctx)
+	r.mu.Lock()
+	tx.stop, tx.end = r.tick(), "not committed"
+	r.mu.Unlock()
+	if !tx.lost || a.reason != "no lease" || !errors.Is(err, core.ErrTxLeaseLost) {
+		r.violate(ctx, "%v did not discard its open transaction: statement %v (%v), commit %v", n.name, a.state, a.reason, err)
+		return
+	}
+	r.event("turns: open write lost across takeover")
 }
 
 // do the workload, and check what happened: see [run.verify].
@@ -2607,7 +2842,11 @@ func (r *run) verify(ctx context.Context) {
 			// The rows of a select of the select list that succeeded are judged by [run.listed], in the
 			// order of the rules.
 			if got := a.answer.String(); (!listed || a.write || a.state != succeeded) && differs(r.t, o, a, src, args, want) {
-				r.violate(ctx, "the statement %v, %q, at commit %v gives %v, and in SQLite %v", a.id, a.src, k, got, want)
+				difference := ""
+				if a.answer.err == "" && want.err == "" && a.answer.columns != want.columns {
+					difference = "different result columns: "
+				}
+				r.violate(ctx, "%vthe statement %v, %q, at commit %v gives %v, and in SQLite %v", difference, a.id, a.src, k, got, want)
 			}
 			if a.unchanged && want.err == "" && changes != 0 {
 				r.violate(ctx, "the statement %v, %q, at commit %v changes no row, is in no commit, and changes %v rows in SQLite", a.id, a.src, k, changes)
@@ -2751,7 +2990,11 @@ func (r *run) verify(ctx context.Context) {
 				}
 			}
 			for _, failure := range commitRows(r.t, o, log[k], defs) {
-				r.violate(ctx, "commit %v: %v", k+1, failure)
+				detail := ""
+				if len(log[k].notes) == 1 && computesDefault(r, log[k].notes[0], defs) {
+					detail = "insert computing a default: "
+				}
+				r.violate(ctx, "commit %v: %v%v", k+1, detail, failure)
 			}
 		}
 	}
@@ -4107,33 +4350,51 @@ func tallyOf(s simulation) map[string]int {
 	return counts
 }
 
-// countTurns measures actual changes of writer in the log. The calls
-// are serial and each has its own transaction. Match a schema change to
-// the peer's next use of relay, ignoring refusals on the spare.
+// countTurns measures actual changes of writer in the log. Match each
+// schema change to the peer's next use, ignoring refusals and aborted writes.
 func (r *run) countTurns(log []logCommit, counts map[string]int) {
 	last := ""
 	for _, c := range log {
+		if len(c.notes) == 0 {
+			last = ""
+			continue
+		}
 		a, _ := r.noteOf(c.notes[0])
+		if a == nil {
+			last = ""
+			continue
+		}
 		if last != "" && last != a.node {
 			counts["turns: commit following the other live instance"]++
 		}
 		last = a.node
 	}
-	var created, indexed, dropped string
+	var removed, created, indexed, dropped string
 	used := map[string]bool{}
 	for _, a := range r.order {
-		if a.state != succeeded || a.nothing {
+		if a.state != succeeded || a.nothing || a.tx != nil && a.tx.end != "committed" {
 			continue
 		}
 		switch s := stmtOf(a.src).(type) {
+		case *stmt.DropTable:
+			if s.Table.Fold() == "relay" {
+				removed, created, indexed, dropped = a.node, "", "", ""
+			}
 		case *stmt.CreateTable:
 			if s.Table.Fold() == "relay" {
-				created = a.node
+				if removed != "" {
+					created = a.node
+				}
+				removed = ""
 			}
 		case *stmt.Insert:
 			if s.Table.Fold() == "relay" {
-				if created != "" && created != a.node && used[a.node] {
-					counts["turns: insert after the other instance recreated the table"]++
+				if created != "" && created != a.node {
+					// Only the first peer insert can establish a return
+					// to a table used before this incarnation.
+					if used[a.node] {
+						counts["turns: insert after the other instance recreated the table"]++
+					}
 					created = ""
 				}
 				used[a.node] = true
@@ -4150,7 +4411,7 @@ func (r *run) countTurns(log []logCommit, counts map[string]int) {
 			if s.Table.Fold() != "relay" || a.partial {
 				continue
 			}
-			if indexed != "" && indexed != a.node && a.access == "index" {
+			if indexed != "" && indexed != a.node && a.access == "index" && a.index == "relay_v" {
 				counts["turns: read after the other instance created an index"]++
 				indexed = ""
 			}
@@ -4349,9 +4610,9 @@ func TestSimulation(t *testing.T) {
 	}
 	runs := map[string]map[string]int{}
 	var names []string
-	// ran is the number of environments whose subtest ran, and more reports whether each cell ran as
-	// many seeds as its own at least.
-	ran, more := 0, true
+	// A filtered run checks the environments it ran at their usual sample or more.
+	var ran []string
+	more := true
 	for _, c := range simEnvironments {
 		counts := map[string]int{}
 		runs[c.name], names = counts, append(names, c.name)
@@ -4360,7 +4621,7 @@ func TestSimulation(t *testing.T) {
 			runs[name], names = map[string]int{}, append(names, name)
 		}
 		t.Run(c.name, func(t *testing.T) {
-			ran++
+			ran = append(ran, c.name)
 			seeds := 0
 			for i, cell := range c.cells {
 				of := runs[c.name+"/"+cell.profile.Name]
@@ -4422,9 +4683,19 @@ func TestSimulation(t *testing.T) {
 	switch {
 	case t.Failed():
 		return
-	case slow() || ran < len(simEnvironments) || !more:
+	case slow() || len(ran) == 0 || !more:
 		t.Logf("NOT CHECKED: what the seeds reach, in a run of a part of the seeds")
 		noRecount(t)
+		return
+	case len(ran) < len(simEnvironments):
+		noRecount(t)
+		for _, env := range ran {
+			failures, err := reached.LeastFor(env, runs)
+			is.NotError(t, err)
+			for _, failure := range failures {
+				t.Error(failure)
+			}
+		}
 		return
 	case os.Getenv("S4QL_ENGINE_SIM_SEEDS") != "":
 		noRecount(t)
@@ -5190,9 +5461,25 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"spoolEvictBest", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows evicted best candidate"}},
 		// A stale default changes a row in the log. A stale lease admits a
 		// spare read, and a stale cache position stops the new holder.
-		{"defaultKept", turnsWorkload, "turns", stmttest.Computed, []string{"of the table relay, and SQLite holds"}},
-		{"leaseKept", turnsWorkload, "turns", stmttest.Computed, []string{"spare read after another instance committed: succeeded"}},
+		// In seed 15890 the peer recreates a generated table too. Its
+		// default changes from randomblob(32) to randomblob(4).
+		{"defaultKept", turnsWorkload, "turns", stmttest.Computed, []string{"of the table relay, and SQLite holds", "insert computing a default: it upserts the row"}},
+		{"leaseKept", turnsWorkload, "turns", stmttest.Computed, []string{"spare read after another instance committed: succeeded", "spare read after another instance committed: SQLite's error () 1/1: no such table: relay"}},
 		{"positionKept", turnsWorkload, "turns", stmttest.Computed, []string{"so the file at its path is not the one that the instance writes to"}},
+		// Besides relay, the peer changes the type of a column (5010,
+		// 16658), whether it takes NULL (14706, 25426), and spelling in
+		// RETURNING (16370) or a uniqueness error (19602).
+		{"tableKept", turnsWorkload, "turns", stmttest.Computed, []string{
+			"table relay has no column named ", `values for the table "relay", which has`, "of the table relay, and SQLite holds",
+			`a value of kind blob in the column "X.Y" of the table "attach", whose type is TYPE_TEXT`,
+			`a blob literal for the column END.VIrtuaL of type INTEGER`,
+			`NULL in the column "praGma_TABlE_LisTx" of the table "current_date", which does not take NULL`,
+			`NULL in the column "BY" of the table "recURsive", which does not take NULL`,
+			`gives the rows of RETURNING columns "TEMP TEXT", rows ["\"A\""] in SQLite, and its caller read columns "temp TEXT"`,
+			`UNIQUE constraint failed: raise.jSOn_EACHx, and in SQLite 19/1555: UNIQUE constraint failed: RAISE.json_eachx`,
+		}},
+		{"indexesKept", turnsWorkload, "turns", stmttest.Computed, []string{"no such index: \"relay_v\"", "wrong access to relay"}},
+		{"columnsKept", turnsWorkload, "turns", stmttest.Computed, []string{"different result columns: "}},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile. spoolEvictBest needs 151 seeds.
@@ -5200,6 +5487,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.
 	must := map[string]string{
+		"columnsKept":          "from relay where v >= 0",
 		"countBackward":        "aggregate query",
 		"countOutsideTx":       "aggregate query in a write transaction: ",
 		"aggSubqueryOutsideTx": "aggregate subquery in a write transaction: ",
@@ -5487,4 +5775,33 @@ func TestRun_upsert(t *testing.T) {
 			is.True(t, strings.Contains(got, test.want), got)
 		})
 	}
+}
+
+func TestRun_countTurns(t *testing.T) {
+	r := &run{}
+	add := func(node, src string) *attempt {
+		a := &attempt{node: node, src: src, state: succeeded}
+		r.order = append(r.order, a)
+		return a
+	}
+	create := "create table relay (k int primary key, v int) strict, without rowid"
+	insert := "insert into relay (k) values (1)"
+	add("a", create)
+	add("a", insert)
+	add("a", "drop table relay")
+	add("a", create)
+	add("b", insert)
+	add("b", "insert into relay (k) values (2)")
+	add("b", "create index relay_v on relay (v)")
+	add("b", "drop table relay")
+	add("a", create)
+	read := add("a", "select * from relay where v >= 0")
+	read.access, read.index = "index", "relay_v"
+	add("b", insert).tx = &txRecord{end: "not committed"}
+	counts := map[string]int{}
+	r.countTurns([]logCommit{{}, {notes: []string{"unknown"}}}, counts)
+	is.Equal(t, 0, len(counts))
+	add("b", insert)
+	r.countTurns(nil, counts)
+	is.Equal(t, 1, counts["turns: insert after the other instance recreated the table"])
 }
