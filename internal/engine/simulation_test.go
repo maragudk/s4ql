@@ -86,7 +86,7 @@ type workload struct {
 
 // hammerWorkload has one instance whose callers hardly wait between their statements, so that two
 // statements of one instance often run at once.
-var hammerWorkload = workload{
+var hammerWorkload = &workload{
 	instances: 1,
 	callers:   4,
 	ops:       30,
@@ -98,7 +98,7 @@ var hammerWorkload = workload{
 
 // defaultWorkload has two instances that compete for the lease, two callers on each, a crash and a
 // close, and every fault of the store.
-var defaultWorkload = workload{
+var defaultWorkload = &workload{
 	instances: 2,
 	callers:   2,
 	ops:       20,
@@ -113,7 +113,7 @@ var defaultWorkload = workload{
 // idleWorkload is the default workload with an idler on each instance, whose write transactions sit
 // idle while the instance is cut off from the store: see [run.idler].
 var idleWorkload = func() workload {
-	w := defaultWorkload
+	w := *defaultWorkload
 	w.idlers, w.idle = 1, time.Minute
 	return w
 }()
@@ -2764,7 +2764,7 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 				if hasAggregateSubquery(s) {
 					aggWritePrefix += "aggregate subquery in a write transaction: "
 				}
-				if sel, ok := s.(*stmt.Select); ok && sel.HasAggregate() {
+				if sel, ok := s.(*stmt.Select); ok && (sel.HasAggregate() || sel.GroupBy != nil || sel.Having != nil) {
 					aggWritePrefix += "aggregate query in a write transaction: "
 				}
 			}
@@ -4117,11 +4117,11 @@ type simEnvironment struct {
 // of the 150 of the one sequence of all areas before the profiles. A cell that is added to an
 // environment adds to what the environment reaches, and takes nothing from another cell.
 var simEnvironments = []simEnvironment{
-	{"default", defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
+	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
 		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
-	{"hammer", hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
+	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
 		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}}, 0.06},
 }
@@ -4263,11 +4263,11 @@ func replaySeed(t *testing.T) {
 	t.Helper()
 	seed, err := strconv.ParseUint(*replay, 10, 64)
 	is.NotError(t, err)
-	w := defaultWorkload
+	w := *defaultWorkload
 	switch *replayWorkload {
 	case "default":
 	case "hammer":
-		w = hammerWorkload
+		w = *hammerWorkload
 	case "idle":
 		w = idleWorkload
 	default:
@@ -4299,11 +4299,82 @@ func replayCommand(seed uint64, flags ...string) string {
 	return "go test " + mode + "-run '^TestSimulation$' -v ./internal/engine/ -replay " + fmt.Sprint(seed) + " " + strings.Join(flags, " ")
 }
 
+// cleanRuns shares only the violations of the runs without a planted bug.
+// Each workload has one fixed address and the seed determines the profile
+// through [stmttest.ProfileOf]. A new test invocation starts with an empty cache.
+type cleanRuns struct {
+	simulate func(*testing.T, uint64, workload) simulation
+	results  sync.Map // from cleanSeed to *cleanResult
+}
+
+type cleanSeed struct {
+	w    *workload
+	seed uint64
+}
+
+type cleanResult struct {
+	once       sync.Once
+	violations []string
+}
+
+func (c *cleanRuns) violations(t *testing.T, seed uint64, w *workload) []string {
+	t.Helper()
+	v, _ := c.results.LoadOrStore(cleanSeed{w, seed}, new(cleanResult))
+	result := v.(*cleanResult)
+	result.once.Do(func() {
+		clean := *w
+		clean.bugs = nil
+		result.violations = c.simulate(t, seed, clean).violations()
+	})
+	return result.violations
+}
+
+func TestCleanRuns(t *testing.T) {
+	clean := cleanRuns{simulate: simulate}
+	for _, seed := range []uint64{7795, 7027, 17555} {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			fresh := simulate(t, seed, *hammerWorkload).violations()
+			is.Equal(t, 0, len(fresh))
+			w := *hammerWorkload
+			w.bugs = []string{"countOutsideTx"}
+			if seed == 7795 {
+				w.bugs = []string{"countNoEmptyRow"}
+			}
+			is.True(t, len(simulate(t, seed, w).violations()) > 0)
+			for range 2 {
+				t.Run("clean", func(t *testing.T) {
+					t.Parallel()
+					is.EqualSlice(t, fresh, clean.violations(t, seed, &w))
+				})
+			}
+		})
+	}
+}
+
+func TestCleanRuns_distinctFailures(t *testing.T) {
+	var calls atomic.Int32
+	clean := cleanRuns{simulate: func(t *testing.T, seed uint64, w workload) simulation {
+		t.Helper()
+		calls.Add(1)
+		return simulation{err: fmt.Errorf("seed %d with %d callers", seed, w.callers)}
+	}}
+	t.Cleanup(func() { is.Equal(t, int32(3), calls.Load()) })
+	for _, key := range []cleanSeed{{hammerWorkload, 1}, {hammerWorkload, 2}, {defaultWorkload, 1}} {
+		want := fmt.Sprintf("scheduler: seed %d with %d callers", key.seed, key.w.callers)
+		for range 2 {
+			t.Run(want, func(t *testing.T) {
+				t.Parallel()
+				is.EqualSlice(t, []string{want}, clean.violations(t, key.seed, key.w))
+			})
+		}
+	}
+}
+
 // TestSimulation_plantedBugs runs each planted bug in its environment, on the seeds of its profile,
-// until two seeds have found the bug by its own violation, and each seed that finds the bug again
-// without it, which must find nothing. With S4QL_ENGINE_SIM_SEEDS, it runs that many seeds of the
-// profile of each bug, and logs how many find it. With S4QL_TEST_SHARD set, it runs the bugs of that
-// shard only: see [testshard].
+// until two seeds have found the bug by its own violation. Each detecting seed runs once per
+// workload without any bug and must find nothing. With S4QL_ENGINE_SIM_SEEDS, it runs that many
+// seeds of each bug's profile and logs how many find it. With S4QL_TEST_SHARD, it runs only the
+// bugs of that shard. See [testshard].
 func TestSimulation_plantedBugs(t *testing.T) {
 	limit := simSeeds(t, 100)
 	// sortedFinds are the violations of a bug of the sort by an alias, and existsFinds those of a bug of
@@ -4328,7 +4399,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// the generator of the profile changes.
 	bugs := []struct {
 		name string
-		w    workload
+		w    *workload
 		// replay is the name of the workload for the flag -workload.
 		replay string
 		// profile of the seeds that the bug runs on: the one that weighs what the bug breaks.
@@ -4778,8 +4849,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"countBeforeFilter", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "by the rules of order the first failure is", "by the rules of order the select fails nowhere"}},
 		// Leaving out the last row when at least one row matched.
 		{"countDropLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "and the rules ", "by the rules subquery ", "the engine computed no scalar subquery"}},
-		// Yielding no row over an empty input.
-		{"countNoEmptyRow", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules subquery "}},
+		// Yielding no row over an empty input. In seed 7795 this gives
+		// a null scalar instead of dividing by a count of zero.
+		{"countNoEmptyRow", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules subquery ", "the engine computes null for subquery 1, and by the rules it fails, s4ql: division by zero in /"}},
 		// Reading committed state in a write transaction, missing the transaction's own writes.
 		// In seed 6259 the committed rows omit the value -9223372036854775807
 		// that overflows the subtraction in EXISTS. In seed 22867 they omit
@@ -4791,7 +4863,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// In seed 7219 the same reader misses falling, created by
 		// transaction 10, and scans by k alone instead of pinning h.
 		// In 27411 it misses rising, created by transaction 4.
+		// In 7027 it misses the table of a GROUP BY without a function.
+		// In 17555 it misses the zero divisor in the second subquery.
 		{"countOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "aggregate query in a write transaction: gives ", "the engine reports no access of a query that failed on no subquery", "and the model chooses ", ", and the engine computes ", "the engine computed no scalar subquery", "aggregate query in a write transaction: succeeds, and SQLite gives", "by the rules of order the select fails nowhere", "by the rules of order the first failure is", "by the rules of order subquery 1 fails first, s4ql: integer overflow in -", "aggregate finalization requires 1/1: integer overflow",
+			"grouped query reported no access", "by the rules of order subquery 2 fails first, s4ql: division by zero in /",
 			"got access a scan of every row, sorted, want {Covering:false Access:a scan of the index parts, delivered",
 			"got access a scan of every row, sorted, want {Covering:false Access:a scan of the index rising, delivered",
 			"got access a scan to an upper bound, sorted, want {Covering:false Access:a scan of the index falling with 1 pinned",
@@ -4942,6 +5017,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"groupKeyLate":         " / (k - ",
 		"groupRankLast":        " limit 1)",
 	}
+	clean := cleanRuns{simulate: simulate}
 	shard := testshard.Get(t)
 	for i, b := range bugs {
 		if !shard.Holds(i) {
@@ -4949,7 +5025,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		}
 		bug := b.name
 		t.Run(bug, func(t *testing.T) {
-			w := b.w
+			w := *b.w
 			w.bugs = []string{bug}
 			scope := must[bug]
 			grouped := strings.HasPrefix(bug, "group") || strings.HasPrefix(bug, "spool")
@@ -4972,7 +5048,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 				seed := b.profile.Seed(k)
 				seeds++
 				if v := simulate(t, seed, w).violations(); len(v) > 0 {
-					if v := simulate(t, seed, b.w).violations(); len(v) > 0 {
+					if v := clean.violations(t, seed, b.w); len(v) > 0 {
 						t.Fatalf("seed %v finds something without the bug: %v\nreplay it with: %v", seed, v, replayCommand(seed, "-workload", b.replay))
 					}
 					matches := func(v string) bool {
