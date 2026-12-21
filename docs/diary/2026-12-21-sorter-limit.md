@@ -1,0 +1,64 @@
+# A shared limit on SQLite temporary files and read spools
+
+## Step 1. Check what happens when the writer reaches the limit
+
+**Author:** sorter-limit
+
+### Prompt Context
+
+**Verbatim prompt:** Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-sorter-limit/brief.md and carry it out. You are in a linked git worktree: git add and git commit write to the main checkout's .git directory, which your sandbox blocks, so run them with escalated permissions.
+
+**Interpretation:** Count the live sizes of SQLite temporary files together with the logical bytes of read spools under one statement limit. Check each file kind, rollback, replay, telemetry, concurrent readers, the browser, and the cost of counting. Stop for a decision if refusing a write threatens the transaction.
+
+**Inferred intent:** A statement that needs too much temporary space should leave the instance serving and the transaction usable. A real disk failure must still stop the instance.
+
+### What I did
+
+I traced the temporary files through /internal/sqlite/c/sqlite3.c, the key tables in /internal/core/tx.go, and the savepoint in /internal/engine/tx.go.
+
+### Why
+
+An application statement can span several SQLite statements. A write transaction keeps its touched keys in SQLite's temporary database until commit.
+
+### What worked
+
+I ran `explain` through the pinned binding. An unindexed order and a create index used `SorterOpen`, `SorterInsert`, and `SorterSort`. A limited order, an insert with returning, and a row number window used `OpenEphemeral`. The latter two occur inside the writer. SQLite's page caches and 64 KiB journal spill threshold control when files open. They do not cap file size.
+
+### What didn't work
+
+`time go run ./.scratch-sorter-limit` initially failed opening the Go build cache with `operation not permitted`. I repeated it with cache access. My first probe made the second and later TEMP database writes fail, which lost the transaction. To check whether these writes actually grew the file I replaced that fault with a size check. In `s4ql_write` in /internal/sqlite/faultvfs/faultvfs.go, before calling the real write, I returned `SQLITE_TOOBIG` if the kind was `SQLITE_OPEN_TEMP_DB` and `offset+n > 1`. I used a fresh database through `sqlite.OpenVFS` and ran each statement separately.
+
+```sql
+pragma journal_mode=wal;
+create table main.t(k blob primary key) strict, without rowid;
+begin;
+savepoint s4ql_statement;
+insert into main.t values(x'01');
+create table temp.touched(k blob primary key) strict, without rowid;
+create table temp.existed(k blob primary key) strict, without rowid;
+insert or ignore into temp.touched values(x'01') returning 1;
+release s4ql_statement;
+savepoint s4ql_statement;
+insert into main.t values(zeroblob(4000000));
+insert or ignore into temp.touched values(zeroblob(4000000)) returning 1;
+rollback to s4ql_statement;
+select count(*) from main.t;
+```
+
+With `time go run ./.scratch-sorter-limit 2>&1` the last insert attempted writes ending at 12,288 and 4,096 bytes. Both would grow the empty file. The call returned `sqlite: string or blob too big (code 18)` with autocommit already true. Rollback gave `sqlite: no such savepoint: s4ql_statement (code 1)`. The count was zero. Looking up the lost tracking table gave `panic: sqlite: no such table: temp.touched (code 1)` in the probe. I removed the probe and the temporary VFS edit.
+
+### What I learned
+
+In /internal/sqlite/c/sqlite3.c, `pager_playback_one_page` can write a page that previously existed only in memory. If `sqlite3VdbeCloseStatement` fails during the rollback of the internal insert, `sqlite3VdbeHalt` rolls back the entire transaction. The first statement and its key tables disappear while the core still holds its bookkeeping. The existing core refuses to continue after a cache failure. Translating this to a recoverable statement error would be unsafe.
+
+### What was tricky
+
+A non-special SQLite result code avoids the immediate whole-transaction rollback of some errors, but cannot protect the rollback itself. With a 4,096-byte cap the single large key allowed rollback. Inserting a small second key into both tables before the large key in that same savepoint made the explicit rollback need an 8,192-byte file and fail too.
+
+### What warrants review
+
+The temporary database holding transaction keys has a longer lifetime than a statement. Its pager may also flush at cache commit, after publication. A limit that can deny recovery or finalization needs a different design.
+
+### Future work
+
+Decide whether to exempt the writer's transaction state from the statement limit or reserve enough space before modifying that state to guarantee rollback. The brief asks for a decision here.
