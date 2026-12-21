@@ -84,7 +84,8 @@ type Options struct {
 	// than 1000.
 	LengthLimit int
 
-	// SpoolLimit is the number of bytes all read spools of a statement may accept together. The default is 1 GiB.
+	// SpoolLimit bounds logical read spool bytes and live SQLite sorter and transient files
+	// together per statement. The default is 1 GiB.
 	SpoolLimit int64
 
 	// syncs says how SQLite syncs the cache to disk, which tests change: see [SyncOff].
@@ -588,6 +589,8 @@ func (d *DB) cacheError(ctx context.Context, operation string, err error) error 
 		return nil
 	case d.bugs.classify(err) == kindLocal || errors.Is(err, ErrCacheVersion) || errors.Is(err, errTxEnded) || errors.Is(err, errRollbackOpen):
 		return d.stop(ctx, fmt.Errorf("%w: %v: %w", ErrLocal, operation, err))
+	case errors.Is(err, sqlite.ErrTempLimit):
+		return fmt.Errorf("%w (%d bytes)", ErrSpoolLimit, d.options.SpoolLimit)
 	case classify(err) == kindBusy:
 		d.event(ctx, slog.LevelWarn, eventBusy, slog.String(attrOperation, operation), slog.String(attrOutcome, "busy"), errAttr(err))
 		return fmt.Errorf("%w: %v: %w", ErrBusy, operation, err)
@@ -597,6 +600,9 @@ func (d *DB) cacheError(ctx context.Context, operation string, err error) error 
 
 // spoolError stops the instance for a failure of a spool file, which is a local I/O failure.
 func (d *DB) spoolError(ctx context.Context, err error) error {
+	if errors.Is(err, sqlite.ErrTempLimit) {
+		return d.cacheError(ctx, "spool", err)
+	}
 	return d.stop(ctx, fmt.Errorf("%w: spool file: %w", ErrLocal, err))
 }
 

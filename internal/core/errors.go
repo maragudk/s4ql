@@ -101,7 +101,7 @@ var (
 	ErrTooBig = errors.New("string or blob too big")
 
 	// ErrSpoolLimit means a statement would exceed [Options.SpoolLimit].
-	ErrSpoolLimit = errors.New("read spool size limit exceeded")
+	ErrSpoolLimit = errors.New("statement spool size limit exceeded")
 
 	// ErrTooLarge is wrapped by the error of [Tx.Commit] when the store refuses the commit object of
 	// the transaction because it is larger than the store takes in one write. The transaction is not

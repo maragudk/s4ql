@@ -31,6 +31,7 @@ import (
 	"maragu.dev/s4ql/internal/host"
 	"maragu.dev/s4ql/internal/sim"
 	"maragu.dev/s4ql/internal/sqlite/faultvfs"
+	"maragu.dev/s4ql/internal/store/s3test"
 )
 
 // notSupported requires that err is "not supported", with a message that names what, and gives the
@@ -6234,4 +6235,123 @@ func TestReadSpoolGroupingFault(t *testing.T) {
 	_, err = query(t.Context(), db, "select count(*) from t")
 	is.Error(t, s4ql.ErrStopped, err)
 	_ = tx.Rollback()
+}
+
+func TestSorterSharedBudget(t *testing.T) {
+	w := newWorld(t)
+	o := w.options("a")
+	var log lines
+	o.Logger = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	spans := s3test.Trace(t)
+	o.TracerProvider = spans.Provider
+	o.SpoolLimit = 3000000
+	db, err := s4ql.OpenStore(t.Context(), w.host, w.client(), o, coreOptions())
+	is.NotError(t, err)
+	defer func() { is.NotError(t, db.Close()) }()
+	is.NotError(t, db.PingContext(t.Context()))
+	exec(t, db, "create table t(k int primary key,g text) strict, without rowid")
+	tx := begin(t, db, nil)
+	for i := range 40 {
+		_, err := tx.ExecContext(t.Context(), "insert into t values(?,?)", i, fmt.Sprint(i)+strings.Repeat("x", 64000))
+		is.NotError(t, err)
+	}
+	is.NotError(t, tx.Commit())
+	// One copy of the large keys fits. Sorting them in the cache while
+	// spooling the finished groups requires two live copies.
+	const sort = "select k from t order by g"
+	const group = "select count(*) from t group by g order by count(*),g"
+	c, err := db.Conn(t.Context())
+	is.NotError(t, err)
+	defer func() { is.NotError(t, c.Close()) }()
+	is.Equal(t, 40, len(values(t, c, sort)))
+	_, err = query(t.Context(), c, group)
+	is.Error(t, s4ql.ErrSpoolLimit, err)
+	events := log.of("statement")
+	last := events[len(events)-1]
+	var attrs map[string]string
+	for _, span := range spans.Ended() {
+		if span.Name() == "s4ql.statement" {
+			attrs = map[string]string{}
+			for _, kv := range span.Attributes() {
+				attrs[string(kv.Key)] = kv.Value.String()
+			}
+		}
+	}
+	is.Equal(t, "spool_limit", attrs["outcome"])
+	for _, key := range []string{"statement.sort_bytes", "statement.spool_bytes"} {
+		n, err := strconv.ParseInt(attrs[key], 10, 64)
+		is.NotError(t, err)
+		is.True(t, n > 0 && n <= o.SpoolLimit, attrs[key])
+		is.True(t, strings.Contains(last, key+"="+attrs[key]), last)
+	}
+	is.Equal(t, 40, len(values(t, c, sort)))
+	exec(t, db, "create index i on t(g)")
+	is.Equal(t, 40, len(values(t, c, group)))
+}
+
+func TestSorterReaders(t *testing.T) {
+	w := newWorld(t)
+	o := w.options("a")
+	o.SpoolLimit = 2400000
+	db, err := s4ql.OpenStore(t.Context(), w.host, w.client(), o, coreOptions())
+	is.NotError(t, err)
+	defer func() { is.NotError(t, db.Close()) }()
+	is.NotError(t, db.PingContext(t.Context()))
+	exec(t, db, "create table t(k int primary key,g text) strict, without rowid")
+	tx := begin(t, db, nil)
+	for i := range 40 {
+		_, err := tx.ExecContext(t.Context(), "insert into t values(?,?)", i, strings.Repeat("x", 64000))
+		is.NotError(t, err)
+	}
+	is.NotError(t, tx.Commit())
+	// Hold an independent live sorter while other connections succeed
+	// and exceed their budgets. Each query orders whole cache rows.
+	const fits = "select k from t where k<35 order by g"
+	const large = "select k from t order by g"
+	rows, err := db.QueryContext(t.Context(), fits)
+	is.NotError(t, err)
+	defer func() { is.NotError(t, rows.Close()) }()
+	is.True(t, rows.Next())
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Go(func() {
+			c, err := db.Conn(t.Context())
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer func() {
+				if err := c.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			if i%2 == 0 {
+				if _, err := query(t.Context(), c, large); !errors.Is(err, s4ql.ErrSpoolLimit) {
+					t.Errorf("large sort: %v", err)
+				}
+			}
+			if got, err := query(t.Context(), c, fits); err != nil || len(got) != 35 {
+				t.Errorf("shorter sort: %d rows, %v", len(got), err)
+			}
+		})
+	}
+	wg.Wait()
+	n := 1
+	for rows.Next() {
+		n++
+	}
+	is.NotError(t, rows.Err())
+	is.Equal(t, 35, n)
+	tx = begin(t, db, nil)
+	_, err = tx.ExecContext(t.Context(), "insert into t values(40,'before')")
+	is.NotError(t, err)
+	for _, q := range []string{"create index i on t(g)", "delete from t where k=(select k from t order by g,k limit 1)"} {
+		_, err = tx.ExecContext(t.Context(), q)
+		is.Error(t, s4ql.ErrSpoolLimit, err, q)
+		is.EqualSlice(t, []int64{41}, values(t, tx, "select count(*) from t"))
+	}
+	_, err = tx.ExecContext(t.Context(), "insert into t values(41,'after')")
+	is.NotError(t, err)
+	is.NotError(t, tx.Commit())
+	is.EqualSlice(t, []int64{42}, values(t, db, "select count(*) from t"))
 }

@@ -309,3 +309,13 @@ func (s *ReadSpool) SmallCache() error { return s.c.Exec("pragma cache_size=8") 
 func (s *ReadSpool) Handles() (c *sqlite.Conn, put, evict *sqlite.Stmt) {
 	return s.c, s.put, s.evict
 }
+
+// ExecCache runs a single SQLite statement inside the transaction.
+// The caller must roll back any changes to main before committing.
+func (tx *Tx) ExecCache(ctx context.Context, q string) error {
+	if err := tx.check(ctx, "test"); err != nil {
+		return err
+	}
+	defer tx.leave(ctx)
+	return tx.c.c.Exec(q)
+}
