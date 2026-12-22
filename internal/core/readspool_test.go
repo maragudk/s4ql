@@ -10,6 +10,7 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sqlite"
 )
 
@@ -270,4 +271,161 @@ func TestReadSpoolCloseOnError(t *testing.T) {
 			is.NotError(t, s.Close(t.Context()))
 		})
 	}
+}
+
+func TestReturningSpool(t *testing.T) {
+	// Rows of 12, 1014, 8, 12, and 15 bytes, each with eight for its number.
+	rows := [][]*s4qlpb.Value{row(1), row(make([]byte, 1000)), row(), row(2), row("abc")}
+	sizes := []int64{12, 1014, 8, 12, 15}
+
+	t.Run("should give the same rows, order, and usage wherever the rows are, and open a database only past the memory", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", core.Options{})
+		// One byte under, at, and one over the size of each number of rows, none and all among them.
+		memories, total := []int64{0, math.MaxInt64}, int64(0)
+		for _, n := range sizes {
+			total += n
+			memories = append(memories, total-1, total, total+1)
+		}
+		for _, memory := range memories {
+			for _, backward := range []bool{false, true} {
+				usage := &core.SpoolUsage{}
+				s, err := d.NewReturningSpool(usage, memory)
+				is.NotError(t, err)
+				var used int64
+				for i, r := range rows {
+					is.NotError(t, s.Put(t.Context(), nil, r))
+					used += sizes[i]
+					is.Equal(t, used > memory, s.Opened(), fmt.Sprint(memory, " ", i))
+					is.Equal(t, used, s.Bytes())
+					is.Equal(t, used, usage.Bytes)
+					is.Equal(t, int64(i+1), usage.Rows)
+				}
+				is.NotError(t, s.SealReturning(t.Context(), backward))
+				is.Error(t, core.ErrInvalid, s.Put(t.Context(), nil, row(1)))
+				for i := range rows {
+					if backward {
+						i = len(rows) - 1 - i
+					}
+					got, err := s.Next(t.Context())
+					is.NotError(t, err)
+					is.True(t, got != nil)
+					is.Equal(t, fmt.Sprint(rows[i]), fmt.Sprint(got))
+				}
+				for range 2 {
+					got, err := s.Next(t.Context())
+					is.NotError(t, err)
+					is.True(t, got == nil)
+				}
+				is.True(t, !s.Opened())
+				is.Equal(t, total, usage.Bytes)
+			}
+		}
+	})
+
+	t.Run("should refuse the same row under a limit wherever the rows are, also one below the memory", func(t *testing.T) {
+		for limit := int64(1); limit <= 1064; limit += 7 {
+			d := newWorld(t).serve(t, "a", core.Options{SpoolLimit: limit})
+			for _, memory := range []int64{0, 12, 1026, math.MaxInt64} {
+				usage := &core.SpoolUsage{}
+				s, err := d.NewReturningSpool(usage, memory)
+				is.NotError(t, err)
+				fits, used := int64(0), int64(0)
+				for i, r := range rows {
+					err = s.Put(t.Context(), nil, r)
+					if used+sizes[i] > limit {
+						is.Error(t, core.ErrSpoolLimit, err)
+						is.Equal(t, fmt.Sprintf("%v (%v bytes)", core.ErrSpoolLimit, limit), err.Error())
+						break
+					}
+					is.NotError(t, err)
+					fits++
+					used += sizes[i]
+				}
+				is.Equal(t, fits, usage.Rows)
+				is.Equal(t, used, usage.Bytes)
+				is.NotError(t, s.Close(t.Context()))
+				is.True(t, !s.Opened())
+			}
+			is.NotError(t, d.Close(t.Context()))
+		}
+	})
+
+	t.Run("should give nothing and take nothing after a close, wherever the rows are", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", core.Options{})
+		for _, memory := range []int64{0, math.MaxInt64} {
+			for _, sealed := range []bool{false, true} {
+				s, err := d.NewReturningSpool(nil, memory)
+				is.NotError(t, err)
+				is.NotError(t, s.Put(t.Context(), nil, row(1)))
+				is.NotError(t, s.Put(t.Context(), nil, row(2)))
+				if sealed {
+					is.NotError(t, s.SealReturning(t.Context(), false))
+					_, err := s.Next(t.Context())
+					is.NotError(t, err)
+				}
+				is.NotError(t, s.Close(t.Context()))
+				is.True(t, !s.Opened())
+				got, err := s.Next(t.Context())
+				is.NotError(t, err)
+				is.True(t, got == nil)
+				is.Error(t, core.ErrInvalid, s.Put(t.Context(), nil, row(3)))
+				is.Error(t, core.ErrInvalid, s.SealReturning(t.Context(), false))
+			}
+		}
+	})
+
+	t.Run("should give a row as it was put, wherever the rows are, and nothing before the seal", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", core.Options{})
+		for _, memory := range []int64{0, 12, math.MaxInt64} {
+			s, err := d.NewReturningSpool(nil, memory)
+			is.NotError(t, err)
+			b := []byte("glitter")
+			r := row(b)
+			is.NotError(t, s.Put(t.Context(), nil, r))
+			_, err = s.Next(t.Context())
+			is.Error(t, core.ErrInvalid, err)
+			clear(b)
+			clear(r)
+			is.NotError(t, s.Put(t.Context(), nil, row(2)))
+			is.NotError(t, s.SealReturning(t.Context(), false))
+			got, err := s.Next(t.Context())
+			is.NotError(t, err)
+			is.Equal(t, fmt.Sprint(row([]byte("glitter"))), fmt.Sprint(got))
+			is.NotError(t, s.Close(t.Context()))
+		}
+	})
+
+	t.Run("should refuse to seal a spool that holds a sort", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", core.Options{})
+		for _, descending := range [][]bool{nil, {false}} {
+			for _, limit := range []int64{0, math.MaxInt64} {
+				s, err := d.NewBufferedReadSpool(t.Context(), descending, nil, limit, compareTerm)
+				is.NotError(t, err)
+				is.Error(t, core.ErrInvalid, s.SealReturning(t.Context(), false))
+				is.NotError(t, s.Close(t.Context()))
+			}
+		}
+	})
+
+	t.Run("should refuse a new spool and a row on an instance that has stopped, and still give the rows of a sealed one", func(t *testing.T) {
+		for _, memory := range []int64{0, math.MaxInt64} {
+			d := newWorld(t).serve(t, "a", core.Options{})
+			sealed, err := d.NewReturningSpool(nil, memory)
+			is.NotError(t, err)
+			is.NotError(t, sealed.Put(t.Context(), nil, row(1)))
+			is.NotError(t, sealed.SealReturning(t.Context(), false))
+			open, err := d.NewReturningSpool(nil, memory)
+			is.NotError(t, err)
+			is.NotError(t, open.Put(t.Context(), nil, row(1)))
+			is.NotError(t, d.Close(t.Context()))
+			is.Error(t, core.ErrStopped, open.Put(t.Context(), nil, row(2)))
+			is.NotError(t, open.Close(t.Context()))
+			_, err = d.NewReturningSpool(nil, memory)
+			is.Error(t, core.ErrStopped, err)
+			got, err := sealed.Next(t.Context())
+			is.NotError(t, err)
+			is.Equal(t, fmt.Sprint(row(1)), fmt.Sprint(got))
+			is.NotError(t, sealed.Close(t.Context()))
+		}
+	})
 }

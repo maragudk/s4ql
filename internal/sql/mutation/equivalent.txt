@@ -1161,8 +1161,6 @@ internal/engine/engine.go Conn.write remove statement: r.rows = n => #3
 	In the planted bug rowsOfFailed, only the attribute statement.rows of the event of the statement whose commit failed changes; the bug, the rows and the success of a commit that failed, stays, and TestSimulation_plantedBugs finds it by a write that is not in the log, which reads no event.
 internal/engine/engine.go Conn.write element: , SetsChanges: setsChanges(p) => #2
 	In the planted bug rowsOfFailed, the result of the statement whose commit failed then sets no count of changes, so the simulation compares no count for it (run.statement reads one only where SetsChanges is set); the bug, the rows and the success of a commit that failed, stays, and TestSimulation_plantedBugs finds it by its own violation, a write that is not in the log.
-internal/engine/operator.go insert.run remove statement: i.ret.add(row) => #2
-	In the planted bug skipUnique, an insert with RETURNING then gives no row as well; the bug, a row written without the check of its key, stays, and the tests of the planted bugs find it as before.
 internal/engine/returning.go buildReturning remove statement: ret.positions = append(ret.positions, key) =>
 	The planted bug starKeyFirst then gives * without the column of the key, another wrong set of columns, which TestDifferential_plantedBugs finds by the rows, as it finds starKeyFirst.
 internal/engine/returning.go buildReturning condition: i != key => true
@@ -1175,14 +1173,6 @@ internal/engine/returning.go buildReturning remove statement: ret.positions = ap
 	The planted bug starKeyFirst then gives * as the key alone, another wrong set of columns, which TestDifferential_plantedBugs finds by the rows.
 internal/engine/returning.go returning.add condition: v.HasReal() => true
 	GetReal of a value that holds no real, or of nil for NULL, is +0.0, whose sign bit is clear, so math.Signbit(f) is false and the value is given as it is.
-internal/engine/returning.go newReturned operator: len(data) > 1 => len(data) >= 1
-	The planted bug dropLast then also leaves out the one row of a statement that changes one, another row left out, which TestDifferential_plantedBugs finds by the rows, as it finds dropLast.
-internal/engine/returning.go newReturned constant: len(data) > 1 => len(data) > 2
-	The planted bug dropLast then leaves out the last row only of three or more, which TestDifferential_plantedBugs finds by the rows of such statements, as it finds dropLast.
-internal/engine/returning.go newReturned constant: len(data) > 1 => len(data) > 0
-	As len(data) >= 1: the planted bug dropLast then also leaves out the one row of a statement that changes one, which TestDifferential_plantedBugs finds by the rows.
-internal/engine/returning.go newReturned constant: len(data)-1 => len(data)-2
-	The planted bug dropLast then leaves out the last two rows of several, which TestDifferential_plantedBugs finds by the rows, as it finds dropLast.
 internal/engine/tx.go Conn.writeIn remove statement: planted.oldValues, planted.deleteNone, planted.starKeyFirst = c.e.bugs.oldValues, c.e.bugs.deleteNone, c.e.bugs.starKeyFirst =>
 	The planted bugs oldValues, deleteNone, and starKeyFirst left out of a write in a transaction, which statements of their own find, as for skipUnique and convertReal.
 

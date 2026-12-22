@@ -49,9 +49,10 @@
 // [database/sql.DB] do not fail for the stop, nor for the roll back that the close of a connection
 // makes. A statement that committed before the stop is still reported as committed: its
 // [database/sql.DB.Exec] or [database/sql.Tx.Commit] returns nil, and the rows of a statement with
-// RETURNING outside a transaction are given without the stop. What the text of a statement and its
-// arguments alone decide, a syntax error, "not supported", or the wrong number of arguments, is
-// answered as before. Nothing brings the instance back: the application closes the
+// RETURNING outside a transaction remain readable through an unrelated stop. A failure in reading
+// a temporary file that holds these rows ends them with an error and leaves the commit intact. What
+// the text of a statement and its arguments alone decide, a syntax error, "not supported", or the
+// wrong number of arguments, is answered as before. Nothing brings the instance back: the application closes the
 // [database/sql.DB] and opens the database again.
 //
 // # Statements
@@ -309,9 +310,10 @@ type Options struct {
 	CacheDir string
 
 	// SpoolLimit bounds the combined bytes of a statement and its subqueries in SQLite
-	// sorter files, transient tables and indexes, and read spools. Read spools count sort
-	// keys and row numbers before SQLite page overhead. The other files count their live
-	// sizes. Transaction key tables, recovery journals, and replay are exempt.
+	// sorter files, transient tables and indexes, and spools for reads and RETURNING.
+	// Spools count encoded rows, sort keys, and row numbers before SQLite page overhead.
+	// The other files count their live sizes. Transaction key tables, recovery
+	// journals, and replay are exempt.
 	// Zero selects the default of 1 GiB.
 	// Each encoded row must also fit in a SQLite record. Exceeding either
 	// limit fails the statement with [ErrSpoolLimit].

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sim"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 	"maragu.dev/s4ql/internal/store/simstore"
@@ -34,6 +36,10 @@ type returningCall struct {
 	args []any
 	exec bool
 }
+
+// returningMemories are the sizes up to which the rows of a RETURNING stay in memory that put them
+// always and never in the database of a spool.
+var returningMemories = []int64{0, math.MaxInt64}
 
 // call of the statement for [pair.step].
 func (c returningCall) call() stmttest.Call {
@@ -603,4 +609,325 @@ func TestNewPlan_returning(t *testing.T) {
 			is.Equal(t, c.want, engine.Format(engine.NewPlan(s)), c.src)
 		}
 	})
+}
+
+func TestReturningSpoolSQLite(t *testing.T) {
+	for _, inTx := range []bool{false, true} {
+		for n := range 6 {
+			take, memory := []int{0, 1, 3}[n/2], returningMemories[n%2]
+			i, o := newInstance(t, engine.Options{}), newOracle(t)
+			i.e.SetReturningMemory(memory)
+			const create = "create table t(k int primary key,v int default (2+3)) strict, without rowid"
+			is.Equal(t, "", o.run(t, create).err)
+			is.Equal(t, "", i.exec(create).err)
+			if inTx {
+				is.NotError(t, i.c.Begin(t.Context()))
+				is.Equal(t, "", o.run(t, "begin").err)
+			}
+			for _, src := range []string{
+				"insert into t(k) values(2) returning k,v",
+				"insert into t(k) values(1) on conflict(k) do nothing returning *",
+				"insert into t(k) values(1) on conflict(k) do update set v=v+excluded.v returning *",
+				"insert into t(k) values(2) on conflict(k) do nothing returning *",
+				"update t set v=v+k returning k,v",
+				"delete from t returning k,v",
+			} {
+				want := o.run(t, src)
+				is.Equal(t, "", want.err, src)
+				rows, err := i.c.Query(t.Context(), src)
+				is.NotError(t, err, src)
+				backward, ok := rows.Backward()
+				is.True(t, ok)
+				if backward {
+					slices.Reverse(want.rows)
+				}
+				var got []string
+				if take > 0 {
+					for row, err := range rows.All() {
+						is.NotError(t, err)
+						got = append(got, valueText(t, row[0])+","+valueText(t, row[1]))
+						if len(got) == take {
+							break
+						}
+					}
+				}
+				is.NotError(t, rows.Close())
+				is.EqualSlice(t, want.rows[:min(take, len(want.rows))], got, src)
+				const check = "select k,v from t order by k"
+				state := i.query(check)
+				is.Equal(t, "", state.err)
+				is.EqualSlice(t, o.run(t, check).rows, state.rows, src)
+			}
+			if inTx {
+				is.NotError(t, i.c.Commit(t.Context()))
+				is.Equal(t, "", o.run(t, "commit").err)
+			}
+			is.Equal(t, o.state(t), i.state())
+		}
+	}
+}
+
+func TestReturningSpoolRollback(t *testing.T) {
+	i := newInstance(t, engine.Options{})
+	for _, src := range []string{"create table t(k int primary key) strict, without rowid", "insert into t values(1)", "insert into t values(2)"} {
+		is.Equal(t, "", i.exec(src).err)
+	}
+	for n := range 4 {
+		partial := n < 2
+		i.e.SetReturningMemory(returningMemories[n%2])
+		is.NotError(t, i.c.Begin(t.Context()))
+		rows, err := i.c.Query(t.Context(), "delete from t returning k")
+		is.NotError(t, err)
+		if partial {
+			n := 0
+			for row, err := range rows.All() {
+				if n == 0 {
+					is.NotError(t, err)
+					is.NotError(t, i.c.Rollback(t.Context()))
+				} else {
+					is.Error(t, engine.ErrTxDone, err)
+					is.True(t, row == nil)
+				}
+				n++
+			}
+			is.Equal(t, 2, n)
+		} else {
+			is.NotError(t, i.c.Rollback(t.Context()))
+			for _, err := range rows.All() {
+				is.NotError(t, err)
+				t.Fatal("row after rollback")
+			}
+		}
+		is.NotError(t, rows.Close())
+		is.EqualSlice(t, []string{"1", "2"}, i.query("select k from t order by k").rows)
+	}
+}
+
+func TestReturningMemory(t *testing.T) {
+	t.Run("should be 64 KiB for an engine on the core", func(t *testing.T) {
+		// The engine of an instance of the tests draws its size.
+		i := newInstance(t, engine.Options{})
+		is.Equal(t, int64(64<<10), engine.New(i.d, i.host, engine.Options{}).ReturningMemory())
+	})
+
+	t.Run("should give the same rows, order, errors, event, and state whether the rows are in memory or in a database, without and under a limit", func(t *testing.T) {
+		// A row of a small k and the v of the first inserts is 1018 bytes with its number, so that the
+		// memories below are one byte under, at, and one over the size of one, two, and six rows.
+		const row = 1018
+		keys := []int{1, 2, 4, 8, 16, 32}
+		statements := []string{
+			"update t set v = v returning *",
+			// The new key of the fifth row exists.
+			"update t set k = k + 16 returning *",
+			"insert into t values (64, 'a') returning *",
+			"insert into t values (1, 'b') returning *",
+			"insert into t values (1, 'b') on conflict (k) do update set v = excluded.v returning v, k, v",
+			"insert into t values (1, 'b') on conflict (k) do nothing returning *",
+			"update t set k = k * 100 where k > 2 returning k",
+			"update t set v = null where k > 2 returning *",
+			"delete from t where k = 1000 returning *",
+			"delete from t where nope = 1 returning *",
+			"delete from t returning nope",
+			"delete from t returning k + 1",
+			"delete from t where k > 500 returning v, v",
+			"delete from t returning *",
+		}
+		run := func(memory, limit int64, seed uint64, inTx bool) []string {
+			h := &events{}
+			i := &instance{t: t, host: sim.NewFree(sim.Buggify{}), dir: t.TempDir(), spoolLimit: limit}
+			i.store = simstore.New(i.host, simstore.Options{})
+			options := engine.Options{Logger: slog.New(h)}
+			options.Seed(seed)
+			i.open(true, options)
+			defer func() {
+				i.close()
+				is.NotError(t, i.c.Close(t.Context()))
+			}()
+			i.e.SetReturningMemory(memory)
+			is.Equal(t, "", i.exec("create table t (k int primary key, v text not null) strict, without rowid").err)
+			for _, k := range keys {
+				is.Equal(t, "", i.exec(fmt.Sprintf("insert into t values (%v, '%v')", k, strings.Repeat("x", 1000))).err)
+			}
+			if inTx {
+				is.NotError(t, i.c.Begin(t.Context()))
+			}
+			var out []string
+			for _, src := range statements {
+				rows, err := i.c.Query(t.Context(), src)
+				got := []string{fmt.Sprint(err)}
+				if err == nil {
+					for row, err := range rows.All() {
+						is.NotError(t, err)
+						got = append(got, fmt.Sprint(row))
+					}
+					is.NotError(t, rows.Close())
+				}
+				e, _ := h.last(t)
+				out = append(out, strings.Join(got, "\n")+"\n"+strings.Join([]string{e[engine.AttrOutcome], e[engine.AttrRows], e["statement.spool_rows"], e["statement.spool_bytes"], e["statement.sort_bytes"]}, " "))
+			}
+			if inTx {
+				is.NotError(t, i.c.Commit(t.Context()))
+			}
+			return append(out, i.state(), fmt.Sprint(logAnnotations(t, i.store)))
+		}
+		memories := []int64{0, row - 1, row, row + 1, 2*row - 1, 2 * row, 2*row + 1, 6*row - 1, 6 * row, 6*row + 1}
+		limits := []int64{0, 11, 12, 25, row - 1, row, 3 * row, 6*row - 1, 6 * row}
+		refused := 0
+		for n, limit := range limits {
+			for _, inTx := range []bool{false, true} {
+				// The first seed draws the first statement backward, and the second forward.
+				for _, seed := range []uint64{0, 2} {
+					want := run(math.MaxInt64, limit, seed, inTx)
+					if limit == 0 {
+						is.True(t, strings.HasSuffix(want[0], fmt.Sprint("ok 6 6 ", 6*row, " ")), want[0])
+						is.True(t, strings.Contains(strings.SplitN(want[0], "\n", 3)[1], fmt.Sprint("integer:", map[uint64]int{0: 32, 2: 1}[seed])), want[0][:100])
+						is.True(t, strings.HasPrefix(want[1], "UNIQUE constraint failed: t.k"), want[1])
+					}
+					for _, a := range want {
+						if strings.HasPrefix(a, core.ErrSpoolLimit.Error()) {
+							refused++
+						}
+					}
+					for m, memory := range memories {
+						if m > 0 && (m+n)%3 != 0 {
+							// Every limit meets no memory, and a third of the others.
+							continue
+						}
+						is.EqualSlice(t, want, run(memory, limit, seed, inTx), fmt.Sprint("memory ", memory, ", limit ", limit, ", transaction ", inTx))
+					}
+				}
+			}
+		}
+		is.True(t, refused > 0)
+	})
+
+	t.Run("should still give the rows in memory and in a database once the context of the statement has ended", func(t *testing.T) {
+		for _, memory := range returningMemories {
+			i := newInstance(t, engine.Options{})
+			i.e.SetReturningMemory(memory)
+			is.Equal(t, "", i.exec("create table t (k int primary key) strict, without rowid").err)
+			ctx, cancel := context.WithCancel(t.Context())
+			for k := range int64(3) {
+				is.Equal(t, "", i.exec("insert into t values (?)", k).err)
+			}
+			rows, err := i.c.Query(ctx, "update t set k = k returning k")
+			is.NotError(t, err)
+			cancel()
+			n := 0
+			for _, err := range rows.All() {
+				is.NotError(t, err)
+				n++
+			}
+			is.Equal(t, 3, n)
+			is.NotError(t, rows.Close())
+		}
+	})
+
+	t.Run("should give what SQLite gives for drawn statements, each with its rows in memory, in a database, or moved from one to the other", func(t *testing.T) {
+		const seeds, steps = 6, 50
+		var ran, several, backward, failed int
+		moved := map[string]int{}
+		for seed := range uint64(seeds) {
+			r := rand.New(rand.NewPCG(seed, 364))
+			i, o := newInstanceDirected(t, engine.Options{}, 0, seed+1), newOracle(t)
+			for _, src := range []string{
+				"create table t (k int primary key, a int, b text default ('d' || 'e'), c real not null default 1.5, d blob default x'0102') strict, without rowid",
+				"create index ia on t (a)", "create index ib on t (b desc, a)",
+			} {
+				is.Equal(t, "", o.run(t, src).err)
+				is.Equal(t, "", i.exec(src).err)
+			}
+			inTx := false
+			for range steps {
+				if r.IntN(6) == 0 {
+					end := []string{"commit", "rollback"}[r.IntN(2)]
+					switch {
+					case !inTx:
+						is.NotError(t, i.c.Begin(t.Context()))
+						end = "begin"
+					case end == "commit":
+						is.NotError(t, i.c.Commit(t.Context()))
+					default:
+						is.NotError(t, i.c.Rollback(t.Context()))
+					}
+					is.Equal(t, "", o.run(t, end).err)
+					inTx = !inTx
+				}
+				memory := []int64{0, int64(20 + r.IntN(400)), math.MaxInt64}[r.IntN(3)]
+				i.e.SetReturningMemory(memory)
+				src := returningStatement(r)
+				got := i.query(src)
+				want := o.run(t, src)
+				is.Equal(t, want.err, got.err, src)
+				is.Equal(t, want.columns, got.columns, src)
+				if got.err != "" {
+					failed++
+				} else {
+					ran++
+					if len(want.rows) > 1 {
+						several++
+						moved[fmt.Sprint(memory == 0, memory == math.MaxInt64)]++
+					}
+					if *got.backward {
+						backward++
+						slices.Reverse(want.rows)
+					}
+					is.EqualSlice(t, want.rows, got.rows, src)
+				}
+				if !inTx {
+					is.Equal(t, o.state(t), i.state(), src)
+				}
+			}
+			if inTx {
+				is.NotError(t, i.c.Commit(t.Context()))
+				is.Equal(t, "", o.run(t, "commit").err)
+			}
+			is.Equal(t, o.state(t), i.state())
+			i.restart(true, engine.Options{})
+			is.Equal(t, o.state(t), i.state())
+		}
+		t.Logf("%v statements succeeded, %v of them with several rows (%v by where their rows were), %v backward, and %v failed", ran, several, moved, backward, failed)
+		is.True(t, several > 0 && backward > 0 && failed > 0 && len(moved) == 3)
+	})
+}
+
+// returningStatement draws an insert, an upsert, an update, or a delete with RETURNING on the table
+// t (k int primary key, a int, b text, c real, d blob), whose keys are small, so that statements
+// meet the rows of those before them.
+func returningStatement(r *rand.Rand) string {
+	pick := func(vs ...string) string { return vs[r.IntN(len(vs))] }
+	num := func() string { return fmt.Sprint(r.IntN(14)) }
+	value := func(column string) string {
+		switch column {
+		case "k":
+			return fmt.Sprint(r.IntN(28))
+		case "a":
+			return pick(num(), num(), "null")
+		case "b":
+			return pick("'b"+num()+"'", "null", "''", "'é'", "'"+strings.Repeat("long", r.IntN(50))+"'")
+		case "c":
+			return pick("0.0", "-0.0", "1e300", num()+".25")
+		}
+		return pick("x''", "x'00ff'", "null")
+	}
+	returning := " returning " + pick("*", "k", "k, a", "b, k, b", "c, d, k", "d, k, a", "a, b, c, d, k")
+	where := pick("", "", " where k = "+num(), " where a = "+num(), " where a > "+num(), " where a < "+num()+" and k > "+num(),
+		" where b = 'b"+num()+"'", " where b is null", " where k >= "+num(), " where k in ("+num()+", "+num()+", "+num()+")") + returning
+	switch r.IntN(15) {
+	case 0, 1, 2, 3, 4, 5, 6:
+		columns := strings.Split(pick("k", "k,a", "k,a,b", "k,c,d", "k,a,b,c,d", "b,k"), ",")
+		var vs []string
+		for _, c := range columns {
+			vs = append(vs, value(c))
+		}
+		return "insert into t (" + strings.Join(columns, ", ") + ") values (" + strings.Join(vs, ", ") + ")" + returning
+	case 7, 8:
+		return "insert into t (k, a, b) values (" + num() + ", " + value("a") + ", " + value("b") + ") on conflict (k) do " +
+			pick("nothing", "update set a = excluded.a", "update set a = a + 1, b = excluded.b", "update set b = excluded.b where a > "+num(), "update set c = c + 1.5") + returning
+	case 9, 10, 11:
+		return "update t set " + pick("a = a + 1", "b = 'b"+num()+"'", "c = c + 0.5", "a = "+num()+", b = null", "d = x'aa'", "a = k, c = 2.0", "c = -0.0") + where
+	case 12, 13:
+		return "update t set " + pick("k = k + 20", "k = k + 1", "k = k - 1", "k = k * 2 + 1, a = k", "k = -k", "k = a") + where
+	}
+	return "delete from t" + where
 }

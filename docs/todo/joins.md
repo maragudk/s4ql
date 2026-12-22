@@ -1,0 +1,36 @@
+# Joins
+
+The [research on joins](../research/joins-2026-12-22.md) compares the alternatives and shows how to ask SQLite for rows in the order that s4ql reads them.
+
+## Decided with Markus
+
+On 2026-12-22 Markus chose three rules.
+
+- **Read the tables in written order.** In `from a join b`, the engine reads `a` first and looks up rows of `b` for each passing row of `a`. It never swaps the tables.
+- **Require a lookup on the inner table.** If the primary key and indexes offer no lookup, refuse the statement. Tell the caller which index would help or suggest reversing the tables.
+- **Draw a direction per table.** Without `order by`, draw once for `a`, then once for `b`. Use the same inner direction for every outer row. Aggregates read both tables forward.
+
+## Decided by the lead
+
+On 2026-12-22 the lead chose to support `join`, `inner join`, and `cross join` with `on` between two tables in a top-level `select`. Table aliases and qualified columns also work with one table. Leave `left join` and `using` for later. Exclude `natural join` permanently because adding a column to a table could silently change which rows match.
+
+## Step 1
+
+In `select a.k, b.k from a join b on b.parent = a.k where b.k > ?`, an index on `b(parent, k)` lets each outer row pin `parent` and bound `k`. The lookup visits every matching row. With a key on `a.k` alone and no matching index on `b`, writing `from b join a on a.k = b.parent` makes the query possible. A NULL in either operand of `=` never matches. A comparison that would require conversion between text and an integer fails the type check.
+
+The [roadmap](../roadmap.md#order-of-rows-and-expressions) gives the order of conditions, rows, errors, and groups. A joined row needs both primary keys for a total order. A grouped join orders its inputs through the [read spool](operators.md#spooling-reads), even when it groups by columns alone.
+
+The [statement pass](../../internal/sql/stmt/README.md#select) refuses outer joins, `natural`, `using`, comma joins, a third table, subqueries as tables, and joins inside subqueries or writes. All three join operators require `on`. A bare `cross join` asks for the Cartesian product, which would scan the entire inner table for each outer row. The same syntax rule applies even if a later `where` could supply a lookup. `distinct` remains unsupported.
+
+## Step 2: fixes from the review
+
+- **Orders of an index suffix.** The loops deliver `order by a.k, b.k` through an index only if the key after the pins is exactly the inner primary key, ascending. `TestJoinDelivery` pins which orders are delivered and which are sorted, and `TestJoinRowsRead` pins that the conditions reach the lookup.
+- **Advice that gives a lookup.** A join without a lookup suggests the other order of the tables only where the outer column of an equality leads the primary key or an index of its table. `b.k = a.k + 1` is told that an expression of the outer row cannot supply the key. `TestJoinAdvice` follows each advice and runs the statement.
+- **Long rows, a known difference.** Where the loops deliver the order, no sort record is built, so the engine gives a joined row longer than SQLite's length limit. A SQLite that sorts answers `string or blob too big`. SQLite gives the row for a plan that reads in the engine's order, as for [one table](slice-13.md). SQLite 3.54.1 reads so for `order by a.k`, but sorts for the last term of `order by a.k, b.k` when it scans `a`. Where the engine itself sorts joined rows, it checks the length as SQLite does. For one table it does not.
+
+## Next and open
+
+- **Agreed.** Add generated comparisons and permanent planted bugs for joins in a separate step. Check both accesses and the order of rows before the first error. See [the oracle](../../internal/engine/README.md#inner-joins).
+- **Later.** Add `left join` and `using`. A left join must distinguish the match in `on` from the filter in `where`. A join with `using` must also decide which columns a star shows.
+- **Open.** Should an expression of the outer row, such as `a.k + 1`, supply the key of a lookup? The [roadmap](../roadmap.md#order-of-rows-and-expressions) says no today. The values would be exact. The rule would need to say when an error in the expression comes, since it would be computed once per outer row, before any pair and also where no row matches.
+- **Open.** How should the engine handle an inner table without an index for the lookup? One option is a spool with a seek by key. The order of further work on joins of more tables and joins in subqueries is open.

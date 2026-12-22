@@ -76,6 +76,8 @@ type Span struct {
 // Name of a table or a column as a statement writes it. A name is bare, or in double quotes with ""
 // for a quote inside.
 type Name struct {
+	// Qualifier is the table name or alias of a qualified column.
+	Qualifier string
 	// Raw text of the name as written, with its quotes. SQLite prints it so in `table "t1" already
 	// exists`.
 	Raw string
@@ -92,6 +94,10 @@ type Name struct {
 // Fold of the name: its value with the ASCII letters in lower case. SQLite takes two names for the
 // same name when their folds are equal; it folds no other letter, so `ÆØÅ` and `æøå` are two names.
 func (n Name) Fold() string {
+	if n.Qualifier != "" {
+		// A NUL cannot occur in an identifier, even inside quotes.
+		return asciiLower(n.Qualifier + "\x00" + n.Value)
+	}
 	return asciiLower(n.Value)
 }
 
@@ -863,10 +869,14 @@ func (e Expression) parameters() int {
 	return n
 }
 
-// Select of the rows of one table that meet the conditions of its WHERE clause, or of every row, with
+// Select of the rows of one or two tables that meet the conditions of its WHERE clause, or of every row, with
 // the columns that it names, or every column, in the order of its ORDER BY clause, and at most as
 // many as its LIMIT clause says. A select without FROM has no table, and gives one row.
 type Select struct {
+	Alias     Name
+	Join      Join
+	Qualified bool // A column or star names its table.
+
 	Span Span
 	// Table of the FROM clause, or the zero Name for a select without FROM, as [Select.HasTable]
 	// reports. A select without FROM has no later clauses and no subqueries but
@@ -962,6 +972,7 @@ func (s *Select) HasAggregate() bool {
 // ResultColumn of the select list of a [Select] whose list is in [Select.Results]: *, a column alone,
 // or a value, each but * with an optional alias. Exactly one of Star, Column, and Value is set.
 type ResultColumn struct {
+	StarTable Name
 	// Star reports whether the result column is *, every column of the table in the order of the
 	// table, which has no alias.
 	Star bool
@@ -1279,6 +1290,9 @@ func (s *Insert) Parameters() int {
 // its subqueries, then of GROUP BY, HAVING, and ORDER BY, and one more if its LIMIT is a parameter.
 func (s *Select) Parameters() int {
 	n := conditionParameters(s.Where, s.Subqueries)
+	if s.Join.On != nil {
+		n += conditionParameters(s.Join.On, s.Subqueries)
+	}
 	for _, c := range s.OrderBy {
 		if c.Expression.Present() {
 			n += c.Expression.parameters()

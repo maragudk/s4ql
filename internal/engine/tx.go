@@ -492,6 +492,10 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	r.reads(w, s)
 	if returns {
 		r.drew(order)
+		if ret := returnsOf(s); ret != nil {
+			ret.report = r
+			defer ret.discard(ctx)
+		}
 	} else {
 		dropReturns(s)
 	}
@@ -508,6 +512,9 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	n, err := runSink(ctx, r, w, s)
 	if err != nil {
 		return ran(failed, err), nil, err
+	}
+	if err := returnsOf(s).seal(ctx, order.backward); err != nil {
+		return failed, nil, err
 	}
 	// The planted bug annotateText annotates with the whole text.
 	if err := w.annotate(ctx, c.e.bugs.annotation(ctx, sql)); err != nil {

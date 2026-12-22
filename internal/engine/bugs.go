@@ -239,9 +239,8 @@ type bugs struct {
 	// expression that fails on a row after the last that it gives fails the query, before its first
 	// row.
 	listBeforeLimit bool
-	// keyFailsLate makes the sort of a query by an alias of an expression leave out a row whose key
-	// fails, give the other rows sorted, and give the error of the key after them, where it comes
-	// before the first row.
+	// keyFailsLate makes the sort of a query by an alias of an expression give the sorted prefix
+	// before the error of a key.
 	keyFailsLate bool
 	// nullComparesZero makes a comparison as a result column give 0 where a side is NULL, as a
 	// condition that is not true, where it gives NULL.
