@@ -56,6 +56,24 @@ func TestMergeShards(t *testing.T) {
 		is.Equal(t, 1, len(results))
 	})
 
+	t.Run("should ignore a log alone but require fingerprints for results", func(t *testing.T) {
+		shards, out := t.TempDir(), t.TempDir()
+		is.NotError(t, os.WriteFile(filepath.Join(out, "fingerprint"), []byte("fp\n"), 0o644))
+		writeShard(t, filepath.Join(shards, "shard-1"), "fp", result{Key: "a", Status: statusKilled})
+		dir := filepath.Join(shards, "shard-2")
+		is.NotError(t, os.Mkdir(dir, 0o755))
+		is.NotError(t, os.WriteFile(filepath.Join(dir, "log"), []byte("build failed"), 0o644))
+		path := filepath.Join(dir, "results.jsonl")
+		is.NotError(t, os.WriteFile(path, nil, 0o644))
+		err := mergeShards(out, filepath.Join(shards, "*"), ms)
+		is.True(t, err != nil && strings.Contains(err.Error(), "no fingerprint"))
+		is.NotError(t, os.Remove(path))
+		is.NotError(t, mergeShards(out, filepath.Join(shards, "*"), ms))
+		results, err := readResults(filepath.Join(out, "results.jsonl"))
+		is.NotError(t, err)
+		is.Equal(t, statusKilled, results["a"].Status)
+	})
+
 	t.Run("should leave out a last line that a shard did not finish, whose mutant then has no result", func(t *testing.T) {
 		shards, out := t.TempDir(), t.TempDir()
 		is.NotError(t, os.WriteFile(filepath.Join(out, "fingerprint"), []byte("fp\n"), 0o644))
@@ -88,6 +106,11 @@ func TestMergeShards(t *testing.T) {
 		shards func(t *testing.T, dir string)
 		want   string
 	}{
+		{name: "should fail the round before writing a table when every shard stopped", want: "no shard produced a result", shards: func(t *testing.T, dir string) {
+			writeShard(t, filepath.Join(dir, "shard-1"), "fp")
+			writeShard(t, filepath.Join(dir, "shard-2"), "fp")
+			is.NotError(t, os.WriteFile(filepath.Join(dir, "shard-1", "results.jsonl"), []byte("{"), 0o644))
+		}},
 		{name: "should refuse two shards with a result of the same mutant, which are not disjoint", want: "more than one shard", shards: func(t *testing.T, dir string) {
 			writeShard(t, filepath.Join(dir, "shard-1"), "fp", result{Key: "a", Status: statusKilled})
 			writeShard(t, filepath.Join(dir, "shard-2"), "fp", result{Key: "a", Status: statusKilled})
