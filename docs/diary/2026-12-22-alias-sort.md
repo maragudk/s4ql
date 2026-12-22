@@ -70,3 +70,88 @@ With `S4QL_ENGINE_SIM_SEEDS=1000`, the hammer simulation detected unsortedAlias 
 ### Future work
 
 Keep the wide-key encoding in step with the evaluator if a single term can ever produce more than one non-NULL type. The lead runs the other review families and CI runs Chromium.
+
+## Step 2. Keep small sorts in Go
+
+**Author:** alias-fix
+
+### Prompt Context
+
+**Verbatim prompt:** Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-alias-fix/brief.md and carry it out.
+
+**Interpretation:** Step 1 doubled the time of a small sort, because every sort opens a temporary database. Hold the rows in Go until they pass a number of bytes, then hand them to the spool, and keep every answer, refusal, and count the same on both sides. Fix three points of a review: the packed key's cap, the missing test of its order, and the planted bug `listBeforeLimit`, which no longer acted on alias sorts under a limit.
+
+**Inferred intent:** Bound the memory of a large sort without making the common small one pay for it.
+
+### What I did
+
+`core.DB.NewBufferedReadSpool` in /internal/core/spoolbuffer.go gives the same `ReadSpool` as before, whose rows stay in Go up to a limit. The first row that passes the limit opens the database and moves the rows there in arrival order, with the keys that the engine computed. Under LIMIT N the buffer is a heap with the worst of the best N rows at its root, so `Candidate` works as it does in SQL. The engine passes `compareKey` and 1 MiB. The sorts that group rows still call `NewReadSpool`, and can adopt the buffer by calling the other constructor.
+
+`spooledRows.put` fails with an internal error if a term gives values of two types, on every path. `wideRowKey` builds at most `ReadSpool.KeyLimit` bytes. `listBeforeLimit` stops the sort from cutting rows itself. Each test instance and each engine of the simulation draws a limit of 1 MiB, 0, or 150 bytes, because the tables of the generated tests are too small to pass 1 MiB and would have left the database path untested.
+
+### Why
+
+The buffer sits inside `ReadSpool`, so the budget, the counts, and the size check are one piece of code. A buffer in the engine would have needed its own copy of each.
+
+### What worked
+
+`TestBufferedReadSpool` gives the same rows to three spools with different limits and compares each decision, count, refusal, and row. `TestEngine_sortBuffer` does the same with statements, at the size of each sort, one byte under it, and one over.
+
+A temporary test drew 3,600 alias sorts (3,595 distinct) with the limit drawn per statement among 0, 200 to 599 bytes, and unlimited. 3,259 agreed with SQLite in rows, order, names, and types, and 118 in the error. 103 failed in evaluation, where s4ql refuses what SQLite gives NULL or a real for. In five, a key was too long for a row that SQLite, sorted by a prefix, never reached under its LIMIT. 115 are the difference of the sorter record, below.
+
+Ten planted faults each failed a test, listed in the report of the step. The five that the brief asked for: ties in reverse arrival, NULL last ascending, and an uncounted budget failed `TestBufferedReadSpool` and `TestEngine_sortBuffer`; keys computed again at the move failed `TestEngine_sortBufferRandom`; a dropped last row failed `TestBufferedReadSpool`.
+
+### What didn't work
+
+The first property test of the packed key counted how many zero signs and prefixes Hegel had drawn. The counts differed between runs of the same code, `Not true: 1 13 494` and then `55 5 457`, in spite of `WithDerandomize`. I replaced the counts with a test of every pair of edge values.
+
+`go test` on the new engine test gave `the engine gives statement spool size limit exceeded (120 bytes)`: the helper `errAnswer` has no answer for a budget error, so the test drains its rows itself.
+
+The first search failed with `Expected "18/18: string or blob too big", but got ""`. `main` gives the same. SQLite's sorter keeps the keys and the results of a row in one record, and refuses a record over the length limit. s4ql gives the rows. I left it, and noted it in /docs/todo/select-list.md.
+
+### What I learned
+
+The start of a packed key is enough to reject a row, if it is as long as the longest key in the spool: no key is a prefix of another. So a long key can lose under a LIMIT without being built, and one that wins is refused by `Put`, since its row cannot fit.
+
+### What was tricky
+
+My first cap refused every long key at once, also for a row that the LIMIT would have dropped, which the commit before did not do. Two reviewers found it. A test that asks for a whole key where one fits needed two keys that differ only at their ends.
+
+### What warrants review
+
+Two reviewers also found that the type check held the first value of each term, which can be a blob of any size, outside the budget. It holds the type alone now. All three pointed at the counts after a failed move, which now stay those of the rows that `Put` accepted. `ReadSpool.Put` in /internal/core/readspool.go is where both paths meet.
+
+### Measurements
+
+The table and query are those of step 1. Each figure is the median of 15 runs, five in each of three processes, with the versions taking turns on a shared machine under a load of 15 to 30. `main` sorts in Go without a bound, and step 1 is commit b1291eeb. Times are in milliseconds.
+
+| Rows | `main` | Step 1 | 1 MiB in Go | 256 KiB in Go |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 0.058 | 0.130 | 0.062 | 0.061 |
+| 1, limit 10 | 0.058 | 0.140 | 0.068 | 0.067 |
+| 10 | 0.068 | 0.181 | 0.078 | 0.075 |
+| 10, limit 10 | 0.071 | 0.174 | 0.080 | 0.075 |
+| 100 | 0.194 | 0.565 | 0.256 | 0.244 |
+| 100, limit 10 | 0.140 | 0.440 | 0.166 | 0.144 |
+| 1,000 | 1.45 | 4.22 | 1.88 | 1.78 |
+| 1,000, limit 10 | 0.89 | 2.77 | 0.87 | 0.78 |
+| 10,000 | 13.7 | 39.9 | 18.6 | 40.0 |
+| 10,000, limit 10 | 9.4 | 22.5 | 8.1 | 7.4 |
+| 300,000 | 753 | 2,618 | 2,598 | 2,625 |
+| 300,000, limit 10 | 623 | 733 | 192 | 184 |
+
+Go's heap at 300,000 rows peaked 106 MB above its start on `main`, 14.5 MB in step 1, 28.5 MB with 1 MiB, and 14.6 MB with 256 KiB (median of three). With limit 10 it was 101, 14.3, 15.2, and 14.5 MB. The peak includes garbage not yet collected.
+
+A row of this table counts 44 bytes, so 1 MiB holds about 24,000 of them and 256 KiB about 6,000. I took 1 MiB: it halves the time of a sort between the two, for about 14 MB more of heap while a sort that large runs.
+
+My first final run compared the wrong thing. A test instance now draws its limit, so the version under test could run with 0 or 150 bytes, and looked as slow as step 1 at many sizes. The figures above set the limit.
+
+### Validation
+
+Build, vet, lint, and the browser's compilation passed, as did the suites of the engine, the core, and the binding. The driver's suite passed with `-short`; its test of a real bucket has no credentials here. The new tests passed 50 times under `-race`. `TestDifferential` with `-sequences 400` passed in 45m13s.
+
+With `S4QL_ENGINE_SIM_SEEDS=1000`, `unsortedAlias` was found by 162 seeds, `descAscends` by 116, `tiesForward` by 37, `keyFailsLate` by 93, and `listBeforeLimit` by 151, 105 of them by its own violation. Those are the numbers in the README, and for `listBeforeLimit` those of `main` before the read spool. That run came before the fixes of the review, which touch long keys and failed moves.
+
+### Future work
+
+SQLite's sorter record, above. The two sorts of grouped queries still open a database for a handful of groups.
