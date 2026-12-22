@@ -290,6 +290,46 @@ func TestPair_groups(t *testing.T) {
 		}
 	})
 
+	t.Run("should credit displacement only when a later group makes the cut", func(t *testing.T) {
+		y := tally{}
+		p := newPair(t, newInstance(t, engine.Options{}), y)
+		for _, src := range []string{"create table t(k int primary key) strict, without rowid", "insert into t values(1)", "insert into t values(2)", "insert into t values(3)"} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+		for i, order := range []string{"max(k), k", "max(k) desc, k", "max(k), k desc"} {
+			src := "select k from t group by k order by " + order + " limit 2"
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true, Query: true}), src)
+			is.Equal(t, i, y["reached: groups: later group enters top N"], src)
+		}
+	})
+
+	t.Run("should credit a later term only when it displaces a group that ties on the first", func(t *testing.T) {
+		y := tally{}
+		p := newPair(t, newInstance(t, engine.Options{}), y)
+		for _, src := range []string{"create table t(k int primary key,g int) strict, without rowid", "insert into t values(1,null)", "insert into t values(2,null)", "insert into t values(3,1)", "insert into t values(4,1)"} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+		for _, tc := range []struct {
+			order string
+			want  int
+		}{
+			// The groups arrive by k. Groups 3 and 4 win in the first term.
+			{"count(g) desc, max(k) desc, k limit 2", 0},
+			{"count(*), max(k), k limit 2", 0},
+			// Only 4 displaces 3 in the second term.
+			{"count(g) desc, max(k) desc, k limit 1", 1},
+			// Group 2 displaces 1, and 3 and 4 displace nothing.
+			{"count(g), max(k) desc, k limit 1", 2},
+			{"count(*), max(k) desc, k limit 2", 3},
+			// The groups arrive by k descending, so 4 and 3 are there first.
+			{"count(*), max(k) desc, k desc limit 2", 3},
+		} {
+			src := "select k from t group by k order by " + tc.order
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true, Query: true}), src)
+			is.Equal(t, tc.want, y["reached: groups: later term displaces a group"], src)
+		}
+	})
+
 	t.Run("should count NULL only in the computed part of a mixed key", func(t *testing.T) {
 		y := tally{}
 		p := newPair(t, newInstance(t, engine.Options{}), y)
@@ -374,6 +414,12 @@ func TestGroupDiagnostics(t *testing.T) {
 		{"select v*0.0,v*0.0,max(k),sum(k) from t group by v*0.0", []string{"real -0,real -0,1,1", "real 0,real 0,4,9"}, "split signed zero", "last key sign"},
 		{"select v*0.0,v*0.0,max(k),sum(k) from t group by v*0.0", []string{"real 0,real 0,4,11"}, "and the rules", "last key sign"},
 		{"select g,count(*) from t group by g order by count(*) desc", []string{"1,42"}, "and the rules", "reversed"},
+		// Of 3 and 4, which win in the second term, only a comparison of
+		// both terms lets either in. In the last one v lets 3 displace 1.
+		{"select k,max(k) from t group by k order by count(*),max(k) desc,k limit 2", []string{"2,2", "1,1"}, "rows ranked by the first term alone", "evicted best"},
+		{"select k,max(k) from t group by k order by count(*),max(k) desc,k limit 2", []string{"4,4", "1,1"}, "rows evicted best candidate", "first term alone"},
+		{"select k,max(k) as n from t group by k order by max(v) desc,n desc,k limit 2", []string{"3,3", "2,2"}, "rows ranked by the first term alone", "limited before ranking"},
+		{"select v as part,k from t group by k,v order by part,max(k) desc,k limit 2", []string{"-1,1", "1,2"}, "rows ranked by the first term alone", "short ranked limit"},
 	} {
 		c := stmttest.Call{Src: tc.src, Query: true, Supported: true}
 		is.Equal(t, "", p.step(c), c.Src)
@@ -546,6 +592,20 @@ func (p *pair) spoolDiagnostics(src string, q *stmt.Select, plan stmttest.GroupP
 					first := p.o.unlimited(p.t, sql+spoolOrder(arrival))
 					if first.err == "" && len(first.rows) > n {
 						diagnoseCandidates(first.rows[:n], all.rows, match)
+						// Ask for the ranks in the first term on their own: a
+						// window can change the row behind a bare column.
+						term := by[0].sql
+						if o := q.OrderBy[0]; !o.Expression.Present() && o.Result > 0 {
+							e := q.Results[o.Result-1].Value.Expression
+							if !e.Present() {
+								e = q.GroupBy[o.Group-1]
+							}
+							term = src[e.Span.Start:e.Span.End]
+						}
+						ranks := p.o.unlimited(p.t, "select dense_rank() over (order by "+term+"),"+strings.TrimPrefix(sql, "select")+spoolOrder(by))
+						if ranks.err == "" && len(ranks.rows) == len(all.rows) {
+							diagnoseFirstTerm(first.rows, all.rows, ranks.rows, n, match)
+						}
 					}
 				}
 			}
@@ -642,4 +702,35 @@ func diagnoseCandidates(first, ranked []string, match func(string, []string)) {
 		kept[0] = ranked[0]
 		match("evicted best candidate", kept)
 	}
+}
+
+// diagnoseFirstTerm replays a top N over the groups in the order of their
+// arrival, where a group displaces the last retained one only if it is better
+// in the first term. Each of ranks starts with the rank of the group at the
+// same place of ranked in that term.
+func diagnoseFirstTerm(arrival, ranked, ranks []string, n int, match func(string, []string)) {
+	first := func(i int) string {
+		rank, _, _ := strings.Cut(ranks[i], ",")
+		return rank
+	}
+	var kept []int // places in ranked, in order
+	for _, row := range arrival {
+		i := slices.Index(ranked, row)
+		if i < 0 {
+			return
+		}
+		if len(kept) == n {
+			if last := kept[n-1]; i > last || first(i) == first(last) {
+				continue
+			}
+			kept = kept[:n-1]
+		}
+		at, _ := slices.BinarySearch(kept, i)
+		kept = slices.Insert(kept, at, i)
+	}
+	var rows []string
+	for _, i := range kept {
+		rows = append(rows, ranked[i])
+	}
+	match("ranked by the first term alone", rows)
 }

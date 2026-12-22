@@ -897,6 +897,8 @@
 118	reached: groups: aggregate HAVING rejects a group
 19	reached: groups: aggregate LIMIT 0
 47	reached: groups: aggregate LIMIT cuts groups
+68	reached: groups: later group enters top N
+38	reached: groups: later term displaces a group
 26	reached: groups: aggregate and key order
 101	reached: groups: aggregate ascending
 92	reached: groups: aggregate descending
