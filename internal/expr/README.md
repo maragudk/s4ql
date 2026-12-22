@@ -6,7 +6,7 @@ In HAVING and as the whole value of a result column, it also computes a comparis
 
 It does nothing else. It has no other functions, and no arithmetic on text or blobs, and it reads no table: the caller resolves the names of the columns and hands it the rows. It depends on `internal/sql/stmt` and `internal/s4qlpb` only, so the engine can import it.
 
-For a [join](../engine/README.md#inner-joins), the engine resolves both tables against one row. The outer columns come first, then the inner columns. In `a.k + b.k`, the two names resolve to different positions even when both aliases refer to the same table.
+For a [join](../engine/README.md#joins), the engine resolves both tables against one row. The outer columns come first, then the inner columns. In `a.k + b.k`, the two names resolve to different positions even when both aliases refer to the same table.
 
 The engine uses it to evaluate arithmetic and text; see the sections [Arithmetic](../engine/README.md#arithmetic) and [Text](../engine/README.md#text) of the README of the engine. The decisions behind the package, the measurements of SQLite, and what is left for the engine are in [docs/todo/arithmetic.md](../../docs/todo/arithmetic.md), [docs/todo/text-functions.md](../../docs/todo/text-functions.md), for `strftime`, [docs/todo/date-functions.md](../../docs/todo/date-functions.md), and, for `randomblob`, [docs/todo/randomness.md](../../docs/todo/randomness.md).
 

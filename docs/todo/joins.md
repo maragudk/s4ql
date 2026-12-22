@@ -10,9 +10,15 @@ On 2026-12-22 Markus chose three rules.
 - **Require a lookup on the inner table.** If the primary key and indexes offer no lookup, refuse the statement. Tell the caller which index would help or suggest reversing the tables.
 - **Draw a direction per table.** Without `order by`, draw once for `a`, then once for `b`. Use the same inner direction for every outer row. Aggregates read both tables forward.
 
+The same day he chose three more for `left join`, after the [research on left joins](../research/left-join-2026-12-22.md).
+
+- **A left join always runs as a left join.** The engine never turns it into an inner join and always reads the right table, even where that could not change the rows.
+- **Only `on` finds rows of the right table.** Where only `where` pins its key, refuse the statement and advise moving the condition into `on` or writing `join`.
+- **`right join` and `full join` stay refused.** The refusal of a `right join` says to swap the tables and write `left join`.
+
 ## Decided by the lead
 
-On 2026-12-22 the lead chose to support `join`, `inner join`, and `cross join` with `on` between two tables in a top-level `select`. Table aliases and qualified columns also work with one table. Leave `left join` and `using` for later. Exclude `natural join` permanently because adding a column to a table could silently change which rows match.
+On 2026-12-22 the lead chose to support `join`, `inner join`, and `cross join` with `on` between two tables in a top-level `select`. Table aliases and qualified columns also work with one table. Leave `using` for later. `left join` followed the same day in [step 3](#step-3-left-joins). Exclude `natural join` permanently because adding a column to a table could silently change which rows match.
 
 ## Step 1
 
@@ -20,7 +26,7 @@ In `select a.k, b.k from a join b on b.parent = a.k where b.k > ?`, an index on 
 
 The [roadmap](../roadmap.md#order-of-rows-and-expressions) gives the order of conditions, rows, errors, and groups. A joined row needs both primary keys for a total order. A grouped join orders its inputs through the [read spool](operators.md#spooling-reads), even when it groups by columns alone.
 
-The [statement pass](../../internal/sql/stmt/README.md#select) refuses outer joins, `natural`, `using`, comma joins, a third table, subqueries as tables, and joins inside subqueries or writes. All three join operators require `on`. A bare `cross join` asks for the Cartesian product, which would scan the entire inner table for each outer row. The same syntax rule applies even if a later `where` could supply a lookup. `distinct` remains unsupported.
+The [statement pass](../../internal/sql/stmt/README.md#select) refuses `right` and `full` joins, `natural`, `using`, comma joins, a third table, subqueries as tables, and joins inside subqueries or writes. All join operators require `on`. A bare `cross join` asks for the Cartesian product, which would scan the entire inner table for each outer row. The same syntax rule applies even if a later `where` could supply a lookup. `distinct` remains unsupported.
 
 ## Step 2: fixes from the review
 
@@ -28,9 +34,19 @@ The [statement pass](../../internal/sql/stmt/README.md#select) refuses outer joi
 - **Advice that gives a lookup.** A join without a lookup suggests the other order of the tables only where the outer column of an equality leads the primary key or an index of its table. `b.k = a.k + 1` is told that an expression of the outer row cannot supply the key. `TestJoinAdvice` follows each advice and runs the statement.
 - **Long rows, a known difference.** Where the loops deliver the order, no sort record is built, so the engine gives a joined row longer than SQLite's length limit. A SQLite that sorts answers `string or blob too big`. SQLite gives the row for a plan that reads in the engine's order, as for [one table](slice-13.md). SQLite 3.54.1 reads so for `order by a.k`, but sorts for the last term of `order by a.k, b.k` when it scans `a`. Where the engine itself sorts joined rows, it checks the length as SQLite does. For one table it does not.
 
+## Step 3: left joins
+
+`left join` and `left outer join` take `on` between two tables in a top-level `select`, with everything the inner join has.
+
+- **Conditions.** `where` on the left table filters each left row first. Each pair of the lookup then passes `on`, whole and in the order of the text, before `where` on the right table. An unmatched left row gives a row of NULLs, which the same `where` filters. On a pair, an inner join tests `where` before `on`. SQLite does the same in both cases, and `TestLeftJoinErrors` pins the left one by the first error and the rows before it.
+- **`where` can fail on the row of NULLs.** The research expected no error there. `hex(b.v) || hex(a.v) <> 'x'` fails for a long `a.v` in SQLite too.
+- **Advice.** A `where` equality on a key of the right table is told to move into `on`. The other order of the tables is never advised. `TestLeftJoinAdvice` follows each advice.
+- **`randomblob` of NULL.** The engine refuses a NULL length everywhere, so `randomblob(b.k)` fails on a row of NULLs, where SQLite gives one byte. This is the known difference of `randomblob`.
+- **Telemetry.** `statement.join.kind` says `inner` or `left`, and `statement.join.unmatched` counts the left rows without a match.
+
 ## Next and open
 
-- **Agreed.** Add generated comparisons and permanent planted bugs for joins in a separate step. Check both accesses and the order of rows before the first error. See [the oracle](../../internal/engine/README.md#inner-joins).
-- **Later.** Add `left join` and `using`. A left join must distinguish the match in `on` from the filter in `where`. A join with `using` must also decide which columns a star shows.
+- **Agreed.** Add generated comparisons and permanent planted bugs for joins in a separate step. Check both accesses, both kinds of join, and the order of rows before the first error. See [the oracle](../../internal/engine/README.md#joins).
+- **Later.** Add `using`. A join with `using` must also decide which columns a star shows.
 - **Open.** Should an expression of the outer row, such as `a.k + 1`, supply the key of a lookup? The [roadmap](../roadmap.md#order-of-rows-and-expressions) says no today. The values would be exact. The rule would need to say when an error in the expression comes, since it would be computed once per outer row, before any pair and also where no row matches.
 - **Open.** How should the engine handle an inner table without an index for the lookup? One option is a spool with a seek by key. The order of further work on joins of more tables and joins in subqueries is open.

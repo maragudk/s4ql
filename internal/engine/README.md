@@ -338,7 +338,7 @@ A plan is a `*CreateTable`, a `*DropTable`, a `*CreateIndex`, a `*DropIndex`, an
 - **The commit object has `default` on each column that has one.** `buildSink` evaluates the literal, or turns the expression into the tree of the commit format with `storedDefault`, and hands it to the core as `Column.default`. See [DEFAULT with a literal](#default-with-a-literal) and [DEFAULT with an expression](#default-with-an-expression).
 - **A `*CreateIndex` holds the name of the index, the name of the table, and the columns of the index, in the order of the statement.** Each column is a `stmt.IndexColumn`, with its name and whether it is descending. `Format` prints ` desc` after a descending column, and nothing after any other, so `asc` and no direction print the same. `SQL` holds the text that SQLite keeps for the index, which `Format` does not print. A `*DropIndex` holds the name of the index.
 - **A `*CreateTable` and a `*CreateIndex` have `IfNotExists`, and a `*DropTable` and a `*DropIndex` have `IfExists`,** which is true for a statement that says the clause. `Format` prints `if not exists` or `if exists` before the name of such a statement, and nothing more for any other, so the plans of slices 1 to 9 print as before.
-- **A plan holds no access.** A `*Scan` names its table and optional alias. In a [join](#inner-joins), `Scan.Inner` names the second scan. The `*Filter` holds the conditions of WHERE followed by those of ON. How the rows are read is chosen when the operators are built, in the transaction, where the indexes of the table are known; see [Indexes and the choice of an access](#indexes-and-the-choice-of-an-access).
+- **A plan holds no access.** A `*Scan` names its table and optional alias. In a [join](#joins), `Scan.Inner` names the second scan. The `*Filter` holds the conditions of WHERE followed by those of ON, except for a [left join](#left-joins), whose ON is in `Scan.Inner.On`. How the rows are read is chosen when the operators are built, in the transaction, where the indexes of the table are known; see [Indexes and the choice of an access](#indexes-and-the-choice-of-an-access).
 - **An `*Insert` has `Columns` nil when the statement has no list of columns.** Its `*Values` node has one row, which holds all its values in the order of the statement.
 - **A `*Project` has `Star` for `*` alone, and `Columns` for plain column lists.** Other select lists use `Results`, including a qualified star such as `a.*`.
 - **A select without FROM has a `*Project` over a `*Values` of one row of no values,** and no other node: the statement pass refuses WHERE, ORDER BY, and LIMIT there. `Format` prints the row as `values ()`.
@@ -438,9 +438,9 @@ Operators are of two kinds. A source gives rows to the operator above it. A sink
 - **A source is a push-style iterator,** an `iter.Seq2`. The operator above ranges over the rows, and ends the source by leaving the loop. Everything runs on the goroutine of the caller.
 - **No operator uses `iter.Pull`.** It starts a goroutine, and [`simlint`](../simlint/simlint.go) forbids it in code that runs under the simulation.
 
-## Inner joins
+## Joins
 
-A top-level SELECT can read two tables with JOIN, INNER JOIN, or CROSS JOIN. All three require ON. The engine executes the nested loops in Go, in the order of the tables in FROM. It uses the same transaction for both scans, so pending writes to either table are visible to the query.
+A top-level SELECT can read two tables with JOIN, INNER JOIN, CROSS JOIN, or LEFT JOIN. All of them require ON. [Left joins](#left-joins) have rules of their own for conditions and lookups, and follow this section for the rest. The engine executes the nested loops in Go, in the order of the tables in FROM. It uses the same transaction for both scans, so pending writes to either table are visible to the query.
 
 ```sql
 select p.k, c.k
@@ -459,6 +459,27 @@ With a primary key on `parent(k)` and an index on `child(parent, k)`, the outer 
 - **A joined row longer than the length limit.** Where the loops deliver the order, no sort record is built, so nothing checks the length of the joined row and the engine gives it. SQLite does the same for a plan that reads in that order, but answers `string or blob too big` where it chooses to sort. With a limit of 1,000 bytes and a `v` of 800 bytes, both give the row of `select a.v, b.v from t a cross join t b on a.k = b.k order by a.k`. With `order by a.k, b.k`, SQLite 3.54.1 sorts for the last term and refuses the row, and the engine gives it. For one table the engine gives the row even where the cache sorts, which is [a known difference](../../docs/todo/slice-13.md).
 - **Groups.** [Aggregates](#aggregates) read both accesses forward. GROUP BY uses the input spool even for plain columns. A sort by an aggregate uses a second spool. Both charge the same statement budget.
 - **Oracle.** To reproduce the four orders, ask SQLite to order first by the outer access key and then by the inner access key, each in its scan direction. Include the primary key suffix of each index. For an order-sensitive aggregate or a first error, put that order and `limit -1` in the subquery feeding the expression. CROSS JOIN alone fixes only the order of the tables. See [the measurements on SQLite](../../docs/research/joins-2026-12-22.md) and [the rules of order](../../docs/roadmap.md#order-of-rows-and-expressions).
+
+### Left joins
+
+LEFT JOIN, or LEFT OUTER JOIN, gives every row of the left table that WHERE passes. A left row without a match comes once, with NULL for every column of the right table, also for one that is NOT NULL.
+
+```sql
+select p.k, count(c.k)
+from parent as p left join child as c on c.parent = p.k and c.k < ?
+where p.k >= ?
+group by p.k
+order by p.k
+```
+
+This counts the children of every parent, with 0 for a parent without one. In WHERE, `c.k < ?` would drop those parents, because it is not true of NULL.
+
+- **The plan** keeps the conditions of ON apart: the `*Scan` of the right table has `Left` set and holds them in `On`, and the `*Filter` holds WHERE alone.
+- **Conditions.** `nestedLoop.rows` tests the conditions of WHERE on the left table once for each left row. For each row that the lookup finds, it tests all the conditions of ON in the order of the text, also those on the left table alone. A pair that passes them is a match, and then the rest of WHERE filters it. A left row without a match gets the row of NULLs, which the rest of WHERE filters once. A match that WHERE drops is still a match, so no row of NULLs follows it. An inner join tests WHERE before ON on a pair, and a left join tests it after.
+- **Errors.** A condition of ON on the left table alone cannot fail for a left row whose lookup finds nothing. A condition of WHERE can fail on the row of NULLs through a value of the left table or a function that takes no NULL.
+- **Access.** Only ON finds rows of the right table. A condition of WHERE on the right table filters and never serves the lookup, because a left row whose match the lookup hides would look unmatched. A left join that only WHERE gives a lookup is refused, with the advice to move the equality into ON or to write JOIN. The equality is not true of NULL, so JOIN gives the same rows. The advice never suggests the other order of the tables, which would be another question.
+- **No rewrite.** SQLite turns a left join into an inner join where WHERE cannot be true of the row of NULLs, and can leave out a right table that no column of the result needs. The engine does neither. Where the inner join gives the same rows, writing JOIN lets WHERE serve the lookup.
+- **Oracle.** The [nested form](#joins) also works for a left join, with two additions. `coalesce(c, 0)` around each condition of WHERE hides from SQLite that NULL fails it, which keeps the left join. Ordered subqueries with `limit -1` as tables fix both orders, and SQLite cannot leave the right one out. The helper `nested` in `join_test.go` writes this form, and the tests check that SQLite's plan has `LEFT-JOIN`. The conditions that serve the engine's lookup come first in its ON, since a row outside the lookup is never tested.
 
 ## Indexes and the choice of an access
 
@@ -598,7 +619,7 @@ and commit them with the change. In review, a diff of `testdata/plans` is a chan
 
 ### The order of the rows
 
-The spec says: "Unspecified row order varies." With indexes, the order of the rows of a select without `order by` depends on the access. The engine varies it further, so that no application comes to depend on it. A select with `order by` gives its rows in that order, and only the order of its rows that tie, which are equal in every column of the `order by`, is unspecified. The rules for ties below apply to non-aggregate queries on one table. [Inner joins](#inner-joins) draw a direction for each table.
+The spec says: "Unspecified row order varies." With indexes, the order of the rows of a select without `order by` depends on the access. The engine varies it further, so that no application comes to depend on it. A select with `order by` gives its rows in that order, and only the order of its rows that tie, which are equal in every column of the `order by`, is unspecified. The rules for ties below apply to non-aggregate queries on one table. [Inner joins](#joins) draw a direction for each table.
 
 With GROUP BY, the engine draws only if ORDER BY omits a grouping term. A backward draw reverses all omitted terms together. Without ORDER BY that means all grouping terms. [Aggregates](#aggregates) read the rows within each group forward, so the draw cannot change a sum.
 
@@ -1070,7 +1091,7 @@ A result column of a select may be an expression or have an alias, as [docs/todo
 
 ## Aggregates
 
-A select from one table or an [inner join](#inner-joins) can compute `count(*)`, `count(x)`, `min(x)`, `max(x)`, `sum(x)`, and `avg(x)` ([steps 1–6](../../docs/todo/aggregates.md)). The select list, HAVING, and ORDER BY may combine aggregates and grouping expressions. The [statement pass](../sql/stmt/README.md#aggregates) refuses columns outside every aggregate and matching grouping expression, even next to a single `min` or `max`.
+A select from one table or a [join](#joins) can compute `count(*)`, `count(x)`, `min(x)`, `max(x)`, `sum(x)`, and `avg(x)` ([steps 1–6](../../docs/todo/aggregates.md)). The select list, HAVING, and ORDER BY may combine aggregates and grouping expressions. The [statement pass](../sql/stmt/README.md#aggregates) refuses columns outside every aggregate and matching grouping expression, even next to a single `min` or `max`.
 
 - **Scalar subqueries.** A [scalar subquery](#scalar-subqueries) can order groups by an aggregate with LIMIT and every grouping term in ORDER BY, as in `where k = (select g from t group by g order by count(*) desc, g limit 1)`. The subquery reads forward and draws no direction. Its spools share the statement's byte limit. `TestEngine_aggregateSubquery` checks these comparisons against SQLite.
 - **Plan.** `queryOf` puts an `*Aggregate` above `*Filter` or `*Scan` and below any `*Order` and `*Limit`. Its `[]AggregateTerm` holds each distinct aggregate once, in order of first appearance in the select list, HAVING, and ORDER BY. The list can be empty, as in `select g from t group by g`. The statement pass refuses more than 1,000 calls.
@@ -1284,9 +1305,11 @@ On an engine with a tracer, each of these events has a span of OpenTelemetry, `s
 | `statement.access` | How a select, an update, or a delete reads the rows of its table (the outer table for a join): `none` for no row, `primary_key` for a get or a scan by the primary key, `index` for a scan by an index, or `full_scan`. | Once the access is chosen. A statement that fails before that has neither this attribute nor `statement.rows_read`. |
 | `statement.index` | The name of the index of an access by an index, as the index was created. For a create index and a drop index, the name of the index that the statement names, as its value. | For an access by an index, and for a create index and a drop index. |
 | `statement.join.table` | The name of the inner table. | For a join with a chosen access. |
+| `statement.join.kind` | `inner` or `left`. | With `statement.join.table`. |
 | `statement.join.access` | The inner lookup, in the terms of `statement.access`. | With `statement.join.table`. |
 | `statement.join.index` | The index that serves the inner lookup. | For a lookup by index. |
 | `statement.join.lookups` | How many inner lookups ran, including those that found no match. A NULL in an equality skips the lookup. | With `statement.join.table`. |
+| `statement.join.unmatched` | How many left rows had no match in ON, before WHERE filtered their rows of NULLs. | For a left join, with `statement.join.table`. |
 | `statement.join.direction` | The direction drawn for all inner lookups, `forward` or `backward`. | When the engine draws an inner direction. |
 | `statement.direction` | The direction drawn by the engine, `forward` or `backward`. For ordinary rows it gives the scan direction without ORDER BY, or the direction of ties in a sort. For groups it applies to the grouping terms omitted from ORDER BY. For an update or delete with RETURNING through `Query`, `forward` gives the rows in the order the statement changed them. | Requires `statement.access` and a draw. A non-aggregate query omits it when the access delivers ORDER BY. A grouped query records it even for a delivered order, unless ORDER BY is total. Ungrouped aggregates, groups with a total ORDER BY, and paths with a forced direction draw nothing. An insert with RETURNING and a write through `Exec` omit it. |
 | `statement.order` | How the scan supplies rows in order. With `delivered` the access key provides the order. With `sorted` the cache sorts the scan first. This describes the scan before any read spool. A non-aggregate sort of one table by an expression alias omits this attribute because the spool supplies the order. For joined rows, `sorted` means that the spool sorts them. | With `statement.access` when the scan has an order. |
