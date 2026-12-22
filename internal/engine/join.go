@@ -222,14 +222,7 @@ func (j *nestedLoop) plan(ctx context.Context, together *s4qlpb.CreateTable, f *
 		return err
 	}
 	if a.point == nil && len(a.equal) == 0 {
-		what := fmt.Sprintf("join without a lookup on %s", t.GetTable())
-		for _, c := range j.constraints {
-			if c.op == stmt.OpEqual || c.op == stmt.OpIsNull {
-				what += fmt.Sprintf("; create an index on %s(%s) or write the tables in the other order", t.GetTable(), t.GetColumns()[c.position].GetName())
-				return &stmt.NotSupportedError{What: what, Offset: j.offset}
-			}
-		}
-		return &stmt.NotSupportedError{What: what + "; pin the first column of a key or index by equality", Offset: j.offset}
+		return j.withoutLookup(ctx, f.Conditions, cs, of, indexes)
 	}
 	j.inner.access = a
 	j.key = primaryKey(t)
@@ -242,6 +235,57 @@ func (j *nestedLoop) plan(ctx context.Context, together *s4qlpb.CreateTable, f *
 	}
 	j.keepBounds()
 	return nil
+}
+
+// withoutLookup refuses a join that no key of the inner table serves. Its
+// advice names only changes after which the statement would run.
+func (j *nestedLoop) withoutLookup(ctx context.Context, fcs []Condition, cs []condition, of map[string]int, indexes []*s4qlpb.CreateIndex) error {
+	t := j.inner.table
+	refuse := func(advice string) error {
+		return &stmt.NotSupportedError{What: fmt.Sprintf("join without a lookup on %s; %s", t.GetTable(), advice), Offset: j.offset}
+	}
+	outerIndexes, err := j.outer.r.indexes(ctx, j.outer.table.GetTable())
+	if err != nil {
+		return err
+	}
+	advice := ""
+	for i, c := range j.constraints {
+		if c.op != stmt.OpEqual && c.op != stmt.OpIsNull {
+			continue
+		}
+		if advice == "" {
+			advice = fmt.Sprintf("create an index on %s(%s)", t.GetTable(), t.GetColumns()[c.position].GetName())
+		}
+		if leadsKey(j.outer.table, outerIndexes, j.probes[i].outer) {
+			return refuse(advice + " or write the tables in the other order")
+		}
+	}
+	if advice != "" {
+		return refuse(advice)
+	}
+	width := len(j.outer.table.GetColumns())
+	for i, c := range cs {
+		value, ok := fcs[i].Value.(*Arithmetic)
+		if !ok || c.op != stmt.OpEqual || !leadsKey(t, indexes, c.position-width) {
+			continue
+		}
+		outer := func(position int) bool { return position < width }
+		inner := func(position int) bool { return position >= width }
+		if mentions(value.Expression, of, outer) && !mentions(value.Expression, of, inner) {
+			return refuse(fmt.Sprintf("an expression of the outer row cannot supply the key; compare %s with a column of the outer table alone or a constant", t.GetColumns()[c.position-width].GetName()))
+		}
+	}
+	return refuse("pin the first column of a key or index by equality with a column of the outer table or a constant")
+}
+
+// leadsKey reports whether the column at the position is the first of the
+// primary key or of an index of the table t, so that an equality alone
+// gives a lookup by it. A negative position, of a constant or of a column
+// of the outer table, leads none.
+func leadsKey(t *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, position int) bool {
+	return primaryKey(t)[0] == position || slices.ContainsFunc(indexes, func(ix *s4qlpb.CreateIndex) bool {
+		return indexKey(t, ix)[0] == position
+	})
 }
 
 // keepBounds keeps only the first pin of each leading key column
@@ -283,15 +327,17 @@ func usesInner(fc Condition, of map[string]int, width int, c condition) bool {
 	if c.position >= width || c.paired && c.pair >= width {
 		return true
 	}
-	var mentions func(stmt.Expression) bool
-	mentions = func(e stmt.Expression) bool {
-		if e.Kind == stmt.ExprColumn {
-			return of[e.Column.Fold()] >= width
-		}
-		return slices.ContainsFunc(e.Operands, mentions)
+	inner := func(position int) bool { return position >= width }
+	uses := func(v Expr) bool { a, ok := v.(*Arithmetic); return ok && mentions(a.Expression, of, inner) }
+	return mentions(fc.Expression, of, inner) || uses(fc.Value) || slices.ContainsFunc(fc.List, uses)
+}
+
+// mentions reports whether e has a column at a position that in accepts.
+func mentions(e stmt.Expression, of map[string]int, in func(int) bool) bool {
+	if e.Kind == stmt.ExprColumn {
+		return in(of[e.Column.Fold()])
 	}
-	uses := func(v Expr) bool { a, ok := v.(*Arithmetic); return ok && mentions(a.Expression) }
-	return mentions(fc.Expression) || uses(fc.Value) || slices.ContainsFunc(fc.List, uses)
+	return slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return mentions(o, of, in) })
 }
 
 func (j *nestedLoop) lookup(row []*s4qlpb.Value) (access, error) {
