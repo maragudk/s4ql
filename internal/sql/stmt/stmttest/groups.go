@@ -332,7 +332,7 @@ func PlanGroups(q *stmt.Select, args []any, cols []TableColumn, ix []TableIndex,
 	}
 	delivered := !sort
 	for i, o := range groupOrder(&grouped) {
-		pos := ColumnOf(cols, o.Name)
+		pos := ColumnOf(cols, stmt.Name{Value: o.Name.Value})
 		if pos < 0 {
 			return GroupPlan{}, fmt.Errorf("unknown group term %v", o.Name)
 		}

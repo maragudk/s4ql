@@ -1995,13 +1995,19 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 		return ""
 	}
 	var key []string
-	total := true
+	total, qualifier := true, ""
+	switch {
+	case q.Qualified && q.Alias.Raw != "":
+		qualifier = q.Alias.Value + "."
+	case q.Qualified:
+		qualifier = name + "."
+	}
 	for position, c := range columns {
 		if !c.PrimaryKey {
 			continue
 		}
-		key = append(key, c.Name)
-		if !slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return ColumnOf(columns, OrderedName(q, o)) == position }) {
+		key = append(key, qualifier+c.Name)
+		if !slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return ColumnOf(columns, stmt.Name{Value: OrderedName(q, o).Value}) == position }) {
 			total = false
 		}
 	}
