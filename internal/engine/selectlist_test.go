@@ -691,9 +691,7 @@ func (p *pair) aggregateSubqueryOutcome(c stmttest.Call, j int, q stmt.Select, a
 	e := map[bool]*instance{false: p.i, true: p.other}[other].e
 	sel := &stmt.Select{Table: q.Table, Where: q.Where}
 	if e.Forced() {
-		// A forced full scan needs no reconstructed SQL. In particular,
-		// SQLite's spelling of a unary minus can wrap a column in parentheses.
-		if len(q.Where) > 0 && !e.ForcedPath().Full {
+		if len(q.Where) > 0 {
 			a, ok := p.forcedAccess(sel, args, e.ForcedPath())
 			is.True(t, ok, c.Src)
 			access = a
@@ -773,8 +771,10 @@ func (p *pair) aggregateSubqueryOutcome(c stmttest.Call, j int, q stmt.Select, a
 }
 
 // forcedAccess of the select sel, of a table and a WHERE, with the arguments args, on an engine that
-// forces the path: the access that the engine's path gives it, as [engine.PathAccessOf] says, forward,
-// and true; or false where it gives none, as for a select without WHERE, which reads every row.
+// forces the path: the access that the engine's path gives it, as [engine.PathAccessOfSelect] says,
+// forward, and true; or false where it gives none, as for a select without WHERE, which reads every
+// row. It asks for the access of the parsed select, since s4ql refuses some of the text that
+// [stmttest.SelectText] writes, such as the parentheses of -("k").
 func (p *pair) forcedAccess(sel *stmt.Select, args []any, path engine.Path) (stmttest.WriteAccess, bool) {
 	t, o := p.t, p.o
 	t.Helper()
@@ -783,9 +783,8 @@ func (p *pair) forcedAccess(sel *stmt.Select, args []any, path engine.Path) (stm
 		return stmttest.WriteAccess{}, false
 	}
 	cis, indexes := o.tableIndexes(t, table, columns)
-	text, bound := stmttest.SelectText(sel, args, "")
 	path.Forward, path.Backward = true, false
-	got, ok := engine.PathAccessOf(text, createTableOf(table, columns), cis, values(bound), path)
+	got, ok := engine.PathAccessOfSelect(sel, createTableOf(table, columns), cis, values(args), path)
 	if !ok {
 		return stmttest.WriteAccess{}, false
 	}
@@ -1615,6 +1614,40 @@ func TestPair_selectList(t *testing.T) {
 					})
 				}
 			}
+		}
+	})
+	t.Run("should judge a subquery on a forced index by its access also where the text of its WHERE needs parentheses", func(t *testing.T) {
+		path := engine.Path{Index: "tv"}
+		options := engine.Options{}
+		options.Path(path)
+		for _, src := range []string{
+			`select min(-k) as x1 from t where (select max(v) from t where -"k" > -3) <> "k"`,
+			"select min(k) from t where (select count(*) from t where lower(a || 'x') = 'bx') <> k",
+			// By the index the subquery finds the row of k = 2 before the one of k = 1, which fails.
+			"select k from t where exists (select k from t where -k < 0 and 10 / (k - 1) > 0)",
+			"update t set a = 'c' where k = (select min(k) from t where lower(a || 'x') = 'bx')",
+		} {
+			t.Run(src, func(t *testing.T) {
+				p := newPair(t, newInstance(t, options), tally{})
+				for _, src := range []string{
+					"create table t (k int primary key, v int, a text) strict, without rowid",
+					"create index tv on t (v)",
+					"insert into t values (1, 20, 'A')",
+					"insert into t values (2, 10, 'B')",
+				} {
+					is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+				}
+				c := stmttest.Call{Src: src, Query: strings.HasPrefix(src, "select"), Supported: true}
+				is.Equal(t, "", p.step(c), src)
+				is.Equal(t, "", p.last.err, src)
+
+				s, err := stmt.Check(src)
+				is.NotError(t, err)
+				q := subqueriesIn(s)[0]
+				a, ok := p.forcedAccess(&stmt.Select{Table: q.Table, Where: q.Where}, nil, path)
+				is.True(t, ok, src)
+				is.Equal(t, "tv", a.Access.Index, src)
+			})
 		}
 	})
 	t.Run("should check the first aggregate failure even when SQLite skips the subquery", func(t *testing.T) {
