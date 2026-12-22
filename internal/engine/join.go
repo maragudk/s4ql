@@ -499,7 +499,7 @@ func (j *nestedLoop) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 					}
 				}
 				if j.leftJoin {
-					ok, err := j.match.holds(j.seen(row))
+					ok, err := j.holds(&j.match, row)
 					if err != nil {
 						yield(nil, err)
 						return
@@ -509,7 +509,7 @@ func (j *nestedLoop) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 					}
 					matched = matched || !j.bugs.joinWhereMatches
 				}
-				ok, err := j.right.holds(j.seen(row))
+				ok, err := j.holds(&j.right, row)
 				if err != nil {
 					yield(nil, err)
 					return
@@ -578,7 +578,7 @@ func (b build) joinRows(ctx context.Context, s *scan, cs []condition, keys []sor
 	if err != nil {
 		return nil, err
 	}
-	if b.how.bugs.joinFalseEmpties && j.leftJoin && slices.ContainsFunc(cs, func(c condition) bool { return c.once && !c.outcome }) {
+	if b.how.bugs.joinFalseEmpties && j.leftJoin && slices.ContainsFunc(cs[len(cs)-j.on:], func(c condition) bool { return c.once && !c.outcome }) {
 		// The planted bug takes a condition between values of ON for one of WHERE.
 		a = access{none: true}
 	}

@@ -1354,13 +1354,35 @@ func joinOutcome(got answer, event map[string]string) stmttest.JoinOutcome {
 		o.Err, o.Refused = "", strings.TrimPrefix(got.message, "s4ql: not supported: ")
 	case got.eval == nil:
 	case got.eval.Kind == stmttest.ErrSubqueryRows:
-		o.Err = stmttest.JoinTwoRows
-	case errors.Is(got.eval.Kind, expr.ErrDivisionByZero):
-		o.Err = stmttest.JoinDivision
-	case errors.Is(got.eval.Kind, expr.ErrOverflow):
-		o.Err = stmttest.JoinOverflow
+		o.Err = fmt.Sprintf("%v (at offset %v)", stmttest.JoinTwoRows, got.eval.Span.Start)
+	default:
+		o.Err = got.eval.Error()
 	}
 	return o
+}
+
+// joinTable gives the columns and the indexes of the table n of o.
+func (o *oracle) joinTable(t testing.TB, n stmt.Name) stmttest.JoinTable {
+	t.Helper()
+	table, columns := o.columns(t, n.Value)
+	_, indexes := o.tableIndexes(t, table, columns)
+	return stmttest.JoinTable{Columns: columns, Indexes: indexes}
+}
+
+// modelled reports whether [stmttest.JoinModel] can judge the last answer of the pair, to the call c of
+// the join s that no profile drew: it holds the statement, which ran through Query, and the engine did
+// not refuse it for a type or an argument.
+func (p *pair) modelled(c stmttest.Call, s *stmt.Select) bool {
+	p.t.Helper()
+	if kind, _ := checkArguments(c, p.last); !c.Query || kind != "" || p.last.err == "not supported" && !strings.Contains(p.last.message, " without a lookup on ") && !strings.Contains(p.last.message, ": LIMIT ") {
+		return false
+	}
+	args := oracleArgs(c.Args)
+	if want := p.o.run(p.t, c.Src, args...); want.err != "" && p.last.err == want.err {
+		return false
+	}
+	_, err := stmttest.PlanJoin(s, args, p.o.joinTable(p.t, s.Table), p.o.joinTable(p.t, s.Join.Table), nil, p.o.joinRows(p.t))
+	return err == nil
 }
 
 // judgeJoin compares the answer got of the engine to the call c of the join s, and the event of the
@@ -1382,17 +1404,12 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		}
 		return ""
 	}
-	side := func(n stmt.Name) stmttest.JoinTable {
-		table, columns := o.columns(t, n.Value)
-		_, indexes := o.tableIndexes(t, table, columns)
-		return stmttest.JoinTable{Columns: columns, Indexes: indexes}
-	}
-	outer := side(s.Table)
+	outer := o.joinTable(t, s.Table)
 	if forced != nil && forced.Index != "" && !slices.ContainsFunc(outer.Indexes, func(ix stmttest.TableIndex) bool { return ix.Name == forced.Index }) {
 		// A path by the name of an index that the table does not have leaves the rules in place.
 		forced = nil
 	}
-	m, err := stmttest.PlanJoin(s, args, outer, side(s.Join.Table), forced, o.joinRows(t))
+	m, err := stmttest.PlanJoin(s, args, outer, o.joinTable(t, s.Join.Table), forced, o.joinRows(t))
 	if err != nil {
 		return fail("the model of joins does not hold the statement: %v", err)
 	}
@@ -1448,7 +1465,9 @@ func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 		}
 		var event map[string]string
 		if i.events != nil {
-			event = i.events.keep(false)
+			if event = i.events.keep(false); event == nil {
+				return fmt.Sprintf("%q with %#v: the join logs no event", c.Src, c.Args)
+			}
 		}
 		count := func(kind string) { p.count("joins: " + kind) }
 		if n == 0 {

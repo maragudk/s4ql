@@ -5535,209 +5535,212 @@ aggregates	184	61	write transaction: reached: several statements: ok
 aggregates	1104	368	write transaction: rows left open
 aggregates	377	125	write transaction: select ok with rows after a write of the transaction
 aggregates	512	170	write transaction: select while rows are open
-joins	584	194	begin ok
-joins	21	7	beside a write transaction: select ok with rows
-joins	459	153	call begin
-joins	35	11	call begin in a transaction
-joins	13	4	call begin read-only in a transaction
-joins	2700	900	call exec
-joins	439	146	call exec with arguments
-joins	1154	384	call prepare, exec
-joins	526	175	call prepare, exec several times
-joins	78	26	call prepare, exec several times with arguments
+joins	580	193	begin ok
+joins	17	5	beside a write transaction: select ok with rows
+joins	452	150	call begin
+joins	32	10	call begin in a transaction
+joins	12	4	call begin read-only in a transaction
+joins	2691	897	call exec
+joins	433	144	call exec with arguments
+joins	1165	388	call prepare, exec
+joins	531	177	call prepare, exec several times
+joins	82	27	call prepare, exec several times with arguments
 joins	167	55	call prepare, exec with arguments
-joins	772	257	call prepare, query
-joins	189	63	call prepare, query with arguments
-joins	1335	445	call query
-joins	741	247	call query row
-joins	164	54	call query row with arguments
-joins	298	99	call query with arguments
-joins	27	9	createindex attempt to write a readonly database
-joins	85	28	createindex no such table
-joins	663	221	createindex ok
+joins	733	244	call prepare, query
+joins	153	51	call prepare, query with arguments
+joins	1319	439	call query
+joins	752	250	call query row
+joins	159	53	call query row with arguments
+joins	266	88	call query with arguments
+joins	28	9	createindex attempt to write a readonly database
+joins	86	28	createindex no such table
+joins	670	223	createindex ok
 joins	443	147	createtable ok
-joins	49	16	dropindex ok
+joins	50	16	dropindex ok
 joins	204	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
-joins	44	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
-joins	15	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-joins	175	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-joins	580	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
-joins	85	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+joins	40	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+joins	14	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+joins	176	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+joins	595	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+joins	82	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 joins	383	127	insert no such table
 joins	2283	761	insert ok
-joins	30	10	insert with a parameter no such table
-joins	297	99	insert with a parameter ok
-joins	117	39	other not supported
-joins	177	59	reached: NULL argument into a column that takes NULL ok
-joins	179	59	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+joins	35	11	insert with a parameter no such table
+joins	291	97	insert with a parameter ok
+joins	111	37	other not supported
+joins	176	58	reached: NULL argument into a column that takes NULL ok
+joins	181	60	reached: NULL literal into a column that takes NULL attempt to write a readonly database
 joins	1432	477	reached: NULL literal into a column that takes NULL ok
-joins	50	16	reached: SET with argument nil ok, no row found
-joins	20	6	reached: argument NULL as *[]uint8
-joins	18	6	reached: argument NULL as *float64
-joins	12	4	reached: argument NULL as *int64
-joins	18	6	reached: argument NULL as *sql.NullString
-joins	18	6	reached: argument NULL as *string
-joins	25	8	reached: argument NULL as sql.NullFloat64
-joins	18	6	reached: argument NULL as sql.NullInt64
-joins	31	10	reached: argument NULL as sql.NullString
+joins	52	17	reached: SET with argument nil ok, no row found
+joins	22	7	reached: argument NULL as *[]uint8
+joins	19	6	reached: argument NULL as *float64
+joins	19	6	reached: argument NULL as *int64
+joins	21	7	reached: argument NULL as *sql.NullString
+joins	17	5	reached: argument NULL as *string
+joins	23	7	reached: argument NULL as sql.NullFloat64
+joins	19	6	reached: argument NULL as sql.NullInt64
+joins	24	8	reached: argument NULL as sql.NullString
 joins	21	7	reached: argument NULL as sql.Null[[]uint8]
-joins	1149	383	reached: argument int64
-joins	23	7	reached: argument nil
-joins	20	6	reached: create index if not exists attempt to write a readonly database
-joins	524	174	reached: create index if not exists did its work
-joins	71	23	reached: create index if not exists no such table
+joins	1148	382	reached: argument int64
+joins	22	7	reached: argument nil
+joins	21	7	reached: create index if not exists attempt to write a readonly database
+joins	531	177	reached: create index if not exists did its work
+joins	72	24	reached: create index if not exists no such table
 joins	6	2	reached: create table if not exists attempt to write a readonly database
 joins	350	116	reached: create table if not exists did its work
 joins	35	11	reached: delete WHERE that reads a get of one key ok, rows changed
-joins	8	2	reached: delete with WHERE attempt to write a readonly database
-joins	54	18	reached: delete with WHERE ok, no row found
+joins	12	4	reached: delete with WHERE attempt to write a readonly database
+joins	57	19	reached: delete with WHERE ok, no row found
 joins	35	11	reached: delete with WHERE ok, rows changed
-joins	29	9	reached: drop index if exists did its work
-joins	11	3	reached: drop index if exists did nothing: no index of the name exists
-joins	323	107	reached: insert into INT attempt to write a readonly database
-joins	2580	860	reached: insert into INT ok
-joins	323	107	reached: insert without a list attempt to write a readonly database
-joins	2580	860	reached: insert without a list ok
-joins	43	14	reached: joins: LIMIT 0
-joins	50	16	reached: joins: advice followed: compare the key with a column alone
-joins	30	10	reached: joins: advice followed: create an index
+joins	35	11	reached: drop index if exists did its work
+joins	10	3	reached: drop index if exists did nothing: no index of the name exists
+joins	325	108	reached: insert into INT attempt to write a readonly database
+joins	2574	858	reached: insert into INT ok
+joins	325	108	reached: insert without a list attempt to write a readonly database
+joins	2574	858	reached: insert without a list ok
+joins	42	14	reached: joins: LIMIT 0
+joins	51	17	reached: joins: advice followed: compare the key with a column alone
+joins	38	12	reached: joins: advice followed: create an index
 joins	50	16	reached: joins: advice followed: move the equality into ON
 joins	47	15	reached: joins: advice followed: order by both keys
-joins	55	18	reached: joins: advice followed: pin the first column of a key
-joins	45	15	reached: joins: advice followed: swap the tables and write LEFT JOIN
-joins	42	14	reached: joins: advice followed: write JOIN for the same rows
-joins	42	14	reached: joins: advice followed: write the tables in the other order
-joins	30	10	reached: joins: condition between values in ON that is NULL
-joins	58	19	reached: joins: condition between values in ON that is false
-joins	111	37	reached: joins: condition of ON on the left table alone that decides a match
-joins	159	53	reached: joins: delivered order
-joins	70	23	reached: joins: delivered order with LIMIT
-joins	472	157	reached: joins: first row of a join
-joins	956	318	reached: joins: inner join
-joins	149	49	reached: joins: inner join emptied by a condition
-joins	342	114	reached: joins: inner join of a table with itself
-joins	5	1	reached: joins: inner join that fails: 1/1: integer overflow
-joins	6	2	reached: joins: inner join that fails: s4ql: division by zero
-joins	12	4	reached: joins: inner join that fails: s4ql: integer overflow
-joins	110	36	reached: joins: inner join with GROUP BY
-joins	61	20	reached: joins: inner join with an aggregate
-joins	365	121	reached: joins: inner join: lookup by an index
-joins	591	197	reached: joins: inner join: lookup by the primary key
-joins	132	44	reached: joins: inner join: several matches of one row
-joins	1240	413	reached: joins: left join
-joins	102	34	reached: joins: left join emptied by a condition
-joins	419	139	reached: joins: left join of a table with itself
-joins	13	4	reached: joins: left join that fails: 1/1: integer overflow
+joins	53	17	reached: joins: advice followed: pin the first column of a key
+joins	41	13	reached: joins: advice followed: swap the tables and write LEFT JOIN
+joins	41	13	reached: joins: advice followed: write JOIN for the same rows
+joins	47	15	reached: joins: advice followed: write the tables in the other order
+joins	26	8	reached: joins: condition between values in ON that is NULL
+joins	46	15	reached: joins: condition between values in ON that is false
+joins	106	35	reached: joins: condition of ON on the left table alone that decides a match
+joins	171	57	reached: joins: delivered order
+joins	67	22	reached: joins: delivered order with LIMIT
+joins	26	8	reached: joins: error before any row: s4ql: division by zero
+joins	28	9	reached: joins: error before any row: s4ql: subquery used as a value gave more than one row
+joins	468	156	reached: joins: first row of a join
+joins	925	308	reached: joins: inner join
+joins	117	39	reached: joins: inner join emptied by a condition
+joins	323	107	reached: joins: inner join of a table with itself
+joins	6	2	reached: joins: inner join that fails: 1/1: integer overflow
+joins	8	2	reached: joins: inner join that fails: s4ql: division by zero
+joins	11	3	reached: joins: inner join that fails: s4ql: integer overflow
+joins	122	40	reached: joins: inner join with GROUP BY
+joins	66	22	reached: joins: inner join with an aggregate
+joins	169	56	reached: joins: inner join: a NULL that supplies the lookup
+joins	357	119	reached: joins: inner join: lookup by an index
+joins	568	189	reached: joins: inner join: lookup by the primary key
+joins	139	46	reached: joins: inner join: several matches of one row
+joins	1199	399	reached: joins: left join
+joins	85	28	reached: joins: left join emptied by a condition
+joins	396	132	reached: joins: left join of a table with itself
+joins	14	4	reached: joins: left join that fails: 1/1: integer overflow
 joins	7	2	reached: joins: left join that fails: s4ql: division by zero
-joins	16	5	reached: joins: left join that fails: s4ql: integer overflow
-joins	159	53	reached: joins: left join with GROUP BY
-joins	90	30	reached: joins: left join with an aggregate
-joins	325	108	reached: joins: left join: a NULL that supplies the lookup
-joins	487	162	reached: joins: left join: lookup by an index
-joins	753	251	reached: joins: left join: lookup by the primary key
-joins	197	65	reached: joins: left join: several matches of one row
-joins	618	206	reached: joins: left row with a match
-joins	769	256	reached: joins: left row without a match
-joins	65	21	reached: joins: lookup by IS NULL
-joins	244	81	reached: joins: lookup by a constant
-joins	182	60	reached: joins: lookup by a scalar subquery
-joins	32	10	reached: joins: lookup by two columns
-joins	26	8	reached: joins: lookup with a bound from the outer row
-joins	87	29	reached: joins: loops backward and backward
-joins	90	30	reached: joins: loops backward and forward
-joins	95	31	reached: joins: loops forward and backward
-joins	85	28	reached: joins: loops forward and forward
-joins	50	16	reached: joins: refused by the rules: LIMIT
-joins	227	75	reached: joins: refused by the rules: join without a lookup
-joins	303	101	reached: joins: refused by the rules: left join without a lookup
-joins	54	18	reached: joins: refused: FULL join
-joins	55	18	reached: joins: refused: compare the key with a column alone
-joins	43	14	reached: joins: refused: create an index
-joins	48	16	reached: joins: refused: move the equality into ON, or write JOIN
-joins	50	16	reached: joins: refused: order by both keys
-joins	62	20	reached: joins: refused: pin the first column of a key
-joins	61	20	reached: joins: refused: swap the tables and write LEFT JOIN
-joins	35	11	reached: joins: refused: write the tables in the other order
-joins	581	193	reached: joins: row of NULLs that WHERE keeps
-joins	188	62	reached: joins: row of NULLs that WHERE rejects
-joins	12	4	reached: joins: rows before the error of a join
-joins	299	99	reached: joins: sorted order
-joins	68	22	reached: joins: sorted order with LIMIT
-joins	534	178	reached: listed: SQLite's error when it prepares the text
-joins	314	104	reached: listed: in a read-only transaction
-joins	837	279	reached: listed: in a write transaction
+joins	19	6	reached: joins: left join that fails: s4ql: integer overflow
+joins	146	48	reached: joins: left join with GROUP BY
+joins	85	28	reached: joins: left join with an aggregate
+joins	306	102	reached: joins: left join: a NULL that supplies the lookup
+joins	470	156	reached: joins: left join: lookup by an index
+joins	729	243	reached: joins: left join: lookup by the primary key
+joins	193	64	reached: joins: left join: several matches of one row
+joins	601	200	reached: joins: left row with a match
+joins	735	245	reached: joins: left row without a match
+joins	63	21	reached: joins: lookup by IS NULL
+joins	228	76	reached: joins: lookup by a constant
+joins	166	55	reached: joins: lookup by a scalar subquery
+joins	25	8	reached: joins: lookup by two columns
+joins	25	8	reached: joins: lookup with a bound from the outer row
+joins	108	36	reached: joins: loops backward and backward
+joins	91	30	reached: joins: loops backward and forward
+joins	73	24	reached: joins: loops forward and backward
+joins	87	29	reached: joins: loops forward and forward
+joins	46	15	reached: joins: refused by the rules: LIMIT
+joins	241	80	reached: joins: refused by the rules: join without a lookup
+joins	308	102	reached: joins: refused by the rules: left join without a lookup
+joins	52	17	reached: joins: refused: FULL join
+joins	53	17	reached: joins: refused: compare the key with a column alone
+joins	48	16	reached: joins: refused: create an index
+joins	49	16	reached: joins: refused: move the equality into ON, or write JOIN
+joins	46	15	reached: joins: refused: order by both keys
+joins	63	21	reached: joins: refused: pin the first column of a key
+joins	57	19	reached: joins: refused: swap the tables and write LEFT JOIN
+joins	40	13	reached: joins: refused: write the tables in the other order
+joins	40	13	reached: joins: row of NULLs that WHERE keeps
+joins	183	61	reached: joins: row of NULLs that WHERE rejects
+joins	16	5	reached: joins: rows before the error of a join
+joins	265	88	reached: joins: sorted order
+joins	63	21	reached: joins: sorted order with LIMIT
+joins	546	182	reached: listed: SQLite's error when it prepares the text
+joins	356	118	reached: listed: in a read-only transaction
+joins	844	281	reached: listed: in a write transaction
 joins	7733	2577	reached: literal integer
-joins	1494	498	reached: literal null
-joins	4827	1609	reached: literal text
-joins	14	4	reached: several statements through prepare, exec not supported
-joins	5	1	reached: several statements through prepare, exec several times not supported
-joins	23	7	reached: several statements: 5 statements failed
-joins	145	48	reached: several statements: 5 statements ok
-joins	519	173	reached: several statements: createindex that ran
-joins	327	109	reached: several statements: createtable that ran
-joins	23	7	reached: several statements: failed
-joins	19	6	reached: several statements: failed after a statement ran: attempt to write a readonly database
-joins	1949	649	reached: several statements: insert that ran
-joins	145	48	reached: several statements: ok
-joins	168	56	reached: several statements: statements that depend on each other first
-joins	204	68	reached: several statements: update that ran
-joins	647	215	reached: table read back after an update or a delete
-joins	329	109	reached: update WHERE that reads a get of one key ok, rows changed
-joins	63	21	reached: update with WHERE attempt to write a readonly database
-joins	207	69	reached: update with WHERE ok, no row found
-joins	329	109	reached: update with WHERE ok, rows changed
-joins	140	46	reached: upsert do nothing on a conflict ok
-joins	1952	650	reached: upsert do nothing without a conflict ok
-joins	255	85	reached: upsert in a read-only transaction attempt to write a readonly database
-joins	488	162	reached: upsert prepared and run again ok
-joins	177	59	read-only transaction begin ok
-joins	54	18	read-only transaction commit ok on a pinned connection
-joins	69	23	read-only transaction commit ok through the pool
-joins	33	11	read-only transaction rollback ok on a pinned connection
+joins	1495	498	reached: literal null
+joins	4814	1604	reached: literal text
+joins	15	5	reached: several statements through prepare, exec not supported
+joins	6	2	reached: several statements through prepare, exec several times not supported
+joins	20	6	reached: several statements: 5 statements failed
+joins	137	45	reached: several statements: 5 statements ok
+joins	482	160	reached: several statements: createindex that ran
+joins	305	101	reached: several statements: createtable that ran
+joins	20	6	reached: several statements: failed
+joins	16	5	reached: several statements: failed after a statement ran: attempt to write a readonly database
+joins	1837	612	reached: several statements: insert that ran
+joins	137	45	reached: several statements: ok
+joins	157	52	reached: several statements: statements that depend on each other first
+joins	190	63	reached: several statements: update that ran
+joins	653	217	reached: table read back after an update or a delete
+joins	336	112	reached: update WHERE that reads a get of one key ok, rows changed
+joins	60	20	reached: update with WHERE attempt to write a readonly database
+joins	202	67	reached: update with WHERE ok, no row found
+joins	336	112	reached: update with WHERE ok, rows changed
+joins	135	45	reached: upsert do nothing on a conflict ok
+joins	1950	650	reached: upsert do nothing without a conflict ok
+joins	256	85	reached: upsert in a read-only transaction attempt to write a readonly database
+joins	489	163	reached: upsert prepared and run again ok
+joins	176	58	read-only transaction begin ok
+joins	53	17	read-only transaction commit ok on a pinned connection
+joins	65	21	read-only transaction commit ok through the pool
+joins	37	12	read-only transaction rollback ok on a pinned connection
 joins	21	7	read-only transaction rollback ok through the pool
-joins	71	23	read-only transaction: call prepare outside, exec in the transaction
-joins	30	10	read-only transaction: call prepare outside, query in the transaction
-joins	8	2	read-only transaction: call prepare, exec several times with arguments
+joins	73	24	read-only transaction: call prepare outside, exec in the transaction
+joins	37	12	read-only transaction: call prepare outside, query in the transaction
+joins	9	3	read-only transaction: call prepare, exec several times with arguments
 joins	9	3	read-only transaction: createtable attempt to write a readonly database
 joins	285	95	read-only transaction: insert attempt to write a readonly database
 joins	45	15	read-only transaction: insert no such table
-joins	38	12	read-only transaction: insert with a parameter attempt to write a readonly database
+joins	40	13	read-only transaction: insert with a parameter attempt to write a readonly database
 joins	6	2	read-only transaction: insert with a parameter while rows are open
-joins	23	7	read-only transaction: reached: several statements: failed
-joins	77	25	read-only transaction: rows left open
-joins	90	30	read-only transaction: select ok with rows
-joins	100	33	select no rows
-joins	425	141	select no such table
-joins	1667	555	select ok
+joins	20	6	read-only transaction: reached: several statements: failed
+joins	82	27	read-only transaction: rows left open
+joins	101	33	read-only transaction: select ok with rows
+joins	101	33	select no rows
+joins	438	146	select no such table
+joins	1684	561	select ok
 joins	960	320	select ok with rows
-joins	407	135	write transaction begin ok
+joins	404	134	write transaction begin ok
 joins	39	13	write transaction commit ok after a create table
-joins	112	37	write transaction commit ok after a failed call
-joins	113	37	write transaction commit ok after an insert
-joins	122	40	write transaction commit ok on a pinned connection
-joins	150	50	write transaction commit ok through the pool
-joins	29	9	write transaction commit ok while rows are open
-joins	18	6	write transaction rollback ok after a create table
-joins	62	20	write transaction rollback ok after a failed call
-joins	55	18	write transaction rollback ok after an insert
-joins	75	25	write transaction rollback ok on a pinned connection
-joins	60	20	write transaction rollback ok through the pool
-joins	20	6	write transaction rollback ok while rows are open
-joins	103	34	write transaction: call exec with arguments
-joins	22	7	write transaction: call prepare outside, exec in the transaction with arguments
-joins	18	6	write transaction: call prepare outside, query in the transaction with arguments
+joins	124	41	write transaction commit ok after a failed call
+joins	112	37	write transaction commit ok after an insert
+joins	130	43	write transaction commit ok on a pinned connection
+joins	144	48	write transaction commit ok through the pool
+joins	32	10	write transaction commit ok while rows are open
+joins	17	5	write transaction rollback ok after a create table
+joins	61	20	write transaction rollback ok after a failed call
+joins	52	17	write transaction rollback ok after an insert
+joins	72	24	write transaction rollback ok on a pinned connection
+joins	58	19	write transaction rollback ok through the pool
+joins	17	5	write transaction rollback ok while rows are open
+joins	87	29	write transaction: call exec with arguments
+joins	23	7	write transaction: call prepare outside, exec in the transaction with arguments
+joins	21	7	write transaction: call prepare outside, query in the transaction with arguments
 joins	25	8	write transaction: call prepare, exec several times with arguments
-joins	38	12	write transaction: call prepare, exec with arguments
-joins	21	7	write transaction: call prepare, query with arguments
-joins	50	16	write transaction: call query beside the transaction
-joins	26	8	write transaction: call query row with arguments
-joins	22	7	write transaction: call query with arguments
-joins	508	169	write transaction: call query, rows left open
+joins	39	13	write transaction: call prepare, exec with arguments
+joins	18	6	write transaction: call prepare, query with arguments
+joins	49	16	write transaction: call query beside the transaction
+joins	19	6	write transaction: call query row with arguments
+joins	16	5	write transaction: call query with arguments
+joins	515	171	write transaction: call query, rows left open
 joins	18	6	write transaction: createtable ok
 joins	113	37	write transaction: insert no such table
 joins	547	182	write transaction: insert ok
-joins	70	23	write transaction: insert with a parameter ok
-joins	52	17	write transaction: reached: several statements: ok
-joins	192	64	write transaction: rows left open
-joins	122	40	write transaction: select ok with rows after a write of the transaction
-joins	78	26	write transaction: select while rows are open
+joins	60	20	write transaction: insert with a parameter ok
+joins	51	17	write transaction: reached: several statements: ok
+joins	184	61	write transaction: rows left open
+joins	108	36	write transaction: select ok with rows after a write of the transaction
+joins	76	25	write transaction: select while rows are open

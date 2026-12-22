@@ -931,22 +931,28 @@ func (u *uncharged) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 	}
 }
 
-// seen gives the pair row of j as its conditions see it: the row, or with the planted bug
-// joinNullEquals a copy with one value for each two columns of the lookup that both hold NULL.
-func (j *nestedLoop) seen(row []*s4qlpb.Value) []*s4qlpb.Value {
+// holds reports whether the pair row passes the conditions of f. With the planted bug joinNullEquals, a
+// condition that supplies the lookup holds for two columns that are both NULL.
+func (j *nestedLoop) holds(f *filter, row []*s4qlpb.Value) (bool, error) {
 	if !j.bugs.joinNullEquals {
-		return row
+		return f.holds(row)
 	}
-	seen := slices.Clone(row)
-	for i, p := range j.probes {
-		at := len(j.outer.table.GetColumns()) + j.constraints[i].position
-		if p.outer >= 0 && row[p.outer].HasNull() && row[at].HasNull() {
-			one := s4qlpb.Value_builder{Integer: new(int64(1))}.Build()
-			if j.inner.table.GetColumns()[j.constraints[i].position].GetType() == s4qlpb.Type_TYPE_TEXT {
-				one = s4qlpb.Value_builder{Text: new("1")}.Build()
+	width := len(j.outer.table.GetColumns())
+	for _, c := range f.conditions {
+		if c.paired && row[c.position].HasNull() && row[c.pair].HasNull() {
+			at := [2]int{min(c.position, c.pair), max(c.position, c.pair)}
+			serves := false
+			for i, p := range j.probes {
+				serves = serves || at == [2]int{p.outer, width + j.constraints[i].position}
 			}
-			seen[p.outer], seen[at] = one, one
+			if serves {
+				continue
+			}
+		}
+		ok, err := c.holds(row, f.limit)
+		if err != nil || !ok {
+			return false, err
 		}
 	}
-	return seen
+	return true, nil
 }

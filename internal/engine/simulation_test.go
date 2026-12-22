@@ -1100,7 +1100,7 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 		}
 		a.answer = unshifted(a.answer, base)
 	case errors.Is(err, stmt.ErrNotSupported), errors.Is(err, engine.ErrNoStatement), errors.Is(err, engine.ErrArguments):
-		a.state, a.answer = skipped, unshifted(answer{err: "not supported", message: err.Error()}, base)
+		a.state, a.answer = skipped, unshifted(answer{err: "not supported", message: err.Error(), before: got.before}, base)
 		switch {
 		case errors.Is(err, engine.ErrNoStatement):
 			a.answer.err = "no statement"
@@ -3178,12 +3178,13 @@ func (r *run) verify(ctx context.Context) {
 	empty := newOracle(r.t)
 	defer empty.close()
 	for _, a := range r.order {
-		if a.state == skipped && (a.answer.err == "not supported" || a.answer.err == evaluationError) {
-			if s, _ := stmt.Check(a.src); s == nil {
-				if failure := judgeAdvice(a.call, a.answer, func(kind string) { r.event("joins: " + kind) }); failure != "" {
-					r.violate(ctx, "the statement %v, %q: %v", a.id, a.src, failure)
-				}
+		if s, _ := stmt.Check(a.src); s == nil && (a.state == skipped || a.state == succeeded || a.state == sqliteFailed) {
+			// [run.join] judges the advice of a join that the pass supports.
+			if failure := judgeAdvice(a.call, a.answer, func(kind string) { r.event("joins: " + kind) }); failure != "" {
+				r.violate(ctx, "the statement %v, %q: %v", a.id, a.src, failure)
 			}
+		}
+		if a.state == skipped && (a.answer.err == "not supported" || a.answer.err == evaluationError) {
 			if m := syntaxOfNotSupported(r.t, empty, a.src); a.answer.err == "not supported" && m != "" {
 				r.violate(ctx, "the engine does not support the statement %v, %q, and SQLite gives %v", a.id, a.src, m)
 			}
@@ -4168,6 +4169,9 @@ func (r *run) join(o *oracle, a *attempt, s *stmt.Select) string {
 	r.mu.Lock()
 	call, event := a.call, a.event
 	r.mu.Unlock()
+	if event == nil {
+		return "the join logs no event"
+	}
 	return judgeJoin(r.t, o, call, s, a.answer, event, forced, func(kind string) { r.event("joins: " + kind) })
 }
 
@@ -5384,7 +5388,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		return finds
 	}
 	// moved is of groups in the order of an aggregate, which other rows change.
-	const moved = "join with aggregates with its rows in another order: the engine gives"
+	const moved = "left join with aggregates with its rows in another order: the engine gives"
 	left, both := []string{"left"}, []string{"left", "inner"}
 	const unmatched = `the event of the join has statement.join.unmatched "`
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
@@ -6024,13 +6028,13 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"joinNullsAlways", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "with rows too many", "with other rows", "with other rows before its error", "with another error"), unmatched, moved)},
 		{"joinOnFilters", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "without some rows", "with other rows", "with other rows before its error", "with another error"), unmatched, "the event of the join has statement.access", moved)},
 		{"joinWhereMatches", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "with rows too many", "with other rows", "with other rows before its error", "with another error"), unmatched, moved)},
-		{"joinFalseEmpties", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "without some rows", "with other rows", "with another error"), `the event of the join has statement.access "none"`, moved)},
+		{"joinFalseEmpties", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "without some rows", "with another error"), `the event of the join has statement.access "none"`, "left join with aggregates with other rows: the engine gives")},
 		{"joinInnerBackward", defaultWorkload, "default", stmttest.Joins, joinFinds(both, "with its rows in another order", "with other rows before its error", "with other rows")},
 		{"joinOuterDirection", defaultWorkload, "default", stmttest.Joins, joinFinds(both, "with its rows in another order", "with other rows before its error", "with other rows")},
 		{"joinNullKeySkips", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "without some rows", "with other rows", "with other rows before its error", "with another error"), unmatched, moved)},
 		// A match of two NULLs takes the place of a row of NULLs, which `is null` or HAVING can keep alone.
-		{"joinNullEquals", defaultWorkload, "default", stmttest.Joins, slices.Concat(joinFinds([]string{"inner", "left"}, "with rows too many", "with other rows", "with other rows before its error", "with another error"), joinFinds(left, "without some rows"), []string{unmatched, moved})},
-		{"joinSecondMatch", defaultWorkload, "default", stmttest.Joins, append(joinFinds(both, "without some rows", "with other rows", "with other rows before its error", "with another error"), moved)},
+		{"joinNullEquals", defaultWorkload, "default", stmttest.Joins, slices.Concat(joinFinds([]string{"inner", "left"}, "with rows too many", "with other rows", "with other rows before its error", "with another error"), joinFinds(left, "without some rows"), []string{unmatched})},
+		{"joinSecondMatch", defaultWorkload, "default", stmttest.Joins, joinFinds(both, "without some rows", "with other rows", "with other rows before its error", "with another error")},
 		{"joinMatchKept", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "without some rows", "with other rows", "with other rows before its error", "with another error"), unmatched, moved)},
 		{"joinKeyKept", defaultWorkload, "default", stmttest.Joins, append(joinFinds(both, "with other rows", "without some rows", "with rows too many", "with other rows before its error", "with another error"), unmatched, moved)},
 		{"joinWhereFirst", hammerWorkload, "hammer", stmttest.Joins, joinFinds(left, "with another error")},

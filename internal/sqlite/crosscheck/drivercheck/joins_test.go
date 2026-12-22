@@ -9,7 +9,6 @@ import (
 
 	"maragu.dev/is"
 
-	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
@@ -59,16 +58,6 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		got.Refused, want = strings.TrimPrefix(r.err, "s4ql: not supported: "), before
 	default:
 		got.Rows, got.Err = joinTexts(tb, r.before), r.err
-		if e, ok := stmttest.EvaluationOf(r.err); ok {
-			switch e.Kind {
-			case expr.ErrDivisionByZero:
-				got.Err = stmttest.JoinDivision
-			case expr.ErrOverflow:
-				got.Err = stmttest.JoinOverflow
-			case stmttest.ErrSubqueryRows:
-				got.Err = stmttest.JoinTwoRows
-			}
-		}
 		if m.Failed != "" {
 			want = before
 		}
@@ -145,4 +134,29 @@ func joinTexts(tb testing.TB, rows []string) []string {
 		texts = append(texts, strings.Join(values, ","))
 	}
 	return texts
+}
+
+func TestPair_joins(t *testing.T) {
+	t.Run("should take an error of a join that runs again in another direction", func(t *testing.T) {
+		p := newPair(t, newWorld(t), false, tally{})
+		defer p.close()
+		step := func(src string, c call) {
+			t.Helper()
+			_, failure := p.step(src, c, true)
+			is.Equal(t, "", failure)
+		}
+		for _, src := range []string{
+			"create table a (k int primary key) strict, without rowid", "create table b (k int primary key, h int not null) strict, without rowid",
+			"insert into a values (1)", "insert into a values (2)", "insert into b values (1, 1)", "insert into b values (2, 0)",
+		} {
+			step(src, callExec)
+		}
+		step("", callBegin)
+		for range 40 {
+			// Backward, the row that divides by zero is the first for a while.
+			step("select a.k, b.k, 6 / b.h from a join b on b.k = a.k order by b.k, a.k limit 1", callQueryOpen)
+			step("select k from a", callQuery)
+		}
+		step("", callCommit)
+	})
 }

@@ -277,6 +277,14 @@ func (d *joinDraw) condition(on bool) joinTerm {
 	case 6:
 		return joinTerm{text: d.pick("1 = 0", "null = 1", "1 = 1", "2 > 1")}
 	case 7:
+		switch d.r.IntN(5) {
+		case 0:
+			// A constant that can fail, before any row.
+			return joinTerm{text: d.pick("6 / ? > 0", a.column("h")+" > 6 / ?", b.column("k")+" > 6 / ?"), args: []any{int64(d.r.IntN(2))}}
+		case 1:
+			// Often a subquery of two rows.
+			return joinTerm{text: a.column("k") + " >= (select k from posts where h = " + d.pick("1", "2", "3") + ")"}
+		}
 		return joinTerm{text: "? = ?", args: []any{int64(1), []any{int64(1), int64(1), int64(2), nil}[d.r.IntN(4)]}}
 	case 8:
 		return joinTerm{text: d.pick("(select count(*) from posts) > ", "(select max(h) from authors where k > 1) <> ", "(select max(k) from posts where k > 90) > ") + d.pick("0", "3", "30")}

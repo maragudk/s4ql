@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"iter"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,13 +13,15 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// The errors of a join that SQLite does not give for the text of the statement, as [JoinOutcome.Err]
-// has them.
+// The errors of a join that SQLite does not give for the text of the statement. [JoinOutcome.Err] has
+// them with the operator, if any, and the offset, such as "s4ql: integer overflow in + (at offset 17)".
 const (
 	JoinDivision = "s4ql: division by zero"
 	JoinOverflow = "s4ql: integer overflow"
-	JoinTwoRows  = "s4ql: a scalar subquery of two rows"
+	JoinTwoRows  = "s4ql: subquery used as a value gave more than one row"
 )
+
+var joinErrorPattern = regexp.MustCompile("(" + JoinDivision + "|" + JoinOverflow + `) in \S+ \(at offset \d+\)`)
 
 // JoinTable is one side of a join: its columns, of which one is the primary key, and its indexes, in
 // the order in which they were created.
@@ -46,8 +49,7 @@ type JoinModel struct {
 	// guard are the conditions of the lookup, whose pairs are the only ones that the engine sees.
 	guard []*joinCondition
 	// probes are the columns of the outer table that supply the lookup's values.
-	probes    []int
-	nullProbe bool
+	probes []int
 
 	// Failed is the error of a constant or a subquery, which comes before any row, or "".
 	Failed string
@@ -64,8 +66,8 @@ type JoinModel struct {
 	// Order is "delivered", "sorted", or "" for a statement without ORDER BY.
 	Order string
 	limit int64 // -1 for none
-	// forced reports whether a test forces a scan of the whole outer table, where an EXISTS that finds
-	// nothing counts at its place in the text.
+	// forced reports whether the outer table is scanned whole, whatever the rules choose, where an EXISTS
+	// that finds nothing counts at its place in the text.
 	forced bool
 	// none reports whether a condition between values leaves the outer access nothing to read.
 	none bool
@@ -93,6 +95,16 @@ type joinCondition struct {
 // rules choose. It computes the constants and the subqueries of q with query. An error is a statement
 // that it does not model, or one of query.
 func PlanJoin(q *stmt.Select, args []any, outer, inner JoinTable, forced *Access, query JoinQuery) (*JoinModel, error) {
+	// The alias of a value ties every row, and no sort reads it.
+	ordered := *q
+	ordered.OrderBy = slices.DeleteFunc(slices.Clone(q.OrderBy), func(o stmt.OrderColumn) bool {
+		if o.Result == 0 {
+			return false
+		}
+		r := q.Results[o.Result-1]
+		return r.Column.Raw == "" && !r.Value.Expression.Present()
+	})
+	q = &ordered
 	m := &JoinModel{q: q, args: args, query: query, forced: forced != nil && forced.Full, tables: [2]JoinTable{outer, inner}, limit: -1, Keyed: true}
 	for i, n := range [][2]stmt.Name{{q.Table, q.Alias}, {q.Join.Table, q.Join.Alias}} {
 		m.names[i] = asciiFold(n[0].Value)
@@ -107,10 +119,8 @@ func PlanJoin(q *stmt.Select, args []any, outer, inner JoinTable, forced *Access
 		}
 		m.limit = n
 	}
-	for _, r := range q.Results {
-		if r.Value.Expression.Kind == stmt.ExprExists {
-			return nil, errors.New("EXISTS in the select list of a join")
-		}
+	if err := m.holds(); err != nil {
+		return nil, err
 	}
 	if err := m.conditions(); err != nil {
 		return nil, err
@@ -128,6 +138,72 @@ func PlanJoin(q *stmt.Select, args []any, outer, inner JoinTable, forced *Access
 		return m, err
 	}
 	return m, m.access(forced)
+}
+
+// holds gives an error for a statement with a type, a value, or an operation that the model does not have.
+func (m *JoinModel) holds() error {
+	for _, t := range m.tables {
+		for _, c := range t.Columns {
+			if !slices.Contains([]string{"INT", "INTEGER", "TEXT"}, strings.ToUpper(c.Type)) {
+				return fmt.Errorf("a column of the type %v", c.Type)
+			}
+		}
+	}
+	value := func(t stmt.Term) error {
+		switch v := BoundValue(t, m.args).(type) {
+		case nil, int64, string:
+			return nil
+		default:
+			return fmt.Errorf("a value of the type %T", v)
+		}
+	}
+	var expression func(e stmt.Expression) error
+	expression = func(e stmt.Expression) error {
+		switch e.Kind {
+		case stmt.ExprValue:
+			return value(stmt.Term{Value: e.Value})
+		case stmt.ExprParameter:
+			return value(stmt.Term{Parameter: e.Parameter})
+		case stmt.ExprCall:
+			if !slices.Contains([]stmt.Function{stmt.FuncHex, stmt.FuncLower}, e.Function) {
+				return fmt.Errorf("the function %v", e.Function)
+			}
+		case stmt.ExprExists, stmt.ExprExcluded:
+			return errors.New("EXISTS or EXCLUDED in an expression")
+		}
+		for _, o := range e.Operands {
+			if err := expression(o); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	term := func(t stmt.Term) error {
+		switch {
+		case t.Subquery > 0:
+			return nil
+		case t.Expression.Present():
+			return expression(t.Expression)
+		}
+		return value(t)
+	}
+	var failed error
+	for _, r := range m.q.Results {
+		failed = errors.Join(failed, term(r.Value))
+	}
+	for _, c := range slices.Concat(m.q.Where, m.q.Join.On) {
+		failed = errors.Join(failed, term(c.Tested), expression(c.Expression), term(c.Value))
+		for _, t := range c.List {
+			failed = errors.Join(failed, term(t))
+		}
+	}
+	for _, e := range slices.Concat(m.q.GroupBy, m.q.Having) {
+		failed = errors.Join(failed, expression(e))
+	}
+	for _, o := range m.q.OrderBy {
+		failed = errors.Join(failed, expression(o.Expression))
+	}
+	return failed
 }
 
 func asciiFold(s string) string { return (stmt.Name{Value: s}).Fold() }
@@ -224,6 +300,17 @@ func (m *JoinModel) matches() bool { return m.q.Join.Left }
 func (m *JoinModel) aggregated() bool { return m.q.HasAggregate() || m.grouped() }
 func (m *JoinModel) grouped() bool    { return len(m.q.GroupBy) > 0 }
 
+// omits reports whether ORDER BY omits a term of GROUP BY.
+func (m *JoinModel) omits() bool {
+	named := 0
+	for _, o := range m.q.OrderBy {
+		if o.Group > 0 {
+			named++
+		}
+	}
+	return named < len(m.q.GroupBy)
+}
+
 // alone gives the column that the term t is, or false.
 func alone(t stmt.Term) (stmt.Name, bool) {
 	return t.Expression.Column, t.Expression.Kind == stmt.ExprColumn
@@ -317,16 +404,10 @@ func placeholder(c TableColumn) any {
 // order says how the rows come in the order of ORDER BY, and whether a LIMIT has both keys.
 func (m *JoinModel) order() error {
 	if m.aggregated() {
-		named := 0
-		for _, o := range m.q.OrderBy {
-			if o.Group > 0 {
-				named++
-			}
-		}
-		m.Keyed = m.limit < 0 || named == len(m.q.GroupBy)
+		m.Keyed = m.limit < 0 || !m.omits()
 		return nil
 	}
-	if m.q.OrderBy != nil {
+	if len(m.q.OrderBy) > 0 {
 		m.Order = "sorted"
 	}
 	named := [2]bool{}
@@ -423,11 +504,17 @@ func (m *JoinModel) compute() error {
 		case 1:
 			values[i] = new(literalSQL(rows[0]))
 		default:
-			m.Failed = JoinTwoRows
+			for c := range m.each() {
+				for _, t := range []stmt.Term{c.Tested, c.Value} {
+					if t.Subquery == i+1 {
+						m.Failed = fmt.Sprintf("%v (at offset %v)", JoinTwoRows, t.Span.Start)
+					}
+				}
+			}
 			return nil
 		}
 	}
-	if m.grouped() {
+	if m.grouped() && m.limit != 0 {
 		for _, h := range m.q.Having {
 			if h.HasColumn() || h.HasAggregate() {
 				continue
@@ -503,19 +590,18 @@ func literalSQL(v string) string {
 	return v
 }
 
-// joinError is the text of an error of SQLite, with those that [JoinModel.raise] raised as the errors
-// of s4ql.
+// joinError is the text of an error of SQLite, with those of [raise] as the errors of s4ql.
 func joinError(err error) string {
-	for _, own := range []string{JoinDivision, JoinOverflow} {
-		if strings.Contains(err.Error(), own) {
-			return own
-		}
+	if own := joinErrorPattern.FindString(err.Error()); own != "" {
+		return own
 	}
 	return err.Error()
 }
 
-// raise is an expression of SQLite that fails with the text of own.
-func raise(own string) string { return "json_extract('{}', '" + own + "')" }
+// raise is an expression of SQLite that fails with the error own of the operator of e.
+func raise(own string, e stmt.Expression) string {
+	return fmt.Sprintf("json_extract('{}', '%v in %v (at offset %v)')", own, e.Kind, e.Span.Start)
+}
 
 func valueSQL(v any) string {
 	switch v := v.(type) {
@@ -560,7 +646,7 @@ func (m *JoinModel) expression(e stmt.Expression) string {
 		return "(" + m.expression(e.Operands[0]) + " " + e.Operator.String() + " (" + strings.Join(list, ", ") + "))"
 	case stmt.ExprNegate:
 		x := m.expression(e.Operands[0])
-		return fmt.Sprintf("(case when typeof(%[1]v) = 'integer' and typeof(-%[1]v) = 'real' then %[2]v else -%[1]v end)", x, raise(JoinOverflow))
+		return fmt.Sprintf("(case when typeof(%[1]v) = 'integer' and typeof(-(%[1]v)) = 'real' then %[2]v else -(%[1]v) end)", x, raise(JoinOverflow, e))
 	}
 	l, r := m.expression(e.Operands[0]), m.expression(e.Operands[1])
 	op := e.Kind.String()
@@ -572,9 +658,9 @@ func (m *JoinModel) expression(e stmt.Expression) string {
 	}
 	text := "(case"
 	if e.Kind == stmt.ExprDivide {
-		text += fmt.Sprintf(" when %v is not null and %v = 0 then %v", l, r, raise(JoinDivision))
+		text += fmt.Sprintf(" when %v is not null and %v = 0 then %v", l, r, raise(JoinDivision, e))
 	}
-	return text + fmt.Sprintf(" when typeof(%[1]v) = 'integer' and typeof(%[2]v) = 'integer' and typeof(%[1]v %[3]v %[2]v) = 'real' then %[4]v else %[1]v %[3]v %[2]v end)", l, r, op, raise(JoinOverflow))
+	return text + fmt.Sprintf(" when typeof(%[1]v) = 'integer' and typeof(%[2]v) = 'integer' and typeof(%[1]v %[3]v %[2]v) = 'real' then %[4]v else %[1]v %[3]v %[2]v end)", l, r, op, raise(JoinOverflow, e))
 }
 
 // write the condition c for SQLite.
@@ -626,13 +712,6 @@ func (m *JoinModel) write(c *joinCondition) error {
 func (m *JoinModel) access(forced *Access) error {
 	if m.limit == 0 {
 		m.Empty = true
-	}
-	for _, g := range m.guard {
-		value := g.value
-		if value == nil && !g.Value.Expression.Present() && g.Operator != stmt.OpIsNull {
-			value = new(valueSQL(BoundValue(g.Value, m.args)))
-		}
-		m.nullProbe = m.nullProbe || value != nil && *value == "null"
 	}
 	columns := m.tables[0].Columns
 	var terms []stmt.Condition
@@ -730,6 +809,18 @@ func (m *JoinModel) directions(drawn [2]bool) [2]bool {
 		}
 	}
 	return drawn
+}
+
+// draws reports whether the engine draws the direction of the outer loop, or that of the terms of GROUP BY
+// that ORDER BY omits, and the direction of the inner loop.
+func (m *JoinModel) draws() (outer, inner bool) {
+	switch {
+	case m.aggregated():
+		return m.omits(), false
+	case m.Order == "delivered":
+		return false, len(m.q.OrderBy) == 1
+	}
+	return true, true
 }
 
 // texts of the conditions that keep holds for.
@@ -931,11 +1022,14 @@ func (m *JoinModel) groups(backward bool) (group, by []string) {
 			group, by = append(group, t), append(by, t+down[o.Descending])
 			continue
 		}
-		e := o.Expression
-		if o.Result > 0 {
-			e = m.q.Results[o.Result-1].Value.Expression
+		t := ""
+		switch {
+		case o.Result > 0:
+			t = m.expression(m.q.Results[o.Result-1].Value.Expression)
+		default:
+			t = m.expression(o.Expression)
 		}
-		by = append(by, m.expression(e)+down[o.Descending])
+		by = append(by, t+down[o.Descending])
 	}
 	for i, g := range m.q.GroupBy {
 		if !named[i] {
@@ -954,9 +1048,9 @@ type JoinOutcome struct {
 	Err string
 	// Refused is the message of s4ql for a statement that it does not support, or "".
 	Refused string
-	// First is set where the caller read up to the first row and no further.
+	// First restricts the outcome to the first row, or the error before it.
 	First bool
-	// Event holds the attributes of the engine's event, or nil where the test does not know them.
+	// Event holds the attributes of the engine's event, or is nil for an outcome whose event is unknown.
 	Event map[string]string
 }
 
@@ -979,12 +1073,14 @@ func (m *JoinModel) Outcome(drawn [2]bool) (JoinOutcome, error) {
 // Refusal is the start of the message with which s4ql refuses the statement, or "".
 func (m *JoinModel) Refusal() string {
 	switch {
+	case !m.Keyed && m.aggregated():
+		return "LIMIT without ORDER BY on every GROUP BY column"
 	case !m.Keyed:
-		return "LIMIT "
+		return "LIMIT on a join without ORDER BY on both primary keys; include "
 	case !m.Lookup && m.matches():
-		return "left join without a lookup on "
+		return "left join without a lookup on " + m.q.Join.Table.Value + "; "
 	case !m.Lookup:
-		return "join without a lookup on "
+		return "join without a lookup on " + m.q.Join.Table.Value + "; "
 	}
 	return ""
 }
@@ -994,11 +1090,14 @@ func (m *JoinModel) Refusal() string {
 // count is nil. It gives what differs, or "".
 func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, error) {
 	if want := m.Refusal(); want != "" || got.Refused != "" {
-		if want == "" || !strings.HasPrefix(got.Refused, want) {
+		switch {
+		case want == "" || !strings.HasPrefix(asciiFold(got.Refused), asciiFold(want)):
 			return fmt.Sprintf("the engine refuses the join with %q, and the rules with %q", got.Refused, want), nil
-		}
-		if count != nil {
-			count("refused by the rules: " + strings.TrimSpace(strings.TrimSuffix(want, " on ")))
+		case len(got.Rows) > 0:
+			return fmt.Sprintf("the engine refuses the join after the rows %v, and the rules before any", got.Rows), nil
+		case count != nil:
+			kind, _, _ := strings.Cut(want, " on ")
+			count("refused by the rules: " + kind)
 		}
 		return "", nil
 	}
@@ -1017,7 +1116,9 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 	}
 	if m.Failed != "" {
 		if count != nil {
-			count("error of a constant or a subquery before any row")
+			failure, _, _ := strings.Cut(m.Failed, " in ")
+			failure, _, _ = strings.Cut(failure, " (at ")
+			count("error before any row: " + failure)
 		}
 		return "", nil
 	}
@@ -1104,7 +1205,7 @@ func (m *JoinModel) read() []string {
 	if m.Empty {
 		return []string{"0"}
 	}
-	return m.texts(func(c *joinCondition) bool { return !c.right && !(m.matches() && c.on) })
+	return m.texts(func(c *joinCondition) bool { return !c.right && (!m.matches() || !c.on) })
 }
 
 // judgeEvent compares the attributes of the event with the model: the access to each table, the order,
@@ -1132,7 +1233,12 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 		// Loops that read nothing deliver every order.
 		delete(want, "statement.order")
 	}
-	if got.Err == "" && !got.First && (m.limit < 0 || m.Empty || m.Order == "sorted") {
+	if !m.Unsure {
+		outer, inner := m.draws()
+		want["statement.direction"] = map[bool]string{true: "forward or backward"}[outer]
+		want["statement.join.direction"] = map[bool]string{true: "forward or backward"}[inner]
+	}
+	if got.Err == "" && !got.First && (m.limit < 0 || m.Empty || m.Order == "sorted" || m.grouped()) {
 		if m.matches() {
 			n, err := m.number("count(*)", m.texts((*joinCondition).inOn), append(m.read(), m.column(1, m.key(1))+" is null"))
 			if err != nil {
@@ -1162,7 +1268,7 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(want)) {
-		if got.Event[k] != want[k] {
+		if drawn := want[k] == "forward or backward" && (got.Event[k] == "forward" || got.Event[k] == "backward"); !drawn && got.Event[k] != want[k] {
 			return fmt.Sprintf("the event of the join has %v %q, and the model %q", k, got.Event[k], want[k]), nil
 		}
 	}
@@ -1197,7 +1303,8 @@ func (m *JoinModel) kinds(o JoinOutcome, drawn [2]bool, known bool, count func(s
 		count("lookup by two columns")
 	}
 	if o.Err != "" {
-		count(kind + " that fails: " + o.Err)
+		failure, _, _ := strings.Cut(o.Err, " in ")
+		count(kind + " that fails: " + failure)
 		if len(o.Rows) > 0 {
 			count("rows before the error of a join")
 		}
@@ -1250,9 +1357,15 @@ func (m *JoinModel) kinds(o JoinOutcome, drawn [2]bool, known bool, count func(s
 	asks := []error{
 		ask(kind+": several matches of one row", "count(*) - count(distinct "+key+")", on, matched),
 	}
-	for _, outer := range m.probes {
-		null := append(m.read(), m.column(0, outer)+" is null")
-		asks = append(asks, ask(kind+": a NULL that supplies the lookup", "count(*)", nil, null))
+	// A left join keeps the outer rows whose lookup finds nothing.
+	outer, q := *m, *m.q
+	outer.q, q.Join.Left = &q, true
+	for _, position := range m.probes {
+		n, err := outer.number("count(*)", nil, append(m.read(), m.column(0, position)+" is null"))
+		if n > 0 {
+			count(kind + ": a NULL that supplies the lookup")
+		}
+		asks = append(asks, err)
 	}
 	if !m.matches() {
 		return errors.Join(asks...)
@@ -1265,7 +1378,7 @@ func (m *JoinModel) kinds(o JoinOutcome, drawn [2]bool, known bool, count func(s
 	if err != nil {
 		return err
 	}
-	if kept > 0 {
+	if kept > 0 && slices.ContainsFunc(m.where, func(c joinCondition) bool { return c.right }) {
 		count("row of NULLs that WHERE keeps")
 	}
 	if len(where) > 0 && rejected > kept {

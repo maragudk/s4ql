@@ -1461,7 +1461,12 @@ func (p *pair) step(c stmttest.Call) string {
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	}
 	// The rules below, and those of [pair.checkListed], know one table.
-	if s, err := stmt.Check(src); err == nil && (testsValue(s) || joins(s)) {
+	if s, err := stmt.Check(src); err == nil && joins(s) {
+		if failure := p.checkValues(c, s); failure != "" || !p.modelled(c, s.(*stmt.Select)) {
+			return failure
+		}
+		return p.checkJoinModel(c, s.(*stmt.Select))
+	} else if err == nil && testsValue(s) {
 		return p.checkValues(c, s)
 	} else if err == nil && listedStatement(s) {
 		return p.checkListed(c, s)
@@ -5559,7 +5564,11 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.k from ts as x join ts as y on y.s = x.k",
 		"select x.k from ts as x left join ts as y on y.k = x.k where 6 / (x.k - 2) < 0",
 		"select x.s, max(y.k) as n from ts as x left join ts as y on y.k = x.k and x.k > 1 group by x.s having count(y.k) = 0 order by n",
+		"select * from ts as x join ts as y on y.k = x.k",
 		"select x.k from ts as x right join ts as y on y.k = x.k",
+		"select 0 from t1 a order by a.v1 limit 0",
+		"select a.* from t1 a limit 0",
+		"select count(*) from t1 a group by a.v1",
 		"select * from t1 where v1 = v1",
 		"select * from t1 where v1 + 1 = 2",
 		"select * from t1 where 2 > -v1",
@@ -5623,7 +5632,8 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select strftime('%Y', '2026-12-03'), strftime('%Y', 'now', 'utc')",
 		"select date('now'), current_timestamp from t1",
 	} {
-		add(src, i%2 == 1)
+		// The model of joins judges the rows of a join, which Query alone gives.
+		add(src, i%2 == 1 && !strings.Contains(src, " join "))
 	}
 	// Defaults that are expressions: a create table with one, with one that is not constant, and with
 	// one that s4ql refuses, and inserts and upserts that leave out, give, and give NULL to the columns
