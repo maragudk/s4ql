@@ -21,12 +21,17 @@ type returning struct {
 	// positions of the columns of RETURNING in the table, in their order, each as often as the clause
 	// names it.
 	positions []int
-	// report supplies the spool factory and statement budget. Only the in-memory
+	// report supplies the spool factory and statement budget. Only the
 	// test engines without a storage core use rows instead of a spool.
 	report *report
 	spool  *core.ReadSpool
 	rows   [][]*s4qlpb.Value
 }
+
+// returningMemory is the size, in the bytes that count against the limit of the statement, up to
+// which the rows of a RETURNING stay in memory. Opening the database of a spool costs about as much
+// as writing one row in a transaction, which no longer shows for a result of this size.
+const returningMemory = 64 << 10
 
 // buildReturning for a statement with the RETURNING r on the table t: the positions of its columns,
 // which SQLite resolves in the order of the text once it has resolved every other name of the
@@ -88,12 +93,12 @@ func (r *returning) add(ctx context.Context, row []*s4qlpb.Value) error {
 		}
 		out[i] = v
 	}
-	if r.report == nil || r.report.e.newSpool == nil {
+	if r.report == nil || r.report.e.newReturning == nil {
 		r.rows = append(r.rows, out)
 		return nil
 	}
 	if r.spool == nil {
-		s, err := r.report.e.newSpool(ctx, nil, &r.report.spool)
+		s, err := r.report.e.newReturning(&r.report.spool, r.report.e.returningMemory)
 		if err != nil {
 			return err
 		}
@@ -162,9 +167,11 @@ func dropReturns(s sink) {
 
 // returned owns the completed statement's private spool until the rows end.
 type returned struct {
-	// tx is the explicit transaction, if any. The lease task may end it
-	// independently of the connection while the spool is open.
+	// tx is the explicit transaction, if any, and db its database. The lease
+	// task or a stop of the instance may end the transaction independently of
+	// the connection while the spool is open.
 	tx       writeTx
+	db       database
 	data     [][]*s4qlpb.Value
 	spool    *core.ReadSpool
 	cols     []Column
@@ -198,8 +205,19 @@ func (r *returned) scanned() *scan {
 	return nil
 }
 
+// ended is the error of the end of the explicit transaction of the rows by a stop of the instance or
+// by the loss of its lease, in the order in which a scan of the transaction looks at them. The rows
+// of a statement of its own belong to a commit, which neither takes back.
+func (r *returned) ended() error {
+	if r.tx == nil {
+		return nil
+	}
+	return first(r.db.stopped(), r.tx.lost())
+}
+
 // rows remain readable when the statement's context ends. The statement
-// has already run, and the scan needs no access to the cache.
+// has already run, and the scan needs no access to the cache. No row comes
+// after [returned.ended], which is also the last error after every row.
 func (r *returned) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		n := int64(len(r.data))
@@ -222,15 +240,16 @@ func (r *returned) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 			if r.dropLast && n > 1 && (r.backward && i == 0 || !r.backward && i == n-1) {
 				continue
 			}
-			if r.tx != nil {
-				if err := r.tx.lost(); err != nil {
-					yield(nil, err)
-					return
-				}
+			if err := r.ended(); err != nil {
+				yield(nil, err)
+				return
 			}
 			if !yield(row, nil) {
 				return
 			}
+		}
+		if err := r.ended(); err != nil {
+			yield(nil, err)
 		}
 	}
 }

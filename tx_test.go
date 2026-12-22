@@ -1671,32 +1671,80 @@ func (c *cancelAtSwap) Swap(ctx context.Context, key string, from store.Version,
 	return c.Store.Swap(ctx, key, from, content, checksum)
 }
 
-func TestReturningSpoolLeaseLost(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		w := newWorld(t)
-		options := coretest.SyncOff(core.Options{BusyTimeout: time.Minute})
-		s := &faulty{Store: w.client()}
-		a := w.openOn(t, "a", s, options)
-		is.NotError(t, a.PingContext(t.Context()))
-		exec(t, a, t1, insert1, "insert into t1 values(2)")
-		tx := begin(t, a, nil)
-		rows, err := tx.QueryContext(t.Context(), "delete from t1 returning v1")
-		is.NotError(t, err)
-		is.True(t, rows.Next())
-
-		// The lease task rolls the transaction back while its rows are open.
-		s.down(true)
-		b := w.openOn(t, "b", w.client(), options)
-		is.NotError(t, b.PingContext(t.Context()))
-		exec(t, b, "insert into t1 values(3)")
-		s.down(false)
-		time.Sleep(time.Minute)
-		is.NotError(t, b.Close())
-		is.NotError(t, a.PingContext(t.Context()))
-		is.EqualSlice(t, []int64{1, 2, 3}, values(t, a, select1))
-
-		is.True(t, !rows.Next(), "row after lease rollback")
-		is.Error(t, s4ql.ErrNotServing, rows.Err())
-		is.Error(t, s4ql.ErrNotServing, tx.Commit())
+func TestReturningLeaseLost(t *testing.T) {
+	// The rows that the test reads before the loss, for rows that stay in memory and rows that are in
+	// the database of a spool.
+	for _, size := range []int{1, 40000} {
+		for _, read := range []int{0, 1, 2} {
+			t.Run(fmt.Sprintf("should give the loss of the lease and no row after it to a transaction that has read %v of its two rows of %v bytes", read, size), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					testReturningLeaseLost(t, size, read, "delete from t returning k, v")
+				})
+			})
+		}
+		t.Run(fmt.Sprintf("should give every row of %v bytes of a committed statement after the loss of the lease", size), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				testReturningLeaseLost(t, size, -1, "delete from t returning k, v")
+			})
+		})
+	}
+	t.Run("should give the loss of the lease to a transaction whose statement has no rows", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			testReturningLeaseLost(t, 1, 0, "delete from t where k = 9 returning k, v")
+		})
 	})
+}
+
+// testReturningLeaseLost runs src on two rows with a text of size bytes, in a transaction, or on its
+// own if read is negative, reads that many rows of its RETURNING, lets another instance take the
+// lease and give it back, and then reads on.
+func testReturningLeaseLost(t *testing.T, size, read int, src string) {
+	t.Helper()
+	w := newWorld(t)
+	options := coretest.SyncOff(core.Options{BusyTimeout: time.Minute})
+	s := &faulty{Store: w.client()}
+	a := w.openOn(t, "a", s, options)
+	is.NotError(t, a.PingContext(t.Context()))
+	exec(t, a, "create table t (k int primary key, v text) strict, without rowid")
+	for k := range 2 {
+		_, err := a.ExecContext(t.Context(), "insert into t values (?, ?)", k, strings.Repeat("x", size))
+		is.NotError(t, err)
+	}
+	var q querier = a
+	var tx *sql.Tx
+	if read >= 0 {
+		tx = begin(t, a, nil)
+		q = tx
+	}
+	rows, err := q.QueryContext(t.Context(), src)
+	is.NotError(t, err)
+	for range read {
+		is.True(t, rows.Next())
+	}
+
+	// The lease task rolls the transaction back while its rows are open.
+	s.down(true)
+	b := w.openOn(t, "b", w.client(), options)
+	is.NotError(t, b.PingContext(t.Context()))
+	exec(t, b, "insert into t values (3, null)")
+	s.down(false)
+	time.Sleep(time.Minute)
+	is.NotError(t, b.Close())
+	is.NotError(t, a.PingContext(t.Context()))
+
+	const state = "select k from t"
+	if tx == nil {
+		is.True(t, rows.Next())
+		is.True(t, rows.Next())
+		is.True(t, !rows.Next())
+		is.NotError(t, rows.Err())
+		is.NotError(t, rows.Close())
+		is.EqualSlice(t, []int64{3}, values(t, a, state))
+		return
+	}
+	is.True(t, !rows.Next(), "row after lease rollback")
+	is.Error(t, s4ql.ErrNotServing, rows.Err())
+	is.NotError(t, rows.Close())
+	is.Error(t, s4ql.ErrNotServing, tx.Commit())
+	is.EqualSlice(t, []int64{0, 1, 3}, values(t, a, state))
 }

@@ -83,6 +83,21 @@ func (e *Engine) SetPath(p Path) {
 	e.path = p.path()
 }
 
+// ReturningMemory is [returningMemory].
+const ReturningMemory = returningMemory
+
+// ReturningMemory is the size up to which the engine e holds the rows of a RETURNING in memory.
+func (e *Engine) ReturningMemory() int64 {
+	return e.returningMemory
+}
+
+// SetReturningMemory makes every statement of the engine e from now on hold the rows of its
+// RETURNING in memory up to n bytes: 0 opens the database of the spool at the first row, and
+// [math.MaxInt64] never. A test sets it between the statements, as for [Engine.SetPath].
+func (e *Engine) SetReturningMemory(n int64) {
+	e.returningMemory = n
+}
+
 // ObserveSubqueries gives f the context of each statement of the engine e from now on and the values
 // of its scalar subqueries, in the order of the text, once the engine has computed them, and the
 // statement uses the values that f gives in their place; nil observes nothing. The values leave out

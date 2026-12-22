@@ -83,6 +83,12 @@ type ReadSpool struct {
 	returning       bool
 	keys            int
 	rows, bytes     int64
+	// holding keeps the encoded rows in held, up to memory bytes as
+	// [ReadSpool.Bytes] counts them. The first row past that opens the
+	// database. backward is the direction of the scan of held.
+	holding, backward bool
+	memory            int64
+	held              [][]byte
 }
 
 // MaxSpoolKeys allows two columns per term, a sequence number, and the
@@ -98,23 +104,42 @@ func (d *DB) NewReadSpool(ctx context.Context, descending []bool, usage *SpoolUs
 	if err := d.Err(); err != nil {
 		return nil, err
 	}
-	c, err := sqlite.OpenTempVFS(d.path, d.options.VFS)
-	if err != nil {
-		return nil, d.spoolError(ctx, err)
-	}
-	if usage == nil {
-		usage = &SpoolUsage{}
-	}
-	usage.Used = true
-	c.SetTempBudget(usage.tempBudget(d.options.SpoolLimit))
-	s := &ReadSpool{usage: usage, d: d, c: c, keys: len(descending)}
+	s := d.newReadSpool(len(descending), usage)
 	if err := s.setup(descending); err != nil {
 		return nil, s.fail(ctx, err)
 	}
 	return s, nil
 }
 
+// NewReturningSpool is a keyless [DB.NewReadSpool] that holds its rows in memory until they pass
+// memory bytes, as [ReadSpool.Bytes] counts them, and only then opens the database and moves them
+// there. Its rows count against the budget from the first one on, wherever they are.
+func (d *DB) NewReturningSpool(usage *SpoolUsage, memory int64) (*ReadSpool, error) {
+	if err := d.Err(); err != nil {
+		return nil, err
+	}
+	s := d.newReadSpool(0, usage)
+	s.holding, s.memory = true, memory
+	return s, nil
+}
+
+func (d *DB) newReadSpool(keys int, usage *SpoolUsage) *ReadSpool {
+	if usage == nil {
+		usage = &SpoolUsage{}
+	}
+	usage.Used = true
+	usage.tempBudget(d.options.SpoolLimit)
+	return &ReadSpool{usage: usage, d: d, keys: keys}
+}
+
+// setup opens the database and prepares it for the first row.
 func (s *ReadSpool) setup(descending []bool) error {
+	c, err := sqlite.OpenTempVFS(s.d.path, s.d.options.VFS)
+	if err != nil {
+		return err
+	}
+	s.c = c
+	c.SetTempBudget(s.usage.budget)
 	// A failed statement discards the entire file. It never needs recovery.
 	for _, q := range []string{"pragma journal_mode = off", "pragma synchronous = off", "pragma cache_size = -2000", "begin"} {
 		if err := s.c.Exec(q); err != nil {
@@ -201,7 +226,6 @@ func (s *ReadSpool) setup(descending []bool) error {
 		by = strings.Join(order[:31], ",")
 	}
 	s.scan = "select body from spool order by " + by
-	var err error
 	s.put, err = s.c.Prepare("insert into spool values (" + strings.Repeat("?,", 2*s.keys+1) + "?)")
 	return err
 }
@@ -213,6 +237,9 @@ func (s *ReadSpool) Rows() int64 { return s.rows }
 // its text or blob length, or eight bytes for numbers and NULL. Each
 // row adds its eight-byte sequence number and its encoded payload.
 func (s *ReadSpool) Bytes() int64 { return s.bytes }
+
+// writable reports whether the spool still takes rows.
+func (s *ReadSpool) writable() bool { return s.holding || s.put != nil }
 
 func (s *ReadSpool) key(key []*s4qlpb.Value) ([]any, int64) {
 	n := int64(8)
@@ -305,7 +332,7 @@ func (s *ReadSpool) Put(ctx context.Context, key, row []*s4qlpb.Value) error {
 	if err := s.d.Err(); err != nil {
 		return err
 	}
-	if len(key) != s.keys || s.put == nil {
+	if len(key) != s.keys || !s.writable() {
 		return invalidf("invalid read spool insert")
 	}
 	body := s4qlpb.Row_builder{Values: row}.Build()
@@ -315,17 +342,15 @@ func (s *ReadSpool) Put(ctx context.Context, key, row []*s4qlpb.Value) error {
 		return err
 	}
 	data, err := proto.Marshal(body)
-	if err == nil {
-		err = bind(s.put, args...)
+	if err == nil && s.holding && n > s.memory-s.bytes {
+		err = s.spill()
 	}
-	if err == nil {
-		err = s.put.BindBlob(2*s.keys+2, data)
-	}
-	if err == nil {
-		_, err = s.put.Step()
-	}
-	if err == nil {
-		err = s.put.Reset()
+	switch {
+	case err != nil:
+	case s.holding:
+		s.held = append(s.held, data)
+	default:
+		err = s.write(args, data)
 	}
 	if err != nil {
 		s.usage.budget.Reserve(-n)
@@ -339,12 +364,45 @@ func (s *ReadSpool) Put(ctx context.Context, key, row []*s4qlpb.Value) error {
 	return nil
 }
 
+// write the encoded row under the key args, which end with its insertion number.
+func (s *ReadSpool) write(args []any, data []byte) error {
+	if err := bind(s.put, args...); err != nil {
+		return err
+	}
+	if err := s.put.BindBlob(len(args)+1, data); err != nil {
+		return err
+	}
+	if _, err := s.put.Step(); err != nil {
+		return err
+	}
+	return s.put.Reset()
+}
+
+// spill opens the database and moves the held rows there, under the insertion numbers that they
+// have. The budget has them already.
+func (s *ReadSpool) spill() error {
+	if err := s.setup(nil); err != nil {
+		return err
+	}
+	for i, data := range s.held {
+		if err := s.write([]any{int64(i)}, data); err != nil {
+			return err
+		}
+	}
+	s.holding, s.held = false, nil
+	return nil
+}
+
 // SealReturning finishes a keyless spool before the write can commit.
 // Its rows belong to the completed statement and can outlive the instance.
 // A backward scan gives them in reverse insertion order.
 func (s *ReadSpool) SealReturning(ctx context.Context, backward bool) error {
-	if s.keys != 0 || s.put == nil {
+	if s.keys != 0 || !s.writable() {
 		return invalidf("invalid returning spool")
+	}
+	if s.holding {
+		s.holding, s.returning, s.backward = false, true, backward
+		return nil
 	}
 	if backward {
 		s.scan = "select body from spool order by seq desc"
@@ -380,6 +438,9 @@ func (s *ReadSpool) Next(ctx context.Context) ([]*s4qlpb.Value, error) {
 			return nil, err
 		}
 	}
+	if len(s.held) > 0 {
+		return s.nextHeld(ctx)
+	}
 	if s.put != nil {
 		if err := s.prepareScan(ctx); err != nil {
 			return nil, err
@@ -395,8 +456,31 @@ func (s *ReadSpool) Next(ctx context.Context) ([]*s4qlpb.Value, error) {
 	if !ok {
 		return nil, s.Close(ctx)
 	}
+	return s.decode(ctx, s.next.ColumnBlob(0))
+}
+
+// nextHeld is [ReadSpool.Next] for rows in memory, and lets go of the row that it gives.
+func (s *ReadSpool) nextHeld(ctx context.Context) ([]*s4qlpb.Value, error) {
+	if !s.returning {
+		return nil, invalidf("a read of a returning spool that is not sealed")
+	}
+	i := 0
+	if s.backward {
+		i = len(s.held) - 1
+	}
+	data := s.held[i]
+	s.held[i] = nil
+	if s.backward {
+		s.held = s.held[:i]
+	} else {
+		s.held = s.held[1:]
+	}
+	return s.decode(ctx, data)
+}
+
+func (s *ReadSpool) decode(ctx context.Context, data []byte) ([]*s4qlpb.Value, error) {
 	var row s4qlpb.Row
-	if err := proto.Unmarshal(s.next.ColumnBlob(0), &row); err != nil {
+	if err := proto.Unmarshal(data, &row); err != nil {
 		return nil, s.fail(ctx, err)
 	}
 	if row.GetValues() == nil {
@@ -429,6 +513,7 @@ func (s *ReadSpool) finalizeWriters() error {
 
 // Close the connection, also after a partial scan.
 func (s *ReadSpool) Close(ctx context.Context) error {
+	s.holding, s.held = false, nil
 	if s.c == nil {
 		return nil
 	}

@@ -751,6 +751,8 @@ type instance struct {
 	coreLog *slog.Logger
 	// limit is the length limit of the cache, 0 for SQLite's default.
 	limit int
+	// spoolLimit of the cache, 0 for the default.
+	spoolLimit int64
 	// seed of the directions in which the queries of the engines of the instance read, for options
 	// that have none of their own: the engine of the n-th open has the seed plus n.
 	seed  uint64
@@ -875,7 +877,7 @@ func (i *instance) open(empty bool, options engine.Options) {
 	// A slow machine must not make the cache busy or the lease run out: the waits for both are far
 	// longer than any statement takes. No sync fails and no crash loses what the operating system
 	// holds, so syncs of the cache would check nothing.
-	coreOptions := coretest.SyncOff(core.Options{BusyTimeout: time.Minute, Lease: time.Hour, Logger: i.coreLog, LengthLimit: i.limit})
+	coreOptions := coretest.SyncOff(core.Options{BusyTimeout: time.Minute, Lease: time.Hour, Logger: i.coreLog, LengthLimit: i.limit, SpoolLimit: i.spoolLimit})
 	d, err := core.Open(ctx, i.host, i.store.Client(fmt.Sprint("client-", i.host.Uint64()), nil), i.path, "db", coreOptions)
 	is.NotError(i.t, err)
 	is.NotError(i.t, d.Wait(ctx))

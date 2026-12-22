@@ -98,9 +98,13 @@ type Options struct {
 // runs one write transaction at a time, and the read transactions of the connections in parallel.
 type Engine struct {
 	newSpool func(context.Context, []bool, *core.SpoolUsage) (*core.ReadSpool, error)
-	db       database
-	host     host.Host
-	log      *slog.Logger
+	// newReturning makes the spool of the rows of a RETURNING, which holds up to
+	// returningMemory bytes of them in memory.
+	newReturning    func(*core.SpoolUsage, int64) (*core.ReadSpool, error)
+	returningMemory int64
+	db              database
+	host            host.Host
+	log             *slog.Logger
 	// tracer of the spans of the engine, or nil for an engine that makes none.
 	tracer trace.Tracer
 	bugs   bugs
@@ -124,7 +128,7 @@ type Engine struct {
 // time from.
 func New(d *core.DB, h host.Host, options Options) *Engine {
 	e := newEngine(coreDB{d: d}, h, options)
-	e.newSpool = d.NewReadSpool
+	e.newSpool, e.newReturning, e.returningMemory = d.NewReadSpool, d.NewReturningSpool, returningMemory
 	return e
 }
 
@@ -462,7 +466,7 @@ func (c *Conn) queryText(ctx context.Context, r *report, src string, args []*s4q
 	// as those of a query do. A standalone write is already committed.
 	rows := &Rows{ctx: ctx, tx: ret, src: ret, columns: ret.columns(), report: r, result: res, free: c.tx == nil}
 	if c.tx != nil {
-		ret.tx = c.tx.write
+		ret.tx, ret.db = c.tx.write, c.e.db
 		c.rows = rows
 	}
 	ret = nil

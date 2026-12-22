@@ -15,7 +15,7 @@ Markus agreed on 2026-12-20 that a read may write temporary files, that they bel
 
 ## Spooling the rows of `returning`
 
-**Agreed with Markus on 2026-11-24 and built on 2026-12-22.** Through `Query`, the [engine](../../internal/engine/README.md#returning) spools the requested columns of each change in a [private temporary database](../../internal/core/README.md#a-read-spool). SQLite keeps small results in memory and can spill larger ones beside the cache. The engine reads the rows in change order or its reverse, drawn once per statement. `Exec` drops the rows and opens no spool for them.
+**Agreed with Markus on 2026-11-24 and built on 2026-12-22.** Through `Query`, the [engine](../../internal/engine/README.md#returning) spools the requested columns of each change in a [private temporary database](../../internal/core/README.md#a-read-spool). Up to 64 KiB of rows stay in Go memory, and the database is opened only for a larger result, because opening one for a single row nearly doubled the time of the statement in a transaction. SQLite keeps up to about 2,000 KiB in memory and can spill the rest beside the cache. The engine reads the rows in change order or its reverse, drawn once per statement. `Exec` drops the rows and opens no spool for them.
 
 The separate connection lets the writer roll back a statement that exceeds the limit. It also lets a caller read committed rows after the write transaction ends. The spool closes when the rows end, even if the caller reads none.
 
