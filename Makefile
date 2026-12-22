@@ -507,26 +507,38 @@ LINKSCAWK = '$$1 == "cgo" { c[$$2] = 1 } $$1 ~ /\.test$$/ { n++; t[n] = $$0 } \
 # ASANSKIPPKGS leaves these out, by import path; a name that is not a package that links C fails, so
 # that a name gone stale cannot run nothing. ASANSHARD=i/n runs the i-th of n shards of the tests of
 # ASANPKGS: the tests named in ASANSHARDED, which give their subtests to the shards with
-# internal/testshard, run with S4QL_TEST_SHARD=i/n. The tests named in ASANLAST run whole in the last
-# shard, and every other test runs whole in the first, both without S4QL_TEST_SHARD; ASANLAST takes
-# from the first shard tests of a package whose other tests would keep it the longest by far. A name
-# of ASANLAST that a package does not have runs nothing there and leaves nothing out of the first
-# shard. A shard fails if a package of ASANPKGS has no test in ASANSHARDED, as go test then runs
-# nothing, and internal/testshard fails a test whose shard holds none of its subtests. The n shards
-# together run every test, and every subtest of a test in ASANSHARDED once: see internal/testshard.
+# internal/testshard, run with S4QL_TEST_SHARD=i/n. The other tests run whole and without
+# S4QL_TEST_SHARD, as in test-engine-race: the k-th group of ASANGROUPS, test names joined by |, runs
+# in shard k+1, and every test in no group in the first. With groups, n is 1 or one more than their
+# number. A name in ASANGROUPS that ASANPKGS do not have fails, and so does a name given twice. A
+# shard fails if a package of ASANPKGS has no test in ASANSHARDED, as go test then runs nothing, and
+# internal/testshard fails a test whose shard holds none of its subtests. The n shards together run
+# every test, and every subtest of a test in ASANSHARDED once: see internal/testshard.
+#
+# Only the engine has groups, ASANENGINEGROUPS. They were chosen by the times of the tests under the
+# sanitizer on 2026-12-22, beside each shard's part of ASANSHARDED, so that each shard takes about as
+# long: see docs/todo/ci.md. A heavy new test may need to move into a group.
 ASANTIMEOUT ?= 10m
 ASANPKGS ?=
 ASANSKIPPKGS ?=
 ASANSHARD ?=
 ASANSHARDED ?= TestSimulation_plantedBugs|FuzzTypes|FuzzTypes_core|FuzzSQL_core
-ASANLAST ?= TestEngine_paths|TestEngine_update|TestDifferential|TestEngine_namesOfTheCore|FuzzChanges_core|TestEngine_indexes
+ASANENGINEGROUPS := \
+	TestDifferential|TestDifferential_plantedBugs|TestEngine_update|TestEngine_where|TestPair_orderBy|FuzzChanges_core|TestCleanRuns|TestEngine_subquery|TestDifferential_defaults|TestEngine_aggregateSubquery \
+	TestConn_differential|TestEngine_indexes|TestEngine_orderBy_paths|FuzzSQL|FuzzWhere_core|TestEngine_delete|TestPair_arithmetic|TestEngine_aliasSpoolWide|TestEngine_rowsRead \
+	TestSimulation|TestEngine_paths|TestEngine_selectList|TestEngine_wideSortLimit|TestEngine_valueFirst|TestEngine_namesOfTheCore|TestReturningMemory|FuzzIndexes_core|TestEngine_cancelChange
+ASANGROUPS ?= $(if $(filter %/internal/engine,$(ASANPKGS)),$(ASANENGINEGROUPS))
 .PHONY: asan-test
 asan-test:
-	shard='$(ASANSHARD)'; \
+	shard='$(ASANSHARD)'; i=$${shard%/*}; n=$${shard#*/}; groups=; \
 	if [ -n "$$shard" ]; then \
-		{ echo "$$shard" | grep -Eq '^[1-9][0-9]*/[1-9][0-9]*$$' && [ "$${shard%/*}" -le "$${shard#*/}" ]; } || \
+		{ echo "$$shard" | grep -Eq '^[1-9][0-9]*/[1-9][0-9]*$$' && [ "$$i" -le "$$n" ]; } || \
 			{ echo "asan-test: ASANSHARD is i/n with 1 <= i <= n, such as 2/4, not $$shard" >&2; exit 1; }; \
 		[ -n '$(ASANPKGS)' ] || { echo "asan-test: ASANSHARD needs ASANPKGS, the packages to shard" >&2; exit 1; }; \
+		[ "$$n" = 1 ] || groups='$(ASANGROUPS)'; \
+		set -- $$groups; \
+		[ $$# = 0 ] || [ "$$n" = $$(($$# + 1)) ] || \
+			{ echo "asan-test: ASANSHARD needs n = 1, or n = $$(($$# + 1)) for the $$# groups of ASANGROUPS, not $$shard" >&2; exit 1; }; \
 	fi; \
 	plan=$$(for dir in . $(CROSSCHECK); do \
 		list=$$(cd $$dir && $(LINKSC) ./...) || { echo "asan-test: cannot list the packages of $$dir" >&2; exit 1; }; \
@@ -545,6 +557,18 @@ asan-test:
 		BEGIN { n = split(only, o, " "); for (i = 1; i <= n; i++) keep[o[i]] = 1; m = split(skip, s, " "); for (i = 1; i <= m; i++) drop[s[i]] = 1 } \
 		(n == 0 || $$2 in keep) && !($$2 in drop)'); \
 	[ -n "$$run" ] || { echo "asan-test: ASANPKGS and ASANSKIPPKGS leave no package to run" >&2; exit 1; }; \
+	if [ -n "$$groups" ]; then \
+		tests=$$(for dir in . $(CROSSCHECK); do \
+			pkgs=$$(echo "$$run" | awk -v dir="$$dir" '$$1 == dir { print $$2 }'); \
+			[ -z "$$pkgs" ] || (cd $$dir && go test -asan -list . $$pkgs) || exit 1; \
+		done) || { echo "asan-test: cannot list the tests of $(ASANPKGS)" >&2; exit 1; }; \
+		names=$$(echo $$groups | tr ' |' '\n\n'); \
+		for name in $$names; do \
+			echo "$$tests" | grep -qx "$$name" || { echo "asan-test: $(ASANPKGS) has no test $$name" >&2; exit 1; }; \
+		done; \
+		twice=$$(printf '%s\n' $$(echo '$(ASANSHARDED)' | tr '|' ' ') $$names | sort | uniq -d); \
+		[ -z "$$twice" ] || { echo "asan-test: given twice in ASANGROUPS, or also in ASANSHARDED:" $$twice >&2; exit 1; }; \
+	fi; \
 	test='go test -asan -short -shuffle on -timeout $(ASANTIMEOUT)'; \
 	for dir in . $(CROSSCHECK); do \
 		pkgs=$$(echo "$$run" | awk -v dir="$$dir" '$$1 == dir { print $$2 }'); \
@@ -554,13 +578,14 @@ asan-test:
 			(cd $$dir && $$test $$pkgs) || exit 1; \
 			continue; \
 		fi; \
-		if [ "$${shard%/*}" = 1 ]; then \
-			echo "asan-test: shard $$shard: every test but $(ASANSHARDED) and $(ASANLAST), whole"; \
-			(cd $$dir && $$test -skip '^($(ASANSHARDED)|$(ASANLAST))$$' $$pkgs) || exit 1; \
-		fi; \
-		if [ "$${shard%/*}" = "$${shard#*/}" ]; then \
-			echo "asan-test: shard $$shard: $(ASANLAST), whole"; \
-			(cd $$dir && $$test -run '^($(ASANLAST))$$' $$pkgs) || exit 1; \
+		if [ "$$i" = 1 ]; then \
+			skip=$$(echo '$(ASANSHARDED)' $$groups | tr ' ' '|'); \
+			echo "asan-test: shard $$shard: every test but $$skip, whole"; \
+			(cd $$dir && $$test -skip "^($$skip)\$$" $$pkgs) || exit 1; \
+		elif [ -n "$$groups" ]; then \
+			group=$$(echo $$groups | cut -d ' ' -f $$((i - 1))); \
+			echo "asan-test: shard $$shard: $$group, whole"; \
+			(cd $$dir && $$test -run "^($$group)\$$" $$pkgs) || exit 1; \
 		fi; \
 		echo "asan-test: shard $$shard: $(ASANSHARDED), with S4QL_TEST_SHARD=$$shard"; \
 		out=$$(mktemp) || exit 1; \
