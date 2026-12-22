@@ -25,7 +25,7 @@ The [statement pass](../../internal/sql/stmt/README.md#select) refuses outer joi
 ## Step 2: fixes from the review
 
 - **Orders of an index suffix.** The loops deliver `order by a.k, b.k` through an index only if the key after the pins is exactly the inner primary key, ascending. `TestJoinDelivery` pins which orders are delivered and which are sorted, and `TestJoinRowsRead` pins that the conditions reach the lookup.
-- **Advice that runs.** A join without a lookup suggests the other order of the tables only where the outer column of an equality leads the primary key or an index of its table. `b.k = a.k + 1` is told that an expression of the outer row cannot supply the key. `TestJoinAdvice` follows each advice and runs the statement.
+- **Advice that gives a lookup.** A join without a lookup suggests the other order of the tables only where the outer column of an equality leads the primary key or an index of its table. `b.k = a.k + 1` is told that an expression of the outer row cannot supply the key. `TestJoinAdvice` follows each advice and runs the statement.
 - **Long rows, a known difference.** Where the loops deliver the order, no sort record is built, so the engine gives a joined row longer than SQLite's length limit. A SQLite that sorts answers `string or blob too big`. SQLite gives the row for a plan that reads in the engine's order, as for [one table](slice-13.md). SQLite 3.54.1 reads so for `order by a.k`, but sorts for the last term of `order by a.k, b.k` when it scans `a`. Where the engine itself sorts joined rows, it checks the length as SQLite does. For one table it does not.
 
 ## Next and open

@@ -213,13 +213,17 @@ func TestJoinAdvice(t *testing.T) {
 			_, message, _ := strings.Cut(got.message, refused)
 			message, _, _ = strings.Cut(message, " (at offset")
 			is.Equal(t, tc.advice, message)
-			for _, join := range tc.follow {
+			follow := func(join string) {
+				is.Equal(t, "", d.o.runAsWritten(t, query(join)).err, join)
 				checkJoin(t, d, query(join), query(join))
+			}
+			for _, join := range tc.follow {
+				follow(join)
 			}
 			if _, on, ok := strings.Cut(tc.advice, "create an index on "); ok {
 				on, _, _ = strings.Cut(on, " or ")
 				d.run("create index bi on " + on).ok()
-				checkJoin(t, d, query(tc.join), query(tc.join))
+				follow(tc.join)
 			}
 		})
 	}
@@ -351,7 +355,7 @@ func TestJoinRecordLength(t *testing.T) {
 	for _, tail := range []string{" order by a.k", " where a.k=1 order by a.k,b.k"} {
 		checkJoin(t, d, pairs+tail, pairs+tail)
 	}
-	is.Equal(t, 1, len(d.i.query(pairs+" order by a.k,b.k").rows))
+	checkJoin(t, d, pairs+" order by a.k,b.k", pairs+" order by a.k")
 	is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, pairs+" order by a.k,b.k").err)
 }
 
