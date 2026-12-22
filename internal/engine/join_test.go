@@ -163,7 +163,7 @@ func TestJoinAdvice(t *testing.T) {
 		index   = "; create an index on b(x)"
 		reverse = " or write the tables in the other order"
 		pin     = "; pin the first column of a key or index by equality with a column of the outer table or a constant"
-		plain   = "; an expression of the outer row cannot supply the key; compare k with a column of the outer table alone or a constant"
+		plain   = "; an expression of the outer row cannot supply the key; compare b.k with a column of the outer table alone or a constant"
 	)
 	for _, tc := range []struct {
 		name, join, advice string
@@ -190,8 +190,9 @@ func TestJoinAdvice(t *testing.T) {
 		{"should suggest a pin for an expression on both sides", "a join b on b.k+1=a.k+1", pin, []string{"a join b on b.k+1=a.k+1 and b.k=a.k"}},
 		{"should suggest a pin for an expression of no row that is not constant", "a join b on b.z=hex(randomblob(2))", pin, []string{"a join b on b.z=hex(randomblob(2)) and b.k=a.k"}},
 		{"should suggest a column alone for an expression of the outer row", "a join b on b.k=a.k+1", plain, []string{"a join b on b.k=a.k", "a join b on b.k=2"}},
-		{"should suggest a column alone for an expression where an index leads with the column", "a join b on b.g=a.k+1", strings.Replace(plain, "compare k", "compare g", 1), []string{"a join b on b.g=a.k", "a join b on b.g=2"}},
+		{"should suggest a column alone for an expression where an index leads with the column", "a join b on b.g=a.k+1", strings.Replace(plain, "compare b.k", "compare b.g", 1), []string{"a join b on b.g=a.k", "a join b on b.g=2"}},
 		{"should suggest a column alone for an expression on the left", "a join b on 1+a.k=b.k", plain, []string{"a join b on a.k=b.k"}},
+		{"should name the column of an expression by the alias of its table", "a join b as z on z.k=a.k+1", strings.Replace(plain, "compare b.k", "compare z.k", 1), []string{"a join b as z on z.k=a.k"}},
 		{"should suggest an index before a column alone", "a join b on b.k=a.k+1 and b.x=a.g", index, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -201,7 +202,12 @@ func TestJoinAdvice(t *testing.T) {
 				"create index av on a(v,h)", "create index bg on b(g)", "create index bz on b(z)",
 				"insert into a values(1,2,2,'1')", "insert into a values(2,5,5,'2')", "insert into a values(3,null,null,null)",
 				"insert into b values(1,1,2,'1',2,null)", "insert into b values(2,2,5,'1',1,null)", "insert into b values(3,1,null,null,1,null)", "insert into b values(4,2,5,'2',null,null)")
-			query := func(join string) string { return "select a.k,b.k from " + join + " order by a.k,b.k" }
+			query := func(join string) string {
+				if strings.Contains(join, "b as z") {
+					return "select a.k,z.k from " + join + " order by a.k,z.k"
+				}
+				return "select a.k,b.k from " + join + " order by a.k,b.k"
+			}
 			got := d.i.query(query(tc.join))
 			is.Equal(t, "not supported", got.err, got.message)
 			_, message, _ := strings.Cut(got.message, refused)
@@ -339,7 +345,8 @@ func TestJoinRecordLength(t *testing.T) {
 		checkJoin(t, d, q, q)
 	}
 	// The loops deliver both orders, so no record of a sort holds the row of 1,600 bytes. SQLite gives
-	// the row from the same loops under the outer key alone or one outer row, and sorts for both keys.
+	// the row from the same loops under the outer key alone or one outer row, and sorts for both keys. That
+	// is the plan of SQLite 3.54.1, and another version may choose another.
 	const pairs = "select a.v,b.v from t a cross join t b on a.k=b.k"
 	for _, tail := range []string{" order by a.k", " where a.k=1 order by a.k,b.k"} {
 		checkJoin(t, d, pairs+tail, pairs+tail)

@@ -222,7 +222,7 @@ func (j *nestedLoop) plan(ctx context.Context, together *s4qlpb.CreateTable, f *
 		return err
 	}
 	if a.point == nil && len(a.equal) == 0 {
-		return j.withoutLookup(ctx, f.Conditions, cs, of, indexes)
+		return j.withoutLookup(ctx, together, f.Conditions, cs, of, indexes)
 	}
 	j.inner.access = a
 	j.key = primaryKey(t)
@@ -238,8 +238,8 @@ func (j *nestedLoop) plan(ctx context.Context, together *s4qlpb.CreateTable, f *
 }
 
 // withoutLookup refuses a join that no key of the inner table serves. Its
-// advice names only changes after which the statement would run.
-func (j *nestedLoop) withoutLookup(ctx context.Context, fcs []Condition, cs []condition, of map[string]int, indexes []*s4qlpb.CreateIndex) error {
+// advice names only changes that give the statement a lookup.
+func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateTable, fcs []Condition, cs []condition, of map[string]int, indexes []*s4qlpb.CreateIndex) error {
 	t := j.inner.table
 	refuse := func(advice string) error {
 		return &stmt.NotSupportedError{What: fmt.Sprintf("join without a lookup on %s; %s", t.GetTable(), advice), Offset: j.offset}
@@ -266,13 +266,14 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, fcs []Condition, cs []co
 	width := len(j.outer.table.GetColumns())
 	for i, c := range cs {
 		value, ok := fcs[i].Value.(*Arithmetic)
+		// A column of the outer table gives a negative position, which leads no key.
 		if !ok || c.op != stmt.OpEqual || !leadsKey(t, indexes, c.position-width) {
 			continue
 		}
 		outer := func(position int) bool { return position < width }
 		inner := func(position int) bool { return position >= width }
 		if mentions(value.Expression, of, outer) && !mentions(value.Expression, of, inner) {
-			return refuse(fmt.Sprintf("an expression of the outer row cannot supply the key; compare %s with a column of the outer table alone or a constant", t.GetColumns()[c.position-width].GetName()))
+			return refuse(fmt.Sprintf("an expression of the outer row cannot supply the key; compare %s with a column of the outer table alone or a constant", strings.ReplaceAll(together.GetColumns()[c.position].GetName(), "\x00", ".")))
 		}
 	}
 	return refuse("pin the first column of a key or index by equality with a column of the outer table or a constant")
@@ -280,8 +281,7 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, fcs []Condition, cs []co
 
 // leadsKey reports whether the column at the position is the first of the
 // primary key or of an index of the table t, so that an equality alone
-// gives a lookup by it. A negative position, of a constant or of a column
-// of the outer table, leads none.
+// gives a lookup by it. A negative position leads none.
 func leadsKey(t *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, position int) bool {
 	return primaryKey(t)[0] == position || slices.ContainsFunc(indexes, func(ix *s4qlpb.CreateIndex) bool {
 		return indexKey(t, ix)[0] == position
