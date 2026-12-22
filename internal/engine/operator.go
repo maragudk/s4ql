@@ -1898,11 +1898,11 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		if table.Inner != nil && table.Inner.Left {
 			// SQLite resolves the names of WHERE and then those of ON, also for a left join. [nestedLoop]
 			// tells the two apart by their number.
-			on := table.Inner.On
+			conditions := table.Inner.On
 			if filtered {
-				on = slices.Concat(f.Conditions, on)
+				conditions = slices.Concat(f.Conditions, conditions)
 			}
-			f = &Filter{Source: table, Conditions: on}
+			f = &Filter{Source: table, Conditions: conditions}
 		}
 		src, err := b.node(ctx, inner)
 		if err != nil {
