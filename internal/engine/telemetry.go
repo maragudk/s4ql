@@ -204,6 +204,7 @@ func outcomeOf(err error) (string, slog.Level) {
 
 // report of one statement, which becomes its event when it ends.
 type report struct {
+	join  *nestedLoop
 	spool core.SpoolUsage
 	e     *Engine
 	start time.Duration
@@ -284,6 +285,7 @@ func (r *report) reads(rd reader, built any) {
 	if s == nil {
 		return
 	}
+	r.join = s.join
 	r.access, r.index, r.order = s.access.describe()
 	r.reader, r.before, r.read = rd, rd.rowsRead(), s.subqueries
 	for _, sub := range s.subqueries {
@@ -449,6 +451,20 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 		attrs = append(attrs, slog.String(attrPosition, r.position.String()))
 		if r.write {
 			attrs = append(attrs, slog.String(attrParent, r.position.String()))
+		}
+	}
+	if j := r.join; j != nil {
+		kind, index, _ := j.inner.access.describe()
+		attrs = append(attrs, slog.String("statement.join.table", j.inner.table.GetTable()), slog.String("statement.join.access", kind), slog.Int64("statement.join.lookups", j.lookups))
+		if index != "" {
+			attrs = append(attrs, slog.String("statement.join.index", index))
+		}
+		if j.drawn {
+			d := "forward"
+			if j.inner.access.backward {
+				d = "backward"
+			}
+			attrs = append(attrs, slog.String("statement.join.direction", d))
 		}
 	}
 	if r.access != "" {

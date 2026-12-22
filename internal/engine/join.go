@@ -1,0 +1,521 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+	"iter"
+	"slices"
+	"strings"
+
+	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/sqlerr"
+	"maragu.dev/s4ql/internal/sql/stmt"
+)
+
+// scope gives the expression and projection operators a single row layout.
+// Names in this private schema use the separator of [stmt.Name.Fold].
+// The scans still use the original tables, including for self-joins.
+func (b build) scope(ctx context.Context, n *Scan, s *scan) error {
+	schema := s4qlpb.CreateTable_builder{Table: new(s.table.GetTable())}
+	add := func(node *Scan, t *s4qlpb.CreateTable) {
+		name := t.GetTable()
+		if node.Alias.Raw != "" {
+			name = node.Alias.Value
+		}
+		for _, k := range t.GetPrimaryKey() {
+			schema.PrimaryKey = append(schema.PrimaryKey, k+uint32(len(schema.Columns)))
+		}
+		for _, c := range t.GetColumns() {
+			schema.Columns = append(schema.Columns, s4qlpb.Column_builder{Name: new(name + "\x00" + c.GetName()), Type: new(c.GetType()), Nullable: new(c.GetNullable())}.Build())
+		}
+	}
+	add(n, s.table)
+	if n.Inner != nil {
+		src, err := b.node(ctx, n.Inner)
+		if err != nil {
+			return err
+		}
+		in := src.(*scan)
+		s.join = &nestedLoop{outer: scan{r: b.r, table: s.table}, inner: *in, offset: n.Inner.Table.Offset}
+		add(n.Inner, in.table)
+	}
+	s.table = schema.Build()
+	return nil
+}
+
+func displayName(name string) string {
+	if _, col, ok := strings.Cut(name, "\x00"); ok {
+		return col
+	}
+	return name
+}
+
+// scopedPositions indexes both spellings of a column. A duplicate
+// spelling resolves to neither column and carries its own diagnostic.
+func scopedPositions(t *s4qlpb.CreateTable) map[string]int {
+	of := map[string]int{}
+	for i, c := range t.GetColumns() {
+		for _, name := range []string{c.GetName(), displayName(c.GetName())} {
+			key := fold(name)
+			if _, ok := of[key]; ok {
+				delete(of, key)
+				of["\x00"+key] = i
+			} else {
+				of[key] = i
+			}
+		}
+	}
+	return of
+}
+
+func ambiguousColumn(of map[string]int, n stmt.Name) bool {
+	_, ambiguous := of["\x00"+n.Fold()]
+	return ambiguous
+}
+
+func missingScopedColumn(of map[string]int, outer *s4qlpb.CreateTable, n stmt.Name) error {
+	if outer != nil {
+		if columns := columnPositions(outer); ambiguousColumn(columns, n) {
+			return missingColumn(columns, n)
+		}
+	}
+	return missingColumn(of, n)
+}
+
+func missingColumn(of map[string]int, n stmt.Name) error {
+	text := n.Value
+	if n.Qualifier != "" {
+		text = n.Qualifier + "." + text
+	}
+	if ambiguousColumn(of, n) {
+		return ambiguity(text)
+	}
+	if n.Qualifier != "" {
+		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "no such column: " + text, Offset: n.Offset}
+	}
+	return noSuchResultColumn(n)
+}
+
+func ambiguity(text string) error {
+	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "ambiguous column name: " + text, Offset: -1}
+}
+
+// expandStars resolves a qualified star before SQLite walks individual
+// names. The columns of a star also act as aliases in ORDER BY.
+func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (*Project, *Order, error) {
+	results := p.Results
+	if p.Star {
+		results = []ResultColumn{{Star: true}}
+	}
+	if p.Columns != nil {
+		// Give sorted joins the same projection as the result spool.
+		project := *p
+		project.Columns = nil
+		for _, name := range p.Columns {
+			project.Results = append(project.Results, ResultColumn{Column: name})
+		}
+		return &project, o, nil
+	}
+	if !slices.ContainsFunc(results, func(c ResultColumn) bool { return c.Star }) {
+		return p, o, nil
+	}
+	of := scopedPositions(t)
+	names := map[string]stmt.Name{}
+	project := *p
+	project.Star = false
+	project.Results = nil
+	for _, c := range results {
+		if !c.Star {
+			project.Results = append(project.Results, c)
+			continue
+		}
+		start := len(project.Results)
+		for _, col := range t.GetColumns() {
+			table, name, _ := strings.Cut(col.GetName(), "\x00")
+			if c.StarTable.Raw != "" && c.StarTable.Fold() != fold(table) {
+				continue
+			}
+			ref := stmt.Name{Qualifier: table, Value: name, Raw: name}
+			if _, ok := of[ref.Fold()]; !ok {
+				return nil, nil, ambiguity("main." + table + "." + name)
+			}
+			if _, ok := names[fold(name)]; !ok {
+				names[fold(name)] = ref
+			}
+			project.Results = append(project.Results, ResultColumn{Column: ref})
+			if len(project.Results) > maxResultColumns {
+				return nil, nil, tooManyResults(&project, 0)
+			}
+		}
+		if len(project.Results) == start {
+			return nil, nil, noSuchTable(c.StarTable.Value)
+		}
+	}
+	if o != nil {
+		order := *o
+		order.Columns = slices.Clone(o.Columns)
+		for i, c := range order.Columns {
+			if n, ok := names[c.Column.Fold()]; ok && c.Result == 0 {
+				order.Columns[i].Column = n
+			}
+		}
+		o = &order
+	}
+	return &project, o, nil
+}
+
+// nestedLoop keeps one outer row while the inner cursor yields every
+// match. Probes refer to bound conditions by position so that constants
+// and scalar subqueries need not run until the lookup has been checked.
+type nestedLoop struct {
+	outer, inner         scan
+	offset               int
+	probes               []probe
+	outerOnly            []bool
+	constraints          []condition
+	key                  []int
+	primarySuffix, drawn bool
+	lookups              int64
+	left, right          filter
+}
+
+type probe struct {
+	condition int
+	outer     int // -1 for a constant
+}
+
+func (j *nestedLoop) plan(ctx context.Context, together *s4qlpb.CreateTable, f *Filter, cs []condition, order orderBy, keys []sortKey) error {
+	if !order.grouped && max(len(keys), len(order.columns)) > core.MaxSpoolKeys {
+		return &stmt.NotSupportedError{What: "more than 999 join sort keys", Offset: j.offset}
+	}
+	width := len(j.outer.table.GetColumns())
+	// The access choice needs only the columns and operators. Give
+	// every comparison the same non-NULL value until a row supplies it.
+	placeholder := s4qlpb.Value_builder{Integer: new(int64(0))}.Build()
+	of := columnPositions(together)
+	for i, c := range cs {
+		j.outerOnly = append(j.outerOnly, !usesInner(f.Conditions[i], of, width, c))
+		position, op, outer := c.position, c.op, -1
+		switch {
+		case c.paired && c.position >= width && c.pair < width:
+			outer = c.pair
+		case c.paired && c.position < width && c.pair >= width:
+			position, op, outer = c.pair, c.op.Swapped(), c.position
+		case c.perRow() || position < width:
+			continue
+		}
+		if op == stmt.OpIsNull && !j.inner.table.GetColumns()[position-width].GetNullable() {
+			// This condition cannot pin a key. Leave it to the filter.
+			continue
+		}
+		j.probes = append(j.probes, probe{condition: i, outer: outer})
+		j.constraints = append(j.constraints, condition{position: position - width, op: op, value: placeholder})
+	}
+	t := j.inner.table
+	indexes, err := j.inner.r.indexes(ctx, t.GetTable())
+	if err != nil {
+		return err
+	}
+	a, err := chooseAccess(t, indexes, j.constraints, orderBy{}, bugs{})
+	if err != nil {
+		return err
+	}
+	if a.point == nil && len(a.equal) == 0 {
+		what := fmt.Sprintf("join without a lookup on %s", t.GetTable())
+		for _, c := range j.constraints {
+			if c.op == stmt.OpEqual || c.op == stmt.OpIsNull {
+				what += fmt.Sprintf("; create an index on %s(%s) or write the tables in the other order", t.GetTable(), t.GetColumns()[c.position].GetName())
+				return &stmt.NotSupportedError{What: what, Offset: j.offset}
+			}
+		}
+		return &stmt.NotSupportedError{What: what + "; pin the first column of a key or index by equality", Offset: j.offset}
+	}
+	j.inner.access = a
+	j.key = primaryKey(t)
+	for _, ix := range indexes {
+		if ix.GetIndex() == a.index {
+			j.key = indexKey(t, ix)
+			j.primarySuffix = !slices.ContainsFunc(core.IndexKey(t, ix)[len(a.equal):], func(c core.KeyColumn) bool { return c.Descending })
+			break
+		}
+	}
+	j.keepBounds()
+	return nil
+}
+
+// keepBounds keeps only the first pin of each leading key column
+// and bounds on the following one. A NULL in any other comparison
+// must wait its turn in the filter, after earlier errors.
+func (j *nestedLoop) keepBounds() {
+	pins := max(len(j.inner.access.point), len(j.inner.access.equal))
+	next := -1
+	if pins < len(j.key) {
+		next = j.key[pins]
+	}
+	pin := map[int]bool{}
+	for _, pos := range j.key[:pins] {
+		pin[pos] = true
+	}
+	n := 0
+	for i, c := range j.constraints {
+		switch c.op {
+		case stmt.OpEqual, stmt.OpIsNull:
+			if !pin[c.position] {
+				continue
+			}
+			delete(pin, c.position)
+		case stmt.OpLess, stmt.OpLessOrEqual, stmt.OpGreater, stmt.OpGreaterOrEqual:
+			if c.position != next {
+				continue
+			}
+		default:
+			continue
+		}
+		j.constraints[n], j.probes[n] = c, j.probes[i]
+		n++
+	}
+	j.constraints, j.probes = j.constraints[:n], j.probes[:n]
+}
+
+// usesInner walks the expression operands too, including IN elements.
+func usesInner(fc Condition, of map[string]int, width int, c condition) bool {
+	if c.position >= width || c.paired && c.pair >= width {
+		return true
+	}
+	var mentions func(stmt.Expression) bool
+	mentions = func(e stmt.Expression) bool {
+		if e.Kind == stmt.ExprColumn {
+			return of[e.Column.Fold()] >= width
+		}
+		return slices.ContainsFunc(e.Operands, mentions)
+	}
+	uses := func(v Expr) bool { a, ok := v.(*Arithmetic); return ok && mentions(a.Expression) }
+	return mentions(fc.Expression) || uses(fc.Value) || slices.ContainsFunc(fc.List, uses)
+}
+
+func (j *nestedLoop) lookup(row []*s4qlpb.Value) (access, error) {
+	for i, p := range j.probes {
+		if p.outer >= 0 {
+			j.constraints[i].value = row[p.outer]
+		}
+		if j.constraints[i].value.HasNull() && j.constraints[i].op != stmt.OpIsNull {
+			return access{none: true}, nil
+		}
+	}
+	t, a := j.inner.table, j.inner.access
+	if a.point != nil {
+		return access{point: pointOf(t, j.constraints)}, nil
+	}
+	scan, err := fit(t, a.index, j.key, j.constraints, bugs{})
+	scan.backward = a.backward
+	return scan, err
+}
+
+func (j *nestedLoop) scanned() *scan    { return &j.outer }
+func (j *nestedLoop) columns() []Column { return append(j.outer.columns(), j.inner.columns()...) }
+func (j *nestedLoop) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		for outer, err := range j.outer.rows(ctx) {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			ok, err := j.left.holds(outer)
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			if !ok {
+				continue
+			}
+			inner := j.inner
+			inner.access, err = j.lookup(outer)
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			if inner.access.none {
+				continue
+			}
+			j.lookups++
+			for right, err := range inner.rows(ctx) {
+				if err != nil {
+					yield(nil, err)
+					return
+				}
+				row := append(slices.Clip(outer), right...)
+				ok, err := j.right.holds(row)
+				if err != nil {
+					yield(nil, err)
+					return
+				}
+				if ok && !yield(row, nil) {
+					return
+				}
+			}
+		}
+	}
+}
+
+// joinRows splits predicates at the first loop with all their columns.
+// The physical scans never see a sort or a limit on the combined rows.
+func (b build) joinRows(ctx context.Context, s *scan, cs []condition, keys []sortKey, n int64) (source, error) {
+	j := s.join
+	j.outer.join = j
+	j.outer.subqueries = s.subqueries
+	j.left.limit, j.right.limit = b.limit, b.limit
+	for i, c := range cs {
+		if j.outerOnly[i] {
+			j.left.conditions = append(j.left.conditions, c)
+		} else {
+			j.right.conditions = append(j.right.conditions, c)
+		}
+	}
+	for i, p := range j.probes {
+		if p.outer < 0 {
+			j.constraints[i].value = cs[p.condition].value
+		}
+	}
+	physical := b
+	physical.order = orderBy{}
+	a, err := physical.access(ctx, j.outer.table, bounds(j.left.conditions))
+	if err != nil {
+		return nil, err
+	}
+	j.outer.access = a
+	if b.agg != nil {
+		return j, nil
+	}
+	j.outer.access.backward = b.how.backward
+	j.drawn = b.how.drawn
+	j.inner.access.backward = b.how.innerBackward
+	if keys == nil {
+		if len(b.order.columns) == 0 {
+			return j, nil
+		}
+		if j.delivers(b.order.columns) {
+			j.outer.access.order = delivered
+			return j, nil
+		}
+		for _, c := range b.order.columns {
+			keys = append(keys, sortKey{position: c.Position, descending: c.Descending})
+		}
+	}
+	j.outer.access.order = sorted
+	// A sort of joined rows needs the same projection, candidate test
+	// and SQLite record-length check as a sort of finished groups.
+	// Equal keys stay in the arrival order of the two loops.
+	r := b.list
+	r.keyed = make([]bool, len(r.items))
+	for _, k := range keys {
+		key := groupKey{position: k.position, descending: k.descending}
+		for i := range r.items {
+			if &r.items[i] == k.item || r.items[i].position == k.position {
+				key.result = i + 1
+				r.keyed[i] = true
+				break
+			}
+		}
+		r.keys = append(r.keys, key)
+	}
+	return &spooledGroups{source: j, list: r, engine: b.how.e, usage: b.how.usage, explicit: len(keys), limit: b.limit, limited: b.order.limited, n: n}, nil
+}
+
+// delivers recognizes the outer primary key, optionally followed by
+// the inner primary key. An equality prefix of an inner index is
+// constant within each outer row, so its remaining key can serve too.
+func (j *nestedLoop) delivers(by []core.KeyColumn) bool {
+	if j.outer.access.index != "" {
+		return false
+	}
+	outer := primaryKey(j.outer.table)
+	if len(by) < len(outer) {
+		return false
+	}
+	for i, k := range outer {
+		if by[i].Position != k || by[i].Descending != by[0].Descending {
+			return false
+		}
+	}
+	rest := by[len(outer):]
+	if len(rest) > 0 {
+		width := len(j.outer.table.GetColumns())
+		key := primaryKey(j.inner.table)
+		if len(rest) != len(key) {
+			return false
+		}
+		for i, k := range key {
+			if rest[i].Position != width+k || rest[i].Descending != rest[0].Descending {
+				return false
+			}
+		}
+		if j.inner.access.index != "" {
+			if !slices.Equal(j.key[len(j.inner.access.equal):], key) {
+				return false
+			}
+			// A secondary index may store key columns in reverse order.
+			if !j.primarySuffix {
+				return false
+			}
+		}
+		j.drawn = false
+		j.inner.access.backward = rest[0].Descending
+	}
+	j.outer.access.backward = by[0].Descending
+	return true
+}
+
+// resolvedExpression gives two references to the same column a single
+// spelling. Only comparison uses the copy. The plan retains the SQL text.
+func resolvedExpression(e stmt.Expression, of map[string]int) stmt.Expression {
+	if e.Kind == stmt.ExprColumn {
+		if pos, ok := of[e.Column.Fold()]; ok {
+			e.Column = stmt.Name{Value: fmt.Sprint(pos)}
+		}
+	}
+	e.Operands = slices.Clone(e.Operands)
+	for i, child := range e.Operands {
+		e.Operands[i] = resolvedExpression(child, of)
+	}
+	return e
+}
+
+// checkResolvedKeys repeats the statement pass's duplicate checks when
+// both qualified and bare names can describe one column. SQLite shares
+// one accumulator for identical aggregate calls, including random draws.
+func checkResolvedKeys(t *s4qlpb.CreateTable, a *Aggregate, o *Order, order []core.KeyColumn) error {
+	if len(t.GetColumns()) == 0 || !strings.ContainsRune(t.GetColumns()[0].GetName(), 0) {
+		return nil
+	}
+	seen := map[int]bool{}
+	for i, c := range order {
+		if seen[c.Position] {
+			return &stmt.NotSupportedError{What: "column named twice", Offset: o.Columns[i].Column.Offset}
+		}
+		seen[c.Position] = true
+	}
+	if a == nil {
+		return nil
+	}
+	of := columnPositions(t)
+	var groups []stmt.Expression
+	for _, e := range a.GroupBy {
+		key := resolvedExpression(e, of)
+		if slices.ContainsFunc(groups, key.Equal) {
+			return &stmt.NotSupportedError{What: "column named twice", Offset: e.Span.Start}
+		}
+		groups = append(groups, key)
+	}
+	var random []AggregateTerm
+	for _, term := range a.Aggregates {
+		if term.Argument.Random() {
+			term.Argument = resolvedExpression(term.Argument, of)
+			if aggregateTermIndex(random, term) >= 0 {
+				return &stmt.NotSupportedError{What: "duplicate aggregate with randomblob", Offset: term.Span.Start}
+			}
+			random = append(random, term)
+		}
+	}
+	return nil
+}

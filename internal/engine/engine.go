@@ -173,12 +173,17 @@ func (e *Engine) reading(query bool) reading {
 // terms. Only distinct grouping terms count, including their aliases.
 // An ungrouped aggregate also reads forward without a draw.
 func (e *Engine) queryReading(q *Query) reading {
-	if a, ordered := q.aggregate(); a != nil && len(a.GroupBy) == ordered && !e.bugs.countBackward {
+	a, ordered := q.aggregate()
+	if a != nil && len(a.GroupBy) == ordered && !e.bugs.countBackward {
 		how := e.reading(false)
 		how.backward = false
 		return how
 	}
-	return e.reading(true)
+	how := e.reading(true)
+	if q.Joined && a == nil {
+		how.innerBackward = e.reading(true).backward
+	}
+	return how
 }
 
 // Result of a statement, for SQLite's count of changes, which sqlite3_changes gives after the

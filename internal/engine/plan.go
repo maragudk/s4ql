@@ -165,15 +165,19 @@ type Delete struct {
 // NULL without a row, or an error at its second row. A subquery reads the state that
 // the statement reads, once, before the statement gives or changes any row.
 type Query struct {
+	Joined     bool // The outer scan has an inner lookup.
 	Root       Node
 	Subqueries []*Query
 }
 
-// Scan gives every row of a table, forward or backward in the order of its primary key, or of the
+// Scan reads one table and, with Inner, looks up the second table for each row.
+// Each scan reads its table forward or backward in the order of its primary key, or of the
 // index that the engine reads it by for the conditions of a [Filter] and the columns of an [Order]
 // above it.
 type Scan struct {
-	Table stmt.Name
+	Table, Alias stmt.Name
+	Qualified    bool
+	Inner        *Scan
 }
 
 // Order gives the rows of Source in the order of Columns, of the ORDER BY of a select: by the first,
@@ -293,11 +297,12 @@ type Project struct {
 // the zero Name for a result column without one, and Text is the name that SQLite gives an
 // unaliased Value, as [stmt.ResultColumn] has it.
 type ResultColumn struct {
-	Star   bool
-	Column stmt.Name
-	Value  Expr
-	Alias  stmt.Name
-	Text   string
+	StarTable stmt.Name
+	Star      bool
+	Column    stmt.Name
+	Value     Expr
+	Alias     stmt.Name
+	Text      string
 }
 
 // Integer is an integer literal.
@@ -431,6 +436,7 @@ func NewPlan(s stmt.Statement) Plan {
 		return &Delete{Table: s.Table, Source: rowsOf(s.Table, s.Where), Returning: returningOf(s.Returning), Subqueries: subqueriesOf(s.Subqueries)}
 	case *stmt.Select:
 		q := queryOf(s)
+		q.Joined = s.Join.On != nil
 		q.Subqueries = subqueriesOf(s.Subqueries)
 		return q
 	}
@@ -444,7 +450,17 @@ func queryOf(s *stmt.Select) *Query {
 	var source Node = &Values{Rows: [][]Expr{{}}}
 	switch {
 	case s.HasTable():
-		source = rowsOf(s.Table, s.Where)
+		scan := &Scan{Table: s.Table, Alias: s.Alias, Qualified: s.Qualified}
+		source = scan
+		conditions := conditionsOf(s.Where)
+		if j := s.Join; j.On != nil {
+			scan.Inner = &Scan{Table: j.Table, Alias: j.Alias}
+			// SQLite appends inner-join constraints to WHERE.
+			conditions = append(conditions, conditionsOf(j.On)...)
+		}
+		if conditions != nil {
+			source = &Filter{Source: scan, Conditions: conditions}
+		}
 	case s.Where != nil || s.OrderBy != nil || s.Limited():
 		panic("engine: a select without FROM with a clause after its select list")
 	}
@@ -466,7 +482,7 @@ func queryOf(s *stmt.Select) *Query {
 	if s.Results != nil {
 		p := &Project{Source: source}
 		for _, r := range s.Results {
-			c := ResultColumn{Star: r.Star, Column: r.Column, Alias: r.Alias, Text: r.Text}
+			c := ResultColumn{Star: r.Star, StarTable: r.StarTable, Column: r.Column, Alias: r.Alias, Text: r.Text}
 			if !r.Star && r.Column == (stmt.Name{}) {
 				c.Value = term(r.Value)
 			}
@@ -742,7 +758,14 @@ func formatNode(b *strings.Builder, n Node, depth int) {
 	b.WriteString(strings.Repeat("  ", depth))
 	switch n := n.(type) {
 	case *Scan:
-		fmt.Fprint(b, "scan ", n.Table.Raw, "\n")
+		fmt.Fprint(b, "scan ", n.Table.Raw)
+		if n.Alias.Raw != "" {
+			fmt.Fprint(b, " as ", n.Alias.Raw)
+		}
+		b.WriteString("\n")
+		if n.Inner != nil {
+			formatNode(b, n.Inner, depth+1)
+		}
 	case *Values:
 		b.WriteString("values")
 		for i, row := range n.Rows {
@@ -825,7 +848,11 @@ func formatNode(b *strings.Builder, n Node, depth int) {
 				}
 				switch {
 				case r.Star:
-					b.WriteString(" *")
+					b.WriteString(" ")
+					if r.StarTable.Raw != "" {
+						b.WriteString(r.StarTable.Raw + ".")
+					}
+					b.WriteString("*")
 				case r.Value == nil:
 					b.WriteString(" " + r.Column.Raw)
 				default:

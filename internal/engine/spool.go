@@ -38,6 +38,9 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 				if _, ok := of[n.Fold()]; ok {
 					return nil
 				}
+				if ambiguousColumn(of, n) {
+					return missingColumn(of, n)
+				}
 				if alias, ok := r.aliases[n.Fold()]; ok {
 					if !allowAgg && alias.agg {
 						return misuseAliasedAggregate(alias.name)
@@ -48,7 +51,7 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 				if _, ok := subs.lookupOuter(outer, n); ok {
 					return nil
 				}
-				return noSuchResultColumn(n)
+				return missingScopedColumn(of, outer, n)
 			}}
 			if err := names.all(c.Expression); err != nil {
 				return nil, err
@@ -75,7 +78,7 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 				if _, found := subs.lookupOuter(outer, n); found {
 					continue
 				}
-				return nil, noSuchResultColumn(n)
+				return nil, missingScopedColumn(of, outer, n)
 			}
 			columns = append(columns, core.KeyColumn{Position: pos, Descending: c.Descending})
 			k.position = pos
