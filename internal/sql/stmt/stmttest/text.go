@@ -720,6 +720,6 @@ var TextRefused = []string{
 	"delete from %[1]v returning lower(%[2]v)",                        // result column other than a column or *
 	"select * from %[1]v where lower(%[2]v) is null",                  // function call
 	"insert into %[1]v values ('a' || 'b')",                           // binary operator
-	"select * from %[1]v where 'a' || 'b' = lower('ab')",              // value compared with a value
+	"select * from %[1]v where 'a' || 'b' is null",                    // binary operator
 	"select * from %[1]v where %[2]v || current_time = 'a'",           // current date or time
 }

@@ -387,6 +387,6 @@ var RandomRefused = []string{
 	"create index r on %[1]v (randomblob(4))",                                                         // index on an expression
 	"select * from %[1]v where %[2]v = randomblob((4))",                                               // parentheses
 	"create table %[1]v (%[2]v blob primary key default (randomblob(2.5 * 2))) strict, without rowid", // real as the length of randomblob
-	"select * from %[1]v where randomblob(4) = randomblob(4)",                                         // value compared with a value
+	"select * from %[1]v where randomblob(4) is null",                                                 // function call
 	"create table %[1]v (%[2]v int primary key default (random()))",                                   // random other than randomblob
 }

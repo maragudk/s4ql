@@ -433,7 +433,6 @@ func TestEngine_in(t *testing.T) {
 			{"select k from t where k in u", "s4ql: not supported: IN of a table (at offset 22)"},
 			{"select k from t where (k, a) in ((1, 2))", "s4ql: not supported: row value (at offset 22)"},
 			{"select k from t where k in (1) = 1", "s4ql: not supported: IN as an operand (at offset 22)"},
-			{"select k from t where ? in (k)", "s4ql: not supported: value before IN (at offset 22)"},
 			{"select k from t where k in (1) is null", "s4ql: not supported: IN as an operand (at offset 22)"},
 			{"update t set a = k in (1)", "s4ql: not supported: IN (at offset 17)"},
 			{"update t set a = (k in (1))", "s4ql: not supported: IN (at offset 18)"},
