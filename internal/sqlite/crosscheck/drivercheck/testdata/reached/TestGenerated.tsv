@@ -4448,8 +4448,8 @@ selectlist	35	11	reached: listed: EXISTS failed before any row
 selectlist	476	158	reached: listed: EXISTS gave 0
 selectlist	300	100	reached: listed: EXISTS gave 1
 selectlist	557	185	reached: listed: SQLite's error when it prepares the text
-selectlist	13	4	reached: listed: a failure at a later row
-selectlist	55	18	reached: listed: a failure at the first row
+selectlist	14	4	reached: listed: a failure at a later row
+selectlist	54	18	reached: listed: a failure at the first row
 selectlist	9	3	reached: listed: a key of the sort failed
 selectlist	145	48	reached: listed: a prepared statement run again
 selectlist	5	1	reached: listed: a scalar subquery failed before any row
@@ -5207,20 +5207,20 @@ aggregates	67	22	reached: groups: aggregate and key order
 aggregates	413	137	reached: groups: aggregate ascending
 aggregates	380	126	reached: groups: aggregate descending
 aggregates	439	146	reached: groups: aggregate order without LIMIT
-aggregates	86	28	reached: groups: aggregate tie backward
-aggregates	93	31	reached: groups: aggregate tie forward
-aggregates	94	31	reached: groups: ascending index backward
-aggregates	62	20	reached: groups: ascending index forward
+aggregates	88	29	reached: groups: aggregate tie backward
+aggregates	91	30	reached: groups: aggregate tie forward
+aggregates	78	26	reached: groups: ascending index backward
+aggregates	78	26	reached: groups: ascending index forward
 aggregates	79	26	reached: groups: both signs of zero
-aggregates	64	21	reached: groups: composite index backward
-aggregates	63	21	reached: groups: composite index forward
-aggregates	35	11	reached: groups: covering index backward
-aggregates	45	15	reached: groups: covering index forward
-aggregates	56	18	reached: groups: descending index backward
-aggregates	53	17	reached: groups: descending index forward
-aggregates	74	24	reached: groups: enumerate prefixes
-aggregates	97	32	reached: groups: error after earlier rows
-aggregates	48	16	reached: groups: error in first group
+aggregates	65	21	reached: groups: composite index backward
+aggregates	62	20	reached: groups: composite index forward
+aggregates	37	12	reached: groups: covering index backward
+aggregates	43	14	reached: groups: covering index forward
+aggregates	59	19	reached: groups: descending index backward
+aggregates	50	16	reached: groups: descending index forward
+aggregates	78	26	reached: groups: enumerate prefixes
+aggregates	93	31	reached: groups: error after earlier rows
+aggregates	52	17	reached: groups: error in first group
 aggregates	173	57	reached: groups: expression HAVING
 aggregates	48	16	reached: groups: expression HAVING prevents overflow
 aggregates	231	77	reached: groups: expression beside column
@@ -5230,8 +5230,8 @@ aggregates	289	96	reached: groups: expression total order
 aggregates	108	36	reached: groups: expression unordered
 aggregates	79	26	reached: groups: extremum chooses representative
 aggregates	63	21	reached: groups: first input key error
-aggregates	42	14	reached: groups: index with primary key backward
-aggregates	37	12	reached: groups: index with primary key forward
+aggregates	39	13	reached: groups: index with primary key backward
+aggregates	40	13	reached: groups: index with primary key forward
 aggregates	108	36	reached: groups: key IN
 aggregates	107	35	reached: groups: key NULL test
 aggregates	81	27	reached: groups: key and aggregate expression
@@ -5255,19 +5255,19 @@ aggregates	84	28	reached: groups: order by expression alias
 aggregates	154	51	reached: groups: order by expression key
 aggregates	56	18	reached: groups: order-sensitive sum
 aggregates	628	209	reached: groups: partial ORDER BY
-aggregates	200	66	reached: groups: partial ORDER BY index backward
-aggregates	239	79	reached: groups: partial ORDER BY index forward
-aggregates	32	10	reached: groups: partial ORDER BY pin and range backward
-aggregates	48	16	reached: groups: partial ORDER BY pin and range forward
-aggregates	30	10	reached: groups: partial ORDER BY pin backward
-aggregates	47	15	reached: groups: partial ORDER BY pin forward
-aggregates	76	25	reached: groups: partial ORDER BY range backward
-aggregates	57	19	reached: groups: partial ORDER BY range forward
-aggregates	101	33	reached: groups: partial ORDER BY sort backward
-aggregates	88	29	reached: groups: partial ORDER BY sort forward
+aggregates	234	78	reached: groups: partial ORDER BY index backward
+aggregates	205	68	reached: groups: partial ORDER BY index forward
+aggregates	36	12	reached: groups: partial ORDER BY pin and range backward
+aggregates	44	14	reached: groups: partial ORDER BY pin and range forward
+aggregates	44	14	reached: groups: partial ORDER BY pin backward
+aggregates	33	11	reached: groups: partial ORDER BY pin forward
+aggregates	71	23	reached: groups: partial ORDER BY range backward
+aggregates	62	20	reached: groups: partial ORDER BY range forward
+aggregates	95	31	reached: groups: partial ORDER BY sort backward
+aggregates	94	31	reached: groups: partial ORDER BY sort forward
 aggregates	84	28	reached: groups: point miss
-aggregates	43	14	reached: groups: primary key backward
-aggregates	47	15	reached: groups: primary key forward
+aggregates	50	16	reached: groups: primary key backward
+aggregates	40	13	reached: groups: primary key forward
 aggregates	46	15	reached: groups: ranked expression scalar in DELETE
 aggregates	62	20	reached: groups: ranked expression scalar in SELECT
 aggregates	60	20	reached: groups: ranked expression scalar in UPDATE
@@ -5292,9 +5292,9 @@ aggregates	13	4	reached: groups: scalar in UPDATE one group after own writes
 aggregates	228	76	reached: groups: several expressions
 aggregates	1703	567	reached: groups: several results
 aggregates	1005	335	reached: groups: shared NULL key
-aggregates	111	37	reached: groups: sort backward
-aggregates	75	25	reached: groups: sort forward
-aggregates	330	110	reached: groups: sort inside a group
+aggregates	94	31	reached: groups: sort backward
+aggregates	92	30	reached: groups: sort forward
+aggregates	338	112	reached: groups: sort inside a group
 aggregates	84	28	reached: groups: text keys differing only in case
 aggregates	43	14	reached: insert into BLOB UNIQUE constraint failed
 aggregates	32	10	reached: insert into BLOB a value of another type
@@ -5491,7 +5491,7 @@ aggregates	488	162	read-only transaction: rows left open
 aggregates	778	259	read-only transaction: select ok with rows
 aggregates	267	89	select no rows
 aggregates	1555	518	select no such table
-aggregates	7398	2466	select ok
+aggregates	7401	2467	select ok
 aggregates	4901	1633	select ok with rows
 aggregates	366	122	select wrong number of arguments
 aggregates	2274	758	write transaction begin ok

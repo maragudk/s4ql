@@ -31,9 +31,9 @@ type bugs struct {
 	// spoolFirstTerm compares a candidate with the last retained row of the database by the first
 	// term alone, so that a tie there keeps the retained row.
 	spoolFirstTerm bool
-	// sortUncharged charges nothing for the rows of a sort while they are in Go.
+	// sortUncharged charges nothing for the rows of [DB.NewBufferedReadSpool] while they are in Go.
 	sortUncharged bool
-	// returningUncharged charges nothing for the rows of a RETURNING while they are in Go.
+	// returningUncharged charges nothing for those of [DB.NewReturningSpool] while they are in Go.
 	returningUncharged bool
 	// renewOutsideLock makes the renewal read the manifest's version under the manifest lock and
 	// swap after releasing it, so that a renewal and a commit can be in flight from one version.

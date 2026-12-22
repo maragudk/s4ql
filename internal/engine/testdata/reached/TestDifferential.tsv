@@ -5700,8 +5700,8 @@ selectlist	246	82	reached: insert without a list ok
 selectlist	76	25	reached: listed: EXISTS failed before any row
 selectlist	840	280	reached: listed: EXISTS gave 0
 selectlist	628	209	reached: listed: EXISTS gave 1
-selectlist	44	14	reached: listed: a failure at a later row
-selectlist	112	37	reached: listed: a failure at the first row
+selectlist	45	15	reached: listed: a failure at a later row
+selectlist	111	37	reached: listed: a failure at the first row
 selectlist	20	6	reached: listed: a key of the sort failed
 selectlist	24	8	reached: listed: a literal or an argument too long
 selectlist	14	4	reached: listed: a scalar subquery failed before any row

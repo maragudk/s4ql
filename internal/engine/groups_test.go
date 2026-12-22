@@ -419,6 +419,7 @@ func TestGroupDiagnostics(t *testing.T) {
 		{"select k,max(k) from t group by k order by count(*),max(k) desc,k limit 2", []string{"2,2", "1,1"}, "rows ranked by the first term alone", "evicted best"},
 		{"select k,max(k) from t group by k order by count(*),max(k) desc,k limit 2", []string{"4,4", "1,1"}, "rows evicted best candidate", "first term alone"},
 		{"select k,max(k) as n from t group by k order by max(v) desc,n desc,k limit 2", []string{"3,3", "2,2"}, "rows ranked by the first term alone", "limited before ranking"},
+		{"select v as part,k from t group by k,v order by part,max(k) desc,k limit 2", []string{"-1,1", "1,2"}, "rows ranked by the first term alone", "short ranked limit"},
 	} {
 		c := stmttest.Call{Src: tc.src, Query: true, Supported: true}
 		is.Equal(t, "", p.step(c), c.Src)
@@ -596,6 +597,9 @@ func (p *pair) spoolDiagnostics(src string, q *stmt.Select, plan stmttest.GroupP
 						term := by[0].sql
 						if o := q.OrderBy[0]; !o.Expression.Present() && o.Result > 0 {
 							e := q.Results[o.Result-1].Value.Expression
+							if !e.Present() {
+								e = q.GroupBy[o.Group-1]
+							}
 							term = src[e.Span.Start:e.Span.End]
 						}
 						ranks := p.o.unlimited(p.t, "select dense_rank() over (order by "+term+"),"+strings.TrimPrefix(sql, "select")+spoolOrder(by))

@@ -2517,6 +2517,9 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 	o := newOracle(r.t)
 	defer o.close()
 	exec := func(src string, args ...any) bool {
+		if ended {
+			return false
+		}
 		_, err := c.Exec(ctx, src, values(args)...)
 		if end(err) {
 			return false

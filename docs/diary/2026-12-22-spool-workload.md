@@ -74,7 +74,7 @@ The brief's title is "bring the spool's workload up to `main`, close two gaps, a
 
 ### What I did
 
-I merged `main` at 81de9fb3. The conflicts were in /internal/core/readspool.go: `spoolSeparate` moved to `newReadSpool`, which every kind of spool passes, `spoolSeparateSorter` to `enterBudget`, and `spoolKeepCharge` to the new `release`, which evictions in Go and in the database share.
+I merged `main` at 81de9fb3 and, when the comparisons between values (#369) had landed, once more at 29b2d25a, where the digest of `aggregates` had to be computed again. The first merge's conflicts were in /internal/core/readspool.go: `spoolSeparate` moved to `newReadSpool`, which every kind of spool passes, `spoolSeparateSorter` to `enterBudget`, and `spoolKeepCharge` to the new `release`, which evictions in Go and in the database share.
 
 Four planted bugs are new, all in /internal/core/bugs.go. `spoolDoubleRelease` frees an evicted row twice, `spoolFirstTerm` compares candidates by the first sort term alone, and `sortUncharged` and `returningUncharged` charge nothing for rows while they are in Go. In /internal/engine/simulation_test.go a last row with more text than the limit must be refused after every narrow winner was evicted. `checkSmallSpools` probes a sort by `g || g as n` and an update with RETURNING with every row in Go, with a move to a database halfway, and with every row in a database.
 
@@ -86,9 +86,9 @@ The result of a refused probe has two copies of the text against a limit of one 
 
 ### What worked
 
-All 71 bugs of the `aggregates` profile, `keyFailsLate`, `listBeforeLimit`, and three bugs of `returning` (`dropLast`, `rowsOfFailed`, and `oldValues`) are found at 1,000 seeds. I ran them in three processes of 24, 24, and 23 aggregate bugs with `S4QL_ENGINE_SIM_SEEDS=1000 engine.test -test.run '^TestSimulation_plantedBugs$/^(…)$' -test.timeout 300m`, which took 6,196, 6,174, and 6,016 seconds under shared load. `spoolDoubleRelease`, `sortUncharged`, and `returningUncharged` are each found by 276 seeds and `spoolFirstTerm` by 115, all by their own symptoms. `spoolEvictBest` went from 163 to 395 and `spoolReverseTies` from 158 to 334, since the new probes show them too. `groupRankSecond` went from 84 to 127 with the third sort term. The other counts moved by at most 26. No symptom of a grouping or aggregate bug needed widening.
+All 71 bugs of the `aggregates` profile, `keyFailsLate`, `listBeforeLimit`, and three bugs of `returning` (`dropLast`, `rowsOfFailed`, and `oldValues`) are found at 1,000 seeds. I ran them on the first merge and again on the second, with the same counts, in three processes of 25 or 26 bugs with `S4QL_ENGINE_SIM_SEEDS=1000 engine.test -test.run '^TestSimulation_plantedBugs$/^(…)$' -test.timeout 300m`, which took 5,220, 5,049, and 5,398 seconds the second time under shared load. `spoolDoubleRelease`, `sortUncharged`, and `returningUncharged` are each found by 276 seeds and `spoolFirstTerm` by 115, all by their own symptoms. `spoolEvictBest` went from 163 to 395 and `spoolReverseTies` from 158 to 334, since the new probes show them too. `groupRankSecond` went from 84 to 127 with the third sort term. The other counts moved by at most 26. No symptom of a grouping or aggregate bug needed widening.
 
-The four checks find `later term displaces a group` 40, 98, 126, and 114 times (simulation, differential, transactions, and driver). The simulation runs each small probe on 77 seeds. Only cells of `aggregates` moved in the four `.tsv` files. I showed that with a copy of `main` recounted in a directory of its own, because four rows of `selectlist` in `main`'s files were stale since #365. The sequences of every other profile keep their digests.
+The four checks find `later term displaces a group` 40, 98, 126, and 114 times (simulation, differential, transactions, and driver). The simulation runs each small probe on 77 seeds. Against `main`, only cells of `aggregates`, and the subtotals that hold them, moved in the four `.tsv` files, and only that profile's digest.
 
 I planted faults in the oracle and in the engine and removed them again. An engine that refuses nothing, one that refuses everything, an oracle whose SQLite fails, an oracle that keeps the changes of a refused update, and an engine that keeps them are each reported.
 
@@ -106,7 +106,7 @@ A sequence that no check runs fails in the test itself, also on `main`: `-replay
 
 Groups reach the result spool in the order of their grouping key, whatever its direction, because the cache or the input spool sorts them so. The key can therefore never decide a displacement among groups that tie before it, and the brief's "ranked by `count(*)`, where the key decides" cannot evict. A score after the tied term can.
 
-`TestGenerated` counts the directions that s4ql draws from its host, so a recount of the same code moves those rows.
+`TestGenerated` counts the directions that s4ql draws from its host, so a recount of the same code moves those rows. Two rows of `selectlist` in `TestDifferential` and in `TestGenerated`, the failures at the first and at a later row, also move by one or two between recounts of the same code. I took them for stale at first. Three recounts gave 45, 44, and 44, so I left `main`'s numbers.
 
 ### What was tricky
 
@@ -114,7 +114,7 @@ A backward update gives its RETURNING rows backward, which the oracle has to fol
 
 ### What warrants review
 
-The Claude reviewer (Fable) and the OpenAI one (codex) both found that the two sorts with `limit 2` did not always evict, since each draws its own direction, and that the uncharged bugs also exempted the row that moves the spool to a database. The scans now have a fixed direction, and the move charges its rows. Codex also found that the wide winner never reaches the move with half the limit in Go, so that probe is gone, and that two accepted symptoms matched any failure of a probe. They now need the reversed rows, or the rows that competing with the best winner gives.
+The Claude reviewer (Fable) and the OpenAI one (codex) both found that the two sorts with `limit 2` did not always evict, since each draws its own direction, and that the uncharged bugs also exempted the row that moves the spool to a database. The scans now have a fixed direction, and the move charges its rows. Codex also found that the wide winner never reaches the move with half the limit in Go, so that probe is gone, and that two accepted symptoms matched any failure of a probe. They now need the reversed rows, or the rows that competing with the best winner gives. Gemini (agy) ran three hours later, when its quota was back, on the merged result. It found that the diagnosis of `spoolFirstTerm` could not rank by an alias of a grouping column, and that the engine's README had the size of the wide row wrong. Both are fixed, the first with a failing case in `TestGroupDiagnostics`.
 
 Look at the five copies in `checkSmallSpools`: a spool that comes to hold more per row has to change that number.
 
