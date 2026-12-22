@@ -43,7 +43,7 @@ var valueSetUp = []string{
 	"create table e (k int primary key, a int, r real, s text, b blob, n int not null) strict, without rowid",
 }
 
-// valuePaths are the ways to read t of [valueSetUp] that the tests force, the rules' own first.
+// valuePaths are the ways to read t of [valueSetUp] that a test can force, the rules' own first.
 var valuePaths = []engine.Path{{}, {Full: true}, {Primary: true}, {Index: "t_a"}, {Index: "t_s"}, {Index: "t_na"}}
 
 func TestEngine_values(t *testing.T) {
@@ -265,7 +265,6 @@ func TestEngine_values(t *testing.T) {
 				{"k / (k - k) = 1 and 1 = 0", nil, ""},
 				{"k + 9223372036854775807 > 0 and null = 1", nil, ""},
 				{"randomblob(1001) = x'' and 1 = 0", nil, ""},
-				{"k + 9223372036854775807 > 0 and (select count(*) from u) = 0", nil, ""},
 				{"k in (1, 1 / (k - k)) and ? is null", []any{int64(1)}, ""},
 			} {
 				for _, src := range []string{"select k from " + table + " where ", "select count(*) from " + table + " where ", "select k from " + table + " where %v order by k limit 0",
@@ -283,6 +282,58 @@ func TestEngine_values(t *testing.T) {
 					is.Equal(t, before, d.i.state(), src)
 				}
 			}
+		}
+	})
+
+	t.Run("should test a condition with a subquery after the conditions before it in the text, as SQLite does on each row, and any other before every row", func(t *testing.T) {
+		h := &events{}
+		d := &duo{t: t, i: newInstanceLimited(t, engine.Options{Logger: slog.New(h)}, nil, 1000), o: newOracleLimited(t, 1000)}
+		for _, src := range valueSetUp {
+			d.run(src).ok()
+		}
+		long := strings.Repeat("a", 600)
+		for _, c := range []struct {
+			src  string
+			args []any
+			err  string
+			none bool
+		}{
+			{"select k from t where s || ? || ? = '' and (select count(*) from u) > 5", []any{long, long}, tooBig, false},
+			{"select k from t where s || ? || ? = '' and ? = (select count(*) from u)", []any{long, long, int64(1)}, tooBig, false},
+			{"select k from t where s || ? || ? = '' and (select a from u where k = 9) is not null", []any{long, long}, tooBig, false},
+			{"select k from t where s in (s || ? || ?) and (select a from u where k = 9) is not null", []any{long, long}, tooBig, false},
+			{"select k from t where randomblob(1001) = x'' and (select a from u where k = 9) is not null", nil, tooBig, false},
+			{"select count(*) from t where s || ? || ? = '' and (select count(*) from u) in (7, 8)", []any{long, long}, tooBig, false},
+			{"select o.k from t o join u i on i.k = o.n and (select count(*) from u) > 5 where o.s || ? || ? = ''", []any{long, long}, tooBig, false},
+			{"delete from t where s || ? || ? = '' and (select count(*) from u) > 5", []any{long, long}, tooBig, false},
+			{"update t set a = 1 where s || ? || ? = '' and (select count(*) from u) > 5", []any{long, long}, tooBig, false},
+			// No row reaches the text.
+			{"select k from e where s || ? || ? = '' and (select count(*) from u) > 5", []any{long, long}, "", false},
+			{"select k from t where k = 99 and s || ? || ? = '' and (select count(*) from u) > 5", []any{long, long}, "", false},
+			// The first condition that is not true ends them.
+			{"select k from t where (select count(*) from u) > 5 and s || ? || ? = ''", []any{long, long}, "", true},
+			{"delete from t where (select count(*) from u) > 5 and s || ? || ? = ''", []any{long, long}, "", true},
+			{"select k from t where k > 1 and (select count(*) from u) > 5 and s || ? || ? = ''", []any{long, long}, "", true},
+			{"select k from t where s || ? || ? = '' and 1 = 0", []any{long, long}, "", true},
+			{"select k from t where s || ? || ? = '' and (select count(*) from u) > 5 and ? is null", []any{long, long, int64(1)}, "", true},
+			{"select o.k from t o join u i on i.k = o.n and (select count(*) from u) > 5 where i.s || ? || ? = ''", []any{long, long}, "", true},
+		} {
+			got := d.run(c.src, c.args...)
+			got.is(c.err)
+			if e, _ := h.last(t); c.err == "" {
+				is.Equal(t, c.none, e[engine.AttrAccess] == "none", c.src)
+			}
+			d.same()
+		}
+	})
+
+	t.Run("should test no condition of a write in a read-only transaction, which fails with SQLite's error of a write", func(t *testing.T) {
+		d := newDuo(t, 1000, valueSetUp...)
+		// The text fits, and the record of it in the list of IN does not.
+		long := strings.Repeat("a", 999)
+		is.NotError(t, d.i.c.BeginReadOnly(t.Context()))
+		for _, src := range []string{"delete from t where 'a' in (?, 'b')", "update t set a = 1 where ? in ('a', 'b')", "delete from t where ? = 'a'", "delete from t where ? = 'a' and (select count(*) from u) in (3)"} {
+			is.Equal(t, "8/8: attempt to write a readonly database", d.i.execValues(src, values([]any{long})).err, src)
 		}
 	})
 
@@ -501,14 +552,13 @@ func (d *valueDraw) subquery(class, table string) string {
 	return "(select " + result + " from " + table + where + ")"
 }
 
-var valueClasses = []string{"integer", "integer", "integer", "real", "text", "text", "blob"}
-
 // between two values, a condition.
 func (d *valueDraw) between() string {
-	class := valueClasses[d.IntN(len(valueClasses))]
+	classes := []string{"integer", "integer", "integer", "real", "text", "text", "blob"}
+	class := d.pick(classes...)
 	left := d.value(class)
 	if d.IntN(40) == 0 {
-		class = valueClasses[d.IntN(len(valueClasses))]
+		class = d.pick(classes...)
 	}
 	switch d.IntN(8) {
 	case 0:
@@ -611,7 +661,6 @@ func TestEngine_valueSearch(t *testing.T) {
 	t.Run("should give SQLite's rows, its errors, and its state for statements with comparisons between values, or an error of its own", func(t *testing.T) {
 		const limit = 1000
 		counts := map[string]int{}
-		paths := []engine.Path{{}, {}, {Full: true}, {Primary: true}, {Index: "t_a"}, {Index: "t_s"}, {Index: "t_na"}}
 		var d *duo
 		for n := range *valueStatements {
 			if n%200 == 0 {
@@ -620,7 +669,7 @@ func TestEngine_valueSearch(t *testing.T) {
 			draw := &valueDraw{Rand: rand.New(rand.NewPCG(uint64(n), 7))}
 			text := draw.statement()
 			src, args := draw.bound(text)
-			d.i.e.SetPath(paths[draw.IntN(len(paths))])
+			d.i.e.SetPath(valuePaths[draw.IntN(len(valuePaths))])
 			c := stmttest.Call{Src: src, Args: args, Query: strings.HasPrefix(src, "select") || strings.Contains(src, "returning")}
 			counts[searchValue(t, d, n, c)]++
 			d.i.e.SetPath(engine.Path{})
@@ -687,9 +736,8 @@ func testsValue(s stmt.Statement) bool {
 }
 
 // checkValues runs the call c of the statement s, which [testsValue] reports, on the instances of the
-// pair and in SQLite, and gives what differs, as [pair.step] does. The rules of the package stmttest
-// that give one refusal, one access, or one failure read the column of each condition, so they judge
-// no such statement: [judgeValues] does.
+// pair and in SQLite, and gives what differs, or "". It compares the two instances, one of which reads
+// every row, and then the answer with SQLite's, as [judgeValues] says.
 func (p *pair) checkValues(c stmttest.Call, s stmt.Statement) string {
 	t := p.t
 	t.Helper()
@@ -732,23 +780,20 @@ func (p *pair) checkValues(c stmttest.Call, s stmt.Statement) string {
 	return failure
 }
 
-// The kinds of the statements between values that SQLite does not judge.
-const (
-	excusedValueClass = "a condition between values that the rule of exact types refuses"
-	excusedValueError = "an error of s4ql's own of a statement with a condition between values"
-	excusedValueLimit = "SQLite's error in a subquery that s4ql does not compute for LIMIT 0"
-	excusedValueFirst = "an error of the first subquery in the text, where SQLite gives that of another"
-	excusedValueOrder = "SQLite's error of a condition that it tests before one that is not true"
-)
-
 // judgeValues compares the answer got of the instance i to the call c of the statement s, whose
 // scalar subqueries had the values computed, or nil where it computed none, with SQLite's on o,
 // which it leaves in the state of the instance. It gives the kind of the excuse of an answer that
 // SQLite does not give, or "", and what differs, or "". If strict, a statement that SQLite fails must
 // have SQLite's answer with its conditions in the order that s4ql tests them in, as [inTextOrder]
-// writes them, which reads only the texts of [TestEngine_valueSearch].
+// writes them, which reads only a text without OR and with every AND between two conditions.
 func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.Statement, got answer, computed []*s4qlpb.Value, strict bool) (kind, failure string) {
 	t.Helper()
+	const (
+		excusedValueClass = "a condition between values that the rule of exact types refuses"
+		excusedValueError = "an error of s4ql's own of a statement with a condition between values"
+	)
+	// The errors of an evaluation in SQLite, which come only where it computes the value.
+	evaluated := func(err string) bool { return err == tooBig || err == "1/1: integer overflow" }
 	src, args := c.Src, oracleArgs(c.Args)
 	what := fmt.Sprintf("%v %.60q", src, args)
 	differs := func(format string, a ...any) (string, string) {
@@ -758,7 +803,7 @@ func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.S
 	counted := func() { o.setChanges(t, i.changes) }
 	if got.err == "not supported" {
 		counted()
-		for _, part := range []string{" compared with ", "correlated subquery", " beside a value ", " for the column "} {
+		for _, part := range []string{" compared with ", "correlated subquery", " beside a value ", " for the column ", ": alias in WHERE "} {
 			if strings.Contains(got.message, part) {
 				return excusedValueClass, ""
 			}
@@ -788,46 +833,38 @@ func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.S
 		switch {
 		case got.err == want.err:
 			return "", ""
-		case want.err == "" && computed == nil && subqueries && (!strict || subqueryFails(t, o, src, args, s, got.err)):
+		case want.err == "" && computed == nil && subqueries && evaluated(got.err) && (!strict || subqueryFails(t, o, src, args, s, got.err)):
 			// s4ql computes every subquery, also behind a condition that is not true.
 			return excusedValueError, ""
 		case got.err == tooBig:
 			return excusedValueError, ""
-		case want.err != "" && computed == nil && subqueries:
-			// Two subqueries fail. s4ql gives the error of the first in the text, and SQLite computes the
-			// constants of the second before it runs the first.
-			return excusedValueFirst, ""
+		case computed == nil && subqueries && evaluated(got.err) && evaluated(want.err) && (!strict || subqueryFails(t, o, src, args, s, got.err)):
+			// s4ql gives the error of the first subquery in the text that fails. SQLite computes the
+			// constants of a later one before it runs that, and tests the conditions before it first.
+			return "an error of a subquery, where SQLite gives that of another or of a condition", ""
 		}
 		return differs("the engine gives %v (%v), and SQLite %v", got, got.message, want)
 	}
 	if want.err != "" && computed == nil && subqueries {
 		counted()
-		if sel, ok := s.(*stmt.Select); !ok || !sel.Limited() || len(got.rows) > 0 {
+		if sel, ok := s.(*stmt.Select); !ok || !limitZero(sel.Limit, c.Args) || !evaluated(want.err) && want.err != evaluationError {
 			return differs("the engine gives %v without computing its subqueries, and SQLite %v", got, want)
 		}
-		return excusedValueLimit, ""
-	}
-	if want.err != "" && computed != nil {
-		// SQLite tests a condition with a subquery on each row that reaches it, and s4ql once before any
-		// row. SQLite does so too for the values of the subqueries in their place.
-		sc := &subqueryCall{src: src, s: s, args: args}
-		src, args = sc.flatten(computed)
-		what += " as " + src
-		want = run()
+		return "SQLite's error in a subquery that s4ql does not compute for LIMIT 0", ""
 	}
 	if want.err != "" && strict {
 		// SQLite's plan tests some conditions before those that come first in the text.
-		src = inTextOrder(src)
+		src, args = inTextOrder(&subqueryCall{src: src, s: s, args: args}, computed)
 		what += " as " + src
 		want = run()
-	} else if want.err != "" && conditionsOf(s) > 1 {
-		// Without the answer of SQLite, a write of the engine is run again where SQLite can follow it: a
-		// statement that changes rows here has no such text, so it is a fault to look at.
+	} else if want.err != "" && conditionsOf(s) > 1 && evaluated(want.err) {
+		// A write that changes rows without this error of SQLite is a fault to look at. So is a select
+		// with rows, but where another condition may have left out the row that fails in SQLite.
 		if _, ok := s.(*stmt.Select); !ok && got.result.Changes > 0 {
 			return differs("the engine changes %v rows, and SQLite gives %v", got.result.Changes, want)
 		}
 		counted()
-		return excusedValueOrder, ""
+		return "SQLite's error of a condition that it tests before one that is not true", ""
 	}
 	if want.err != "" {
 		return differs("the engine gives %v, and SQLite %v", got, want)
@@ -874,23 +911,39 @@ func conditionsOf(s stmt.Statement) int {
 	return n
 }
 
-// inTextOrder gives the statement src, without a subquery, with its WHERE as a CASE that makes SQLite
-// test the conditions between values first, then those that may serve the access, which never fail,
-// and then the others in the order of the text.
-func inTextOrder(src string) string {
+// inTextOrder gives the statement of sc and its arguments, with each subquery replaced by its value,
+// of computed, and with its WHERE as a CASE that makes SQLite test the constant conditions first, then
+// those that may serve the access, which never fail, and then the others in the order of the text,
+// those with a subquery among them.
+func inTextOrder(sc *subqueryCall, computed []*s4qlpb.Value) (string, []any) {
+	src, args := sc.src, sc.args
+	of := map[string]bool{}
+	if computed != nil {
+		// The places of the values among the arguments, told by a value that no argument has.
+		mark := "the value of a subquery"
+		marks := make([]*s4qlpb.Value, len(computed))
+		for i := range marks {
+			marks[i] = s4qlpb.Value_builder{Text: new(mark)}.Build()
+		}
+		_, marked := sc.flatten(marks)
+		for i, v := range marked {
+			of[fmt.Sprint("?", i+1)] = v == mark
+		}
+		src, args = sc.flatten(computed)
+	}
 	n := 0
 	src = regexp.MustCompile(`\?`).ReplaceAllStringFunc(src, func(string) string {
 		n++
 		return fmt.Sprint("?", n)
 	})
-	return regexp.MustCompile(` where (.*?)( group by| order by| returning|$)`).ReplaceAllStringFunc(src, func(where string) string {
+	src = regexp.MustCompile(` where (.*?)( group by| order by| returning|$)`).ReplaceAllStringFunc(src, func(where string) string {
 		parts := regexp.MustCompile(` where (.*?)( group by| order by| returning|$)`).FindStringSubmatch(where)
 		conditions := strings.Split(parts[1], " and ")
 		perRow := regexp.MustCompile(`\b[karsbn]\b|randomblob`)
 		serves := regexp.MustCompile(`^[karsbn] (is null|is not null|[=<>]+ (null|[0-9.]+|\?[0-9]+))$`)
 		rank := func(c string) int {
 			switch {
-			case !perRow.MatchString(c):
+			case !perRow.MatchString(c) && !slices.ContainsFunc(regexp.MustCompile(`\?[0-9]+`).FindAllString(c, -1), func(p string) bool { return of[p] }):
 				return 0
 			case serves.MatchString(c):
 				return 1
@@ -900,4 +953,5 @@ func inTextOrder(src string) string {
 		slices.SortStableFunc(conditions, func(a, b string) int { return rank(a) - rank(b) })
 		return " where case when " + strings.Join(conditions, " then case when ") + " then 1 " + strings.Repeat("end ", len(conditions)) + parts[2]
 	})
+	return src, args
 }

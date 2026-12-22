@@ -216,6 +216,9 @@ func (b build) doUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, c 
 	if err := b.constants(conditions); err != nil {
 		return nil, nil, err
 	}
+	if err := b.settle(conditions); err != nil {
+		return nil, nil, err
+	}
 	return u, where, nil
 }
 

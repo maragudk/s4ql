@@ -5707,19 +5707,21 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select * from t1 where ? in (v1)",
 		// Comparisons between values, which the pair judges by [pair.checkValues].
 		"select * from t1 where 1 = 1",
-		"select v1 + 1 as n from t1 where ? is null order by n",
+		"select v1 + 1 as n from t1 where (select max(v1) from t1) is null order by n",
 		"select v1 from t1 where 1 = 0 and v1 / (v1 - v1) = 1",
-		"select * from t1 where (select count(*) from t1) > ? and v1 >= 0",
+		"select * from t1 where (select count(*) from t1) > 1 and v1 >= 0",
 		"select k from ts where (select s from ts where k = 1) in (s, 'x') order by k desc",
-		"select k from ts where hex(randomblob(2)) <> ? and strftime('%Y') > '2000'",
+		"select k from ts where hex(randomblob(2)) <> '' and strftime('%Y') > '2000'",
 		"select k from ts where k = (select k from ts where 2 > 1 order by k limit 1)",
 		"select count(*) from t1 where null = 1",
+		"select exists (select v1 from t1) from t1 where randomblob(1000000001) = x'' and (select count(*) from t1) = 0",
+		"select v1 as a from t1 where 1 = 1 and a = 1",
 		"update t1 set v1 = v1 + 1 where (select max(v1) from t1) is not null returning *",
 		"update ts set s = 'z' where 1 > 2",
 		"delete from ts where 9223372036854775807 + 1 > 0",
 		"delete from ts where 1 = '1' or 1 = 1",
 		"delete from ts where 1.5 = 1",
-		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = 'y' where ? = 1 returning s",
+		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = 'y' where 1 = 1 returning s",
 	} {
 		add(src, false)
 		add(src, true)

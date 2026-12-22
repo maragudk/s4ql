@@ -153,6 +153,8 @@ func TestArithmeticRefusals(t *testing.T) {
 			{"select * from t where ? = 1 and k = i + 1", []any{1.5}, []string{"s4ql: not supported: an integer literal compared with argument 1, which is a real"}},
 			{"select * from t where ? is null and k = i + 1", []any{1.5}, nil},
 			{"select * from t where null = 'a' and k = i + 1", nil, nil},
+			{"select * from t where null in (k, s) and k = i + 1", nil, nil},
+			{"select * from t where ? in (k, s) and k = i + 1", []any{nil}, nil},
 			{"select * from t where 2 in (k, 1 + 1, 's', r)", nil, []string{"s4ql: not supported: a string literal compared with an integer literal", "s4ql: not supported: the column t.r of type REAL compared with an integer literal"}},
 			{"select * from t where (select count(*) from u) = 1.5 and k = i + 1", nil, []string{"s4ql: not supported: a real literal compared with subquery 1, of an expression of type integer"}},
 			{"select * from t where (select s from u) = (select i from u) and k = i + 1", nil, []string{"s4ql: not supported: subquery 2, of the column u.i of type INTEGER, compared with subquery 1, of the column u.s of type TEXT"}},

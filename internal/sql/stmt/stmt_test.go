@@ -1064,10 +1064,7 @@ func testsValue(s stmt.Statement) bool {
 		slices.ContainsFunc(subqueries, func(q stmt.Select) bool { return slices.ContainsFunc(q.Where, stmt.Condition.TestsValue) })
 }
 
-// names in double quotes of a canonical text, beside its string literals.
-var quotedNames = regexp.MustCompile(`'(?:[^']|'')*'|"(?:[^"]|"")*"`)
-
-// checkValues is [checkMeaning] of a statement s that [testsValue] reports: SQLite gives one answer to
+// checkValues of a statement s with a condition between values: SQLite gives one answer to
 // src and to its canonical text, the same rows or the same error, and leaves the same rows, on tables
 // of the names of s with a column for every name of s, and three rows of integers. The first column of
 // the target of an upsert, or else the first name of s, is the key. The checks of the other statements
@@ -1096,15 +1093,37 @@ func checkValues(t testing.TB, open func(testing.TB) *db, src string, s stmt.Sta
 	case *stmt.Insert:
 		tables, key = append(tables, s.Table.Value), s.Conflict.Target[0].Value
 	}
+	tableNames := map[string]int{}
+	for _, table := range tables {
+		tableNames[(stmt.Name{Value: table}).Fold()]++
+	}
 	columns := []stmt.Column{{Name: stmt.Name{Value: key}, Type: stmt.TypeInt, PrimaryKey: true}}
 	if key == "" {
 		columns = nil
 	}
-	for _, quoted := range quotedNames.FindAllString(text, -1) {
+	// The names in double quotes, beside the string literals.
+	for _, quoted := range regexp.MustCompile(`'(?:[^']|'')*'|"(?:[^"]|"")*"`).FindAllString(text, -1) {
 		n := stmt.Name{Value: strings.ReplaceAll(quoted[1:len(quoted)-1], `""`, `"`)}
+		if quoted[0] == '"' && tableNames[n.Fold()] > 0 {
+			// The text names each table once where it uses it; any more is a column of that name.
+			tableNames[n.Fold()]--
+			continue
+		}
 		if quoted[0] == '"' && n.Value != "" && !slices.ContainsFunc(columns, func(c stmt.Column) bool { return c.Name.Fold() == n.Fold() }) {
 			columns = append(columns, stmt.Column{Name: n, Type: stmt.TypeInt, PrimaryKey: columns == nil})
 		}
+	}
+	if columns == nil {
+		columns = intColumns([]string{"s4ql c"}, 0)
+	}
+	if s, ok := s.(*stmt.Insert); ok && s.Columns == nil {
+		for i := len(columns); i < len(s.Values); i++ {
+			columns = append(columns, stmt.Column{Name: stmt.Name{Value: fmt.Sprint("s4ql c", i+1)}, Type: stmt.TypeInt})
+		}
+	}
+	args := make([]stmt.Value, s.Parameters())
+	for i := range args {
+		args[i] = stmt.Integer(i % 3)
 	}
 	answer := func(sql string) string {
 		d := open(t)
@@ -1118,26 +1137,15 @@ func checkValues(t testing.TB, open func(testing.TB) *db, src string, s stmt.Sta
 				}
 			}
 		}
-		var b strings.Builder
-		st, _, err := d.c.PrepareFirst(sql)
-		if err == nil {
-			for i := range s.Parameters() {
-				is.NotError(t, st.BindInt64(i+1, int64(i%3)), sql)
-			}
-			var e *sqlite.Error
-			if err := st.BindInt64(s.Parameters()+1, 0); !errors.As(err, &e) || e.Code != 25 {
-				t.Fatalf("%q: SQLite takes more parameters than %v", sql, s.Parameters())
-			}
-			for ok := true; ok && err == nil; {
-				if ok, err = st.Step(); ok {
-					for i := range st.ColumnCount() {
-						fmt.Fprint(&b, st.ColumnType(i), ":", st.ColumnText(i), " ")
-					}
-					b.WriteByte('\n')
-				}
-			}
+		if st, _, err := d.c.PrepareFirst(sql); err == nil {
 			_ = st.Finalize()
+			is.Equal(t, len(args), d.parameters(sql), sql)
 		}
+		d.stepLimit = exprStepLimit(hasRandomblob(s), len(columns), 3, true)
+		names, rows, err := d.run(sql, args)
+		d.stepLimit = 0
+		var b strings.Builder
+		fmt.Fprintln(&b, len(names), showRows(rows))
 		fmt.Fprintln(&b, "error", err)
 		for _, table := range d.tables() {
 			_, rows := d.query("select * from " + quote(table))
@@ -1692,7 +1700,7 @@ func conflictExpressions(c stmt.Conflict) []stmt.Expression {
 // conditionExpressions of the condition c: the expression that it tests, that of its value, and that
 // of each element of its list, those that it has.
 func conditionExpressions(c stmt.Condition) []stmt.Expression {
-	all := []stmt.Expression{c.Expression, c.Value.Expression}
+	all := []stmt.Expression{c.Expression, c.Tested.Expression, c.Value.Expression}
 	for _, v := range c.List {
 		all = append(all, v.Expression)
 	}
@@ -5883,6 +5891,8 @@ func TestCheckMeaning_randomblobLimit(t *testing.T) {
 			"SELECT randomblob(999), randomblob(1000), randomblob(1001)",
 			"SELECT randomblob(1 - 2)",
 			"SELECT randomblob(220416100) FROM t",
+			"SELECT randomblob(220416100) FROM t WHERE 1 = 1",
+			"SELECT v FROM t WHERE randomblob(220416100) = randomblob(220416100)",
 			"SELECT randomblob(v) FROM t",
 			"SELECT randomblob(1 + 2 * 3 + v / 5000000000000000) FROM t",
 			"SELECT randomblob(v) AS r FROM t ORDER BY r",

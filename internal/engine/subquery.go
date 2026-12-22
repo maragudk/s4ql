@@ -706,7 +706,7 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 		return err
 	}
 	if b.subs == nil {
-		return nil
+		return b.settle(conditions)
 	}
 	var where []Condition
 	if f != nil {
@@ -751,7 +751,7 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 		for _, it := range listed {
 			it.value = null()
 		}
-		return settle(conditions, b.limit)
+		return b.settle(conditions)
 	}
 	var values []*s4qlpb.Value
 	// scalars are the places of the scalar subqueries, in the order of the text, and matches those
@@ -815,7 +815,7 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 	for j, p := range scalars {
 		p.set(values[j])
 	}
-	if err := settle(conditions, b.limit); err != nil {
+	if err := b.settle(conditions); err != nil {
 		return err
 	}
 	for _, p := range matches {
@@ -865,6 +865,9 @@ func (b build) exists(ctx context.Context, in *inner) (*s4qlpb.Value, subqueryRe
 	}
 	// The expressions without a column of its conditions are computed when the subquery is.
 	if err := b.constants(in.conditions); err != nil {
+		return nil, subqueryRead{}, err
+	}
+	if err := b.settle(in.conditions); err != nil {
 		return nil, subqueryRead{}, err
 	}
 	if in.filter != nil {
@@ -938,6 +941,9 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 	// still needs the length limit for each finished group's sort record.
 	// The expressions without a column of its conditions are computed when the subquery is.
 	if err := b.constants(in.conditions); err != nil {
+		return nil, subqueryRead{}, err
+	}
+	if err := b.settle(in.conditions); err != nil {
 		return nil, subqueryRead{}, err
 	}
 	inside := build{r: b.r, how: b.how.inner(), limit: b.limit, list: in.list}

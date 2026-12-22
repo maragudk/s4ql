@@ -2303,7 +2303,7 @@ var checkCases = []checkCase{
 		Where: []stmt.Condition{cond(name("a", "a", 22), stmt.OpEqual, ex(ec("a", 26), 26, 27))}}},
 	{name: "a column in double quotes on both sides", src: `select * from t where "a" < "b"`, want: &stmt.Select{Span: stmt.Span{Start: 0, End: 31}, Table: name("t", "t", 14),
 		Where: []stmt.Condition{cond(name(`"a"`, "a", 22), stmt.OpLess, ex(stmt.Expression{Kind: stmt.ExprColumn, Column: name(`"b"`, "b", 28), Span: stmt.Span{Start: 28, End: 31}}, 28, 31))}}},
-	// IS NULL and IS NOT NULL take only a column on the left.
+	// IS NULL and IS NOT NULL take no literal on the left.
 	{name: "a number is null", src: "select * from t where 5 is null", err: "s4ql: not supported: value before IS (at offset 22)"},
 	{name: "null is null", src: "select * from t where null is null", err: "s4ql: not supported: value before IS (at offset 22)"},
 	{name: "a parameter is null", src: "select * from t where ? is null",

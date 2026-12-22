@@ -710,8 +710,9 @@ type condition struct {
 	testedConstant *expr.Bound
 	// once reports whether the condition is one between values: what it tests is fixed, and so is
 	// everything that it is compared with. It holds for every row or for none, which outcome says once
-	// [settle] has tested it, before the access is chosen.
-	once, outcome bool
+	// [build.settle] has tested it, before the access is chosen. inLoop reports whether it has a subquery,
+	// so that SQLite tests it on each row, after the conditions before it in the text.
+	once, outcome, inLoop bool
 	// bugs planted in the conditions of arithmetic, for the tests of this package: see [bugs].
 	nullCompares, errorSkipsRow, unserved bool
 	// list of IN and NOT IN: for each element, in the order of the text, the condition `x = element`
@@ -722,14 +723,10 @@ type condition struct {
 }
 
 // perRow reports whether the condition has a side that is computed for each row, or compares two
-// columns of the row, or is IN or NOT IN, which serves no access. A condition between values is
-// none of them: it decides whether the access reads any row.
+// columns of the row, or is IN or NOT IN, or tests a value without a column, which serves no access.
 func (c condition) perRow() bool {
-	if c.fixed {
-		return !c.once
-	}
 	// With the planted bug constantsServeNothing, unserved is set for a constant.
-	return c.test != nil || c.per != nil || c.paired || c.unserved || c.list != nil
+	return c.fixed || c.test != nil || c.per != nil || c.paired || c.unserved || c.list != nil
 }
 
 // bounds of the conditions: those that may serve the access, which are those that compare a column
@@ -972,13 +969,16 @@ func (c condition) testedOf(row []*s4qlpb.Value) (scalar, error) {
 	return protoScalar(row[c.position])
 }
 
-// settle tests each of the conditions that is one between values, once its values are computed, so
-// that it has its outcome before any row is read. One with a value still to be computed, that of a
-// subquery, is left.
-func settle(conditions []condition, limit int) error {
+// settle tests each of the conditions that is one between values, once its values and those of the
+// subqueries are computed, so that it has its outcome before any row is read. In a [readOnly]
+// transaction it tests none, as nothing is computed there.
+func (b build) settle(conditions []condition) error {
+	if _, lookups := b.r.(readOnly); lookups {
+		return nil
+	}
 	for i := range conditions {
 		c := &conditions[i]
-		if !c.once || c.tested == nil {
+		if !c.once {
 			continue
 		}
 		var err error
@@ -988,8 +988,8 @@ func settle(conditions []condition, limit int) error {
 		case c.op == stmt.OpIsNotNull:
 			c.outcome = !c.tested.HasNull()
 		case c.list != nil:
-			c.outcome, err = c.in(nil, limit)
-		case c.value != nil:
+			c.outcome, err = c.in(nil, b.limit)
+		default:
 			c.outcome, err = c.computed(nil)
 		}
 		if err != nil {
@@ -997,6 +997,22 @@ func settle(conditions []condition, limit int) error {
 		}
 	}
 	return nil
+}
+
+// emptied reports whether a condition between values leaves no row of the conditions, in the order in
+// which the rows are tested, so that none has to be read. SQLite tests one without a subquery before
+// it opens the table. One with a subquery it tests on each row, so the error of a condition before it
+// comes first, and the rows are read where such a condition computes a value of the row.
+func emptied(conditions []condition) bool {
+	computes := false
+	for _, c := range conditions {
+		if !c.once {
+			computes = computes || c.test != nil || c.per != nil || c.list != nil
+		} else if !c.outcome && (!c.inLoop || !computes) {
+			return true
+		}
+	}
+	return false
 }
 
 // element of IN or NOT IN, the condition e of [condition.list], for the row: the column at its pair,
@@ -1809,11 +1825,11 @@ func (b build) changeOrder(ctx context.Context, t *s4qlpb.CreateTable, s *scan, 
 	a := s.access
 	if b.how.path != (path{}) {
 		a = access{}
-		if serving := bounds(conditions); len(serving) > 0 {
+		if len(bounds(conditions)) > 0 {
 			rules := b
 			rules.how.path = path{}
 			var err error
-			if a, err = rules.access(ctx, t, serving); err != nil {
+			if a, err = rules.access(ctx, t, conditions); err != nil {
 				return changeOrder{}, err
 			}
 		}
@@ -2706,7 +2722,7 @@ func (b build) constants(conditions []condition) error {
 		}
 		c.value = v.Proto()
 	}
-	return settle(conditions, b.limit)
+	return nil
 }
 
 // values of the conditions of the filter f, which it evaluates and puts in conditions: SQLite's error
@@ -2880,6 +2896,7 @@ func (b build) fixedTypes(fc Condition, t *s4qlpb.CreateTable, c *condition) err
 	if err != nil {
 		return err
 	}
+	_, c.inLoop = fc.Tested.(*Subquery)
 	c.once = true
 	meet := func(e Expr, into *condition) error {
 		class, what, err := b.side(e, t, into, &into.constant)
@@ -2888,6 +2905,9 @@ func (b build) fixedTypes(fc Condition, t *s4qlpb.CreateTable, c *condition) err
 		}
 		if !comparable(tested, class) {
 			return fmt.Errorf("%w: %v compared with %v", stmt.ErrNotSupported, what, strings.TrimSuffix(name, ","))
+		}
+		if _, ok := e.(*Subquery); ok {
+			c.inLoop = true
 		}
 		c.once = c.once && into.per == nil
 		return nil
@@ -3011,7 +3031,7 @@ func (b build) reach(ctx context.Context, s *scan, conditions []condition) error
 	if b.list != nil && b.list.inputs != nil {
 		scanBuild.order = orderBy{}
 	}
-	a, err := scanBuild.access(ctx, s.table, bounds(conditions))
+	a, err := scanBuild.access(ctx, s.table, conditions)
 	if err != nil {
 		return err
 	}
@@ -3029,7 +3049,8 @@ func (b build) reach(ctx context.Context, s *scan, conditions []condition) error
 
 // access to the rows of the table t for a filter of the conditions and the ORDER BY and the LIMIT of
 // the build: the one that [chooseAccess] gives, or the one of the path that the tests force, as
-// [forcedAccess] gives it. It reads the indexes of the table only if the access depends on them, so
+// [forcedAccess] gives it, for those of the conditions that may serve it; or no row, on every path,
+// where [emptied] says so. It reads the indexes of the table only if the access depends on them, so
 // a statement that the rules give no row, or the row of a primary key, reads none.
 func (b build) access(ctx context.Context, t *s4qlpb.CreateTable, conditions []condition) (access, error) {
 	if b.how.bugs.accessKept {
@@ -3040,10 +3061,10 @@ func (b build) access(ctx context.Context, t *s4qlpb.CreateTable, conditions []c
 		}
 	}
 	p, o := b.how.path, b.order
-	if slices.ContainsFunc(conditions, func(c condition) bool { return c.once && !c.outcome }) {
-		// SQLite tests a condition between values before it opens the table, on every path.
+	if emptied(conditions) {
 		return o.sort(t, access{none: true}), nil
 	}
+	conditions = bounds(conditions)
 	// rules is what the rules choose for: the statement without its ORDER BY, for a path that sorts.
 	rules := o
 	if p.sort {

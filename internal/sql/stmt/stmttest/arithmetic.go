@@ -287,7 +287,7 @@ func whereRefusals(name string, columns []TableColumn, where []stmt.Condition, s
 		case v.Expression.Kind == stmt.ExprColumn && !c.Expression.Present():
 			position := ColumnOf(columns, v.Expression.Column)
 			value, valueName = ColumnClass(columns[position].Type), columnNamed(name, columns[position])
-			if value != tested {
+			if !meets(value, tested) {
 				refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v compared with %v", valueName, testedName))
 			}
 			continue
@@ -319,8 +319,8 @@ type side struct {
 	refusals            []string
 }
 
-// termSide of the term v: an expression, a scalar subquery, of subs, a literal, or a parameter, with
-// columns, args and columnsOf as for [whereRefusals].
+// termSide of the term v: an expression over the columns, a scalar subquery, of subs, whose table
+// columnsOf gives, a literal, or a parameter, with the arguments args.
 func termSide(v stmt.Term, columns []TableColumn, subs []stmt.Select, args []any, columnsOf func(string) (string, []TableColumn)) side {
 	switch {
 	case v.Expression.Present():
