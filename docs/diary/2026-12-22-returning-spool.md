@@ -154,3 +154,74 @@ I left two points. A context that ends while the last row is written does not fa
 ### Future work
 
 An error in reading the rows, such as the loss of the lease, is in no event of the statement, whose event is logged before the rows are given. The core logs the stop, and the transaction logs its end.
+
+## Step 3. Merge the buffered sort, and share its buffer
+
+**Author:** returning-merge
+
+### Prompt Context
+
+**Verbatim prompt:** Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-returning-merge/brief.md and carry it out.
+
+**Interpretation:** #365 put a memory buffer in front of the read spool for sorts while this branch put one in front of the spool of `returning`. Merge the two without changing what either does, use one buffer where that is certain, let the generated checks draw the memory of `returning` too, and show all of it with planted faults, seeds, and measurements.
+
+**Inferred intent:** One place to get the charge, the move, and the release right, and no path of `returning` that the generated checks never take.
+
+### What I did
+
+I merged `main` at fbe82327. `DB.NewReturningSpool` now lives in /internal/core/spoolbuffer.go and uses `spoolBuffer`. `ReadSpool.Put` charges a row once, `putBuffered` compares it with the limit, `spill` opens the database and moves the rows, and `Close` drops the buffer, for a sort and for a `returning` alike. The `held`, `holding`, `memory`, and `backward` fields and the second `spill` are gone. A backward read reverses the rows at the seal.
+
+`engine.ReturningMemoryOf` in /internal/engine/export_test.go draws 64 KiB, 0, or 40 bytes from the seed that draws the limit of the sort, independently of it. The instances of the tests and the engines of the simulation use it.
+
+A second merge took the joins of #366. It conflicted in /conn_test.go, where both sides added tests at one place, and in the roadmap and the README of the engine.
+
+### Why
+
+The two buffers still differ in one thing. A `returning` holds its rows encoded and a sort holds them as values with keys. I kept both forms. The caller can keep the result of a `returning` open, and /internal/core/README.md says that small values take over ten times the memory of their encoding. Encoding the rows of a sort would cost time for each row that a small sort gives back at once. The encoded rows have a slice of their own in the buffer, so a buffered row of a sort is no larger than before.
+
+### What worked
+
+The memory of `returning` changed no statement. /internal/sql/stmt/stmttest is identical in both parents and the merge, and its pinned digests pass. The planted bugs `dropLast`, `oldValues`, and `rowsOfFailed` were found by the same 150, 162, and 67 of the first 200 seeds in both parents and in the merge, seed for seed.
+
+A count in a scratch copy showed which paths the checks take. In 20 sequences per profile of `TestDifferential`, 1,180 results of `returning` ended in memory, 613 went to the database from the first row, and 105 moved there after some rows. In 20 seeds of `TestSimulation` the counts were 1,199, 613, and 121.
+
+I measured both parents and the merge in turns, with 15 runs of 10,000 statements each in a write transaction on a table of 10 rows. Medians in microseconds, with the limits set to 64 KiB and 1 MiB:
+
+| Statement | `main` | This branch before | Merged |
+| --- | ---: | ---: | ---: |
+| `update ... returning *` of one row | 44.7 | 45.6 | 43.9 |
+| Alias sort of 10 rows | 22.1 | 19.7 | 20.7 |
+
+`main` still held the rows of a `returning` in a plain slice, and this branch still sorted in Go without a spool. The ranges overlap in both rows (36 to 50, and 16 to 24).
+
+### What didn't work
+
+`TestReturningMemory` required 64 KiB of an instance of the tests, which now draws its memory. It asks a plain `engine.New` instead.
+
+My first planted fault for rows after a rollback was in `ReadSpool.Close`. It failed `TestReturningSpool` and others, but not the test of the rollback, so it showed nothing about a rollback. I planted it in `Conn.leaveEnd` instead.
+
+`go test ./internal/sqlite/crosscheck/...` from the root gave `FAIL ./internal/sqlite/crosscheck/... [setup failed]`, because the directory is a module of its own.
+
+### What I learned
+
+The planted faults went in through Go overlays. A dropped row at the move failed `TestReturningSpool` and five more for `returning`, and `TestBufferedReadSpool` and three more for the sort. Bytes reserved or counted a second time at the move failed `TestReturningSpool` and `TestReturningMemory`, and `TestBufferedReadSpool` and `TestEngine_sortBuffer`. A row given after a rollback, from memory and from the database, unread and in a running loop, failed `TestReturningSpoolRollback` each time. None is in the build.
+
+### What was tricky
+
+After a move the buffer is gone, and with it, in my first version, the knowledge that the spool belongs to a `returning`. A read before the seal was refused in memory and allowed after a move. The engine never reads before the seal, but the two sides must not differ. The spool now knows its kind itself.
+
+### What warrants review
+
+The panel ran on the merged branch. Claude (fable) and OpenAI (gpt-6.3-astra, xhigh, through codex) found nothing lost in the merge and no serious fault. Both reported the read before the seal, which I fixed with a test. Gemini did not finish: agy ended with `RESOURCE_EXHAUSTED (code 429): Individual quota reached`.
+
+I dropped the claim that a replayed update charges its rows twice. It came up in step 2 as well, and `build.changeOrder` gives an update with `returning` no replay.
+
+The other point that I left is that the test engine with its tables in memory still keeps the rows of a `returning` in a plain slice. The place to look is `putBuffered`, `spill`, and `nextBuffered` in /internal/core/spoolbuffer.go.
+
+### Validation
+
+On the merge with #365: the differential test with `-sequences 400` in 22m13s, the simulation with 100 seeds in 7m14s, the tests of both features 20 times under `-race`, and three times under the address sanitizer in a Linux container, `TestEngine_wideSortLimit` among them. The sanitizer ran before the fix from the review. With 1,000 seeds, `unsortedAlias` was found by 162, `descAscends` by 116, `tiesForward` by 37, `listBeforeLimit` by 151, and `keyFailsLate` by 93, the numbers of `main`. `rowsOfFailed` was found by 375, `oldValues` by 785, and `dropLast` by 727. After the merge with #366 I ran the build, vet, lint, the browser's compilation, and the short suites again.
+
+### Future work
+
+The sorts of grouped queries still open a database at once, as step 2 of the sort's diary says.
