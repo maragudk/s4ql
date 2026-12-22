@@ -967,7 +967,7 @@ internal/engine/access.go orderBy.better operator: len(a.equal) > len(best.equal
 	The comparison is made only where the two lengths differ, so > and >= agree.
 internal/engine/access.go orderBy.place condition: !ok => true #2
 	Where the key delivers the order, skippedGaps leaves out of the key only columns after the first that the ORDER BY names and that it does not name, which are pinned ones, which delivers skips anyway, or ones after the end of the ORDER BY, so delivers gives the same answer for it.
-internal/engine/operator.go build.ordered condition: f != nil => true #5
+internal/engine/operator.go build.ordered condition: f != nil => true #6
 	A filter of no conditions gives every row of its source, in its order, and its errors.
 internal/engine/operator.go build.access condition: err != nil => false #4
 	fit fails only for bounds of values of two types, which checkType refuses before the access is chosen.
@@ -1181,7 +1181,7 @@ stmt/recognize.go recognizer.selectOf swap arguments: max(height, 2) => max(2, h
 	max is symmetric.
 
 # The scalar subquery of slice 15 in the engine, internal/engine.
-internal/engine/operator.go build.ordered condition: f != nil => true #3
+internal/engine/operator.go build.ordered condition: f != nil => true #4
 	A query without WHERE and without EXISTS in its select list has no subqueries, so b.subs is nil and build.compute returns before it reads f.
 internal/engine/subquery.go build.value condition: in.filter != nil => true #2
 	A filter of no conditions gives every row of its source, in its order, and its errors.
@@ -1335,14 +1335,18 @@ internal/expr/expr.go Program.add constant: return 0, err => return 1, err
 	An index beside an error: every caller of Program.add returns the error and reads no index.
 internal/expr/expr.go Program.add constant: return 0, err => return 1, err #2
 	An index beside an error: every caller of Program.add returns the error and reads no index.
+internal/expr/expr.go Program.add constant: return 0, &stmt.NotSupportedError{What: what, Offset: e.Span.Start} => return 1, &stmt.NotSupportedError{What: what, Offset: e.Span.Start}
+	An index beside an error: every caller of Program.add returns the error and reads no index.
+internal/expr/expr.go Program.add constant: return 0, &stmt.NotSupportedError{What: what, Offset: e.Span.Start} => return 1, &stmt.NotSupportedError{What: what, Offset: e.Span.Start} #2
+	An index beside an error: every caller of Program.add returns the error and reads no index.
+internal/expr/expr.go Program.Bind swap arguments: max(limit, 30) => max(30, limit)
+	max is symmetric.
 internal/expr/expr.go Program.typeOf constant: return 0, internalError("parameter %v of %v arguments", n.index+1, len(args)) => return 1, internalError("parameter %v of %v arguments", n.index+1, len(args))
 	A type beside an error: Bind and Check return the error and read no type.
 internal/expr/expr.go Program.typeOf constant: 0 => 1
 	A type beside an error: Bind and Check return the error and read no type.
 internal/expr/expr.go Program.typeOf constant: return 0, internalError("argument %v of no kind", n.index+1) => return 1, internalError("argument %v of no kind", n.index+1)
 	A type beside an error: Bind and Check return the error and read no type.
-internal/expr/expr.go Program.Bind element: args: args, =>
-	An expression without a parameter reads no argument, so its Bound needs none.
 internal/expr/expr.go Bound.evalNode condition: err != nil => false #2
 	An error of evalNode comes with the zero Value, which is NULL, so the negation returns the error at the check of NULL anyway.
 internal/expr/expr.go Bound.evalNode condition: err != nil => false #3
@@ -1690,3 +1694,39 @@ stmt/split.go trimmedEnd condition: end == len(src) => false
 	As for the removal of its return: where the trim leaves the text as it is, no token runs past its end, and the loop gives nil.
 stmt/split.go staysComment condition: pos >= end => false
 	A comment never starts at or after end, as above, so the guard holds only by its first operand either way.
+
+# The survivors of the samples of 2026-11-26 and 2026-12-22 in the engine, internal/engine.
+#
+# A condition of IN gives each element the column that IN tests, by its name and its position.
+internal/engine/operator.go elements element: Column: fc.Column, =>
+	build.values and build.types, which read the elements, take the name of the tested column in their messages from its position in the table.
+
+# The planted bugs of groups and aggregates, in aggregate.sameGroup, aggregate.rows, build.ordered,
+# and resultRows.rows. Each mutant is reached only with its bug planted, and changes which wrong
+# answers the bug gives; TestSimulation_plantedBugs still finds the bug.
+internal/engine/operator.go aggregate.sameGroup operator: i > 0 => i >= 0
+	The planted bug groupNullTail then also splits the groups of a NULL in the first key, as groupNull does, another wrong answer.
+internal/engine/operator.go aggregate.sameGroup constant: i > 0 => i > 1
+	The planted bug groupNullTail then splits only the groups of a NULL from the third key on, which its tests find as before.
+internal/engine/operator.go aggregate.rows constant: term.col >= 0 => term.col >= 1
+	The planted bug sumEmptyZero then spares a sum of the first column of the table; the sums of the other columns find it.
+internal/engine/operator.go aggregate.rows operator: sums[i].count > 0 => sums[i].count >= 0
+	The planted bug avgCountsNull then also gives 0.0 in place of NULL where every value is NULL, another wrong answer.
+internal/engine/operator.go aggregate.rows condition: term.agg == stmt.AggMax => false #2
+	The planted bug maxDropLast then keeps no maximum from before the last row, so every max is NULL, another wrong answer.
+internal/engine/operator.go aggregate.rows remove statement: yield(nil, err) => #13
+	The planted bug aggExprFromFirst reads the sum of one row here, which never fails: one integer does not overflow, and columns, arguments, and evaluated expressions hold no real that is not finite.
+internal/engine/operator.go aggregate.rows remove statement: return => #12
+	As for the yield before it: the sum of one row never fails.
+internal/engine/operator.go build.ordered condition: n == 0 => true #2
+	The planted bug groupHavingZero then evaluates a constant HAVING early under every LIMIT; its tests find it under LIMIT 0 as before.
+internal/engine/operator.go build.ordered operator: len(a.group) > 0 => len(a.group) >= 0
+	The case also needs a LIMIT, which an aggregate without GROUP BY never has: the pass refuses it.
+internal/engine/operator.go build.ordered condition: len(a.group) > 0 => true #2
+	The planted bug groupErrorFirst then also reads ahead of the one row of an aggregate without GROUP BY, which has nothing after it; its tests find it with GROUP BY as before.
+internal/engine/results.go resultRows.rows operator: 2*len(p.list.aggTerms) => 2/len(p.list.aggTerms)
+	The planted bug aggExprFromFirst then acts only where the query has one aggregate, for which 2*1 and 2/1 agree; its tests find it there as before.
+
+# The planted bug convertReal, in insert.checkTypes.
+internal/engine/operator.go insert.checkTypes operator: typ == s4qlpb.Type_TYPE_INT => typ != s4qlpb.Type_TYPE_INT
+	The planted bug convertReal then converts a real for a column of every type but INT, REAL among them, another wrong answer, which its tests find.
