@@ -1,0 +1,114 @@
+package stmt
+
+import "maragu.dev/s4ql/internal/sql/ast"
+
+// Join reads Table once for each row of the first table. On holds
+// the conditions in text order, with parameters numbered before WHERE.
+type Join struct {
+	Table, Alias Name
+	On           []Condition
+}
+
+func (r *recognizer) fromTable(item *ast.FromItem) (Name, Name) {
+	r.accept(item)
+	source, ok := item.Source.(*ast.TableSource)
+	if !ok {
+		r.unexpected()
+	}
+	r.accept(source)
+	table := r.tableName(source.Name)
+	var alias Name
+	if item.Alias.Present() && !r.inner.Present() {
+		if item.As.Present() {
+			r.take(item.As)
+		}
+		alias = r.name(item.Alias)
+	}
+	return table, alias
+}
+
+func (r *recognizer) join(items []*ast.FromItem) (Join, int) {
+	if len(items) == 1 {
+		return Join{}, 0
+	}
+	item := items[1]
+	op := item.Join
+	if r.at() != op.Bounds().Start {
+		r.unexpected()
+	}
+	if r.inner.Present() {
+		switch r.tree.Cmd.(type) {
+		case *ast.Update:
+			r.reject("join in UPDATE")
+		case *ast.Delete:
+			r.reject("join in DELETE")
+		}
+		r.reject("join in a subquery")
+	}
+	if op.Comma.Present() {
+		r.reject("comma join")
+	}
+	r.accept(op)
+	for _, w := range op.Words {
+		switch asciiLower(w.Text) {
+		case "natural":
+			r.reject("NATURAL join")
+		case "left":
+			r.reject("LEFT join")
+		case "right":
+			r.reject("RIGHT join")
+		case "full":
+			r.reject("FULL join")
+		case "inner", "cross":
+			if len(op.Words) != 1 {
+				r.reject("combination of join operators")
+			}
+		default:
+			r.reject("join operator")
+		}
+		r.take(w)
+	}
+	r.take(op.Join)
+	var j Join
+	var depth int
+	j.Table, j.Alias = r.fromTable(item)
+	switch c := item.Constraint.(type) {
+	case *ast.JoinUsing:
+		r.reject("USING clause")
+	case *ast.JoinOn:
+		r.accept(c)
+		r.take(c.On)
+		j.On, depth = r.conditions(c.X)
+		r.checkWhereDepth(j.On, depth)
+	default:
+		r.reject("join without ON")
+	}
+	if len(items) > 2 {
+		r.reject("join of more than two tables")
+	}
+	return j, depth
+}
+
+func (r *recognizer) reference(x *ast.ColumnRef) Name {
+	if !x.Table.Present() {
+		return r.name(x.Column)
+	}
+	if !r.qualified || r.inner.Present() || x.Schema.Present() {
+		r.reject("column with the name of a table")
+	}
+	r.hasQualifier = true
+	t := r.name(x.Table)
+	r.take(x.Dot2)
+	n := r.name(x.Column)
+	n.Qualifier = t.Value
+	n.Raw = r.src[t.Offset:x.Column.End()]
+	n.Offset = t.Offset
+	return n
+}
+
+func referenceHeight(x *ast.ColumnRef) int {
+	if x.Table.Present() {
+		return 2
+	}
+	return 1
+}

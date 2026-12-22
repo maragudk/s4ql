@@ -261,25 +261,31 @@ func (s *subqueries) firstMissing(in *inner, pending error) error {
 	switch {
 	case len(p.Columns) > 0:
 		if !found(p.Columns[0]) {
-			return noSuchResultColumn(p.Columns[0])
+			return missingScopedColumn(of, s.outer, p.Columns[0])
 		}
 	case len(p.Results) > 0:
-		return resultMissing(p.Results[0], found, pending, in.agg != nil)
+		return s.resultMissing(p.Results[0], of, pending, in.agg != nil)
 	}
 	return nil
 }
 
-// resultMissing of the result column c of a subquery, with found to look a name up and an optional
+// resultMissing of the result column c of a subquery, with local columns of and an optional
 // pending error: the error that ends SQLite's walk over it, or nil. A literal, a parameter, and `*`
 // name no column. Only an aggregate select list sets allowAgg.
-func resultMissing(c ResultColumn, found func(stmt.Name) bool, pending error, allowAgg bool) error {
+func (s *subqueries) resultMissing(c ResultColumn, of map[string]int, pending error, allowAgg bool) error {
+	lookup := func(name stmt.Name, _ bool) error {
+		if _, ok := s.lookup(of, s.outer, name); !ok {
+			return missingScopedColumn(of, s.outer, name)
+		}
+		return nil
+	}
 	switch v := c.Value.(type) {
 	case nil:
-		if !c.Star && !found(c.Column) {
-			return noSuchResultColumn(c.Column)
+		if !c.Star {
+			return lookup(c.Column, false)
 		}
 	case *Arithmetic:
-		n := &resolver{lookup: columnLookup(found), pending: pending, allowAgg: allowAgg}
+		n := &resolver{lookup: lookup, pending: pending, allowAgg: allowAgg}
 		return n.all(v.Expression)
 	}
 	return nil
@@ -315,7 +321,11 @@ func (s *subqueries) lookupOuter(outer *s4qlpb.CreateTable, name stmt.Name) (res
 	if outer == nil || s == nil {
 		return resultAlias{}, false
 	}
-	_, inOuter := columnPositions(outer)[name.Fold()]
+	of := columnPositions(outer)
+	if ambiguousColumn(of, name) {
+		return resultAlias{}, false
+	}
+	_, inOuter := of[name.Fold()]
 	alias, isAlias := s.aliases[name.Fold()]
 	if !inOuter && !isAlias {
 		return resultAlias{}, false
@@ -364,11 +374,11 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 		}
 		for _, name := range in.project.Columns {
 			if !found(name) {
-				return noSuchResultColumn(name)
+				return missingScopedColumn(of, s.outer, name)
 			}
 		}
 		for _, c := range in.project.Results {
-			if err := resultMissing(c, found, nil, false); err != nil {
+			if err := s.resultMissing(c, of, nil, false); err != nil {
 				return err
 			}
 		}
@@ -378,7 +388,7 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 	default:
 		position, ok := s.lookup(of, s.outer, in.project.Columns[0])
 		if !ok {
-			return noSuchResultColumn(in.project.Columns[0])
+			return missingScopedColumn(of, s.outer, in.project.Columns[0])
 		}
 		in.position = position
 	}
@@ -626,8 +636,8 @@ func (s *subqueries) types(b build, sub *Subquery, t *s4qlpb.CreateTable, positi
 	if storageClass(inside.GetType()) == storageClass(outside.GetType()) {
 		return nil
 	}
-	return fmt.Errorf("%w: subquery %v, of the column %v.%v of type %v, compared with the column %v.%v of type %v", stmt.ErrNotSupported,
-		in.number, in.s.table.GetTable(), inside.GetName(), typeName(inside.GetType()), t.GetTable(), outside.GetName(), typeName(outside.GetType()))
+	return fmt.Errorf("%w: subquery %v, of the column %v.%v of type %v, compared with %v", stmt.ErrNotSupported,
+		in.number, in.s.table.GetTable(), inside.GetName(), typeName(inside.GetType()), columnName(t, position))
 }
 
 // existsTypes of the subquery of EXISTS in, of the statement of the build b, where the statement

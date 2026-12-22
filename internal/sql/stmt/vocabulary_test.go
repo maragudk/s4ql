@@ -45,6 +45,10 @@ var allowed = map[string]bool{
 	"SimpleSelect": true, "SimpleSelect.Select": true, "SimpleSelect.Columns": true, "SimpleSelect.Commas": true, "SimpleSelect.From": true,
 	"ResultColumn": true, "ResultColumn.Star": true, "ResultColumn.Expr": true, "ColumnRef": true, "ColumnRef.Column": true,
 	"From": true, "From.From": true, "From.Items": true,
+	"FromItem.Join": true, "FromItem.As": true, "FromItem.Alias": true, "FromItem.Constraint": true,
+	"JoinOn": true, "JoinOn.On": true, "JoinOn.X": true,
+	"JoinOp": true, "JoinOp.Join": true, "JoinOp.Words": true,
+	"ResultColumn.Table": true, "ResultColumn.Dot": true,
 	"FromItem": true, "FromItem.Source": true,
 	"TableSource": true, "TableSource.Name.Name": true,
 	"SimpleSelect.Where": true, "Where": true, "Where.Where": true, "Where.X": true,
@@ -158,6 +162,7 @@ var neverPresent = map[string]bool{"Drop.IfExists.Not": true}
 
 // allowListExtra holds statements for the fields that the corpus and the generators use too rarely.
 var allowListExtra = []string{
+	"select a.* from t as a inner join u b on a.k=b.k",
 	"explain query plan select * from t",
 	"create table t (v int primary key autoincrement) strict, without rowid",
 	"insert into t (v) default values",

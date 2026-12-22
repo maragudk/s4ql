@@ -408,11 +408,19 @@ func createColumns(table string, columns []stmt.Column) string {
 	return fmt.Sprintf("create table %v (%v) strict, without rowid", quote(table), strings.Join(defs, ", "))
 }
 
+// quoteColumn of the name n by its value in double quotes, after its qualifier if it has one.
+func quoteColumn(n stmt.Name) string {
+	if n.Qualifier != "" {
+		return quote(n.Qualifier) + "." + quote(n.Value)
+	}
+	return quote(n.Value)
+}
+
 // quoteNames of names, each by its value in double quotes, joined by commas.
 func quoteNames(names []stmt.Name) string {
 	var quoted []string
 	for _, n := range names {
-		quoted = append(quoted, quote(n.Value))
+		quoted = append(quoted, quoteColumn(n))
 	}
 	return strings.Join(quoted, ", ")
 }
@@ -560,7 +568,18 @@ func canonical(s stmt.Statement) string {
 		if !s.HasTable() {
 			return "select " + list
 		}
-		return fmt.Sprintf("select %v from %v%v%v", list, quote(s.Table.Value), canonicalWhere(s.Where, s.Subqueries)+groupText(s, canonicalExpression), canonicalOrder(s))
+		from := quote(s.Table.Value)
+		if s.Alias.Raw != "" {
+			from += " as " + quote(s.Alias.Value)
+		}
+		if j := s.Join; j.On != nil {
+			from += " join " + quote(j.Table.Value)
+			if j.Alias.Raw != "" {
+				from += " as " + quote(j.Alias.Value)
+			}
+			from += " on " + strings.TrimPrefix(canonicalWhere(j.On, s.Subqueries), " where ")
+		}
+		return fmt.Sprintf("select %v from %v%v%v", list, from, canonicalWhere(s.Where, s.Subqueries)+groupText(s, canonicalExpression), canonicalOrder(s))
 	case *stmt.Update:
 		var set []string
 		for _, a := range s.Set {
@@ -606,8 +625,11 @@ func resultList(results []stmt.ResultColumn, term func(stmt.Term) string, aliase
 		switch {
 		case r.Star:
 			c = "*"
+			if r.StarTable.Raw != "" {
+				c = quote(r.StarTable.Value) + ".*"
+			}
 		case r.Column.Raw != "":
-			c = quote(r.Column.Value)
+			c = quoteColumn(r.Column)
 		default:
 			c = term(r.Value)
 		}
@@ -685,7 +707,7 @@ func canonicalExpression(e stmt.Expression) string {
 	case stmt.ExprParameter:
 		return "?"
 	case stmt.ExprColumn:
-		return quote(e.Column.Value)
+		return quoteColumn(e.Column)
 	case stmt.ExprExcluded:
 		return "excluded." + quote(e.Column.Value)
 	case stmt.ExprNegate:
@@ -787,7 +809,7 @@ func whereText(where []stmt.Condition, subqueries []stmt.Select, expression func
 			conditions = append(conditions, "exists ("+canonical(&subqueries[c.Value.Subquery-1])+")")
 			continue
 		}
-		tested := quote(c.Column.Value)
+		tested := quoteColumn(c.Column)
 		if c.Expression.Present() {
 			tested = expression(c.Expression)
 		}
@@ -900,7 +922,7 @@ func canonicalOrder(s *stmt.Select) string {
 		if c.Expression.Present() {
 			b.WriteString(canonicalExpression(c.Expression))
 		} else {
-			b.WriteString(quote(c.Name.Value))
+			b.WriteString(quoteColumn(c.Name))
 		}
 		if c.Descending {
 			b.WriteString(" desc")
@@ -950,6 +972,13 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 		t.Fatalf("%q: the canonical text %q gives %q", src, canonical(s), canonical(c))
 	}
 
+	if sel, ok := s.(*stmt.Select); ok && (sel.Join.On != nil || sel.Qualified || sel.Alias.Raw != "") {
+		// The single-table fixture below makes a column for each name. For
+		// joins the same name can occur on either or both sides. Check the
+		// round trip here. The engine tests compare rows on concrete schemas.
+		is.Equal(t, sel.Parameters(), c.Parameters(), src)
+		return
+	}
 	if checkMisusedAggregate(t, open, src, s) {
 		return
 	}
@@ -4102,6 +4131,16 @@ func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 		t.Fatalf("%q: a subquery of %v columns, %v result columns, and %v subqueries", src, len(s.Columns), len(s.Results), len(s.Subqueries))
 	}
 	names = append(names, checkResultPositions(t, src, b, s, parameters, subs)...)
+	if s.Alias.Raw != "" {
+		names = append(names, s.Alias)
+	}
+	if j := s.Join; j.On != nil {
+		names = append(names, j.Table)
+		if j.Alias.Raw != "" {
+			names = append(names, j.Alias)
+		}
+		names = append(names, checkConditions(t, src, b, j.Table.Offset+len(j.Table.Raw), parameters, j.On, subs)...)
+	}
 	names = append(names, checkConditions(t, src, b, s.Table.Offset+len(s.Table.Raw), parameters, s.Where, subs)...)
 	if subs != nil {
 		subs.done(t, src)
