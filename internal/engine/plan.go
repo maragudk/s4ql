@@ -171,6 +171,9 @@ type Query struct {
 }
 
 // Scan reads one table and, with Inner, looks up the second table for each row.
+// Left is set on the inner scan of a left join, and On then holds the conditions
+// of its ON, which decide which rows match. ON of an inner join filters as WHERE
+// does, so its conditions are in the [Filter] above, after those of WHERE.
 // Each scan reads its table forward or backward in the order of its primary key, or of the
 // index that the engine reads it by for the conditions of a [Filter] and the columns of an [Order]
 // above it.
@@ -178,6 +181,8 @@ type Scan struct {
 	Table, Alias stmt.Name
 	Qualified    bool
 	Inner        *Scan
+	Left         bool
+	On           []Condition
 }
 
 // Order gives the rows of Source in the order of Columns, of the ORDER BY of a select: by the first,
@@ -279,6 +284,8 @@ type Condition struct {
 	// operator.
 	List       []Expr
 	ValueFirst bool
+	// On reports whether the condition is one of ON, for the messages that name its clause.
+	On bool
 }
 
 // subqueries of the condition, in the order of the text.
@@ -471,8 +478,16 @@ func queryOf(s *stmt.Select) *Query {
 		conditions := conditionsOf(s.Where)
 		if j := s.Join; j.On != nil {
 			scan.Inner = &Scan{Table: j.Table, Alias: j.Alias}
-			// SQLite appends inner-join constraints to WHERE.
-			conditions = append(conditions, conditionsOf(j.On)...)
+			on := conditionsOf(j.On)
+			for i := range on {
+				on[i].On = true
+			}
+			if j.Left {
+				scan.Inner.Left, scan.Inner.On = true, on
+			} else {
+				// SQLite appends inner-join constraints to WHERE.
+				conditions = append(conditions, on...)
+			}
 		}
 		if conditions != nil {
 			source = &Filter{Source: scan, Conditions: conditions}
@@ -784,6 +799,9 @@ func formatNode(b *strings.Builder, n Node, depth int) {
 		fmt.Fprint(b, "scan ", n.Table.Raw)
 		if n.Alias.Raw != "" {
 			fmt.Fprint(b, " as ", n.Alias.Raw)
+		}
+		if n.Left {
+			fmt.Fprint(b, " left join on ", formatConditions(n.On))
 		}
 		b.WriteString("\n")
 		if n.Inner != nil {

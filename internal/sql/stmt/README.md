@@ -425,14 +425,14 @@ SQLite's own errors of a parameter are not reproduced, because every such parame
 
 ```
 SELECT result-column [, result-column]... FROM table [[AS] alias]
-    [[INNER | CROSS] JOIN table [[AS] alias] ON condition [AND condition]...]
+    [[INNER | CROSS | LEFT [OUTER]] JOIN table [[AS] alias] ON condition [AND condition]...]
     [WHERE condition [AND condition]...]
     [GROUP BY grouping-expression [, grouping-expression]...] [HAVING condition [AND condition]...]
     [ORDER BY order-column [, order-column]...] [LIMIT count]
 SELECT result-column [, result-column]...
 ```
 
-A top-level SELECT can read two tables in written order. `Select.Table` and `Select.Alias` describe the first. For JOIN, INNER JOIN, and CROSS JOIN, `Select.Join` holds the second table, its optional alias, and the conditions of ON in text order. A query with one table has the zero `stmt.Join` and a nil `Join.On`. ON takes the same conditions as WHERE. The [engine](../../engine/README.md#inner-joins) checks whether a key or index serves the lookup.
+A top-level SELECT can read two tables in written order. `Select.Table` and `Select.Alias` describe the first. For JOIN, INNER JOIN, and CROSS JOIN, `Select.Join` holds the second table, its optional alias, and the conditions of ON in text order. A query with one table has the zero `stmt.Join` and a nil `Join.On`. ON takes the same conditions as WHERE. `Join.Left` is set for LEFT JOIN and LEFT OUTER JOIN, whose words SQLite takes in either order. The [engine](../../engine/README.md#joins) checks whether a key or index serves the lookup, and runs a [left join](../../engine/README.md#left-joins).
 
 A table alias hides the table name, even for one table. In `select a.* from t as a`, `a.k` names a column of `t` and `t.k` gives `no such column: t.k`. Use two aliases for a self-join, as in `select a.k, b.k from t a join t b on b.k = a.parent`. Both result columns have the name `k`. A bare `k` in the select list would give `ambiguous column name: k`.
 
@@ -506,7 +506,7 @@ Not supported as a result column:
 - In a scalar subquery, more than one result column. A grouped query or an aggregate expression can have an alias. See [Subqueries](#subqueries).
 - A comparison, a test for NULL, and EXISTS as anything but the whole value of a result column, and AND, OR, and NOT between them; see [EXISTS and comparisons as values](#exists-and-comparisons-as-values).
 
-The pass refuses DISTINCT or ALL, a subquery without FROM, INDEXED BY or NOT INDEXED, a table in parentheses, a subquery in FROM, a table-valued function, WINDOW, a compound, WITH, and VALUES. A join requires ON, even for CROSS JOIN. The pass refuses comma joins, LEFT, RIGHT, FULL, NATURAL, USING, a third table, and joins inside subqueries. UPDATE with FROM gives `FROM clause`. SQLite rejects a JOIN after the target of DELETE as a syntax error.
+The pass refuses DISTINCT or ALL, a subquery without FROM, INDEXED BY or NOT INDEXED, a table in parentheses, a subquery in FROM, a table-valued function, WINDOW, a compound, WITH, and VALUES. A join requires ON, even for CROSS JOIN. The pass refuses comma joins, RIGHT, FULL, NATURAL, USING, a third table, and joins inside subqueries. UPDATE with FROM gives `FROM clause`. SQLite rejects a JOIN after the target of DELETE as a syntax error.
 
 Not supported in WHERE:
 
@@ -1430,16 +1430,15 @@ A test checks that every name the pass gives in any test is in these tables.
 | `* and another result column` | RETURNING or a scalar subquery has `*` and another result column. |
 | `* of a table` | A qualified star, such as `t.*`, outside a top-level SELECT with FROM. |
 | `comma join` | A comma separates tables, as in `from t, u`. |
-| `LEFT join` | A LEFT JOIN, including LEFT OUTER JOIN. |
-| `RIGHT join` | A RIGHT JOIN, including RIGHT OUTER JOIN. |
-| `FULL join` | A FULL JOIN, including FULL OUTER JOIN. |
+| `RIGHT join; swap the tables and write LEFT JOIN` | A RIGHT JOIN, including RIGHT OUTER JOIN. `b left join a` gives the rows of `a right join b`, with the columns of `*` in the other order. |
+| `FULL join` | A FULL JOIN, including FULL OUTER JOIN and LEFT RIGHT JOIN, which SQLite reads as FULL JOIN. |
 | `NATURAL join` | A NATURAL JOIN would compare every column name the tables share. |
-| `join without ON` | JOIN, INNER JOIN, or CROSS JOIN omits ON. |
+| `join without ON` | JOIN, INNER JOIN, CROSS JOIN, or LEFT JOIN omits ON. |
 | `join of more than two tables` | A third table follows the first join. |
 | `join in a subquery` | A subquery of a SELECT reads a second table. |
 | `join in UPDATE` | A join appears in FROM or a subquery of an UPDATE. |
 | `join in DELETE` | A subquery of a DELETE reads a second table. A join directly after the target table is a syntax error. |
-| `combination of join operators` | The first of several modifiers before JOIN is INNER or CROSS. |
+| `combination of join operators` | INNER or CROSS stands beside another modifier before JOIN, as in LEFT INNER JOIN. |
 | `join operator` | A modifier such as OUTER alone precedes JOIN. |
 | `alias without AS` | A result column of the select list has an alias without AS before it, as in `select v n from t`. |
 | `alias after * in ORDER BY` | A name of ORDER BY is the alias of a result column after `*`, as in `select *, v + 1 as w from t order by w`. SQLite names each column of `*` by its name, so a column of the table of that name would come first. |
@@ -1702,7 +1701,7 @@ SQLite is the judge, through the oracle in [`internal/sql/oracle`](../oracle/REA
   - INSERT with RETURNING, the table of the check: it holds the columns of RETURNING too, since SQLite gives `no such column` for one that it lacks before it stores a value. With a list, the columns of RETURNING that the list does not name come after those of the list, once each, with the case swapped. Each is an INT column with a DEFAULT of its own, which the insert stores in it. Without a list, the table has as many columns as the statement has values. The first of them have the names of the columns of RETURNING, once each, with the case swapped, and the others are named by their place, `s4ql c1`, `s4ql c2`, and so on. When RETURNING names more columns than the statement has values, no such table holds them all: the checks of the stored values and of `checkNotNull` are skipped for the text, and every other check of an error runs.
   - INSERT with RETURNING, in `checkInsertReturning`: on that table, the text gives one row. Its columns are those of RETURNING, or every column for `*`, under the names as the table stores them, and its values are those that a select of the same columns reads after the insert. So the row has the values as the table stores them, and the DEFAULT of a column that the list leaves out. The canonical statement gives the same row.
   - INSERT with RETURNING, in `checkReturningMissing`, for a clause that names columns: the table has the columns of the list, or without a list as many columns as the statement has values, named `s4ql c1`, `s4ql c2`, and so on, and no other. SQLite finds the table, the columns of the list, and the number of the values. Then it gives `no such column` for the first column of RETURNING that the table does not have, or the message with the question about a string literal for a name in double quotes. A text whose list names every column of its RETURNING has no such column, and the check does not run for it.
-  - For a SELECT with a join, a table alias, or a qualified name, `checkMeaning` checks positions, the canonical text, and the parameter count. The [engine tests](../../engine/README.md#inner-joins) compare columns, rows, and errors with SQLite on tables that share some names. The remaining SELECT checks below use a single table for the outer query.
+  - For a SELECT with a join, a table alias, or a qualified name, `checkMeaning` checks positions, the canonical text, and the parameter count. The [engine tests](../../engine/README.md#joins) compare columns, rows, and errors with SQLite on tables that share some names. The remaining SELECT checks below use a single table for the outer query.
   - SELECT without WHERE, ORDER BY, and LIMIT: the table of the check has the columns that the text names, once each, with the case swapped, and one more column. For `*` it has three columns, with the primary key second. It holds three rows, beside another table. The names of the result columns and the rows must be SQLite's: the names as the table stores them, and the rows in key order. The canonical statement gives the same. Without the table the text gives `no such table: <Value>`. On a table without the first name of the list it gives `no such column: <Value>`, or the message with the question about a string literal for a name in double quotes.
   - SELECT with WHERE, in `checkWhere`, the values: the value of each literal of a condition is exactly what SQLite gives for `select` and the text of the literal, as for a value of an insert. Each parameter is bound to a value of a type that the length of the text and the number of the parameter pick, NULL among them. The values differ from each other, so that a value that goes to the wrong condition is seen (`whereArgs`).
   - SELECT with WHERE, the table of the check: it has the columns that the text names, in the select list and in the conditions, once each, with the case swapped, and a primary key of its own, `s4ql key`, in the middle. The columns are of the type ANY, which SQLite compares with a value without converting either. Each column of a condition holds NULL, the least integer, the empty text, and the empty blob. For each of its comparisons it also holds the value of the comparison and the values of the same type just below and just above it (`around`). The rows are every combination of these values, or 100 at random, from a seed of the text, if the combinations are more (`whereRows`). They are inserted in the reverse of key order.

@@ -75,8 +75,10 @@ const (
 	// of rows or groups, or the storage sorted the whole access first.
 	// A delivered order of groups can still sort within each group.
 	attrOrder = "statement.order"
+	// attrJoinKind is the kind of a join, inner or left.
+	attrJoinKind = "statement.join.kind"
 	// attrJoinTable is the name of the inner table of a join, as it was created. Only a join has it
-	// and the attributes of the inner access below.
+	// and the attributes beside it here.
 	attrJoinTable = "statement.join.table"
 	// attrJoinAccess is the kind of the access of each lookup in the inner table, as [attrAccess].
 	attrJoinAccess = "statement.join.access"
@@ -85,6 +87,9 @@ const (
 	// attrJoinLookups is the number of lookups in the inner table that the join ran. An outer row
 	// that fails its own conditions, or gives NULL to the lookup, runs none.
 	attrJoinLookups = "statement.join.lookups"
+	// attrJoinUnmatched is the number of outer rows of a left join that no inner row matched, whether or
+	// not WHERE left out the row of NULLs. An inner join has none.
+	attrJoinUnmatched = "statement.join.unmatched"
 	// attrJoinDirection is the direction that the engine drew for the lookups, forward or backward.
 	// A join whose loops fix the inner direction, or whose rows are aggregated, has none.
 	attrJoinDirection = "statement.join.direction"
@@ -468,7 +473,12 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	}
 	if j := r.join; j != nil {
 		kind, index, _ := j.inner.access.describe()
-		attrs = append(attrs, slog.String(attrJoinTable, j.inner.table.GetTable()), slog.String(attrJoinAccess, kind), slog.Int64(attrJoinLookups, j.lookups))
+		joined := "inner"
+		if j.leftJoin {
+			joined = "left"
+			attrs = append(attrs, slog.Int64(attrJoinUnmatched, j.unmatched))
+		}
+		attrs = append(attrs, slog.String(attrJoinKind, joined), slog.String(attrJoinTable, j.inner.table.GetTable()), slog.String(attrJoinAccess, kind), slog.Int64(attrJoinLookups, j.lookups))
 		if index != "" {
 			attrs = append(attrs, slog.String(attrJoinIndex, index))
 		}

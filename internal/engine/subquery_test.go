@@ -1261,21 +1261,12 @@ func subqueried(s stmt.Statement) bool {
 }
 
 // hasExists reports whether s is a select, an update, or a delete with EXISTS, in its select list or
-// its WHERE.
+// its ON or its WHERE.
 func hasExists(s stmt.Statement) bool {
-	var where []stmt.Condition
-	switch s := s.(type) {
-	case *stmt.Select:
-		if slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return r.Value.Expression.Kind == stmt.ExprExists }) {
-			return true
-		}
-		where = s.Where
-	case *stmt.Update:
-		where = s.Where
-	case *stmt.Delete:
-		where = s.Where
+	if s, ok := s.(*stmt.Select); ok && slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return r.Value.Expression.Kind == stmt.ExprExists }) {
+		return true
 	}
-	return slices.ContainsFunc(where, func(c stmt.Condition) bool { return c.Operator == stmt.OpExists })
+	return slices.ContainsFunc(onAndWhere(s), func(c stmt.Condition) bool { return c.Operator == stmt.OpExists })
 }
 
 // subqueryCall is what a [pair] knows of the scalar subqueries of a call before it runs, from SQLite

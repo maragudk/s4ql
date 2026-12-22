@@ -612,8 +612,7 @@ func hasExistsAt(s stmt.Statement, j int) bool {
 	}) {
 		return true
 	}
-	_, where := tableWhere(s)
-	return slices.ContainsFunc(where, func(c stmt.Condition) bool { return c.Operator == stmt.OpExists && c.Value.Subquery == j+1 })
+	return slices.ContainsFunc(onAndWhere(s), func(c stmt.Condition) bool { return c.Operator == stmt.OpExists && c.Value.Subquery == j+1 })
 }
 
 // subqueryOutcomes of the subquery q, of the index j, of the statement s of the call c with the
@@ -648,7 +647,7 @@ func (p *pair) subqueryOutcomes(c stmttest.Call, s stmt.Statement, j int, q stmt
 		v, many := found.value()
 		if many {
 			// The error is at the term of the subquery, its parenthesis.
-			_, where := tableWhere(s)
+			where := onAndWhere(s)
 			at := where[slices.IndexFunc(where, func(c stmt.Condition) bool { return c.Value.Subquery == j+1 })].Value.Span.Start
 			return nil, []stmttest.Failure{{Kind: stmttest.ErrSubqueryRows, Offset: at}}, "", false
 		}

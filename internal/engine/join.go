@@ -11,6 +11,7 @@ import (
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/token"
 )
 
 // scope gives the expression and projection operators a single row layout.
@@ -37,7 +38,7 @@ func (b build) scope(ctx context.Context, n *Scan, s *scan) error {
 			return err
 		}
 		in := src.(*scan)
-		s.join = &nestedLoop{outer: scan{r: b.r, table: s.table}, inner: *in, offset: n.Inner.Table.Offset}
+		s.join = &nestedLoop{outer: scan{r: b.r, table: s.table}, inner: *in, offset: n.Inner.Table.Offset, leftJoin: n.Inner.Left, on: len(n.Inner.On)}
 		add(n.Inner, in.table)
 	}
 	s.table = schema.Build()
@@ -168,6 +169,14 @@ func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (*Project, *Order,
 // nestedLoop keeps one outer row while the inner cursor yields every
 // match. Probes refer to bound conditions by position so that constants
 // and scalar subqueries need not run until the lookup has been checked.
+//
+// A left join has the conditions of its ON apart. They run on each pair, and
+// a pair that passes them all is a match. Only then do the conditions of WHERE
+// on the inner table filter it. An outer row without a match is paired with
+// NULL for every inner column, and WHERE filters that row too. No condition of
+// WHERE serves the lookup, because a pair that the lookup hides cannot match.
+// A condition between values in ON holds for every pair or for none, and stays
+// among the others, because one before it can fail and no left row is lost by it.
 type nestedLoop struct {
 	outer, inner         scan
 	offset               int
@@ -178,7 +187,18 @@ type nestedLoop struct {
 	primarySuffix, drawn bool
 	lookups              int64
 	left, right          filter
+
+	leftJoin bool
+	// on is how many conditions ON of a left join has. They come after those of WHERE.
+	on int
+	// match holds those conditions.
+	match filter
+	// unmatched counts the outer rows of a left join that had no match.
+	unmatched int64
 }
+
+// matches reports whether the condition at i of n is one of ON of a left join.
+func (j *nestedLoop) matches(i, n int) bool { return j.leftJoin && i >= n-j.on }
 
 type probe struct {
 	condition int
@@ -190,27 +210,17 @@ func (j *nestedLoop) plan(ctx context.Context, together *s4qlpb.CreateTable, f *
 		return &stmt.NotSupportedError{What: "more than 999 join sort keys", Offset: j.offset}
 	}
 	width := len(j.outer.table.GetColumns())
-	// The access choice needs only the columns and operators. Give
-	// every comparison the same non-NULL value until a row supplies it.
-	placeholder := s4qlpb.Value_builder{Integer: new(int64(0))}.Build()
 	of := columnPositions(together)
 	for i, c := range cs {
-		j.outerOnly = append(j.outerOnly, !usesInner(f.Conditions[i], of, width, c))
-		position, op, outer := c.position, c.op, -1
-		switch {
-		case c.paired && c.position >= width && c.pair < width:
-			outer = c.pair
-		case c.paired && c.position < width && c.pair >= width:
-			position, op, outer = c.pair, c.op.Swapped(), c.position
-		case c.perRow() || position < width:
+		on := j.matches(i, len(cs))
+		j.outerOnly = append(j.outerOnly, !on && !usesInner(f.Conditions[i], of, width, c))
+		if j.leftJoin && !on {
 			continue
 		}
-		if op == stmt.OpIsNull && !j.inner.table.GetColumns()[position-width].GetNullable() {
-			// This condition cannot pin a key. Leave it to the filter.
-			continue
+		if by, outer, ok := j.lookupBy(c); ok {
+			j.probes = append(j.probes, probe{condition: i, outer: outer})
+			j.constraints = append(j.constraints, by)
 		}
-		j.probes = append(j.probes, probe{condition: i, outer: outer})
-		j.constraints = append(j.constraints, condition{position: position - width, op: op, value: placeholder})
 	}
 	t := j.inner.table
 	indexes, err := j.inner.r.indexes(ctx, t.GetTable())
@@ -237,16 +247,58 @@ func (j *nestedLoop) plan(ctx context.Context, together *s4qlpb.CreateTable, f *
 	return nil
 }
 
+// lookupBy gives the condition on the inner table alone by which c could
+// serve the lookup, and the position of the outer column that supplies its
+// value, or -1 for a constant. The access choice needs only the column and the
+// operator, so every comparison has the same non-NULL value until a row
+// supplies it.
+func (j *nestedLoop) lookupBy(c condition) (by condition, outer int, ok bool) {
+	width := len(j.outer.table.GetColumns())
+	by = condition{position: c.position - width, op: c.op, value: s4qlpb.Value_builder{Integer: new(int64(0))}.Build()}
+	switch {
+	case c.paired && c.position >= width && c.pair < width:
+		return by, c.pair, true
+	case c.paired && c.position < width && c.pair >= width:
+		by.position, by.op = c.pair-width, c.op.Swapped()
+		return by, c.position, true
+	case c.perRow() || c.position < width:
+		return condition{}, 0, false
+	}
+	// A test for NULL of a column that is NOT NULL cannot pin a key. Leave it to the filter.
+	return by, -1, c.op != stmt.OpIsNull || j.inner.table.GetColumns()[by.position].GetNullable()
+}
+
 // withoutLookup refuses a join that no key of the inner table serves. Its
-// advice names only changes that give the statement a lookup.
+// advice names only changes that give the statement a lookup. For a left join
+// the other order of the tables would be another question.
 func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateTable, fcs []Condition, cs []condition, of map[string]int, indexes []*s4qlpb.CreateIndex) error {
 	t := j.inner.table
-	refuse := func(advice string) error {
-		return &stmt.NotSupportedError{What: fmt.Sprintf("join without a lookup on %s; %s", t.GetTable(), advice), Offset: j.offset}
+	kind, in, outerName := "join", "", "outer"
+	if j.leftJoin {
+		kind, in, outerName = "left join", " in ON", "left"
 	}
-	outerIndexes, err := j.outer.r.indexes(ctx, j.outer.table.GetTable())
-	if err != nil {
-		return err
+	refuse := func(advice string) error {
+		return &stmt.NotSupportedError{What: fmt.Sprintf("%s without a lookup on %s; %s", kind, t.GetTable(), advice), Offset: j.offset}
+	}
+	width := len(j.outer.table.GetColumns())
+	name := func(position int) string {
+		table, column, _ := strings.Cut(together.GetColumns()[position].GetName(), "\x00")
+		return identifier(table) + "." + identifier(column)
+	}
+	if j.leftJoin {
+		for _, c := range cs[:len(cs)-j.on] {
+			// An equality is not true of NULL, so the inner join gives the same rows.
+			if by, _, ok := j.lookupBy(c); ok && by.op == stmt.OpEqual && leadsKey(t, indexes, by.position) {
+				return refuse(fmt.Sprintf("WHERE does not find rows of the right table; move the equality on %s into ON, where it decides which rows match, or write JOIN for the same rows", name(width+by.position)))
+			}
+		}
+	}
+	var outerIndexes []*s4qlpb.CreateIndex
+	if !j.leftJoin {
+		var err error
+		if outerIndexes, err = j.outer.r.indexes(ctx, j.outer.table.GetTable()); err != nil {
+			return err
+		}
 	}
 	advice := ""
 	for i, c := range j.constraints {
@@ -254,29 +306,39 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 			continue
 		}
 		if advice == "" {
-			advice = fmt.Sprintf("create an index on %s(%s)", t.GetTable(), t.GetColumns()[c.position].GetName())
+			advice = fmt.Sprintf("create an index on %s(%s)", identifier(t.GetTable()), identifier(t.GetColumns()[c.position].GetName()))
 		}
-		if leadsKey(j.outer.table, outerIndexes, j.probes[i].outer) {
+		if !j.leftJoin && leadsKey(j.outer.table, outerIndexes, j.probes[i].outer) {
 			return refuse(advice + " or write the tables in the other order")
 		}
 	}
 	if advice != "" {
 		return refuse(advice)
 	}
-	width := len(j.outer.table.GetColumns())
 	for i, c := range cs {
 		value, ok := fcs[i].Value.(*Arithmetic)
 		// A column of the outer table gives a negative position, which leads no key.
-		if !ok || c.op != stmt.OpEqual || !leadsKey(t, indexes, c.position-width) {
+		if !ok || c.op != stmt.OpEqual || !leadsKey(t, indexes, c.position-width) || j.leftJoin && !j.matches(i, len(cs)) {
 			continue
 		}
 		outer := func(position int) bool { return position < width }
 		inner := func(position int) bool { return position >= width }
 		if mentions(value.Expression, of, outer) && !mentions(value.Expression, of, inner) {
-			return refuse(fmt.Sprintf("an expression of the outer row cannot supply the key; compare %s with a column of the outer table alone or a constant", strings.ReplaceAll(together.GetColumns()[c.position].GetName(), "\x00", ".")))
+			return refuse(fmt.Sprintf("an expression of the %[1]s row cannot supply the key; compare %[2]s with a column of the %[1]s table alone or a constant", outerName, name(c.position)))
 		}
 	}
-	return refuse("pin the first column of a key or index by equality with a column of the outer table or a constant")
+	return refuse(fmt.Sprintf("pin the first column of a key or index by equality%s with a column of the %s table or a constant", in, outerName))
+}
+
+// identifier gives the name of a table or a column as a statement can write it: in quotes where the
+// bare name is a keyword, TRUE or FALSE, or not one word. The tokenizer also takes a name with quotes
+// or brackets of its own for one word.
+func identifier(name string) string {
+	kind, n := token.Next(name)
+	if kind == token.ID && n == len(name) && !strings.ContainsAny(name[:1], "\"`[") && fold(name) != "true" && fold(name) != "false" {
+		return name
+	}
+	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }
 
 // leadsKey reports whether the column at the position is the first of the
@@ -381,16 +443,30 @@ func (j *nestedLoop) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 				yield(nil, err)
 				return
 			}
-			if inner.access.none {
+			if inner.access.none && !j.leftJoin {
 				continue
 			}
-			j.lookups++
+			if !inner.access.none {
+				j.lookups++
+			}
+			matched := false
 			for right, err := range inner.rows(ctx) {
 				if err != nil {
 					yield(nil, err)
 					return
 				}
 				row := append(slices.Clip(outer), right...)
+				if j.leftJoin {
+					ok, err := j.match.holds(row)
+					if err != nil {
+						yield(nil, err)
+						return
+					}
+					if !ok {
+						continue
+					}
+					matched = true
+				}
 				ok, err := j.right.holds(row)
 				if err != nil {
 					yield(nil, err)
@@ -400,23 +476,43 @@ func (j *nestedLoop) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 					return
 				}
 			}
+			if !j.leftJoin || matched {
+				continue
+			}
+			j.unmatched++
+			row := slices.Clip(outer)
+			for range j.inner.table.GetColumns() {
+				row = append(row, null())
+			}
+			ok, err = j.right.holds(row)
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			if ok && !yield(row, nil) {
+				return
+			}
 		}
 	}
 }
 
-// joinRows splits predicates at the first loop with all their columns.
+// joinRows splits predicates at the first loop with all their columns, except
+// those of ON of a left join, which stay together on the pair.
 // The physical scans never see a sort or a limit on the combined rows.
 func (b build) joinRows(ctx context.Context, s *scan, cs []condition, keys []sortKey, n int64) (source, error) {
 	j := s.join
 	j.outer.join = j
 	j.outer.subqueries = s.subqueries
-	j.left.limit, j.right.limit = b.limit, b.limit
+	j.left.limit, j.match.limit, j.right.limit = b.limit, b.limit, b.limit
 	for i, c := range cs {
-		if j.outerOnly[i] {
-			j.left.conditions = append(j.left.conditions, c)
-		} else {
-			j.right.conditions = append(j.right.conditions, c)
+		at := &j.right
+		switch {
+		case j.matches(i, len(cs)):
+			at = &j.match
+		case j.outerOnly[i]:
+			at = &j.left
 		}
+		at.conditions = append(at.conditions, c)
 	}
 	for i, p := range j.probes {
 		if p.outer < 0 {

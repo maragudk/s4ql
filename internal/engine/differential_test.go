@@ -1454,7 +1454,8 @@ func (p *pair) step(c stmttest.Call) string {
 		return p.several(c)
 	}
 	src := c.Src
-	if s, err := stmt.Check(src); err == nil && testsValue(s) {
+	// The rules of [pair.checkListed] know one table.
+	if s, err := stmt.Check(src); err == nil && (testsValue(s) || joins(s) && listedStatement(s)) {
 		return p.checkValues(c, s)
 	} else if err == nil && listedStatement(s) {
 		return p.checkListed(c, s)
@@ -2898,6 +2899,15 @@ func tableWhere(s stmt.Statement) (stmt.Name, []stmt.Condition) {
 		return s.Table, s.Where
 	}
 	return stmt.Name{}, nil
+}
+
+// onAndWhere gives the conditions of ON of the statement s, if it has any, and then those of its WHERE.
+func onAndWhere(s stmt.Statement) []stmt.Condition {
+	_, where := tableWhere(s)
+	if sel, ok := s.(*stmt.Select); ok {
+		return slices.Concat(sel.Join.On, where)
+	}
+	return where
 }
 
 // reach counts with count what the call c, whose answer of the engine is got, reaches on the
@@ -5518,6 +5528,16 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 	// Arithmetic and a column compared with or set to a column, which the statement pass takes since
 	// the engine step of arithmetic, and which the pair judges by the rules of expression_test.go.
 	for i, src := range []string{
+		"select a.v1, b.v1 from t1 a left join t1 b on b.v1 = a.v1 and 1 = 0",
+		"select a.v1, b.v1 from t1 a left join t1 b on b.v1 = a.v1 and (select count(*) from t1) = 0",
+		"select a.v1 as n from t1 a join t1 b on b.v1 = a.v1 and 1 in (n)",
+		"select a.v1 from t1 a left join t1 b on 1 = 0 where b.v1 = a.v1",
+		"select a.v1 from t1 a left join t1 b on b.v1 = a.v1 and 1 = 0 order by a.v1 limit 1",
+		"select 1 from t1 a left join t1 b on b.v1 = a.v1 and exists (select * from t1)",
+		"select a.v1 from t1 a join t1 b on exists (select * from t1)",
+		"select a.v1 + 1, count(b.v1) from t1 a left join t1 b on b.v1 = a.v1 where exists (select * from t1) group by a.v1 + 1",
+		"select a.v1 = b.v1 from t1 a join t1 b on b.v1 > a.v1",
+		"select a.v1 from t1 a join t1 b on b.v1 = a.v1 and exists (select * from t1) and b.v1 = (select v1 from t1)",
 		"select * from t1 where v1 = v1",
 		"select * from t1 where v1 + 1 = 2",
 		"select * from t1 where 2 > -v1",

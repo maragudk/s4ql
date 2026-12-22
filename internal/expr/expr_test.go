@@ -1098,6 +1098,22 @@ func TestProgram_Bind(t *testing.T) {
 		}
 	})
 
+	t.Run("should take a length limit from 1 to 29 as 30, as SQLite does", func(t *testing.T) {
+		e, _, err := parse("s || 'a'")
+		is.NotError(t, err)
+		x, err := expr.Check(e, resolve)
+		is.NotError(t, err)
+		for _, limit := range []int{1, 2, 29, 30} {
+			b, err := x.Bind(nil, limit, expr.Env{})
+			is.NotError(t, err)
+			v, err := b.Eval(textRow(text(strings.Repeat("b", 29)), null(), null(), null()))
+			is.NotError(t, err)
+			is.Equal(t, expr.TextValue(strings.Repeat("b", 29)+"a"), v)
+			_, err = b.Eval(textRow(text(strings.Repeat("b", 30)), null(), null(), null()))
+			is.True(t, errors.Is(err, expr.ErrTooLong), err)
+		}
+	})
+
 	t.Run("should give an internal error for randomblob without random bytes, and not for an expression without it", func(t *testing.T) {
 		e, _, err := parse("hex(randomblob(4))")
 		is.NotError(t, err)
@@ -1382,7 +1398,10 @@ func TestBound_Eval_allocations(t *testing.T) {
 			{"s || t", textRow(null(), null(), text("c"), null()), nil, 0},
 			{"lower(s)", textRow(text("aBc"), null(), null(), null()), nil, 1},
 			{"lower(s)", textRow(text("abc é"), null(), null(), null()), nil, 0},
+			// The characters beside the letters A and Z.
+			{"lower(s)", textRow(text("@["), null(), null(), null()), nil, 0},
 			{"hex(x)", textRow(null(), blob([]byte{1, 2}), null(), null()), nil, 1},
+			{"hex(x)", textRow(null(), blob(make([]byte, 100)), null(), null()), nil, 1},
 			{"hex(?)", textRow(null(), null(), null(), null()), []*s4qlpb.Value{text("é")}, 1},
 			{"hex(?)", textRow(null(), null(), null(), null()), []*s4qlpb.Value{null()}, 0},
 			{"hex(x'0102')", textRow(null(), null(), null(), null()), nil, 1},
