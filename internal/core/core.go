@@ -84,7 +84,7 @@ type Options struct {
 	// than 1000.
 	LengthLimit int
 
-	// SpoolLimit bounds logical read spool bytes and live SQLite sorter and transient files
+	// SpoolLimit bounds logical spool bytes and live SQLite sorter and transient files
 	// together per statement. The default is 1 GiB.
 	SpoolLimit int64
 

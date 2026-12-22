@@ -306,8 +306,7 @@ func (u *upsert) run(ctx context.Context) (int64, error) {
 			return 0, err
 		}
 		if old == nil {
-			u.ret.add(row)
-			return 1, nil
+			return 1, u.ret.add(ctx, row)
 		}
 	}
 	inserted, err := u.w.insertNew(ctx, name, row)
@@ -315,8 +314,7 @@ func (u *upsert) run(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	if inserted {
-		u.ret.add(row)
-		return 1, nil
+		return 1, u.ret.add(ctx, row)
 	}
 	if u.nothing {
 		if u.bugs.nothingWrites {
@@ -366,6 +364,5 @@ func (u *upsert) run(ctx context.Context) (int64, error) {
 		// The planted bug: RETURNING gives the row that the insert proposes.
 		changed = row
 	}
-	u.ret.add(changed)
-	return 1, nil
+	return 1, u.ret.add(ctx, changed)
 }

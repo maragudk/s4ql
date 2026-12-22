@@ -1210,7 +1210,9 @@ func (i *insert) run(ctx context.Context) (int64, error) {
 			if err := i.w.upsert(ctx, name, row); err != nil {
 				return n, err
 			}
-			i.ret.add(row)
+			if err := i.ret.add(ctx, row); err != nil {
+				return n, err
+			}
 			n++
 			continue
 		}
@@ -1225,7 +1227,9 @@ func (i *insert) run(ctx context.Context) (int64, error) {
 		if !inserted {
 			return n, uniqueFailed(name, i.table.GetColumns()[key].GetName())
 		}
-		i.ret.add(row)
+		if err := i.ret.add(ctx, row); err != nil {
+			return n, err
+		}
 		n++
 	}
 	return n, nil
@@ -1550,8 +1554,7 @@ func (u *update) runIn(ctx context.Context, o changeOrder) (int64, error) {
 			if err := u.w.upsert(ctx, name, row); err != nil {
 				return err
 			}
-			u.ret.add(given)
-			return nil
+			return u.ret.add(ctx, given)
 		}
 		// A row under a new key is the old row deleted and the new one inserted, which the statement's
 		// savepoint takes back if it fails. The storage measures the record of the new row before it
@@ -1569,8 +1572,7 @@ func (u *update) runIn(ctx context.Context, o changeOrder) (int64, error) {
 		if !inserted {
 			return uniqueFailed(name, u.table.GetColumns()[u.key].GetName())
 		}
-		u.ret.add(given)
-		return nil
+		return u.ret.add(ctx, given)
 	})
 }
 
@@ -1616,7 +1618,7 @@ func (r *remove) run(ctx context.Context) (int64, error) {
 		}
 		if !r.bugs.deleteNone {
 			// Else the planted bug: the row is not given.
-			r.ret.add(old)
+			return r.ret.add(ctx, old)
 		}
 		return nil
 	})

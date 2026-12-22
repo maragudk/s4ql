@@ -48,7 +48,7 @@ The future SQL engine is the only user of the package, and the interface is made
 
 ## A read spool
 
-`DB.NewReadSpool` opens an anonymous temporary SQLite database on a separate connection. Even in a read-only transaction, the spool can write while the cache reader keeps `query_only` on. The spool sets `cache_size = -2000` (about 2,000 KiB). The pager can spill pages containing user data in the clear to a [temporary file](../sqlite/README.md#layout) beside the cache. In the browser the database stays in memory.
+`DB.NewReadSpool` opens an anonymous temporary SQLite database on a separate connection. Even in a read-only transaction, the spool can write while the cache reader keeps `query_only` on. The pager keeps small results in memory and opens a file only when it spills. The spool sets a cache target of about 2,000 KiB (`cache_size = -2000`). Page overhead affects how many rows fit. The pager spills pages containing user data in the clear to a [temporary file](../sqlite/README.md#layout) beside the cache. In the browser the database stays in memory.
 
 Closing the connection discards the spool, so it runs with `journal_mode = off` and `synchronous = off`. On Unix the VFS unlinks the file before the first write. `Open` no longer searches for named read spools, so another instance can open the same cache while a read uses its spool.
 
@@ -56,7 +56,9 @@ Closing the connection discards the spool, so it runs with `journal_mode = off` 
 
 For LIMIT N with N positive, call `ReadSpool.Candidate` before each row and `Put` only when it returns true. Once the B-tree holds N rows, `Candidate` compares the new key with the last key in that same tree. If the new key sorts before the last, `Candidate` evicts the last row and frees its bytes before the insert. A tie keeps the earlier row. Only a successful insert advances the insertion number.
 
-After the last insert, `ReadSpool.Next` walks the table's only B-tree forward, one row at a time. SQLite can match at most 63 ordering terms to an index. For more than 31 pairs, the scan asks for the first 31 pairs in order to set the direction and reads the remaining terms in key order.
+For groups, `ReadSpool.Next` walks the table's only B-tree forward, one row at a time. SQLite can match at most 63 ordering terms to an index. For more than 31 pairs, the scan asks for the first 31 pairs in order to set the direction and reads the remaining terms in key order.
+
+For RETURNING, the insertion number alone forms the primary key. Before the write can commit or release its savepoint, `ReadSpool.SealReturning` commits the private database and prepares a forward or backward scan. A refusal on the private connection leaves the writer's TEMP tables intact for rollback. Once sealed, `Next` reads the spool independently of the cache, so a later stop or close of the instance still lets the caller read the rows of a committed statement. The owner must close the spool even if the caller reads no rows.
 
 Each row counts its encoded bytes and eight bytes for its insertion number against the [statement's limit](#temporary-space-per-statement). Each key term adds one byte for presence and the length of the text or blob, or eight bytes for a number or NULL. SQLite's page overhead can make the file larger. Closing a spool leaves its rows and bytes in the totals, even when a scalar subquery finishes before the outer query starts.
 
@@ -64,7 +66,7 @@ Each row counts its encoded bytes and eight bytes for its insertion number again
 
 `Options.SpoolLimit` defaults to 1 GiB. Each application statement gets one `SpoolUsage`. The engine passes it to `DB.NewReadSpool` and carries it in the context of scans and writes, including subqueries. The cache connection and the spool connections share one [`sqlite.TempBudget`](../sqlite/README.md#temporary-files-of-a-statement). Concurrent statements have separate budgets.
 
-The budget counts logical read spool bytes together with the current sizes of SQLite's sorter files and transient tables and indexes. For example, a scan can still hold its sort files while a spool takes the first groups from that scan. A file keeps its budget when the scan yields. Truncating or closing the file frees the corresponding bytes. `SpoolUsage.SortBytes` reports the peak combined size of those files alone.
+The budget counts the logical bytes of read and RETURNING spools together with the current sizes of SQLite's sorter files and transient tables and indexes. For example, a scan can still hold its sort files while a spool takes the first groups from that scan. A file keeps its budget when the scan yields. Truncating or closing the file frees the corresponding bytes. `SpoolUsage.SortBytes` reports the peak combined size of those files alone.
 
 The core returns `ErrSpoolLimit` if a spool row or file would exceed the budget, or if a single spool row would exceed SQLite's record limit. The engine rolls a failed write back to its statement savepoint, or rolls back the transaction for a standalone write. Earlier statements in an explicit transaction stand, and the transaction can continue. A real I/O failure, including a full disk below the limit, stops the instance with `ErrLocal`.
 

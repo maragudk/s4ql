@@ -6355,3 +6355,171 @@ func TestSorterReaders(t *testing.T) {
 	is.NotError(t, tx.Commit())
 	is.EqualSlice(t, []int64{42}, values(t, db, "select count(*) from t"))
 }
+
+func TestReturningSpoolLimit(t *testing.T) {
+	w := newWorld(t)
+	o := w.options("a")
+	spans := s3test.Trace(t)
+	o.TracerProvider = spans.Provider
+	// Two small integers, each a four-byte Row and an eight-byte sequence.
+	o.SpoolLimit = 24
+	db, err := s4ql.OpenStore(t.Context(), w.host, w.client(), o, coreOptions())
+	is.NotError(t, err)
+	defer func() { is.NotError(t, db.Close()) }()
+	is.NotError(t, db.PingContext(t.Context()))
+	exec(t, db, "create table t(k int primary key,v int) strict, without rowid", "insert into t values(1,1)", "insert into t values(2,2)")
+	checkSpan := func(outcome string) {
+		t.Helper()
+		for _, span := range slices.Backward(spans.Ended()) {
+			if span.Name() == "s4ql.statement" {
+				attrs := map[string]string{}
+				for _, kv := range span.Attributes() {
+					attrs[string(kv.Key)] = kv.Value.String()
+				}
+				is.Equal(t, outcome, attrs["outcome"])
+				is.Equal(t, "2", attrs["statement.spool_rows"])
+				is.Equal(t, "24", attrs["statement.spool_bytes"])
+				return
+			}
+		}
+		t.Fatal("missing statement span")
+	}
+	is.EqualSlice(t, []int64{2, 3}, values(t, db, "update t set v=v+1 returning v"))
+	checkSpan("ok")
+	exec(t, db, "insert into t values(3,4)")
+	before := annotations(t, w)
+	_, err = db.QueryContext(t.Context(), "delete from t returning k")
+	is.Error(t, s4ql.ErrSpoolLimit, err)
+	checkSpan("spool_limit")
+	is.EqualSlice(t, before, annotations(t, w))
+	is.EqualSlice(t, []int64{2, 3, 4}, values(t, db, "select v from t"))
+	tx := begin(t, db, nil)
+	const first = "insert into t values(4,5)"
+	const last = "delete from t where k=3"
+	_, err = tx.ExecContext(t.Context(), first)
+	is.NotError(t, err)
+	// The second value is one byte longer than a small integer.
+	_, err = tx.QueryContext(t.Context(), "update t set v=k*32 where k<=2 returning v")
+	is.Error(t, s4ql.ErrSpoolLimit, err)
+	is.EqualSlice(t, []int64{2, 3, 4, 5}, values(t, tx, "select v from t"))
+	_, err = tx.ExecContext(t.Context(), last)
+	is.NotError(t, err)
+	is.NotError(t, tx.Commit())
+	is.EqualSlice(t, append(before, first, last), annotations(t, w))
+	is.EqualSlice(t, []int64{2, 3, 5}, values(t, db, "select v from t"))
+	for _, src := range []string{
+		"insert into t values(3,4) returning k,v,k,v,k",
+		"insert into t values(1,7) on conflict(k) do update set v=excluded.v returning k,v,k,v,k",
+	} {
+		_, err = db.QueryContext(t.Context(), src)
+		is.Error(t, s4ql.ErrSpoolLimit, err)
+	}
+	is.EqualSlice(t, []int64{2, 3, 5}, values(t, db, "select v from t"))
+	is.EqualSlice(t, append(before, first, last), annotations(t, w))
+	// Exec drops the rows before it runs.
+	res, err := db.ExecContext(t.Context(), "update t set v=7 returning *")
+	is.Equal(t, int64(3), affected(t, res, err))
+}
+
+func TestReturningSpoolFiles(t *testing.T) {
+	_, db, vfs := counted(t)
+	exec(t, db, "create table t(k int primary key,v text) strict, without rowid")
+	tx := begin(t, db, nil)
+	v := strings.Repeat("x", 64000)
+	for i := range 36 {
+		_, err := tx.ExecContext(t.Context(), "insert into t values(?,?)", i, v)
+		is.NotError(t, err)
+	}
+	is.NotError(t, tx.Commit())
+	tx = begin(t, db, nil)
+	defer func() { is.NotError(t, tx.Rollback()) }()
+	before := vfs.OpenFiles()
+	for _, n := range []int{1, 36} {
+		for _, read := range []int{0, 1, n + 1} {
+			rows, err := tx.QueryContext(t.Context(), "update t set k=k where k<? returning v", n)
+			is.NotError(t, err)
+			is.Equal(t, n == 36, vfs.OpenFiles() > before)
+			for j := range read {
+				is.Equal(t, j < n, rows.Next())
+			}
+			is.NotError(t, rows.Err())
+			is.NotError(t, rows.Close())
+			is.Equal(t, before, vfs.OpenFiles())
+		}
+	}
+}
+
+func TestReturningSpoolFault(t *testing.T) {
+	_, db, vfs := counted(t)
+	exec(t, db, "create table t(k int primary key,v text) strict, without rowid")
+	_, err := db.ExecContext(t.Context(), "insert into t values(1,?)", strings.Repeat("x", 64000))
+	is.NotError(t, err)
+	vfs.Fail(faultvfs.Fault{Ops: faultvfs.Write, Files: faultvfs.Temp, Times: 1})
+	// One key keeps the writer's temporary tables small. Only the repeated
+	// projection exceeds the private pager's cache.
+	_, err = db.QueryContext(t.Context(), "delete from t returning "+strings.Repeat("v,", 35)+"v")
+	is.Error(t, s4ql.ErrStopped, err)
+	is.True(t, vfs.Failures() > 0)
+	_, err = db.QueryContext(t.Context(), "select * from t")
+	is.Error(t, s4ql.ErrStopped, err)
+}
+
+func TestReturningSpoolTransaction(t *testing.T) {
+	for _, commit := range []bool{false, true} {
+		for _, partial := range []bool{false, true} {
+			w := newWorld(t)
+			db := w.serve(t, "a")
+			exec(t, db, t1, insert1, "insert into t1 values(2)")
+			tx := begin(t, db, nil)
+			rows, err := tx.QueryContext(t.Context(), "delete from t1 returning v1")
+			is.NotError(t, err)
+			if partial {
+				is.True(t, rows.Next())
+			}
+			_, err = tx.ExecContext(t.Context(), insert1)
+			is.Error(t, s4ql.ErrNotSupported, err)
+			want := []int64{1, 2}
+			if commit {
+				is.NotError(t, tx.Commit())
+				want = []int64{}
+			} else {
+				is.NotError(t, tx.Rollback())
+			}
+			is.True(t, !rows.Next())
+			is.NotError(t, rows.Close())
+			is.EqualSlice(t, want, values(t, db, select1))
+		}
+	}
+}
+
+func TestReturningSpoolSharedBudget(t *testing.T) {
+	w := newWorld(t)
+	o := w.options("a")
+	o.SpoolLimit = 40
+	db, err := s4ql.OpenStore(t.Context(), w.host, w.client(), o, coreOptions())
+	is.NotError(t, err)
+	defer func() { is.NotError(t, db.Close()) }()
+	is.NotError(t, db.PingContext(t.Context()))
+	exec(t, db, "create table t(k int primary key,g int) strict, without rowid", "insert into t values(1,1)")
+	const scalar = "select g from t group by g order by count(*),g limit 1"
+	is.EqualSlice(t, []int64{1}, values(t, db, scalar))
+	_, err = db.QueryContext(t.Context(), "delete from t where k=("+scalar+") returning k")
+	is.Error(t, s4ql.ErrSpoolLimit, err)
+	is.EqualSlice(t, []int64{1}, values(t, db, "delete from t returning k"))
+}
+
+func TestReturningSpoolReadFault(t *testing.T) {
+	w, db, vfs := counted(t)
+	exec(t, db, "create table t(k int primary key,v text) strict, without rowid")
+	_, err := db.ExecContext(t.Context(), "insert into t values(1,?)", strings.Repeat("x", 64000))
+	is.NotError(t, err)
+	rows, err := db.QueryContext(t.Context(), "delete from t returning "+strings.Repeat("v,", 35)+"v")
+	is.NotError(t, err)
+	vfs.Fail(faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.Temp, Times: 1})
+	is.True(t, !rows.Next())
+	is.Error(t, s4ql.ErrStopped, rows.Err())
+	is.Equal(t, 1, vfs.Failures())
+	is.Error(t, s4ql.ErrStopped, db.PingContext(t.Context()))
+	is.NotError(t, db.Close())
+	is.EqualSlice(t, []int64{0}, values(t, w.serve(t, "b"), "select count(*) from t"))
+}

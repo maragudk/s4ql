@@ -406,7 +406,7 @@ func (c *Conn) execPlan(ctx context.Context, r *report, p Plan, text string, arg
 // run as Exec runs it, and gives rows with no columns and no rows, and its result in [Rows.Result],
 // also when it fails: Query then gives those rows with the error. An insert, an update, or a delete
 // with RETURNING gives its rows, with its result in Rows.Result, once it has succeeded; see
-// [Conn.write]. The rows of a statement that is no query hold nothing. Outside a transaction, they
+// [Conn.write]. The rows of a write hold no cache transaction. Outside a transaction, they
 // close without the error of a stop of the instance, as do those of a RETURNING, whose statement is
 // committed; see [Rows.Close].
 //
@@ -438,6 +438,14 @@ func (c *Conn) queryText(ctx context.Context, r *report, src string, args []*s4q
 		return c.query(ctx, r, q, args)
 	}
 	res, ret, err := c.write(ctx, r, p, text, args, true)
+	// A logger or span processor can panic before the rows reach their owner.
+	if ret != nil {
+		defer func() {
+			if ret != nil {
+				_ = ret.end(ctx)
+			}
+		}()
+	}
 	r.end(ctx, err)
 	if err != nil {
 		// A statement that fails gives no rows, whatever it holds: a row that a caller reads belongs to
@@ -450,13 +458,14 @@ func (c *Conn) queryText(ctx context.Context, r *report, src string, args []*s4q
 		// gives the stop.
 		return &Rows{done: true, result: res, report: r, free: c.tx == nil}, nil
 	}
-	// The statement has ended, and its event is logged: the rows read nothing, and their end ends
-	// nothing. In a transaction, they are the rows of the connection, as those of a query are.
-	// Outside a transaction, they hold nothing, and nothing refuses them: the change is committed.
-	rows := &Rows{ctx: ctx, tx: inTx{}, src: ret, columns: ret.columns(), report: r, result: res, free: c.tx == nil}
+	// The rows own the spool. In a transaction they also hold the connection,
+	// as those of a query do. A standalone write is already committed.
+	rows := &Rows{ctx: ctx, tx: ret, src: ret, columns: ret.columns(), report: r, result: res, free: c.tx == nil}
 	if c.tx != nil {
+		ret.tx = c.tx.write
 		c.rows = rows
 	}
+	ret = nil
 	return rows, nil
 }
 
@@ -607,6 +616,10 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 	r.reads(tx, s)
 	if returns {
 		r.drew(order)
+		if ret := returnsOf(s); ret != nil {
+			ret.report = r
+			defer ret.discard(ctx)
+		}
 	} else {
 		// The draw is made all the same, so that the draws do not depend on Exec, but no row shows it.
 		dropReturns(s)
@@ -632,6 +645,9 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 		// The planted bug commitFailed commits what the statement changed.
 		ended = c.commitFailed(ctx, tx, sql)
 		return ran(failed, err), nil, err
+	}
+	if err := returnsOf(s).seal(ctx, order.backward); err != nil {
+		return failed, nil, err
 	}
 	// The planted bug annotateText annotates with the whole text.
 	if err := tx.annotate(ctx, e.bugs.annotation(ctx, sql)); err != nil {
@@ -940,9 +956,8 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 // transaction to end.
 type Rows struct {
 	ctx context.Context
-	// tx is what the end of the rows ends: the read transaction of a query of its own, nothing for a
-	// query in a transaction that spans statements, or that transaction, once it has ended while a
-	// loop over the rows ran.
+	// tx ends the read transaction or RETURNING spool, and any transaction
+	// whose end was deferred while a loop over its rows ran.
 	tx interface {
 		end(ctx context.Context) error
 	}
@@ -961,14 +976,12 @@ type Rows struct {
 	// result of a statement that is not a query.
 	result Result
 	// free is set for the rows of a RETURNING or of a statement that is no query outside a
-	// transaction, whose statement is committed, and which hold nothing.
+	// transaction, whose statement is committed.
 	free bool
 }
 
-// Holds reports whether the rows hold something until they end: the read transaction of a query,
-// or, in a transaction, the connection, whose further statements fail until then. The rows of an
-// insert, an update, or a delete outside a transaction hold nothing, also with RETURNING, whose
-// statement has ended and is committed.
+// Holds reports whether the rows hold a read transaction or the connection
+// of an explicit transaction. A standalone RETURNING holds only its spool.
 func (r *Rows) Holds() bool {
 	return !r.done && !r.free
 }

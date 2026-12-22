@@ -604,3 +604,91 @@ func TestNewPlan_returning(t *testing.T) {
 		}
 	})
 }
+
+func TestReturningSpoolSQLite(t *testing.T) {
+	for _, inTx := range []bool{false, true} {
+		for _, take := range []int{0, 1, 3} {
+			i, o := newInstance(t, engine.Options{}), newOracle(t)
+			const create = "create table t(k int primary key,v int default (2+3)) strict, without rowid"
+			is.Equal(t, "", o.run(t, create).err)
+			is.Equal(t, "", i.exec(create).err)
+			if inTx {
+				is.NotError(t, i.c.Begin(t.Context()))
+				is.Equal(t, "", o.run(t, "begin").err)
+			}
+			for _, src := range []string{
+				"insert into t(k) values(2) returning k,v",
+				"insert into t(k) values(1) on conflict(k) do nothing returning *",
+				"insert into t(k) values(1) on conflict(k) do update set v=v+excluded.v returning *",
+				"insert into t(k) values(2) on conflict(k) do nothing returning *",
+				"update t set v=v+k returning k,v",
+				"delete from t returning k,v",
+			} {
+				want := o.run(t, src)
+				is.Equal(t, "", want.err, src)
+				rows, err := i.c.Query(t.Context(), src)
+				is.NotError(t, err, src)
+				backward, ok := rows.Backward()
+				is.True(t, ok)
+				if backward {
+					slices.Reverse(want.rows)
+				}
+				var got []string
+				if take > 0 {
+					for row, err := range rows.All() {
+						is.NotError(t, err)
+						got = append(got, valueText(t, row[0])+","+valueText(t, row[1]))
+						if len(got) == take {
+							break
+						}
+					}
+				}
+				is.NotError(t, rows.Close())
+				is.EqualSlice(t, want.rows[:min(take, len(want.rows))], got, src)
+				const check = "select k,v from t order by k"
+				state := i.query(check)
+				is.Equal(t, "", state.err)
+				is.EqualSlice(t, o.run(t, check).rows, state.rows, src)
+			}
+			if inTx {
+				is.NotError(t, i.c.Commit(t.Context()))
+				is.Equal(t, "", o.run(t, "commit").err)
+			}
+			is.Equal(t, o.state(t), i.state())
+		}
+	}
+}
+
+func TestReturningSpoolRollback(t *testing.T) {
+	i := newInstance(t, engine.Options{})
+	for _, src := range []string{"create table t(k int primary key) strict, without rowid", "insert into t values(1)", "insert into t values(2)"} {
+		is.Equal(t, "", i.exec(src).err)
+	}
+	for _, partial := range []bool{false, true} {
+		is.NotError(t, i.c.Begin(t.Context()))
+		rows, err := i.c.Query(t.Context(), "delete from t returning k")
+		is.NotError(t, err)
+		if partial {
+			n := 0
+			for row, err := range rows.All() {
+				if n == 0 {
+					is.NotError(t, err)
+					is.NotError(t, i.c.Rollback(t.Context()))
+				} else {
+					is.Error(t, engine.ErrTxDone, err)
+					is.True(t, row == nil)
+				}
+				n++
+			}
+			is.Equal(t, 2, n)
+		} else {
+			is.NotError(t, i.c.Rollback(t.Context()))
+			for _, err := range rows.All() {
+				is.NotError(t, err)
+				t.Fatal("row after rollback")
+			}
+		}
+		is.NotError(t, rows.Close())
+		is.EqualSlice(t, []string{"1", "2"}, i.query("select k from t order by k").rows)
+	}
+}

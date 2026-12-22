@@ -15,7 +15,7 @@ import (
 )
 
 // SpoolUsage counts the rows and logical bytes retained across all
-// read spools sharing one budget. Eviction releases the charge for that row.
+// spools sharing one budget. Eviction releases the charge for that row.
 type SpoolUsage struct {
 	Used        bool
 	Rows, Bytes int64
@@ -31,7 +31,7 @@ func (u *SpoolUsage) Context(ctx context.Context) context.Context {
 }
 
 // SortBytes is the peak size of the statement's live SQLite sorter and
-// transient files. Logical bytes of the read spools are separate.
+// transient files. Logical bytes of the spools are separate.
 func (u *SpoolUsage) SortBytes() int64 {
 	if u.budget == nil {
 		return 0
@@ -80,6 +80,7 @@ type ReadSpool struct {
 	prepareEviction func() error
 	sequence        int64
 	scan            string
+	returning       bool
 	keys            int
 	rows, bytes     int64
 }
@@ -338,24 +339,50 @@ func (s *ReadSpool) Put(ctx context.Context, key, row []*s4qlpb.Value) error {
 	return nil
 }
 
+// SealReturning finishes a keyless spool before the write can commit.
+// Its rows belong to the completed statement and can outlive the instance.
+// A backward scan gives them in reverse insertion order.
+func (s *ReadSpool) SealReturning(ctx context.Context, backward bool) error {
+	if s.keys != 0 || s.put == nil {
+		return invalidf("invalid returning spool")
+	}
+	if backward {
+		s.scan = "select body from spool order by seq desc"
+	}
+	if err := s.prepareScan(ctx); err != nil {
+		return err
+	}
+	s.returning = true
+	return nil
+}
+
+func (s *ReadSpool) prepareScan(ctx context.Context) error {
+	err := s.finalizeWriters()
+	if err == nil {
+		err = s.c.Exec("commit")
+	}
+	if err == nil {
+		err = s.c.Exec("pragma shrink_memory")
+	}
+	if err == nil {
+		s.next, err = s.c.Prepare(s.scan)
+	}
+	if err != nil {
+		return s.fail(ctx, err)
+	}
+	return nil
+}
+
 // Next gives one row, or nil at the end.
 func (s *ReadSpool) Next(ctx context.Context) ([]*s4qlpb.Value, error) {
-	if err := s.d.Err(); err != nil {
-		return nil, err
+	if !s.returning {
+		if err := s.d.Err(); err != nil {
+			return nil, err
+		}
 	}
 	if s.put != nil {
-		err := s.finalizeWriters()
-		if err == nil {
-			err = s.c.Exec("commit")
-		}
-		if err == nil {
-			err = s.c.Exec("pragma shrink_memory")
-		}
-		if err == nil {
-			s.next, err = s.c.Prepare(s.scan)
-		}
-		if err != nil {
-			return nil, s.fail(ctx, err)
+		if err := s.prepareScan(ctx); err != nil {
+			return nil, err
 		}
 	}
 	if s.next == nil {

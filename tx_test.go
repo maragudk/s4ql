@@ -1670,3 +1670,33 @@ func (c *cancelAtSwap) Swap(ctx context.Context, key string, from store.Version,
 	}
 	return c.Store.Swap(ctx, key, from, content, checksum)
 }
+
+func TestReturningSpoolLeaseLost(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t)
+		options := coretest.SyncOff(core.Options{BusyTimeout: time.Minute})
+		s := &faulty{Store: w.client()}
+		a := w.openOn(t, "a", s, options)
+		is.NotError(t, a.PingContext(t.Context()))
+		exec(t, a, t1, insert1, "insert into t1 values(2)")
+		tx := begin(t, a, nil)
+		rows, err := tx.QueryContext(t.Context(), "delete from t1 returning v1")
+		is.NotError(t, err)
+		is.True(t, rows.Next())
+
+		// The lease task rolls the transaction back while its rows are open.
+		s.down(true)
+		b := w.openOn(t, "b", w.client(), options)
+		is.NotError(t, b.PingContext(t.Context()))
+		exec(t, b, "insert into t1 values(3)")
+		s.down(false)
+		time.Sleep(time.Minute)
+		is.NotError(t, b.Close())
+		is.NotError(t, a.PingContext(t.Context()))
+		is.EqualSlice(t, []int64{1, 2, 3}, values(t, a, select1))
+
+		is.True(t, !rows.Next(), "row after lease rollback")
+		is.Error(t, s4ql.ErrNotServing, rows.Err())
+		is.Error(t, s4ql.ErrNotServing, tx.Commit())
+	})
+}

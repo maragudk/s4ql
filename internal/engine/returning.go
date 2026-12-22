@@ -6,22 +6,26 @@ import (
 	"math"
 	"slices"
 
+	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/s4qlpb"
 )
 
 // returning holds the rows that an insert, an update, or a delete with RETURNING gives: for each row
 // that the statement inserts, updates, or deletes, the values of the columns of its RETURNING, as
 // the table stores them. Its sink adds each row once it has written it, so a row is held only for a
-// change that succeeded, and the statement drops them all if it fails. The rows are held in memory,
-// so a statement that changes many rows holds as many; see the todo of the storage core.
+// change that succeeded, and the statement drops them all if it fails. The spool shares the budget
+// of the statement and its subqueries.
 type returning struct {
 	// table whose rows the statement changes, for the columns of the rows that it gives.
 	table *s4qlpb.CreateTable
 	// positions of the columns of RETURNING in the table, in their order, each as often as the clause
 	// names it.
 	positions []int
-	// rows that the statement gives, in the order in which it changed them.
-	rows [][]*s4qlpb.Value
+	// report supplies the spool factory and statement budget. Only the in-memory
+	// test engines without a storage core use rows instead of a spool.
+	report *report
+	spool  *core.ReadSpool
+	rows   [][]*s4qlpb.Value
 }
 
 // buildReturning for a statement with the RETURNING r on the table t: the positions of its columns,
@@ -72,9 +76,9 @@ func buildReturning(t *s4qlpb.CreateTable, r *Returning, b bugs) (*returning, er
 // each column of the table, to the rows that it gives. A real that is -0.0 is given as 0.0, which
 // is what the table stores for it. It does nothing on a nil returning, of a statement without
 // RETURNING.
-func (r *returning) add(row []*s4qlpb.Value) {
+func (r *returning) add(ctx context.Context, row []*s4qlpb.Value) error {
 	if r == nil {
-		return
+		return nil
 	}
 	out := make([]*s4qlpb.Value, len(r.positions))
 	for i, position := range r.positions {
@@ -84,7 +88,33 @@ func (r *returning) add(row []*s4qlpb.Value) {
 		}
 		out[i] = v
 	}
-	r.rows = append(r.rows, out)
+	if r.report == nil || r.report.e.newSpool == nil {
+		r.rows = append(r.rows, out)
+		return nil
+	}
+	if r.spool == nil {
+		s, err := r.report.e.newSpool(ctx, nil, &r.report.spool)
+		if err != nil {
+			return err
+		}
+		r.spool = s
+	}
+	return r.spool.Put(ctx, nil, out)
+}
+
+// discard closes the spool on failure, including a failed commit or a
+// panic. On success [newReturned] takes ownership.
+func (r *returning) discard(ctx context.Context) {
+	if r.spool != nil {
+		_ = r.spool.Close(ctx)
+	}
+}
+
+func (r *returning) seal(ctx context.Context, backward bool) error {
+	if r == nil || r.spool == nil {
+		return nil
+	}
+	return r.spool.SealReturning(ctx, backward)
 }
 
 // columns of the rows: the names as the table stores them, and the declared types, as a select of
@@ -130,28 +160,33 @@ func dropReturns(s sink) {
 	}
 }
 
-// returned is the [source] of the rows of a statement with RETURNING that has run, which the engine
-// holds: the rows in the order in which the statement changed them, which is the order of the
-// primary key of the rows that it found, or in its reverse if backward, as the engine draws it for
-// the statement. It reads nothing, and does not look at the context.
+// returned owns the completed statement's private spool until the rows end.
 type returned struct {
+	// tx is the explicit transaction, if any. The lease task may end it
+	// independently of the connection while the spool is open.
+	tx       writeTx
 	data     [][]*s4qlpb.Value
+	spool    *core.ReadSpool
 	cols     []Column
 	backward bool
+	dropLast bool
 }
 
-// newReturned rows of the RETURNING r, in the order of the reading how. It takes the rows of r,
-// which a backward reading reverses in place: the statement has run, and nothing else reads them.
 func newReturned(r *returning, how reading) *returned {
-	data := r.rows
-	if how.bugs.dropLast && len(data) > 1 {
-		// The planted bug: the last row is left out.
-		data = data[:len(data)-1]
+	out := &returned{spool: r.spool, data: r.rows, cols: r.columns(), backward: how.backward, dropLast: how.bugs.dropLast}
+	r.spool = nil
+	if out.backward {
+		slices.Reverse(out.data)
 	}
-	if how.backward {
-		slices.Reverse(data)
+	return out
+}
+
+func (r *returned) end(ctx context.Context) error {
+	r.data = nil
+	if r.spool != nil {
+		return r.spool.Close(ctx)
 	}
-	return &returned{data: data, cols: r.columns(), backward: how.backward}
+	return nil
 }
 
 func (r *returned) columns() []Column {
@@ -163,11 +198,36 @@ func (r *returned) scanned() *scan {
 	return nil
 }
 
-// rows of the statement, which never fail: the change is made, and the rows hold nothing, so the
-// end of the context does not end them, unlike the rows of a query.
-func (r *returned) rows(context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+// rows remain readable when the statement's context ends. The statement
+// has already run, and the scan needs no access to the cache.
+func (r *returned) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
-		for _, row := range r.data {
+		n := int64(len(r.data))
+		if r.spool != nil {
+			n = r.spool.Rows()
+		}
+		for i := range n {
+			var row []*s4qlpb.Value
+			if r.spool != nil {
+				var err error
+				row, err = r.spool.Next(ctx)
+				if err != nil {
+					yield(nil, err)
+					return
+				}
+			} else {
+				row = r.data[i]
+			}
+			// The planted bug omits the last row in change order.
+			if r.dropLast && n > 1 && (r.backward && i == 0 || !r.backward && i == n-1) {
+				continue
+			}
+			if r.tx != nil {
+				if err := r.tx.lost(); err != nil {
+					yield(nil, err)
+					return
+				}
+			}
 			if !yield(row, nil) {
 				return
 			}
