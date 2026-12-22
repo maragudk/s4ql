@@ -205,6 +205,10 @@ A single instance can expose `positionKept`. When a commit returns “outcome un
 
 Only the planted bugs reuse a previous transaction's table definition, index list, or result columns. The engine builds each plan anew. A connection keeps its reader, but the core clears its table definitions and prepared statements at transaction end. Each read spool owns a temporary connection for that statement. The core retains the lease and its view of the cache position across transactions.
 
+## The access of a subquery on a forced path (2026-12-22)
+
+On an engine that forces its path, `pair.forcedAccess` wrote the `where` of a subquery as SQL text and asked the engine for the access of that text. s4ql refuses some of it, such as `-("k")` and `lower(("a" || ?))`, for its parentheses. The check of an aggregate subquery then failed the test (seed 3214003 of `default/aggregates`), and the other callers took a full scan or left out a count without a word. It now asks for the access of the parsed select with `engine.PathAccessOfSelect`. It still gets none where a value without a column fails, since the statement then fails before it has an access.
+
 ## Open
 
 - **Open: the rows with a least number of 1.** Fourteen kinds of `TestDifferential` are reached three to five times by the profile that reaches them most, among them "WHERE with a column that the table does not have under IS NULL or IS NOT NULL, alone no such column" (4 times, by the profile of the values on the left). They hold, since the runs are a function of their seeds, and a change of the generator of their area can take one below three, which the recount then names. More sequences of the profile, or a statement of the generator that aims at the kind, raises one.
