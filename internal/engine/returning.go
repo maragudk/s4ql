@@ -162,9 +162,8 @@ func dropReturns(s sink) {
 
 // returned owns the completed statement's private spool until the rows end.
 type returned struct {
-	// tx is the explicit transaction, if any, and db its database. The lease
-	// task or a stop of the instance may end the transaction independently of
-	// the connection while the spool is open.
+	// tx is the explicit transaction, if any, and db its database. Both can
+	// end under the open rows, by the loss of the lease or by a stop.
 	tx       writeTx
 	db       database
 	data     [][]*s4qlpb.Value

@@ -71,3 +71,86 @@ The differential test with 400 sequences per profile passed in 43m25s. It starte
 ### Future work
 
 The lead runs the Claude and Gemini reviews. CI runs Chromium. SQLite chooses the spill point, so repeat the boundary measurement after changes to the pager settings or the SQLite version.
+
+## Step 2. Keep small results in memory, and end the rows with the transaction
+
+**Author:** returning-fix
+
+### Prompt Context
+
+**Verbatim prompt:** Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-returning-fix/brief.md and carry it out.
+
+**Interpretation:** A review of step 1 found no wrong answer and no leak, and four points. A one-row `returning` in a transaction cost close to double. Neither the loss of the lease nor a stop was reported as it should be at the end of open rows. No test noticed a spool that a failure leaves open. Fix the four, plant faults for each, and measure.
+
+**Inferred intent:** The bound on memory of step 1 should cost nothing for the small results that most statements have, and the two places where rows can now be must not be distinguishable by a caller.
+
+### What I did
+
+`DB.NewReturningSpool` in /internal/core/readspool.go makes a spool that keeps its encoded rows in a slice up to a number of bytes. The first row past that opens the database and moves the rows there. `Put` charges the budget before it decides where the row goes, so the limit and the telemetry come from the same lines on both paths. The engine asks for 64 KiB, and tests set another size with `Engine.SetReturningMemory` in /internal/engine/export_test.go.
+
+`returned.rows` in /internal/engine/returning.go now looks at the stop of the instance and at the loss of the lease before each row and after the last. Rows of a standalone statement are exempt, because the spec says that a statement that committed before the stop is still reported as committed and that its rows are still given.
+
+`TestReturningMemory` runs the same statements with the rows in memory, in a database, and moved at sizes one byte under, at, and one over one, two, and six rows, with and without limits, and compares rows, order, errors, events, state, and annotations. It also compares drawn statements with SQLite. `TestReturningFiles` counts the open files after a unique violation at the last row and after a failed commit. `TestReturningStop` and `TestReturningLeaseLost` read none, some, and all of the rows before the end. I corrected the docs that still said that these rows have no bound.
+
+### Why
+
+Step 1 said that the engine needs no buffer because SQLite's pager keeps a small database in memory. That holds for files and not for time: opening the database and preparing its statements is what costs.
+
+The slice holds encoded rows and not values, because the budget counts encoded bytes, which say little about the size of the Go values, and because moving the rows to the database is then a plain insert of the bytes.
+
+I measured the threshold with one binary each for 0, 16, 64, 256, and 1,024 KiB, the median of five runs, in microseconds per statement in a transaction, on a shared machine with a load of about 37:
+
+| Rows | 0 | 16 KiB | 64 KiB | 256 KiB | 1,024 KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 91.7 | 53.2 | 56.4 | 54.4 | 51.3 |
+| 10 | 358 | 228 | 288 | 245 | 234 |
+| 100 | 1,531 | 1,468 | 1,338 | 1,293 | 1,261 |
+| 1,000 | 13,362 | 13,325 | 13,876 | 11,243 | 10,700 |
+| 5,000 | 67,609 | 65,962 | 62,925 | 62,007 | 55,188 |
+
+Everything above 0 removes the cost of a small result. From 100 rows on the differences are within the spread of the runs. So 64 KiB is enough, and it bounds what each open result holds.
+
+### What worked
+
+Three trees, `main`, the first commit of the branch, and this one, the median of five interleaved runs:
+
+| `update t set v = v ... returning *` | `main` | Step 1 | Step 2 |
+| --- | ---: | ---: | ---: |
+| 1 row in a transaction, of 10,000 statements | 103 us | 195 us | 105 us |
+| 1 row standalone, of 2,000 statements | 908 us | 952 us | 993 us |
+| 100 rows in a transaction | 1.01 ms | 1.63 ms | 1.17 ms |
+| 10,000 rows in a transaction | 103 ms | 147 ms | 159 ms |
+| 300,000 rows in a transaction | 3.82 s | 4.59 s | 4.63 s |
+| Peak Go heap at 300,000 rows | 166 MB | 52.8 MB | 52.9 MB |
+
+The standalone statements vary by more than their differences (807 to 1,144 us). Two searches of 4,000 drawn statements each against SQLite, each statement with its memory drawn among none, 20 to 419 bytes, and no bound, found no difference. SQLite failed 1,081 of the 8,000, and s4ql gave the same errors.
+
+### What didn't work
+
+My first version of the comparison passed and tested almost nothing. It inserted its rows with one `insert` of six rows, which s4ql refuses with `s4ql: not supported: second row (at offset 24)`, so every later statement ran on an empty table, the same on both paths. The search against SQLite failed on the same refusal and gave it away. The test now also pins the spool's rows and bytes of its first statement.
+
+The short suite of the engine failed once: `engine_internal_test.go:1117: Expected "1", but got "0"` in `TestEngine_query`. That test pinned that the rows of a transaction are given after a stop, which the brief changes. It now expects none.
+
+I planted sixteen faults through Go overlays with `go test -count=1 -short -overlay=FAULT.json -run 'Returning|returning' . ./internal/engine ./internal/core`. A test failed for each: `discard` as a no-op in `Conn.write` and in `Conn.writeIn` (`TestReturningFiles`), the check after the last row or before each row removed and the lease or the stop left out of it (`TestReturningLeaseLost`, `TestReturningStop`), rows kept over a rollback, in memory and in a database (`TestReturningSpoolRollback`), rows kept over a close (`TestReturningSpool`), the bytes in memory left out of the usage or out of the budget (`TestReturningSpoolLimit`), a move that drops the first row (`TestReturningSpoolFiles`) or reverses the rows (`TestReturningMemory`), the slice read in the wrong direction (`TestReturningSpoolSQLite`), the boundary off by one (`TestReturningSpool`), and no memory at all (`TestReturningMemory`). None is in the build.
+
+### What I learned
+
+A test that compares two paths of the same engine is blind to a refusal that both give. It needs one absolute expectation.
+
+An update with `returning` never runs a second time for SQLite's error, because SQLite changes its rows in the order of the key, so its rows cannot be charged twice.
+
+### What was tricky
+
+`TestReturningFiles` cannot compare the open files with those before the statement, because the writer keeps temporary files of its own open after a failed update. It runs the same statement through `Exec` first, which has no spool, and requires that `Query` leaves the same number.
+
+### What warrants review
+
+The panel ran on the whole branch. Claude (fable) and OpenAI (gpt-6.3-astra, xhigh, through codex) reviewed. Gemini did not: agy ended after six minutes with `RESOURCE_EXHAUSTED (code 429): Individual quota reached`. A second Claude reviewer took its place, on the branch with the first fixes.
+
+From the reviews I moved the check of the transaction before the read of a row, so that rows of a transaction that has ended cannot cause a disk fault that stops a recovered instance. I gave the comparison a seed that draws forward, since both of its seeds drew backward, closed the databases of the limit test as it goes, inlined the constant of the threshold, and corrected comments and docs. The first Claude reviewer reported that a replayed update charges its rows twice. I wrote a test for it, which passed without a fix, and `build.changeOrder` shows why, as above.
+
+I left two points. A context that ends while the last row is written does not fail the statement, which was so before this branch and is a legal order of the two events. The slice of rows without a limit stays for the test engines that have no storage core.
+
+### Future work
+
+An error in reading the rows, such as the loss of the lease, is in no event of the statement, whose event is logged before the rows are given. The core logs the stop, and the transaction logs its end.
