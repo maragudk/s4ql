@@ -385,11 +385,13 @@ func readSpoolFrom(ctx context.Context, src source, open func() (*core.ReadSpool
 				yield(nil, err)
 				return
 			}
-			if row == nil && late != nil {
-				yield(nil, late)
+			if row == nil {
+				if late != nil {
+					yield(nil, late)
+				}
 				return
 			}
-			if row == nil || !yield(row, nil) {
+			if !yield(row, nil) {
 				return
 			}
 		}

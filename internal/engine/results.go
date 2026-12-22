@@ -133,10 +133,6 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 	if err != nil {
 		return nil, err
 	}
-	b.list = list
-	if err := b.refusedNames(); err != nil {
-		return nil, err
-	}
 	if err := list.lengths(b); err != nil {
 		return nil, err
 	}

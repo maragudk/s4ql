@@ -419,17 +419,22 @@ jobs:
         with:
           save: ${{ matrix.shard == 1 }}
 
-  # The tests of the engine under the address sanitizer, in shards, as asan-core does for the core.
-  # internal/engine took 468 s at the most in the job asan.
+  # The tests of the engine under the address sanitizer, in shards, as asan-core does for the core,
+  # but each shard after the first also runs a group of the other tests, ASANENGINEGROUPS in the
+  # Makefile, so the matrix has one shard more than there are groups, which the Makefile checks.
+  # On 2026-12-21 and 2026-12-22, with two shards, the first one's planted bugs and fuzz seeds took
+  # up to 895 s, and four times more than the timeout of 900 s. With four shards, the longest go test
+  # should take about 560 s on a runner as slow as those: see docs/todo/ci.md. The timeout of 20
+  # minutes is twice that, and the job allows for two.
   asan-engine:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
 
     steps:
       - uses: actions/checkout@v7
@@ -441,7 +446,7 @@ jobs:
           cache: asan-engine
 
       - name: Test the engine under the address sanitizer
-        run: make asan-test ASANPKGS="$ENGINE" ASANSHARD=${{ matrix.shard }}/${{ strategy.job-total }} ASANTIMEOUT=15m
+        run: make asan-test ASANPKGS="$ENGINE" ASANSHARD=${{ matrix.shard }}/${{ strategy.job-total }} ASANTIMEOUT=20m
 
       - uses: ./.github/actions/go-save
         if: ${{ !cancelled() }}
