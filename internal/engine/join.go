@@ -11,6 +11,7 @@ import (
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/token"
 )
 
 // scope gives the expression and projection operators a single row layout.
@@ -174,6 +175,8 @@ func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (*Project, *Order,
 // on the inner table filter it. An outer row without a match is paired with
 // NULL for every inner column, and WHERE filters that row too. No condition of
 // WHERE serves the lookup, because a pair that the lookup hides cannot match.
+// A condition between values in ON holds for every pair or for none, and stays
+// among the others, because one before it can fail and no left row is lost by it.
 type nestedLoop struct {
 	outer, inner         scan
 	offset               int
@@ -279,7 +282,8 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 	}
 	width := len(j.outer.table.GetColumns())
 	name := func(position int) string {
-		return strings.ReplaceAll(together.GetColumns()[position].GetName(), "\x00", ".")
+		table, column, _ := strings.Cut(together.GetColumns()[position].GetName(), "\x00")
+		return identifier(table) + "." + identifier(column)
 	}
 	if j.leftJoin {
 		for _, c := range cs[:len(cs)-j.on] {
@@ -302,7 +306,7 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 			continue
 		}
 		if advice == "" {
-			advice = fmt.Sprintf("create an index on %s(%s)", t.GetTable(), t.GetColumns()[c.position].GetName())
+			advice = fmt.Sprintf("create an index on %s(%s)", identifier(t.GetTable()), identifier(t.GetColumns()[c.position].GetName()))
 		}
 		if !j.leftJoin && leadsKey(j.outer.table, outerIndexes, j.probes[i].outer) {
 			return refuse(advice + " or write the tables in the other order")
@@ -324,6 +328,15 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 		}
 	}
 	return refuse(fmt.Sprintf("pin the first column of a key or index by equality%s with a column of the %s table or a constant", in, outerName))
+}
+
+// identifier gives the name of a table or a column as a statement can write it: in quotes where the
+// bare name is a keyword or not one word.
+func identifier(name string) string {
+	if kind, n := token.Next(name); kind == token.ID && n == len(name) {
+		return name
+	}
+	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }
 
 // leadsKey reports whether the column at the position is the first of the

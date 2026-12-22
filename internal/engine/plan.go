@@ -284,6 +284,8 @@ type Condition struct {
 	// operator.
 	List       []Expr
 	ValueFirst bool
+	// On reports whether the condition is one of ON, for the messages that name its clause.
+	On bool
 }
 
 // subqueries of the condition, in the order of the text.
@@ -477,6 +479,9 @@ func queryOf(s *stmt.Select) *Query {
 		if j := s.Join; j.On != nil {
 			scan.Inner = &Scan{Table: j.Table, Alias: j.Alias}
 			on := conditionsOf(j.On)
+			for i := range on {
+				on[i].On = true
+			}
 			if j.Left {
 				scan.Inner.Left, scan.Inner.On = true, on
 			} else {

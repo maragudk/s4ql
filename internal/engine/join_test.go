@@ -23,10 +23,10 @@ func joined(t *testing.T) *duo {
 		"insert into b values(1,2,7)", "insert into b values(2,null,5)", "insert into b values(3,2,3)")
 }
 
-func checkJoin(t *testing.T, d *duo, q, oracle string) {
+func checkJoin(t *testing.T, d *duo, q, oracle string, args ...any) {
 	t.Helper()
-	got := d.i.query(q)
-	want := d.o.runAsWritten(t, oracle)
+	got := d.i.queryValues(q, values(args))
+	want := d.o.runAsWritten(t, oracle, args...)
 	is.Equal(t, want.err, got.err, q+" "+got.message)
 	is.Equal(t, want.columns, got.columns, q)
 	is.EqualSlice(t, want.rows, got.rows, q)
@@ -227,6 +227,74 @@ func TestJoinAdvice(t *testing.T) {
 				follow(tc.join)
 			}
 		})
+	}
+}
+
+// TestJoinAliasRefusal pins the clause that the refusal of an alias names.
+func TestJoinAliasRefusal(t *testing.T) {
+	d := joined(t)
+	for _, tc := range []struct{ rest, want string }{
+		{"on b.k=a.k and n=1", "alias in ON (at offset 51)"},
+		{"on n=1 and b.k=a.k where n=2", "alias in ON (at offset 39)"},
+		{"on b.k=a.k and 1 in (n)", "alias in ON (at offset 57)"},
+		{"on b.k=a.k and n+1=2", "alias in ON (at offset 51)"},
+		{"on b.k=a.k where n=1", "alias in WHERE (at offset 53)"},
+		{"on b.k=a.k and b.x=1 where 1=n", "alias in WHERE (at offset 65)"},
+		{"on b.k=a.k and b.x=(select max(k) as m from b where m=1)", "alias in WHERE (at offset 88)"},
+	} {
+		// Both operators are written with one length.
+		for _, op := range []string{"cross join", "left  join"} {
+			got := d.i.query("select a.k as n from a " + op + " b " + tc.rest)
+			is.Equal(t, "s4ql: not supported: "+tc.want, got.message, op+" "+tc.rest)
+		}
+	}
+}
+
+// TestJoinAdviceQuotes follows advice whose names need quotes, as it stands in the message.
+func TestJoinAdviceQuotes(t *testing.T) {
+	d := newDuo(t, 0,
+		`create table a(k int primary key,"g" int) strict, without rowid`,
+		`create table "b-c"("order" int primary key,"parent-id" int,"say ""x""" int,"Key" int,næste int,"1st" int) strict, without rowid`,
+		"insert into a values(1,1)", "insert into a values(2,3)",
+		`insert into "b-c" values(1,1,1,1,1,1)`, `insert into "b-c" values(2,1,1,1,1,1)`)
+	advice := func(q string) string {
+		got := d.i.query(q)
+		is.Equal(t, "not supported", got.err, q)
+		_, message, _ := strings.Cut(got.message, "; ")
+		message, _, _ = strings.Cut(message, " (at offset")
+		return message
+	}
+	for i, tc := range []struct{ column, index string }{
+		{`"parent-id"`, `"b-c"("parent-id")`},
+		{`"say ""x"""`, `"b-c"("say ""x""")`},
+		{`"Key"`, `"b-c"("Key")`},
+		{"næste", `"b-c"(næste)`},
+		{`"1st"`, `"b-c"("1st")`},
+	} {
+		for _, op := range []string{"join", "left join"} {
+			q := fmt.Sprintf(`select a.k,b."order" from a %v "b-c" b on b.%v=a.g order by a.k,b."order"`, op, tc.column)
+			message := advice(q)
+			is.Equal(t, "create an index on "+tc.index, message)
+			_, on, _ := strings.Cut(message, " on ")
+			index := fmt.Sprint("i", i)
+			d.run("create index " + index + " on " + on).ok()
+			checkJoin(t, d, q, q)
+			is.Equal(t, "", d.i.query(q).err, q)
+			d.run("drop index " + index).ok()
+		}
+	}
+
+	const compare = `an expression of the outer row cannot supply the key; compare "b-c"."order" with a column of the outer table alone or a constant`
+	is.Equal(t, compare, advice(`select a.k from a join "b-c" on "b-c"."order"=a.k+1`))
+	const move = `WHERE does not find rows of the right table; move the equality on "b c"."order" into ON, where it decides which rows match, or write JOIN for the same rows`
+	is.Equal(t, move, advice(`select a.k from a left join "b-c" as "b c" on 1=1 where "b c"."order"=a.k`))
+	for _, q := range []string{
+		`select a.k from a join "b-c" on "b-c"."order"=a.k order by a.k`,
+		`select a.k from a left join "b-c" as "b c" on 1=1 and "b c"."order"=a.k order by a.k`,
+		`select a.k from a join "b-c" as "b c" on 1=1 where "b c"."order"=a.k order by a.k`,
+	} {
+		is.Equal(t, "", d.i.query(q).err, q)
+		checkJoin(t, d, q, q)
 	}
 }
 
@@ -550,11 +618,11 @@ func nested(list, outer, inner, on string, where ...string) string {
 }
 
 // before gives the rows that SQLite gives for q before its error.
-func (o *oracle) before(t *testing.T, q string) []string {
+func (o *oracle) before(t *testing.T, q string, args ...any) []string {
 	t.Helper()
 	var rows []string
 	for n := 1; ; n++ {
-		a := o.runAsWritten(t, fmt.Sprint(q, " limit ", n))
+		a := o.runAsWritten(t, fmt.Sprint(q, " limit ", n), args...)
 		if a.err != "" {
 			return rows
 		}
@@ -564,13 +632,13 @@ func (o *oracle) before(t *testing.T, q string) []string {
 }
 
 // checkNested compares q with oracle, a statement of [nested], up to the first error and with it.
-func checkNested(t *testing.T, d *duo, q, oracle string) {
+func checkNested(t *testing.T, d *duo, q, oracle string, args ...any) {
 	t.Helper()
 	d.o.plan(t, oracle)
-	got, want := d.i.query(q), d.o.runAsWritten(t, oracle)
+	got, want := d.i.queryValues(q, values(args)), d.o.runAsWritten(t, oracle, args...)
 	is.Equal(t, want.err, got.err, q+" "+got.message)
 	if want.err != "" {
-		is.EqualSlice(t, d.o.before(t, oracle), got.before, q)
+		is.EqualSlice(t, d.o.before(t, oracle, args...), got.before, q)
 		return
 	}
 	is.Equal(t, want.columns, got.columns, q)
@@ -582,11 +650,12 @@ func (o *oracle) plan(t *testing.T, q string) {
 	t.Helper()
 	var plan []string
 	for _, row := range o.runAsWritten(t, "explain query plan "+q).rows {
-		plan = append(plan, row[strings.IndexByte(row, '"'):])
+		// The columns are the node, its parent, a number, and the text. The scans of a subquery have a parent.
+		if node := strings.SplitN(row, ",", 4); node[1] == "0" && strings.HasPrefix(node[3], `"SCAN `) {
+			plan = append(plan, node[3])
+		}
 	}
-	n := len(plan)
-	is.True(t, n >= 2, q)
-	is.Equal(t, `"SCAN a" "SCAN b LEFT-JOIN"`, strings.Join(plan[n-2:], " "), q)
+	is.Equal(t, `"SCAN a" "SCAN b LEFT-JOIN"`, strings.Join(plan, " "), q)
 }
 
 func leftJoined(t *testing.T) *duo {
@@ -735,7 +804,9 @@ func TestLeftJoinSums(t *testing.T) {
 	}
 }
 
-func TestLeftJoinErrors(t *testing.T) {
+// leftFailing has texts that hex() makes too long: a.v for the keys 2, 4, and 5, and b.v for the key 2.
+func leftFailing(t *testing.T) *duo {
+	t.Helper()
 	d := newDuo(t, 1000,
 		"create table a(k int primary key,g int,v text) strict, without rowid",
 		"create table b(k int primary key,g int,v text) strict, without rowid", "create index bg on b(g)",
@@ -747,6 +818,11 @@ func TestLeftJoinErrors(t *testing.T) {
 	d.run("update a set v=? where k=5", long).ok()
 	d.run("update a set v=? where k=4", long).ok()
 	d.run("update b set v=? where k=2", long).ok()
+	return d
+}
+
+func TestLeftJoinErrors(t *testing.T) {
+	d := leftFailing(t)
 	const failA, failB = "hex(a.v)<>'x'", "hex(b.v)<>'x'"
 	for _, tc := range []struct {
 		name, list, on string
@@ -831,6 +907,211 @@ func TestLeftJoinErrors(t *testing.T) {
 	})
 }
 
+// TestLeftJoinValues has conditions between values. One in ON decides which pairs match, so it leaves
+// every left row, and one in WHERE leaves all rows or none.
+func TestLeftJoinValues(t *testing.T) {
+	conditions := []struct {
+		src  string
+		args []any
+		// holds reports whether the condition is true, and not false or NULL.
+		holds bool
+	}{
+		{"1=1", nil, true}, {"1=0", nil, false}, {"null=1", nil, false}, {"1+1>3", nil, false}, {"'a'||'b'='ab'", nil, true},
+		{"?=1", []any{int64(1)}, true}, {"?=1", []any{int64(2)}, false}, {"?=1", []any{nil}, false}, {"1<>?", []any{nil}, false},
+		{"?='x'", []any{"x"}, true}, {"lower(?)='x'", []any{"Y"}, false}, {"?>x'01'", []any{[]byte{2}}, true}, {"?<1.5", []any{2.5}, false},
+		{"? is null", []any{nil}, true}, {"? is null", []any{int64(1)}, false}, {"? is not null", []any{""}, true}, {"? is not null", []any{nil}, false},
+		{"? in (1,2)", []any{int64(2)}, true}, {"? in (1,null)", []any{int64(3)}, false}, {"3 not in (1,?)", []any{int64(3)}, false}, {"3 not in (1,2)", nil, true},
+		{"(select count(*) from b)>0", nil, true}, {"0=(select count(*) from b)", nil, false}, {"(select x from b where k=99)=1", nil, false},
+		{"(select x from b where k=99) is null", nil, true}, {"(select max(k) from a)=(select max(k) from b)", nil, true}, {"(select min(k) from b) in (5,?)", []any{int64(7)}, false},
+		{"randomblob(1)<>x''", nil, true}, {"x''=randomblob(1)", nil, false}, {"x'' in (randomblob(1))", nil, false}, {"randomblob(1)=?", []any{nil}, false},
+		{"exists (select * from b where 1=0)", nil, false}, {"exists (select * from b where ?=1)", []any{int64(1)}, true},
+	}
+	d := leftJoined(t)
+	lists := []struct{ list, tail string }{
+		{"a.k,b.k", " order by a.k,b.k"},
+		{"a.k,b.k,b.v,b.x+1", " order by b.k desc,a.k limit 3"},
+		{"count(*),count(b.x),sum(b.x),max(b.v),min(a.k)", ""},
+		{"a.k,count(*),count(b.k)", " group by a.k order by a.k"},
+		{"b.g,count(*),count(b.x)", " group by b.g having count(*)>0 order by b.g desc"},
+	}
+	for _, c := range conditions {
+		t.Run(fmt.Sprint("should give SQLite's rows for ", c.src, " with ", c.args), func(t *testing.T) {
+			for _, l := range lists {
+				for _, draw := range joinDraws {
+					d.i.e.SetSeed(draw.seed)
+					query := func(on, where string) string {
+						return "select " + l.list + " from a left join b on " + on + where + l.tail
+					}
+					// One that is not true leaves the row of NULLs of every left row, as a lookup of nothing does.
+					for on, other := range map[string]string{
+						"b.g=a.g and %v":           "b.g=a.g",
+						"%v and b.g=a.g":           "b.g=a.g",
+						"b.g=a.g and %v and b.x>5": "b.g=a.g and b.x>5",
+						"a.x>15 and %v and b.k=2":  "a.x>15 and b.k=2",
+					} {
+						for _, where := range []string{"", " where a.k>1", " where b.k is null"} {
+							q := query(fmt.Sprintf(on, c.src), where)
+							checkJoin(t, d, q, q, c.args...)
+							if !c.holds {
+								other = "b.k=99"
+							}
+							is.EqualSlice(t, d.o.runAsWritten(t, query(other, where)).rows, d.i.queryValues(q, values(c.args)).rows, q)
+						}
+					}
+					for where, other := range map[string]string{
+						" where %v":                             "",
+						" where %v and b.k is null":             " where b.k is null",
+						" where a.x>15 and %v and b.x in (5,7)": " where a.x>15 and b.x in (5,7)",
+					} {
+						q := query("b.g=a.g", fmt.Sprintf(where, c.src))
+						checkJoin(t, d, q, q, c.args...)
+						if !c.holds {
+							other = " where a.k=99"
+						}
+						is.EqualSlice(t, d.o.runAsWritten(t, query("b.g=a.g", other)).rows, d.i.queryValues(q, values(c.args)).rows, q)
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestLeftJoinValueErrors pins where a condition between values stands among those that can fail.
+func TestLeftJoinValueErrors(t *testing.T) {
+	d := leftFailing(t)
+	const failA, failB = "hex(a.v)<>'x'", "hex(b.v)<>'x'"
+	for _, tc := range []struct {
+		name, list, on string
+		where          []string
+		args           []any
+		fails          bool
+	}{
+		{"should not test ON after a false constant", "a.k,b.k", "b.g=a.g and 1=0 and " + failB, nil, nil, false},
+		{"should not test ON after a NULL", "a.k,b.k", "b.g=a.g and null=1 and " + failB, nil, nil, false},
+		{"should not test ON after a false argument", "a.k,b.k", "b.g=a.g and ?=1 and " + failB, nil, []any{int64(0)}, false},
+		{"should not test ON after a subquery that is NULL", "a.k,b.k", "b.g=a.g and (select k from b where k=99)=1 and " + failB, nil, nil, false},
+		{"should test ON before a false constant on each pair", "a.k,b.k", "b.g=a.g and " + failB + " and 1=0", nil, nil, true},
+		{"should test ON before a NULL on each pair", "a.k,b.k", "b.g=a.g and " + failB + " and null=1", nil, nil, true},
+		{"should test ON before a false argument on each pair", "a.k,b.k", "b.g=a.g and " + failB + " and ?=1", nil, []any{int64(0)}, true},
+		{"should test ON before a test for NULL that is false", "a.k,b.k", "b.g=a.g and " + failB + " and ? is null", nil, []any{int64(0)}, true},
+		{"should test ON before an IN that is false", "a.k,b.k", "b.g=a.g and " + failB + " and ? in (1,2)", nil, []any{int64(0)}, true},
+		{"should test ON before a false subquery on each pair", "a.k,b.k", "b.g=a.g and " + failB + " and (select count(*) from b)=0", nil, nil, true},
+		{"should test ON on the left table before a false constant", "a.k,b.k", "b.g=a.g and " + failA + " and 1=0", nil, nil, true},
+		{"should test ON after a true constant", "a.k,b.k", "1=1 and b.g=a.g and " + failB, nil, nil, true},
+		{"should not test ON before a false constant without a pair", "a.k,b.k", "b.k=99 and " + failA + " and 1=0", nil, nil, false},
+		{"should compute the select list of the rows of NULLs under a false constant", "a.k,b.k,hex(a.v)", "b.g=a.g and 1=0", nil, nil, true},
+		{"should compute no right value of the select list under a false constant", "a.k,hex(b.v)", "b.g=a.g and 1=0", nil, nil, false},
+		{"should test WHERE on the row of NULLs under a false constant", "a.k,b.k", "b.g=a.g and 1=0", []string{"hex(b.v)||hex(a.v)<>'x'"}, nil, true},
+		{"should test WHERE on the left table under a false constant", "a.k,b.k", "b.g=a.g and 1=0", []string{failA}, nil, true},
+		{"should test no right value of WHERE under a false constant", "a.k,b.k", "b.g=a.g and ?=1", []string{failB}, []any{nil}, false},
+		{"should fail in randomblob for a pair alone", "a.k,b.k", "b.g=a.g and randomblob(1001)=x''", nil, nil, true},
+		{"should not call randomblob after a false constant", "a.k,b.k", "b.g=a.g and 1=0 and randomblob(1001)=x''", nil, nil, false},
+		{"should call randomblob before a false constant", "a.k,b.k", "b.g=a.g and randomblob(1001)=x'' and 1=0", nil, nil, true},
+		{"should not call randomblob without a pair", "a.k,b.k", "b.k=99 and randomblob(1001)=x''", nil, nil, false},
+		{"should test nothing of ON under a false constant of WHERE", "a.k,b.k", "b.g=a.g and " + failB, []string{"1=0"}, nil, false},
+		{"should test nothing of WHERE under a false constant of WHERE", "a.k,b.k", "b.g=a.g", []string{failA, "?=1"}, []any{int64(0)}, false},
+		{"should test nothing of ON under a false subquery of WHERE", "a.k,b.k", "b.g=a.g and " + failB, []string{"(select count(*) from b)=0"}, nil, false},
+		{"should test WHERE on the left table before a false subquery of WHERE", "a.k,b.k", "b.g=a.g", []string{failA, "(select count(*) from b)=0"}, nil, true},
+		{"should not test WHERE on the left table after a false subquery of WHERE", "a.k,b.k", "b.g=a.g", []string{"(select count(*) from b)=0", failA}, nil, false},
+		{"should test a false subquery of WHERE before WHERE on the right table", "a.k,b.k", "b.g=a.g", []string{failB, "(select count(*) from b)=0"}, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := "select " + tc.list + " from a left join b on " + tc.on
+			if tc.where != nil {
+				q += " where " + strings.Join(tc.where, " and ")
+			}
+			for _, draw := range joinDraws {
+				d.i.e.SetSeed(draw.seed)
+				checkNested(t, d, q, nested(tc.list, "k"+draw.outer, "k"+draw.inner, tc.on, tc.where...), tc.args...)
+				is.Equal(t, tc.fails, d.i.queryValues(q, values(tc.args)).err == tooBig, q)
+			}
+		})
+	}
+
+	t.Run("should compute a subquery of ON once for all pairs, and randomblob of ON for each", func(t *testing.T) {
+		for _, tc := range []struct {
+			on    string
+			draws int
+		}{
+			{"b.g=a.g and (select k from b where k=1 and randomblob(4)<>x'')=1", 1},
+			{"b.k=99 and (select k from b where k=1 and randomblob(4)<>x'')=1", 1},
+			// Rows 1, 3, and 4 of a have two pairs each.
+			{"b.g=a.g and randomblob(4)<>x''", 6},
+			{"b.g=a.g and randomblob(4)<>x'' and 1=0", 6},
+			{"b.g=a.g and 1=0 and randomblob(4)<>x''", 0},
+			{"b.k=99 and randomblob(4)<>x''", 0},
+		} {
+			before, _ := d.i.random.drawn()
+			q := "select a.k,b.k from a left join b on " + tc.on + " order by a.k,b.k"
+			is.Equal(t, "", d.i.query(q).err, q)
+			after, _ := d.i.random.drawn()
+			is.Equal(t, tc.draws, after-before, q)
+		}
+	})
+
+	t.Run("should compute every constant and every subquery of ON before any row", func(t *testing.T) {
+		long := strings.Repeat("y", 600)
+		for _, tc := range []struct {
+			on   string
+			args []any
+			err  string
+		}{
+			{"b.k=a.k and 1=0 and 1/?=1", []any{int64(0)}, evaluationError},
+			{"b.k=a.k and 1=0 and ?||?=''", []any{long, long}, tooBig},
+			{"b.k=a.k and 1=0 and (select k from b)=1", nil, evaluationError},
+			{"b.k=a.k and 1=0 and (select max(hex(v)) from b) is null", nil, tooBig},
+		} {
+			for _, where := range []string{"", " where a.k>99"} {
+				if got := d.i.queryValues("select a.k from a left join b on "+tc.on+where, values(tc.args)); got.err != tc.err {
+					t.Errorf("%v%v: got %v %v", tc.on, where, got, got.message)
+				}
+			}
+		}
+	})
+}
+
+// TestLeftJoinValueLookup pins that a condition between values in ON leaves the right table to be read,
+// since the conditions of ON before it can fail, and that one in WHERE that is not true reads nothing.
+func TestLeftJoinValueLookup(t *testing.T) {
+	h := &events{}
+	d := &duo{t: t, i: newInstance(t, engine.Options{Logger: slog.New(h)}), o: newOracle(t)}
+	for _, src := range []string{
+		"create table a(k int primary key,g int) strict, without rowid",
+		"create table b(k int primary key,g int) strict, without rowid", "create index bg on b(g)",
+		"insert into a values(1,1)", "insert into a values(2,2)", "insert into a values(3,null)",
+		"insert into b values(1,1)", "insert into b values(2,1)",
+	} {
+		d.run(src).ok()
+	}
+	for _, tc := range []struct {
+		name, on, where, access  string
+		args                     []any
+		read, lookups, unmatched int
+	}{
+		{"should read under a true constant", "b.g=a.g and 1=1", "", "full_scan", nil, 3 + 2, 2, 2},
+		{"should read under a false constant", "b.g=a.g and 1=0", "", "full_scan", nil, 3 + 2, 2, 3},
+		{"should read under a false constant that comes first", "1=0 and b.g=a.g", "", "full_scan", nil, 3 + 2, 2, 3},
+		{"should read under a NULL", "b.g=a.g and ?=1", "", "full_scan", []any{nil}, 3 + 2, 2, 3},
+		{"should read under a false subquery", "b.g=a.g and (select count(*) from b where k=99)=1", "", "full_scan", nil, 3 + 2, 2, 3},
+		{"should read under a true subquery", "b.g=a.g and (select count(*) from b)=2", "", "full_scan", nil, 3 + 2 + 2, 2, 2},
+		{"should read nothing for a false constant in WHERE", "b.g=a.g", " where 1=0", "none", nil, 0, 0, 0},
+		{"should read nothing for a NULL in WHERE", "b.g=a.g", " where b.k is null and ?=1", "none", []any{nil}, 0, 0, 0},
+		{"should read nothing for a false subquery in WHERE", "b.g=a.g", " where (select count(*) from b where k=99)=1", "none", nil, 0, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := "select a.k,b.k from a left join b on " + tc.on + tc.where + " order by a.k,b.k"
+			checkJoin(t, d, q, q, tc.args...)
+			ev, _ := h.last(t)
+			for k, v := range map[string]string{
+				"statement.access": tc.access, "statement.join.kind": "left", "statement.rows_read": fmt.Sprint(tc.read),
+				"statement.join.lookups": fmt.Sprint(tc.lookups), "statement.join.unmatched": fmt.Sprint(tc.unmatched),
+			} {
+				is.Equal(t, v, ev[k], k)
+			}
+		})
+	}
+}
+
 // TestLeftJoinLookup checks that WHERE neither supplies nor narrows the lookup, by the rows read.
 func TestLeftJoinLookup(t *testing.T) {
 	h := &events{}
@@ -903,6 +1184,11 @@ func TestLeftJoinAdvice(t *testing.T) {
 		{"should suggest ON or JOIN for a key in WHERE", "b.y>0", " where b.k=a.k", where, []string{"left join b on b.y>0 and b.k=a.k", "join b on b.y>0 where b.k=a.k"}, "join b on b.y>0 where b.k=a.k"},
 		{"should suggest ON or JOIN for a constant in WHERE", "b.y>0", " where 2=b.k", where, []string{"left join b on b.y>0 and 2=b.k", "join b on b.y>0 where 2=b.k"}, "join b on b.y>0 where 2=b.k"},
 		{"should suggest ON or JOIN for an index in WHERE", "b.y>0", " where b.x>0 and a.g=b.g", strings.Replace(where, "b.k", "b.g", 1), []string{"left join b on b.y>0 and a.g=b.g where b.x>0", "join b on b.y>0 where b.x>0 and a.g=b.g"}, "join b on b.y>0 where b.x>0 and a.g=b.g"},
+		{"should suggest a pin beside a false constant", "1=0", "", pin, []string{"left join b on 1=0 and b.k=a.k"}, ""},
+		{"should suggest a pin beside a constant of WHERE", "b.y>0", " where 1=1", pin, []string{"left join b on b.y>0 and b.k=a.k where 1=1"}, ""},
+		{"should suggest an index beside a false constant", "1=0 and b.x=a.k", "", index, nil, ""},
+		{"should suggest ON or JOIN beside a false constant in ON", "1=0", " where b.k=a.k", where, []string{"left join b on 1=0 and b.k=a.k", "join b on 1=0 where b.k=a.k"}, "join b on 1=0 where b.k=a.k"},
+		{"should suggest ON or JOIN beside a false constant in WHERE", "1=1", " where 1=0 and b.k=a.k", where, []string{"left join b on 1=1 and b.k=a.k where 1=0", "join b on 1=1 where 1=0 and b.k=a.k"}, "join b on 1=1 where 1=0 and b.k=a.k"},
 		{"should suggest ON or JOIN before an index", "b.x=a.g", " where b.k=a.k", where, []string{"left join b on b.x=a.g and b.k=a.k", "join b on b.x=a.g where b.k=a.k"}, "join b on b.x=a.g where b.k=a.k"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

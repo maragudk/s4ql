@@ -2343,6 +2343,9 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 		aggRefusal: b.aggRefusal,
 	}
 	for i, c := range where {
+		if b.list != nil {
+			b.list.inOn = c.On
+		}
 		// A condition that tests an expression has no column of its own: its names are those of the
 		// expression, which come where the text has them.
 		position := -1
