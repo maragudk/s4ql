@@ -974,7 +974,7 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 	if sel, ok := s.(*stmt.Select); ok && (sel.Join.On != nil || sel.Qualified || sel.Alias.Raw != "") {
 		// The single-table fixture below makes a column for each name. For
 		// joins the same name can occur on either or both sides. Check the
-		// round trip here and compare rows on concrete schemas in TestJoin.
+		// round trip here. The engine tests compare rows on concrete schemas.
 		is.Equal(t, sel.Parameters(), c.Parameters(), src)
 		return
 	}

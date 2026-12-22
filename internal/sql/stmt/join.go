@@ -27,9 +27,9 @@ func (r *recognizer) fromTable(item *ast.FromItem) (Name, Name) {
 	return table, alias
 }
 
-func (r *recognizer) join(items []*ast.FromItem) Join {
+func (r *recognizer) join(items []*ast.FromItem) (Join, int) {
 	if len(items) == 1 {
-		return Join{}
+		return Join{}, 0
 	}
 	item := items[1]
 	op := item.Join
@@ -37,6 +37,12 @@ func (r *recognizer) join(items []*ast.FromItem) Join {
 		r.unexpected()
 	}
 	if r.inner.Present() {
+		switch r.tree.Cmd.(type) {
+		case *ast.Update:
+			r.reject("join in UPDATE")
+		case *ast.Delete:
+			r.reject("join in DELETE")
+		}
 		r.reject("join in a subquery")
 	}
 	if op.Comma.Present() {
@@ -63,7 +69,8 @@ func (r *recognizer) join(items []*ast.FromItem) Join {
 		r.take(w)
 	}
 	r.take(op.Join)
-	j := Join{}
+	var j Join
+	var depth int
 	j.Table, j.Alias = r.fromTable(item)
 	switch c := item.Constraint.(type) {
 	case *ast.JoinUsing:
@@ -71,18 +78,15 @@ func (r *recognizer) join(items []*ast.FromItem) Join {
 	case *ast.JoinOn:
 		r.accept(c)
 		r.take(c.On)
-		var depth int
 		j.On, depth = r.conditions(c.X)
-		if depth >= maxDepth {
-			r.reject("ON deeper than SQLite's limit")
-		}
+		r.checkWhereDepth(j.On, depth)
 	default:
 		r.reject("join without ON")
 	}
 	if len(items) > 2 {
 		r.reject("join of more than two tables")
 	}
-	return j
+	return j, depth
 }
 
 func (r *recognizer) reference(x *ast.ColumnRef) Name {

@@ -925,7 +925,8 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	r.take(core.From.From)
 	table, alias := r.fromTable(core.From.Items[0])
 	s := &Select{Table: table, Alias: alias, Columns: columns, Results: results}
-	s.Join = r.join(core.From.Items)
+	var onDepth int
+	s.Join, onDepth = r.join(core.From.Items)
 	grouped := core.GroupBy != nil && results != nil && !exists
 	aggregate := grouped || s.HasAggregate()
 	if core.Where != nil {
@@ -936,7 +937,18 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 			height = max(height, where)
 		} else {
 			r.inAggWhere, r.whereAggSeen = aggregate, false
-			s.Where, s.Subqueries = r.statementWhere(core.Where)
+			var depth int
+			s.Where, depth = r.where(core.Where)
+			if onDepth > 0 {
+				// SQLite combines WHERE and ON under one more AND before
+				// resolving the names of either clause.
+				depth = max(onDepth, depth) + 1
+				if depth > maxDepth {
+					r.reject("WHERE deeper than SQLite's limit")
+				}
+				r.checkWhereDepth(s.Join.On, depth)
+			}
+			r.checkWhereDepth(s.Where, depth)
 			r.inAggWhere = false
 		}
 	}
@@ -1475,12 +1487,16 @@ func (r *recognizer) limitCount(x ast.Expr) Term {
 // pass refuses it at the first subquery that makes it too deep, once it has read the WHERE.
 func (r *recognizer) statementWhere(w *ast.Where) ([]Condition, []Select) {
 	where, height := r.where(w)
+	r.checkWhereDepth(where, height)
+	return where, r.subqueries
+}
+
+func (r *recognizer) checkWhereDepth(where []Condition, height int) {
 	for _, c := range where {
 		if k := c.Value.Subquery; k > 0 && height+r.heights[k-1] > maxDepth {
 			panic(stop{&NotSupportedError{What: "WHERE deeper than SQLite's limit", Offset: c.Value.Span.Start}})
 		}
 	}
-	return where, r.subqueries
 }
 
 // where: WHERE and its conditions, and their height as SQLite counts it.
@@ -1500,6 +1516,9 @@ func (r *recognizer) update(c *ast.Update) *Update {
 	s := &Update{Table: r.tableName(c.Table.Name)}
 	r.take(c.Set)
 	s.Set = r.assignments(c.Assignments, c.Commas, nil)
+	if c.From != nil && len(c.From.Items) > 1 && r.isNext(c.From.From) {
+		r.reject("join in UPDATE")
+	}
 	if c.Where != nil {
 		s.Where, s.Subqueries = r.statementWhere(c.Where)
 	}
