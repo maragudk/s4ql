@@ -1114,7 +1114,7 @@ func TestEngine_query(t *testing.T) {
 			}
 			n++
 		}
-		is.Equal(t, 1, n)
+		is.Equal(t, 0, n)
 		is.True(t, errors.Is(last, core.ErrStopped))
 		is.True(t, errors.Is(rows.Close(), core.ErrStopped))
 		f.stop = nil

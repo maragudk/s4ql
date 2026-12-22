@@ -346,7 +346,7 @@ func TestReturningSpool(t *testing.T) {
 				is.NotError(t, s.Close(t.Context()))
 				is.True(t, !s.Opened())
 			}
-			is.NotError(t, d.Err())
+			is.NotError(t, d.Close(t.Context()))
 		}
 	})
 

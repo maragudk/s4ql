@@ -99,7 +99,9 @@ type Options struct {
 type Engine struct {
 	newSpool func(context.Context, []bool, *core.SpoolUsage) (*core.ReadSpool, error)
 	// newReturning makes the spool of the rows of a RETURNING, which holds up to
-	// returningMemory bytes of them in memory.
+	// returningMemory bytes of them in memory, as the limit of the statement counts
+	// them. A database for a single row nearly doubles the time of its statement in
+	// a transaction.
 	newReturning    func(*core.SpoolUsage, int64) (*core.ReadSpool, error)
 	returningMemory int64
 	db              database
@@ -128,7 +130,7 @@ type Engine struct {
 // time from.
 func New(d *core.DB, h host.Host, options Options) *Engine {
 	e := newEngine(coreDB{d: d}, h, options)
-	e.newSpool, e.newReturning, e.returningMemory = d.NewReadSpool, d.NewReturningSpool, returningMemory
+	e.newSpool, e.newReturning, e.returningMemory = d.NewReadSpool, d.NewReturningSpool, 64<<10
 	return e
 }
 

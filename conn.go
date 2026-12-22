@@ -435,7 +435,7 @@ func (c *conn) exec(ctx context.Context, query string, args []driver.NamedValue,
 // rows. The text and the arguments are judged as [conn.ExecContext] judges a text of one statement,
 // and a text of several statements is not supported, as a second statement. A statement that is no
 // query gives no columns and no rows. Outside a transaction, a statement with RETURNING gives its
-// rows once it is committed. A later spool read error leaves that commit intact.
+// rows once it is committed. A later error in reading them leaves that commit intact.
 func (c *conn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	values, err := arguments(query, args, engine.Check)
 	if err != nil {

@@ -84,7 +84,7 @@ Of its low findings, `resultList.first` was removed: an ORDER BY of an alias aft
 
 ### Open
 
-- **The sort in memory has no bound.** `sortRows` in `internal/engine/results.go` holds every row that passes the `where` before it gives the first, as the rows of `returning` are held; see [operators.md](operators.md).
+- **The sort in memory has no bound.** `sortRows` in `internal/engine/results.go` holds every row that passes the `where` before it gives the first; see [operators.md](operators.md).
 - **The excuse of the fuzzed pairs is replaced by rules in both pairs**: in the engine's in [step 4](#step-4-the-workload-and-the-judgement-by-rules), and in `drivercheck`'s in [step 5](#step-5-the-drivers-generated-test-judges-by-rules), where what stays loose is listed.
 - **A comparison or `is` as a result column** was built in step 3, with `exists`; see [Step 3](#step-3-comparisons-and-exists-as-values).
 - **`(v)` alone stays refused.** SQLite makes no node for parentheses, so `select (k) from t` is named `k`, with the declared type of `k`; named by its text, as other expressions are, it would be `(k)` with no declared type. Supporting it means unwrapping parentheses around a bare column to the column, with its name and declared type, and naming every other expression in parentheses by its text.

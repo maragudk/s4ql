@@ -83,9 +83,6 @@ func (e *Engine) SetPath(p Path) {
 	e.path = p.path()
 }
 
-// ReturningMemory is [returningMemory].
-const ReturningMemory = returningMemory
-
 // ReturningMemory is the size up to which the engine e holds the rows of a RETURNING in memory.
 func (e *Engine) ReturningMemory() int64 {
 	return e.returningMemory

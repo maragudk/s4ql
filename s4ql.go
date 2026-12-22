@@ -49,11 +49,10 @@
 // [database/sql.DB] do not fail for the stop, nor for the roll back that the close of a connection
 // makes. A statement that committed before the stop is still reported as committed: its
 // [database/sql.DB.Exec] or [database/sql.Tx.Commit] returns nil, and the rows of a statement with
-// RETURNING outside a transaction remain readable through an unrelated stop. A failure reading
-// the spool itself ends the rows with an error and leaves the commit intact.
-// What the text of a statement and its
-// arguments alone decide, a syntax error, "not supported", or the wrong number of arguments, is
-// answered as before. Nothing brings the instance back: the application closes the
+// RETURNING outside a transaction remain readable through an unrelated stop. A failure in reading
+// a temporary file that holds these rows ends them with an error and leaves the commit intact. What
+// the text of a statement and its arguments alone decide, a syntax error, "not supported", or the
+// wrong number of arguments, is answered as before. Nothing brings the instance back: the application closes the
 // [database/sql.DB] and opens the database again.
 //
 // # Statements

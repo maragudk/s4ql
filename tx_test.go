@@ -1722,7 +1722,7 @@ func testReturningLeaseLost(t *testing.T, size, read int, src string) {
 		is.True(t, rows.Next())
 	}
 
-	// The lease task rolls the transaction back while its rows are open.
+	// The instance loses the lease while the rows are open, and has it again when they are read on.
 	s.down(true)
 	b := w.openOn(t, "b", w.client(), options)
 	is.NotError(t, b.PingContext(t.Context()))

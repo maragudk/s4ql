@@ -21,17 +21,12 @@ type returning struct {
 	// positions of the columns of RETURNING in the table, in their order, each as often as the clause
 	// names it.
 	positions []int
-	// report supplies the spool factory and statement budget. Only the
-	// test engines without a storage core use rows instead of a spool.
+	// report supplies the spool factory and statement budget. An engine
+	// without the factory keeps its rows in rows, without a limit.
 	report *report
 	spool  *core.ReadSpool
 	rows   [][]*s4qlpb.Value
 }
-
-// returningMemory is the size, in the bytes that count against the limit of the statement, up to
-// which the rows of a RETURNING stay in memory. Opening the database of a spool costs about as much
-// as writing one row in a transaction, which no longer shows for a result of this size.
-const returningMemory = 64 << 10
 
 // buildReturning for a statement with the RETURNING r on the table t: the positions of its columns,
 // which SQLite resolves in the order of the text once it has resolved every other name of the
@@ -206,8 +201,8 @@ func (r *returned) scanned() *scan {
 }
 
 // ended is the error of the end of the explicit transaction of the rows by a stop of the instance or
-// by the loss of its lease, in the order in which a scan of the transaction looks at them. The rows
-// of a statement of its own belong to a commit, which neither takes back.
+// else by the loss of its lease. The rows of a statement of its own belong to a commit, which
+// neither takes back.
 func (r *returned) ended() error {
 	if r.tx == nil {
 		return nil
@@ -216,15 +211,22 @@ func (r *returned) ended() error {
 }
 
 // rows remain readable when the statement's context ends. The statement
-// has already run, and the scan needs no access to the cache. No row comes
-// after [returned.ended], which is also the last error after every row.
+// has already run, and the scan needs no access to the cache. Before each
+// row, and after the last, they end with the error of [returned.ended].
 func (r *returned) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		n := int64(len(r.data))
 		if r.spool != nil {
 			n = r.spool.Rows()
 		}
-		for i := range n {
+		for i := int64(0); ; i++ {
+			if err := r.ended(); err != nil {
+				yield(nil, err)
+				return
+			}
+			if i == n {
+				return
+			}
 			var row []*s4qlpb.Value
 			if r.spool != nil {
 				var err error
@@ -240,16 +242,9 @@ func (r *returned) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 			if r.dropLast && n > 1 && (r.backward && i == 0 || !r.backward && i == n-1) {
 				continue
 			}
-			if err := r.ended(); err != nil {
-				yield(nil, err)
-				return
-			}
 			if !yield(row, nil) {
 				return
 			}
-		}
-		if err := r.ended(); err != nil {
-			yield(nil, err)
 		}
 	}
 }

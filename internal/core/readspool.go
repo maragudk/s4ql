@@ -393,8 +393,8 @@ func (s *ReadSpool) spill() error {
 	return nil
 }
 
-// SealReturning finishes a keyless spool before the write can commit.
-// Its rows belong to the completed statement and can outlive the instance.
+// SealReturning finishes a keyless spool, which takes no more rows. From then
+// on [ReadSpool.Next] gives them also once the instance has stopped or closed.
 // A backward scan gives them in reverse insertion order.
 func (s *ReadSpool) SealReturning(ctx context.Context, backward bool) error {
 	if s.keys != 0 || !s.writable() {

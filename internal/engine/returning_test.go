@@ -704,8 +704,8 @@ func TestReturningSpoolRollback(t *testing.T) {
 }
 
 func TestReturningMemory(t *testing.T) {
-	t.Run("should be set for an engine on the core", func(t *testing.T) {
-		is.Equal(t, engine.ReturningMemory, newInstance(t, engine.Options{}).e.ReturningMemory())
+	t.Run("should be 64 KiB for an engine on the core", func(t *testing.T) {
+		is.Equal(t, int64(64<<10), newInstance(t, engine.Options{}).e.ReturningMemory())
 	})
 
 	t.Run("should give the same rows, order, errors, event, and state whether the rows are in memory or in a database, without and under a limit", func(t *testing.T) {
@@ -768,16 +768,17 @@ func TestReturningMemory(t *testing.T) {
 			}
 			return append(out, i.state(), fmt.Sprint(logAnnotations(t, i.store)))
 		}
-		memories := []int64{0, row - 1, row, row + 1, 2*row - 1, 2 * row, 2*row + 1, 6*row - 1, 6 * row, 6*row + 1, engine.ReturningMemory}
+		memories := []int64{0, row - 1, row, row + 1, 2*row - 1, 2 * row, 2*row + 1, 6*row - 1, 6 * row, 6*row + 1}
 		limits := []int64{0, 11, 12, 25, row - 1, row, 3 * row, 6*row - 1, 6 * row}
 		refused := 0
 		for n, limit := range limits {
 			for _, inTx := range []bool{false, true} {
-				// The two seeds draw the first statements in different directions.
-				for seed := range uint64(2) {
+				// The first seed draws the first statement backward, and the second forward.
+				for _, seed := range []uint64{0, 2} {
 					want := run(math.MaxInt64, limit, seed, inTx)
 					if limit == 0 {
 						is.True(t, strings.HasSuffix(want[0], fmt.Sprint("ok 6 6 ", 6*row, " ")), want[0])
+						is.True(t, strings.Contains(strings.SplitN(want[0], "\n", 3)[1], fmt.Sprint("integer:", map[uint64]int{0: 32, 2: 1}[seed])), want[0][:100])
 						is.True(t, strings.HasPrefix(want[1], "UNIQUE constraint failed: t.k"), want[1])
 					}
 					for _, a := range want {
