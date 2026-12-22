@@ -241,7 +241,8 @@ func (a aggInput) eval(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
 }
 
 // cloneValue returns an owned copy of v whose text or blob bytes do not alias v's backing storage,
-// so a value kept across rows of an aggregate scan outlives the row it came from.
+// so a value kept across rows of an aggregate scan outlives the row it came from. NULL is copied
+// too: a source may give each row in the same values.
 func cloneValue(v *s4qlpb.Value) *s4qlpb.Value {
 	switch v.WhichKind() {
 	case s4qlpb.Value_Integer_case:
@@ -630,9 +631,6 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 							bests[i] = cloneValue(v)
 						}
 					}
-				default:
-					yield(nil, internalError("an aggregate of %v", term.agg))
-					return
 				}
 			}
 			// The planted bug keeps the first representative of each group.
@@ -1196,9 +1194,9 @@ func (i *insert) check(ctx context.Context) error {
 }
 
 // checkNotNull of each row, in the order of the table: SQLite's error for the first NULL in a column
-// that does not take it, the key among them. A default that is not computed yet is passed over; once
-// computed, it is checked as any other value, NULL that strftime gives among them; see
-// [insert.compute].
+// that does not take it, the key among them. A default that the insert has computed is checked as any
+// other value, NULL that strftime gives among them; see [insert.compute]. A column without a value is
+// passed over, since [insert.checkTypes] refuses it.
 func (i *insert) checkNotNull() error {
 	if len(i.src.data) != len(i.exprs) {
 		return internalError("an insert of %v rows from %v rows of expressions", len(i.src.data), len(i.exprs))
@@ -1209,12 +1207,6 @@ func (i *insert) checkNotNull() error {
 			return internalError("an insert of %v values from %v expressions into %v columns", len(row), len(i.exprs[n]), len(columns))
 		}
 		for position, v := range row {
-			if v == nil && i.pending(position) {
-				continue
-			}
-			if v == nil {
-				return internalError("an insert without a value for the column %v", columns[position].GetName())
-			}
 			if v.HasNull() && (position == i.key || !columns[position].GetNullable()) {
 				return notNullFailed(i.table.GetTable(), columns[position].GetName())
 			}
@@ -1263,9 +1255,6 @@ func (i *insert) checkTypes() error {
 }
 
 func (i *insert) run(ctx context.Context) (int64, error) {
-	if i.computes() {
-		return 0, internalError("an insert that runs before it has computed its defaults")
-	}
 	name, key := i.table.GetTable(), i.key
 	var n int64
 	for row, err := range i.src.rows(ctx) {
@@ -1836,7 +1825,8 @@ func (b build) changeOrder(ctx context.Context, t *s4qlpb.CreateTable, s *scan, 
 			}
 		}
 	}
-	if a.none || a.point != nil || a.index == "" {
+	// An access of no row and of the row of a primary key names no index either.
+	if a.index == "" {
 		return changeOrder{onePass: true}, nil
 	}
 	indexes, err := b.r.indexes(ctx, t.GetTable())
@@ -2334,7 +2324,8 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 	}
 	for i, c := range where {
 		// A condition that tests an expression has no column of its own: its names are those of the
-		// expression, which come where the text has them.
+		// expression, which come where the text has them. Nor has EXISTS, whose names are those of its
+		// subquery.
 		position := -1
 		var colErr error
 		if !c.Expression.Present() && c.Tested == nil && c.Operator != stmt.OpExists {
@@ -2363,7 +2354,6 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 			if err := b.subs.names(ctx, b, in); err != nil {
 				return nil, err
 			}
-			position = -1
 		case stmt.OpIsNull, stmt.OpIsNotNull:
 			if c.Value != nil {
 				return nil, internalError("a test for NULL with a value")
