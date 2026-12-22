@@ -23,8 +23,9 @@ import (
 // A check of a token's content, such as whether a name is reserved, runs when the token is the next
 // one, so that a reject names the token at the offset it gives.
 type recognizer struct {
-	src  string
-	tree *ast.Statement
+	qualified, hasQualifier bool
+	src                     string
+	tree                    *ast.Statement
 	// tokens of the statement, every one that the parser read for it, in the order of the text, from
 	// the tokenizer. By the ownership rule of the tree they are the tokens of [ast.AllTokens]; since
 	// they come from the text, a token that no node holds, or that a node holds but the text does not
@@ -877,6 +878,9 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	}
 	r.accept(core)
 	start := r.take(core.Select).Offset
+	if !r.inner.Present() {
+		r.qualified = core.From != nil
+	}
 	var columns []Name
 	var results []ResultColumn
 	height := 1
@@ -919,14 +923,9 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	}
 	r.accept(core.From)
 	r.take(core.From.From)
-	item := core.From.Items[0]
-	r.accept(item)
-	source, ok := item.Source.(*ast.TableSource)
-	if !ok {
-		r.unexpected()
-	}
-	r.accept(source)
-	s := &Select{Table: r.tableName(source.Name), Columns: columns, Results: results}
+	table, alias := r.fromTable(core.From.Items[0])
+	s := &Select{Table: table, Alias: alias, Columns: columns, Results: results}
+	s.Join = r.join(core.From.Items)
 	grouped := core.GroupBy != nil && results != nil && !exists
 	aggregate := grouped || s.HasAggregate()
 	if core.Where != nil {
@@ -1007,6 +1006,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	if !r.inner.Present() {
 		// Those of EXISTS in the select list too, also without a WHERE.
 		s.Subqueries = r.subqueries
+		s.Qualified = r.hasQualifier
 	}
 	s.Span = Span{Start: start, End: r.tokens[r.next-1].End()}
 	return s, height
@@ -1375,7 +1375,7 @@ func (r *recognizer) orderColumn(o *ast.OrderingTerm, seen map[string]bool, resu
 	case *ast.ColumnRef:
 		switch {
 		case x.Table.Present():
-			r.reject("column with the name of a table")
+			// Qualified names never designate result aliases.
 		case isTrueOrFalse(x):
 			// SQLite reads a bare TRUE or FALSE as 1 or 0 where the table has no column of that name.
 			r.reject("TRUE or FALSE")
@@ -1394,7 +1394,10 @@ func (r *recognizer) orderColumn(o *ast.OrderingTerm, seen map[string]bool, resu
 	default:
 		r.reject("ordering term other than a column")
 	}
-	c := OrderColumn{Name: r.name(o.X.(*ast.ColumnRef).Column)}
+	c := OrderColumn{Name: r.reference(o.X.(*ast.ColumnRef))}
+	if c.Name.Qualifier != "" && seen[orderTarget(results, c.Name.Fold())] {
+		panic(stop{&NotSupportedError{What: "column named twice", Offset: c.Name.Offset}})
+	}
 	if o.Order.Present() {
 		r.take(o.Order)
 		c.Descending = o.Order.Kind == token.Desc
@@ -1836,7 +1839,7 @@ func (r *recognizer) operand(e ast.Expr) comparand {
 			ex, height := r.excludedColumn(x)
 			return comparand{term: Term{Expression: ex, Span: spanOf(e)}, height: height}
 		}
-		return comparand{column: true, name: r.conditionColumn(x, ""), height: 1}
+		return comparand{column: true, name: r.conditionColumn(x, ""), height: referenceHeight(x)}
 	case *ast.Subquery:
 		if r.doUpdate {
 			// SQLite takes a subquery there, which can name the columns of both rows.
@@ -2052,14 +2055,12 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 		switch {
 		case r.isExcluded(x):
 			return r.excludedColumn(x)
-		case x.Table.Present():
-			r.reject("column with the name of a table")
 		case isTrueOrFalse(x):
 			// SQLite reads a bare TRUE or FALSE as 1 or 0 where the table has no column of that name.
 			r.reject("TRUE or FALSE")
 		}
 		r.accept(x)
-		return Expression{Kind: ExprColumn, Column: r.name(x.Column), Span: spanOf(e)}, 1
+		return Expression{Kind: ExprColumn, Column: r.reference(x), Span: spanOf(e)}, referenceHeight(x)
 	case *ast.Variable:
 		n, span := r.parameter(x)
 		return Expression{Kind: ExprParameter, Parameter: n, Span: span}, 1
@@ -2555,8 +2556,6 @@ func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 func (r *recognizer) conditionColumn(x ast.Expr, value string) Name {
 	ref, ok := x.(*ast.ColumnRef)
 	switch {
-	case ok && ref.Table.Present():
-		r.reject("column with the name of a table")
 	case ok && isTrueOrFalse(ref):
 		// SQLite reads a bare TRUE or FALSE as 1 or 0 where the table has no column of that name.
 		r.reject("TRUE or FALSE")
@@ -2566,7 +2565,7 @@ func (r *recognizer) conditionColumn(x ast.Expr, value string) Name {
 		r.unexpected()
 	}
 	r.accept(ref)
-	return r.name(ref.Column)
+	return r.reference(ref)
 }
 
 // isValue reports whether x is a literal, a parameter, or a subquery, with a sign or without one.
@@ -2633,7 +2632,7 @@ func (r *recognizer) selectList(core *ast.SimpleSelect) ([]Name, []ResultColumn,
 		colPos, forbidden := forbiddenBesideAggregate(res, rc.Bounds().Start)
 		if core.GroupBy != nil {
 			// A column outside a call is checked once the keys are known.
-			if res.Star && len(core.Columns) > 1 {
+			if res.Star && (len(core.Columns) > 1 || res.StarTable.Raw != "") {
 				panic(stop{&NotSupportedError{What: "* with GROUP BY", Offset: colPos}})
 			}
 			forbidden = ""
@@ -2668,7 +2667,7 @@ func (r *recognizer) selectList(core *ast.SimpleSelect) ([]Name, []ResultColumn,
 		results = append(results, res)
 		height = max(height, h)
 	}
-	if len(results) == 1 && results[0].Star && (core.Having == nil || core.GroupBy != nil) {
+	if len(results) == 1 && results[0].Star && results[0].StarTable.Raw == "" && (core.Having == nil || core.GroupBy != nil) {
 		return nil, nil, height
 	}
 	if core.GroupBy != nil || core.Having != nil {
@@ -2766,27 +2765,31 @@ func (r *recognizer) result(rc *ast.ResultColumn) (ResultColumn, int) {
 		r.unexpected()
 	}
 	if rc.Star.Present() {
+		var table Name
 		if rc.Table.Present() {
-			r.reject("* of a table")
+			if !r.qualified || r.inner.Present() {
+				r.reject("* of a table")
+			}
+			table = r.name(rc.Table)
+			r.take(rc.Dot)
+			r.hasQualifier = true
 		}
 		r.accept(rc)
 		r.take(rc.Star)
-		return ResultColumn{Star: true}, 1
+		return ResultColumn{Star: true, StarTable: table}, 1
 	}
 	var res ResultColumn
 	height := 1
 	start := r.at()
 	if ref, ok := rc.Expr.(*ast.ColumnRef); ok {
 		switch {
-		case ref.Table.Present():
-			r.reject("column with the name of a table")
 		case isTrueOrFalse(ref):
 			// SQLite reads a bare TRUE or FALSE as 1 or 0 where the table has no column of that name.
 			r.reject("TRUE or FALSE")
 		}
 		r.accept(rc)
 		r.accept(ref)
-		res.Column = r.name(ref.Column)
+		res.Column = r.reference(ref)
 	} else {
 		inResult := r.inResult
 		r.inResult = true
