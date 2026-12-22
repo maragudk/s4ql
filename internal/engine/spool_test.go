@@ -235,12 +235,15 @@ func TestEngine_wideSortLimit(t *testing.T) {
 		sorted := func(where, tail string) string {
 			return "select " + fields.String() + "k from t where " + where + " order by " + order.String() + tail
 		}
-		scan, _ := allocated("select k from t where b = x'00' and k = 1")
 		for _, tail := range []string{"b, k", "b, k limit 1", "k, b limit 1"} {
+			// The same statement reads the row and drops it before the sort, so the difference is the
+			// sort's alone, without the thousand terms, whose cost depends on the build.
+			unsorted, err := allocated(sorted("k = 1 and b = x'00'", tail))
+			is.NotError(t, err)
 			n, err := allocated(sorted("k = 1", tail))
 			is.Error(t, core.ErrSpoolLimit, err)
 			// The key would hold each zero byte of b as two bytes.
-			is.True(t, n < scan+2*size, fmt.Sprint(n, " bytes allocated, and ", scan, " by the scan"))
+			is.True(t, n < unsorted+size, fmt.Sprint(n, " bytes allocated, and ", unsorted, " without the sort"))
 		}
 		is.Equal(t, 1, len(i.query(sorted("k = 2", "b, k")).rows))
 		// Row 2 comes first, and the long key of row 1 loses to it.
