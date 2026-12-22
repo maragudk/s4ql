@@ -207,3 +207,53 @@ The branches on `j.bugs` in `nestedLoop.rows`, which runs in production with eve
 ### Future work
 
 None.
+
+## Step 4: The review's findings, and false alarms of the fuzz test
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** the brief of step 1.
+**Interpretation:** Have the three families review the branch, check each finding against the code, and fix the ones that are right, each with a failing test first.
+**Inferred intent:** The oracle is itself judged by somebody who did not write it.
+
+### What I did
+
+The panel read commit 939b5b35: Claude (fable), OpenAI gpt-6.3-astra at effort xhigh, and Gemini. All three found that the model took the drawn directions from the event without checking that the engine should draw them, and that an event which is missing passed. Two found each of a dead counter for a NULL that supplies the lookup of an inner join, and joins in `FuzzSQL` that lost their comparison of rows. Single findings that held when I checked them: the count of columns comes before a missing table of a star, errors were compared without their operator and offset, a refusal after rows passed, two planted bugs did more than their comments said, no constant that fails and no subquery of two rows was drawn, HAVING was computed under LIMIT 0, and a `right join` that ran would have passed in the simulation.
+
+The model now compares all of these. `/internal/engine/join_test.go` has `pair.modelled`, which lets `FuzzSQL` judge by the model each join that it can hold. I narrowed the symptoms of the planted bugs to those that 1,000 seeds gave.
+
+### Why
+
+An oracle that takes part of its answer from the engine cannot find a fault in that part.
+
+### What worked
+
+Routing the joins of `FuzzSQL` to the model. It found several false alarms of the oracle in minutes, each of a statement that the profile does not draw, and none of the engine. The last run of nine minutes was clean.
+
+### What didn't work
+
+Three of the false alarms are older than this branch and fail on `main` too, since the rules of one table read a name with its table as an unknown one: `select 0 from t1 a order by a.v1 limit 0`, `select a.* from t1 a limit 0`, and `select count(*) from t1 a group by a.v1`, the last with `unknown group term {A A.v1 v1 39}`. `OrderRule` and `PlanGroups` now read them, and the texts are seeds.
+
+The driver's check failed now and then, with a division by zero where it had seen rows. A query that is run again draws its directions again, and with a `limit` the direction decides which rows are computed. `TestPair_joins` repeats that until it happens, and `openRows` now judges the second run by its own event.
+
+The first run of the narrowed symptoms at 1,000 seeds failed for `joinOnFilters` ("with its rows in another order") and `joinOuterDirection` ("with another error"). I had counted symptoms on the seeds of another range. Both are effects of the bugs: a filter from `on` can move the outer table to an index, and a direction decides which of two errors comes first.
+
+The same run found a flake of the simulation itself: seed 24500 of hammer gave `statement spool size limit exceeded (13550 bytes)` without any bug. In one seed of four the run has a small budget for its probes, and an ordinary join of `posts` with itself sorted more than that. The rows of the probes are eight times as wide for joins now, which makes the smallest budget 102,400 bytes, where the largest sort of a join in 2,500 seeds each of default and hammer took 15,672.
+
+### What I learned
+
+SQLite takes the alias of a constant in `order by` for nothing at all, and so does the engine: no sort, and the order of the loops. The model drops such a term before it plans.
+
+### What was tricky
+
+The slice of the conditions of `on` in `joinRows`: they come after those of `where`. The planted bug `joinFalseEmpties` took them from the front at first, and was still found by 402 of 1,000 seeds, so the count did not show it.
+
+### What warrants review
+
+`expandStars` in `/internal/engine/join.go`, the one change to the engine outside the planted bugs, and `JoinModel.draws`, against `nestedLoop.delivers`.
+
+### Future work
+
+`FuzzSQL` has one more false alarm that is no join and older than this branch: the refusal "column of type INT in a call of strftime" in a statement with a subquery is not among those that `ArithmeticRefusal` knows.

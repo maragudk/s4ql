@@ -2401,8 +2401,10 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 	case stmttest.Aggregates:
 		r.budget = drawSpoolSample(seed)
 	case stmttest.Joins:
-		// The probes of joins have no use for the sample of the sorter.
+		// The probes of joins have no use for the sample of the sorter. A sort of joined rows takes more
+		// space than one of the rows of a table, so that the ordinary calls need wider rows here to fit.
 		if s := drawSpoolSample(seed); !s.sorter {
+			s.width *= 8
 			r.budget = s
 		}
 	}
@@ -6026,11 +6028,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// aggregate, which counts as another row, and comes before an error or hides it.
 		{"joinUnmatchedLost", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "without some rows", "with other rows", "with other rows before its error", "with another error"), moved)},
 		{"joinNullsAlways", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "with rows too many", "with other rows", "with other rows before its error", "with another error"), unmatched, moved)},
-		{"joinOnFilters", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "without some rows", "with other rows", "with other rows before its error", "with another error"), unmatched, "the event of the join has statement.access", moved)},
+		{"joinOnFilters", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "without some rows", "with other rows", "with other rows before its error", "with another error", "with its rows in another order"), unmatched, "the event of the join has statement.access")},
 		{"joinWhereMatches", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "with rows too many", "with other rows", "with other rows before its error", "with another error"), unmatched, moved)},
 		{"joinFalseEmpties", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "without some rows", "with another error"), `the event of the join has statement.access "none"`, "left join with aggregates with other rows: the engine gives")},
-		{"joinInnerBackward", defaultWorkload, "default", stmttest.Joins, joinFinds(both, "with its rows in another order", "with other rows before its error", "with other rows")},
-		{"joinOuterDirection", defaultWorkload, "default", stmttest.Joins, joinFinds(both, "with its rows in another order", "with other rows before its error", "with other rows")},
+		{"joinInnerBackward", defaultWorkload, "default", stmttest.Joins, joinFinds(both, "with its rows in another order", "with other rows before its error", "with other rows", "with another error")},
+		{"joinOuterDirection", defaultWorkload, "default", stmttest.Joins, joinFinds(both, "with its rows in another order", "with other rows before its error", "with other rows", "with another error")},
 		{"joinNullKeySkips", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "without some rows", "with other rows", "with other rows before its error", "with another error"), unmatched, moved)},
 		// A match of two NULLs takes the place of a row of NULLs, which `is null` or HAVING can keep alone.
 		{"joinNullEquals", defaultWorkload, "default", stmttest.Joins, slices.Concat(joinFinds([]string{"inner", "left"}, "with rows too many", "with other rows", "with other rows before its error", "with another error"), joinFinds(left, "without some rows"), []string{unmatched})},

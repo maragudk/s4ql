@@ -2090,20 +2090,20 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `spoolFirstTerm` | 115 of 1,000, each by its own violation, "rows ranked by the first term alone" | none, a bug of the read spool | 0 |
 | `sortUncharged` | 276 of 1,000, each by its own violation, "alias sort in Go exceeded" | none, a bug of the read spool | 0 |
 | `returningUncharged` | 276 of 1,000, each by its own violation, "returning in Go exceeded" | none, a bug of the read spool | 0 |
-| `joinUnmatchedLost` | 839 of 1,000, 672 of them by its own violation, "left join in the drawn order without some rows" | none, a bug of joins | 0 |
-| `joinNullsAlways` | 829 of 1,000, 610 of them by its own violation, "left join in the drawn order with rows too many" | none, a bug of joins | 0 |
-| `joinOnFilters` | 715 of 1,000, 301 of them by its own violation, "left join in the drawn order without some rows" | none, a bug of joins | 0 |
-| `joinWhereMatches` | 736 of 1,000, 416 of them by its own violation, "left join in the drawn order with rows too many" | none, a bug of joins | 0 |
-| `joinFalseEmpties` | 514 of 1,000, 158 of them by its own violation, "left join in the drawn order without some rows" | none, a bug of joins | 0 |
-| `joinInnerBackward` | 534 of 1,000, 290 of them by its own violation, "left join in the drawn order with its rows in another order" | none, a bug of joins | 0 |
-| `joinOuterDirection` | 394 of 1,000, 198 of them by its own violation, "left join in the drawn order with its rows in another order" | none, a bug of joins | 0 |
-| `joinNullKeySkips` | 777 of 1,000, 406 of them by its own violation, "left join in the drawn order without some rows" | none, a bug of joins | 0 |
-| `joinNullEquals` | 558 of 1,000, 141 of them by its own violation, "inner join in the drawn order with rows too many" | none, a bug of joins | 0 |
-| `joinSecondMatch` | 655 of 1,000, 302 of them by its own violation, "left join in the drawn order without some rows" | none, a bug of joins | 0 |
-| `joinMatchKept` | 726 of 1,000, 425 of them by its own violation, "left join in the drawn order without some rows" | none, a bug of joins | 0 |
-| `joinKeyKept` | 822 of 1,000, 491 of them by its own violation, "left join in the drawn order with other rows" | none, a bug of joins | 0 |
-| `joinWhereFirst` | 306 of 1,000, 112 of them by its own violation, "left join in the drawn order with another error" | none, a bug of joins | 0 |
-| `joinLimitFirst` | 491 of 1,000, 340 of them by its own violation, "left join in sorted order with other rows" | none, a bug of joins | 0 |
+| `joinUnmatchedLost` | 842 of 1,000, 665 of them by its own violation, "left join in the drawn order without some rows" | none, a bug of joins | 0 |
+| `joinNullsAlways` | 835 of 1,000, 598 of them by its own violation, "left join in the drawn order with rows too many" | none, a bug of joins | 0 |
+| `joinOnFilters` | 736 of 1,000, 311 of them by its own violation, "left join in the drawn order without some rows" | none, a bug of joins | 0 |
+| `joinWhereMatches` | 724 of 1,000, 428 of them by its own violation, "left join in the drawn order with rows too many" | none, a bug of joins | 0 |
+| `joinFalseEmpties` | 479 of 1,000, 141 of them by its own violation, "left join in the drawn order without some rows" | none, a bug of joins | 0 |
+| `joinInnerBackward` | 546 of 1,000, 293 of them by its own violation, "left join in the drawn order with its rows in another order" | none, a bug of joins | 0 |
+| `joinOuterDirection` | 386 of 1,000, 190 of them by its own violation, "left join in the drawn order with its rows in another order" | none, a bug of joins | 0 |
+| `joinNullKeySkips` | 774 of 1,000, 404 of them by its own violation, "left join in the drawn order without some rows" | none, a bug of joins | 0 |
+| `joinNullEquals` | 557 of 1,000, 139 of them by its own violation, "inner join in the drawn order with rows too many" | none, a bug of joins | 0 |
+| `joinSecondMatch` | 668 of 1,000, 301 of them by its own violation, "left join in the drawn order without some rows" | none, a bug of joins | 0 |
+| `joinMatchKept` | 740 of 1,000, 417 of them by its own violation, "left join in the drawn order without some rows" | none, a bug of joins | 0 |
+| `joinKeyKept` | 830 of 1,000, 485 of them by its own violation, "left join in the drawn order with other rows" | none, a bug of joins | 0 |
+| `joinWhereFirst` | 287 of 1,000, 129 of them by its own violation, "left join in the drawn order with another error" | none, a bug of joins | 0 |
+| `joinLimitFirst` | 488 of 1,000, 329 of them by its own violation, "left join in sorted order with other rows" | none, a bug of joins | 0 |
 | `joinUncharged` | 275 of 1,000, each by its own violation, "two spools of a grouped left join exceeded" | none, a bug of joins | 0 |
 | `defaultKept` | 933 of 1,000, 931 by a wrong row of `relay` and two by stale defaults on generated tables | none, a bug of lease transfers | 0 |
 | `leaseKept` | 995 of 1,000, 988 by a successful read on the spare and seven by a missing table | none, a bug of lease transfers | 0 |
