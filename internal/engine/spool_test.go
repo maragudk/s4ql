@@ -118,14 +118,14 @@ func TestEngine_sortBuffer(t *testing.T) {
 			q, total := a.draw()
 			path := a.path()
 			d.i.e.SetPath(path)
-			run := func(buffer int64) (rows []string, bytes int64, err error, text string) {
+			run := func(buffer int64) (rows []string, bytes int64, text string, err error) {
 				d.i.e.SetSortBuffer(buffer)
 				rows, err = d.i.drain(q)
 				ev, _ := h.last(t)
 				_, _ = fmt.Sscan(ev["statement.spool_bytes"], &bytes)
-				return rows, bytes, err, fmt.Sprintf("%q %v %v %v", rows, err, ev["statement.spool_rows"], ev["statement.spool_bytes"])
+				return rows, bytes, fmt.Sprintf("%q %v %v %v", rows, err, ev["statement.spool_rows"], ev["statement.spool_bytes"]), err
 			}
-			rows, bytes, err, want := run(0)
+			rows, bytes, want, err := run(0)
 			buffers := []int64{math.MaxInt64, 1 + a.r.Int64N(600)}
 			if bytes > 0 {
 				// One byte under what the statement ends with, that, and one over.
@@ -133,7 +133,7 @@ func TestEngine_sortBuffer(t *testing.T) {
 				spilled++
 			}
 			for _, buffer := range buffers {
-				_, _, _, got := run(buffer)
+				_, _, got, _ := run(buffer)
 				is.Equal(t, want, got, fmt.Sprint(q, " with ", buffer, " via ", path, ", spool limit ", spoolLimit))
 			}
 			if err != nil {
@@ -211,12 +211,12 @@ func TestEngine_wideSortLimit(t *testing.T) {
 		fmt.Fprintf(&fields, "k - k as x%d, ", x)
 		fmt.Fprintf(&order, "x%d, ", x)
 	}
-	allocated := func(q string) (error, int64) {
+	allocated := func(q string) (int64, error) {
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
 		_, err := i.drain(q)
 		runtime.ReadMemStats(&after)
-		return err, int64(after.TotalAlloc - before.TotalAlloc)
+		return int64(after.TotalAlloc - before.TotalAlloc), err
 	}
 	i.e.SetPath(engine.Path{Forward: true})
 	for _, buffer := range sortBuffers {
@@ -224,9 +224,9 @@ func TestEngine_wideSortLimit(t *testing.T) {
 		sorted := func(where, tail string) string {
 			return "select " + fields.String() + "k from t where " + where + " order by " + order.String() + tail
 		}
-		_, scan := allocated("select k from t where b = x'00' and k = 1")
+		scan, _ := allocated("select k from t where b = x'00' and k = 1")
 		for _, tail := range []string{"b, k", "b, k limit 1", "k, b limit 1"} {
-			err, n := allocated(sorted("k = 1", tail))
+			n, err := allocated(sorted("k = 1", tail))
 			is.Error(t, core.ErrSpoolLimit, err)
 			// The key would hold each zero byte of b as two bytes.
 			is.True(t, n < scan+2*size, fmt.Sprint(n, " bytes allocated, and ", scan, " by the scan"))
