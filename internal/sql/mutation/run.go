@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -126,7 +127,8 @@ type stage struct {
 	timeout  time.Duration
 	// first reports whether the stage holds the hand-written tests of the mutated package that
 	// -first names, which run before its other hand-written tests.
-	first bool
+	first   bool
+	planted bool
 }
 
 // result of a mutant.
@@ -171,13 +173,15 @@ const (
 
 // runner of the mutants.
 type runner struct {
-	root    string
-	out     string
-	factor  float64
-	minTime time.Duration
-	memory  int64
-	procs   int
-	gocache string
+	root         string
+	out          string
+	factor       float64
+	minTime      time.Duration
+	maxTime      time.Duration
+	baselineTime time.Duration
+	memory       int64
+	procs        int
+	gocache      string
 	// first names the hand-written tests of the mutated package that run first, or is nil.
 	first *regexp.Regexp
 	// stages of the tests for each mutated package, in order.
@@ -243,6 +247,9 @@ func (r *runner) plan(pkgs []string) error {
 		return err
 	}
 	built := map[string][]string{}
+	// A test binary and the exact same set of tests have the same baseline
+	// for every package they depend on. Measure them once per plan.
+	measured := map[string]time.Duration{}
 	for _, pkg := range pkgs {
 		tps, err := r.testPackages(pkg)
 		if err != nil {
@@ -270,6 +277,12 @@ func (r *runner) plan(pkgs []string) error {
 			byLayer := map[string][]string{}
 			var first []string
 			for _, t := range tests {
+				// This test also checks each detecting seed without the planted bug.
+				// Keep it for survivors, after the cheaper checks of dependencies.
+				if tp == enginePkg && pkg != tp && t == "TestSimulation_plantedBugs" {
+					stages = append(stages, stage{layer: layerOther, pkg: tp, tests: []string{t}, planted: true})
+					continue
+				}
 				l := layerOther
 				switch {
 				case tp == parserPkg:
@@ -335,23 +348,59 @@ func (r *runner) plan(pkgs []string) error {
 				}
 				return 1
 			}
+			if a.planted != b.planted {
+				if a.planted {
+					return 1
+				}
+				return -1
+			}
 			return strings.Compare(a.pkg, b.pkg)
 		})
 		for i := range stages {
 			s := &stages[i]
-			start := time.Now()
-			res := r.runStage(context.Background(), filepath.Join(dir, binName(s.pkg)), *s, 10*time.Minute)
-			if res.Status != statusSurvived {
-				return fmt.Errorf("the tests of %v in %v fail on the code as it is: %v %v", s.layer, s.pkg, res.Status, res.Detail)
+			key := s.pkg + "\x00" + strings.Join(s.tests, "|")
+			if d, ok := measured[key]; ok {
+				s.baseline = d
+			} else {
+				start := time.Now()
+				res := r.runStage(context.Background(), filepath.Join(dir, binName(s.pkg)), *s, r.baselineTime)
+				if res.Status != statusSurvived {
+					return fmt.Errorf("the tests of %v fail on the code as it is: %v %v", s.name(), res.Status, res.Detail)
+				}
+				s.baseline = time.Since(start)
+				measured[key] = s.baseline
 			}
-			s.baseline = time.Since(start)
-			s.timeout = max(r.minTime, time.Duration(r.factor*float64(s.baseline)))
-			fmt.Fprintf(os.Stderr, "%v: stage %v in %v, %v tests, %v, time limit %v\n", pkg, s.layer, s.pkg, len(s.tests),
+			s.timeout, err = r.stageLimit(s.baseline)
+			if err != nil {
+				return fmt.Errorf("%v: %w", s.name(), err)
+			}
+			fmt.Fprintf(os.Stderr, "%v: stage %v, tests=%v, %v, time limit %v\n", pkg, s.name(), len(s.tests),
 				s.baseline.Round(time.Millisecond), s.timeout.Round(time.Second))
 		}
 		r.stages[pkg] = stages
 	}
 	return nil
+}
+
+func (s stage) name() string {
+	name := s.layer + " in " + s.pkg
+	if s.planted {
+		name += " (" + s.tests[0] + ")"
+	}
+	return name
+}
+
+// stageLimit caps the product before it can overflow a duration.
+func (r *runner) stageLimit(baseline time.Duration) (time.Duration, error) {
+	// Timeouts count as kills. The unchanged code must fit under the ceiling.
+	if baseline > r.maxTime {
+		return 0, fmt.Errorf("baseline %v exceeds -max-time %v", baseline, r.maxTime)
+	}
+	scaled := r.factor * float64(baseline)
+	if scaled >= float64(r.maxTime) {
+		return r.maxTime, nil
+	}
+	return max(time.Nanosecond, r.minTime, time.Duration(scaled)), nil
 }
 
 // outside are the tests that need something from outside the machine, which a run of the mutants
@@ -473,7 +522,9 @@ var (
 
 // runStage runs the tests of the stage s in the binary bin, with the time limit timeout.
 func (r *runner) runStage(ctx context.Context, bin string, s stage, timeout time.Duration) result {
-	ctx, cancel := context.WithTimeout(ctx, timeout+30*time.Second)
+	// Allow the test binary to print its timeout panic before killing it.
+	grace := min(30*time.Second, time.Duration(math.MaxInt64)-timeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout+grace)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "-test.run", "^("+strings.Join(s.tests, "|")+")$", "-test.failfast",
 		"-test.timeout", timeout.String())

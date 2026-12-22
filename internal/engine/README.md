@@ -479,6 +479,8 @@ Slice 9 adds `create index` and `drop index`. With an index, a statement with a 
 
 A candidate is the primary key or an index. The key of the primary key is its columns. The key of an index is its columns and then the columns of the primary key that it does not hold, as SQLite stores an index of a WITHOUT ROWID table (`core.IndexKey`, the one definition, which the core scans by too). The rules take a primary key of any number of columns. A table that a statement creates has a primary key of one column.
 
+A condition between values, such as `1 = 0` or `(select count(*) from u) > 0`, comes before the rules. `settle` tests it once its values are computed, and where it is false or NULL and nothing can fail before it (`emptied`), the statement reads no row by any rule or forced path: `statement.access` is `none`, and `statement.rows_read` counts only the rows of the subqueries. One that is true changes no access. [The roadmap](../../docs/roadmap.md#order-of-rows-and-expressions) has the order.
+
 The rules, in the order in which `chooseAccess` tries them:
 
 1. **No row,** if a condition is never true (`never`): a comparison with NULL, or IS NULL of a column of the primary key.

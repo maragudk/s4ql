@@ -3544,7 +3544,7 @@ var ArithmeticRefused = []string{
 	"delete from %[1]v returning %[2]v + 1",                          // result column other than a column or *
 	"select * from %[1]v order by %[2]v * 2",                         // ordering term other than a column
 	"select * from %[1]v where %[2]v + 1 is null",                    // binary operator before IS
-	"select * from %[1]v where 1 + 1 = 2 * 2",                        // value compared with a value
+	"select * from %[1]v where 1 + 1 is null",                        // binary operator
 }
 
 // deepParentheses opens 101 parentheses of arithmetic, each around 1 + and the next, and closes them.

@@ -48,7 +48,7 @@ var AggregateRefused = []string{
 	"select * from %[1]v where exists (select count(*) from %[1]v)",                  // aggregate in a subquery
 	"select * from %[1]v where %[2]v = (select %[2]v from %[1]v where count(*) > 0)", // aggregate in a subquery
 	"select * from %[1]v where exists (select * from %[1]v where count(*) > 0)",      // aggregate in a subquery
-	"select * from %[1]v where (select count(*) from %[1]v) > 0",                     // value compared with a value
+	"select * from %[1]v where (select count(*) from %[1]v) is 0",                    // IS with a value other than NULL
 	"select * from %[1]v where %[2]v = (select count(*) from %[1]v order by %[2]v)",  // ORDER BY with an aggregate
 	"select * from %[1]v where %[2]v = (select max(%[2]v) from %[1]v limit 1)",       // LIMIT with an aggregate
 	"select count(*)", // aggregate without FROM

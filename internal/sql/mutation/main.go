@@ -6,14 +6,15 @@
 //
 //	go run ./internal/sql/mutation -out DIR
 //	go run ./internal/sql/mutation -out DIR -pkgs internal/sql/parser -run 'expr.go'
+//	go run ./internal/sql/mutation -plan -pkgs internal/sql/stmt -sample 0.05 -j 3
 //	go run ./internal/sql/mutation -list
 //	go run ./internal/sql/mutation -out DIR -report
 //
 // Each mutant is a copy of one file with one change, which the go command compiles in place of the
 // file through -overlay, so the repository is never changed and mutants run in parallel. The tests
-// run in stages, in an order that puts the fast layers first, each with a time limit of a multiple
-// of its time on the code as it is. The results go to DIR/results.jsonl, and a run with the same DIR skips the mutants that
-// already have a result. The report, in DIR/report.txt, counts the mutants by package and by file,
+// run in stages, in an order that puts the fast layers first. Each stage has a bounded time limit
+// based on its time on the unchanged code. The results go to DIR/results.jsonl, and a run with
+// the same DIR skips the mutants that already have a result. The report, in DIR/report.txt, counts the mutants by package and by file,
 // and lists each survivor that is not in the list of equivalent mutants in equivalent.txt.
 //
 // The README next to this file describes the operators, the stages, and the list.
@@ -58,10 +59,14 @@ var listedPkgs = append(slices.Clone(allPkgs), "internal/expr", "internal/core",
 
 func start() error {
 	pkgs := flag.String("pkgs", strings.Join(allPkgs, ","), "packages to mutate, separated by commas")
-	out := flag.String("out", "", "directory of the results (required, unless -list)")
+	out := flag.String("out", "", "directory of the results (required, unless -list or -plan)")
 	jobs := flag.Int("j", runtime.NumCPU(), "mutants to run at once")
 	match := flag.String("run", "", "run only the mutants whose key or file:line matches this regular expression")
 	list := flag.Bool("list", false, "list the mutants and exit")
+	planOnly := flag.Bool("plan", false, "measure baselines and estimate runner-minutes without running mutants")
+	planShards := flag.Int("plan-shards", 1, "number of shards to estimate with -plan")
+	baselineTime := flag.Duration("baseline-time", 30*time.Minute, "time limit of each baseline stage")
+	maxTime := flag.Duration("max-time", 45*time.Minute, "largest time limit of a mutant stage")
 	reportOnly := flag.Bool("report", false, "write the report of the results in -out and exit")
 	factor := flag.Float64("factor", 20, "time limit of each stage, as a multiple of its time on the code as it is")
 	minTime := flag.Duration("min-time", time.Minute, "smallest time limit of a stage")
@@ -77,8 +82,14 @@ func start() error {
 	seed := flag.Uint64("seed", 1, "the seed of the draw of -sample")
 	flag.Parse()
 
-	if err := validateFlags(*jobs, *factor, *minTime, *memory); err != nil {
+	if err := validateFlags(*jobs, *factor, *minTime, *memory, *baselineTime, *maxTime); err != nil {
 		return err
+	}
+	if *planOnly && (*list || *reportOnly || *merge != "") {
+		return fmt.Errorf("-plan cannot be combined with -list, -report or -merge")
+	}
+	if *planShards < 1 || *planShards > 256 || (*planShards != 1 && (!*planOnly || *shard != "")) {
+		return fmt.Errorf("-plan-shards must be 1 to 256 and requires -plan without -shard")
 	}
 	root, err := moduleRoot()
 	if err != nil {
@@ -137,6 +148,25 @@ func start() error {
 		fmt.Fprintf(os.Stderr, "%v mutants\n", len(mutants))
 		return nil
 	}
+	r := &runner{root: root, factor: *factor, minTime: *minTime, maxTime: *maxTime, baselineTime: *baselineTime, memory: *memory, procs: *procs, gocache: *gocache}
+	if *first != "" {
+		if r.first, err = regexp.Compile(*first); err != nil {
+			return err
+		}
+	}
+	if *planOnly {
+		r.out, err = os.MkdirTemp("", "mutation-plan-")
+		if err != nil {
+			return err
+		}
+		defer func() { _ = os.RemoveAll(r.out) }()
+		began := time.Now()
+		if err := r.plan(pkgsOf(mutants)); err != nil {
+			return err
+		}
+		r.writePlan(os.Stdout, mutants, eq, *jobs, *planShards, time.Since(began))
+		return nil
+	}
 	if *out == "" {
 		return fmt.Errorf("-out is required")
 	}
@@ -183,12 +213,7 @@ func start() error {
 	}
 	fmt.Fprintf(os.Stderr, "%v mutants, %v with a result already, %v to run with %v at once\n",
 		len(mutants), len(mutants)-len(todo), len(todo), *jobs)
-	r := &runner{root: root, out: *out, factor: *factor, minTime: *minTime, memory: *memory, procs: *procs, gocache: *gocache}
-	if *first != "" {
-		if r.first, err = regexp.Compile(*first); err != nil {
-			return err
-		}
-	}
+	r.out = *out
 	began := time.Now()
 	if err := r.plan(pkgsOf(todo)); err != nil {
 		return err
@@ -233,7 +258,7 @@ func start() error {
 }
 
 // validateFlags for numeric bounds before running.
-func validateFlags(jobs int, factor float64, minTime time.Duration, memory int64) error {
+func validateFlags(jobs int, factor float64, minTime time.Duration, memory int64, baselineTime, maxTime time.Duration) error {
 	if jobs < 1 {
 		return fmt.Errorf("-j must be at least 1, got %v", jobs)
 	}
@@ -242,6 +267,12 @@ func validateFlags(jobs int, factor float64, minTime time.Duration, memory int64
 	}
 	if minTime < 0 {
 		return fmt.Errorf("-min-time must be non-negative, got %v", minTime)
+	}
+	if baselineTime <= 0 {
+		return fmt.Errorf("-baseline-time must be positive, got %v", baselineTime)
+	}
+	if maxTime <= 0 || maxTime < minTime {
+		return fmt.Errorf("-max-time must be positive and at least -min-time, got %v", maxTime)
 	}
 	if memory < 0 {
 		return fmt.Errorf("-memory must be non-negative, got %v", memory)

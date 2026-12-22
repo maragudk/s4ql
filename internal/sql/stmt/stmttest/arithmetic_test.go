@@ -140,6 +140,33 @@ func TestArithmeticRefusals(t *testing.T) {
 		})
 	}
 
+	// A condition between values has no column to look up.
+	t.Run("should give the refusals of a condition that tests a value without a column, and not panic", func(t *testing.T) {
+		for _, c := range []struct {
+			src  string
+			args []any
+			want []string
+		}{
+			{"select * from t where 1 + 1 = 2 * 2", nil, nil},
+			{"select * from t where 1 + 1 = 2.5", nil, []string{"s4ql: not supported: a real literal compared with an expression of type integer"}},
+			{"select * from t where ? = 1 + 1", []any{"a"}, []string{"s4ql: not supported: an expression of type integer compared with argument 1, which is text"}},
+			{"select * from t where ? = 1 and k = i + 1", []any{1.5}, []string{"s4ql: not supported: an integer literal compared with argument 1, which is a real"}},
+			{"select * from t where ? is null and k = i + 1", []any{1.5}, nil},
+			{"select * from t where null = 'a' and k = i + 1", nil, nil},
+			{"select * from t where null in (k, s) and k = i + 1", nil, nil},
+			{"select * from t where ? in (k, s) and k = i + 1", []any{nil}, nil},
+			{"select * from t where 2 in (k, 1 + 1, 's', r)", nil, []string{"s4ql: not supported: a string literal compared with an integer literal", "s4ql: not supported: the column t.r of type REAL compared with an integer literal"}},
+			{"select * from t where (select count(*) from u) = 1.5 and k = i + 1", nil, []string{"s4ql: not supported: a real literal compared with subquery 1, of an expression of type integer"}},
+			{"select * from t where (select s from u) = (select i from u) and k = i + 1", nil, []string{"s4ql: not supported: subquery 2, of the column u.i of type INTEGER, compared with subquery 1, of the column u.s of type TEXT"}},
+			{"update t set i = k + 1 where 1 = 'a'", nil, []string{"s4ql: not supported: a string literal compared with an integer literal"}},
+			{"select * from t where k = (select k from u where k + 1 = 2 and 1 = 'a')", nil, []string{"s4ql: not supported: a string literal compared with an integer literal"}},
+		} {
+			s, err := stmt.Check(c.src)
+			is.NotError(t, err, c.src)
+			is.Equal(t, fmt.Sprintf("%q", c.want), fmt.Sprintf("%q", stmttest.ArithmeticRefusals("t", arithmeticColumns, s, c.args, false, arithmeticColumnsOf)), c.src)
+		}
+	})
+
 	t.Run("should return nil without panicking when the argument count does not match the parameters", func(t *testing.T) {
 		for _, c := range []struct {
 			src  string
@@ -1102,6 +1129,15 @@ func TestMissingColumn_arithmetic(t *testing.T) {
 			{"select * from t where k in (i, lower(x)) and y = 1", "x"},
 			{"select * from t where k in (i, ?) and x is null and y = 1", "x"},
 			{"select * from t where k in (i, k + 1)", ""},
+			// A condition between values names no column.
+			{"select * from t where 1 = 1", ""},
+			{"select * from t where ? is null", ""},
+			{"select * from t where ? is null and x = 1", "x"},
+			{"select * from t where 1 + 1 = ? and x = 1", "x"},
+			{"select * from t where 1 = 0 and x = 1", "x"},
+			{"select * from t where x is null and 1 = 1", "x"},
+			{"select * from t where 1 in (2, x)", "x"},
+			{"select * from t where y is null and ? is null and x = 1", "y"},
 		} {
 			s, err := stmt.Check(c.src)
 			is.NotError(t, err, c.src)

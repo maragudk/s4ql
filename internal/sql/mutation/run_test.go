@@ -44,11 +44,11 @@ func TestRunner_run(t *testing.T) {
 	}
 
 	// The time limit of a stage is never reached by a mutant that ends, however slow the machine.
-	r := &runner{root: root, out: t.TempDir(), factor: 1, minTime: time.Hour, memory: 4 << 30, procs: 1}
+	r := &runner{root: root, out: t.TempDir(), factor: 1, minTime: time.Hour, maxTime: time.Hour, baselineTime: time.Hour, memory: 4 << 30, procs: 1}
 	is.NotError(t, r.plan([]string{"internal/sql/parser", "internal/sql/loop", "internal/sql/loud", "."}))
 
 	t.Run("should fail to plan a package with no test stages", func(t *testing.T) {
-		r2 := &runner{root: root, out: t.TempDir(), factor: 1, minTime: time.Hour, memory: 4 << 30, procs: 1}
+		r2 := &runner{root: root, out: t.TempDir(), factor: 1, minTime: time.Hour, maxTime: time.Hour, baselineTime: time.Hour, memory: 4 << 30, procs: 1}
 		err := r2.plan([]string{"internal/sql/notests"})
 		is.True(t, err != nil && strings.Contains(err.Error(), "no test stages"), "expected 0-stage error, got: "+fmt.Sprint(err))
 
@@ -76,8 +76,11 @@ func TestRunner_run(t *testing.T) {
 
 	// A mutant that loops for good is over any time limit, so a short one tells it apart without
 	// depending on the speed of the machine.
-	r.stages["internal/sql/loop"][0].timeout = time.Second
-	r.stages["internal/sql/loud"][0].timeout = time.Second
+	limits := runner{factor: 20, maxTime: time.Second}
+	limit, err := limits.stageLimit(100 * time.Millisecond)
+	is.NotError(t, err)
+	r.stages["internal/sql/loop"][0].timeout = limit
+	r.stages["internal/sql/loud"][0].timeout = limit
 
 	tests := []struct {
 		name, file, from, to string
@@ -258,4 +261,26 @@ func mutantOf(t *testing.T, root, file, from, to string) mutant {
 	i := strings.Index(string(src), from)
 	return mutant{Pkg: filepath.Dir(file), File: file, Op: "test", From: from, To: to, Key: file + " " + from + " => " + to,
 		edits: []edit{{start: i, end: i + len(from), text: to}}, sum: sha256.Sum256(src)}
+}
+
+func TestStageLimit(t *testing.T) {
+	r := runner{factor: 20, minTime: time.Minute, maxTime: 45 * time.Minute}
+	for _, test := range []struct {
+		baseline, want time.Duration
+	}{
+		{time.Millisecond, time.Minute},
+		{6 * time.Second, 2 * time.Minute},
+		{15 * time.Minute, r.maxTime},
+		{r.maxTime, r.maxTime},
+	} {
+		got, err := r.stageLimit(test.baseline)
+		is.NotError(t, err)
+		is.Equal(t, test.want, got)
+	}
+	r.factor = 1e100
+	got, err := r.stageLimit(time.Minute)
+	is.NotError(t, err)
+	is.Equal(t, r.maxTime, got)
+	_, err = r.stageLimit(r.maxTime + time.Nanosecond)
+	is.True(t, err != nil && strings.Contains(err.Error(), "exceeds -max-time"))
 }
