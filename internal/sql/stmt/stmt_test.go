@@ -408,7 +408,7 @@ func createColumns(table string, columns []stmt.Column) string {
 	return fmt.Sprintf("create table %v (%v) strict, without rowid", quote(table), strings.Join(defs, ", "))
 }
 
-// quoteNames of names, each by its value in double quotes, joined by commas.
+// quoteColumn of the name n by its value in double quotes, after its qualifier if it has one.
 func quoteColumn(n stmt.Name) string {
 	if n.Qualifier != "" {
 		return quote(n.Qualifier) + "." + quote(n.Value)
@@ -416,6 +416,7 @@ func quoteColumn(n stmt.Name) string {
 	return quote(n.Value)
 }
 
+// quoteNames of names, each by its value in double quotes, joined by commas.
 func quoteNames(names []stmt.Name) string {
 	var quoted []string
 	for _, n := range names {

@@ -75,6 +75,19 @@ const (
 	// of rows or groups, or the storage sorted the whole access first.
 	// A delivered order of groups can still sort within each group.
 	attrOrder = "statement.order"
+	// attrJoinTable is the name of the inner table of a join, as it was created. Only a join has it
+	// and the attributes of the inner access below.
+	attrJoinTable = "statement.join.table"
+	// attrJoinAccess is the kind of the access of each lookup in the inner table, as [attrAccess].
+	attrJoinAccess = "statement.join.access"
+	// attrJoinIndex is the name of the index of the lookups, as [attrIndex], for one by an index.
+	attrJoinIndex = "statement.join.index"
+	// attrJoinLookups is the number of lookups in the inner table that the join ran. An outer row
+	// that fails its own conditions, or gives NULL to the lookup, runs none.
+	attrJoinLookups = "statement.join.lookups"
+	// attrJoinDirection is the direction that the engine drew for the lookups, forward or backward.
+	// A join whose loops fix the inner direction, or whose rows are aggregated, has none.
+	attrJoinDirection = "statement.join.direction"
 	// attrRowsRead is the number of rows that the statement read from the cache, whether or not its
 	// conditions held for them: by its scan or its get, by its subqueries, and, for an update, also
 	// the row that it reads to check a NULL for a column that does not take it, and each row again that
@@ -455,16 +468,16 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	}
 	if j := r.join; j != nil {
 		kind, index, _ := j.inner.access.describe()
-		attrs = append(attrs, slog.String("statement.join.table", j.inner.table.GetTable()), slog.String("statement.join.access", kind), slog.Int64("statement.join.lookups", j.lookups))
+		attrs = append(attrs, slog.String(attrJoinTable, j.inner.table.GetTable()), slog.String(attrJoinAccess, kind), slog.Int64(attrJoinLookups, j.lookups))
 		if index != "" {
-			attrs = append(attrs, slog.String("statement.join.index", index))
+			attrs = append(attrs, slog.String(attrJoinIndex, index))
 		}
 		if j.drawn {
 			d := "forward"
 			if j.inner.access.backward {
 				d = "backward"
 			}
-			attrs = append(attrs, slog.String("statement.join.direction", d))
+			attrs = append(attrs, slog.String(attrJoinDirection, d))
 		}
 	}
 	if r.access != "" {
