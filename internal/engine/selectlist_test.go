@@ -1019,7 +1019,7 @@ func (p *pair) listedExec(c stmttest.Call, f *stmt.Select, args []any, a answer,
 	var access engine.Access
 	switch {
 	case i.c == nil && i.e.Forced() && f.HasAggregate():
-		if fa, ok := p.forcedAccess(&stmt.Select{Table: f.Table, Where: f.Where}, args, i.e.ForcedPath()); ok {
+		if fa, ok := p.forcedAccess(&stmt.Select{Table: f.Table, Alias: f.Alias, Qualified: f.Qualified, Where: f.Where}, args, i.e.ForcedPath()); ok {
 			access = engineAccessOf(fa.Access)
 		} else {
 			access = engine.Access{Full: true}
@@ -1620,14 +1620,16 @@ func TestPair_selectList(t *testing.T) {
 		path := engine.Path{Index: "tv"}
 		options := engine.Options{}
 		options.Path(path)
-		for _, src := range []string{
-			`select min(-k) as x1 from t where (select max(v) from t where -"k" > -3) <> "k"`,
-			"select min(k) from t where (select count(*) from t where lower(a || 'x') = 'bx') <> k",
+		for _, c := range []stmttest.Call{
+			{Src: `select min(-k) as x1 from t where (select max(v) from t where -"k" > -3) <> "k"`, Query: true},
+			{Src: "select min(k) from t where (select count(*) from t where lower(a || 'x') = 'bx') <> k", Query: true},
+			{Src: "select k from t where k > ? and (select count(*) from t where lower(a || ?) = ?) = 1", Args: []any{int64(0), "x", "bx"}, Query: true},
 			// By the index the subquery finds the row of k = 2 before the one of k = 1, which fails.
-			"select k from t where exists (select k from t where -k < 0 and 10 / (k - 1) > 0)",
-			"update t set a = 'c' where k = (select min(k) from t where lower(a || 'x') = 'bx')",
+			{Src: "select k from t where exists (select k from t where -k < 0 and 10 / (k - 1) > 0)", Query: true},
+			{Src: "update t set a = 'c' where k = (select min(k) from t where lower(a || 'x') = 'bx')"},
 		} {
-			t.Run(src, func(t *testing.T) {
+			c.Supported = true
+			t.Run(c.Src, func(t *testing.T) {
 				p := newPair(t, newInstance(t, options), tally{})
 				for _, src := range []string{
 					"create table t (k int primary key, v int, a text) strict, without rowid",
@@ -1637,17 +1639,38 @@ func TestPair_selectList(t *testing.T) {
 				} {
 					is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
 				}
-				c := stmttest.Call{Src: src, Query: strings.HasPrefix(src, "select"), Supported: true}
-				is.Equal(t, "", p.step(c), src)
-				is.Equal(t, "", p.last.err, src)
+				is.Equal(t, "", p.step(c), c.Src)
+				is.Equal(t, "", p.last.err, c.Src)
 
-				s, err := stmt.Check(src)
+				s, err := stmt.Check(c.Src)
 				is.NotError(t, err)
 				q := subqueriesIn(s)[0]
-				a, ok := p.forcedAccess(&stmt.Select{Table: q.Table, Where: q.Where}, nil, path)
-				is.True(t, ok, src)
-				is.Equal(t, "tv", a.Access.Index, src)
+				a, ok := p.forcedAccess(&stmt.Select{Table: q.Table, Where: q.Where}, c.Args, path)
+				is.True(t, ok, c.Src)
+				is.Equal(t, "tv", a.Access.Index, c.Src)
 			})
+		}
+	})
+	t.Run("should judge an exec of an aggregate on a forced index by its access without a connection", func(t *testing.T) {
+		options := engine.Options{}
+		options.Path(engine.Path{Index: "tv"})
+		p := newPair(t, newInstance(t, options), tally{})
+		for _, src := range []string{
+			"create table t (k int primary key, v int) strict, without rowid",
+			"create index tv on t (v)",
+			"insert into t values (1, 20)",
+			"insert into t values (2, 10)",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+		// The row of k = 1 fails in the division, and that of k = 2, the first by the index, in the sum.
+		for _, tail := range []string{"t where -k < 0", "t where t.v > 0", "t as b where b.v > 0"} {
+			c := stmttest.Call{Src: "select count(10 / (k - 1)), count(9223372036854775806 + k) from " + tail, Supported: true}
+			s, err := stmt.Check(c.Src)
+			is.NotError(t, err)
+			a := p.i.exec(c.Src)
+			is.True(t, strings.Contains(a.message, "integer overflow in +"), a.message)
+			is.Equal(t, "", p.listedExec(c, s.(*stmt.Select), nil, a, &instance{e: p.i.e}), c.Src)
 		}
 	})
 	t.Run("should check the first aggregate failure even when SQLite skips the subquery", func(t *testing.T) {

@@ -207,7 +207,7 @@ Only the planted bugs reuse a previous transaction's table definition, index lis
 
 ## The access of a subquery on a forced path (2026-12-22)
 
-On an engine that forces its path, `pair.forcedAccess` wrote the `where` of a subquery as SQL text and asked the engine for the access of that text. s4ql refuses some of it, such as `-("k")` and `lower(("a" || ?))`, for its parentheses. The check of an aggregate subquery then failed the test (seed 3214003 of `default/aggregates`), and the other callers took a full scan or left out a count without a word. It now asks for the access of the parsed select with `engine.PathAccessOfSelect`. It still gets none where a value without a column fails, since the statement then fails before it has an access.
+On an engine that forces its path, `pair.forcedAccess` wrote the `where` of a subquery as SQL text and asked the engine for the access of that text. s4ql refuses some of it, such as `-("k")` and `lower(("a" || ?))`, for its parentheses. The checks of aggregate subqueries and of grouped queries then failed the test, as in seed 3214003 of `default/aggregates`. The other callers silently took a full scan or left out a count. It now asks for the access of the parsed select with `engine.PathAccessOfSelect`. It still gets none where a value without a column fails, since the statement then fails before it has an access.
 
 ## Open
 
