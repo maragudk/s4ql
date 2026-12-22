@@ -13,7 +13,7 @@ A piece of work is named by its feature, such as "upserts", and no longer by a n
 | [Writing](#writing) | `insert` of one row, `update`, `delete`, `returning`, and upserts: `on conflict (key) do nothing` and `do update`, checked against SQLite case by case. | The generated checks of upserts. Several rows per `insert`. |
 | [Schema](#schema) | `strict, without rowid` tables with one key column, defaults that are a literal or an expression in parentheses, which may call `strftime` and `randomblob`, indexes, and `if not exists`. | `strict, without rowid` with a primary key stays required. |
 | [The driver](#the-driver) | `s4ql.Open`, `?`, five kinds of argument, transactions, and several statements in one `Exec`, with hand-written tests, a generated workload, the driver's generated comparison with mattn, the engine's differential tests, the simulation with seven planted bugs, and mutation testing. | Other parameter forms (`$1`, `:name`) and Go types (`time.Time`) when needed. A statement while rows of the same transaction are open stays refused. |
-| [Limits of the core](#limits-of-the-core) | Commits and read spools have size limits. `returning` can still hold any number of rows in memory. | A memory limit for `returning`, then spooling. |
+| [Limits of the core](#limits-of-the-core) | Commits and spools have size limits. The rows of a `returning`, and those that the engine itself sorts, count against the limit and stay in Go only while they are few. | A memory limit for the next operator that holds rows in Go. |
 
 ## Principles
 
@@ -244,11 +244,11 @@ The [generated checks](todo/generated-workload.md#group-by-and-having-2026-12-19
 - A text or a blob holds up to 1,000,000,000 bytes, SQLite's limit (slice 4).
 - A statement and its scalar subqueries can together [spool](todo/operators.md#spooling-reads) up to `s4ql.Options.SpoolLimit` bytes, by default 1 GiB. The limit counts the bytes of retained rows, including keys and row numbers, and excludes SQLite page overhead. Eviction frees a row's bytes. Closing a scalar subquery's spool leaves its total in the count. Exceeding the limit fails only the statement with `s4ql.ErrSpoolLimit`. A real file failure stops the instance. A spool stores up to 999 separate sort terms, including any tie-breakers. For a wider non-aggregate sort of one table by expression aliases, the engine packs the sort key into one blob. An input spool counts every row that passes `where`, any `on`, and the per-row `having` tests, even under a positive `limit`.
 - When no index gives the requested order of columns of a single table, the cache's SQLite sorts the rows and can spill to disk ([research/memory-bounds.md](research/memory-bounds.md)). Reads and writes keep all temporary files in the cache's directory. A local I/O failure there stops the instance (2026-12-20).
-- The rows of a `returning` are held in memory without a bound ([todo/operators.md](todo/operators.md)).
+- The rows of a `returning` stay in memory up to 64 KiB. A larger result goes to a spool, which can spill to disk. Both count against `SpoolLimit` (2026-12-22, [todo/operators.md](todo/operators.md#spooling-the-rows-of-returning)).
 - A stop of the instance does not stop a sort that runs ([todo/storage-core.md](todo/storage-core.md)), and the first phase of `db.Close()` has no bound ([todo/driver.md](todo/driver.md)).
 - The core runs the cache's checkpoints itself, a failed sync or checkpoint stops the instance, which then closes without SQLite's checkpoint, and production runs `synchronous = full` (2026-11-26, [todo/cache-checkpoints.md](todo/cache-checkpoints.md)).
 
-**Decided.** Operators that still hold rows in Go will get a memory limit with a clear error, then a spool, starting with `returning`.
+**Decided.** Operators that still hold rows in Go will get a memory limit with a clear error, then a spool. `returning` has its spool.
 
 **Undecided.** The size and form of the memory limit and a limit on SQLite's own sort files. See [operators](todo/operators.md).
 

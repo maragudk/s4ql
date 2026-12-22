@@ -83,6 +83,25 @@ func (e *Engine) SetPath(p Path) {
 	e.path = p.path()
 }
 
+// ReturningMemory is the size up to which the engine e holds the rows of a RETURNING in memory.
+func (e *Engine) ReturningMemory() int64 {
+	return e.returningMemory
+}
+
+// ReturningMemoryOf a draw is a size for [Engine.SetReturningMemory]: that of an engine in use, which
+// holds every row of the generated tests in memory, or none, or the first few rows. It is
+// independent of [SortBufferOf] the same draw. No answer and no event may depend on it.
+func ReturningMemoryOf(draw uint64) int64 {
+	return []int64{defaultReturningMemory, 0, 40}[draw/3%3]
+}
+
+// SetReturningMemory makes every statement of the engine e from now on hold the rows of its
+// RETURNING in memory up to n bytes: 0 opens the database of the spool at the first row, and
+// [math.MaxInt64] never. A test sets it between the statements, as for [Engine.SetPath].
+func (e *Engine) SetReturningMemory(n int64) {
+	e.returningMemory = n
+}
+
 // SortBufferOf a draw is a limit for [Engine.SetSortBuffer]: that of an engine in use, which holds
 // every row of the generated tests in Go, or none, or the first few rows. No answer and no event may
 // depend on it.

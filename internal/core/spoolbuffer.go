@@ -6,6 +6,8 @@ import (
 	"context"
 	"slices"
 
+	"google.golang.org/protobuf/proto"
+
 	"maragu.dev/s4ql/internal/s4qlpb"
 )
 
@@ -15,10 +17,13 @@ type spoolBuffer struct {
 	descending []bool
 	compare    func(a, b *s4qlpb.Value) (int, error)
 	rows       []bufferedRow
+	// encoded holds the rows of a spool of [DB.NewReturningSpool] in place of rows, in the order of
+	// their arrival until the seal.
+	encoded [][]byte
 	// heaped is whether rows is a heap with the last row of the order at its root, for
 	// [ReadSpool.Candidate]. Until then the rows are in the order of their arrival.
 	heaped bool
-	// sorted is whether rows are the rows still to give, in order.
+	// sorted is whether rows or encoded are the rows still to give, in order.
 	sorted bool
 	// err is the first error of compare.
 	err error
@@ -51,9 +56,22 @@ func (d *DB) NewBufferedReadSpool(ctx context.Context, descending []bool, usage 
 	return s, nil
 }
 
+// NewReturningSpool is a keyless [DB.NewBufferedReadSpool] for rows that can stay for long before they
+// are read: it keeps them encoded, which takes a fraction of the memory of their values.
+// It opens the database at the first row that passes limit, also for a limit of 0.
+// [ReadSpool.SealReturning] comes between the last Put and the first Next.
+func (d *DB) NewReturningSpool(usage *SpoolUsage, limit int64) (*ReadSpool, error) {
+	s, err := d.newReadSpool(nil, usage)
+	if err != nil {
+		return nil, err
+	}
+	s.returning, s.buffer = true, &spoolBuffer{limit: limit}
+	return s, nil
+}
+
 // putBuffered adds a row of n bytes to the buffer, and reports whether it did. A row that passes the
 // limit moves the rows before it to the database, where the caller inserts it too.
-func (s *ReadSpool) putBuffered(ctx context.Context, key, body []*s4qlpb.Value, n int64) (bool, error) {
+func (s *ReadSpool) putBuffered(ctx context.Context, key []*s4qlpb.Value, body *s4qlpb.Row, n int64) (bool, error) {
 	b := s.buffer
 	if b == nil {
 		return false, nil
@@ -61,7 +79,15 @@ func (s *ReadSpool) putBuffered(ctx context.Context, key, body []*s4qlpb.Value, 
 	if s.bytes+n > b.limit {
 		return false, s.spill(ctx)
 	}
-	row := bufferedRow{key: key, body: body, sequence: s.sequence, bytes: n}
+	if s.returning {
+		data, err := proto.Marshal(body)
+		if err != nil {
+			return false, s.fail(ctx, err)
+		}
+		b.encoded = append(b.encoded, data)
+		return true, nil
+	}
+	row := bufferedRow{key: key, body: body.GetValues(), sequence: s.sequence, bytes: n}
 	s.sequence++
 	if b.heaped {
 		heap.Push(b, row)
@@ -91,7 +117,21 @@ func (s *ReadSpool) spill(ctx context.Context) error {
 		}
 		b.rows[i] = bufferedRow{}
 	}
+	for i, data := range b.encoded {
+		if err := s.insertEncoded(ctx, nil, data); err != nil {
+			return err
+		}
+		b.encoded[i] = nil
+	}
 	return nil
+}
+
+// seal the encoded rows, in the order in which [ReadSpool.Next] gives them from then on.
+func (b *spoolBuffer) seal(backward bool) {
+	b.sorted = true
+	if backward {
+		slices.Reverse(b.encoded)
+	}
 }
 
 // candidateBuffered is [ReadSpool.Candidate] for a buffer that is full.
@@ -118,6 +158,15 @@ func (s *ReadSpool) nextBuffered(ctx context.Context) ([]*s4qlpb.Value, error) {
 	b := s.buffer
 	if b == nil {
 		return nil, nil
+	}
+	if s.returning {
+		if len(b.encoded) == 0 {
+			return nil, s.Close(ctx)
+		}
+		data := b.encoded[0]
+		b.encoded[0] = nil
+		b.encoded = b.encoded[1:]
+		return s.decode(ctx, data)
 	}
 	if !b.sorted {
 		b.sorted = true

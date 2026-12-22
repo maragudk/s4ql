@@ -15,7 +15,7 @@ import (
 )
 
 // SpoolUsage counts the rows and logical bytes retained across all
-// read spools sharing one budget. Eviction releases the charge for that row.
+// spools sharing one budget. Eviction releases the charge for that row.
 type SpoolUsage struct {
 	Used        bool
 	Rows, Bytes int64
@@ -31,7 +31,7 @@ func (u *SpoolUsage) Context(ctx context.Context) context.Context {
 }
 
 // SortBytes is the peak size of the statement's live SQLite sorter and
-// transient files. Logical bytes of the read spools are separate.
+// transient files. Logical bytes of the spools are separate.
 func (u *SpoolUsage) SortBytes() int64 {
 	if u.budget == nil {
 		return 0
@@ -83,6 +83,9 @@ type ReadSpool struct {
 	scan            string
 	keys            int
 	rows, bytes     int64
+	// returning is whether the spool is one of [DB.NewReturningSpool], and sealed whether
+	// [ReadSpool.SealReturning] has finished it.
+	returning, sealed bool
 	// buffer holds the rows in Go, and is nil once they are in the database.
 	buffer *spoolBuffer
 }
@@ -345,7 +348,8 @@ func (s *ReadSpool) Candidate(ctx context.Context, key []*s4qlpb.Value, n int64)
 	return keep, nil
 }
 
-// writable reports whether the spool takes rows: until the first Next, and until it is closed.
+// writable reports whether the spool takes rows: until the first Next or [ReadSpool.SealReturning],
+// and until it is closed.
 func (s *ReadSpool) writable() bool {
 	return s.put != nil || s.buffer != nil && !s.buffer.sorted
 }
@@ -364,7 +368,7 @@ func (s *ReadSpool) Put(ctx context.Context, key, row []*s4qlpb.Value) error {
 	if err := s.checkSize(ctx, n); err != nil {
 		return err
 	}
-	buffered, err := s.putBuffered(ctx, key, row, n)
+	buffered, err := s.putBuffered(ctx, key, body, n)
 	if err == nil && !buffered {
 		err = s.insert(ctx, key, body)
 	}
@@ -382,9 +386,15 @@ func (s *ReadSpool) Put(ctx context.Context, key, row []*s4qlpb.Value) error {
 // insert a row into the database, after every row before it.
 func (s *ReadSpool) insert(ctx context.Context, key []*s4qlpb.Value, body *s4qlpb.Row) error {
 	data, err := proto.Marshal(body)
-	if err == nil {
-		err = bind(s.put, s.key(key)...)
+	if err != nil {
+		return s.fail(ctx, err)
 	}
+	return s.insertEncoded(ctx, key, data)
+}
+
+// insertEncoded is [ReadSpool.insert] with the row encoded.
+func (s *ReadSpool) insertEncoded(ctx context.Context, key []*s4qlpb.Value, data []byte) error {
+	err := bind(s.put, s.key(key)...)
 	if err == nil {
 		err = s.put.BindBlob(2*s.keys+2, data)
 	}
@@ -401,24 +411,57 @@ func (s *ReadSpool) insert(ctx context.Context, key []*s4qlpb.Value, body *s4qlp
 	return nil
 }
 
+// SealReturning finishes the spool of [DB.NewReturningSpool], which takes no more rows. From then
+// on [ReadSpool.Next] gives them also once the instance has stopped or closed.
+// A backward scan gives them in reverse insertion order.
+func (s *ReadSpool) SealReturning(ctx context.Context, backward bool) error {
+	if !s.returning || !s.writable() {
+		return invalidf("invalid returning spool")
+	}
+	if s.buffer != nil {
+		s.buffer.seal(backward)
+	} else {
+		if backward {
+			s.scan = "select body from spool order by seq desc"
+		}
+		if err := s.prepareScan(ctx); err != nil {
+			return err
+		}
+	}
+	s.sealed = true
+	return nil
+}
+
+func (s *ReadSpool) prepareScan(ctx context.Context) error {
+	err := s.finalizeWriters()
+	if err == nil {
+		err = s.c.Exec("commit")
+	}
+	if err == nil {
+		err = s.c.Exec("pragma shrink_memory")
+	}
+	if err == nil {
+		s.next, err = s.c.Prepare(s.scan)
+	}
+	if err != nil {
+		return s.fail(ctx, err)
+	}
+	return nil
+}
+
 // Next gives one row, or nil at the end.
 func (s *ReadSpool) Next(ctx context.Context) ([]*s4qlpb.Value, error) {
-	if err := s.d.Err(); err != nil {
-		return nil, err
+	if !s.sealed {
+		if err := s.d.Err(); err != nil {
+			return nil, err
+		}
+		if s.returning && s.writable() {
+			return nil, invalidf("a read of a returning spool that is not sealed")
+		}
 	}
 	if s.put != nil {
-		err := s.finalizeWriters()
-		if err == nil {
-			err = s.c.Exec("commit")
-		}
-		if err == nil {
-			err = s.c.Exec("pragma shrink_memory")
-		}
-		if err == nil {
-			s.next, err = s.c.Prepare(s.scan)
-		}
-		if err != nil {
-			return nil, s.fail(ctx, err)
+		if err := s.prepareScan(ctx); err != nil {
+			return nil, err
 		}
 	}
 	if s.next == nil {
@@ -431,8 +474,12 @@ func (s *ReadSpool) Next(ctx context.Context) ([]*s4qlpb.Value, error) {
 	if !ok {
 		return nil, s.Close(ctx)
 	}
+	return s.decode(ctx, s.next.ColumnBlob(0))
+}
+
+func (s *ReadSpool) decode(ctx context.Context, data []byte) ([]*s4qlpb.Value, error) {
 	var row s4qlpb.Row
-	if err := proto.Unmarshal(s.next.ColumnBlob(0), &row); err != nil {
+	if err := proto.Unmarshal(data, &row); err != nil {
 		return nil, s.fail(ctx, err)
 	}
 	if row.GetValues() == nil {

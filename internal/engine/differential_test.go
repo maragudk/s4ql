@@ -896,6 +896,7 @@ func (i *instance) open(empty bool, options engine.Options) {
 	}
 	i.d, i.e = d, engine.New(d, i.clocked(i.host), i.directed(options))
 	i.e.SetSortBuffer(engine.SortBufferOf(i.seed + i.opens))
+	i.e.SetReturningMemory(engine.ReturningMemoryOf(i.seed + i.opens))
 	i.c = i.e.Conn()
 }
 

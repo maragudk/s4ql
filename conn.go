@@ -154,7 +154,7 @@ func (c *connector) Driver() driver.Driver {
 // not close in that time or if the lease is not released, which then runs out by itself.
 //
 // It first closes the rows that are open, but for the rows of a RETURNING outside a transaction,
-// which hold nothing and are not closed. The loop over the rows of a query is a call on the
+// which hold only their spool and stay open. The loop over the rows of a query is a call on the
 // instance, which the close of the instance waits for. The next row of such rows then gives the
 // stop, if the instance stopped for a failure before its close, and else the error of an instance
 // that was closed. A panic of a loop that it ends is logged and not raised, so that
@@ -435,7 +435,7 @@ func (c *conn) exec(ctx context.Context, query string, args []driver.NamedValue,
 // rows. The text and the arguments are judged as [conn.ExecContext] judges a text of one statement,
 // and a text of several statements is not supported, as a second statement. A statement that is no
 // query gives no columns and no rows. Outside a transaction, a statement with RETURNING gives its
-// rows once it is committed, and without an error from then on.
+// rows once it is committed. A later error in reading them leaves that commit intact.
 func (c *conn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	values, err := arguments(query, args, engine.Check)
 	if err != nil {
@@ -455,7 +455,7 @@ func (c *conn) QueryContext(ctx context.Context, query string, args []driver.Nam
 		return &noRows{ctx: ctx, c: c.c, rows: r}, nil
 	}
 	held := &rows{ctx: ctx, c: c.c, conn: c, rows: r}
-	// The rows of a RETURNING outside a transaction hold nothing, and their statement is committed,
+	// The rows of a RETURNING outside a transaction hold only their spool, and their statement is committed,
 	// so they are given also when the connector has closed meanwhile, which does not close them.
 	if r.Holds() && !c.c.hold(held) {
 		_ = r.Close()
