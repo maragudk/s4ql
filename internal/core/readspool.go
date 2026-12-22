@@ -346,7 +346,8 @@ func (s *ReadSpool) Candidate(ctx context.Context, key []*s4qlpb.Value, n int64)
 	return keep, nil
 }
 
-// writable reports whether the spool takes rows: until the first Next, and until it is closed.
+// writable reports whether the spool takes rows: until the first Next or [ReadSpool.SealReturning],
+// and until it is closed.
 func (s *ReadSpool) writable() bool {
 	return s.put != nil || s.buffer != nil && !s.buffer.sorted
 }
