@@ -40,6 +40,7 @@ func TestNewPlan(t *testing.T) {
 		{src: "select v from t", want: "query\n  project v\n    scan t\n"},
 		{src: "create table t1 (v1 int, v2 text primary key, v3 real not null, v4 blob) strict, without rowid", want: "create table t1 (v1 INT NULL, v2 TEXT, v3 REAL, v4 BLOB NULL, primary key (v2))\n"},
 		{src: "insert into t1 values (NULL, ?, null)", want: "insert into t1\n  values (null, ?1, null)\n"},
+		{src: "select a.*, b.k from t a join u as b on b.k=a.k and b.x>? where a.v=?", want: "query\n  project a.*, b.k\n    filter a.v = ?2 and b.k = a.k and b.x > ?1\n      scan t as a\n        scan u as b\n"},
 		{src: "select * from t1 where v1 = 1", want: "query\n  project *\n    filter v1 = 1\n      scan t1\n"},
 		{src: `select v2 from t1 where v1 >= ? and "V1" <> -2.5 and v2 is not null and v1 == ? and v3 is null and v4 < x'00' and v4 > 'a''' and v4 <= null`,
 			want: "query\n  project v2\n    filter v1 >= ?1 and \"V1\" != -2.5 and v2 IS NOT NULL and v1 = ?2 and v3 IS NULL and v4 < x'00' and v4 > 'a''' and v4 <= null\n      scan t1\n"},

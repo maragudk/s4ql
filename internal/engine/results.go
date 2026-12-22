@@ -295,7 +295,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 	lookupColumn := func(name stmt.Name, _ bool) error {
 		_, ok := b.subs.lookup(of, outer, name)
 		if !ok {
-			return noSuchResultColumn(name)
+			return missingScopedColumn(of, outer, name)
 		}
 		return nil
 	}
@@ -318,7 +318,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 			}
 			position, ok := b.subs.lookup(of, outer, c.Column)
 			if !ok {
-				return nil, noSuchResultColumn(c.Column)
+				return nil, missingScopedColumn(of, outer, c.Column)
 			}
 			var column Column
 			if position >= 0 {
@@ -387,6 +387,9 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 			if _, ok := of[name.Fold()]; ok {
 				return nil
 			}
+			if ambiguousColumn(of, name) {
+				return missingColumn(of, name)
+			}
 			if alias, ok := r.aliases[name.Fold()]; ok {
 				if !allowAgg && alias.agg {
 					return misuseAliasedAggregate(alias.name)
@@ -451,8 +454,8 @@ func (r *resultList) lookup(of map[string]int, name stmt.Name, allowAgg bool) (i
 		return position, nil
 	}
 	alias, ok := r.aliases[name.Fold()]
-	if !ok {
-		return 0, noSuchResultColumn(name)
+	if !ok || ambiguousColumn(of, name) {
+		return 0, missingColumn(of, name)
 	}
 	if !allowAgg && alias.agg {
 		return -1, misuseAliasedAggregate(alias.name)
@@ -489,7 +492,7 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 		case 0:
 			var ok bool
 			if position, ok = of[c.Column.Fold()]; !ok {
-				return nil, nil, nil, noSuchResultColumn(c.Column)
+				return nil, nil, nil, missingColumn(of, c.Column)
 			}
 		default:
 			i, err := r.item(c.Result)

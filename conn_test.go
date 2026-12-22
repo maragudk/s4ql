@@ -6677,6 +6677,24 @@ func TestReturningFiles(t *testing.T) {
 	})
 }
 
+func TestJoinSpoolLimit(t *testing.T) {
+	w := newWorld(t)
+	o := w.options("a")
+	o.SpoolLimit = 40
+	db, err := s4ql.OpenStore(t.Context(), w.host, w.client(), o, coreOptions())
+	is.NotError(t, err)
+	defer func() { is.NotError(t, db.Close()) }()
+	is.NotError(t, db.PingContext(t.Context()))
+	exec(t, db, "create table t(k int primary key) strict, without rowid", "insert into t values(1)", "insert into t values(2)", "insert into t values(3)")
+	tx := begin(t, db, nil)
+	const from = " from t a join t b on a.k=b.k"
+	_, err = query(t.Context(), tx, "select a.k"+from+" order by b.k,a.k")
+	is.Error(t, s4ql.ErrSpoolLimit, err)
+	is.EqualSlice(t, []int64{1, 2, 3}, values(t, tx, "select a.k"+from+" order by a.k,b.k"))
+	is.NotError(t, tx.Commit())
+	is.EqualSlice(t, []int64{3}, values(t, db, "select count(*)"+from))
+}
+
 func TestReadSpoolAlias(t *testing.T) {
 	w := newWorld(t)
 	o := w.options("a")

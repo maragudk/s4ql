@@ -89,6 +89,7 @@ type replayer interface {
 // each row, and the cache stops a sort of the rows of the access, in which it reads every row
 // before it gives the first, when the context ends during it.
 type scan struct {
+	join  *nestedLoop
 	r     reader
 	table *s4qlpb.CreateTable
 	// access is how the scan reads the rows of the table.
@@ -111,7 +112,7 @@ func (s *scan) columns() []Column {
 func tableColumns(t *s4qlpb.CreateTable) []Column {
 	cs := make([]Column, len(t.GetColumns()))
 	for i, c := range t.GetColumns() {
-		cs[i] = Column{Name: c.GetName(), DeclType: typeName(c.GetType())}
+		cs[i] = Column{Name: displayName(c.GetName()), DeclType: typeName(c.GetType())}
 	}
 	return cs
 }
@@ -1812,9 +1813,10 @@ func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, l
 
 // build of the operators of a query, in the transaction of r, as [buildQuery] says.
 type build struct {
-	r     reader
-	args  []*s4qlpb.Value
-	limit int
+	joined bool
+	r      reader
+	args   []*s4qlpb.Value
+	limit  int
 	// env of the statement: its time, which every call of strftime of it reads, and the host's
 	// random bytes, which every call of randomblob reads.
 	env expr.Env
@@ -1847,7 +1849,13 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		if t == nil {
 			return nil, noSuchTable(n.Table.Value)
 		}
-		return &scan{r: b.r, table: t, access: access{backward: b.how.backward}}, nil
+		s := &scan{r: b.r, table: t, access: access{backward: b.how.backward}}
+		if n.Inner != nil || n.Qualified {
+			if err := b.scope(ctx, n, s); err != nil {
+				return nil, err
+			}
+		}
+		return s, nil
 	case *Filter:
 		src, err := b.node(ctx, n.Source)
 		if err != nil {
@@ -1890,6 +1898,13 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		if err != nil {
 			return nil, err
 		}
+		if inner.(*Scan).Inner != nil || inner.(*Scan).Qualified {
+			var err error
+			n, o, err = expandStars(n, o, src.(*scan).table)
+			if err != nil {
+				return nil, err
+			}
+		}
 		if err := tooManyResults(n, len(src.columns())); err != nil {
 			return nil, err
 		}
@@ -1913,7 +1928,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			if err != nil {
 				return nil, err
 			}
-			if list.spooling() {
+			if list.spooling() || src.(*scan).join != nil && src.(*scan).join.outer.access.order == sorted {
 				return rows, nil
 			}
 			return &resultRows{src: rows, list: list}, nil
@@ -1929,15 +1944,11 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			return nil, internalError("a projection of no columns")
 		default:
 			// SQLite resolves the names of the select list in their order, once it has found the table.
-			var names []string
-			for _, c := range columns {
-				names = append(names, c.Name)
-			}
-			of := positionsOf(names)
+			of := columnPositions(src.(*scan).table)
 			for _, name := range n.Columns {
 				position, ok := of[name.Fold()]
 				if !ok {
-					return nil, noSuchResultColumn(name)
+					return nil, missingColumn(of, name)
 				}
 				p.positions = append(p.positions, position)
 			}
@@ -1991,7 +2002,11 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		b.order.columns = columns
 	}
 	b.order.limited = l != nil
+	b.joined = s.join != nil
 	if err := b.order.group(s.table, b.agg, b.list, nil, b); err != nil {
+		return nil, err
+	}
+	if err := checkResolvedKeys(s.table, b.agg, o, total); err != nil {
 		return nil, err
 	}
 	if b.list.spooling() && len(b.list.keys)+len(b.order.columns)-b.order.explicit > core.MaxSpoolKeys {
@@ -2061,6 +2076,11 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	if err := b.order.total(s.table, total, l); err != nil {
 		return nil, err
 	}
+	if s.join != nil {
+		if err := s.join.plan(ctx, s.table, f, conditions, b.order, keys); err != nil {
+			return nil, err
+		}
+	}
 	if f != nil || b.list.existsItems() != nil {
 		// The planted bug limitZeroComputes computes them also with LIMIT 0.
 		if err := b.compute(ctx, f, s, conditions, l != nil && n == 0 && !b.how.bugs.limitZeroComputes); err != nil {
@@ -2069,12 +2089,19 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	}
 
 	var src source = s
-	if f != nil || o != nil || b.order.grouped {
+	if s.join != nil {
+		var err error
+		src, err = b.joinRows(ctx, s, conditions, keys, n)
+		if err != nil {
+			return nil, err
+		}
+		keys = nil
+	} else if f != nil || o != nil || b.order.grouped {
 		if err := b.reach(ctx, s, conditions); err != nil {
 			return nil, err
 		}
 	}
-	if f != nil {
+	if f != nil && s.join == nil {
 		src = &filter{src: s, conditions: conditions, limit: b.limit}
 	}
 	if b.agg != nil {
@@ -2198,7 +2225,7 @@ func (b build) walk(ctx context.Context, f *Filter, t, outer *s4qlpb.CreateTable
 		if position, ok := b.subs.lookup(of, outer, name); ok {
 			return position, nil
 		}
-		return 0, noSuchResultColumn(name)
+		return 0, missingScopedColumn(of, outer, name)
 	})
 }
 
@@ -2449,6 +2476,9 @@ func aggregateInFilter(f *Filter) error {
 // columnPositions of the table t, by the fold of the name of each column, as [positionsOf] gives
 // them.
 func columnPositions(t *s4qlpb.CreateTable) map[string]int {
+	if len(t.GetColumns()) > 0 && strings.IndexByte(t.GetColumns()[0].GetName(), 0) > 0 {
+		return scopedPositions(t)
+	}
 	var names []string
 	for _, c := range t.GetColumns() {
 		names = append(names, c.GetName())
@@ -2467,7 +2497,7 @@ func orderColumns(t, outer *s4qlpb.CreateTable, o *Order, subs *subqueries) ([]c
 	for _, c := range o.Columns {
 		position, ok := subs.lookup(of, outer, c.Column)
 		if !ok {
-			return nil, noSuchResultColumn(c.Column)
+			return nil, missingScopedColumn(of, outer, c.Column)
 		}
 		columns = append(columns, core.KeyColumn{Position: position, Descending: c.Descending})
 	}

@@ -41,9 +41,12 @@ func totalOrder(t *s4qlpb.CreateTable, by []core.KeyColumn, l *Limit) error {
 	}
 	var key []string
 	for _, position := range t.GetPrimaryKey() {
-		key = append(key, t.GetColumns()[position].GetName())
+		key = append(key, strings.ReplaceAll(t.GetColumns()[position].GetName(), "\x00", "."))
 	}
 	named := strings.Join(key, ", ")
+	if len(key) > 1 && strings.ContainsRune(t.GetColumns()[0].GetName(), 0) {
+		return &stmt.NotSupportedError{Offset: l.Offset, What: fmt.Sprintf("LIMIT on a join without ORDER BY on both primary keys; include %v", named)}
+	}
 	if len(key) > 1 {
 		named = "(" + named + ")"
 	}
@@ -103,6 +106,9 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 			if _, ok := of[n.Fold()]; ok {
 				return nil
 			}
+			if ambiguousColumn(of, n) {
+				return missingColumn(of, n)
+			}
 			if alias, ok := list.aliases[n.Fold()]; ok {
 				aggregateAlias = aggregateAlias || alias.agg
 				list.refuseAlias(n, "GROUP BY")
@@ -112,7 +118,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 				outerAggregateAlias = outerAggregateAlias || alias.agg
 				return nil
 			}
-			return noSuchResultColumn(n)
+			return missingScopedColumn(of, outer, n)
 		}}
 		if err := names.all(e); err != nil {
 			return err
@@ -130,7 +136,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	for i, k := range keys {
 		separate = separate || k.group != i+1
 	}
-	if slices.ContainsFunc(a.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn }) {
+	if b.joined || slices.ContainsFunc(a.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn }) {
 		if len(a.GroupBy) > core.MaxSpoolKeys {
 			return &stmt.NotSupportedError{What: "more than 999 grouping keys", Offset: a.GroupBy[core.MaxSpoolKeys].Span.Start}
 		}
