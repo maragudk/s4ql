@@ -98,9 +98,13 @@ type Options struct {
 // runs one write transaction at a time, and the read transactions of the connections in parallel.
 type Engine struct {
 	newSpool func(context.Context, []bool, *core.SpoolUsage) (*core.ReadSpool, error)
-	db       database
-	host     host.Host
-	log      *slog.Logger
+	// newBufferedSpool is newSpool with the rows in Go up to a limit of bytes.
+	newBufferedSpool func(ctx context.Context, descending []bool, usage *core.SpoolUsage, limit int64, compare func(a, b *s4qlpb.Value) (int, error)) (*core.ReadSpool, error)
+	// sortBuffer is the limit of newBufferedSpool for a sort by the alias of an expression.
+	sortBuffer int64
+	db         database
+	host       host.Host
+	log        *slog.Logger
 	// tracer of the spans of the engine, or nil for an engine that makes none.
 	tracer trace.Tracer
 	bugs   bugs
@@ -125,6 +129,7 @@ type Engine struct {
 func New(d *core.DB, h host.Host, options Options) *Engine {
 	e := newEngine(coreDB{d: d}, h, options)
 	e.newSpool = d.NewReadSpool
+	e.newBufferedSpool = d.NewBufferedReadSpool
 	return e
 }
 
@@ -137,7 +142,7 @@ func newEngine(d database, h host.Host, options Options) *Engine {
 	if _, off := tracer.(noop.Tracer); off {
 		tracer = nil
 	}
-	e := &Engine{db: d, host: h, log: log, tracer: tracer, bugs: options.bugs, path: options.path, started: options.started}
+	e := &Engine{db: d, host: h, log: log, tracer: tracer, bugs: options.bugs, path: options.path, started: options.started, sortBuffer: defaultSortBuffer}
 	if options.Directions != nil {
 		e.seeded = true
 		e.draws.Store(*options.Directions)

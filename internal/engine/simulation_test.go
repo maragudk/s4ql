@@ -613,6 +613,7 @@ func (r *run) open(ctx context.Context, n *node) error {
 	// reads every moment of its own from that clock, a span's start too; the core and the scheduler
 	// keep the instance's clock and stream, so no draw of the scheduler moves with a call of randomblob.
 	e := engine.New(d, clocked{Host: n.inst, c: &clock{at: standing}, r: &randomness{}}, options)
+	e.SetSortBuffer(engine.SortBufferOf(draw >> 32))
 	r.mu.Lock()
 	r.engines[key] = e
 	r.mu.Unlock()
@@ -5408,7 +5409,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The select list of every row computed before the LIMIT cuts the rows: 151 seeds, 105 of them by its
 		// own violation, by a failure of a row that the LIMIT leaves out, before the rows that the rules give.
 		{"listBeforeLimit", hammerWorkload, "hammer", stmttest.SelectList, []string{"before its failure, and the rules", "by the rules of order the select fails nowhere"}},
-		// A key of the sort that fails given after the other rows: 132 seeds, 82 of them by its own violation.
+		// A key error reported after the partial spool drains. Of 93 detections, 65 name this violation.
 		{"keyFailsLate", hammerWorkload, "hammer", stmttest.SelectList, []string{"before a key of the sort fails", "by the rules of order a key of the sort fails first"}},
 		// A comparison with NULL as a result column that gives 0: 271 seeds, 249 of them by its own violation,
 		// by the rows, or by a sort by its alias that puts other rows before a failure.

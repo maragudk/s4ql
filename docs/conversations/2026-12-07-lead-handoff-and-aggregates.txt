@@ -3816,3 +3816,1299 @@ Conversation trace saved by fabrik before a auto compaction, 2026-12-20 17:09 UT
   The review of `group by` an expression (#357) is still running.
 
   (used Bash)
+
+Conversation trace saved by fabrik before a auto compaction, 2026-12-22 10:02 UTC. Session 86da149d-b0e9-4e3d-992a-21a072c690a1.
+
+❯ This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+  
+  
+  Summary:
+  ## 1. Primary Request and Intent
+  
+  I am **maragubot**, the **lead** (fabrik:lead) for **s4ql** (`maragu.dev/s4ql`, repo `maragudk/s4ql`, checkout `/Users/maragubot/Developer/s4ql`, host `mini5`). Markus is the product owner. I shape requirements, delegate all building, check and merge the work, record decisions, and relay results in my own words, because he sees no sub-agent reports. The concise output style is on: lead with the result, short plain prose. The session model is **Fable 5.2** again: Markus switched back with `/model` on 2026-12-19, after the weekly limits reset.
+  
+  **Current feature: aggregates, in steps.**
+  - Steps 1–5 are merged and complete. Step 5 is `group by` with `having`, its generated checks, and its planted bugs.
+  - Step 6 is `order by` an aggregate and `group by` an expression, through a spool. Its first half is built and reviewed twice as #355. The merge waits on CI: one failing browser shard and one pending job.
+  
+  **Standing requests:**
+  - **Builders:** codex builders on Astra 6.3 (`codex -p builder -m gpt-6.3-astra`) or Neon through agy. I have used codex throughout.
+  - **Review:** codex builders' sandboxes refuse to start the Claude and Gemini reviewers. So I tell codex builders to run only their own family's reviewer. After each builder I run the other two through an Opus general-purpose sub-agent, which reviews itself as Claude and starts agy for Gemini.
+  - **Search against SQLite:** builders that change what a statement gives also run a search of hundreds to thousands of statements against SQLite.
+  - **Review fixes:** go to the builder, or to a fresh one ("Remember to delegate").
+  - **Consumer:** s4ql has a first real consumer, the uptime app (https://github.com/maragudk/uptime). "Breaking changes are still okay." I tell Markus when a merged change makes logs unreadable or breaks the public API.
+  - **Research:** Markus often asks to "subagent-research what other engines do" before a design decision. Research goes in `docs/research/` and is committed.
+  
+  ## 2. Key Technical Concepts
+  
+  - **What s4ql is:** a SQL engine in Go over a log of immutable commits in S3, with a local SQLite cache. It supports a strict subset of SQLite's dialect. SQLite 3.54.1 (pinned) is the oracle: "SQLite's answer or an error, never a different answer". The order rules are in `docs/roadmap.md` under "Order of rows and expressions". The spec says "Unspecified row order varies" and "A local I/O failure stops the instance".
+  - **Decision of 2026-12-18 (Markus chose b):** an aggregate reads its access forward, draws no direction, and gives what SQLite gives in that order.
+  - **Decision of 2026-12-19 (the lead's, after Markus's "you decide"): option b for the order of groups.** The order of groups varies by the engine's draw wherever `order by` leaves it unspecified. Each group's rows are still read forward. The spec needs no exception.
+    - Three cases: (1) the cache sorts with the grouping terms in the drawn direction and the primary key forward; (2) an index holding the primary key is scanned in the drawn direction; (3) for an index that delivers groups of several rows, a backward draw asks the cache for the grouping columns reversed and the rest of the key in index order. SQLite serves this with a sort per group (`USE TEMP B-TREE FOR LAST TERM OF ORDER BY`).
+    - With a partial `order by`, the core enumerates the distinct explicit prefixes and reverses the groups under each (`ReverseFrom`/`ReverseTo` in `internal/core/index.go`).
+    - A total order and a scalar subquery take no draw.
+    - Measured cost of the backward draw: 1.31 times with a plain index, 2.47 times with a covering index, on 300,000 rows.
+    - Research: `docs/research/group-order-2026-12-19.md`.
+  - **Decisions of 2026-12-20 (Markus: "Yes to both"),** recorded in `docs/todo/operators.md`, `docs/todo/aggregates.md`, and the roadmap:
+    1. A read may write temporary files, and every temporary file lives in the cache's directory.
+    2. A read's spool has a size limit. Passing it fails only that statement, with a clear error. A real disk failure still stops the instance, so the spec's rule is unchanged. Failing only the statement on a real disk failure is not taken now, because SQLite gives the same error codes for a temporary file and the write-ahead log. Open: a limit on the temporary files of SQLite's own sorter.
+    - Research: `docs/research/spooling-reads-2026-12-20.md`.
+  - **The spool's design (the lead's details):**
+    - A private temporary SQLite database (empty file name) on its own connection, opened through `sqlite.OpenTempVFS`. Its file is created beside the cache's file, exclusively, and unlinked at open.
+    - A STRICT `without rowid` table. Its primary key is a presence flag and an ANY value per sort term, in the term's direction, followed by an insertion sequence. The row is a protobuf payload.
+    - Journal and synchronous are off. The page cache is 2,000 KiB.
+    - `Options.SpoolLimit` defaults to 1 GiB, and the error is `ErrSpoolLimit`.
+    - Telemetry: `statement.spool_rows`, `statement.spool_bytes`, and the outcome `spool_limit`.
+    - Under `limit N` only the best N rows are retained.
+  - **Generated checks and planted bugs:**
+    - The checks are `TestDifferential`, `TestConn_differential`, `TestSimulation`, `TestSimulation_plantedBugs`, the driver's `TestGenerated` (in `internal/sqlite/crosscheck/drivercheck`), and `FuzzCheck`.
+    - Coverage kinds live in `testdata/reached/*.kinds` and `*.tsv`, with floors at about a third of what is reached.
+    - Planted bugs sit behind the `bugs` struct, settable only from `export_test.go`. `internal/testshard` (`S4QL_TEST_SHARD=i/n`) gives them out by index.
+    - The grouped workload is in `internal/sql/stmt/stmttest/groups.go`, in the profile `aggregates`.
+  - **CI:** `.github/workflows/ci.yml` has 32 or 33 checks.
+    - `test-engine` runs in 3 shards. Shard 1 takes about 9–13 minutes of its 20.
+    - `browser-test` runs in 6 shards with an 8-minute timeout.
+    - `crosscheck` now takes about 4 minutes, since #353.
+    - A pull request that changes a workflow file is merged locally with `git merge --no-ff` and pushed.
+    - Nightly: `simulation-engine` runs in 6 shards. The slowest took 96 minutes of 150 on 2026-12-20.
+  - **Rex tabs:** `rex window new`, `rex capture -b <block> --trim`, `rex send -b <block> '...'; sleep 1; rex send-key -b <block> enter`, `rex window close <window>`, `rex block call -b <block> program_status`.
+    - Wait script: `$(ls -td ~/.claude/plugins/cache/maragu/fabrik/*/ | head -1)skills/rex-delegate/scripts/rex-agent-wait -t 28800 BLOCK...`, run in the background.
+    - A codex start that shows "Hooks need review": send `2`, then Enter.
+  - **Builder start command:** `rex window new $N -c $W --focus=false --json -- codex -p builder -m gpt-6.3-astra --approve-for-me --add-dir $H "Do not rename the Rex session. Read the brief at $H/brief.md and carry it out. You are in a linked git worktree: git add and git commit write to the main checkout's .git directory, which your sandbox blocks, so run them with escalated permissions." > $H/window.json`
+  - **Commits:** no attribution lines in commits or pull request descriptions.
+  
+  ## 3. Files and Code Sections
+  
+  - **Scratchpad** `S=/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad`:
+    - `handoff-<name>/{brief.md,report.md,window.json,answer-N.md}`
+    - `ci.sh <pr> <branch>`: waits for all checks.
+    - `merge.sh <pr> <branch>`: merges through the API when at least 30 checks passed on the head, confirms MERGED, removes the worktree and the branches, and pulls.
+    - `pr-sp.md`: the body of #355.
+    - `bt5.log`: empty. The log download of the failing job returned nothing.
+  - **Research, committed on `main`:** `docs/research/group-order-2026-12-19.md` and `docs/research/spooling-reads-2026-12-20.md`.
+  - **docs/conversations/2026-12-07-lead-handoff-and-aggregates.txt:** the session's trace. The draft `2026-12-07-86da149d-2.txt` was appended and committed on 2026-12-19. A new draft may appear in `docs/conversations/drafts/` after this compaction. Append it to this file and commit at a natural stopping point. The session is 86da149d-b0e9-4e3d-992a-21a072c690a1.
+  - **docs/todo/aggregates.md:** steps 5 and 6, and the 2026-12-20 pointer in place of the "Before step 6" item. Open items:
+    - Comparisons between values.
+    - `group by` an expression can bring 0.0 and -0.0 into one group, and needs that kind and a planted fault then. A stored real never holds -0.0, so this cannot happen with table columns.
+  - **docs/todo/operators.md:** the two entries of 2026-12-20, and the open item on the sorter's limit.
+  - **docs/todo/ci.md:** the entry on the parallel driver check.
+  - **README.md Status and the table in docs/roadmap.md:** updated for `group by` (75f2766c). `site/` is unchanged, because the milestone "Grouping and joining" is still next.
+  - **Branch `spool`** (worktree `.claude/worktrees/spool`, PR #355, head 263014eb, merged `main` at f6d02847):
+    - `internal/core/readspool.go` and its tests
+    - `internal/engine/spool.go`, `operator.go`, `plan.go`, `results.go`, `subquery.go`
+    - `internal/sql/stmt/recognize.go`
+    - `internal/sqlite/temp_unix.go` and `tempvfs.h` (`OpenTempVFS`)
+    - `s4ql.go` (`Options.SpoolLimit`) and `errors.go` (`ErrSpoolLimit`)
+    - `docs/diary/2026-12-20-spool.md`
+  - **On `main` from #354:** `internal/sqlite/tempvfs.h` (the C VFS wrapper), `temp_unix.go`, `temp_other.go`, `faultvfs` additions, the sweep in `internal/core/core.go` (`RemoveTempFiles`, after `setUp`), and `docs/diary/2026-12-20-temp-directory.md`.
+  
+  ## 4. Errors and fixes
+  
+  - **First grouped workload was a fixed list** of about 40 queries over 8 rows. I had asked for a generated one, and the builder's report did not say otherwise. A reviewer's planted fault "NULL keys never equal" passed all four generated checks. A second builder made it drawn from the seed. A second review planted seven faults, and three passed: bounds kept in the prefix enumeration, a NULL `having` term counted as true, and case-folded text keys. A third builder widened the generator. All of these now fail a comparison.
+  - **Signed-zero grouping key impossible:** a builder stopped with a question, because storage normalizes -0.0 to 0.0. I dropped that kind and fault, and it is recorded as open for step 6.
+  - **Wrong numbers in a brief:** I passed on imprecise coverage numbers from a review. The builder measured and asked, and I told it to use its own measurements.
+  - **Wrong count in PR #351's body:** I wrote "15 faults". I corrected it to: reviewers planted 14 over two rounds, four passed, and after widening each of those four and four more fail a comparison.
+  - **`crosscheck` near its timeout:** its test step took 957 s of 1,200. I asked a sub-agent for shards. It instead ran `TestGenerated`'s 1,919 sequences as parallel subtests (#353), and the job now takes 4 minutes.
+  - **Directory `flock` in the temp-file wrapper (#354):** the review showed that it protects nothing and would stop the instance on mounts without `flock`. It was removed, with a test of the window.
+  - **Spool sweep deleting a live instance's spool (#355, serious):** the spool is now an unnamed temporary database with no sweep.
+  - **Relative `CacheDir` plus a change of working directory stops the instance.** This fault predates this work and is on `main`: `internal/core/read.go:55` opens readers on the raw `d.path`. Commit 5d03de0e on the `spool` branch fixes it. It is not yet on `main`, and I have not yet told Markus.
+  - **`gh` hint noise:** `gh pr view`/`gh pr checks` now print a hint about `gh event listen` to stderr. It is harmless.
+  
+  ## 5. Problem Solving
+  
+  **Merged since the previous summary, all checks passed on the head:**
+  - **#350, `group by` with `having`:** the order of groups varies, and rows within a group are read forward. Three review rounds. Final head 3e72650b, merged as 528b4515.
+  - **#351, `group by` and `having` in the four generated checks:** 49 required kinds per check, plus seven in the checks with transactions. Merged as 131584ba.
+  - **#352, planted bugs:** 21 in the engine, found by their own symptom in 46–167 of 1,000 seeds, and 2 in the core (718 and 756). Merged as aa718e71.
+  - **#353, driver check in parallel:** merged locally as 836d8f22.
+  - **#354, SQLite's temporary files in the cache's directory:** merged as 79e60c56.
+  - **On `main`:** the research commits, the README status (75f2766c), the decisions (4c719af5), and the conversation trace.
+  
+  **Nightly:** the runs of 2026-12-19 and 2026-12-20 passed. The latter was at 836d8f22 and was the first with the grouped workload and the planted bugs. Issue #179 (mutation testing) is still open.
+  
+  **Usage at the last check on 2026-12-20:** Claude 5%, Fable 7%, Codex 1% (resets 2026-12-27), Gemini weekly 88% (resets 2026-12-22).
+  
+  **#355 state:**
+  - **First builder:** the spool and `order by` an aggregate. Its search ran 4,608 comparisons with 0 differences, and six planted faults each failed a test.
+  - **Review 1:** 3,599 compared statements with 0 mismatches. Findings: the sweep fault, spool growth under `limit`, token matching, the `Candidate` checks, and comments.
+  - **Fix builder** (commits 4af199cb to 263014eb): fixed all of them, plus three more that its own reviewer found (the last identical result, `strftime` arguments, a repeated `randomblob` term) and the relative-path pin. Its search again ran 4,608 comparisons with 0 differences. Measured: 300,000 groups in 1.08 s with 10.8 MB spooled; with `limit 10`, 340 bytes.
+  - **Review 2 (Claude and Gemini):** no serious fault.
+    - About 12,000 engine statements with 0 mismatches.
+    - 9,000 random spools matched a best-N model.
+    - The address sanitizer passed.
+    - The two-instance scenarios passed.
+    - 900 spills beside about 190,000 sweeps gave 0 failures.
+    - Minor, not fixed: `readspool.go`'s `Next` finalizes `put` but keeps `evict` prepared until `Close`. Pass this to the next builder that touches the spool.
+    - Negligible: the browser build's `OpenTempVFS` ignores the anchor.
+  
+  ## 6. All user messages
+  
+  From the earlier summary, in order:
+  1. "Hey, you're on a new host (mini5) and the lead now. What is the project status?"
+  2. "Remove the memory notes related to the external volume"
+  3. "Keep the first point"
+  4. "A separate session is taking care of the remaining PRs labelled "gardening""
+  5. "Could you have a look at the latest trace from the lead? We did a sort of handoff on the old host."
+  6. "Note that it's not the one starting with `Your job is to look for PRs in this repo from another session labelled "gardening"`"
+  7. "It's all there, you looked at the right trace."
+  8. `/fabrik:one-at-a-time`
+  9. "That's a bit too low-level for me, I think that's on your table (except if it's a spec thing)."
+  10. "Wait, go back"
+  11. "Did we just decide a design because of the browser simulator? That's strictly forbidden. The absolute main focus is the real Go code to be used in production."
+  12. "Is it related to the conflict with main? If not, separate"
+  13. "Give me the question"
+  14. "I think I'll add a goqite fork or flavor later where we `order by priority desc, created, id limit 1`. Any ordering outside the millis isn't guaranteed, so that's fine."
+  15. "Sounds too low-level."
+  16. "I meant, maybe we need to make it less low-level. Sounds like a good thing to have in the spec."
+  17. "Much better"
+  18. "Write it"
+  19. "What do you think?"
+  20. "Sounds good"
+  21. "Pause work after the builder is done"
+  22. "What's next?"
+  23. "Let's do b). And I'd like to you use Neon builders through agy until further notice, see your updated lead definition and the new rex-delegate skill."
+  24. "a, sounds reasonable to be explicit"
+  25. "Subagent-research what other engines do?"
+  26. "I'm out of my depth here, so let's follow your recommendation"
+  27. (`/reload-plugins`, `/focus`, no text)
+  28. "Didn't the builder self-review?"
+  29. "But the code-review skill asks codex, agy, claude code, no?"
+  30. "Let's do 1, but because it self-reviews, just use one Claude Code and one Codex reviewer."
+  31. "And if we start using codex for builder and it self-reviews, we would use agy and claude for review, etc."
+  32. "Ideally the builder (or a new one on Neon) should fix whatever comes back from the review. Remember to delegate."
+  33. (`/effort`, no text)
+  34. "Pause at the next natural point."
+  35. "Do review, fixes and merges too, but stop after that."
+  36. "Check 1 now"
+  37. "BTW, we have our first real consumer, a simple uptime app! Breaking changes are still okay. https://github.com/maragudk/uptime"
+  38. "So step 3 of aggregates now?"
+  39. "How do you think using Neon builders is going?"
+  40. (`/reload-plugins`, `/plugin`, no text)
+  41. "So what's next?"
+  42. "Also feel free to use codex builders with Astra 6.3 from now on"
+  43. (`/reload-plugins`) "The code-review skill should be updated now too"
+  44. "subagent-research what other engines do" (about order-dependent sums)
+  45. "Yes, b. Also, you now have a new "aiusage" CLI, so you can see usage across all three harnesses."
+  46. (`/reload-plugins`) "Let's see how well Astra 6.3 builds storage engines."
+  47. "No, I just meant the project as a whole. I'm curious how well it'll do, but I expect quite well."
+  48. "Astra 6.3 is Fable-level, so in theory higher tier than the Opus and Neon builders. We'll see."
+  49. "What's next?"
+  50. `/fabrik:one-at-a-time the two smaller things`
+  51. "Yes" (build the rollback stop)
+  52. "Sounds good" (the simulation environment of instances that write in turns, built after the aggregates)
+  53. "Just FYI, my Fable usage is about to run out"
+  54. (ran `aiusage` himself: Fable 99%)
+  55. (`/model` set to Opus 5.5) "I've switched you to Opus. How does it feel?"
+  56. (`/reload-plugins`, no text)
+  
+  In this part of the conversation:
+  57. (`/model` set to Fable 5.2) "Don't know, you decide. Another subagent research?" (on the order of groups without `order by`)
+  58. "TLDR since my last message?"
+  59. "1) Subagent-research what other engines do" (on whether a read may write a temporary file of its own)
+  60. "Yes to both" (temporary files in the cache's directory; and a size limit that fails the statement while a real disk failure still stops the instance)
+  
+  **Standing constraints from AGENTS.md's memory and from the user, still in effect:**
+  - Outside projects (SQLite, mattn, goqite, glue, the uptime app, and any other) are read only without Markus's explicit approval: no issues, comments, pull requests, stars, forks, or messages.
+  - Names from his other projects stay out of messages and files. Conversations are committed to a public repository.
+  - His email address is only for identification. Do not send it to external services without his approval. It need not be scrubbed from repository documents.
+  - A real pushed credential is reported to him at once. A pre-commit hook checks for secrets, so don't check by hand.
+  - Each agent deletes only its own scratch subdirectory.
+  - Stop only programs I started.
+  - `sudo -n /usr/bin/killall fseventsd` is the only sudo.
+  - Merge only after all checks ran and passed. An empty list of checks means not run yet. Confirm MERGED before cleanup.
+  - No timing-dependent tests, and no self-skipping tests except under `-short`.
+  - No mutation round on a developer's machine.
+  - Compute is not free.
+  - No unmeasured time estimates, and no arguing from human effort.
+  - Spec wording needs his explicit agreement. Use the spec skill before proposing any.
+  - Site changes are limited to roadmap milestones, through a small sub-agent.
+  - The browser simulator never decides a design.
+  - No emojis, and use the Oxford comma.
+  - Gardening pull requests belong to another session. Bluesky posts and the site belong to another session as well.
+  - If a message asks for approval of an action, end with that question in a paragraph of its own.
+  - Read the nightly every day.
+  
+  ## 7. Pending Tasks
+  
+  1. **#355 (spool and `order by` an aggregate):** resolve the CI failure, then merge through the API once every check passed on head 263014eb. Then:
+     - Tell Markus it is merged, with the new public API (`Options.SpoolLimit`, `ErrSpoolLimit`).
+     - Tell Markus about the fault found on `main` and fixed here: a relative `CacheDir` plus a change of working directory stops the instance.
+     - Have a small sub-agent update the README Status (and the site's roadmap only if a milestone changes).
+     - Check that the worktree `.claude/worktrees/spool` and its branch are removed.
+  2. **Step 6, second half:** `group by` an expression, with a fresh builder. The input rows are spooled, keyed by the expression values in the drawn direction plus arrival order. Compare how SQLite groups expression values. Add the 0.0/-0.0 kind and its planted fault. Pass on the minor finding to finalize `evict` next to `put`.
+  3. **Then:** `order by` an aggregate and `group by` an expression in the generated checks, with planted bugs. The grouped oracle does not rank finished groups yet, and the forms are kept as refusals in the workload.
+  4. **Later:**
+     - The simulation environment where two live instances hand the lease back and forth (agreed, after the aggregates).
+     - Comparisons between values.
+     - A limit on the sorter's temporary files.
+     - `returning` and the sort by an expression's alias through the spool.
+     - Mutation testing in CI on demand (issue #179).
+     - The public `CacheDir` comment still advises one instance at a time.
+     - The Windows branch of the temp-file wrapper is unbuilt and untested.
+  5. **Every day:** read the nightly with `gh run list --workflow nightly.yml --limit 3`.
+  6. **Conversation draft:** move any new draft from `docs/conversations/drafts/` into the session's trace file and commit it.
+  
+  ## 8. Current Work
+  
+  #355's second review came back clean. When I checked CI on head 263014eb, it showed `fail 1, pass 31, pending 1`:
+  - `browser-test (5)` failed: job 156269667811 in run 50643758328.
+  - `asan-engine (1)` was pending.
+  
+  I tried to fetch the failing job's log with `gh api repos/maragudk/s4ql/actions/jobs/156269667811/logs`, and it returned an empty file, so the cause is unknown. Earlier browser failures were timeouts (#348). This branch also changes the browser build: `internal/sqlite/sqlite_browser.go` gained `OpenTempVFS`. The builder only compiled the browser tests locally (`make check-browser`), because there is no Chromium on this machine. So this may be a real failure of the spool in the browser build, not a flake.
+  
+  A background task (id bnemg6l8c) is still waiting on CI for #355, and its notification is expected. No builder tabs are open. The worktree `.claude/worktrees/spool` exists on branch `spool`.
+  
+  ## 9. Optional Next Step
+  
+  Find out why `browser-test (5)` failed on #355. Read the job's log with `gh run view 50643758328 --log-failed`, or `gh run view --job 156269667811 --log`.
+  - If it is a timeout or a flake, rerun the job and merge once all checks pass.
+  - If the spool fails in the browser build, start a fresh codex builder on the branch `spool` to fix it on the browser's own side. The simulator never decides a design.
+  
+  Then merge #355 with `$S/merge.sh 355 spool` and report to Markus as listed under Pending Tasks. My last statement on this was: "Merge when CI passes. Check CI state." The last result was `fail 1, pass 31, pending 1`, with `browser-test (5) fail` and `asan-engine (1) pending`.
+  
+  If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: /Users/maragubot/.claude/projects/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1.jsonl
+  
+  Of the tools listed above, you can't call these directly unless your tool list has them: WebFetch.
+  Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with "I'll continue" or similar. Pick up the last task as if the break never happened.
+  
+  The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was written without seeing them, so something it says has not happened yet may already have happened in them.
+
+  (used Bash ×4)
+
+⏺ The second review of #355 found no serious fault, but CI caught one, so the merge waits for a small fix. A builder is on it.
+  
+  **Review, all clear**
+  
+  - **Wrong answers:** none in about 12,000 grouped statements against SQLite, with about 7,700 identical row sets and 3,000 identical errors.
+  - **`limit N`:** 9,000 random spools kept exactly the best N rows, and the size budget stayed exact.
+  - **Two instances:** the fault is gone, also with both spooling at once.
+  - **Sanitizer:** the address sanitizer found nothing.
+  
+  **CI failure**
+  
+  One browser test job failed: closing a limited spool with 999 sort keys leaves a prepared statement open. In the browser build the connection then refuses to close, and the instance stops. The reviewers had flagged that statement as minor, and the native build's tests passed. The builder finds out why the native build hid it, and adds a check that no statement is open when a spool closes, on every path.
+  
+  **An older fault, fixed by this branch**
+  
+  On `main`, a cache opened with a relative `CacheDir` stops the instance if the process later changes its working directory. New readers open the raw relative path, which then points elsewhere. This is older than today's work. The reviewer reproduced it on `main` and confirmed that #355 fixes it. The uptime app is only affected if it uses a relative cache path and changes directory while running.
+
+❯ <task-notification>
+  <task-id>buxrxs4g3</task-id>
+  <tool-use-id>toolu_01GVBs1PHjxjhwWTzVofktCs</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/buxrxs4g3.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the spool's third builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ The fix is committed, and #355 is in CI. It merges when all checks pass. The cause was different from what I told you.
+  
+  - **Real cause:** in the browser build, preparing a statement with 999 key columns overflowed WebAssembly's call stack inside SQLite's planner. The failed statement was never handed back, so the close then complained about an open statement. The builder reproduced the overflow by running the SQLite WebAssembly binary with a small stack.
+  - **Fix, on the browser's side only:** there, the lookup uses the first 31 key columns plus the row's unique sequence number, which finds the same row. The native build is unchanged. The simulator adapted and did not shape the design.
+  - **Also tightened:** both of a spool's write statements are now released before it's read, and tests check on every path that no statement is open when a spool closes.
+  
+  There's no Chromium on this machine, so CI's browser job is the check for the fix itself.
+
+❯ <task-notification>
+  <task-id>b0kohorcw</task-id>
+  <tool-use-id>toolu_01J9bvtjbgkwoPoW4fQsgfSE</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b0kohorcw.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Close the tab, push, wait for CI, and merge #355 when all checks pass" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3, Agent ×2)
+
+⏺ #355 is merged with all checks passed, including the browser job that had failed. s4ql now has `order by` an aggregate, through the new spool for reads.
+  
+  Two changes in it concern the uptime app. The public API gained `Options.SpoolLimit` and `ErrSpoolLimit`, and nothing existing changed. It also fixes the older fault where a relative cache path plus a change of working directory stopped the instance.
+  
+  Three things are running:
+  
+  - **`group by` an expression:** the second half of step 6, with an Astra builder. Rows are spooled by the value of the expression, and groups stream from the spool, each read in the access's forward order. The builder finds SQLite's rules for which rows form one group, such as 1 and 1.0 or 0.0 and -0.0, and which value the group shows.
+  - **CI room:** the first engine shard took 14.3 minutes of its 20-minute limit on this merge, up from 9 two days ago. A sub-agent is rebalancing the shards.
+  - **README status:** a small sub-agent is updating it.
+
+  (used Bash)
+
+⏺ The README's status now names `order by` an aggregate as supported, and the site and the roadmap's table needed no change.
+  
+  I also checked one thing a builder had flagged: the public comment on `CacheDir` says a cache directory is "for one instance at a time". It doesn't contradict the spare case. The next sentence there says a second instance on the same directory is a spare and serves from the same cache when it gets the lease, which is what the spool now handles safely.
+
+❯ <task-notification>
+  <task-id>a3418301fb114fc3a</task-id>
+  <tool-use-id>toolu_017N5WEcj3EtHfAvxgKeXqEb</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a3418301fb114fc3a.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Give the engine race job room" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>79979</subagent_tokens><tool_uses>22</tool_uses><duration_ms>306669</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a3418301fb114fc3a</worktreePath><worktreeBranch>worktree-agent-a3418301fb114fc3a</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ The sub-agent rebalancing the engine's CI shards hasn't reported yet. It's waiting on a run it started. The `group by` an expression builder is still working too.
+
+❯ <task-notification>
+  <task-id>a3418301fb114fc3a</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a3418301fb114fc3a.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Give the engine race job room" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>110273</subagent_tokens><tool_uses>41</tool_uses><duration_ms>575510</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a3418301fb114fc3a</worktreePath><worktreeBranch>worktree-agent-a3418301fb114fc3a</worktreeBranch></worktree>
+  </task-notification>
+
+  (used Bash)
+
+⏺ The shard rebalancing is open as #356, and I'm waiting for its CI run to confirm the times before I merge it.
+  
+  - **Measured:** the first engine shard spent 480 seconds on all the engine's other tests on top of its third of the planted bugs. The other two shards ran only planted bugs and took about 4 minutes.
+  - **New split:** the heavy tests move in two fixed groups to shards 2 and 3. Any test in no group still runs in shard 1, so a new test is never left out. The expected time is about 7.5 minutes per shard. That's an estimate until CI has run.
+  - **Every test runs once:** the sub-agent compared the three shards' test lists with the full list, and they match with no overlap.
+  - **Unchanged:** the number of CI checks, and the sanitizer and nightly jobs, which have room.
+  
+  One limit: the groups are fixed lists, so a heavy new test lands in shard 1 until someone moves it.
+
+❯ <task-notification>
+  <task-id>bygjtzpuk</task-id>
+  <tool-use-id>toolu_01QfPFiFm5YphXtDhowPBXBR</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bygjtzpuk.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the group-by-expression builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, Agent)
+
+⏺ `group by` an expression is built and open as #357. CI and a Claude and Gemini review are running.
+  
+  - **Supported:** grouping by one or more expressions over columns, alone or beside plain columns, with every aggregate, `having`, `order by`, `limit`, and in grouped subqueries. There's no change to the public API.
+  - **One group is SQLite's comparison:** 1 and 1.0 form one group, as do 0.0 and -0.0.
+  - **Which value the group shows:** it follows SQLite for the order s4ql reads in. The rule is intricate. It's normally the first row's value, but a `min` or `max` in the query can make SQLite show the value from the row that the extremum picked. I asked the reviewers to attack that part hardest.
+  - **Evaluation order follows SQLite:** `where` first, then the `having` terms on grouping expressions, then the grouping expressions, all before any aggregate. A failing grouping expression comes before any row.
+  - **Refused, although SQLite accepts them:** `group by 1` (a position) and `group by` an alias. These are refusals, not different answers.
+  - **Checked:** 32,640 ordered comparisons against SQLite with no remaining difference, and seven planted faults each failed a test.
+  - **Measured:** 300,000 rows grouped into 3,000 groups took about 0.9 seconds and spooled 8.4 MB.
+  
+  One odd corner is refused: with a length limit set, whether SQLite reports "too big" for a grouping record depends on which internal buffer it happens to reuse. s4ql can't reproduce that, so it refuses records in that range.
+
+❯ <task-notification>
+  <task-id>bmclnyyi4</task-id>
+  <tool-use-id>toolu_012KAbcgjK3yBWBQvtPp29s5</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bmclnyyi4.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for CI on #356 and list the engine shards' times" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ #356 is merged with all 32 checks passed. The three engine shards took 8.4, 6.7, and 5.5 minutes in CI, where the slowest took 14.3 before. I merged it locally and pushed, because it changes a workflow file.
+  
+  The review of `group by` an expression (#357) is still running.
+
+  (used Bash ×5)
+
+⏺ The review of `group by` an expression (#357) found one real fault, and a builder is fixing it.
+  
+  - **Search:** about 15,400 statements in 30,900 runs against SQLite showed no difference. Both reviewers checked the rule for which value a group shows against SQLite's source and found it to match.
+  - **The fault, found by Gemini:** s4ql answers where SQLite fails. In a grouped scalar subquery with `order by` and no `limit`, s4ql leaves the `order by` columns out of its check of the record's length. With a length limit of 1,000 and a 900-character value, SQLite says "string or blob too big" and s4ql returns a row. At the default limit this needs values of hundreds of megabytes, but it breaks the rule, so it gets fixed.
+  - **Also going in:** two comment wordings and one latent slip that nothing reaches today.
+  
+  I also appended this session's conversation trace to its file and committed it.
+
+❯ <task-notification>
+  <task-id>bb9h34d1b</task-id>
+  <tool-use-id>toolu_01LinDdpeNrabrYozBG9e3A6</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bb9h34d1b.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the review-fix builder of group by an expression" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ The fix is committed and #357 is in CI. It merges when all checks pass.
+  
+  - **The fault is fixed:** the `order by` columns of a grouped scalar subquery now count in the length check, also in `update` and `delete`, and when grouping by plain columns.
+  - **A second fault, found by the fix's own tests:** after an `update` or `delete` failed with "too big" from a grouped subquery, the count of changed rows still reported the previous statement's count where SQLite reports 0. That is fixed too.
+  - **One new refusal:** for an `order by` over several plain grouping columns, whether SQLite sorts a second time depends on its plan. So s4ql refuses a record over the length limit there. This only applies near the limit, which is 1 GB by default.
+  - **Checked:** 2,331 grouped scalar subqueries around the limit, in `select`, `update`, and `delete`, and 460 top-level controls, with no difference from SQLite.
+  
+  I read the fix's diff and did not send it through another review round, because it's small and the builder's search covers it.
+
+❯ <task-notification>
+  <task-id>bu2y6cwhr</task-id>
+  <tool-use-id>toolu_01HRc7BkXGqbcQYo8DFWa2oU</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bu2y6cwhr.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for CI on #357 and merge it when every check passed" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4, Agent)
+
+⏺ #357 is merged with all checks passed, so s4ql now supports `group by` an expression. The engine shards took 7 to 9 minutes of their 20 after the rebalancing.
+  
+  Two things are running:
+  
+  - **Step 6's generated checks:** an Astra builder is adding `order by` an aggregate and `group by` an expression to the four generated checks, drawn from the seed. It plants nine temporary faults and must show a check failing for each, widening the generator where one passes. The permanent planted bugs follow with a later builder.
+  - **README status:** a small sub-agent is updating it for `group by` an expression.
+  
+  Gemini's weekly usage is at 92% and resets on 2026-12-22. If it runs out before then, the next review's Gemini reviewer can't run, and I'll tell you if that happens.
+
+⏺ The README's status now lists `group by` an expression as supported, and `group by` a position or an alias as not built. The roadmap and the site needed no change.
+  
+  The builder for step 6's generated checks is still working.
+
+❯ <task-notification>
+  <task-id>a1ec661b502487e6a</task-id>
+  <tool-use-id>toolu_01AB2NyBw5YnZDPHbvqRLVaJ</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a1ec661b502487e6a.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Update README status for group by expression" finished</summary>
+  <note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+  <result>This agent's report was delivered to you as a message from "a1ec661b502487e6a" (its SubagentHandback call). Read it there; it is not repeated here.
+  </result>
+  <usage><subagent_tokens>51747</subagent_tokens><tool_uses>4</tool_uses><duration_ms>24666</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>bns2kscv4</task-id>
+  <tool-use-id>toolu_01MaNbLkhRX25vPsxw7hZywh</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bns2kscv4.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the builder of step 6's generated checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ The builder stopped with a question, and I answered it. It's working again.
+  
+  It had found that one fault I asked it to plant can't be reached from SQL. A grouping expression always has one type across a scan, so a generated statement can never put integer 1 and real 1.0 in the same group. I decided:
+  
+  - **1 against 1.0:** stays covered by the existing test at the operator's boundary, which compares against SQLite directly.
+  - **0.0 against -0.0:** this is reachable through an expression such as `v * 0.0`, so the four generated checks must reach it, and a planted split between the two must fail a comparison.
+  - **Recorded:** a note in the aggregates file says the mixed case needs its own check as soon as a form such as `case` or `coalesce` makes it reachable.
+
+❯ <task-notification>
+  <task-id>bcdw48o01</task-id>
+  <tool-use-id>toolu_01PKRuf3DEVhVeYGS6165pjA</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bcdw48o01.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the builder of step 6's generated checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3, Agent)
+
+⏺ Step 6's generated checks are built and open as #358. CI and a Claude and Gemini review are running.
+  
+  - **What's drawn from the seed:** `order by` an aggregate and `group by` an expression over eight families of grouping terms, with `having`, every kind of `order by`, `limit`, and grouped subqueries in `select`, `update`, and `delete`.
+  - **Compared exactly:** SQLite reads the rows in the engine's order, so rows, their order, the sign of zero, and order-sensitive sums must match. No comparison was loosened.
+  - **Coverage:** 45 new required kinds in each of the four checks.
+  - **Faults found:** each of the nine temporary faults failed a comparison in all four checks. The builder's report says no real difference between the engine and SQLite turned up.
+  - **Existing planted bugs:** the new statements shift what the simulation generates, so the builder reran the 43 planted bugs that use this profile at 1,000 seeds. All are still found, in 46 to 968 seeds each.
+  - **Cost:** the four checks take 0.3% to 14% longer locally.
+  
+  Two of the existing planted bugs needed an adjustment to what counts as their symptom, and I asked the reviewer to replay both seeds and judge whether the adjustments could hide a real fault. The reviewer also plants six to eight faults of its own that the builder did not try.
+
+  (used Bash ×2)
+
+⏺ The review of #358 found one fault that passes all four generated checks, and a fresh builder is closing the gap.
+  
+  - **The gap:** the reviewer planted ten faults of its own. Nine were caught or can't be observed. An engine that ignores an aggregate `having` on expression groups passed everything. The only such `having` the generator draws is `count(*) > 0`, which is always true, and its coverage kind counts the clause being present, not a group being rejected.
+  - **The fix:** draw `having` terms that reject some groups and keep others, count the kind from SQLite's actual group counts, and show the fault failing in all four checks. The builder also looks for the same weakness in the other kinds, such as a `limit` that never cuts anything.
+  - **The oracle is honest:** the reviewer found that rows are compared in order, the coverage probes read SQLite's rows, and nothing derives the expected result from the engine's own output.
+  - **The two adjusted symptoms are justified:** the reviewer replayed both seeds. One wasn't widened at all, and in the other the planted bug causes exactly the accepted pair of errors.
+  - **Smaller findings going in:** the `strftime` grouping key never formats anything, so its kind counts a plain copy, and two test conditions were too narrow.
+  
+  Gemini ran without quota trouble.
+
+❯ <task-notification>
+  <task-id>bczn2s66x</task-id>
+  <tool-use-id>toolu_01JjcZpoNE7Ngs5bDuqDGKvz</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bczn2s66x.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the fix builder of step 6's generated checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ The gap is closed and #358 is in CI. It merges when all checks pass.
+  
+  - **The reviewer's fault now fails in all four checks:** the generator draws aggregate `having` terms that reject some groups and keep others, including one that is NULL for some groups.
+  - **Kinds count conditions, not clauses:** a kind now counts only when SQLite shows the condition held, such as a `having` that rejected a group, a `limit` that cut one, or a sort term that decided between two groups. The builder planted 17 more faults around these, and each failed a comparison.
+  - **`strftime` really formats now:** the key was a plain copy before. The engine supports only `'now'` as the time argument, so the format uses `%%`, which doesn't depend on the clock.
+  - **Five new required kinds** per check, 50 in all for step 6.
+  - **Existing planted bugs:** a sample of nine at 1,000 seeds was found about as often as before, and none moved by more than a third.
+  
+  One more planted bug's accepted symptom was adjusted (`groupHavingNull`). The builder replayed the seed with and without the bug to show that the bug causes it. I did not send this round through another review. The permanent planted bugs come next, and their review plants faults against the same workload again.
+
+❯ <task-notification>
+  <task-id>b0h6uy1hc</task-id>
+  <tool-use-id>toolu_01JB1SpCccBgxn6cEMQgRLri</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b0h6uy1hc.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Close the tab, push, update the pull request's text, wait for CI, and merge #358 when every check passed" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ #358 is merged with all checks passed. `order by` an aggregate and `group by` an expression are now in the four generated checks. The engine shards took 6 to 7 minutes and the cross-check 4.
+  
+  The last part of step 6 has started: an Astra builder is adding the permanent planted bugs for ranking, computed groups, grouped subqueries, and the read spool. Each is measured at 1,000 seeds and must be found by a symptom of its own. I asked it to report whether the nightly's slowest simulation shard would get close to its 150-minute limit with the added bugs.
+  
+  Tonight's nightly is the first with the new generated statements, and I'll read it tomorrow.
+
+❯ <task-notification>
+  <task-id>buh3g99m0</task-id>
+  <tool-use-id>toolu_0186q9AiEgmiYegnxePokc7f</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/buh3g99m0.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the builder of step 6's planted bugs" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, Agent)
+
+⏺ Step 6's planted bugs are built and open as #359. CI and a Claude and Gemini review are running.
+  
+  - **18 planted bugs in the engine:** ten in ranking, seven in computed groups, and one in a ranked subquery.
+  - **Measured at 1,000 seeds:** each is found in 60 to 176 seeds, and by its own symptom in at least 55. Every detecting seed passes without its bug. The workload needed no change.
+  - **No second switch where step 5 already guards the same code:** folded text keys, cut blobs, and split NULLs, for example.
+  - **Nightly time:** the builder estimates the slowest simulation shard at about 114 of 150 minutes with the new bugs. That's an estimate from local per-bug times, and tomorrow's nightly gives the real number.
+  
+  Two things are not planted:
+  
+  - **The read spool's own faults:** the core's simulation never drives the spool. I asked the reviewer to test whether the engine's simulation finds spool faults through ranked queries, which would make a follow-up worthwhile.
+  - **The statement's size budget:** the workload's small data can't reach it, so it stays with its direct tests.
+  
+  Neither gap is in the open items yet, though the pull request's text says so. I'll have that added with the review's fixes.
+
+  (used Bash ×2)
+
+⏺ The review of #359 found nothing broken, but the planted bugs' "own symptoms" are looser than step 5's. A fresh builder is sharpening them and adding three planted bugs for the spool.
+  
+  - **Loose symptoms:** fifteen of the eighteen bugs share one diagnostic text, and the conditions that scope them also match ordinary column groups. So any wrong grouped result would count as each bug's own symptom. The builder gives each bug a symptom that names the rule it breaks, as step 5 did for the direction bugs.
+  - **One unneeded widening:** an alternate symptom was added for a bug that all 176 detections already found by its own symptom. It's dropped, and the builder checks the other alternates the same way.
+  - **Two crude switches:** one bug turned `limit 1` into `limit 0`, which skips the work entirely. Another also acted on paths its description doesn't name. Both are narrowed.
+  - **The spool can be hunted:** the reviewer planted four faults in the core's spool, and the engine's checks found three of them. Those three become permanent planted bugs. The fourth can't be reached through the engine and stays with its direct test.
+  
+  CI's engine shards took 6 to 9 minutes of 20 with the 18 new bugs. For the nightly, the reviewer recomputed the slowest shard at about 112 of 150 minutes and suggests going to 8 shards if any passes about 105. I'll decide that from tomorrow's run.
+
+❯ <task-notification>
+  <task-id>byv24d0hh</task-id>
+  <tool-use-id>toolu_01XW97iSK8FgHwDhNWzkkjGR</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/byv24d0hh.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the fix builder of step 6's planted bugs" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ The review's findings are fixed and #359 is in CI. It merges when all checks pass.
+  
+  - **Each bug now has a diagnostic of its own:** after a mismatch, the oracle asks SQLite which wrong ordering explains the answer and names it, such as "reversed aggregate direction" or "split signed zero". The detection counts didn't change, so the earlier counts were honest.
+  - **Narrowed switches:** the short-limit bug now needs a limit above 1 and is found in 100 of 1,000 seeds, down from 157. The late-error bug acts only on the input spool.
+  - **Alternates:** the unneeded one is dropped. Four are kept, and each has a seed where it's the only detection and a replay showing the bug causes it.
+  - **Three planted bugs in the spool:** reversed ties and a lost sort direction are found in 162 and 140 of 1,000 seeds. Evicting the best candidate is found in only 26.
+  
+  That last count is low. CI needs up to 200 seeds to find it twice, so a later change to the workload could make it fail there. The next builder that touches the workload should make eviction more frequent, and I'll record that.
+  
+  The builder estimates the nightly's slowest simulation shard at about 113 of 150 minutes.
+
+❯ <task-notification>
+  <task-id>b4r7jsejt</task-id>
+  <tool-use-id>toolu_01KWkt7ZN1EQ17H9Ecup96Jb</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b4r7jsejt.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Close the tab, push, update the pull request's text, wait for CI, and merge #359 when every check passed" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, Agent)
+
+⏺ #359 is merged with all checks passed, which completes step 6 and the aggregates as planned. The engine shards took 6 to 10 minutes of 20, and the slower sanitizer job 18 of 40.
+  
+  **Merged today**
+  
+  - #354: SQLite's temporary files live in the cache's directory.
+  - #355: the read spool and `order by` an aggregate.
+  - #356: the engine's CI shards rebalanced.
+  - #357: `group by` an expression.
+  - #358: both forms in the four generated checks.
+  - #359: 18 planted bugs in the engine and 3 in the spool.
+  
+  **For the uptime app:** the public API gained `Options.SpoolLimit` and `ErrSpoolLimit`. Nothing existing changed, and no format changed.
+  
+  **Still open from today**
+  
+  - **A rarely found planted bug:** the spool's eviction bug is found in 26 of 1,000 seeds. A sub-agent is recording that the next workload change should raise it.
+  - **Tonight's nightly:** it's the first with the new statements and 21 more planted bugs. I'll read it tomorrow and add shards if the slowest passes about 105 of 150 minutes.
+  
+  **Next, in this order unless you want another**
+  
+  1. **Mutation testing over the aggregates:** I'll start the sample in CI once the nightly has passed. Issue #179 still lists 22 unexplained survivors from the last round, and a builder works through those and the new ones together.
+  2. **The simulation with two live instances** that hand the lease back and forth, which we agreed on 2026-12-18 to build after the aggregates.
+
+  (used Bash)
+
+⏺ The open item on the rarely found eviction bug is recorded, and the roadmap now says that the generated checks cover step 6. Its counts match the merged work: 61 planted bugs in the engine for aggregate queries (43 before today plus 18) and 5 in the core. The README and the site needed no change.
+  
+  Nothing is running now. I'll read tonight's nightly tomorrow and start the mutation sample once it has passed.
+
+❯ Go
+
+  (used Bash, Agent)
+
+⏺ Tonight's nightly failed, so the mutation sample waits. A sub-agent is investigating.
+  
+  - **What failed:** two of the six engine simulation shards, the ones that run the planted bugs at 1,000 seeds. Everything else passed, including the generated checks and the core's simulation. Issue #360 was opened.
+  - **Likely cause, not yet confirmed:** yesterday's workload change shifted what every seed draws, and the builders reran only a sample of the older planted bugs afterwards. A planted bug that is now found by an unaccepted symptom, or too rarely, would fail this way. A real fault in the engine is the other possibility, and the sub-agent reproduces every failing seed with and without its bug to tell them apart.
+  - **Time is also too tight:** one passing shard took 127 of 150 minutes, well above the 113 estimated. The sub-agent works out the split at 8 and 10 shards.
+  
+  I'll report when it's back, and start the two-instance simulation only after the nightly is understood.
+
+❯ You're still using codex builders right?
+
+⏺ Yes. Every builder since your message on 2026-12-17 has been codex on Astra 6.3, including all seven yesterday. Codex is at 11% of its week.
+  
+  Only the small jobs run on Claude: the reviews (an Opus sub-agent that also starts the Gemini reviewer), research, and chores such as the README updates and today's nightly investigation.
+
+❯ How do you think Astra 6.3 is doing?
+
+⏺ Well on the engine work itself, weaker on judging its own tests. That's from about a dozen builders over three days.
+  
+  **Strong**
+  
+  - **Reading SQLite:** it worked out the intricate rules from SQLite's source and `EXPLAIN`, such as which row's value a group shows, and both reviews confirmed them. Across `group by` an expression, reviewers ran about 45,000 statements against SQLite and found no wrong answer in the supported forms.
+  - **Root causes:** for the browser failure it didn't accept my guess. It ran the SQLite WebAssembly binary with a small stack and showed the real cause was a stack overflow in the planner.
+  - **Stopping to ask:** it stops on real contradictions and the questions are good. It noticed that 1 against 1.0 can't be reached from SQL, and that storage never holds -0.0.
+  - **Honest reports:** they give exact commands, the failures along the way, and what it did not run.
+  
+  **Weak**
+  
+  - **Tests that look stronger than they are:** this is the recurring pattern. The first grouped workload was a fixed list where I'd asked for a generated one. Coverage kinds counted a clause being present, not having an effect. Planted bugs shared one loose symptom. Each time a reviewer's planted fault got through, and each time Astra fixed it thoroughly once told.
+  - **Its own reviewer misses things:** the Claude and Gemini reviews found a serious fault in most rounds, including the spool sweep that could delete a live instance's spool.
+  - **Reports are dense:** I have to dig for the one line that matters, such as the eviction bug found in only 26 of 1,000 seeds.
+  
+  Tonight's nightly failure may be another case of the first weakness, and I'll know when the investigation is back.
+  
+  It's better than the Neon builders were on this work, and I'd keep it, with the independent review kept mandatory. The sandbox costs a little: it can't start the other families' reviewers, so I run those myself.
+
+  (used Bash ×2)
+
+⏺ The nightly's failure is not a fault in s4ql. It's the weakness I just described: yesterday's workload change makes two older planted bugs show up with a message their test doesn't accept. A codex builder is fixing it.
+  
+  - **Evidence:** every failing seed fails with its bug, passes without it, and reproduces locally with the same text as in CI.
+  - **`countNoEmptyRow`:** a subquery that divides by `count(...)` over no rows should fail with division by zero. With the bug it gives NULL instead. That is the bug's effect, in a form the test hadn't seen.
+  - **`countOutsideTx`:** a `group by` without an aggregate function is planned as an aggregate query but isn't labelled as one in the test, so the bug's message is rejected. The builder fixes the label and accepts only what replays show the bug to cause.
+  - **All older bugs rerun:** yesterday's builders reran only a sample after the workload changed. This builder runs all 62 planted bugs of the profile at 1,000 seeds.
+  
+  Two changes for time:
+  
+  - **Shards:** the nightly's engine simulation goes from 6 to 10. One shard took 127 of 150 minutes, mostly because its runner was about half as fast as the fastest. At 10 shards a slow runner lands near 90 minutes.
+  - **Less repeated work:** each seed that finds a bug is rerun without the bug, and that same clean run is repeated for every bug on the shard. The builder keeps one clean result per seed, with a test that the kept result equals a fresh one.
+  
+  The research note is on the builder's branch and lands with the fix.
+
+❯ <task-notification>
+  <task-id>bcsu36p6z</task-id>
+  <tool-use-id>toolu_01Y1622pi8mfUA1dHBfQBboE</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bcsu36p6z.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the nightly-fix builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ The nightly fix is built and in CI. I'll merge it locally when all checks pass, since it changes a workflow file.
+  
+  - **The two planted bugs:** each failing seed fails with its bug and passes without it. The messages they produce are now accepted, and a `group by` without an aggregate function gets the aggregate label.
+  - **All older bugs rerun:** the profile has 64 planted bugs, not 62. All ran at 1,000 seeds with no further failure. Three are found about twice as often as before the workload change. Only the spool's eviction bug is below 30 seeds, still at 26.
+  - **One clean run per seed:** this saved 17.8% on one shard, from a single measurement on a shared machine. Tests check that the kept result equals a fresh one and that each seed runs once.
+  - **Shards:** the nightly's engine simulation runs in 10 from tonight. CI's three engine shards took about 5 to 6 minutes locally, slightly less than before.
+  
+  I did not send this through the Claude and Gemini review: it changes only test code, and the full 64,000-run pass is the check. Tonight's nightly confirms it, and I'll close #360 when it passes.
+
+❯ <task-notification>
+  <task-id>bd2l9mahk</task-id>
+  <tool-use-id>toolu_01PBKnSn4KCkJzt7pJRuzr57</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bd2l9mahk.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Close the tab, open the pull request, wait for CI, merge locally when every check passed, and clean up" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ #361 is merged with all 32 checks passed, so tonight's nightly runs with the fixed planted bugs and 10 shards.
+  
+  The next piece has started: an Astra builder is building the simulation environment in which two live instances hand the lease back and forth, as we agreed on 2026-12-18.
+  
+  - **The gap it closes:** today a write by one instance after a write by the other almost always happens on a fresh engine, after a crash or a close. So state that an engine keeps and that goes stale when the other instance commits is never tested.
+  - **The proof:** the planted bug `defaultKept` comes back. It was found by none of 1,000 seeds before and must be found in a healthy share in the new environment. The builder also plants one bug for each other kind of kept state the engine really has.
+  - **Guard against a repeat of last night:** existing seeds of the other two environments must draw exactly what they drew before, and the builder has to show it.
+  - **If it finds a real fault:** it stops and reports unless the fix is small and clearly right by the spec. It also stops with a question if the spec is silent on something the environment needs, such as what a spare may read.
+  
+  The mutation sample still waits for a passing nightly.
+
+❯ <task-notification>
+  <task-id>bu7cme205</task-id>
+  <tool-use-id>toolu_016RzJ2HQcgjkchFT1Amakkr</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bu7cme205.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the builder of the turns environment" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, Agent)
+
+⏺ The two-instance environment is built and open as #362. CI and a Claude and Gemini review are running.
+  
+  - **How it works:** two live engines hand the lease over 9 to 12 times per seed, and neither closes or crashes. Only the outgoing holder is cut off from the store. The other takes the lease under the normal rules, catches up, and reads before it writes. The former holder must refuse a read.
+  - **What each turn does:** an insert through a default, one to three generated statements, and a schema change the other instance then meets: an index created or dropped, or the table dropped and recreated with a different default and column name.
+  - **`defaultKept` is back:** none of 1,000 seeds found it in the old environments, and all 1,000 find it here.
+  - **Two more planted bugs:** the old holder serving a read on an expired lease, and the core keeping its cache position across a catch-up. The builder says the engine keeps no other state across statements.
+  - **No real fault found,** and existing seeds draw exactly what they drew before.
+  - **Cost:** about a second per CI shard, and 13 seconds in the nightly's generated job.
+  
+  My reservation is the 1,000 of 1,000. It means the scripted part of each turn finds the bugs, so the environment proves what it was scripted for. I asked the reviewer to plant five or six stale-state faults the builder didn't script for, such as a kept column list or a kept index, and to check whether the handover goes through the production path or is forced by the harness.
+
+  (used Bash ×2)
+
+⏺ The review confirmed my reservation about #362, and a fresh builder is widening the environment.
+  
+  - **What's sound:** the handover goes through the production path and nothing forces it. Both engines stay live through every turn, replays are identical, and existing seeds are unchanged. The engine has no schema cache today, so no real bug is hiding.
+  - **The weakness:** every turn ends with a local schema change just before the handover. Any cache that an engine clears on its own schema changes, which is the natural design, is therefore always empty when the other instance takes over. The reviewer planted three such caches and all passed 200 seeds.
+  - **Orders of events that never happen:** the old holder returning around the moment its lease expires or during the other's catch-up, the old holder asked to write, an open transaction across a handover, a spare's read after the partition heals, and a store fault during catch-up.
+  
+  The builder now:
+  
+  - **Varies each turn from the seed:** where the schema change comes, which one it is, and whether a dropped table is recreated at all. The new schema is used before the handover.
+  - **Plants the reviewer's three caches** as permanent bugs.
+  - **Adds the missing orders of events,** each with a required kind.
+  
+  If any of the new orders finds a real fault, or the spec is silent on what must happen, the builder stops with a question and I'll bring it to you.
+
+❯ <task-notification>
+  <task-id>bl9eqm28z</task-id>
+  <tool-use-id>toolu_01Vqk2AEcRuHHjoGzzmPfM4z</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bl9eqm28z.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the second builder of the turns environment" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, Agent)
+
+⏺ The environment is widened, and a second review is running on the new part. No real fault turned up, and the builder had no spec question.
+  
+  - **Turns now vary by seed:** four to eight generated statements, and a schema change before, in the middle, after, or not at all. A table can be recreated with other columns and another primary key, or dropped and left gone. The new schema is used before the handover.
+  - **The risky orders of events now happen:** the cut is drawn around the lease's length, so the old holder sometimes renews in time and sometimes returns while the other is watching or catching up. A store fault can hit the catch-up. The spare is probed for reads and writes, before and after the partition heals.
+  - **Open transaction across a takeover:** it must fail with `ErrTxLeaseLost` and leave nothing in the log. That happened 59 times in the 20 ordinary seeds.
+  - **Six planted bugs:** the reviewer's three caches were found by none of 10 seeds on the original script and are found in 920 to 938 of 1,000 now. `defaultKept` is found in 935, and the lease and position bugs in all 1,000.
+  - **Coverage:** 14 required kinds, and every existing row for the other environments is byte-for-byte unchanged.
+  
+  The second review checks whether the new assertions test the spec's rules or only what the engine happens to do, and plants faults in the lease and catch-up paths.
+
+  (used Bash ×2)
+
+⏺ The second review found the environment much stronger, with three checks still missing. A fresh builder is adding them.
+  
+  - **Found:** six of eight faults the reviewer planted in the lease and catch-up paths. Among them were a lost transaction that still reaches the cache, an incoming holder that serves before it has caught up, and a refused renewal that steals the lease back.
+  - **Gap 1, the renewal that succeeds:** when the old holder renews in time, nothing checks that it keeps serving or that its open transaction survives. A fault that rolls the transaction back on clock expiry alone passed 200 seeds.
+  - **Gap 2, the spare's refusal after healing:** the probe runs before the spare has seen the store again, so it mostly tests the clock, not the observed loss of the lease.
+  - **Gap 3, the incoming holder during catch-up:** nothing probes it for reads or writes while catch-up is stalled.
+  - **Fragile symptoms:** one planted bug's six alternate symptoms are literal strings from single seeds, with generated table names in them. Any generator change would fail the nightly again, as it did last night. They become matches on the form of the failure.
+  
+  Gap 1 touches the spec: what may a holder do between its own clock's expiry and a renewal that then succeeds? I told the builder to check the spec's wording first and to stop with a question if it doesn't say. If so, that question comes to you.
+
+❯ <task-notification>
+  <task-id>by6j32ln7</task-id>
+  <tool-use-id>toolu_01VHEkhSjFzbpvhr82VFJbFi</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/by6j32ln7.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the third builder of the turns environment" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ The three missing checks are in, and #362 is in CI. It merges when all checks pass. No real fault turned up, and no spec question: the spec already says what happens in each case.
+  
+  - **Renewal that succeeds:** the spec says a write transaction whose lease has only run out by the clocks is not rolled back. The environment now requires the holder to read its own uncommitted row and commit it after the renewal, and the row to be in the log. This happens 26 times in the 20 ordinary seeds.
+  - **Spare after healing:** the probe now waits until the spare has observed the loss. Refusals are counted separately by reason, clock expiry or observed loss, for reads and writes.
+  - **Incoming holder during catch-up:** a second connection tries a read and a write while catch-up is stalled, and both must be refused.
+  - **Commit under way at a takeover:** the manifest swap is delayed past the takeover, and the commit must be refused, as the spec says.
+  - **Each new check was shown to bite:** a temporary fault in the core made the environment fail for each of the five.
+  
+  The planted bugs are now seven, with one more cache on the read side that the review had found in only 1 of 200 seeds. It is found in 628 of 1,000 now, and the others in 905 to 1,000. The fragile literal symptoms are replaced by matches on the form of the failure.
+  
+  The environment has 22 required kinds, and the other environments' rows are byte-for-byte unchanged.
+
+❯ What's next?
+
+⏺ Three things in order, and then one decision for you.
+  
+  1. **Merge #362** once its CI passes. That's running now.
+  2. **Tomorrow's nightly:** it's the first with the fixed planted bugs, 10 shards, and the new environment. I'll close #360 when it passes.
+  3. **Mutation testing over the aggregates:** I'll start the sample in CI after a passing nightly. A builder then works through its survivors together with the 22 still open in #179.
+  
+  **The decision: what to build after that.** The aggregates are complete, and the site's next milestone is "Grouping and joining", so joins are the natural next feature. They're a design question of the kind you want to be part of: which joins, how SQLite's order of joined rows fits the rule that unspecified order varies, and whether they stream or go through the spool. I'd start with a research sub-agent on how SQLite orders and plans joins, and then bring you a proposal.
+  
+  Smaller items that could go before or beside joins:
+  
+  - **Comparisons between two values:** `where (select count(*) from u) > 0` is refused today.
+  - **A size limit on SQLite's own sorter files:** the spool has one and the sorter doesn't.
+  - **`returning` and a sort by an expression's alias** through the spool.
+  - **The eviction bug found too rarely:** a workload tweak, best done with the next change to the grouped workload.
+  
+  Should I start the research on joins, or do you want one of the smaller items first?
+
+❯ Which of the smaller items would make the most sense?
+
+⏺ The size limit on SQLite's own sorter files. It's the only one of the four that closes a way for the instance to stop.
+  
+  - **Why it matters:** a query that sorts many rows without a matching index makes SQLite write sorter files into the cache's directory with no bound. If the disk fills, that's a local I/O failure, and by the spec the instance stops for good. The spool already fails only the statement when it passes its limit, and the sorter should behave the same way. For the uptime app this is the realistic failure of the four.
+  - **Why now:** #354 put all of SQLite's temporary files behind a wrapper of our own, which knows which file is a sorter file. So a limit can probably be counted there and reported as the statement's error, separate from a real disk failure. I haven't verified that approach, and a builder would check it first.
+  - **Open question for you, small:** whether it shares `Options.SpoolLimit` or gets a limit of its own. I'd share it, so that one option bounds everything a read may write to disk.
+  
+  The others, for comparison:
+  
+  - **Comparisons between two values:** it only widens the SQL. Today's refusal is safe, and whether to allow it is recorded as an open design question.
+  - **`returning` and the alias sort through the spool:** also only widening.
+  - **The rare eviction bug:** test hygiene, and it fits best into the next change to the grouped workload.
+  
+  Should I start a builder on the sorter limit, sharing `SpoolLimit`?
+
+❯ Yes
+
+  (used Bash ×2)
+
+⏺ An Astra builder is on the sorter limit, sharing `SpoolLimit`.
+  
+  - **Scope:** every temporary file SQLite can write for a statement, not only the sorter: transient indexes and statement journals too. The builder lists them first and says which are already bounded by something else.
+  - **The key requirement:** s4ql must tell a refused write from a real disk failure with certainty. Our wrapper around the temporary files knows when it refused, so it records that itself. SQLite's error code is the same for both and can't be trusted for this.
+  - **One budget per statement:** the sorter's bytes and the spools' bytes count together against `SpoolLimit`.
+  - **Two cases I asked it to settle:** a write statement that passes the limit fails only that statement, and the builder checks what the spec and SQLite say about the transaction. Replaying accepted commits at a start or catch-up must never be refused by the limit.
+  
+  It stops with a question if a failed write statement could leave the cache or the log in a state the spec doesn't allow.
+  
+  #362 is still in CI.
+
+❯ <task-notification>
+  <task-id>buer4x224</task-id>
+  <tool-use-id>toolu_01AXvFVbRzAZj1QVQciH1Zj5</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/buer4x224.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the sorter-limit builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ The builder stopped with a real finding, and I narrowed the limit's scope: it will not cover the writer's own transaction state. This deviates from "everything a statement may write" that we agreed an hour ago.
+  
+  - **What it found:** the writer keeps its bookkeeping of touched rows in SQLite's temporary database. When a write to that file or its journals is refused, SQLite can't roll the statement back and silently ends the whole transaction. In the builder's reproduction on the pinned SQLite, an earlier successful statement's row was gone and the engine wasn't told.
+  - **Why exempting is right:** a limit there would lose a transaction behind the engine's back, which is worse than the unbounded file it was meant to prevent. Nothing published was ever wrong, since today's handling makes the transaction unusable after such a failure.
+  - **What is still limited:** sorter files and transient tables, on readers and on the writer, together with the read spools under one budget. These can be lost without harm.
+  - **The proof I asked for:** for every limited kind of file, a refusal at each write offset in turn must leave the transaction exactly as before the statement. A kind that fails this is exempted too. If the writer's sorter can't be told from a journal with certainty, only the readers get the limit.
+  
+  One thing stays open and gets recorded: the writer's transaction state on disk is bounded only by the size of the transaction, which has no limit of its own.
+  
+  #362 is still in CI.
+
+❯ The fabrik plugin sent a message:
+  Resource warning (informational, no reply needed):
+  - fseventsd is using 10 GB of memory. It is a known macOS bug for it to grow without bound under heavy file churn.
+  These are machine-wide readings, and many agent sessions usually run on this machine at once, so other sessions or processes may be the cause, not necessarily this session.
+  
+  This is how Claude Code surfaces a prompt a plugin submits between turns — it starts this turn in the user's place. Address the message above.
+
+  (used Bash ×2)
+
+⏺ Yes, and I can't do it on this host. `sudo -n /usr/bin/killall fseventsd` answers "a password is required", so the passwordless rule from the old machine isn't set up on mini5. `fseventsd` is at about 10.2 GB.
+  
+  I've told the sorter-limit builder to pause and start no further test or build runs until I say so. Nothing else of mine is running.
+  
+  Could you run `sudo killall fseventsd` on mini5? If you also add the sudoers rule for that one command, I can do it myself next time. Tell me when it's done and I'll let the builder continue.
+
+❯ <task-notification>
+  <task-id>bed0y4202</task-id>
+  <tool-use-id>toolu_01GNqekwVo7tCv7pZ6HRqtuT</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bed0y4202.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Pause the builder and check the machine's memory pressure" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash)
+
+⏺ The builder is paused and idle. The machine isn't under memory pressure yet, with 83% free, so nothing is urgent, but `fseventsd` will keep growing once runs resume.
+  
+  Meanwhile #362 is merged with all checks passed: the two-instance environment and its seven planted bugs are on `main`. The engine shards took 8 to 10 minutes of 20.
+  
+  I'm waiting for your word on `fseventsd` before letting the builder continue.
+
+❯ I've restarted it. I think we made a sudo rule or whatever on the old machine so you could run that?
+
+  (used Bash ×2)
+
+⏺ Thanks. `fseventsd` is at 7 MB, and the builder is working again.
+  
+  Yes, on the old machine there was such a rule, and it didn't come along to mini5: `sudo -n` still asks for a password here. A line like this in a file under `/etc/sudoers.d/`, edited with `sudo visudo -f /etc/sudoers.d/fseventsd`, would do it:
+  
+  ```
+  maragubot ALL=(root) NOPASSWD: /usr/bin/killall fseventsd
+  ```
+  
+  With that in place I can restart it myself the next time the warning comes.
+
+❯ Done, try again
+
+  (used Bash)
+
+⏺ It works: sudo now lists `/usr/bin/killall fseventsd` as allowed without a password. I didn't run the restart itself, because `fseventsd` is at 12 MB and the builder's runs are in progress. I'll use it the next time the warning comes.
+
+❯ <task-notification>
+  <task-id>bmqkpn8mw</task-id>
+  <tool-use-id>toolu_01YcTMKYZBC7Qxc8pjrhfJGX</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bmqkpn8mw.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the sorter-limit builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, Agent)
+
+⏺ The sorter limit is built and open as #363. CI and a Claude and Gemini review are running.
+  
+  - **What's limited:** SQLite's sorter files and transient tables, on readers and on the writer, together with the read spools under one budget per statement. Passing it fails that statement with `ErrSpoolLimit`, and the instance goes on.
+  - **Refusal against disk failure:** the wrapper records its own refusal and returns a private error code, and the binding requires both. A real full disk still stopped the instance in the tests.
+  - **Writes are safe:** the builder injected a refusal at each of 615 writes in turn, across `create index`, an update's key numbering, and `insert ... returning`. Every time the statement rolled back cleanly and the transaction's later commit held exactly what it should.
+  - **Replay is exempt:** a committed index was replayed into an empty cache with a one-byte limit.
+  - **Cost:** a sort of 300,000 rows was about 1.3% slower with the counting. The largest counted peak for such statements was 17 MB against the 1 GiB default.
+  
+  For the uptime app: a statement that sorted without bound can now fail above 1 GiB, and the error's text changed to "s4ql: statement spool size limit exceeded". No new identifiers.
+  
+  Still exempt, as decided: the writer's transaction state. The builder measured it at 4 to 15 MB for an update of all 300,000 rows.
+  
+  The spec is silent on this budget. The builder proposes a sentence for it, and I'll bring you wording after the review if you want it in the spec. Do you?
+
+❯ I think rather that's implementation detail?
+
+⏺ Agreed, it stays out of the spec. The rule that a real disk failure stops the instance is unchanged, and the limit is recorded in `docs/todo/operators.md` and the option's documentation, which is where a detail like this belongs.
+
+  (used Bash ×2)
+
+⏺ The review of #363 found nothing that blocks the merge. A builder is making a few small fixes first.
+  
+  - **Refusal against disk failure:** told apart correctly on every route the reviewer ran. That includes a refusal followed by a real fault on the same connection, a real fault first, a full disk at the very write a refusal would hit, and a forged error code from below.
+  - **Sorter against journals:** both reviewers read every place in SQLite's source that opens a temporary file. Only the sorter passes the flag the wrapper keys on, so no file needed for a rollback is ever limited.
+  - **Writes:** three more statement shapes were refused inside transactions. Each time the transaction held exactly its earlier rows, took more statements, committed, and replayed to identical rows on a fresh instance.
+  - **Accounting:** 3,000 random statements with random limits returned their budget exactly, and 744 of them were refused. The race detector and the address sanitizer passed.
+  
+  What the builder fixes:
+  
+  - **A missing test:** the journals' exemption is pinned only by a test of the binding, so it gets one in the core.
+  - **Browser build:** a refusal can be read against the wrong budget there. That affects only the simulator.
+  - **Two hardening lines** in the binding, and comments.
+  
+  One finding I'm recording, not fixing: the refusal marker is one per connection, which is sound only while SQLite's sorter threads are off. They are off, and user SQL can't turn them on. Whoever enables them later must move the marker to the statement first.
+
+❯ <task-notification>
+  <task-id>blx3wdpkm</task-id>
+  <tool-use-id>toolu_0168UA6Dzeomh1RyS1aWFt2z</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/blx3wdpkm.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the sorter limit's fix builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ The small fixes are in, and #363 is in CI. It merges when all checks pass.
+  
+  - **The journals' exemption has a test in the core now:** a write transaction spills its rollback journal and savepoint journal past a one-byte limit and still succeeds. Charging either journal makes the test fail.
+  - **Browser build:** a file keeps the budget it was opened with, so a refusal is read against the right one. The same test runs in both builds, and CI's browser job runs it for real.
+  - **The two hardening lines and the comments** are done, and the condition on sorter threads is recorded as open and in the SQLite upgrade checklist.
+
+❯ <task-notification>
+  <task-id>b0p1qi1pn</task-id>
+  <tool-use-id>toolu_01BakRXX3Tc2tzrh9urdSmmk</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b0p1qi1pn.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Close the tab, push, wait for CI, and merge #363 when every check passed" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash)
+
+⏺ #363 is merged with all checks passed, including the browser jobs. `Options.SpoolLimit` now bounds SQLite's sorter and transient files as well as the read spools.
+  
+  For the uptime app, once it updates: a statement that sorted without bound can now fail with `ErrSpoolLimit` above 1 GiB, and that error's text changed. No format changed, so its log stays readable.
+  
+  Nothing is running now. Tonight's nightly is the first with yesterday's fix, 10 shards, and the two-instance environment. I'll read it tomorrow, close #360 if it passes, and then start the mutation sample.
+  
+  The remaining decision is joins. Should I start the research on how SQLite plans and orders joins, so I can bring you a proposal?
+
+❯ Check the nightly?
+
+  (used Bash ×3)
+
+⏺ The nightly passed, at the commit with the sorter limit. I closed #360.
+  
+  - **Engine simulation at 10 shards:** 38 to 74 minutes each, against a 150-minute limit. The slowest was 127 minutes the night before.
+  - **Whole run:** 1 hour 14 minutes, down from 2 hours 7.
+  - **First night for** the fixed planted bugs, the two-instance environment and its seven planted bugs, and the sorter limit. All passed.
+  
+  I've started the mutation sample in CI, as planned: a fifth of the mutants in everything that changed since the last recorded round. It reports to issue #179, and a builder works through the survivors when it's done.
+  
+  The decision on joins is still open: should I start the research on how SQLite plans and orders joins?
+
+❯ <task-notification>
+  <task-id>b90jkwzsr</task-id>
+  <tool-use-id>toolu_01EM2WphhjP31ahJcNUJf7bk</tool-use-id>
+  <status>stopped</status>
+  <summary>Background shell command didn't finish before the previous session ended</summary>
+  <note>No completion record was found for it in the previous session. It may have been stopped (via the UI, Monitor timeout, or agent teardown — these leave no transcript marker), or it may have been running when the previous Claude Code process exited. Check the output file for partial results before assuming it completed.</note>
+  </task-notification>
+
+❯ Sorry, restarted your harness.
+
+  (used Bash ×2)
+
+⏺ No harm done. Only my watch on the mutation run was lost, and I've restarted it. The run itself is in CI and still in progress, with one of seven jobs done.
+  
+  Everything else is clean: `main` is in sync, no builder tabs are open, and no worktrees are left.
+  
+  The question on joins still stands: should I start the research on how SQLite plans and orders joins?
+
+❯ Yes
+
+  (used Agent)
+
+⏺ The research on joins is running, on Fable since the design rests on it. It covers:
+  
+  - **SQLite:** the join forms, how names resolve, what decides the loop order, and above all in what order joined rows come back without `order by`, and whether an oracle can be made to read in s4ql's order.
+  - **Where a join's answer depends on order:** `limit`, order-sensitive sums, which row fails first.
+  - **Other engines** on ordered stores, including those that restrict joins on purpose.
+  - **Options for s4ql,** from inner joins as index nested loops in the written table order up to letting the planner choose, and the obvious question of pushing the join down to the SQLite cache.
+  - **What glue, goqite, and the uptime app use,** as facts about consumers.
+  
+  It ends in a recommendation and the decisions that are yours. The findings go to `docs/research/joins-2026-12-22.md`, and I'll bring you the questions one at a time when it's back.
+  
+  The mutation sample is still running in CI.
+
+❯ BTW Opus 5.6 is out, I'm not sure where it sits relative to Fable 5.2. I don't think it's a newer generation model, but probably quite capable.
+
+⏺ Good to know. I don't know Opus 5.6 myself, since it's newer than my knowledge, so I can't place it against Fable either.
+  
+  Where it would show up here: the reviewers and research sub-agents I start with `model: opus`. Whether that alias already points at 5.6 depends on the harness, and yesterday's reviewers reported themselves as Opus 5.5. The reviews are also where I can judge it by evidence, since each one plants faults and either finds what the builder missed or doesn't.
+  
+  I'd leave the builders on Astra 6.3 and note which Opus the next reviewer reports. If you'd like a direct comparison, I can run the next review twice, once on each, and compare what they find. That costs one extra review.
+
+❯ No, that's okay.
+
+⏺ Okay. I'll keep things as they are and mention it if the next reviewer reports itself as 5.6.
+  
+  The joins research and the mutation sample are both still running.
+
+❯ Ooh, we got a holiday reset which expires December 25th 8:59 AM CET. Let's get building!
+
+  (used Bash ×3)
+
+⏺ Three Astra builders are running in parallel, each in its own worktree. All three are work we'd already agreed or recorded, so none waits on the joins decision.
+  
+  1. **Sort by an expression's alias, through the spool.** Today `select k, v + 1 as n from t order by n` sorts every row in Go memory with no bound. It goes through the spool, with the same answers as now.
+  2. **`returning` through a spool.** We agreed this on 2026-11-24. Today the rows of a large `update ... returning` are all held in memory. Passing the limit fails the statement and rolls its changes back, and the transaction goes on.
+  3. **The spool in the generated workload.** Tests only: the eviction bug must be found in at least 100 of 1,000 seeds, up from 26, and the statement's budget gets planted bugs through a small limit on a share of seeds. This one shifts what seeds draw, so it reruns all 64 planted bugs of the profile to avoid a repeat of the failed nightly.
+  
+  Together the first two close the last unbounded memory uses recorded for reads and writes.
+  
+  Also running: the joins research and the mutation sample. Usage is at 17% on Claude and 17% on Codex. Gemini's week is at 94% and resets tonight, so the Gemini half of the next reviews may have to wait a few hours.
+  
+  I held back the fourth candidate, comparisons between two values. It touches the same planning code as the first builder, and three heavy test runs at once is what this machine handles well.
+
+  (used Bash)
+
+⏺ The joins research is back and committed as `docs/research/joins-2026-12-22.md`. It recommends a small first step and leaves three decisions for you.
+  
+  **Recommended first step:** inner joins of two tables as nested loops in the written order. The left table is the outer loop, and the right table is looked up by its primary key or an index, once per outer row. Nothing is held in memory. This also brings table aliases and qualified column names (`a.k`), which s4ql doesn't have yet.
+  
+  **What the research found**
+  
+  - **Order matters for the answer:** in SQLite the same join gave an integer overflow or a sum depending on the loop order, and `limit 2` gave different rows under different plans. So s4ql has to own the loop order.
+  - **The oracle can follow:** a nested loop returns rows by outer key, then inner key, and SQLite gives exactly that under an `order by` on those keys, whatever plan it picks. The research agent ran this on the pinned SQLite.
+  - **Pushing the join down to the cache doesn't work as a design:** expressions must stay in Go for exact types and errors. The cache and the oracle are also the same SQLite, so a pushed-down join would be checked against itself.
+  - **Known join bugs sit elsewhere:** the bugs published for SQLite and other engines are mostly in outer-join optimisations, which a written-order loop doesn't have. Part of this comes from search snippets, and the note marks which.
+  - **No consumer needs joins today:** glue, goqite, and the uptime app use none. The uptime app copies two columns into its alerts table where a join by primary key would do.
+  
+  **Your decisions, with my pick for each**
+  
+  1. **Is the written order of tables always the loop order?** Always, or chosen by fixed rules. I'd say always: it's predictable, and the caller controls it.
+  2. **What if the inner table has no key or index for the lookup?** Refuse with a message naming the index to create or the order to write; spool the inner side under `SpoolLimit`; or scan it once per outer row. I'd refuse first and add the spool as a later step.
+  3. **What order do joined rows have without `order by`?** One drawn direction for the whole statement, one per table, or fixed. I'd draw one per table: it costs the same and varies more, which shakes out callers that rely on an order. Aggregates read every table forward, as today.
+  
+  Two scope choices I'd make myself unless you object: `left join` comes as a later step with `right` and `full` refused, and `using` comes later with `natural` never.
+  
+  Do you agree with the three picks?
+
+❯ /fabrik:one-at-a-time for the decisions
+
+⏺ **Decision 1: is the written order of tables always the loop order?**
+  
+  In `from a join b`, s4ql would always loop over `a` and look up `b` for each of its rows. The alternative is that s4ql picks the order by fixed rules, as SQLite's planner does.
+  
+  It matters because the loop order can change the answer: which row fails first, which rows a `limit` keeps, and what an order-sensitive sum gives.
+  
+  I'd say always. The caller controls it, it's predictable, and there's no planner to get wrong. The cost is that a caller who writes the tables in a bad order gets a slow query or a refusal, and has to swap them.
+  
+  Always the written order?
+
+❯ What do other engines do? (We should have that as an acronym.)
+
+  (used Bash)
+
+⏺ Every other SQL engine reorders the tables itself, so "always the written order" would make s4ql the odd one out. Most of them also offer a way to pin the order.
+  
+  - **SQLite:** reorders inner joins freely. In the research agent's run, `from a join b` and `from b join a` got the same plan. `cross join` pins the left table as the outer loop, and SQLite documents it as the way to control join order.
+  - **CockroachDB, TiDB, Spanner, DuckDB:** cost-based planners that pick the order and the join method. CockroachDB and Spanner have hints that stop the reordering, such as Spanner's `FORCE_JOIN_ORDER`.
+  - **Outer joins:** SQLite never moves the right table of a `left join` to the left, because that can give a wrong answer.
+  
+  None of these engines has s4ql's rule that the answer must be SQLite's exactly, including which row fails first. For them the order is only a matter of speed, so a planner is safe. For s4ql the order is part of the answer.
+  
+  So "always the written order" means every join in s4ql behaves as SQLite's `cross join` does, which SQLite itself offers as the predictable form. The research names the strongest argument against it: a caller who writes the large table first gets a slow query or a refusal, where every other engine would have swapped the tables for them.
+  
+  On the acronym: WDOED it is. Should I record it in the memory section, so that every session knows it means "subagent-research what other engines do"?
+  
+  Always the written order?
+
+❯ Record WDOED in memory
+
+  (used Skill, Bash)
+
+⏺ Saved a memory entry in `AGENTS.md`, committed and pushed: WDOED means "what do other engines do", with a sub-agent doing the research and the findings going to `docs/research/`. It looks like a preference that fits all your projects, so you may want it in your global instructions too.
+  
+  Back to decision 1: is the written order of tables always the loop order?
+
+❯ How would we maintain always the written order AND compatibility with SQLite?
+
+⏺ The same way s4ql already does it for single tables: where SQLite's answer depends on its plan, SQLite has no single answer, and s4ql gives the one SQLite gives when it reads in s4ql's order.
+  
+  - **The set of rows:** identical in every plan, so there's nothing to reconcile.
+  - **Row order without `order by`:** unspecified in SQLite, and s4ql varies it on purpose.
+  - **`limit`:** s4ql already requires a total order under `limit`, so the kept rows are the same in every plan.
+  - **Order-sensitive sums and which row fails first:** these do depend on the plan. s4ql gives what SQLite gives for rows read in the written loop order. That's your decision of 2026-12-18 for aggregates, extended to two tables.
+  
+  The checks then work as they do for grouping. The oracle wraps the join in a subquery ordered by the outer key and then the inner key, which forces SQLite to read in s4ql's order whatever plan it picks. The research agent ran this on the pinned SQLite, and the answers matched.
+  
+  The honest limit: a caller who runs the same join on a real SQLite file might see another row order, a sum that differs in its last bits, or a different row's error first, because SQLite's planner chose another loop order there. That's already true today for a single table when SQLite picks another index. Every answer s4ql gives is still one that SQLite gives.
+  
+  Always the written order?
+
+❯ <task-notification>
+  <task-id>bq4bqav0y</task-id>
+  <tool-use-id>toolu_01296XDfLdokcXBqSLgBhRqY</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bq4bqav0y.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the mutation sample to finish" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash, Agent)
+
+⏺ An aside before the decision: the mutation sample failed. Every shard stopped without running a single mutant, after 101 runner-minutes. The selection has grown to 30,435 mutants since the last round in November, ten times that round's size. A sub-agent is finding out why the shards failed and what a sensibly sized round would cost.
+  
+  Decision 1 is still open: always the written order?
+
+  (used Bash ×2)
+
+⏺ The mutation failure is understood, and a much smaller run has started in its place.
+  
+  - **Cause:** not a test failure. The mutation runner allows 10 minutes for the engine's test suite before it runs any mutant, and the suite has grown past that since November.
+  - **The selection was far too big:** a fifth of 30,435 mutants would have cost over 3,000 runner-minutes at November's rate. I shouldn't have started it without measuring first.
+  - **What runs now:** a 5% sample over the engine's aggregate and spool files only, about 20 of 401 mutants in 3 shards. The sub-agent estimates 330 to 530 runner-minutes, and thinks this selection works without a fix because it splits the suite into stages. If it shows survivors, a fuller round goes to those files only.
+  - **Still needed:** a small fix to the runner's time limit before the spool's core file and the statement packages can be mutated.
+  
+  November's 22 survivors are recoverable from the issue's history, and 12 of them are still unexplained.
+  
+  Decision 1 is still open: always the written order?
+
+❯ Yes, always the written order
+
+⏺ Settled: the written order of tables is always the loop order.
+  
+  **Decision 2: what if the inner table has no key or index for the lookup?**
+  
+  In `from a join b on a.x = b.y`, s4ql looks up `b` once per row of `a`. If `b` has no primary key or index on `y`, there are three choices:
+  
+  - **Refuse**, with a message that names the index to create or says to write the tables in the other order.
+  - **Spool:** read `b` once into the read spool, keyed by `y`, and look up there. It works for any join and is bounded by `SpoolLimit`.
+  - **Scan `b` once per row of `a`.** It's always correct, and quietly quadratic.
+  
+  I'd refuse in the first step and add the spool as a later step. The refusal tells the caller exactly what's missing, and it keeps the first step to one mechanism that holds nothing. The spool is the more complete answer, and nothing in the refusal blocks adding it afterwards.
+  
+  Refuse first, spool later?
+
+❯ Refuse first, we'll figure out what to do later
+
+⏺ Settled: a join whose inner table has no key or index for the lookup is refused, with a message that names the fix. What comes after stays open.
+  
+  **Decision 3: what order do joined rows have without `order by`?**
+  
+  The spec says unspecified row order varies. For one table, s4ql draws a direction per query and reads forward or backward. For two tables there are three choices:
+  
+  - **One draw for the statement:** both tables are read forward, or both backward. The rows come in the loop order or its exact reverse.
+  - **One draw per table:** each table gets its own direction, so a join of two tables has four possible orders.
+  - **Fixed:** always the loop order. This breaks the spec's rule.
+  
+  I'd take one draw per table. It costs the same as one draw, and it varies more, so a caller that silently relies on an order is found out sooner. Aggregates over a join read every table forward, as they do today for one table.
+  
+  One draw per table?
+
+❯ Yes
+
+  (used Bash ×2)
+
+⏺ Settled: one drawn direction per table. That was the last of the three decisions, and a fourth Astra builder has started on the first step of joins.
+  
+  - **This step:** `join`, `inner join`, and `cross join` with `on`, for exactly two tables in a top-level `select`. Table aliases and qualified column names come with it, also for single tables.
+  - **Refused for now, by my choice:** `left`, `right`, `full`, `using`, `natural`, the comma form, three or more tables, and joins in subqueries, `update`, or `delete`.
+  - **Recorded:** your three decisions go into a new `docs/todo/joins.md` with their date.
+  - **Stops with a question** if SQLite does something this brief doesn't expect, or if the spec is silent on something a join needs.
+  
+  The generated checks and planted bugs for joins follow with a later builder, as with the aggregates.
+  
+  Four builders are now running, plus the narrow mutation sample in CI.
+
+❯ Cool. Feel free to use Opus 5.6 builders again.
+
+  (used Bash)
+
+⏺ Noted, and I updated the memory entry on builders: a builder may now be a Claude Code builder on Opus again, beside codex and Neon. It's committed and pushed.
+  
+  The four builders running now stay on Astra. I'll use Opus 5.6 for the next ones where it fits, and with `aiusage` to balance: Claude and Codex are both at 17% of their week. One practical difference is that a Claude builder can start all three review families itself, which a codex builder's sandbox can't.
+
+❯ <task-notification>
+  <task-id>b65b92lzo</task-id>
+  <tool-use-id>toolu_01Kfr7dnVrdHKRax8iK3VAkF</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b65b92lzo.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the first of the three builders to need attention" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4, Agent)
+
+⏺ The first of the four builders is done: `returning` through a spool is open as #364, with CI and a Claude and Gemini review running.
+  
+  - **Memory:** for an update of 300,000 rows with `returning`, Go's live heap before the caller reads the rows fell from 107 MB to 36 MB.
+  - **At the limit:** the statement fails with `ErrSpoolLimit`, its changes roll back, and the transaction goes on and can commit.
+  - **Checked:** 792 statements matched SQLite in rows, order, and final state, and four planted faults each failed a test.
+  
+  Two things to know:
+  
+  - **A fault that predates this work, now fixed:** rows of a `returning` in a write transaction could still be delivered after the instance had lost its lease and the transaction was rolled back. A caller could have read rows of a write that never happened. They now fail. This changes what a caller sees in that case, and it's what the spec demands.
+  - **Possibly slower:** the builder measured the 300,000-row statement at 1.9 seconds before and 2.6 after. I asked the reviewer to measure it properly, and also the common case of a one-row `returning`, which might now pay for opening a temporary database each time. If it does, small results stay in memory up to a threshold.
+  
+  Three builders are still running: the alias sort, the spool's workload, and joins.
+
+❯ <task-notification>
+  <task-id>b5c524643</task-id>
+  <tool-use-id>toolu_01Xd9mGiWpNAY78UULZw6i7P</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b5c524643.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the next of the remaining two builders" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3, Agent)
