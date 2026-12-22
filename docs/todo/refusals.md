@@ -51,3 +51,10 @@ Built by the builder of the piece of work on 2026-12-01.
 ## Comparisons between values
 
 Since 2026-12-22 the statement pass gives neither `value compared with a value` nor `value before IN`, and gives `value before IS` only for a literal and for a value after a sign. [Comparisons between values](expressions.md#comparisons-between-values) says what they mean. The engine adds one refusal, `subquery of * of more than one column beside a value`, with the other refusals of the shape of a subquery, and refuses two values of different classes with the types of the `where`, in the order of the text. Both come before anything is computed.
+
+## Rewrites in the messages
+
+**Agreed** with Markus on 2026-12-22, not built.
+
+- `insert or ignore` and `insert or replace` stay refused, and the refusal names the rewrite: `insert ... on conflict (key) do nothing` for `or ignore`, and `on conflict (key) do update set ...` for `or replace`. The message for `or replace` must say that every column has to be set, since SQLite's `or replace` deletes the row and inserts it again.
+- Every refusal that has a rewrite names it, and a test follows each piece of advice. [The study of the refusals](../research/refusals-2026-12-22.md) found that of 444 refused forms, 274 name no rewrite although one exists, and 7 name advice that fails or changes the answer.
