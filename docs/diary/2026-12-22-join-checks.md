@@ -159,3 +159,51 @@ The order in which errors come. Each of `where` before `on`, a lookup by NULL, a
 ### Future work
 
 `FuzzSQL` still accepts any refusal of a join, since no rule of its judge predicts one.
+
+## Step 3: Fifteen planted bugs, and the oracle by overlay
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** the brief of step 1.
+**Interpretation:** Plant the faults of the two pull requests for good, count how many seeds find each, and show that the oracle reports an engine, or an SQLite, that is wrong everywhere.
+**Inferred intent:** The generated checks are known to find faults of joins, not only believed to.
+
+### What I did
+
+Planted fifteen bugs behind `bugs` in `/internal/engine/join.go`, `/internal/engine/spool.go`, and `/internal/engine/bugs.go`, and gave each its symptoms in `TestSimulation_plantedBugs`. `JoinModel.Judge` now names how a join differs, such as `left join in sorted order without some rows`, so that a bug's symptoms can be exact. The run's probe of the statement's budget also sorts and groups joins of its table with itself.
+
+Ran four overlays, which leave nothing in the tree: an engine that gives no joined row, an engine that runs every left join as an inner join, an SQLite that fails on every join, and a rule that refuses a `limit` that s4ql supports.
+
+### Why
+
+A generated check that has never found a planted fault may compare nothing.
+
+### What worked
+
+On 1,000 seeds, the rarest bug is found by 275 of them, `joinUncharged`, whose probe runs in one seed of four, and the next rarest by 306, `joinWhereFirst`.
+
+### What didn't work
+
+`joinWhereFirst` was found by 1 seed of 40 at first: no error of `where` stood behind a condition of `on`. The profile now writes a guard and a condition that can fail, one in each clause.
+
+`joinNullEquals` first failed with `internal error: a value of type integer in a column of type text`, a fault of the planted bug, which now takes a value of the column's type. Its first runs also met symptoms that I had not listed: `where y.k is null` and `having count(y.k) = 0` lose the row that the false match replaces.
+
+`joinUncharged` was found by nobody at first, since the probe runs on an engine of its own without the planted bugs. It now plants this one.
+
+### What I learned
+
+A sort of joined rows alone never exceeds the budget through `joinUncharged`, because each spool still has the limit to itself. Only two spools together do, as with `spoolSeparate`.
+
+### What was tricky
+
+Keeping the telemetry right under a bug. A bug that also breaks the event is found by the event in nearly every seed, which says nothing about the comparison of rows.
+
+### What warrants review
+
+The branches on `j.bugs` in `nestedLoop.rows`, which runs in production with every bug off.
+
+### Future work
+
+None.

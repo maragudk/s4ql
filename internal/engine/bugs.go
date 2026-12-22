@@ -434,6 +434,36 @@ type bugs struct {
 	groupInputForward bool
 	// groupRankLast takes the last ranked group in a scalar with LIMIT 1.
 	groupRankLast bool
+	// joinUnmatchedLost drops the left row of a left join that has no match.
+	joinUnmatchedLost bool
+	// joinNullsAlways gives a left row its row of NULLs also after its matches.
+	joinNullsAlways bool
+	// joinOnFilters makes a condition of the ON of a left join that names only the left table filter the left rows.
+	joinOnFilters bool
+	// joinWhereMatches lets WHERE decide which pairs of a left join match, and does not test the row of NULLs.
+	joinWhereMatches bool
+	// joinFalseEmpties makes a condition between values in the ON of a left join that is not true empty the statement.
+	joinFalseEmpties bool
+	// joinInnerBackward reads the inner table of a join against its direction.
+	joinInnerBackward bool
+	// joinOuterDirection reads the inner table of a join in the direction of the outer one.
+	joinOuterDirection bool
+	// joinNullKeySkips drops the left row of a left join whose key of the lookup is NULL.
+	joinNullKeySkips bool
+	// joinNullEquals makes a NULL that supplies the lookup of a join equal the NULLs of the inner table.
+	joinNullEquals bool
+	// joinSecondMatch drops the second pair of an outer row of a join.
+	joinSecondMatch bool
+	// joinMatchKept keeps the match of a left row for the rows after it, which then get no row of NULLs.
+	joinMatchKept bool
+	// joinKeyKept looks the inner table of a join up by the key of the first outer row for every other one.
+	joinKeyKept bool
+	// joinWhereFirst tests the WHERE of a pair of a left join before its ON.
+	joinWhereFirst bool
+	// joinLimitFirst applies the LIMIT of a sorted join to the pairs before they are sorted.
+	joinLimitFirst bool
+	// joinUncharged charges the rows of the spool of a join to no budget of the statement.
+	joinUncharged bool
 }
 
 // ofText reports whether a bug is planted that needs the text of several statements that
@@ -879,4 +909,44 @@ func (g *groupAhead) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 			yield(pending, nil)
 		}
 	}
+}
+
+// uncharged gives its spool a budget of its own, and usage the numbers that the event names: the
+// planted bug joinUncharged.
+type uncharged struct {
+	*spooledGroups
+	usage *core.SpoolUsage
+}
+
+func (u *uncharged) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		own := &core.SpoolUsage{}
+		g := *u.spooledGroups
+		g.usage = own
+		g.rows(ctx)(func(row []*s4qlpb.Value, err error) bool {
+			u.usage.Used, u.usage.Rows, u.usage.Bytes = own.Used, own.Rows, own.Bytes
+			return yield(row, err)
+		})
+		u.usage.Used, u.usage.Rows, u.usage.Bytes = own.Used, own.Rows, own.Bytes
+	}
+}
+
+// seen gives the pair row of j as its conditions see it: the row, or with the planted bug
+// joinNullEquals a copy with one value for each two columns of the lookup that both hold NULL.
+func (j *nestedLoop) seen(row []*s4qlpb.Value) []*s4qlpb.Value {
+	if !j.bugs.joinNullEquals {
+		return row
+	}
+	seen := slices.Clone(row)
+	for i, p := range j.probes {
+		at := len(j.outer.table.GetColumns()) + j.constraints[i].position
+		if p.outer >= 0 && row[p.outer].HasNull() && row[at].HasNull() {
+			one := s4qlpb.Value_builder{Integer: new(int64(1))}.Build()
+			if j.inner.table.GetColumns()[j.constraints[i].position].GetType() == s4qlpb.Type_TYPE_TEXT {
+				one = s4qlpb.Value_builder{Text: new("1")}.Build()
+			}
+			seen[p.outer], seen[at] = one, one
+		}
+	}
+	return seen
 }

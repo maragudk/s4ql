@@ -2514,6 +2514,10 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 	d, _ := n.current()
 	var options engine.Options
 	options.Seed(r.seed)
+	if slices.Contains(r.w.bugs, "joinUncharged") {
+		// The one planted bug of the engine that breaks nothing but the budget.
+		options.Plant("joinUncharged")
+	}
 	e := engine.New(d, n.inst, options)
 	c := e.Conn()
 	ended := false
@@ -5366,6 +5370,23 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// In seed 2259, suppressing the grouped sum's overflow lets the
 	// scalar reach a second group. Drawing backward has the same effect.
 	const secondInsteadOfOverflow = `s4ql: subquery used as a value gave more than one row (at offset N)"), and by the rules subquery 1 fails first, 1/1: integer overflow`
+	// joinFinds are the differences of a join from SQLite that a bug of the loops causes, as
+	// [stmttest.JoinModel] names them: of a join of each kind, in each order, the first one first.
+	joinFinds := func(kinds []string, differences ...string) []string {
+		var finds []string
+		for _, difference := range differences {
+			for _, order := range []string{"in the drawn order", "in sorted order", "in delivered order", "with aggregates"} {
+				for _, kind := range kinds {
+					finds = append(finds, kind+" join "+order+" "+difference+": the engine gives")
+				}
+			}
+		}
+		return finds
+	}
+	// moved is of groups in the order of an aggregate, which other rows change.
+	const moved = "join with aggregates with its rows in another order: the engine gives"
+	left, both := []string{"left"}, []string{"left", "inner"}
+	const unmatched = `the event of the join has statement.join.unmatched "`
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
 	// the profile found the bug on 2026-11-21, with S4QL_ENGINE_SIM_SEEDS=200. Count them again when
@@ -5997,6 +6018,25 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// Their probes group nothing.
 		{"sortUncharged", hammerWorkload, "hammer", stmttest.Aggregates, []string{"alias sort in Go exceeded"}},
 		{"returningUncharged", hammerWorkload, "hammer", stmttest.Aggregates, []string{"returning in Go exceeded"}},
+		// The bugs of the loops of a join. A row that is missing or too many changes the value of an
+		// aggregate, which counts as another row, and comes before an error or hides it.
+		{"joinUnmatchedLost", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "without some rows", "with other rows", "with other rows before its error", "with another error"), moved)},
+		{"joinNullsAlways", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "with rows too many", "with other rows", "with other rows before its error", "with another error"), unmatched, moved)},
+		{"joinOnFilters", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "without some rows", "with other rows", "with other rows before its error", "with another error"), unmatched, "the event of the join has statement.access", moved)},
+		{"joinWhereMatches", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "with rows too many", "with other rows", "with other rows before its error", "with another error"), unmatched, moved)},
+		{"joinFalseEmpties", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "without some rows", "with other rows", "with another error"), `the event of the join has statement.access "none"`, moved)},
+		{"joinInnerBackward", defaultWorkload, "default", stmttest.Joins, joinFinds(both, "with its rows in another order", "with other rows before its error", "with other rows")},
+		{"joinOuterDirection", defaultWorkload, "default", stmttest.Joins, joinFinds(both, "with its rows in another order", "with other rows before its error", "with other rows")},
+		{"joinNullKeySkips", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "without some rows", "with other rows", "with other rows before its error", "with another error"), unmatched, moved)},
+		// A match of two NULLs takes the place of a row of NULLs, which `is null` or HAVING can keep alone.
+		{"joinNullEquals", defaultWorkload, "default", stmttest.Joins, slices.Concat(joinFinds([]string{"inner", "left"}, "with rows too many", "with other rows", "with other rows before its error", "with another error"), joinFinds(left, "without some rows"), []string{unmatched, moved})},
+		{"joinSecondMatch", defaultWorkload, "default", stmttest.Joins, append(joinFinds(both, "without some rows", "with other rows", "with other rows before its error", "with another error"), moved)},
+		{"joinMatchKept", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "without some rows", "with other rows", "with other rows before its error", "with another error"), unmatched, moved)},
+		{"joinKeyKept", defaultWorkload, "default", stmttest.Joins, append(joinFinds(both, "with other rows", "without some rows", "with rows too many", "with other rows before its error", "with another error"), unmatched, moved)},
+		{"joinWhereFirst", hammerWorkload, "hammer", stmttest.Joins, joinFinds(left, "with another error")},
+		{"joinLimitFirst", hammerWorkload, "hammer", stmttest.Joins, []string{"left join in sorted order with other rows: the engine gives", "inner join in sorted order with other rows: the engine gives",
+			"left join in sorted order with another error: the engine gives", "inner join in sorted order with another error: the engine gives", unmatched}},
+		{"joinUncharged", hammerWorkload, "hammer", stmttest.Joins, []string{"two spools of a grouped left join exceeded", "two spools of a grouped join exceeded"}},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
