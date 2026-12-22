@@ -382,10 +382,8 @@ func TestReturningSpool(t *testing.T) {
 			b := []byte("glitter")
 			r := row(b)
 			is.NotError(t, s.Put(t.Context(), nil, r))
-			if !s.Opened() {
-				_, err = s.Next(t.Context())
-				is.Error(t, core.ErrInvalid, err)
-			}
+			_, err = s.Next(t.Context())
+			is.Error(t, core.ErrInvalid, err)
 			clear(b)
 			clear(r)
 			is.NotError(t, s.Put(t.Context(), nil, row(2)))
@@ -400,10 +398,12 @@ func TestReturningSpool(t *testing.T) {
 	t.Run("should refuse to seal a spool that holds a sort", func(t *testing.T) {
 		d := newWorld(t).serve(t, "a", core.Options{})
 		for _, descending := range [][]bool{nil, {false}} {
-			s, err := d.NewBufferedReadSpool(t.Context(), descending, nil, math.MaxInt64, compareTerm)
-			is.NotError(t, err)
-			is.Error(t, core.ErrInvalid, s.SealReturning(t.Context(), false))
-			is.NotError(t, s.Close(t.Context()))
+			for _, limit := range []int64{0, math.MaxInt64} {
+				s, err := d.NewBufferedReadSpool(t.Context(), descending, nil, limit, compareTerm)
+				is.NotError(t, err)
+				is.Error(t, core.ErrInvalid, s.SealReturning(t.Context(), false))
+				is.NotError(t, s.Close(t.Context()))
+			}
 		}
 	})
 

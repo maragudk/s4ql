@@ -17,9 +17,8 @@ type spoolBuffer struct {
 	descending []bool
 	compare    func(a, b *s4qlpb.Value) (int, error)
 	rows       []bufferedRow
-	// encodes is whether the buffer holds its rows in encoded, without a key and in the order of
-	// their arrival, and not in rows.
-	encodes bool
+	// encoded holds the rows of a spool of [DB.NewReturningSpool] in place of rows, in the order of
+	// their arrival until the seal.
 	encoded [][]byte
 	// heaped is whether rows is a heap with the last row of the order at its root, for
 	// [ReadSpool.Candidate]. Until then the rows are in the order of their arrival.
@@ -57,8 +56,8 @@ func (d *DB) NewBufferedReadSpool(ctx context.Context, descending []bool, usage 
 	return s, nil
 }
 
-// NewReturningSpool is a keyless [DB.NewBufferedReadSpool] for rows that the caller can hold for long
-// before it reads them: it keeps them encoded, which takes a fraction of the memory of their values.
+// NewReturningSpool is a keyless [DB.NewBufferedReadSpool] for rows that can stay for long before they
+// are read: it keeps them encoded, which takes a fraction of the memory of their values.
 // It opens the database at the first row that passes limit, also for a limit of 0.
 // [ReadSpool.SealReturning] comes between the last Put and the first Next.
 func (d *DB) NewReturningSpool(usage *SpoolUsage, limit int64) (*ReadSpool, error) {
@@ -66,7 +65,7 @@ func (d *DB) NewReturningSpool(usage *SpoolUsage, limit int64) (*ReadSpool, erro
 	if err != nil {
 		return nil, err
 	}
-	s.buffer = &spoolBuffer{limit: limit, encodes: true}
+	s.returning, s.buffer = true, &spoolBuffer{limit: limit}
 	return s, nil
 }
 
@@ -80,7 +79,7 @@ func (s *ReadSpool) putBuffered(ctx context.Context, key []*s4qlpb.Value, body *
 	if s.bytes+n > b.limit {
 		return false, s.spill(ctx)
 	}
-	if b.encodes {
+	if s.returning {
 		data, err := proto.Marshal(body)
 		if err != nil {
 			return false, s.fail(ctx, err)
@@ -160,10 +159,7 @@ func (s *ReadSpool) nextBuffered(ctx context.Context) ([]*s4qlpb.Value, error) {
 	if b == nil {
 		return nil, nil
 	}
-	if b.encodes {
-		if !b.sorted {
-			return nil, invalidf("a read of a returning spool that is not sealed")
-		}
+	if s.returning {
 		if len(b.encoded) == 0 {
 			return nil, s.Close(ctx)
 		}

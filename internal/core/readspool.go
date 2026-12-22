@@ -81,9 +81,11 @@ type ReadSpool struct {
 	prepareEviction func() error
 	sequence        int64
 	scan            string
-	returning       bool
 	keys            int
 	rows, bytes     int64
+	// returning is whether the spool is one of [DB.NewReturningSpool], and sealed whether
+	// [ReadSpool.SealReturning] has finished it.
+	returning, sealed bool
 	// buffer holds the rows in Go, and is nil once they are in the database.
 	buffer *spoolBuffer
 }
@@ -413,7 +415,7 @@ func (s *ReadSpool) insertEncoded(ctx context.Context, key []*s4qlpb.Value, data
 // on [ReadSpool.Next] gives them also once the instance has stopped or closed.
 // A backward scan gives them in reverse insertion order.
 func (s *ReadSpool) SealReturning(ctx context.Context, backward bool) error {
-	if s.keys != 0 || !s.writable() || s.buffer != nil && !s.buffer.encodes {
+	if !s.returning || !s.writable() {
 		return invalidf("invalid returning spool")
 	}
 	if s.buffer != nil {
@@ -426,7 +428,7 @@ func (s *ReadSpool) SealReturning(ctx context.Context, backward bool) error {
 			return err
 		}
 	}
-	s.returning = true
+	s.sealed = true
 	return nil
 }
 
@@ -449,9 +451,12 @@ func (s *ReadSpool) prepareScan(ctx context.Context) error {
 
 // Next gives one row, or nil at the end.
 func (s *ReadSpool) Next(ctx context.Context) ([]*s4qlpb.Value, error) {
-	if !s.returning {
+	if !s.sealed {
 		if err := s.d.Err(); err != nil {
 			return nil, err
+		}
+		if s.returning && s.writable() {
+			return nil, invalidf("a read of a returning spool that is not sealed")
 		}
 	}
 	if s.put != nil {
