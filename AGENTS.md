@@ -184,3 +184,7 @@ A design decision of s4ql, such as a limit in a format, is made for the real Go 
 ### WDOED means "what do other engines do"
 
 When Markus writes WDOED, have a sub-agent research how other engines handle the question at hand, as input to a design decision, and report what they do with sources. He had asked for this in full several times ("subagent-research what other engines do") and on 2026-12-22 said: "We should have that as an acronym." The findings are research, so they go in `docs/research/` and are committed.
+
+### Research sub-agents run on Opus
+
+Spawn a research sub-agent, WDOED included, with `model: opus`, not Fable. Markus on 2026-12-22, when the lead had started the research on `left join` on Fable: "Favour Opus 5.6 for research subagents". He gave no reason; that it spares Fable's weekly limit is the lead's reading. Fable stays possible where a question clearly needs the extra depth, and the lead says so when it uses it.
