@@ -1,16 +1,170 @@
 package engine
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"iter"
 	"math"
 	"slices"
+	"strings"
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
+
+// spooledRows orders a non-aggregate query by expression aliases.
+// Each row carries the values of the computed keys for [resultRows].
+// [resultRows] evaluates the remaining expressions as it yields each row.
+type spooledRows struct {
+	source
+	keys []sortKey
+	dirs []bool
+	n    int64
+	how  reading
+}
+
+func (b build) spoolRows(src source, s *scan, keys []sortKey, n int64) source {
+	dirs := make([]bool, len(keys))
+	for i, k := range keys {
+		// The planted bug descAscends takes descending keys ascending.
+		dirs[i] = k.descending && !b.how.bugs.descAscends
+	}
+	// A primary scan already arrives in the drawn tie order. A secondary
+	// scan can visit equal keys in a different order. Keep that visit
+	// order for errors and random draws, breaking ties only in the spool.
+	// Under LIMIT the explicit order is total.
+	if n == 0 && (s.access.index != "" || b.how.bugs.tiesForward) {
+		for _, pos := range s.table.GetPrimaryKey() {
+			keys = append(keys, sortKey{position: int(pos)})
+			// The planted bug tiesForward always breaks ties forward.
+			dirs = append(dirs, b.how.backward && !b.how.bugs.tiesForward)
+		}
+	}
+	// The planted bug keeps arrival order even for unequal keys.
+	if b.how.bugs.unsortedAlias {
+		dirs = nil
+	}
+	return &spooledRows{source: src, keys: keys, dirs: dirs, n: n, how: b.how}
+}
+
+func (r *spooledRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	dirs := r.dirs
+	if len(dirs) > core.MaxSpoolKeys {
+		dirs = []bool{false}
+	}
+	return readSpool(ctx, r.source, r.how.e, r.how.usage, dirs, r.put)
+}
+
+func (r *spooledRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, _ int64) error {
+	key := make([]*s4qlpb.Value, len(r.keys))
+	body := slices.Clip(row)
+	for i, k := range r.keys {
+		if k.item == nil {
+			key[i] = row[k.position]
+			continue
+		}
+		v, err := k.item.bound.Eval(row)
+		if err != nil {
+			if r.how.bugs.keyFailsLate {
+				// The planted bug drains the partial spool before the error.
+				return lateKeyError{fromExpr(err)}
+			}
+			return fromExpr(err)
+		}
+		key[i] = v.Proto()
+		body = append(body, key[i])
+	}
+	switch {
+	case r.how.bugs.unsortedAlias:
+		key = nil
+	case len(key) > core.MaxSpoolKeys:
+		// Candidate binds the key before Put can check the record size.
+		// Respect SQLite's maximum blob length even for a rejected row.
+		packed, err := wideRowKey(key, r.dirs, 1_000_000_000)
+		if err != nil {
+			return err
+		}
+		key = []*s4qlpb.Value{packed}
+	}
+	if r.n > 0 {
+		keep, err := s.Candidate(ctx, key, r.n)
+		if err != nil || !keep {
+			return err
+		}
+	}
+	return s.Put(ctx, key, body)
+}
+
+// wideRowKey packs an order wider than the spool table into one BINARY
+// key. Each term has one bound type plus NULL. A presence byte sorts
+// NULL first. Numbers have fixed width, strings and blobs escape zero
+// as 00 ff and end in 00 00, so a prefix always sorts first. Inverting
+// a whole field reverses its order, including NULL and the terminator.
+func wideRowKey(key []*s4qlpb.Value, dirs []bool, limit int64) (*s4qlpb.Value, error) {
+	size := int64(len(key))
+	for _, v := range key {
+		switch {
+		case v.HasText():
+			s := v.GetText()
+			size += int64(len(s)) + int64(strings.Count(s, "\x00")) + 2
+		case v.HasBlob():
+			b := v.GetBlob()
+			size += int64(len(b)) + int64(bytes.Count(b, []byte{0})) + 2
+		case !v.HasNull():
+			size += 8
+		}
+		if size > limit {
+			return nil, core.ErrSpoolLimit
+		}
+	}
+	data := make([]byte, 0, size)
+	const sign = uint64(1) << 63
+	for i, v := range key {
+		start := len(data)
+		data = append(data, 1)
+		switch {
+		case v.HasNull():
+			data[start] = 0
+		case v.HasInteger():
+			data = binary.BigEndian.AppendUint64(data, uint64(v.GetInteger())^sign)
+		case v.HasReal():
+			// Map both signs of zero to the same key. Negative values
+			// have their magnitudes in the opposite order.
+			f := v.GetReal()
+			bits := math.Float64bits(f)
+			if f == 0 {
+				bits = 0
+			}
+			if f < 0 {
+				bits = ^bits
+			} else {
+				bits ^= sign
+			}
+			data = binary.BigEndian.AppendUint64(data, bits)
+		default:
+			raw := v.GetBlob()
+			if v.HasText() {
+				raw = []byte(v.GetText())
+			}
+			for _, b := range raw {
+				data = append(data, b)
+				if b == 0 {
+					data = append(data, 255)
+				}
+			}
+			data = append(data, 0, 0)
+		}
+		if dirs[i] {
+			for j := start; j < len(data); j++ {
+				data[j] = ^data[j]
+			}
+		}
+	}
+	return s4qlpb.Value_builder{Blob: data}.Build(), nil
+}
 
 // groupKey orders by a table column, a result (numbered from one), or
 // an expression computed only for the sort.
@@ -152,8 +306,8 @@ func (g *spooledGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, err
 	}
 }
 
-// readSpool fills the entire spool before yielding its first row. Both
-// sorts share the statement budget and close on an early stop.
+// readSpool fills the entire spool before yielding its first row. All
+// spools share the statement budget and close on an early stop.
 func readSpool(ctx context.Context, src source, engine *Engine, usage *core.SpoolUsage, dirs []bool, put func(context.Context, *core.ReadSpool, []*s4qlpb.Value, int64) error) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		if engine == nil || engine.newSpool == nil {

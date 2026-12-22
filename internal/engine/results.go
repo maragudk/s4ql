@@ -1,10 +1,8 @@
 package engine
 
 import (
-	"cmp"
 	"context"
 	"iter"
-	"slices"
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/expr"
@@ -38,7 +36,7 @@ import (
 // copy. So `select 12 / (k - 3) from t order by k limit 0` gives no error, and the evaluation error
 // of the third row comes with that row. An expression that the ORDER BY sorts by through its alias
 // is computed for every row that passes the WHERE, before any row is given, as SQLite computes the
-// keys of its sort: see [sortRows]. Its value serves the result column too.
+// keys of its sort: see [spooledRows]. Its value serves the result column too.
 //
 // A select without FROM projects one row of no values, as [build.withoutTable] builds it. It reads
 // no table, but it is a read like any other: it runs in a read transaction, which needs the instance
@@ -267,7 +265,7 @@ func aliasScope(e stmt.Expression, of map[string]int, aliases map[string]resultA
 // resultItem gives a column of the rows of a [resultList]: the column of the table at position, or
 // else the value of plain, a literal or a parameter, which the build evaluates, or else the value of
 // arithmetic, which it binds as bound, or else the value of the subquery of EXISTS exists, which the
-// build computes. key is the position in a row of a [sortRows] of the value of the item, which the
+// build computes. key is the position in a row of a [spooledRows] of the value of the item, which the
 // sort computes, or -1.
 type resultItem struct {
 	position int
@@ -476,7 +474,7 @@ func (r *resultList) refuseAlias(name stmt.Name, clause string) {
 // by that column. An alias of a literal or a parameter orders by one value for every row, so it
 // orders nothing and has no key. columns are the keys of the access, which delivers or sorts them,
 // and nil if an alias of an expression is among them, which keys holds then, to be sorted as
-// [sortRows] sorts them. total holds the columns among them, by which [totalOrder] decides whether
+// [spooledRows] sorts them. total holds the columns among them, by which [totalOrder] decides whether
 // the order is total.
 func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total []core.KeyColumn, keys []sortKey, err error) {
 	of := columnPositions(t)
@@ -974,129 +972,12 @@ func (p *resultRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 	}
 }
 
-// sortKey of a [sortRows]: the column of the row at position, or the expression of item, whose value
+// sortKey of a [spooledRows]: the column of the row at position, or the expression of item, whose value
 // the sort computes for each row; ascending, with NULL first, or descending, with NULL last.
 type sortKey struct {
 	position   int
 	item       *resultItem
 	descending bool
-}
-
-// sortRows gives the rows of its source in the order of its keys, of an ORDER BY with an alias of an
-// expression, which an access orders by columns only. It reads every row of its source before it
-// gives the first, and holds them all in memory. For each row it computes the value of each key that
-// is an expression, in the order of the keys, and appends it to the row after its columns: so an
-// evaluation error of a key comes before any row. Rows that are equal in every key come in the order
-// of the primary key of the table, or in its reverse if backward, as an access that sorts orders the
-// rows that tie.
-type sortRows struct {
-	src      source
-	keys     []sortKey
-	primary  []int
-	backward bool
-	// bugs planted in the engine, for the tests of this package.
-	bugs bugs
-}
-
-func (s *sortRows) scanned() *scan {
-	return s.src.scanned()
-}
-
-func (s *sortRows) columns() []Column {
-	return s.src.columns()
-}
-
-func (s *sortRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		var all [][]*s4qlpb.Value
-		// late is the error of a key that the planted bug keyFailsLate gives after the rows.
-		var late error
-	rows:
-		for row, err := range s.src.rows(ctx) {
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-			// The row of the source is not the sort's to change, so the values go to a copy of it.
-			extended := slices.Clip(row)
-			for _, k := range s.keys {
-				if k.item == nil {
-					continue
-				}
-				v, err := k.item.bound.Eval(row)
-				if err != nil && s.bugs.keyFailsLate {
-					// The planted bug: the row is left out, and its error comes after the others.
-					late = cmp.Or(late, fromExpr(err))
-					continue rows
-				}
-				if err != nil {
-					yield(nil, fromExpr(err))
-					return
-				}
-				extended = append(extended, v.Proto())
-			}
-			all = append(all, extended)
-		}
-		var failed error
-		slices.SortStableFunc(all, func(a, b []*s4qlpb.Value) int {
-			if s.bugs.unsortedAlias {
-				// The planted bug: the rows stay in the order of the access.
-				return 0
-			}
-			c, err := s.compare(a, b)
-			if err != nil && failed == nil {
-				failed = err
-			}
-			return c
-		})
-		if failed != nil {
-			yield(nil, failed)
-			return
-		}
-		for _, row := range all {
-			if err := ctx.Err(); err != nil {
-				yield(nil, err)
-				return
-			}
-			if !yield(row, nil) {
-				return
-			}
-		}
-		if late != nil {
-			yield(nil, late)
-		}
-	}
-}
-
-// compare the rows a and b by the keys, and then by the primary key.
-func (s *sortRows) compare(a, b []*s4qlpb.Value) (int, error) {
-	for _, k := range s.keys {
-		c, err := compareKey(a[k.position], b[k.position])
-		if err != nil {
-			return 0, err
-		}
-		if k.descending && !s.bugs.descAscends {
-			// The planted bug descAscends takes a descending key ascending.
-			c = -c
-		}
-		if c != 0 {
-			return c, nil
-		}
-	}
-	for _, position := range s.primary {
-		c, err := compareKey(a[position], b[position])
-		if err != nil {
-			return 0, err
-		}
-		if s.backward && !s.bugs.tiesForward {
-			// The planted bug tiesForward breaks ties forward.
-			c = -c
-		}
-		if c != 0 {
-			return c, nil
-		}
-	}
-	return 0, nil
 }
 
 // compareKey a and b, values of one type or NULL, as an ascending ORDER BY orders them: NULL first.

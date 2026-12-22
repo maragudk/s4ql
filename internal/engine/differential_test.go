@@ -801,9 +801,16 @@ func (i *instance) directed(options engine.Options) engine.Options {
 func newMemoryInstance(t testing.TB) *instance {
 	i := &instance{t: t}
 	i.seeded()
-	i.e, i.memory = engine.NewMemory(i.clocked(sim.NewFree(sim.Buggify{})), i.directed(engine.Options{}))
-	i.c = i.e.Conn()
+	i.openMemory()
 	return i
+}
+
+// openMemory opens a real core only if a query needs a temporary spool.
+// All table reads and writes still use the in-memory database.
+func (i *instance) openMemory() {
+	spoolDB := sync.OnceValue(func() *core.DB { return newInstance(i.t, engine.Options{}).d })
+	i.e, i.memory = engine.NewMemory(i.clocked(sim.NewFree(sim.Buggify{})), i.directed(engine.Options{}), spoolDB)
+	i.c = i.e.Conn()
 }
 
 // clocked gives h with the wall clock of the instance, which stands at [standing] until a test sets
