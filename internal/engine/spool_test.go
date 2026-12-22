@@ -21,14 +21,8 @@ import (
 // sortBuffers are limits of a sort in Go with which it holds every row and none.
 var sortBuffers = []int64{math.MaxInt64, 0}
 
-// aliasSorts draws selects ordered by the alias of an expression over the table of [aliasSortSetup].
+// aliasSorts draws selects ordered by the alias of an expression over the table of [TestEngine_sortBuffer].
 type aliasSorts struct{ r *rand.Rand }
-
-var aliasSortSetup = []string{
-	"create table t(k int primary key, i int, r real, s text, b blob) strict, without rowid",
-	"create index ti on t(i desc, k)",
-	"create index ts on t(s)",
-}
 
 func pick[T any](r *rand.Rand, of ...T) T { return of[r.IntN(len(of))] }
 
@@ -111,7 +105,11 @@ func TestEngine_sortBuffer(t *testing.T) {
 		d := &duo{t: t, i: newInstance(t, engine.Options{}), o: newOracle(t)}
 		d.i.spoolLimit = spoolLimit
 		d.i.restart(true, engine.Options{Logger: slog.New(h)})
-		for _, src := range append(slices.Clone(aliasSortSetup), a.inserts(10+seed*9)...) {
+		for _, src := range append([]string{
+			"create table t(k int primary key, i int, r real, s text, b blob) strict, without rowid",
+			"create index ti on t(i desc, k)",
+			"create index ts on t(s)",
+		}, a.inserts(10+seed*9)...) {
 			d.run(src).ok()
 		}
 		for range 60 {
@@ -157,7 +155,9 @@ func TestEngine_sortBuffer(t *testing.T) {
 					tie = ", k desc"
 				}
 			}
-			is.EqualSlice(t, d.o.runAsWritten(t, q+tie).rows, rows, q)
+			oracle := d.o.runAsWritten(t, q+tie)
+			is.Equal(t, "", oracle.err, q)
+			is.EqualSlice(t, oracle.rows, rows, q)
 			sorted++
 		}
 	}
@@ -180,18 +180,26 @@ func TestEngine_sortBufferRandom(t *testing.T) {
 			after, _ := d.i.random.drawn()
 			is.Equal(t, "", got.err, got.message)
 			is.Equal(t, 9, after-before, tail)
-			want := slices.Sorted(slices.Values(got.rows))
-			if tail == "n desc" {
+			// Each draw gives its number, the lowest byte first.
+			var want []string
+			for draw := before + 1; draw <= after; draw++ {
+				want = append(want, fmt.Sprintf(`"%02X%02X0000"`, byte(draw), byte(draw>>8)))
+			}
+			slices.Sort(want)
+			switch tail {
+			case "n desc":
 				slices.Reverse(want)
+			case "n, k limit 5":
+				want = want[:5]
 			}
 			is.EqualSlice(t, want, got.rows, fmt.Sprint(tail, " with ", buffer))
-			is.Equal(t, len(want), len(slices.Compact(want)))
 		}
 	}
 }
 
 // TestEngine_wideSortLimit sorts by more terms than the spool has columns for, so that they are
-// packed into one key. A key that the budget has no room for is refused before it is built.
+// packed into one key. A key that the budget has no room for is not built whole. It fails the
+// statement only if its row would be kept.
 func TestEngine_wideSortLimit(t *testing.T) {
 	const size, spoolLimit = 8 << 20, 6 << 20
 	i := newInstance(t, engine.Options{})
@@ -203,9 +211,12 @@ func TestEngine_wideSortLimit(t *testing.T) {
 	}
 	insert(1, make([]byte, size))
 	insert(2, []byte("b"))
-	// The packed key is longer than half of the limit, and only one row fits at a time.
-	insert(3, append([]byte("d"), make([]byte, spoolLimit/5)...))
-	insert(4, append([]byte("c"), make([]byte, spoolLimit/5)...))
+	// Each of these packed keys takes half of the limit, so only one row fits at a time, and the last
+	// two differ at their ends alone.
+	zeros := string(make([]byte, spoolLimit/4))
+	insert(3, []byte("d"+zeros))
+	insert(4, []byte("c"+zeros+"b"))
+	insert(5, []byte("c"+zeros+"a"))
 	var fields, order strings.Builder
 	for x := range 1000 {
 		fmt.Fprintf(&fields, "k - k as x%d, ", x)
@@ -232,11 +243,22 @@ func TestEngine_wideSortLimit(t *testing.T) {
 			is.True(t, n < scan+2*size, fmt.Sprint(n, " bytes allocated, and ", scan, " by the scan"))
 		}
 		is.Equal(t, 1, len(i.query(sorted("k = 2", "b, k")).rows))
+		// Row 2 comes first, and the long key of row 1 loses to it.
+		i.e.SetPath(engine.Path{Backward: true})
+		for _, tail := range []string{"k desc, b limit 1", "b desc, k limit 1"} {
+			got := i.query(sorted("k <= 2", tail))
+			is.Equal(t, "", got.err, got.message)
+			is.Equal(t, 1, len(got.rows))
+			is.True(t, strings.HasSuffix(got.rows[0], "2"), got.rows[0])
+		}
+		_, err := i.drain(sorted("k <= 2", "b, k limit 1"))
+		is.Error(t, core.ErrSpoolLimit, err)
+		i.e.SetPath(engine.Path{Forward: true})
 		got := i.query(sorted("k > 2", "b, k limit 1"))
 		is.Equal(t, "", got.err, got.message)
 		is.Equal(t, 1, len(got.rows))
-		is.True(t, strings.HasSuffix(got.rows[0], "4"), got.rows[0])
-		_, err := i.drain(sorted("k > 2", "b, k"))
+		is.True(t, strings.HasSuffix(got.rows[0], "5"), got.rows[0])
+		_, err = i.drain(sorted("k > 2", "b, k"))
 		is.Error(t, core.ErrSpoolLimit, err)
 	}
 }

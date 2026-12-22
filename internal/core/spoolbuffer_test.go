@@ -202,13 +202,17 @@ func TestBufferedReadSpool_errors(t *testing.T) {
 		is.NotError(t, err)
 		is.True(t, got == nil)
 	})
-	t.Run("should limit a key to the bytes that the statement has left", func(t *testing.T) {
+	t.Run("should limit a key to the bytes that the statement has left, and refuse one as long", func(t *testing.T) {
 		s := open()
 		is.Equal(t, int64(100), s.KeyLimit(0))
 		is.NotError(t, s.Put(t.Context(), row(1), nil))
 		is.Equal(t, int64(83), s.KeyLimit(0))
 		is.Equal(t, int64(83), s.KeyLimit(2))
 		is.Equal(t, int64(100), s.KeyLimit(1))
+		keep, err := s.Candidate(t.Context(), row(0), 1)
+		is.NotError(t, err)
+		is.True(t, keep)
+		is.Error(t, core.ErrSpoolLimit, s.Put(t.Context(), row(strings.Repeat("a", 100)), nil))
 		wide, err := newWorld(t).serve(t, "b", core.Options{SpoolLimit: 1 << 40}).NewReadSpool(t.Context(), nil, nil)
 		is.NotError(t, err)
 		is.Equal(t, int64(1_000_000_000), wide.KeyLimit(0))

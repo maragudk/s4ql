@@ -67,13 +67,13 @@ func (r *spooledRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error
 		return e.newBufferedSpool(ctx, dirs, r.how.usage, e.sortBuffer, compareKey)
 	}
 	// types of the terms, each from its first value that is not NULL.
-	types := make([]*s4qlpb.Value, len(r.keys))
+	types := make([]expr.Type, len(r.keys))
 	return readSpoolFrom(ctx, r.source, open, func(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, _ int64) error {
 		return r.put(ctx, s, row, types)
 	})
 }
 
-func (r *spooledRows) put(ctx context.Context, s *core.ReadSpool, row, types []*s4qlpb.Value) error {
+func (r *spooledRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, types []expr.Type) error {
 	key := make([]*s4qlpb.Value, len(r.keys))
 	body := slices.Clip(row)
 	for i, k := range r.keys {
@@ -93,24 +93,25 @@ func (r *spooledRows) put(ctx context.Context, s *core.ReadSpool, row, types []*
 		}
 		// [compareKey], [wideRowKey], and SQLite order a term alike only
 		// if all its values have one type.
-		switch {
-		case key[i].HasNull():
-		case types[i] == nil:
-			types[i] = key[i]
-		case types[i].WhichKind() != key[i].WhichKind():
-			return internalError("a sort by values of kind %v and kind %v in one term", types[i].WhichKind(), key[i].WhichKind())
+		if key[i].HasNull() {
+			continue
+		}
+		typ := exprTypeOfValue(key[i])
+		if types[i] == 0 {
+			types[i] = typ
+		}
+		if types[i] != typ {
+			return internalError("a sort by values of type %v and type %v in one term", types[i], typ)
 		}
 	}
 	switch {
 	case r.how.bugs.unsortedAlias:
 		key = nil
 	case len(key) > core.MaxSpoolKeys:
-		// Refuse the key before building it, also for a row that would not be kept.
-		packed, err := wideRowKey(key, r.dirs, s.KeyLimit(r.n))
-		if err != nil {
-			return err
-		}
-		key = []*s4qlpb.Value{packed}
+		// A key that is cut at the limit still decides for Candidate, since
+		// every key that the spool holds is shorter and none is a prefix of
+		// another. Put refuses it, since the row passes the limit with it.
+		key = []*s4qlpb.Value{wideRowKey(key, r.dirs, s.KeyLimit(r.n))}
 	}
 	if r.n > 0 {
 		keep, err := s.Candidate(ctx, key, r.n)
@@ -126,7 +127,8 @@ func (r *spooledRows) put(ctx context.Context, s *core.ReadSpool, row, types []*
 // NULL first. Numbers have fixed width, strings and blobs escape zero
 // as 00 ff and end in 00 00, so a prefix always sorts first. Inverting
 // a whole field reverses its order, including NULL and the terminator.
-func wideRowKey(key []*s4qlpb.Value, dirs []bool, limit int64) (*s4qlpb.Value, error) {
+// It gives at most the first limit bytes of the key.
+func wideRowKey(key []*s4qlpb.Value, dirs []bool, limit int64) *s4qlpb.Value {
 	size := int64(len(key))
 	for _, v := range key {
 		switch {
@@ -139,13 +141,14 @@ func wideRowKey(key []*s4qlpb.Value, dirs []bool, limit int64) (*s4qlpb.Value, e
 		case !v.HasNull():
 			size += 8
 		}
-		if size > limit {
-			return nil, core.ErrSpoolLimit
-		}
 	}
-	data := make([]byte, 0, size)
+	// The last number can pass the limit by its width before it is cut.
+	data := make([]byte, 0, min(size, limit+9))
 	const sign = uint64(1) << 63
 	for i, v := range key {
+		if int64(len(data)) >= limit {
+			break
+		}
 		start := len(data)
 		data = append(data, 1)
 		switch {
@@ -167,18 +170,10 @@ func wideRowKey(key []*s4qlpb.Value, dirs []bool, limit int64) (*s4qlpb.Value, e
 				bits ^= sign
 			}
 			data = binary.BigEndian.AppendUint64(data, bits)
+		case v.HasText():
+			data = appendEscaped(data, v.GetText(), limit)
 		default:
-			raw := v.GetBlob()
-			if v.HasText() {
-				raw = []byte(v.GetText())
-			}
-			for _, b := range raw {
-				data = append(data, b)
-				if b == 0 {
-					data = append(data, 255)
-				}
-			}
-			data = append(data, 0, 0)
+			data = appendEscaped(data, v.GetBlob(), limit)
 		}
 		if dirs[i] {
 			for j := start; j < len(data); j++ {
@@ -186,7 +181,18 @@ func wideRowKey(key []*s4qlpb.Value, dirs []bool, limit int64) (*s4qlpb.Value, e
 			}
 		}
 	}
-	return s4qlpb.Value_builder{Blob: data}.Build(), nil
+	return s4qlpb.Value_builder{Blob: data[:min(size, limit)]}.Build()
+}
+
+// appendEscaped appends raw to data as [wideRowKey] packs it, and stops once data has limit bytes.
+func appendEscaped[T string | []byte](data []byte, raw T, limit int64) []byte {
+	for i := 0; i < len(raw) && int64(len(data)) < limit; i++ {
+		data = append(data, raw[i])
+		if raw[i] == 0 {
+			data = append(data, 255)
+		}
+	}
+	return append(data, 0, 0)
 }
 
 // groupKey orders by a table column, a result (numbered from one), or

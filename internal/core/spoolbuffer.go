@@ -51,13 +51,18 @@ func (d *DB) NewBufferedReadSpool(ctx context.Context, descending []bool, usage 
 	return s, nil
 }
 
-// putBuffered adds a row whose n bytes are reserved, and moves the rows to the database if they pass
-// the limit with it.
-func (s *ReadSpool) putBuffered(ctx context.Context, key, body []*s4qlpb.Value, n int64) error {
+// putBuffered adds a row of n bytes to the buffer, and reports whether it did. A row that passes the
+// limit moves the rows before it to the database, where the caller inserts it too.
+func (s *ReadSpool) putBuffered(ctx context.Context, key, body []*s4qlpb.Value, n int64) (bool, error) {
 	b := s.buffer
+	if b == nil {
+		return false, nil
+	}
+	if s.bytes+n > b.limit {
+		return false, s.spill(ctx)
+	}
 	row := bufferedRow{key: key, body: body, sequence: s.sequence, bytes: n}
 	s.sequence++
-	s.charge(n)
 	if b.heaped {
 		heap.Push(b, row)
 	} else {
@@ -65,16 +70,12 @@ func (s *ReadSpool) putBuffered(ctx context.Context, key, body []*s4qlpb.Value, 
 	}
 	if b.err != nil {
 		_ = s.Close(ctx)
-		return b.err
 	}
-	if s.bytes <= b.limit {
-		return nil
-	}
-	return s.spill(ctx)
+	return true, b.err
 }
 
 // spill opens the database and moves the rows of the buffer there, in the order of their arrival,
-// which breaks ties.
+// which breaks ties. Their counts and reservations stay as they are.
 func (s *ReadSpool) spill(ctx context.Context) error {
 	b := s.buffer
 	s.buffer = nil
@@ -82,12 +83,10 @@ func (s *ReadSpool) spill(ctx context.Context) error {
 		return err
 	}
 	if b.heaped {
-		slices.SortFunc(b.rows, func(a, b bufferedRow) int { return cmp.Compare(a.sequence, b.sequence) })
+		slices.SortFunc(b.rows, func(x, y bufferedRow) int { return cmp.Compare(x.sequence, y.sequence) })
 	}
 	for i, row := range b.rows {
-		// Put charges the row again.
-		s.release(row.bytes)
-		if err := s.Put(ctx, row.key, row.body); err != nil {
+		if err := s.insert(ctx, row.key, s4qlpb.Row_builder{Values: row.body}.Build()); err != nil {
 			return err
 		}
 		b.rows[i] = bufferedRow{}
@@ -103,15 +102,15 @@ func (s *ReadSpool) candidateBuffered(ctx context.Context, key []*s4qlpb.Value) 
 		b.heaped = true
 	}
 	// A tie keeps the earlier row, since the candidate would come after it.
-	c := b.order(bufferedRow{key: key, sequence: s.sequence}, b.rows[0])
-	if c < 0 {
+	keep := b.order(bufferedRow{key: key, sequence: s.sequence}, b.rows[0]) < 0
+	if keep && b.err == nil {
 		s.release(heap.Pop(b).(bufferedRow).bytes)
 	}
 	if b.err != nil {
 		_ = s.Close(ctx)
 		return false, b.err
 	}
-	return c < 0, nil
+	return keep, nil
 }
 
 // nextBuffered is [ReadSpool.Next] for a spool without a scan of the database.

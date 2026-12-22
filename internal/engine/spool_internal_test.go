@@ -3,7 +3,6 @@ package engine
 import (
 	"bytes"
 	"context"
-	"errors"
 	"iter"
 	"math"
 	"path/filepath"
@@ -39,11 +38,8 @@ func TestWideRowKey(t *testing.T) {
 	}
 	dirs := []bool{false, true, false}
 	// Include presence bytes, both terminators, and three escaped zero bytes.
-	v, err := wideRowKey(key, dirs, 22)
-	is.NotError(t, err)
-	is.Equal(t, 22, len(v.GetBlob()))
-	_, err = wideRowKey(key, dirs, 21)
-	is.Error(t, core.ErrSpoolLimit, err)
+	is.Equal(t, 22, len(wideRowKey(key, dirs, 100).GetBlob()))
+	is.Equal(t, 21, len(wideRowKey(key, dirs, 21).GetBlob()))
 }
 
 // wideKeys by the kind of a term: values at the edges of the encoding, and NULL first.
@@ -66,7 +62,7 @@ var wideKeys = func() [][]*s4qlpb.Value {
 }()
 
 // checkWideKeys packs the keys a and b, and requires that their bytes order as their terms do, one by
-// one, each in its direction, and that a key is refused at one byte less than it takes.
+// one, each in its direction, and that a limit cuts a key to its start.
 func checkWideKeys(t interface{ Fatalf(string, ...any) }, a, b []*s4qlpb.Value, dirs []bool) {
 	want := 0
 	for i := 0; i < len(dirs) && want == 0; i++ {
@@ -80,17 +76,17 @@ func checkWideKeys(t interface{ Fatalf(string, ...any) }, a, b []*s4qlpb.Value, 
 	}
 	var packed [2][]byte
 	for i, key := range [][]*s4qlpb.Value{a, b} {
-		v, err := wideRowKey(key, dirs, 1000)
-		if err != nil {
-			t.Fatalf("%v: %v", key, err)
-		}
-		packed[i] = v.GetBlob()
-		size := int64(len(packed[i]))
-		if _, err := wideRowKey(key, dirs, size); err != nil {
-			t.Fatalf("%v at its size %v: %v", key, size, err)
-		}
-		if _, err := wideRowKey(key, dirs, size-1); !errors.Is(err, core.ErrSpoolLimit) {
-			t.Fatalf("%v under its size %v: %v", key, size, err)
+		packed[i] = wideRowKey(key, dirs, 1000).GetBlob()
+	}
+	for i, key := range [][]*s4qlpb.Value{a, b} {
+		for limit := range len(packed[i]) + 1 {
+			if start := wideRowKey(key, dirs, int64(limit)).GetBlob(); !bytes.Equal(start, packed[i][:limit]) {
+				t.Fatalf("%v with %v and at most %v bytes gives %x, and whole %x", key, dirs, limit, start, packed[i])
+			}
+			// A start as long as the other key orders as the whole key does.
+			if other := packed[1-i]; limit >= len(other) && bytes.Compare(packed[i][:limit], other) != bytes.Compare(packed[i], other) {
+				t.Fatalf("%x and its first %v bytes order otherwise against %x", packed[i], limit, other)
+			}
 		}
 	}
 	if got := bytes.Compare(packed[0], packed[1]); got != want {

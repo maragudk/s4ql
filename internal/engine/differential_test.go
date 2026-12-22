@@ -812,15 +812,8 @@ func newMemoryInstance(t testing.TB) *instance {
 func (i *instance) openMemory() {
 	spoolDB := sync.OnceValue(func() *core.DB { return newInstance(i.t, engine.Options{}).d })
 	i.e, i.memory = engine.NewMemory(i.clocked(sim.NewFree(sim.Buggify{})), i.directed(engine.Options{}), spoolDB)
-	i.e.SetSortBuffer(sortBufferOf(i.seed + i.opens))
+	i.e.SetSortBuffer(engine.SortBufferOf(i.seed + i.opens))
 	i.c = i.e.Conn()
-}
-
-// sortBufferOf a draw is what the engine of an instance holds of a sort in Go: every row, none, or the
-// first few, so that the generated tests, whose tables are small, sort in the temporary database too.
-// No answer and no event may depend on it.
-func sortBufferOf(draw uint64) int64 {
-	return []int64{engine.DefaultSortBuffer, 0, 150}[draw%3]
 }
 
 // clocked gives h with the wall clock of the instance, which stands at [standing] until a test sets
@@ -902,7 +895,7 @@ func (i *instance) open(empty bool, options engine.Options) {
 		is.NotError(i.t, i.c.Close(ctx))
 	}
 	i.d, i.e = d, engine.New(d, i.clocked(i.host), i.directed(options))
-	i.e.SetSortBuffer(sortBufferOf(i.seed + i.opens))
+	i.e.SetSortBuffer(engine.SortBufferOf(i.seed + i.opens))
 	i.c = i.e.Conn()
 }
 

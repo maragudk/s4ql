@@ -250,15 +250,7 @@ func rowSize(key []*s4qlpb.Value, body *s4qlpb.Row) int64 {
 	return n
 }
 
-// charge the counts for one more row of n bytes, which [ReadSpool.checkSize] has reserved.
-func (s *ReadSpool) charge(n int64) {
-	s.rows++
-	s.bytes += n
-	s.usage.Rows++
-	s.usage.Bytes += n
-}
-
-// release the charge and the reservation of a row of n bytes.
+// release the counts and the reservation of a row of n bytes.
 func (s *ReadSpool) release(n int64) {
 	s.rows--
 	s.bytes -= n
@@ -297,9 +289,10 @@ func (s *ReadSpool) checkSize(ctx context.Context, n int64) error {
 	return fmt.Errorf("%w (single record exceeds %d bytes)", ErrSpoolLimit, maxLength)
 }
 
-// KeyLimit is the most bytes that one text or blob can take as the key of the next row, so that the
-// caller can refuse a key before it builds it. A caller of [ReadSpool.Candidate] passes the same n,
-// and 0 otherwise: a full spool can still evict a row to make room.
+// KeyLimit bounds the bytes of a text or blob as the key of the next row: [ReadSpool.Put] refuses one
+// of that many bytes, and may refuse a shorter one, since the row takes more than its key. n is that of [ReadSpool.Candidate], or
+// 0 without it. A full spool counts the bytes that it holds as room, since it can evict a row, so its
+// limit is also longer than every key that it holds.
 func (s *ReadSpool) KeyLimit(n int64) int64 {
 	left := s.usage.budget.Remaining()
 	if n > 0 && s.rows >= n {
@@ -371,9 +364,23 @@ func (s *ReadSpool) Put(ctx context.Context, key, row []*s4qlpb.Value) error {
 	if err := s.checkSize(ctx, n); err != nil {
 		return err
 	}
-	if s.buffer != nil {
-		return s.putBuffered(ctx, key, row, n)
+	buffered, err := s.putBuffered(ctx, key, row, n)
+	if err == nil && !buffered {
+		err = s.insert(ctx, key, body)
 	}
+	if err != nil {
+		s.usage.budget.Reserve(-n)
+		return err
+	}
+	s.rows++
+	s.bytes += n
+	s.usage.Rows++
+	s.usage.Bytes += n
+	return nil
+}
+
+// insert a row into the database, after every row before it.
+func (s *ReadSpool) insert(ctx context.Context, key []*s4qlpb.Value, body *s4qlpb.Row) error {
 	data, err := proto.Marshal(body)
 	if err == nil {
 		err = bind(s.put, s.key(key)...)
@@ -388,11 +395,9 @@ func (s *ReadSpool) Put(ctx context.Context, key, row []*s4qlpb.Value) error {
 		err = s.put.Reset()
 	}
 	if err != nil {
-		s.usage.budget.Reserve(-n)
 		return s.fail(ctx, err)
 	}
 	s.sequence++
-	s.charge(n)
 	return nil
 }
 

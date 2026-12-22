@@ -613,7 +613,7 @@ func (r *run) open(ctx context.Context, n *node) error {
 	// reads every moment of its own from that clock, a span's start too; the core and the scheduler
 	// keep the instance's clock and stream, so no draw of the scheduler moves with a call of randomblob.
 	e := engine.New(d, clocked{Host: n.inst, c: &clock{at: standing}, r: &randomness{}}, options)
-	e.SetSortBuffer(sortBufferOf(draw >> 32))
+	e.SetSortBuffer(engine.SortBufferOf(draw >> 32))
 	r.mu.Lock()
 	r.engines[key] = e
 	r.mu.Unlock()

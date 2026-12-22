@@ -69,13 +69,23 @@ func TestBufferedReadSpool_faults(t *testing.T) {
 			d := newWorld(t).serve(t, "a", core.Options{VFS: v.Name()})
 			v.Fail(faultvfs.Fault{Ops: op, Files: faultvfs.Temp, Times: 1})
 			const size = 3 << 20
-			s, err := d.NewBufferedReadSpool(t.Context(), []bool{false}, nil, size+size/2, compareTerm)
+			var usage core.SpoolUsage
+			s, err := d.NewBufferedReadSpool(t.Context(), []bool{false}, &usage, size+size/2, compareTerm)
 			is.NotError(t, err)
 			is.NotError(t, s.Put(t.Context(), row(2), row(make([]byte, size))))
 			is.Equal(t, 0, v.Failures())
-			err = s.Put(t.Context(), row(1), row(make([]byte, size)))
-			for err == nil && v.Failures() == 0 {
-				_, err = s.Next(t.Context())
+			// A row counts once Put has taken it, as in a spool without a buffer.
+			before := usage.Bytes
+			if err = s.Put(t.Context(), row(1), row(make([]byte, size))); err != nil {
+				is.Equal(t, before, usage.Bytes)
+				is.Equal(t, int64(1), usage.Rows)
+			} else {
+				is.Equal(t, int64(2), usage.Rows)
+			}
+			for range 3 {
+				if err == nil {
+					_, err = s.Next(t.Context())
+				}
 			}
 			is.Equal(t, 1, v.Failures())
 			is.Error(t, core.ErrLocal, err)

@@ -46,10 +46,13 @@ Each is refused with s4ql's `not supported` error, at the offset of the refused 
 Accepted by the lead on 2026-12-02 as SQLite's answer or an error:
 
 - A literal longer than the length limit, alone in the select list, such as `select '<1,001 bytes>' as n from e`, fails in s4ql before any row, also on an empty table, where SQLite computes it only when a row reaches it and gives no error. This is the rule "a text without a column fails before any row" of the roadmap.
-- **Open, found on 2026-12-22, and older than the read spool: SQLite's sorter record.** SQLite sorts by an alias of an expression with a record of the keys and the result columns, and gives `string or blob too big` where that record passes the length limit, though each value fits. s4ql gives the rows. In `select k, s || 'x' as n, lower(s) as m from t order by n, k`, an `s` of 502 bytes does this at a limit of 1,000. At SQLite's limit of 1,000,000,000 bytes it takes a row of that size. The sort by an aggregate checks the record already (`sorterLength` in `internal/engine/spool.go`).
 - Without `limit`, SQLite's sorter computes the result columns of every row before it gives the first, so an error of a later row comes before any row. s4ql gives the earlier rows first and then the error, by the rule above. With `limit`, SQLite defers them as s4ql does.
 - SQLite gives `null` for a division by zero, where s4ql gives its evaluation error, as everywhere.
 - A part without a column of an expression with a column, such as `? || ?` in `select ? || ? || s from e`, is computed with it on each row, so on an empty table s4ql gives no error where SQLite computes the part once before any row and gives `string or blob too big` for a text too long. This is the open item of [text-functions.md](text-functions.md) on such parts, now also in the select list.
+
+### Open: SQLite's sorter record
+
+Found on 2026-12-22, and older than the read spool. SQLite sorts by an alias of an expression with a record of the keys and the result columns, and gives `string or blob too big` where that record passes the length limit, though each value fits. s4ql gives the rows. In `select k, s || 'x' as n, lower(s) as m from t order by n, k`, an `s` of 502 bytes does this at a limit of 1,000. At SQLite's limit of 1,000,000,000 bytes it takes a row of that size. The sort by an aggregate checks the record already (`sorterLength` in `internal/engine/spool.go`).
 
 ### How it is checked
 
