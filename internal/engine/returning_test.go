@@ -705,7 +705,9 @@ func TestReturningSpoolRollback(t *testing.T) {
 
 func TestReturningMemory(t *testing.T) {
 	t.Run("should be 64 KiB for an engine on the core", func(t *testing.T) {
-		is.Equal(t, int64(64<<10), newInstance(t, engine.Options{}).e.ReturningMemory())
+		// The engine of an instance of the tests draws its size.
+		i := newInstance(t, engine.Options{})
+		is.Equal(t, int64(64<<10), engine.New(i.d, i.host, engine.Options{}).ReturningMemory())
 	})
 
 	t.Run("should give the same rows, order, errors, event, and state whether the rows are in memory or in a database, without and under a limit", func(t *testing.T) {

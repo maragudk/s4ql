@@ -6676,3 +6676,54 @@ func TestReturningFiles(t *testing.T) {
 		is.EqualSlice(t, []int64{40}, values(t, db, "select count(*) from t"))
 	})
 }
+
+func TestReadSpoolAlias(t *testing.T) {
+	w := newWorld(t)
+	o := w.options("a")
+	o.SpoolLimit = 48
+	db, err := s4ql.OpenStore(t.Context(), w.host, w.client(), o, coreOptions())
+	is.NotError(t, err)
+	defer func() { is.NotError(t, db.Close()) }()
+	is.NotError(t, db.PingContext(t.Context()))
+	exec(t, db, "create table t(k int primary key,v int) strict, without rowid", "insert into t values(1,1)", "insert into t values(2,2)")
+	tx := begin(t, db, nil)
+	_, err = tx.ExecContext(t.Context(), "insert into t values(3,3)")
+	is.NotError(t, err)
+	ro := begin(t, db, &sql.TxOptions{ReadOnly: true})
+	const q = "select v+1 as n from t order by n desc"
+	const scalar = "(select count(*) as c from t group by k order by c,k limit 1)"
+	for _, r := range []querier{db, ro, tx} {
+		_, err = query(t.Context(), r, q)
+		is.Error(t, s4ql.ErrSpoolLimit, err)
+		want := int64(3)
+		if r == tx {
+			want = 4
+		}
+		is.EqualSlice(t, []int64{want}, values(t, r, q+", k limit 1"))
+		// Either spool fits alone, but the statement must pay for both.
+		is.EqualSlice(t, []int64{1}, values(t, r, "select k from t where k="+scalar))
+		_, err = query(t.Context(), r, "select v+1 as n from t where k="+scalar+" order by n")
+		is.Error(t, s4ql.ErrSpoolLimit, err)
+	}
+	is.NotError(t, ro.Rollback())
+	is.NotError(t, tx.Commit())
+	is.EqualSlice(t, []int64{3}, values(t, db, "select count(*) from t"))
+}
+
+func TestReadSpoolAliasFault(t *testing.T) {
+	_, db, vfs := counted(t)
+	exec(t, db, "create table t(k int primary key,v text) strict, without rowid")
+	tx := begin(t, db, nil)
+	v := strings.Repeat("x", 64000)
+	for i := range 32 {
+		_, err := tx.ExecContext(t.Context(), "insert into t values(?,?)", i, v)
+		is.NotError(t, err)
+	}
+	vfs.Fail(faultvfs.Fault{Ops: faultvfs.Write, Files: faultvfs.Temp, Times: 1})
+	_, err := query(t.Context(), tx, "select lower(v) as n from t order by n")
+	is.True(t, vfs.Failures() > 0)
+	is.True(t, err != nil)
+	_, err = query(t.Context(), db, "select count(*) from t")
+	is.Error(t, s4ql.ErrStopped, err)
+	_ = tx.Rollback()
+}

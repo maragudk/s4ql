@@ -1960,7 +1960,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 // of the LIMIT, and the order under the LIMIT of each subquery and then of the select, as
 // [totalOrder] says. Last it gives the scan its access, for the conditions, the ORDER BY, and the
 // LIMIT. An aggregate sort uses [spooledGroups]. A non-aggregate sort by
-// the alias of an expression uses [sortRows] in memory.
+// the alias of an expression uses [spooledRows].
 func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Limit) (source, error) {
 	var conditions []condition
 	if f != nil {
@@ -1970,7 +1970,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 	}
 	// total are the columns of the ORDER BY that decide whether its order is total, and keys those of
-	// an ORDER BY of an expression, which sortRows sorts by.
+	// an ORDER BY of an expression, which [spooledRows] sorts by.
 	var total []core.KeyColumn
 	var keys []sortKey
 	if o != nil {
@@ -2120,11 +2120,12 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		src = b.spoolGroups(src, s, l != nil, n)
 	}
 	if keys != nil {
-		var primary []int
-		for _, position := range s.table.GetPrimaryKey() {
-			primary = append(primary, int(position))
+		keep := n
+		if b.how.bugs.listBeforeLimit {
+			// The planted bug keeps every row, so that it computes the select list of each.
+			keep = 0
 		}
-		src = &sortRows{src: src, keys: keys, primary: primary, backward: b.how.backward, bugs: b.how.bugs}
+		src = b.spoolRows(src, s, keys, keep)
 	}
 	switch {
 	case l != nil && b.how.bugs.limitFirst && s.access.order == sorted && len(s.access.by) > 0:

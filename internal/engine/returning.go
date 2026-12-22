@@ -28,6 +28,11 @@ type returning struct {
 	rows   [][]*s4qlpb.Value
 }
 
+// defaultReturningMemory is the number of bytes that the rows of a RETURNING take in Go before they
+// move to a temporary database, as [core.ReadSpool.Bytes] counts them. It is smaller than
+// [defaultSortBuffer] because the rows stay for as long as the caller keeps them open.
+const defaultReturningMemory = 64 << 10
+
 // buildReturning for a statement with the RETURNING r on the table t: the positions of its columns,
 // which SQLite resolves in the order of the text once it has resolved every other name of the
 // statement, with SQLite's `no such column` for the first that the table does not have, as for a

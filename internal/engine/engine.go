@@ -98,6 +98,10 @@ type Options struct {
 // runs one write transaction at a time, and the read transactions of the connections in parallel.
 type Engine struct {
 	newSpool func(context.Context, []bool, *core.SpoolUsage) (*core.ReadSpool, error)
+	// newBufferedSpool is newSpool with the rows in Go up to a limit of bytes.
+	newBufferedSpool func(ctx context.Context, descending []bool, usage *core.SpoolUsage, limit int64, compare func(a, b *s4qlpb.Value) (int, error)) (*core.ReadSpool, error)
+	// sortBuffer is the limit of newBufferedSpool for a sort by the alias of an expression.
+	sortBuffer int64
 	// newReturning makes the spool of the rows of a RETURNING, which holds up to
 	// returningMemory bytes of them in memory, as the limit of the statement counts
 	// them. A database for a single row nearly doubles the time of its statement in
@@ -130,7 +134,8 @@ type Engine struct {
 // time from.
 func New(d *core.DB, h host.Host, options Options) *Engine {
 	e := newEngine(coreDB{d: d}, h, options)
-	e.newSpool, e.newReturning, e.returningMemory = d.NewReadSpool, d.NewReturningSpool, 64<<10
+	e.newSpool, e.newBufferedSpool = d.NewReadSpool, d.NewBufferedReadSpool
+	e.newReturning, e.returningMemory = d.NewReturningSpool, defaultReturningMemory
 	return e
 }
 
@@ -143,7 +148,7 @@ func newEngine(d database, h host.Host, options Options) *Engine {
 	if _, off := tracer.(noop.Tracer); off {
 		tracer = nil
 	}
-	e := &Engine{db: d, host: h, log: log, tracer: tracer, bugs: options.bugs, path: options.path, started: options.started}
+	e := &Engine{db: d, host: h, log: log, tracer: tracer, bugs: options.bugs, path: options.path, started: options.started, sortBuffer: defaultSortBuffer}
 	if options.Directions != nil {
 		e.seeded = true
 		e.draws.Store(*options.Directions)
