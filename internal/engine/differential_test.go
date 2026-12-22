@@ -1453,7 +1453,9 @@ func (p *pair) step(c stmttest.Call) string {
 		return p.several(c)
 	}
 	src := c.Src
-	if s, err := stmt.Check(src); err == nil && listedStatement(s) {
+	if s, err := stmt.Check(src); err == nil && testsValue(s) {
+		return p.checkValues(c, s)
+	} else if err == nil && listedStatement(s) {
 		return p.checkListed(c, s)
 	}
 	// What SQLite gives for the subqueries of the call, before it runs, and the values that the
@@ -5703,6 +5705,21 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select * from t1 where v1 in ('1')",
 		"select * from t1 where v1 in (1) = 1",
 		"select * from t1 where ? in (v1)",
+		// Comparisons between values, which the pair judges by [pair.checkValues].
+		"select * from t1 where 1 = 1",
+		"select v1 + 1 as n from t1 where ? is null order by n",
+		"select v1 from t1 where 1 = 0 and v1 / (v1 - v1) = 1",
+		"select * from t1 where (select count(*) from t1) > ? and v1 >= 0",
+		"select k from ts where (select s from ts where k = 1) in (s, 'x') order by k desc",
+		"select k from ts where hex(randomblob(2)) <> ? and strftime('%Y') > '2000'",
+		"select k from ts where k = (select k from ts where 2 > 1 order by k limit 1)",
+		"select count(*) from t1 where null = 1",
+		"update t1 set v1 = v1 + 1 where (select max(v1) from t1) is not null returning *",
+		"update ts set s = 'z' where 1 > 2",
+		"delete from ts where 9223372036854775807 + 1 > 0",
+		"delete from ts where 1 = '1' or 1 = 1",
+		"delete from ts where 1.5 = 1",
+		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = 'y' where ? = 1 returning s",
 	} {
 		add(src, false)
 		add(src, true)

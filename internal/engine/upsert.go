@@ -249,7 +249,7 @@ func (b build) parts(both *s4qlpb.CreateTable, set []Assignment, f *Filter) erro
 	if f != nil {
 		for _, c := range f.Conditions {
 			add(c.Expression)
-			for _, v := range append([]Expr{c.Value}, c.List...) {
+			for _, v := range append([]Expr{c.Tested, c.Value}, c.List...) {
 				if value, ok := v.(*Arithmetic); ok {
 					add(value.Expression)
 				}

@@ -446,7 +446,13 @@ func (s *subqueries) widths(f *Filter) error {
 	// Without subqueries, no condition has one, and s is not read.
 	var wide []Condition
 	for _, c := range f.Conditions {
-		if sub, ok := c.Value.(*Subquery); ok && s.list[sub.Number-1].width > 1 {
+		for _, sub := range c.subqueries() {
+			if s.list[sub.Number-1].width <= 1 {
+				continue
+			}
+			if c.Tested != nil {
+				return wideBesideValue(sub)
+			}
 			wide = append(wide, c)
 		}
 	}
@@ -493,11 +499,11 @@ func (s *subqueries) aggregateMisuse(f *Filter) error {
 	var misuse error
 	seenMisuse := false
 	wide := false
+	var subs []*Subquery
 	for _, c := range f.Conditions {
-		sub, ok := c.Value.(*Subquery)
-		if !ok {
-			continue
-		}
+		subs = append(subs, c.subqueries()...)
+	}
+	for _, sub := range subs {
 		in := s.list[sub.Number-1]
 		var err error
 		if in.agg != nil && in.filter != nil {
@@ -576,68 +582,60 @@ func (in *inner) lengths(b build) error {
 	return nil
 }
 
-// types binds the scalar subquery and checks its result against the outer
-// column at position, or against the class tested for an expression. A bare
+// bind the scalar subquery sub, and give the class of its result and its name in a message. A bare
 // column has its STRICT type (INT and INTEGER agree). An aggregate expression
-// has no SQLite affinity. Its bound class must match even when no row passes
-// and min or max will give NULL.
-func (s *subqueries) types(b build, sub *Subquery, t *s4qlpb.CreateTable, position int, test bool, tested class) error {
+// has no SQLite affinity. The class counts even when no row passes
+// and the result will be NULL.
+func (s *subqueries) bind(b build, sub *Subquery) (class, string, error) {
 	in, err := s.at(sub, nil)
 	if err != nil {
-		return err
+		return 0, "", err
 	}
 	if in.agg != nil {
 		if err := in.list.bindAggregate(b, in.s.table, in.agg); err != nil {
-			return err
+			return 0, "", err
 		}
 	}
 	// Without a filter, there are no conditions, and types checks none.
 	if err := b.types(in.filter, in.s, in.conditions); err != nil {
-		return err
+		return 0, "", err
 	}
 	if in.limit != nil {
 		if in.n, err = limitCount(in.limit.Count, in.count); err != nil {
-			return err
+			return 0, "", err
 		}
-	}
-	if !test && (position < 0 || position >= len(t.GetColumns())) {
-		return internalError("a subquery of the column at %v compared with the column at %v", in.position, position)
 	}
 	if in.agg != nil {
 		result := in.list.items[0].resultClass
-		if !test {
-			tested = columnClass(t.GetColumns()[position].GetType())
-		}
-		if comparable(result, tested) {
-			return nil
-		}
-		name := expressionName(tested)
-		if !test {
-			name = columnName(t, position)
-		}
-		return fmt.Errorf("%w: subquery %v, of %v, compared with %v", stmt.ErrNotSupported, in.number, expressionName(result), name)
+		return result, fmt.Sprintf("subquery %v, of %v,", in.number, expressionName(result)), nil
 	}
 	columns := in.s.table.GetColumns()
-	if test {
-		if in.position < 0 || in.position >= len(columns) {
-			return internalError("a subquery of the column at %v compared with an expression", in.position)
-		}
-		inside := columns[in.position]
-		if comparable(columnClass(inside.GetType()), tested) {
-			return nil
-		}
-		return fmt.Errorf("%w: subquery %v, of the column %v.%v of type %v, compared with %v", stmt.ErrNotSupported,
-			in.number, in.s.table.GetTable(), inside.GetName(), typeName(inside.GetType()), expressionName(tested))
-	}
 	if in.position < 0 || in.position >= len(columns) {
-		return internalError("a subquery of the column at %v compared with the column at %v", in.position, position)
+		return 0, "", internalError("a subquery of the column at %v of a table of %v columns", in.position, len(columns))
 	}
-	inside, outside := columns[in.position], t.GetColumns()[position]
-	if storageClass(inside.GetType()) == storageClass(outside.GetType()) {
+	inside := columns[in.position]
+	return columnClass(inside.GetType()), fmt.Sprintf("subquery %v, of the column %v.%v of type %v,", in.number,
+		in.s.table.GetTable(), inside.GetName(), typeName(inside.GetType())), nil
+}
+
+// types binds the scalar subquery and checks its result against the outer
+// column at position, or against the class tested for an expression.
+func (s *subqueries) types(b build, sub *Subquery, t *s4qlpb.CreateTable, position int, test bool, tested class) error {
+	result, what, err := s.bind(b, sub)
+	if err != nil {
+		return err
+	}
+	name := expressionName(tested)
+	if !test {
+		if position < 0 || position >= len(t.GetColumns()) {
+			return internalError("a subquery compared with the column at %v", position)
+		}
+		tested, name = columnClass(t.GetColumns()[position].GetType()), columnName(t, position)
+	}
+	if comparable(result, tested) {
 		return nil
 	}
-	return fmt.Errorf("%w: subquery %v, of the column %v.%v of type %v, compared with %v", stmt.ErrNotSupported,
-		in.number, in.s.table.GetTable(), inside.GetName(), typeName(inside.GetType()), columnName(t, position))
+	return fmt.Errorf("%w: %v compared with %v", stmt.ErrNotSupported, what, name)
 }
 
 // existsTypes of the subquery of EXISTS in, of the statement of the build b, where the statement
@@ -675,15 +673,6 @@ func (s *subqueries) existsTypes(b build, in *inner) error {
 		}
 	}
 	return nil
-}
-
-// storageClass of the type of a column: the kind of the values that a STRICT column of the type
-// holds, which is one for INT and INTEGER.
-func storageClass(typ s4qlpb.Type) s4qlpb.Type {
-	if typ == s4qlpb.Type_TYPE_INT {
-		return s4qlpb.Type_TYPE_INTEGER
-	}
-	return typ
 }
 
 // subqueryRead is what a subquery read, for the event of its statement: its access, as
@@ -724,27 +713,25 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 		where = f.Conditions
 	}
 	listed := b.list.existsItems()
-	// at is the condition of each subquery of the WHERE, by its number, offsets the offset of each
-	// scalar one, and items the item of each subquery of the select list.
-	at, offsets := make(map[int]int), make(map[int]int)
+	// at is the place of the value of each subquery of the WHERE, by its number, offsets the offset of
+	// each scalar one, and items the item of each subquery of the select list.
+	at, offsets := make(map[int]subqueryPlace), make(map[int]int)
 	for i, c := range where {
-		var in *inner
-		var err error
-		switch v := c.Value.(type) {
-		case *Subquery:
-			in, err = b.subs.at(v, nil)
-			if err == nil {
-				offsets[in.number] = v.Offset
+		if e, ok := c.Value.(*Exists); ok {
+			in, err := b.subs.existsAt(e, nil)
+			if err != nil {
+				return err
 			}
-		case *Exists:
-			in, err = b.subs.existsAt(v, nil)
-		default:
-			continue
+			at[in.number] = subqueryPlace{condition: &conditions[i]}
 		}
-		if err != nil {
-			return err
+		for _, sub := range c.subqueries() {
+			in, err := b.subs.at(sub, nil)
+			if err != nil {
+				return err
+			}
+			at[in.number] = subqueryPlace{condition: &conditions[i], tested: Expr(sub) == c.Tested}
+			offsets[in.number] = sub.Offset
 		}
-		at[in.number] = i
 	}
 	items := make(map[int]*resultItem)
 	for _, it := range listed {
@@ -758,18 +745,18 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 		}
 	}
 	if _, lookups := b.r.(readOnly); none || lookups {
-		for _, i := range at {
-			conditions[i].value = null()
+		for _, p := range at {
+			p.set(null())
 		}
 		for _, it := range listed {
 			it.value = null()
 		}
-		return nil
+		return settle(conditions, b.limit)
 	}
 	var values []*s4qlpb.Value
-	// scalars are the conditions of the scalar subqueries, in the order of the text, and matches those
+	// scalars are the places of the scalar subqueries, in the order of the text, and matches those
 	// of the planted bug noRowMatches.
-	var scalars, matches []int
+	var scalars, matches []subqueryPlace
 	all := b.subs.all()
 	if b.how.bugs.subqueriesReversed {
 		// The planted bug: the last in the text first.
@@ -778,7 +765,7 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 	}
 	for _, in := range all {
 		it, inList := items[in.number]
-		i := at[in.number]
+		p := at[in.number]
 		if in.exists {
 			v, read, err := b.exists(ctx, in)
 			if err != nil {
@@ -788,7 +775,7 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 			if inList {
 				it.value = v
 			} else {
-				conditions[i].value = v
+				p.set(v)
 			}
 			continue
 		}
@@ -805,10 +792,10 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 			b.how.e.kept.Store(key, v)
 		}
 		if b.how.bugs.noRowMatches && !read.found {
-			matches = append(matches, i)
+			matches = append(matches, p)
 		}
 		s.subqueries = append(s.subqueries, read)
-		values, scalars = append(values, v), append(scalars, i)
+		values, scalars = append(values, v), append(scalars, p)
 	}
 	if b.how.bugs.subqueriesReversed {
 		// The values in the order of the text again, so that only the order of their computation is the
@@ -825,18 +812,42 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 		// The hook of the tests, which may give other values.
 		values = b.how.observe(ctx, values)
 	}
-	for j, i := range scalars {
-		conditions[i].value = values[j]
+	for j, p := range scalars {
+		p.set(values[j])
 	}
-	for _, i := range matches {
+	if err := settle(conditions, b.limit); err != nil {
+		return err
+	}
+	for _, p := range matches {
+		c := p.condition
+		if c.once {
+			c.outcome = true
+			continue
+		}
 		// The planted bug: no row makes the comparison true of every row whose column is not NULL.
-		conditions[i].op, conditions[i].value, conditions[i].test = stmt.OpIsNotNull, nil, nil
-		if conditions[i].position < 0 {
+		c.op, c.value, c.test = stmt.OpIsNotNull, nil, nil
+		if c.position < 0 {
 			// A condition that tests an expression has no column; the bug makes it true of every row.
-			conditions[i].op, conditions[i].position = stmt.OpIsNotNull, 0
+			c.op, c.position = stmt.OpIsNotNull, 0
 		}
 	}
 	return nil
+}
+
+// subqueryPlace is where the value of a subquery of the WHERE goes: what its condition tests, if
+// tested, and otherwise the value that the condition compares it with.
+type subqueryPlace struct {
+	condition *condition
+	tested    bool
+}
+
+// set the value of the subquery to v.
+func (p subqueryPlace) set(v *s4qlpb.Value) {
+	if p.tested {
+		p.condition.tested = v
+		return
+	}
+	p.condition.value = v
 }
 
 // exists of the subquery of EXISTS in, and what it read: the integer 1 if a row of its table passes

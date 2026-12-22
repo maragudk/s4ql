@@ -266,6 +266,15 @@ func whereRefusals(name string, columns []TableColumn, where []stmt.Condition, s
 			tested, refused = expressionClass(c.Expression, columns, args)
 			refusals, operands = append(refusals, refused...), len(refused) == 0
 			testedName = "an expression of type " + tested
+		} else if c.TestsValue() {
+			// A value without a column, such as a parameter or a subquery.
+			side := termSide(c.Tested, columns, subs, args, columnsOf)
+			refusals = append(refusals, side.refusals...)
+			if side.unknown {
+				continue
+			}
+			tested, testedName = side.class, strings.TrimSuffix(side.name, ",")
+			operands, arithmetic = len(side.refusals) == 0, side.arithmetic
 		} else {
 			position := ColumnOf(columns, c.Column)
 			tested, testedName = ColumnClass(columns[position].Type), columnNamed(name, columns[position])
@@ -282,49 +291,14 @@ func whereRefusals(name string, columns []TableColumn, where []stmt.Condition, s
 				refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v compared with %v", valueName, testedName))
 			}
 			continue
-		case v.Expression.Present():
-			var refused []string
-			value, refused = expressionClass(v.Expression, columns, args)
-			refusals, operands = append(refusals, refused...), operands && len(refused) == 0
-			valueName = "an expression of type " + value
-			arithmetic = arithmetic || isArithmetic(v.Expression)
-		case v.Subquery > 0:
-			q := subs[v.Subquery-1]
-			inner, innerColumns := columnsOf(q.Table.Value)
-			if len(innerColumns) == 0 {
+		default:
+			side := termSide(v, columns, subs, args, columnsOf)
+			refusals = append(refusals, side.refusals...)
+			if side.unknown {
 				continue
 			}
-			if q.HasAggregate() || len(q.GroupBy) > 0 {
-				res := q.Results[0]
-				if res.Column.Raw != "" && ColumnOf(innerColumns, res.Column) < 0 ||
-					slices.ContainsFunc(expressionNames(res.Value.Expression), func(n stmt.Name) bool { return ColumnOf(innerColumns, n) < 0 }) {
-					continue
-				}
-				if r := listRefusals(q.Results, innerColumns, args); len(r) > 0 {
-					refusals = append(refusals, r...)
-					continue
-				}
-				cls, anyNull, numNull := aggregateSubqueryClass(res, innerColumns, args)
-				if anyNull {
-					continue
-				}
-				value = cls
-				valueName = fmt.Sprintf("subquery %v, of an expression of type %v,", v.Subquery, cls)
-				if numNull {
-					arithmetic = true
-				}
-			} else {
-				position := 0
-				if q.Columns != nil {
-					position = ColumnOf(innerColumns, q.Columns[0])
-				}
-				if position < 0 {
-					continue
-				}
-				value, valueName = ColumnClass(innerColumns[position].Type), fmt.Sprint("subquery ", v.Subquery, ", of ", columnNamed(inner, innerColumns[position]), ",")
-			}
-		default:
-			value, valueName = ArgumentClass(BoundValue(v, args)), plainName(v, args)
+			value, valueName = side.class, side.name
+			operands, arithmetic = operands && len(side.refusals) == 0, arithmetic || side.arithmetic
 		}
 		if !operands {
 			continue
@@ -334,6 +308,52 @@ func whereRefusals(name string, columns []TableColumn, where []stmt.Condition, s
 		}
 	}
 	return refusals
+}
+
+// side of a comparison: the class of its values and its name in a message, whether it is arithmetic,
+// which meets numbers only, and the refusals of its operands, or of the select list of its subquery.
+// unknown is true where its class cannot be told, so that no refusal of the classes is due.
+type side struct {
+	class, name         string
+	arithmetic, unknown bool
+	refusals            []string
+}
+
+// termSide of the term v: an expression, a scalar subquery, of subs, a literal, or a parameter, with
+// columns, args and columnsOf as for [whereRefusals].
+func termSide(v stmt.Term, columns []TableColumn, subs []stmt.Select, args []any, columnsOf func(string) (string, []TableColumn)) side {
+	switch {
+	case v.Expression.Present():
+		class, refused := expressionClass(v.Expression, columns, args)
+		return side{class: class, name: "an expression of type " + class, arithmetic: isArithmetic(v.Expression), refusals: refused}
+	case v.Subquery > 0:
+		q := subs[v.Subquery-1]
+		inner, innerColumns := columnsOf(q.Table.Value)
+		if len(innerColumns) == 0 {
+			return side{unknown: true}
+		}
+		if q.HasAggregate() || len(q.GroupBy) > 0 {
+			res := q.Results[0]
+			if res.Column.Raw != "" && ColumnOf(innerColumns, res.Column) < 0 ||
+				slices.ContainsFunc(expressionNames(res.Value.Expression), func(n stmt.Name) bool { return ColumnOf(innerColumns, n) < 0 }) {
+				return side{unknown: true}
+			}
+			if r := listRefusals(q.Results, innerColumns, args); len(r) > 0 {
+				return side{unknown: true, refusals: r}
+			}
+			class, anyNull, numNull := aggregateSubqueryClass(res, innerColumns, args)
+			return side{class: class, name: fmt.Sprintf("subquery %v, of an expression of type %v,", v.Subquery, class), arithmetic: numNull, unknown: anyNull}
+		}
+		position := 0
+		if q.Columns != nil {
+			position = ColumnOf(innerColumns, q.Columns[0])
+		}
+		if position < 0 {
+			return side{unknown: true}
+		}
+		return side{class: ColumnClass(innerColumns[position].Type), name: fmt.Sprint("subquery ", v.Subquery, ", of ", columnNamed(inner, innerColumns[position]), ",")}
+	}
+	return side{class: ArgumentClass(BoundValue(v, args)), name: plainName(v, args)}
 }
 
 // setRefusals of the assignments set of an update of the table of the name and of the columns, with

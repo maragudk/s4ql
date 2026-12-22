@@ -230,8 +230,8 @@ func (o orderBy) better(a, best access) bool {
 // created, for a filter of the conditions, and for the ORDER BY and the LIMIT of o. These are the
 // rules, and the first that holds decides:
 //
-//  1. No row, if a condition is never true: a comparison with NULL, and a test for NULL of a column
-//     of the primary key.
+//  1. No row, if a condition is never true: a comparison with NULL, a test for NULL of a column
+//     of the primary key, and a condition between values that is false or NULL.
 //  2. The one row of a primary key, if a condition with = pins every column of the primary key.
 //  3. Otherwise each candidate is fitted to the conditions, as [fit] says, and placed in the order
 //     of the ORDER BY, as [orderBy.place] says: the primary key, and each index, whose key is its
@@ -284,7 +284,8 @@ func chooseAccess(t *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, conditio
 
 // never reports whether a condition is never true of a row of the table t, as the rules know it: a
 // comparison with NULL, which is neither true nor false, a test for NULL of a column of the primary
-// key, or EXISTS that is not 1, because its subquery found no row or is not computed. The subqueries
+// key, EXISTS that is not 1, because its subquery found no row or is not computed, or a condition
+// between values, as [condition.once] says, that does not hold. The subqueries
 // are computed before the access, as [build.compute] says, so their values are known here. A test
 // for NULL of another column that does not take NULL is never true either, and is left to the
 // filter: it pins nothing, as [pinOf] says, so it changes no access.
@@ -294,6 +295,12 @@ func never(t *s4qlpb.CreateTable, conditions []condition) bool {
 		inKey[position] = true
 	}
 	for _, c := range conditions {
+		if c.once {
+			if !c.outcome {
+				return true
+			}
+			continue
+		}
 		switch c.op {
 		case stmt.OpIsNull:
 			if inKey[c.position] {
@@ -464,7 +471,7 @@ const (
 	// pathRules forces no access.
 	pathRules pathKind = iota
 	// pathFull reads every row in the order of the primary key, and tests no condition for being
-	// never true.
+	// never true but one between values, which SQLite tests before any row on every path.
 	pathFull
 	// pathPrimary scans by the primary key, as [fit] fits the conditions to it, also where the rules
 	// read one row by a get.

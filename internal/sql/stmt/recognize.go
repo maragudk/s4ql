@@ -1493,8 +1493,10 @@ func (r *recognizer) statementWhere(w *ast.Where) ([]Condition, []Select) {
 
 func (r *recognizer) checkWhereDepth(where []Condition, height int) {
 	for _, c := range where {
-		if k := c.Value.Subquery; k > 0 && height+r.heights[k-1] > maxDepth {
-			panic(stop{&NotSupportedError{What: "WHERE deeper than SQLite's limit", Offset: c.Value.Span.Start}})
+		for _, t := range []Term{c.Tested, c.Value} {
+			if k := t.Subquery; k > 0 && height+r.heights[k-1] > maxDepth {
+				panic(stop{&NotSupportedError{What: "WHERE deeper than SQLite's limit", Offset: t.Span.Start}})
+			}
 		}
 	}
 }
@@ -1645,13 +1647,13 @@ var comparisons = map[token.Kind]Operator{
 }
 
 // condition e of a WHERE clause: two operands compared with one of the operators of [comparisons],
-// a column, excluded.c, or count(*) IS NULL or IS NOT NULL, an IN or NOT IN condition, or EXISTS
+// a test for NULL, as [recognizer.isCondition] reads it, an IN or NOT IN condition, or EXISTS
 // and a subquery, as [recognizer.existsSubquery] reads it, but in DO UPDATE. It gives the condition
 // and its height as SQLite counts it. An operand is a column, a literal, a parameter, a scalar
-// subquery, or an expression, as [recognizer.operand] reads it, and at least one of the two has a
-// column or an aggregate.
+// subquery, or an expression, as [recognizer.operand] reads it.
 //
-// The condition tests the operand with a column (or, where neither has one, with an aggregate),
+// The condition tests the operand with a column (or, where neither has one, with an aggregate, or
+// the left one, where neither has that either),
 // compared with the other, as [Condition] says: a comparison with the tested operand on the right,
 // as `5 < a`, is read by the operator swapped, `a > 5`, with [Condition.ValueFirst] set; see
 // [Condition] for why. Each operand is read in the order of the text, with the same names for what
@@ -1693,14 +1695,7 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 	r.accept(b)
 	left := r.operand(b.X)
 	r.take(b.Op)
-	if !left.hasColumnOrAggregate() && isValue(b.Y) {
-		r.reject("value compared with a value")
-	}
 	right := r.operand(b.Y)
-	if !left.hasColumnOrAggregate() && !right.hasColumnOrAggregate() {
-		// An expression without a column is a value, which the recognizer knows once it has read it.
-		panic(stop{&NotSupportedError{What: "value compared with a value", Offset: b.Y.Bounds().Start}})
-	}
 	height := max(left.height, right.height) + 1
 	if height > maxDepth {
 		// SQLite refuses the comparison once it has read it, at the token after it.
@@ -1718,6 +1713,8 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 	case right.column:
 		c.Column, c.Value = right.name, left.term
 		c.Operator, c.ValueFirst = op.Swapped(), true
+	case !left.hasColumnOrAggregate() && !right.hasColumnOrAggregate():
+		c.Tested, c.Value = left.term, right.term
 	case left.hasColumn() || !right.hasColumn() && left.hasAggregate():
 		c.Expression, c.Value = left.term.Expression, right.term
 	default:
@@ -1727,20 +1724,12 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 	return c, height
 }
 
-// inCondition e of a WHERE clause: an operand with a column or an aggregate, as [recognizer.operand]
-// reads it, IN or NOT IN, and a list of elements in parentheses, as [recognizer.inList] reads it. It
-// gives the condition and its height as SQLite counts it, as [inHeight] says. An operand without a
-// column or an aggregate is not supported, as "value before IN": the condition tests the operand
-// before IN, as a comparison tests its side with a column or an aggregate.
+// inCondition e of a WHERE clause: an operand, as [recognizer.operand] reads it, which the condition
+// tests, IN or NOT IN, and a list of elements in parentheses, as [recognizer.inList] reads it. It
+// gives the condition and its height as SQLite counts it, as [inHeight] says.
 func (r *recognizer) inCondition(e *ast.InList) (Condition, int) {
 	r.accept(e)
-	if isValue(e.X) {
-		r.reject("value before IN")
-	}
 	x := r.operand(e.X)
-	if !x.hasColumnOrAggregate() {
-		panic(stop{&NotSupportedError{What: "value before IN", Offset: e.X.Bounds().Start}})
-	}
 	op, list, heights := r.inList(e, func(x ast.Expr) (Term, int) {
 		if plainValue(x) {
 			// SQLite reads a sign as an operator of its own, one deeper than its literal.
@@ -1758,10 +1747,13 @@ func (r *recognizer) inCondition(e *ast.InList) (Condition, int) {
 		r.reject("WHERE deeper than SQLite's limit")
 	}
 	c := Condition{Operator: op, List: list}
-	if x.column {
+	switch {
+	case x.column:
 		c.Column = x.name
-	} else {
+	case x.hasColumnOrAggregate():
 		c.Expression = x.term.Expression
+	default:
+		c.Tested = x.term
 	}
 	return c, height
 }
@@ -2522,11 +2514,15 @@ func isZero(e Expression) bool {
 	return false
 }
 
-// isCondition: a column, excluded.c (in DO UPDATE), or an aggregate IS NULL or IS NOT NULL, and its
-// height as SQLite counts it: the column, count(*), and NULL are 1 deep, excluded.c 2, a 1-argument
-// aggregate one more than its argument, and IS one deeper. excluded.c and aggregates are the
-// Expression of the condition; other aggregate forms are refused with the same error as beside any
-// other operator.
+// isCondition: a column, excluded.c (in DO UPDATE), an aggregate, a parameter, or a scalar subquery IS
+// NULL or IS NOT NULL, and its height as SQLite counts it: the column, count(*), the parameter, and
+// NULL are 1 deep, excluded.c 2, a 1-argument aggregate one more than its argument, a subquery one
+// more than its select, and IS one deeper. excluded.c and aggregates are the Expression of the
+// condition, and a parameter or a subquery its Tested; other aggregate forms are refused with the
+// same error as beside any other operator.
+//
+// A literal before IS is not supported: SQLite replaces `5 is null` by 0 while it parses, and then
+// the conditions that AND joins it with, so that a name in them that no table has is no error there.
 func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 	r.accept(e)
 	var c Condition
@@ -2537,6 +2533,12 @@ func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 	} else if fn, ok := e.X.(*ast.FuncCall); ok && quotingName(fn.Name) == "" && isAggregateName(asciiLower(dequote(fn.Name)), len(fn.Args)) {
 		c.Expression, height = r.aggregate(fn, "WHERE deeper than SQLite's limit", anywhere)
 		height++
+		if height > maxDepth {
+			r.reject("WHERE deeper than SQLite's limit")
+		}
+	} else if testedForNull(e.X) {
+		x := r.operand(e.X)
+		c.Tested, height = x.term, x.height+1
 		if height > maxDepth {
 			r.reject("WHERE deeper than SQLite's limit")
 		}
@@ -2566,6 +2568,16 @@ func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 	}
 	r.take(e.Y.(*ast.Literal).Value)
 	return c, height
+}
+
+// testedForNull reports whether x is a value that a test for NULL takes: a parameter or a subquery,
+// without a sign.
+func testedForNull(x ast.Expr) bool {
+	switch x.(type) {
+	case *ast.Variable, *ast.Subquery:
+		return true
+	}
+	return false
 }
 
 // conditionColumn of a condition, the expression x on either side of its operator, which starts at the next

@@ -1032,27 +1032,35 @@ type OrderColumn struct {
 // side with an aggregate. Where both sides have a column, it is the side that is a column alone, or
 // the left side if neither is, so that Expression is present only where neither side is a column
 // alone. Where both sides are a column alone, the condition tests the left one, and its Value is the
-// right one, an [Expression] of [ExprColumn]. The two sides of a comparison never are both without a
-// column or an aggregate.
+// right one, an [Expression] of [ExprColumn]. Where neither side has a column or an aggregate, as in
+// `? = 1` and `(select count(*) from u) > 0`, the condition tests the left one, as Tested, and
+// ValueFirst is not set: both sides have one value for the whole statement, unless one calls
+// randomblob.
 //
 // A condition of [OpExists] is EXISTS and a subquery, which its Value names by its Subquery, with no
-// Column and no Expression; it holds where the subquery gives a row. It stands in the WHERE of a
+// Column, no Expression, and no Tested; it holds where the subquery gives a row. It stands in the WHERE of a
 // select, an update, or a delete, and not in a subquery or in DO UPDATE.
 //
-// A condition of [OpIn] or [OpNotIn] is IN or NOT IN of a list: it tests Column or Expression, the
-// operand before IN, which has a column or an aggregate, against the elements of List; its Value is
+// A condition of [OpIn] or [OpNotIn] is IN or NOT IN of a list: it tests Column, Expression,
+// or Tested, the operand before IN, against the elements of List; its Value is
 // the zero Term and ValueFirst is not set. IN holds where the tested side equals an element; NOT IN
 // holds where it equals none and neither it nor an element is NULL.
 type Condition struct {
-	// Column that the condition tests, or the zero Name if Expression is present. Whether the table
+	// Column that the condition tests, or the zero Name if Expression or Tested is present. Whether the table
 	// has it is not decided here.
 	Column Name
 	// Expression that the condition tests in place of Column: an operator or a call with a column or
 	// an aggregate, as in `a + 1 = 5`, `lower(a) = 'x'`, and `count(*) + 1 = 2`, an [ExprAggregate]
 	// alone (also tested for NULL, as in `count(*) is null`), or in DO UPDATE excluded.c alone, as in
 	// `excluded.a = 5` and `excluded.a is null`; or the zero Expression if the condition tests
-	// Column; see [Expression.Present].
+	// Column or Tested; see [Expression.Present].
 	Expression Expression
+	// Tested is the value that the condition tests in place of Column, without a column or an
+	// aggregate: a literal, a parameter, a scalar subquery, or an expression, compared with a Value
+	// that has none either, or with the elements of List, which may have one; or a parameter or a
+	// scalar subquery tested for NULL. It is the zero Term, whose Span is empty, if the condition tests
+	// Column or Expression, or is EXISTS; see [Condition.TestsValue].
+	Tested Term
 	// Operator of the condition, as it compares Column with Value. When ValueFirst is set, the text
 	// writes [Operator.Swapped] of it.
 	Operator Operator
@@ -1069,6 +1077,12 @@ type Condition struct {
 	// on the right, as in `5 < a`. It is never set for [OpIsNull] and [OpIsNotNull], whose column is
 	// always on the left.
 	ValueFirst bool
+}
+
+// TestsValue reports whether the condition tests a value without a column or an aggregate, its
+// Tested.
+func (c Condition) TestsValue() bool {
+	return c.Tested.Span != Span{}
 }
 
 // Operator of a [Condition]. The zero value is no operator.
@@ -1336,7 +1350,7 @@ func (s *Delete) Parameters() int {
 func conditionParameters(where []Condition, subqueries []Select) int {
 	n := 0
 	for _, c := range where {
-		n += c.Expression.parameters() + parametersOf(c.Value, subqueries)
+		n += c.Expression.parameters() + parametersOf(c.Tested, subqueries) + parametersOf(c.Value, subqueries)
 		for _, t := range c.List {
 			n += parametersOf(t, subqueries)
 		}

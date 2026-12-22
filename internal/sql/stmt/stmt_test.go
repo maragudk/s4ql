@@ -9,6 +9,7 @@ import (
 	"math"
 	"math/big"
 	"math/rand/v2"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -809,8 +810,16 @@ func whereText(where []stmt.Condition, subqueries []stmt.Select, expression func
 			conditions = append(conditions, "exists ("+canonical(&subqueries[c.Value.Subquery-1])+")")
 			continue
 		}
+		side := func(v stmt.Term) string {
+			if v.Subquery > 0 {
+				return "(" + canonical(&subqueries[v.Subquery-1]) + ")"
+			}
+			return term(v)
+		}
 		tested := quoteColumn(c.Column)
-		if c.Expression.Present() {
+		if c.TestsValue() {
+			tested = side(c.Tested)
+		} else if c.Expression.Present() {
 			tested = expression(c.Expression)
 		}
 		if c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull {
@@ -825,12 +834,7 @@ func whereText(where []stmt.Condition, subqueries []stmt.Select, expression func
 			conditions = append(conditions, tested+" "+c.Operator.String()+" ("+strings.Join(list, ", ")+")")
 			continue
 		}
-		var value string
-		if c.Value.Subquery > 0 {
-			value = "(" + canonical(&subqueries[c.Value.Subquery-1]) + ")"
-		} else {
-			value = term(c.Value)
-		}
+		value := side(c.Value)
 		switch {
 		case c.ValueFirst:
 			// In the order of the text, so that the parameters of the two sides keep their numbers.
@@ -979,6 +983,10 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 		is.Equal(t, sel.Parameters(), c.Parameters(), src)
 		return
 	}
+	if testsValue(s) {
+		checkValues(t, open, src, s)
+		return
+	}
 	if checkMisusedAggregate(t, open, src, s) {
 		return
 	}
@@ -1035,6 +1043,109 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 	case *stmt.DropIndex:
 		checkDropIndex(t, open, src, s)
 	}
+}
+
+// testsValue reports whether the select, the update, the delete, or the upsert s has a condition that
+// tests a value without a column, in a WHERE of its own or of a subquery, or in that of DO UPDATE.
+func testsValue(s stmt.Statement) bool {
+	var where []stmt.Condition
+	var subqueries []stmt.Select
+	switch s := s.(type) {
+	case *stmt.Select:
+		where, subqueries = s.Where, s.Subqueries
+	case *stmt.Update:
+		where, subqueries = s.Where, s.Subqueries
+	case *stmt.Delete:
+		where, subqueries = s.Where, s.Subqueries
+	case *stmt.Insert:
+		where = s.Conflict.Where
+	}
+	return slices.ContainsFunc(where, stmt.Condition.TestsValue) ||
+		slices.ContainsFunc(subqueries, func(q stmt.Select) bool { return slices.ContainsFunc(q.Where, stmt.Condition.TestsValue) })
+}
+
+// names in double quotes of a canonical text, beside its string literals.
+var quotedNames = regexp.MustCompile(`'(?:[^']|'')*'|"(?:[^"]|"")*"`)
+
+// checkValues is [checkMeaning] of a statement s that [testsValue] reports: SQLite gives one answer to
+// src and to its canonical text, the same rows or the same error, and leaves the same rows, on tables
+// of the names of s with a column for every name of s, and three rows of integers. The first column of
+// the target of an upsert, or else the first name of s, is the key. The checks of the other statements
+// tell their conditions apart by their columns, which these do not have.
+func checkValues(t testing.TB, open func(testing.TB) *db, src string, s stmt.Statement) {
+	t.Helper()
+	text := canonical(s)
+	var tables []string
+	var key string
+	switch s := s.(type) {
+	case *stmt.Select:
+		tables = append(tables, s.Table.Value)
+		for _, q := range s.Subqueries {
+			tables = append(tables, q.Table.Value)
+		}
+	case *stmt.Update:
+		tables = append(tables, s.Table.Value)
+		for _, q := range s.Subqueries {
+			tables = append(tables, q.Table.Value)
+		}
+	case *stmt.Delete:
+		tables = append(tables, s.Table.Value)
+		for _, q := range s.Subqueries {
+			tables = append(tables, q.Table.Value)
+		}
+	case *stmt.Insert:
+		tables, key = append(tables, s.Table.Value), s.Conflict.Target[0].Value
+	}
+	columns := []stmt.Column{{Name: stmt.Name{Value: key}, Type: stmt.TypeInt, PrimaryKey: true}}
+	if key == "" {
+		columns = nil
+	}
+	for _, quoted := range quotedNames.FindAllString(text, -1) {
+		n := stmt.Name{Value: strings.ReplaceAll(quoted[1:len(quoted)-1], `""`, `"`)}
+		if quoted[0] == '"' && n.Value != "" && !slices.ContainsFunc(columns, func(c stmt.Column) bool { return c.Name.Fold() == n.Fold() }) {
+			columns = append(columns, stmt.Column{Name: n, Type: stmt.TypeInt, PrimaryKey: columns == nil})
+		}
+	}
+	answer := func(sql string) string {
+		d := open(t)
+		made := map[string]bool{}
+		for _, table := range tables {
+			if fold := (stmt.Name{Value: table}).Fold(); table != "" && !made[fold] {
+				made[fold] = true
+				d.must(createColumns(table, columns))
+				for k := range 3 {
+					d.must("insert into " + quote(table) + " values (" + strings.Repeat(fmt.Sprint(k, ", "), len(columns)-1) + fmt.Sprint(k) + ")")
+				}
+			}
+		}
+		var b strings.Builder
+		st, _, err := d.c.PrepareFirst(sql)
+		if err == nil {
+			for i := range s.Parameters() {
+				is.NotError(t, st.BindInt64(i+1, int64(i%3)), sql)
+			}
+			var e *sqlite.Error
+			if err := st.BindInt64(s.Parameters()+1, 0); !errors.As(err, &e) || e.Code != 25 {
+				t.Fatalf("%q: SQLite takes more parameters than %v", sql, s.Parameters())
+			}
+			for ok := true; ok && err == nil; {
+				if ok, err = st.Step(); ok {
+					for i := range st.ColumnCount() {
+						fmt.Fprint(&b, st.ColumnType(i), ":", st.ColumnText(i), " ")
+					}
+					b.WriteByte('\n')
+				}
+			}
+			_ = st.Finalize()
+		}
+		fmt.Fprintln(&b, "error", err)
+		for _, table := range d.tables() {
+			_, rows := d.query("select * from " + quote(table))
+			fmt.Fprintln(&b, rows)
+		}
+		return b.String()
+	}
+	is.Equal(t, answer(text), answer(src), src)
 }
 
 // indexes of the database: the name of each index in sqlite_schema and the name of its table, in
@@ -4324,7 +4435,7 @@ func (s *subqueryState) done(t testing.TB, src string) {
 // none.
 func conditionsEnd(end int, where []stmt.Condition) int {
 	for _, c := range where {
-		end = max(end, c.Column.Offset+len(c.Column.Raw), c.Expression.Span.End, c.Value.Span.End)
+		end = max(end, c.Column.Offset+len(c.Column.Raw), c.Expression.Span.End, c.Tested.Span.End, c.Value.Span.End)
 		for _, v := range c.List {
 			end = max(end, v.Span.End)
 		}
@@ -4556,6 +4667,15 @@ func checkConditions(t testing.TB, src string, b stmt.Span, end int, parameters 
 	}
 	var names []stmt.Name
 	column := func(c stmt.Condition) {
+		if c.TestsValue() {
+			// A test for NULL tests no literal and no expression.
+			isNull := c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull
+			if e := c.Tested.Expression; e.HasColumn() || e.HasAggregate() || isNull && (e.Present() || c.Tested.Value != nil) {
+				t.Fatalf("%q: the condition on the value %+v, %v", src, c.Tested, c.Operator)
+			}
+			names = append(names, checkTerm(t, src, b, &end, parameters, c.Tested, subs)...)
+			return
+		}
 		if c.Expression.Present() {
 			// A test for NULL tests a column, excluded.c in DO UPDATE, or a misused aggregate.
 			isNull := c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull
@@ -4581,9 +4701,10 @@ func checkConditions(t testing.TB, src string, b stmt.Span, end int, parameters 
 			names = append(names, checkExists(t, src, b, &end, parameters, v.Span, v.Subquery, subs)...)
 			continue
 		}
-		// The two sides of a comparison are never both without a column.
-		if c.Operator != stmt.OpIsNull && c.Operator != stmt.OpIsNotNull && !c.Expression.Present() && c.Column == (stmt.Name{}) {
-			t.Fatalf("%q: a comparison without a column", src)
+		// A condition tests one of a column, an expression with a column or an aggregate, and a value.
+		if tested := []bool{c.Column != (stmt.Name{}), c.Expression.Present(), c.TestsValue()}; slices.Index(tested, true) < 0 ||
+			slices.Contains(tested[slices.Index(tested, true)+1:], true) || c.TestsValue() && c.ValueFirst {
+			t.Fatalf("%q: a condition that tests nothing, or more than one thing, or a value on the right: %+v", src, c)
 		}
 		if c.Operator != stmt.OpIn && c.Operator != stmt.OpNotIn && c.List != nil {
 			t.Fatalf("%q: %v with the list %+v", src, c.Operator, c.List)
