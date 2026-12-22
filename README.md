@@ -16,7 +16,7 @@ Made with ✨sparkles✨ by [maragu](https://www.maragu.dev/): independent softw
 
 ## Status
 
-As of 2026-12-20:
+As of 2026-12-22:
 
 - **Works now,** through `database/sql`, with the package `maragu.dev/s4ql` as the driver:
   - `create table` and `drop table` of a strict table with one or more columns, exactly one of them the primary key, and a `default` on a column that is a literal or an expression in parentheses, computed for each row: literals, arithmetic, `||`, `lower`, `hex`, `strftime`, and `randomblob`.
@@ -24,6 +24,7 @@ As of 2026-12-20:
   - Columns that are `not null`, and columns that take null.
   - `insert` of one row, with literals and arguments, with or without a list of columns. A column that the list leaves out gets its default.
   - `select` of named columns, `*`, and expressions, each with an optional `as` alias, with a `where` of comparisons, of `is null` and `is not null`, of `in` and `not in` of a list, and of `exists (select ...)`, joined by `and`. A comparison, `is null`, `is not null`, `in`, and `exists (select ...)` may also be result columns. A comparison may have its value on either side. Rows without `order by` come in a varying order. A `select` without `from` gives one row of values. A `select` from one table takes `count(*)`, `count(x)`, `min(x)`, `max(x)`, `sum(x)`, and `avg(x)`, one or more, also inside expressions, with a `where`, and gives one row, or one row per group with `group by` on table columns and on expressions over them, alone or beside plain columns, and `having`, with `order by` and `limit` over the groups, where `order by` may name an aggregate, its alias, or an expression over aggregates and grouping columns or expressions.
+  - Inner joins of two tables (`join`, `inner join`, `cross join`, with `on`) in a top-level `select`, self-joins too, with aggregates, `order by`, and `limit`. Tables are read in the written order, and the second needs a key or index that the conditions pin. Table aliases and qualified column names, also with one table.
   - `order by` of one or more columns or aliases, each ascending or descending, and `limit` with a number or `?`, on `select`. A `limit` needs an `order by` that holds the primary key, so that it gives the same rows every time.
   - A scalar subquery in a `where`, on the right or the left of a comparison, in a `select`, an `update`, and a `delete`. It is not correlated, and runs once before the statement changes anything. It fails when it finds more than one row.
   - Arithmetic: `+`, `-`, `*`, `/`, and a unary `-` on integers and reals, in the `set` of an `update` and in a `where`. An overflow, a division by zero, and an infinite result are errors. A column may be compared with a column of the same type.
@@ -40,8 +41,8 @@ As of 2026-12-20:
   - Several statements in one `Exec`, run one after another. `Query` and `Prepare` take one.
   - Storage: a database is a log of commits in S3, with a local SQLite cache. One instance at a time holds a lease on it. Commits, recovery after a crash, and replay of the log work.
   - Observability: structured log events through `log/slog`, and, if the caller passes a tracer provider in the options, OpenTelemetry spans for statements, transactions, commits, the lease, and each request to S3.
-- **How it is checked:** against SQLite with generated statements, in the engine and through `database/sql`, in a deterministic simulation with planted bugs, and with mutation testing and fuzzing. The storage is also tested against a real S3-compatible bucket in CI.
-- **Not built:** `or`, other functions and operators in a `where`, arithmetic and text in `returning` and `values`, bare columns beside aggregates, `group by` a position or an alias, `total`, and `distinct` in aggregates, `offset`, more than one row per `insert`, and a statement while rows of the same transaction are open.
-- **Next:** what is decided next is in the [roadmap](docs/roadmap.md#at-a-glance) by area: more operators and functions, and expressions in more places, then joining, and a limit on the memory of an operator.
+- **How it is checked:** against SQLite with generated statements, in the engine and through `database/sql`, in a deterministic simulation with planted bugs, and with mutation testing and fuzzing. Joins have no generated checks or planted bugs yet. The storage is also tested against a real S3-compatible bucket in CI.
+- **Not built:** `or`, other functions and operators in a `where`, arithmetic and text in `returning` and `values`, bare columns beside aggregates, `group by` a position or an alias, `total`, and `distinct` in aggregates, `offset`, outer joins, `using`, joins of more than two tables or in subqueries and writes, comma joins, `distinct` over a join, more than one row per `insert`, and a statement while rows of the same transaction are open.
+- **Next:** what is decided next is in the [roadmap](docs/roadmap.md#at-a-glance) by area: more operators and functions, and expressions in more places, generated checks of joins, `left join` and `using`, and a limit on the memory of an operator.
 
 The roadmap by area, and the slices that were built with how each is checked, are in [docs/roadmap.md](docs/roadmap.md). What is open in detail is in [docs/todo.md](docs/todo.md).
