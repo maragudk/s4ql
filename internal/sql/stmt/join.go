@@ -67,8 +67,8 @@ func (r *recognizer) join(items []*ast.FromItem) (Join, int) {
 			r.reject("NATURAL join")
 		case "left", "right", "full":
 			switch {
-			case word("natural"):
-				// The word NATURAL is refused in its turn.
+			case word("natural"), word("inner"), word("cross"):
+				// That word is refused in its turn.
 			case word("full"), left && word("right"):
 				r.reject("FULL join")
 			case !left:
@@ -79,7 +79,7 @@ func (r *recognizer) join(items []*ast.FromItem) (Join, int) {
 				r.reject("combination of join operators")
 			}
 		case "outer":
-			if !left && !word("right") && !word("full") && !word("natural") {
+			if !slices.ContainsFunc([]string{"left", "right", "full", "natural", "inner", "cross"}, word) {
 				r.reject("join operator")
 			}
 		default:

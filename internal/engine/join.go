@@ -186,7 +186,7 @@ type nestedLoop struct {
 	left, right          filter
 
 	leftJoin bool
-	// on is how many conditions ON of a left join has, the last ones of the statement.
+	// on is how many conditions ON of a left join has. They come after those of WHERE.
 	on int
 	// match holds those conditions.
 	match filter
@@ -289,9 +289,12 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 			}
 		}
 	}
-	outerIndexes, err := j.outer.r.indexes(ctx, j.outer.table.GetTable())
-	if err != nil {
-		return err
+	var outerIndexes []*s4qlpb.CreateIndex
+	if !j.leftJoin {
+		var err error
+		if outerIndexes, err = j.outer.r.indexes(ctx, j.outer.table.GetTable()); err != nil {
+			return err
+		}
 	}
 	advice := ""
 	for i, c := range j.constraints {

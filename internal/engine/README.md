@@ -619,7 +619,7 @@ and commit them with the change. In review, a diff of `testdata/plans` is a chan
 
 ### The order of the rows
 
-The spec says: "Unspecified row order varies." With indexes, the order of the rows of a select without `order by` depends on the access. The engine varies it further, so that no application comes to depend on it. A select with `order by` gives its rows in that order, and only the order of its rows that tie, which are equal in every column of the `order by`, is unspecified. The rules for ties below apply to non-aggregate queries on one table. [Inner joins](#joins) draw a direction for each table.
+The spec says: "Unspecified row order varies." With indexes, the order of the rows of a select without `order by` depends on the access. The engine varies it further, so that no application comes to depend on it. A select with `order by` gives its rows in that order, and only the order of its rows that tie, which are equal in every column of the `order by`, is unspecified. The rules for ties below apply to non-aggregate queries on one table. [Joins](#joins) draw a direction for each table.
 
 With GROUP BY, the engine draws only if ORDER BY omits a grouping term. A backward draw reverses all omitted terms together. Without ORDER BY that means all grouping terms. [Aggregates](#aggregates) read the rows within each group forward, so the draw cannot change a sum.
 

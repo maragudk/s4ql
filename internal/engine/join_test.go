@@ -689,7 +689,6 @@ func TestLeftJoinNames(t *testing.T) {
 func TestLeftJoinOrder(t *testing.T) {
 	d := leftJoined(t)
 	d.run("create index ag on a(g)").ok()
-	d.i.e.SetSeed(2)
 	for _, draw := range joinDraws {
 		for _, tc := range []struct{ on, where, outer string }{
 			{"b.g=a.g", "", "a.k"},
