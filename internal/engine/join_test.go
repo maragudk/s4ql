@@ -420,12 +420,15 @@ func TestJoinResolvedNames(t *testing.T) {
 }
 
 func TestJoinMissingStars(t *testing.T) {
+	const maxColumns = 2000
 	d := joined(t)
 	for _, tc := range []struct{ name, q, want string }{
 		{"should name the last table that is missing", "select x.*,y.* from a", "no such table: y"},
 		{"should name it for a join too", "select x.*,b.*,y.*,a.* from a join b on b.k=a.k", "no such table: y"},
 		{"should name it before a star that is ambiguous", "select *,y.* from a join a on a.k=a.k", "no such table: y"},
 		{"should name it before a column that is missing", "select missing,x.* from a", "no such table: x"},
+		{"should count the columns of the other stars first", "select " + strings.Repeat("a.*,", maxColumns) + "x.* from a", "too many columns in result set"},
+		{"should count the columns before a star that is ambiguous", "select " + strings.Repeat("*,", maxColumns) + "a.k from a join a on a.k=a.k", "too many columns in result set"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := d.run(tc.q)

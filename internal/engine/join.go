@@ -121,37 +121,27 @@ func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (*Project, *Order,
 	if !slices.ContainsFunc(results, func(c ResultColumn) bool { return c.Star }) {
 		return p, o, nil
 	}
-	// SQLite expands every star and keeps the last error.
-	var missing *string
-	for _, c := range results {
-		if c.Star && c.StarTable.Raw != "" && !slices.ContainsFunc(t.GetColumns(), func(col *s4qlpb.Column) bool {
-			table, _, _ := strings.Cut(col.GetName(), "\x00")
-			return c.StarTable.Fold() == fold(table)
-		}) {
-			missing = &c.StarTable.Value
-		}
-	}
-	if missing != nil {
-		return nil, nil, noSuchTable(*missing)
-	}
 	of := scopedPositions(t)
 	names := map[string]stmt.Name{}
 	project := *p
 	project.Star = false
 	project.Results = nil
+	// SQLite expands every star, keeps the last error, counts the columns, and resolves them last.
+	var missing, ambiguous error
 	for _, c := range results {
 		if !c.Star {
 			project.Results = append(project.Results, c)
 			continue
 		}
+		start := len(project.Results)
 		for _, col := range t.GetColumns() {
 			table, name, _ := strings.Cut(col.GetName(), "\x00")
 			if c.StarTable.Raw != "" && c.StarTable.Fold() != fold(table) {
 				continue
 			}
 			ref := stmt.Name{Qualifier: table, Value: name, Raw: name}
-			if _, ok := of[ref.Fold()]; !ok {
-				return nil, nil, ambiguity("main." + table + "." + name)
+			if _, ok := of[ref.Fold()]; !ok && ambiguous == nil {
+				ambiguous = ambiguity("main." + table + "." + name)
 			}
 			if _, ok := names[fold(name)]; !ok {
 				names[fold(name)] = ref
@@ -161,6 +151,17 @@ func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (*Project, *Order,
 				return nil, nil, tooManyResults(&project, 0)
 			}
 		}
+		if len(project.Results) == start {
+			missing = noSuchTable(c.StarTable.Value)
+		}
+	}
+	switch {
+	case missing != nil && len(project.Results) > maxResultColumns:
+		return nil, nil, tooManyResults(&project, 0)
+	case missing != nil:
+		return nil, nil, missing
+	case ambiguous != nil:
+		return nil, nil, ambiguous
 	}
 	if o != nil {
 		order := *o
