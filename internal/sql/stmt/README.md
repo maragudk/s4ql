@@ -423,14 +423,14 @@ SQLite's own errors of a parameter are not reproduced, because every such parame
 
 ```
 SELECT result-column [, result-column]... FROM table [[AS] alias]
-    [[INNER | CROSS] JOIN table [[AS] alias] ON condition [AND condition]...]
+    [[INNER | CROSS | LEFT [OUTER]] JOIN table [[AS] alias] ON condition [AND condition]...]
     [WHERE condition [AND condition]...]
     [GROUP BY grouping-expression [, grouping-expression]...] [HAVING condition [AND condition]...]
     [ORDER BY order-column [, order-column]...] [LIMIT count]
 SELECT result-column [, result-column]...
 ```
 
-A top-level SELECT can read two tables in written order. `Select.Table` and `Select.Alias` describe the first. For JOIN, INNER JOIN, and CROSS JOIN, `Select.Join` holds the second table, its optional alias, and the conditions of ON in text order. A query with one table has the zero `stmt.Join` and a nil `Join.On`. ON takes the same conditions as WHERE. The [engine](../../engine/README.md#inner-joins) checks whether a key or index serves the lookup.
+A top-level SELECT can read two tables in written order. `Select.Table` and `Select.Alias` describe the first. For JOIN, INNER JOIN, and CROSS JOIN, `Select.Join` holds the second table, its optional alias, and the conditions of ON in text order. A query with one table has the zero `stmt.Join` and a nil `Join.On`. ON takes the same conditions as WHERE. `Join.Left` is set for LEFT JOIN and LEFT OUTER JOIN, whose words SQLite takes in either order. The [engine](../../engine/README.md#joins) checks whether a key or index serves the lookup, and runs a [left join](../../engine/README.md#left-joins).
 
 A table alias hides the table name, even for one table. In `select a.* from t as a`, `a.k` names a column of `t` and `t.k` gives `no such column: t.k`. Use two aliases for a self-join, as in `select a.k, b.k from t a join t b on b.k = a.parent`. Both result columns have the name `k`. A bare `k` in the select list would give `ambiguous column name: k`.
 
@@ -504,7 +504,7 @@ Not supported as a result column:
 - In a scalar subquery, more than one result column. A grouped query or an aggregate expression can have an alias. See [Subqueries](#subqueries).
 - A comparison, a test for NULL, and EXISTS as anything but the whole value of a result column, and AND, OR, and NOT between them; see [EXISTS and comparisons as values](#exists-and-comparisons-as-values).
 
-The pass refuses DISTINCT or ALL, a subquery without FROM, INDEXED BY or NOT INDEXED, a table in parentheses, a subquery in FROM, a table-valued function, WINDOW, a compound, WITH, and VALUES. A join requires ON, even for CROSS JOIN. The pass refuses comma joins, LEFT, RIGHT, FULL, NATURAL, USING, a third table, and joins inside subqueries. UPDATE with FROM gives `FROM clause`. SQLite rejects a JOIN after the target of DELETE as a syntax error.
+The pass refuses DISTINCT or ALL, a subquery without FROM, INDEXED BY or NOT INDEXED, a table in parentheses, a subquery in FROM, a table-valued function, WINDOW, a compound, WITH, and VALUES. A join requires ON, even for CROSS JOIN. The pass refuses comma joins, RIGHT, FULL, NATURAL, USING, a third table, and joins inside subqueries. UPDATE with FROM gives `FROM clause`. SQLite rejects a JOIN after the target of DELETE as a syntax error.
 
 Not supported in WHERE:
 
@@ -1430,11 +1430,10 @@ A test checks that every name the pass gives in any test is in these tables.
 | `* and another result column` | RETURNING or a scalar subquery has `*` and another result column. |
 | `* of a table` | A qualified star, such as `t.*`, outside a top-level SELECT with FROM. |
 | `comma join` | A comma separates tables, as in `from t, u`. |
-| `LEFT join` | A LEFT JOIN, including LEFT OUTER JOIN. |
-| `RIGHT join` | A RIGHT JOIN, including RIGHT OUTER JOIN. |
-| `FULL join` | A FULL JOIN, including FULL OUTER JOIN. |
+| `RIGHT join; swap the tables and write LEFT JOIN` | A RIGHT JOIN, including RIGHT OUTER JOIN. `b left join a` gives the rows of `a right join b`, with the columns of `*` in the other order. |
+| `FULL join` | A FULL JOIN, including FULL OUTER JOIN and LEFT RIGHT JOIN, which SQLite reads as FULL JOIN. |
 | `NATURAL join` | A NATURAL JOIN would compare every column name the tables share. |
-| `join without ON` | JOIN, INNER JOIN, or CROSS JOIN omits ON. |
+| `join without ON` | JOIN, INNER JOIN, CROSS JOIN, or LEFT JOIN omits ON. |
 | `join of more than two tables` | A third table follows the first join. |
 | `join in a subquery` | A subquery of a SELECT reads a second table. |
 | `join in UPDATE` | A join appears in FROM or a subquery of an UPDATE. |

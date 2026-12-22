@@ -19,14 +19,38 @@ func TestJoin(t *testing.T) {
 		is.NotError(t, err, src)
 		is.Equal(t, 3, st.Parameters())
 	}
+	for op, left := range map[string]bool{
+		"join": false, "inner join": false, "cross join": false,
+		"left join": true, "left outer join": true, "LEFT OUTER JOIN": true, "outer left join": true,
+	} {
+		src := "select a.k from a " + op + " b on b.k=a.k and b.x=? where a.x=?"
+		st, err := stmt.Check(src)
+		is.NotError(t, err, src)
+		is.Equal(t, left, st.(*stmt.Select).Join.Left, src)
+		is.Equal(t, 2, len(st.(*stmt.Select).Join.On), src)
+		is.Equal(t, 1, len(st.(*stmt.Select).Where), src)
+	}
 }
 
 func TestJoinRefusals(t *testing.T) {
 	for _, tc := range []struct{ sql, what string }{
-		{"select * from a left join b on a.k=b.k", "LEFT join"},
-		{"select * from a right join b on a.k=b.k", "RIGHT join"},
+		{"select * from a right join b on a.k=b.k", "RIGHT join; swap the tables and write LEFT JOIN"},
+		{"select * from a right outer join b on a.k=b.k", "RIGHT join; swap the tables and write LEFT JOIN"},
+		{"select * from a outer right join b on a.k=b.k", "RIGHT join; swap the tables and write LEFT JOIN"},
 		{"select * from a full join b on a.k=b.k", "FULL join"},
+		{"select * from a full outer join b on a.k=b.k", "FULL join"},
+		{"select * from a left right join b on a.k=b.k", "FULL join"},
+		{"select * from a right left join b on a.k=b.k", "FULL join"},
+		{"select * from a natural left join b", "NATURAL join"},
+		{"select * from a left natural join b", "NATURAL join"},
+		{"select * from a left join b using(k)", "USING clause"},
+		{"select * from a left join b", "join without ON"},
+		{"select * from a left join b on a.k=b.k left join c on b.k=c.k", "join of more than two tables"},
+		{"select * from a where k=(select k from b left join c on b.k=c.k)", "join in a subquery"},
 		{"select * from a natural join b", "NATURAL join"},
+		{"select * from a outer join b on a.k=b.k", "join operator"},
+		{"select * from a left inner join b on a.k=b.k", "combination of join operators"},
+		{"select * from a left cross join b on a.k=b.k", "combination of join operators"},
 		{"select * from a join b using(k)", "USING clause"},
 		{"select * from a,b", "comma join"},
 		{"select * from a join b", "join without ON"},

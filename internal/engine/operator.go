@@ -1891,14 +1891,24 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		if aggregated && agg.GroupBy == nil && limited && !agg.InvalidHaving {
 			return nil, internalError("an aggregate of a node of type %T", agg.Source)
 		}
-		if _, ok := inner.(*Scan); !ok {
+		table, ok := inner.(*Scan)
+		if !ok {
 			return nil, internalError("a projection of a node of type %T", inner)
+		}
+		if table.Inner != nil && table.Inner.Left {
+			// SQLite resolves the names of WHERE and then those of ON, also for a left join. [nestedLoop]
+			// tells the two apart by their number.
+			on := table.Inner.On
+			if filtered {
+				on = slices.Concat(f.Conditions, on)
+			}
+			f = &Filter{Source: table, Conditions: on}
 		}
 		src, err := b.node(ctx, inner)
 		if err != nil {
 			return nil, err
 		}
-		if inner.(*Scan).Inner != nil || inner.(*Scan).Qualified {
+		if table.Inner != nil || table.Qualified {
 			var err error
 			n, o, err = expandStars(n, o, src.(*scan).table)
 			if err != nil {

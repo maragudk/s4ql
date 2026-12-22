@@ -573,6 +573,9 @@ func canonical(s stmt.Statement) string {
 			from += " as " + quote(s.Alias.Value)
 		}
 		if j := s.Join; j.On != nil {
+			if j.Left {
+				from += " left"
+			}
 			from += " join " + quote(j.Table.Value)
 			if j.Alias.Raw != "" {
 				from += " as " + quote(j.Alias.Value)
