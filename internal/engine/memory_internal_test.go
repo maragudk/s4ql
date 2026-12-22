@@ -501,9 +501,16 @@ func (m *memory) state(text func(*s4qlpb.Value) string) string {
 
 // NewMemory engine with the options, on a database in memory, and a function that gives the state of
 // the database as text, with each value as its argument gives it.
-func NewMemory(h host.Host, options Options) (*Engine, func(text func(*s4qlpb.Value) string) string) {
+func NewMemory(h host.Host, options Options, spoolDB func() *core.DB) (*Engine, func(text func(*s4qlpb.Value) string) string) {
 	m := &memory{tables: map[string]*memTable{}}
-	return newEngine(m, h, options), m.state
+	e := newEngine(m, h, options)
+	e.newSpool = func(ctx context.Context, dirs []bool, usage *core.SpoolUsage) (*core.ReadSpool, error) {
+		return spoolDB().NewReadSpool(ctx, dirs, usage)
+	}
+	e.newBufferedSpool = func(ctx context.Context, dirs []bool, usage *core.SpoolUsage, limit int64, compare func(a, b *s4qlpb.Value) (int, error)) (*core.ReadSpool, error) {
+		return spoolDB().NewBufferedReadSpool(ctx, dirs, usage, limit, compare)
+	}
+	return e, m.state
 }
 
 // DefaultText of the default of the column c in the text of a state, or "" for a column without one:

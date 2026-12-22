@@ -18,7 +18,6 @@ import (
 
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/s4qlpb"
-	"maragu.dev/s4ql/internal/sim"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
@@ -418,8 +417,7 @@ func TestConn_ExecAll(t *testing.T) {
 func sameDirections(t *testing.T, seed uint64) *instance {
 	t.Helper()
 	i := &instance{t: t, seed: seed}
-	i.e, i.memory = engine.NewMemory(i.clocked(sim.NewFree(sim.Buggify{})), i.directed(engine.Options{}))
-	i.c = i.e.Conn()
+	i.openMemory()
 	return i
 }
 

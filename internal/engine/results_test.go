@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -167,7 +168,7 @@ func TestEngine_selectList(t *testing.T) {
 		// An ORDER BY of a literal or a parameter alone orders nothing.
 		w.same(false, "select 1 as n, k from t order by n")
 		w.same(false, "select ? as n, k from t order by n", "z")
-		// Multiple expression keys in memory, including a tie in the first key broken by the second.
+		// Multiple expression keys in the spool, including a tie in the first key broken by the second.
 		w.same(true, "select k, i + 1 as a, -i as b from t order by b, a, k")
 		w.same(true, "select k, -k as a, -i as b from t order by b, a")
 		w.same(true, "select k, i + 1 as a, -i as b from t order by b desc, a desc, k")
@@ -181,7 +182,7 @@ func TestEngine_selectList(t *testing.T) {
 		// The alias of a column alone orders by the column, which an index can deliver.
 		w.same(true, "select i as n, k from t where i >= 7 order by n, k")
 		w.same(true, "select i as n, k from t order by n desc, k desc")
-		// A blob as a key beside an expression, sorted in memory: blobs in another order than their
+		// A blob as a key beside an expression, sorted in the spool: blobs in another order than their
 		// insertion, one a prefix of another, and the empty blob.
 		w.exec("create table bs (k int primary key, i int, b blob) strict, without rowid")
 		for _, src := range []string{
@@ -738,4 +739,148 @@ func TestEngine_selectList(t *testing.T) {
 		is.NotError(t, err)
 		is.Equal(t, "query\n  project exists (subquery 1), 1 IS NULL\n    values ()\n  subquery 1\n    project *\n      scan u\n", engine.Format(engine.NewPlan(s)))
 	})
+}
+
+func TestEngine_aliasSpool(t *testing.T) {
+	d := newDuo(t, 0,
+		"create table t(k int primary key, j int, i int, r real, s text, b blob) strict, without rowid",
+		"create index ti on t(i desc,j desc,k)",
+		"create index ts on t(s,k desc)",
+		"insert into t values(1,1,7,0.0,'a',x'00')",
+		"insert into t values(5,2,-2,-1.0,'A',x'0000')",
+		"insert into t values(2,1,null,null,null,null)",
+		"insert into t values(4,2,7,2.0,'Ä',x'')",
+		"insert into t values(3,1,7,0.0,'a',x'01')")
+	for _, path := range []engine.Path{{Full: true}, {Primary: true}, {Index: "ti"}, {Index: "ts"}} {
+		for _, back := range []bool{false, true} {
+			path.Forward, path.Backward = !back, back
+			d.i.e.SetPath(path)
+			tie := ", k, j"
+			if back {
+				tie = ", k desc, j desc"
+			}
+			check := func(q, suffix string) {
+				t.Helper()
+				want := d.o.runAsWritten(t, q+suffix)
+				is.Equal(t, "", want.err, q)
+				for _, buffer := range sortBuffers {
+					d.i.e.SetSortBuffer(buffer)
+					got := d.i.query(q)
+					is.Equal(t, "", got.err, q+got.message)
+					is.Equal(t, path.Index, got.access.Index, q)
+					is.Equal(t, back, got.access.Backward, q)
+					is.EqualSlice(t, want.rows, got.rows, fmt.Sprint(q, " via ", path, " with ", buffer))
+				}
+			}
+			for _, order := range []string{"n", "n desc", "z desc,n", "a,b desc", "n desc,a,z", "a desc,n,b"} {
+				q := "select k,j,i+1 as n,lower(s) as a,r * -1 as z from t where k>=1 order by " + order
+				check(q, tie)
+				for _, lim := range []string{"0", "1", "3", "10"} {
+					check(q+", k desc, j limit "+lim, "")
+				}
+			}
+			// A scalar aggregate and the outer sort share the statement.
+			check("select k,j,i+1 as n from t where k >= (select count(*) as c from t group by k order by c,k limit 1) order by n", tie)
+		}
+	}
+}
+
+func TestEngine_aliasSpoolErrors(t *testing.T) {
+	d := newDuo(t, 1000, "create table t(k int primary key,i int,s text,v int) strict, without rowid",
+		"create index ti on t(i)", "insert into t values(1,3,'a',0)", "insert into t values(2,2,'bb',0)", "insert into t values(3,1,'ccc',9223372036854775807)", "insert into t values(4,4,'dddd',0)")
+	for _, path := range []engine.Path{{Full: true}, {Primary: true}, {Index: "ti"}} {
+		for _, back := range []bool{false, true} {
+			path.Forward, path.Backward = !back, back
+			d.i.e.SetPath(path)
+			for i, tail := range []string{"", ", k limit 1", "", ", k limit 1"} {
+				d.i.e.SetSortBuffer(sortBuffers[i/2])
+				q := "select k,s || ? as n from t where k>=1 order by n" + tail
+				arg := strings.Repeat("x", 998)
+				want := d.o.runAsWritten(t, q, arg)
+				got := d.i.queryValues(q, values([]any{arg}))
+				is.Equal(t, "18/18: string or blob too big", want.err)
+				is.Equal(t, want.err, got.err, q)
+				is.Equal(t, 0, len(got.before), q)
+				// Row 2 divides by zero, row 3 overflows. Both are visited after a good row on the primary scan.
+				got = d.i.query("select k,1/(k-2) as a,v+1 as n from t where k>=1 order by a,n" + tail)
+				first := expr.ErrDivisionByZero
+				if back != (path.Index == "ti") {
+					first = expr.ErrOverflow
+				}
+				is.NotNil(t, got.eval, got.message)
+				is.Error(t, first, got.eval, got.message)
+				is.Equal(t, 0, len(got.before))
+			}
+		}
+	}
+}
+
+func TestEngine_aliasSpoolEvent(t *testing.T) {
+	h := &events{}
+	i := newInstance(t, engine.Options{Logger: slog.New(h)})
+	for _, q := range []string{"create table t(k int primary key) strict, without rowid", "insert into t values(1)", "insert into t values(2)"} {
+		is.Equal(t, "", i.exec(q).err)
+	}
+	for _, tc := range []struct{ q, rows string }{
+		{"select -k as n from t order by n", "2"},
+		{"select -k as n from t order by n,k limit 1", "1"},
+		{"select -k as n from t order by n,k limit 0", ""},
+		{"select k as n from t order by n", ""},
+		{"select -k as n from t where k>2 order by n", "0"},
+		{"select -k as n from t where k>=(select count(*) as c from t group by k order by c,k limit 1) order by n", "3"},
+	} {
+		got := i.query(tc.q)
+		is.Equal(t, "", got.err, tc.q+got.message)
+		ev, _ := h.last(t)
+		is.Equal(t, tc.rows, ev["statement.spool_rows"], tc.q)
+		is.Equal(t, tc.rows != "", ev["statement.spool_bytes"] != "", tc.q)
+	}
+}
+
+func TestEngine_aliasSpoolScalar(t *testing.T) {
+	for _, path := range []engine.Path{{Full: true}, {Primary: true}, {Index: "ti"}} {
+		for _, back := range []bool{false, true} {
+			d := newDuo(t, 0, "create table t(k int primary key,i int) strict, without rowid", "create index ti on t(i)", "insert into t values(1,2)", "insert into t values(2,1)")
+			path.Forward, path.Backward = !back, back
+			d.i.e.SetPath(path)
+			is.NotError(t, d.i.c.Begin(t.Context()))
+			is.Equal(t, "", d.o.run(t, "begin").err)
+			d.run("insert into t values(3,1)").ok()
+			const scalar = "(select count(*) as n from t group by i order by n desc,i limit 1)"
+			for _, q := range []string{"update t set i=3 where k=" + scalar, "delete from t where k=" + scalar} {
+				d.run(q).ok()
+				read := "select k,-i as n from t order by n,k"
+				is.EqualSlice(t, d.o.run(t, read).rows, d.i.query(read).rows)
+			}
+			is.NotError(t, d.i.c.Rollback(t.Context()))
+			is.Equal(t, "", d.o.run(t, "rollback").err)
+			for _, prefix := range []string{"select k from t", "update t set i=3", "delete from t"} {
+				d.run(prefix + " where k=(select i+1 as n from t order by n,k limit 1)").is("not supported")
+			}
+		}
+	}
+}
+
+func TestEngine_aliasSpoolWide(t *testing.T) {
+	d := newDuo(t, 0, "create table t(k int primary key,i int,r real,s text,b blob) strict, without rowid",
+		"insert into t values(1,0,0.0,'A',x'00')", "insert into t values(2,1,-1.0,'AB',x'0000')",
+		"insert into t values(3,-1,2.0,'',x'')", "insert into t values(4,null,null,null,null)",
+		"insert into t values(5,-2,-2.0,'B',x'ff')")
+	// Force comparison past the last term the spool can store separately.
+	var fields, keys strings.Builder
+	for i := range 999 {
+		fmt.Fprintf(&fields, "k-k as x%d,", i)
+		fmt.Fprintf(&keys, "x%d,", i)
+	}
+	for _, suffix := range []string{"i", "r desc", "s", "b desc", "b", "z desc"} {
+		q := "select " + fields.String() + "k,-r as z from t order by " + keys.String() + suffix + ",k desc limit 4"
+		want := d.o.runAsWritten(t, q)
+		is.Equal(t, "", want.err, suffix)
+		for _, buffer := range sortBuffers {
+			d.i.e.SetSortBuffer(buffer)
+			got := d.i.query(q)
+			is.Equal(t, "", got.err, got.message)
+			is.EqualSlice(t, want.rows, got.rows, suffix)
+		}
+	}
 }

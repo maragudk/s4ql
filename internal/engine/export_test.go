@@ -83,6 +83,20 @@ func (e *Engine) SetPath(p Path) {
 	e.path = p.path()
 }
 
+// SortBufferOf a draw is a limit for [Engine.SetSortBuffer]: that of an engine in use, which holds
+// every row of the generated tests in Go, or none, or the first few rows. No answer and no event may
+// depend on it.
+func SortBufferOf(draw uint64) int64 {
+	return []int64{defaultSortBuffer, 0, 150}[draw%3]
+}
+
+// SetSortBuffer makes every sort by the alias of an expression of the engine e from now on hold at
+// most n bytes of rows in Go before it moves them to a temporary database, and none if n is 0. A test
+// sets it between the statements, as for [Engine.SetPath].
+func (e *Engine) SetSortBuffer(n int64) {
+	e.sortBuffer = n
+}
+
 // ObserveSubqueries gives f the context of each statement of the engine e from now on and the values
 // of its scalar subqueries, in the order of the text, once the engine has computed them, and the
 // statement uses the values that f gives in their place; nil observes nothing. The values leave out

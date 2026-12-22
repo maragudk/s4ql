@@ -14,7 +14,7 @@ select k as key, s || '!' from t1 order by key desc;
 - A result column is any expression that s4ql evaluates: a literal, `null`, a `?`, a column, arithmetic, `||`, `lower`, and `hex`. Such columns mix with plain columns and `*`, in any number and order.
 - A result column, a plain column included, may have an alias with `as`. A name in double quotes is an alias like any other.
 - `?` in the select list is numbered in the order of the text, so before those of the `where`.
-- `order by` may name an alias, by SQLite's rule: an alias wins over a column of the table with the same name, and of two equal aliases the first wins. The alias of a plain column orders by that column, which an index may deliver. The alias of an expression is sorted in memory. The alias of a literal or a `?` orders nothing and is dropped as a key; an `order by` of such aliases alone gives the rows as a select without `order by` does.
+- `order by` may name an alias, by SQLite's rule: an alias wins over a column of the table with the same name, and of two equal aliases the first wins. The alias of a plain column orders by that column, which an index may deliver. The engine sorts by an expression alias in Go up to 1 MiB of rows, and beyond that in a [read spool](operators.md#spooling-reads). The alias of a literal or a `?` orders nothing and is dropped as a key; an `order by` of such aliases alone gives the rows as a select without `order by` does.
 - `Rows.Columns()` gives the alias, the name of the column as the table stores it, or, for an expression without an alias, SQLite's name: the text of the expression as written, from its first token up to the next token, with trailing white space trimmed and comments kept. The declared type is that of the column for a plain column, also with an alias, and empty for an expression, as in SQLite.
 
 ### What is refused
@@ -38,7 +38,7 @@ Each is refused with s4ql's `not supported` error, at the offset of the refused 
 - **More than 2,000 result columns,** each `*` counting as the columns of its table, give SQLite's `too many columns in result set`, once the table is found and before the tables of the subqueries and any name, as SQLite gives it. This holds for a plain select list too, which had no such check before.
 - **When a value is computed.** A result column is computed when its row is given, after the `where`, the order, and the `limit`. So `select 12 / (k - 3) from t order by k limit 0` gives no error, and the error of the third row comes from the third `Next`, after two rows. The exception: an expression that `order by` sorts by through its alias is computed for every row that passes the `where`, before the first row is given, and its error comes before any row.
 - **A total order.** `totalOrder` stays the one rule. The alias of a plain column of the primary key counts as that column, and an expression never makes an order total. So `select k + 1 as n from t order by n limit 1` is refused as an order that can tie.
-- **Rows that tie** in a sort in memory come in the order of the primary key, or its reverse where the scan runs backward, as the cache's sort orders them.
+- **Rows that tie** in such a sort follow the primary key in the drawn direction, even when the scan uses a secondary index.
 - **Plain values.** A literal or a `?` alone as a result column is computed once before the access, with the other values without a column, so a literal that is too long fails before any row.
 
 ### Differences from SQLite
@@ -49,6 +49,10 @@ Accepted by the lead on 2026-12-02 as SQLite's answer or an error:
 - Without `limit`, SQLite's sorter computes the result columns of every row before it gives the first, so an error of a later row comes before any row. s4ql gives the earlier rows first and then the error, by the rule above. With `limit`, SQLite defers them as s4ql does.
 - SQLite gives `null` for a division by zero, where s4ql gives its evaluation error, as everywhere.
 - A part without a column of an expression with a column, such as `? || ?` in `select ? || ? || s from e`, is computed with it on each row, so on an empty table s4ql gives no error where SQLite computes the part once before any row and gives `string or blob too big` for a text too long. This is the open item of [text-functions.md](text-functions.md) on such parts, now also in the select list.
+
+### Open: SQLite's sorter record
+
+Found on 2026-12-22, and older than the read spool. SQLite sorts by an alias of an expression with a record of the keys and the result columns, and gives `string or blob too big` where that record passes the length limit, though each value fits. s4ql gives the rows. In `select k, s || 'x' as n, lower(s) as m from t order by n, k`, an `s` of 502 bytes does this at a limit of 1,000. At SQLite's limit of 1,000,000,000 bytes it takes a row of that size. The sort by an aggregate checks the record already (`sorterLength` in `internal/engine/spool.go`).
 
 ### How it is checked
 
@@ -84,13 +88,11 @@ Of its low findings, `resultList.first` was removed: an ORDER BY of an alias aft
 
 ### Open
 
-- **The sort in memory has no bound.** `sortRows` in `internal/engine/results.go` holds every row that passes the `where` before it gives the first, as the rows of `returning` are held; see [operators.md](operators.md).
 - **The excuse of the fuzzed pairs is replaced by rules in both pairs**: in the engine's in [step 4](#step-4-the-workload-and-the-judgement-by-rules), and in `drivercheck`'s in [step 5](#step-5-the-drivers-generated-test-judges-by-rules), where what stays loose is listed.
 - **A comparison or `is` as a result column** was built in step 3, with `exists`; see [Step 3](#step-3-comparisons-and-exists-as-values).
 - **`(v)` alone stays refused.** SQLite makes no node for parentheses, so `select (k) from t` is named `k`, with the declared type of `k`; named by its text, as other expressions are, it would be `(k)` with no declared type. Supporting it means unwrapping parentheses around a bare column to the column, with its name and declared type, and naming every other expression in parentheses by its text.
 - **The refusal "alias after * in ORDER BY" is stricter than it needs to be.** It refuses also where the table has no column of that name, such as `select *, k + 1 as n from t order by n`, which SQLite orders by the alias. The engine knows the table and could decide this case.
 - **Mutation testing** of this step is not done. The planted bugs of the simulation are in [step 6](#step-6-the-simulation-runs-the-select-list-with-planted-bugs).
-- **The event of a query sorted in memory** has no `statement.order`, since the access orders nothing; the engine's README says that a query with `order by` has it.
 - **Two forms of a select list.** `stmt.Select.Columns` and `Select.Results`, and the plan's `Project.Columns` and `Project.Results`, stand side by side, with two operators and two lookups of `order by`. The models of the generated checks read `Columns == nil` as `*`, which a select with `Results` breaks once the generators write one. Since formats break freely, `Results` could become the only form.
 
 ## Step 2: a select without FROM
