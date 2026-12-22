@@ -47,6 +47,12 @@ func mergeShards(out, pattern string, mutants []mutant) error {
 	from := map[string]string{}
 	for _, d := range dirs {
 		shardFP, err := os.ReadFile(filepath.Join(d, "fingerprint"))
+		// A shard that failed before it started can upload just its log.
+		if errors.Is(err, os.ErrNotExist) {
+			if files, e := os.ReadDir(d); e == nil && len(files) == 1 && files[0].Name() == "log" {
+				continue
+			}
+		}
 		if err != nil {
 			return fmt.Errorf("the shard in %v has no fingerprint: %w", d, err)
 		}
@@ -67,6 +73,9 @@ func mergeShards(out, pattern string, mutants []mutant) error {
 			from[k] = d
 			merged[k] = res
 		}
+	}
+	if len(mutants) > 0 && len(merged) == 0 {
+		return fmt.Errorf("mutation round failed: no shard produced a result for the %v selected mutants", len(mutants))
 	}
 	var b bytes.Buffer
 	for _, k := range slices.Sorted(maps.Keys(merged)) {
