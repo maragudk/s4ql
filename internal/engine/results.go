@@ -21,7 +21,7 @@ import (
 //     not have and that is an alias is taken, as SQLite takes it for the value of its result column,
 //     and the names of the ORDER BY, in which an alias names its result column, as the statement pass
 //     says ([stmt.OrderColumn.Result]). A name of a subquery that is an alias is correlated.
-//   - Once SQLite would have given every error of the names, s4ql refuses an alias in WHERE and a
+//   - Once SQLite would have given every error of the names, s4ql refuses an alias in WHERE or ON and a
 //     correlated subquery, the first in the text, as [build.refusedNames] says.
 //   - Then the lengths: a name of a result column longer than the length limit gives SQLite's `string
 //     or blob too big`, which SQLite gives when it prepares the statement and names its columns. So
@@ -191,8 +191,10 @@ type resultList struct {
 	columns []Column
 	// aliases of the result columns, by their folds, keeping the first occurrence as SQLite does.
 	aliases map[string]resultAlias
-	// aliasRefusal records the earliest use of an alias in WHERE, GROUP BY, or HAVING.
+	// aliasRefusal records the earliest use of an alias in ON, WHERE, GROUP BY, or HAVING.
 	aliasRefusal *stmt.NotSupportedError
+	// inOn reports whether the condition whose names are looked up is one of ON, and not of WHERE.
+	inOn bool
 	// scope of the expressions of a scalar subquery's select list and HAVING.
 	scope                 expressionScope
 	aggregateAliasInWhere bool
@@ -440,7 +442,7 @@ func (r *resultList) item(k int) (int, error) {
 	return k - 1, nil
 }
 
-// lookup the name of a condition of the WHERE of the statement in the table whose columns are of:
+// lookup the name of a condition of the WHERE or the ON of the statement in the table whose columns are of:
 // the position of its column and nil; or, for a name that the table does not have and that is an
 // alias, SQLite's `misuse of aliased aggregate <name>` when !allowAgg and the aliased result
 // column holds an aggregate, or -1 and nil otherwise (recording the first such name in the text,
@@ -457,7 +459,11 @@ func (r *resultList) lookup(of map[string]int, name stmt.Name, allowAgg bool) (i
 		return -1, misuseAliasedAggregate(alias.name)
 	}
 	r.aggregateAliasInWhere = r.aggregateAliasInWhere || alias.agg
-	r.refuseAlias(name, "WHERE")
+	clause := "WHERE"
+	if r.inOn {
+		clause = "ON"
+	}
+	r.refuseAlias(name, clause)
 	return -1, nil
 }
 

@@ -1947,14 +1947,24 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		if aggregated && agg.GroupBy == nil && limited && !agg.InvalidHaving {
 			return nil, internalError("an aggregate of a node of type %T", agg.Source)
 		}
-		if _, ok := inner.(*Scan); !ok {
+		table, ok := inner.(*Scan)
+		if !ok {
 			return nil, internalError("a projection of a node of type %T", inner)
+		}
+		if table.Inner != nil && table.Inner.Left {
+			// SQLite resolves the names of WHERE and then those of ON, also for a left join. [nestedLoop]
+			// tells the two apart by their number.
+			conditions := table.Inner.On
+			if filtered {
+				conditions = slices.Concat(f.Conditions, conditions)
+			}
+			f = &Filter{Source: table, Conditions: conditions}
 		}
 		src, err := b.node(ctx, inner)
 		if err != nil {
 			return nil, err
 		}
-		if inner.(*Scan).Inner != nil || inner.(*Scan).Qualified {
+		if table.Inner != nil || table.Qualified {
 			var err error
 			n, o, err = expandStars(n, o, src.(*scan).table)
 			if err != nil {
@@ -2323,6 +2333,9 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 		aggRefusal: b.aggRefusal,
 	}
 	for i, c := range where {
+		if b.list != nil {
+			b.list.inOn = c.On
+		}
 		// A condition that tests an expression has no column of its own: its names are those of the
 		// expression, which come where the text has them. Nor has EXISTS, whose names are those of its
 		// subquery.

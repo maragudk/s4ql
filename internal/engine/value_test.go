@@ -722,10 +722,8 @@ func searchValue(t *testing.T, d *duo, n int, c stmttest.Call) string {
 func testsValue(s stmt.Statement) bool {
 	var where []stmt.Condition
 	switch s := s.(type) {
-	case *stmt.Select:
-		where = slices.Concat(s.Join.On, s.Where)
-	case *stmt.Update, *stmt.Delete:
-		_, where = tableWhere(s)
+	case *stmt.Select, *stmt.Update, *stmt.Delete:
+		where = onAndWhere(s)
 	case *stmt.Insert:
 		where = s.Conflict.Where
 	}
@@ -735,7 +733,13 @@ func testsValue(s stmt.Statement) bool {
 	return slices.ContainsFunc(where, stmt.Condition.TestsValue)
 }
 
-// checkValues runs the call c of the statement s, which [testsValue] reports, on the instances of the
+// joins reports whether s reads two tables.
+func joins(s stmt.Statement) bool {
+	sel, ok := s.(*stmt.Select)
+	return ok && sel.Join.On != nil
+}
+
+// checkValues runs the call c of the statement s, a join or one which [testsValue] reports, on the instances of the
 // pair and in SQLite, and gives what differs, or "". It compares the two instances, one of which reads
 // every row, and then the answer with SQLite's, as [judgeValues] says.
 func (p *pair) checkValues(c stmttest.Call, s stmt.Statement) string {
@@ -807,6 +811,9 @@ func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.S
 			if strings.Contains(got.message, part) {
 				return excusedValueClass, ""
 			}
+		}
+		if joins(s) {
+			return "a refusal of a join, which no rule of the tests predicts", ""
 		}
 		if stmttest.ArithmeticRefusal(got.message) {
 			return excusedValueClass, ""

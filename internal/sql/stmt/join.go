@@ -1,10 +1,17 @@
 package stmt
 
-import "maragu.dev/s4ql/internal/sql/ast"
+import (
+	"slices"
+
+	"maragu.dev/s4ql/internal/sql/ast"
+)
 
 // Join reads Table once for each row of the first table. On holds
 // the conditions in text order, with parameters numbered before WHERE.
+// Left is set for LEFT JOIN and LEFT OUTER JOIN, which keep a row of the
+// first table that no row of Table matches, with NULL for each column of Table.
 type Join struct {
+	Left         bool
 	Table, Alias Name
 	On           []Condition
 }
@@ -49,19 +56,31 @@ func (r *recognizer) join(items []*ast.FromItem) (Join, int) {
 		r.reject("comma join")
 	}
 	r.accept(op)
+	// SQLite takes the words in any order, and LEFT with RIGHT as FULL.
+	word := func(text string) bool {
+		return slices.ContainsFunc(op.Words, func(w ast.Token) bool { return asciiLower(w.Text) == text })
+	}
+	left := word("left")
 	for _, w := range op.Words {
 		switch asciiLower(w.Text) {
 		case "natural":
 			r.reject("NATURAL join")
-		case "left":
-			r.reject("LEFT join")
-		case "right":
-			r.reject("RIGHT join")
-		case "full":
-			r.reject("FULL join")
+		case "left", "right", "full":
+			switch {
+			case word("natural"), word("inner"), word("cross"):
+				// That word is refused in its turn.
+			case word("full"), left && word("right"):
+				r.reject("FULL join")
+			case !left:
+				r.reject("RIGHT join; swap the tables and write LEFT JOIN")
+			}
 		case "inner", "cross":
 			if len(op.Words) != 1 {
 				r.reject("combination of join operators")
+			}
+		case "outer":
+			if !slices.ContainsFunc([]string{"left", "right", "full", "natural", "inner", "cross"}, word) {
+				r.reject("join operator")
 			}
 		default:
 			r.reject("join operator")
@@ -69,7 +88,7 @@ func (r *recognizer) join(items []*ast.FromItem) (Join, int) {
 		r.take(w)
 	}
 	r.take(op.Join)
-	var j Join
+	j := Join{Left: left}
 	var depth int
 	j.Table, j.Alias = r.fromTable(item)
 	switch c := item.Constraint.(type) {
