@@ -285,7 +285,7 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 		for _, c := range cs[:len(cs)-j.on] {
 			// An equality is not true of NULL, so the inner join gives the same rows.
 			if by, _, ok := j.lookupBy(c); ok && by.op == stmt.OpEqual && leadsKey(t, indexes, by.position) {
-				return refuse(fmt.Sprintf("WHERE does not find rows of the right table; move the equality on %s into ON to keep every row of the left table, or write JOIN for the same rows", name(width+by.position)))
+				return refuse(fmt.Sprintf("WHERE does not find rows of the right table; move the equality on %s into ON, where it decides which rows match, or write JOIN for the same rows", name(width+by.position)))
 			}
 		}
 	}

@@ -1438,7 +1438,7 @@ A test checks that every name the pass gives in any test is in these tables.
 | `join in a subquery` | A subquery of a SELECT reads a second table. |
 | `join in UPDATE` | A join appears in FROM or a subquery of an UPDATE. |
 | `join in DELETE` | A subquery of a DELETE reads a second table. A join directly after the target table is a syntax error. |
-| `combination of join operators` | The first of several modifiers before JOIN is INNER or CROSS. |
+| `combination of join operators` | INNER or CROSS stands beside another modifier before JOIN, as in LEFT INNER JOIN. |
 | `join operator` | A modifier such as OUTER alone precedes JOIN. |
 | `alias without AS` | A result column of the select list has an alias without AS before it, as in `select v n from t`. |
 | `alias after * in ORDER BY` | A name of ORDER BY is the alias of a result column after `*`, as in `select *, v + 1 as w from t order by w`. SQLite names each column of `*` by its name, so a column of the table of that name would come first. |

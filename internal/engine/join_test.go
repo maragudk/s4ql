@@ -883,7 +883,7 @@ func TestLeftJoinAdvice(t *testing.T) {
 		index = "; create an index on b(x)"
 		pin   = "; pin the first column of a key or index by equality in ON with a column of the left table or a constant"
 		plain = "; an expression of the left row cannot supply the key; compare b.k with a column of the left table alone or a constant"
-		where = "; WHERE does not find rows of the right table; move the equality on b.k into ON to keep every row of the left table, or write JOIN for the same rows"
+		where = "; WHERE does not find rows of the right table; move the equality on b.k into ON, where it decides which rows match, or write JOIN for the same rows"
 	)
 	for _, tc := range []struct {
 		name, on, where, advice string
