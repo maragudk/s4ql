@@ -415,6 +415,21 @@ func TestJoinResolvedNames(t *testing.T) {
 	is.True(t, !strings.ContainsRune(got.message, 0), got.message)
 }
 
+func TestJoinMissingStars(t *testing.T) {
+	d := joined(t)
+	for _, tc := range []struct{ name, q, want string }{
+		{"should name the last table that is missing", "select x.*,y.* from a", "no such table: y"},
+		{"should name it for a join too", "select x.*,b.*,y.*,a.* from a join b on b.k=a.k", "no such table: y"},
+		{"should name it before a star that is ambiguous", "select *,y.* from a join a on a.k=a.k", "no such table: y"},
+		{"should name it before a column that is missing", "select missing,x.* from a", "no such table: x"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := d.run(tc.q)
+			is.True(t, strings.HasSuffix(got.got.err, tc.want), got.got.err)
+		})
+	}
+}
+
 func TestJoinRecordLength(t *testing.T) {
 	d := newDuo(t, 1000, "create table t(k int primary key,v text) strict, without rowid")
 	d.run("insert into t values(1,?)", strings.Repeat("x", 800)).ok()

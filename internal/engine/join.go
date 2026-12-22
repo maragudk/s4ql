@@ -121,6 +121,19 @@ func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (*Project, *Order,
 	if !slices.ContainsFunc(results, func(c ResultColumn) bool { return c.Star }) {
 		return p, o, nil
 	}
+	// SQLite expands every star and keeps the last error.
+	var missing *string
+	for _, c := range results {
+		if c.Star && c.StarTable.Raw != "" && !slices.ContainsFunc(t.GetColumns(), func(col *s4qlpb.Column) bool {
+			table, _, _ := strings.Cut(col.GetName(), "\x00")
+			return c.StarTable.Fold() == fold(table)
+		}) {
+			missing = &c.StarTable.Value
+		}
+	}
+	if missing != nil {
+		return nil, nil, noSuchTable(*missing)
+	}
 	of := scopedPositions(t)
 	names := map[string]stmt.Name{}
 	project := *p
@@ -131,7 +144,6 @@ func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (*Project, *Order,
 			project.Results = append(project.Results, c)
 			continue
 		}
-		start := len(project.Results)
 		for _, col := range t.GetColumns() {
 			table, name, _ := strings.Cut(col.GetName(), "\x00")
 			if c.StarTable.Raw != "" && c.StarTable.Fold() != fold(table) {
@@ -148,9 +160,6 @@ func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (*Project, *Order,
 			if len(project.Results) > maxResultColumns {
 				return nil, nil, tooManyResults(&project, 0)
 			}
-		}
-		if len(project.Results) == start {
-			return nil, nil, noSuchTable(c.StarTable.Value)
 		}
 	}
 	if o != nil {
