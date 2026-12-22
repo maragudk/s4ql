@@ -15,27 +15,27 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// groupLog associates the draw with its own call, including a query
+// eventLog associates the event of a statement with its own call, including a query
 // that stays open while another statement runs on a different connection.
-type groupLog struct{}
+type eventLog struct{}
 
-func groupContext(ctx context.Context, src string, draw **string) context.Context {
-	if !strings.Contains(strings.ToLower(src), "group") {
+// eventContext gives a context whose statement puts the attributes of its event into event, if src has
+// a GROUP BY or a join, whose drawn directions the event names.
+func eventContext(ctx context.Context, src string, event *map[string]string) context.Context {
+	if text := strings.ToLower(src); !strings.Contains(text, "group") && !strings.Contains(text, "join") {
 		return ctx
 	}
-	*draw = new(string)
-	return context.WithValue(ctx, groupLog{}, *draw)
+	*event = map[string]string{}
+	return context.WithValue(ctx, eventLog{}, *event)
 }
 
-func (groupLog) Enabled(ctx context.Context, _ slog.Level) bool { return ctx.Value(groupLog{}) != nil }
-func (g groupLog) WithAttrs([]slog.Attr) slog.Handler           { return g }
-func (g groupLog) WithGroup(string) slog.Handler                { return g }
-func (groupLog) Handle(ctx context.Context, r slog.Record) error {
+func (eventLog) Enabled(ctx context.Context, _ slog.Level) bool { return ctx.Value(eventLog{}) != nil }
+func (g eventLog) WithAttrs([]slog.Attr) slog.Handler           { return g }
+func (g eventLog) WithGroup(string) slog.Handler                { return g }
+func (eventLog) Handle(ctx context.Context, r slog.Record) error {
 	if r.Message == "statement" {
 		r.Attrs(func(a slog.Attr) bool {
-			if a.Key == "statement.direction" {
-				*ctx.Value(groupLog{}).(*string) = a.Value.String()
-			}
+			ctx.Value(eventLog{}).(map[string]string)[a.Key] = a.Value.String()
 			return true
 		})
 	}
@@ -81,10 +81,10 @@ func (p *pair) grouped(src string, c call, q *stmt.Select, args, raw []any, r ou
 	}
 	back := false
 	if len(plan.By) > plan.Explicit {
-		if r.direction == nil || *r.direction == "" {
+		if r.event["statement.direction"] == "" {
 			return "grouped query reported no direction"
 		}
-		back = *r.direction == "backward"
+		back = r.event["statement.direction"] == "backward"
 	}
 	result, err := plan.Groups(src, q, args, cols, back, maxRows, p.walkQuery(o))
 	is.NotError(p.tb, err, src)
@@ -148,7 +148,7 @@ func TestPair_groups(t *testing.T) {
 				is.NotError(t, err)
 				if q := s.(*stmt.Select); len(got.rows) > 1 && stmttest.OmitsGroup(q) {
 					wrong := got
-					wrong.direction = new(map[string]string{"forward": "backward", "backward": "forward"}[*got.direction])
+					wrong.event = map[string]string{"statement.direction": map[string]string{"forward": "backward", "backward": "forward"}[got.event["statement.direction"]]}
 					is.True(t, p.listedOutcome(src, c, s, nil, nil, wrong, p.o) != "", src)
 				}
 				if got.failed != "" {

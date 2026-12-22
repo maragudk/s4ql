@@ -166,6 +166,8 @@ type Sequence struct {
 	// pools of the names of the sequence, for each [Position], which the generator gets anew for each
 	// statement, as [Sequence.aim] says.
 	pools [][]string
+	// joins draws every call of a profile of joins, or is nil.
+	joins *joinSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
 	// since then no drop table, whether SQLite took the statement or not. The texts of [Others] are
 	// not followed, of which one creates a table and one drops one.
@@ -215,6 +217,9 @@ func (q *Sequence) IndexNames() []string {
 	var names []string
 	for _, raw := range q.indexes {
 		names = append(names, nameOf(raw, 0).Value)
+	}
+	if q.joins != nil {
+		names = append(names, q.joins.indexes...)
 	}
 	return names
 }
@@ -431,6 +436,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 		if len(q.aggregateCalls) == 0 {
 			q.aggregateCalls = groupSequence(q.entity(areaAggregates, "groups"))
 		}
+	}
+	if p.on(areaJoins) {
+		q.joins = newJoinSequence(q.entity(areaJoins, "tables"))
 	}
 	return q, nil
 }
@@ -2471,6 +2479,11 @@ type Call struct {
 	// the generator wrote that length. A call that runs an earlier text again, with other arguments,
 	// has none.
 	TextEdges []TextEdge
+	// Refusal names why s4ql refuses the join of the call, and Advice is a part of its message, or
+	// both are "". A join that the indexes of the moment serve is not refused.
+	Refusal, Advice string
+	// Follows names the advice of a refusal that the join of the call follows, or is "".
+	Follows string
 }
 
 // TextEdge is a text that the generator wrote for an edge of the length limit: of a concatenation
@@ -2513,6 +2526,9 @@ func integer(a any) (int64, bool) {
 // OpeningLen gives the number of calls left in the opening of a sequence.
 // A run can use it to include every query aimed at the opening's rows.
 func (q *Sequence) OpeningLen() int {
+	if q.joins != nil {
+		return len(q.joins.queue)
+	}
 	return len(q.aggregateCalls)
 }
 
@@ -2679,6 +2695,9 @@ func returns(s stmt.Statement) bool {
 // next call of the sequence, with an argument for each parameter of a statement of the
 // slices that a sequence writes, and for each ? of a text that is not.
 func (q *Sequence) next() Call {
+	if q.joins != nil {
+		return q.joins.next(q.stream(areaJoins))
+	}
 	if len(q.aggregateCalls) > 0 {
 		c := q.aggregateCalls[0]
 		q.aggregateCalls = q.aggregateCalls[1:]

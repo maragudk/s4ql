@@ -1254,6 +1254,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	r := q.Stream("restarts")
 	p := newPairWith(t, i, y, options)
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
+	p.joins = q.Profile() == stmttest.Joins
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
 	defer p.other.close()
 	var log []string
@@ -1364,6 +1365,8 @@ type pair struct {
 	severalFailed bool
 	// lastText is the text of the last call with text of ||, lower, or hex, for [pair.reachOfText].
 	lastText string
+	// joins is set for a sequence of [stmttest.Joins], whose joins [pair.checkJoinModel] judges.
+	joins bool
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
@@ -1454,8 +1457,11 @@ func (p *pair) step(c stmttest.Call) string {
 		return p.several(c)
 	}
 	src := c.Src
-	// The rules of [pair.checkListed] know one table.
-	if s, err := stmt.Check(src); err == nil && (testsValue(s) || joins(s) && listedStatement(s)) {
+	if s, err := stmt.Check(src); err == nil && p.joins && joins(s) {
+		return p.checkJoinModel(c, s.(*stmt.Select))
+	}
+	// The rules below, and those of [pair.checkListed], know one table.
+	if s, err := stmt.Check(src); err == nil && (testsValue(s) || joins(s)) {
 		return p.checkValues(c, s)
 	} else if err == nil && listedStatement(s) {
 		return p.checkListed(c, s)
@@ -1476,6 +1482,9 @@ func (p *pair) step(c stmttest.Call) string {
 	p.last = got
 	p.y.add(src, got)
 	p.reach(c, got)
+	if failure := judgeAdvice(c, got, func(kind string) { p.count("joins: " + kind) }); failure != "" {
+		return fmt.Sprintf("%q: %v", src, failure)
+	}
 	if failure := p.sub.check(t, "the engine", p.computed, p.count); failure != "" {
 		return failure
 	}
@@ -4681,6 +4690,9 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Aggregates:
 		// Include ungrouped counts for which every row passes WHERE.
 		n *= 8
+	case stmttest.Joins:
+		// Include each error of a join, and a lookup by two columns.
+		n *= 3
 	}
 	return uint64(n)
 }
@@ -5538,6 +5550,16 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select a.v1 + 1, count(b.v1) from t1 a left join t1 b on b.v1 = a.v1 where exists (select * from t1) group by a.v1 + 1",
 		"select a.v1 = b.v1 from t1 a join t1 b on b.v1 > a.v1",
 		"select a.v1 from t1 a join t1 b on b.v1 = a.v1 and exists (select * from t1) and b.v1 = (select v1 from t1)",
+		"select x.k, y.k from ts as x left join ts as y on y.k = x.k + 0 and y.s = x.s and y.k = x.k where y.k > 1 order by y.s desc, x.k, y.k limit 2",
+		"select x.k, y.k, 6 / (y.k - 2) as n from ts as x join ts as y on y.k = x.k order by n",
+		"select x.k, y.k from ts as x left join ts as y on x.k = 2 and y.k = x.k where y.k is null order by x.k, y.k desc limit 1",
+		"select x.k from ts as x left join ts as y on y.k = x.k and 6 / (y.k - 2) < 0",
+		"select x.k from ts as x left join ts as y on y.k = x.k where 6 / (y.k - 2) < 0",
+		"select x.k from ts as x left join ts as y on x.k > 0 where y.k = x.k",
+		"select x.k from ts as x join ts as y on y.s = x.k",
+		"select x.k from ts as x left join ts as y on y.k = x.k where 6 / (x.k - 2) < 0",
+		"select x.s, max(y.k) as n from ts as x left join ts as y on y.k = x.k and x.k > 1 group by x.s having count(y.k) = 0 order by n",
+		"select x.k from ts as x right join ts as y on y.k = x.k",
 		"select * from t1 where v1 = v1",
 		"select * from t1 where v1 + 1 = 2",
 		"select * from t1 where 2 > -v1",

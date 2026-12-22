@@ -392,7 +392,8 @@ var textTable = stmttest.WriteAccess{
 }
 
 // walkQuery of SQLite on a database of the tables of [walkTable] and [textTable] with the rows, for
-// [stmttest.FirstFailure]: each row of a select as its values joined by a comma. A row in
+// [stmttest.FirstFailure]: each row of a select as its values joined by a comma, also those before an
+// error. A row in
 // parentheses is of u, and any other is a statement of its own.
 func walkQuery(t *testing.T, rows ...string) func(src string, args []any) ([]string, error) {
 	t.Helper()
@@ -441,7 +442,7 @@ func walkQuery(t *testing.T, rows ...string) func(src string, args []any) ([]str
 		for {
 			ok, err := s.Step()
 			if err != nil {
-				return nil, err
+				return got, err
 			}
 			if !ok {
 				return got, nil

@@ -592,3 +592,82 @@
 55	turns: spare refused a read: not_holder
 16	turns: spare refused a write: lease_expired_monotonic
 27	turns: spare refused a write: not_holder
+# Joins of two tables, of the profile joins: a third of what it reaches.
+6	budget: input spool of a grouped join
+6	budget: input spool of a grouped left join
+6	budget: sort of a join
+6	budget: sort of a join with two texts
+6	budget: sort of a left join
+6	budget: sort of a left join with two texts
+6	budget: two spools of a grouped join
+6	budget: two spools of a grouped left join
+6	budget: winners of a join
+6	budget: winners of a left join
+325	joins in a read-only transaction compared with SQLite
+834	joins in a write transaction compared with SQLite
+765	joins of their own compared with SQLite
+178	joins of their own refused or failed, checked by the rules
+26	joins: LIMIT 0
+23	joins: advice followed: compare the key with a column alone
+7	joins: advice followed: create an index
+23	joins: advice followed: move the equality into ON
+17	joins: advice followed: order by both keys
+20	joins: advice followed: pin the first column of a key
+16	joins: advice followed: swap the tables and write LEFT JOIN
+21	joins: advice followed: write JOIN for the same rows
+24	joins: advice followed: write the tables in the other order
+17	joins: condition between values in ON that is NULL
+21	joins: condition between values in ON that is false
+41	joins: condition of ON on the left table alone that decides a match
+63	joins: delivered order
+30	joins: delivered order with LIMIT
+431	joins: inner join
+70	joins: inner join emptied by a condition
+148	joins: inner join of a table with itself
+2	joins: inner join that fails: 1/1: integer overflow
+3	joins: inner join that fails: s4ql: division by zero
+7	joins: inner join that fails: s4ql: integer overflow
+53	joins: inner join with GROUP BY
+31	joins: inner join with an aggregate
+154	joins: inner join: lookup by an index
+277	joins: inner join: lookup by the primary key
+46	joins: inner join: several matches of one row
+538	joins: left join
+40	joins: left join emptied by a condition
+187	joins: left join of a table with itself
+4	joins: left join that fails: 1/1: integer overflow
+5	joins: left join that fails: s4ql: division by zero
+6	joins: left join that fails: s4ql: integer overflow
+57	joins: left join with GROUP BY
+44	joins: left join with an aggregate
+119	joins: left join: a NULL that supplies the lookup
+198	joins: left join: lookup by an index
+340	joins: left join: lookup by the primary key
+72	joins: left join: several matches of one row
+238	joins: left row with a match
+313	joins: left row without a match
+32	joins: lookup by IS NULL
+115	joins: lookup by a constant
+84	joins: lookup by a scalar subquery
+14	joins: lookup by two columns
+12	joins: lookup with a bound from the outer row
+39	joins: loops backward and backward
+35	joins: loops backward and forward
+33	joins: loops forward and backward
+32	joins: loops forward and forward
+26	joins: refused by the rules: LIMIT
+162	joins: refused by the rules: join without a lookup
+196	joins: refused by the rules: left join without a lookup
+35	joins: refused: FULL join
+29	joins: refused: compare the key with a column alone
+24	joins: refused: create an index
+29	joins: refused: move the equality into ON, or write JOIN
+26	joins: refused: order by both keys
+25	joins: refused: pin the first column of a key
+31	joins: refused: swap the tables and write LEFT JOIN
+29	joins: refused: write the tables in the other order
+238	joins: row of NULLs that WHERE keeps
+75	joins: row of NULLs that WHERE rejects
+7	joins: rows before the error of a join
+110	joins: sorted order
+23	joins: sorted order with LIMIT

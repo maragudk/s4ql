@@ -147,8 +147,10 @@ type outcome struct {
 	next []outcome
 	// before are the rows of a query that failed at Next, each with its scan, as [outcome.pairs]
 	// gives them, that came before its error, which the text of the outcome does not hold.
-	before    []string
-	direction *string
+	before []string
+	// event holds the attributes of s4ql's event of the last run of a statement with GROUP BY or a
+	// join, as [eventContext] says, or is nil.
+	event map[string]string
 }
 
 // String of the outcome, with the rows of a query as a multiset. SQLite leaves the order of the rows
@@ -245,7 +247,7 @@ type inTx struct {
 func run(tb testing.TB, r runner, c call, src string, runs [][]any, errText func(testing.TB, error) string) outcome {
 	tb.Helper()
 	o := outcome{call: c}
-	ctx := groupContext(tb.Context(), src, &o.direction)
+	ctx := eventContext(tb.Context(), src, &o.event)
 	failed := func(step string, err error) outcome {
 		o.failed, o.err = step, errText(tb, err)
 		return o
@@ -297,7 +299,7 @@ func run(tb testing.TB, r runner, c call, src string, runs [][]any, errText func
 		case callPrepareExecRuns:
 			for i, args := range runs {
 				var r outcome
-				if res, err := s.ExecContext(groupContext(tb.Context(), src, &r.direction), args...); err != nil {
+				if res, err := s.ExecContext(eventContext(tb.Context(), src, &r.event), args...); err != nil {
 					r.failed, r.err = "exec", errText(tb, err)
 				} else {
 					r = result(tb, r, res)
@@ -343,7 +345,7 @@ func queryRow(tb testing.TB, r runner, src string, args []any, width int, errTex
 			for i := range values {
 				dest[i] = &values[i]
 			}
-			err := r.QueryRowContext(groupContext(ctx, src, &o.direction), src, args...).Scan(dest...)
+			err := r.QueryRowContext(eventContext(ctx, src, &o.event), src, args...).Scan(dest...)
 			var n int
 			if _, scanned := fmt.Sscanf(fmt.Sprint(err), "sql: expected %d destination arguments in Scan, not 1", &n); width == 0 && err != nil && scanned == nil && len(values) == 1 {
 				values = make([]any, n)
@@ -679,7 +681,7 @@ func newWorld(tb testing.TB) *world {
 func (w *world) options(prefix, cache string) s4ql.Options {
 	return s4ql.Options{
 		Bucket: "bucket", Prefix: prefix, Endpoint: w.s3.URL, Region: "us-east-1", AccessKeyID: "test", SecretAccessKey: "test",
-		PathStyle: true, CacheDir: cache, CloseTimeout: time.Minute, Logger: slog.New(groupLog{}),
+		PathStyle: true, CacheDir: cache, CloseTimeout: time.Minute, Logger: slog.New(eventLog{}),
 	}
 }
 
@@ -786,11 +788,12 @@ func statementKind(src string) string {
 // each run by its form: * by the number of columns, names, and a name that the table does not have;
 // and of * and of names with NULL among the values of its rows, or, for a QueryRow, of the row that
 // SQLite gives. For every statement, each run that s4ql refuses for a LIMIT, of the statement or of a
-// subquery, as [stmttest.OrderRefusal] tells, by which of the two refusals it is.
+// subquery, as [stmttest.OrderRefusal] tells, by which of the two refusals it is. A join is left to
+// [pair.joinOutcome].
 func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	tb := p.tb
 	tb.Helper()
-	if p.y == nil {
+	if s, _ := stmt.Check(src); p.y == nil || joined(s) {
 		return
 	}
 	count := func(what string) { p.y["reached: "+what]++ }
@@ -1703,6 +1706,8 @@ type pair struct {
 	// whether each of its statements, as SQLite reads them, is one that s4ql supports, as
 	// [stmttest.Call.Supports] says, which [pair.severalWalk] judges each statement by; nil otherwise.
 	supports []bool
+	// join is the generated call that runs, whose refusal and advice [pair.judgeAdvice] checks.
+	join stmttest.Call
 	// created are the names of the tables that a text created, as their values, so that the
 	// comparison of the tables also asks for those that SQLite no longer has.
 	created map[string]bool
@@ -1733,8 +1738,8 @@ type transaction struct {
 	opened, sFirst, oFirst string
 	sFirstRow, sFirstScan  string
 	// openedArgs are the arguments of the query of the rows that are left open.
-	openedArgs      []any
-	openedDirection *string
+	openedArgs  []any
+	openedEvent map[string]string
 	// oAll are SQLite's rows, each with its scan, of an insert, an update, or a delete with RETURNING
 	// whose rows s4ql left open, as [pair.openWrite] says, which ran once on each side; oRows is nil
 	// then.
@@ -1841,6 +1846,9 @@ func (p *pair) stepRuns(src string, c call, supported bool, runs [][]any) (outco
 	got := p.runS4QL(s, o, c, src, runs)
 	p.y.add(scope, src, got, runs)
 	p.reach(src, runs, got, o)
+	if failure := p.judgeAdvice(got); failure != "" {
+		return got, failure
+	}
 	failure := p.compare(src, c, supported, runs, got, o)
 	if failure == "" {
 		failure = p.compareChanged(src, got, s, o)
@@ -2007,8 +2015,8 @@ func (p *pair) changedRows(st stmt.Statement, runOut outcome, o runner) bool {
 }
 
 // openRows runs the query src with args again in the open transaction, reads the
-// first row, and leaves the rows open for the next call. For an aggregate or
-// aggregate subquery it reuses the ordered comparison instead of reopening SQLite. compared is s4ql's outcome of the
+// first row, and leaves the rows open for the next call. For an aggregate, an
+// aggregate subquery, or a join it reuses the ordered comparison instead of reopening SQLite. compared is s4ql's outcome of the
 // query, which was compared with SQLite's before, so its rows are the rows that SQLite gives. The
 // two first rows need not be the same row, since each side reads in an order of its own: both sides
 // must have a first row or neither, and s4ql's, with its scan, must be one of the rows of compared.
@@ -2019,7 +2027,7 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 	tb.Helper()
 	t := p.tx
 	var err error
-	t.sRows, err = t.s.QueryContext(groupContext(tb.Context(), src, &t.openedDirection), src, args...)
+	t.sRows, err = t.s.QueryContext(eventContext(tb.Context(), src, &t.openedEvent), src, args...)
 	if err != nil {
 		t.sRows = nil
 		return p.reopened(src, args, err, "before their first row")
@@ -2040,7 +2048,7 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 	var want string
 	var wanted bool
 	st, _ := stmt.Check(src)
-	if sel, ok := st.(*stmt.Select); ok && (sel.HasAggregate() || len(sel.GroupBy) > 0 || hasAggregateSubquery(sel)) {
+	if sel, ok := st.(*stmt.Select); ok && (sel.HasAggregate() || len(sel.GroupBy) > 0 || hasAggregateSubquery(sel) || joined(sel)) {
 		// The ordered comparison already established whether there is a row.
 		// Stepping SQLite's original text can change or overflow a sum.
 		// [pair.closeRows] checks the reopened result with [pair.listedRun].
@@ -2223,7 +2231,7 @@ func (p *pair) closeRows() string {
 	}
 	got, want := []string{t.sFirst}, []string{t.oFirst}
 	// listed are s4ql's rows of a statement that [pair.checkListed] judges, as a query gives them.
-	listed := outcome{call: callQuery, direction: t.openedDirection, rows: []string{t.sFirstRow}, scans: []string{t.sFirstScan}}
+	listed := outcome{call: callQuery, event: t.openedEvent, rows: []string{t.sFirstRow}, scans: []string{t.sFirstScan}}
 	if names, err := t.sRows.Columns(); err == nil {
 		types, err := t.sRows.ColumnTypes()
 		is.NotError(tb, err)
@@ -7909,8 +7917,11 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 			runs[i] = withNils(r, runs[i])
 		}
 		log = append(log, fmt.Sprintf("%v: %v -- with %#v", c, src, runs))
+		if src == next.Src {
+			p.join = next
+		}
 		_, failure := p.stepRuns(src, c, supported, runs)
-		p.supports = nil
+		p.supports, p.join = nil, stmttest.Call{}
 		if failure != "" {
 			fail(failure)
 		}
@@ -8121,6 +8132,9 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Aggregates:
 		// Include grouped scalars that fail after earlier writes in the transaction.
 		return 600
+	case stmttest.Joins:
+		// Include each error of a join, and each advice that is followed.
+		return 200
 	}
 	return 13
 }

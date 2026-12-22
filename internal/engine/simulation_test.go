@@ -221,6 +221,10 @@ type attempt struct {
 	// text is the text of several statements that the statement is of, or nil for a statement that
 	// ran alone: see [run.several].
 	text *severalText
+	// call is the call of a join of the profile of joins, and event the attributes of its last event,
+	// which [run.join] judges.
+	call  stmttest.Call
+	event map[string]string
 }
 
 // txRecord is a transaction that spans statements, as its caller saw it.
@@ -496,9 +500,16 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	var position, access, index string
 	var nothing bool
 	var ev severalEvent
+	var event map[string]string
+	if h.r.q.Profile() == stmttest.Joins {
+		event = map[string]string{}
+	}
 	rec.Attrs(func(a slog.Attr) bool {
 		if a.Key != engine.AttrSQL {
 			fmt.Fprint(&b, " ", a.Key, "=", a.Value)
+		}
+		if event != nil {
+			event[a.Key] = a.Value.String()
 		}
 		switch a.Key {
 		case engine.AttrSQL:
@@ -525,7 +536,7 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	if id, ok := ctx.Value(idKey{}).(uint64); ok && rec.Message == engine.EventStatement {
 		h.r.mu.Lock()
 		a := h.r.attempts[id]
-		a.position, a.access, a.index, a.nothing = position, access, index, nothing
+		a.position, a.access, a.index, a.nothing, a.event = position, access, index, nothing, event
 		h.r.mu.Unlock()
 	}
 	if text, ok := ctx.Value(severalKey{}).(*severalText); ok && rec.Message == engine.EventStatement {
@@ -691,6 +702,7 @@ func (r *run) statement(ctx context.Context, n *node, c *engine.Conn, gen int, c
 	r.mu.Lock()
 	a := r.newAttempt(n, gen, call.Src, values(call.Args), query, tx)
 	call.Src = a.src
+	a.call = call
 	r.mu.Unlock()
 	ctx = context.WithValue(ctx, idKey{}, a.id)
 	n.running.Add(1)
@@ -1102,14 +1114,15 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 		s, _ := stmt.Check(a.src)
 		supported := call.Supported || s != nil
 		if kind == "" && supported && a.answer.err == "not supported" && (typeRefusal(a.src, a.answer.message) || strings.Contains(a.answer.message, ", for LIMIT, which takes ") || subqueryRefused(s, a.answer.message) ||
-			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || listedStatement(s)) {
+			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || listedStatement(s) || r.joined(s)) {
 			// The refusal of a value of another type than its column, after the insert or the select
 			// found its table and its columns, or of an argument of LIMIT, of slice 13, after those, or of
 			// a scalar subquery, of slice 15, as [subqueryRefused] says, or of a LIMIT whose ORDER BY can
 			// tie, after all of those, which [run.verify] checks against SQLite on the state that it saw,
 			// by [typeRule], or of the types of arithmetic, which it checks by [run.arithmetic], or any
 			// refusal of an upsert, which it checks against [stmttest.UpsertRefusals] by [run.upsert], or
-			// of a statement of the select list, which it checks by [run.listed].
+			// of a statement of the select list, which it checks by [run.listed], or of a join, which it
+			// checks by [run.join].
 			kind, a.typeRefused = excusedType, true
 		}
 		if kind == "" && (supported || a.answer.err == wrongArguments) {
@@ -2384,8 +2397,14 @@ func (r *run) checkLost(ctx context.Context, n *node, c *engine.Conn, tx *txReco
 func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir string, t testing.TB) *run {
 	r := &run{t: t, w: w, world: world, seed: seed, dir: dir, attempts: map[uint64]*attempt{}, events: map[string]int{}, endedForLease: map[string][]uint64{}, ways: map[string]string{}, engines: map[string]*engine.Engine{},
 		store: simstore.New(world, simstore.Options{Latency: 50 * time.Millisecond, Faults: w.faults}), q: newSequence(t, seed)}
-	if r.q.Profile() == stmttest.Aggregates {
+	switch r.q.Profile() {
+	case stmttest.Aggregates:
 		r.budget = drawSpoolSample(seed)
+	case stmttest.Joins:
+		// The probes of joins have no use for the sample of the sorter.
+		if s := drawSpoolSample(seed); !s.sorter {
+			r.budget = s
+		}
 	}
 	var tasks []host.Task
 	for i := range w.instances {
@@ -2602,7 +2621,9 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 			r.violate(ctx, "budget probe %q: %s got %v before %v, error %v, want rows %v, refusal %v%s", src, kind, short(got.rows), short(got.before), err, short(want.rows), refuse, why)
 		}
 	}
-	if s.sorter {
+	if r.q.Profile() == stmttest.Joins {
+		checkJoinSpools(check)
+	} else if s.sorter {
 		// The cache sorts g while the rank spool keeps one copy
 		// of g as a tie-breaker. An index removes only the sort.
 		const group = "select min(k) from spool_probe group by g order by count(*), g"
@@ -2694,6 +2715,20 @@ func (r *run) checkSmallSpools(e *engine.Engine, s spoolSample, check func(src, 
 		check(update+"g, g", "returning "+m.name, true)
 		check("select k, g from spool_probe order by k", "rows after a refused returning "+m.name, false)
 		check(update+"g", "small returning "+m.name, false)
+	}
+}
+
+// checkJoinSpools probes the spools of joins. A sort by b.k holds the text of each pair as often as the
+// select list names it. A grouped join holds each text of its pairs once in its input, and a sort by
+// max holds it again.
+func checkJoinSpools(check func(src, kind string, refuse bool)) {
+	for _, op := range []string{"join", "left join"} {
+		from := " from spool_probe as a " + op + " spool_probe as b on b.k = a.k"
+		check("select a.k, b.g"+from+" order by b.k desc, a.k", "sort of a "+op, false)
+		check("select a.k, a.g, b.g"+from+" order by b.k desc, a.k", "sort of a "+op+" with two texts", true)
+		check("select a.k, a.g, b.g"+from+" order by b.k desc, a.k limit 2", "winners of a "+op, false)
+		check("select a.k, max(b.g)"+from+" group by a.k order by a.k", "input spool of a grouped "+op, false)
+		check("select a.k"+from+" group by a.k order by max(b.g) desc, a.k", "two spools of a grouped "+op, true)
 	}
 }
 
@@ -3140,6 +3175,11 @@ func (r *run) verify(ctx context.Context) {
 	defer empty.close()
 	for _, a := range r.order {
 		if a.state == skipped && (a.answer.err == "not supported" || a.answer.err == evaluationError) {
+			if s, _ := stmt.Check(a.src); s == nil {
+				if failure := judgeAdvice(a.call, a.answer, func(kind string) { r.event("joins: " + kind) }); failure != "" {
+					r.violate(ctx, "the statement %v, %q: %v", a.id, a.src, failure)
+				}
+			}
 			if m := syntaxOfNotSupported(r.t, empty, a.src); a.answer.err == "not supported" && m != "" {
 				r.violate(ctx, "the engine does not support the statement %v, %q, and SQLite gives %v", a.id, a.src, m)
 			}
@@ -3189,6 +3229,13 @@ func (r *run) verify(ctx context.Context) {
 	for k := 0; k <= len(log); k++ {
 		for _, a := range seen[k] {
 			s, _ := stmt.Check(a.src)
+			if r.joined(s) {
+				if failure := r.join(o, a, s.(*stmt.Select)); failure != "" {
+					r.violate(ctx, "the join %v at commit %v: %v", a.id, k, failure)
+				}
+				r.event("joins of their own compared with SQLite")
+				continue
+			}
 			listed := s != nil && listedStatement(s)
 			var aggSubEmpty, aggSubIndex bool
 			if listed {
@@ -3265,6 +3312,13 @@ func (r *run) verify(ctx context.Context) {
 			r.countWhere(a, "of their own")
 		}
 		for _, a := range refused[k] {
+			if s, _ := stmt.Check(a.src); r.joined(s) {
+				if failure := r.join(o, a, s.(*stmt.Select)); failure != "" {
+					r.violate(ctx, "the join %v at commit %v: %v", a.id, k, failure)
+				}
+				r.event("joins of their own refused or failed, checked by the rules")
+				continue
+			}
 			if s, _ := stmt.Check(a.src); s != nil && listedStatement(s) {
 				// A statement of the select list that was refused or failed did nothing.
 				if failure := r.listed(o, a, s, false); failure != "" {
@@ -3539,6 +3593,16 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 		before, beforeState := o.tables(r.t), o.state(r.t)
 		for _, a := range tx.stmts {
 			s, _ := stmt.Check(a.src)
+			if r.joined(s) {
+				if a.position == "" || a.partial || a.state != succeeded && a.state != sqliteFailed && !a.typeRefused && a.answer.err != evaluationError {
+					continue
+				}
+				if failure := r.join(o, a, s.(*stmt.Select)); failure != "" {
+					r.violate(ctx, "the join %v of the transaction %v (%v), which began at commit %v: %v", a.id, tx.id, kind, at, failure)
+				}
+				r.event("joins in a " + kind + " transaction compared with SQLite")
+				continue
+			}
 			listed := s != nil && listedStatement(s)
 			aggWritePrefix := ""
 			if !tx.readOnly {
@@ -4078,6 +4142,29 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 		}
 	}
 	return false
+}
+
+// joined reports whether s is a join of the profile of joins, which [run.join] judges.
+func (r *run) joined(s stmt.Statement) bool {
+	sel, ok := s.(*stmt.Select)
+	return ok && sel.Join.On != nil && r.q.Profile() == stmttest.Joins
+}
+
+// join checks the attempt a of the join s against SQLite on the database of o, the state that it saw,
+// as [judgeJoin] says, by the path that its engine is forced to. It gives what is wrong, or "".
+func (r *run) join(o *oracle, a *attempt, s *stmt.Select) string {
+	r.t.Helper()
+	var forced *stmttest.Access
+	switch way := r.way(a); {
+	case way == "every row":
+		forced = &stmttest.Access{Full: true}
+	case strings.HasPrefix(way, "index "):
+		forced = &stmttest.Access{Index: strings.TrimPrefix(way, "index ")}
+	}
+	r.mu.Lock()
+	call, event := a.call, a.event
+	r.mu.Unlock()
+	return judgeJoin(r.t, o, call, s, a.answer, event, forced, func(kind string) { r.event("joins: " + kind) })
 }
 
 // listedExec reports whether the attempt a is a select of the select list, as [listedStatement] says,
@@ -4992,11 +5079,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}}, 0.25},
 }
 

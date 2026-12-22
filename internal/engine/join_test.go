@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -11,6 +12,9 @@ import (
 	"maragu.dev/is"
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/expr"
+	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
+	"maragu.dev/s4ql/internal/sqlite"
 )
 
 func joined(t *testing.T) *duo {
@@ -624,17 +628,10 @@ func TestJoinDescendingSuffix(t *testing.T) {
 	}
 }
 
-// nested is the left join of a and b in SQLite as the loops of the engine run it. Each table is a
-// subquery whose limit keeps its order, so SQLite scans both as written. It tests the terms of on in
-// text order on each pair, so those that serve the engine's lookup come first in on. Each term of
-// where is under coalesce, which hides from SQLite that a NULL row fails it. Otherwise SQLite would
-// turn the left join into an inner join, and then test where before on.
+// nested is the left join of a and b in SQLite as the loops of the engine run it, by
+// [stmttest.NestedLoops]. The terms of on that serve the engine's lookup come first in on.
 func nested(list, outer, inner, on string, where ...string) string {
-	q := fmt.Sprintf("select %v from (select * from a order by %v limit -1) a left join (select * from b order by %v limit -1) b on %v", list, outer, inner, on)
-	for i, w := range where {
-		q += []string{" where ", " and "}[min(i, 1)] + "coalesce(" + w + ",0)"
-	}
-	return q
+	return "select " + list + stmttest.NestedLoops("select * from a order by "+outer, "select * from b order by "+inner, []string{on}, where)
 }
 
 // before gives the rows that SQLite gives for q before its error.
@@ -1289,4 +1286,186 @@ func TestLeftJoinEmpty(t *testing.T) {
 	is.NotError(t, d.i.c.Commit(t.Context()))
 	is.Equal(t, "", d.o.runAsWritten(t, "commit").err)
 	check("1,null,null 2,2,2")
+}
+
+// joinRows runs src on SQLite and gives its rows up to an error, and the error, as a
+// [stmttest.JoinQuery] does.
+func (o *oracle) joinRows(t testing.TB) stmttest.JoinQuery {
+	return func(src string, args []any) ([]string, error) {
+		t.Helper()
+		s, err := o.c.Prepare(src)
+		if err != nil {
+			t.Fatalf("SQLite does not prepare the model of a join, %q: %v", src, err)
+		}
+		defer func() { _ = s.Finalize() }()
+		for i, a := range args {
+			switch a := a.(type) {
+			case int64:
+				err = s.BindInt64(i+1, a)
+			case string:
+				err = s.BindText(i+1, a)
+			case nil:
+				err = s.BindNull(i + 1)
+			default:
+				t.Fatalf("%q: an argument of type %T of a join", src, a)
+			}
+			is.NotError(t, err)
+		}
+		var rows []string
+		for {
+			ok, err := s.Step()
+			if err != nil {
+				return rows, errors.New(sqliteAnswer(t, err).err)
+			}
+			if !ok {
+				return rows, nil
+			}
+			values := make([]string, s.ColumnCount())
+			for i := range values {
+				switch s.ColumnType(i) {
+				case sqlite.TypeInteger:
+					values[i] = fmt.Sprint(s.ColumnInt64(i))
+				case sqlite.TypeFloat:
+					values[i] = realText(s.ColumnDouble(i))
+				case sqlite.TypeText:
+					values[i] = strconv.Quote(s.ColumnText(i))
+				case sqlite.TypeNull:
+					values[i] = "null"
+				default:
+					t.Fatalf("%q: SQLite gives a blob", src)
+				}
+			}
+			rows = append(rows, strings.Join(values, ","))
+		}
+	}
+}
+
+// joinOutcome of the answer got, with the attributes of the event of its statement.
+func joinOutcome(got answer, event map[string]string) stmttest.JoinOutcome {
+	o := stmttest.JoinOutcome{Rows: got.rows, Err: got.err, Event: event}
+	if got.err != "" {
+		o.Rows = got.before
+	}
+	switch {
+	case got.err == "not supported":
+		o.Err, o.Refused = "", strings.TrimPrefix(got.message, "s4ql: not supported: ")
+	case got.eval == nil:
+	case got.eval.Kind == stmttest.ErrSubqueryRows:
+		o.Err = stmttest.JoinTwoRows
+	case errors.Is(got.eval.Kind, expr.ErrDivisionByZero):
+		o.Err = stmttest.JoinDivision
+	case errors.Is(got.eval.Kind, expr.ErrOverflow):
+		o.Err = stmttest.JoinOverflow
+	}
+	return o
+}
+
+// judgeJoin compares the answer got of the engine to the call c of the join s, and the event of the
+// statement, or nil, with SQLite by [stmttest.JoinModel], on the database of o. A path that the
+// engine is forced to is forced. It counts what the join reached with count, unless it is nil, and gives
+// what differs, or "".
+func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
+	t.Helper()
+	fail := func(format string, args ...any) string {
+		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
+	}
+	// SQLite's own answer to the text has the names and the types of the columns. Its rows are those of
+	// the model as a multiset, where both give rows, so that the model cannot drift from the text.
+	args := oracleArgs(c.Args)
+	text := o.run(t, c.Src, args...)
+	if strings.Contains(text.err, "no such ") {
+		if got.err != text.err {
+			return fail("the engine gives %v, and SQLite %v", got, text)
+		}
+		return ""
+	}
+	side := func(n stmt.Name) stmttest.JoinTable {
+		table, columns := o.columns(t, n.Value)
+		_, indexes := o.tableIndexes(t, table, columns)
+		return stmttest.JoinTable{Columns: columns, Indexes: indexes}
+	}
+	outer := side(s.Table)
+	if forced != nil && forced.Index != "" && !slices.ContainsFunc(outer.Indexes, func(ix stmttest.TableIndex) bool { return ix.Name == forced.Index }) {
+		// A path by the name of an index that the table does not have leaves the rules in place.
+		forced = nil
+	}
+	m, err := stmttest.PlanJoin(s, args, outer, side(s.Join.Table), forced, o.joinRows(t))
+	if err != nil {
+		return fail("the model of joins does not hold the statement: %v", err)
+	}
+	failure, err := m.Judge(joinOutcome(got, event), count)
+	switch {
+	case err != nil:
+		return fail("the model of joins fails: %v", err)
+	case failure != "":
+		return fail("%v", failure)
+	case got.err == "" && text.err == "" && text.String() != got.String():
+		return fail("the engine gives %v, and SQLite for the text %v", got, text)
+	}
+	if got.err == "not supported" {
+		if failure := judgeAdvice(c, got, count); failure != "" {
+			return fail("%v", failure)
+		}
+	} else if c.Follows != "" && count != nil {
+		count("advice followed: " + c.Follows)
+	}
+	return ""
+}
+
+// judgeAdvice of the refusal got of the join of the call c, as [stmttest.Call.JudgeAdvice] says.
+func judgeAdvice(c stmttest.Call, got answer, count func(string)) string {
+	refused := ""
+	if got.err == "not supported" {
+		refused = got.message
+	}
+	return c.JudgeAdvice(refused, count)
+}
+
+// checkJoinModel runs the call c of the join s on both instances of the pair and compares each with
+// SQLite, as [judgeJoin] says: the other instance reads every row of the outer table.
+func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
+	t := p.t
+	t.Helper()
+	for n, i := range []*instance{p.i, p.other} {
+		var forced *stmttest.Access
+		if n == 1 {
+			i.e.SetPath(engine.Path{Full: true})
+		}
+		if i.e.ScansAll() {
+			forced = &stmttest.Access{Full: true}
+		}
+		if i.events != nil {
+			i.events.keep(true)
+		}
+		var got answer
+		if c.Query {
+			got = i.queryValues(c.Src, values(c.Args))
+		} else {
+			got = i.execValues(c.Src, values(c.Args))
+		}
+		var event map[string]string
+		if i.events != nil {
+			event = i.events.keep(false)
+		}
+		count := func(kind string) { p.count("joins: " + kind) }
+		if n == 0 {
+			p.last = got
+			p.y.add(c.Src, got)
+		} else {
+			count = nil
+		}
+		if failure := judgeJoin(t, p.o, c, s, got, event, forced, count); failure != "" {
+			return failure
+		}
+	}
+	if p.inTx && p.last.err == "" {
+		where := map[bool]string{true: "a read-only transaction", false: "a write transaction"}[p.readOnly]
+		if p.wrote {
+			where += " after a change of rows"
+		}
+		p.count("joins: join in " + where)
+	}
+	p.y.compared()
+	p.prev, _ = p.o.changes(t)
+	return ""
 }

@@ -1548,6 +1548,75 @@ type Access struct {
 	Delivered, Backward, Sorted bool
 }
 
+// accessTerm is a condition that can serve an access: of the column at the position with a value.
+type accessTerm struct {
+	position int
+	op       stmt.Operator
+	value    any
+}
+
+// accessTerms gives the conditions of where that can serve an access. IN and NOT IN of a list serve none.
+func accessTerms(columns []TableColumn, where []stmt.Condition, args []any) []accessTerm {
+	var terms []accessTerm
+	for _, c := range where {
+		if !isIn(c) {
+			terms = append(terms, accessTerm{position: ColumnOf(columns, c.Column), op: c.Operator, value: BoundValue(c.Value, args)})
+		}
+	}
+	return terms
+}
+
+// pinOf the column at the position: the value of the first of the terms that pins it, by IS NULL only
+// if byNull, and whether one does.
+func pinOf(columns []TableColumn, terms []accessTerm, position int, byNull bool) (any, bool) {
+	for _, t := range terms {
+		switch {
+		case t.position != position:
+		case t.op == stmt.OpEqual:
+			return t.value, true
+		case t.op == stmt.OpIsNull && byNull && takesNull(columns[position]):
+			return nil, true
+		}
+	}
+	return nil, false
+}
+
+// fitAccess gives the pins and the bounds of a scan by the key, whose columns are at the positions of
+// key, for the terms.
+func fitAccess(columns []TableColumn, terms []accessTerm, key []int) Access {
+	var a Access
+	// tighter reports whether the bound v, open if open, leaves out more values than the bound w,
+	// open if wOpen, or w is nil, of upper bounds if upper.
+	tighter := func(v any, open bool, w any, wOpen, upper bool) bool {
+		if w == nil {
+			return true
+		}
+		n := compareValues(v, w)
+		if upper {
+			n = -n
+		}
+		return n > 0 || n == 0 && open && !wOpen
+	}
+	for _, position := range key {
+		if v, ok := pinOf(columns, terms, position, true); ok {
+			a.Pins = append(a.Pins, v)
+			continue
+		}
+		for _, t := range terms {
+			open := t.op == stmt.OpLess || t.op == stmt.OpGreater
+			switch {
+			case t.position != position:
+			case (t.op == stmt.OpLess || t.op == stmt.OpLessOrEqual) && tighter(t.value, open, a.Upper, a.UpperOpen, true):
+				a.Upper, a.UpperOpen = t.value, open
+			case (t.op == stmt.OpGreater || t.op == stmt.OpGreaterOrEqual) && tighter(t.value, open, a.Lower, a.LowerOpen, false):
+				a.Lower, a.LowerOpen = t.value, open
+			}
+		}
+		break
+	}
+	return a
+}
+
 // ChosenAccess of the select s with WHERE or ORDER BY of the table of the columns, in the order of
 // the table, with the indexes, in the order in which they were created, and with the arguments args as
 // for [TypeRule], by the rules of slice 9 as the roadmap states them: the key of an index is its
@@ -1601,19 +1670,7 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 		}
 	}
 	ordered := s.OrderBy != nil || len(s.GroupBy) > 0
-	type term struct {
-		position int
-		op       stmt.Operator
-		value    any
-	}
-	var terms []term
-	for _, c := range s.Where {
-		if isIn(c) {
-			// IN and NOT IN of a list serve no access.
-			continue
-		}
-		terms = append(terms, term{position: ColumnOf(columns, c.Column), op: c.Operator, value: BoundValue(c.Value, args)})
-	}
+	terms := accessTerms(columns, s.Where, args)
 	for _, t := range terms {
 		switch {
 		case t.op == stmt.OpIsNull && columns[t.position].PrimaryKey:
@@ -1628,20 +1685,7 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 			primary = append(primary, i)
 		}
 	}
-	// pin of the column at the position: the value of the first condition that pins it, and whether
-	// one does.
-	pin := func(position int, byNull bool) (any, bool) {
-		for _, t := range terms {
-			switch {
-			case t.position != position:
-			case t.op == stmt.OpEqual:
-				return t.value, true
-			case t.op == stmt.OpIsNull && byNull && takesNull(columns[position]):
-				return nil, true
-			}
-		}
-		return nil, false
-	}
+	pin := func(position int, byNull bool) (any, bool) { return pinOf(columns, terms, position, byNull) }
 	get := Access{Get: true, Delivered: ordered}
 	for _, position := range primary {
 		v, ok := pin(position, false)
@@ -1653,18 +1697,6 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 	}
 	if get.Pins != nil {
 		return get, true
-	}
-	// tighter reports whether the bound v, open if open, leaves out more values than the bound w,
-	// open if wOpen, or w is nil, of upper bounds if upper.
-	tighter := func(v any, open bool, w any, wOpen, upper bool) bool {
-		if w == nil {
-			return true
-		}
-		n := compareValues(v, w)
-		if upper {
-			n = -n
-		}
-		return n > 0 || n == 0 && open && !wOpen
 	}
 	// pinned reports whether a condition pins the column at the position.
 	pinned := func(position int) bool {
@@ -1709,27 +1741,11 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 	// fitted is the access of a scan by the key of the index of the name, or of the primary key, whose
 	// columns are held in the directions of descending.
 	fitted := func(name string, key []int, descending []bool) Access {
-		a := Access{Index: name}
+		a := fitAccess(columns, terms, key)
+		a.Index = name
 		if ordered {
 			a.Delivered, a.Backward = delivers(key, descending)
 			a.Sorted = !a.Delivered
-		}
-		for _, position := range key {
-			if v, ok := pin(position, true); ok {
-				a.Pins = append(a.Pins, v)
-				continue
-			}
-			for _, t := range terms {
-				open := t.op == stmt.OpLess || t.op == stmt.OpGreater
-				switch {
-				case t.position != position:
-				case (t.op == stmt.OpLess || t.op == stmt.OpLessOrEqual) && tighter(t.value, open, a.Upper, a.UpperOpen, true):
-					a.Upper, a.UpperOpen = t.value, open
-				case (t.op == stmt.OpGreater || t.op == stmt.OpGreaterOrEqual) && tighter(t.value, open, a.Lower, a.LowerOpen, false):
-					a.Lower, a.LowerOpen = t.value, open
-				}
-			}
-			break
 		}
 		return a
 	}

@@ -73,12 +73,24 @@ type recorder struct {
 	mu     sync.Mutex
 	on     bool
 	events []string
+	// keeps is set while the recorder keeps the attributes of the last event, in last.
+	keeps bool
+	last  map[string]string
 }
 
 func (h *recorder) Enabled(context.Context, slog.Level) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.on
+	return h.on || h.keeps
+}
+
+// keep the attributes of the last event of a statement from now on, or stop, and give those kept.
+func (h *recorder) keep(on bool) map[string]string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	last := h.last
+	h.keeps, h.last = on, nil
+	return last
 }
 
 func (h *recorder) WithAttrs([]slog.Attr) slog.Handler { return h }
@@ -95,6 +107,9 @@ func (h *recorder) Handle(_ context.Context, r slog.Record) error {
 	})
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.keeps {
+		h.last = m
+	}
 	if h.on {
 		h.events = append(h.events, eventOf(m[engine.AttrKind], m[engine.AttrOutcome], m[engine.AttrTxKind]))
 	}

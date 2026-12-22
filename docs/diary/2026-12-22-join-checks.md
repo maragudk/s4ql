@@ -1,0 +1,161 @@
+# Diary: Generated checks and planted bugs for joins
+
+Inner and left joins of two tables are built and checked by hand-written tests. This task gives the generated checks a profile of joins, an oracle for them, counts with floors, and permanent planted bugs.
+
+## Step 1: The brief and the design
+
+**Author:** join checks builder
+
+### Prompt Context
+
+**Verbatim prompt:** Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-join-checks/brief.md and carry it out.
+
+The brief:
+
+> # Brief: generated checks and planted bugs for joins
+>
+> You are a builder for s4ql (`maragu.dev/s4ql`). You work in the git worktree `/Users/maragubot/Developer/s4ql/.claude/worktrees/join-checks`, on the branch `join-checks`, new from `main` at f0de8cdb. Work only there. Do not push and open no pull request: the lead does. No attribution lines in commits. Interact with no project outside this repository (reading is fine).
+>
+> Read first: `AGENTS.md` (its Memory section binds you: no skipped tests, no timing, `encoding/json/v2`, the nightly entry, compute is not free, scratch only in a directory of your own, formats break freely), `docs/spec.md`, `docs/roadmap.md` (the sections on joins, on left joins, and "A condition between values"), `docs/todo/joins.md`, `internal/engine/README.md` (the simulation, its environments, profiles, planted bugs, and the table of counts), and `docs/todo/generated-workload.md`. Use fabrik's `go`, `git`, `sql`, and `diary` skills. Write the first step of this work's diary from this brief before you start.
+>
+> ## Where things stand
+>
+> Inner joins (#366) and left joins (#372) of two tables are on `main`, each checked by hand-written tests and by searches against SQLite that were not committed (about 180,000 and 270,000 statements). The generated checks do not make a single join yet: `TestDifferential`, `TestConn_differential`, `TestSimulation`, the driver's `TestGenerated` (`internal/sqlite/crosscheck/drivercheck`), and `FuzzCheck` draw their statements from the profiles in `internal/sql/stmt/stmttest`, and no profile has a join. And no planted bug of `TestSimulation_plantedBugs` is about joins: the faults of the two pull requests were planted by overlay and are gone. That is what a feature needs to count as done, and it is your task.
+>
+> ## The task
+>
+> 1. **A profile `joins`** in `internal/sql/stmt/stmttest`, beside the existing ones, whose statements are joins that s4ql supports: inner and left joins of two tables with `on`, aliases and qualified names, self-joins, lookups by key and by index, conditions in `on` and in `where` on either table (for a left join, also `on` conditions that name only the left table, and `where` conditions on the right table that reject or keep the row of NULLs, such as `is null`), value conditions and constants in `on` and `where` (`1 = 0`, `? = ?`, a scalar subquery), `order by` with and without `limit`, aggregates, `group by`, `having`, and the forms that are refused with advice (no lookup, `right join`, `full join`, a condition outside `on` that finds the right table's rows). Tables must be drawn so that joins match no row, one row, and several rows per left row, with NULL keys on both sides, and with a wide row now and then so that the spool and the statement's budget are reached.
+>    - A new profile must not move another: every other profile's pinned digest and every cell of another profile in the four `.tsv` files under `testdata/reached` stay byte for byte `main`'s. Show it by script.
+> 2. **The oracle.** The rules are in the roadmap and decide what is compared; do not invent others, and do not weaken an existing one:
+>    - s4ql reads the tables in written order; without `order by` each table has its own drawn direction, and the oracle orders SQLite's rows by the outer key and then the inner key in those directions. Aggregates and the first error are judged through an ordered subquery with `limit -1`.
+>    - A left join always runs as a left join. SQLite rewrites some into inner joins and reads through automatic indexes; the hand-written tests hide that with `coalesce(c, 0)` around `where` conditions, ordered subqueries, and `automatic_index` off. Reuse those helpers; do not write a second set.
+>    - Two differences are known and recorded in `docs/todo/joins.md` and the roadmap (an error where SQLite, reading through an index, gives rows beside a false constant in `on`; and no row where SQLite can fail beside an `exists` in `where` that finds nothing). The oracle either forces the order in which SQLite agrees or excuses exactly that case. An excuse is added only when you show, with the statement, that this event causes exactly this symptom, and it is counted as a kind with a ceiling, so that it cannot swallow other failures.
+>    - Rows, their order, the error and its code, the rows before an error, and the telemetry that the oracle already judges for one table (`statement.access`, the spool's attributes, and the join's own `statement.join.kind` and `statement.join.unmatched`) are compared.
+> 3. **Kinds and floors** in `testdata/reached`: a kind for each thing a join can reach that matters (matched and unmatched left rows, a row of NULLs kept and rejected by `where`, a left-only `on` condition that decides matching, several matches per row, NULL keys, self-join, each lookup kind, each refusal with its advice followed and run, join with `limit` reaching the spool, join under the budget's limit, a value condition in `on` that is false or NULL, both drawn directions of both tables), each with a floor, in every check that can reach it. No existing floor in `.kinds` goes down. Say in the report which per-row minimums in `.tsv` fell and why, with counts at 1,000 seeds where one fell by more than a quarter.
+> 4. **Permanent planted bugs** behind the `bugs` struct, as the existing ones are, for the faults that the two pull requests planted by overlay (`docs/todo/joins.md` and the diary entries of #366 and #372 list them: ten for inner joins, eighteen for left joins, eight for value conditions in `on`). Choose those that the generated checks should find and that differ in what they break; at the least: an unmatched left row dropped; a row of NULLs given although a match exists; a left-only `on` condition applied as a filter; a `where` condition on the right table tested before the NULLs are made; a false constant in `on` emptying a left join; the inner table read in the wrong direction; the outer direction applied to the inner table; a match skipped on a NULL key or given for NULL = NULL; the second of several matches dropped; `limit` applied before the join's order; a join's rows not charged to the statement's budget. Each gets its accepted symptoms, as narrow as the existing ones, and a count at 1,000 seeds in the README's table. A bug that fewer than about one seed in twenty finds is a finding about the profile: strengthen the profile, do not lower the bar.
+> 5. **Check the oracle itself** by overlay, nothing left in the tree: an engine that returns no join row, one that returns the inner join for every left join, SQLite failing on every join, and the oracle's excuse applied to a statement it is not for. Each must be reported.
+> 6. **`FuzzCheck` and `FuzzSQL`**: joins already go to the direct comparison with SQLite since #372; add seeds from your profile if they reach something the ten existing ones do not, and say what.
+> 7. **CI's shape.** The Makefile's `RACEGROUPS` and `ASANGROUPS` name tests per shard, and planted bugs are given out by index. Say where your tests and bugs land, measure each shard before and after (`make test-engine-race RACESHARD=i/3`), and rebalance only if a shard grows by more than about a tenth. The nightly's `simulation-engine` shards likewise.
+>
+> ## If a generated join shows a fault in the engine
+>
+> That is the point of the task. Stop widening, reduce it to one statement with SQLite's answer and s4ql's, fix it if the fix is small and clearly right by the roadmap's rules, with a hand-written test that fails first, and say so at the top of the report. If the right behaviour is not decided by the roadmap, or the fix changes what a caller sees beyond making a wrong answer right, write it as a question in the report (first line `STATUS: question`) and wait.
+>
+> ## Runs
+>
+> The machine is shared: at most two test processes at once. Scratch goes in `~/scratch/s4ql/join-checks/` and nowhere else; delete only that. Before you hand in, on the final code:
+>
+> - `go build ./...`, `go vet ./...`, `make lint`, `make check-browser`
+> - `go test -count=1 -short -timeout 30m . ./internal/engine/ ./internal/core/ ./internal/sql/...`, and `go test -timeout 20m ./...` in `internal/sqlite/crosscheck`
+> - the nightly's sizes: `go test -count=1 -run '^TestDifferential$' -timeout 60m ./internal/engine/ -sequences 400`; `S4QL_ENGINE_SIM_SEEDS=100 go test -count=1 -run '^TestSimulation$' -timeout 40m ./internal/engine/`; and `S4QL_ENGINE_SIM_SEEDS=1000 go test -count=1 -timeout 180m -run '^TestSimulation_plantedBugs$' ./internal/engine/` restricted by pattern to your new bugs and to those existing bugs that the profile `joins` can reach (name them and why; do not run all of them)
+> - your new tests under `-race -count=50`
+> - `make test-engine-race` per shard, timed
+> - not the sanitizer and no mutation testing: CI runs the first, and the second is not run on this machine.
+>
+> ## Review
+>
+> When it is built, review it with fabrik's `code-review` skill (its full name is `fabrik:code-review`), whose panel spans Claude, OpenAI, and Gemini; say in the report that all three ran and on which state. Fix what is right, each fix with a test that fails first. Be wary of findings that are true on paper and do not matter.
+>
+> ## Records
+>
+> - `docs/todo/joins.md`, under a heading for this step: what the profile makes, the oracle's rules and excuses, the planted bugs, what is still open. Delete items that this step closes.
+> - `internal/engine/README.md`: the profile, the bugs' table with counts.
+> - `docs/roadmap.md`: how joins are checked, where the roadmap records that per slice.
+> - Not `README.md`, `docs/spec.md`, `AGENTS.md`, or `site/`.
+> - The diary, with the diary skill.
+>
+> ## Report
+>
+> Write `/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-join-checks/report.md`. First line `STATUS: done` or `STATUS: question`. Then, in plain prose and tables: any fault of the engine found; the profile and what a seed draws; kinds with counts and floors; the planted bugs with counts at 1,000 seeds; the checks of the oracle; what moved in other profiles (nothing, shown how); which `.tsv` minimums fell; the cost in CI per shard before and after; every command with result and duration; the review, by family; open points; and the commits. Commit everything; leave nothing uncommitted.
+
+**Interpretation:** Add a profile `joins` in the free slot 20 and one oracle for joins that the four generated checks share. Plant the faults of the two pull requests behind `bugs`, and measure how often each is found.
+**Inferred intent:** Joins count as done only when random statements, restarts, faults of the network, and planted bugs have tested them as they test every other feature.
+
+### What I did
+
+Read the roadmap's rules, the engine's join, the four checks, and the hand-written tests. Then chose the shape:
+
+- The generator of joins is an area of its own in `/internal/sql/stmt/stmttest`, off in every other profile, so no other sequence draws from it.
+- The oracle writes each join again from its parsed statement, for SQLite: two ordered subqueries with `limit -1`, the conditions of the lookup first, `coalesce(c, 0)` around the conditions of `where`, and a raising expression in place of each operator that s4ql fails and SQLite does not.
+- The values of constants and subqueries are computed first, as the roadmap says, and an `exists` that finds nothing becomes a false constant. So neither known difference needs an excuse.
+
+### Why
+
+A judge that only compares multisets of rows would miss the drawn directions, the first error, and the rows before it. Those are what most faults of a nested loop change.
+
+### What worked
+
+Probes of SQLite 3.54.1 showed that `json_extract('{}', 'div')` raises inside a `case` only when its branch runs, and that SQLite sorts once for a permuted `group by` whose `order by` follows it.
+
+### What didn't work
+
+Nothing failed in this step, which only read and probed.
+
+### What I learned
+
+`where` conditions run before those of `on` in an inner join because SQLite appends `on` to `where`. A left join is the other way round for the pair.
+
+### What was tricky
+
+SQLite tests a constant condition before the loops, wherever it stands. s4ql counts a condition with a subquery at its place. The oracle ties such a condition to the outer key, so that SQLite keeps its place too.
+
+### What warrants review
+
+Whether the design keeps every rule of the roadmap's section on the order of rows and expressions.
+
+### Future work
+
+None beyond the steps below.
+
+## Step 2: The profile, its oracle, and the floors
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** the brief of step 1.
+**Interpretation:** Generate joins in every check, judge them by one model, and pin what they reach.
+**Inferred intent:** A change of the nested loop fails a generated check, whatever it breaks.
+
+### What I did
+
+Added the profile `joins` at slot 20 (`/internal/sql/stmt/stmttest/joins.go`) and the model `stmttest.JoinModel` (`/internal/sql/stmt/stmttest/joinmodel.go`). `TestDifferential`, `TestConn_differential`, `TestSimulation`, and the driver's `TestGenerated` all judge a join through it. The writer of the two loops, `stmttest.NestedLoops`, also serves the hand-written tests of `/internal/engine/join_test.go`. Added 66 to 78 kinds with floors to each of the four checks, recounted, and compared the rest of the files with `main`'s by script.
+
+Eleven seeds from the profile went into `FuzzSQL`. Its joins of plain columns had been judged by rules for one table, so every `limit` over a join was a false alarm. They now go through `pair.checkValues`, as other joins there did. `FuzzCheck` got no seed: 100 calls of the profile covered no new statement of the pass.
+
+Fuzzing found one fault of the engine: `select a.*, b.* from t` named the first missing table, and SQLite names the last. Fixed with `TestJoinMissingStars`, which failed first.
+
+### Why
+
+One model for four checks keeps them from judging by different rules. Every kind has a floor, so a generator that stops making a shape fails a test.
+
+### What worked
+
+Running 6,000 seeds of the simulation without a bug found the last gaps of the model, which the first few hundred had not.
+
+### What didn't work
+
+Differences that the generated joins reported, all faults of the model:
+
+- `the event of the join has statement.access "none", and the model "index"` (seed 6196). A forced index reads nothing beside a NULL pin, as the rules do.
+- `inner join with aggregates with another error` (seed 3226452). An `exists` that finds nothing counts at its place only under a forced full scan, not under a forced index.
+- `inner join in the drawn order with another error: ... SQLite the error "s4ql: integer overflow"` (seed 26900). The model read every row of a forced index and the engine only its range. `fitAccess`, taken out of `ChosenAccess`, now gives the range.
+- The driver check panicked with `area "arguments" ... off`, because it runs a text again through `Sequence.Like`. The profile turns the parameters on.
+
+Recounting the driver's file twice on one tree gave different rows for `aggregates`: its engines draw their directions anew in each run. The committed file keeps `main`'s rows and adds those of `joins`.
+
+### What I learned
+
+SQLite ends an inner join at the first outer row when the inner table is empty, so an error that a condition on the outer table gives for a later row never comes. The engine tests that condition for every outer row, as the roadmap says. The model writes an inner join as a left join without its rows of NULLs, which only leaves the inner loop.
+
+### What was tricky
+
+The order in which errors come. Each of `where` before `on`, a lookup by NULL, a value condition, and a forced path moves the first error, and only the simulation forces an index path.
+
+### What warrants review
+
+`JoinModel.compute` and `JoinModel.loops`, against the roadmap's rules. The kinds that begin with `joins:` say what each check reaches.
+
+### Future work
+
+`FuzzSQL` still accepts any refusal of a join, since no rule of its judge predicts one.
