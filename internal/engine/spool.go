@@ -50,40 +50,63 @@ func (b build) spoolRows(src source, s *scan, keys []sortKey, n int64) source {
 	return &spooledRows{source: src, keys: keys, dirs: dirs, n: n, how: b.how}
 }
 
+// defaultSortBuffer is the number of bytes that the rows of a sort take in Go before the sort moves
+// them to a temporary database, as [core.ReadSpool.Bytes] counts them.
+const defaultSortBuffer = 1 << 20
+
 func (r *spooledRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	dirs := r.dirs
 	if len(dirs) > core.MaxSpoolKeys {
 		dirs = []bool{false}
 	}
-	return readSpool(ctx, r.source, r.how.e, r.how.usage, dirs, r.put)
+	open := func() (*core.ReadSpool, error) {
+		e := r.how.e
+		if e == nil || e.newBufferedSpool == nil {
+			return nil, internalError("missing read spool")
+		}
+		return e.newBufferedSpool(ctx, dirs, r.how.usage, e.sortBuffer, compareKey)
+	}
+	// types of the terms, each from its first value that is not NULL.
+	types := make([]*s4qlpb.Value, len(r.keys))
+	return readSpoolFrom(ctx, r.source, open, func(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, _ int64) error {
+		return r.put(ctx, s, row, types)
+	})
 }
 
-func (r *spooledRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, _ int64) error {
+func (r *spooledRows) put(ctx context.Context, s *core.ReadSpool, row, types []*s4qlpb.Value) error {
 	key := make([]*s4qlpb.Value, len(r.keys))
 	body := slices.Clip(row)
 	for i, k := range r.keys {
 		if k.item == nil {
 			key[i] = row[k.position]
-			continue
-		}
-		v, err := k.item.bound.Eval(row)
-		if err != nil {
-			if r.how.bugs.keyFailsLate {
-				// The planted bug drains the partial spool before the error.
-				return lateKeyError{fromExpr(err)}
+		} else {
+			v, err := k.item.bound.Eval(row)
+			if err != nil {
+				if r.how.bugs.keyFailsLate {
+					// The planted bug drains the partial spool before the error.
+					return lateKeyError{fromExpr(err)}
+				}
+				return fromExpr(err)
 			}
-			return fromExpr(err)
+			key[i] = v.Proto()
+			body = append(body, key[i])
 		}
-		key[i] = v.Proto()
-		body = append(body, key[i])
+		// [compareKey], [wideRowKey], and SQLite order a term alike only
+		// if all its values have one type.
+		switch {
+		case key[i].HasNull():
+		case types[i] == nil:
+			types[i] = key[i]
+		case types[i].WhichKind() != key[i].WhichKind():
+			return internalError("a sort by values of kind %v and kind %v in one term", types[i].WhichKind(), key[i].WhichKind())
+		}
 	}
 	switch {
 	case r.how.bugs.unsortedAlias:
 		key = nil
 	case len(key) > core.MaxSpoolKeys:
-		// Candidate binds the key before Put can check the record size.
-		// Respect SQLite's maximum blob length even for a rejected row.
-		packed, err := wideRowKey(key, r.dirs, 1_000_000_000)
+		// Refuse the key before building it, also for a row that would not be kept.
+		packed, err := wideRowKey(key, r.dirs, s.KeyLimit(r.n))
 		if err != nil {
 			return err
 		}
@@ -309,12 +332,18 @@ func (g *spooledGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, err
 // readSpool fills the entire spool before yielding its first row. All
 // spools share the statement budget and close on an early stop.
 func readSpool(ctx context.Context, src source, engine *Engine, usage *core.SpoolUsage, dirs []bool, put func(context.Context, *core.ReadSpool, []*s4qlpb.Value, int64) error) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
+	return readSpoolFrom(ctx, src, func() (*core.ReadSpool, error) {
 		if engine == nil || engine.newSpool == nil {
-			yield(nil, internalError("missing read spool"))
-			return
+			return nil, internalError("missing read spool")
 		}
-		s, err := engine.newSpool(ctx, dirs, usage)
+		return engine.newSpool(ctx, dirs, usage)
+	}, put)
+}
+
+// readSpoolFrom is [readSpool] with the spool that open gives.
+func readSpoolFrom(ctx context.Context, src source, open func() (*core.ReadSpool, error), put func(context.Context, *core.ReadSpool, []*s4qlpb.Value, int64) error) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		s, err := open()
 		if err != nil {
 			yield(nil, err)
 			return

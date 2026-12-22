@@ -751,6 +751,8 @@ type instance struct {
 	coreLog *slog.Logger
 	// limit is the length limit of the cache, 0 for SQLite's default.
 	limit int
+	// spoolLimit is the limit on the spools of a statement, 0 for the core's default.
+	spoolLimit int64
 	// seed of the directions in which the queries of the engines of the instance read, for options
 	// that have none of their own: the engine of the n-th open has the seed plus n.
 	seed  uint64
@@ -810,7 +812,15 @@ func newMemoryInstance(t testing.TB) *instance {
 func (i *instance) openMemory() {
 	spoolDB := sync.OnceValue(func() *core.DB { return newInstance(i.t, engine.Options{}).d })
 	i.e, i.memory = engine.NewMemory(i.clocked(sim.NewFree(sim.Buggify{})), i.directed(engine.Options{}), spoolDB)
+	i.e.SetSortBuffer(sortBufferOf(i.seed + i.opens))
 	i.c = i.e.Conn()
+}
+
+// sortBufferOf a draw is what the engine of an instance holds of a sort in Go: every row, none, or the
+// first few, so that the generated tests, whose tables are small, sort in the temporary database too.
+// No answer and no event may depend on it.
+func sortBufferOf(draw uint64) int64 {
+	return []int64{engine.DefaultSortBuffer, 0, 150}[draw%3]
 }
 
 // clocked gives h with the wall clock of the instance, which stands at [standing] until a test sets
@@ -882,7 +892,7 @@ func (i *instance) open(empty bool, options engine.Options) {
 	// A slow machine must not make the cache busy or the lease run out: the waits for both are far
 	// longer than any statement takes. No sync fails and no crash loses what the operating system
 	// holds, so syncs of the cache would check nothing.
-	coreOptions := coretest.SyncOff(core.Options{BusyTimeout: time.Minute, Lease: time.Hour, Logger: i.coreLog, LengthLimit: i.limit})
+	coreOptions := coretest.SyncOff(core.Options{BusyTimeout: time.Minute, Lease: time.Hour, Logger: i.coreLog, LengthLimit: i.limit, SpoolLimit: i.spoolLimit})
 	d, err := core.Open(ctx, i.host, i.store.Client(fmt.Sprint("client-", i.host.Uint64()), nil), i.path, "db", coreOptions)
 	is.NotError(i.t, err)
 	is.NotError(i.t, d.Wait(ctx))
@@ -892,6 +902,7 @@ func (i *instance) open(empty bool, options engine.Options) {
 		is.NotError(i.t, i.c.Close(ctx))
 	}
 	i.d, i.e = d, engine.New(d, i.clocked(i.host), i.directed(options))
+	i.e.SetSortBuffer(sortBufferOf(i.seed + i.opens))
 	i.c = i.e.Conn()
 }
 

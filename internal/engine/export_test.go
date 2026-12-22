@@ -83,6 +83,16 @@ func (e *Engine) SetPath(p Path) {
 	e.path = p.path()
 }
 
+// DefaultSortBuffer is what an engine holds of a sort in Go, unless [Engine.SetSortBuffer] sets it.
+const DefaultSortBuffer = defaultSortBuffer
+
+// SetSortBuffer makes every sort by the alias of an expression of the engine e from now on hold at
+// most n bytes of rows in Go before it moves them to a temporary database, and none if n is 0. A test
+// sets it between the statements, as for [Engine.SetPath].
+func (e *Engine) SetSortBuffer(n int64) {
+	e.sortBuffer = n
+}
+
 // ObserveSubqueries gives f the context of each statement of the engine e from now on and the values
 // of its scalar subqueries, in the order of the text, once the engine has computed them, and the
 // statement uses the values that f gives in their place; nil observes nothing. The values leave out

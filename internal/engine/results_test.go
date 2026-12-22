@@ -762,12 +762,15 @@ func TestEngine_aliasSpool(t *testing.T) {
 			check := func(q, suffix string) {
 				t.Helper()
 				want := d.o.runAsWritten(t, q+suffix)
-				got := d.i.query(q)
 				is.Equal(t, "", want.err, q)
-				is.Equal(t, "", got.err, q+got.message)
-				is.Equal(t, path.Index, got.access.Index, q)
-				is.Equal(t, back, got.access.Backward, q)
-				is.EqualSlice(t, want.rows, got.rows, fmt.Sprint(q, " via ", path))
+				for _, buffer := range sortBuffers {
+					d.i.e.SetSortBuffer(buffer)
+					got := d.i.query(q)
+					is.Equal(t, "", got.err, q+got.message)
+					is.Equal(t, path.Index, got.access.Index, q)
+					is.Equal(t, back, got.access.Backward, q)
+					is.EqualSlice(t, want.rows, got.rows, fmt.Sprint(q, " via ", path, " with ", buffer))
+				}
 			}
 			for _, order := range []string{"n", "n desc", "z desc,n", "a,b desc", "n desc,a,z", "a desc,n,b"} {
 				q := "select k,j,i+1 as n,lower(s) as a,r * -1 as z from t where k>=1 order by " + order
@@ -789,7 +792,8 @@ func TestEngine_aliasSpoolErrors(t *testing.T) {
 		for _, back := range []bool{false, true} {
 			path.Forward, path.Backward = !back, back
 			d.i.e.SetPath(path)
-			for _, tail := range []string{"", ", k limit 1"} {
+			for i, tail := range []string{"", ", k limit 1", "", ", k limit 1"} {
+				d.i.e.SetSortBuffer(sortBuffers[i/2])
 				q := "select k,s || ? as n from t where k>=1 order by n" + tail
 				arg := strings.Repeat("x", 998)
 				want := d.o.runAsWritten(t, q, arg)
@@ -870,9 +874,13 @@ func TestEngine_aliasSpoolWide(t *testing.T) {
 	}
 	for _, suffix := range []string{"i", "r desc", "s", "b desc", "b", "z desc"} {
 		q := "select " + fields.String() + "k,-r as z from t order by " + keys.String() + suffix + ",k desc limit 4"
-		got, want := d.i.query(q), d.o.runAsWritten(t, q)
+		want := d.o.runAsWritten(t, q)
 		is.Equal(t, "", want.err, suffix)
-		is.Equal(t, "", got.err, got.message)
-		is.EqualSlice(t, want.rows, got.rows, suffix)
+		for _, buffer := range sortBuffers {
+			d.i.e.SetSortBuffer(buffer)
+			got := d.i.query(q)
+			is.Equal(t, "", got.err, got.message)
+			is.EqualSlice(t, want.rows, got.rows, suffix)
+		}
 	}
 }

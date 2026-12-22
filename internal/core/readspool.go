@@ -69,7 +69,8 @@ func (c *conn) leaveBudget() {
 	c.budgets = c.budgets[:i]
 }
 
-// ReadSpool orders a statement's rows on its own connection. Put every row
+// ReadSpool orders a statement's rows on its own connection, or in Go while they are few: see
+// [DB.NewBufferedReadSpool]. Put every row
 // before the first Next. The owner must close it, also on early return.
 type ReadSpool struct {
 	usage           *SpoolUsage
@@ -82,6 +83,8 @@ type ReadSpool struct {
 	scan            string
 	keys            int
 	rows, bytes     int64
+	// buffer holds the rows in Go, and is nil once they are in the database.
+	buffer *spoolBuffer
 }
 
 // MaxSpoolKeys allows two columns per term, a sequence number, and the
@@ -91,26 +94,43 @@ const MaxSpoolKeys = 999
 // NewReadSpool opens a private temporary database beside the cache. Each true entry
 // orders the corresponding key descending. Equal keys keep insertion order.
 func (d *DB) NewReadSpool(ctx context.Context, descending []bool, usage *SpoolUsage) (*ReadSpool, error) {
+	s, err := d.newReadSpool(descending, usage)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.open(ctx, descending); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (d *DB) newReadSpool(descending []bool, usage *SpoolUsage) (*ReadSpool, error) {
 	if len(descending) > MaxSpoolKeys {
 		return nil, invalidf("too many sort keys")
 	}
 	if err := d.Err(); err != nil {
 		return nil, err
 	}
-	c, err := sqlite.OpenTempVFS(d.path, d.options.VFS)
-	if err != nil {
-		return nil, d.spoolError(ctx, err)
-	}
 	if usage == nil {
 		usage = &SpoolUsage{}
 	}
 	usage.Used = true
-	c.SetTempBudget(usage.tempBudget(d.options.SpoolLimit))
-	s := &ReadSpool{usage: usage, d: d, c: c, keys: len(descending)}
-	if err := s.setup(descending); err != nil {
-		return nil, s.fail(ctx, err)
+	usage.tempBudget(d.options.SpoolLimit)
+	return &ReadSpool{usage: usage, d: d, keys: len(descending)}, nil
+}
+
+// open the database of the spool, and prepare it for its rows.
+func (s *ReadSpool) open(ctx context.Context, descending []bool) error {
+	c, err := sqlite.OpenTempVFS(s.d.path, s.d.options.VFS)
+	if err != nil {
+		return s.d.spoolError(ctx, err)
 	}
-	return s, nil
+	c.SetTempBudget(s.usage.budget)
+	s.c = c
+	if err := s.setup(descending); err != nil {
+		return s.fail(ctx, err)
+	}
+	return nil
 }
 
 func (s *ReadSpool) setup(descending []bool) error {
@@ -213,9 +233,9 @@ func (s *ReadSpool) Rows() int64 { return s.rows }
 // row adds its eight-byte sequence number and its encoded payload.
 func (s *ReadSpool) Bytes() int64 { return s.bytes }
 
-func (s *ReadSpool) key(key []*s4qlpb.Value) ([]any, int64) {
-	n := int64(8)
-	args := make([]any, 0, len(key)*2+1)
+// rowSize is what [ReadSpool.Bytes] counts for a row.
+func rowSize(key []*s4qlpb.Value, body *s4qlpb.Row) int64 {
+	n := int64(8 + proto.Size(body))
 	for _, v := range key {
 		n++
 		switch {
@@ -226,13 +246,37 @@ func (s *ReadSpool) key(key []*s4qlpb.Value) ([]any, int64) {
 		default:
 			n += 8
 		}
+	}
+	return n
+}
+
+// charge the counts for one more row of n bytes, which [ReadSpool.checkSize] has reserved.
+func (s *ReadSpool) charge(n int64) {
+	s.rows++
+	s.bytes += n
+	s.usage.Rows++
+	s.usage.Bytes += n
+}
+
+// release the charge and the reservation of a row of n bytes.
+func (s *ReadSpool) release(n int64) {
+	s.rows--
+	s.bytes -= n
+	s.usage.Rows--
+	s.usage.Bytes -= n
+	s.usage.budget.Reserve(-n)
+}
+
+func (s *ReadSpool) key(key []*s4qlpb.Value) []any {
+	args := make([]any, 0, len(key)*2+1)
+	for _, v := range key {
 		if v.HasNull() {
 			args = append(args, int64(0), int64(0))
 		} else {
 			args = append(args, int64(1), v)
 		}
 	}
-	return append(args, s.sequence), n
+	return append(args, s.sequence)
 }
 
 // checkSize reserves room under SQLite's hard record limit too. Each
@@ -253,13 +297,24 @@ func (s *ReadSpool) checkSize(ctx context.Context, n int64) error {
 	return fmt.Errorf("%w (single record exceeds %d bytes)", ErrSpoolLimit, maxLength)
 }
 
+// KeyLimit is the most bytes that one text or blob can take as the key of the next row, so that the
+// caller can refuse a key before it builds it. A caller of [ReadSpool.Candidate] passes the same n,
+// and 0 otherwise: a full spool can still evict a row to make room.
+func (s *ReadSpool) KeyLimit(n int64) int64 {
+	left := s.usage.budget.Remaining()
+	if n > 0 && s.rows >= n {
+		left += s.bytes
+	}
+	return min(left, maxLength)
+}
+
 // Candidate makes room for key among the first n rows seen so far,
 // evicting the last row if necessary. Call [ReadSpool.Put] only on true.
 func (s *ReadSpool) Candidate(ctx context.Context, key []*s4qlpb.Value, n int64) (bool, error) {
 	if err := s.d.Err(); err != nil {
 		return false, err
 	}
-	if n <= 0 || len(key) != s.keys || s.put == nil {
+	if n <= 0 || len(key) != s.keys || !s.writable() {
 		return false, invalidf("invalid read spool candidate")
 	}
 	if s.rows < n {
@@ -268,12 +323,15 @@ func (s *ReadSpool) Candidate(ctx context.Context, key []*s4qlpb.Value, n int64)
 	if s.keys == 0 {
 		return false, nil
 	}
+	if s.buffer != nil {
+		return s.candidateBuffered(ctx, key)
+	}
 	if s.evict == nil {
 		if err := s.prepareEviction(); err != nil {
 			return false, s.fail(ctx, err)
 		}
 	}
-	args, _ := s.key(key)
+	args := s.key(key)
 	if err := bind(s.evict, args[:len(args)-1]...); err != nil {
 		return false, s.fail(ctx, err)
 	}
@@ -286,16 +344,17 @@ func (s *ReadSpool) Candidate(ctx context.Context, key []*s4qlpb.Value, n int64)
 		for i := range s.keys {
 			size += s.evict.ColumnInt64(i + 1)
 		}
-		s.rows--
-		s.bytes -= size
-		s.usage.Rows--
-		s.usage.Bytes -= size
-		s.usage.budget.Reserve(-size)
+		s.release(size)
 	}
 	if err := s.evict.Reset(); err != nil {
 		return false, s.fail(ctx, err)
 	}
 	return keep, nil
+}
+
+// writable reports whether the spool takes rows: until the first Next, and until it is closed.
+func (s *ReadSpool) writable() bool {
+	return s.put != nil || s.buffer != nil && !s.buffer.sorted
 }
 
 // Put a row in the spool. A row over the limit fails with [ErrSpoolLimit]
@@ -304,18 +363,20 @@ func (s *ReadSpool) Put(ctx context.Context, key, row []*s4qlpb.Value) error {
 	if err := s.d.Err(); err != nil {
 		return err
 	}
-	if len(key) != s.keys || s.put == nil {
+	if len(key) != s.keys || !s.writable() {
 		return invalidf("invalid read spool insert")
 	}
 	body := s4qlpb.Row_builder{Values: row}.Build()
-	args, n := s.key(key)
-	n += int64(proto.Size(body))
+	n := rowSize(key, body)
 	if err := s.checkSize(ctx, n); err != nil {
 		return err
 	}
+	if s.buffer != nil {
+		return s.putBuffered(ctx, key, row, n)
+	}
 	data, err := proto.Marshal(body)
 	if err == nil {
-		err = bind(s.put, args...)
+		err = bind(s.put, s.key(key)...)
 	}
 	if err == nil {
 		err = s.put.BindBlob(2*s.keys+2, data)
@@ -331,10 +392,7 @@ func (s *ReadSpool) Put(ctx context.Context, key, row []*s4qlpb.Value) error {
 		return s.fail(ctx, err)
 	}
 	s.sequence++
-	s.rows++
-	s.bytes += n
-	s.usage.Rows++
-	s.usage.Bytes += n
+	s.charge(n)
 	return nil
 }
 
@@ -359,7 +417,7 @@ func (s *ReadSpool) Next(ctx context.Context) ([]*s4qlpb.Value, error) {
 		}
 	}
 	if s.next == nil {
-		return nil, nil
+		return s.nextBuffered(ctx)
 	}
 	ok, err := s.next.Step()
 	if err != nil {
@@ -402,6 +460,7 @@ func (s *ReadSpool) finalizeWriters() error {
 
 // Close the connection, also after a partial scan.
 func (s *ReadSpool) Close(ctx context.Context) error {
+	s.buffer = nil
 	if s.c == nil {
 		return nil
 	}

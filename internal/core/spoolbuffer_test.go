@@ -1,0 +1,218 @@
+package core_test
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"strings"
+	"testing"
+
+	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/s4qlpb"
+)
+
+var errKinds = errors.New("two types in one term")
+
+// compareTerm orders NULL first, and then integers or texts. It fails for one of each.
+func compareTerm(a, b *s4qlpb.Value) (int, error) {
+	switch {
+	case a.HasNull() || b.HasNull():
+		rank := map[bool]int{false: 1}
+		return rank[a.HasNull()] - rank[b.HasNull()], nil
+	case a.WhichKind() != b.WhichKind():
+		return 0, errKinds
+	}
+	return cmp.Or(cmp.Compare(a.GetInteger(), b.GetInteger()), strings.Compare(a.GetText(), b.GetText())), nil
+}
+
+func inDatabase(s *core.ReadSpool) bool {
+	c, _, _ := s.Handles()
+	return c != nil
+}
+
+// TestBufferedReadSpool gives the same random rows to spools that differ in the bytes that they hold
+// in Go, and requires the same decisions, counts, refusals, and rows at every step.
+func TestBufferedReadSpool(t *testing.T) {
+	const spoolLimit = 1000
+	d := newWorld(t).serve(t, "a", core.Options{SpoolLimit: spoolLimit})
+	var refused, evicted, spilled, spilledHeap int
+	for seed := range uint64(400) {
+		r := rand.New(rand.NewPCG(seed, 1))
+		dirs := make([]bool, r.IntN(4))
+		for i := range dirs {
+			dirs[i] = r.IntN(2) == 0
+		}
+		var n int64
+		if r.IntN(2) == 0 {
+			n = 1 + r.Int64N(6)
+		}
+		limits := []int64{0, 1 + r.Int64N(spoolLimit), math.MaxInt64}
+		var spools []*core.ReadSpool
+		var usages []*core.SpoolUsage
+		for _, limit := range limits {
+			u := &core.SpoolUsage{}
+			s, err := d.NewBufferedReadSpool(t.Context(), dirs, u, limit, compareTerm)
+			is.NotError(t, err)
+			is.Equal(t, limit == 0, inDatabase(s))
+			spools, usages = append(spools, s), append(usages, u)
+		}
+		// answers of the three spools to one call must be the same.
+		same := func(what string, call func(s *core.ReadSpool) string) string {
+			t.Helper()
+			var first string
+			for i, s := range spools {
+				got := fmt.Sprint(call(s), " ", s.Rows(), " ", s.Bytes(), " ", usages[i].Rows, " ", usages[i].Bytes, " ", usages[i].Used, " ", s.KeyLimit(n))
+				if i == 0 {
+					first = got
+				}
+				is.Equal(t, first, got, fmt.Sprint("seed ", seed, ", ", what, ", limit ", limits[i]))
+			}
+			return first
+		}
+		var failed bool
+		for i := range r.IntN(25) {
+			key := make([]any, len(dirs))
+			for j := range key {
+				switch {
+				case r.IntN(4) == 0:
+				case j == 1:
+					key[j] = strings.Repeat("a\x00", r.IntN(4))
+				default:
+					key[j] = r.IntN(4) - 2
+				}
+			}
+			keep := true
+			if n > 0 {
+				full := spools[0].Rows() == n
+				got := same("candidate", func(s *core.ReadSpool) string {
+					var err error
+					keep, err = s.Candidate(t.Context(), row(key...), n)
+					return fmt.Sprint(keep, err)
+				})
+				if full && strings.HasPrefix(got, "true") {
+					evicted++
+				}
+			}
+			if !keep {
+				continue
+			}
+			before := inDatabase(spools[1])
+			pad := make([]byte, r.IntN(100))
+			got := same("put", func(s *core.ReadSpool) string {
+				return fmt.Sprint(s.Put(t.Context(), row(key...), row(append([]any{i, math.Copysign(0, -1), pad}, key...)...)))
+			})
+			if failed = !strings.HasPrefix(got, "<nil>"); failed {
+				refused++
+				break
+			}
+			is.Equal(t, before || spools[1].Bytes() > limits[1], inDatabase(spools[1]))
+			if !before && inDatabase(spools[1]) {
+				spilled++
+				if n > 0 && int64(i) >= n {
+					spilledHeap++
+				}
+			}
+			is.True(t, !inDatabase(spools[2]))
+		}
+		for !failed {
+			got := same("next", func(s *core.ReadSpool) string {
+				row, err := s.Next(t.Context())
+				var b strings.Builder
+				for _, v := range row {
+					fmt.Fprintf(&b, "%v %v %x,", v.WhichKind(), v.GetInteger(), math.Float64bits(v.GetReal()))
+				}
+				return fmt.Sprint(b.String(), row == nil, err)
+			})
+			failed = strings.HasPrefix(got, "true")
+		}
+		for _, s := range spools {
+			is.NotError(t, s.Close(t.Context()))
+		}
+	}
+	is.True(t, refused > 20 && evicted > 100 && spilled > 50 && spilledHeap > 5, fmt.Sprint(refused, evicted, spilled, spilledHeap))
+	is.NotError(t, d.Err())
+}
+
+func TestBufferedReadSpool_limit(t *testing.T) {
+	d := newWorld(t).serve(t, "a", core.Options{})
+	// A row of one integer key and no values takes 17 bytes.
+	for _, tc := range []struct {
+		limit int64
+		moved []bool
+	}{{33, []bool{false, true}}, {34, []bool{false, false}}, {35, []bool{false, false}}, {16, []bool{true, true}}, {17, []bool{false, true}}} {
+		s, err := d.NewBufferedReadSpool(t.Context(), []bool{false}, nil, tc.limit, compareTerm)
+		is.NotError(t, err)
+		for i, moved := range tc.moved {
+			is.NotError(t, s.Put(t.Context(), row(-i), nil))
+			is.Equal(t, moved, inDatabase(s), fmt.Sprint(tc.limit))
+		}
+		for range tc.moved {
+			got, err := s.Next(t.Context())
+			is.NotError(t, err)
+			is.True(t, got != nil && len(got) == 0)
+		}
+		got, err := s.Next(t.Context())
+		is.NotError(t, err)
+		is.True(t, got == nil)
+	}
+}
+
+func TestBufferedReadSpool_errors(t *testing.T) {
+	const big = 1 << 20
+	d := newWorld(t).serve(t, "a", core.Options{SpoolLimit: 100})
+	open := func() *core.ReadSpool {
+		s, err := d.NewBufferedReadSpool(t.Context(), []bool{false}, nil, big, compareTerm)
+		is.NotError(t, err)
+		return s
+	}
+	t.Run("should fail on a term of two types, and not order it", func(t *testing.T) {
+		s := open()
+		is.NotError(t, s.Put(t.Context(), row(1), nil))
+		is.NotError(t, s.Put(t.Context(), row("a"), nil))
+		_, err := s.Next(t.Context())
+		is.Error(t, errKinds, err)
+		s = open()
+		is.NotError(t, s.Put(t.Context(), row(1), nil))
+		_, err = s.Candidate(t.Context(), row("a"), 1)
+		is.Error(t, errKinds, err)
+		s = open()
+		for _, v := range []any{1, 3} {
+			is.NotError(t, s.Put(t.Context(), row(v), nil))
+		}
+		keep, err := s.Candidate(t.Context(), row(2), 2)
+		is.NotError(t, err)
+		is.True(t, keep)
+		is.Error(t, errKinds, s.Put(t.Context(), row("a"), nil))
+	})
+	t.Run("should take no row after the first Next or after the end", func(t *testing.T) {
+		s := open()
+		is.NotError(t, s.Put(t.Context(), row(1), nil))
+		_, err := s.Next(t.Context())
+		is.NotError(t, err)
+		is.Error(t, core.ErrInvalid, s.Put(t.Context(), row(1), nil))
+		_, err = s.Candidate(t.Context(), row(1), 1)
+		is.Error(t, core.ErrInvalid, err)
+		is.NotError(t, s.Close(t.Context()))
+		is.Error(t, core.ErrInvalid, s.Put(t.Context(), row(1), nil))
+		got, err := s.Next(t.Context())
+		is.NotError(t, err)
+		is.True(t, got == nil)
+	})
+	t.Run("should limit a key to the bytes that the statement has left", func(t *testing.T) {
+		s := open()
+		is.Equal(t, int64(100), s.KeyLimit(0))
+		is.NotError(t, s.Put(t.Context(), row(1), nil))
+		is.Equal(t, int64(83), s.KeyLimit(0))
+		is.Equal(t, int64(83), s.KeyLimit(2))
+		is.Equal(t, int64(100), s.KeyLimit(1))
+		wide, err := newWorld(t).serve(t, "b", core.Options{SpoolLimit: 1 << 40}).NewReadSpool(t.Context(), nil, nil)
+		is.NotError(t, err)
+		is.Equal(t, int64(1_000_000_000), wide.KeyLimit(0))
+		is.NotError(t, wide.Close(t.Context()))
+	})
+	is.NotError(t, d.Err())
+}

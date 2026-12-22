@@ -241,13 +241,16 @@ func NewTempBudget(limit int64) *TempBudget {
 
 // Reserve n logical bytes. A negative n releases space.
 func (b *TempBudget) Reserve(n int64) bool {
-	left := int64(b.value.Get("remaining").Float())
+	left := b.Remaining()
 	if n > left {
 		return false
 	}
 	b.value.Set("remaining", left-n)
 	return true
 }
+
+// Remaining number of bytes that can be reserved.
+func (b *TempBudget) Remaining() int64 { return int64(b.value.Get("remaining").Float()) }
 
 // Peak number of bytes held in disposable files at once.
 func (b *TempBudget) Peak() int64 { return int64(b.value.Get("peak").Float()) }

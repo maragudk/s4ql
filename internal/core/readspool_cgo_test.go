@@ -58,3 +58,29 @@ func TestReadSpoolFaults(t *testing.T) {
 		}
 	}
 }
+
+// TestBufferedReadSpool_faults fails the file of a spool that moves its rows out of Go.
+func TestBufferedReadSpool_faults(t *testing.T) {
+	for _, op := range []faultvfs.Op{faultvfs.Open, faultvfs.Read, faultvfs.Write} {
+		t.Run(fmt.Sprint("op", op), func(t *testing.T) {
+			v, err := faultvfs.New()
+			is.NotError(t, err)
+			t.Cleanup(func() { is.NotError(t, v.Close()) })
+			d := newWorld(t).serve(t, "a", core.Options{VFS: v.Name()})
+			v.Fail(faultvfs.Fault{Ops: op, Files: faultvfs.Temp, Times: 1})
+			const size = 3 << 20
+			s, err := d.NewBufferedReadSpool(t.Context(), []bool{false}, nil, size+size/2, compareTerm)
+			is.NotError(t, err)
+			is.NotError(t, s.Put(t.Context(), row(2), row(make([]byte, size))))
+			is.Equal(t, 0, v.Failures())
+			err = s.Put(t.Context(), row(1), row(make([]byte, size)))
+			for err == nil && v.Failures() == 0 {
+				_, err = s.Next(t.Context())
+			}
+			is.Equal(t, 1, v.Failures())
+			is.Error(t, core.ErrLocal, err)
+			is.Error(t, core.ErrStopped, d.Err())
+			is.True(t, !inDatabase(s))
+		})
+	}
+}

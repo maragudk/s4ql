@@ -2118,7 +2118,12 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		src = b.spoolGroups(src, s, l != nil, n)
 	}
 	if keys != nil {
-		src = b.spoolRows(src, s, keys, n)
+		keep := n
+		if b.how.bugs.listBeforeLimit {
+			// The planted bug keeps every row, so that it computes the select list of each.
+			keep = 0
+		}
+		src = b.spoolRows(src, s, keys, keep)
 	}
 	switch {
 	case l != nil && b.how.bugs.limitFirst && s.access.order == sorted && len(s.access.by) > 0:

@@ -1,0 +1,242 @@
+package engine_test
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"math/rand/v2"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/expr"
+)
+
+// sortBuffers are limits of a sort in Go with which it holds every row and none.
+var sortBuffers = []int64{math.MaxInt64, 0}
+
+// aliasSorts draws selects ordered by the alias of an expression over the table of [aliasSortSetup].
+type aliasSorts struct{ r *rand.Rand }
+
+var aliasSortSetup = []string{
+	"create table t(k int primary key, i int, r real, s text, b blob) strict, without rowid",
+	"create index ti on t(i desc, k)",
+	"create index ts on t(s)",
+}
+
+func pick[T any](r *rand.Rand, of ...T) T { return of[r.IntN(len(of))] }
+
+// inserts of n rows with few values in each column, so that many rows tie.
+func (a aliasSorts) inserts(n int) []string {
+	var srcs []string
+	for _, k := range a.r.Perm(n) {
+		srcs = append(srcs, fmt.Sprintf("insert into t values(%d,%s,%s,%s,%s)", k-n/3,
+			pick(a.r, "null", "0", "1", "-1", "2", "300", "9223372036854775807", "-9223372036854775808"),
+			pick(a.r, "null", "0.0", "1.5", "-1.5", "1e300", "-1e-300", "5e-324"),
+			pick(a.r, "null", "''", "'a'", "'A'", "'ab'", "'é'", "'"+strings.Repeat("long", 12)+"'"),
+			pick(a.r, "null", "x''", "x'00'", "x'0000'", "x'00ff'", "x'ff'")))
+	}
+	return srcs
+}
+
+// draw a select without the order of its ties, and whether that order is total.
+func (a aliasSorts) draw() (string, bool) {
+	expressions := []string{"k + 1", "-k", "r * -1", "-r", "s || 'x'", "lower(s)", "hex(b)", "i is null", "k > 2", "s || s", "k - k", "r + 0.5"}
+	if a.r.IntN(8) == 0 {
+		// Some rows fail.
+		expressions = append(expressions, "i + 1", "7 / (k - 3)", "-i")
+	}
+	fields := []string{"k", "i", "r", "s", "b"}
+	a.r.Shuffle(len(fields), func(i, j int) { fields[i], fields[j] = fields[j], fields[i] })
+	fields = fields[:1+a.r.IntN(5)]
+	var order []string
+	plain := []string{"i", "r", "s", "b"}
+	a.r.Shuffle(len(plain), func(i, j int) { plain[i], plain[j] = plain[j], plain[i] })
+	dir := func(s string) string { return s + pick(a.r, "", " asc", " desc") }
+	for i := range 1 + a.r.IntN(3) {
+		alias := fmt.Sprint("n", i)
+		fields = append(fields, pick(a.r, expressions...)+" as "+alias)
+		order = append(order, dir(alias))
+		if a.r.IntN(4) == 0 {
+			order = append(order, dir(plain[i]))
+		}
+	}
+	q := "select " + strings.Join(fields, ", ") + " from t" + pick(a.r, "", " where k >= 0", " where i is not null", " where k > 1 and s >= 'a'", " where k > 1000")
+	if a.r.IntN(2) == 0 {
+		return q + " order by " + strings.Join(order, ", "), false
+	}
+	order = slices.Insert(order, a.r.IntN(len(order)+1), dir("k"))
+	return q + " order by " + strings.Join(order, ", ") + fmt.Sprint(" limit ", pick(a.r, 0, 1, 2, 5, 40)), true
+}
+
+// drain the rows of the query src, each as its values, up to its error.
+func (i *instance) drain(src string) (all []string, err error) {
+	rows, err := i.c.Query(i.t.Context(), src)
+	if err != nil {
+		return nil, err
+	}
+	for row, err := range rows.All() {
+		if err != nil {
+			return all, err
+		}
+		values := make([]string, len(row))
+		for j, v := range row {
+			values[j] = valueText(i.t, v)
+		}
+		all = append(all, strings.Join(values, ","))
+	}
+	return all, nil
+}
+
+func (a aliasSorts) path() engine.Path {
+	p := pick(a.r, engine.Path{Full: true}, engine.Path{Primary: true}, engine.Path{Index: "ti"}, engine.Path{Index: "ts"})
+	p.Backward = a.r.IntN(2) == 0
+	p.Forward = !p.Backward
+	return p
+}
+
+// TestEngine_sortBuffer runs the same sorts with every row in Go, with none, and with the first few,
+// and requires the same rows, errors, refusals, and counts, and those of SQLite.
+func TestEngine_sortBuffer(t *testing.T) {
+	var sorted, refused, failed, spilled int
+	for seed, spoolLimit := range []int64{0, 0, 120, 700, 2000} {
+		a := aliasSorts{rand.New(rand.NewPCG(uint64(seed), 7))}
+		h := &events{}
+		d := &duo{t: t, i: newInstance(t, engine.Options{}), o: newOracle(t)}
+		d.i.spoolLimit = spoolLimit
+		d.i.restart(true, engine.Options{Logger: slog.New(h)})
+		for _, src := range append(slices.Clone(aliasSortSetup), a.inserts(10+seed*9)...) {
+			d.run(src).ok()
+		}
+		for range 60 {
+			q, total := a.draw()
+			path := a.path()
+			d.i.e.SetPath(path)
+			run := func(buffer int64) (rows []string, bytes int64, err error, text string) {
+				d.i.e.SetSortBuffer(buffer)
+				rows, err = d.i.drain(q)
+				ev, _ := h.last(t)
+				_, _ = fmt.Sscan(ev["statement.spool_bytes"], &bytes)
+				return rows, bytes, err, fmt.Sprintf("%q %v %v %v", rows, err, ev["statement.spool_rows"], ev["statement.spool_bytes"])
+			}
+			rows, bytes, err, want := run(0)
+			buffers := []int64{math.MaxInt64, 1 + a.r.Int64N(600)}
+			if bytes > 0 {
+				// One byte under what the statement ends with, that, and one over.
+				buffers = append(buffers, bytes-1, bytes, bytes+1)
+				spilled++
+			}
+			for _, buffer := range buffers {
+				_, _, _, got := run(buffer)
+				is.Equal(t, want, got, fmt.Sprint(q, " with ", buffer, " via ", path, ", spool limit ", spoolLimit))
+			}
+			if err != nil {
+				is.Equal(t, 0, len(rows))
+				var evaluation *expr.Error
+				switch {
+				case errors.Is(err, core.ErrSpoolLimit):
+					is.True(t, spoolLimit > 0, q)
+					refused++
+				case errors.As(err, &evaluation):
+					failed++
+				default:
+					is.NotError(t, err, q)
+				}
+				continue
+			}
+			tie := ""
+			if !total {
+				tie = ", k"
+				if path.Backward {
+					tie = ", k desc"
+				}
+			}
+			is.EqualSlice(t, d.o.runAsWritten(t, q+tie).rows, rows, q)
+			sorted++
+		}
+	}
+	is.True(t, sorted > 150 && refused > 20 && failed > 5 && spilled > 150, fmt.Sprint(sorted, refused, failed, spilled))
+}
+
+// TestEngine_sortBufferRandom checks that a sort draws one value for each row, which orders the row
+// and is its result, also if the rows move out of Go between.
+func TestEngine_sortBufferRandom(t *testing.T) {
+	d := newDuo(t, 0, "create table t(k int primary key) strict, without rowid")
+	for k := range 9 {
+		d.run(fmt.Sprintf("insert into t values(%d)", k)).ok()
+	}
+	d.i.random.count()
+	for _, tail := range []string{"n", "n desc", "n, k limit 5"} {
+		for _, buffer := range []int64{0, 1, 100, 200, math.MaxInt64} {
+			d.i.e.SetSortBuffer(buffer)
+			before, _ := d.i.random.drawn()
+			got := d.i.query("select hex(randomblob(4)) as n from t order by " + tail)
+			after, _ := d.i.random.drawn()
+			is.Equal(t, "", got.err, got.message)
+			is.Equal(t, 9, after-before, tail)
+			want := slices.Sorted(slices.Values(got.rows))
+			if tail == "n desc" {
+				slices.Reverse(want)
+			}
+			is.EqualSlice(t, want, got.rows, fmt.Sprint(tail, " with ", buffer))
+			is.Equal(t, len(want), len(slices.Compact(want)))
+		}
+	}
+}
+
+// TestEngine_wideSortLimit sorts by more terms than the spool has columns for, so that they are
+// packed into one key. A key that the budget has no room for is refused before it is built.
+func TestEngine_wideSortLimit(t *testing.T) {
+	const size, spoolLimit = 8 << 20, 6 << 20
+	i := newInstance(t, engine.Options{})
+	i.spoolLimit = spoolLimit
+	i.restart(true, engine.Options{})
+	is.Equal(t, "", i.exec("create table t(k int primary key,b blob) strict, without rowid").err)
+	insert := func(k int64, b []byte) {
+		is.Equal(t, "", i.execValues("insert into t values(?,?)", values([]any{k, b})).err)
+	}
+	insert(1, make([]byte, size))
+	insert(2, []byte("b"))
+	// The packed key is longer than half of the limit, and only one row fits at a time.
+	insert(3, append([]byte("d"), make([]byte, spoolLimit/5)...))
+	insert(4, append([]byte("c"), make([]byte, spoolLimit/5)...))
+	var fields, order strings.Builder
+	for x := range 1000 {
+		fmt.Fprintf(&fields, "k - k as x%d, ", x)
+		fmt.Fprintf(&order, "x%d, ", x)
+	}
+	allocated := func(q string) (error, int64) {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		_, err := i.drain(q)
+		runtime.ReadMemStats(&after)
+		return err, int64(after.TotalAlloc - before.TotalAlloc)
+	}
+	i.e.SetPath(engine.Path{Forward: true})
+	for _, buffer := range sortBuffers {
+		i.e.SetSortBuffer(buffer)
+		sorted := func(where, tail string) string {
+			return "select " + fields.String() + "k from t where " + where + " order by " + order.String() + tail
+		}
+		_, scan := allocated("select k from t where b = x'00' and k = 1")
+		for _, tail := range []string{"b, k", "b, k limit 1", "k, b limit 1"} {
+			err, n := allocated(sorted("k = 1", tail))
+			is.Error(t, core.ErrSpoolLimit, err)
+			// The key would hold each zero byte of b as two bytes.
+			is.True(t, n < scan+2*size, fmt.Sprint(n, " bytes allocated, and ", scan, " by the scan"))
+		}
+		is.Equal(t, 1, len(i.query(sorted("k = 2", "b, k")).rows))
+		got := i.query(sorted("k > 2", "b, k limit 1"))
+		is.Equal(t, "", got.err, got.message)
+		is.Equal(t, 1, len(got.rows))
+		is.True(t, strings.HasSuffix(got.rows[0], "4"), got.rows[0])
+		_, err := i.drain(sorted("k > 2", "b, k"))
+		is.Error(t, core.ErrSpoolLimit, err)
+	}
+}
