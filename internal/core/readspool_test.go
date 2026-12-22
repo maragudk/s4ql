@@ -374,6 +374,39 @@ func TestReturningSpool(t *testing.T) {
 		}
 	})
 
+	t.Run("should give a row as it was put, wherever the rows are, and nothing before the seal", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", core.Options{})
+		for _, memory := range []int64{0, 12, math.MaxInt64} {
+			s, err := d.NewReturningSpool(nil, memory)
+			is.NotError(t, err)
+			b := []byte("glitter")
+			r := row(b)
+			is.NotError(t, s.Put(t.Context(), nil, r))
+			if !s.Opened() {
+				_, err = s.Next(t.Context())
+				is.Error(t, core.ErrInvalid, err)
+			}
+			clear(b)
+			clear(r)
+			is.NotError(t, s.Put(t.Context(), nil, row(2)))
+			is.NotError(t, s.SealReturning(t.Context(), false))
+			got, err := s.Next(t.Context())
+			is.NotError(t, err)
+			is.Equal(t, fmt.Sprint(row([]byte("glitter"))), fmt.Sprint(got))
+			is.NotError(t, s.Close(t.Context()))
+		}
+	})
+
+	t.Run("should refuse to seal a spool that holds a sort", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", core.Options{})
+		for _, descending := range [][]bool{nil, {false}} {
+			s, err := d.NewBufferedReadSpool(t.Context(), descending, nil, math.MaxInt64, compareTerm)
+			is.NotError(t, err)
+			is.Error(t, core.ErrInvalid, s.SealReturning(t.Context(), false))
+			is.NotError(t, s.Close(t.Context()))
+		}
+	})
+
 	t.Run("should refuse a new spool and a row on an instance that has stopped, and still give the rows of a sealed one", func(t *testing.T) {
 		for _, memory := range []int64{0, math.MaxInt64} {
 			d := newWorld(t).serve(t, "a", core.Options{})
