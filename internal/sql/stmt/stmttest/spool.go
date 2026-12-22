@@ -169,6 +169,27 @@ func (r *GroupResult) spoolOrder(src string, q *stmt.Select, sql string, headLen
 			}
 		}
 		if i < r.Rows {
+			// With one grouping term its dense rank is also its
+			// arrival number (reversed for DESC). A winner arriving
+			// after N proves that an earlier candidate was evicted.
+			if r.Cut && len(q.GroupBy) == 1 {
+				n := BoundValue(q.Limit, nil).(int64)
+				for j, o := range q.OrderBy {
+					if o.Group == 0 {
+						continue
+					}
+					arrival, err := strconv.Atoi(fields[j])
+					if err != nil {
+						return err
+					}
+					if o.Descending {
+						arrival = r.Groups + 1 - arrival
+					}
+					if n > 1 && int64(arrival) > n {
+						r.Displaced = true
+					}
+				}
+			}
 			visible = append(visible, fields)
 			r.Null = r.Null || fields[len(fields)-2] == "1"
 			r.Formatted = r.Formatted || fields[len(fields)-1] == "1"
@@ -358,7 +379,21 @@ func spoolSequence(r Rand, last int) []Call {
 		add(src)
 	}
 	shuffle(r, calls[:n])
-	return calls
+	// Rank singleton groups in reverse arrival order. Every group
+	// after the first N displaces one of its predecessors.
+	var ranked []Call
+	for _, direction := range []string{" asc", " desc"} {
+		key := choose("k", "k + 1")
+		score := choose("min(k)", "max(k)", "sum(k)")
+		reverse := " desc"
+		if direction == " desc" {
+			reverse = " asc"
+		}
+		src := fmt.Sprintf("select %s, %s as score from batches group by %s order by %s%s, %s%s limit %d",
+			key, score, key, choose("score", score), direction, key, reverse, 2+r.IntN(2))
+		ranked = append(ranked, Call{Src: src, Supported: true, Query: true})
+	}
+	return append(ranked, calls...)
 }
 
 var groupRefusals = []struct{ sql, kind string }{
@@ -538,6 +573,9 @@ func (p GroupPlan) spoolKinds(q *stmt.Select, r GroupResult, back bool, add func
 		default:
 			add("order by aggregate expression")
 		}
+	}
+	if r.Displaced {
+		add("later group enters top N")
 	}
 	if r.Cut {
 		add("aggregate LIMIT cuts groups")

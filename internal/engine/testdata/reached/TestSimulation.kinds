@@ -446,6 +446,15 @@
 45	groups: aggregate HAVING rejects a group
 11	groups: aggregate LIMIT 0
 19	groups: aggregate LIMIT cuts groups
+28	groups: later group enters top N
+25	groups: two read spools
+25	groups: retained winner
+5	groups: sorter and spool
+5	groups: sorter alone
+5	groups: indexed spool
+25	groups: input spool alone
+25	groups: result spool alone
+31	groups: write after refusal
 10	groups: aggregate and key order
 40	groups: aggregate ascending
 36	groups: aggregate descending

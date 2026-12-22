@@ -159,8 +159,12 @@ The [engine simulation](../../internal/engine/README.md#results) checks 18 fault
 
 In 1,000 seeds each, 162 found reversed ties in the read spool, 140 found lost directions after the first term, and 26 found eviction of the best candidate. Every detecting seed passed with its fault off. A ranked group’s key includes every grouping term. That leaves a full tie between candidates to `TestReadSpoolCandidates`, which checks that the earlier row survives.
 
+#### Eviction and the statement budget (2026-12-22)
+
+Two [grouped queries](../../internal/sql/stmt/stmttest/README.md#grouped-queries) rank groups in reverse arrival order, one ascending and one descending. All four checks require a group that arrived after the first N to appear in the first N results. `spoolEvictBest` now runs within the usual 100 seeds.
+
+The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small spool limits from the seed. An input spool and a result spool each fit alone but exceed the limit together. The same holds for a cache sort and a result spool. Three planted bugs give each spool its own budget, keep charging for an evicted row, or give the cache sort a separate budget.
+
 ## Open
 
-- **Eviction is rare in the workload.** The planted bug `spoolEvictBest` (the read spool evicts its best candidate in place of the worst) is found in only 26 of 1,000 hammer seeds of the profile `aggregates`, and CI's run needs up to 200 seeds to find it twice, so a change to the workload can make it fail in CI. The next change to the grouped workload (`internal/sql/stmt/stmttest/spool.go`) should make eviction more frequent, for example ranked queries with a `limit` well below the number of groups over more groups, and measure it again at 1,000 seeds.
-- **Statement spool budget.** The generated batches fit within the default 1 GiB, so the simulation has no planted bug for this limit. It would need a small configured budget and a model of retained bytes across the statement’s spools, including the bytes released by eviction. `TestReadSpoolGrouping` gives two spools a shared budget of 40 bytes.
 - **Comparisons between values.** Should `where` allow a comparison in which neither side names a column of the outer statement? Today `where (select count(*) from u) > 0` is refused as `value compared with a value`.

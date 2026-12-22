@@ -20,6 +20,12 @@ type bugs struct {
 	spoolFirstDirection bool
 	// spoolEvictBest compares candidates with the best retained key.
 	spoolEvictBest bool
+	// spoolSeparate gives each read spool the full limit.
+	spoolSeparate bool
+	// spoolKeepCharge retains the charge for an evicted row.
+	spoolKeepCharge bool
+	// spoolSeparateSorter gives cache sorts a budget of their own.
+	spoolSeparateSorter bool
 	// renewOutsideLock makes the renewal read the manifest's version under the manifest lock and
 	// swap after releasing it, so that a renewal and a commit can be in flight from one version.
 	renewOutsideLock bool
@@ -153,6 +159,12 @@ func PlantReadSpool(o *Options, name string, _ testonly.Key) bool {
 		o.bugs.spoolFirstDirection = true
 	case "spoolEvictBest":
 		o.bugs.spoolEvictBest = true
+	case "spoolSeparate":
+		o.bugs.spoolSeparate = true
+	case "spoolKeepCharge":
+		o.bugs.spoolKeepCharge = true
+	case "spoolSeparateSorter":
+		o.bugs.spoolSeparateSorter = true
 	default:
 		return false
 	}

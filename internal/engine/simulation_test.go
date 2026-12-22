@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"maps"
 	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -368,9 +369,10 @@ func (n *node) do(ctx context.Context, name string, f func(ctx context.Context))
 
 // run is one run of a workload under the scheduler.
 type run struct {
-	t     testing.TB
-	w     workload
-	world *sim.Scheduler
+	budget spoolSample
+	t      testing.TB
+	w      workload
+	world  *sim.Scheduler
 	// seed of the scheduler, from which each engine gets the seed of the directions of its scans.
 	seed  uint64
 	store *simstore.Store
@@ -548,6 +550,7 @@ func (r *run) open(ctx context.Context, n *node) error {
 	// A crash copies the files of the cache as the operating system holds them, and no sync fails,
 	// so syncs of the cache would check nothing.
 	opts := coretest.SyncOff(core.Options{
+		SpoolLimit:    r.budget.limit(),
 		BusyTimeout:   time.Minute,
 		ObjectTimeout: 10 * time.Second,
 		Lease:         n.lease,
@@ -2379,6 +2382,9 @@ func (r *run) checkLost(ctx context.Context, n *node, c *engine.Conn, tx *txReco
 func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir string, t testing.TB) *run {
 	r := &run{t: t, w: w, world: world, seed: seed, dir: dir, attempts: map[uint64]*attempt{}, events: map[string]int{}, endedForLease: map[string][]uint64{}, ways: map[string]string{}, engines: map[string]*engine.Engine{},
 		store: simstore.New(world, simstore.Options{Latency: 50 * time.Millisecond, Faults: w.faults}), q: newSequence(t, seed)}
+	if r.q.Profile() == stmttest.Aggregates {
+		r.budget = drawSpoolSample(seed)
+	}
 	var tasks []host.Task
 	for i := range w.instances {
 		name := string(rune('a' + i))
@@ -2429,6 +2435,9 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 				// A connection that only writes has no reader to close.
 				var se *sqlerr.Error
 				if _, err := e.Conn().Exec(ctx, `drop table "no such table"`); errors.As(err, &se) {
+					if !served && r.budget.rows > 0 {
+						r.checkSpoolBudget(ctx, n)
+					}
 					served = true
 				}
 			})
@@ -2450,6 +2459,129 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 	}
 	r.verify(ctx)
 	return r
+}
+
+// spoolSample bounds the space by the size of the text alone. The
+// extra quarter covers the narrow keys, sequence and record headers.
+// One copy fits, two cannot. The ordinary calls all fit as well.
+type spoolSample struct {
+	rows, width int
+	sorter      bool
+}
+
+func (s spoolSample) limit() int64 { return int64(s.rows * s.width * 5 / 4) }
+
+func drawSpoolSample(seed uint64) spoolSample {
+	// Keep draws off the scheduler's stream. Only the rarer sorter
+	// sample needs enough data for a spill in the cache.
+	r := rand.New(rand.NewPCG(seed, 1))
+	switch r.IntN(16) {
+	case 0:
+		return spoolSample{rows: 40 + r.IntN(5), width: 64000 + r.IntN(1024), sorter: true}
+	case 1, 2, 3, 4:
+		return spoolSample{rows: 10 + r.IntN(5), width: 1024 + r.IntN(512)}
+	default:
+		return spoolSample{}
+	}
+}
+
+// checkSpoolBudget runs after the store calms, on the holder's cache
+// with its original limit and planted core faults. Give these probes
+// their own engine so faults of aggregate evaluation cannot mask a
+// budget violation. Roll back the whole setup to keep it out of the log.
+func (r *run) checkSpoolBudget(ctx context.Context, n *node) {
+	d, _ := n.current()
+	var options engine.Options
+	options.Seed(r.seed)
+	c := engine.New(d, n.inst, options).Conn()
+	defer func() {
+		if err := c.Close(ctx); err != nil {
+			r.violate(ctx, "closing budget probe: %v", err)
+		}
+	}()
+	if err := c.Begin(ctx); err != nil {
+		r.violate(ctx, "beginning budget probe: %v", err)
+		return
+	}
+	o := newOracle(r.t)
+	defer o.close()
+	exec := func(src string, args ...any) bool {
+		_, err := c.Exec(ctx, src, values(args)...)
+		if a := o.run(r.t, src, args...); err != nil || a.err != "" {
+			r.violate(ctx, "budget setup %q: engine %v, SQLite %v", src, err, a.err)
+			return false
+		}
+		return true
+	}
+	if !exec("create table spool_probe(k int primary key, g text) strict, without rowid") {
+		return
+	}
+	s := r.budget
+	pad := strings.Repeat("x", s.width-2)
+	for i := range s.rows {
+		prefix := i
+		if s.sorter {
+			// A scan in either direction must differ from the sort.
+			prefix = (i + s.rows/2) % s.rows
+		}
+		if !exec("insert into spool_probe values(?,?)", int64(i), fmt.Sprintf("%02d", prefix)+pad) {
+			return
+		}
+	}
+	// SQLite must answer every query. A refusal must precede all
+	// rows. Credit each control only after comparing the ordered rows.
+	check := func(src, kind string, refuse bool) {
+		want := o.run(r.t, src)
+		if want.err != "" || len(want.rows) == 0 {
+			r.violate(ctx, "budget probe %q: SQLite gave %v", src, want)
+			return
+		}
+		var got answer
+		rows, err := c.Query(ctx, src)
+		if err == nil {
+			got, err = readRows(rows, nil)
+		}
+		switch {
+		case refuse && err == nil && slices.Equal(got.rows, want.rows):
+			r.violate(ctx, "%q: %s exceeded %d bytes but returned SQLite's rows", src, kind, s.limit())
+		case refuse && errors.Is(err, core.ErrSpoolLimit) && len(got.before) == 0:
+			r.event("groups: " + kind)
+		case !refuse && err == nil && slices.Equal(got.rows, want.rows):
+			r.event("groups: " + kind)
+		case !refuse && errors.Is(err, core.ErrSpoolLimit):
+			r.violate(ctx, "%q: %s fits but was refused: %v", src, kind, err)
+		default:
+			r.violate(ctx, "budget probe %q: got %v before %v, error %v, want rows %v, refusal %v", src, got.rows, got.before, err, want.rows, refuse)
+		}
+	}
+	if s.sorter {
+		// The cache sorts g while the rank spool keeps one copy
+		// of g as a tie-breaker. An index removes only the sort.
+		const group = "select min(k) from spool_probe group by g order by count(*), g"
+		check("select k from spool_probe order by g", "sorter alone", false)
+		check(group, "sorter and spool", true)
+		if !exec("create index spool_probe_g on spool_probe(g)") {
+			return
+		}
+		check(group, "indexed spool", false)
+	} else {
+		// The input holds g for max, the result holds it as a
+		// sort key. LIMIT 1 replaces that key on every arrival.
+		const group = "select k+1 from spool_probe group by k+1"
+		const ranked = group + " order by max(g) desc, k+1"
+		check(group+" having max(g) is not null order by k+1", "input spool alone", false)
+		check("select k from spool_probe group by k order by max(g) desc, k", "result spool alone", false)
+		check(ranked, "two read spools", true)
+		check(ranked+" limit 1", "retained winner", false)
+	}
+	// The refusal must leave the transaction serving with all
+	// earlier writes visible. A new write must work too.
+	if exec("insert into spool_probe values(-1,'after')") {
+		check("select k from spool_probe order by k", "write after refusal", false)
+	}
+	if err := c.Rollback(ctx); err != nil {
+		r.violate(ctx, "rolling back budget probe: %v", err)
+	}
 }
 
 // readsFree requires of each live instance that no statement of the workload left a read
@@ -4972,7 +5104,7 @@ func (c *cleanRuns) violations(t *testing.T, seed uint64, w *workload) []string 
 
 func TestCleanRuns(t *testing.T) {
 	clean := cleanRuns{simulate: simulate}
-	for _, seed := range []uint64{7795, 7027, 17555} {
+	for _, seed := range []uint64{7795, 7027, 19} {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			fresh := simulate(t, seed, *hammerWorkload).violations()
 			is.Equal(t, 0, len(fresh))
@@ -5505,7 +5637,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// transaction 10, and scans by k alone instead of pinning h.
 		// In 27411 it misses rising, created by transaction 4.
 		// In 7027 it misses the table of a GROUP BY without a function.
-		// In 17555 it misses the zero divisor in the second subquery.
+		// In 19 it misses the table read by the scalar subquery.
 		{"countOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "aggregate query in a write transaction: gives ", "the engine reports no access of a query that failed on no subquery", "and the model chooses ", ", and the engine computes ", "the engine computed no scalar subquery", "aggregate query in a write transaction: succeeds, and SQLite gives", "by the rules of order the select fails nowhere", "by the rules of order the first failure is", "by the rules of order subquery 1 fails first, s4ql: integer overflow in -", "aggregate finalization requires 1/1: integer overflow",
 			"grouped query reported no access", "by the rules of order subquery 2 fails first, s4ql: division by zero in /",
 			"got access a scan of every row, sorted, want {Covering:false Access:a scan of the index parts, delivered",
@@ -5654,10 +5786,13 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"accessKept", turnsWorkload, "turns", stmttest.Computed, []string{"missed the peer's default by equality"}},
 		{"indexesKept", turnsWorkload, "turns", stmttest.Computed, []string{"no such index: \"relay_v\"", "wrong access to relay"}},
 		{"columnsKept", turnsWorkload, "turns", stmttest.Computed, []string{"different result columns: "}},
+		{"spoolSeparate", hammerWorkload, "hammer", stmttest.Aggregates, []string{"two read spools exceeded"}},
+		{"spoolKeepCharge", hammerWorkload, "hammer", stmttest.Aggregates, []string{"retained winner fits but was refused"}},
+		{"spoolSeparateSorter", hammerWorkload, "hammer", stmttest.Aggregates, []string{"sorter and spool exceeded"}},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
-	// tiesForward needs seeds 8 and 111 of its profile. spoolEvictBest needs 151 seeds.
-	wider := map[string]uint64{"tiesForward": 200, "spoolEvictBest": 200}
+	// tiesForward needs seeds 8 and 111 of its profile.
+	wider := map[string]uint64{"tiesForward": 200}
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.
 	must := map[string]string{

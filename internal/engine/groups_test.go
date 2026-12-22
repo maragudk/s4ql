@@ -290,6 +290,19 @@ func TestPair_groups(t *testing.T) {
 		}
 	})
 
+	t.Run("should credit displacement only when a later group makes the cut", func(t *testing.T) {
+		y := tally{}
+		p := newPair(t, newInstance(t, engine.Options{}), y)
+		for _, src := range []string{"create table t(k int primary key) strict, without rowid", "insert into t values(1)", "insert into t values(2)", "insert into t values(3)"} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+		for i, order := range []string{"max(k), k", "max(k) desc, k", "max(k), k desc"} {
+			src := "select k from t group by k order by " + order + " limit 2"
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true, Query: true}), src)
+			is.Equal(t, i, y["reached: groups: later group enters top N"], src)
+		}
+	})
+
 	t.Run("should count NULL only in the computed part of a mixed key", func(t *testing.T) {
 		y := tally{}
 		p := newPair(t, newInstance(t, engine.Options{}), y)

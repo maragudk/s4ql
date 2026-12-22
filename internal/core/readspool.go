@@ -52,7 +52,7 @@ func (u *SpoolUsage) tempBudget(limit int64) *sqlite.TempBudget {
 // fallback budget while their files are open.
 func (c *conn) enterBudget(ctx context.Context) {
 	b := c.fallback
-	if u, ok := ctx.Value(spoolKey{}).(*SpoolUsage); ok {
+	if u, ok := ctx.Value(spoolKey{}).(*SpoolUsage); ok && !c.bugs.spoolSeparateSorter {
 		b = u.tempBudget(c.spoolLimit)
 	}
 	c.pushBudget(b)
@@ -101,7 +101,7 @@ func (d *DB) NewReadSpool(ctx context.Context, descending []bool, usage *SpoolUs
 	if err != nil {
 		return nil, d.spoolError(ctx, err)
 	}
-	if usage == nil {
+	if usage == nil || d.bugs.spoolSeparate && usage.Used {
 		usage = &SpoolUsage{}
 	}
 	usage.Used = true
@@ -290,7 +290,9 @@ func (s *ReadSpool) Candidate(ctx context.Context, key []*s4qlpb.Value, n int64)
 		s.bytes -= size
 		s.usage.Rows--
 		s.usage.Bytes -= size
-		s.usage.budget.Reserve(-size)
+		if !s.d.bugs.spoolKeepCharge {
+			s.usage.budget.Reserve(-size)
+		}
 	}
 	if err := s.evict.Reset(); err != nil {
 		return false, s.fail(ctx, err)
