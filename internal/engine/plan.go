@@ -272,13 +272,29 @@ type Condition struct {
 	// [stmt.OpExists], both Column and Expression are zero). Otherwise Expression is the zero
 	// Expression and the condition tests Column.
 	Expression stmt.Expression
-	Operator   stmt.Operator
-	Value      Expr
+	// Tested is the value that the condition tests in place of Column: a literal, a [*Parameter], a
+	// [*Subquery], or an [*Arithmetic] without a column and without randomblob, as in `? = 1`; or nil
+	// if it tests Column or Expression, or is [stmt.OpExists]. One that calls randomblob is an
+	// Expression, since each row has a value of its own. ValueFirst is never set with it.
+	Tested   Expr
+	Operator stmt.Operator
+	Value    Expr
 	// List holds the elements of [stmt.OpIn] and [stmt.OpNotIn], in the order of the text, each a
 	// literal, a [*Parameter], or an [*Arithmetic], and Value is nil then. It is nil for every other
 	// operator.
 	List       []Expr
 	ValueFirst bool
+}
+
+// subqueries of the condition, in the order of the text.
+func (c Condition) subqueries() []*Subquery {
+	var subs []*Subquery
+	for _, e := range []Expr{c.Tested, c.Value} {
+		if sub, ok := e.(*Subquery); ok {
+			subs = append(subs, sub)
+		}
+	}
+	return subs
 }
 
 // Values gives one row for each of Rows, which hold one expression for each value.
@@ -626,6 +642,13 @@ func conditionsOf(where []stmt.Condition) []Condition {
 	var conditions []Condition
 	for _, c := range where {
 		condition := Condition{Column: c.Column, Expression: c.Expression, Operator: c.Operator, ValueFirst: c.ValueFirst}
+		switch {
+		case !c.TestsValue():
+		case c.Tested.Expression.Random():
+			condition.Expression = c.Tested.Expression
+		default:
+			condition.Tested = term(c.Tested)
+		}
 		switch c.Operator {
 		case stmt.OpIsNull, stmt.OpIsNotNull:
 		case stmt.OpExists:
@@ -911,6 +934,9 @@ func formatConditions(conditions []Condition) string {
 		tested := c.Column.Raw
 		if c.Expression.Present() {
 			tested = formatArithmetic(c.Expression)
+		}
+		if c.Tested != nil {
+			tested = formatExpr(c.Tested)
 		}
 		fmt.Fprint(&b, tested, " ", c.Operator)
 		if c.Value != nil {

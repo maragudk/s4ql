@@ -1704,7 +1704,7 @@ func (sc *subqueryCall) flatten(values []*s4qlpb.Value) (string, []any) {
 	var terms []stmt.Term
 	switch s := sc.s.(type) {
 	case *stmt.Select:
-		terms = append(conditionTerms(s.Where), s.Limit)
+		terms = append(append(conditionTerms(s.Join.On), conditionTerms(s.Where)...), s.Limit)
 	case *stmt.Update:
 		for _, a := range s.Set {
 			terms = append(terms, a.Value)

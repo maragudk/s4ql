@@ -506,7 +506,7 @@ func (b build) joinRows(ctx context.Context, s *scan, cs []condition, keys []sor
 	}
 	physical := b
 	physical.order = orderBy{}
-	a, err := physical.access(ctx, j.outer.table, bounds(j.left.conditions))
+	a, err := physical.access(ctx, j.outer.table, j.left.conditions)
 	if err != nil {
 		return nil, err
 	}
