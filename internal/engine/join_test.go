@@ -254,9 +254,9 @@ func TestJoinAliasRefusal(t *testing.T) {
 func TestJoinAdviceQuotes(t *testing.T) {
 	d := newDuo(t, 0,
 		`create table a(k int primary key,"g" int) strict, without rowid`,
-		`create table "b-c"("order" int primary key,"parent-id" int,"say ""x""" int,"Key" int,næste int,"1st" int) strict, without rowid`,
+		`create table "b-c"("order" int primary key,"parent-id" int,"say ""x""" int,"Key" int,næste int,"1st" int,"[x]" int,"`+"`x`"+`" int,"""x""" int,"True" int,"order by" int) strict, without rowid`,
 		"insert into a values(1,1)", "insert into a values(2,3)",
-		`insert into "b-c" values(1,1,1,1,1,1)`, `insert into "b-c" values(2,1,1,1,1,1)`)
+		`insert into "b-c" values(1,1,1,1,1,1,1,1,1,1,1)`, `insert into "b-c" values(2,1,1,1,1,1,1,1,1,1,1)`)
 	advice := func(q string) string {
 		got := d.i.query(q)
 		is.Equal(t, "not supported", got.err, q)
@@ -270,6 +270,11 @@ func TestJoinAdviceQuotes(t *testing.T) {
 		{`"Key"`, `"b-c"("Key")`},
 		{"næste", `"b-c"(næste)`},
 		{`"1st"`, `"b-c"("1st")`},
+		{`"[x]"`, `"b-c"("[x]")`},
+		{"\"`x`\"", "\"b-c\"(\"`x`\")"},
+		{`"""x"""`, `"b-c"("""x""")`},
+		{`"True"`, `"b-c"("True")`},
+		{`"order by"`, `"b-c"("order by")`},
 	} {
 		for _, op := range []string{"join", "left join"} {
 			q := fmt.Sprintf(`select a.k,b."order" from a %v "b-c" b on b.%v=a.g order by a.k,b."order"`, op, tc.column)
@@ -938,7 +943,12 @@ func TestLeftJoinValues(t *testing.T) {
 		t.Run(fmt.Sprint("should give SQLite's rows for ", c.src, " with ", c.args), func(t *testing.T) {
 			for _, l := range lists {
 				for _, draw := range joinDraws {
-					d.i.e.SetSeed(draw.seed)
+					check := func(q, other string) {
+						t.Helper()
+						d.i.e.SetSeed(draw.seed)
+						checkJoin(t, d, q, q, c.args...)
+						is.EqualSlice(t, d.o.runAsWritten(t, other).rows, d.o.runAsWritten(t, q, c.args...).rows, q)
+					}
 					query := func(on, where string) string {
 						return "select " + l.list + " from a left join b on " + on + where + l.tail
 					}
@@ -950,12 +960,10 @@ func TestLeftJoinValues(t *testing.T) {
 						"a.x>15 and %v and b.k=2":  "a.x>15 and b.k=2",
 					} {
 						for _, where := range []string{"", " where a.k>1", " where b.k is null"} {
-							q := query(fmt.Sprintf(on, c.src), where)
-							checkJoin(t, d, q, q, c.args...)
 							if !c.holds {
 								other = "b.k=99"
 							}
-							is.EqualSlice(t, d.o.runAsWritten(t, query(other, where)).rows, d.i.queryValues(q, values(c.args)).rows, q)
+							check(query(fmt.Sprintf(on, c.src), where), query(other, where))
 						}
 					}
 					for where, other := range map[string]string{
@@ -963,12 +971,10 @@ func TestLeftJoinValues(t *testing.T) {
 						" where %v and b.k is null":             " where b.k is null",
 						" where a.x>15 and %v and b.x in (5,7)": " where a.x>15 and b.x in (5,7)",
 					} {
-						q := query("b.g=a.g", fmt.Sprintf(where, c.src))
-						checkJoin(t, d, q, q, c.args...)
 						if !c.holds {
 							other = " where a.k=99"
 						}
-						is.EqualSlice(t, d.o.runAsWritten(t, query("b.g=a.g", other)).rows, d.i.queryValues(q, values(c.args)).rows, q)
+						check(query("b.g=a.g", fmt.Sprintf(where, c.src)), query("b.g=a.g", other))
 					}
 				}
 			}
@@ -1028,6 +1034,12 @@ func TestLeftJoinValueErrors(t *testing.T) {
 		})
 	}
 
+	t.Run("should fail for a condition before a false constant where SQLite, by its index, tests the constant first", func(t *testing.T) {
+		q := "select a.k,b.k from a left join b on b.g=a.g and " + failB + " and 1=0"
+		is.Equal(t, tooBig, d.i.query(q).err)
+		is.Equal(t, "", d.o.runAsWritten(t, q).err)
+	})
+
 	t.Run("should compute a subquery of ON once for all pairs, and randomblob of ON for each", func(t *testing.T) {
 		for _, tc := range []struct {
 			on    string
@@ -1071,7 +1083,8 @@ func TestLeftJoinValueErrors(t *testing.T) {
 }
 
 // TestLeftJoinValueLookup pins that a condition between values in ON leaves the right table to be read,
-// since the conditions of ON before it can fail, and that one in WHERE that is not true reads nothing.
+// since the conditions of ON before it can fail. One in WHERE that is not true reads nothing, unless it
+// has a subquery and a condition before it computes a value of the left row.
 func TestLeftJoinValueLookup(t *testing.T) {
 	h := &events{}
 	d := &duo{t: t, i: newInstance(t, engine.Options{Logger: slog.New(h)}), o: newOracle(t)}
@@ -1096,6 +1109,7 @@ func TestLeftJoinValueLookup(t *testing.T) {
 		{"should read under a true subquery", "b.g=a.g and (select count(*) from b)=2", "", "full_scan", nil, 3 + 2 + 2, 2, 2},
 		{"should read nothing for a false constant in WHERE", "b.g=a.g", " where 1=0", "none", nil, 0, 0, 0},
 		{"should read nothing for a NULL in WHERE", "b.g=a.g", " where b.k is null and ?=1", "none", []any{nil}, 0, 0, 0},
+		{"should read the left table for a computed condition before a false subquery in WHERE", "b.g=a.g", " where a.k+1>0 and (select count(*) from b where k=99)=1", "full_scan", nil, 3, 0, 0},
 		{"should read nothing for a false subquery in WHERE", "b.g=a.g", " where (select count(*) from b where k=99)=1", "none", nil, 0, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

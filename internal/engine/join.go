@@ -331,9 +331,11 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 }
 
 // identifier gives the name of a table or a column as a statement can write it: in quotes where the
-// bare name is a keyword or not one word.
+// bare name is a keyword, TRUE or FALSE, or not one word. The tokenizer also takes a name with quotes
+// or brackets of its own for one word.
 func identifier(name string) string {
-	if kind, n := token.Next(name); kind == token.ID && n == len(name) {
+	kind, n := token.Next(name)
+	if kind == token.ID && n == len(name) && !strings.ContainsAny(name[:1], "\"`[") && fold(name) != "true" && fold(name) != "false" {
 		return name
 	}
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
