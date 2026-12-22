@@ -188,3 +188,10 @@ When Markus writes WDOED, have a sub-agent research how other engines handle the
 ### Research sub-agents run on Opus
 
 Spawn a research sub-agent, WDOED included, with `model: opus`, not Fable. Markus on 2026-12-22, when the lead had started the research on `left join` on Fable: "Favour Opus 5.6 for research subagents". He gave no reason; that it spares Fable's weekly limit is the lead's reading. Fable stays possible where a question clearly needs the extra depth, and the lead says so when it uses it.
+
+### Prefer one supported form and a refusal that names the rewrite
+
+s4ql does not have to run every spelling of a query. When a form has an equivalent that s4ql supports, refusing it with a message that says exactly what to write instead is a full answer, not a gap.
+
+- **Why:** Markus on 2026-12-22: "We're not building a storage engine for all possible queries under the sun, but the ones that are used the most, and AIs will be writing most of the queries for apps. That means that query rewriting is trivially easy for them if we point them in the right direction."
+- **How to apply:** choose what to build by how often applications need it, not by completeness against SQLite's grammar. Before adding a second way to say something (`right join`, `using`, a comma join, an engine-chosen order), ask whether a refusal with the rewrite does the job. The refusal's message is then part of the interface: it names the form to write, the advice must run, and a test follows it. That the messages should be written for an agent to act on without a person is the lead's reading. This does not loosen "SQLite's answer or an error", and it is no reason to refuse something that has no supported equivalent.

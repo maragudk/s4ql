@@ -160,14 +160,18 @@ func TestSubqueries(t *testing.T) {
 		is.NotError(t, s.types(build{}, &Subquery{Number: 1}, outer, 1, false, classAny))
 		for _, c := range []struct{ inside, outside int }{{-1, 0}, {2, 0}, {0, -1}, {0, 2}} {
 			in.position = c.inside
-			internal(t, fmt.Sprintf("a subquery of the column at %v compared with the column at %v", c.inside, c.outside), s.types(build{}, &Subquery{Number: 1}, outer, c.outside, false, classAny))
+			want := fmt.Sprintf("a subquery compared with the column at %v", c.outside)
+			if c.outside == 0 {
+				want = fmt.Sprintf("a subquery of the column at %v of a table of 2 columns", c.inside)
+			}
+			internal(t, want, s.types(build{}, &Subquery{Number: 1}, outer, c.outside, false, classAny))
 		}
 		// The same compared with an expression that the condition tests, k + 1.
 		_, err := bindExpression(outer, stmt.Expression{Kind: stmt.ExprAdd, Operands: []stmt.Expression{{Kind: stmt.ExprColumn, Column: stmt.Name{Value: "k"}}, {Kind: stmt.ExprValue, Value: stmt.Integer(1)}}}, nil, 1000, expr.Env{})
 		is.NotError(t, err)
 		for _, position := range []int{-1, 2} {
 			in.position = position
-			internal(t, fmt.Sprintf("a subquery of the column at %v compared with an expression", position), s.types(build{}, &Subquery{Number: 1}, outer, -1, true, classInteger))
+			internal(t, fmt.Sprintf("a subquery of the column at %v of a table of 2 columns", position), s.types(build{}, &Subquery{Number: 1}, outer, -1, true, classInteger))
 		}
 		for _, position := range []int{-1, 2} {
 			in.position = position

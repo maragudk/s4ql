@@ -419,7 +419,7 @@ func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, NameStatus
 				}
 				continue
 			}
-			if ColumnOf(columns, c.Column) < 0 {
+			if !c.TestsValue() && ColumnOf(columns, c.Column) < 0 {
 				p = pendingName{missing: &where[i].Column}
 			}
 			continue
@@ -434,7 +434,9 @@ func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, NameStatus
 			continue
 		}
 		tested := c.Expression
-		if !tested.Present() {
+		if c.TestsValue() {
+			tested = c.Tested.Expression
+		} else if !tested.Present() {
 			tested = stmt.Expression{Kind: stmt.ExprColumn, Column: c.Column}
 		}
 		sides := []stmt.Expression{tested, c.Value.Expression}
@@ -589,7 +591,7 @@ func inComparisons(where []stmt.Condition) []stmt.Condition {
 			continue
 		}
 		for _, e := range c.List {
-			cs = append(cs, stmt.Condition{Column: c.Column, Expression: c.Expression, Operator: stmt.OpEqual, Value: e})
+			cs = append(cs, stmt.Condition{Column: c.Column, Expression: c.Expression, Tested: c.Tested, Operator: stmt.OpEqual, Value: e})
 		}
 	}
 	return cs

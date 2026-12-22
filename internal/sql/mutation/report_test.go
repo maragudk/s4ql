@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"maragu.dev/is"
 )
@@ -233,4 +234,24 @@ func TestWriteReport(t *testing.T) {
 		is.Equal(t, "0.00%", fields[len(fields)-2])
 		is.Equal(t, "0.00%", fields[len(fields)-1])
 	})
+}
+
+func TestWritePlan(t *testing.T) {
+	var b strings.Builder
+	r := runner{stages: map[string][]stage{
+		exprPkg: {
+			{layer: layerHand, pkg: exprPkg, baseline: time.Minute},
+			{layer: layerOther, pkg: enginePkg, baseline: 2 * time.Minute},
+		},
+	}}
+	ms := []mutant{{Pkg: exprPkg, Key: "1"}, {Pkg: exprPkg, Key: "2"}, {Pkg: exprPkg, Key: "3"}, {Pkg: exprPkg, Key: "4"}}
+	r.writePlan(&b, ms, nil, 2, 2, 4*time.Minute)
+	for _, want := range []string{"4 mutants", "hand-written in internal/expr", "other packages in internal/engine", "2m0s", "10.0 runner-minutes", "14.0 runner-minutes"} {
+		is.True(t, strings.Contains(b.String(), want), b.String())
+	}
+
+	b.Reset()
+	r.writePlan(&b, ms, map[string]string{"4": "listed"}, 2, 1, time.Minute)
+	is.True(t, strings.Contains(b.String(), "4.0 runner-minutes"), b.String())
+	is.True(t, strings.Contains(b.String(), "7.0 runner-minutes"), b.String())
 }

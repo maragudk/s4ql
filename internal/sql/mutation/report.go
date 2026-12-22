@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"text/tabwriter"
+	"time"
 )
 
 // readEquivalent reads the list of equivalent mutants: a key on a line of its own, and the reason
@@ -212,4 +213,42 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	slices.Sort(keys)
 	return keys
+}
+
+// writePlan estimates two scenarios at baseline speed. The first assumes that
+// only listed equivalents reach every stage. Both charge planning once per shard.
+func (r *runner) writePlan(w io.Writer, ms []mutant, eq map[string]string, jobs, shards int, planned time.Duration) {
+	_, _ = fmt.Fprintf(w, "%v mutants (shards=%v, workers per shard=%v)\n", len(ms), shards, jobs)
+	count := map[string]int{}
+	for _, m := range ms {
+		count[m.Pkg]++
+	}
+	times := map[string]time.Duration{}
+	for _, pkg := range pkgsOf(ms) {
+		_, _ = fmt.Fprintf(w, "%v (%v mutants)\n", pkg, count[pkg])
+		for _, s := range r.stages[pkg] {
+			_, _ = fmt.Fprintf(w, "  %v, tests=%v, baseline %v, limit %v\n", s.name(), len(s.tests), s.baseline.Round(time.Millisecond), s.timeout.Round(time.Millisecond))
+			times[pkg] += s.baseline
+		}
+	}
+	// Deal the sorted mutants once, in the same order as shardOf.
+	order := shardOf(ms, eq, 1, 1)
+	estimate := func(full bool) float64 {
+		var minutes float64
+		for i := range min(shards, len(order)) {
+			workers := make([]time.Duration, min(jobs, len(order)))
+			for j := i; j < len(order); j += shards {
+				m := order[j]
+				d := times[m.Pkg]
+				if _, listed := eq[m.Key]; !full && !listed {
+					d = r.stages[m.Pkg][0].baseline
+				}
+				workers[slices.Index(workers, slices.Min(workers))] += d
+			}
+			minutes += (planned + slices.Max(workers)).Minutes()
+		}
+		return minutes
+	}
+	_, _ = fmt.Fprintf(w, "Assuming each shard plans the whole selection (%v). Estimates at baseline speed exclude mutant builds and job setup.\n", planned.Round(time.Millisecond))
+	_, _ = fmt.Fprintf(w, "First stage only except listed equivalents: %.1f runner-minutes\nAll stages for every mutant: %.1f runner-minutes\n", estimate(false), estimate(true))
 }

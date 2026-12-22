@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -165,8 +166,16 @@ func TestParsePkgs(t *testing.T) {
 
 func TestValidateFlags(t *testing.T) {
 	t.Run("should accept valid boundary values", func(t *testing.T) {
-		is.NotError(t, validateFlags(1, 0.1, 0, 0))
-		is.NotError(t, validateFlags(4, 20, time.Minute, 4<<30))
+		is.NotError(t, validateFlags(1, 0.1, 0, 0, time.Minute, time.Minute))
+		is.NotError(t, validateFlags(4, 20, time.Minute, 4<<30, time.Minute, time.Minute))
+	})
+
+	t.Run("should reject invalid baseline and mutant limits", func(t *testing.T) {
+		for _, d := range []time.Duration{0, -time.Second} {
+			is.True(t, validateFlags(1, 20, 0, 0, d, time.Minute) != nil)
+			is.True(t, validateFlags(1, 20, 0, 0, time.Minute, d) != nil)
+		}
+		is.True(t, validateFlags(1, 20, time.Minute, 0, time.Minute, time.Second) != nil)
 	})
 
 	tests := []struct {
@@ -187,7 +196,7 @@ func TestValidateFlags(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run("should refuse "+test.name, func(t *testing.T) {
-			err := validateFlags(test.jobs, test.factor, test.minTime, test.memory)
+			err := validateFlags(test.jobs, test.factor, test.minTime, test.memory, time.Minute, time.Minute)
 			is.True(t, err != nil, "expected error for "+test.name)
 		})
 	}
@@ -249,4 +258,66 @@ func TestRunMutants(t *testing.T) {
 		is.True(t, canceled.Load(), "in-flight worker was not canceled")
 		is.Equal(t, int32(0), active.Load())
 	})
+}
+
+// TestPlan runs the command in a small module. Both packages have mutants and
+// dependents, but only the two unmodified engine stages should run.
+func TestPlan(t *testing.T) {
+	root := t.TempDir()
+	for _, pkg := range listedPkgs {
+		is.NotError(t, os.MkdirAll(filepath.Join(root, pkg), 0o755))
+	}
+	files := map[string]string{
+		"go.mod":                      "module " + module + "\n\ngo 1.24\n",
+		"internal/sql/token/token.go": "package token\nconst (Abort = iota; End)\n",
+		"equivalent.txt":              "",
+		"internal/core/a.go":          "package core\nfunc Value() int { return 1 }\n",
+		"internal/expr/a.go":          "package expr\nfunc Value() int { return 2 }\n",
+		"internal/engine/a_test.go": `package engine
+
+import (
+	"flag"
+	"os"
+	"testing"
+	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/expr"
+)
+
+func TestEngine(t *testing.T) { record(t) }
+func TestSimulation_plantedBugs(t *testing.T) { record(t) }
+
+func record(t *testing.T) {
+	if limit := flag.Lookup("test.timeout").Value.String(); limit != "37m0s" {
+		t.Fatal(limit)
+	}
+	if core.Value() != 1 || expr.Value() != 2 {
+		t.Fatal("a mutant ran")
+	}
+	f, err := os.OpenFile("runs", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil { t.Fatal(err) }
+	if _, err := f.WriteString(t.Name()+"\n"); err != nil { t.Fatal(err) }
+	if err := f.Close(); err != nil { t.Fatal(err) }
+}`,
+	}
+	for name, content := range files {
+		is.NotError(t, os.WriteFile(filepath.Join(root, name), []byte(content), 0o644))
+	}
+	bin := filepath.Join(root, "mutation")
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", bin, ".")
+	output, err := build.CombinedOutput()
+	is.NotError(t, err, string(output))
+
+	cmd := exec.CommandContext(t.Context(), bin, "-plan", "-pkgs", "internal/core,internal/expr", "-equivalent", "equivalent.txt",
+		"-baseline-time", "37m", "-min-time", "2m", "-max-time", "2m", "-out", "unused")
+	cmd.Dir = root
+	output, err = cmd.CombinedOutput()
+	is.NotError(t, err, string(output))
+	for _, want := range []string{"6 mutants", "other packages in internal/engine (TestSimulation_plantedBugs)", "limit 2m0s", "runner-minutes"} {
+		is.True(t, strings.Contains(string(output), want), string(output))
+	}
+	runs, err := os.ReadFile(filepath.Join(root, enginePkg, "runs"))
+	is.NotError(t, err)
+	is.Equal(t, "TestEngine\nTestSimulation_plantedBugs\n", string(runs))
+	_, err = os.Stat(filepath.Join(root, "unused"))
+	is.Error(t, os.ErrNotExist, err)
 }

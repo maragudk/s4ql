@@ -62,12 +62,15 @@ func unlistedSites(s stmt.Statement) []stmttest.ArithmeticSite {
 }
 
 // conditionTerms of the conditions where: the value of each, or the elements of IN, and the
-// arithmetic expression that it tests, as a term, where it tests one, in the order of the text.
+// arithmetic expression or the value that it tests, as a term, where it tests one, in the order of
+// the text.
 func conditionTerms(where []stmt.Condition) []stmt.Term {
 	var terms []stmt.Term
 	for _, c := range where {
 		tested := stmt.Term{Expression: c.Expression, Span: c.Expression.Span}
 		switch {
+		case c.TestsValue():
+			terms = append(terms, c.Tested, c.Value)
 		case !c.Expression.Present():
 			terms = append(terms, c.Value)
 		case c.ValueFirst:
