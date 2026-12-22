@@ -26,6 +26,15 @@ type bugs struct {
 	spoolKeepCharge bool
 	// spoolSeparateSorter gives cache sorts a budget of their own.
 	spoolSeparateSorter bool
+	// spoolDoubleRelease frees the charge of an evicted row twice.
+	spoolDoubleRelease bool
+	// spoolFirstTerm compares a candidate with the last retained row of the database by the first
+	// term alone, so that a tie there keeps the retained row.
+	spoolFirstTerm bool
+	// sortUncharged charges nothing for the rows of a sort while they are in Go.
+	sortUncharged bool
+	// returningUncharged charges nothing for the rows of a RETURNING while they are in Go.
+	returningUncharged bool
 	// renewOutsideLock makes the renewal read the manifest's version under the manifest lock and
 	// swap after releasing it, so that a renewal and a commit can be in flight from one version.
 	renewOutsideLock bool
@@ -165,6 +174,14 @@ func PlantReadSpool(o *Options, name string, _ testonly.Key) bool {
 		o.bugs.spoolKeepCharge = true
 	case "spoolSeparateSorter":
 		o.bugs.spoolSeparateSorter = true
+	case "spoolDoubleRelease":
+		o.bugs.spoolDoubleRelease = true
+	case "spoolFirstTerm":
+		o.bugs.spoolFirstTerm = true
+	case "sortUncharged":
+		o.bugs.sortUncharged = true
+	case "returningUncharged":
+		o.bugs.returningUncharged = true
 	default:
 		return false
 	}

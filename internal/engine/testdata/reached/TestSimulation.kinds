@@ -447,14 +447,36 @@
 11	groups: aggregate LIMIT 0
 19	groups: aggregate LIMIT cuts groups
 28	groups: later group enters top N
-25	groups: two read spools
-25	groups: retained winner
-5	groups: sorter and spool
-5	groups: sorter alone
-5	groups: indexed spool
-25	groups: input spool alone
-25	groups: result spool alone
-31	groups: write after refusal
+13	groups: later term displaces a group
+25	budget: two read spools
+25	budget: retained winner
+5	budget: sorter and spool
+5	budget: sorter alone
+5	budget: indexed spool
+25	budget: input spool alone
+25	budget: result spool alone
+25	budget: late wide winner
+25	budget: late wide winner of an alias sort in Go
+25	budget: alias sort in Go
+25	budget: small alias sort in Go
+51	budget: winners of an alias sort in Go
+25	budget: returning in Go
+25	budget: rows after a refused returning in Go
+25	budget: small returning in Go
+25	budget: alias sort moved
+25	budget: small alias sort moved
+51	budget: winners of an alias sort moved
+25	budget: returning moved
+25	budget: rows after a refused returning moved
+25	budget: small returning moved
+25	budget: late wide winner of an alias sort in a database
+25	budget: alias sort in a database
+25	budget: small alias sort in a database
+51	budget: winners of an alias sort in a database
+25	budget: returning in a database
+25	budget: rows after a refused returning in a database
+25	budget: small returning in a database
+31	budget: write after refusal
 10	groups: aggregate and key order
 40	groups: aggregate ascending
 36	groups: aggregate descending

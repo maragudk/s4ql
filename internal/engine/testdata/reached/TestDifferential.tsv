@@ -5700,8 +5700,8 @@ selectlist	246	82	reached: insert without a list ok
 selectlist	76	25	reached: listed: EXISTS failed before any row
 selectlist	840	280	reached: listed: EXISTS gave 0
 selectlist	628	209	reached: listed: EXISTS gave 1
-selectlist	45	15	reached: listed: a failure at a later row
-selectlist	111	37	reached: listed: a failure at the first row
+selectlist	44	14	reached: listed: a failure at a later row
+selectlist	112	37	reached: listed: a failure at the first row
 selectlist	20	6	reached: listed: a key of the sort failed
 selectlist	24	8	reached: listed: a literal or an argument too long
 selectlist	14	4	reached: listed: a scalar subquery failed before any row
@@ -6649,8 +6649,8 @@ aggregates	310	103	reached: groups: aggregate HAVING rejects a group
 aggregates	78	26	reached: groups: aggregate LIMIT 0
 aggregates	288	96	reached: groups: aggregate LIMIT cuts groups
 aggregates	86	28	reached: groups: aggregate and key order
-aggregates	355	118	reached: groups: aggregate ascending
-aggregates	324	108	reached: groups: aggregate descending
+aggregates	382	127	reached: groups: aggregate ascending
+aggregates	349	116	reached: groups: aggregate descending
 aggregates	403	134	reached: groups: aggregate order without LIMIT
 aggregates	83	27	reached: groups: aggregate tie backward
 aggregates	84	28	reached: groups: aggregate tie forward
@@ -6669,9 +6669,9 @@ aggregates	58	19	reached: groups: error in first group
 aggregates	160	53	reached: groups: expression HAVING
 aggregates	56	18	reached: groups: expression HAVING prevents overflow
 aggregates	200	66	reached: groups: expression beside column
-aggregates	444	148	reached: groups: expression ordered by aggregate
+aggregates	461	153	reached: groups: expression ordered by aggregate
 aggregates	42	14	reached: groups: expression partial order
-aggregates	273	91	reached: groups: expression total order
+aggregates	266	88	reached: groups: expression total order
 aggregates	95	31	reached: groups: expression unordered
 aggregates	78	26	reached: groups: extremum chooses representative
 aggregates	80	26	reached: groups: first input key error
@@ -6680,7 +6680,7 @@ aggregates	41	13	reached: groups: index with primary key forward
 aggregates	102	34	reached: groups: key IN
 aggregates	99	33	reached: groups: key NULL test
 aggregates	71	23	reached: groups: key and aggregate expression
-aggregates	578	192	reached: groups: key arithmetic
+aggregates	571	190	reached: groups: key arithmetic
 aggregates	104	34	reached: groups: key comparison
 aggregates	98	32	reached: groups: key concatenation
 aggregates	100	33	reached: groups: key hex
@@ -6689,11 +6689,12 @@ aggregates	78	26	reached: groups: key only
 aggregates	104	34	reached: groups: key strftime
 aggregates	176	58	reached: groups: later group enters top N
 aggregates	80	26	reached: groups: later input key error
+aggregates	98	32	reached: groups: later term displaces a group
 aggregates	388	129	reached: groups: no result
-aggregates	651	217	reached: groups: one expression
+aggregates	644	214	reached: groups: one expression
 aggregates	495	165	reached: groups: one result
-aggregates	288	96	reached: groups: order by aggregate
-aggregates	313	104	reached: groups: order by aggregate alias
+aggregates	332	110	reached: groups: order by aggregate
+aggregates	321	107	reached: groups: order by aggregate alias
 aggregates	78	26	reached: groups: order by aggregate expression
 aggregates	71	23	reached: groups: order by expression alias
 aggregates	151	50	reached: groups: order by expression key

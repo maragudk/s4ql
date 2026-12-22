@@ -161,9 +161,9 @@ In 1,000 seeds each, 162 found reversed ties in the read spool, 140 found lost d
 
 #### Eviction and the statement budget (2026-12-22)
 
-Two [grouped queries](../../internal/sql/stmt/stmttest/README.md#grouped-queries) rank groups in reverse arrival order, one ascending and one descending. All four checks require a group that arrived after the first N to appear in the first N results. `spoolEvictBest` now runs within the usual 100 seeds.
+Two [grouped queries](../../internal/sql/stmt/stmttest/README.md#grouped-queries) rank groups in reverse arrival order, one ascending and one descending. All four checks require a group that arrived after the first N to appear in the first N results, and a group that displaced another by a later sort term, after a tie on the first. `spoolEvictBest` now runs within the usual 100 seeds, and `spoolFirstTerm` compares candidates by the first term alone.
 
-The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small spool limits from the seed. An input spool and a result spool each fit alone but exceed the limit together. The same holds for a cache sort and a result spool. Three planted bugs give each spool its own budget, keep charging for an evicted row, or give the cache sort a separate budget.
+The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small spool limits from the seed. An input spool and a result spool each fit alone but exceed the limit together. The same holds for a cache sort and a result spool. A last, wide winner of `limit 1` must be refused after every narrow one was evicted. A sort by an expression's alias and an update with `returning` are probed on both sides of the size at which their rows leave Go, each with a statement that must fit and one that must be refused. Six planted bugs give each spool its own budget, give the cache sort a separate budget, keep charging for an evicted row, free an evicted row twice, or charge nothing for the rows of a sort or of a `returning` while they are in Go.
 
 ## Open
 

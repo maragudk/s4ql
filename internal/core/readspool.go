@@ -191,7 +191,12 @@ func (s *ReadSpool) setup(descending []bool) error {
 			}
 			args := fmt.Sprintf("(?%d,?%d)", 2*i+1, 2*i+2)
 			pair := "(" + names[i] + ")"
-			fmt.Fprintf(&compare, " when %s != %s then %s %s %s", pair, args, pair, op, args)
+			evict := fmt.Sprintf("%s %s %s", pair, op, args)
+			if i > 0 && s.d.bugs.spoolFirstTerm {
+				// The planted bug keeps the last row at a tie on the first term.
+				evict = "0"
+			}
+			fmt.Fprintf(&compare, " when %s != %s then %s", pair, args, evict)
 			sizes = append(sizes, fmt.Sprintf("case when typeof(k%d) in ('text','blob') then octet_length(k%d) else 8 end", i, i))
 		}
 		compare.WriteString(" else 0 end")
@@ -260,11 +265,27 @@ func (s *ReadSpool) release(n int64) {
 	s.bytes -= n
 	s.usage.Rows--
 	s.usage.Bytes -= n
-	if s.d.bugs.spoolKeepCharge {
-		// The planted bug keeps the charge of an evicted row.
+	if s.buffer != nil && s.uncharged() {
 		return
 	}
+	switch {
+	case s.d.bugs.spoolKeepCharge:
+		// The planted bug keeps the charge of an evicted row.
+		n = 0
+	case s.d.bugs.spoolDoubleRelease:
+		// The planted bug frees it twice.
+		n *= 2
+	}
 	s.usage.budget.Reserve(-n)
+}
+
+// uncharged is whether a planted bug keeps the rows out of the budget while they are in Go. The move
+// to the database charges them.
+func (s *ReadSpool) uncharged() bool {
+	if s.returning {
+		return s.d.bugs.returningUncharged
+	}
+	return s.d.bugs.sortUncharged
 }
 
 func (s *ReadSpool) key(key []*s4qlpb.Value) []any {
@@ -285,7 +306,8 @@ func (s *ReadSpool) key(key []*s4qlpb.Value) []any {
 // already count one byte each (SQLite stores 0 and 1 in the header).
 func (s *ReadSpool) checkSize(ctx context.Context, n int64) error {
 	limit := s.d.options.SpoolLimit
-	if n <= maxLength-int64(5*s.keys+8) && s.usage.budget.Reserve(n) {
+	free := s.uncharged() && s.buffer != nil && s.bytes+n <= s.buffer.limit
+	if n <= maxLength-int64(5*s.keys+8) && (free || s.usage.budget.Reserve(n)) {
 		return nil
 	}
 	if err := s.Close(ctx); err != nil {

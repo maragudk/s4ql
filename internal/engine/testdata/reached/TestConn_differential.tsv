@@ -881,8 +881,8 @@ aggregates	378	126	reached: groups: aggregate HAVING rejects a group
 aggregates	92	30	reached: groups: aggregate LIMIT 0
 aggregates	361	120	reached: groups: aggregate LIMIT cuts groups
 aggregates	65	21	reached: groups: aggregate and key order
-aggregates	428	142	reached: groups: aggregate ascending
-aggregates	432	144	reached: groups: aggregate descending
+aggregates	455	151	reached: groups: aggregate ascending
+aggregates	462	154	reached: groups: aggregate descending
 aggregates	498	166	reached: groups: aggregate order without LIMIT
 aggregates	100	33	reached: groups: aggregate tie backward
 aggregates	93	31	reached: groups: aggregate tie forward
@@ -901,9 +901,9 @@ aggregates	69	23	reached: groups: error in first group
 aggregates	201	67	reached: groups: expression HAVING
 aggregates	70	23	reached: groups: expression HAVING prevents overflow
 aggregates	238	79	reached: groups: expression beside column
-aggregates	552	184	reached: groups: expression ordered by aggregate
+aggregates	576	192	reached: groups: expression ordered by aggregate
 aggregates	39	13	reached: groups: expression partial order
-aggregates	350	116	reached: groups: expression total order
+aggregates	344	114	reached: groups: expression total order
 aggregates	137	45	reached: groups: expression unordered
 aggregates	96	32	reached: groups: extremum chooses representative
 aggregates	90	30	reached: groups: first input key error
@@ -912,7 +912,7 @@ aggregates	36	12	reached: groups: index with primary key forward
 aggregates	122	40	reached: groups: key IN
 aggregates	124	41	reached: groups: key NULL test
 aggregates	75	25	reached: groups: key and aggregate expression
-aggregates	753	251	reached: groups: key arithmetic
+aggregates	747	249	reached: groups: key arithmetic
 aggregates	120	40	reached: groups: key comparison
 aggregates	125	41	reached: groups: key concatenation
 aggregates	127	42	reached: groups: key hex
@@ -921,11 +921,12 @@ aggregates	88	29	reached: groups: key only
 aggregates	124	41	reached: groups: key strftime
 aggregates	218	72	reached: groups: later group enters top N
 aggregates	98	32	reached: groups: later input key error
+aggregates	126	42	reached: groups: later term displaces a group
 aggregates	937	312	reached: groups: no result
-aggregates	872	290	reached: groups: one expression
+aggregates	866	288	reached: groups: one expression
 aggregates	697	232	reached: groups: one result
-aggregates	385	128	reached: groups: order by aggregate
-aggregates	374	124	reached: groups: order by aggregate alias
+aggregates	445	148	reached: groups: order by aggregate
+aggregates	371	123	reached: groups: order by aggregate alias
 aggregates	101	33	reached: groups: order by aggregate expression
 aggregates	97	32	reached: groups: order by expression alias
 aggregates	167	55	reached: groups: order by expression key

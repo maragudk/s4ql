@@ -378,7 +378,7 @@ type GroupResult struct {
 	Zeros, Sensitive, Winner, Formatted      bool
 	NullHaving, CasePair                     bool
 	Filtered, EarlyRejected, Rejected        bool
-	Displaced                                bool
+	Displaced, TieDisplaced                  bool
 	Decides                                  []bool
 }
 

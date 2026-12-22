@@ -105,6 +105,10 @@ func (s *ReadSpool) putBuffered(ctx context.Context, key []*s4qlpb.Value, body *
 func (s *ReadSpool) spill(ctx context.Context) error {
 	b := s.buffer
 	s.buffer = nil
+	// The planted bugs charge the rows only now.
+	if s.uncharged() && !s.usage.budget.Reserve(s.bytes) {
+		return ErrSpoolLimit
+	}
 	if err := s.open(ctx, b.descending); err != nil {
 		return err
 	}

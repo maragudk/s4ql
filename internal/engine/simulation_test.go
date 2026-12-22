@@ -2437,10 +2437,7 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 				// A connection that only writes has no reader to close.
 				var se *sqlerr.Error
 				if _, err := e.Conn().Exec(ctx, `drop table "no such table"`); errors.As(err, &se) {
-					if !served && r.budget.rows > 0 {
-						r.checkSpoolBudget(ctx, n)
-					}
-					served = true
+					served = served || r.budget.rows == 0 || r.checkSpoolBudget(ctx, n)
 				}
 			})
 		}
@@ -2491,24 +2488,39 @@ func drawSpoolSample(seed uint64) spoolSample {
 // with its original limit and planted core faults. Give these probes
 // their own engine so faults of aggregate evaluation cannot mask a
 // budget violation. Roll back the whole setup to keep it out of the log.
-func (r *run) checkSpoolBudget(ctx context.Context, n *node) {
+// It reports whether the probes are done. A request from before the calm
+// can still end the lease or the time of the transaction, and then the
+// caller has to probe again.
+func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 	d, _ := n.current()
 	var options engine.Options
 	options.Seed(r.seed)
-	c := engine.New(d, n.inst, options).Conn()
+	e := engine.New(d, n.inst, options)
+	c := e.Conn()
+	ended := false
+	end := func(err error) bool {
+		ended = ended || errors.Is(err, core.ErrNoLease) || errors.Is(err, context.DeadlineExceeded)
+		return ended
+	}
 	defer func() {
-		if err := c.Close(ctx); err != nil {
+		if err := c.Close(ctx); err != nil && !end(err) {
 			r.violate(ctx, "closing budget probe: %v", err)
 		}
 	}()
 	if err := c.Begin(ctx); err != nil {
+		if end(err) {
+			return false
+		}
 		r.violate(ctx, "beginning budget probe: %v", err)
-		return
+		return true
 	}
 	o := newOracle(r.t)
 	defer o.close()
 	exec := func(src string, args ...any) bool {
 		_, err := c.Exec(ctx, src, values(args)...)
+		if end(err) {
+			return false
+		}
 		if a := o.run(r.t, src, args...); err != nil || a.err != "" {
 			r.violate(ctx, "budget setup %q: engine %v, SQLite %v", src, err, a.err)
 			return false
@@ -2516,7 +2528,7 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) {
 		return true
 	}
 	if !exec("create table spool_probe(k int primary key, g text) strict, without rowid") {
-		return
+		return !ended
 	}
 	s := r.budget
 	pad := strings.Repeat("x", s.width-2)
@@ -2527,13 +2539,25 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) {
 			prefix = (i + s.rows/2) % s.rows
 		}
 		if !exec("insert into spool_probe values(?,?)", int64(i), fmt.Sprintf("%02d", prefix)+pad) {
-			return
+			return !ended
 		}
 	}
-	// SQLite must answer every query. A refusal must precede all
-	// rows. Credit each control only after comparing the ordered rows.
+	// SQLite must answer every statement. A refusal must precede all
+	// rows and change nothing. Credit each control only after comparing
+	// the ordered rows. RETURNING gives them in the drawn direction.
+	var kinds []string
 	check := func(src, kind string, refuse bool) {
+		if ended {
+			return
+		}
+		if refuse {
+			is.NotError(r.t, o.c.Exec("savepoint probe"))
+		}
 		want := o.run(r.t, src)
+		if refuse {
+			is.NotError(r.t, o.c.Exec("rollback to probe"))
+			is.NotError(r.t, o.c.Exec("release probe"))
+		}
 		if want.err != "" || len(want.rows) == 0 {
 			r.violate(ctx, "budget probe %q: SQLite gave %v", src, want)
 			return
@@ -2543,17 +2567,36 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) {
 		if err == nil {
 			got, err = readRows(rows, nil)
 		}
+		if end(err) {
+			return
+		}
+		if strings.HasPrefix(src, "update") && got.direction == "backward" {
+			slices.Reverse(want.rows)
+		}
+		equal := err == nil && slices.Equal(got.rows, want.rows)
 		switch {
-		case refuse && err == nil && slices.Equal(got.rows, want.rows):
+		case refuse && equal:
 			r.violate(ctx, "%q: %s exceeded %d bytes but returned SQLite's rows", src, kind, s.limit())
-		case refuse && errors.Is(err, core.ErrSpoolLimit) && len(got.before) == 0:
-			r.event("groups: " + kind)
-		case !refuse && err == nil && slices.Equal(got.rows, want.rows):
-			r.event("groups: " + kind)
+		case refuse && errors.Is(err, core.ErrSpoolLimit) && len(got.before) == 0, !refuse && equal:
+			kinds = append(kinds, kind)
 		case !refuse && errors.Is(err, core.ErrSpoolLimit):
 			r.violate(ctx, "%q: %s fits but was refused: %v", src, kind, err)
 		default:
-			r.violate(ctx, "budget probe %q: got %v before %v, error %v, want rows %v, refusal %v", src, got.rows, got.before, err, want.rows, refuse)
+			short := func(rows []string) string { return strings.ReplaceAll(fmt.Sprint(rows), pad, "...") }
+			why := ""
+			back := slices.Clone(want.rows)
+			slices.Reverse(back)
+			if err == nil && slices.Equal(got.rows, back) {
+				why = ", matches rows reversed"
+			}
+			if err == nil && strings.HasSuffix(src, " limit 2") {
+				// The first arrival stays, and the others replace each other.
+				worst := o.run(r.t, strings.NewReplacer("by n desc,", "by n,", "by n,", "by n desc,", " limit 2", " limit 1").Replace(src))
+				if slices.Equal(got.rows, append(want.rows[:1:1], worst.rows...)) {
+					why = ", matches best winner evicted"
+				}
+			}
+			r.violate(ctx, "budget probe %q: %s got %v before %v, error %v, want rows %v, refusal %v%s", src, kind, short(got.rows), short(got.before), err, short(want.rows), refuse, why)
 		}
 	}
 	if s.sorter {
@@ -2563,7 +2606,7 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) {
 		check("select k from spool_probe order by g", "sorter alone", false)
 		check(group, "sorter and spool", true)
 		if !exec("create index spool_probe_g on spool_probe(g)") {
-			return
+			return !ended
 		}
 		check(group, "indexed spool", false)
 	} else {
@@ -2575,14 +2618,79 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) {
 		check("select k from spool_probe group by k order by max(g) desc, k", "result spool alone", false)
 		check(ranked, "two read spools", true)
 		check(ranked+" limit 1", "retained winner", false)
+		r.checkSmallSpools(e, s, check)
+		// This row has more text than the limit, so no result can hold it.
+		// Every narrow winner is evicted before it arrives, and to free
+		// their charge twice would make room for it.
+		if !exec("insert into spool_probe values(1000,?)", "99"+strings.Repeat("x", s.rows*s.width*4/3)) {
+			return !ended
+		}
+		check("select k from spool_probe group by k order by max(g) desc, k limit 1", "late wide winner", true)
+		e.SetPath(engine.Path{Forward: true})
+		for _, m := range s.memories() {
+			if m.name == "moved" {
+				// One narrow row does not reach the size of the move.
+				continue
+			}
+			m.set(e)
+			check("select k, g || 'x' as n from spool_probe order by n desc, k limit 1", "late wide winner of an alias sort "+m.name, true)
+		}
+		e.SetPath(engine.Path{})
 	}
 	// The refusal must leave the transaction serving with all
 	// earlier writes visible. A new write must work too.
 	if exec("insert into spool_probe values(-1,'after')") {
 		check("select k from spool_probe order by k", "write after refusal", false)
 	}
-	if err := c.Rollback(ctx); err != nil {
+	if err := c.Rollback(ctx); err != nil && !end(err) {
 		r.violate(ctx, "rolling back budget probe: %v", err)
+	}
+	if ended {
+		return false
+	}
+	for _, kind := range kinds {
+		r.event("budget: " + kind)
+	}
+	return true
+}
+
+// spoolMemory is how much of a sort by an alias or a RETURNING stays in Go.
+type spoolMemory struct {
+	name  string
+	bytes int64
+}
+
+func (m spoolMemory) set(e *engine.Engine) {
+	e.SetSortBuffer(m.bytes)
+	e.SetReturningMemory(m.bytes)
+}
+
+// memories puts every row of a probe in Go, none, or the first few. Half the
+// limit holds a row or more of each statement and never a whole refused one.
+func (s spoolSample) memories() []spoolMemory {
+	return []spoolMemory{{"in Go", math.MaxInt64}, {"moved", s.limit() / 2}, {"in a database", 0}}
+}
+
+// checkSmallSpools probes the spools that start in Go, with all their rows
+// there, some, or none. A refused statement has a result of two copies of the
+// text. A sort of g || g holds at most five for each row: the input, and the
+// result with its key. So two rows of it fit.
+func (r *run) checkSmallSpools(e *engine.Engine, s spoolSample, check func(src, kind string, refuse bool)) {
+	for _, m := range s.memories() {
+		m.set(e)
+		const sorted = "select k, g || g as n from spool_probe"
+		check(sorted+" order by n", "alias sort "+m.name, true)
+		check(sorted+" where k < 2 order by n", "small alias sort "+m.name, false)
+		// Read the worst row first, so that every later one evicts a winner.
+		e.SetPath(engine.Path{Backward: true})
+		check(sorted+" order by n, k limit 2", "winners of an alias sort "+m.name, false)
+		e.SetPath(engine.Path{Forward: true})
+		check(sorted+" order by n desc, k limit 2", "winners of an alias sort "+m.name, false)
+		e.SetPath(engine.Path{})
+		const update = "update spool_probe set g = g || 'y' returning "
+		check(update+"g, g", "returning "+m.name, true)
+		check("select k, g from spool_probe order by k", "rows after a refused returning "+m.name, false)
+		check(update+"g", "small returning "+m.name, false)
 	}
 }
 
@@ -5769,10 +5877,13 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"groupRankLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"scalar last ranked group"}},
 		// The read spool also retains the earlier of two fully tied candidates.
 		// Ranked groups have a total order, so TestReadSpoolCandidates checks that case.
-		{"spoolReverseTies", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows reversed inputs within computed groups"}},
+		// All rows of a RETURNING tie, so the bug reverses them too, once they are
+		// in a database, as in seed 211.
+		{"spoolReverseTies", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows reversed inputs within computed groups", ", matches rows reversed"}},
 		// Seed 5363 also exposes a lost DESC in the spool of the scalar alone.
 		{"spoolFirstDirection", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows ascending spool suffix", "scalar ascending spool suffix"}},
-		{"spoolEvictBest", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows evicted best candidate"}},
+		// In seed 51 it also keeps the wrong rows of an alias sort in a database.
+		{"spoolEvictBest", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows evicted best candidate", ", matches best winner evicted"}},
 		// A stale default changes a row in the log. A stale lease admits a
 		// spare read, and a stale cache position stops the new holder.
 		// A peer can also recreate a generated table with a new default.
@@ -5791,6 +5902,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"spoolSeparate", hammerWorkload, "hammer", stmttest.Aggregates, []string{"two read spools exceeded"}},
 		{"spoolKeepCharge", hammerWorkload, "hammer", stmttest.Aggregates, []string{"retained winner fits but was refused"}},
 		{"spoolSeparateSorter", hammerWorkload, "hammer", stmttest.Aggregates, []string{"sorter and spool exceeded"}},
+		{"spoolDoubleRelease", hammerWorkload, "hammer", stmttest.Aggregates, []string{"late wide winner exceeded"}},
+		{"spoolFirstTerm", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows ranked by the first term alone"}},
+		// Their probes group nothing.
+		{"sortUncharged", hammerWorkload, "hammer", stmttest.Aggregates, []string{"alias sort in Go exceeded"}},
+		{"returningUncharged", hammerWorkload, "hammer", stmttest.Aggregates, []string{"returning in Go exceeded"}},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
@@ -5810,6 +5926,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"groupRankZero":        "a select of LIMIT 0 computes nothing and gives no row",
 		"groupKeyLate":         " / (k - ",
 		"groupRankLast":        " limit 1)",
+		"sortUncharged":        "g || g as n from spool_probe order by n",
+		"returningUncharged":   "update spool_probe set g = g || 'y' returning g, g",
 	}
 	clean := cleanRuns{simulate: simulate}
 	shard := testshard.Get(t)
@@ -5823,11 +5941,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			w.bugs = []string{bug}
 			scope := must[bug]
 			grouped := strings.HasPrefix(bug, "group") || strings.HasPrefix(bug, "spool")
+			// The probes of the spools that start in Go name no aggregate.
+			uncharged := strings.HasSuffix(bug, "Uncharged")
 			inScope := func(v string) bool {
 				// Key-only SELECTs need not name an aggregate. Every accepted
 				// symptom must identify the grouped statement that caused it.
 				if bug == "groupHavingNull" && strings.Contains(v, "for subquery 1, and the rules [") {
 					return strings.Contains(v, " group by ") && strings.Contains(v, " having max(g) >= 1 order by ")
+				}
+				// The probes of an alias sort and of RETURNING group nothing.
+				if (bug == "spoolReverseTies" || bug == "spoolEvictBest") && strings.HasPrefix(v, "budget probe ") {
+					return true
 				}
 				if bug == "groupRankZero" && !strings.Contains(v, " order by count(*)") {
 					return false
@@ -5838,7 +5962,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			// own is the number of seeds that find the bug by its own violation.
 			found, own, namedAgg, seeds := 0, 0, 0, uint64(0)
 			limit := max(limit, wider[bug])
-			for k := uint64(0); k < limit && (own < 2 || b.profile == stmttest.Aggregates && namedAgg < 2 || os.Getenv("S4QL_ENGINE_SIM_SEEDS") != ""); k++ {
+			for k := uint64(0); k < limit && (own < 2 || b.profile == stmttest.Aggregates && !uncharged && namedAgg < 2 || os.Getenv("S4QL_ENGINE_SIM_SEEDS") != ""); k++ {
 				seed := b.profile.Seed(k)
 				seeds++
 				if v := simulate(t, seed, w).violations(); len(v) > 0 {
@@ -5861,14 +5985,16 @@ func TestSimulation_plantedBugs(t *testing.T) {
 					if slices.ContainsFunc(v, func(v string) bool { return inScope(v) && strings.Contains(v, b.finds[0]) }) {
 						own++
 					}
-					if slices.ContainsFunc(v, func(v string) bool { return matches(v) && (grouped || aggNameRe.MatchString(v)) }) {
+					if slices.ContainsFunc(v, func(v string) bool {
+						return matches(v) && (grouped && strings.Contains(v, " group by ") || !grouped && aggNameRe.MatchString(v))
+					}) {
 						namedAgg++
 					}
 				}
 			}
 			t.Logf("%v of %v seeds of the profile %v find the bug, %v of them by %q", found, seeds, b.profile.Name, own, b.finds[0])
 			is.True(t, own >= 2, fmt.Sprintf("the bug is found by %q too rarely", b.finds[0]))
-			if b.profile == stmttest.Aggregates {
+			if b.profile == stmttest.Aggregates && !uncharged {
 				what := "an aggregate"
 				if grouped {
 					what = "the grouping"

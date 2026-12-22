@@ -1,6 +1,7 @@
 package stmttest
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -151,10 +152,28 @@ func (r *GroupResult) spoolOrder(src string, q *stmt.Select, sql string, headLen
 	r.Cut = q.Limited() && int64(r.Groups) > BoundValue(q.Limit, nil).(int64)
 	r.Decides = make([]bool, len(q.OrderBy))
 	var visible [][]string
+	arrivals := make([]groupArrival, len(meta))
 	for i, row := range meta {
 		fields := strings.Split(row, ",")
 		if len(fields) != len(names) {
 			return fmt.Errorf("bad group metadata %q", row)
+		}
+		// The groups arrive in the order of their key. With one grouping
+		// term its dense rank is also its arrival number (reversed for DESC).
+		arrivals[i] = groupArrival{first: fields[0], place: i}
+		for j, o := range q.OrderBy {
+			if o.Group == 0 || len(q.GroupBy) != 1 {
+				continue
+			}
+			n, err := strconv.Atoi(fields[j])
+			if err != nil {
+				return err
+			}
+			if o.Descending {
+				n = r.Groups + 1 - n
+			}
+			arrivals[i].number = n
+			break
 		}
 		for _, prior := range visible {
 			// Only the first unequal term decides this pair.
@@ -169,33 +188,48 @@ func (r *GroupResult) spoolOrder(src string, q *stmt.Select, sql string, headLen
 			}
 		}
 		if i < r.Rows {
-			// With one grouping term its dense rank is also its
-			// arrival number (reversed for DESC). A winner arriving
-			// after N proves that an earlier candidate was evicted.
-			if r.Cut && len(q.GroupBy) == 1 {
-				n := BoundValue(q.Limit, nil).(int64)
-				for j, o := range q.OrderBy {
-					if o.Group == 0 {
-						continue
-					}
-					arrival, err := strconv.Atoi(fields[j])
-					if err != nil {
-						return err
-					}
-					if o.Descending {
-						arrival = r.Groups + 1 - arrival
-					}
-					if n > 1 && int64(arrival) > n {
-						r.Displaced = true
-					}
-				}
-			}
 			visible = append(visible, fields)
 			r.Null = r.Null || fields[len(fields)-2] == "1"
 			r.Formatted = r.Formatted || fields[len(fields)-1] == "1"
 		}
 	}
+	if r.Cut {
+		r.displacements(arrivals, int(BoundValue(q.Limit, nil).(int64)))
+	}
 	return nil
+}
+
+// groupArrival is a group by its place in the result without its limit, its
+// number in the order of arrival, or zero if the order does not name it, and
+// its rank in the first explicit term.
+type groupArrival struct {
+	place, number int
+	first         string
+}
+
+// displacements replays the choice of the best n groups in the order of their
+// arrival. A group after the first n that is better than the worst of the n
+// takes its place. It counts only if it reaches the result, and for Displaced
+// only where n is above one.
+func (r *GroupResult) displacements(groups []groupArrival, n int) {
+	if groups[0].number == 0 || n < 1 {
+		return
+	}
+	slices.SortFunc(groups, func(a, b groupArrival) int { return cmp.Compare(a.number, b.number) })
+	later := func(a, b groupArrival) int { return cmp.Compare(a.place, b.place) }
+	kept := slices.SortedFunc(slices.Values(groups[:n]), later)
+	for _, g := range groups[n:] {
+		worst := kept[n-1]
+		if g.place > worst.place {
+			continue
+		}
+		if g.place < r.Rows {
+			r.Displaced = r.Displaced || n > 1
+			r.TieDisplaced = r.TieDisplaced || g.first == worst.first
+		}
+		kept[n-1] = g
+		slices.SortFunc(kept, later)
+	}
 }
 
 // checkGroupKeys looks for a strict error in the generated division keys.
@@ -379,8 +413,8 @@ func spoolSequence(r Rand, last int) []Call {
 		add(src)
 	}
 	shuffle(r, calls[:n])
-	// Rank singleton groups in reverse arrival order. Every group
-	// after the first N displaces one of its predecessors.
+	// Rank singleton groups in reverse arrival order. Every group after
+	// the first N displaces a predecessor, or one of the same count(g).
 	var ranked []Call
 	for _, direction := range []string{" asc", " desc"} {
 		key := choose("k", "k + 1")
@@ -389,8 +423,15 @@ func spoolSequence(r Rand, last int) []Call {
 		if direction == " desc" {
 			reverse = " asc"
 		}
-		src := fmt.Sprintf("select %s, %s as score from batches group by %s order by %s%s, %s%s limit %d",
-			key, score, key, choose("score", score), direction, key, reverse, 2+r.IntN(2))
+		// Every group ties in count(*), and count(g) has two values, so the
+		// score decides most displacements as the second term. The key
+		// cannot decide one, since the groups arrive in its order.
+		first := choose("", "count(*)", "count(g)")
+		if first != "" {
+			first += dir() + ", "
+		}
+		src := fmt.Sprintf("select %s, %s as score from batches group by %s order by %s%s%s, %s%s limit %d",
+			key, score, key, first, choose("score", score), direction, key, reverse, 2+r.IntN(2))
 		ranked = append(ranked, Call{Src: src, Supported: true, Query: true})
 	}
 	return append(ranked, calls...)
@@ -576,6 +617,9 @@ func (p GroupPlan) spoolKinds(q *stmt.Select, r GroupResult, back bool, add func
 	}
 	if r.Displaced {
 		add("later group enters top N")
+	}
+	if r.TieDisplaced {
+		add("later term displaces a group")
 	}
 	if r.Cut {
 		add("aggregate LIMIT cuts groups")
