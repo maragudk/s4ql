@@ -261,6 +261,9 @@ func (g *Generator) givenText(e stmt.Expression, place int, args []any) (stmt.Ex
 	case stmt.ExprAggregate:
 		return g.givenAggregate(e, args)
 	case stmt.ExprCall:
+		if e.Function.Current() {
+			return g.givenCurrent(e), args
+		}
 		name := e.Function.String()
 		switch g.r.IntN(4) {
 		case 0:
@@ -299,6 +302,44 @@ func (g *Generator) givenText(e stmt.Expression, place int, args []any) (stmt.Ex
 		return stmt.Expression{Kind: stmt.ExprCall, Function: e.Function, Operands: []stmt.Expression{x}, Span: stmt.Span{Start: start, End: g.b.Len()}}, args
 	}
 	panic(fmt.Sprintf("stmttest: an expression of the kind %v in text that a hook gives", e.Kind))
+}
+
+// givenCurrent writes the call e of a function of [stmt.Function.Current]: for text one time in two
+// its keyword, such as CURRENT_DATE, and otherwise the name, one time in eight in double quotes, and
+// parentheses that hold 'now' one time in two; each word in any case of its letters. It gives the
+// typed form of what it writes.
+func (g *Generator) givenCurrent(e stmt.Expression) stmt.Expression {
+	start := g.b.Len()
+	word := func(w string) string {
+		switch g.r.IntN(4) {
+		case 0:
+			return strings.ToUpper(w)
+		case 1:
+			return randomCase(g.r, w)
+		}
+		return w
+	}
+	g.open = false
+	keyword := map[stmt.Function]string{stmt.FuncDate: "current_date", stmt.FuncTime: "current_time", stmt.FuncDatetime: "current_timestamp"}[e.Function]
+	if keyword != "" && g.r.IntN(2) == 0 {
+		g.b.WriteString(word(keyword))
+	} else {
+		name := word(e.Function.String())
+		if g.r.IntN(8) == 0 {
+			name = Quote(name)
+		}
+		g.b.WriteString(name)
+		g.gap(false)
+		g.openParen()
+		g.gap(false)
+		g.open = false
+		if g.r.IntN(2) == 0 {
+			g.b.WriteString("'" + word("now") + "'")
+			g.gap(false)
+		}
+		g.punct(")")
+	}
+	return stmt.Expression{Kind: stmt.ExprCall, Function: e.Function, Span: stmt.Span{Start: start, End: g.b.Len()}}
 }
 
 // textOperand e of a concatenation, on its right if right, as [Generator.givenText] writes it.
@@ -365,6 +406,9 @@ func (g *Generator) given(e stmt.Expression, parent stmt.ExpressionKind, left bo
 	case stmt.ExprValue:
 		return g.givenValue(e.Value, parent, left, args)
 	case stmt.ExprConcat, stmt.ExprCall:
+		if class := currentClass(e); class == "integer" || class == "real" {
+			return g.givenCurrent(e), args
+		}
 		if parent != 0 {
 			panic("stmttest: text in arithmetic, which the statement pass refuses")
 		}
@@ -380,7 +424,7 @@ func (g *Generator) given(e stmt.Expression, parent stmt.ExpressionKind, left bo
 		switch x.Kind {
 		case stmt.ExprNegate:
 			panic("stmttest: a negation of a negation, which the statement pass refuses as a second sign")
-		case stmt.ExprColumn, stmt.ExprExcluded, stmt.ExprValue, stmt.ExprAggregate:
+		case stmt.ExprColumn, stmt.ExprExcluded, stmt.ExprValue, stmt.ExprAggregate, stmt.ExprCall:
 			y, args = g.given(x, stmt.ExprNegate, false, args)
 		default:
 			g.openParen()

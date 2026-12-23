@@ -1460,46 +1460,117 @@
 52	reached: distinct: sorted order with LIMIT
 5	reached: distinct: ties backward
 3	reached: distinct: ties forward
+#
+# The kinds of the profile of the time of a statement, of 2026-12-23, at a third of their totals
+# that day.
+3	reached: time: advice followed: leave the column out of an insert
+11	reached: time: advice followed: leave the modifier out
+7	reached: time: advice followed: select the column
+18	reached: time: advice followed: select the time in a statement of its own
+10	reached: time: advice followed: subtract seconds
+6	reached: time: advice followed: write strftime for datetime
+9	reached: time: advice followed: write strftime for time
+10	reached: time: advice followed: write the time in place of a subquery
+26	reached: time: date in a list of IN
+26	reached: time: date in a subquery
+70	reached: time: date in DEFAULT
+33	reached: time: date in DO UPDATE SET
+8	reached: time: date in HAVING
+30	reached: time: date in ON
+42	reached: time: date in SET
+58	reached: time: date in the select list
+16	reached: time: date in the WHERE of DO UPDATE
+58	reached: time: date in WHERE
+32	reached: time: datetime in a subquery
+79	reached: time: datetime in DEFAULT
+38	reached: time: datetime in DO UPDATE SET
+8	reached: time: datetime in HAVING
+46	reached: time: datetime in SET
+30	reached: time: datetime in the argument of an aggregate
+80	reached: time: datetime in the select list
+13	reached: time: datetime in the WHERE of DO UPDATE
+66	reached: time: datetime in WHERE
+264	reached: time: default computed by an insert into events
+57	reached: time: default computed by an insert into latest
+4	reached: time: evaluation error: s4ql: division by zero
+3	reached: time: evaluation error: s4ql: integer overflow
+64	reached: time: julianday in DEFAULT
+26	reached: time: julianday in DO UPDATE SET
+45	reached: time: julianday in SET
+30	reached: time: julianday in the argument of an aggregate
+64	reached: time: julianday in the select list
+36	reached: time: julianday in WHERE
+9	reached: time: refused: leave the column out of an insert
+11	reached: time: refused: leave the modifier out
+9	reached: time: refused: pass the value of a modifier
+8	reached: time: refused: pass the value of another time
+7	reached: time: refused: select the column
+9	reached: time: refused: select the time in a statement of its own
+10	reached: time: refused: subtract seconds
+6	reached: time: refused: write strftime for datetime
+9	reached: time: refused: write strftime for time
+11	reached: time: refused: write the time in place of a subquery
+174	reached: time: statement at a year before 0
+160	reached: time: statement at the last millisecond of a day
+58	reached: time: statement at the last millisecond of a minute
+230	reached: time: statement at the last millisecond of a second
+31	reached: time: statement at the last millisecond of a year
+77	reached: time: statement at the last millisecond of an hour
+475	reached: time: statement that reads the time more than once
+69	reached: time: time in DEFAULT
+31	reached: time: time in DO UPDATE SET
+43	reached: time: time in SET
+22	reached: time: time in the select list
+47	reached: time: time in WHERE
+26	reached: time: unixepoch in a subquery
+67	reached: time: unixepoch in DEFAULT
+28	reached: time: unixepoch in DO UPDATE SET
+6	reached: time: unixepoch in HAVING
+49	reached: time: unixepoch in SET
+100	reached: time: unixepoch in the argument of an aggregate
+83	reached: time: unixepoch in the select list
+46	reached: time: unixepoch in the WHERE of DO UPDATE
+137	reached: time: unixepoch in WHERE
 
 # count(distinct x), of the profile countdistinct: a third of what it reaches.
-16	reached: countdistinct: LIMIT 0
-119	reached: countdistinct: NULL that does not count
-3	reached: countdistinct: advice followed: leave out DISTINCT before a count
+11	reached: countdistinct: LIMIT 0
+130	reached: countdistinct: NULL that does not count
+4	reached: countdistinct: advice followed: leave out DISTINCT before a count
 4	reached: countdistinct: advice followed: leave out DISTINCT before a count of groups
-5	reached: countdistinct: advice followed: leave out DISTINCT in min and max
-59	reached: countdistinct: count(distinct x) in HAVING
-96	reached: countdistinct: count(distinct x) in a scalar subquery
-274	reached: countdistinct: count(distinct x) of duplicates beside another aggregate
-22	reached: countdistinct: count(distinct x) over a left join
-13	reached: countdistinct: count(distinct x) over a left join: duplicate dropped
-152	reached: countdistinct: count(distinct x) over a table
-109	reached: countdistinct: count(distinct x) over a table: duplicate dropped
-17	reached: countdistinct: count(distinct x) over an inner join
-10	reached: countdistinct: count(distinct x) over an inner join: duplicate dropped
-37	reached: countdistinct: count(distinct x) over groups of a left join
-20	reached: countdistinct: count(distinct x) over groups of a left join: duplicate dropped
-235	reached: countdistinct: count(distinct x) over groups of a table
-121	reached: countdistinct: count(distinct x) over groups of a table: duplicate dropped
-29	reached: countdistinct: count(distinct x) over groups of an inner join
-14	reached: countdistinct: count(distinct x) over groups of an inner join: duplicate dropped
-37	reached: countdistinct: count(distinct x) that fails: s4ql: division by zero
-11	reached: countdistinct: count(distinct x) that fails: s4ql: integer overflow
-44	reached: countdistinct: duplicate after more than five values
-144	reached: countdistinct: duplicate apart from its like
-40	reached: countdistinct: duplicate with a zero of the other sign
-54	reached: countdistinct: groups in delivered order
-58	reached: countdistinct: groups in sorted order
-45	reached: countdistinct: groups in the order of an aggregate
-72	reached: countdistinct: groups with LIMIT
-115	reached: countdistinct: groups with different counts
-5	reached: countdistinct: refused: add the values
-3	reached: countdistinct: refused: add the values of total
-3	reached: countdistinct: refused: average the values of a group
-3	reached: countdistinct: refused: join the values
-3	reached: countdistinct: refused: leave out DISTINCT before a count
-5	reached: countdistinct: refused: leave out DISTINCT before a count of groups
-6	reached: countdistinct: refused: leave out DISTINCT in min and max
-9	reached: countdistinct: rows before the error of a count(distinct x)
-83	reached: countdistinct: several count(distinct x)
-21	reached: countdistinct: value of another count(distinct x)
-125	reached: countdistinct: value of the group before
+3	reached: countdistinct: advice followed: leave out DISTINCT in min and max
+60	reached: countdistinct: count(distinct x) in HAVING
+94	reached: countdistinct: count(distinct x) in a scalar subquery
+295	reached: countdistinct: count(distinct x) of duplicates beside another aggregate
+27	reached: countdistinct: count(distinct x) over a left join
+20	reached: countdistinct: count(distinct x) over a left join: duplicate dropped
+148	reached: countdistinct: count(distinct x) over a table
+107	reached: countdistinct: count(distinct x) over a table: duplicate dropped
+21	reached: countdistinct: count(distinct x) over an inner join
+12	reached: countdistinct: count(distinct x) over an inner join: duplicate dropped
+40	reached: countdistinct: count(distinct x) over groups of a left join
+29	reached: countdistinct: count(distinct x) over groups of a left join: duplicate dropped
+225	reached: countdistinct: count(distinct x) over groups of a table
+128	reached: countdistinct: count(distinct x) over groups of a table: duplicate dropped
+28	reached: countdistinct: count(distinct x) over groups of an inner join
+13	reached: countdistinct: count(distinct x) over groups of an inner join: duplicate dropped
+29	reached: countdistinct: count(distinct x) that fails: s4ql: division by zero
+9	reached: countdistinct: count(distinct x) that fails: s4ql: integer overflow
+48	reached: countdistinct: duplicate after more than five values
+157	reached: countdistinct: duplicate apart from its like
+48	reached: countdistinct: duplicate with a zero of the other sign
+55	reached: countdistinct: groups in delivered order
+55	reached: countdistinct: groups in sorted order
+44	reached: countdistinct: groups in the order of an aggregate
+73	reached: countdistinct: groups with LIMIT
+124	reached: countdistinct: groups with different counts
+4	reached: countdistinct: refused: add the values
+5	reached: countdistinct: refused: add the values of total
+2	reached: countdistinct: refused: average the values of a group
+2	reached: countdistinct: refused: join the values
+4	reached: countdistinct: refused: leave out DISTINCT before a count
+4	reached: countdistinct: refused: leave out DISTINCT before a count of groups
+3	reached: countdistinct: refused: leave out DISTINCT in min and max
+4	reached: countdistinct: rows before the error of a count(distinct x)
+87	reached: countdistinct: several count(distinct x)
+24	reached: countdistinct: value of another count(distinct x)
+128	reached: countdistinct: value of the group before

@@ -461,6 +461,8 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	planted.returnProposed, planted.partsOnConflict, planted.anyTarget = c.e.bugs.returnProposed, c.e.bugs.partsOnConflict, c.e.bugs.anyTarget
 	planted.nullTakesDefault, planted.uniqueFirst, planted.defaultErrorNull = c.e.bugs.nullTakesDefault, c.e.bugs.uniqueFirst, c.e.bugs.defaultErrorNull
 	planted.operandsReversed, planted.excludedNoDefault, planted.randomOnce = c.e.bugs.operandsReversed, c.e.bugs.excludedNoDefault, c.e.bugs.randomOnce
+	planted.timePerRow, planted.timeDefaultFrozen, planted.timePerDefault = c.e.bugs.timePerRow, c.e.bugs.timeDefaultFrozen, c.e.bugs.timePerDefault
+	planted.timeWithDate, planted.timeYearUnsigned = c.e.bugs.timeWithDate, c.e.bugs.timeYearUnsigned
 	order := c.e.order(p)
 	how := c.e.reading(false)
 	how.usage = &r.spool
@@ -485,6 +487,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 			how.aggSubOutside = rt
 		}
 	}
+	c.plantTime(r)
 	s, err := buildSink(ctx, w, p, args, planted, c.e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
 		return built(p, err), nil, err
@@ -585,6 +588,7 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 			_ = endTx.end(ctx)
 		}
 	}()
+	c.plantTime(r)
 	src, err := buildQuery(ctx, c.e.bugs.reader(rd), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
 		r.end(ctx, err)

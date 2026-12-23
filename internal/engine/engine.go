@@ -552,6 +552,7 @@ func prepare(r *report, src string, args []*s4qlpb.Value) (Plan, string, error) 
 		return nil, "", err
 	}
 	r.of(s)
+	r.e.bugs.timeFormsOf(s)
 	if err := checkArguments(s.Parameters(), args); err != nil {
 		return nil, "", err
 	}

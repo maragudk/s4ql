@@ -55,6 +55,8 @@ func TestEngine_countDistinct(t *testing.T) {
 			"select count(distinct lower(s)) from p", "select count(distinct s || 'x'), count(distinct s) from p", "select count(distinct hex(b)) from p", "select count(distinct a + k) from p",
 			"select count(distinct 1) from p", "select count(distinct 'x') from p", "select count(distinct null) from p", "select count(distinct 1.5) from e", "select count(distinct 1 + 1) from p",
 			"select count(distinct a * 1.5) from p", "select count(distinct 1), count(distinct 1.0), count(distinct '1'), count(distinct x'31') from p",
+			// Every row of a statement has one time.
+			"select count(distinct current_timestamp), count(distinct unixepoch()) from p", "select a, count(distinct date()) from p group by a order by a", "select count(distinct current_time || s) from p",
 		)
 		for _, v := range []any{int64(1), 1.0, "1", []byte("1"), nil} {
 			d.run("select count(distinct ?), count(distinct s) from p", v).ok()

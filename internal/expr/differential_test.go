@@ -392,6 +392,9 @@ func (r *reference) compute(e stmt.Expression) (expr.Value, *refError) {
 		r.tally("- of real")
 		return expr.RealValue(-f), nil
 	case stmt.ExprConcat, stmt.ExprCall:
+		if e.Function.Current() {
+			return r.current(e)
+		}
 		return r.text(e)
 	}
 	l, err := r.value(e.Operands[0])
@@ -624,6 +627,36 @@ func (r *reference) text(e stmt.Expression) (expr.Value, *refError) {
 	return expr.TextValue(string(append(a, b...))), nil
 }
 
+// current value of the call e of date, time, datetime, unixepoch, or julianday, from Go's calendar: a
+// date with the year in four digits after its sign, the time of day in whole seconds, both, the seconds
+// since the Unix epoch, rounded down, or the real nearest to the Julian day number; or an
+// [expr.ErrTimeRange] outside SQLite's range.
+func (r *reference) current(e stmt.Expression) (expr.Value, *refError) {
+	name := e.Function.String()
+	if r.at < 1 || r.at > 464269060799999 {
+		r.tally(name + ": time outside the range")
+		return expr.Value{}, &refError{kind: expr.ErrTimeRange, node: e}
+	}
+	at := instant(r.at)
+	r.tally(fmt.Sprintf("%v, year below 0 %v", name, at.Year() < 0))
+	date := fmt.Sprintf("%04d-%v", at.Year(), at.Format("01-02"))
+	if at.Year() < 0 {
+		date = fmt.Sprintf("-%04d-%v", -at.Year(), at.Format("01-02"))
+	}
+	switch e.Function {
+	case stmt.FuncDate:
+		return expr.TextValue(date), nil
+	case stmt.FuncTime:
+		return expr.TextValue(at.Format(time.TimeOnly)), nil
+	case stmt.FuncDatetime:
+		return expr.TextValue(date + " " + at.Format(time.TimeOnly)), nil
+	case stmt.FuncUnixepoch:
+		return expr.IntegerValue(at.Unix()), nil
+	}
+	f, _ := new(big.Rat).SetFrac64(r.at, 86_400_000).Float64()
+	return expr.RealValue(f), nil
+}
+
 // strftime of the call e of the format l, at the time of the statement: NULL for a format that is
 // NULL; an [expr.ErrTimeRange] for a time outside SQLite's range, from 1 to 464269060799999; and
 // otherwise what [modelStrftime] gives from SQLite's text of each specifier alone, with an
@@ -759,6 +792,11 @@ func refusalOf(e stmt.Expression, c exprCase) (*stmt.NotSupportedError, bool) {
 			case s4qlpb.Value_Null_case:
 				return "null"
 			case s4qlpb.Value_Real_case:
+				return "real"
+			}
+			return "integer"
+		case stmt.ExprCall:
+			if e.Function == stmt.FuncJulianday {
 				return "real"
 			}
 			return "integer"
@@ -949,7 +987,7 @@ func (k *checker) check(c exprCase) string {
 		// SQLite's answer for the operation that fails shows the quirk that s4ql refuses: a real
 		// from integer operands for an overflow, NULL from operands that are not NULL for a
 		// division by zero, an infinity for a real result that is not finite, and NULL for a time
-		// outside the range of strftime, but for strftime(format) after 9999. For a text longer than
+		// outside the range, but for a call without 'now' after 9999. For a text longer than
 		// the limit, SQLite fails, for the operation and for the whole expression, which computes
 		// every operand of every operation; but for strftime where SQLite's allocator alone gives it
 		// the room, where SQLite gives the text.
@@ -961,7 +999,7 @@ func (k *checker) check(c exprCase) string {
 			k.tally["case: strftime fails where SQLite's allocator gives room"]++
 			return ""
 		}
-		oneArgAfter9999 := wantErr.kind == expr.ErrTimeRange && c.at > 464269060799999 && !strftimeHasNow(full, node)
+		oneArgAfter9999 := wantErr.kind == expr.ErrTimeRange && c.at > 464269060799999 && !hasNow(full, node)
 		if wantErr.kind == expr.ErrTooLong {
 			whole, wholeErr := k.o.value(full[e.Span.Start:e.Span.End], c.row, argumentsOf(e, c.args), limit)
 			if err != errTooBig || wholeErr != errTooBig {
@@ -986,7 +1024,7 @@ func (k *checker) check(c exprCase) string {
 			shown = true
 		case expr.ErrTimeRange:
 			_, isText := quirk.Text()
-			shown = quirk.Null() || oneArgAfter9999 && (err == errTooBig || isText)
+			shown = quirk.Null() || oneArgAfter9999 && (err == errTooBig || isText || node.Function.Current())
 		case expr.ErrRandomLength:
 			b, isBlob := quirk.Blob()
 			shown = isBlob && len(b) == 1
@@ -1024,14 +1062,13 @@ func (k *checker) check(c exprCase) string {
 	return ""
 }
 
-// strftimeHasNow reports whether the strftime call node in full has the second argument 'now'.
-func strftimeHasNow(full string, node stmt.Expression) bool {
-	for _, tk := range token.Tokens(full[node.Operands[0].Span.End:node.Span.End]) {
-		if tk.Kind == token.Comma {
-			return true
-		}
+// hasNow reports whether the call node of a function of date and time in full has the argument 'now'.
+func hasNow(full string, node stmt.Expression) bool {
+	start := node.Span.Start
+	if !node.Function.Current() {
+		start = node.Operands[0].Span.End
 	}
-	return false
+	return slices.ContainsFunc(token.Tokens(full[start:node.Span.End]), func(tk token.Token) bool { return tk.Kind == token.String })
 }
 
 // longLiteral of e: the first literal in the order of the text that is a text or a blob longer than
@@ -1077,10 +1114,11 @@ func walkColumns(e stmt.Expression, f func(stmt.Name)) {
 
 // The number of seeds of [TestDifferential], and of cases of each: 3,600 of every kind but strftime
 // and randomblob, 720 of strftime, which are every sixth of those, and 540 of randomblob, which are
-// every ninth case.
+// every ninth case; and after them the cases of [generator.currentCase].
 const (
-	differentialSeeds = 8
-	differentialCases = 4860
+	differentialSeeds        = 8
+	differentialCases        = 4860
+	differentialCurrentCases = 600
 )
 
 // TestDifferential checks the evaluator against SQLite and [reference] with the cases of
@@ -1098,8 +1136,12 @@ func TestDifferential(t *testing.T) {
 		k.tally = map[string]int{}
 		g := newGenerator(seed)
 		failures := 0
-		for range differentialCases {
-			if failure := k.check(g.next()); failure != "" {
+		for i := range differentialCases + differentialCurrentCases {
+			next := g.next
+			if i >= differentialCases {
+				next = g.currentCase
+			}
+			if failure := k.check(next()); failure != "" {
 				t.Error(failure)
 				if failures++; failures == 10 {
 					t.FailNow()
@@ -1145,6 +1187,10 @@ func FuzzExpr(f *testing.F) {
 			limit = uint16(1 + c.limit - 30)
 		}
 		f.Add(c.src, encode(c.row), encode(c.args), limit, c.at)
+	}
+	for range 60 {
+		c := g.currentCase()
+		f.Add(c.src, encode(c.row), encode(c.args), uint16(max(0, 1+c.limit-30)), c.at)
 	}
 	f.Add("'m_' || lower(hex(x))", encode([]*s4qlpb.Value{null(), null(), null(), null(), null(), blob([]byte("\x00\x01\xfeZ"))}), []byte(nil), uint16(0), int64(0))
 	f.Add("hex(? || s)", []byte(nil), encode([]*s4qlpb.Value{text("aÀ")}), uint16(0), int64(0))

@@ -222,8 +222,9 @@ const MaxDefaultDepth = maxDepth
 // TypeOf the values of the expression e, by what its text shows, or 0 where the text does not show
 // it: [TypeInteger], [TypeReal], [TypeText], or [TypeBlob] for a literal; that of its operand for a
 // negation; [TypeReal] for +, -, *, and / with an operand that is real, and [TypeInteger] with two
-// integers; [TypeText] for || and for a call of lower, hex, or strftime; and [TypeBlob] for a call of
-// randomblob. Count gives [TypeInteger], avg gives [TypeReal], min and max take their argument's
+// integers; [TypeText] for || and for a call of lower, hex, strftime, date, time, or datetime;
+// [TypeInteger] for a call of unixepoch, and [TypeReal] for one of julianday; and [TypeBlob] for a call
+// of randomblob. Count gives [TypeInteger], avg gives [TypeReal], min and max take their argument's
 // type, and sum takes its argument's numeric type. The type is that of the values that are not
 // NULL: strftime gives NULL for some formats,
 // which ||, lower, and strftime pass on. A parameter, a column, a comparison, and an expression with
@@ -255,8 +256,12 @@ func TypeOf(e Expression) Type {
 		return TypeText
 	case ExprCall:
 		switch e.Function {
-		case FuncLower, FuncHex, FuncStrftime:
+		case FuncLower, FuncHex, FuncStrftime, FuncDate, FuncTime, FuncDatetime:
 			return TypeText
+		case FuncUnixepoch:
+			return TypeInteger
+		case FuncJulianday:
+			return TypeReal
 		case FuncRandomblob:
 			return TypeBlob
 		}
@@ -593,7 +598,7 @@ type Expression struct {
 	// [ExprAggregate] of one argument, two or more for a count(distinct x, y), whose number of
 	// arguments is an error once the names are looked up, and for [ExprIn] the operand before IN
 	// and then the elements of its list, one or more. Nil for a literal, a parameter, a column,
-	// excluded.c, [ExprExists], and [AggCountStar].
+	// excluded.c, [ExprExists], [AggCountStar], and a call of a function of [Function.Current].
 	Operands []Expression
 	// Span of the node in the text, from its first token to the end of its last, without parentheses
 	// around the node itself and with those around its operands. That of a literal holds its sign.
@@ -623,7 +628,8 @@ const (
 	ExprDivide
 	// ExprConcat is ||, the concatenation of text.
 	ExprConcat
-	// ExprCall is a call of its Function with its one argument.
+	// ExprCall is a call of its Function with its one argument, or with none for a function of
+	// [Function.Current].
 	ExprCall
 	// ExprExcluded is excluded.c, the value of the column c of the row that an insert proposes, in
 	// the DO UPDATE of its [Conflict].
@@ -703,7 +709,29 @@ const (
 	// row. Its argument, the length, is arithmetic, a column, or a parameter, never text, a blob,
 	// NULL, a real, or an integer below 1 where the text shows it, as for a literal.
 	FuncRandomblob
+	// FuncDate is the date of the time of the statement in UTC as text, such as 2026-12-23, which SQL
+	// writes date(), date('now'), and CURRENT_DATE. It has no argument here.
+	FuncDate
+	// FuncTime is the time of day of the statement in UTC as text, such as 13:14:15, which SQL writes
+	// time(), time('now'), and CURRENT_TIME. It has no argument here.
+	FuncTime
+	// FuncDatetime is the date and the time of day of the statement in UTC as text, such as
+	// 2026-12-23 13:14:15, which SQL writes datetime(), datetime('now'), and CURRENT_TIMESTAMP. It has
+	// no argument here.
+	FuncDatetime
+	// FuncUnixepoch is the time of the statement as an integer, the whole seconds since 1970-01-01
+	// 00:00:00 UTC, which SQL writes unixepoch() and unixepoch('now'). It has no argument here.
+	FuncUnixepoch
+	// FuncJulianday is the time of the statement as a real, its Julian day number, which SQL writes
+	// julianday() and julianday('now'). It has no argument here.
+	FuncJulianday
 )
+
+// Current reports whether f gives the time of the statement and takes no argument: date, time,
+// datetime, unixepoch, and julianday. strftime gives it too, by its format.
+func (f Function) Current() bool {
+	return f >= FuncDate && f <= FuncJulianday
+}
 
 // String of the function: its name as SQL writes it, such as lower, or "" for no function.
 func (f Function) String() string {
@@ -716,6 +744,16 @@ func (f Function) String() string {
 		return "strftime"
 	case FuncRandomblob:
 		return "randomblob"
+	case FuncDate:
+		return "date"
+	case FuncTime:
+		return "time"
+	case FuncDatetime:
+		return "datetime"
+	case FuncUnixepoch:
+		return "unixepoch"
+	case FuncJulianday:
+		return "julianday"
 	}
 	return ""
 }

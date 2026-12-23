@@ -304,10 +304,12 @@ var trees = map[s4qlpb.Type][]*s4qlpb.Expression{
 	s4qlpb.Type_TYPE_INTEGER: {
 		operation(s4qlpb.Operator_OPERATOR_SUBTRACT, constant(4), constant(7)),
 		operation(s4qlpb.Operator_OPERATOR_DIVIDE, constant(1), constant(0)),
+		operation(s4qlpb.Operator_OPERATOR_SUBTRACT, call(s4qlpb.Function_FUNCTION_UNIXEPOCH), constant(86400)),
 	},
 	s4qlpb.Type_TYPE_REAL: {
 		operation(s4qlpb.Operator_OPERATOR_DIVIDE, operation(s4qlpb.Operator_OPERATOR_ADD, constant(math.Copysign(0, -1)), constant(3)), constant(2.0)),
 		operation(s4qlpb.Operator_OPERATOR_NEGATE, constant(1.5)),
+		call(s4qlpb.Function_FUNCTION_JULIANDAY),
 	},
 	s4qlpb.Type_TYPE_TEXT: {
 		goqiteID(),
@@ -315,6 +317,8 @@ var trees = map[s4qlpb.Type][]*s4qlpb.Expression{
 		operation(s4qlpb.Operator_OPERATOR_CONCATENATE, constant(""), constant("'")),
 		goqiteRandomID(),
 		goqiteTime(),
+		call(s4qlpb.Function_FUNCTION_DATETIME),
+		operation(s4qlpb.Operator_OPERATOR_CONCATENATE, call(s4qlpb.Function_FUNCTION_DATE), call(s4qlpb.Function_FUNCTION_TIME)),
 	},
 	s4qlpb.Type_TYPE_BLOB: {
 		call(s4qlpb.Function_FUNCTION_RANDOMBLOB, constant(4)),

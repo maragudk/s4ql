@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -172,6 +173,8 @@ type Sequence struct {
 	distinct *distinctSequence
 	// countDistinct draws every call of a profile of count(distinct x), or is nil.
 	countDistinct *countDistinctSequence
+	// times draws every call of a sequence of [Profile.Time], or is nil.
+	times *timeSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
 	// since then no drop table, whether SQLite took the statement or not. The texts of [Others] are
 	// not followed, of which one creates a table and one drops one.
@@ -455,6 +458,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaCountDistinct) {
 		q.countDistinct = newCountDistinctSequence(q.entity(areaCountDistinct, "tables"))
+	}
+	if p.on(areaTime) {
+		q.times = newTimeSequence(q.entity(areaTime, "tables"))
 	}
 	return q, nil
 }
@@ -2495,11 +2501,13 @@ type Call struct {
 	// the generator wrote that length. A call that runs an earlier text again, with other arguments,
 	// has none.
 	TextEdges []TextEdge
-	// Refusal names why s4ql refuses the join of the call, and Advice is a part of its message, or
+	// Refusal names why s4ql refuses the statement of the call, and Advice is a part of its message, or
 	// both are "". A join that the indexes of the moment serve is not refused.
 	Refusal, Advice string
-	// Follows names the advice of a refusal that the join of the call follows, or is "".
+	// Follows names the advice of a refusal that the statement of the call follows, or is "".
 	Follows string
+	// At is the time at which the call runs, or the zero time for a call that runs at any time.
+	At time.Time
 }
 
 // TextEdge is a text that the generator wrote for an edge of the length limit: of a concatenation
@@ -2725,6 +2733,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.countDistinct != nil {
 		return q.countDistinct.next(q.stream(areaCountDistinct))
+	}
+	if q.times != nil {
+		return q.times.next(q.stream(areaTime))
 	}
 	if len(q.aggregateCalls) > 0 {
 		c := q.aggregateCalls[0]
@@ -3585,7 +3596,7 @@ var ArithmeticRefused = []string{
 	"update %[1]v set %[2]v = +%[2]v",                                // + sign
 	"select * from %[1]v where %[2]v = ~1 + %[2]v",                   // ~ operator
 	"delete from %[1]v where %[2]v = %[2]v %% 2",                     // binary operator
-	"update %[1]v set %[2]v = abs(%[2]v) + 1",                        // function other than lower, hex, strftime, or randomblob
+	"update %[1]v set %[2]v = abs(%[2]v) + 1",                        // function other than lower, hex, randomblob, and those of date and time
 	"select * from %[1]v where %[2]v = (1) + %[2]v",                  // parentheses
 	"select * from %[1]v where %[2]v = " + deepParentheses + "%[2]v", // parentheses deeper than 100
 	"delete from %[1]v returning %[2]v + 1",                          // result column other than a column or *

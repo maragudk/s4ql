@@ -217,7 +217,7 @@ The workflow [`.github/workflows/mutation.yml`](../../../.github/workflows/mutat
 | `run` | | A regular expression, as `-run` takes it, such as `^internal/engine/several\.go` for a file. |
 | `sample` | 1 | A fraction, as `-sample` takes it. |
 | `seed` | 1 | The seed of the sample. |
-| `shards` | 6 | The most shards. |
+| `shards` | 6 | A ceiling for the number of shards, not the number itself, which follows from the number of mutants: see the job `plan` below. |
 | `baseline_time` | 30m | The limit for each baseline stage, as for `-baseline-time`. |
 | `max_time` | 45m | The ceiling for each mutant stage, as for `-max-time`. |
 | `plan` | false | Measure the baselines once, write the estimates to the run summary, and skip the shards and report. |
@@ -229,7 +229,7 @@ A sample is the cheap first pass: `sample` 0.2 runs a fifth of the mutants. The 
 
 The workflow has three jobs:
 
-- **`plan` selects the mutants once.** It gives one shard for each 150 mutants, up to the input `shards`. Every shard repeats the checkout, the restore of Go's cache, and the planning of its stages, so fewer shards use less compute in all, and the summary says what that setup cost.
+- **`plan` selects the mutants once.** It gives one shard for each 150 mutants or part of them, up to the input `shards`: 251 mutants run in 2 shards, whether the input is 2 or 6. Every shard repeats the checkout, the restore of Go's cache, and the planning of its stages, so fewer shards use less compute in all, and the summary says what that setup cost.
 - **Each `shard` runs its share,** with three mutants at once on the four cores and 16 GB of a runner and a limit of 3 GiB on the memory of each test binary, and uploads its results as the artifact `mutation-shard-N`.
 - **`report` merges the results** with `-merge`. It writes the report into the summary of the run and uploads the merged results as the artifact `mutation-report`. On `main`, it opens an issue labelled `mutation` for unexplained survivors, stale entries, missing results, or failed shards. If an issue is open, it replaces the report in the body and adds a comment. If no shard returns a result or the merge otherwise fails, the summary reports the failure with diagnostics from the merge and shard logs. The workflow omits the table and rate, leaves the issue alone, and records no round. A run for which no declaration changed runs no shard and opens nothing.
 - **The summary says what the round cost:** the runner-minutes of the jobs `plan` and `shard`, the mutants a runner-minute, the unexplained survivors found, the minutes of each shard's setup and planning, and where the workers' time went: mutants that do not compile, builds, the stages of each layer, and the mutants that survive every stage.

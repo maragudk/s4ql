@@ -64,3 +64,167 @@ The brief:
 **Interpretation:** count different values per group with the machinery that exists, whatever the order of the input, and charge what is remembered to the budget. Check it by hand-written tests, a search against SQLite, a generated profile with a model, planted bugs, and broken oracles.
 
 **Inferred intent:** `count(distinct x)` is common, and no single statement replaces it. Its published faults come from a set that outlives its group or run, and from memory without a bound.
+
+### What I did
+
+Read the brief, the roadmap's rule for `select distinct`, `/docs/todo/distinct.md`, and the section on `count(distinct x)` of `/docs/research/distinct-2026-12-22.md`, and copied the brief into this step.
+
+### Why
+
+The rules, the refusals, and the checks are the brief's, and each later step refers to them.
+
+### What worked
+
+The research already listed the published faults of other engines: a set that outlives its group, two counts that share values, and NULL counted. They became planted bugs.
+
+### What didn't work
+
+Nothing failed in this step.
+
+### What I learned
+
+A bound expression has one type here, so the only two forms of one value that a statement can hold are 0.0 and -0.0. That 1 and 1.0 are one value is a matter for the tests of `/internal/core/valueset.go` alone.
+
+### What was tricky
+
+Nothing yet.
+
+### What warrants review
+
+The choice of the lead that `sum(distinct x)` and `avg(distinct x)` stay refused.
+
+### Future work
+
+None beyond the brief.
+
+## Step 2: The set of values, the operator, and the profile
+
+**Author:** count-distinct builder
+
+### Prompt Context
+
+**Verbatim prompt:** as in step 1.
+
+**Interpretation:** the parts of the brief from "Build" to "Checks".
+
+**Inferred intent:** as in step 1.
+
+### What I did
+
+Added `core.ValueSet` in `/internal/core/valueset.go`: a map in Go that moves to a temporary database when it passes the sort buffer, and charges each value to the budget. `/internal/engine/countdistinct.go` gives the aggregate operator one set for each query, keyed by the term's index and the value. The statement pass got `stmt.AggCountDistinct`, and the refusals of DISTINCT in the other aggregates got messages of their own. The profile `countdistinct` and `stmttest.CountDistinctModel` are in `/internal/sql/stmt/stmttest`, and ten planted bugs in the engine and the core.
+
+### Why
+
+A sort of the input would keep every row and serve one argument only. A set holds each different value once, and leaves the scan and the errors of the other aggregates as they are.
+
+### What worked
+
+A search of my own, which is not committed, ran 60,000 statements in three directions and with three sizes of the buffer, 540,000 runs, against SQLite. It found no difference in the engine. The oracle was checked by overlay: an engine that ignores DISTINCT, a failing SQLite, and a model that counts NULL were each reported by all four generated checks.
+
+### What didn't work
+
+The first runs of the search compared the state after a refused write with SQLite's state after the write, which reported differences that were none. The search now skips a write that s4ql refuses.
+
+### What I learned
+
+SQLite makes a record of each value that it compares, so `count(distinct s)` of a text just under the length limit fails with `string or blob too big`, but not where a key leaves one row.
+
+### What was tricky
+
+The model judges the rows before an error too, so it has to compute in the order of the input, which a backward draw reverses, unless the groups are ranked first.
+
+### What warrants review
+
+`aggregation` in `/internal/engine/operator.go`, where the set is emptied, and the budget's arithmetic in `/internal/core/valueset.go`.
+
+### Future work
+
+`/docs/todo/distinct.md` lists what is open.
+
+## Step 3: The review
+
+**Author:** count-distinct builder
+
+### Prompt Context
+
+**Verbatim prompt:** as in step 1.
+
+**Interpretation:** run fabrik's `code-review` with an Opus sub-agent, codex, and agy, and fix what is right.
+
+**Inferred intent:** as in step 1.
+
+### What I did
+
+The three reviewed 55141b4b. Fixed with a failing test first: the bytes of a group's values came back only after the group's row had taken room in the sort, so a statement near the limit could fail that fits; and `count(distinct a, b)` gave s4ql's refusal where SQLite has an error of its own. The generator dropped the ORDER BY of an expression over the count, and never drew HAVING or ORDER BY without GROUP BY. The model gave rows before an error where the groups are ranked.
+
+### Why
+
+The first two are what a caller sees. The others left parts of the feature unchecked.
+
+### What worked
+
+Two of the three found the late release of the bytes and the dropped ORDER BY.
+
+### What didn't work
+
+The stronger generator found four faults of the generator and the model on its first runs, and none of the engine. `TestSimulation` failed with `seed 3200598: the count(distinct x) 157 at commit 5: "select /* id 157 */  1 from sales having count(distinct h) = count(g)" … the engine gives the error "1/1: HAVING clause on a non-aggregate query" and the rows [], and the model the error ""`: HAVING needs an aggregate in the list. `seed 9600246: … "select 1 from sales order by count(distinct g)" … s4ql: not supported: ordering term other than a column (at offset 29)` was the same for ORDER BY. `seed 3202454: … the event of the count(distinct x) has statement.access "index", and the model "full_scan"`: a forced path that sorts needs an ORDER BY to apply to, also one that orders a single row. And `TestCheck` failed with `"select count(distinct a, 1+b) from t": sqlite: wrong number of arguments to function count() (code 1)` until `checkMisusedAggregate` in `/internal/sql/stmt/stmt_test.go` knew the error.
+
+### What I learned
+
+SQLite resolves the names in the arguments before it counts them, so an unknown column wins over the wrong number.
+
+### What was tricky
+
+Telling a fault of the model from one of the engine. Each was settled by running the statement on SQLite.
+
+### What warrants review
+
+`resolver` in `/internal/engine/expression.go`, which records the pending error.
+
+### Future work
+
+`count(a, b)` without DISTINCT still gives s4ql's refusal, as does `sum(a, b)`.
+
+## Step 4: The merge of `main`, and slot 27
+
+**Author:** count-distinct builder
+
+### Prompt Context
+
+**Verbatim prompt:** Lead here, about profile slots, to spare a recount at merge time. On main, distinct has slot 21 and time has slot 22; reserved for branches about to merge are inserts 23, or 24, joins3 25, and conditional 26. Your profile countdistinct takes slot 27. A profile's seeds derive from its slot, so use slot 27 from the start and leave 23 to 26 unused on your branch. No reply needed.
+
+**Interpretation:** give the profile the seeds of slot 27, and count everything on those.
+
+**Inferred intent:** the counts of this branch hold after the other branches have merged.
+
+### What I did
+
+Merged `main` at 30ba0edf, which had gained the functions of the current time (#379). Its profile `time` keeps slot 22. `CountDistinct` stands last in `stmttest.Profiles`, and has slot 27, not that of its place. `stmttest.ProfileOf` finds a profile by its slot. Added counts of the time to the hand-written tests, since every row of a statement has one time.
+
+### Why
+
+The seeds of a profile, and so its digest, its floors, and the counts of its bugs, depend on its slot.
+
+### What worked
+
+Merging long table rows word by word left six conflicts in `/internal/engine/README.md` to settle by hand.
+
+### What didn't work
+
+On its new seeds the profile found another fault of the model: `count(distinct x) over groups of a table with another error: the engine gives the error "s4ql: division by zero in / (at offset 79)" and the rows [], and the model the error "s4ql: division by zero in / (at offset 25)"`. Where a sort by an aggregate follows, the engine sorts the rows by their groups forward whatever the draw, and the model turned that sort.
+
+### What I learned
+
+The merge moves a profile's seeds when two branches take the same slot, so every number that was counted before it is lost.
+
+### What was tricky
+
+The shard of `S4QL_TEST_SHARD` goes by the place in the list, so my runs of "my profile" ran `time` until I noticed the name in the log.
+
+### What warrants review
+
+`stmttest.Profiles` and `stmttest.ProfileOf` in `/internal/sql/stmt/stmttest/profile.go`.
+
+### Future work
+
+When slots 23 to 26 are taken, `CountDistinct` stands at its own place, and the line that sets its slot can go.

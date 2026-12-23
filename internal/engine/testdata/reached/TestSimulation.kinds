@@ -728,6 +728,77 @@
 96	distinct: sorted order with LIMIT
 8	distinct: ties backward
 6	distinct: ties forward
+#
+# The kinds of the profile of the time of a statement, of 2026-12-23, at a third of their totals
+# that day.
+2	time: advice followed: leave the column out of an insert
+15	time: advice followed: leave the modifier out
+10	time: advice followed: select the column
+17	time: advice followed: select the time in a statement of its own
+8	time: advice followed: subtract seconds
+11	time: advice followed: write strftime for datetime
+19	time: advice followed: write strftime for time
+9	time: advice followed: write the time in place of a subquery
+27	time: date in a list of IN
+29	time: date in a subquery
+50	time: date in DEFAULT
+26	time: date in DO UPDATE SET
+13	time: date in HAVING
+34	time: date in ON
+42	time: date in SET
+76	time: date in the select list
+11	time: date in the WHERE of DO UPDATE
+56	time: date in WHERE
+32	time: datetime in a subquery
+64	time: datetime in DEFAULT
+30	time: datetime in DO UPDATE SET
+10	time: datetime in HAVING
+44	time: datetime in SET
+35	time: datetime in the argument of an aggregate
+95	time: datetime in the select list
+15	time: datetime in the WHERE of DO UPDATE
+83	time: datetime in WHERE
+147	time: default computed by an insert into events
+49	time: default computed by an insert into latest
+3	time: evaluation error: s4ql: division by zero
+7	time: evaluation error: s4ql: integer overflow
+52	time: julianday in DEFAULT
+20	time: julianday in DO UPDATE SET
+41	time: julianday in SET
+35	time: julianday in the argument of an aggregate
+77	time: julianday in the select list
+34	time: julianday in WHERE
+12	time: refused: leave the column out of an insert
+15	time: refused: leave the modifier out
+19	time: refused: pass the value of a modifier
+17	time: refused: pass the value of another time
+16	time: refused: select the column
+12	time: refused: select the time in a statement of its own
+15	time: refused: subtract seconds
+12	time: refused: write strftime for datetime
+20	time: refused: write strftime for time
+16	time: refused: write the time in place of a subquery
+185	time: statement at a year before 0
+149	time: statement at the last millisecond of a day
+66	time: statement at the last millisecond of a minute
+181	time: statement at the last millisecond of a second
+25	time: statement at the last millisecond of a year
+68	time: statement at the last millisecond of an hour
+479	time: statement that reads the time more than once
+59	time: time in DEFAULT
+24	time: time in DO UPDATE SET
+43	time: time in SET
+32	time: time in the select list
+50	time: time in WHERE
+29	time: unixepoch in a subquery
+54	time: unixepoch in DEFAULT
+24	time: unixepoch in DO UPDATE SET
+12	time: unixepoch in HAVING
+41	time: unixepoch in SET
+115	time: unixepoch in the argument of an aggregate
+112	time: unixepoch in the select list
+35	time: unixepoch in the WHERE of DO UPDATE
+158	time: unixepoch in WHERE
 
 # count(distinct x), of the profile countdistinct: a third of what it reaches.
 6	budget: one copy of the texts of a count(distinct x)
@@ -735,46 +806,46 @@
 6	budget: repeated text of one of two count(distinct x)
 6	budget: two copies of the texts of a count(distinct x)
 6	budget: two copies of the texts of a count(distinct x) in groups
-31	countdistinct: LIMIT 0
-229	countdistinct: NULL that does not count
-9	countdistinct: advice followed: leave out DISTINCT before a count
-10	countdistinct: advice followed: leave out DISTINCT before a count of groups
+35	countdistinct: LIMIT 0
+240	countdistinct: NULL that does not count
+8	countdistinct: advice followed: leave out DISTINCT before a count
+13	countdistinct: advice followed: leave out DISTINCT before a count of groups
 10	countdistinct: advice followed: leave out DISTINCT in min and max
-152	countdistinct: count(distinct x) in HAVING
-228	countdistinct: count(distinct x) in a scalar subquery
-486	countdistinct: count(distinct x) of duplicates beside another aggregate
-53	countdistinct: count(distinct x) over a left join
+147	countdistinct: count(distinct x) in HAVING
+223	countdistinct: count(distinct x) in a scalar subquery
+503	countdistinct: count(distinct x) of duplicates beside another aggregate
+51	countdistinct: count(distinct x) over a left join
 24	countdistinct: count(distinct x) over a left join: duplicate dropped
-376	countdistinct: count(distinct x) over a table
-195	countdistinct: count(distinct x) over a table: duplicate dropped
-31	countdistinct: count(distinct x) over an inner join
-13	countdistinct: count(distinct x) over an inner join: duplicate dropped
-78	countdistinct: count(distinct x) over groups of a left join
-27	countdistinct: count(distinct x) over groups of a left join: duplicate dropped
-571	countdistinct: count(distinct x) over groups of a table
-231	countdistinct: count(distinct x) over groups of a table: duplicate dropped
-52	countdistinct: count(distinct x) over groups of an inner join
-18	countdistinct: count(distinct x) over groups of an inner join: duplicate dropped
-68	countdistinct: count(distinct x) that fails: s4ql: division by zero
-20	countdistinct: count(distinct x) that fails: s4ql: integer overflow
-49	countdistinct: duplicate after more than five values
-235	countdistinct: duplicate apart from its like
-66	countdistinct: duplicate with a zero of the other sign
-58	countdistinct: groups in delivered order
-239	countdistinct: groups in sorted order
-96	countdistinct: groups in the order of an aggregate
-181	countdistinct: groups with LIMIT
-203	countdistinct: groups with different counts
-38	countdistinct: refused by the rules: join without a lookup
+395	countdistinct: count(distinct x) over a table
+207	countdistinct: count(distinct x) over a table: duplicate dropped
+34	countdistinct: count(distinct x) over an inner join
+16	countdistinct: count(distinct x) over an inner join: duplicate dropped
+90	countdistinct: count(distinct x) over groups of a left join
+38	countdistinct: count(distinct x) over groups of a left join: duplicate dropped
+566	countdistinct: count(distinct x) over groups of a table
+226	countdistinct: count(distinct x) over groups of a table: duplicate dropped
+51	countdistinct: count(distinct x) over groups of an inner join
+17	countdistinct: count(distinct x) over groups of an inner join: duplicate dropped
+87	countdistinct: count(distinct x) that fails: s4ql: division by zero
+19	countdistinct: count(distinct x) that fails: s4ql: integer overflow
+62	countdistinct: duplicate after more than five values
+257	countdistinct: duplicate apart from its like
+70	countdistinct: duplicate with a zero of the other sign
+56	countdistinct: groups in delivered order
+220	countdistinct: groups in sorted order
+92	countdistinct: groups in the order of an aggregate
+173	countdistinct: groups with LIMIT
+207	countdistinct: groups with different counts
+39	countdistinct: refused by the rules: join without a lookup
 36	countdistinct: refused by the rules: left join without a lookup
-18	countdistinct: refused: add the values
-17	countdistinct: refused: add the values of total
-14	countdistinct: refused: average the values of a group
-20	countdistinct: refused: join the values
-17	countdistinct: refused: leave out DISTINCT before a count
-19	countdistinct: refused: leave out DISTINCT before a count of groups
+21	countdistinct: refused: add the values
+20	countdistinct: refused: add the values of total
+17	countdistinct: refused: average the values of a group
+18	countdistinct: refused: join the values
+15	countdistinct: refused: leave out DISTINCT before a count
+21	countdistinct: refused: leave out DISTINCT before a count of groups
 17	countdistinct: refused: leave out DISTINCT in min and max
-9	countdistinct: rows before the error of a count(distinct x)
-233	countdistinct: several count(distinct x)
-36	countdistinct: value of another count(distinct x)
-214	countdistinct: value of the group before
+14	countdistinct: rows before the error of a count(distinct x)
+232	countdistinct: several count(distinct x)
+45	countdistinct: value of another count(distinct x)
+217	countdistinct: value of the group before

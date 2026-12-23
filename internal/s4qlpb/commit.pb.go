@@ -156,6 +156,31 @@ const (
 	// 1, where SQLite gives one byte, and SQLite's own `string or blob too
 	// big` for n above the length limit; neither draws.
 	Function_FUNCTION_RANDOMBLOB Function = 4
+	// `date()` of no argument: the date of the instant of the statement that
+	// computes it, the instant that FUNCTION_STRFTIME describes, in UTC, as
+	// `YYYY-MM-DD`, with a year before 0 as a `-` and four digits. It gives
+	// text. SQL's `date()`, `date('now')`, and `CURRENT_DATE` are all this
+	// call. This function and the four below give s4ql's error for an instant
+	// outside the range of FUNCTION_STRFTIME, where SQLite gives NULL for
+	// `'now'`, and never NULL.
+	Function_FUNCTION_DATE Function = 5
+	// `time()` of no argument: the time of day of the same instant, as
+	// `HH:MM:SS`, with the milliseconds cut off. It gives text. SQL's
+	// `time()`, `time('now')`, and `CURRENT_TIME` are all this call.
+	Function_FUNCTION_TIME Function = 6
+	// `datetime()` of no argument: what FUNCTION_DATE gives, a space, and what
+	// FUNCTION_TIME gives. It gives text. SQL's `datetime()`,
+	// `datetime('now')`, and `CURRENT_TIMESTAMP` are all this call.
+	Function_FUNCTION_DATETIME Function = 7
+	// `unixepoch()` of no argument: the whole seconds from 1970-01-01 00:00:00
+	// UTC to the same instant, rounded down. It gives an integer. SQL's
+	// `unixepoch()` and `unixepoch('now')` are both this call.
+	Function_FUNCTION_UNIXEPOCH Function = 8
+	// `julianday()` of no argument: the Julian day number of the same instant,
+	// to the millisecond, as the real nearest to its milliseconds divided by
+	// 86,400,000. It gives a real. SQL's `julianday()` and `julianday('now')`
+	// are both this call.
+	Function_FUNCTION_JULIANDAY Function = 9
 )
 
 // Enum value maps for Function.
@@ -166,6 +191,11 @@ var (
 		2: "FUNCTION_HEX",
 		3: "FUNCTION_STRFTIME",
 		4: "FUNCTION_RANDOMBLOB",
+		5: "FUNCTION_DATE",
+		6: "FUNCTION_TIME",
+		7: "FUNCTION_DATETIME",
+		8: "FUNCTION_UNIXEPOCH",
+		9: "FUNCTION_JULIANDAY",
 	}
 	Function_value = map[string]int32{
 		"FUNCTION_UNSPECIFIED": 0,
@@ -173,6 +203,11 @@ var (
 		"FUNCTION_HEX":         2,
 		"FUNCTION_STRFTIME":    3,
 		"FUNCTION_RANDOMBLOB":  4,
+		"FUNCTION_DATE":        5,
+		"FUNCTION_TIME":        6,
+		"FUNCTION_DATETIME":    7,
+		"FUNCTION_UNIXEPOCH":   8,
+		"FUNCTION_JULIANDAY":   9,
 	}
 )
 
@@ -3104,13 +3139,18 @@ const file_s4ql_v1_commit_proto_rawDesc = "" +
 	"\x11OPERATOR_SUBTRACT\x10\x03\x12\x15\n" +
 	"\x11OPERATOR_MULTIPLY\x10\x04\x12\x13\n" +
 	"\x0fOPERATOR_DIVIDE\x10\x05\x12\x18\n" +
-	"\x14OPERATOR_CONCATENATE\x10\x06*z\n" +
+	"\x14OPERATOR_CONCATENATE\x10\x06*\xe7\x01\n" +
 	"\bFunction\x12\x18\n" +
 	"\x14FUNCTION_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eFUNCTION_LOWER\x10\x01\x12\x10\n" +
 	"\fFUNCTION_HEX\x10\x02\x12\x15\n" +
 	"\x11FUNCTION_STRFTIME\x10\x03\x12\x17\n" +
-	"\x13FUNCTION_RANDOMBLOB\x10\x04*i\n" +
+	"\x13FUNCTION_RANDOMBLOB\x10\x04\x12\x11\n" +
+	"\rFUNCTION_DATE\x10\x05\x12\x11\n" +
+	"\rFUNCTION_TIME\x10\x06\x12\x15\n" +
+	"\x11FUNCTION_DATETIME\x10\a\x12\x16\n" +
+	"\x12FUNCTION_UNIXEPOCH\x10\b\x12\x16\n" +
+	"\x12FUNCTION_JULIANDAY\x10\t*i\n" +
 	"\x04Type\x12\x14\n" +
 	"\x10TYPE_UNSPECIFIED\x10\x00\x12\f\n" +
 	"\bTYPE_INT\x10\x01\x12\x10\n" +

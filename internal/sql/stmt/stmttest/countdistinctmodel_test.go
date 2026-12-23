@@ -28,7 +28,7 @@ func planCountDistinct(t *testing.T, src string, args ...any) *stmttest.CountDis
 	if q.Join.On != nil {
 		inner = new(table(q.Join.Table.Value))
 	}
-	m, err := stmttest.PlanCountDistinct(q, args, table(q.Table.Value), inner, nil, joinQuery(t, "insert into a values (5, null, -1), (6, 7, 1)"))
+	m, err := stmttest.PlanCountDistinct(q, args, table(q.Table.Value), inner, nil, joinQuery(t, "insert into a values (5, null, -1), (6, 7, 1)", "insert into b values (10, 40, 9223372036854775807), (11, 40, 1), (12, 40, -1)"))
 	is.NotError(t, err, src)
 	return m
 }
@@ -53,9 +53,12 @@ func TestCountDistinctModel_Judge(t *testing.T) {
 		{name: "should order by it", src: "select h from a group by h order by count(distinct g) desc, h", rows: "1 0 3 -1 2", spooled: 7},
 		{name: "should keep the winners of a LIMIT", src: "select h from a group by h order by count(distinct g) desc, h limit 1", rows: "1", spooled: 3},
 		{name: "should fail on the first group that is read, whatever the draw, where it orders by it", src: "select g from a group by g order by count(distinct 6 / h), count(distinct 4 / (h - 3))", direction: "backward", err: "s4ql: division by zero in / (at offset 74)"},
+		{name: "should fail on the first group of a sort by the groups, whatever the draw, where it orders by it", src: "select g + 1 from a group by g + 1 order by count(distinct 6 / h), count(distinct 4 / (h - 3))", direction: "backward", err: "s4ql: division by zero in / (at offset 82)"},
 		{name: "should give no row before the error of a later group where it orders by it", src: "select g, 6 / (count(distinct k) - 1) from a where k <> 4 group by g order by count(distinct k), g", err: "s4ql: division by zero in / (at offset 10)"},
 		{name: "should give the error of a result before that of a term of ORDER BY", src: "select g, 6 / (count(*) - 2) from a group by g order by 7 / (count(distinct h) - 2), g", err: "s4ql: division by zero in / (at offset 10)"},
 		{name: "should give the error of a term of ORDER BY that is a result after the other results", src: "select g, 7 / (count(distinct h) - 2), 6 / (count(*) - 2) from a group by g order by 7 / (count(distinct h) - 2), g", err: "s4ql: division by zero in / (at offset 39)"},
+		{name: "should fail on a sum that overflows, also where a later value brings it back", src: "select count(distinct g), sum(h) from b where g = 40", err: "1/1: integer overflow"},
+		{name: "should average values whose sum overflows", src: "select count(distinct g), avg(h) from b where g = 40", rows: "1,3.0744573456182584e+18", spooled: 1},
 		{name: "should divide NULL by zero", src: "select count(distinct g / (h - h)) from a where g is null", rows: "0"},
 		{name: "should test a constant of HAVING after the rows without GROUP BY", src: "select count(distinct 6 / h) from a having 1 = 0", err: "s4ql: division by zero in / (at offset 22)"},
 		{name: "should drop the one row by HAVING", src: "select count(distinct h) from a having count(distinct g) > 2", rows: "", spooled: 7},

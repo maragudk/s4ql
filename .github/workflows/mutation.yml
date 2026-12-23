@@ -39,7 +39,7 @@ on:
         description: "The seed of the draw of the sample."
         default: "1"
       shards:
-        description: "The most shards, up to 256. A selection gets one shard for each 150 mutants, up to this; each shard repeats the setup and the planning."
+        description: "A ceiling for the number of shards, from 1 to 256, not the number itself: the job plan takes one shard for each 150 mutants or part of them, so 251 mutants run in 2, whether this is 2 or 6. Each shard repeats the setup and the planning."
         default: "6"
       baseline_time:
         description: "Time limit for each stage on the unmodified code, as a Go duration."

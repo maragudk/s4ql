@@ -35,6 +35,8 @@ type generator struct {
 	// [generator.next].
 	u     *rand.Rand
 	calls int
+	// c is the source of [generator.currentCase], which leaves the others where they were.
+	c *rand.Rand
 	// at is the time of the statement of the case.
 	at int64
 	b  strings.Builder
@@ -64,7 +66,7 @@ const (
 
 // newGenerator of the seed.
 func newGenerator(seed uint64) *generator {
-	return &generator{r: rand.New(rand.NewPCG(seed, 0x5e4a)), t: rand.New(rand.NewPCG(seed, 0x5f71)), u: rand.New(rand.NewPCG(seed, 0x6b1b))}
+	return &generator{r: rand.New(rand.NewPCG(seed, 0x5e4a)), t: rand.New(rand.NewPCG(seed, 0x5f71)), u: rand.New(rand.NewPCG(seed, 0x6b1b)), c: rand.New(rand.NewPCG(seed, 0x7d3e))}
 }
 
 // gnode of a tree of the [generator]: an operator, or a leaf, of no kind, whose text, a literal, a
@@ -133,6 +135,84 @@ func (g *generator) done() exprCase {
 	return exprCase{src: g.b.String(), row: g.row, args: g.args, limit: g.limit, at: g.at}
 }
 
+// drawInstant with r, a Julian day number times 86,400,000, often an edge, as
+// [generator.strftimeCase] says.
+func drawInstant(r *rand.Rand) int64 {
+	const last = 464269060799999
+	switch r.IntN(8) {
+	case 0:
+		return 84375 * (1 + r.Int64N(last/84375))
+	case 1:
+		return 1 + r.Int64N(2*86_400_000)
+	case 2:
+		return 2461377*86_400_000 + 43_200_000 + r.Int64N(1440)*60_000 + r.Int64N(10_000)
+	case 3:
+		return []int64{0, -1 - r.Int64N(999), last + 1 + r.Int64N(10), 1, last}[r.IntN(5)]
+	}
+	return 1 + r.Int64N(last)
+}
+
+// currentCase of the generator, from its own source: one of the functions of the current time or of
+// their keywords, alone or as an operand of text or of arithmetic, at a time that [drawInstant] draws,
+// or one time in eight in one of the years before 0, whose text differs from that of strftime. A
+// length of randomblob has a length limit, so that no case allocates much.
+func (g *generator) currentCase() exprCase {
+	g.b.Reset()
+	g.row = make([]*s4qlpb.Value, len(schema))
+	g.args = nil
+	g.limit, g.nullIn, g.deep = 0, nullInNumber, false
+	g.r, g.c = g.c, g.r
+	defer func() { g.r, g.c = g.c, g.r }()
+	if g.at = drawInstant(g.r); g.r.IntN(8) == 0 {
+		g.at = 1 + g.r.Int64N(1721059*86_400_000)
+	}
+	if g.r.IntN(3) == 0 {
+		g.limit = 30 + g.r.IntN(400)
+	}
+	pick := func(from ...string) string { return from[g.r.IntN(len(from))] }
+	call := func(name string) string {
+		return pick(name, strings.ToUpper(name), `"`+name+`"`) + pick("()", "( )", "('now')", "('NOW')", "( 'Now' )")
+	}
+	text := func() string {
+		return pick("current_timestamp", "CURRENT_DATE", "Current_Time", call("date"), call("time"), call("datetime"))
+	}
+	number := func() string { return pick(call("unixepoch"), call("julianday")) }
+	column := func() string { return pick("a", "b", "c", "d") }
+	var src string
+	switch g.r.IntN(14) {
+	case 0, 1:
+		src = text()
+	case 2, 3:
+		src = number()
+	case 4:
+		src = pick("lower", "hex", "strftime") + "(" + text() + ")"
+	case 5:
+		src = text() + " || " + pick("s", "t", "'x'")
+	case 6:
+		src = pick("s", "'%Y '") + " || " + text() + " || " + text()
+	case 7:
+		src = "strftime(" + pick("'%Y'", "'%s'") + ") || " + text()
+	case 8:
+		src = number() + pick(" - 86400", " + 0.5", " * 1000", " / 60")
+	case 9:
+		src = column() + pick(" + ", " - ", " * ", " / ") + number()
+	case 10:
+		src = "-" + number()
+	case 11:
+		src = "(" + number() + " - " + number() + ") / " + column()
+	case 12:
+		src = pick("-", "") + number() + " + ?"
+		g.args = append(g.args, g.number())
+	case 13:
+		if g.limit == 0 {
+			g.limit = 1000
+		}
+		src = "hex(randomblob(" + pick(call("unixepoch"), "-"+call("unixepoch"), call("unixepoch")+" - a") + "))"
+	}
+	g.b.WriteString(src)
+	return g.done()
+}
+
 // strftimeCase of the generator, every sixth case other than [generator.randomblobCase], from its
 // own source: a call of strftime, alone,
 // in lower or hex, beside a text in ||, of a format in ||, of a format that strftime writes, or of
@@ -144,19 +224,7 @@ func (g *generator) done() exprCase {
 func (g *generator) strftimeCase() exprCase {
 	g.r, g.t = g.t, g.r
 	defer func() { g.r, g.t = g.t, g.r }()
-	const last = 464269060799999
-	switch g.r.IntN(8) {
-	case 0:
-		g.at = 84375 * (1 + g.r.Int64N(last/84375))
-	case 1:
-		g.at = 1 + g.r.Int64N(2*86_400_000)
-	case 2:
-		g.at = 2461377*86_400_000 + 43_200_000 + g.r.Int64N(1440)*60_000 + g.r.Int64N(10_000)
-	case 3:
-		g.at = []int64{0, -1 - g.r.Int64N(999), last + 1 + g.r.Int64N(10), 1, last}[g.r.IntN(5)]
-	default:
-		g.at = 1 + g.r.Int64N(last)
-	}
+	g.at = drawInstant(g.r)
 	if g.r.IntN(2) == 0 {
 		g.limit = 30 + g.r.IntN(400)
 	}

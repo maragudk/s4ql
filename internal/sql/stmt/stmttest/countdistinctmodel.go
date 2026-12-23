@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"math/big"
 	"slices"
 	"strconv"
 	"strings"
@@ -503,9 +504,9 @@ func integerOf(op stmt.ExpressionKind, x, y int64) (int64, bool) {
 			return 0, true
 		}
 		n := x * y
-		return n, n/y == x && !(x == -1 && y == math.MinInt64) && !(y == -1 && x == math.MinInt64)
+		return n, n/y == x && (x != math.MinInt64 || y != -1)
 	}
-	return x / y, !(x == math.MinInt64 && y == -1)
+	return x / y, x != math.MinInt64 || y != -1
 }
 
 // countDistinctGroup is a group as the statement reads it.
@@ -544,20 +545,21 @@ func (g *countDistinctGroup) aggregate(e stmt.Expression, i int) (any, error) {
 	case stmt.AggMax:
 		return slices.MaxFunc(values, compareDistinct), nil
 	}
-	var sum int64
+	sum := new(big.Int)
 	for _, v := range values {
 		n, ok := v.(int64)
 		if !ok {
 			return nil, fmt.Errorf("%v of %T", e.Aggregate, v)
 		}
-		if sum, ok = integerOf(stmt.ExprAdd, sum, n); !ok && n != 0 {
-			return nil, fmt.Errorf("%v that overflows", e.Aggregate)
+		if sum.Add(sum, big.NewInt(n)); e.Aggregate == stmt.AggSum && !sum.IsInt64() {
+			return nil, modelFailure("1/1: integer overflow")
 		}
 	}
 	if e.Aggregate == stmt.AggAvg {
-		return float64(sum) / float64(len(values)), nil
+		total, _ := new(big.Float).SetInt(sum).Float64()
+		return total / float64(len(values)), nil
 	}
-	return sum, nil
+	return sum.Int64(), nil
 }
 
 // countDistinctOutcome is what the statement gives by the model.
@@ -731,7 +733,7 @@ func (d *CountDistinctModel) outcome(backward bool) (countDistinctOutcome, error
 	}
 	same := func(a, b []any) bool { return slices.CompareFunc(a, b, compareDistinct) == 0 }
 	if grouped && (d.joined || d.plan.Computed) {
-		// A spool sorts the rows by the terms of GROUP BY first.
+		// A spool sorts the rows by the terms of GROUP BY first, forward where a sort by an aggregate follows.
 		type keyed struct{ keys, row []any }
 		var rows []keyed
 		for _, v := range visits {
@@ -759,7 +761,7 @@ func (d *CountDistinctModel) outcome(backward bool) (countDistinctOutcome, error
 					continue
 				}
 				if n := compareDistinct(a.keys[t.group], b.keys[t.group]); n != 0 {
-					if t.descending != (i >= d.explicit && backward) {
+					if t.descending != (i >= d.explicit && backward && !d.ranked) {
 						return -n
 					}
 					return n

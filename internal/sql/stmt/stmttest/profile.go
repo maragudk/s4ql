@@ -191,6 +191,9 @@ type Profile struct {
 	// CountDistinct makes every call one of [countDistinctSequence]: a select with a count(distinct x),
 	// or a write to its tables. The area of count(distinct x) is off without it.
 	CountDistinct bool
+	// Time makes every call one of [timeSequence]: a statement that reads the time of the statement, at
+	// the time [Call.At]. The area of the time is off without it.
+	Time bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one at
@@ -367,21 +370,31 @@ var (
 	// NULL, and are zeros of both signs; in scalar subqueries of selects and of writes; and the forms
 	// with DISTINCT that s4ql refuses with advice, each followed by the statement that the advice leads to.
 	CountDistinct = &Profile{Name: "countdistinct", Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, CountDistinct: true}
+	// Time writes the forms that read the time of the statement, current_timestamp, current_date,
+	// current_time, date, time, datetime, unixepoch, and julianday, on two tables of its own: in DEFAULT,
+	// on the key too, in SET and DO UPDATE, in the select list, WHERE, ON, HAVING, aggregates, and
+	// subqueries, and the forms that s4ql refuses with advice, each followed by the statement that the
+	// advice leads to. Each call has a time of its own, which is often the last millisecond of a second, a
+	// minute, an hour, a day, or a year, and in years before 0 too. Every ORDER BY gives the rows one
+	// order alone.
+	Time = &Profile{Name: "time", Weights: weights(1, 6, 10, 0, 5, 1, 0, 0), Transactions: 4, Parameters: 1, Time: true}
 )
 
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates}
 
-// Profiles, each at the slot of its place in the list. A profile is added at the end, and none is
-// taken out or moved, since the seeds of each profile are those of its slot: see [Profile.Seed].
+// Profiles, each at the slot of its place in the list, but for [CountDistinct] at slot 27: slots 23 to 26
+// are reserved. A profile is added at the end, and none is taken out or moved, since the seeds of each
+// profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, CountDistinct}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, CountDistinct}
 	if len(ps) > Slots {
 		panic("stmttest: more profiles than slots")
 	}
 	for i, p := range ps {
 		p.slot = uint64(i)
 	}
+	CountDistinct.slot = 27
 	return ps
 }()
 
@@ -395,8 +408,10 @@ func weights(createTable, insert, selects, dropTable, update, del, createIndex, 
 // ProfileOf the seed: the profile at the slot of the seed modulo [Slots], and [Mixed] for a slot
 // that no profile has yet.
 func ProfileOf(seed uint64) *Profile {
-	if slot := seed % Slots; slot < uint64(len(Profiles)) {
-		return Profiles[slot]
+	for _, p := range Profiles {
+		if p.slot == seed%Slots {
+			return p
+		}
 	}
 	return Mixed
 }
@@ -471,6 +486,8 @@ const (
 	areaDistinct = "distinct"
 	// areaCountDistinct draws the calls of [countDistinctSequence].
 	areaCountDistinct = "countdistinct"
+	// areaTime draws the calls of [timeSequence].
+	areaTime = "time"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -525,6 +542,8 @@ func (p *Profile) on(area string) bool {
 		return p.Distinct
 	case areaCountDistinct:
 		return p.CountDistinct
+	case areaTime:
+		return p.Time
 	}
 	return true
 }
