@@ -1254,6 +1254,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	r := q.Stream("restarts")
 	p := newPairWith(t, i, y, options)
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
+	p.joins = q.Profile() == stmttest.Joins
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
 	defer p.other.close()
 	var log []string
@@ -1364,6 +1365,8 @@ type pair struct {
 	severalFailed bool
 	// lastText is the text of the last call with text of ||, lower, or hex, for [pair.reachOfText].
 	lastText string
+	// joins is set for a sequence of [stmttest.Joins], whose joins [pair.checkJoinModel] judges.
+	joins bool
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
@@ -1454,8 +1457,21 @@ func (p *pair) step(c stmttest.Call) string {
 		return p.several(c)
 	}
 	src := c.Src
-	// The rules of [pair.checkListed] know one table.
-	if s, err := stmt.Check(src); err == nil && (testsValue(s) || joins(s) && listedStatement(s)) {
+	if s, err := stmt.Check(src); err == nil && p.joins && joins(s) {
+		return p.checkJoinModel(c, s.(*stmt.Select))
+	}
+	// The rules below, and those of [pair.checkListed], know one table.
+	if s, err := stmt.Check(src); err == nil && joins(s) {
+		if failure := p.checkValues(c, s); failure != "" {
+			return failure
+		}
+		if sel := s.(*stmt.Select); !p.modelled(c, sel) {
+			return p.unmodelled(c, p.last, stmttest.TotalJoinOrder(sel, p.o.joinTable(t, sel.Table), p.o.joinTable(t, sel.Join.Table)))
+		}
+		return p.checkJoinModel(c, s.(*stmt.Select))
+	} else if err == nil && p.namedTwice(c, s) {
+		return ""
+	} else if err == nil && testsValue(s) {
 		return p.checkValues(c, s)
 	} else if err == nil && listedStatement(s) {
 		return p.checkListed(c, s)
@@ -1476,6 +1492,9 @@ func (p *pair) step(c stmttest.Call) string {
 	p.last = got
 	p.y.add(src, got)
 	p.reach(c, got)
+	if failure := judgeAdvice(c, got, func(kind string) { p.count("joins: " + kind) }); failure != "" {
+		return fmt.Sprintf("%q: %v", src, failure)
+	}
 	if failure := p.sub.check(t, "the engine", p.computed, p.count); failure != "" {
 		return failure
 	}
@@ -2899,6 +2918,48 @@ func tableWhere(s stmt.Statement) (stmt.Name, []stmt.Condition) {
 		return s.Table, s.Where
 	}
 	return stmt.Name{}, nil
+}
+
+// namedTwice runs the call c of the select s on the instances of the pair and reports whether both refuse
+// it by [stmttest.TwiceRule], which it counts. Where that rule refuses s, another refusal may come first,
+// which the other rules judge.
+func (p *pair) namedTwice(c stmttest.Call, s stmt.Statement) bool {
+	p.t.Helper()
+	sel, ok := s.(*stmt.Select)
+	if !ok || !sel.HasTable() || len(c.Args) != s.Parameters() || p.o.prepare(p.t, c.Src) != nil {
+		return false
+	}
+	_, columns := p.o.tableOf(p.t, sel)
+	rule := stmttest.TwiceRule(columns, sel)
+	if rule == "" {
+		return false
+	}
+	var a answer
+	for _, i := range []*instance{p.other, p.i} {
+		if c.Query {
+			a = i.queryValues(c.Src, values(c.Args))
+		} else {
+			a = i.execValues(c.Src, values(c.Args))
+		}
+		if a.err != "not supported" || a.message != rule {
+			return false
+		}
+	}
+	p.last = a
+	p.y.excused(excusedListedRefusal)
+	return true
+}
+
+// tableOf gives the name and the columns of the table of s, as the refusals name it: by its alias in a
+// select that writes a column with its table, and otherwise as [oracle.columns] gives it.
+func (o *oracle) tableOf(t testing.TB, s stmt.Statement) (string, []stmttest.TableColumn) {
+	t.Helper()
+	table, _ := tableWhere(s)
+	name, columns := o.columns(t, table.Value)
+	if sel, ok := s.(*stmt.Select); ok && sel.Qualified && sel.Alias.Raw != "" {
+		name = sel.Alias.Value
+	}
+	return name, columns
 }
 
 // onAndWhere gives the conditions of ON of the statement s, if it has any, and then those of its WHERE.
@@ -4471,7 +4532,7 @@ func typeRule(t testing.TB, o *oracle, src string, args []any) string {
 		if s.Where == nil && !s.Limited() || o.prepare(t, src) != nil {
 			return ""
 		}
-		table, columns := o.columns(t, s.Table.Value)
+		table, columns := o.tableOf(t, s)
 		if rule := stmttest.ConditionRule(table, columns, s, args); rule != "" {
 			return rule
 		}
@@ -4681,6 +4742,9 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Aggregates:
 		// Include ungrouped counts for which every row passes WHERE.
 		n *= 8
+	case stmttest.Joins:
+		// Include each error of a join, and a lookup by two columns.
+		n *= 3
 	}
 	return uint64(n)
 }
@@ -5538,6 +5602,20 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select a.v1 + 1, count(b.v1) from t1 a left join t1 b on b.v1 = a.v1 where exists (select * from t1) group by a.v1 + 1",
 		"select a.v1 = b.v1 from t1 a join t1 b on b.v1 > a.v1",
 		"select a.v1 from t1 a join t1 b on b.v1 = a.v1 and exists (select * from t1) and b.v1 = (select v1 from t1)",
+		"select x.k, y.k from ts as x left join ts as y on y.k = x.k + 0 and y.s = x.s and y.k = x.k where y.k > 1 order by y.s desc, x.k, y.k limit 2",
+		"select x.k, y.k, 6 / (y.k - 2) as n from ts as x join ts as y on y.k = x.k order by n",
+		"select x.k, y.k from ts as x left join ts as y on x.k = 2 and y.k = x.k where y.k is null order by x.k, y.k desc limit 1",
+		"select x.k from ts as x left join ts as y on y.k = x.k and 6 / (y.k - 2) < 0",
+		"select x.k from ts as x left join ts as y on y.k = x.k where 6 / (y.k - 2) < 0",
+		"select x.k from ts as x left join ts as y on x.k > 0 where y.k = x.k",
+		"select x.k from ts as x join ts as y on y.s = x.k",
+		"select x.k from ts as x left join ts as y on y.k = x.k where 6 / (x.k - 2) < 0",
+		"select x.s, max(y.k) as n from ts as x left join ts as y on y.k = x.k and x.k > 1 group by x.s having count(y.k) = 0 order by n",
+		"select * from ts as x join ts as y on y.k = x.k",
+		"select x.k from ts as x right join ts as y on y.k = x.k",
+		"select 0 from t1 a order by a.v1 limit 0",
+		"select a.* from t1 a limit 0",
+		"select count(*) from t1 a group by a.v1",
 		"select * from t1 where v1 = v1",
 		"select * from t1 where v1 + 1 = 2",
 		"select * from t1 where 2 > -v1",
@@ -5600,8 +5678,28 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"delete from t1 where strftime('%s') < ''",
 		"select strftime('%Y', '2026-12-03'), strftime('%Y', 'now', 'utc')",
 		"select date('now'), current_timestamp from t1",
+		"seleCt 0 from ts where 0=(seleCt k from ts where strftime('')=s)And strftime(k)=0",
+		// Subqueries that the model of joins does not hold: their groups, their own refusal, and a blob.
+		"select x.k from ts x join ts y on y.k = x.k where x.k = (select count(*) from ts group by k)",
+		"select x.k from ts x join ts y on y.k = x.k where x.k = (select k from ts limit 1)",
+		"select a.v1 from t1 a join t1 b on b.v1 = a.v1 where (select b from d3) is null",
+		"select x.k from ts x join ts y on y.k = x.k where x.k = (select sum(k) + 9223372036854775807 from ts)",
+		"select x.k from ts x join ts y on y.k = x.k where exists (select * from ts where 1 / (k - k) = 1)",
+		"select x.k from ts x join ts y on y.k = x.k where x.k = (select k from ts order by k desc limit 1)",
+		// Names with the table or the alias of a select of one table.
+		"select x.k from ts x where x.k = (select k from ts)",
+		"select x.k from ts x where x.s = (select k from ts)",
+		"select x.k + 1 from ts x where x.k = 'a'",
+		"select k from ts x where zz.k + 1 = 1",
+		// A column that ORDER BY or GROUP BY names with its table and without.
+		"select k from ts order by k, ts.k limit 1",
+		"select count(*) from ts where k + 1 > 0 group by k + 1, ts.k + 1",
+		// An element of IN that fails after an equal one.
+		"select x.k from ts x left join ts y on y.k = x.k where y.k in (y.k, 1 / (y.k - y.k))",
+		"select x.k, y.k not in (y.k, 1 / (y.k - y.k)) from ts x join ts y on y.k = x.k",
 	} {
-		add(src, i%2 == 1)
+		// The model of joins judges the rows of a join, which Query alone gives.
+		add(src, i%2 == 1 && !strings.Contains(src, " join "))
 	}
 	// Defaults that are expressions: a create table with one, with one that is not constant, and with
 	// one that s4ql refuses, and inserts and upserts that leave out, give, and give NULL to the columns

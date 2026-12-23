@@ -927,6 +927,13 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	s := &Select{Table: table, Alias: alias, Columns: columns, Results: results}
 	var onDepth int
 	s.Join, onDepth = r.join(core.From.Items)
+	if s.Join.Table.Raw != "" {
+		for _, rc := range core.Columns {
+			if rc.Star.Present() {
+				s.Join.Stars = append(s.Join.Stars, rc.Star.Offset)
+			}
+		}
+	}
 	grouped := core.GroupBy != nil && results != nil && !exists
 	aggregate := grouped || s.HasAggregate()
 	if core.Where != nil {

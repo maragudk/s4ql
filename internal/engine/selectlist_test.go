@@ -331,11 +331,10 @@ func (p *pair) listedAsSQLite(c stmttest.Call, args []any, got, all answer) stri
 // o, as [stmttest.SelectListRefusals] gives them.
 func listedRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any) []string {
 	t.Helper()
-	table, _ := tableWhere(s)
 	var name string
 	var columns []stmttest.TableColumn
-	if table.Raw != "" {
-		name, columns = o.columns(t, table.Value)
+	if table, _ := tableWhere(s); table.Raw != "" {
+		name, columns = o.tableOf(t, s)
 	}
 	return stmttest.SelectListRefusals(name, columns, s, args, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) })
 }

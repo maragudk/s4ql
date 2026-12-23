@@ -656,6 +656,10 @@ func (b build) groupedRows(src source) *aggregate {
 		return r.aggregate(src, b.how.bugs)
 	}
 	g.source, g.engine, g.usage, g.limit = src, b.how.e, b.how.usage, b.limit
+	if b.joined && b.how.bugs.joinUncharged {
+		// The planted bug leaves the pairs out of the budget of the statement.
+		g.usage = &core.SpoolUsage{}
+	}
 	g.order = b.order.columns
 	g.dirs = make([]bool, len(g.order))
 	for i, c := range g.order {

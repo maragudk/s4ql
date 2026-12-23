@@ -55,8 +55,10 @@ func Positions(columns []TableColumn, insert *stmt.Insert) ([]int, bool) {
 }
 
 // ColumnOf the name in the table of the columns, folded as SQLite compares names: its position, or
-// -1 if the table has no column of the name.
+// -1 if the table has no column of the name. It does not look at a table that the name is written with:
+// SQLite does not prepare a statement of one table that writes another table there.
 func ColumnOf(columns []TableColumn, name stmt.Name) int {
+	name.Qualifier = ""
 	for position, c := range columns {
 		if (stmt.Name{Value: c.Name}).Fold() == name.Fold() {
 			return position
@@ -1548,6 +1550,75 @@ type Access struct {
 	Delivered, Backward, Sorted bool
 }
 
+// accessTerm is a condition that can serve an access: of the column at the position with a value.
+type accessTerm struct {
+	position int
+	op       stmt.Operator
+	value    any
+}
+
+// accessTerms gives the conditions of where that can serve an access. IN and NOT IN of a list serve none.
+func accessTerms(columns []TableColumn, where []stmt.Condition, args []any) []accessTerm {
+	var terms []accessTerm
+	for _, c := range where {
+		if !isIn(c) {
+			terms = append(terms, accessTerm{position: ColumnOf(columns, c.Column), op: c.Operator, value: BoundValue(c.Value, args)})
+		}
+	}
+	return terms
+}
+
+// pinOf the column at the position: the value of the first of the terms that pins it, by IS NULL only
+// if byNull, and whether one does.
+func pinOf(columns []TableColumn, terms []accessTerm, position int, byNull bool) (any, bool) {
+	for _, t := range terms {
+		switch {
+		case t.position != position:
+		case t.op == stmt.OpEqual:
+			return t.value, true
+		case t.op == stmt.OpIsNull && byNull && takesNull(columns[position]):
+			return nil, true
+		}
+	}
+	return nil, false
+}
+
+// fitAccess gives the pins and the bounds of a scan by the key, whose columns are at the positions of
+// key, for the terms.
+func fitAccess(columns []TableColumn, terms []accessTerm, key []int) Access {
+	var a Access
+	// tighter reports whether the bound v, open if open, leaves out more values than the bound w,
+	// open if wOpen, or w is nil, of upper bounds if upper.
+	tighter := func(v any, open bool, w any, wOpen, upper bool) bool {
+		if w == nil {
+			return true
+		}
+		n := compareValues(v, w)
+		if upper {
+			n = -n
+		}
+		return n > 0 || n == 0 && open && !wOpen
+	}
+	for _, position := range key {
+		if v, ok := pinOf(columns, terms, position, true); ok {
+			a.Pins = append(a.Pins, v)
+			continue
+		}
+		for _, t := range terms {
+			open := t.op == stmt.OpLess || t.op == stmt.OpGreater
+			switch {
+			case t.position != position:
+			case (t.op == stmt.OpLess || t.op == stmt.OpLessOrEqual) && tighter(t.value, open, a.Upper, a.UpperOpen, true):
+				a.Upper, a.UpperOpen = t.value, open
+			case (t.op == stmt.OpGreater || t.op == stmt.OpGreaterOrEqual) && tighter(t.value, open, a.Lower, a.LowerOpen, false):
+				a.Lower, a.LowerOpen = t.value, open
+			}
+		}
+		break
+	}
+	return a
+}
+
 // ChosenAccess of the select s with WHERE or ORDER BY of the table of the columns, in the order of
 // the table, with the indexes, in the order in which they were created, and with the arguments args as
 // for [TypeRule], by the rules of slice 9 as the roadmap states them: the key of an index is its
@@ -1601,19 +1672,7 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 		}
 	}
 	ordered := s.OrderBy != nil || len(s.GroupBy) > 0
-	type term struct {
-		position int
-		op       stmt.Operator
-		value    any
-	}
-	var terms []term
-	for _, c := range s.Where {
-		if isIn(c) {
-			// IN and NOT IN of a list serve no access.
-			continue
-		}
-		terms = append(terms, term{position: ColumnOf(columns, c.Column), op: c.Operator, value: BoundValue(c.Value, args)})
-	}
+	terms := accessTerms(columns, s.Where, args)
 	for _, t := range terms {
 		switch {
 		case t.op == stmt.OpIsNull && columns[t.position].PrimaryKey:
@@ -1628,20 +1687,7 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 			primary = append(primary, i)
 		}
 	}
-	// pin of the column at the position: the value of the first condition that pins it, and whether
-	// one does.
-	pin := func(position int, byNull bool) (any, bool) {
-		for _, t := range terms {
-			switch {
-			case t.position != position:
-			case t.op == stmt.OpEqual:
-				return t.value, true
-			case t.op == stmt.OpIsNull && byNull && takesNull(columns[position]):
-				return nil, true
-			}
-		}
-		return nil, false
-	}
+	pin := func(position int, byNull bool) (any, bool) { return pinOf(columns, terms, position, byNull) }
 	get := Access{Get: true, Delivered: ordered}
 	for _, position := range primary {
 		v, ok := pin(position, false)
@@ -1653,18 +1699,6 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 	}
 	if get.Pins != nil {
 		return get, true
-	}
-	// tighter reports whether the bound v, open if open, leaves out more values than the bound w,
-	// open if wOpen, or w is nil, of upper bounds if upper.
-	tighter := func(v any, open bool, w any, wOpen, upper bool) bool {
-		if w == nil {
-			return true
-		}
-		n := compareValues(v, w)
-		if upper {
-			n = -n
-		}
-		return n > 0 || n == 0 && open && !wOpen
 	}
 	// pinned reports whether a condition pins the column at the position.
 	pinned := func(position int) bool {
@@ -1709,27 +1743,11 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 	// fitted is the access of a scan by the key of the index of the name, or of the primary key, whose
 	// columns are held in the directions of descending.
 	fitted := func(name string, key []int, descending []bool) Access {
-		a := Access{Index: name}
+		a := fitAccess(columns, terms, key)
+		a.Index = name
 		if ordered {
 			a.Delivered, a.Backward = delivers(key, descending)
 			a.Sorted = !a.Delivered
-		}
-		for _, position := range key {
-			if v, ok := pin(position, true); ok {
-				a.Pins = append(a.Pins, v)
-				continue
-			}
-			for _, t := range terms {
-				open := t.op == stmt.OpLess || t.op == stmt.OpGreater
-				switch {
-				case t.position != position:
-				case (t.op == stmt.OpLess || t.op == stmt.OpLessOrEqual) && tighter(t.value, open, a.Upper, a.UpperOpen, true):
-					a.Upper, a.UpperOpen = t.value, open
-				case (t.op == stmt.OpGreater || t.op == stmt.OpGreaterOrEqual) && tighter(t.value, open, a.Lower, a.LowerOpen, false):
-					a.Lower, a.LowerOpen = t.value, open
-				}
-			}
-			break
 		}
 		return a
 	}
@@ -1929,6 +1947,42 @@ func ExistsRule(tables map[string][]TableColumn, indexes map[string]bool, s stmt
 	return ""
 }
 
+// TwiceRule of the select q, which SQLite prepares, of one table of the columns: s4ql's "not supported"
+// for a column of ORDER BY, or a term of GROUP BY, that an earlier one of the clause is too, where one is
+// written with its table and one is not; or "". The statement pass refuses the other repetitions.
+func TwiceRule(columns []TableColumn, q *stmt.Select) string {
+	const twice = "s4ql: not supported: column named twice (at offset %v)"
+	var bare func(e stmt.Expression) stmt.Expression
+	bare = func(e stmt.Expression) stmt.Expression {
+		e.Column.Qualifier = ""
+		e.Operands = slices.Clone(e.Operands)
+		for i, o := range e.Operands {
+			e.Operands[i] = bare(o)
+		}
+		return e
+	}
+	seen := map[int]bool{}
+	for _, o := range q.OrderBy {
+		position := ColumnOf(columns, OrderedName(q, o))
+		if o.Expression.Present() || o.Group > 0 || position < 0 {
+			continue
+		}
+		if seen[position] {
+			return fmt.Sprintf(twice, o.Name.Offset)
+		}
+		seen[position] = true
+	}
+	var terms []stmt.Expression
+	for _, e := range q.GroupBy {
+		term := bare(e)
+		if slices.ContainsFunc(terms, term.Equal) {
+			return fmt.Sprintf(twice, e.Span.Start)
+		}
+		terms = append(terms, term)
+	}
+	return ""
+}
+
 // OrderRule of the select, the update, or the delete s, which SQLite prepares, whose tables columnsOf
 // gives, by the name, as the table stores it, and its columns, in the order of the table: s4ql's "not
 // supported" for the first LIMIT, of a scalar subquery of s in the order of the text and then of the
@@ -1979,12 +2033,18 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 		return ""
 	}
 	var key []string
-	total := true
+	total, qualifier := true, ""
+	switch {
+	case q.Qualified && q.Alias.Raw != "":
+		qualifier = q.Alias.Value + "."
+	case q.Qualified:
+		qualifier = name + "."
+	}
 	for position, c := range columns {
 		if !c.PrimaryKey {
 			continue
 		}
-		key = append(key, c.Name)
+		key = append(key, qualifier+c.Name)
 		if !slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return ColumnOf(columns, OrderedName(q, o)) == position }) {
 			total = false
 		}

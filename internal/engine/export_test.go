@@ -579,6 +579,21 @@ var plantable = map[string]func(b *bugs){
 	"groupKeyLate":          func(b *bugs) { b.groupKeyLate = true },
 	"groupInputForward":     func(b *bugs) { b.groupInputForward = true },
 	"groupRankLast":         func(b *bugs) { b.groupRankLast = true },
+	"joinUnmatchedLost":     func(b *bugs) { b.joinUnmatchedLost = true },
+	"joinNullsAlways":       func(b *bugs) { b.joinNullsAlways = true },
+	"joinOnFilters":         func(b *bugs) { b.joinOnFilters = true },
+	"joinWhereMatches":      func(b *bugs) { b.joinWhereMatches = true },
+	"joinFalseEmpties":      func(b *bugs) { b.joinFalseEmpties = true },
+	"joinInnerBackward":     func(b *bugs) { b.joinInnerBackward = true },
+	"joinOuterDirection":    func(b *bugs) { b.joinOuterDirection = true },
+	"joinNullKeySkips":      func(b *bugs) { b.joinNullKeySkips = true },
+	"joinNullEquals":        func(b *bugs) { b.joinNullEquals = true },
+	"joinSecondMatch":       func(b *bugs) { b.joinSecondMatch = true },
+	"joinMatchKept":         func(b *bugs) { b.joinMatchKept = true },
+	"joinKeyKept":           func(b *bugs) { b.joinKeyKept = true },
+	"joinWhereFirst":        func(b *bugs) { b.joinWhereFirst = true },
+	"joinLimitFirst":        func(b *bugs) { b.joinLimitFirst = true },
+	"joinUncharged":         func(b *bugs) { b.joinUncharged = true },
 }
 
 // The names of the event and of its attributes, for the tests of the telemetry.

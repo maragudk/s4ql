@@ -9,6 +9,7 @@ import (
 
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
@@ -59,6 +60,20 @@ type resolver struct {
 	// aggregate scope is indeterminate without imitating SQLite's correlation rules.
 	aggRefusal error
 	pending    error
+	// on reports whether the names are those of a condition of ON.
+	on bool
+}
+
+// placed gives the error err of a name or a call as SQLite places it, which keeps no offset for those
+// of ON.
+func (n *resolver) placed(err error) error {
+	se, ok := errors.AsType[*sqlerr.Error](err)
+	if !ok || !n.on {
+		return err
+	}
+	e := *se
+	e.Offset = -1
+	return &e
 }
 
 // columnLookup adapts a column-existence predicate to a [resolver] lookup callback that returns
@@ -77,7 +92,7 @@ func columnLookup(found func(stmt.Name) bool) func(stmt.Name, bool) error {
 func (n *resolver) resolve(e stmt.Expression) error {
 	switch e.Kind {
 	case stmt.ExprColumn:
-		return n.lookup(e.Column, n.allowAgg)
+		return n.placed(n.lookup(e.Column, n.allowAgg))
 	case stmt.ExprExcluded:
 		if err := n.lookup(e.Column, n.allowAgg); err != nil {
 			return noSuchResultColumn(missingExcluded(e))
@@ -89,7 +104,7 @@ func (n *resolver) resolve(e stmt.Expression) error {
 		}
 		saved := n.allowAgg
 		if !n.allowAgg {
-			n.pending = misuseAggregateFunction(e.Name)
+			n.pending = n.placed(misuseAggregateFunction(e.Name))
 		} else {
 			n.allowAgg = false
 		}

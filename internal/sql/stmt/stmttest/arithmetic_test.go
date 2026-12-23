@@ -66,6 +66,8 @@ func TestArithmeticRefusals(t *testing.T) {
 		{"select * from t where r = s + 1", nil, false, []string{"s4ql: not supported: column of type TEXT in arithmetic (at offset 26)"}},
 		{"select * from t where -b < 1", nil, false, []string{"s4ql: not supported: column of type BLOB in arithmetic (at offset 23)"}},
 		{"select * from t where k + ? = (select r from u)", []any{"a"}, false, []string{"s4ql: not supported: argument 1 in arithmetic, which is text (at offset 26)"}},
+		{"select * from t where strftime(i) = 'a'", nil, false, []string{"s4ql: not supported: column of type INTEGER in a call of strftime (at offset 31)"}},
+		{"select * from t where strftime(?) = s", []any{int64(1)}, false, []string{"s4ql: not supported: argument 1 in a call of strftime, which is an integer (at offset 31)"}},
 		{"update t set r = -s", nil, false, []string{"s4ql: not supported: column of type TEXT in arithmetic (at offset 18)"}},
 		{"update t set k = ? * 2", []any{[]byte{1}}, false, []string{"s4ql: not supported: argument 1 in arithmetic, which is a blob (at offset 17)"}},
 		{"select * from t where k + 1 = 5.5", nil, false, []string{"s4ql: not supported: a real literal compared with an expression of type integer"}},
@@ -392,7 +394,8 @@ var textTable = stmttest.WriteAccess{
 }
 
 // walkQuery of SQLite on a database of the tables of [walkTable] and [textTable] with the rows, for
-// [stmttest.FirstFailure]: each row of a select as its values joined by a comma. A row in
+// [stmttest.FirstFailure]: each row of a select as its values joined by a comma, also those before an
+// error. A row in
 // parentheses is of u, and any other is a statement of its own.
 func walkQuery(t *testing.T, rows ...string) func(src string, args []any) ([]string, error) {
 	t.Helper()
@@ -441,7 +444,7 @@ func walkQuery(t *testing.T, rows ...string) func(src string, args []any) ([]str
 		for {
 			ok, err := s.Step()
 			if err != nil {
-				return nil, err
+				return got, err
 			}
 			if !ok {
 				return got, nil
@@ -455,8 +458,10 @@ func walkQuery(t *testing.T, rows ...string) func(src string, args []any) ([]str
 					values = append(values, fmt.Sprint(s.ColumnInt64(i)))
 				case sqlite.TypeText:
 					values = append(values, s.ColumnText(i))
+				case sqlite.TypeFloat:
+					values = append(values, fmt.Sprint(s.ColumnDouble(i)))
 				default:
-					t.Fatalf("a value of type %v in %q", s.ColumnType(i), src)
+					values = append(values, fmt.Sprintf("x'%x'", s.ColumnBlob(i)))
 				}
 			}
 			got = append(got, strings.Join(values, ","))

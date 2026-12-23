@@ -445,3 +445,74 @@
 28	reached: groups: sort forward
 87	reached: groups: sort inside a group
 26	reached: groups: text keys differing only in case
+# Joins of two tables, of the profile joins: a third of what it reaches.
+18	reached: joins: LIMIT 0
+15	reached: joins: advice followed: compare the key with a column alone
+14	reached: joins: advice followed: create an index
+15	reached: joins: advice followed: move the equality into ON
+15	reached: joins: advice followed: order by both keys
+14	reached: joins: advice followed: pin the first column of a key
+15	reached: joins: advice followed: swap the tables and write LEFT JOIN
+15	reached: joins: advice followed: write JOIN for the same rows
+16	reached: joins: advice followed: write the tables in the other order
+6	reached: joins: condition between values in ON that is NULL
+13	reached: joins: condition between values in ON that is false
+33	reached: joins: condition of ON on the left table alone that decides a match
+56	reached: joins: delivered order
+26	reached: joins: delivered order with LIMIT
+5	reached: joins: error before any row: s4ql: division by zero
+6	reached: joins: error before any row: s4ql: subquery used as a value gave more than one row
+350	reached: joins: inner join
+46	reached: joins: inner join emptied by a condition
+116	reached: joins: inner join of a table with itself
+2	reached: joins: inner join that fails: 1/1: integer overflow
+3	reached: joins: inner join that fails: s4ql: division by zero
+3	reached: joins: inner join that fails: s4ql: integer overflow
+32	reached: joins: inner join with GROUP BY
+23	reached: joins: inner join with an aggregate
+62	reached: joins: inner join: a NULL that supplies the lookup
+131	reached: joins: inner join: lookup by an index
+219	reached: joins: inner join: lookup by the primary key
+38	reached: joins: inner join: several matches of one row
+200	reached: joins: join in a read-only transaction
+184	reached: joins: join in a write transaction
+126	reached: joins: join in a write transaction after a change of rows
+433	reached: joins: left join
+24	reached: joins: left join emptied by a condition
+143	reached: joins: left join of a table with itself
+3	reached: joins: left join that fails: 1/1: integer overflow
+6	reached: joins: left join that fails: s4ql: division by zero
+6	reached: joins: left join that fails: s4ql: integer overflow
+55	reached: joins: left join with GROUP BY
+29	reached: joins: left join with an aggregate
+102	reached: joins: left join: a NULL that supplies the lookup
+160	reached: joins: left join: lookup by an index
+273	reached: joins: left join: lookup by the primary key
+53	reached: joins: left join: several matches of one row
+205	reached: joins: left row with a match
+263	reached: joins: left row without a match
+21	reached: joins: lookup by IS NULL
+93	reached: joins: lookup by a constant
+62	reached: joins: lookup by a scalar subquery
+9	reached: joins: lookup by two columns
+10	reached: joins: lookup with a bound from the outer row
+25	reached: joins: loops backward and backward
+35	reached: joins: loops backward and forward
+24	reached: joins: loops forward and backward
+23	reached: joins: loops forward and forward
+15	reached: joins: refused by the rules: LIMIT
+85	reached: joins: refused by the rules: join without a lookup
+104	reached: joins: refused by the rules: left join without a lookup
+19	reached: joins: refused: FULL join
+15	reached: joins: refused: compare the key with a column alone
+19	reached: joins: refused: create an index
+16	reached: joins: refused: move the equality into ON, or write JOIN
+15	reached: joins: refused: order by both keys
+15	reached: joins: refused: pin the first column of a key
+18	reached: joins: refused: swap the tables and write LEFT JOIN
+16	reached: joins: refused: write the tables in the other order
+12	reached: joins: row of NULLs that WHERE keeps
+70	reached: joins: row of NULLs that WHERE rejects
+5	reached: joins: rows before the error of a join
+101	reached: joins: sorted order
+22	reached: joins: sorted order with LIMIT

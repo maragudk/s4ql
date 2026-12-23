@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -11,6 +12,9 @@ import (
 	"maragu.dev/is"
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/expr"
+	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
+	"maragu.dev/s4ql/internal/sqlite"
 )
 
 func joined(t *testing.T) *duo {
@@ -415,6 +419,51 @@ func TestJoinResolvedNames(t *testing.T) {
 	is.True(t, !strings.ContainsRune(got.message, 0), got.message)
 }
 
+func TestJoinResultErrors(t *testing.T) {
+	const maxColumns = 2000
+	d := joined(t)
+	for _, tc := range []struct{ name, q, want string }{
+		{"should name the last table that is missing", "select x.*,y.* from a", "no such table: y"},
+		{"should name it for a join too", "select x.*,b.*,y.*,a.* from a join b on b.k=a.k", "no such table: y"},
+		{"should name it before a star that is ambiguous", "select *,y.* from a join a on a.k=a.k", "no such table: y"},
+		{"should name it before a column that is missing", "select missing,x.* from a", "no such table: x"},
+		{"should name the table of a subquery before it", "select x.*,exists (select * from y) from a", "no such table: y"},
+		{"should name the table of a subquery of WHERE before it", "select x.* from a where 1=(select k from y)", "no such table: y"},
+		{"should name it before the table of a later subquery", "select x.*,exists (select * from b) from a where 1=(select k from y)", "no such table: x"},
+		{"should name the table of a subquery before a star that is ambiguous", "select * from a join a on a.k=a.k where 1=(select k from y)", "no such table: y"},
+		{"should count the columns of the other stars first", "select " + strings.Repeat("a.*,", maxColumns) + "x.* from a", "too many columns in result set"},
+		{"should count the columns before a star that is ambiguous", "select " + strings.Repeat("*,", maxColumns) + "a.k from a join a on a.k=a.k", "too many columns in result set"},
+		{"should count the columns after a star that is ambiguous", "select *" + strings.Repeat(",a.k", maxColumns-5) + " from a join a on a.k=a.k", "too many columns in result set"},
+		{"should count the values after a star of an ambiguous left join", "select *" + strings.Repeat(",1", maxColumns-5) + " from a left join a on a.k=a.k", "too many columns in result set"},
+		{"should name an ambiguous star of the most columns", "select *" + strings.Repeat(",a.k", maxColumns-6) + " from a join a on a.k=a.k", "ambiguous column name: main.a.k"},
+		{"should name a missing column before a later star that is ambiguous", "select missing,* from a join a on a.k=a.k", "no such column: missing"},
+		{"should name a star that is ambiguous before a later missing column", "select 1,*,missing from a join a on a.k=a.k", "ambiguous column name: main.a.k"},
+		{"should name an ambiguous column before a later star", "select k+1,a.* from a join a on a.k=a.k", "ambiguous column name: k"},
+		{"should name a star alone that is ambiguous", "select  * from a join a on a.k=a.k", "ambiguous column name: main.a.k"},
+		{"should name a qualified star that is ambiguous", "select 1, x . * from a x join b x on x.k=x.k", "ambiguous column name: main.x.k"},
+		{"should name an ambiguous column of WHERE", "select a.k from a join b on b.k=a.k where g=1", "ambiguous column name: g"},
+		{"should name an ambiguous column of ON", "select a.k from a join b on b.k=a.k and g=1", "ambiguous column name: g"},
+		{"should name a missing column of ON", "select a.k from a join b on b.k=a.k and lower(b.nope)=a.v", "no such column: b.nope"},
+		{"should name the table of a subquery of WHERE before one of ON", "select x.* from a join b on b.k=a.k and exists (select * from y) where 1=(select k from z)", "no such table: z"},
+		{"should not look at a subquery of ON beside one of WHERE", "select x.* from a left join b on b.k=a.k and exists (select * from y) where exists (select * from b)", "no such table: x"},
+		{"should name the table of a subquery of ON alone", "select x.* from a join b on b.k=a.k and exists (select * from y) where a.k=1", "no such table: y"},
+		{"should name the table of a subquery of the select list before one of ON", "select x.*,exists (select * from z) from a join b on b.k=a.k and exists (select * from y)", "no such table: z"},
+		{"should name an aggregate of ON of an aggregate query", "select count(*) from a join b on b.k=a.k and count(*)=1", "misuse of aggregate: count()"},
+		{"should name one in a list of ON of a left join", "select count(*) from a left join b on b.k=a.k and 1 in (2,max(a.k)) group by a.k", "misuse of aggregate: max()"},
+		{"should name an aggregate of WHERE of an aggregate query", "select count(*) from a join b on b.k=a.k where count(*)=1", "misuse of aggregate: count()"},
+		{"should name a misused aggregate of ON", "select a.k from a join b on b.k=a.k and count(*)=1", "misuse of aggregate function count()"},
+		{"should name a missing column of a subquery of ON at its place", "select a.k from a join b on b.k=a.k and b.x=(select nope from b)", "no such column: nope"},
+		{"should name an ambiguous column of ORDER BY", "select a.v from a join b on b.k=a.k order by a.k, g", "ambiguous column name: g"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, want := d.i.query(tc.q), d.o.runAsWritten(t, tc.q)
+			is.Equal(t, "1/1: "+tc.want, want.err)
+			is.Equal(t, want.err, got.err)
+			is.Equal(t, want.offset, got.offset, "the offset")
+		})
+	}
+}
+
 func TestJoinRecordLength(t *testing.T) {
 	d := newDuo(t, 1000, "create table t(k int primary key,v text) strict, without rowid")
 	d.run("insert into t values(1,?)", strings.Repeat("x", 800)).ok()
@@ -609,17 +658,10 @@ func TestJoinDescendingSuffix(t *testing.T) {
 	}
 }
 
-// nested is the left join of a and b in SQLite as the loops of the engine run it. Each table is a
-// subquery whose limit keeps its order, so SQLite scans both as written. It tests the terms of on in
-// text order on each pair, so those that serve the engine's lookup come first in on. Each term of
-// where is under coalesce, which hides from SQLite that a NULL row fails it. Otherwise SQLite would
-// turn the left join into an inner join, and then test where before on.
+// nested is the left join of a and b in SQLite as the loops of the engine run it, by
+// [stmttest.NestedLoops]. The terms of on that serve the engine's lookup come first in on.
 func nested(list, outer, inner, on string, where ...string) string {
-	q := fmt.Sprintf("select %v from (select * from a order by %v limit -1) a left join (select * from b order by %v limit -1) b on %v", list, outer, inner, on)
-	for i, w := range where {
-		q += []string{" where ", " and "}[min(i, 1)] + "coalesce(" + w + ",0)"
-	}
-	return q
+	return "select " + list + stmttest.NestedLoops("select * from a order by "+outer, "select * from b order by "+inner, []string{on}, where)
 }
 
 // before gives the rows that SQLite gives for q before its error.
@@ -1274,4 +1316,268 @@ func TestLeftJoinEmpty(t *testing.T) {
 	is.NotError(t, d.i.c.Commit(t.Context()))
 	is.Equal(t, "", d.o.runAsWritten(t, "commit").err)
 	check("1,null,null 2,2,2")
+}
+
+// joinRows runs src on SQLite and gives its rows up to an error, and the error, as a
+// [stmttest.JoinQuery] does.
+func (o *oracle) joinRows(t testing.TB) stmttest.JoinQuery {
+	return func(src string, args []any) ([]string, error) {
+		t.Helper()
+		s, err := o.c.Prepare(src)
+		if err != nil {
+			t.Fatalf("SQLite does not prepare the model of a join, %q: %v", src, err)
+		}
+		defer func() { _ = s.Finalize() }()
+		for i, a := range args {
+			switch a := a.(type) {
+			case int64:
+				err = s.BindInt64(i+1, a)
+			case string:
+				err = s.BindText(i+1, a)
+			case nil:
+				err = s.BindNull(i + 1)
+			default:
+				t.Fatalf("%q: an argument of type %T of a join", src, a)
+			}
+			is.NotError(t, err)
+		}
+		var rows []string
+		for {
+			ok, err := s.Step()
+			if err != nil {
+				return rows, errors.New(sqliteAnswer(t, err).err)
+			}
+			if !ok {
+				return rows, nil
+			}
+			values := make([]string, s.ColumnCount())
+			for i := range values {
+				switch s.ColumnType(i) {
+				case sqlite.TypeInteger:
+					values[i] = fmt.Sprint(s.ColumnInt64(i))
+				case sqlite.TypeFloat:
+					values[i] = realText(s.ColumnDouble(i))
+				case sqlite.TypeText:
+					values[i] = strconv.Quote(s.ColumnText(i))
+				case sqlite.TypeNull:
+					values[i] = "null"
+				default:
+					values[i] = fmt.Sprintf("x'%x'", s.ColumnBlob(i))
+				}
+			}
+			rows = append(rows, strings.Join(values, ","))
+		}
+	}
+}
+
+// joinOutcome of the answer got, with the attributes of the event of its statement.
+func joinOutcome(got answer, event map[string]string) stmttest.JoinOutcome {
+	o := stmttest.JoinOutcome{Rows: got.rows, Err: got.err, Event: event}
+	if got.err != "" {
+		o.Rows = got.before
+	}
+	switch {
+	case got.err == "not supported":
+		o.Err, o.Refused = "", strings.TrimPrefix(got.message, "s4ql: not supported: ")
+	case got.eval == nil:
+	case got.eval.Kind == stmttest.ErrSubqueryRows:
+		o.Err = fmt.Sprintf("%v (at offset %v)", stmttest.JoinTwoRows, got.eval.Span.Start)
+	default:
+		o.Err = got.eval.Error()
+	}
+	return o
+}
+
+// joinTable gives the columns and the indexes of the table n of o.
+func (o *oracle) joinTable(t testing.TB, n stmt.Name) stmttest.JoinTable {
+	t.Helper()
+	table, columns := o.columns(t, n.Value)
+	_, indexes := o.tableIndexes(t, table, columns)
+	return stmttest.JoinTable{Columns: columns, Indexes: indexes}
+}
+
+// modelled reports whether [stmttest.JoinModel] can judge the last answer of the pair, to the call c of
+// the join s that no profile drew: it holds the statement, which ran through Query, and the engine did
+// not refuse it for a type, an argument, or a subquery.
+func (p *pair) modelled(c stmttest.Call, s *stmt.Select) bool {
+	p.t.Helper()
+	if kind, _ := checkArguments(c, p.last); !c.Query || kind != "" || p.last.err == "not supported" && !stmttest.JoinRefusal(p.last.message) {
+		return false
+	}
+	args := oracleArgs(c.Args)
+	if want := p.o.run(p.t, c.Src, args...); want.err != "" && p.last.err == want.err {
+		return false
+	}
+	_, err := stmttest.PlanJoin(s, args, p.o.joinTable(p.t, s.Table), p.o.joinTable(p.t, s.Join.Table), nil, p.o.joinRows(p.t))
+	return err == nil
+}
+
+// unmodelled judges what a comparison of the rows with SQLite's as a multiset leaves open, for the answer a
+// to the select of c that no model holds: the order of the rows, where ORDER BY is total, and that the
+// text has an operator or a sum that can fail as a fails.
+func (p *pair) unmodelled(c stmttest.Call, a answer, total bool) string {
+	p.t.Helper()
+	fails := true
+	switch {
+	case a.err == "1/1: integer overflow":
+		fails = strings.Contains(strings.ToLower(c.Src), "sum")
+	case a.eval != nil && a.eval.Kind == expr.ErrDivisionByZero:
+		fails = strings.Contains(c.Src, "/")
+	case a.eval != nil && a.eval.Kind == expr.ErrOverflow:
+		fails = strings.ContainsAny(c.Src, "+-*/")
+	case a.err == "" && c.Query && total:
+		if want := p.o.run(p.t, c.Src, oracleArgs(c.Args)...); want.err == "" && !slices.Equal(a.rows, want.rows) {
+			return fmt.Sprintf("%q with %#v: the engine gives the rows %q in order, and SQLite %q", c.Src, c.Args, a.rows, want.rows)
+		}
+	}
+	if !fails {
+		return fmt.Sprintf("%q with %#v: the engine gives %v, and nothing in the text can fail so", c.Src, c.Args, a)
+	}
+	return ""
+}
+
+// judgeJoin compares the answer got of the engine to the call c of the join s, and the event of the
+// statement, or nil, with SQLite by [stmttest.JoinModel], on the database of o. A path that the
+// engine is forced to is forced. It counts what the join reached with count, unless it is nil, and gives
+// what differs, or "".
+func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
+	t.Helper()
+	fail := func(format string, args ...any) string {
+		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
+	}
+	// SQLite's own answer to the text has the names and the types of the columns. Its rows are those of
+	// the model as a multiset, where both give rows, so that the model cannot drift from the text.
+	args := oracleArgs(c.Args)
+	text := o.run(t, c.Src, args...)
+	if strings.Contains(text.err, "no such ") {
+		if got.err != text.err {
+			return fail("the engine gives %v, and SQLite %v", got, text)
+		}
+		return ""
+	}
+	outer := o.joinTable(t, s.Table)
+	if forced != nil && forced.Index != "" && !slices.ContainsFunc(outer.Indexes, func(ix stmttest.TableIndex) bool { return ix.Name == forced.Index }) {
+		// A path by the name of an index that the table does not have leaves the rules in place.
+		forced = nil
+	}
+	m, err := stmttest.PlanJoin(s, args, outer, o.joinTable(t, s.Join.Table), forced, o.joinRows(t))
+	if err != nil {
+		return fail("the model of joins does not hold the statement: %v", err)
+	}
+	failure, err := m.Judge(joinOutcome(got, event), count)
+	switch {
+	case err != nil:
+		return fail("the model of joins fails: %v", err)
+	case failure != "":
+		return fail("%v", failure)
+	case got.err == "" && text.err == "" && text.String() != got.String():
+		return fail("the engine gives %v, and SQLite for the text %v", got, text)
+	}
+	if got.err == "not supported" {
+		if failure := judgeAdvice(c, got, count); failure != "" {
+			return fail("%v", failure)
+		}
+	} else if c.Follows != "" && count != nil {
+		count("advice followed: " + c.Follows)
+	}
+	return ""
+}
+
+// judgeAdvice of the refusal got of the join of the call c, as [stmttest.Call.JudgeAdvice] says.
+func judgeAdvice(c stmttest.Call, got answer, count func(string)) string {
+	refused := ""
+	if got.err == "not supported" {
+		refused = got.message
+	}
+	return c.JudgeAdvice(refused, count)
+}
+
+// checkJoinModel runs the call c of the join s on both instances of the pair and compares each with
+// SQLite, as [judgeJoin] says: the other instance reads every row of the outer table.
+func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
+	t := p.t
+	t.Helper()
+	for n, i := range []*instance{p.i, p.other} {
+		var forced *stmttest.Access
+		if n == 1 {
+			i.e.SetPath(engine.Path{Full: true})
+		}
+		if i.e.ScansAll() {
+			forced = &stmttest.Access{Full: true}
+		}
+		if i.events != nil {
+			i.events.keep(true)
+		}
+		var got answer
+		if c.Query {
+			got = i.queryValues(c.Src, values(c.Args))
+		} else {
+			got = i.execValues(c.Src, values(c.Args))
+		}
+		var event map[string]string
+		if i.events != nil {
+			if event = i.events.keep(false); event == nil {
+				return fmt.Sprintf("%q with %#v: the join logs no event", c.Src, c.Args)
+			}
+		}
+		count := func(kind string) { p.count("joins: " + kind) }
+		if n == 0 {
+			p.last = got
+			p.y.add(c.Src, got)
+		} else {
+			count = nil
+		}
+		if failure := judgeJoin(t, p.o, c, s, got, event, forced, count); failure != "" {
+			return failure
+		}
+	}
+	if p.inTx && p.last.err == "" {
+		where := map[bool]string{true: "a read-only transaction", false: "a write transaction"}[p.readOnly]
+		if p.wrote {
+			where += " after a change of rows"
+		}
+		p.count("joins: join in " + where)
+	}
+	p.y.compared()
+	p.prev, _ = p.o.changes(t)
+	return ""
+}
+
+func TestPair_unmodelled(t *testing.T) {
+	t.Run("should judge the order and the errors of a join that the model does not hold", func(t *testing.T) {
+		p := newPair(t, newMemoryInstance(t), nil)
+		for _, src := range []string{
+			"create table a(k int primary key) strict, without rowid", "create table b(k int primary key, g int) strict, without rowid",
+			"insert into a values(1)", "insert into a values(2)", "insert into b values(1, 5)", "insert into b values(2, 5)",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src}))
+		}
+		for _, tc := range []struct {
+			tail  string
+			total bool
+		}{
+			{"order by a.k, b.k", true},
+			{"order by b.k desc, a.k desc", true},
+			{"group by b.g, a.k order by a.k, b.g", true},
+			{"order by b.g, a.k", false},
+			{"group by b.g, a.k order by a.k", false},
+		} {
+			c := stmttest.Call{Src: "select a.k from a join b on b.k = a.k where a.k < (select sum(k) from b) " + tc.tail, Query: true}
+			is.Equal(t, "", p.step(c), c.Src)
+			is.Equal(t, 2, len(p.last.rows), c.Src)
+			s, err := stmt.Check(c.Src)
+			is.NotError(t, err)
+			sel := s.(*stmt.Select)
+			is.True(t, !p.modelled(c, sel), c.Src)
+			total := stmttest.TotalJoinOrder(sel, p.o.joinTable(t, sel.Table), p.o.joinTable(t, sel.Join.Table))
+			is.Equal(t, tc.total, total, c.Src)
+			wrong := p.last
+			wrong.rows = []string{wrong.rows[1], wrong.rows[0]}
+			is.Equal(t, tc.total, p.unmodelled(c, wrong, total) != "", c.Src)
+			for _, kind := range []error{expr.ErrDivisionByZero, expr.ErrOverflow} {
+				is.True(t, p.unmodelled(c, answer{err: evaluationError, eval: &expr.Error{Kind: kind}}, total) != "", c.Src)
+			}
+			is.Equal(t, "", p.unmodelled(c, answer{err: "1/1: integer overflow"}, total), c.Src)
+		}
+	})
 }

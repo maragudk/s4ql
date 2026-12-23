@@ -38,7 +38,7 @@ func (b build) scope(ctx context.Context, n *Scan, s *scan) error {
 			return err
 		}
 		in := src.(*scan)
-		s.join = &nestedLoop{outer: scan{r: b.r, table: s.table}, inner: *in, offset: n.Inner.Table.Offset, leftJoin: n.Inner.Left, on: len(n.Inner.On)}
+		s.join = &nestedLoop{outer: scan{r: b.r, table: s.table}, inner: *in, offset: n.Inner.Table.Offset, leftJoin: n.Inner.Left, on: len(n.Inner.On), bugs: b.how.bugs}
 		add(n.Inner, in.table)
 	}
 	s.table = schema.Build()
@@ -90,7 +90,7 @@ func missingColumn(of map[string]int, n stmt.Name) error {
 		text = n.Qualifier + "." + text
 	}
 	if ambiguousColumn(of, n) {
-		return ambiguity(text)
+		return ambiguity(text, n.Offset)
 	}
 	if n.Qualifier != "" {
 		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "no such column: " + text, Offset: n.Offset}
@@ -98,13 +98,14 @@ func missingColumn(of map[string]int, n stmt.Name) error {
 	return noSuchResultColumn(n)
 }
 
-func ambiguity(text string) error {
-	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "ambiguous column name: " + text, Offset: -1}
+func ambiguity(text string, offset int) error {
+	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "ambiguous column name: " + text, Offset: offset}
 }
 
-// expandStars resolves a qualified star before SQLite walks individual
-// names. The columns of a star also act as aliases in ORDER BY.
-func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (*Project, *Order, error) {
+// expandStars writes the columns of each star into the select list. They also act as aliases in ORDER
+// BY. missing is SQLite's error for the last star of a table that the statement does not have. SQLite
+// goes on after it, so the count of the columns and the table of [build.firstSubqueryTable] come first.
+func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (_ *Project, _ *Order, missing error) {
 	results := p.Results
 	if p.Star {
 		results = []ResultColumn{{Star: true}}
@@ -121,8 +122,8 @@ func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (*Project, *Order,
 	if !slices.ContainsFunc(results, func(c ResultColumn) bool { return c.Star }) {
 		return p, o, nil
 	}
-	of := scopedPositions(t)
 	names := map[string]stmt.Name{}
+	stars := p.Stars
 	project := *p
 	project.Star = false
 	project.Results = nil
@@ -131,26 +132,28 @@ func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (*Project, *Order,
 			project.Results = append(project.Results, c)
 			continue
 		}
+		offset := -1
+		if len(stars) > 0 {
+			offset, stars = stars[0], stars[1:]
+		}
 		start := len(project.Results)
 		for _, col := range t.GetColumns() {
 			table, name, _ := strings.Cut(col.GetName(), "\x00")
 			if c.StarTable.Raw != "" && c.StarTable.Fold() != fold(table) {
 				continue
 			}
-			ref := stmt.Name{Qualifier: table, Value: name, Raw: name}
-			if _, ok := of[ref.Fold()]; !ok {
-				return nil, nil, ambiguity("main." + table + "." + name)
-			}
+			ref := stmt.Name{Qualifier: table, Value: name, Raw: name, Offset: offset}
 			if _, ok := names[fold(name)]; !ok {
 				names[fold(name)] = ref
 			}
-			project.Results = append(project.Results, ResultColumn{Column: ref})
-			if len(project.Results) > maxResultColumns {
-				return nil, nil, tooManyResults(&project, 0)
-			}
+			project.Results = append(project.Results, ResultColumn{Column: ref, FromStar: true})
 		}
 		if len(project.Results) == start {
-			return nil, nil, noSuchTable(c.StarTable.Value)
+			missing = noSuchTable(c.StarTable.Value)
+		}
+		if len(project.Results) > maxResultColumns {
+			// The caller counts them, and needs no more of them.
+			break
 		}
 	}
 	if o != nil {
@@ -163,7 +166,7 @@ func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (*Project, *Order,
 		}
 		o = &order
 	}
-	return &project, o, nil
+	return &project, o, missing
 }
 
 // nestedLoop keeps one outer row while the inner cursor yields every
@@ -195,6 +198,8 @@ type nestedLoop struct {
 	match filter
 	// unmatched counts the outer rows of a left join that had no match.
 	unmatched int64
+	// bugs planted in the loops, for the tests of this package.
+	bugs bugs
 }
 
 // matches reports whether the condition at i of n is one of ON of a left join.
@@ -213,7 +218,9 @@ func (j *nestedLoop) plan(ctx context.Context, together *s4qlpb.CreateTable, f *
 	of := columnPositions(together)
 	for i, c := range cs {
 		on := j.matches(i, len(cs))
-		j.outerOnly = append(j.outerOnly, !on && !usesInner(f.Conditions[i], of, width, c))
+		// With the planted bug joinOnFilters, a condition of ON on the outer row alone filters it.
+		filters := !on || j.bugs.joinOnFilters && !c.fixed
+		j.outerOnly = append(j.outerOnly, filters && !usesInner(f.Conditions[i], of, width, c))
 		if j.leftJoin && !on {
 			continue
 		}
@@ -406,9 +413,19 @@ func (j *nestedLoop) lookup(row []*s4qlpb.Value) (access, error) {
 	for i, p := range j.probes {
 		if p.outer >= 0 {
 			j.constraints[i].value = row[p.outer]
+			if op := &j.constraints[i].op; j.bugs.joinNullEquals && j.inner.access.point == nil && (*op == stmt.OpEqual || *op == stmt.OpIsNull) {
+				// The planted bug looks NULL up as IS NULL does.
+				*op = map[bool]stmt.Operator{true: stmt.OpIsNull, false: stmt.OpEqual}[row[p.outer].HasNull()]
+			}
 		}
 		if j.constraints[i].value.HasNull() && j.constraints[i].op != stmt.OpIsNull {
 			return access{none: true}, nil
+		}
+	}
+	if j.bugs.joinKeyKept {
+		// The planted bug looks every outer row up by the values of the first.
+		for i := range j.probes {
+			j.probes[i].outer = -1
 		}
 	}
 	t, a := j.inner.table, j.inner.access
@@ -424,6 +441,7 @@ func (j *nestedLoop) scanned() *scan    { return &j.outer }
 func (j *nestedLoop) columns() []Column { return append(j.outer.columns(), j.inner.columns()...) }
 func (j *nestedLoop) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
+		matched := false
 		for outer, err := range j.outer.rows(ctx) {
 			if err != nil {
 				yield(nil, err)
@@ -443,21 +461,38 @@ func (j *nestedLoop) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 				yield(nil, err)
 				return
 			}
-			if inner.access.none && !j.leftJoin {
+			if inner.access.none && (!j.leftJoin || j.bugs.joinNullKeySkips) {
+				// The planted bug skips the outer row of a left join too.
 				continue
 			}
 			if !inner.access.none {
 				j.lookups++
 			}
-			matched := false
+			switch {
+			case j.bugs.joinInnerBackward:
+				inner.access.backward = !inner.access.backward
+			case j.bugs.joinOuterDirection:
+				inner.access.backward = j.outer.access.backward
+			}
+			if !j.bugs.joinMatchKept {
+				matched = false
+			}
+			pairs := 0
 			for right, err := range inner.rows(ctx) {
 				if err != nil {
 					yield(nil, err)
 					return
 				}
 				row := append(slices.Clip(outer), right...)
+				if j.bugs.joinWhereFirst {
+					// The planted bug lets an error of WHERE come before ON.
+					if _, err := j.right.holds(row); err != nil {
+						yield(nil, err)
+						return
+					}
+				}
 				if j.leftJoin {
-					ok, err := j.match.holds(row)
+					ok, err := j.holds(&j.match, row)
 					if err != nil {
 						yield(nil, err)
 						return
@@ -465,21 +500,31 @@ func (j *nestedLoop) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 					if !ok {
 						continue
 					}
-					matched = true
+					matched = matched || !j.bugs.joinWhereMatches
 				}
-				ok, err := j.right.holds(row)
+				ok, err := j.holds(&j.right, row)
 				if err != nil {
 					yield(nil, err)
 					return
 				}
-				if ok && !yield(row, nil) {
+				if !ok {
+					continue
+				}
+				matched = true
+				if pairs++; pairs == 2 && j.bugs.joinSecondMatch {
+					continue
+				}
+				if !yield(row, nil) {
 					return
 				}
 			}
-			if !j.leftJoin || matched {
+			if !j.leftJoin || matched && !j.bugs.joinNullsAlways {
 				continue
 			}
 			j.unmatched++
+			if j.bugs.joinUnmatchedLost {
+				continue
+			}
 			row := slices.Clip(outer)
 			for range j.inner.table.GetColumns() {
 				row = append(row, null())
@@ -489,7 +534,8 @@ func (j *nestedLoop) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 				yield(nil, err)
 				return
 			}
-			if ok && !yield(row, nil) {
+			// With the planted bug joinWhereMatches, WHERE has made its choice on the pairs.
+			if (ok || j.bugs.joinWhereMatches) && !yield(row, nil) {
 				return
 			}
 		}
@@ -507,10 +553,10 @@ func (b build) joinRows(ctx context.Context, s *scan, cs []condition, keys []sor
 	for i, c := range cs {
 		at := &j.right
 		switch {
-		case j.matches(i, len(cs)):
-			at = &j.match
 		case j.outerOnly[i]:
 			at = &j.left
+		case j.matches(i, len(cs)):
+			at = &j.match
 		}
 		at.conditions = append(at.conditions, c)
 	}
@@ -524,6 +570,10 @@ func (b build) joinRows(ctx context.Context, s *scan, cs []condition, keys []sor
 	a, err := physical.access(ctx, j.outer.table, j.left.conditions)
 	if err != nil {
 		return nil, err
+	}
+	if b.how.bugs.joinFalseEmpties && j.leftJoin && slices.ContainsFunc(cs[len(cs)-j.on:], func(c condition) bool { return c.once && !c.outcome }) {
+		// The planted bug takes a condition between values of ON for one of WHERE.
+		a = access{none: true}
 	}
 	j.outer.access = a
 	if b.agg != nil {
@@ -561,7 +611,17 @@ func (b build) joinRows(ctx context.Context, s *scan, cs []condition, keys []sor
 		}
 		r.keys = append(r.keys, key)
 	}
-	return &spooledGroups{source: j, list: r, engine: b.how.e, usage: b.how.usage, explicit: len(keys), limit: b.limit, limited: b.order.limited, n: n}, nil
+	var src source = j
+	if b.how.bugs.joinLimitFirst && b.order.limited {
+		// The planted bug sorts the first pairs of the loops.
+		src = &limit{src: j, n: n}
+	}
+	sorted := &spooledGroups{source: src, list: r, engine: b.how.e, usage: b.how.usage, explicit: len(keys), limit: b.limit, limited: b.order.limited, n: n}
+	if b.how.bugs.joinUncharged {
+		// The planted bug leaves the rows out of the budget of the statement.
+		return &uncharged{spooledGroups: sorted, usage: b.how.usage}, nil
+	}
+	return sorted, nil
 }
 
 // delivers recognizes the outer primary key, optionally followed by

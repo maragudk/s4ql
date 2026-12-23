@@ -1782,12 +1782,12 @@ func subqueryRule(t testing.TB, o *oracle, src string, s stmt.Statement, args []
 	if len(args) != s.Parameters() {
 		return ""
 	}
-	table, where := tableWhere(s)
+	_, where := tableWhere(s)
 	subs := subqueriesIn(s)
 	if err := o.prepare(t, src); err != nil {
 		return wideRule(t, o, s, err)
 	}
-	name, columns := o.columns(t, table.Value)
+	name, columns := o.tableOf(t, s)
 	if rule := correlatedRule(t, o, where, subs); rule != "" {
 		return rule
 	}

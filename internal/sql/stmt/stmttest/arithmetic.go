@@ -605,7 +605,8 @@ func ArithmeticRefusal(message string) bool {
 	for _, part := range []string{" in arithmetic (at offset ", " in arithmetic, which is ", " compared with an expression of type ", "s4ql: not supported: an expression of type ",
 		" compared with the column ", " for the column ", "s4ql: not supported: correlated subquery (at offset ", ", for LIMIT, which takes an integer from 0",
 		" in a concatenation (at offset ", " in a concatenation, which is ", " in a call of lower (at offset ", " in a call of lower, which is ",
-		" in a call of hex (at offset ", " in a call of hex, which is ", " as the length of randomblob (at offset ", " as the length of randomblob, which is "} {
+		" in a call of hex (at offset ", " in a call of hex, which is ", " in a call of strftime (at offset ", " in a call of strftime, which is ",
+		" as the length of randomblob (at offset ", " as the length of randomblob, which is "} {
 		if strings.Contains(message, part) {
 			return true
 		}

@@ -1,0 +1,295 @@
+package stmttest_test
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
+)
+
+// joinQuery runs a query on the tables a and b, each with a key, a column that can be NULL, one that
+// cannot, and an index of g, after the statements more.
+func joinQuery(t *testing.T, more ...string) stmttest.JoinQuery {
+	t.Helper()
+	const columns = " (k int primary key, g int, h int not null) strict, without rowid"
+	return walkQuery(t, append([]string{"create table a" + columns, "create table b" + columns, "create index a_g on a (g)", "create index b_g on b (g)",
+		"insert into a values (1, 1, 1), (2, 7, 0), (3, null, 2), (4, 1, 3)", "insert into b values (1, 1, 0), (2, 1, 5), (3, null, 6), (4, 3, 7)"}, more...)...)
+}
+
+// planJoin of the text src on the tables of [joinQuery].
+func planJoin(t *testing.T, src string, forced *stmttest.Access, query stmttest.JoinQuery, args ...any) *stmttest.JoinModel {
+	t.Helper()
+	s, err := stmt.Check(src)
+	is.NotError(t, err)
+	table := func(index string) stmttest.JoinTable {
+		return stmttest.JoinTable{
+			Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "g", Type: "INT", Nullable: true}, {Name: "h", Type: "INT"}},
+			Indexes: []stmttest.TableIndex{{Name: index, Columns: []stmttest.IndexKeyColumn{{Position: 1}}}},
+		}
+	}
+	m, err := stmttest.PlanJoin(s.(*stmt.Select), args, table("a_g"), table("b_g"), forced, query)
+	is.NotError(t, err)
+	return m
+}
+
+// kindOfError leaves out the operator and the place of an error.
+func kindOfError(err string) string {
+	kind, _, _ := strings.Cut(err, " in ")
+	return kind
+}
+
+func TestJoinModel_Outcome(t *testing.T) {
+	const drawn, sorted = "1,1 1,2 2,null 3,null 4,1 4,2", " order by b.h desc, a.k, b.k"
+	tests := []struct {
+		name, src string
+		backward  [2]bool
+		rows, err string
+	}{
+		{name: "should give the pairs of a left join and a row of NULLs for each row without one", src: "select a.k, b.k from a left join b on b.g = a.g", rows: drawn},
+		{name: "should turn the outer loop alone", src: "select a.k, b.k from a left join b on b.g = a.g", backward: [2]bool{true, false}, rows: "4,1 4,2 3,null 2,null 1,1 1,2"},
+		{name: "should turn the inner loop alone", src: "select a.k, b.k from a left join b on b.g = a.g", backward: [2]bool{false, true}, rows: "1,2 1,1 2,null 3,null 4,2 4,1"},
+		{name: "should give the pairs alone of an inner join", src: "select a.k, b.k from a join b on b.g = a.g", rows: "1,1 1,2 4,1 4,2"},
+		{name: "should keep the order of the loops where the terms of ORDER BY tie", src: "select a.k, b.k from a join b on b.g = a.g order by a.g", backward: [2]bool{true, true}, rows: "4,2 4,1 1,2 1,1"},
+		{name: "should not turn a delivered order", src: "select a.k, b.k from a join b on b.k = a.k order by a.k", backward: [2]bool{true, true}, rows: "1,1 2,2 3,3 4,4"},
+		{name: "should test ON for each row of an outer table beside an empty lookup", src: "select a.k, b.k from a join b on 6 / a.h > 0 and b.k = 99", err: stmttest.JoinDivision},
+		{name: "should give the pairs before an error of ON", src: "select a.k, b.k from a left join b on b.g = a.g and 6 / b.h > 0", backward: [2]bool{false, true}, rows: "1,2", err: stmttest.JoinDivision},
+		{name: "should guard WHERE of a left join by ON", src: "select a.k, b.k from a left join b on b.g = a.g and b.h > 0 where 6 / b.h > 0", rows: "1,2 4,2"},
+		{name: "should not guard WHERE of an inner join by ON", src: "select a.k, b.k from a join b on b.g = a.g and b.h > 0 where 6 / b.h > 0", err: stmttest.JoinDivision},
+		{name: "should give rows of NULLs under a false constant of ON", src: "select a.k, b.k from a left join b on b.g = a.g and 1 = 0", rows: "1,null 2,null 3,null 4,null"},
+		{name: "should give no row under a false constant of WHERE", src: "select a.k, b.k from a left join b on b.g = a.g where 1 = 0"},
+		{name: "should keep the order of the loops under the alias of a value", src: "select a.k, 7 as n from a join b on b.g = a.g order by n", backward: [2]bool{true, false}, rows: "4,7 4,7 1,7 1,7"},
+		{name: "should compute the select list of every pair before a sort gives a row", src: "select a.k, 6 / b.h from a join b on b.g = a.g" + sorted, err: stmttest.JoinDivision},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := planJoin(t, test.src, nil, joinQuery(t)).Outcome(test.backward)
+			is.NotError(t, err)
+			is.Equal(t, test.rows, strings.Join(got.Rows, " "))
+			is.Equal(t, test.err, kindOfError(got.Err))
+		})
+	}
+
+	t.Run("should name the operator that fails and its place", func(t *testing.T) {
+		src := "select a.k from a left join b on b.g = a.g and b.h + 9223372036854775807 > 0 where b.h * 9223372036854775807 > 0"
+		got, err := planJoin(t, src, nil, joinQuery(t)).Outcome([2]bool{false, true})
+		is.NotError(t, err)
+		is.Equal(t, fmt.Sprintf("s4ql: integer overflow in + (at offset %v)", strings.Index(src, "b.h + ")), got.Err)
+	})
+
+	t.Run("should give the error of a subquery of two rows", func(t *testing.T) {
+		src := "select a.k from a join b on b.k = a.k where a.k = (select k from b)"
+		got, err := planJoin(t, src, nil, joinQuery(t)).Outcome([2]bool{})
+		is.NotError(t, err)
+		is.Equal(t, fmt.Sprintf("%v (at offset %v)", stmttest.JoinTwoRows, strings.Index(src, "(select")), got.Err)
+	})
+
+	t.Run("should not compute a constant of HAVING for LIMIT 0", func(t *testing.T) {
+		got, err := planJoin(t, "select a.k, count(*) from a join b on b.k = a.k group by a.k having 1 / ? = 1 order by a.k limit 0", nil, joinQuery(t), int64(0)).Outcome([2]bool{})
+		is.NotError(t, err)
+		is.Equal(t, "", got.Err)
+	})
+}
+
+func TestJoinModel_Refusal(t *testing.T) {
+	tests := []struct{ name, src, want string }{
+		{"should ask an inner join for a lookup", "select a.k from a join b on b.h = a.k", "join without a lookup on b; "},
+		{"should take a lookup of WHERE for an inner join", "select a.k from a join b on b.h = a.k where b.k = a.g", ""},
+		{"should not take a lookup of WHERE for a left join", "select a.k from a left join b on b.h = a.k where b.k = a.g", "left join without a lookup on b; "},
+		{"should ask a LIMIT for both keys", "select a.k from a join b on b.k = a.k order by a.k limit 1", "LIMIT on a join without ORDER BY on both primary keys; include "},
+		{"should name the LIMIT before the lookup", "select a.k from a join b on b.h = a.k limit 1", "LIMIT on a join without ORDER BY on both primary keys; include "},
+		{"should ask a LIMIT on groups for the terms of GROUP BY", "select a.k from a join b on b.k = a.k group by a.k limit 1", "LIMIT without ORDER BY on every GROUP BY column"},
+		{"should take a LIMIT with both keys", "select a.k from a join b on b.k = a.k order by b.k, a.k limit 1", ""},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			is.Equal(t, test.want, planJoin(t, test.src, nil, joinQuery(t)).Refusal())
+		})
+	}
+}
+
+func TestPlanJoin(t *testing.T) {
+	tests := []struct {
+		name, src string
+		forced    *stmttest.Access
+		access    stmttest.Access
+		err       string
+	}{
+		{name: "should read an outer table by the rules", src: "select a.k from a join b on b.k = a.k where a.g > 1", access: stmttest.Access{Index: "a_g", Lower: int64(1), LowerOpen: true}},
+		{name: "should read the outer table of a left join without the conditions of ON", src: "select a.k from a left join b on b.k = a.k and a.g > 1", access: stmttest.Access{Full: true}},
+		{name: "should read nothing for a NULL", src: "select a.k from a join b on b.k = a.k where a.k = (select k from b where k = 99)", access: stmttest.Access{None: true}},
+		{name: "should read nothing for a NULL by a forced index", src: "select a.k from a join b on b.k = a.k where a.k = (select k from b where k = 99)", forced: &stmttest.Access{Index: "a_g"}, access: stmttest.Access{None: true}},
+		{name: "should read every row for a NULL by a forced scan", src: "select a.k from a join b on b.k = a.k where a.k = (select k from b where k = 99)", forced: &stmttest.Access{Full: true}, access: stmttest.Access{Full: true}},
+		{name: "should read the range of a forced index alone", src: "select a.k from a join b on b.k = a.k where 6 / a.h > 0 and a.g < 3", forced: &stmttest.Access{Index: "a_g"}, access: stmttest.Access{Index: "a_g"}},
+		{name: "should fail for a row that a forced scan reads", src: "select a.k from a join b on b.k = a.k where 6 / a.h > 0 and a.g < 3", forced: &stmttest.Access{Full: true}, access: stmttest.Access{Full: true}, err: stmttest.JoinDivision},
+		{name: "should read nothing beside an EXISTS that finds nothing", src: "select a.k from a join b on b.k = a.k where 6 / a.h > 0 and exists (select * from b where k = 99)", access: stmttest.Access{None: true}},
+		{name: "should read nothing beside an EXISTS that finds nothing by a forced index", src: "select a.k from a join b on b.k = a.k where 6 / a.h > 0 and exists (select * from b where k = 99)", forced: &stmttest.Access{Index: "a_g"}, access: stmttest.Access{None: true}},
+		{name: "should test the conditions before an EXISTS that finds nothing by a forced scan", src: "select a.k from a join b on b.k = a.k where 6 / a.h > 0 and exists (select * from b where k = 99)", forced: &stmttest.Access{Full: true}, access: stmttest.Access{Full: true}, err: stmttest.JoinDivision},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			m := planJoin(t, test.src, test.forced, joinQuery(t))
+			got := m.Outer
+			got.Pins = nil
+			is.Equal(t, stmttest.Quote(accessText(test.access)), stmttest.Quote(accessText(got)))
+			outcome, err := m.Outcome([2]bool{})
+			is.NotError(t, err)
+			is.Equal(t, test.err, kindOfError(outcome.Err))
+		})
+	}
+}
+
+func TestPlanJoin_holds(t *testing.T) {
+	tests := []struct {
+		name, src string
+		holds     bool
+	}{
+		{"should hold a subquery of one row", "a.k = (select max(k) from b where g > 0 and h is not null)", true},
+		{"should hold a subquery with a LIMIT", "a.k = (select k from b order by k limit 1)", true},
+		{"should hold an EXISTS", "exists (select * from b where k in (1, 99))", true},
+		{"should hold a few operators in one another", "a.k * 2 + b.h - 1 > 0", true},
+		{"should not hold many operators in one another", "a.k" + strings.Repeat(" + 1", 12) + " > 0", false},
+		{"should not hold a subquery of groups", "a.k = (select count(*) from b group by k)", false},
+		{"should not hold a subquery with HAVING", "a.k = (select count(*) from b having count(*) > 9)", false},
+		{"should not hold a subquery that can overflow", "a.k = (select sum(k) from b)", false},
+		{"should not hold a subquery that computes a result", "a.k = (select max(k) + 1 from b)", false},
+		{"should not hold a subquery that computes the argument of an aggregate", "a.k = (select max(6 / h) from b)", false},
+		{"should not hold a subquery that computes a condition", "a.k = (select k from b where 6 / h = 1)", false},
+		{"should not hold a subquery that computes a value of a condition", "a.k = (select k from b where k = h + 1)", false},
+		{"should not hold a subquery that computes an element of a list", "exists (select * from b where k in (h + 1))", false},
+		{"should not hold a subquery of a real", "(select r from c) is null", false},
+		{"should not hold a subquery of a blob", "(select b from c) is null", false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			s, err := stmt.Check("select a.k from a join b on b.k = a.k where " + test.src)
+			is.NotError(t, err)
+			table := stmttest.JoinTable{Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "g", Type: "INT", Nullable: true}, {Name: "h", Type: "INT"}}}
+			query := joinQuery(t, "create table c (k int primary key, r real, b blob) strict, without rowid", "insert into c values (1, 0.5, x'01')")
+			_, err = stmttest.PlanJoin(s.(*stmt.Select), nil, table, table, nil, query)
+			is.Equal(t, test.holds, err == nil, fmt.Sprint(err))
+		})
+	}
+}
+
+func accessText(a stmttest.Access) string {
+	switch {
+	case a.None:
+		return "none"
+	case a.Full:
+		return "full"
+	}
+	return "index " + a.Index
+}
+
+func TestJoinModel_Judge(t *testing.T) {
+	const left, inner = "select a.k, b.k from a left join b on b.g = a.g", "select a.k, b.k from a join b on b.g = a.g"
+	event := func(unmatched string) map[string]string {
+		kind := map[bool]string{true: "inner", false: "left"}[unmatched == ""]
+		return map[string]string{"statement.access": "full_scan", "statement.join.access": "index", "statement.join.index": "b_g", "statement.join.kind": kind, "statement.join.unmatched": unmatched, "statement.direction": "forward", "statement.join.direction": "forward"}
+	}
+	with := func(event map[string]string, key, value string) map[string]string {
+		event[key] = value
+		return event
+	}
+	rows := func(texts string) []string { return strings.Fields(texts) }
+	tests := []struct {
+		name, src string
+		got       stmttest.JoinOutcome
+		want      string
+	}{
+		{"should agree with a left join", left, stmttest.JoinOutcome{Rows: rows("1,1 1,2 2,null 3,null 4,1 4,2"), Event: event("2")}, ""},
+		{"should agree with an inner join", inner, stmttest.JoinOutcome{Rows: rows("1,1 1,2 4,1 4,2"), Event: event("")}, ""},
+		{"should report a join without its rows", inner, stmttest.JoinOutcome{Event: event("")}, "inner join in the drawn order without some rows: "},
+		{"should report an inner join in place of a left join", left, stmttest.JoinOutcome{Rows: rows("1,1 1,2 4,1 4,2"), Event: event("2")}, "left join in the drawn order without some rows: "},
+		{"should report a row of NULLs beside a match", left, stmttest.JoinOutcome{Rows: rows("1,1 1,2 1,null 2,null 3,null 4,1 4,2"), Event: event("2")}, "left join in the drawn order with rows too many: "},
+		{"should report another row", left, stmttest.JoinOutcome{Rows: rows("1,1 1,2 2,3 3,null 4,1 4,2"), Event: event("2")}, "left join in the drawn order with other rows: "},
+		{"should report rows in the order of another direction", inner, stmttest.JoinOutcome{Rows: rows("1,2 1,1 4,2 4,1"), Event: event("")}, "inner join in the drawn order with its rows in another order: "},
+		{"should report an error", inner, stmttest.JoinOutcome{Rows: rows("1,1 1,2"), Err: stmttest.JoinDivision}, "inner join in the drawn order with another error: "},
+		{"should report other rows before an error", inner + " and 6 / b.h > 0 order by a.k, b.k desc", stmttest.JoinOutcome{Err: stmttest.JoinDivision + " in / (at offset 47)"}, "inner join in delivered order with other rows before its error: "},
+		{"should report another number of rows without a match", left, stmttest.JoinOutcome{Rows: rows("1,1 1,2 2,null 3,null 4,1 4,2"), Event: event("3")}, "the event of the join has statement.join.unmatched "},
+		{"should report a direction that the event lacks", inner, stmttest.JoinOutcome{Rows: rows("1,1 1,2 4,1 4,2"), Event: with(event(""), "statement.join.direction", "")}, "the event of the join has statement.join.direction "},
+		{"should report a direction that the engine cannot draw", inner + " order by a.k", stmttest.JoinOutcome{Rows: rows("1,1 1,2 4,1 4,2"), Event: with(event(""), "statement.order", "delivered")}, "the event of the join has statement.direction "},
+		{"should report the error of another operator", inner + " and 6 / b.h > 0 and 5 / b.h > 0", stmttest.JoinOutcome{Err: stmttest.JoinDivision + " in / (at offset 63)"}, "inner join in the drawn order with another error: "},
+		{"should report a refusal after a row", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "join without a lookup on b; index it", Rows: rows("1")}, "the engine refuses the join after "},
+		{"should report a refusal that names another table", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "join without a lookup on a; index it"}, "the engine refuses the join with "},
+		{"should report a refusal that the rules do not have", inner, stmttest.JoinOutcome{Refused: "join without a lookup on b"}, "the engine refuses the join with "},
+		{"should report the refusal of another rule", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "LIMIT on a join"}, "the engine refuses the join with "},
+		{"should report rows where the rules refuse", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{}, "the engine refuses the join with "},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			counted := false
+			got, err := planJoin(t, test.src, nil, joinQuery(t)).Judge(test.got, func(string) { counted = true })
+			is.NotError(t, err)
+			is.True(t, strings.HasPrefix(got, test.want) && (test.want == "") == (got == ""), got)
+			is.Equal(t, test.want == "", counted)
+		})
+	}
+
+	t.Run("should report rows where SQLite fails", func(t *testing.T) {
+		m := planJoin(t, inner, nil, func(string, []any) ([]string, error) { return nil, errors.New("1/1: broken") })
+		got, err := m.Judge(stmttest.JoinOutcome{Rows: rows("1,1 1,2 4,1 4,2")}, nil)
+		is.NotError(t, err)
+		is.True(t, strings.HasPrefix(got, "inner join in the drawn order with another error: "), got)
+	})
+
+	t.Run("should count the rows of NULLs that WHERE keeps and rejects, and the condition that decides a match", func(t *testing.T) {
+		var kinds []string
+		src := "select a.k, b.k from a left join b on b.g = a.g and a.h > 1 where b.k is null and a.k > 0 and b.h is null"
+		got, err := planJoin(t, src, nil, joinQuery(t)).Judge(stmttest.JoinOutcome{Rows: rows("1,null 2,null 3,null")}, func(kind string) { kinds = append(kinds, kind) })
+		is.NotError(t, err)
+		is.Equal(t, "", got)
+		for _, kind := range []string{"row of NULLs that WHERE keeps", "condition of ON on the left table alone that decides a match", "left row with a match", "left row without a match", "left join: a NULL that supplies the lookup"} {
+			is.True(t, slices.Contains(kinds, kind), kind)
+		}
+		is.True(t, !slices.Contains(kinds, "row of NULLs that WHERE rejects"))
+	})
+
+	t.Run("should count an outer row whose lookup of an inner join is NULL, and no row of NULLs for a WHERE on the left table", func(t *testing.T) {
+		for src, want := range map[string]string{
+			inner: "inner join: a NULL that supplies the lookup", left + " where a.k > 0": "left row without a match",
+		} {
+			var kinds []string
+			m := planJoin(t, src, nil, joinQuery(t))
+			got, err := m.Outcome([2]bool{})
+			is.NotError(t, err)
+			failure, err := m.Judge(got, func(kind string) { kinds = append(kinds, kind) })
+			is.NotError(t, err)
+			is.Equal(t, "", failure)
+			is.True(t, slices.Contains(kinds, want), src)
+			is.True(t, !slices.Contains(kinds, "row of NULLs that WHERE keeps"), src)
+		}
+	})
+}
+
+func TestCall_JudgeAdvice(t *testing.T) {
+	refusal := stmttest.Call{Refusal: "why", Advice: "; do this"}
+	tests := []struct {
+		name    string
+		call    stmttest.Call
+		refused string
+		fails   bool
+		count   int
+	}{
+		{"should count a refusal with its advice", refusal, "s4ql: not supported: a join; do this", false, 1},
+		{"should report a refusal with other advice", refusal, "s4ql: not supported: a join; do that", true, 0},
+		{"should report a refusal that does not come", refusal, "", true, 0},
+		{"should take any outcome of a join without a refusal", stmttest.Call{}, "s4ql: not supported: a join", false, 0},
+		{"should report a refusal of a join that follows an advice", stmttest.Call{Follows: "order by both keys"}, "s4ql: not supported: a join", true, 0},
+		{"should take a refusal where the index of the advice can be missing", stmttest.Call{Follows: "create an index"}, "s4ql: not supported: a join", false, 0},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			n := 0
+			got := test.call.JudgeAdvice(test.refused, func(string) { n++ })
+			is.Equal(t, test.fails, got != "", got)
+			is.Equal(t, test.count, n)
+		})
+	}
+}

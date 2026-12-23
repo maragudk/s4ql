@@ -18,7 +18,12 @@ import (
 func (p GroupPlan) spool(src string, q *stmt.Select, args []any, cols []TableColumn, back bool, maxRows int, query groupQuery) (GroupResult, error) {
 	var r GroupResult
 	read := termsSQL(cols, p.Key, len(p.Key))
-	input := "(select * from " + Quote(q.Table.Value) + " order by " + read + " limit -1)"
+	ordered := "(select * from " + Quote(q.Table.Value) + " order by " + read + " limit -1)"
+	// The terms of the text can name the table, or its alias.
+	input := ordered + " as " + q.Table.Raw
+	if q.Alias.Raw != "" {
+		input = ordered + " as " + q.Alias.Raw
+	}
 	// The generated spooled queries use literals, including in scalars.
 	// Their only strict failures are in grouping expressions. Check them
 	// in access order before asking SQLite to aggregate any rows.
@@ -29,6 +34,9 @@ func (p GroupPlan) spool(src string, q *stmt.Select, args []any, cols []TableCol
 		return r, err
 	}
 	head := src[q.Span.Start:q.Table.Offset] + input
+	if q.Alias.Raw != "" {
+		head = src[q.Span.Start:q.Table.Offset] + ordered
+	}
 	sql := head + src[q.Table.Offset+len(q.Table.Raw):q.Span.End]
 	for i, b := range p.By[p.Explicit:] {
 		var term string
