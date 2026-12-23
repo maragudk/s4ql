@@ -77,7 +77,7 @@ type ReadSpool struct {
 	d               *DB
 	c               *sqlite.Conn
 	put, next       *sqlite.Stmt
-	evict           *sqlite.Stmt
+	evict, held     *sqlite.Stmt
 	prepareEviction func() error
 	sequence        int64
 	scan            string
@@ -375,6 +375,57 @@ func (s *ReadSpool) Candidate(ctx context.Context, key []*s4qlpb.Value, n int64)
 	return keep, nil
 }
 
+// Held reports whether the spool holds a row of the key. Two NULLs are equal, and so are an integer and
+// a real of one value and the two zeros. A spool with its rows in Go does not take it.
+func (s *ReadSpool) Held(ctx context.Context, key []*s4qlpb.Value) (bool, error) {
+	if err := s.d.Err(); err != nil {
+		return false, err
+	}
+	if len(key) != s.keys || s.put == nil {
+		return false, invalidf("invalid read spool lookup")
+	}
+	if s.keys == 0 || s.rows == 0 {
+		return s.rows > 0, nil
+	}
+	if s.held == nil {
+		// Seek by a prefix of a wide key where the stack is small, as the
+		// eviction does, and compare the terms after it without the index.
+		seek := s.keys
+		if runtime.GOARCH == "wasm" && seek > 31 {
+			seek = 31
+		}
+		var names, args, rest, restArgs []string
+		for i := range s.keys {
+			if i < seek {
+				names, args = append(names, fmt.Sprintf("p%d,k%d", i, i)), append(args, "?,?")
+			} else {
+				rest, restArgs = append(rest, fmt.Sprintf("+p%d,+k%d", i, i)), append(restArgs, "?,?")
+			}
+		}
+		where := "(" + strings.Join(names, ",") + ")=(" + strings.Join(args, ",") + ")"
+		if rest != nil {
+			where += " and (" + strings.Join(rest, ",") + ")=(" + strings.Join(restArgs, ",") + ")"
+		}
+		var err error
+		if s.held, err = s.c.Prepare("select 1 from spool where " + where + " limit 1"); err != nil {
+			return false, s.fail(ctx, err)
+		}
+	}
+	args := s.key(key)
+	err := bind(s.held, args[:len(args)-1]...)
+	var ok bool
+	if err == nil {
+		ok, err = s.held.Step()
+	}
+	if err == nil {
+		err = s.held.Reset()
+	}
+	if err != nil {
+		return false, s.fail(ctx, err)
+	}
+	return ok, nil
+}
+
 // writable reports whether the spool takes rows: until the first Next or [ReadSpool.SealReturning],
 // and until it is closed.
 func (s *ReadSpool) writable() bool {
@@ -521,7 +572,7 @@ func (s *ReadSpool) fail(ctx context.Context, err error) error {
 	return err
 }
 
-// finalizeWriters releases both statements and their bound values before
+// finalizeWriters releases the statements of the writes and their bound values before
 // the scan or on an early close.
 func (s *ReadSpool) finalizeWriters() error {
 	var err error
@@ -532,6 +583,10 @@ func (s *ReadSpool) finalizeWriters() error {
 	if s.evict != nil {
 		err = errors.Join(err, s.evict.Finalize())
 		s.evict = nil
+	}
+	if s.held != nil {
+		err = errors.Join(err, s.held.Finalize())
+		s.held = nil
 	}
 	s.prepareEviction = nil
 	return err

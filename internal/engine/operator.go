@@ -10,6 +10,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/expr"
@@ -89,9 +90,10 @@ type replayer interface {
 // each row, and the cache stops a sort of the rows of the access, in which it reads every row
 // before it gives the first, when the context ends during it.
 type scan struct {
-	join  *nestedLoop
-	r     reader
-	table *s4qlpb.CreateTable
+	join     *nestedLoop
+	distinct *distinct
+	r        reader
+	table    *s4qlpb.CreateTable
 	// access is how the scan reads the rows of the table.
 	access access
 	// subqueries holds what each subquery of the statement read, scalar or of EXISTS, in the order of
@@ -292,6 +294,8 @@ type aggregate struct {
 	extremum int // one-based min/max selecting the representative row, or zero
 	having   havingConditions
 	where    *filter
+	// firstRow makes it give the first row of each group, as [aggregate.firstRows] says.
+	firstRow bool
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
 }
@@ -361,6 +365,9 @@ func (a *aggregate) columns() []Column {
 }
 
 func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	if a.firstRow {
+		return a.firstRows(ctx)
+	}
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		if err := ctx.Err(); err != nil {
 			yield(nil, err)
@@ -1164,6 +1171,8 @@ type insert struct {
 	uniqueFirst, defaultErrorNull, operandsReversed bool
 	// keepDefaults is the engine of the planted bug defaultKept.
 	keepDefaults *Engine
+	// plantedForms changes a default for the planted bugs of [bugs.timeForms], or is nil.
+	plantedForms func(stmt.Expression) stmt.Expression
 	// planted are the planted bugs of several rows, and keys the keys that [insert.met] has seen.
 	planted rowBugs
 	keys    map[string]bool
@@ -1497,8 +1506,11 @@ type update struct {
 	draws bool
 	// ret holds the rows of its RETURNING, or is nil for an update without one.
 	ret *returning
-	// bugs planted in the update, for the tests of this package.
-	bugs bugs
+	// bugs planted in the update, for the tests of this package, and the clock and the binding of the
+	// expression of SET at an index for each row, for timePerRow.
+	bugs   bugs
+	wall   func() time.Time
+	rebind func(i int) error
 }
 
 // check the values that the update sets as SQLite's constraint checks do: the NOT NULL of each column
@@ -1599,6 +1611,12 @@ func (u *update) newRow(old []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 				row[position] = old[position]
 			}
 		case u.computed[i] != nil:
+			if u.bugs.timePerRow {
+				// The planted bug.
+				if err := u.rebind(i); err != nil {
+					return nil, err
+				}
+			}
 			v, err := u.computed[i].Eval(old)
 			if err != nil {
 				return nil, fromExpr(err)
@@ -2087,18 +2105,25 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			}
 			b.agg = agg
 		}
+		if n.Distinct {
+			n = n.listed()
+		}
 		if n.Results != nil {
 			list, err := newResultList(ctx, b, n, src.(*scan).table, nil)
 			if err != nil {
 				return nil, err
 			}
 			b.list = list
+			if n.Distinct {
+				b.order.distinct = newDistinct(n.DistinctAt, table, src.(*scan).table, list)
+				b.order.distinct.limited = l != nil
+			}
 			b.subs.outerAliases(list.aliases)
 			rows, err := b.ordered(ctx, src.(*scan), f, o, l)
 			if err != nil {
 				return nil, err
 			}
-			if list.spooling() || src.(*scan).join != nil && src.(*scan).join.outer.access.order == sorted {
+			if !n.Distinct && (list.spooling() || src.(*scan).join != nil && src.(*scan).join.outer.access.order == sorted) {
 				return rows, nil
 			}
 			return &resultRows{src: rows, list: list}, nil
@@ -2170,6 +2195,13 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			return nil, err
 		}
 		b.order.columns = columns
+	}
+	d := b.order.distinct
+	if d != nil {
+		if err := b.list.orderDistinct(d, o, b.order.columns, keys, b.how.bugs.distinctOutsideTaken); err != nil {
+			return nil, err
+		}
+		b.order.columns, keys = nil, nil
 	}
 	b.order.limited = l != nil
 	b.joined = s.join != nil
@@ -2243,7 +2275,11 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	if err := b.subs.total(); err != nil {
 		return nil, err
 	}
-	if err := b.order.total(s.table, total, l); err != nil {
+	if d != nil {
+		if err := d.total(l); err != nil {
+			return nil, err
+		}
+	} else if err := b.order.total(s.table, total, l); err != nil {
 		return nil, err
 	}
 	if s.join != nil {
@@ -2266,13 +2302,19 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			return nil, err
 		}
 		keys = nil
-	} else if f != nil || o != nil || b.order.grouped {
+	} else if f != nil || o != nil || b.order.grouped || d != nil {
 		if err := b.reach(ctx, s, conditions); err != nil {
 			return nil, err
 		}
 	}
 	if f != nil && s.join == nil {
 		src = &filter{src: s, conditions: conditions, limit: b.limit}
+	}
+	if d != nil {
+		var err error
+		if src, err = b.distinctRows(ctx, src, d, l != nil, n); err != nil {
+			return nil, err
+		}
 	}
 	if b.agg != nil {
 		if b.how.bugs.countBeforeFilter {
@@ -2400,7 +2442,9 @@ func (b build) walk(ctx context.Context, f *Filter, t, outer *s4qlpb.CreateTable
 }
 
 // refusedNames refuses the first unsupported alias or correlated name
-// in text order, once SQLite has resolved the names of the statement.
+// in text order, once SQLite has resolved the names of the statement. A correlated name in any
+// subquery comes before the ORDER BY of a DISTINCT in one, whose rewrite can be to take the subquery out
+// of the statement.
 func (b build) refusedNames() error {
 	var first *stmt.NotSupportedError
 	if b.list != nil {
@@ -2410,6 +2454,12 @@ func (b build) refusedNames() error {
 		if in.list != nil && in.list.aliasRefusal != nil && (first == nil || in.list.aliasRefusal.Offset < first.Offset) {
 			first = in.list.aliasRefusal
 		}
+		if in.outside != nil && b.subs.correlated == nil && (first == nil || in.outside.Offset < first.Offset) {
+			first = in.outside
+		}
+	}
+	if b.list != nil && b.list.outside != nil && (first == nil || b.list.outside.Offset < first.Offset) {
+		first = b.list.outside
 	}
 	if b.subs != nil && b.subs.correlated != nil && (first == nil || b.subs.correlated.Offset < first.Offset) {
 		return &stmt.NotSupportedError{What: "correlated subquery", Offset: b.subs.correlated.Offset}
@@ -3155,6 +3205,14 @@ func (b build) reach(ctx context.Context, s *scan, conditions []condition) error
 			// The planted bug groupIgnoreDraw reports the draw but reads forward.
 			b.order.reverseGroups(s.table, &a, &b.how.bugs)
 		}
+	} else if b.order.distinct != nil {
+		if a.turns {
+			a.backward = b.how.backward
+		}
+		if b.how.bugs.distinctShowsLast && a.order == sorted {
+			// The planted bug visits the last row of each group first.
+			a.backward = true
+		}
 	} else if a.order != delivered {
 		a.backward = b.how.backward
 	}
@@ -3374,7 +3432,14 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			case *Arithmetic:
 				// The expression of the DEFAULT, which the pass gives only of the type of its column,
 				// as the tree that the commit format holds for it.
-				tree, err := storedDefault(d.Expression)
+				e := d.Expression
+				if b.timeDefaultFrozen {
+					// The planted bug.
+					if e, err = frozenTime(e, limit, env); err != nil {
+						return nil, err
+					}
+				}
+				tree, err := storedDefault(e)
 				if err != nil {
 					return nil, err
 				}
@@ -3549,6 +3614,13 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			uniqueFirst: b.uniqueFirst && p.Conflict == nil, defaultErrorNull: b.defaultErrorNull, operandsReversed: b.operandsReversed}
 		if b.defaultKept {
 			i.keepDefaults = how.e
+		}
+		if b.timeWithDate || b.timeYearUnsigned {
+			i.plantedForms = b.timeForms
+		}
+		if b.timePerDefault {
+			// The planted bug.
+			i.env.Now = how.e.host.Wall
 		}
 		if p.Conflict == nil {
 			return &i, nil
@@ -3733,6 +3805,9 @@ func checkSetNames(t *s4qlpb.CreateTable, of map[string]int, set []Assignment) (
 func (b build) newUpdate(w writer, t *s4qlpb.CreateTable, key int, positions []int, set []Assignment, ret *returning) (*update, error) {
 	u := &update{w: w, table: t, key: key, positions: positions, values: make([]*s4qlpb.Value, len(set)), exprs: make([]Expr, len(set)),
 		computed: make([]*expr.Bound, len(set)), copied: make([]int, len(set)), ret: ret, bugs: b.bugs}
+	if b.bugs.timePerRow {
+		u.wall = b.how.e.host.Wall
+	}
 	for i, a := range set {
 		u.exprs[i], u.copied[i] = a.Value, -1
 		if arithmetic, ok := a.Value.(*Arithmetic); ok {
@@ -3769,7 +3844,8 @@ func (u *update) evalConstants() error {
 			continue
 		}
 		// With the planted bug randomOnce, a call of randomblob without a column is computed here too.
-		if e := u.exprs[i].(*Arithmetic).Expression; e.HasColumn() || e.Random() && !u.bugs.randomOnce {
+		if e := u.exprs[i].(*Arithmetic).Expression; e.HasColumn() || e.Random() && !u.bugs.randomOnce || u.bugs.timePerRow {
+			// Also every expression with the planted bug timePerRow.
 			continue
 		}
 		v, err := bound.Eval(nil)
@@ -3804,6 +3880,13 @@ func (u *update) bind(of map[string]int, set []Assignment, args []*s4qlpb.Value,
 			return err
 		}
 		u.computed[i] = bound
+	}
+	if u.bugs.timePerRow {
+		u.rebind = func(i int) (err error) {
+			env.Now = u.wall
+			u.computed[i], err = bindExpression(u.table, u.exprs[i].(*Arithmetic).Expression, args, limit, env)
+			return err
+		}
 	}
 	return nil
 }

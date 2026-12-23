@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -163,6 +165,8 @@ type attempt struct {
 	// args are the arguments that the caller gave, as values of the engine.
 	args  []*s4qlpb.Value
 	query bool
+	// reads is the number of times that the statement read the clock, by [attemptClock].
+	reads int
 	// write is true for a statement that changes the database if it succeeds.
 	write bool
 	// unchanged is set for an update or a delete that succeeded and found no row, and for an upsert that
@@ -222,7 +226,7 @@ type attempt struct {
 	// ran alone: see [run.several].
 	text *severalText
 	// call is the call of a join of the profile of joins, and event the attributes of its last event,
-	// which [run.join] judges, or [run.rows] for an insert of several rows.
+	// which [run.model] judges, or [run.rows] for an insert of several rows.
 	call  stmttest.Call
 	event map[string]string
 }
@@ -423,6 +427,63 @@ type run struct {
 	// transaction because it lost its lease, by the node and the generation of its engine, as the
 	// event of the storage core says: see [run.verifyOverlaps].
 	endedForLease map[string][]uint64
+	// timed holds the attempt that runs in each goroutine, by its ID, in a run of [stmttest.Time]: see
+	// [attemptClock].
+	timed map[uint64]*attempt
+}
+
+// attemptClock is the host of an engine of a run of [stmttest.Time], whose wall clock gives the statement
+// that reads it the time of its call, [stmttest.Call.At], and a millisecond more at each later read of
+// the statement, so that a statement that reads the clock twice gets two times where SQLite's clock, which
+// stands at the time of the call, gives one. Callers run at once on one engine, and a statement waits
+// between its start and its read, so the goroutine of a read tells whose it is: the scheduler lets no
+// task run in another goroutine than its own.
+type attemptClock struct {
+	clocked
+	r *run
+}
+
+func (h attemptClock) Wall() time.Time {
+	h.r.mu.Lock()
+	defer h.r.mu.Unlock()
+	a := h.r.timed[goroutine()]
+	if a == nil || a.call.At.IsZero() {
+		return standing
+	}
+	a.reads++
+	return a.call.At.Add(time.Duration(a.reads-1) * time.Millisecond)
+}
+
+// goroutine is the ID of the calling goroutine, from the first line of its stack trace, "goroutine 123
+// [running]:".
+func goroutine() uint64 {
+	var buf [64]byte
+	id, _, _ := strings.Cut(strings.TrimPrefix(string(buf[:runtime.Stack(buf[:], false)]), "goroutine "), " ")
+	n, err := strconv.ParseUint(id, 10, 64)
+	if err != nil {
+		panic("no goroutine ID in the stack trace: " + err.Error())
+	}
+	return n
+}
+
+// timing the attempt a, which runs in the calling goroutine from now on, by [attemptClock], and
+// give the function that ends that. The caller holds r.mu.
+func (r *run) timing(a *attempt) func() {
+	id := goroutine()
+	before := r.timed[id]
+	r.timed[id] = a
+	return func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.timed[id] = before
+	}
+}
+
+// at sets the clock of o to the time at which the attempt a ran, if its call has one, before o judges it.
+func (o *oracle) at(a *attempt) {
+	if a != nil && !a.call.At.IsZero() {
+		o.setClock(a.call.At)
+	}
 }
 
 // coreHandler of the events of the storage core of one engine, of the node and the generation that
@@ -501,7 +562,7 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	var nothing bool
 	var ev severalEvent
 	var event map[string]string
-	if p := h.r.q.Profile(); p == stmttest.Joins || p == stmttest.Inserts {
+	if p := h.r.q.Profile(); p == stmttest.Joins || p == stmttest.Distinct || p == stmttest.Inserts {
 		event = map[string]string{}
 	}
 	rec.Attrs(func(a slog.Attr) bool {
@@ -626,7 +687,12 @@ func (r *run) open(ctx context.Context, n *node) error {
 	// SQLite computes what the engine computed when it runs a statement of the log again. The engine
 	// reads every moment of its own from that clock, a span's start too; the core and the scheduler
 	// keep the instance's clock and stream, so no draw of the scheduler moves with a call of randomblob.
-	e := engine.New(d, clocked{Host: n.inst, c: &clock{at: standing}, r: &randomness{}}, options)
+	inst := clocked{Host: n.inst, c: &clock{at: standing}, r: &randomness{}}
+	var h host.Host = inst
+	if r.q.Profile() == stmttest.Time {
+		h = attemptClock{clocked: inst, r: r}
+	}
+	e := engine.New(d, h, options)
 	e.SetSortBuffer(engine.SortBufferOf(draw >> 32))
 	e.SetReturningMemory(engine.ReturningMemoryOf(draw >> 32))
 	r.mu.Lock()
@@ -703,6 +769,9 @@ func (r *run) statement(ctx context.Context, n *node, c *engine.Conn, gen int, c
 	a := r.newAttempt(n, gen, call.Src, values(call.Args), query, tx)
 	call.Src = a.src
 	a.call = call
+	if !call.At.IsZero() {
+		defer r.timing(a)()
+	}
 	r.mu.Unlock()
 	ctx = context.WithValue(ctx, idKey{}, a.id)
 	n.running.Add(1)
@@ -1120,15 +1189,15 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 		s, _ := stmt.Check(a.src)
 		supported := call.Supported || s != nil
 		if kind == "" && supported && a.answer.err == "not supported" && (typeRefusal(a.src, a.answer.message) || strings.Contains(a.answer.message, ", for LIMIT, which takes ") || subqueryRefused(s, a.answer.message) ||
-			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || listedStatement(s) || r.joined(s)) {
+			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || listedStatement(s) || r.modelled(s)) {
 			// The refusal of a value of another type than its column, after the insert or the select
 			// found its table and its columns, or of an argument of LIMIT, of slice 13, after those, or of
 			// a scalar subquery, of slice 15, as [subqueryRefused] says, or of a LIMIT whose ORDER BY can
 			// tie, after all of those, which [run.verify] checks against SQLite on the state that it saw,
 			// by [typeRule], or of the types of arithmetic, which it checks by [run.arithmetic], or any
 			// refusal of an upsert, which it checks against [stmttest.UpsertRefusals] by [run.upsert], or
-			// of a statement of the select list, which it checks by [run.listed], or of a join, which it
-			// checks by [run.join].
+			// of a statement of the select list, which it checks by [run.listed], or of a join or a
+			// DISTINCT, which it checks by [run.model].
 			kind, a.typeRefused = excusedType, true
 		}
 		if kind == "" && (supported || a.answer.err == wrongArguments) {
@@ -2401,13 +2470,13 @@ func (r *run) checkLost(ctx context.Context, n *node, c *engine.Conn, tx *txReco
 
 // do the workload, and check what happened: see [run.verify].
 func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir string, t testing.TB) *run {
-	r := &run{t: t, w: w, world: world, seed: seed, dir: dir, attempts: map[uint64]*attempt{}, events: map[string]int{}, endedForLease: map[string][]uint64{}, ways: map[string]string{}, engines: map[string]*engine.Engine{},
+	r := &run{t: t, w: w, world: world, seed: seed, dir: dir, attempts: map[uint64]*attempt{}, events: map[string]int{}, endedForLease: map[string][]uint64{}, timed: map[uint64]*attempt{}, ways: map[string]string{}, engines: map[string]*engine.Engine{},
 		store: simstore.New(world, simstore.Options{Latency: 50 * time.Millisecond, Faults: w.faults}), q: newSequence(t, seed)}
 	switch r.q.Profile() {
 	case stmttest.Aggregates:
 		r.budget = drawSpoolSample(seed)
-	case stmttest.Joins:
-		// The probes of joins have no use for the sample of the sorter. A sort of joined rows takes more
+	case stmttest.Joins, stmttest.Distinct:
+		// The probes of the two have no use for the sample of the sorter. A sort of their rows takes more
 		// space than one of the rows of a table, so that the ordinary calls need wider rows here to fit.
 		if s := drawSpoolSample(seed); !s.sorter {
 			s.width *= 8
@@ -2522,9 +2591,11 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 	d, _ := n.current()
 	var options engine.Options
 	options.Seed(r.seed)
-	if slices.Contains(r.w.bugs, "joinUncharged") {
-		// The one planted bug of the engine that breaks nothing but the budget.
-		options.Plant("joinUncharged")
+	for _, bug := range []string{"joinUncharged", "distinctEveryRow"} {
+		// The planted bugs of the engine that break nothing but the budget.
+		if slices.Contains(r.w.bugs, bug) {
+			options.Plant(bug)
+		}
 	}
 	e := engine.New(d, n.inst, options)
 	c := e.Conn()
@@ -2635,6 +2706,8 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 	}
 	if r.q.Profile() == stmttest.Joins {
 		checkJoinSpools(check)
+	} else if r.q.Profile() == stmttest.Distinct {
+		checkDistinctSpools(check)
 	} else if s.sorter {
 		// The cache sorts g while the rank spool keeps one copy
 		// of g as a tie-breaker. An index removes only the sort.
@@ -2742,6 +2815,17 @@ func checkJoinSpools(check func(src, kind string, refuse bool)) {
 		check("select a.k, max(b.g)"+from+" group by a.k order by a.k", "input spool of a grouped "+op, false)
 		check("select a.k"+from+" group by a.k order by max(b.g) desc, a.k", "two spools of a grouped "+op, true)
 	}
+}
+
+// checkDistinctSpools probes the spools of DISTINCT. A spool holds one row of each group, so a text that
+// a join repeats in every row takes the space of one, also under a LIMIT, and texts that all differ take
+// more than the limit, but for those of a LIMIT.
+func checkDistinctSpools(check func(src, kind string, refuse bool)) {
+	const repeated = "select distinct b.g from spool_probe as a join spool_probe as b on b.k = 1"
+	check(repeated, "repeated text of a DISTINCT", false)
+	check(repeated+" order by b.g limit 5", "repeated text of a DISTINCT with LIMIT", false)
+	check("select distinct g from spool_probe order by g", "texts of a DISTINCT", true)
+	check("select distinct g from spool_probe order by g desc limit 2", "winners of a DISTINCT", false)
 }
 
 // readsFree requires of each live instance that no statement of the workload left a read
@@ -3186,9 +3270,12 @@ func (r *run) verify(ctx context.Context) {
 	empty := newOracle(r.t)
 	defer empty.close()
 	for _, a := range r.order {
+		if !a.call.At.IsZero() && (a.state == succeeded || a.answer.eval != nil) {
+			timeReached(a.call, a.answer, func(kind string) { r.event("time: " + kind) })
+		}
 		if s, _ := stmt.Check(a.src); s == nil && (a.state == skipped || a.state == succeeded || a.state == sqliteFailed) {
-			// [run.join] judges the advice of a join that the pass supports.
-			if failure := judgeAdvice(a.call, a.answer, func(kind string) { r.event(a.call.AdviceKind(kind)) }); failure != "" {
+			// [run.model] judges the advice of a statement that the pass supports.
+			if failure := judgeAdvice(a.call, a.answer, func(kind string) { r.event(a.call.AdviceKind(r.modelNames().prefix, kind)) }); failure != "" {
 				r.violate(ctx, "the statement %v, %q: %v", a.id, a.src, failure)
 			}
 		}
@@ -3241,12 +3328,14 @@ func (r *run) verify(ctx context.Context) {
 	defs := map[string]*s4qlpb.CreateTable{}
 	for k := 0; k <= len(log); k++ {
 		for _, a := range seen[k] {
+			o.at(a)
 			s, _ := stmt.Check(a.src)
-			if r.joined(s) {
-				if failure := r.join(o, a, s.(*stmt.Select)); failure != "" {
-					r.violate(ctx, "the join %v at commit %v: %v", a.id, k, failure)
+			if r.modelled(s) {
+				names := r.modelNames()
+				if failure := r.model(o, a, s.(*stmt.Select)); failure != "" {
+					r.violate(ctx, "the %v %v at commit %v: %v", names.one, a.id, k, failure)
 				}
-				r.event("joins of their own compared with SQLite")
+				r.event(names.many + " of their own compared with SQLite")
 				continue
 			}
 			listed := s != nil && listedStatement(s)
@@ -3328,11 +3417,13 @@ func (r *run) verify(ctx context.Context) {
 			r.countWhere(a, "of their own")
 		}
 		for _, a := range refused[k] {
-			if s, _ := stmt.Check(a.src); r.joined(s) {
-				if failure := r.join(o, a, s.(*stmt.Select)); failure != "" {
-					r.violate(ctx, "the join %v at commit %v: %v", a.id, k, failure)
+			o.at(a)
+			if s, _ := stmt.Check(a.src); r.modelled(s) {
+				names := r.modelNames()
+				if failure := r.model(o, a, s.(*stmt.Select)); failure != "" {
+					r.violate(ctx, "the %v %v at commit %v: %v", names.one, a.id, k, failure)
 				}
-				r.event("joins of their own refused or failed, checked by the rules")
+				r.event(names.many + " of their own refused or failed, checked by the rules")
 				continue
 			}
 			if s, _ := stmt.Check(a.src); s != nil && listedStatement(s) {
@@ -3385,6 +3476,7 @@ func (r *run) verify(ctx context.Context) {
 		if k < len(log) {
 			for _, note := range log[k].notes {
 				of, given := r.noteOf(note)
+				o.at(of)
 				// The value of an insert of the log has the type of its column, which SQLite would
 				// convert or refuse otherwise.
 				if want := typeRule(r.t, o, note, oracleValues(given)); want != "" {
@@ -3602,6 +3694,7 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 			for _, note := range c.notes {
 				// [run.verify] checks the values of the subqueries of the log on the same states.
 				of, given := r.noteOf(note)
+				o.at(of)
 				src, args := note, oracleValues(given)
 				if s, _ := stmt.Check(note); s != nil && hasAggregateSubquery(s) {
 					src, args = r.aggregateWrite(of, s, src, args)
@@ -3616,15 +3709,17 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 		}
 		before, beforeState := o.tables(r.t), o.state(r.t)
 		for _, a := range tx.stmts {
+			o.at(a)
 			s, _ := stmt.Check(a.src)
-			if r.joined(s) {
+			if r.modelled(s) {
 				if a.position == "" || a.partial || a.state != succeeded && a.state != sqliteFailed && !a.typeRefused && a.answer.err != evaluationError {
 					continue
 				}
-				if failure := r.join(o, a, s.(*stmt.Select)); failure != "" {
-					r.violate(ctx, "the join %v of the transaction %v (%v), which began at commit %v: %v", a.id, tx.id, kind, at, failure)
+				names := r.modelNames()
+				if failure := r.model(o, a, s.(*stmt.Select)); failure != "" {
+					r.violate(ctx, "the %v %v of the transaction %v (%v), which began at commit %v: %v", names.one, a.id, tx.id, kind, at, failure)
 				}
-				r.event("joins in a " + kind + " transaction compared with SQLite")
+				r.event(names.many + " in a " + kind + " transaction compared with SQLite")
 				continue
 			}
 			listed := s != nil && listedStatement(s)
@@ -4173,16 +4268,47 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 	return false
 }
 
-// joined reports whether s is a join of the profile of joins, which [run.join] judges.
-func (r *run) joined(s stmt.Statement) bool {
+// modelled reports whether s is a join of the profile of joins, a SELECT DISTINCT of that of DISTINCT, or a
+// join or a select with a condition between values of that of the time, which [run.model] judges.
+func (r *run) modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && sel.Join.On != nil && r.q.Profile() == stmttest.Joins
+	if ok && r.q.Profile() == stmttest.Time {
+		return joins(s) || testsValue(s)
+	}
+	return ok && (sel.Join.On != nil && r.q.Profile() == stmttest.Joins || sel.Distinct && r.q.Profile() == stmttest.Distinct)
 }
 
-// join checks the attempt a of the join s against SQLite on the database of o, the state that it saw,
-// as [judgeJoin] says, by the path that its engine is forced to. It gives what is wrong, or "".
-func (r *run) join(o *oracle, a *attempt, s *stmt.Select) string {
+// modelNames are what the run calls the statements that [run.model] judges, and what it counts the kinds
+// of the model under.
+type modelNames struct{ one, many, prefix string }
+
+func (r *run) modelNames() modelNames {
+	if r.q.Profile() == stmttest.Distinct {
+		return modelNames{"DISTINCT", "DISTINCTs", "distinct: "}
+	}
+	if r.q.Profile() == stmttest.Time {
+		return modelNames{"join", "joins", "time: "}
+	}
+	return modelNames{"join", "joins", "joins: "}
+}
+
+// model checks the attempt a of s, a join or a SELECT DISTINCT, against SQLite on the database of o, the
+// state that it saw, as [judgeJoin] and [judgeDistinct] say, by the path that its engine is forced to. A
+// select of the profile of the time, whose functions and types the model of joins does not hold, is compared
+// with SQLite's answer to its text, as [judgeValues] and [pair.unmodelled] say. It gives what is wrong, or "".
+func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	r.t.Helper()
+	if r.q.Profile() == stmttest.Time {
+		if a.answer.err == "not supported" {
+			return fmt.Sprintf("%q: the engine refuses it: %v", a.src, a.answer.message)
+		}
+		changes, _ := o.changes(r.t)
+		p := &pair{t: r.t, i: &instance{changes: changes}, o: o}
+		if _, failure := judgeValues(r.t, p.i, o, a.call, s, a.answer, r.computed(a), false); failure != "" {
+			return failure
+		}
+		return p.unmodelled(a.call, a.answer, s.OrderBy != nil)
+	}
 	var forced *stmttest.Access
 	switch way := r.way(a); {
 	case way == "every row":
@@ -4194,9 +4320,13 @@ func (r *run) join(o *oracle, a *attempt, s *stmt.Select) string {
 	call, event := a.call, a.event
 	r.mu.Unlock()
 	if event == nil {
-		return "the join logs no event"
+		return "the statement logs no event"
 	}
-	return judgeJoin(r.t, o, call, s, a.answer, event, forced, func(kind string) { r.event("joins: " + kind) })
+	judge := judgeJoin
+	if s.Distinct {
+		judge = judgeDistinct
+	}
+	return judge(r.t, o, call, s, a.answer, event, forced, func(kind string) { r.event(r.modelNames().prefix + kind) })
 }
 
 // severalRows reports whether s is an insert of several rows.
@@ -5148,11 +5278,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Inserts, 20}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Inserts, 20}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}}, 0.25},
 }
 
@@ -5177,6 +5307,11 @@ var simEnvironments = []simEnvironment{
 // runs a tenth of its seeds, one at least, the first seed of three cells of each environment runs
 // twice, and the test checks no count. With the flag -replay, it replays that one seed instead: see
 // [replaySeed].
+//
+// With S4QL_TEST_SHARD, each environment runs only its cells of the profiles of that shard, as
+// [profileShare] gives them, on the same seeds, and the test checks the least numbers of those
+// cells, and what is required of a whole environment only where the shard holds all its cells. See
+// [testshard].
 func TestSimulation(t *testing.T) {
 	if *replay != "" {
 		replaySeed(t)
@@ -5189,8 +5324,14 @@ func TestSimulation(t *testing.T) {
 			t.Fatalf("no environment runs the profile %v", p.Name)
 		}
 	}
+	share := profileShare(testshard.Get(t))
+	sharded := len(share) < len(stmttest.Profiles)
+	holds := func(c simCell) bool { return slices.Contains(share, c.profile) }
 	runs := map[string]map[string]int{}
 	var names []string
+	// checked are the runs whose least numbers a run in shards checks: an environment whose cells
+	// the shard all holds, with them, or else the cells that it holds.
+	var checked []string
 	// A filtered run checks the environments it ran at their usual sample or more.
 	var ran []string
 	more := true
@@ -5201,10 +5342,24 @@ func TestSimulation(t *testing.T) {
 			name := c.name + "/" + cell.profile.Name
 			runs[name], names = map[string]int{}, append(names, name)
 		}
+		if !slices.ContainsFunc(c.cells, holds) {
+			continue
+		}
+		whole := !slices.ContainsFunc(c.cells, func(cell simCell) bool { return !holds(cell) })
 		t.Run(c.name, func(t *testing.T) {
 			ran = append(ran, c.name)
+			if whole {
+				checked = append(checked, c.name)
+			}
 			seeds := 0
 			for i, cell := range c.cells {
+				if !holds(cell) {
+					continue
+				}
+				start := time.Now()
+				if !whole {
+					checked = append(checked, c.name+"/"+cell.profile.Name)
+				}
 				of := runs[c.name+"/"+cell.profile.Name]
 				n := simSeeds(t, cell.seeds)
 				if slow() {
@@ -5232,9 +5387,10 @@ func TestSimulation(t *testing.T) {
 						is.True(t, slices.Equal(s.lines, again.lines), fmt.Sprint("seed ", seed, " gives two traces; replay it with: ", replayCommand(seed, "-workload", c.name)))
 					}
 				}
+				t.Logf("%v: %v seeds in %v", cell.profile.Name, n, time.Since(start).Round(time.Millisecond))
 			}
 			t.Logf("%v seeds: %v", seeds, counts)
-			if slow() {
+			if slow() || !whole {
 				return
 			}
 			if share := float64(counts["failed: no lease"]) / float64(counts["statements"]); share > c.noLease {
@@ -5267,6 +5423,9 @@ func TestSimulation(t *testing.T) {
 	case slow() || len(ran) == 0 || !more:
 		t.Logf("NOT CHECKED: what the seeds reach, in a run of a part of the seeds")
 		noRecount(t)
+		return
+	case sharded:
+		checkShare(t, reached, checked, runs)
 		return
 	case len(ran) < len(simEnvironments):
 		noRecount(t)
@@ -5412,6 +5571,156 @@ func TestCleanRuns_distinctFailures(t *testing.T) {
 	}
 }
 
+// shiftOf names what is wrong with the time in the violation v of a run of [stmttest.Time]: the kind of
+// the statement that gave it, or "row" for a row of a commit, and how the engine's values differ from
+// those of SQLite, such as "update: a moment later". It reads each date, time, number, and hex of a
+// text on both sides, and gives "" where v does not hold two sides, or holds another difference.
+func shiftOf(v string) string {
+	kind := "row"
+	if m := regexp.MustCompile(`"(select|insert|update|delete)\b`).FindStringSubmatch(v); m != nil {
+		kind = m[1]
+	} else if strings.Contains(v, "insert computing a default") {
+		kind = "insert"
+	}
+	got, want := "", ""
+	after := func(s, mark string) string {
+		_, rest, ok := strings.Cut(s, mark)
+		if !ok {
+			return ""
+		}
+		return rest
+	}
+	if a, b, ok := strings.Cut(v, " in SQLite, and its caller read "); ok {
+		want, got = after(after(a, "the rows of RETURNING "), "rows ["), after(b, "rows [")
+	} else if a, b, ok := strings.Cut(v, ", and SQLite holds "); ok {
+		got, want = after(a, "it upserts the row "), after(b, "rows [")
+	} else if a, b, ok := strings.Cut(v, ", and the rules, in their order, "); ok {
+		got, want = after(a, "and the engine gives the rows "), b
+	} else if a, b, ok := strings.Cut(v, ", and in SQLite columns "); ok {
+		got, want = after(a[strings.LastIndex(a, " gives columns ")+1:], "rows ["), after(b, "rows [")
+	} else if a, b, ok := strings.Cut(v, "\nand SQLite\n"); ok {
+		got, want = after(a, "rows ["), after(b, "rows [")
+	}
+	if got == "" || want == "" {
+		return ""
+	}
+	tokens := func(s string) []string {
+		s = regexp.MustCompile(`\b(3[0-9A]|2[0D]|54)([2-5][0-9A-F]){7,}\b`).ReplaceAllStringFunc(s, func(h string) string {
+			if b, err := hex.DecodeString(h); err == nil {
+				return string(b)
+			}
+			return h
+		})
+		return regexp.MustCompile(`-?[0-9]{3,4}-[0-9]{2}-[0-9]{2}( [0-9:]{8}(\.[0-9]{3})?)?|[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{3})?|real [^,"\] ]+|-?[0-9]+(\.[0-9]{3})?`).FindAllString(s, -1)
+	}
+	// at gives the milliseconds of a token, and its layout, but not for a year before 0 that has three
+	// digits, whose layout is its own.
+	at := func(s string) (float64, string) {
+		if n, ok := strings.CutPrefix(s, "real "); ok {
+			f, _ := strconv.ParseFloat(n, 64)
+			return f, "real"
+		}
+		if regexp.MustCompile(`^-[0-9]{3}-`).MatchString(s) {
+			return 0, "three digits"
+		}
+		sign, digits := 1, s
+		if strings.HasPrefix(s, "-") && strings.Contains(s[1:], "-") {
+			sign, digits = -1, s[1:]
+		}
+		for _, layout := range []string{"2006-01-02 15:04:05.000", time.DateTime, time.DateOnly, "15:04:05.000", time.TimeOnly} {
+			if p, err := time.Parse(layout, digits); err == nil && len(layout) == len(digits) {
+				p = time.Date(sign*p.Year(), p.Month(), p.Day(), p.Hour(), p.Minute(), p.Second(), p.Nanosecond(), time.UTC)
+				return float64(p.UnixMilli()), strings.TrimSuffix(layout, ".000")
+			}
+		}
+		f, _ := strconv.ParseFloat(s, 64)
+		return f * 1000, "number"
+	}
+	g, w := tokens(got), tokens(want)
+	if len(g) != len(w) {
+		if strings.HasPrefix(got, `"-`) && regexp.MustCompile(`^"-[0-9]{3}-`).MatchString(got) {
+			return kind + ": a year of three digits"
+		}
+		return kind + ": other rows"
+	}
+	const day = 86_400_000
+	shifts := map[string]bool{}
+	for i := range g {
+		if g[i] == w[i] {
+			continue
+		}
+		x, a := at(g[i])
+		y, b := at(w[i])
+		d := math.Round(x - y)
+		if a == "real" {
+			// A Julian day number, or, more than two hours apart, a number of seconds.
+			if d = math.Round((x - y) * 86_400_000); math.Abs(d) > 7_200_000 {
+				d = math.Round((x - y) * 1000)
+			}
+		}
+		if a == time.TimeOnly && b == a {
+			// A time of day wraps at midnight.
+			d = math.Mod(d+1.5*day, day) - day/2
+		}
+		switch {
+		case a == "three digits" && b == time.DateOnly:
+			shifts["a year of three digits"] = true
+		case a == time.DateTime && b == time.TimeOnly:
+			shifts["a date with a time"] = true
+		case a != b:
+			shifts["another value"] = true
+		case a == time.DateOnly && d == day:
+			shifts["the next day"] = true
+		case math.Abs(d) == 7_200_000:
+			shifts["two hours"] = true
+		case math.Abs(d) < 1000:
+			shifts["less than a second"] = true
+		case d > 0 && d < 60_000:
+			shifts["a moment later"] = true
+		case d < 0 && d > -60_000:
+			shifts["a moment earlier"] = true
+		default:
+			shifts["another time"] = true
+		}
+	}
+	// The date can be the next one, and the Julian day number less than a second away, beside any other
+	// shift, which says more.
+	for _, less := range []string{"the next day", "less than a second"} {
+		if len(shifts) > 1 {
+			delete(shifts, less)
+		}
+	}
+	if len(shifts) == 0 {
+		return ""
+	}
+	return kind + ": " + strings.Join(slices.Sorted(maps.Keys(shifts)), ", ")
+}
+
+func TestShiftOf(t *testing.T) {
+	const returned = `commit 5, "update t set at = datetime() returning at", gives the rows of RETURNING columns "a", rows [%v] in SQLite, and its caller read columns "a", rows [%v]`
+	for _, c := range []struct{ got, want, shift string }{
+		{`"2026-12-04 00:00:00"`, `"2026-12-03 23:59:59"`, "update: a moment later"},
+		{`"2026-12-03 23:59:59"`, `"2026-12-04 00:00:00"`, "update: a moment earlier"},
+		{`"00:00:00"`, `"23:59:59"`, "update: a moment later"},
+		{`"01:59:59"`, `"23:59:59"`, "update: two hours"},
+		{`"2026-12-04 01:59:59,2026-12-04"`, `"2026-12-03 23:59:59,2026-12-03"`, "update: two hours"},
+		{`"2026-12-04"`, `"2026-12-03"`, "update: the next day"},
+		{`"2026-12-05 00:00:00"`, `"2026-12-03 23:59:59"`, "update: another time"},
+		{`"2026-12-05 00:00:00"`, `"00:00:00"`, "update: a date with a time"},
+		{`"-005-12-05"`, `"-0005-12-05"`, "update: a year of three digits"},
+		{`"4,1796301359,real 1.5000000347222222"`, `"4,1796301359,real 1.5"`, "update: less than a second"},
+		{`"real 1.5833333333333333"`, `"real 1.5"`, "update: two hours"},
+		{`"1796301360"`, `"1796301359"`, "update: a moment later"},
+		{`"323032362D31322D30342030303A30303A3030"`, `"323032362D31322D30332032333A35393A3539"`, "update: a moment later"},
+		{`"1" "2"`, `"1"`, "update: other rows"},
+		{`"1"`, `"1"`, ""},
+	} {
+		is.Equal(t, c.shift, shiftOf(fmt.Sprintf(returned, c.want, c.got)), c.got)
+	}
+	is.Equal(t, "insert: another time", shiftOf(`commit 4: insert computing a default: it upserts the row 9,"1900-03-04 00:00:59" of the table events, and SQLite holds columns "k INT, at TEXT", rows ["9,\"1900-03-06 01:59:59\""] for its key after the statements of the commit`))
+	is.Equal(t, "", shiftOf("the replay of the log holds"))
+}
+
 // TestSimulation_plantedBugs runs each planted bug in its environment, on the seeds of its profile,
 // until two seeds have found the bug by its own violation. Each detecting seed runs once per
 // workload without any bug and must find nothing. With S4QL_ENGINE_SIM_SEEDS, it runs that many
@@ -5459,9 +5768,48 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"join in delivered order with another error: the engine gives", "join in delivered order with other rows: the engine gives",
 		"join in sorted order with its rows in another order: the engine gives", "join in sorted order with another error: the engine gives",
 	}
+	// shifts are the differences of [shiftOf] with a shift, of a statement of the kind first, and then of
+	// every other kind.
+	shifts := func(kind string, of ...string) []string {
+		var finds []string
+		for _, k := range []string{kind, "insert", "update", "delete", "select", "row"} {
+			for _, shift := range of {
+				finds = append(finds, "\n"+k+": "+shift)
+			}
+		}
+		return finds
+	}
+	// timed are the finds of a bug of the time: own, its own shift first, and what follows where a
+	// condition compares the wrong time, or a key of the table latest holds it: another value of a
+	// subquery, other rows, and a row of latest that is missing or too many. A time that is negated or taken
+	// from another in an expression shifts the other way, so some bugs have both.
+	timed := func(own ...string) []string {
+		return slices.Concat(own, shifts("select", "other rows"), []string{"for subquery 1, and the rules [", "for subquery 2, and the rules [",
+			"rows in SQLite, and its caller was told ", "of the table latest, and SQLite holds columns ", "UNIQUE constraint failed: latest.at"})
+	}
+	// A time that moved at an edge of the range is outside it.
+	const outside = "s4ql: time outside the range of the date and time functions"
 	// moved is of groups in the order of an aggregate, which other rows change.
 	const moved = "left join with aggregates with its rows in another order: the engine gives"
 	left, both := []string{"left"}, []string{"left", "inner"}
+	// distinctFinds are the differences of a DISTINCT from its model, as [stmttest.DistinctModel] names
+	// them, over each source, in each order.
+	distinctFinds := func(over, orders []string, differences ...string) []string {
+		var finds []string
+		for _, difference := range differences {
+			for _, order := range orders {
+				for _, source := range over {
+					finds = append(finds, "DISTINCT over "+source+" in "+order+" order "+difference+": the engine gives")
+				}
+			}
+		}
+		return finds
+	}
+	anywhere, joinsAlone, table := []string{"a table", "a left join", "an inner join"}, []string{"a left join", "an inner join"}, []string{"a table"}
+	anyOrder, inSort := []string{"sorted", "delivered"}, []string{"sorted"}
+	const compared, spooled = `the event of the DISTINCT has statement.distinct.rows "`, `the event of the DISTINCT has statement.spool_rows "`
+	// A scalar subquery without its DISTINCT finds a second row, in a select that the model checks and in a write.
+	severalRows := []string{`with another error: the engine gives the error "s4ql: subquery used as a value gave more than one row`, `gives "s4ql: subquery used as a value gave more than one row`}
 	const unmatched = `the event of the join has statement.join.unmatched "`
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
@@ -6113,6 +6461,45 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"joinLimitFirst", hammerWorkload, "hammer", stmttest.Joins, []string{"left join in sorted order with other rows: the engine gives", "inner join in sorted order with other rows: the engine gives",
 			"left join in sorted order with another error: the engine gives", "inner join in sorted order with another error: the engine gives", unmatched}},
 		{"joinUncharged", hammerWorkload, "hammer", stmttest.Joins, []string{"two spools of a grouped left join exceeded", "two spools of a grouped join exceeded"}},
+		// The bugs of DISTINCT. One that changes the value of a subquery gives other rows, or another error.
+		// Under these two the first row can be another one, and a scalar subquery takes the first, so
+		// that the statement around it reads other rows.
+		{"distinctLimitFirst", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, anyOrder, "without some rows", "with other rows", "with rows too many", "with another row of a group", "with another error", "with other rows before its error"), compared, "gives the subquery")},
+		{"distinctUnsorted", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, inSort, "with rows too many", "with its rows in another order", "with other rows", "with other rows before its error"), spooled, compared, "gives the subquery")},
+		{"distinctLastLeftOut", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, anyOrder, "without some rows", "with other rows", "with other rows before its error"), compared)},
+		// An error on another row than the first comes after another number of rows.
+		{"distinctShowsLast", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(table, inSort, "with another row of a group", "with another error"), compared)},
+		{"distinctKeyDropsJoin", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(joinsAlone, inSort, "with rows too many", "with other rows"), spooled)},
+		{"distinctIndexUnique", defaultWorkload, "default", stmttest.Distinct, append(append(distinctFinds(table, anyOrder, "with rows too many", "with other rows", "with other rows before its error"), spooled), severalRows...)},
+		{"distinctEvicts", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, inSort, "without some rows"), spooled)},
+		// The duplicates in the spool also take the places of rows under a LIMIT.
+		{"distinctEveryRow", hammerWorkload, "hammer", stmttest.Distinct, append([]string{"repeated text of a DISTINCT fits but was refused", spooled}, distinctFinds(anywhere, inSort, "without some rows")...)},
+		{"distinctSubquery", defaultWorkload, "default", stmttest.Distinct, severalRows},
+		{"distinctOutsideTaken", defaultWorkload, "default", stmttest.Distinct, []string{`the engine refuses the DISTINCT with "", and the rules with "ORDER BY `}},
+		{"distinctNulls", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, anyOrder, "with rows too many", "with other rows", "without some rows", "with other rows before its error"), spooled)},
+		{"distinctTiesForward", defaultWorkload, "default", stmttest.Distinct, distinctFinds(anywhere, inSort, "with its rows in another order", "with other rows")},
+		// The bugs of the time of a statement, by what [shiftOf] says of the values.
+		// A later reading of the last millisecond of the range is outside it.
+		{"timePerExpression", defaultWorkload, "default", stmttest.Time, timed(append(shifts("insert", "a moment later", "less than a second", "a moment earlier", "another time"), outside)...)},
+		{"timePerRow", defaultWorkload, "default", stmttest.Time, timed(append(shifts("update", "a moment later", "less than a second", "a moment earlier", "another time", "the next day"), outside)...)},
+		// Its values are the numbers that a condition compares, so only what a subquery gives tells it apart.
+		// The later second can take the overflow from the subquery.
+		{"timePerSubquery", defaultWorkload, "default", stmttest.Time, append([]string{"for subquery 1, and the rules ["}, timed(outside, "for subquery 1, and by the rules it fails, s4ql: integer overflow in -")...)},
+		// Two statements can be two hours apart. A row of latest whose key is the kept time meets the row that
+		// has it, and DO NOTHING leaves it out.
+		{"timeKept", defaultWorkload, "default", stmttest.Time, timed(append(shifts("insert", "another time", "a moment earlier", "a moment later", "two hours"), "changes no row, is in no commit, and changes 1 rows in SQLite")...)},
+		{"timeOfTx", defaultWorkload, "default", stmttest.Time, timed(shifts("select", "another time", "a moment earlier", "a moment later", "two hours")...)},
+		// `(unixepoch() - 1) / 3600` can give 1 for 0, which reads as a second more.
+		{"timeLocal", defaultWorkload, "default", stmttest.Time, timed(shifts("insert", "two hours", "the next day", "another time", "a moment later")...)},
+		{"timeRounded", defaultWorkload, "default", stmttest.Time, timed(shifts("insert", "a moment later", "less than a second", "the next day", "a moment earlier")...)},
+		{"timeWholeSeconds", defaultWorkload, "default", stmttest.Time, timed(append(shifts("insert", "less than a second", "a moment earlier"), outside)...)},
+		// `datetime('now') = current_time` can give 1 for 0, which reads as a second more.
+		{"timeWithDate", defaultWorkload, "default", stmttest.Time, timed(shifts("insert", "a date with a time", "another value", "a moment later")...)},
+		// The range of an index shows the text of its bound.
+		{"timeYearUnsigned", hammerWorkload, "hammer", stmttest.Time, timed(append(shifts("insert", "a year of three digits", "another value"), `"-005-`)...)},
+		// A frozen default is a literal, which the schema of a cache and of a replayed log holds.
+		{"timeDefaultFrozen", defaultWorkload, "default", stmttest.Time, timed(append([]string{"at TEXT DEFAULT \"", "the replay of the log holds"}, shifts("insert", "another time", "a moment earlier")...)...)},
+		{"timePerDefault", defaultWorkload, "default", stmttest.Time, timed(append(shifts("insert", "a moment later", "less than a second", "a moment earlier"), outside)...)},
 		// The bugs of an insert of several rows, each found by [run.rows], which compares the statement
 		// with the inserts of its rows. A row that fails ends the statement with success.
 		{"rowsKeptOnError", defaultWorkload, "default", stmttest.Inserts, []string{", and its row ", " updated rows, and by its rows it is "}},
@@ -6138,6 +6525,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	must := map[string]string{
 		"columnsKept":          "from relay where v >= 0",
 		"countBackward":        "aggregate query",
+		"timePerSubquery":      "(select ",
 		"countOutsideTx":       "aggregate query in a write transaction: ",
 		"aggSubqueryOutsideTx": "aggregate subquery in a write transaction: ",
 		"groupScalarOutside":   "aggregate subquery in a write transaction: ",
@@ -6149,6 +6537,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"groupKeyLate":         " / (k - ",
 		"groupRankLast":        " limit 1)",
 		"sortUncharged":        "g || g as n from spool_probe order by n",
+		"distinctLimitFirst":   " limit ",
+		"distinctUnsorted":     " distinct ",
+		"distinctIndexUnique":  " distinct ",
+		"distinctSubquery":     " distinct ",
 		"returningUncharged":   "update spool_probe set g = g || 'y' returning g, g",
 	}
 	clean := cleanRuns{simulate: simulate}
@@ -6188,6 +6580,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 				seed := b.profile.Seed(k)
 				seeds++
 				if v := simulate(t, seed, w).violations(); len(v) > 0 {
+					if b.profile == stmttest.Time {
+						for i := range v {
+							v[i] += "\n" + shiftOf(v[i])
+						}
+					}
 					if v := clean.violations(t, seed, b.w); len(v) > 0 {
 						t.Fatalf("seed %v finds something without the bug: %v\nreplay it with: %v", seed, v, replayCommand(seed, "-workload", b.replay))
 					}

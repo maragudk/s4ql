@@ -362,18 +362,18 @@ func (d *joinDraw) output() {
 // adviceIndex is the one advice whose join needs a call before it, which can fail.
 const adviceIndex = "create an index"
 
-// JudgeAdvice checks that s4ql refuses the join of the call c with its advice, if its Refusal is not "",
-// and that it does not refuse a join that follows an advice. refused is the message of the refusal, or ""
+// JudgeAdvice checks that s4ql refuses the statement of the call c with its advice, if its Refusal is not
+// "", and that it does not refuse a statement that follows an advice. refused is the message of the refusal, or ""
 // for another outcome. It counts the refusal with count, unless count is nil, and gives what differs, or
 // "".
 func (c Call) JudgeAdvice(refused string, count func(kind string)) string {
 	switch {
 	case c.Follows != "" && c.Follows != adviceIndex && refused != "":
-		return fmt.Sprintf("the engine refuses the join that follows its advice %q with %q", c.Follows, refused)
+		return fmt.Sprintf("the engine refuses the statement that follows its advice %q with %q", c.Follows, refused)
 	case c.Refusal == "":
 		return ""
 	case refused == "" || !strings.Contains(refused, c.Advice):
-		return fmt.Sprintf("the engine refuses the join with %q, and the advice is %q", refused, c.Advice)
+		return fmt.Sprintf("the engine refuses the statement with %q, and the advice is %q", refused, c.Advice)
 	case count != nil:
 		count("refused: " + c.Refusal)
 	}

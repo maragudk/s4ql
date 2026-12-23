@@ -93,6 +93,10 @@ const (
 	// attrJoinDirection is the direction that the engine drew for the lookups, forward or backward.
 	// A join whose loops fix the inner direction, or whose rows are aggregated, has none.
 	attrJoinDirection = "statement.join.direction"
+	// attrDistinctRows is the number of rows that the DISTINCT of a select compared, those that passed
+	// the conditions, of which [attrRows] are left. Only a select with DISTINCT over a table has it.
+	// Its [attrOrder] says how equal rows came together: delivered by a key, or sorted in a spool.
+	attrDistinctRows = "statement.distinct.rows"
 	// attrRowsRead is the number of rows that the statement read from the cache, whether or not its
 	// conditions held for them: by its scan or its get, by its subqueries, and, for an update, also
 	// the row that it reads to check a NULL for a column that does not take it, and each row again that
@@ -234,7 +238,12 @@ func outcomeOf(err error) (string, slog.Level) {
 
 // report of one statement, which becomes its event when it ends.
 type report struct {
-	join  *nestedLoop
+	join *nestedLoop
+	// distinct is the DISTINCT of a select, and drawn whether the drawn direction decides the order of
+	// its rows.
+	distinct *distinct
+	drawn    bool
+
 	spool core.SpoolUsage
 	e     *Engine
 	start time.Duration
@@ -320,7 +329,7 @@ func (r *report) reads(rd reader, built any) {
 	if s == nil {
 		return
 	}
-	r.join = s.join
+	r.join, r.distinct, r.drawn = s.join, s.distinct, s.distinct.drawn(s.access)
 	r.access, r.index, r.order = s.access.describe()
 	r.reader, r.before, r.read = rd, rd.rowsRead(), s.subqueries
 	for _, sub := range s.subqueries {
@@ -523,11 +532,14 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	if r.index != "" {
 		attrs = append(attrs, slog.String(attrIndex, r.index))
 	}
-	if (r.access != "" || r.given > 1) && r.direction != "" && (r.grouped || r.order != "delivered") {
+	if (r.access != "" || r.given > 1) && r.direction != "" && (r.grouped || r.order != "delivered" || r.drawn) && (r.distinct == nil || r.drawn) {
 		attrs = append(attrs, slog.String(attrDirection, r.direction))
 	}
 	if r.access != "" && r.order != "" {
 		attrs = append(attrs, slog.String(attrOrder, r.order))
+	}
+	if r.distinct != nil {
+		attrs = append(attrs, slog.Int64(attrDistinctRows, r.distinct.rows))
 	}
 	if r.access != "" {
 		attrs = append(attrs, slog.Int64(attrRowsRead, r.reader.rowsRead()-r.before))

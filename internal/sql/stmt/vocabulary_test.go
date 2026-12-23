@@ -42,7 +42,7 @@ var allowed = map[string]bool{
 	"Variable": true, "Variable.Name": true,
 
 	"SelectCmd": true, "SelectCmd.Select": true,
-	"SimpleSelect": true, "SimpleSelect.Select": true, "SimpleSelect.Columns": true, "SimpleSelect.Commas": true, "SimpleSelect.From": true,
+	"SimpleSelect": true, "SimpleSelect.Select": true, "SimpleSelect.Distinct": true, "SimpleSelect.Columns": true, "SimpleSelect.Commas": true, "SimpleSelect.From": true,
 	"ResultColumn": true, "ResultColumn.Star": true, "ResultColumn.Expr": true, "ColumnRef": true, "ColumnRef.Column": true,
 	"From": true, "From.From": true, "From.Items": true,
 	"FromItem.Join": true, "FromItem.As": true, "FromItem.Alias": true, "FromItem.Constraint": true,

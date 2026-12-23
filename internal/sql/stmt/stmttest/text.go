@@ -35,9 +35,10 @@ func hasText(s stmt.Statement) bool {
 	return slices.ContainsFunc(es, isText)
 }
 
-// isText reports whether e is text: a concatenation or a call at its root.
+// isText reports whether e is text: a concatenation or a call at its root, but of unixepoch or
+// julianday.
 func isText(e stmt.Expression) bool {
-	return e.Kind == stmt.ExprConcat || e.Kind == stmt.ExprCall
+	return e.Kind == stmt.ExprConcat || e.Kind == stmt.ExprCall && e.Function != stmt.FuncUnixepoch && e.Function != stmt.FuncJulianday
 }
 
 // concatNode and callNode are the nodes of text of the trees that the hooks of a sequence give the
@@ -706,11 +707,11 @@ var TextRefused = []string{
 	"update %[1]v set %[2]v = lower(1)",                               // number as an argument
 	"update %[1]v set %[2]v = hex(null)",                              // NULL as an argument
 	"select * from %[1]v where lower(x'41') = %[2]v",                  // blob as an argument
-	"update %[1]v set %[2]v = upper(%[2]v)",                           // function other than lower, hex, strftime, or randomblob
+	"update %[1]v set %[2]v = upper(%[2]v)",                           // function other than lower, hex, randomblob, and those of date and time
 	"select * from %[1]v where %[2]v = lower()",                       // wrong number of arguments
 	"delete from %[1]v where %[2]v = hex(%[2]v, %[2]v)",               // wrong number of arguments
 	"select * from %[1]v where %[2]v = hex(*)",                        // * as an argument
-	"update %[1]v set %[2]v = lower(distinct %[2]v)",                  // DISTINCT or ALL
+	"update %[1]v set %[2]v = lower(distinct %[2]v)",                  // DISTINCT in a call
 	"select * from %[1]v where %[2]v = lower(%[2]v) filter (where 1)", // FILTER clause
 	"select * from %[1]v where [lower](%[2]v) = 'a'",                  // name in brackets
 	"select * from %[1]v where %[2]v * lower(%[2]v) = 1",              // text in arithmetic
@@ -721,5 +722,5 @@ var TextRefused = []string{
 	"select * from %[1]v where lower(%[2]v) is null",                  // function call
 	"insert into %[1]v values ('a' || 'b')",                           // binary operator
 	"select * from %[1]v where 'a' || 'b' is null",                    // binary operator
-	"select * from %[1]v where %[2]v || current_time = 'a'",           // current date or time
+	"select * from %[1]v where %[2]v || time('now', 'utc') = 'a'",     // modifier of a date and time function
 }

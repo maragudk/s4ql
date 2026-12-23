@@ -570,6 +570,9 @@ func canonical(s stmt.Statement) string {
 		if s.Results != nil {
 			list = resultList(s.Results, func(v stmt.Term) string { return resultTerm(v, s.Subqueries, canonicalExpression) }, true)
 		}
+		if s.Distinct {
+			list = "distinct " + list
+		}
 		if !s.HasTable() {
 			return "select " + list
 		}
@@ -721,6 +724,9 @@ func canonicalExpression(e stmt.Expression) string {
 	case stmt.ExprNegate:
 		return "-" + group(e.Operands[0], false)
 	case stmt.ExprCall:
+		if e.Function.Current() {
+			return e.Function.String() + "()"
+		}
 		return e.Function.String() + "(" + canonicalExpression(e.Operands[0]) + ")"
 	case stmt.ExprAggregate:
 		if e.Aggregate == stmt.AggCountStar {
@@ -777,6 +783,9 @@ func parenthesized(e stmt.Expression) string {
 	case stmt.ExprNegate:
 		return "(-" + parenthesized(e.Operands[0]) + ")"
 	case stmt.ExprCall:
+		if e.Function.Current() {
+			return e.Function.String() + "('now')"
+		}
 		return e.Function.String() + "(" + parenthesized(e.Operands[0]) + ")"
 	case stmt.ExprCompare:
 		return "(" + parenthesized(e.Operands[0]) + " " + e.Operator.String() + " " + parenthesized(e.Operands[1]) + ")"
@@ -907,6 +916,14 @@ func groupText(s *stmt.Select, expression func(stmt.Expression) string) string {
 		text += " having " + strings.Join(conditions, " and ")
 	}
 	return text
+}
+
+// distinctText of the select s: "distinct ", or "" without it.
+func distinctText(s *stmt.Select) string {
+	if s.Distinct {
+		return "distinct "
+	}
+	return ""
 }
 
 func groupNames(s *stmt.Select) []stmt.Name {
@@ -2825,7 +2842,7 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 		}
 		order = append(order, by)
 	}
-	ref := fmt.Sprintf("select %v from %v%v", resultList(s.Results, term, false), quote(s.Table.Value), whereText(s.Where, s.Subqueries, parenthesized))
+	ref := fmt.Sprintf("select %v%v from %v%v", distinctText(s), resultList(s.Results, term, false), quote(s.Table.Value), whereText(s.Where, s.Subqueries, parenthesized))
 	ref += groupText(s, parenthesized)
 	if order != nil {
 		ref += " order by " + strings.Join(order, ", ")
@@ -3429,7 +3446,7 @@ func checkWithoutFrom(t testing.TB, open func(testing.TB) *db, src string, s *st
 	term := func(v stmt.Term) string {
 		return resultTerm(v, s.Subqueries, parenthesized)
 	}
-	ref := "select " + resultList(results, term, false)
+	ref := "select " + distinctText(s) + resultList(results, term, false)
 	_, want, refErr := runWith(ref)
 	is.Equal(t, fmt.Sprint(refErr), fmt.Sprint(err), src+"\n"+ref)
 	is.Equal(t, showRows(want), showRows(got), src+"\n"+ref)
@@ -3487,6 +3504,10 @@ func limitArg(src string) stmt.Value {
 // select list. read reads the rows of a text with the arguments of its parameters.
 func checkOrder(t testing.TB, src string, s *stmt.Select, a anyTable, args []stmt.Value, got [][]stmt.Value, read func(string, []stmt.Value) ([][]stmt.Value, error)) {
 	t.Helper()
+	if s.Distinct {
+		checkDistinctOrder(t, src, s, args, got, read)
+		return
+	}
 	star := *s
 	star.Columns = nil
 	all, starErr := read(canonical(&star), args)
@@ -3561,6 +3582,63 @@ func checkOrder(t testing.TB, src string, s *stmt.Select, a anyTable, args []stm
 		if showRows([][]stmt.Value{want}) != showRows(got[i:i+1]) {
 			t.Fatalf("%q: the row %v is %v, with * %v", src, i, showRows(got[i:i+1]), showRows(all[i:i+1]))
 		}
+	}
+}
+
+// checkDistinctOrder is [checkOrder] of a select with DISTINCT and a list of columns, or of *, which
+// has no wider list to compare with: no two rows of got are equal, they come in the order of the
+// columns of ORDER BY that the list holds, up to the first that it does not, and as many as LIMIT says
+// of those that the text without LIMIT reads.
+func checkDistinctOrder(t testing.TB, src string, s *stmt.Select, args []stmt.Value, got [][]stmt.Value, read func(string, []stmt.Value) ([][]stmt.Value, error)) {
+	t.Helper()
+	compareRows := func(a, b []stmt.Value) int {
+		for i := range a {
+			if c := compareValues(a[i], b[i]); c != 0 {
+				return c
+			}
+		}
+		return 0
+	}
+	sorted := slices.SortedFunc(slices.Values(got), compareRows)
+	for i := 1; i < len(sorted); i++ {
+		if compareRows(sorted[i-1], sorted[i]) == 0 {
+			t.Fatalf("%q: two equal rows: %v", src, showRows(sorted[i-1:i+1]))
+		}
+	}
+	for i := 1; i < len(got); i++ {
+		for _, c := range s.OrderBy {
+			at := slices.IndexFunc(s.Columns, func(n stmt.Name) bool { return n.Fold() == c.Name.Fold() })
+			if at < 0 {
+				break
+			}
+			cmp := compareValues(got[i-1][at], got[i][at])
+			if c.Descending {
+				cmp = -cmp
+			}
+			if cmp < 0 {
+				break
+			}
+			if cmp > 0 {
+				t.Fatalf("%q: the rows are not in the order of ORDER BY at row %v:\n%v", src, i, showRows(got))
+			}
+		}
+	}
+	if !s.Limited() {
+		return
+	}
+	limit := s.Limit.Value
+	if s.Limit.Parameter > 0 {
+		limit = args[s.Limit.Parameter-1]
+	}
+	unlimited := *s
+	unlimited.Limit = stmt.Term{}
+	every, err := read(canonical(&unlimited), args[:unlimited.Parameters()])
+	if errors.Is(err, errBudgetExceeded) {
+		return
+	}
+	is.NotError(t, err, src)
+	if n := min(int64(len(every)), int64(limit.(stmt.Integer))); int64(len(got)) != n {
+		t.Fatalf("%q: %v rows with LIMIT %v, of %v without it", src, len(got), show(limit), len(every))
 	}
 }
 
@@ -4435,6 +4513,9 @@ func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 	if subs == nil && (!exists && (len(s.Columns) > 1 || s.Results != nil && (len(s.Results) != 1 || !s.HasAggregate() && s.GroupBy == nil)) || s.Subqueries != nil) {
 		t.Fatalf("%q: a subquery of %v columns, %v result columns, and %v subqueries", src, len(s.Columns), len(s.Results), len(s.Subqueries))
 	}
+	if s.Distinct && (s.DistinctAt < b.Start || !strings.EqualFold(src[s.DistinctAt:s.DistinctAt+len("distinct")], "distinct")) {
+		t.Fatalf("%q: DISTINCT at %v", src, s.DistinctAt)
+	}
 	names = append(names, checkResultPositions(t, src, b, s, parameters, subs)...)
 	if s.Alias.Raw != "" {
 		names = append(names, s.Alias)
@@ -5182,6 +5263,12 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 		names = checkExpression(t, src, sp, end, parameters, x)
 		checkPlace(t, src, e.Kind, 0, x)
 	case stmt.ExprCall:
+		if e.Function.Current() {
+			if e.Operands != nil || e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) || currentFunction(src[sp.Start:sp.End]) != e.Function {
+				t.Fatalf("%q: the call %+v", src, e)
+			}
+			break
+		}
 		if len(e.Operands) != 1 || e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) || e.Function.String() == "" {
 			t.Fatalf("%q: the call %+v", src, e)
 		}
@@ -5255,6 +5342,32 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 	return names
 }
 
+// currentFunction that text calls: CURRENT_DATE, CURRENT_TIME, or CURRENT_TIMESTAMP alone, or a
+// function of [stmt.Function.Current] with no argument or 'now', with spaces and comments between the
+// tokens, or 0.
+func currentFunction(text string) stmt.Function {
+	var words []string
+	for _, tk := range token.Tokens(text) {
+		if tk.Kind != token.Space && tk.Kind != token.Comment {
+			words = append(words, strings.ToLower(tk.Text(text)))
+		}
+	}
+	switch strings.Join(words, " ") {
+	case "current_date":
+		return stmt.FuncDate
+	case "current_time":
+		return stmt.FuncTime
+	case "current_timestamp":
+		return stmt.FuncDatetime
+	}
+	for f := stmt.FuncDate; f <= stmt.FuncJulianday; f++ {
+		if strings.Trim(words[0], `"`) == f.String() && slices.Contains([]string{"( )", "( 'now' )"}, strings.Join(words[1:], " ")) {
+			return f
+		}
+	}
+	return 0
+}
+
 // nowThenEnd reports whether text, besides spaces and comments, is a comma, the string 'now' in any
 // case of its letters, and a closing parenthesis: the end of a call of strftime with a time value.
 func nowThenEnd(text string) bool {
@@ -5289,10 +5402,11 @@ func oneToken(text string, k token.Kind) bool {
 }
 
 // checkPlace of the operand x of a node of the kind k, of the function f for a call: arithmetic and
-// text never meet. An operand of arithmetic is no concatenation and no call, and its literal is a
+// text never meet. An operand of arithmetic is no concatenation and no call of text, and its literal is a
 // number; an operand of || and the argument of a function but randomblob are no arithmetic, and
 // their literal is a string, or a blob for hex. The length of randomblob is an operand of
-// arithmetic whose literal is an integer from 1, and randomblob is an operand of hex only.
+// arithmetic whose literal is an integer from 1, and randomblob is an operand of hex only. A call of
+// unixepoch or julianday is a number, and unixepoch alone may be a length.
 func checkPlace(t testing.TB, src string, k stmt.ExpressionKind, f stmt.Function, x stmt.Expression) {
 	t.Helper()
 	length := k == stmt.ExprCall && f == stmt.FuncRandomblob
@@ -5305,6 +5419,12 @@ func checkPlace(t testing.TB, src string, k stmt.ExpressionKind, f stmt.Function
 	}
 	if _, ok := x.Value.(stmt.Real); ok && length {
 		t.Fatalf("%q: the real length %v of randomblob", src, x.Value)
+	}
+	if x.Kind == stmt.ExprCall && (x.Function == stmt.FuncUnixepoch || x.Function == stmt.FuncJulianday) {
+		if text || length && x.Function == stmt.FuncJulianday {
+			t.Fatalf("%q: %v as an operand of %v %v", src, x.Function, k, f)
+		}
+		return
 	}
 	switch x.Kind {
 	case stmt.ExprConcat, stmt.ExprCall:
@@ -5742,10 +5862,10 @@ func TestExpression_Equal(t *testing.T) {
 func TestFunction_String(t *testing.T) {
 	t.Run("should give each function by its name, and nothing for no function", func(t *testing.T) {
 		var got []string
-		for f := stmt.Function(0); f <= stmt.FuncRandomblob+1; f++ {
+		for f := stmt.Function(0); f <= stmt.FuncJulianday+1; f++ {
 			got = append(got, f.String())
 		}
-		is.Equal(t, fmt.Sprint([]string{"", "lower", "hex", "strftime", "randomblob", ""}), fmt.Sprint(got))
+		is.Equal(t, fmt.Sprint([]string{"", "lower", "hex", "strftime", "randomblob", "date", "time", "datetime", "unixepoch", "julianday", ""}), fmt.Sprint(got))
 	})
 }
 
@@ -5864,6 +5984,11 @@ func TestTypeOf(t *testing.T) {
 			{"hex of a blob", call(stmt.FuncHex, blob), stmt.TypeText},
 			{"strftime", call(stmt.FuncStrftime, text), stmt.TypeText},
 			{"randomblob", call(stmt.FuncRandomblob, integer), stmt.TypeBlob},
+			{"date", stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncDate}, stmt.TypeText},
+			{"time", stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncTime}, stmt.TypeText},
+			{"datetime", stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncDatetime}, stmt.TypeText},
+			{"unixepoch", stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncUnixepoch}, stmt.TypeInteger},
+			{"julianday", stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncJulianday}, stmt.TypeReal},
 			{"hex of randomblob", call(stmt.FuncHex, call(stmt.FuncRandomblob, integer)), stmt.TypeText},
 		} {
 			is.Equal(t, c.want, stmt.TypeOf(c.e), c.name)
@@ -5886,7 +6011,7 @@ func TestTypeOf(t *testing.T) {
 			{"a parameter on the right", op(stmt.ExprAdd, real, parameter)},
 			{"a text in arithmetic", op(stmt.ExprAdd, text, integer)},
 			{"a blob in arithmetic", op(stmt.ExprAdd, integer, blob)},
-			{"a function without a type", call(stmt.FuncRandomblob+1, text)},
+			{"a function without a type", call(stmt.FuncJulianday+1, text)},
 			{"a comparison", stmt.Expression{Kind: stmt.ExprCompare, Operator: stmt.OpEqual, Operands: []stmt.Expression{integer, integer}}},
 			{"EXISTS", stmt.Expression{Kind: stmt.ExprExists, Subquery: 1}},
 		} {

@@ -195,14 +195,15 @@ var InsertRefused = []struct{ Form, Advice, Src string }{
 }
 
 // AdviceKind is the name under which a test counts kind, what [Call.JudgeAdvice] gives for the call c:
-// of the inserts of several rows for a form of [InsertRefused], and of the joins for any other.
-func (c Call) AdviceKind(kind string) string {
+// of the inserts of several rows for a form of [InsertRefused], and with the prefix other for any
+// other call.
+func (c Call) AdviceKind(other, kind string) string {
 	for _, f := range InsertRefused {
 		if c.Refusal == f.Form {
 			return "rows: " + kind
 		}
 	}
-	return "joins: " + kind
+	return other + kind
 }
 
 // The rows after the first of an insert that a [Sequence] writes, all of it drawn from the stream of

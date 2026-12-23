@@ -601,6 +601,16 @@ func TestCommitReader(t *testing.T) {
 			why: "columns[3].default.call has 0 arguments, and FUNCTION_STRFTIME takes 1"},
 		{name: "should refuse a call of randomblob with two arguments", b: changeRecord(withExpression(everyType(), 4, call(randomblob, literal(integer(16)), literal(integer(1))))),
 			why: "columns[4].default.call has 2 arguments, and FUNCTION_RANDOMBLOB takes 1"},
+		{name: "should refuse a call of date with an argument", b: changeRecord(withExpression(everyType(), 3, call(s4qlpb.Function_FUNCTION_DATE, literal(text("now"))))),
+			why: "columns[3].default.call has 1 arguments, and FUNCTION_DATE takes 0"},
+		{name: "should refuse a call of unixepoch with an argument", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, call(s4qlpb.Function_FUNCTION_UNIXEPOCH, literal(text("now"))))),
+			why: "columns[1].default.call has 1 arguments, and FUNCTION_UNIXEPOCH takes 0"},
+		{name: "should refuse a call of datetime as an operand of a sum", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(add, call(s4qlpb.Function_FUNCTION_DATETIME), literal(integer(1))))),
+			why: "columns[1].default.operation.operands[0] is of type text, which OPERATOR_ADD does not take"},
+		{name: "should refuse a call of julianday as the default of a column of type INT", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, call(s4qlpb.Function_FUNCTION_JULIANDAY))),
+			why: "columns[1].default is an expression of type real, which a column of type TYPE_INT does not hold"},
+		{name: "should refuse a call of time as the default of a column of type BLOB", b: changeRecord(withExpression(everyType(), 4, call(s4qlpb.Function_FUNCTION_TIME))),
+			why: "columns[4].default is an expression of type text, which a column of type TYPE_BLOB does not hold"},
 		{name: "should refuse text as an operand of a sum", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(add, literal(integer(1)), literal(text("1"))))),
 			why: "columns[1].default.operation.operands[1] is of type text, which OPERATOR_ADD does not take"},
 		{name: "should refuse a blob as the operand of a negation", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(negate, literal(blob([]byte{1}))))),
@@ -1218,6 +1228,7 @@ func commitSamples() []commitSample {
 					w.CreateTable(everyDefault().GetCreateTable()),
 					w.CreateTable(everyExpression().GetCreateTable()),
 					w.CreateTable(goqiteTable().GetCreateTable()),
+					w.CreateTable(timesTable().GetCreateTable()),
 					w.UpsertRow("every", []uint32{0, 1, 2, 3, 4}, []*s4qlpb.Value{integer(math.MinInt64), integer(math.MaxInt64), realValue(-math.MaxFloat64), text("é😀"), blob([]byte{})}),
 					w.UpsertRow("every", []uint32{0, 1, 2, 3, 4}, []*s4qlpb.Value{integer(0), integer(-1), realValue(0), text(""), blob([]byte{0})}),
 					w.DeleteRow("every", []*s4qlpb.Value{integer(1)}),
@@ -1240,6 +1251,7 @@ func commitSamples() []commitSample {
 				{change: everyDefault()},
 				{change: everyExpression()},
 				{change: goqiteTable()},
+				{change: timesTable()},
 				{change: upsertRows("every", []uint32{0, 1, 2, 3, 4},
 					[]*s4qlpb.Value{integer(math.MinInt64), integer(math.MaxInt64), realValue(-math.MaxFloat64), text("é😀"), blob([]byte{})},
 					[]*s4qlpb.Value{integer(0), integer(-1), realValue(0), text(""), blob([]byte{0})})},
@@ -1282,6 +1294,18 @@ func goqiteTable() *s4qlpb.Change {
 	withExpression(c, 2, call(strftime, operation(concatenate, literal(text("%Y-%m-%dT")), call(strftime, literal(text("%H:%M:%fZ"))))))
 	withExpression(c, 3, call(randomblob, operation(add, literal(integer(1)), literal(integer(15)))))
 	return nullable(c, 2)
+}
+
+// timesTable is the create table of a table whose defaults are the functions of the current time:
+// `date()`, `time()`, `datetime()`, `unixepoch() - 86400`, and `julianday()`.
+func timesTable() *s4qlpb.Change {
+	c := createTypedTable("times", []string{"day", "clock", "at", "yesterday", "julian"},
+		[]s4qlpb.Type{s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_REAL}, []uint32{0})
+	withExpression(c, 0, call(s4qlpb.Function_FUNCTION_DATE))
+	withExpression(c, 1, call(s4qlpb.Function_FUNCTION_TIME))
+	withExpression(c, 2, call(s4qlpb.Function_FUNCTION_DATETIME))
+	withExpression(c, 3, operation(subtract, call(s4qlpb.Function_FUNCTION_UNIXEPOCH), literal(integer(86400))))
+	return withExpression(c, 4, call(s4qlpb.Function_FUNCTION_JULIANDAY))
 }
 
 // everyType is the create table of a table with a column of every type.

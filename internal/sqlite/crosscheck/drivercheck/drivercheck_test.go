@@ -788,12 +788,12 @@ func statementKind(src string) string {
 // each run by its form: * by the number of columns, names, and a name that the table does not have;
 // and of * and of names with NULL among the values of its rows, or, for a QueryRow, of the row that
 // SQLite gives. For every statement, each run that s4ql refuses for a LIMIT, of the statement or of a
-// subquery, as [stmttest.OrderRefusal] tells, by which of the two refusals it is. A join is left to
-// [pair.joinOutcome].
+// subquery, as [stmttest.OrderRefusal] tells, by which of the two refusals it is. A join or a SELECT DISTINCT is
+// left to [pair.joinOutcome].
 func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	tb := p.tb
 	tb.Helper()
-	if s, _ := stmt.Check(src); p.y == nil || joined(s) {
+	if s, _ := stmt.Check(src); p.y == nil || modelled(s) || p.valued(s) {
 		return
 	}
 	count := func(what string) { p.y["reached: "+what]++ }
@@ -1714,6 +1714,10 @@ type pair struct {
 	supports []bool
 	// join is the generated call that runs, whose refusal and advice [pair.judgeAdvice] checks.
 	join stmttest.Call
+	// distinct is whether that call is one of the profile of DISTINCT.
+	distinct bool
+	// timed is set for a sequence of [stmttest.Time].
+	timed bool
 	// created are the names of the tables that a text created, as their values, so that the
 	// comparison of the tables also asks for those that SQLite no longer has.
 	created map[string]bool
@@ -1852,6 +1856,7 @@ func (p *pair) stepRuns(src string, c call, supported bool, runs [][]any) (outco
 	got := p.runS4QL(s, o, c, src, runs)
 	p.y.add(scope, src, got, runs)
 	p.reach(src, runs, got, o)
+	p.reachTime(src, got)
 	if failure := p.judgeAdvice(got); failure != "" {
 		return got, failure
 	}
@@ -2022,12 +2027,12 @@ func (p *pair) changedRows(st stmt.Statement, runOut outcome, o runner) bool {
 
 // openRows runs the query src with args again in the open transaction, reads the
 // first row, and leaves the rows open for the next call. For an aggregate, an
-// aggregate subquery, or a join it reuses the ordered comparison instead of reopening SQLite. compared is s4ql's outcome of the
+// aggregate subquery, a DISTINCT, or a join it reuses the ordered comparison instead of reopening SQLite. compared is s4ql's outcome of the
 // query, which was compared with SQLite's before, so its rows are the rows that SQLite gives. The
 // two first rows need not be the same row, since each side reads in an order of its own: both sides
 // must have a first row or neither, and s4ql's, with its scan, must be one of the rows of compared.
 // [pair.closeRows] reads the rest. If s4ql's query fails, before its first row or with it, no rows are
-// left open, and that is a failure, as [pair.reopened] says, but for a join, whose error
+// left open, and that is a failure, as [pair.reopened] says, but for a DISTINCT or a join, whose error
 // [pair.listedRun] judges.
 func (p *pair) openRows(src string, args []any, compared outcome) string {
 	tb := p.tb
@@ -2035,10 +2040,11 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 	t := p.tx
 	st, _ := stmt.Check(src)
 	fails := func(err error, failed, where string) string {
-		if !joined(st) {
+		if !modelled(st) {
 			return p.reopened(src, args, err, where)
 		}
-		// The directions that s4ql draws again decide which rows a join computes under a LIMIT.
+		// The directions that s4ql draws again decide which rows a join computes under a LIMIT, and which of
+		// those of a DISTINCT come before an error.
 		run := outcome{call: callQuery, event: t.openedEvent, failed: failed, err: s4qlText(tb, err)}
 		if why := p.listedRun(src, callQuery, st, args, run, inTx{Tx: t.o, outer: p.o}); why != "" {
 			return fmt.Sprintf("%q with the arguments %#v: s4ql's query run again in the transaction gives %v, and %v", src, args, run.full(), why)
@@ -2066,7 +2072,7 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 	}
 	var want string
 	var wanted bool
-	if sel, ok := st.(*stmt.Select); ok && (sel.HasAggregate() || len(sel.GroupBy) > 0 || hasAggregateSubquery(sel) || joined(sel)) {
+	if sel, ok := st.(*stmt.Select); ok && (sel.HasAggregate() || len(sel.GroupBy) > 0 || hasAggregateSubquery(sel) || modelled(sel)) {
 		// The ordered comparison already established whether there is a row.
 		// Stepping SQLite's original text can change or overflow a sum.
 		// [pair.closeRows] checks the reopened result with [pair.listedRun].
@@ -2158,7 +2164,7 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 	firstSQL, replay := firstStatement(src), runs
 	if st, _ := stmt.Check(src); st != nil {
 		var failure string
-		if listedStatement(st) {
+		if listedStatement(st) || p.valued(st) {
 			var terms []stmt.Term
 			terms, failure = p.listedOpenWrite(src, st, runs[0], got, o)
 			if failure == "" && hasAggregateSubquery(st) {
@@ -2277,7 +2283,7 @@ func (p *pair) closeRows() string {
 	}
 	is.NotError(tb, t.sRows.Close())
 	t.sRows, t.oRows, t.oAll = nil, nil, nil
-	if s, err := stmt.Check(t.opened); err == nil && listedStatement(s) && !write {
+	if s, err := stmt.Check(t.opened); err == nil && (listedStatement(s) || p.valued(s)) && !write {
 		// The rows of a select that s4ql's rules judge, read again on the state of the call that left
 		// them open, in a direction that s4ql draws again.
 		if sErr != nil {
@@ -2543,7 +2549,7 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	tb.Helper()
 	// A select list, a select without FROM, and EXISTS are judged by the rules, also for another
 	// number of arguments than parameters.
-	if s, err := stmt.Check(src); err == nil && s != nil && listedStatement(s) {
+	if s, err := stmt.Check(src); err == nil && s != nil && (listedStatement(s) || p.valued(s)) {
 		return p.checkListed(src, c, s, runs, got, o)
 	}
 	// Another number of arguments than parameters goes to [pair.checkArguments], since SQLite does
@@ -3977,7 +3983,7 @@ func (p *pair) subqueryRows(q stmt.Select, args []any, o runner) ([]string, bool
 	if !stmttest.HasExpression(&stmt.Select{Where: q.Where}) && stmttest.WhereRule("t", inner, q.Where, args) != "" {
 		return nil, false
 	}
-	text, bound := stmttest.SelectText(&stmt.Select{Table: q.Table, Columns: q.Columns, Where: q.Where}, args, orderByClause(q.OrderBy))
+	text, bound := stmttest.SelectText(&stmt.Select{Distinct: q.Distinct, Table: q.Table, Columns: q.Columns, Where: q.Where}, args, orderByClause(q.OrderBy))
 	rows := run(tb, o, callQuery, text, [][]any{bound}, mattnText)
 	if rows.failed != "" {
 		return nil, false
@@ -4969,8 +4975,10 @@ var sequences = map[string][]step{
 		{callExec, "insert into r (k, v) values (1, 'v')", "exec: exec failed with s4ql: length of randomblob that is NULL or below 1 in randomblob in the DEFAULT of the column r.w"},
 		{callExec, "insert into r (k, v, w) values (1, 'v', x'01')", "exec: 1 affected, last insert id 0"},
 		{callQuery, "select * from q order by id", ""},
-		{callExec, "create table x (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid", "exec: exec failed with s4ql: not supported: modifier of strftime (at offset 73)"},
-		{callExec, "create table x (k int primary key, v text default (current_timestamp)) strict, without rowid", "exec: exec failed with s4ql: not supported: current date or time (at offset 51)"},
+		{callExec, "create table x (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid", "exec: exec failed with s4ql: not supported: modifier of a date and time function; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT (at offset 73)"},
+		{callExec, "create table x (k int primary key, v text default current_timestamp, d text default (date()), u int default (unixepoch() - 1), j real default (julianday('now'))) strict, without rowid", "exec: 1 affected, last insert id 0"},
+		{callExec, "insert into x (k) values (1)", "exec: 1 affected, last insert id 0"},
+		{callQuery, "select * from x", ""},
 		{callExec, "create table x (k int primary key, v int default (random())) strict, without rowid", "exec: exec failed with s4ql: not supported: random other than randomblob (at offset 50)"},
 	},
 	// strftime of 'now', which both sides compute at the time of the clock of the pair, in every place
@@ -4995,10 +5003,12 @@ var sequences = map[string][]step{
 		{callQuery, "select k from t4 where exists (select k from t4 where at = strftime('%H:%M:%f'))", ""},
 		{callExec, "delete from t4 where k = 1 and at <> strftime('%H:%M:%f')", ""},
 		{callExec, "insert into t4 (k, s) values (1, '%Y') on conflict (k) do nothing", ""},
-		{callQuery, "select strftime('%Y', ' now ')", "query: query failed with s4ql: not supported: time value other than 'now' (at offset 22)"},
-		{callQuery, "select k from t4 where s <> strftime('%Y', 'now ')", "query: query failed with s4ql: not supported: time value other than 'now' (at offset 43)"},
-		{callQuery, "select strftime('%Y', 'now', 'utc')", "query: query failed with s4ql: not supported: modifier of strftime (at offset 29)"},
-		{callQuery, "select julianday('now')", "query: query failed with s4ql: not supported: date and time function other than strftime (at offset 7)"},
+		{callQuery, "select strftime('%Y', ' now ')", "query: query failed with s4ql: not supported: time value other than 'now'; compute the value in the application and pass it as a ? (at offset 22)"},
+		{callQuery, "select k from t4 where s <> strftime('%Y', 'now ')", "query: query failed with s4ql: not supported: time value other than 'now'; compute the value in the application and pass it as a ? (at offset 43)"},
+		{callQuery, "select strftime('%Y', 'now', 'utc')", "query: query failed with s4ql: not supported: modifier of a date and time function; compute the value in the application and pass it as a ? (at offset 29)"},
+		{callQuery, "select julianday('now'), unixepoch(), current_timestamp, current_date || 'T' || current_time as at, datetime(), date(), time()", ""},
+		{callQuery, "select k from t4 where at < current_timestamp and k in (1, unixepoch())", ""},
+		{callQuery, "select date('2026-12-23')", "query: query failed with s4ql: not supported: time value other than 'now'; compute the value in the application and pass it as a ? (at offset 12)"},
 		{callQuery, "select strftime(k) from t4", "query: query failed with s4ql: not supported: column of type INT in a call of strftime (at offset 16)"},
 		{callQuery, "select strftime('%Y') from nosuch", "query: query failed with 1/1: no such table: nosuch"},
 		{callBegin, "", "begin"},
@@ -7899,6 +7909,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	// the seed among the seeds of its profile, so that each profile runs with every variant.
 	k := seed / stmttest.Slots
 	p := newPair(t, w, k%2 == 0, y)
+	p.timed = q.Profile() == stmttest.Time
 	var log []string
 	fail := func(failure string) {
 		t.Helper()
@@ -7939,10 +7950,10 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		}
 		log = append(log, fmt.Sprintf("%v: %v -- with %#v", c, src, runs))
 		if src == next.Src {
-			p.join = next
+			p.join, p.distinct = next, q.Profile() == stmttest.Distinct
 		}
 		_, failure := p.stepRuns(src, c, supported, runs)
-		p.supports, p.join = nil, stmttest.Call{}
+		p.supports, p.join, p.distinct = nil, stmttest.Call{}, false
 		if failure != "" {
 			fail(failure)
 		}
@@ -8159,6 +8170,12 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Joins:
 		// Include each error of a join, and each advice that is followed.
 		return 200
+	case stmttest.Distinct:
+		// Include each error, and each advice that is followed.
+		return 100
+	case stmttest.Time:
+		// Include each form in each place, and each advice that is followed.
+		return 80
 	}
 	return 13
 }

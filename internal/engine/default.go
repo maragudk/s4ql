@@ -20,8 +20,8 @@ import (
 // column out reads the tree back as the expression of the pass, as [defaultExpression] gives it, and
 // computes it with the evaluator that computes every other expression of a statement, for each row
 // that it builds, as [insert.compute] says. So a second instance, which has only the tree, computes
-// it as the first does: the same value, or for strftime and randomblob the value of its own clock and
-// its own random bytes.
+// it as the first does: the same value, or for randomblob and the functions of date and time the value
+// of its own random bytes and its own clock.
 //
 // A stored operator or function never changes its meaning: what a value of [s4qlpb.Operator] or of
 // [s4qlpb.Function] gives for its operands, and where it gives an error, is fixed for every tree that
@@ -44,13 +44,18 @@ var storedOperators = map[stmt.ExpressionKind]s4qlpb.Operator{
 // storedFunctions are the functions of an expression of a default as a commit object has them, by
 // the function of the statement pass. A function that the pass takes in a default, as
 // [stmt.Function.InDefault] says, is here. What each computes never changes; see above. strftime
-// reads the time of the statement that computes the default, and randomblob draws new bytes at each
-// computation, from the [expr.Env] of the statement.
+// and the functions of [stmt.Function.Current] read the time of the statement that computes the
+// default, and randomblob draws new bytes at each computation, from the [expr.Env] of the statement.
 var storedFunctions = map[stmt.Function]s4qlpb.Function{
 	stmt.FuncLower:      s4qlpb.Function_FUNCTION_LOWER,
 	stmt.FuncHex:        s4qlpb.Function_FUNCTION_HEX,
 	stmt.FuncStrftime:   s4qlpb.Function_FUNCTION_STRFTIME,
 	stmt.FuncRandomblob: s4qlpb.Function_FUNCTION_RANDOMBLOB,
+	stmt.FuncDate:       s4qlpb.Function_FUNCTION_DATE,
+	stmt.FuncTime:       s4qlpb.Function_FUNCTION_TIME,
+	stmt.FuncDatetime:   s4qlpb.Function_FUNCTION_DATETIME,
+	stmt.FuncUnixepoch:  s4qlpb.Function_FUNCTION_UNIXEPOCH,
+	stmt.FuncJulianday:  s4qlpb.Function_FUNCTION_JULIANDAY,
 }
 
 // passOperators and passFunctions are [storedOperators] and [storedFunctions] the other way around.
@@ -167,8 +172,12 @@ func defaultExpression(e *s4qlpb.Expression) (stmt.Expression, error) {
 		if err != nil {
 			return stmt.Expression{}, err
 		}
-		if len(of) != 1 {
-			return stmt.Expression{}, internalError("a default with %v arguments of the function %v", len(of), e.GetCall().GetFunction())
+		want := 1
+		if f.Current() {
+			want, of = 0, nil
+		}
+		if len(e.GetCall().GetArguments()) != want {
+			return stmt.Expression{}, internalError("a default with %v arguments of the function %v", len(e.GetCall().GetArguments()), e.GetCall().GetFunction())
 		}
 		return stmt.Expression{Kind: stmt.ExprCall, Function: f, Operands: of}, nil
 	}
@@ -239,10 +248,10 @@ func (i *insert) computeFirst() error {
 // [expr.Env] of the statement, so it fails with what the same expression gives in a statement:
 // SQLite's `string or blob too big` for a text or a blob that is too long, as [fromExpr] says, and an
 // evaluation error, as a [*DefaultError], for an overflow, a division by zero, a real that is not
-// finite, a time outside the range of strftime, or a length of randomblob below 1. strftime sees the
-// time of the statement, the same in every row and in every other expression of the statement, and
-// randomblob draws anew at each computation, for each column and each row. A value has the type of
-// its column, or is NULL where the expression calls strftime, which gives NULL for a format that
+// finite, a time outside the range of the functions of date and time, or a length of randomblob below
+// 1. Those functions see the time of the statement, the same in every row and in every other
+// expression of the statement, and randomblob draws anew at each computation, for each column and
+// each row. A value has the type of its column, or is NULL where the expression calls strftime, which gives NULL for a format that
 // SQLite gives NULL for, and which the NOT NULL of the row then judges; one of another type, and NULL
 // of an expression without strftime, is an internal error.
 //
@@ -282,6 +291,9 @@ func (i *insert) compute(row []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 			if i.operandsReversed {
 				// The planted bug.
 				e = reversedOperands(e)
+			}
+			if i.plantedForms != nil {
+				e = i.plantedForms(e)
 			}
 			if bound.Bound, err = bindExpression(i.table, e, nil, i.limit, i.env); err != nil {
 				return nil, i.defaultError(position, err)
