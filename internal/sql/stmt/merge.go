@@ -1,0 +1,293 @@
+package stmt
+
+import "slices"
+
+// Merge gives one select with the rows of s, whose rows come from the select body, with the
+// conditions of body before those of s and the values of body where s names them. Each of the two
+// has its whole select list in Results, without a *, and names are those by which s knows the result
+// columns of body, by their position. The caller has looked up the names of s, and body is plain: a
+// FROM, a WHERE, and values that each have a column, but for those that s names only alone in its
+// select list.
+//
+// The names of the result columns are lost. The last hidden result columns are not of s: they only
+// sort the rows.
+func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int) {
+	m := &merge{body: body, columns: map[string]int{}, groups: map[string]int{}, places: make([]int, len(s.GroupBy))}
+	for i, name := range names {
+		if _, ok := m.columns[asciiLower(name)]; !ok {
+			m.columns[asciiLower(name)] = i
+		}
+	}
+	out := *s
+	out.Table, out.Alias, out.Body, out.Join, out.Qualified = body.Table, body.Alias, body.Body, body.Join, body.Qualified
+	out.GroupBy = nil
+	for i, e := range s.GroupBy {
+		key := m.expression(e, true)
+		at := slices.IndexFunc(out.GroupBy, key.Equal)
+		if at < 0 {
+			// Two names of one value group by it once.
+			at = len(out.GroupBy)
+			out.GroupBy = append(out.GroupBy, key)
+		}
+		m.places[i] = at + 1
+		if e.Kind == ExprColumn {
+			m.groups[asciiLower(e.Column.Value)] = at + 1
+		}
+	}
+
+	out.Results = nil
+	for _, r := range s.Results {
+		c := ResultColumn{Value: r.Value}
+		switch {
+		case r.Column != (Name{}):
+			from := body.Results[m.columns[asciiLower(r.Column.Value)]]
+			c.Column, c.Value = from.Column, from.Value
+			if e := &c.Value.Expression; e.Kind == ExprExists {
+				e.Subquery = m.subquery(body, e.Subquery)
+			} else if e.Present() {
+				e.Group = m.groups[asciiLower(r.Column.Value)]
+			}
+		case r.Value.Expression.Kind == ExprExists:
+			c.Value.Expression.Subquery = m.subquery(s, r.Value.Expression.Subquery)
+		default:
+			c.Value.Expression = m.expression(r.Value.Expression, false)
+		}
+		out.Results = append(out.Results, c)
+	}
+
+	out.Where = nil
+	for _, c := range body.Where {
+		out.Where = append(out.Where, m.numbered(body, c))
+	}
+	if on := body.Join.On; on != nil {
+		out.Join.On = []Condition{}
+		for _, c := range on {
+			// The conditions of an inner join filter as those of a WHERE do.
+			at := &out.Where
+			if body.Join.Left {
+				at = &out.Join.On
+			}
+			*at = append(*at, m.numbered(body, c))
+		}
+	}
+	for _, c := range s.Where {
+		out.Where = append(out.Where, m.condition(m.numbered(s, c)))
+	}
+
+	out.Having = nil
+	for _, e := range s.Having {
+		out.Having = append(out.Having, m.expression(e, false))
+	}
+	aggregated := s.GroupBy != nil || s.HasAggregate()
+	out.OrderBy = nil
+	for _, c := range s.OrderBy {
+		c.Expression = m.expression(c.Expression, false)
+		if c.Group > 0 {
+			c.Group = m.places[c.Group-1]
+		}
+		if c.Result == 0 && !c.Expression.Present() {
+			from := body.Results[m.columns[asciiLower(c.Name.Value)]]
+			if c.Name = from.Column; c.Name == (Name{}) {
+				e := from.Value.Expression
+				e.Group = c.Group
+				c.Result = resultWith(out.Results, e)
+				switch {
+				case aggregated || s.Distinct:
+					c.Expression = e
+				case c.Result == 0:
+					out.Results = append(out.Results, ResultColumn{Value: from.Value})
+					c.Result = len(out.Results)
+					hidden++
+				}
+			}
+		}
+		if !slices.ContainsFunc(out.OrderBy, func(o OrderColumn) bool { return out.sortKey(o).Equal(out.sortKey(c)) }) {
+			out.OrderBy = append(out.OrderBy, c)
+		}
+	}
+	out.GroupExtremum = m.extremum(s, &out)
+	out.Subqueries = m.subqueries
+	return &out, hidden
+}
+
+// sortKey is the value that the term c of the ORDER BY of s orders by.
+func (s *Select) sortKey(c OrderColumn) Expression {
+	n := c.Name
+	switch {
+	case c.Expression.Present():
+		return c.Expression
+	case c.Result > 0:
+		if r := s.Results[c.Result-1]; r.Column == (Name{}) {
+			if !r.Value.Expression.Present() {
+				return Expression{Kind: ExprValue, Value: r.Value.Value, Parameter: r.Value.Parameter}
+			}
+			return r.Value.Expression
+		} else {
+			n = r.Column
+		}
+	}
+	return Expression{Kind: ExprColumn, Column: n}
+}
+
+// resultWith gives the number, from 1, of the last of the results that is the expression e, or 0.
+func resultWith(results []ResultColumn, e Expression) int {
+	for i, r := range slices.Backward(results) {
+		if r.Value.Expression.Present() && r.Value.Expression.Equal(e) {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+// merge of a select and its body, as [Select.Merge] says.
+type merge struct {
+	body *Select
+	// columns are the indexes of the result columns of body, by their names in lower case, without the
+	// name of the body, which the select can write before them.
+	columns map[string]int
+	// groups are the numbers of the grouping terms of the merged select, by the names of the columns
+	// that the select groups by, and places the same for each of its grouping terms.
+	groups map[string]int
+	places []int
+	// subqueries of the merged select, each numbered where a value or a condition names it.
+	subqueries []Select
+}
+
+// subquery of the number k of the select s: its number in the merged select, which has one of its own
+// for each value and each condition.
+func (m *merge) subquery(s *Select, k int) int {
+	m.subqueries = append(m.subqueries, s.Subqueries[k-1])
+	return len(m.subqueries)
+}
+
+// expression e of the select with the values of the body in place of its columns. key reports whether
+// it is a grouping term or inside an aggregate, where nothing refers to a grouping term.
+func (m *merge) expression(e Expression, key bool) Expression {
+	if e.Kind == ExprColumn {
+		from := m.body.Results[m.columns[asciiLower(e.Column.Value)]]
+		if from.Column != (Name{}) {
+			e.Column = from.Column
+			return e
+		}
+		v := from.Value.Expression
+		if !key {
+			v.Group = m.groups[asciiLower(e.Column.Value)]
+		}
+		return v
+	}
+	if e.Group > 0 {
+		e.Group = m.places[e.Group-1]
+	}
+	if e.Operands != nil {
+		operands := make([]Expression, len(e.Operands))
+		for i, o := range e.Operands {
+			operands[i] = m.expression(o, key || e.Kind == ExprAggregate)
+		}
+		e.Operands = operands
+	}
+	return e
+}
+
+// numbered condition c of the select s, with the numbers of its subqueries in the merged select.
+func (m *merge) numbered(s *Select, c Condition) Condition {
+	left, right := &c.Tested, &c.Value
+	if c.ValueFirst {
+		left, right = right, left
+	}
+	for _, t := range []*Term{left, right} {
+		if t.Subquery > 0 {
+			t.Subquery = m.subquery(s, t.Subquery)
+		}
+	}
+	return c
+}
+
+// condition c of the select with the values of the body in place of its columns. Its operands stay
+// where the text has them, and it tests the one that the recognizer would have it test.
+func (m *merge) condition(c Condition) Condition {
+	tested := m.operand(Term{Expression: c.Expression})
+	switch {
+	case c.Column != (Name{}):
+		tested = m.operand(Term{Expression: Expression{Kind: ExprColumn, Column: c.Column}})
+	case c.TestsValue():
+		tested = m.operand(c.Tested)
+	}
+	switch c.Operator {
+	case OpExists:
+		return c
+	case OpIsNull, OpIsNotNull:
+		if e := tested.term.Expression; e.HasColumn() {
+			// A condition tests no expression for NULL, but compares the value of such a test.
+			test := Expression{Kind: ExprIsNull, Operator: c.Operator, Operands: []Expression{e}, Span: e.Span}
+			return Condition{Expression: test, Operator: OpEqual, Value: Term{Value: Integer(1), Span: e.Span}}
+		}
+		return conditionOf(c.Operator, tested, comparand{})
+	case OpIn, OpNotIn:
+		out := conditionOf(c.Operator, tested, comparand{})
+		for _, t := range c.List {
+			t.Expression = m.expression(t.Expression, true)
+			out.List = append(out.List, t)
+		}
+		return out
+	}
+	value := m.operand(c.Value)
+	if c.ValueFirst {
+		return conditionOf(c.Operator.Swapped(), value, tested)
+	}
+	return conditionOf(c.Operator, tested, value)
+}
+
+func (m *merge) operand(t Term) comparand {
+	t.Expression = m.expression(t.Expression, true)
+	if t.Expression.Kind == ExprColumn {
+		return comparand{column: true, name: t.Expression.Column, term: Term{Span: t.Span}}
+	}
+	if t.Span == (Span{}) {
+		t.Span = t.Expression.Span
+	}
+	return comparand{term: t}
+}
+
+// extremum is the [Select.GroupExtremum] of the merged select out of s: that of s, unless two of its
+// calls of min and max became one.
+func (m *merge) extremum(s, out *Select) Expression {
+	if !s.GroupExtremum.Present() {
+		return Expression{}
+	}
+	before, _ := s.extrema()
+	if after, last := out.extrema(); after < before {
+		return last
+	}
+	return m.expression(s.GroupExtremum, false)
+}
+
+// extrema counts the distinct calls of min and max of the select, and gives the last of them that is
+// new in the order in which SQLite looks at them.
+func (s *Select) extrema() (int, Expression) {
+	var calls []Expression
+	var walk func(Expression)
+	walk = func(e Expression) {
+		if e.Kind == ExprAggregate {
+			if (e.Aggregate == AggMin || e.Aggregate == AggMax) && !slices.ContainsFunc(calls, e.Equal) {
+				calls = append(calls, e)
+			}
+			return
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	for _, r := range s.Results {
+		walk(r.Value.Expression)
+	}
+	for _, c := range s.OrderBy {
+		walk(c.Expression)
+	}
+	for _, e := range s.Having {
+		walk(e)
+	}
+	if calls == nil {
+		return 0, Expression{}
+	}
+	return len(calls), calls[len(calls)-1]
+}

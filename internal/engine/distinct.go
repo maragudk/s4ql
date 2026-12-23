@@ -54,6 +54,8 @@ type distinct struct {
 	ungrouped bool
 	// limited is whether a LIMIT counts the rows, and scalar whether they are those of a scalar subquery.
 	limited, scalar bool
+	// unkeyed is whether the rows come from a body that does not show what tells them apart.
+	unkeyed bool
 	// terms of the ORDER BY as written, also those that order nothing, for the length of a record.
 	terms []distinctKey
 	// sources are the columns that the expressions of the list read, or none where the ORDER BY is not the
@@ -426,7 +428,7 @@ func (d *distinct) total(l *Limit) error {
 			read = expressionPositions(d.items[k.item].arithmetic.Expression, of)
 		}
 		var primary []int
-		listed := true
+		listed := !d.unkeyed
 		for _, position := range read {
 			for _, key := range d.primaryOf(position) {
 				if !ordered(key) {

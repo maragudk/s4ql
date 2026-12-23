@@ -402,6 +402,9 @@ func columnName(t *s4qlpb.CreateTable, position int) string {
 	if name, col, ok := strings.Cut(c.GetName(), "\x00"); ok {
 		return fmt.Sprintf("the column %v.%v of type %v", name, col, typeName(c.GetType()))
 	}
+	if t.GetTable() == unnamed {
+		return fmt.Sprintf("the column %v of type %v", c.GetName(), typeName(c.GetType()))
+	}
 	return fmt.Sprintf("the column %v.%v of type %v", t.GetTable(), c.GetName(), typeName(c.GetType()))
 }
 

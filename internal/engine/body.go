@@ -1,0 +1,845 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"iter"
+	"maps"
+	"slices"
+	"strings"
+
+	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/sqlerr"
+	"maragu.dev/s4ql/internal/sql/stmt"
+)
+
+// A common table expression and a subquery alone in FROM: a select whose FROM is the rows of another
+// select, its body, which can have a body of its own. Each select of such a chain is a level, the
+// innermost first.
+//
+// The levels are checked alone, each over a table that has the result columns of the level before it,
+// so that every error and every advice has the names that the text has there. SQLite finds every table
+// and expands every * of a statement before it looks up any other name, and takes a body before the
+// select around it each time, and so does [buildBodies]: the tables of every level, then the names of
+// every level, and then the lengths, the types, and the orders of every level.
+//
+// Then the levels run in one of two ways, which [merges] decides from the text alone:
+//
+//   - A plain body is merged into the select around it. The conditions of the body come first, then
+//     those of the select, and the columns and the expressions of the body stand where the select names
+//     them. The merged select is the statement that a caller would write by hand, so a condition of
+//     the outer select on a key finds its rows by the key.
+//   - Any other body is streamed. It runs as the statement that it is, in its own order, and the
+//     select around it takes each row as it comes: its conditions filter them, and its ORDER BY,
+//     DISTINCT, and GROUP BY sort them in a spool under the budget of the statement. The body starts
+//     when its first row is asked for, so a select that asks for none, as one of LIMIT 0, runs
+//     nothing of it, and a LIMIT stops it.
+
+// Body is the plan of a common table expression or a subquery in FROM, which the scan of the query
+// that has it reads in place of a table.
+type Body struct {
+	// Name of a common table expression, as WITH declares it, or the zero Name.
+	Name stmt.Name
+	// Offset of the SELECT of the body in the text.
+	Offset int
+	// Columns name the result columns of Query by their position, or nil.
+	Columns []stmt.Name
+	Query   *Query
+	// Merged is whether the query around the body holds it, and otherwise it streams the rows of the
+	// body.
+	Merged bool
+	// weight is the size of the largest expression of a result column of the body, with those of the
+	// bodies that are merged into it.
+	weight int
+	// constants are the names of the result columns that have no column in them, and tests those of the
+	// comparisons, tests for NULL, and IN, also where a body that is merged into this one computes them.
+	// sure is whether those are all of them, whatever the tables.
+	constants, tests map[string]bool
+	sure             bool
+}
+
+// maxMergedExpression is the size in columns, literals, and operators of an expression that a merge
+// can give, SQLite's limit on the depth of one. A select that would have a larger one streams its
+// body.
+const maxMergedExpression = 1000
+
+// bodyOf the select s, whose body it plans, or nil.
+func bodyOf(s *stmt.Select) *Body {
+	if s.Body == nil {
+		return nil
+	}
+	inner := s.Body.Select
+	b := &Body{Name: s.Body.Name, Offset: inner.Span.Start, Columns: s.Body.Columns, Query: selectOf(inner), weight: 1}
+	b.Query.Select = inner
+	if in := b.Query.Body; in != nil && in.Merged {
+		b.weight = in.weight
+	}
+	largest := 1
+	for _, r := range inner.Results {
+		largest = max(largest, expressionSize(r.Value.Expression))
+	}
+	b.weight *= largest
+	size := 1
+	each := func(e stmt.Expression) { size = max(size, expressionSize(e)) }
+	for _, r := range s.Results {
+		each(r.Value.Expression)
+	}
+	for _, c := range s.Where {
+		each(c.Expression)
+		each(c.Tested.Expression)
+		each(c.Value.Expression)
+		for _, e := range c.List {
+			each(e.Expression)
+		}
+	}
+	for _, e := range slices.Concat(s.GroupBy, s.Having) {
+		each(e)
+	}
+	for _, c := range s.OrderBy {
+		each(c.Expression)
+	}
+	b.special(s.Body)
+	b.Merged = b.merges(s) && b.weight*size <= maxMergedExpression
+	return b
+}
+
+func expressionSize(e stmt.Expression) int {
+	n := 1
+	for _, o := range e.Operands {
+		n += expressionSize(o)
+	}
+	return n
+}
+
+// special finds the constants and the tests of the body, whose select is in s.
+func (b *Body) special(s *stmt.Body) {
+	b.constants, b.tests = map[string]bool{}, map[string]bool{}
+	within := &Body{}
+	if in := b.Query.Body; in != nil && in.Merged {
+		within = in
+	}
+	star := false
+	for i, r := range listOf(s.Select) {
+		if r.Star {
+			star = true
+			maps.Copy(b.constants, within.constants)
+			maps.Copy(b.tests, within.tests)
+			continue
+		}
+		e, column := r.Value.Expression, r.Column != (stmt.Name{})
+		constant := !column && !e.HasColumn() || within.constants[fold(r.Column.Value)]
+		test := slices.Contains([]stmt.ExpressionKind{stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn}, e.Kind) || within.tests[fold(r.Column.Value)]
+		if !constant && !test {
+			continue
+		}
+		name := r.Alias.Value
+		switch {
+		case i < len(s.Columns):
+			name = s.Columns[i].Value
+		case r.Alias == (stmt.Name{}):
+			name = r.Text + r.Column.Value
+		}
+		if f := fold(name); f == "true" || f == "false" {
+			// Its name is that of its number, as [bodyTable] says.
+			return
+		}
+		if constant {
+			b.constants[fold(name)] = true
+		} else {
+			b.tests[fold(name)] = true
+		}
+	}
+	if star && s.Columns != nil && len(b.constants)+len(b.tests) > 0 {
+		// Which name of the list each value has depends on the table.
+		return
+	}
+	b.sure = true
+}
+
+// listOf the select s: its select list, whichever of its two forms it has.
+func listOf(s *stmt.Select) []stmt.ResultColumn {
+	if s.Results != nil {
+		return s.Results
+	}
+	if s.Columns == nil {
+		return []stmt.ResultColumn{{Star: true}}
+	}
+	var results []stmt.ResultColumn
+	for _, n := range s.Columns {
+		results = append(results, stmt.ResultColumn{Column: n})
+	}
+	return results
+}
+
+// merges reports whether the select s can hold its body: the body has a FROM, and no aggregate, GROUP
+// BY, DISTINCT, or LIMIT. Such a body is streamed all the same where the merged select would be one
+// that s4ql does not run or that means something else:
+//
+//   - s names a value of the body that has no column, a literal, a parameter, or EXISTS, elsewhere than
+//     alone in its select list, or has DISTINCT or an aggregate beside one,
+//   - s has a comparison, a test for NULL, or IN of the body in a condition or as an operand, or
+//   - s calls an aggregate of randomblob, of which two could become the same call.
+func (b *Body) merges(s *stmt.Select) bool {
+	body := s.Body.Select
+	if !body.HasTable() || body.HasAggregate() || body.GroupBy != nil || body.Having != nil || body.Distinct || body.Limited() {
+		return false
+	}
+	aggregated := s.GroupBy != nil || s.HasAggregate()
+	if aggregated && slices.ContainsFunc(collectAggregates(s.Results, s.Having, s.OrderBy), func(t AggregateTerm) bool { return t.Argument.Random() }) {
+		return false
+	}
+	constants, tests, ok := b.constants, b.tests, b.sure
+	if !ok {
+		return false
+	}
+	if len(constants)+len(tests) == 0 {
+		return true
+	}
+	if len(constants) > 0 && (s.Distinct || aggregated) {
+		return false
+	}
+	// is takes every name with a colon for one of the names, which can have a number after it.
+	is := func(n stmt.Name, names map[string]bool) bool {
+		return n != (stmt.Name{}) && len(names) > 0 && (names[fold(n.Value)] || strings.Contains(n.Value, ":"))
+	}
+	// in reports whether an operand of e is one of them.
+	var in func(stmt.Expression) bool
+	in = func(e stmt.Expression) bool {
+		return slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool {
+			return is(o.Column, constants) || e.Kind != stmt.ExprAggregate && is(o.Column, tests) || in(o)
+		})
+	}
+	compared := func(t stmt.Term) bool {
+		return is(t.Expression.Column, constants) || is(t.Expression.Column, tests) || in(t.Expression)
+	}
+	for _, c := range s.Where {
+		if is(c.Column, constants) || is(c.Column, tests) || in(c.Expression) || compared(c.Tested) || compared(c.Value) || slices.ContainsFunc(c.List, compared) {
+			return false
+		}
+	}
+	for _, r := range s.Results {
+		if in(r.Value.Expression) {
+			return false
+		}
+	}
+	for _, c := range s.OrderBy {
+		n := c.Name
+		if c.Result > 0 {
+			n = s.Results[c.Result-1].Column
+		}
+		if is(n, constants) || in(c.Expression) {
+			return false
+		}
+	}
+	return !slices.ContainsFunc(slices.Concat(s.GroupBy, s.Having), in)
+}
+
+// stage of the build of a level, at which [build.node] stops with [errStage].
+type stage int
+
+const (
+	// stageAll builds the source of the rows.
+	stageAll stage = iota
+	// stageTables has the tables.
+	stageTables
+	// stageNames has looked up every name.
+	stageNames
+	// stagePrepared has every error that SQLite gives before it has the arguments.
+	stagePrepared
+	// stageChecks has checked the lengths, the types, and the order under a LIMIT.
+	stageChecks
+	// stagePlanned has the lookup of a join.
+	stagePlanned
+)
+
+var errStage = errors.New("engine: the build of a level stops at its stage")
+
+// level of a chain of bodies, or of the selects of a segment of it, which are merged into one.
+type level struct {
+	query *Query
+	// from is the table of the rows that the level reads in place of a table, or nil. unkeyed says what
+	// tells its rows apart that it does not show, or is "".
+	from    *s4qlpb.CreateTable
+	unkeyed string
+	// body gives the rows of from, or nil while the level is checked.
+	body *lazy
+	// last is whether the rows of the level are those of the statement, and hidden the number of its
+	// last columns that only sort its rows.
+	last   bool
+	hidden int
+
+	// stage at which the build of the level stops, and what it has there: the table that the level
+	// reads, with its scope, and its select list.
+	stage stage
+	table *s4qlpb.CreateTable
+	list  *resultList
+	// columns as SQLite gives them for the statement: with the declared type of the column of the table
+	// that each comes from.
+	columns []Column
+}
+
+// reached reports whether the build of the level stops at the stage at, where it has the table t and
+// the select list.
+func (l *level) reached(at stage, t *s4qlpb.CreateTable, list *resultList) bool {
+	if l == nil || l.stage != at {
+		return false
+	}
+	l.table, l.list = t, list
+	return true
+}
+
+// check the level up to the stage at.
+func (b build) check(ctx context.Context, l *level, at stage) error {
+	l.stage = at
+	b.level, b.subs = l, newSubqueries(l.query.Subqueries)
+	_, err := b.node(ctx, l.query.Root)
+	l.stage = stageAll
+	switch err {
+	case errStage:
+		return nil
+	case nil:
+		return internalError("a level that was built at the stage %v", at)
+	}
+	return err
+}
+
+// buildBodies builds the query q with a body, as the comment above says, with the reading of the query
+// itself, which holds those of the bodies that it streams.
+func (b build) buildBodies(ctx context.Context, q *Query) (source, error) {
+	levels := []*level{{query: q, last: true}}
+	for in := q.Body; in != nil; in = in.Query.Body {
+		levels = append(levels, &level{query: in.Query})
+	}
+	slices.Reverse(levels)
+	for i, l := range levels {
+		if err := b.check(ctx, l, stageTables); err != nil {
+			return nil, err
+		}
+		if l.last {
+			break
+		}
+		if err := l.show(levels[i+1]); err != nil {
+			return nil, err
+		}
+	}
+	for i, l := range levels {
+		if err := b.check(ctx, l, stageNames); err != nil {
+			return nil, err
+		}
+		l.columns = slices.Clone(l.list.columns)
+		for c := range l.columns {
+			l.columns[c].DeclType = ""
+			if at := l.list.items[c].position; at >= 0 {
+				l.columns[c].DeclType = typeName(l.table.GetColumns()[at].GetType())
+				if i > 0 {
+					l.columns[c].DeclType = levels[i-1].columns[at].DeclType
+				}
+			}
+		}
+	}
+	for _, l := range levels {
+		if err := b.check(ctx, l, stagePrepared); err != nil {
+			return nil, err
+		}
+	}
+	if err := b.unreadLengths(); err != nil {
+		return nil, err
+	}
+	b.unread = nil
+	for i, l := range levels {
+		if err := b.check(ctx, l, stageChecks); err != nil {
+			return nil, err
+		}
+		if !l.last {
+			l.describe(levels[i+1])
+		}
+	}
+	segments := mergeLevels(levels, b.how.bugs)
+	for _, l := range segments[:len(segments)-1] {
+		if err := b.check(ctx, l, stagePlanned); err != nil {
+			return nil, err
+		}
+	}
+	src, err := b.stream(ctx, segments)
+	if err != nil {
+		return nil, err
+	}
+	n := &named{source: src, as: levels[len(levels)-1].columns}
+	for _, l := range levels[1:] {
+		how := "streamed"
+		if l.query.Body.Merged {
+			how = "merged"
+		}
+		n.bodies = append(n.bodies, how)
+	}
+	return n, nil
+}
+
+// mergeLevels gives the segments of the levels: each level that streams its body, with the levels
+// that hold it merged into it.
+func mergeLevels(levels []*level, bugs bugs) []*level {
+	var segments []*level
+	for _, l := range levels {
+		if l.query.Body == nil || !l.query.Body.Merged {
+			segments = append(segments, l)
+			continue
+		}
+		in := segments[len(segments)-1]
+		s, hidden := l.expanded().Merge(in.expanded(), l.columnNames())
+		q := queryOf(s)
+		q.Joined, q.Subqueries, q.Select = s.Join.On != nil, subqueriesOf(s.Subqueries), s
+		// The merged level has the table of the level that it holds, by whose names it is written.
+		segments[len(segments)-1] = &level{query: q, from: in.from, unkeyed: in.unkeyed, table: in.table, last: l.last, hidden: hidden}
+	}
+	return segments
+}
+
+// stream the rows of the last of the segments, which reads those of the one before it as they come.
+func (b build) stream(ctx context.Context, segments []*level) (source, error) {
+	l := segments[len(segments)-1]
+	if before := segments[:len(segments)-1]; len(before) > 0 {
+		inner := b
+		inner.how = b.how.ofBody()
+		l.body = &lazy{how: inner.how, grouped: before[len(before)-1].query.Select.GroupBy != nil, build: func(ctx context.Context) (source, error) { return inner.stream(ctx, before) }}
+	}
+	b.level, b.subs = l, newSubqueries(l.query.Subqueries)
+	src, err := b.node(ctx, l.query.Root)
+	if err != nil || l.hidden == 0 {
+		return src, err
+	}
+	return &shortened{source: src, n: len(src.columns()) - l.hidden}, nil
+}
+
+// ofBody is the reading of the body that the query streams, or one forward for a reading of a test
+// without it.
+func (r reading) ofBody() reading {
+	in := reading{path: r.path, bugs: r.bugs, e: r.e, observe: r.observe}
+	if r.body != nil {
+		in = *r.body
+	}
+	in.usage, in.outside, in.aggSubOutside = r.usage, r.outside, r.aggSubOutside
+	return in
+}
+
+// unreadLengths gives SQLite's `string or blob too big` for an argument of a common table expression
+// that nothing reads, which SQLite binds as any other.
+func (b build) unreadLengths() error {
+	for _, n := range b.unread {
+		if n < 1 || n > len(b.args) {
+			return internalError("the parameter %v of a statement with %v arguments", n, len(b.args))
+		}
+		if err := checkLength(b.args[n-1], b.limit); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// expanded is the select of the level with its whole list in [stmt.Select.Results], without a *, and
+// with each column of the list by the one name that the table of the level has for it.
+func (l *level) expanded() *stmt.Select {
+	s := *l.query.Select
+	of := columnPositions(l.table)
+	column := func(at int, offset int) stmt.Name {
+		table, name, scoped := strings.Cut(l.table.GetColumns()[at].GetName(), "\x00")
+		if !scoped {
+			table, name = "", table
+		}
+		return stmt.Name{Qualifier: table, Value: name, Raw: identifier(name), Offset: offset}
+	}
+	results := listOf(&s)
+	var canonical func(e stmt.Expression) stmt.Expression
+	canonical = func(e stmt.Expression) stmt.Expression {
+		if e.Kind == stmt.ExprColumn {
+			e.Column = column(of[e.Column.Fold()], e.Column.Offset)
+		}
+		e.Operands = slices.Clone(e.Operands)
+		for i, o := range e.Operands {
+			e.Operands[i] = canonical(o)
+		}
+		return e
+	}
+	s.Columns, s.Results = nil, nil
+	for _, r := range results {
+		switch {
+		case r.Star:
+			for i, c := range l.table.GetColumns() {
+				table, _, _ := strings.Cut(c.GetName(), "\x00")
+				if r.StarTable.Raw == "" || fold(table) == r.StarTable.Fold() {
+					s.Results = append(s.Results, stmt.ResultColumn{Column: column(i, 0)})
+				}
+			}
+		case r.Column != (stmt.Name{}):
+			s.Results = append(s.Results, stmt.ResultColumn{Column: column(of[r.Column.Fold()], r.Column.Offset)})
+		default:
+			r.Value.Expression = canonical(r.Value.Expression)
+			s.Results = append(s.Results, r)
+		}
+	}
+	return &s
+}
+
+// columnNames of the table that the level reads.
+func (l *level) columnNames() []string {
+	var names []string
+	for _, c := range l.table.GetColumns() {
+		names = append(names, displayName(c.GetName()))
+	}
+	return names
+}
+
+// show gives the level around l the table of the rows of l, with the names of its columns.
+func (l *level) show(around *level) error {
+	body := around.query.Body
+	names := l.resultNames()
+	if n := len(body.Columns); n > 0 && n != len(names) {
+		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Offset: -1,
+			Message: fmt.Sprintf("table %s has %d values for %d columns", body.Name.Value, len(names), n)}
+	}
+	for i, c := range body.Columns {
+		names[i] = c.Value
+	}
+	var err error
+	around.from, err = bodyTable(around.query, names)
+	return err
+}
+
+// resultNames of the result columns of the level by which the select around it knows them, once the level
+// has its table. SQLite takes an alias, and the name of a column as the text or its table has it, and
+// else the text of the expression.
+func (l *level) resultNames() []string {
+	var names []string
+	star := func(table stmt.Name) {
+		for _, c := range l.table.GetColumns() {
+			qualifier, name, ok := strings.Cut(c.GetName(), "\x00")
+			if !ok {
+				name = c.GetName()
+			} else if table.Raw != "" && fold(qualifier) != table.Fold() {
+				continue
+			}
+			names = append(names, name)
+		}
+	}
+	p := l.query.Root.(*Project)
+	if p.Star {
+		star(stmt.Name{})
+	}
+	for _, c := range p.Columns {
+		names = append(names, c.Value)
+	}
+	for _, r := range p.Results {
+		switch {
+		case r.Star:
+			star(r.StarTable)
+		case r.Alias != (stmt.Name{}):
+			names = append(names, r.Alias.Value)
+		case r.Value == nil:
+			names = append(names, r.Column.Value)
+		default:
+			names = append(names, r.Text)
+		}
+	}
+	return names
+}
+
+// unnamed is the name of the table of a subquery in FROM without an alias, which [columnName] leaves out. No text can hold it, since
+// it is not UTF-8.
+const unnamed = "\xff"
+
+// bodyTable is the table of the rows of the body of the query q, whose result columns have the names.
+// SQLite names a column TRUE or FALSE by its number, and adds a number to a name that a column before
+// it has.
+func bodyTable(q *Query, names []string) (*s4qlpb.CreateTable, error) {
+	scan := q.scan()
+	t := s4qlpb.CreateTable_builder{Table: new(unnamed)}
+	for _, name := range []stmt.Name{scan.Alias, scan.Table} {
+		if name.Raw != "" {
+			t.Table = new(name.Value)
+		}
+	}
+	taken := map[string]bool{}
+	for i, name := range names {
+		if f := fold(name); f == "true" || f == "false" {
+			name = fmt.Sprintf("column%d", i+1)
+		}
+		for n := 1; taken[fold(name)]; n++ {
+			if n > 4 {
+				// SQLite goes on with a random number.
+				return nil, &stmt.NotSupportedError{What: "more than five columns of one name in a CTE or a subquery in FROM; give each an alias of its own", Offset: q.Body.Offset}
+			}
+			name = fmt.Sprintf("%s:%d", withoutNumber(name), n)
+		}
+		taken[fold(name)] = true
+		t.Columns = append(t.Columns, s4qlpb.Column_builder{Name: new(name), Type: new(s4qlpb.Type_TYPE_INTEGER), Nullable: new(true)}.Build())
+	}
+	return t.Build(), nil
+}
+
+// withoutNumber gives the name without a colon and the digits after it at its end.
+func withoutNumber(name string) string {
+	i := len(name) - 1
+	for i > 0 && name[i] >= '0' && name[i] <= '9' {
+		i--
+	}
+	if i > 0 && name[i] == ':' {
+		return name[:i]
+	}
+	return name
+}
+
+// scan of the query, whose rows its other nodes read, or nil for one without FROM.
+func (q *Query) scan() *Scan {
+	n := q.Root
+	for {
+		switch at := n.(type) {
+		case *Project:
+			n = at.Source
+		case *Limit:
+			n = at.Source
+		case *Order:
+			n = at.Source
+		case *Aggregate:
+			n = at.Source
+		case *Filter:
+			n = at.Source
+		case *Scan:
+			return at
+		default:
+			return nil
+		}
+	}
+}
+
+// describe gives the table of the rows of the level l, which the select around it reads, the types of
+// its columns, and the columns that tell its rows apart as its primary key, where l shows them:
+//
+//   - none for one row, of an aggregate without GROUP BY or a select without FROM,
+//   - each grouping term,
+//   - the primary key of each table of l, and
+//   - every column of a DISTINCT that does not show the primary key.
+func (l *level) describe(around *level) {
+	t := around.from
+	r := l.list
+	for i, c := range t.GetColumns() {
+		c.SetType(typeOf(r.items[i], l.table))
+	}
+	a, _ := l.query.aggregate()
+	var key []uint32
+	var hidden []string
+	show := func(name string, is func(i int) bool) {
+		for i := range r.items {
+			if is(i) {
+				key = append(key, uint32(i))
+				return
+			}
+		}
+		hidden = append(hidden, name)
+	}
+	switch {
+	case l.query.scan() == nil, a != nil && a.GroupBy == nil:
+	case a != nil:
+		for g, e := range a.GroupBy {
+			name := "the expression of its GROUP BY"
+			if e.Kind == stmt.ExprColumn {
+				name = identifier(e.Column.Value)
+			}
+			show(name, func(i int) bool {
+				c := r.results[i]
+				if v, ok := c.Value.(*Arithmetic); ok {
+					return v.Expression.Group == g+1
+				}
+				return c.Value == nil && e.Kind == stmt.ExprColumn && l.at(c.Column) == l.at(e.Column)
+			})
+		}
+	default:
+		if l.unkeyed != "" {
+			hidden = append(hidden, l.unkeyed)
+		}
+		for _, k := range l.table.GetPrimaryKey() {
+			table, column, scoped := strings.Cut(l.table.GetColumns()[k].GetName(), "\x00")
+			name := identifier(table)
+			if scoped {
+				name += "." + identifier(column)
+			}
+			show(name, func(i int) bool { return r.items[i].position == int(k) })
+		}
+		if hidden != nil && l.query.Root.(*Project).Distinct {
+			key, hidden = nil, nil
+			for i := range r.items {
+				key = append(key, uint32(i))
+			}
+		}
+	}
+	if hidden != nil {
+		key = nil
+	}
+	t.SetPrimaryKey(key)
+	around.unkeyed = strings.Join(hidden, ", ")
+}
+
+// at gives the position of the column n in the table of the level.
+func (l *level) at(n stmt.Name) int {
+	return columnPositions(l.table)[n.Fold()]
+}
+
+// typeOf the values of the item it of a select list over the table t, as the type of a column.
+func typeOf(it resultItem, t *s4qlpb.CreateTable) s4qlpb.Type {
+	c := classInteger
+	switch {
+	case it.resultClass != classAny:
+		c = it.resultClass
+	case it.exists != nil:
+	case it.plain != nil:
+		c = valueClass(it.value)
+	case it.bound != nil:
+		c = expressionClass(it.arithmetic.Expression, it.bound)
+	case it.position >= 0 && it.position < len(t.GetColumns()):
+		return t.GetColumns()[it.position].GetType()
+	}
+	switch c {
+	case classReal:
+		return s4qlpb.Type_TYPE_REAL
+	case classText:
+		return s4qlpb.Type_TYPE_TEXT
+	case classBlob:
+		return s4qlpb.Type_TYPE_BLOB
+	}
+	// NULL alone has no type, and takes that of an integer.
+	return s4qlpb.Type_TYPE_INTEGER
+}
+
+// total refuses the limit l of the level over the rows of a body whose ORDER BY by does not tell
+// them apart. It names the columns to order by as the body shows them, or else what the body has to
+// show.
+func (l *level) total(by []core.KeyColumn, limit *Limit) error {
+	const what = "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; "
+	if limit == nil {
+		return nil
+	}
+	if l.unkeyed != "" {
+		return &stmt.NotSupportedError{Offset: limit.Offset, What: what + "add " + l.unkeyed + " to its list, and order by it too"}
+	}
+	var missing []string
+	for _, k := range l.from.GetPrimaryKey() {
+		if !slices.ContainsFunc(by, func(c core.KeyColumn) bool { return c.Position == int(k) }) {
+			missing = append(missing, identifier(l.from.GetColumns()[k].GetName()))
+		}
+	}
+	if missing == nil {
+		return nil
+	}
+	return &stmt.NotSupportedError{Offset: limit.Offset, What: what + "order by " + strings.Join(missing, ", ") + " too"}
+}
+
+// lazy is the source of the rows of a body, which it builds when the first of them is asked for, so
+// that nothing of the body runs before, not a subquery either.
+type lazy struct {
+	how   reading
+	build func(context.Context) (source, error)
+	src   source
+	// grouped is whether the body has GROUP BY.
+	grouped bool
+	// given counts the rows, for the event of the statement.
+	given int64
+}
+
+func (l *lazy) scanned() *scan {
+	if l.src == nil {
+		return nil
+	}
+	return l.src.scanned()
+}
+
+func (l *lazy) columns() []Column { return nil }
+
+func (l *lazy) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		if l.src == nil {
+			src, err := l.build(ctx)
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			l.src = src
+		}
+		for row, err := range l.src.rows(ctx) {
+			if err == nil {
+				l.given++
+			}
+			if !yield(row, err) || err != nil {
+				return
+			}
+		}
+	}
+}
+
+// shortened gives the first n columns of its source, whose rest only sort its rows.
+type shortened struct {
+	source
+	n int
+}
+
+func (s *shortened) columns() []Column { return s.source.columns()[:s.n] }
+
+func (s *shortened) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		for row, err := range s.source.rows(ctx) {
+			if err == nil {
+				row = row[:s.n:s.n]
+			}
+			if !yield(row, err) {
+				return
+			}
+		}
+	}
+}
+
+// named gives the rows of a query with a body, whose columns are as says. bodies says how each body runs,
+// merged or streamed, the innermost first.
+type named struct {
+	source
+	as     []Column
+	bodies []string
+}
+
+func (n *named) columns() []Column { return n.as }
+
+// bodyRows are the rows of the body that s reads which pass the conditions, in the order of the keys, or
+// of the ORDER BY of the build if keys is nil, and at most n of them under a LIMIT. Rows that tie stay
+// in the order of the body. An aggregate and a DISTINCT sort the rows themselves.
+func (b build) bodyRows(s *scan, conditions []condition, keys []sortKey, n int64) (source, error) {
+	// An EXISTS that finds nothing leaves no row to read, as [never] says of a table, so nothing of the
+	// body runs. A comparison with NULL does not: SQLite runs the body, whose error comes.
+	if emptied(conditions) || slices.ContainsFunc(conditions, func(c condition) bool { return c.op == stmt.OpExists && c.value.GetInteger() != 1 }) {
+		s.access = access{none: true}
+	}
+	var src source = s
+	if conditions != nil {
+		src = &filter{src: s, conditions: conditions, limit: b.limit}
+	}
+	if b.agg != nil {
+		return src, nil
+	}
+	if d := b.order.distinct; d != nil {
+		if s.access.order = sorted; len(d.keys) == 0 {
+			s.access.order = delivered
+		}
+		return src, nil
+	}
+	if keys == nil {
+		for _, c := range b.order.columns {
+			keys = append(keys, sortKey{position: c.Position, descending: c.Descending})
+		}
+	}
+	if keys == nil {
+		return src, nil
+	}
+	if len(keys) > core.MaxSpoolKeys {
+		return nil, &stmt.NotSupportedError{What: "more than 999 sort keys over a CTE or a subquery in FROM", Offset: 0}
+	}
+	s.access.order = sorted
+	b.list.keyBy(keys)
+	return &spooledGroups{source: src, list: b.list, engine: b.how.e, usage: b.how.usage, explicit: len(keys), limit: b.limit, limited: b.order.limited, n: n}, nil
+}

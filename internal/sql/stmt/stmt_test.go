@@ -576,7 +576,16 @@ func canonical(s stmt.Statement) string {
 		if !s.HasTable() {
 			return "select " + list
 		}
-		from := quote(s.Table.Value)
+		from, with := quote(s.Table.Value), ""
+		if b := s.Body; b != nil && s.Table.Raw == "" {
+			from = "(" + canonical(b.Select) + ")"
+		} else if b != nil {
+			with = "with " + from
+			if b.Columns != nil {
+				with += "(" + quoteNames(b.Columns) + ")"
+			}
+			with += " as (" + canonical(b.Select) + ") "
+		}
 		if s.Alias.Raw != "" {
 			from += " as " + quote(s.Alias.Value)
 		}
@@ -590,7 +599,7 @@ func canonical(s stmt.Statement) string {
 			}
 			from += " on " + strings.TrimPrefix(canonicalWhere(j.On, s.Subqueries), " where ")
 		}
-		return fmt.Sprintf("select %v from %v%v%v", list, from, canonicalWhere(s.Where, s.Subqueries)+groupText(s, canonicalExpression), canonicalOrder(s))
+		return with + fmt.Sprintf("select %v from %v%v%v", list, from, canonicalWhere(s.Where, s.Subqueries)+groupText(s, canonicalExpression), canonicalOrder(s))
 	case *stmt.Update:
 		var set []string
 		for _, a := range s.Set {
@@ -988,6 +997,10 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 		d := openUnmanaged(t)
 		opened = append(opened, d)
 		return d
+	}
+	if sel, ok := s.(*stmt.Select); ok && (sel.Body != nil || sel.Unread != nil || sel.WithError() != nil) {
+		checkBodies(t, open, src, sel)
+		return
 	}
 	checkPositions(t, src, s)
 

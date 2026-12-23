@@ -1,0 +1,651 @@
+package engine_test
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"testing"
+
+	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/sql/stmt"
+)
+
+func TestEngine_body(t *testing.T) {
+	t.Run("should give the rows of SQLite over a body that is merged", func(t *testing.T) {
+		d := distinctDuo(t, 0)
+		for _, src := range []string{
+			"with x as (select * from p) select * from x",
+			"select * from (select * from p) as x",
+			"select * from (select * from p)",
+			"select k from (select k, a from p) where a = 1",
+			"with x as (select k, a from p where k > 2) select a, k from x where a = 1",
+			"with x(b, c) as (select k, a from p where k > 2) select c, b from x where c = 1 and b < 7",
+			"with x as (select k, a + 1 as w from p) select * from x where w = 2",
+			"with x as (select k, a + 1 as w from p) select * from x where 2 = w",
+			"with x as (select k, a + 1 as w from p) select * from x where w = k",
+			"with x as (select k, a + 1 as w from p) select * from x where k = w",
+			"with x as (select k, a + 1 as w from p) select * from x where w = w",
+			"with x as (select k, a + 1 as w from p) select * from x where w is null",
+			"with x as (select k, a from p) select * from x where a is not null",
+			"with x as (select k, a from p) select * from x where a in (1, k, 7)",
+			"with x as (select k, a + 1 as w from p) select * from x where w in (2, k)",
+			"with x as (select k, a + 1 as w from p) select * from x where 3 in (w, k)",
+			"with x as (select k, a from p) select k + a, x.k from x",
+			"with x as (select k, a > 1 as w from p) select w, w is null from x where w = 1",
+			"with x as (select k, a from p) select count(*), sum(a), min(k) from x",
+			"with x as (select k, a + 1 as w from p) select w, count(*), max(k) from x group by w",
+			"with x as (select k, a + 1 as w from p) select w * 2, count(*) from x group by w having w > 1",
+			"with x as (select k, a as w, a as z from p) select w, z, count(*) from x group by w, z",
+			"with x as (select k, a + 1 as w from p) select distinct w from x",
+			"with x as (select k, 1 as one, 'a' as l from p) select * from x where k > 3",
+			"with x as (select k, exists (select * from c) as e from p) select e, e, k from x",
+			"with x as (select k, exists (select * from c) as e, exists (select * from e) as f from p) select k, f from x",
+			"with x as (select k, exists (select * from c) as e from p) select exists (select * from e), e from x",
+			"with x as (select k from p where a = (select n from one)) select k from x where k > (select n from one) and exists (select * from c)",
+			"with x as (select p.k, c.v from p join c on c.p = p.k) select * from x where v = 'x'",
+			"with x as (select p.k, c.v, c.k as ck from p left join c on c.p = p.k) select * from x where v is null",
+			"with x as (select p.k, c.v, c.k from p left join c on c.p = p.k) select * from x",
+			"with x as (select * from p left join c on c.p = p.k) select k, \"k:1\", v from x",
+			"with x as (select k, a from p), y as (select k + 1 as m, a from x where k > 1) select m, a from y where m < 7",
+			"with x as (select k from p), k as (select 1) select * from x",
+			"select x.k, x.* from (select k, a from p) as x where x.a = 1",
+			"select K from (select k from p)",
+			"select k from (select K from p)",
+			"select * from (select K, a + 1, a as \"true\" from p)",
+			"select \"a + 1\" from (select a + 1 from p)",
+		} {
+			d.run(src).ok()
+		}
+	})
+
+	t.Run("should give the rows of SQLite over a body that is streamed", func(t *testing.T) {
+		d := distinctDuo(t, 0)
+		for _, src := range []string{
+			"with x as (select a, count(*) as n from p group by a) select * from x",
+			"with x as (select a, count(*) as n from p group by a) select * from x where n > 1",
+			"with x as (select a, count(*) as n from p group by a) select n, a from x where a = 1 order by n desc",
+			"with x as (select a, count(*) as n from p group by a) select n + 1 as m from x order by m desc",
+			"with x as (select a, count(*) as n from p group by a) select a from x order by n desc, a limit 2",
+			"with x as (select a, count(*) as n from p group by a) select n, count(*), sum(a) from x group by n order by n",
+			"with x as (select a, count(*) as n from p group by a) select max(n), avg(a) from x",
+			"with x as (select a, count(*) as n from p group by a) select distinct n from x",
+			"with x as (select a, count(*) as n from p group by a) select distinct n, a > 1 as b from x order by n desc, b",
+			"with x as (select distinct a, s from p) select a, count(*) from x group by a having count(*) > 1",
+			"with x as (select distinct a, s from p) select s from x where a = 2 order by s",
+			"with x as (select k, a from p order by k limit 3) select * from x where a = 1",
+			"with x as (select k, a from p order by k limit 3) select * from x order by k desc",
+			"with x as (select k, a from p order by a desc, k limit 4) select count(*), min(k), max(a) from x",
+			"with x as (select k, a from p order by k desc limit 3) select k from x order by k limit 1",
+			"with x as (select max(k) as k from p) select k + 1, k from x",
+			"with x as (select max(k) as k from p) select k from x order by k limit 1",
+			"with x as (select 1 as a, 'b' as b) select b, a, a + 1 from x where a = 1",
+			"with x as (select 1 as a) select a from x limit 1",
+			"with x as (select k, 1 as one from p) select one, count(*) from x group by one",
+			"with x as (select k, 1 as one from p) select * from x where one = 1 and k = 2",
+			"with x as (select k, a > 1 as w from p) select w + 1 as z from x order by z",
+			"with x as (select k, a from p order by k limit 5), y as (select a, count(*) as n from x where k > 1 group by a) select * from y where n = 1",
+			"with x as (select a, count(*) as n from p group by a), y as (select a + 1 as b, n from x where n > 1) select b, n from y where b > 1 order by b",
+			"with x as (select p.k, count(c.k) as n from p left join c on c.p = p.k group by p.k) select * from x where n = 0 order by k",
+			"with x as (select p.k, c.v from p left join c on c.p = p.k order by p.k, c.k limit 3) select * from x where v is null",
+			"with x as (select a, count(*) as n from p group by a) select * from x where n > (select n from one) and exists (select * from c)",
+			"with x as (select a, sum(r) as r, min(s) as s, max(b) as b from p group by a) select * from x where s = 'x'",
+			"with x as (select a, sum(r) as r, min(s) as s, max(b) as b from p group by a) select r, lower(s), hex(b), a from x order by r desc, a",
+			"with x as (select k from p order by k limit 0) select count(*), max(k) from x",
+			"with x as (select k from p order by k limit 0) select * from x",
+			"with x as (select a, count(*) as n from p group by a) select * from x where 1 = 2",
+			"with x as (select a, count(*) as n from p group by a) select a from x order by a limit 0",
+			"with x(k, n) as (select a, count(*) from p group by a) select n, k from x order by k desc limit 2",
+			"with x as (select a as g, count(*) from p group by a) select \"count(*)\", g from x",
+		} {
+			d.run(src).ok()
+		}
+	})
+}
+
+func TestEngine_bodyErrors(t *testing.T) {
+	d := distinctDuo(t, 0)
+	for _, tc := range []struct{ name, src, message string }{
+		{"should name a table of the body before a name of it", "with x as (select z from nope) select y from x", "no such table: nope"},
+		{"should name a table of a subquery of the select before a name of the body", "with x as (select z from p) select y from x where k = (select k from nope)", "no such table: nope"},
+		{"should name a column of the body before one of the select", "with x as (select z from p) select y from x", "no such column: z"},
+		{"should name a column of the select that the body does not show", "with x as (select k from p) select a from x", "no such column: a"},
+		{"should name a column by the name that a list gives it", "with x(b) as (select k from p) select k from x", "no such column: k"},
+		{"should not find the name of the body under an alias", "with x as (select k from p) select x.k from x as y", "no such column: x.k"},
+		{"should not find a table of the body", "select p.k from (select k from p) as x", "no such column: p.k"},
+		{"should find no rowid", "with x as (select k from p) select rowid from x", "no such column: rowid"},
+		{"should not give the body the columns of the select around it", "select k from (select a from p where x.k = 1) as x", "no such column: x.k"},
+		{"should name the table of a * that the select does not have", "with x as (select k from p) select y.* from x", "no such table: y"},
+		{"should count the names of a list", "with x(a, b) as (select k from p) select a from x", "table x has 1 values for 2 columns"},
+		{"should count the names of a list before the names of the body", "with x(a, b) as (select z from p) select a from x", "table x has 1 values for 2 columns"},
+		{"should count the names of a list after the tables of the body", "with x(a, b) as (select k from nope) select a from x", "no such table: nope"},
+		{"should count the columns of a *", "with x(a) as (select * from p) select a from x", "table x has 5 values for 1 columns"},
+		{"should refuse a name twice in one WITH", "with x as (select k from p), X as (select 1) select k from x", "duplicate WITH table name: X"},
+		{"should refuse a name twice before a table that is not there", "with x as (select k from nope), x as (select 1) select k from nope", "duplicate WITH table name: x"},
+		{"should refuse a CTE that reads itself", "with x as (select * from x) select * from x", "circular reference: x"},
+		{"should refuse a circle of CTEs", "with x as (select * from y), y as (select * from x) select * from y", "circular reference: y"},
+		{"should name an ambiguous column of a join in the body", "select k from (select p.k from p join c on c.p = p.k where k = 1) as x", "ambiguous column name: k"},
+		{"should refuse an aggregate in the WHERE of the body", "select k from (select k from p where k = sum(1)) as x", "misuse of aggregate function sum()"},
+		{"should not find the later CTE of an earlier one by a column", "with x as (select k from p), y as (select k as z from x) select k from y", "no such column: k"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// [duo.run] compares the code, the message, and the offset with SQLite's.
+			r := (&duo{t: t, i: d.i, o: d.o}).run(tc.src)
+			r.is("1/1: " + tc.message)
+		})
+	}
+
+	t.Run("should give no error for the names of a CTE that nothing reads", func(t *testing.T) {
+		for _, src := range []string{
+			"with x as (select k from p), y as (select z from nope) select k from x",
+			"with p2 as (select z from nope) select k from p",
+			"with x as (select k from nope) select 1",
+		} {
+			d.run(src).ok()
+		}
+	})
+
+	t.Run("should count the arguments of a CTE that nothing reads", func(t *testing.T) {
+		const src = "with x as (select k from p where a = ?), y as (select k from p where k = ?) select k from y where k < ?"
+		d.run(src, 7, 2, 9).ok()
+		_, err := d.i.c.Query(t.Context(), src)
+		is.Error(t, engine.ErrArguments, err)
+	})
+
+	t.Run("should measure the arguments of a CTE that nothing reads", func(t *testing.T) {
+		d := distinctDuo(t, 1000)
+		long := strings.Repeat("x", 1001)
+		d.run("with x as (select k from p where s = ?), y as (select k from p) select k from y", long).is("18/18: string or blob too big")
+		d.run("with x as (select k from p where s = ?) select k from p", long).is("18/18: string or blob too big")
+		d.run("with x as (select k from p where s = ?) select 1", long).is("18/18: string or blob too big")
+		d.run("with x as (select k from p where s = ?) select z from p", long).is("1/1: no such column: z")
+		d.run("select k from (select k from p where s = ?) as x", long).is("18/18: string or blob too big")
+	})
+}
+
+// TestEngine_bodyEvaluation has the errors of the rows, whose place SQLite shares where the error is one
+// of its own: a text over the limit on the length of a value.
+func TestEngine_bodyEvaluation(t *testing.T) {
+	setup := func(t *testing.T) *duo {
+		return newDuo(t, 1000, "create table t (k int primary key, a int, s text) strict, without rowid",
+			"insert into t values (1, 1, 'a')", "insert into t values (2, 2, '"+strings.Repeat("b", 400)+"')", "insert into t values (3, 1, 'c')")
+	}
+	const tooBig = "18/18: string or blob too big"
+	for _, tc := range []struct{ name, src, err string }{
+		{"should compute an expression of a merged body only where the select names it", "select k from (select k, s || s || s as w from t) as x", ""},
+		{"should compute an expression of a merged body that the select names", "select k, w from (select k, s || s || s as w from t) as x", tooBig},
+		{"should test the conditions of a merged body before those of the select", "select k from (select k, s from t where a = 1) as x where s || s || s <> ''", ""},
+		{"should compute every column of a streamed body", "select n from (select a, count(*) as n, max(s || s || s) as w from t group by a) as x", tooBig},
+		{"should not run a body for LIMIT 0", "select w from (select k, s || s || s as w from t order by k limit 3) as x order by k limit 0", ""},
+		{"should not run a body behind a false constant", "select w from (select k, s || s || s as w from t order by k limit 3) as x where 1 = 2", ""},
+		{"should not run a body behind an EXISTS that finds nothing", "select w from (select k, s || s || s as w from t order by k limit 3) as x where exists (select * from t where k = 9)", ""},
+		{"should run a body behind a comparison with NULL", "select w from (select k, s || s || s as w from t order by k limit 3) as x where w = null", tooBig},
+	} {
+		t.Run(tc.name, func(t *testing.T) { setup(t).run(tc.src).is(tc.err) })
+	}
+
+	t.Run("should give the rows before the row of a streamed body that fails", func(t *testing.T) {
+		d := setup(t)
+		got := d.i.query("select k, w from (select k, 10 / (k - 2) as w from t order by k limit 3) as x")
+		is.Equal(t, "evaluation error", got.err)
+		is.EqualSlice(t, []string{"1,-10"}, got.before)
+		// Its error is before that of the select around it for the same row.
+		got = d.i.query("select 1 / (k - 2) from (select k, k / (k - 2) as w from t order by k limit 3) as x")
+		is.True(t, strings.Contains(got.message, "(at offset 35)"), got.message)
+	})
+
+	t.Run("should read a streamed body whole for the ORDER BY of the select, also where the body has that order", func(t *testing.T) {
+		d := setup(t)
+		const src = "select w from (select k, s || s || s as w from t order by k limit 3) as x order by k limit 1"
+		is.Equal(t, tooBig, d.i.query(src).err)
+		// SQLite leaves out the sort, and stops before the row that fails.
+		is.Equal(t, "", d.o.run(t, src).err)
+	})
+
+	t.Run("should give the first error of a merged body in the order of the merged select", func(t *testing.T) {
+		d := setup(t)
+		got := d.i.query("select k from (select k, a from t where 1 / (k - 1) > 5) as x where 1 / (a - 1) > 5")
+		is.True(t, strings.Contains(got.message, "(at offset 40)"), got.message)
+	})
+}
+
+func TestEngine_bodyOrder(t *testing.T) {
+	// unordered runs src in the drawn directions of the seed.
+	unordered := func(t *testing.T, i *instance, seed uint64, src string) []string {
+		t.Helper()
+		i.e.SetSeed(seed)
+		got := i.query(src)
+		is.Equal(t, "", got.err, src+": "+got.message)
+		return got.rows
+	}
+	d := distinctDuo(t, 0)
+
+	t.Run("should give the rows of a merged body in the order of the merged select", func(t *testing.T) {
+		for _, tc := range []struct{ src, merged string }{
+			{"select * from (select k, a from p) as x", "select k, a from p"},
+			{"with x as (select k, a from p where a = 1) select k from x where k > 1", "select k from p where a = 1 and k > 1"},
+			{"with x as (select k, a + 1 as w from p) select w, k from x order by w", "select a + 1 as w, k from p order by w"},
+			{"with x as (select k, a + 1 as w from p) select k from x order by w desc", "select k, a + 1 as w from p order by w desc"},
+			{"with x as (select a, b from p) select distinct b, a from x order by a", "select distinct b, a from p order by a"},
+			{"with x as (select a, s from p) select s, count(*) from x group by s", "select s, count(*) from p group by s"},
+			{"with x as (select p.k, c.v from p join c on c.p = p.k) select * from x", "select p.k, c.v from p join c on c.p = p.k"},
+		} {
+			seen := map[string]bool{}
+			for seed := range uint64(12) {
+				rows := unordered(t, d.i, seed, tc.src)
+				want := unordered(t, d.i, seed, tc.merged)
+				if strings.Contains(tc.src, "order by w desc") {
+					for i, r := range want {
+						want[i], _, _ = strings.Cut(r, ",")
+					}
+				}
+				is.EqualSlice(t, want, rows, tc.src)
+				seen[fmt.Sprint(rows)] = true
+			}
+			is.True(t, len(seen) > 1, "both directions are drawn: "+tc.src)
+		}
+	})
+
+	t.Run("should give the rows of a streamed body in its own order", func(t *testing.T) {
+		for _, tc := range []struct {
+			body  string
+			turns bool
+		}{
+			{"select k, a from p order by k desc limit 4", false},
+			{"select a, count(*) as n from p group by a", true},
+			{"select distinct a, s from p", true},
+		} {
+			seen := map[string]bool{}
+			for seed := range uint64(12) {
+				alone := unordered(t, d.i, seed, tc.body)
+				is.EqualSlice(t, alone, unordered(t, d.i, seed, "select * from ("+tc.body+") as x"), tc.body)
+				seen[fmt.Sprint(alone)] = true
+			}
+			is.Equal(t, tc.turns, len(seen) > 1, tc.body)
+		}
+	})
+
+	t.Run("should keep rows that tie in the order of a streamed body", func(t *testing.T) {
+		for seed := range uint64(4) {
+			is.EqualSlice(t, []string{"7,2", "4,2", "6,1", "2,1", "1,1"},
+				unordered(t, d.i, seed, "select k, a from (select k, a from p where a is not null order by k desc limit 9) as x order by a desc"))
+		}
+	})
+
+	t.Run("should push no condition into a body that is streamed", func(t *testing.T) {
+		for _, tc := range []struct{ src, want string }{
+			{"select k from (select k, a from p order by k limit 3) as x where a = 2", "[]"},
+			{"select a, n from (select a, count(*) as n from p group by a) as x where n = 3", "[1,3]"},
+			{"select a from (select a, count(*) as n, min(k) as k from p group by a having count(*) > 2) as x where k > 1", "[]"},
+			{"select k from (select k, a from p where a = 1 order by k limit 2) as x where k > 1", "[2]"},
+		} {
+			is.Equal(t, tc.want, fmt.Sprint(unordered(t, d.i, 1, tc.src)), tc.src)
+			d.run(tc.src).ok()
+		}
+	})
+
+	t.Run("should read a CTE by the names of its list and not by those of its select", func(t *testing.T) {
+		is.EqualSlice(t, []string{"1,7", "1,6"}, unordered(t, d.i, 1, "with x(a, k) as (select k, a from p) select k - k + 1 as one, a from x where a > 5 and k > 0 order by a desc"))
+	})
+
+	t.Run("should shadow a table with a CTE, also for a later CTE", func(t *testing.T) {
+		is.EqualSlice(t, []string{"10"}, unordered(t, d.i, 1, "with c as (select k * 10 as k from p where k = 1), y as (select k from c) select k from y"))
+		d.run("with c as (select k * 10 as k from p where k = 1), y as (select k from c) select k from y").ok()
+	})
+}
+
+func TestEngine_bodyAccess(t *testing.T) {
+	h := &events{}
+	i := newInstance(t, engine.Options{Logger: slog.New(h)})
+	for _, q := range []string{
+		"create table t (k int primary key, a int, b int) strict, without rowid", "create index ta on t (a)",
+		"create table u (k int primary key, t int) strict, without rowid", "create index ut on u (t)",
+		"insert into t values (1, 1, 1)", "insert into t values (2, 1, 1)", "insert into t values (3, 2, 1)", "insert into t values (4, 2, null)",
+		"insert into u values (1, 1)", "insert into u values (2, 1)", "insert into u values (3, 9)",
+	} {
+		is.Equal(t, "", i.exec(q).err, q)
+	}
+	for _, tc := range []struct {
+		name, q string
+		want    map[string]string
+	}{
+		{"should find a row of a merged body by the key", "with x as (select k, b from t where b = 1) select * from x where k = 2",
+			map[string]string{"statement.bodies": "merged", "statement.access": "primary_key", "statement.rows_read": "1", "statement.rows": "1", "statement.bodies.rows": ""}},
+		{"should find rows of a merged body by an index", "select k from (select k, a as g from t) as x where g = 2",
+			map[string]string{"statement.bodies": "merged", "statement.table": "t", "statement.access": "index", "statement.index": "ta", "statement.rows_read": "2"}},
+		{"should find rows through two merged bodies", "with x as (select k, a from t), y as (select k as i, a as g from x where k > 1) select i from y where g = 1",
+			map[string]string{"statement.bodies": "merged,merged", "statement.table": "t", "statement.access": "index", "statement.rows_read": "1", "statement.rows": "1"}},
+		{"should read a streamed body whole before the condition", "select a from (select a, count(*) as n from t group by a) as x where a = 2",
+			map[string]string{"statement.bodies": "streamed", "statement.table": "t", "statement.access": "index", "statement.index": "ta", "statement.rows_read": "4", "statement.bodies.rows": "2", "statement.rows": "1", "statement.direction": ""}},
+		{"should stop a streamed body at LIMIT", "select k from (select k, b from t order by k limit 3) as x where b = 1",
+			map[string]string{"statement.bodies": "streamed", "statement.access": "full_scan", "statement.rows_read": "3", "statement.bodies.rows": "3", "statement.rows": "3", "statement.bodies.direction": ""}},
+		{"should not start a body for LIMIT 0", "select k from (select k, b from t order by k limit 3) as x order by k limit 0",
+			map[string]string{"statement.bodies": "streamed", "statement.table": "t", "statement.access": "none", "statement.rows_read": "0", "statement.bodies.rows": "0"}},
+		{"should read a body for one that is merged into the next", "with x as (select k, a from t order by k limit 3), y as (select k, a from x where a = 1) select count(*) from y",
+			map[string]string{"statement.bodies": "streamed,merged", "statement.access": "full_scan", "statement.rows_read": "3", "statement.bodies.rows": "3", "statement.rows": "1"}},
+		{"should count the rows of every streamed body", "with x as (select k, a from t order by k limit 3), y as (select a, count(*) as n from x group by a) select a from y where n > 1",
+			map[string]string{"statement.bodies": "streamed,streamed", "statement.rows_read": "3", "statement.bodies.rows": "5", "statement.rows": "1"}},
+		{"should say how the join of a streamed body looks up", "select n from (select t.a, count(*) as n from t join u on u.t = t.k group by t.a) as x",
+			map[string]string{"statement.bodies": "streamed", "statement.table": "t", "statement.join.table": "u", "statement.join.index": "ut", "statement.join.lookups": "4", "statement.bodies.rows": "1"}},
+		{"should count the subqueries of every body", "select k from (select k from t where k > (select min(k) from u) order by k limit 2) as x where exists (select * from u where k = 3)",
+			map[string]string{"statement.subqueries": "2", "statement.subqueries.found": "2", "statement.subqueries.access": "full_scan,primary_key"}},
+		{"should have no access over a body without FROM", "select * from (select 1 as a) as x",
+			map[string]string{"statement.bodies": "streamed", "statement.table": "", "statement.access": "", "statement.rows_read": "", "statement.bodies.rows": "1", "statement.rows": "1"}},
+		{"should have nothing of bodies without one", "select k from t",
+			map[string]string{"statement.bodies": "", "statement.bodies.rows": "", "statement.bodies.direction": ""}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			i.e.SetSeed(0)
+			got := i.query(tc.q)
+			is.Equal(t, "", got.err, got.message)
+			ev, _ := h.last(t)
+			for k, v := range tc.want {
+				is.Equal(t, v, ev[k], k)
+			}
+		})
+	}
+
+	t.Run("should say the direction that was drawn for each streamed body", func(t *testing.T) {
+		seen := map[string]bool{}
+		for seed := range uint64(12) {
+			i.e.SetSeed(seed)
+			got := i.query("select * from (select a, count(*) as n from t group by a) as x")
+			ev, _ := h.last(t)
+			direction := "forward"
+			if got.rows[0] == "2,2" {
+				direction = "backward"
+			}
+			is.Equal(t, direction, ev["statement.bodies.direction"])
+			seen[direction] = true
+		}
+		is.Equal(t, 2, len(seen))
+	})
+}
+
+func TestEngine_bodyTransaction(t *testing.T) {
+	t.Run("should read the writes of its transaction through both kinds of body", func(t *testing.T) {
+		d := distinctDuo(t, 0)
+		is.NotError(t, d.i.c.Begin(t.Context()))
+		is.Equal(t, "", d.i.exec("insert into p values (9, 9, null, null, null)").err)
+		for _, src := range []string{
+			"with x as (select k, a from p) select k from x where a = 9",
+			"with x as (select a, max(k) as m from p group by a) select m from x where a = 9",
+			"with x as (select k from p where a = (select max(a) from p) order by k limit 1) select k from x",
+		} {
+			got := d.i.query(src)
+			is.Equal(t, "", got.err, src)
+			is.EqualSlice(t, []string{"9"}, got.rows, src)
+		}
+		is.NotError(t, d.i.c.Rollback(t.Context()))
+		is.Equal(t, 0, len(d.i.query("select k from (select k, a from p) as x where a = 9").rows))
+	})
+}
+
+func TestEngine_bodySpool(t *testing.T) {
+	const rows, limit = 300, 6000
+	open := func(t *testing.T) *instance {
+		t.Helper()
+		i := newInstance(t, engine.Options{})
+		i.close()
+		i.spoolLimit = limit
+		i.open(true, engine.Options{})
+		is.Equal(t, "", i.exec("create table t (k int primary key, a int, s text) strict, without rowid").err)
+		for k := range rows {
+			is.Equal(t, "", i.exec(fmt.Sprintf("insert into t values (%v, %v, '%v')", k, (k*7)%5, strings.Repeat("x", 20))).err)
+		}
+		return i
+	}
+
+	t.Run("should keep nothing of the rows that a body streams", func(t *testing.T) {
+		i := open(t)
+		for _, q := range []string{
+			"select count(*), sum(k) from (select k, s from t order by k limit 299) as x",
+			"select k from (select k, s from t order by k limit 299) as x where k < 3",
+			"select a, n from (select a, count(*) as n from t group by a) as x order by n, a",
+		} {
+			_, err := givenRows(t, i, q)
+			is.NotError(t, err, q)
+		}
+	})
+
+	t.Run("should charge the statement for the spools of the body and of the select", func(t *testing.T) {
+		i := open(t)
+		for _, q := range []string{
+			"select a from (select k + 1 as a, count(*) as n from t group by k + 1) as x where n > 1",
+			"select k from (select k, s from t order by k limit 299) as x order by s, k",
+			"select distinct k + 1 from (select k from t order by k limit 299) as x",
+		} {
+			_, err := givenRows(t, i, q)
+			is.Error(t, core.ErrSpoolLimit, err, q)
+		}
+	})
+}
+
+// TestEngine_bodyRefusals has the refusals of the engine and of the statement pass, and runs what each
+// says to write instead, whose rows must be those that SQLite gives for the refused statement.
+func TestEngine_bodyRefusals(t *testing.T) {
+	const (
+		ties     = "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; "
+		argument = "give what it reads as arguments, as in k IN (?, ?)"
+	)
+	for _, tc := range []struct{ name, refused, message, follow string }{
+		{"should name the key that the body does not show", "select a from (select a from p) as x order by a limit 2", ties + "add k to its list, and order by it too",
+			"select a from (select a, k from p) as x order by a, k limit 2"},
+		{"should name the key that the ORDER BY leaves out", "select a from (select a, k from p) as x order by a limit 3", ties + "order by k too",
+			"select a from (select a, k from p) as x order by a, k limit 3"},
+		{"should name the key by the name that the body gives it", "with x(b, c) as (select a, k from p) select b from x order by b limit 3", ties + "order by c too",
+			"with x(b, c) as (select a, k from p) select b from x order by b, c limit 3"},
+		{"should name the keys of both tables of a join", "select v from (select v from p join c on c.p = p.k) as x order by v limit 2", ties + "add p.k, c.k to its list, and order by it too",
+			"select v from (select v, p.k as pk, c.k as ck from p join c on c.p = p.k) as x order by v, pk, ck limit 2"},
+		{"should name a grouping term that the body does not show", "select n from (select count(*) as n from p group by a) as x order by n limit 2", ties + "add a to its list, and order by it too",
+			"select n from (select count(*) as n, a from p group by a) as x order by n, a limit 2"},
+		{"should name a grouping term that the ORDER BY leaves out", "select n from (select count(*) as n, a from p group by a) as x order by n limit 2", ties + "order by a too",
+			"select n from (select count(*) as n, a from p group by a) as x order by n, a limit 2"},
+		{"should say to show an expression of GROUP BY", "select n from (select count(*) as n from p group by a + 1) as x order by n limit 2", ties + "add the expression of its GROUP BY to its list, and order by it too",
+			"select n from (select count(*) as n, a + 1 as g from p group by a + 1) as x order by n, g limit 2"},
+		{"should name the columns of a DISTINCT", "select a from (select distinct a, s from p) as x order by a limit 4", ties + "order by s too",
+			"select a from (select distinct a, s from p) as x order by a, s limit 4"},
+		{"should say to give a sixth column of one name an alias", "select k from (select k, a, a, a, a, a, a from p) as x where k = 1", "more than five columns of one name in a CTE or a subquery in FROM; give each an alias of its own",
+			"select k from (select k, a, a, a, a, a, a as g from p) as x where k = 1"},
+		{"should say to move an ORDER BY without LIMIT", "select k, a from (select k, a from p order by a desc, k) as x", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows",
+			"select k, a from (select k, a from p) as x order by a desc, k"},
+		{"should say to leave out RECURSIVE", "with recursive x as (select k from p) select k from x", "WITH RECURSIVE; leave out RECURSIVE where no CTE reads itself, and read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next",
+			"with x as (select k from p) select k from x"},
+		{"should say to leave out a hint", "with x as materialized (select k from p) select k from x", "MATERIALIZED; leave out the hint, which changes no row",
+			"with x as (select k from p) select k from x"},
+		{"should say to write SELECT for VALUES", "with x(a, b) as (values (1, 'x')) select b, a from x", "VALUES in a CTE or a subquery in FROM; write SELECT with the values of one row, without FROM",
+			"with x(a, b) as (select 1, 'x') select b, a from x"},
+		{"should say to write the table of a body beside another", "with x as (select k, a from p where a = 1) select x.k, c.v from x join c on c.p = x.k", "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in WHERE",
+			"select x.k, c.v from p as x join c on c.p = x.k where x.a = 1"},
+		{"should say to write the table of a body in a left join in ON", "select p.k, x.v from p left join (select p, v from c where v = 'x') as x on x.p = p.k", "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON",
+			"select p.k, x.v from p left join c as x on x.p = p.k and x.v = 'x'"},
+		{"should say to join the table of a grouped body and group", "with x as (select p, count(*) as n from c group by p) select p.k, p.a, n from p join x on x.p = p.k", "CTE or subquery in FROM beside another table; join its table to the other, and GROUP BY the columns of both that the SELECT names",
+			"select p.k, p.a, count(*) as n from p join c on c.p = p.k group by p.k, p.a"},
+		{"should say to leave out a CTE that nothing reads", "with x as (select k from p order by k) select a from p", "part of a CTE that nothing reads; leave out the CTE",
+			"select a from p"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := distinctDuo(t, 0)
+			got := d.i.query(tc.refused)
+			is.Equal(t, "not supported", got.err)
+			message, _, _ := strings.Cut(got.message, " (at offset")
+			is.Equal(t, "s4ql: not supported: "+tc.message, message)
+			want := d.o.run(t, tc.refused)
+			is.Equal(t, "", want.err, want.message)
+			follow := d.run(tc.follow)
+			follow.ok()
+			rows := follow.got.rows
+			if !strings.Contains(tc.refused, "order by") || strings.Contains(tc.refused, "nothing reads") {
+				slices.Sort(rows)
+				slices.Sort(want.rows)
+			}
+			if strings.HasPrefix(tc.message, "part of") {
+				slices.Sort(rows)
+				slices.Sort(want.rows)
+			}
+			is.EqualSlice(t, want.rows, rows)
+		})
+	}
+
+	t.Run("should say to give the rows of a limited body beside a table as arguments", func(t *testing.T) {
+		d := distinctDuo(t, 0)
+		const refused = "with x as (select k from p order by k desc limit 2) select c.k from x join c on c.p = x.k"
+		got := d.i.query(refused)
+		is.True(t, strings.Contains(got.message, argument), got.message)
+		keys := d.i.query("select k from p order by k desc limit 2").rows
+		is.Equal(t, 2, len(keys))
+		follow := d.run("select k from c where p in (?, ?)", 7, 6)
+		is.EqualSlice(t, []string{"7", "6"}, keys)
+		follow.ok()
+		is.EqualSlice(t, d.o.run(t, refused).rows, follow.got.rows)
+	})
+
+	t.Run("should say to read a tree level by level", func(t *testing.T) {
+		d := newDuo(t, 0, "create table n (k int primary key, parent int) strict, without rowid", "create index np on n (parent)",
+			"insert into n values (1, null)", "insert into n values (2, 1)", "insert into n values (3, 1)", "insert into n values (4, 3)", "insert into n values (5, 4)", "insert into n values (6, null)")
+		const refused = "with recursive x as (select k from n where k = 1 union all select n.k from n join x on n.parent = x.k) select k from x"
+		got := d.i.query(refused)
+		is.True(t, strings.Contains(got.message, "read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next"), got.message)
+		level := d.i.query("select k from n where k = 1").rows
+		var tree []string
+		for len(level) > 0 {
+			tree = append(tree, level...)
+			// Two arguments at a time, so that one text serves every level.
+			var next []string
+			for keys := range slices.Chunk(level, 2) {
+				got := d.i.query(fmt.Sprintf("select k from n where parent in (%s, %s)", keys[0], keys[len(keys)-1]))
+				is.Equal(t, "", got.err)
+				next = append(next, got.rows...)
+			}
+			level = next
+		}
+		want := d.o.run(t, refused).rows
+		slices.Sort(tree)
+		slices.Sort(want)
+		is.EqualSlice(t, want, tree)
+	})
+
+	t.Run("should say to run a compound SELECT as statements of their own", func(t *testing.T) {
+		d := distinctDuo(t, 0)
+		const refused = "select k from (select k from p where a = 1 union all select k from c) as x"
+		got := d.i.query(refused)
+		is.True(t, strings.Contains(got.message, "run each SELECT in a statement of its own, and put the rows together in the application"), got.message)
+		rows := slices.Concat(d.i.query("select k from p where a = 1").rows, d.i.query("select k from c").rows)
+		want := d.o.run(t, refused).rows
+		slices.Sort(rows)
+		slices.Sort(want)
+		is.EqualSlice(t, want, rows)
+	})
+
+	t.Run("should say to run a subquery with a body as a statement of its own", func(t *testing.T) {
+		d := distinctDuo(t, 0)
+		for _, tc := range []struct{ refused, alone string }{
+			{"with x as (select k from p where a = 1) select k from c where p = (select max(k) from x)", "with x as (select k from p where a = 1) select max(k) from x"},
+			{"select k from c where p = (select max(k) from (select k from p where a = 1))", "select max(k) from (select k from p where a = 1)"},
+		} {
+			got := d.i.query(tc.refused)
+			is.True(t, strings.Contains(got.message, "in a statement of its own"), got.message)
+			value := d.i.query(tc.alone).rows
+			is.EqualSlice(t, []string{"6"}, value)
+			follow := d.run("select k from c where p = ?", 6)
+			follow.ok()
+			is.EqualSlice(t, d.o.run(t, tc.refused).rows, follow.got.rows)
+		}
+	})
+
+	t.Run("should say to call randomblob in the select", func(t *testing.T) {
+		d := distinctDuo(t, 0)
+		got := d.i.query("select length(r) from (select hex(randomblob(4)) as r from p) as x")
+		is.Equal(t, "not supported", got.err)
+		got = d.i.query("select r from (select k, hex(randomblob(4)) as r from p) as x")
+		is.True(t, strings.Contains(got.message, "randomblob in a CTE or a subquery in FROM; call it in the SELECT that reads the rows"), got.message)
+		got = d.i.query("select hex(randomblob(4)) as r from (select k from p) as x")
+		is.Equal(t, "", got.err)
+		is.Equal(t, 7, len(got.rows))
+	})
+
+	t.Run("should refuse a type that the body gives as it refuses that of a column", func(t *testing.T) {
+		d := distinctDuo(t, 0)
+		got := d.i.query("select k from (select k, count(*) as n from p group by k) as x where n = 'a'")
+		is.Equal(t, "s4ql: not supported: a string literal compared with the column x.n of type INTEGER", got.message)
+		got = d.i.query("select k from (select k, count(*) as n from p group by k) where n = 'a'")
+		is.Equal(t, "s4ql: not supported: a string literal compared with the column n of type INTEGER", got.message)
+	})
+}
+
+func TestEngine_bodyPlan(t *testing.T) {
+	for _, tc := range []struct{ src, want string }{
+		{"with x(b) as (select k from t where v = 1) select b from x where b > 2", `query
+  project b
+    filter b > 2
+      scan x
+merged body x (b)
+  project k
+    filter v = 1
+      scan t
+`},
+		{"select n from (select count(*) as n from t) where n > 2", `query
+  project n
+    filter n > 2
+      scan body
+streamed body
+  project count(*) as n
+    aggregate count(*)
+      scan t
+`},
+	} {
+		s, err := stmt.Check(tc.src)
+		is.NotError(t, err)
+		is.Equal(t, tc.want, engine.Format(engine.NewPlan(s)), tc.src)
+	}
+}
+
+func TestEngine_bodyStreams(t *testing.T) {
+	// Each body here would be merged but for the one thing that its name says.
+	for _, tc := range []struct {
+		name, src string
+		merged    bool
+	}{
+		{"should merge a plain body", "select k from (select k, a + 1 as w from t) where w = 1", true},
+		{"should merge a join", "select k from (select t.k, u.v from t join u on u.k = t.k) where v = 1", true},
+		{"should merge a constant that is alone in the list", "select k, one from (select k, 1 as one from t) where k = 1", true},
+		{"should stream a constant in a condition", "select k from (select k, 1 as one from t) where one = 1", false},
+		{"should stream a constant in an expression", "select one + 1 from (select k, 1 as one from t)", false},
+		{"should stream a constant in ORDER BY", "select k from (select k, 1 as one from t) order by one", false},
+		{"should stream a constant under DISTINCT", "select distinct k from (select k, 1 as one from t)", false},
+		{"should stream a constant under an aggregate", "select count(*) from (select k, 1 as one from t)", false},
+		{"should merge a comparison that is alone in the list", "select w, w is null from (select k, a > 1 as w from t)", false},
+		{"should stream a comparison in a condition", "select k from (select k, a > 1 as w from t) where w = 1", false},
+		{"should merge a comparison that an aggregate takes", "select max(w) from (select k, a > 1 as w from t)", true},
+		{"should stream LIMIT", "select k from (select k from t order by k limit 2) where k = 1", false},
+		{"should stream DISTINCT", "select k from (select distinct k from t) where k = 1", false},
+		{"should stream GROUP BY", "select k from (select k from t group by k) where k = 1", false},
+		{"should stream an aggregate", "select n from (select count(*) as n from t)", false},
+		{"should stream a body without FROM", "select n from (select 1 as n)", false},
+		{"should stream under an aggregate of randomblob", "select count(randomblob(k)) from (select k from t)", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := stmt.Check(tc.src)
+			var refused *stmt.NotSupportedError
+			is.True(t, !errors.As(err, &refused), tc.src)
+			is.NotError(t, err)
+			is.Equal(t, tc.merged, engine.NewPlan(s).(*engine.Query).Body.Merged)
+		})
+	}
+
+	t.Run("should stream a body whose expressions would grow over 1,000 terms when merged", func(t *testing.T) {
+		wide := "k" + strings.Repeat(" + k", 40)
+		src := "select z from (select " + strings.ReplaceAll(wide, "k", "w") + " as z from (select " + wide + " as w from t))"
+		s, err := stmt.Check(src)
+		is.NotError(t, err)
+		q := engine.NewPlan(s).(*engine.Query)
+		is.True(t, q.Body.Merged)
+		is.True(t, !q.Body.Query.Body.Merged)
+		d := newDuo(t, 0, "create table t (k int primary key) strict, without rowid", "insert into t values (3)")
+		d.run(src).ok()
+	})
+}

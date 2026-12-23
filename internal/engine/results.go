@@ -115,18 +115,35 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 	if err := b.subs.tables(ctx, b.r, nil); err != nil {
 		return nil, err
 	}
+	none := &s4qlpb.CreateTable{}
+	if b.level.reached(stageTables, none, nil) {
+		return nil, errStage
+	}
 	switch {
 	case len(n.Columns) > 0:
 		return nil, noSuchResultColumn(n.Columns[0])
 	case n.Results == nil:
 		return nil, internalError("a projection of no columns")
 	}
-	none := &s4qlpb.CreateTable{}
 	list, err := newResultList(ctx, b, n, none, nil)
 	if err != nil {
 		return nil, err
 	}
-	if err := list.lengths(b); err != nil {
+	if b.level.reached(stageNames, none, list) {
+		return nil, errStage
+	}
+	if b.level == nil || b.level.last {
+		if err := list.columnLengths(b.limit); err != nil {
+			return nil, err
+		}
+	}
+	if b.level.reached(stagePrepared, none, list) {
+		return nil, errStage
+	}
+	if err := b.unreadLengths(); err != nil {
+		return nil, err
+	}
+	if err := list.valueLengths(b); err != nil {
 		return nil, err
 	}
 	if err := list.bind(b, none); err != nil {
@@ -134,6 +151,9 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 	}
 	if err := b.subs.total(); err != nil {
 		return nil, err
+	}
+	if b.level.reached(stageChecks, none, list) || b.level.reached(stagePlanned, none, list) {
+		return nil, errStage
 	}
 	for _, it := range list.existsItems() {
 		var err error

@@ -606,6 +606,22 @@ func (b build) joinRows(ctx context.Context, s *scan, cs []condition, keys []sor
 	// and SQLite record-length check as a sort of finished groups.
 	// Equal keys stay in the arrival order of the two loops.
 	r := b.list
+	r.keyBy(keys)
+	var src source = j
+	if b.how.bugs.joinLimitFirst && b.order.limited {
+		// The planted bug sorts the first pairs of the loops.
+		src = &limit{src: j, n: n}
+	}
+	sorted := &spooledGroups{source: src, list: r, engine: b.how.e, usage: b.how.usage, explicit: len(keys), limit: b.limit, limited: b.order.limited, n: n}
+	if b.how.bugs.joinUncharged {
+		// The planted bug leaves the rows out of the budget of the statement.
+		return &uncharged{spooledGroups: sorted, usage: b.how.usage}, nil
+	}
+	return sorted, nil
+}
+
+// keyBy makes the keys those of a sort that computes the select list too.
+func (r *resultList) keyBy(keys []sortKey) {
 	r.keyed = make([]bool, len(r.items))
 	for _, k := range keys {
 		key := groupKey{position: k.position, descending: k.descending}
@@ -618,17 +634,6 @@ func (b build) joinRows(ctx context.Context, s *scan, cs []condition, keys []sor
 		}
 		r.keys = append(r.keys, key)
 	}
-	var src source = j
-	if b.how.bugs.joinLimitFirst && b.order.limited {
-		// The planted bug sorts the first pairs of the loops.
-		src = &limit{src: j, n: n}
-	}
-	sorted := &spooledGroups{source: src, list: r, engine: b.how.e, usage: b.how.usage, explicit: len(keys), limit: b.limit, limited: b.order.limited, n: n}
-	if b.how.bugs.joinUncharged {
-		// The planted bug leaves the rows out of the budget of the statement.
-		return &uncharged{spooledGroups: sorted, usage: b.how.usage}, nil
-	}
-	return sorted, nil
 }
 
 // delivers recognizes the outer primary key, optionally followed by

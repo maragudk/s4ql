@@ -552,6 +552,8 @@ func (p path) place(o orderBy, t *s4qlpb.CreateTable, key []core.KeyColumn, cond
 // A subquery of the statement, scalar or of EXISTS, reads by a reading of its own, which
 // [reading.inner] gives: forward, without a draw.
 type reading struct {
+	// body is the reading of the body that the query streams, or nil for a query without one.
+	body          *reading
 	innerBackward bool
 	usage         *core.SpoolUsage
 	path          path
