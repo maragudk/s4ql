@@ -19,7 +19,7 @@
 
 ### Refusals
 
-`p` has the primary key `k`. `TestEngine_distinctAdvice` runs the rewrites of most of them and compares the rows with SQLite's. `TestEngine_distinctAdvice_generated` draws 4,000 statements whose aliases take the names of columns, and follows each message until the statement runs, in three steps at the most.
+`p` has the primary key `k`. `TestEngine_distinctAdvice` runs the rewrites of most of them and compares the rows with SQLite's. `TestEngine_distinctAdvice_generated` draws 4,000 statements whose aliases take the names of columns, and follows each message until the statement runs, in three steps at the most. Where the first statement has no `limit`, it also compares the rows with those that SQLite gives for it.
 
 | Form | Message | Write instead |
 | --- | --- | --- |
@@ -27,10 +27,12 @@
 | `select distinct a, s from p group by a, s` | `DISTINCT with GROUP BY; leave out DISTINCT` | `select a, s from p group by a, s` |
 | `select distinct a from p group by a, s` | `DISTINCT with GROUP BY; leave out GROUP BY` | `select distinct a from p` |
 | `select distinct a from p group by a, s having count(*) > 0` | `DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT, and drop the duplicates in the application`, and with a `limit`, `leave out DISTINCT and LIMIT` | The statement without `distinct`. No single statement gives the rows. |
-| `select distinct randomblob(4) from p` | `DISTINCT with randomblob; leave out DISTINCT, since each row has random bytes of its own` | `select randomblob(4) from p` |
-| `select distinct a, s from p order by k` | `ORDER BY k outside the list of SELECT DISTINCT; add k to the list, or write GROUP BY in place of DISTINCT and ORDER BY min(k)` | `select a, s from p group by a, s order by min(k)`. It fixes which `k` counts. With a `limit`, the message goes on with the listed terms that the groups need too: `ORDER BY min(k), a, s`. |
+| `select distinct randomblob(4) from p` | `DISTINCT with randomblob; leave out DISTINCT, and drop the duplicates in the application`, and with a `limit`, `leave out DISTINCT and LIMIT` | `select randomblob(4) from p` |
+| `select distinct a, s from p order by k` | `ORDER BY k outside the list of SELECT DISTINCT; add k to the list, or write GROUP BY in place of DISTINCT and ORDER BY min(k)` | `select a, s from p group by a, s order by min(k)`. It fixes which `k` counts. The message gives the whole `order by` of the groups, with a `limit` also the listed terms that they need: `ORDER BY min(k), a, s`. |
+| `select distinct a, 7 from p order by k`, and with a `*`, a parameter, or a column that an alias hides, which `group by` does not take | `ORDER BY k outside the list of SELECT DISTINCT; add k to the list, and drop the duplicates in the application`, and with a `limit`, `add k to the list, leave out LIMIT, and drop the duplicates in the application` | `select distinct a, 7, k from p order by k` |
+| `select distinct 7 from p order by k` | `ORDER BY k outside the list of SELECT DISTINCT; leave out ORDER BY, which decides nothing for one row` | `select distinct 7 from p` |
 | `(select distinct a from p order by k)`, as a value | `ORDER BY k outside the list of SELECT DISTINCT; leave out ORDER BY, which decides nothing in a subquery without LIMIT`, and with a `limit`, `write GROUP BY in place of DISTINCT and ORDER BY min(k), a` | `(select distinct a from p)`, and `(select a from p group by a order by min(k), a limit 1)` |
-| `select distinct a from p order by a + 1` | `ORDER BY outside the list of SELECT DISTINCT; add the term to the list, or write GROUP BY in place of DISTINCT and ORDER BY min() of the term`, and with a `limit`, `and then the columns of the list` | `select a from p group by a order by min(a + 1)` |
+| `select distinct a from p order by a + 1` | `ORDER BY outside the list of SELECT DISTINCT; add the term to the list, before any *, with an alias to order by, or write GROUP BY in place of DISTINCT and ORDER BY min() of the term`, with a `limit` `and then the columns of the list`, and otherwise as for `k` | `select a from p group by a order by min(a + 1)` |
 | `select distinct a from p order by min(k)` | `ORDER BY an aggregate with DISTINCT; write GROUP BY in place of DISTINCT` | `select a from p group by a order by min(k)`. SQLite fails as well, with `misuse of aggregate: min()`. |
 | `select distinct *, a + 1 from p order by a + 1` | `ORDER BY an expression after * in the list of SELECT DISTINCT; write the expression before the *` | `select distinct a + 1, * from p order by a + 1` |
 | `select distinct a, a as b from p order by a, b` | `column named twice`, as for a plain select | `order by a` |

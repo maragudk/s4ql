@@ -181,8 +181,7 @@ func (d *DistinctModel) result() error {
 			}
 			at = slices.IndexFunc(d.columns, func(c distinctColumn) bool { return c.side == side && c.position == position })
 			if at < 0 {
-				n := name(side, position)
-				d.refusal, d.refusedAt = fmt.Sprintf("ORDER BY %[1]v outside the list of SELECT DISTINCT; add %[1]v to the list, or write GROUP BY in place of DISTINCT and ORDER BY min(%[1]v)", n), o.Name.Offset
+				d.refusal, d.refusedAt = fmt.Sprintf("ORDER BY %v outside the list of SELECT DISTINCT; ", name(side, position)), o.Name.Offset
 				return nil
 			}
 		}
@@ -214,8 +213,8 @@ func (d *DistinctModel) rest() []int {
 }
 
 // refuse decides whether s4ql refuses the LIMIT: rows can tie under the ORDER BY, unless it names
-// every result column or the primary keys of the tables that the other ones are of. What the message
-// says to write instead is left out.
+// every result column or the primary keys of the tables that the other ones are of. What a message
+// says to write instead is left out, as in [DistinctModel.result].
 func (d *DistinctModel) refuse() {
 	if d.refusal != "" || d.limit < 0 {
 		return

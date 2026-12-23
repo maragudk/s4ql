@@ -49,6 +49,9 @@ type distinct struct {
 	starred int
 	// from is the name by which the statement can qualify the columns of its one table.
 	from string
+	// ungrouped is whether GROUP BY does not take the list: it has a *, a value without a column, a
+	// parameter, or a column that an alias hides.
+	ungrouped bool
 	// limited is whether a LIMIT counts the rows, and scalar whether they are those of a scalar subquery.
 	limited, scalar bool
 	// terms of the ORDER BY as written, also those that order nothing, for the length of a record.
@@ -87,6 +90,9 @@ func newDistinct(offset int, from *Scan, t *s4qlpb.CreateTable, list *resultList
 					d.sources = append(d.sources, position)
 				}
 			}
+			d.ungrouped = d.ungrouped || hasParameter(it.arithmetic.Expression)
+		default:
+			d.ungrouped = true
 		}
 	}
 	at := 0
@@ -116,6 +122,22 @@ func newDistinct(offset int, from *Scan, t *s4qlpb.CreateTable, list *resultList
 			case ok && hasParameter(a.Expression):
 				// Two parameters are never the same expression.
 				d.labels[at] = "an alias of " + c.Text
+			}
+		}
+		at++
+	}
+	at = 0
+	for _, c := range list.results {
+		if c.Star || c.FromStar {
+			d.ungrouped = true
+			break
+		}
+		if c.Value == nil {
+			d.texts[at] = identifier(c.Column.Value)
+			if c.Column.Qualifier != "" {
+				d.texts[at] = identifier(c.Column.Qualifier) + "." + d.texts[at]
+			} else if other, ok := d.aliases[c.Column.Fold()]; ok && d.items[other].position != d.items[at].position {
+				d.ungrouped = true
 			}
 		}
 		at++
@@ -202,35 +224,62 @@ func (d *distinct) outside(o *Order, position int) error {
 	return internalError("an ORDER BY of the column at %v without a term", position)
 }
 
-// advice for an ORDER BY o with a term on the column at position, outside the select list. Under a LIMIT,
-// the groups that it leads to need every key in their ORDER BY.
+// advice for an ORDER BY o with a term on the column at position, outside the select list: the groups of
+// the list, by the least value of the term in each. Under a LIMIT they need every key in their ORDER BY.
 func (d *distinct) advice(o *Order, position int) string {
 	name := d.name(position)
 	what := "ORDER BY " + name + " outside the list of SELECT DISTINCT; "
 	switch {
+	case d.keys == nil:
+		return what + "leave out ORDER BY, which decides nothing for one row"
 	case d.scalar && !d.limited:
 		return what + "leave out ORDER BY, which decides nothing in a subquery without LIMIT"
+	case d.ungrouped && d.limited:
+		return what + "add " + name + " to the list, leave out LIMIT, and drop the duplicates in the application"
+	case d.ungrouped:
+		return what + "add " + name + " to the list, and drop the duplicates in the application"
 	case !d.scalar:
 		what += "add " + name + " to the list, or "
 	}
-	what += "write GROUP BY in place of DISTINCT and ORDER BY min(" + name + ")"
-	if !d.limited {
-		return what
+	of := columnPositions(d.table)
+	// term by which the groups order by the key k: they match a column by the name that the list has for it.
+	term := func(k distinctKey) string {
+		at := slices.IndexFunc(d.items, func(it resultItem) bool { return k.position >= 0 && it.position == k.position })
+		if at < 0 {
+			return d.term(k)
+		}
+		return d.texts[at]
+	}
+	ordered := map[int]bool{}
+	var by []string
+	for _, c := range o.Columns {
+		at := slices.IndexFunc(d.keys, func(k distinctKey) bool { return d.names(c, k, of) })
+		var text string
+		if at >= 0 {
+			ordered[at] = true
+			text = term(d.keys[at])
+		} else {
+			text = "min(" + d.name(of[c.Column.Fold()]) + ")"
+		}
+		if c.Descending {
+			text += " desc"
+		}
+		by = append(by, text)
 	}
 	for i, k := range d.keys {
-		if i >= d.explicit && !slices.ContainsFunc(o.Columns, func(c OrderColumn) bool { return d.names(c, k) }) {
-			what += ", " + d.term(k)
+		if d.limited && !ordered[i] {
+			by = append(by, term(k))
 		}
 	}
-	return what
+	return what + "write GROUP BY in place of DISTINCT and ORDER BY " + strings.Join(by, ", ")
 }
 
-// names reports whether the term c of an ORDER BY orders by the key k.
-func (d *distinct) names(c OrderColumn, k distinctKey) bool {
+// names reports whether the term c of an ORDER BY orders by the key k of the table whose columns are of.
+func (d *distinct) names(c OrderColumn, k distinctKey, of map[string]int) bool {
 	position, e := -1, c.Expression
 	if !e.Present() {
 		if at, ok := d.aliases[c.Column.Fold()]; !ok {
-			position = columnPositions(d.table)[c.Column.Fold()]
+			position = of[c.Column.Fold()]
 		} else if it := d.items[at]; it.arithmetic != nil {
 			e = it.arithmetic.Expression
 		} else {
@@ -555,8 +604,8 @@ func (r *distinctRows) key(row []*s4qlpb.Value, sequence int64) ([]*s4qlpb.Value
 	// each term of the ORDER BY beside the row, and the number of the row. So a row between the
 	// shortest and the longest fails by SQLite's plan alone.
 	grouped, sorted := slices.Clone(out), slices.Clone(out)
-	if d.terms != nil {
-		// SQLite groups in place of a DISTINCT only for an ORDER BY.
+	if len(d.terms) == len(d.items) {
+		// SQLite groups in place of a DISTINCT only for an ORDER BY of the whole list.
 		for _, position := range d.sources {
 			grouped = append(grouped, row[position])
 		}

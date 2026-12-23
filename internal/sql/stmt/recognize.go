@@ -978,8 +978,8 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	if core.OrderBy != nil {
 		var depth int
 		r.inAggWhere = false
-		if distinct && !r.inner.Present() && !aggregate {
-			s.OrderBy, depth = r.distinctOrder(core.OrderBy, results, core.Limit != nil)
+		if distinct && !exists && !aggregate {
+			s.OrderBy, depth = r.distinctOrder(core.OrderBy, s, core.Limit != nil)
 		} else {
 			s.OrderBy, depth = r.orderBy(core.OrderBy, results, aggregate)
 		}

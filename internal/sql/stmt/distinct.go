@@ -25,7 +25,10 @@ func (r *recognizer) distinct(core *ast.SimpleSelect, exists bool) (bool, int) {
 				refuse("DISTINCT with an aggregate; leave out DISTINCT")
 			}
 			if callsRandomblob(c.Expr) {
-				refuse("DISTINCT with randomblob; leave out DISTINCT, since each row has random bytes of its own")
+				if core.Limit != nil {
+					refuse("DISTINCT with randomblob; leave out DISTINCT and LIMIT, and drop the duplicates in the application")
+				}
+				refuse("DISTINCT with randomblob; leave out DISTINCT, and drop the duplicates in the application")
 			}
 		}
 	}
@@ -80,16 +83,13 @@ func (r *recognizer) distinctGroups(s *Select, limited bool) {
 	panic(stop{&NotSupportedError{What: what, Offset: s.DistinctAt}})
 }
 
-// distinctOrder reads the ORDER BY of a select with DISTINCT and the select list results: the names that
+// distinctOrder reads the ORDER BY of the select s with DISTINCT: the names that
 // [recognizer.orderColumn] takes, and the expressions that the list repeats, which order by the last
 // such result, as SQLite resolves them. SQLite takes any other expression too, and its order then
-// depends on which of the equal rows its plan visits first. Under a LIMIT, limited, the groups that the
-// refusal leads to need the whole list in their ORDER BY.
-func (r *recognizer) distinctOrder(o *ast.OrderBy, results []ResultColumn, limited bool) ([]OrderColumn, int) {
-	outside := "ORDER BY outside the list of SELECT DISTINCT; add the term to the list, or write GROUP BY in place of DISTINCT and ORDER BY min() of the term"
-	if limited {
-		outside += " and then the columns of the list"
-	}
+// depends on which of the equal rows its plan visits first.
+func (r *recognizer) distinctOrder(o *ast.OrderBy, s *Select, limited bool) ([]OrderColumn, int) {
+	results := s.Results
+	outside := "ORDER BY outside the list of SELECT DISTINCT; " + r.distinctAdvice(s, limited)
 	height := 0
 	r.accept(o)
 	r.take(o.Order)
@@ -129,6 +129,47 @@ func (r *recognizer) distinctOrder(o *ast.OrderBy, results []ResultColumn, limit
 		columns = append(columns, c)
 	}
 	return columns, height
+}
+
+// distinctAdvice says what to write in place of an ORDER BY of an expression outside the list of the
+// select s with DISTINCT, where limited is whether it has a LIMIT, under which its groups need the whole
+// list in their ORDER BY. The groups take no *, no value without a column, no parameter, and no column
+// that an alias hides.
+func (r *recognizer) distinctAdvice(s *Select, limited bool) string {
+	results := s.Results
+	grouped, varies := results != nil || s.Columns != nil, results == nil
+	for i, c := range results {
+		e := c.Value.Expression
+		switch {
+		case c.Column != (Name{}):
+			varies = true
+			if at := aliasOf(results, c.Column.Fold()); c.Column.Qualifier == "" && at > 0 && at != i+1 && results[at-1].Column.Fold() != c.Column.Fold() {
+				grouped = false
+			}
+		case c.Star:
+			grouped, varies = false, true
+		default:
+			varies = varies || e.PerRow()
+			grouped = grouped && e.PerRow() && e.parameters() == 0
+		}
+	}
+	by := "write GROUP BY in place of DISTINCT and ORDER BY min() of the term"
+	if limited {
+		by += " and then the columns of the list"
+	}
+	switch {
+	case !varies:
+		return "leave out ORDER BY, which decides nothing for one row"
+	case r.inner.Present() && !limited:
+		return "leave out ORDER BY, which decides nothing in a subquery without LIMIT"
+	case r.inner.Present():
+		return by
+	case grouped:
+		return "add the term to the list, before any *, with an alias to order by, or " + by
+	case limited:
+		return "add the term to the list, before any *, with an alias to order by, leave out LIMIT, and drop the duplicates in the application"
+	}
+	return "add the term to the list, before any *, with an alias to order by, and drop the duplicates in the application"
 }
 
 // distinctInCall names DISTINCT or ALL, the token t, in the parentheses of a call of the aggregate of

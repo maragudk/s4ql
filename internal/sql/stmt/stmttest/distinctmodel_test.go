@@ -68,7 +68,7 @@ func TestDistinctModel_Outcome(t *testing.T) {
 func TestDistinctModel_Refusal(t *testing.T) {
 	const ties, unordered = "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; ", "LIMIT on SELECT DISTINCT without ORDER BY; "
 	tests := []struct{ name, src, want string }{
-		{"should refuse an order outside the list", "select distinct g from a order by h", "ORDER BY h outside the list of SELECT DISTINCT; add h to the list, or write GROUP BY in place of DISTINCT and ORDER BY min(h)"},
+		{"should refuse an order outside the list", "select distinct g from a order by h", "ORDER BY h outside the list of SELECT DISTINCT; "},
 		{"should take an order of the whole list", "select distinct g, h from a order by h, g limit 1", ""},
 		{"should refuse a LIMIT whose order misses a column", "select distinct g, h from a order by h limit 1", ties},
 		{"should refuse a LIMIT whose order misses several columns", "select distinct * from a order by g limit 1", ties},
