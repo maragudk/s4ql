@@ -5418,6 +5418,25 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	const moved = "left join with aggregates with its rows in another order: the engine gives"
 	left, both := []string{"left"}, []string{"left", "inner"}
 	const unmatched = `the event of the join has statement.join.unmatched "`
+	// chainFinds are the differences of a join of three tables or more, in each order, which rows that are
+	// missing or too many cause, the first one first. Other rows of the same number are those of an
+	// aggregate, which counts them, or those that a LIMIT takes instead, which only an ordered join has.
+	chainFinds := func(differences ...string) []string {
+		var finds []string
+		for _, difference := range append(differences, "with other rows before its error", "with another error", "with other rows") {
+			for _, order := range []string{"in the drawn order", "in sorted order", "in delivered order", "with aggregates"} {
+				if difference != "with other rows" || order != "in the drawn order" {
+					finds = append(finds, "chain of joins "+order+" "+difference+": the engine gives")
+				}
+			}
+		}
+		return append(finds, unmatched, `the event of the join has statement.join.table_lookups "`)
+	}
+	var chainErrors []string
+	for _, order := range []string{"in the drawn order", "in sorted order", "in delivered order", "with aggregates"} {
+		chainErrors = append(chainErrors, "chain of joins "+order+" with another error: the engine gives", "chain of joins "+order+" with other rows before its error: the engine gives")
+	}
+	const otherPairs = "chain of joins in the drawn order with other rows: the engine gives"
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
 	// the profile found the bug on 2026-11-21, with S4QL_ENGINE_SIM_SEEDS=200. Count them again when
@@ -6068,6 +6087,29 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"joinLimitFirst", hammerWorkload, "hammer", stmttest.Joins, []string{"left join in sorted order with other rows: the engine gives", "inner join in sorted order with other rows: the engine gives",
 			"left join in sorted order with another error: the engine gives", "inner join in sorted order with another error: the engine gives", unmatched}},
 		{"joinUncharged", hammerWorkload, "hammer", stmttest.Joins, []string{"two spools of a grouped left join exceeded", "two spools of a grouped join exceeded"}},
+		// The bugs of the loops after the first one.
+		{"chainNullsSurvive", defaultWorkload, "default", stmttest.Joins3, chainFinds("with rows too many")},
+		// The two that take the row of another table lose pairs, and find others in their place.
+		{"chainEarlierRow", defaultWorkload, "default", stmttest.Joins3, append(chainFinds("without some rows", "with rows too many"), otherPairs)},
+		{"chainProbeShifted", defaultWorkload, "default", stmttest.Joins3, append(chainFinds("without some rows", "with rows too many"), otherPairs)},
+		// A direction changes no row, but the one that a LIMIT takes, or an error comes after.
+		{"chainMiddleBackward", defaultWorkload, "default", stmttest.Joins3, []string{
+			"chain of joins in the drawn order with its rows in another order: the engine gives", "chain of joins in delivered order with its rows in another order: the engine gives",
+			"chain of joins in sorted order with its rows in another order: the engine gives", "chain of joins in delivered order with other rows: the engine gives",
+			"chain of joins in the drawn order with other rows before its error: the engine gives", "chain of joins in delivered order with other rows before its error: the engine gives",
+			"chain of joins in the drawn order with another error: the engine gives", "chain of joins in delivered order with another error: the engine gives", "chain of joins in sorted order with another error: the engine gives", "chain of joins with aggregates with another error: the engine gives"}},
+		{"chainOrderCrossed", defaultWorkload, "default", stmttest.Joins3, []string{
+			"chain of joins in delivered order with its rows in another order: the engine gives", "chain of joins in delivered order with other rows: the engine gives",
+			"chain of joins in delivered order with other rows before its error: the engine gives", "chain of joins in delivered order with another error: the engine gives"}},
+		{"chainUnmatchedTwice", defaultWorkload, "default", stmttest.Joins3, chainFinds("with rows too many")},
+		{"chainMatchShared", defaultWorkload, "default", stmttest.Joins3, chainFinds("without some rows")},
+		{"chainOnFilters", defaultWorkload, "default", stmttest.Joins3, chainFinds("without some rows")},
+		// The row of NULLs that comes instead of a match counts as unmatched, before any row is compared.
+		{"chainOnMatches", defaultWorkload, "default", stmttest.Joins3, append([]string{unmatched}, chainFinds("with rows too many")...)},
+		// The place and the order of a condition change no row. They change how many rows the next loop looks
+		// up, and which error comes first.
+		{"chainConditionLate", defaultWorkload, "default", stmttest.Joins3, append([]string{`the event of the join has statement.join.table_lookups "`, unmatched}, chainErrors...)},
+		{"chainLaterOnFirst", defaultWorkload, "default", stmttest.Joins3, append(append([]string{"with another error: the engine gives"}, chainErrors...), `the event of the join has statement.join.table_lookups "`)},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
