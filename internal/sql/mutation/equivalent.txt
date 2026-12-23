@@ -632,8 +632,6 @@ internal/format/check.go checkStoredValue condition: v.WhichKind() == s4qlpb.Val
 	GetReal gives 0.0 for a value that is not a real, and its sign is not set, so the check of -0.0 holds only for a real either way.
 
 # The WHERE of slice 7 in the recognizer, internal/sql/stmt.
-stmt/recognize.go recognizer.conditions swap arguments: max(height, h) => max(h, height)
-	max is commutative.
 stmt/recognize.go recognizer.conditionColumn remove statement: r.accept(ref) =>
 	A column reference without a table name has one token, its column, which is the next one: name rejects it at once or takes it, so describe never looks inside the node, and names it the same whether it was accepted or not.
 
@@ -1464,9 +1462,9 @@ internal/engine/operator.go update.run swap arguments: errors.Is(err, errStopped
 	changeRows gives the error of the change as it is, so the error is errStopped itself or no errStopped, and errors.Is answers the same both ways.
 internal/engine/engine.go runSink swap arguments: errors.Is(err, errStopped) => errors.Is(errStopped, err)
 	The replay of an update gives the error of changeRows as it is, as the mutant above says.
-internal/engine/operator.go build.walkConditions constant: -1 => -2
+internal/engine/operator.go build.walkSide constant: -1 => -2
 	The position of a condition that tests an expression is never read as a position: the expression has its own columns, and the checks test only that it is negative.
-internal/engine/operator.go build.walkConditions constant: -1 => -0
+internal/engine/operator.go build.walkSide constant: -1 => -0
 	A condition that tests an expression reads its tested side from the expression, never at its position, and serves no access; only the planted bug noRowMatches reads it, which then tests the column at 0 for NOT NULL, as it does for -1.
 internal/engine/operator.go build.values condition: !c.ValueFirst => true
 	The arguments of the tested expression are then also checked before a value written first: each check gives only SQLite's `string or blob too big`, at no offset, so the first too long of the two gives the same error.
