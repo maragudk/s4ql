@@ -226,6 +226,23 @@ func TestBody(t *testing.T) {
 		s = selectOf(t, "with x as (select ? as k), y as (select k from x) select ?")
 		is.EqualSlice(t, []int{1}, s.Unread)
 		is.Equal(t, 2, s.Parameters())
+		s = selectOf(t, "with u as (with q as (with r as (select ?) select ? as z) select z from q where z = ?) select k from t where k = ?")
+		is.EqualSlice(t, []int{1, 2, 3}, s.Unread)
+		is.Equal(t, 4, s.Parameters())
+	})
+
+	t.Run("should keep nothing of a statement whose CTEs have an error but the numbers of its parameters", func(t *testing.T) {
+		for _, src := range []string{
+			"with x as (select k from t where k = ?), x as (select ?) select * from x where k = ? limit ?",
+			"with x as (select * from x where k = ? and v = ?) select ? from x where k = ?",
+			"with x as (select ?), x as (select 2) select * from (select ? as k) as y where k = ? order by k limit ?",
+		} {
+			s := selectOf(t, src)
+			is.True(t, s.WithError() != nil, src)
+			is.True(t, s.Body == nil && !s.HasTable() && s.Where == nil && s.OrderBy == nil && !s.Limited(), src)
+			is.EqualSlice(t, []int{1, 2, 3, 4}, s.Unread, src)
+			is.Equal(t, 4, s.Parameters(), src)
+		}
 	})
 
 	t.Run("should take a CTE of a select without FROM and a body without FROM", func(t *testing.T) {
@@ -294,13 +311,13 @@ func TestBody_refusals(t *testing.T) {
 		compound  = "compound SELECT in a CTE or a subquery in FROM; run each SELECT in a statement of its own, and put the rows together in the application"
 		values    = "VALUES in a CTE or a subquery in FROM; write SELECT with the values of one row, without FROM"
 		hint      = "MATERIALIZED; leave out the hint, which changes no row"
-		order     = "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows"
+		order     = "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has an aggregate or GROUP BY"
 		random    = "randomblob in a CTE or a subquery in FROM; call it in the SELECT that reads the rows"
 		unread    = "part of a CTE that nothing reads; leave out the CTE"
 		beside    = "CTE or subquery in FROM beside another table; "
 		plain     = beside + "write its table in its place, with its conditions in WHERE"
 		plainOn   = beside + "write its table in its place, with its conditions in ON"
-		groups    = beside + "join its table to the other, and GROUP BY the columns of both that the SELECT names"
+		groups    = beside + "join its table to the other, and GROUP BY the primary key of the other, the columns that it groups by, and those that the SELECT names"
 		groupsOn  = beside + "run its SELECT and the rest as two statements, and put their rows together in the application"
 		rows      = beside + "run its SELECT in a statement of its own, and give what it reads as arguments, as in k IN (?, ?)"
 		inCTE     = "CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and give its value as an argument"
@@ -338,6 +355,14 @@ func TestBody_refusals(t *testing.T) {
 		{"with x as (select v, count(*) as n from t group by v) select * from u left join x on u.k = x.v", "x on", groupsOn},
 		{"with x as (select k from t order by k limit 2) select * from x join u on u.k = x.k", "x join", rows},
 		{"with x as (select distinct v from t) select * from x, u", "x, u", rows},
+		{"with x as (select count(*) as n from t) select * from u join x on u.k > x.n", "x on", rows},
+		{"with x as (select t.k, u.v from t join u on u.k = t.k) select * from x join v on v.k = x.k", "x join", groupsOn},
+		{"with x as (select t.k, count(*) as n from t join u on u.k = t.k group by t.k) select * from x join v on v.k = x.k", "x join", groupsOn},
+		{"with x as (select k from t order by k) select u.k from u join x on x.k = u.k", "order", order},
+		{"with x as (select k from t order by k) select k from u where k = (select max(k) from x)", "order", order},
+		{"with x as (select k from t union select k from u) select k from u where exists (select 1 from X)", "union", compound},
+		{"with x as (values (1)) select k from u union select * from x", "values", values},
+		{"with x as (select k from t order by k), y as (select k from x) select k from u", "order", order},
 	} {
 		_, err := stmt.Check(tc.sql)
 		var refused *stmt.NotSupportedError

@@ -1046,7 +1046,7 @@ func (m *JoinModel) list() (string, error) {
 					return "", err
 				}
 			case r.Value.Expression.Present():
-				// The text alone would name the column, and can be over a length limit of the test.
+				// Without an alias, SQLite names the column by the text, which can be over a limit on its length.
 				out = append(out, fmt.Sprintf(`%v as "r%v"`, m.expression(r.Value.Expression), len(out)))
 			default:
 				out = append(out, valueSQL(BoundValue(r.Value, m.args)))

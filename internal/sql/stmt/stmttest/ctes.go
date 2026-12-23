@@ -612,8 +612,8 @@ func (s *cteSequence) refused(r Rand) Call {
 		}
 		return Call{Src: src, Query: true, Refusal: why, Advice: advice}
 	}
-	// The pass takes the statements of those that need the table, and the engine refuses them.
-	engine := func(why, src, advice, follow string) Call {
+	// Whether a statement is refused for a LIMIT depends on its table, so its text alone is supported.
+	ties := func(why, src, advice, follow string) Call {
 		c := refuse(why, src, advice, follow)
 		c.Supported = true
 		return c
@@ -621,13 +621,13 @@ func (s *cteSequence) refused(r Rand) Call {
 	a := pick("g", "s", "h")
 	switch r.IntN(12) {
 	case 0:
-		return engine("order by the key of the body", fmt.Sprintf("select %v from (select %[1]v, k from items%v) as x order by %[1]v limit 3", a, where), "can tie in the ORDER BY; order by k too",
+		return ties("order by the key of the body", fmt.Sprintf("select %v from (select %[1]v, k from items%v) as x order by %[1]v limit 3", a, where), "can tie in the ORDER BY; order by k too",
 			fmt.Sprintf("select %v from (select %[1]v, k from items%v) as x order by %[1]v, k limit 3", a, where))
 	case 1:
-		return engine("show the key of the body", fmt.Sprintf("with x as (select %v from items%v) select %[1]v from x order by %[1]v limit 3", a, where), "add k to its list, and order by it too",
+		return ties("show the key of the body", fmt.Sprintf("with x as (select %v from items%v) select %[1]v from x order by %[1]v limit 3", a, where), "add k to its list, and order by it too",
 			fmt.Sprintf("with x as (select %v, k from items%v) select %[1]v from x order by %[1]v, k limit 3", a, where))
 	case 2:
-		return engine("order by the groups of the body", fmt.Sprintf("select n from (select %v, count(*) as n from items%v group by %[1]v) as x order by n desc limit 2", a, where), "order by "+a+" too",
+		return ties("order by the groups of the body", fmt.Sprintf("select n from (select %v, count(*) as n from items%v group by %[1]v) as x order by n desc limit 2", a, where), "order by "+a+" too",
 			fmt.Sprintf("select n from (select %v, count(*) as n from items%v group by %[1]v) as x order by n desc, %[1]v limit 2", a, where))
 	case 3:
 		return refuse("move the order out of the body", fmt.Sprintf("with x as (select k, %v from items%v order by %[1]v desc, k) select * from x", a, where), "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows",
@@ -645,7 +645,7 @@ func (s *cteSequence) refused(r Rand) Call {
 		return refuse("write the table of the body in a left join", "select i.k, x.h from items as i left join (select k, h from owners where s = 'a') as x on x.k = i.g", "write its table in its place, with its conditions in ON",
 			"select i.k, x.h from items as i left join owners as x on x.k = i.g and x.s = 'a'")
 	case 8:
-		return refuse("join and group", "with x as (select g, count(*) as n from items group by g) select o.k, n from owners as o join x on x.g = o.k", "join its table to the other, and GROUP BY the columns of both",
+		return refuse("join and group", "with x as (select g, count(*) as n from items group by g) select o.k, n from owners as o join x on x.g = o.k", "join its table to the other, and GROUP BY the primary key of the other",
 			"select o.k, count(*) as n from items as i join owners as o on o.k = i.g group by o.k")
 	case 9:
 		return refuse("leave out the CTE that nothing reads", "with x as (select k from owners order by k) select k, "+a+" from items"+where, "part of a CTE that nothing reads; leave out the CTE", "select k, "+a+" from items"+where)

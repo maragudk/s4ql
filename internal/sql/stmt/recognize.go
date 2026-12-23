@@ -939,13 +939,23 @@ func (r *recognizer) selectCmd(c *ast.SelectCmd) *Select {
 	r.accept(c)
 	r.resolveBodies(c.Select)
 	s := r.statementSelect(c.Select)
+	if r.withError != nil {
+		// Its bodies can go in a circle.
+		value := Term{Value: Integer(1), Span: s.Span}
+		s = &Select{Results: []ResultColumn{{Value: value}}, Span: s.Span, withError: r.withError}
+		for n := range r.parameters {
+			s.Unread = append(s.Unread, n+1)
+		}
+		return s
+	}
 	n := 0
 	for b := s.Body; b != nil; b = b.Select.Body {
-		if n++; n > maxBodies {
-			panic(stop{&NotSupportedError{What: refuseBodies, Offset: r.tokens[0].Offset}})
+		// SQLite fails for about 1,000 of them.
+		if n++; n > 100 {
+			panic(stop{&NotSupportedError{What: "more than 100 CTEs and subqueries in FROM, each read by the next", Offset: r.tokens[0].Offset}})
 		}
 	}
-	s.Unread, s.withError = r.unreadParameters, r.withError
+	s.Unread = r.unreadParameters
 	return s
 }
 
@@ -1078,7 +1088,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	}
 	if core.OrderBy != nil {
 		if r.bodyEnd.Present() && !r.inner.Present() && core.Limit == nil && r.isNext(core.OrderBy.Order) {
-			r.reject(refuseBodyOrder)
+			r.reject("ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has an aggregate or GROUP BY")
 		}
 		var depth int
 		r.inAggWhere = false
@@ -2536,7 +2546,7 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 		f, argument = FuncStrftime, inLower
 	case "randomblob":
 		if r.bodyEnd.Present() {
-			r.reject(refuseRandom)
+			r.reject("randomblob in a CTE or a subquery in FROM; call it in the SELECT that reads the rows")
 		}
 		f, argument = FuncRandomblob, inLength
 	case "date", "time", "datetime", "julianday", "unixepoch":

@@ -5,7 +5,7 @@ import "slices"
 // Merge gives one select with the rows of s, whose rows come from the select body, with the
 // conditions of body before those of s and the values of body where s names them. Each of the two
 // has its whole select list in Results, without a *, and names are those by which s knows the result
-// columns of body, by their position. The caller has looked up the names of s, and body is plain: a
+// columns of body, by their position. Every name in s must be one of them, and body must be plain: a
 // FROM, a WHERE, and values that each have a column, but for those that s names only alone in its
 // select list.
 //
@@ -55,23 +55,17 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 		out.Results = append(out.Results, c)
 	}
 
-	out.Where = nil
-	for _, c := range body.Where {
-		out.Where = append(out.Where, m.numbered(body, c))
-	}
-	if on := body.Join.On; on != nil {
+	conditions := m.numbered(body, slices.Concat(body.Where, body.Join.On))
+	out.Where = conditions[:len(body.Where):len(body.Where)]
+	if on := conditions[len(body.Where):]; body.Join.Left {
+		out.Join.On = on
+	} else if body.Join.On != nil {
+		// The conditions of an inner join filter as those of a WHERE do.
 		out.Join.On = []Condition{}
-		for _, c := range on {
-			// The conditions of an inner join filter as those of a WHERE do.
-			at := &out.Where
-			if body.Join.Left {
-				at = &out.Join.On
-			}
-			*at = append(*at, m.numbered(body, c))
-		}
+		out.Where = append(out.Where, on...)
 	}
-	for _, c := range s.Where {
-		out.Where = append(out.Where, m.condition(m.numbered(s, c)))
+	for _, c := range m.numbered(s, s.Where) {
+		out.Where = append(out.Where, m.condition(c))
 	}
 
 	out.Having = nil
@@ -101,7 +95,11 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 				}
 			}
 		}
-		if !slices.ContainsFunc(out.OrderBy, func(o OrderColumn) bool { return out.sortKey(o).Equal(out.sortKey(c)) }) {
+		key := out.sortKey(c)
+		if !slices.ContainsFunc(out.OrderBy, func(o OrderColumn) bool {
+			// Two calls of randomblob are two values.
+			return out.sortKey(o).Equal(key) && !key.Random()
+		}) {
 			out.OrderBy = append(out.OrderBy, c)
 		}
 	}
@@ -188,18 +186,23 @@ func (m *merge) expression(e Expression, key bool) Expression {
 	return e
 }
 
-// numbered condition c of the select s, with the numbers of its subqueries in the merged select.
-func (m *merge) numbered(s *Select, c Condition) Condition {
-	left, right := &c.Tested, &c.Value
-	if c.ValueFirst {
-		left, right = right, left
-	}
-	for _, t := range []*Term{left, right} {
-		if t.Subquery > 0 {
-			t.Subquery = m.subquery(s, t.Subquery)
+// numbered conditions of the select s, with the numbers of its subqueries in the merged select, in the
+// order of those in s, which is that of the text, where ON comes before WHERE.
+func (m *merge) numbered(s *Select, conditions []Condition) []Condition {
+	conditions = slices.Clone(conditions)
+	var terms []*Term
+	for i := range conditions {
+		for _, t := range []*Term{&conditions[i].Tested, &conditions[i].Value} {
+			if t.Subquery > 0 {
+				terms = append(terms, t)
+			}
 		}
 	}
-	return c
+	slices.SortFunc(terms, func(a, b *Term) int { return a.Subquery - b.Subquery })
+	for _, t := range terms {
+		t.Subquery = m.subquery(s, t.Subquery)
+	}
+	return conditions
 }
 
 // condition c of the select with the values of the body in place of its columns. Its operands stay

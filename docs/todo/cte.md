@@ -33,7 +33,15 @@ In each, s4ql gives an error where SQLite gives rows, and never other rows. `t` 
 
 - **A sort around a body that has the order already.** `select w from (select k, s || s || s as w from t order by k limit 3) as x order by k limit 1`, where a later `s` is too long to repeat three times: SQLite leaves out the outer sort and gives the first row. s4ql reads the body whole and gives `string or blob too big`.
 - **A condition that SQLite moves into a body.** `select w from (select g, max(s || s || s) as w from t group by g) as x where g = 1`, where an `s` of another group is too long: SQLite reads the group 1 alone and gives its row. s4ql fails when it reaches the other group.
+- **A condition that SQLite finds false before it reads a row.** `select c from (select count(*) as c, sum(h) as n from t) as x where c = 1 and c < c`, where the sum overflows: SQLite puts 1 for `c` in the second condition and runs nothing. s4ql runs the body and gives SQLite's `integer overflow`.
+- **A column of a streamed body that nothing names.** `select k from (select k, s || s || s as w from t order by k limit 3) as x order by k desc`, where an `s` is too long: SQLite leaves out the column and gives the rows. s4ql computes it and gives `string or blob too big`.
+- **An `exists` around a streamed body that finds nothing** reads the body, too. SQLite makes a join of an `exists`, and its planner decides which of the two it reads first, so the error of the body comes in some statements only.
+- **A comparison with NULL around a streamed body** reads the body, since SQLite runs it and gives its error. So `select h from (select h, k from t order by k limit 2) as x where h / h <> 3 and k > null` fails on an `h` of 0, where the same select of a table reads no row and gives none, as SQLite does for both.
 - **The differences of every `select`** hold in a body too. `select n from (select 6 / h as n from t order by k limit 3) as x` fails on an `h` of 0, where SQLite gives NULL.
+
+An aggregate around a streamed body takes its rows in the direction drawn for the body, so the last bits of a real sum, and the sign of a zero that a group shows, can differ between two runs. Each is SQLite's answer for that order.
+
+A syntax error after two names of one `with` comes before `duplicate WITH table name`, which SQLite gives while it parses.
 
 ### Limits found, not of this step
 
@@ -45,4 +53,5 @@ In each, s4ql gives an error where SQLite gives rows, and never other rows. `t` 
 - A CTE or a subquery in `from` inside a scalar subquery or `exists`.
 - A `with` before an `insert`, an `update`, or a `delete`.
 - What the model does not hold: columns of blobs in a body, `exists` in a list, two columns of one name, and an expression that a merge would make larger than 1,000 terms.
+- `pair.checkBody`, which judges the bodies of `FuzzSQL` that no profile wrote, compares the rows without their order and takes any overflow or `string or blob too big` that SQLite alone gives.
 - Mutation testing of the new code, in the workflow in CI.

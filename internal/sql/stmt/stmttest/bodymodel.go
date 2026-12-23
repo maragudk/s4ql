@@ -18,8 +18,7 @@ import (
 // over its table, and SQLite gives the rows that it visits, in the order in which s4ql visits them and with
 // the errors of s4ql, as for [JoinModel] and [DistinctModel]. The rows of a segment, up to its error, are
 // then the literal rows that the next one reads, so that SQLite never sees a body and can move nothing
-// into one or out of one. The model shares nothing with the way in which the statement pass and the engine
-// merge a body.
+// into one or out of one. The model shares nothing with [stmt.Select.Merge].
 type BodyModel struct {
 	args   []any
 	query  JoinQuery
@@ -49,8 +48,8 @@ type bodySegment struct {
 	one bool
 	// plan is that of the groups of a table, or nil.
 	plan *GroupPlan
-	// doubled is whether two of its grouping terms name one value of a merged body, for which the engine
-	// can draw a direction that decides nothing.
+	// doubled is whether two of its grouping terms name one value of a merged body, for which a
+	// direction can be drawn that decides nothing.
 	doubled bool
 	// around is the number of its conditions that come from the selects around the innermost.
 	around int
@@ -574,7 +573,7 @@ func (b *BodyModel) model(g *bodySegment) (*JoinModel, error) {
 	plain.Distinct = false
 	m := newJoinModel(&plain, g.tables[0], g.tables[1])
 	m.args, m.query, m.reals = b.args, b.query, true
-	m.forced = b.forced != nil && b.forced.Full && g.staged < 0
+	m.forced = b.forced != nil && b.forced.Full || g.staged >= 0
 	if g.sel.Limited() {
 		n, ok := BoundValue(g.sel.Limit, b.args).(int64)
 		if !ok {
@@ -634,7 +633,7 @@ func (b *BodyModel) run(g *bodySegment, before *bodyRows, backward, inner bool) 
 	if err != nil {
 		return nil, err
 	}
-	out := &bodyRows{unsure: m.Unsure}
+	out := &bodyRows{unsure: m.Unsure && g.staged < 0}
 	if m.Failed != "" {
 		out.err, out.none = m.Failed, true
 		return out, nil
@@ -746,8 +745,8 @@ func (b *BodyModel) run(g *bodySegment, before *bodyRows, backward, inner bool) 
 	return out, nil
 }
 
-// columnsAlone is whether the ORDER BY of the segment has columns of its table alone, so that the cache
-// sorts the rows, and the conditions and the values are computed in that order.
+// columnsAlone is whether the ORDER BY of the segment has columns of its table alone, by which
+// the rows are sorted before the conditions and the values are computed, in that order.
 func (g *bodySegment) columnsAlone() bool {
 	return !slices.ContainsFunc(g.sel.OrderBy, func(o stmt.OrderColumn) bool { return g.key(o).Kind != stmt.ExprColumn })
 }
@@ -820,10 +819,9 @@ func (b *BodyModel) sort(g *bodySegment, m *JoinModel, list, from string, args [
 	return nil
 }
 
-// group runs the segment, which has an aggregate, over from. The key of the access or the sort of the cache
-// brings the rows of a table in the order of the groups, unless a term is computed, and every other source
-// goes through a spool, which computes the conditions and the terms of every row before the first group. Then
-// the groups come one after the other: the aggregates of one are computed over its rows, and its values
+// group runs the segment, which has an aggregate, over from. The rows of a table come in the
+// order of the groups, unless a term is computed. For every other source, the conditions and the terms of
+// every row are computed before the first group. Then the groups come one after the other: the aggregates of one are computed over its rows, and its values
 // when it is given, or, for an ORDER BY of an aggregate, before any is.
 func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where []string, args []any, before *bodyRows, backward bool, out *bodyRows) error {
 	var having []string
@@ -1103,7 +1101,7 @@ func (b *BodyModel) distinct(g *bodySegment, from string, args []any, before *bo
 	}
 	if g.staged >= 0 {
 		d.from, d.fromArgs = from, args
-		d.access, d.delivered = Access{Full: true}, false
+		d.access, d.delivered = Access{Full: true}, !slices.ContainsFunc(d.columns, distinctColumn.varies)
 	} else {
 		out.access = &d.access
 	}

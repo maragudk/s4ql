@@ -2319,6 +2319,9 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		if err := b.level.total(total, l); err != nil {
 			return nil, err
 		}
+		if max(len(keys), len(b.order.columns)) > core.MaxSpoolKeys {
+			return nil, &stmt.NotSupportedError{What: "more than 999 sort keys over a CTE or a subquery in FROM", Offset: 0}
+		}
 	} else if err := b.order.total(s.table, total, l); err != nil {
 		return nil, err
 	}

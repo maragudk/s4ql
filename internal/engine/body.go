@@ -29,7 +29,7 @@ import (
 //
 //   - A plain body is merged into the select around it. The conditions of the body come first, then
 //     those of the select, and the columns and the expressions of the body stand where the select names
-//     them. The merged select is the statement that a caller would write by hand, so a condition of
+//     them. The merged select is the statement that one would write by hand, so a condition of
 //     the outer select on a key finds its rows by the key.
 //   - Any other body is streamed. It runs as the statement that it is, in its own order, and the
 //     select around it takes each row as it comes: its conditions filter them, and its ORDER BY,
@@ -59,11 +59,6 @@ type Body struct {
 	constants, tests map[string]bool
 	sure             bool
 }
-
-// maxMergedExpression is the size in columns, literals, and operators of an expression that a merge
-// can give, SQLite's limit on the depth of one. A select that would have a larger one streams its
-// body.
-const maxMergedExpression = 1000
 
 // bodyOf the select s, whose body it plans, or nil.
 func bodyOf(s *stmt.Select) *Body {
@@ -101,7 +96,9 @@ func bodyOf(s *stmt.Select) *Body {
 		each(c.Expression)
 	}
 	b.special(s.Body)
-	b.Merged = b.merges(s) && b.weight*size <= maxMergedExpression
+	// A select streams its body where an expression would have more than 1,000 columns, literals, and
+	// operators, SQLite's limit on the depth of one.
+	b.Merged = b.merges(s) && b.weight*size <= 1000
 	return b
 }
 
@@ -129,8 +126,8 @@ func (b *Body) special(s *stmt.Body) {
 			continue
 		}
 		e, column := r.Value.Expression, r.Column != (stmt.Name{})
-		constant := !column && !e.HasColumn() || within.constants[fold(r.Column.Value)]
-		test := slices.Contains([]stmt.ExpressionKind{stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn}, e.Kind) || within.tests[fold(r.Column.Value)]
+		constant := !column && !e.HasColumn() || oneOf(r.Column, within.constants)
+		test := slices.Contains([]stmt.ExpressionKind{stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn}, e.Kind) || oneOf(r.Column, within.tests)
 		if !constant && !test {
 			continue
 		}
@@ -200,22 +197,18 @@ func (b *Body) merges(s *stmt.Select) bool {
 	if len(constants) > 0 && (s.Distinct || aggregated) {
 		return false
 	}
-	// is takes every name with a colon for one of the names, which can have a number after it.
-	is := func(n stmt.Name, names map[string]bool) bool {
-		return n != (stmt.Name{}) && len(names) > 0 && (names[fold(n.Value)] || strings.Contains(n.Value, ":"))
-	}
 	// in reports whether an operand of e is one of them.
 	var in func(stmt.Expression) bool
 	in = func(e stmt.Expression) bool {
 		return slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool {
-			return is(o.Column, constants) || e.Kind != stmt.ExprAggregate && is(o.Column, tests) || in(o)
+			return oneOf(o.Column, constants) || e.Kind != stmt.ExprAggregate && oneOf(o.Column, tests) || in(o)
 		})
 	}
 	compared := func(t stmt.Term) bool {
-		return is(t.Expression.Column, constants) || is(t.Expression.Column, tests) || in(t.Expression)
+		return oneOf(t.Expression.Column, constants) || oneOf(t.Expression.Column, tests) || in(t.Expression)
 	}
 	for _, c := range s.Where {
-		if is(c.Column, constants) || is(c.Column, tests) || in(c.Expression) || compared(c.Tested) || compared(c.Value) || slices.ContainsFunc(c.List, compared) {
+		if oneOf(c.Column, constants) || oneOf(c.Column, tests) || in(c.Expression) || compared(c.Tested) || compared(c.Value) || slices.ContainsFunc(c.List, compared) {
 			return false
 		}
 	}
@@ -229,11 +222,17 @@ func (b *Body) merges(s *stmt.Select) bool {
 		if c.Result > 0 {
 			n = s.Results[c.Result-1].Column
 		}
-		if is(n, constants) || in(c.Expression) {
+		if oneOf(n, constants) || in(c.Expression) {
 			return false
 		}
 	}
 	return !slices.ContainsFunc(slices.Concat(s.GroupBy, s.Having), in)
+}
+
+// oneOf reports whether the column n of a body can be one of the names. Every name with a colon can,
+// since a name that the body has twice gets a number after one.
+func oneOf(n stmt.Name, names map[string]bool) bool {
+	return n != (stmt.Name{}) && len(names) > 0 && (names[fold(n.Value)] || strings.Contains(n.Value, ":"))
 }
 
 // stage of the build of a level, at which [build.node] stops with [errStage].
@@ -260,9 +259,12 @@ var errStage = errors.New("engine: the build of a level stops at its stage")
 type level struct {
 	query *Query
 	// from is the table of the rows that the level reads in place of a table, or nil. unkeyed says what
-	// tells its rows apart that it does not show, or is "".
+	// tells its rows apart that it does not show, or is "", shown are the columns of from that are the
+	// rest of that key, and deep is whether a body inside that of the level does not show it either.
 	from    *s4qlpb.CreateTable
 	unkeyed string
+	shown   []uint32
+	deep    bool
 	// body gives the rows of from, or nil while the level is checked.
 	body *lazy
 	// last is whether the rows of the level are those of the statement, and hidden the number of its
@@ -443,8 +445,7 @@ func (b build) stream(ctx context.Context, segments []*level) (source, error) {
 	return &shortened{source: src, n: len(src.columns()) - l.hidden}, nil
 }
 
-// ofBody is the reading of the body that the query streams, or one forward for a reading of a test
-// without it.
+// ofBody is the reading of the body that the query streams, or one forward where r has none for it.
 func (r reading) ofBody() reading {
 	in := reading{path: r.path, bugs: r.bugs, e: r.e, observe: r.observe}
 	if r.body != nil {
@@ -582,8 +583,8 @@ func (l *level) resultNames() []string {
 	return names
 }
 
-// unnamed is the name of the table of a subquery in FROM without an alias, which [columnName] leaves out. No text can hold it, since
-// it is not UTF-8.
+// unnamed is the name of the table of a subquery in FROM without an alias, which [columnName] leaves
+// out. No text can hold it, since it is not UTF-8.
 const unnamed = "\xff"
 
 // bodyTable is the table of the rows of the body of the query q, whose result columns have the names.
@@ -615,13 +616,17 @@ func bodyTable(q *Query, names []string) (*s4qlpb.CreateTable, error) {
 	return t.Build(), nil
 }
 
-// withoutNumber gives the name without a colon and the digits after it at its end.
+// withoutNumber gives the name without a colon and the digits after it at its end. As in SQLite, the
+// first byte is never one of the digits.
 func withoutNumber(name string) string {
+	if name == "" {
+		return name
+	}
 	i := len(name) - 1
 	for i > 0 && name[i] >= '0' && name[i] <= '9' {
 		i--
 	}
-	if i > 0 && name[i] == ':' {
+	if name[i] == ':' {
 		return name[:i]
 	}
 	return name
@@ -660,10 +665,15 @@ func (q *Query) scan() *Scan {
 func (l *level) describe(around *level) {
 	t := around.from
 	r := l.list
-	for i, c := range t.GetColumns() {
-		c.SetType(typeOf(r.items[i], l.table))
-	}
 	a, _ := l.query.aggregate()
+	of := l.table
+	if a != nil {
+		// The items have places in the row of a group.
+		of = nil
+	}
+	for i, c := range t.GetColumns() {
+		c.SetType(typeOf(r.items[i], of))
+	}
 	var key []uint32
 	var hidden []string
 	show := func(name string, is func(i int) bool) {
@@ -681,7 +691,7 @@ func (l *level) describe(around *level) {
 		for g, e := range a.GroupBy {
 			name := "the expression of its GROUP BY"
 			if e.Kind == stmt.ExprColumn {
-				name = identifier(e.Column.Value)
+				name = scopedIdentifier(l.table.GetColumns()[l.at(e.Column)].GetName())
 			}
 			show(name, func(i int) bool {
 				c := r.results[i]
@@ -693,15 +703,10 @@ func (l *level) describe(around *level) {
 		}
 	default:
 		if l.unkeyed != "" {
-			hidden = append(hidden, l.unkeyed)
+			hidden, around.deep = append(hidden, l.unkeyed), true
 		}
 		for _, k := range l.table.GetPrimaryKey() {
-			table, column, scoped := strings.Cut(l.table.GetColumns()[k].GetName(), "\x00")
-			name := identifier(table)
-			if scoped {
-				name += "." + identifier(column)
-			}
-			show(name, func(i int) bool { return r.items[i].position == int(k) })
+			show(scopedIdentifier(l.table.GetColumns()[k].GetName()), func(i int) bool { return r.items[i].position == int(k) })
 		}
 		if hidden != nil && l.query.Root.(*Project).Distinct {
 			key, hidden = nil, nil
@@ -711,10 +716,19 @@ func (l *level) describe(around *level) {
 		}
 	}
 	if hidden != nil {
-		key = nil
+		around.shown, key = key, nil
 	}
 	t.SetPrimaryKey(key)
 	around.unkeyed = strings.Join(hidden, ", ")
+}
+
+// scopedIdentifier writes the name of a column of a table, or of a join with that of its table before it.
+func scopedIdentifier(name string) string {
+	table, column, scoped := strings.Cut(name, "\x00")
+	if !scoped {
+		return identifier(name)
+	}
+	return identifier(table) + "." + identifier(column)
 }
 
 // at gives the position of the column n in the table of the level.
@@ -756,19 +770,51 @@ func (l *level) total(by []core.KeyColumn, limit *Limit) error {
 	if limit == nil || l.bugs.bodyTiesTaken {
 		return nil
 	}
-	if l.unkeyed != "" {
-		return &stmt.NotSupportedError{Offset: limit.Offset, What: what + "add " + l.unkeyed + " to its list, and order by it too"}
-	}
-	var missing []string
-	for _, k := range l.from.GetPrimaryKey() {
-		if !slices.ContainsFunc(by, func(c core.KeyColumn) bool { return c.Position == int(k) }) {
-			missing = append(missing, identifier(l.from.GetColumns()[k].GetName()))
+	var rest []string
+	named := ""
+	for _, k := range slices.Concat(l.shown, l.from.GetPrimaryKey()) {
+		if slices.ContainsFunc(by, func(c core.KeyColumn) bool { return c.Position == int(k) }) {
+			continue
 		}
+		name := identifier(l.from.GetColumns()[k].GetName())
+		if l.hides(int(k)) {
+			// The ORDER BY would take the name for that of the result column.
+			scan := l.query.scan()
+			switch {
+			case scan.Alias.Raw != "":
+				name = identifier(scan.Alias.Value) + "." + name
+			case scan.Table.Raw != "":
+				name = identifier(scan.Table.Value) + "." + name
+			default:
+				name, named = "x."+name, ", with x as the alias of the subquery"
+			}
+		}
+		rest = append(rest, name)
 	}
-	if missing == nil {
-		return nil
+	switch {
+	case l.unkeyed != "":
+		what := what + "add " + l.unkeyed + " to its list"
+		if l.deep {
+			what += " and to those of the bodies inside it"
+		}
+		what += ", and order by it"
+		if rest != nil {
+			what += " and " + strings.Join(rest, ", ")
+		}
+		return &stmt.NotSupportedError{Offset: limit.Offset, What: what + " too" + named}
+	case rest != nil:
+		return &stmt.NotSupportedError{Offset: limit.Offset, What: what + "order by " + strings.Join(rest, ", ") + " too" + named}
 	}
-	return &stmt.NotSupportedError{Offset: limit.Offset, What: what + "order by " + strings.Join(missing, ", ") + " too"}
+	return nil
+}
+
+// hides reports whether a result column of the level with another value has the name of the column k of
+// its body as its alias, which an ORDER BY takes first.
+func (l *level) hides(k int) bool {
+	name := fold(l.from.GetColumns()[k].GetName())
+	return slices.ContainsFunc(l.query.Select.Results, func(r stmt.ResultColumn) bool {
+		return fold(r.Alias.Value) == name && (r.Column == (stmt.Name{}) || l.at(r.Column) != k)
+	})
 }
 
 // lazy is the source of the rows of a body, which it builds when the first of them is asked for, so
@@ -848,9 +894,9 @@ func (n *named) columns() []Column { return n.as }
 // of the ORDER BY of the build if keys is nil, and at most n of them under a LIMIT. Rows that tie stay
 // in the order of the body. An aggregate and a DISTINCT sort the rows themselves.
 func (b build) bodyRows(s *scan, conditions []condition, keys []sortKey, n int64) (source, error) {
-	// An EXISTS that finds nothing leaves no row to read, as [never] says of a table, so nothing of the
-	// body runs. A comparison with NULL does not: SQLite runs the body, whose error comes.
-	if emptied(conditions) || slices.ContainsFunc(conditions, func(c condition) bool { return c.op == stmt.OpExists && c.value.GetInteger() != 1 }) {
+	// SQLite tests a condition between values before it runs the body, and one with a subquery on each
+	// row, after an error of the body. It can run the body before an EXISTS that finds nothing, too.
+	if slices.ContainsFunc(conditions, func(c condition) bool { return c.once && !c.outcome && !c.inLoop }) {
 		s.access = access{none: true}
 	}
 	var src source = s
@@ -876,9 +922,6 @@ func (b build) bodyRows(s *scan, conditions []condition, keys []sortKey, n int64
 	}
 	if keys == nil {
 		return src, nil
-	}
-	if len(keys) > core.MaxSpoolKeys {
-		return nil, &stmt.NotSupportedError{What: "more than 999 sort keys over a CTE or a subquery in FROM", Offset: 0}
 	}
 	s.access.order = sorted
 	b.list.keyBy(keys)

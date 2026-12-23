@@ -17,6 +17,16 @@ import (
 )
 
 func TestEngine_body(t *testing.T) {
+	// same rows as SQLite gives for src, in the same order where the outermost select has an ORDER BY,
+	// which must then be total.
+	same := func(d *duo, src string) {
+		r := d.run(src)
+		r.ok()
+		if strings.LastIndex(src, "order by") > strings.LastIndex(src, ")") {
+			is.EqualSlice(t, d.o.run(t, src).rows, r.got.rows, src)
+		}
+	}
+
 	t.Run("should give the rows of SQLite over a body that is merged", func(t *testing.T) {
 		d := distinctDuo(t, 0)
 		for _, src := range []string{
@@ -60,7 +70,7 @@ func TestEngine_body(t *testing.T) {
 			"select * from (select K, a + 1, a as \"true\" from p)",
 			"select \"a + 1\" from (select a + 1 from p)",
 		} {
-			d.run(src).ok()
+			same(d, src)
 		}
 	})
 
@@ -102,8 +112,15 @@ func TestEngine_body(t *testing.T) {
 			"with x as (select a, count(*) as n from p group by a) select a from x order by a limit 0",
 			"with x(k, n) as (select a, count(*) from p group by a) select n, k from x order by k desc limit 2",
 			"with x as (select a as g, count(*) from p group by a) select \"count(*)\", g from x",
+			"with x as (select k as a, 1 as a from p), y as (select \"a:1\" as v from x) select v + 1 from y",
+			"with x as (select k as a, a > 1 as a from p), y as (select \"a:1\" as v from x) select v + 1 from y",
+			"select \":2\" from (select 1 as \":1\", 2 as \":1\", 3 as \":2\")",
+			"select * from (select 1 as \":\", 2 as \":\", 3 as \"::1\", 4 as \"1\", 5 as \"1\")",
+			"with x as (select count(*) as c, max(k) as d, min(null) as m from p) select m, c from x where m = 1",
+			"with x as (select a, count(*) as c, max(k) as d, min(null) as m from p group by a) select c, m + 1 as z from x where d > 1",
+			"select distinct 1 from (select k from p order by k limit 2) as x limit 1",
 		} {
-			d.run(src).ok()
+			same(d, src)
 		}
 	})
 }
@@ -128,6 +145,8 @@ func TestEngine_bodyErrors(t *testing.T) {
 		{"should refuse a name twice in one WITH", "with x as (select k from p), X as (select 1) select k from x", "duplicate WITH table name: X"},
 		{"should refuse a name twice before a table that is not there", "with x as (select k from nope), x as (select 1) select k from nope", "duplicate WITH table name: x"},
 		{"should refuse a CTE that reads itself", "with x as (select * from x) select * from x", "circular reference: x"},
+		{"should refuse a name twice around a subquery with clauses after it", "with x as (select 1), x as (select 2) select k from (select 3 as k) as y where k = 3 order by k limit 1", "duplicate WITH table name: x"},
+		{"should refuse a circle inside a subquery with a condition", "with x as (select * from x) select * from (select * from x) where 1 = 1", "circular reference: x"},
 		{"should refuse a circle of CTEs", "with x as (select * from y), y as (select * from x) select * from y", "circular reference: y"},
 		{"should name an ambiguous column of a join in the body", "select k from (select p.k from p join c on c.p = p.k where k = 1) as x", "ambiguous column name: k"},
 		{"should refuse an aggregate in the WHERE of the body", "select k from (select k from p where k = sum(1)) as x", "misuse of aggregate function sum()"},
@@ -155,6 +174,9 @@ func TestEngine_bodyErrors(t *testing.T) {
 		d.run(src, 7, 2, 9).ok()
 		_, err := d.i.c.Query(t.Context(), src)
 		is.Error(t, engine.ErrArguments, err)
+		d.run("with u as (with q as (select ? as z) select z from q) select k from p where k = ?", 7, 2).ok()
+		d.run("with x as (select k from p where k = ?), x as (select 2) select * from x", 1).is("1/1: duplicate WITH table name: x")
+		d.run("with x as (select * from x where 1 = ?) select * from (select * from x where ? = 1) as y where k = ?", 1, 2, 3).is("1/1: circular reference: x")
 	})
 
 	t.Run("should measure the arguments of a CTE that nothing reads", func(t *testing.T) {
@@ -183,7 +205,10 @@ func TestEngine_bodyEvaluation(t *testing.T) {
 		{"should compute every column of a streamed body", "select n from (select a, count(*) as n, max(s || s || s) as w from t group by a) as x", tooBig},
 		{"should not run a body for LIMIT 0", "select w from (select k, s || s || s as w from t order by k limit 3) as x order by k limit 0", ""},
 		{"should not run a body behind a false constant", "select w from (select k, s || s || s as w from t order by k limit 3) as x where 1 = 2", ""},
-		{"should not run a body behind an EXISTS that finds nothing", "select w from (select k, s || s || s as w from t order by k limit 3) as x where exists (select * from t where k = 9)", ""},
+		{"should run a body behind a false condition with a subquery", "select w from (select k, s || s || s as w from t order by k limit 3) as x where (select count(*) from t) = 9", tooBig},
+		{"should run a body behind a subquery that is not NULL", "select count(w) from (select k, s || s || s as w from t order by k limit 3) as x where (select max(k) from t where k = 9) is not null", tooBig},
+		{"should run a body behind an EXISTS that finds nothing, under GROUP BY", "select n, count(*) from (select count(*) as n, max(s || s || s) as w from t) as x where exists (select * from t where a = 9) group by n", tooBig},
+		{"should run a body behind an EXISTS that finds nothing, under DISTINCT", "select distinct n from (select count(*) as n, max(s || s || s) as w from t) as x where exists (select * from t where a = 9)", tooBig},
 		{"should run a body behind a comparison with NULL", "select w from (select k, s || s || s as w from t order by k limit 3) as x where w = null", tooBig},
 	} {
 		t.Run(tc.name, func(t *testing.T) { setup(t).run(tc.src).is(tc.err) })
@@ -205,6 +230,38 @@ func TestEngine_bodyEvaluation(t *testing.T) {
 		is.Equal(t, tooBig, d.i.query(src).err)
 		// SQLite leaves out the sort, and stops before the row that fails.
 		is.Equal(t, "", d.o.run(t, src).err)
+	})
+
+	t.Run("should run a body behind an EXISTS that finds nothing, also where SQLite reads the table of the EXISTS first", func(t *testing.T) {
+		d := setup(t)
+		const src = "select w from (select k, s || s || s as w from t order by k limit 3) as x where exists (select * from t where k = 9)"
+		is.Equal(t, tooBig, d.i.query(src).err)
+		is.Equal(t, "", d.o.run(t, src).err)
+	})
+
+	t.Run("should give the row of a DISTINCT of values alone with the first row of a streamed body", func(t *testing.T) {
+		d := setup(t)
+		const src = "select distinct 1 from (select k, s || s || s as w from t order by k limit 3) as x"
+		d.run(src + " limit 1").ok()
+		got := d.i.query(src)
+		is.Equal(t, tooBig, got.err)
+		is.EqualSlice(t, []string{"1"}, got.before)
+	})
+
+	t.Run("should compute the subqueries of a merged join in the order of the text", func(t *testing.T) {
+		for _, join := range []string{"join", "left join"} {
+			got := setup(t).i.query("select * from (select p.k from t as p " + join + " t as q on q.k = p.k and q.k = (select k from t) where p.k = (select sum(9223372036854775807) from t)) as x")
+			is.True(t, strings.Contains(got.message, "more than one row"), got.message)
+		}
+	})
+
+	t.Run("should refuse more than 999 sort keys before it computes a condition", func(t *testing.T) {
+		var list, order []string
+		for i := range 1000 {
+			list, order = append(list, fmt.Sprintf("k + %d as c%[1]d", i)), append(order, fmt.Sprint("c", i))
+		}
+		got := setup(t).i.query("select " + strings.Join(list, ", ") + " from (select k from t order by k limit 2) as x where k = (select k from t) order by " + strings.Join(order, ", "))
+		is.True(t, strings.Contains(got.message, "more than 999 sort keys over a CTE or a subquery in FROM"), got.message)
 	})
 
 	t.Run("should give the first error of a merged body in the order of the merged select", func(t *testing.T) {
@@ -465,7 +522,7 @@ func TestEngine_bodyRefusals(t *testing.T) {
 			"select a from (select distinct a, s from p) as x order by a, s limit 4"},
 		{"should say to give a sixth column of one name an alias", "select k from (select k, a, a, a, a, a, a from p) as x where k = 1", "more than five columns of one name in a CTE or a subquery in FROM; give each an alias of its own",
 			"select k from (select k, a, a, a, a, a, a as g from p) as x where k = 1"},
-		{"should say to move an ORDER BY without LIMIT", "select k, a from (select k, a from p order by a desc, k) as x", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows",
+		{"should say to move an ORDER BY without LIMIT", "select k, a from (select k, a from p order by a desc, k) as x", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has an aggregate or GROUP BY",
 			"select k, a from (select k, a from p) as x order by a desc, k"},
 		{"should say to leave out RECURSIVE", "with recursive x as (select k from p) select k from x", "WITH RECURSIVE; leave out RECURSIVE where no CTE reads itself, and read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next",
 			"with x as (select k from p) select k from x"},
@@ -477,8 +534,24 @@ func TestEngine_bodyRefusals(t *testing.T) {
 			"select x.k, c.v from p as x join c on c.p = x.k where x.a = 1"},
 		{"should say to write the table of a body in a left join in ON", "select p.k, x.v from p left join (select p, v from c where v = 'x') as x on x.p = p.k", "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON",
 			"select p.k, x.v from p left join c as x on x.p = p.k and x.v = 'x'"},
-		{"should say to join the table of a grouped body and group", "with x as (select p, count(*) as n from c group by p) select p.k, p.a, n from p join x on x.p = p.k", "CTE or subquery in FROM beside another table; join its table to the other, and GROUP BY the columns of both that the SELECT names",
-			"select p.k, p.a, count(*) as n from p join c on c.p = p.k group by p.k, p.a"},
+		{"should say to join the table of a grouped body and group", "with x as (select p, count(*) as n from c group by p) select p.k, p.a, n from p join x on x.p = p.k", "CTE or subquery in FROM beside another table; join its table to the other, and GROUP BY the primary key of the other, the columns that it groups by, and those that the SELECT names",
+			"select p.k, p.a, count(*) as n from p join c on c.p = p.k group by p.k, c.p, p.a"},
+		{"should say to group by the key of the other table where the select does not name it", "with x as (select p, count(*) as n from c group by p) select p.a, n from p join x on x.p = p.k", "CTE or subquery in FROM beside another table; join its table to the other, and GROUP BY the primary key of the other, the columns that it groups by, and those that the SELECT names",
+			"select p.a, count(*) as n from p join c on c.p = p.k group by p.k, c.p, p.a"},
+		{"should say to leave out an ORDER BY under an aggregate", "select sum(a) from (select a from p order by k)", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has an aggregate or GROUP BY",
+			"select sum(a) from (select a from p)"},
+		{"should say to show the column of an ORDER BY", "select k from (select k from p order by a, k) as x", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has an aggregate or GROUP BY",
+			"select k from (select k, a from p) as x order by a, k"},
+		{"should name a grouping term of a join by its table", "select n from (select count(*) as n from p join c on c.p = p.k group by p.k) as x order by n limit 2", ties + "add p.k to its list, and order by it too",
+			"select n from (select count(*) as n, p.k as g from p join c on c.p = p.k group by p.k) as x order by n, g limit 2"},
+		{"should say to show a key through each body", "select a from (select a from (select a from p) as y) as x order by a limit 2", ties + "add k to its list and to those of the bodies inside it, and order by it too",
+			"select a from (select a, k from (select a, k from p) as y) as x order by a, k limit 2"},
+		{"should name also the rest of a key that the body shows in part", "select n from (select a, count(*) as n from p group by a, s) as x order by n limit 2", ties + "add s to its list, and order by it and a too",
+			"select n from (select a, count(*) as n, s from p group by a, s) as x order by n, s, a limit 2"},
+		{"should name a key that a result column hides by its table", "select a as k from (select k, a from p) as x order by a limit 2", ties + "order by x.k too",
+			"select a as k from (select k, a from p) as x order by a, x.k limit 2"},
+		{"should say to name a subquery whose key a result column hides", "select a as k from (select k, a from p) order by a limit 2", ties + "order by x.k too, with x as the alias of the subquery",
+			"select a as k from (select k, a from p) as x order by a, x.k limit 2"},
 		{"should say to leave out a CTE that nothing reads", "with x as (select k from p order by k) select a from p", "part of a CTE that nothing reads; leave out the CTE",
 			"select a from p"},
 	} {
@@ -632,7 +705,8 @@ func TestEngine_bodyStreams(t *testing.T) {
 		{"should stream a constant in ORDER BY", "select k from (select k, 1 as one from t) order by one", false},
 		{"should stream a constant under DISTINCT", "select distinct k from (select k, 1 as one from t)", false},
 		{"should stream a constant under an aggregate", "select count(*) from (select k, 1 as one from t)", false},
-		{"should merge a comparison that is alone in the list", "select w, w is null from (select k, a > 1 as w from t)", false},
+		{"should merge a comparison that is alone in the list", "select w from (select k, a > 1 as w from t)", true},
+		{"should stream a comparison that the select tests for NULL", "select w, w is null from (select k, a > 1 as w from t)", false},
 		{"should stream a comparison in a condition", "select k from (select k, a > 1 as w from t) where w = 1", false},
 		{"should merge a comparison that an aggregate takes", "select max(w) from (select k, a > 1 as w from t)", true},
 		{"should stream LIMIT", "select k from (select k from t order by k limit 2) where k = 1", false},

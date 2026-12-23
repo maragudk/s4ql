@@ -939,7 +939,8 @@ type Select struct {
 	// select with a body has no Join, and is no subquery of a condition or of EXISTS.
 	Body *Body
 	// Unread holds the numbers of the parameters in the common table expressions that nothing reads,
-	// which are else no part of the statement. Only the select that is the statement has them.
+	// which are else no part of the statement, or of all of them where [Select.WithError] gives an error.
+	// Only the select that is the statement has them.
 	Unread []int
 	// Columns that the select list names, in the order of the text, each as often as the list names
 	// it, or nil for *, which is every column in the order of the table. This holds for a select list

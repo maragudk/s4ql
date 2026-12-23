@@ -55,6 +55,8 @@ func TestSelect_Merge(t *testing.T) {
 		{"should order by an expression that the select shows", "select w from (select k + 1 as w from t) order by w", []string{"w"}, `select "k" + 1 from "t" order by "result 1"`, 0},
 		{"should order by an expression that the select does not show, in a result column of its own", "select k from (select k, k + 1 as w from t) order by w desc", []string{"k", "w"}, `select "k", "k" + 1 from "t" order by "result 2" desc`, 1},
 		{"should order once by two names of one value", "select w from (select v as w, v as z from t) order by z, w desc", []string{"w", "z"}, "select v from t order by v", 0},
+		{"should order by each of two random values", "select hex(randomblob(1)) as a, hex(randomblob(1)) as b from (select k from t) order by a, b", []string{"k"},
+			`select hex(randomblob(1)), hex(randomblob(1)) from "t" order by "result 1", "result 2"`, 0},
 		{"should number the subqueries of the body before those of the conditions of the select", "select k from (select k from t where k > (select min(k) from u)) where k < (select max(k) from u) and exists (select 1 from u)", []string{"k"},
 			"select k from t where k > (select min(k) from u) and k < (select max(k) from u) and exists (select 1 from u)", 0},
 		{"should give each use of an EXISTS a subquery of its own, and an EXISTS that nothing names none", "select e, e from (select exists (select 1 from u) as e, exists (select 2 from u) as f from t)", []string{"e", "f"},
@@ -79,4 +81,25 @@ func TestSelect_Merge(t *testing.T) {
 			is.Equal(t, want, canonical(got))
 		})
 	}
+
+	t.Run("should number the subqueries of a join in the order of the text, ON before WHERE, also when it is merged twice", func(t *testing.T) {
+		for _, join := range []string{"join", "left join"} {
+			s := parsed(t, "select k from (select t.k from t "+join+" u on u.k = t.k and u.v = (select max(k) from a) where t.v = (select max(k) from b)) where k = (select max(k) from c)")
+			once, _ := listed(*s).Merge(listed(*s.Body.Select), []string{"k"})
+			s = parsed(t, "select k from (select k from t) where k = (select max(k) from d)")
+			twice, _ := listed(*s).Merge(once, []string{"k"})
+			var tables string
+			for _, q := range twice.Subqueries {
+				tables += q.Table.Value
+			}
+			is.Equal(t, "abcd", tables, join)
+			compared := map[string]string{}
+			for _, c := range slices.Concat(twice.Where, twice.Join.On) {
+				if k := c.Value.Subquery; k > 0 {
+					compared[twice.Subqueries[k-1].Table.Value] = c.Column.Qualifier + "." + c.Column.Value
+				}
+			}
+			is.Equal(t, "map[a:u.v b:t.v c:t.k d:t.k]", fmt.Sprint(compared), join)
+		}
+	})
 }

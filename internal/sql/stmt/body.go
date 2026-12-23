@@ -24,9 +24,6 @@ type Body struct {
 	Select *Select
 }
 
-// maxBodies of a statement, each read by the one around it. SQLite fails for about 1,000 of them.
-const maxBodies = 100
-
 // withError gives the error that SQLite has for the names of the common table expressions of a
 // statement.
 func withError(message string) *sqlerr.Error {
@@ -36,7 +33,8 @@ func withError(message string) *sqlerr.Error {
 // WithError of the statement: the error that SQLite gives for the names of its common table
 // expressions before it looks for any table, or nil: `duplicate WITH table name` for two of one WITH
 // that have one name, whether anything reads them or not, and then `circular reference` for one that
-// reads itself, directly or through others. A statement with an error has no [Select.Body].
+// reads itself, directly or through others. A statement with an error has the numbers of all its
+// parameters in [Select.Unread], and nothing else of its text.
 func (s *Select) WithError() *sqlerr.Error {
 	return s.withError
 }
@@ -161,7 +159,7 @@ func (r *recognizer) with(w *ast.With) {
 	r.accept(w)
 	r.take(w.With)
 	if w.Recursive.Present() {
-		r.reject(refuseRecursive)
+		r.reject("WITH RECURSIVE; leave out RECURSIVE where no CTE reads itself, and read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next")
 	}
 	for i, c := range w.CTEs {
 		if i > 0 {
@@ -172,26 +170,29 @@ func (r *recognizer) with(w *ast.With) {
 			r.cte(c, body)
 			continue
 		}
-		from := r.parameters
-		r.unread(func() { r.cte(c, &Body{}) })
+		from, outer := r.parameters, len(r.unreadParameters)
+		r.unread(c)
+		// Those of a WITH inside it are among them.
+		r.unreadParameters = r.unreadParameters[:outer]
 		for n := from + 1; n <= r.parameters; n++ {
 			r.unreadParameters = append(r.unreadParameters, n)
 		}
 	}
 }
 
-// unread runs read, which reads a common table expression that nothing reads, and gives all that is
-// not supported in it one name, since leaving it out is the rewrite for each.
-func (r *recognizer) unread(read func()) {
+// unread reads the common table expression c, which the statement does not read. Where nothing names
+// it either, all that is not supported in it has one name, since leaving it out is the rewrite for
+// each. Something can name it where the statement is not supported, such as a second table of a join.
+func (r *recognizer) unread(c *ast.CTE) {
 	defer func() {
 		if v := recover(); v != nil {
-			if st, ok := v.(stop); ok {
-				st.err.What = refuseUnread
+			if st, ok := v.(stop); ok && !names(r.tree, c, nameKey(c.Name)) {
+				st.err.What = "part of a CTE that nothing reads; leave out the CTE"
 			}
 			panic(v)
 		}
 	}()
-	read()
+	r.cte(c, &Body{})
 }
 
 func (r *recognizer) cte(c *ast.CTE, body *Body) {
@@ -229,8 +230,8 @@ func (r *recognizer) body(sel *ast.Select, end ast.Token, name string, body *Bod
 	}
 	s := r.statementSelect(sel)
 	if len(sel.Compounds) > 0 && r.isNext(sel.Compounds[0].Op) {
-		if name != "" && readsItself(sel, name) {
-			r.reject(refuseRecursion)
+		if name != "" && names(sel, nil, name) {
+			r.reject("CTE that reads itself; read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next")
 		}
 		r.reject("compound SELECT in a CTE or a subquery in FROM; run each SELECT in a statement of its own, and put the rows together in the application")
 	}
@@ -238,22 +239,14 @@ func (r *recognizer) body(sel *ast.Select, end ast.Token, name string, body *Bod
 	r.reading = outer
 }
 
-// The names of what is not supported around a body, which are in the tables of the README.
-const (
-	refuseRecursive = "WITH RECURSIVE; leave out RECURSIVE where no CTE reads itself, and read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next"
-	refuseRecursion = "CTE that reads itself; read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next"
-	refuseUnread    = "part of a CTE that nothing reads; leave out the CTE"
-	refuseCTEIn     = "CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and give its value as an argument"
-	refuseSubIn     = "subquery in FROM of a subquery; run the outer subquery in a statement of its own, and give its value as an argument"
-	refuseRandom    = "randomblob in a CTE or a subquery in FROM; call it in the SELECT that reads the rows"
-	refuseBodyOrder = "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows"
-	refuseBodies    = "more than 100 CTEs and subqueries in FROM, each read by the next"
-)
-
-// readsItself reports whether a table in the FROM of a part of the compound select sel has the name.
-func readsItself(sel *ast.Select, name string) bool {
+// names reports whether a FROM in the tree has a table of the name, but for the part except, if it is
+// not nil.
+func names(tree ast.Node, except *ast.CTE, name string) bool {
 	found := false
-	ast.Walk(sel, func(n ast.Node) bool {
+	ast.Walk(tree, func(n ast.Node) bool {
+		if c, ok := n.(*ast.CTE); ok && c == except {
+			return false
+		}
 		if t, ok := n.(*ast.TableSource); ok {
 			found = found || !t.Name.Schema.Present() && nameKey(t.Name.Name) == name
 		}
@@ -267,16 +260,17 @@ func readsItself(sel *ast.Select, name string) bool {
 func bodyInJoin(sel *ast.Select, right bool) string {
 	const what = "CTE or subquery in FROM beside another table; "
 	core, ok := sel.First.(*ast.SimpleSelect)
-	grouped := ok && (core.GroupBy != nil || slices.ContainsFunc(core.Columns, func(c *ast.ResultColumn) bool {
+	grouped := ok && core.GroupBy != nil
+	aggregated := ok && slices.ContainsFunc(core.Columns, func(c *ast.ResultColumn) bool {
 		return c.Expr != nil && aggregateResult(c.Expr)
-	}))
+	})
 	switch {
-	case !ok || core.From == nil || core.Limit != nil || core.Distinct.Kind == token.Distinct || len(sel.Compounds) > 0:
+	case !ok || core.From == nil || core.Limit != nil || core.Distinct.Kind == token.Distinct || aggregated && !grouped || len(sel.Compounds) > 0:
 		return what + "run its SELECT in a statement of its own, and give what it reads as arguments, as in k IN (?, ?)"
-	case grouped && right:
+	case grouped && right || len(core.From.Items) > 1:
 		return what + "run its SELECT and the rest as two statements, and put their rows together in the application"
 	case grouped:
-		return what + "join its table to the other, and GROUP BY the columns of both that the SELECT names"
+		return what + "join its table to the other, and GROUP BY the primary key of the other, the columns that it groups by, and those that the SELECT names"
 	case right:
 		return what + "write its table in its place, with its conditions in ON"
 	}

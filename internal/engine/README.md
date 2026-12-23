@@ -1156,6 +1156,7 @@ order by p.g
 - **Scalar subqueries.** One reads forward and draws nothing. With a LIMIT it follows the rules above. Without one it sorts nothing: it fails at the first value that differs from the one before.
 - **Direction.** `Engine.queryReading` draws once, also for a join. The event has `statement.direction` where the draw decides the order of rows.
 - **Checks.** `distinct_test.go` compares the rows, the order, the errors, and each advice with SQLite. [`stmttest.DistinctModel`](../sql/stmt/stmttest/README.md#the-model-of-distinct) judges the generated statements.
+
 ## A CTE or a subquery in FROM
 
 A select can read the rows of another select, its body, in place of a table: a common table expression or a subquery alone in FROM. The code is in `body.go`, and [the todo](../../docs/todo/cte.md) has the decisions and the known differences from SQLite.
@@ -1175,10 +1176,10 @@ order by c desc, parent limit 10
   - It uses a comparison, a test for NULL, or IN of the body in a condition or as an operand, but for the argument of an aggregate.
   - It calls an aggregate of `randomblob`.
   - The text does not say which column such a value is: the body has a `*` beside it under a list of names, or gives it the name `true` or `false`.
-  - An expression would have more than 1,000 columns, literals, and operators (`maxMergedExpression`).
+  - An expression would have more than 1,000 columns, literals, and operators.
 - **Streamed.** The segment around the body reads it through `lazy`, which builds the body when its first row is asked for and counts the rows that it gives. `build.bodyRows` filters them and sorts them in the read spool. Rows that tie stay in the order of the body.
 - **Draws.** Each streamed body has a `reading` of its own in that of the query (`reading.body`), with the direction that the same select alone would draw. The select around it draws one only for groups and for DISTINCT.
-- **LIMIT.** `level.describe` finds the columns that tell the rows of a body apart and makes them the primary key of the table that the next level sees. `level.total` refuses a LIMIT whose ORDER BY lacks one of them, also for a body that is merged later. The refusal names the columns to order by, or those that the body has to list first.
+- **LIMIT.** `level.describe` finds the columns that tell the rows of a body apart and makes them the primary key of the table that the next level sees. `level.total` refuses a LIMIT whose ORDER BY lacks one of them, also for a body that is merged later. The refusal names the columns to order by, or those that the body and the bodies inside it have to list first.
 - **Memory.** A body stores no rows but in the spools of its sorts and groups. They share the budget of the statement with the spools around it.
 - **Checks.** `body_test.go` compares the rows, the order, the errors, the access, and each advice with SQLite. [`stmttest.BodyModel`](../sql/stmt/stmttest/README.md#the-model-of-a-body) judges the generated statements.
 

@@ -46,6 +46,13 @@ func TestBodyModel_Outcome(t *testing.T) {
 		{name: "should test the conditions of a merged body first", src: "select k from (select k, h from a where h > 0) as x where 6 / h > 2", rows: "1 3"},
 		{name: "should give the error of a body before that of its row around it", src: "select 6 / (k - 2) as m from (select k, 6 / h as n from a order by k limit 4) as x", rows: "-6", err: stmttest.JoinDivision},
 		{name: "should not run a body under LIMIT 0", src: "select k from (select k, 6 / h as n from a order by k limit 4) as x limit 0"},
+		{name: "should run a body under an EXISTS that finds nothing", src: "select k from (select k, 6 / h as n from a order by k limit 4) as x where exists (select 1 from b where k = 99)", err: stmttest.JoinDivision},
+		{name: "should run a body under a DISTINCT and an EXISTS that finds nothing", src: "select distinct k from (select k, 6 / h as n from a order by k limit 4) as x where exists (select 1 from b where k = 99)", err: stmttest.JoinDivision},
+		{name: "should run a body under a false condition with a subquery", src: "select k from (select k, 6 / h as n from a order by k limit 4) as x where (select max(k) from b) = 99", err: stmttest.JoinDivision},
+		{name: "should not run a body under a false condition between values", src: "select k from (select k, 6 / h as n from a order by k limit 4) as x where 1 = 2"},
+		{name: "should give the row of a DISTINCT of values alone before the error of a body", src: "select distinct 1 from (select k, 6 / h as n from a order by k limit 4) as x", rows: "1", err: stmttest.JoinDivision},
+		{name: "should not reach the error of a body under a DISTINCT of values alone with a LIMIT", src: "select distinct 1 from (select k, 6 / h as n from a order by k limit 4) as x limit 1", rows: "1"},
+		{name: "should give the error of a body before the rows of a DISTINCT of its columns", src: "select distinct k from (select k, 6 / h as n from a order by k limit 4) as x", err: stmttest.JoinDivision},
 		{name: "should run a body under a comparison with NULL", src: "select k from (select k, 6 / h as n from a order by k limit 4) as x where k = null", err: stmttest.JoinDivision},
 	}
 	for _, test := range tests {
