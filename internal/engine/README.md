@@ -2145,7 +2145,7 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `joinWhereFirst` | 287 of 1,000, 129 of them by its own violation, "left join in the drawn order with another error" | none, a bug of joins | 0 |
 | `joinLimitFirst` | 488 of 1,000, 329 of them by its own violation, "left join in sorted order with other rows" | none, a bug of joins | 0 |
 | `joinUncharged` | 275 of 1,000, each by its own violation, "two spools of a grouped left join exceeded" | none, a bug of joins | 0 |
-| `distinctLimitFirst` | 770 of 1,000, 353 of them by its own violation, "DISTINCT over a table in sorted order without some rows" | none, a bug of DISTINCT | 0 |
+| `distinctLimitFirst` | 770 of 1,000, 340 of them by its own violation, "DISTINCT over a table in sorted order without some rows" | none, a bug of DISTINCT | 0 |
 | `distinctUnsorted` | 910 of 1,000, 749 of them by its own violation, "DISTINCT over a table in sorted order with rows too many" | none, a bug of DISTINCT | 0 |
 | `distinctLastLeftOut` | 797 of 1,000, 732 of them by its own violation, "DISTINCT over a table in sorted order without some rows" | none, a bug of DISTINCT | 0 |
 | `distinctShowsLast` | 648 of 1,000, 507 of them by its own violation, "DISTINCT over a table in sorted order with another row of a group" | none, a bug of DISTINCT | 0 |

@@ -340,6 +340,7 @@ func TestEngine_distinctAdvice_value(t *testing.T) {
 		{"select distinct a from p group by a, s having count(*) > 0 order by a desc, s limit 1", "leave out DISTINCT and LIMIT", "select a from p group by a, s having count(*) > 0 order by a desc, s"},
 		{"select distinct a from p where k > 1 order by s desc, r limit 1", "add s to the list, leave out LIMIT", "select distinct a, s, r from p where k > 1 order by s desc, r"},
 		{"select distinct a from p order by k + 1, s limit 1", "add the term to the list, before any *, with an alias to order by, leave out LIMIT", "select distinct a, k + 1 as n, s from p order by n, s"},
+		{"select distinct a + 1 from p where k = 1 group by a, s limit 1", "leave out GROUP BY", "select distinct a + 1 from p where k = 1"},
 		{"select distinct count(randomblob(1)) from p where k = 1 group by a limit 1", "leave out DISTINCT and LIMIT", "select count(randomblob(1)) from p where k = 1 group by a"},
 	} {
 		t.Run("should read the value in a statement of its own: "+tc.refused, func(t *testing.T) {
@@ -360,7 +361,8 @@ func TestEngine_distinctAdvice_value(t *testing.T) {
 }
 
 // Each refusal of a generated statement leads to one that runs, in at most four steps, and that gives the
-// rows of SQLite, also those for the first statement where it has no LIMIT. The aliases take the names of columns, so that a name of ORDER BY can mean either.
+// rows of SQLite, also those for the first statement where it has no LIMIT. The aliases take the names of
+// columns, so that a name of ORDER BY can mean either.
 func TestEngine_distinctAdvice_generated(t *testing.T) {
 	d := distinctDuo(t, 0)
 	limit := regexp.MustCompile(`; (?:write (.+) before the \*, and )?add (?:ORDER BY )?(.+?)(?: to the ORDER BY)?$`)

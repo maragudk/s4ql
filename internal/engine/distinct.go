@@ -353,8 +353,9 @@ func (d *distinct) name(position int) string {
 }
 
 // orderedAsListed reports whether the terms of the ORDER BY are the items of the select list, in its
-// order. It takes any two items for equal that are the same in every row, since SQLite computes such an
-// expression before it compares the lists.
+// order. It takes any two items that are the same in every row for equal, since SQLite reduces some of them,
+// such as `1 is null` to 0, before it compares the lists. So it misses no list that SQLite finds equal,
+// and takes some for equal that SQLite does not.
 func (d *distinct) orderedAsListed() bool {
 	if len(d.terms) != len(d.items) {
 		return false
