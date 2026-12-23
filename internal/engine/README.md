@@ -2141,17 +2141,17 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `joinWhereFirst` | 287 of 1,000, 129 of them by its own violation, "left join in the drawn order with another error" | none, a bug of joins | 0 |
 | `joinLimitFirst` | 488 of 1,000, 329 of them by its own violation, "left join in sorted order with other rows" | none, a bug of joins | 0 |
 | `joinUncharged` | 275 of 1,000, each by its own violation, "two spools of a grouped left join exceeded" | none, a bug of joins | 0 |
-| `chainNullsSurvive` | COUNT of 1,000, COUNT of them by its own violation, "chain of joins in the drawn order with rows too many" | none, a bug of joins | 0 |
-| `chainEarlierRow` | COUNT of 1,000, COUNT of them by its own violation, "chain of joins in the drawn order without some rows" | none, a bug of joins | 0 |
-| `chainProbeShifted` | COUNT of 1,000, COUNT of them by its own violation, "chain of joins in the drawn order without some rows" | none, a bug of joins | 0 |
-| `chainMiddleBackward` | COUNT of 1,000, COUNT of them by its own violation, "chain of joins in the drawn order with its rows in another order" | none, a bug of joins | 0 |
-| `chainOrderCrossed` | COUNT of 1,000, COUNT of them by its own violation, "chain of joins in delivered order with its rows in another order" | none, a bug of joins | 0 |
-| `chainUnmatchedTwice` | COUNT of 1,000, COUNT of them by its own violation, "chain of joins in the drawn order with rows too many" | none, a bug of joins | 0 |
-| `chainMatchShared` | COUNT of 1,000, COUNT of them by its own violation, "chain of joins in the drawn order without some rows" | none, a bug of joins | 0 |
-| `chainOnFilters` | COUNT of 1,000, COUNT of them by its own violation, "chain of joins in the drawn order without some rows" | none, a bug of joins | 0 |
-| `chainOnMatches` | COUNT of 1,000, COUNT of them by its own violation, "the event of the join has statement.join.unmatched" | none, a bug of joins | 0 |
-| `chainConditionLate` | COUNT of 1,000, COUNT of them by its own violation, "the event of the join has statement.join.table_lookups" | none, a bug of joins | 0 |
-| `chainLaterOnFirst` | COUNT of 1,000, COUNT of them by its own violation, "with another error" | none, a bug of joins | 0 |
+| `chainNullsSurvive` | 266 of 1,000, 103 of them by its own violation, "chain of joins in the drawn order with rows too many" | none, a bug of joins | 0 |
+| `chainEarlierRow` | 658 of 1,000, 290 of them by its own violation, "chain of joins in the drawn order without some rows" | none, a bug of joins | 0 |
+| `chainProbeShifted` | 639 of 1,000, 191 of them by its own violation, "chain of joins in the drawn order without some rows" | none, a bug of joins | 0 |
+| `chainMiddleBackward` | 363 of 1,000, 271 of them by its own violation, "chain of joins in the drawn order with its rows in another order" | none, a bug of joins | 0 |
+| `chainOrderCrossed` | 47 of 1,000, 38 of them by its own violation, "chain of joins in delivered order with its rows in another order" | none, a bug of joins | 0 |
+| `chainUnmatchedTwice` | 486 of 1,000, 248 of them by its own violation, "chain of joins in the drawn order with rows too many" | none, a bug of joins | 0 |
+| `chainMatchShared` | 516 of 1,000, 219 of them by its own violation, "chain of joins in the drawn order without some rows" | none, a bug of joins | 0 |
+| `chainOnFilters` | 229 of 1,000, 53 of them by its own violation, "chain of joins in the drawn order without some rows" | none, a bug of joins | 0 |
+| `chainOnMatches` | 125 of 1,000, 61 of them by its own violation, "the event of the join has statement.join.unmatched" | none, a bug of joins | 0 |
+| `chainConditionLate` | 558 of 1,000, 533 of them by its own violation, "the event of the join has statement.join.table_lookups" | none, a bug of joins | 0 |
+| `chainLaterOnFirst` | 98 of 1,000, 84 of them by its own violation, "with another error" | none, a bug of joins | 0 |
 | `defaultKept` | 933 of 1,000, 931 by a wrong row of `relay` and two by stale defaults on generated tables | none, a bug of lease transfers | 0 |
 | `leaseKept` | 995 of 1,000, 988 by a successful read on the spare and seven by a missing table | none, a bug of lease transfers | 0 |
 | `positionKept` | 1,000 of 1,000, each by a read that reports a different cache file after catch-up | none, a bug of lease transfers | 0 |
