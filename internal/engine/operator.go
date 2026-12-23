@@ -2084,7 +2084,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	}
 	d := b.order.distinct
 	if d != nil {
-		if err := b.list.orderDistinct(d, o, b.order.columns, keys); err != nil {
+		if err := b.list.orderDistinct(d, o, b.order.columns, keys, b.how.bugs.distinctOutsideTaken); err != nil {
 			return nil, err
 		}
 		b.order.columns, keys = nil, nil
@@ -2197,7 +2197,10 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		src = &filter{src: s, conditions: conditions, limit: b.limit}
 	}
 	if d != nil {
-		src = b.distinctRows(src, d, l != nil, n)
+		var err error
+		if src, err = b.distinctRows(ctx, src, d, l != nil, n); err != nil {
+			return nil, err
+		}
 	}
 	if b.agg != nil {
 		if b.how.bugs.countBeforeFilter {
@@ -3089,6 +3092,10 @@ func (b build) reach(ctx context.Context, s *scan, conditions []condition) error
 	} else if b.order.distinct != nil {
 		if a.turns {
 			a.backward = b.how.backward
+		}
+		if b.how.bugs.distinctShowsLast && a.order == sorted {
+			// The planted bug visits the last row of each group first.
+			a.backward = true
 		}
 	} else if a.order != delivered {
 		a.backward = b.how.backward

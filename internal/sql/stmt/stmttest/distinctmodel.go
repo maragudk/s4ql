@@ -387,6 +387,10 @@ func (d *DistinctModel) delivers(key []IndexKeyColumn, pinned func(position int)
 	return true, backward, turns
 }
 
+// Early reports whether the statement fails before it reads a row that it compares: as soon as it is
+// called, where another error comes with the rows.
+func (d *DistinctModel) Early() bool { return d.visits.Failed != "" }
+
 // Refusal is the start of the message with which s4ql refuses the statement, or "".
 func (d *DistinctModel) Refusal() string { return d.refusal }
 
@@ -632,7 +636,7 @@ func (d *DistinctModel) difference(got, want JoinOutcome) string {
 		return how + " with another error"
 	case want.Err != "":
 		return how + " with other rows before its error"
-	case lacks == nil && has == nil:
+	case len(lacks) == 0 && len(has) == 0:
 		return how + " with its rows in another order"
 	case slices.Equal(unsigned(got.Rows), unsigned(want.Rows)):
 		return how + " with another row of a group"
@@ -683,10 +687,8 @@ func (d *DistinctModel) judgeEvent(got JoinOutcome, compared, kept int) string {
 func (d *DistinctModel) kinds(o JoinOutcome, drawn, known bool, compared int, count func(string)) error {
 	over := "DISTINCT over " + d.over()
 	count(over)
-	for _, s := range d.q.Subqueries {
-		if s.Distinct {
-			count("DISTINCT in a subquery")
-		}
+	if err := d.scalars(count); err != nil {
+		return err
 	}
 	if o.Err != "" {
 		failure, _, _ := strings.Cut(o.Err, " in ")
@@ -711,7 +713,7 @@ func (d *DistinctModel) kinds(o JoinOutcome, drawn, known bool, compared int, co
 		}
 		rows = append(rows, distinctRow{text, values})
 	}
-	dropped, apart := 0, false
+	dropped, distinct, apart := 0, 0, false
 	seen := map[string]bool{}
 	first := func(kind string) {
 		if !seen[kind] {
@@ -728,14 +730,24 @@ func (d *DistinctModel) kinds(o JoinOutcome, drawn, known bool, compared int, co
 					first("rows that differ in the last column alone")
 				}
 			}
+			distinct++
 			continue
 		}
 		dropped++
+		if at == i-1 {
+			first("duplicate next to its first row")
+		}
+		if d.limit > 0 && int64(distinct) >= d.limit {
+			first("duplicate in " + d.order() + " order after as many rows as the LIMIT")
+		}
 		if slices.ContainsFunc(rows[at+1:i], func(other distinctRow) bool { return slices.CompareFunc(r.values, other.values, compareDistinct) != 0 }) {
 			apart = true
 		}
 		if slices.Contains(r.values, nil) {
 			first("duplicate with a NULL")
+			if slices.ContainsFunc(r.values, func(v any) bool { return v != nil }) {
+				first("duplicate with a NULL beside a value")
+			}
 		}
 		if r.text != rows[at].text {
 			first("duplicate with a zero of the other sign")
@@ -745,6 +757,9 @@ func (d *DistinctModel) kinds(o JoinOutcome, drawn, known bool, compared int, co
 		return nil
 	}
 	count(over + ": duplicates dropped")
+	if err := d.unmatched(rows, count); err != nil {
+		return err
+	}
 	if apart {
 		count("duplicate apart from its first row")
 	}
@@ -761,6 +776,65 @@ func (d *DistinctModel) kinds(o JoinOutcome, drawn, known bool, compared int, co
 	}
 	if known && !d.delivered && len(d.by) > 0 && len(d.rest()) > 0 {
 		count("ties " + map[bool]string{true: "backward", false: "forward"}[drawn])
+	}
+	return nil
+}
+
+// scalars counts the scalar subqueries with DISTINCT, and those that have one row by it alone.
+func (d *DistinctModel) scalars(count func(string)) error {
+	exists := map[int]bool{}
+	for c := range d.visits.each() {
+		if c.Operator == stmt.OpExists {
+			exists[c.Value.Subquery-1] = true
+		}
+	}
+	for i, s := range d.q.Subqueries {
+		if !s.Distinct {
+			continue
+		}
+		if exists[i] {
+			count("DISTINCT in EXISTS")
+			continue
+		}
+		count("DISTINCT in a scalar subquery")
+		s.Distinct = false
+		text, args := subqueryText(s, d.args)
+		rows, err := d.visits.query("select * from "+text, args)
+		if err != nil {
+			return err
+		}
+		if len(rows) > 1 {
+			count("scalar subquery with one row by its DISTINCT alone")
+		}
+	}
+	return nil
+}
+
+// unmatched counts a DISTINCT over a left join with a row of NULLs that equals the row of a match, among
+// the rows that it compared.
+func (d *DistinctModel) unmatched(rows []distinctRow, count func(string)) error {
+	if !d.joined || !d.q.Join.Left || d.q.Results == nil && d.q.Columns == nil {
+		return nil
+	}
+	m, q := *d.visits, *d.visits.q
+	key := stmt.Name{Qualifier: m.names[1], Raw: "k", Value: m.tables[1].Columns[m.key(1)].Name}
+	if q.Results != nil {
+		q.Results = append(slices.Clone(q.Results), stmt.ResultColumn{Column: key})
+	} else {
+		q.Columns = append(slices.Clone(q.Columns), key)
+	}
+	m.q = &q
+	all, err := m.Outcome([2]bool{})
+	if err != nil {
+		return err
+	}
+	for i, r := range rows[:min(len(rows), len(all.Rows))] {
+		for j, other := range rows[:i] {
+			if slices.CompareFunc(r.values, other.values, compareDistinct) == 0 && strings.HasSuffix(all.Rows[i], ",null") != strings.HasSuffix(all.Rows[j], ",null") {
+				count("row of a left join without a match equal to one with a match")
+				return nil
+			}
+		}
 	}
 	return nil
 }

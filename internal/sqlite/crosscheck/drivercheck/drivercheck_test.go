@@ -788,12 +788,12 @@ func statementKind(src string) string {
 // each run by its form: * by the number of columns, names, and a name that the table does not have;
 // and of * and of names with NULL among the values of its rows, or, for a QueryRow, of the row that
 // SQLite gives. For every statement, each run that s4ql refuses for a LIMIT, of the statement or of a
-// subquery, as [stmttest.OrderRefusal] tells, by which of the two refusals it is. A join is left to
-// [pair.joinOutcome].
+// subquery, as [stmttest.OrderRefusal] tells, by which of the two refusals it is. A join or a SELECT DISTINCT is
+// left to [pair.joinOutcome].
 func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	tb := p.tb
 	tb.Helper()
-	if s, _ := stmt.Check(src); p.y == nil || joined(s) {
+	if s, _ := stmt.Check(src); p.y == nil || modelled(s) {
 		return
 	}
 	count := func(what string) { p.y["reached: "+what]++ }
@@ -1708,6 +1708,8 @@ type pair struct {
 	supports []bool
 	// join is the generated call that runs, whose refusal and advice [pair.judgeAdvice] checks.
 	join stmttest.Call
+	// distinct is whether that call is one of the profile of DISTINCT.
+	distinct bool
 	// created are the names of the tables that a text created, as their values, so that the
 	// comparison of the tables also asks for those that SQLite no longer has.
 	created map[string]bool
@@ -2016,12 +2018,12 @@ func (p *pair) changedRows(st stmt.Statement, runOut outcome, o runner) bool {
 
 // openRows runs the query src with args again in the open transaction, reads the
 // first row, and leaves the rows open for the next call. For an aggregate, an
-// aggregate subquery, or a join it reuses the ordered comparison instead of reopening SQLite. compared is s4ql's outcome of the
+// aggregate subquery, a DISTINCT, or a join it reuses the ordered comparison instead of reopening SQLite. compared is s4ql's outcome of the
 // query, which was compared with SQLite's before, so its rows are the rows that SQLite gives. The
 // two first rows need not be the same row, since each side reads in an order of its own: both sides
 // must have a first row or neither, and s4ql's, with its scan, must be one of the rows of compared.
 // [pair.closeRows] reads the rest. If s4ql's query fails, before its first row or with it, no rows are
-// left open, and that is a failure, as [pair.reopened] says, but for a join, whose error
+// left open, and that is a failure, as [pair.reopened] says, but for a DISTINCT or a join, whose error
 // [pair.listedRun] judges.
 func (p *pair) openRows(src string, args []any, compared outcome) string {
 	tb := p.tb
@@ -2029,10 +2031,11 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 	t := p.tx
 	st, _ := stmt.Check(src)
 	fails := func(err error, failed, where string) string {
-		if !joined(st) {
+		if !modelled(st) {
 			return p.reopened(src, args, err, where)
 		}
-		// The directions that s4ql draws again decide which rows a join computes under a LIMIT.
+		// The directions that s4ql draws again decide which rows a join computes under a LIMIT, and which of
+		// those of a DISTINCT come before an error.
 		run := outcome{call: callQuery, event: t.openedEvent, failed: failed, err: s4qlText(tb, err)}
 		if why := p.listedRun(src, callQuery, st, args, run, inTx{Tx: t.o, outer: p.o}); why != "" {
 			return fmt.Sprintf("%q with the arguments %#v: s4ql's query run again in the transaction gives %v, and %v", src, args, run.full(), why)
@@ -2060,7 +2063,7 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 	}
 	var want string
 	var wanted bool
-	if sel, ok := st.(*stmt.Select); ok && (sel.HasAggregate() || len(sel.GroupBy) > 0 || hasAggregateSubquery(sel) || joined(sel)) {
+	if sel, ok := st.(*stmt.Select); ok && (sel.HasAggregate() || len(sel.GroupBy) > 0 || hasAggregateSubquery(sel) || modelled(sel)) {
 		// The ordered comparison already established whether there is a row.
 		// Stepping SQLite's original text can change or overflow a sum.
 		// [pair.closeRows] checks the reopened result with [pair.listedRun].
@@ -7930,10 +7933,10 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		}
 		log = append(log, fmt.Sprintf("%v: %v -- with %#v", c, src, runs))
 		if src == next.Src {
-			p.join = next
+			p.join, p.distinct = next, q.Profile() == stmttest.Distinct
 		}
 		_, failure := p.stepRuns(src, c, supported, runs)
-		p.supports, p.join = nil, stmttest.Call{}
+		p.supports, p.join, p.distinct = nil, stmttest.Call{}, false
 		if failure != "" {
 			fail(failure)
 		}
@@ -8147,6 +8150,9 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Joins:
 		// Include each error of a join, and each advice that is followed.
 		return 200
+	case stmttest.Distinct:
+		// Include each error, and each advice that is followed.
+		return 100
 	}
 	return 13
 }

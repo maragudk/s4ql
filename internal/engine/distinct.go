@@ -359,20 +359,66 @@ type distinctRows struct {
 	n       int64
 	engine  *Engine
 	usage   *core.SpoolUsage
+	// bugs planted in the engine, for the tests of this package.
+	bugs bugs
 }
 
 // distinctRows groups the rows of src, whose scan has its access: the first row of each group, as the
 // keys of d, in the order of the ORDER BY.
-func (b build) distinctRows(src source, d *distinct, limited bool, n int64) source {
+func (b build) distinctRows(ctx context.Context, src source, d *distinct, limited bool, n int64) (source, error) {
 	s := src.scanned()
 	s.distinct = d
-	r := &distinctRows{source: src, d: d, limit: b.limit, sort: s.access.order == sorted, limited: limited, n: n, engine: b.how.e, usage: b.how.usage}
+	r := &distinctRows{source: src, d: d, limit: b.limit, sort: s.access.order == sorted, limited: limited, n: n, engine: b.how.e, usage: b.how.usage, bugs: b.how.bugs}
 	group := make([]int, len(d.keys))
 	for i, k := range d.keys {
 		group[i] = i
-		r.dirs = append(r.dirs, k.descending || i >= d.explicit && b.how.backward)
+		r.dirs = append(r.dirs, k.descending || i >= d.explicit && b.how.backward && !b.how.bugs.distinctTiesForward)
 	}
-	return &aggregate{src: r, group: group, firstRow: true, bugs: b.how.bugs}
+	if b.how.bugs.distinctUnsorted {
+		// The planted bug finds only the duplicates that come side by side.
+		r.sort = false
+	}
+	if b.how.bugs.distinctLastLeftOut && len(group) > 1 {
+		// The planted bug compares the other columns alone.
+		group = group[:len(group)-1]
+	}
+	dropped, err := b.dropsDistinct(ctx, s, d)
+	if err != nil {
+		return nil, err
+	}
+	if dropped {
+		r.bugs.distinctEveryRow = true
+		return r, nil
+	}
+	a := &aggregate{src: r, group: group, firstRow: true, bugs: b.how.bugs}
+	// The planted bug distinctNulls compares as groupNull does.
+	a.bugs.groupNull = a.bugs.groupNull || a.bugs.distinctNulls
+	return a, nil
+}
+
+// dropsDistinct reports whether a planted bug takes the rows of the scan s for distinct already, by a
+// key that does not make them so.
+func (b build) dropsDistinct(ctx context.Context, s *scan, d *distinct) (bool, error) {
+	if b.how.bugs.distinctSubquery && d.items == nil {
+		return true, nil
+	}
+	if b.how.bugs.distinctKeyDropsJoin && s.join != nil && slices.ContainsFunc(d.keys, func(k distinctKey) bool {
+		return k.position >= 0 && slices.Contains(d.primaryOf(k.position), k.position)
+	}) {
+		return true, nil
+	}
+	if b.how.bugs.distinctIndexUnique && s.join == nil {
+		cis, err := b.r.indexes(ctx, s.table.GetTable())
+		if err != nil {
+			return false, err
+		}
+		for _, ix := range cis {
+			if !slices.ContainsFunc(indexKey(s.table, ix)[:len(ix.GetColumns())], func(position int) bool { return d.find(position) < 0 }) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 func (r *distinctRows) columns() []Column {
@@ -386,6 +432,10 @@ func (r *distinctRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, erro
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		var sequence int64
 		for row, err := range r.source.rows(ctx) {
+			if r.bugs.distinctLimitFirst && r.limited && sequence == r.n {
+				// The planted bug counts every row against the LIMIT.
+				return
+			}
 			var key []*s4qlpb.Value
 			if err == nil {
 				key, err = r.key(row, sequence)
@@ -453,15 +503,25 @@ func (r *distinctRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb
 	if err != nil {
 		return err
 	}
-	if held, err := s.Held(ctx, key); err != nil || held {
-		return err
+	by := key
+	switch {
+	case r.bugs.distinctLimitFirst && r.limited && sequence >= r.n:
+		return nil
+	case r.bugs.distinctLastLeftOut && len(key) > 1:
+		by = append(slices.Clone(key[:len(key)-1]), null())
 	}
-	if r.limited {
-		if keep, err := s.Candidate(ctx, key, r.n); err != nil || !keep {
+	if !r.bugs.distinctEveryRow && (!r.bugs.distinctEvicts || !r.limited) && (!r.bugs.distinctNulls || !slices.ContainsFunc(key, (*s4qlpb.Value).HasNull)) {
+		// The planted bugs of the condition put a duplicate in the spool.
+		if held, err := s.Held(ctx, by); err != nil || held {
 			return err
 		}
 	}
-	return s.Put(ctx, key, key)
+	if r.limited {
+		if keep, err := s.Candidate(ctx, by, r.n); err != nil || !keep {
+			return err
+		}
+	}
+	return s.Put(ctx, by, key)
 }
 
 // firstRows gives the first row of each group as soon as it arrives, so that a LIMIT stops the source
@@ -508,11 +568,15 @@ func (p *Project) listed() *Project {
 }
 
 // orderDistinct gives d its order, as [distinct.order] does, and the items of the list their places in
-// its rows. It keeps the refusal of a term outside the list until every name is looked up.
-func (r *resultList) orderDistinct(d *distinct, o *Order, columns []core.KeyColumn, keys []sortKey) error {
+// its rows. It keeps the refusal of a term outside the list until every name is looked up. The
+// planted bug taken drops the refusal.
+func (r *resultList) orderDistinct(d *distinct, o *Order, columns []core.KeyColumn, keys []sortKey, taken bool) error {
 	err := d.order(o, columns, keys)
 	if e, ok := err.(*stmt.NotSupportedError); ok {
-		r.outside, err = e, nil
+		if r.outside, err = e, nil; taken {
+			// The planted bug orders by the terms before it.
+			r.outside = nil
+		}
 	}
 	if err != nil {
 		return err

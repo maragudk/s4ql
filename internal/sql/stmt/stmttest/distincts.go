@@ -198,6 +198,13 @@ func (d *distinctDraw) results() {
 		for _, c := range lead {
 			add(c)
 		}
+		if r.IntN(3) == 0 {
+			// The key holds every row apart, so an expression can fail after some rows are given.
+			if !slices.Contains(lead, "k") {
+				add("k")
+			}
+			add(d.pick("6 / h", "6 / h", "h * 0.0"))
+		}
 		return
 	}
 	i := d.i

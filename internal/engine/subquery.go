@@ -1010,7 +1010,11 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 	}
 	position := in.position
 	if in.by.distinct != nil {
-		src, position = inside.distinctRows(src, in.by.distinct, in.limit != nil, in.n), 0
+		var err error
+		if src, err = inside.distinctRows(ctx, src, in.by.distinct, in.limit != nil, in.n); err != nil {
+			return nil, subqueryRead{}, err
+		}
+		position = 0
 	}
 	read := readOf(in.s.access)
 	before := b.r.rowsRead()
