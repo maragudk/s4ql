@@ -202,10 +202,6 @@ func outside(src, clause string) int {
 	return len(src)
 }
 
-func (p *pair) joinReached(kind string) {
-	p.y.reached(prefixOf(p.distinct) + kind)
-}
-
 // prefixOf the kinds that a SELECT DISTINCT, or a join, reaches.
 func prefixOf(distinct bool) string {
 	if distinct {
