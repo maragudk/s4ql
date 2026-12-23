@@ -1425,6 +1425,9 @@ func (p *pair) unmodelled(c stmttest.Call, a answer, total bool) string {
 		fails = strings.Contains(c.Src, "/")
 	case a.eval != nil && a.eval.Kind == expr.ErrOverflow:
 		fails = strings.ContainsAny(c.Src, "+-*/")
+	case a.eval != nil && a.eval.Kind == expr.ErrTimeRange:
+		// No statement runs at a time outside the range.
+		fails = false
 	case a.err == "" && c.Query && total:
 		if want := p.o.run(p.t, c.Src, oracleArgs(c.Args)...); want.err == "" && !slices.Equal(a.rows, want.rows) {
 			return fmt.Sprintf("%q with %#v: the engine gives the rows %q in order, and SQLite %q", c.Src, c.Args, a.rows, want.rows)

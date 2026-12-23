@@ -23,7 +23,7 @@ So one number replays a run. The flags `-seed` and `-replay` of the engine's tes
 
 ### The profiles by slot
 
-`mixed` combines areas. Only the `aggregates` and `joins` profiles generate aggregate queries, and only `joins` generates joins.
+`mixed` combines areas. Only the `aggregates`, `joins`, and `time` profiles generate aggregate queries, and only `joins` and `time` generate joins.
 
 Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `text`. The table gives the other areas that each profile has on. `Profile.on` decides it from the fields of the profile.
 
@@ -49,6 +49,7 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | 18 | `computed` | The values that a statement computes as it runs: the DEFAULT that is an expression, of arithmetic, `\|\|`, `lower`, `hex`, `strftime`, and `randomblob`, also on the key, on a column that does not take NULL, and of a length near the length limit, with inserts and upserts that leave its column out, so that it is computed, fails with an evaluation error, gives NULL to a column that does not take NULL, or meets a key that a row has; and `randomblob` in the SET of an update and on either side of a comparison of the WHERE of a select, an update, and a delete, with lengths that are literals, parameters, arithmetic, not above 0, near the length limit, and NULL, text, or a blob. Its faults are `randomblob` set for or compared with a column of a number, and the texts of `RandomRefused`, which the statement pass refuses. | `selects`, `changes`, `indexes`, `defaults`, `arguments`, `returning`, `upserts`, `random` |
 | 19 | `aggregates` | [Grouped queries](#grouped-queries) with and without HAVING, `count(*)`, `count(x)`, `min(x)`, `max(x)`, `sum(x)`, and `avg(x)` selects (across integer, real, text, and blob columns with NULLs, ties, and winners in first/middle/last scan positions), expressions over aggregate results, repeated aggregates, values beside aggregates (literals, parameters, constant expressions, `EXISTS`), and aggregate scalar subqueries in `WHERE` of `SELECT`, `UPDATE`, and `DELETE`, over empty and populated tables, without `WHERE` and with every generated `WHERE` form, in and out of transactions. Its faults are alias-in-`WHERE` refusals, nested and aliased aggregate misuse, single and double aggregate misuse in `WHERE`, competing subquery errors, misused aggregates in non-aggregate `SELECT`/`UPDATE`/`DELETE`, and the texts of `AggregateRefused`. | `selects`, `changes`, `indexes`, `valuefirst`, `arguments`, `subquery`, `arithmetic`, `textfunctions`, `random`, `aggregates` |
 | 20 | `joins` | [Joins](#joins) of two tables of its own, and of each with itself: inner and left, with lookups by the primary key and by an index, conditions in ON and in WHERE on either table, on both, and between values, ORDER BY with and without LIMIT, aggregates, GROUP BY, and HAVING. Also the joins that s4ql refuses with advice, each followed by the statement that the advice leads to, and writes to the two tables. | `selects`, `changes`, `arguments`, `joins` |
+| 21 | `time` | [The current time](#the-current-time): `current_timestamp`, `current_date`, `current_time`, `date`, `time`, `datetime`, `unixepoch`, and `julianday` in every place that takes an expression, on two tables of its own whose defaults read the time. Also the forms that s4ql refuses with advice, most of them followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `time` |
 
 ### The fields of a profile
 
@@ -95,6 +96,7 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | `Random` | One comparison in `Random` of the WHERE of a select, an update, and a delete, and one assignment in `Random` of the SET of an update, calls `randomblob`, as `Sequence.randomWhere` and `Sequence.randomSet` draw it: for a column of BLOB `randomblob` itself or `hex` of it beside `hex` of the column, for a column of TEXT `hex` of it or goqite's id, and for a column of a number, as a fault, `randomblob`. One call in `8*Random` is a text of `RandomRefused`, which the statement pass refuses. The area `random` is off with 0. |
 | `Aggregates` | `Aggregates` selects in four are aggregate selects (`count(*)`, `count(x)`, `min(x)`, `max(x)`, `sum(x)`, `avg(x)`, expressions over aggregate results, repeated aggregates, and values beside aggregates), and scalar subqueries in `SELECT`, `UPDATE`, and `DELETE` include aggregate scalar subqueries, as `Sequence.aggregateResults`, `Sequence.aggregateWhere`, and `Sequence.aggregateSubquery` draw them, with every generated `WHERE` form (including `EXISTS`; `IN` and `NOT IN` are not generated yet) and aggregate-misuse faults. One call in `8*Aggregates` is a text of `AggregateRefused`, which the statement pass refuses. The area `aggregates` is off with 0. |
 | `Joins` | With `true`, every call of the sequence comes from `joinSequence`, as [Joins](#joins) says, and the sequence draws from the area `joins` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 in the profile `joins` because the driver check runs a text again through `Sequence.Like`, which draws from `arguments`. |
+| `Time` | With `true`, every call of the sequence comes from `timeSequence`, as [The current time](#the-current-time) says, and the sequence draws from the area `time` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 
 `Aim` and `Faults` are what make a focused profile work. Without them, many statements of a sequence meet a table that is not there, or fail for a fault. Focus alone then does not make a rare kind of outcome more frequent. To aim, the sequence keeps a model of its own statements: the tables that are live (`live`), the indexes that it keeps (`indexed`), and the values that it gave each column (`stored`). The model follows the statements as the sequence wrote them, whether SQLite takes them or not.
 
@@ -178,6 +180,17 @@ To add a shape of join, draw it in `joinDraw` from the stream that `next` is giv
 
 To change a rule, change the model and add a case to `joinmodel_test.go`. `JoinModel.kinds` counts what a join reached, by asking SQLite about the loops: a kind for a new shape goes there, and then into each `.kinds` file with its floor.
 
+### The current time
+
+A sequence of `time` does not go through the `Generator` either. `timeSequence` in `times.go` writes each call as text.
+
+- **Times.** Each call has a time, `Call.At`, at which a test sets both clocks. `timeSequence.advance` moves it before each call: to the last millisecond of a second, a minute, an hour, or a day more often than not, so that a clock that moves by a millisecond within the statement gives another text at its second read. A sequence starts at one of `timeStarts`, some of them in years before 0. A time is never out of range, where s4ql gives an error and SQLite NULL. The hand-written tests and the evaluator's differential test cover those.
+- **Tables.** `events (k, at, day, hms, sec, jd, s)` has a column for each class of form, and `latest (at, n)` has a time as its key. Each column that holds a time has a default that reads it, and the indexes are on those columns. The sequence opens with the setup, one call each, and writes parts of it again later, since a transaction can roll it back.
+- **Calls.** Inserts that leave the defaults to be computed, upserts, updates, and deletes, many with RETURNING; and selects with the time in the select list, WHERE, ON, HAVING, an aggregate, a subquery, and a list of IN. A condition may read the time on both sides, once in a subquery. Some expressions overflow or divide by zero.
+- **Refusals.** Three calls in 32 are a form that s4ql refuses (`timeSequence.refused`), with `Refusal`, `Advice`, and the calls that follow it, as for [joins](#joins).
+
+To add a form, add it to `timeDraw.form` under the class of its value. `TimeKinds` names each function in its place, and `InstantKind` the edge of the calendar at which a call ran.
+
 ### Each profile runs on seeds of its own
 
 A test runs each profile on the seeds `p.Seed(0)`, `p.Seed(1)`, and so on, and keeps a tally for each profile. So a new profile runs on seeds that no other profile has. The other profiles write the same sequences as before, and their tallies do not move.
@@ -212,6 +225,7 @@ Each area draws its random numbers from a stream of its own. The areas are const
 | `random` | Whether a comparison of a WHERE or an assignment of SET calls `randomblob`, and its length. Also the texts of `RandomRefused`. |
 | `aggregates` | Whether a select computes aggregates, its select list and aliases, whether its WHERE has `EXISTS` or an aggregate-misuse fault, misused aggregates in non-aggregate statements, and the texts of `AggregateRefused`. |
 | `joins` | Every call of a profile of [joins](#joins): the rows and the indexes of its two tables, and each join, write, and refusal. |
+| `time` | Every call of a profile of [the current time](#the-current-time): its time, the defaults and the indexes of its two tables, and each statement and refusal. |
 | `several` | Whether a call is a text of several statements, how many, which, and what stands before, between, and after them. |
 | `others` | The texts of `Others`. |
 | `text` | How a statement is written: its gaps, the case of its keywords, the spelling of its literals and operators, and its semicolons. |
@@ -352,6 +366,8 @@ Never draw from the stream of another area. Such a draw moves the numbers of tha
 | `groupSequence`, `batchRows`, `spoolSequence` | The `groups` stream of the `aggregates` area chooses whether to start with [grouped queries](#grouped-queries), the rows, the query clauses, and the order of the inserts and queries. |
 | `newJoinSequence` | `entity(areaJoins, "tables")`, so the tables of a sequence do not depend on its calls |
 | `joinSequence.next`, `joinSequence.write`, `joinDraw` | `stream(areaJoins)`, which `Sequence.next` gives `joinSequence.next` |
+| `newTimeSequence` | `entity(areaTime, "tables")` |
+| `timeSequence.next`, `timeDraw` | `stream(areaTime)`, which `Sequence.next` gives `timeSequence.next` |
 | `aggregateHooks`, `aggregateResults`, `aggregateAlias`, `aggregateWhere`, `aggregateExists`, `misusedAggregateWhere` | `rAggregates`. `aggregateHooks` wraps `Results`, `Where`, `Update`, `Delete`, and `Order` after `existsHooks` has wrapped them. `newSequence` calls it if the profile has the area on. |
 | `defaultFor`, `defaultExpression` | The stream that the caller gives: `rDefaults`, or `entity(areaDefaults, name)` for a shape |
 | `shapeOf` | `entity(areaTables, name)`, also for the draws of `Profile.TextShapes`, and `entity(areaDefaults, name)` for the defaults, also for the draw of `Profile.DefaultFirst` |
@@ -369,6 +385,7 @@ Never draw from the stream of another area. Such a draw moves the numbers of tha
 - **The simulation of the engine** counts in `tallyOf`, with `subqueryKinds` for a statement with subqueries and `arithmeticKinds` for one with arithmetic, and in `run.event` of `internal/engine/simulation_test.go`.
 - **The driver check** counts in its own test, the subqueries in its own `pair.reachSubquery`, and the upserts in its own `pair.reachUpsert`.
 - **Joins** are counted by [the model](#the-model-of-joins) in every check, in `JoinModel.kinds` and `Call.JudgeAdvice`, under `joins: ` in the tally.
+- **The current time** is counted in every check from `TimeKinds`, `InstantKind`, and `Call.JudgeAdvice`, under `time: ` in the tally: in `timeReached` of the engine's tests and in `pair.reachTime` of the driver check, which counts no instants.
 
 To see what a run reaches, run the test with `-v`. Each test logs the tally of each run.
 
@@ -383,8 +400,8 @@ A `Generator` writes the clause where `Generator.OrderBy` is set, or where the h
    2. Add a field to `Profile` for the odds of the area. Slice 13 added two, `Order` and `Limit`.
    3. Add a case to `Profile.on`: the area is on if a field of it is not 0. Without a case, the area is on in every profile, and its stream never panics.
    4. If the statements of the area have faults, add the area to `allFaults`.
-   5. Add the new profile at the end of `Profiles`. It takes the next free slot. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, and `joins` took slots 17 to 20, so the next is 21. No seed of another profile changes.
-   6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins` does, stays off in `Mixed`.
+   5. Add the new profile at the end of `Profiles`. It takes the next free slot. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, and `time` took slots 17 to 21, so the next is 22. No seed of another profile changes.
+   6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins` and `time` do, stays off in `Mixed`.
 2. **Add the stream and the hook in `sequence.go`.**
    1. Give `Sequence` a stream for the area, as `rOrder` is one. Set it in `newSequence`, as `q.stream(areaOrder)` sets that one.
    2. Write the hook. It draws from that stream only, and gives what the hook of the `Generator` asks for. `Sequence.order` gives `Generator.Order` the columns of the ORDER BY, and the LIMIT.

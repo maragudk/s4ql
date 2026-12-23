@@ -357,7 +357,8 @@ var (
 	// on the key too, in SET and DO UPDATE, in the select list, WHERE, ON, HAVING, aggregates, and
 	// subqueries, and the forms that s4ql refuses with advice, each followed by the statement that the
 	// advice leads to. Each call has a time of its own, which is often the last millisecond of a second, a
-	// minute, an hour, a day, or a year, and in years before 0 too.
+	// minute, an hour, a day, or a year, and in years before 0 too. Every ORDER BY gives the rows one
+	// order alone.
 	Time = &Profile{Name: "time", Weights: weights(1, 6, 10, 0, 5, 1, 0, 0), Transactions: 4, Parameters: 1, Time: true}
 )
 

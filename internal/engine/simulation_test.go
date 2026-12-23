@@ -4253,7 +4253,7 @@ func (r *run) join(o *oracle, a *attempt, s *stmt.Select) string {
 		if _, failure := judgeValues(r.t, p.i, o, a.call, s, a.answer, r.computed(a), false); failure != "" {
 			return failure
 		}
-		return p.unmodelled(a.call, a.answer, false)
+		return p.unmodelled(a.call, a.answer, s.OrderBy != nil)
 	}
 	var forced *stmttest.Access
 	switch way := r.way(a); {
@@ -5447,11 +5447,6 @@ func TestCleanRuns_distinctFailures(t *testing.T) {
 	}
 }
 
-// TestSimulation_plantedBugs runs each planted bug in its environment, on the seeds of its profile,
-// until two seeds have found the bug by its own violation. Each detecting seed runs once per
-// workload without any bug and must find nothing. With S4QL_ENGINE_SIM_SEEDS, it runs that many
-// seeds of each bug's profile and logs how many find it. With S4QL_TEST_SHARD, it runs only the
-// bugs of that shard. See [testshard].
 // shiftOf names what is wrong with the time in the violation v of a run of [stmttest.Time]: the kind of
 // the statement that gave it, or "row" for a row of a commit, and how the engine's values differ from
 // those of SQLite, such as "update: a moment later". It reads each date, time, number, and hex of a
@@ -5602,6 +5597,11 @@ func TestShiftOf(t *testing.T) {
 	is.Equal(t, "", shiftOf("the replay of the log holds"))
 }
 
+// TestSimulation_plantedBugs runs each planted bug in its environment, on the seeds of its profile,
+// until two seeds have found the bug by its own violation. Each detecting seed runs once per
+// workload without any bug and must find nothing. With S4QL_ENGINE_SIM_SEEDS, it runs that many
+// seeds of each bug's profile and logs how many find it. With S4QL_TEST_SHARD, it runs only the
+// bugs of that shard. See [testshard].
 func TestSimulation_plantedBugs(t *testing.T) {
 	limit := simSeeds(t, 100)
 	// sortedFinds are the violations of a bug of the sort by an alias, and existsFinds those of a bug of
@@ -5648,14 +5648,23 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// every other kind.
 	shifts := func(kind string, of ...string) []string {
 		var finds []string
-		for _, k := range []string{kind, "insert", "update", "select", "row"} {
+		for _, k := range []string{kind, "insert", "update", "delete", "select", "row"} {
 			for _, shift := range of {
 				finds = append(finds, "\n"+k+": "+shift)
 			}
 		}
 		return finds
 	}
-	const keyed = `of the table latest, and SQLite holds columns "at TEXT, n INT", rows []`
+	// timed are the finds of a bug of the time: own, its own shift first, and what follows where a
+	// condition compares the wrong time, or a key of the table latest holds it: another value of a
+	// subquery, other rows, and a row of latest that is missing or too many. A time that is negated or taken
+	// from another in an expression shifts the other way, so some bugs have both.
+	timed := func(own ...string) []string {
+		return slices.Concat(own, shifts("select", "other rows"), []string{"for subquery 1, and the rules [", "for subquery 2, and the rules [",
+			"rows in SQLite, and its caller was told ", "of the table latest, and SQLite holds columns ", "UNIQUE constraint failed: latest.at"})
+	}
+	// A time that moved at an edge of the range is outside it.
+	const outside = "s4ql: time outside the range of the date and time functions"
 	// moved is of groups in the order of an aggregate, which other rows change.
 	const moved = "left join with aggregates with its rows in another order: the engine gives"
 	left, both := []string{"left"}, []string{"left", "inner"}
@@ -6311,21 +6320,23 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			"left join in sorted order with another error: the engine gives", "inner join in sorted order with another error: the engine gives", unmatched}},
 		{"joinUncharged", hammerWorkload, "hammer", stmttest.Joins, []string{"two spools of a grouped left join exceeded", "two spools of a grouped join exceeded"}},
 		// The bugs of the time of a statement, by what [shiftOf] says of the values.
-		// A frozen default is a literal, which the schema of a cache holds, and a default of the key of the
-		// table latest, keyed, gives a row that SQLite does not have.
-		{"timePerExpression", defaultWorkload, "default", stmttest.Time, shifts("insert", "a moment later", "less than a second")},
-		{"timePerRow", defaultWorkload, "default", stmttest.Time, shifts("update", "a moment later", "less than a second")},
+		{"timePerExpression", defaultWorkload, "default", stmttest.Time, timed(shifts("insert", "a moment later", "less than a second", "a moment earlier", "another time")...)},
+		{"timePerRow", defaultWorkload, "default", stmttest.Time, timed(append(shifts("update", "a moment later", "less than a second", "a moment earlier", "another time", "the next day"), outside)...)},
 		// Its values are the numbers that a condition compares, so only what a subquery gives tells it apart.
-		{"timePerSubquery", defaultWorkload, "default", stmttest.Time, []string{"for subquery 1, and the rules [", "(select "}},
-		{"timeKept", defaultWorkload, "default", stmttest.Time, append(shifts("insert", "another time"), keyed)},
-		{"timeOfTx", defaultWorkload, "default", stmttest.Time, append(shifts("select", "another time", "two hours", "a moment", "the next day", "less than a second"), keyed)},
-		{"timeLocal", defaultWorkload, "default", stmttest.Time, append(shifts("insert", "two hours", "the next day"), keyed)},
-		{"timeRounded", defaultWorkload, "default", stmttest.Time, append(shifts("insert", "a moment later", "less than a second"), keyed)},
-		{"timeWholeSeconds", defaultWorkload, "default", stmttest.Time, shifts("insert", "less than a second")},
-		{"timeWithDate", defaultWorkload, "default", stmttest.Time, append(shifts("insert", "a date with a time"), keyed)},
-		{"timeYearUnsigned", hammerWorkload, "hammer", stmttest.Time, append(shifts("insert", "a year of three digits"), keyed)},
-		{"timeDefaultFrozen", defaultWorkload, "default", stmttest.Time, append([]string{"at TEXT DEFAULT \"", "at TEXT DEFAULT '"}, append(shifts("insert", "another time", "a moment earlier"), keyed)...)},
-		{"timePerDefault", defaultWorkload, "default", stmttest.Time, append(shifts("insert", "a moment later", "less than a second"), keyed)},
+		// In seed 8917 the later second takes the overflow from the subquery.
+		{"timePerSubquery", defaultWorkload, "default", stmttest.Time, append([]string{"for subquery 1, and the rules ["}, timed(outside, "for subquery 1, and by the rules it fails, s4ql: integer overflow in -")...)},
+		{"timeKept", defaultWorkload, "default", stmttest.Time, timed(shifts("insert", "another time", "a moment earlier", "a moment later")...)},
+		{"timeOfTx", defaultWorkload, "default", stmttest.Time, timed(shifts("select", "another time", "a moment earlier", "a moment later")...)},
+		{"timeLocal", defaultWorkload, "default", stmttest.Time, timed(shifts("insert", "two hours", "the next day", "another time")...)},
+		{"timeRounded", defaultWorkload, "default", stmttest.Time, timed(shifts("insert", "a moment later", "less than a second", "the next day", "a moment earlier")...)},
+		{"timeWholeSeconds", defaultWorkload, "default", stmttest.Time, timed(append(shifts("insert", "less than a second", "a moment earlier"), outside)...)},
+		// In seed 7509 `datetime('now') = current_time` gives 1 for 0, which reads as a second more.
+		{"timeWithDate", defaultWorkload, "default", stmttest.Time, timed(shifts("insert", "a date with a time", "another value", "a moment later")...)},
+		// The range of an index shows the text of its bound.
+		{"timeYearUnsigned", hammerWorkload, "hammer", stmttest.Time, timed(append(shifts("insert", "a year of three digits", "another value"), `"-005-`)...)},
+		// A frozen default is a literal, which the schema of a cache and of a replayed log holds.
+		{"timeDefaultFrozen", defaultWorkload, "default", stmttest.Time, timed(append([]string{"at TEXT DEFAULT \"", "the replay of the log holds"}, shifts("insert", "another time", "a moment earlier")...)...)},
+		{"timePerDefault", defaultWorkload, "default", stmttest.Time, timed(shifts("insert", "a moment later", "less than a second", "a moment earlier")...)},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
@@ -6335,6 +6346,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	must := map[string]string{
 		"columnsKept":          "from relay where v >= 0",
 		"countBackward":        "aggregate query",
+		"timePerSubquery":      "(select ",
 		"countOutsideTx":       "aggregate query in a write transaction: ",
 		"aggSubqueryOutsideTx": "aggregate subquery in a write transaction: ",
 		"groupScalarOutside":   "aggregate subquery in a write transaction: ",

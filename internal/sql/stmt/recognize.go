@@ -2271,22 +2271,64 @@ var timeFunctions = map[string]Function{
 	"date": FuncDate, "time": FuncTime, "datetime": FuncDatetime, "unixepoch": FuncUnixepoch, "julianday": FuncJulianday,
 }
 
-// timeValue e of a call of a function of date and time, the string 'now' as [isNow] reads it. Any other
-// is not supported, at e, with what to do instead.
-func (r *recognizer) timeValue(e ast.Expr) {
+// timeResult refuses e, the date or the time of [isDateOrTime] at its first token, as the result column
+// of a RETURNING or of a scalar subquery, with what to write instead. In a subquery, max() gives the
+// value of the first row only where every row has the same, so there a call with a column, which may
+// give each row another, has no such advice and is left to the caller.
+func (r *recognizer) timeResult(e ast.Expr) {
+	switch {
+	case r.inner.Present() && !hasColumn(e):
+		r.reject("date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM")
+	case r.inner.Present():
+	case hasColumn(e):
+		r.reject("date or time in RETURNING; return the column and compute the value in the application")
+	default:
+		r.reject("date or time in RETURNING; select it in a statement of its own, or return a column that the statement stores it in")
+	}
+}
+
+// hasColumn reports whether e is or has a column.
+func hasColumn(e ast.Expr) bool {
+	found := false
+	ast.Walk(e, func(n ast.Node) bool {
+		_, ok := n.(*ast.ColumnRef)
+		found = found || ok
+		return !found
+	})
+	return found
+}
+
+// inApplication is what to do instead of the call c of a function of date and time that s4ql does not
+// compute.
+func (r *recognizer) inApplication(c *ast.FuncCall) string {
+	switch {
+	case r.inDefault:
+		return "leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT"
+	case hasColumn(c):
+		// The value differs from row to row, so no parameter can hold it.
+		return "select the column and compute the value in the application"
+	}
+	return "compute the value in the application and pass it as a ?"
+}
+
+// timeValue e of the call c of a function of date and time, the string 'now' as [isNow] reads it. Any
+// other is not supported, at e, with what to do instead.
+func (r *recognizer) timeValue(c *ast.FuncCall, e ast.Expr) {
 	if !isNow(e) {
-		if _, ok := e.(*ast.ColumnRef); ok {
-			r.reject("time value other than 'now'; select the column and compute the value in the application")
+		const what = "time value other than 'now'"
+		if col, ok := e.(*ast.ColumnRef); ok && !r.inDefault && !col.Table.Present() && quotingName(col.Column) == "" && asciiLower(dequote(col.Column)) == "now" {
+			// A name, also in double quotes, is a column in SQLite, and may be meant as the string.
+			r.reject(what + "; write 'now' in single quotes, or select the column of that name and compute the value in the application")
 		}
-		r.reject("time value other than 'now'; compute the value in the application and pass it as a ?")
+		r.reject(what + "; " + r.inApplication(c))
 	}
 	r.accept(e)
 	r.take(e.(*ast.Literal).Value)
 }
 
-// modifier e, the first of a call of the function f of date and time, which no call takes, at e, with
+// modifier e, the first of the call c of the function f of date and time, which no call takes, at e, with
 // what to write instead. only reports whether it is the one modifier of the call.
-func (r *recognizer) modifier(f Function, e ast.Expr, only bool) {
+func (r *recognizer) modifier(c *ast.FuncCall, f Function, e ast.Expr, only bool) {
 	l, ok := e.(*ast.Literal)
 	name := ""
 	if ok && only && l.Value.Kind == token.String {
@@ -2301,36 +2343,36 @@ func (r *recognizer) modifier(f Function, e ast.Expr, only bool) {
 		case FuncTime:
 			r.reject(what + "; write strftime('%H:%M:%f')")
 		case FuncDatetime:
-			r.reject(what + "; write strftime('%Y-%m-%d %H:%M:%f')")
+			r.reject(what + "; write date() || ' ' || strftime('%H:%M:%f')")
 		}
 	}
-	if f == FuncUnixepoch && name != "'subsec'" && name != "'subsecond'" {
-		r.reject(what + "; add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or compute the value in the application and pass it as a ?")
+	if ok && only && f == FuncUnixepoch && name != "'subsec'" && name != "'subsecond'" {
+		r.reject(what + "; add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or " + r.inApplication(c))
 	}
-	r.reject(what + "; compute the value in the application and pass it as a ?")
+	r.reject(what + "; " + r.inApplication(c))
 }
 
-// call c of a function at the place p: lower, hex, strftime, randomblob, or one of [timeFunctions], by a bare
-// name or one in double quotes in any case of its ASCII letters, as SQLite finds a function, with one argument, an
-// expression at the place of the argument of that function, in parentheses that count to
-// [maxParentheses]. The format of strftime takes what the argument of lower takes, and strftime may
-// have a second argument, the time value 'now' as [isNow] reads it, which the typed form leaves
-// out, since strftime(f) and strftime(f, 'now') are the same call. The length of randomblob is
-// arithmetic, as an operand of arithmetic is, but no literal of a real or of an integer below 1,
-// and no text or blob. A function of [timeFunctions] takes no argument or 'now', which the typed form
+// call c of a function at the place p: lower, hex, strftime, randomblob, or one of [timeFunctions], by
+// a bare name or one in double quotes in any case of its ASCII letters, as SQLite finds a function,
+// with one argument, an expression at the place of the argument of that function, in parentheses that
+// count to [maxParentheses]. The format of strftime takes what the argument of lower takes, and
+// strftime may have a second argument, the time value 'now' as [isNow] reads it, which the typed form
+// leaves out, since strftime(f) and strftime(f, 'now') are the same call. The length of randomblob is
+// arithmetic, as an operand of arithmetic is, but no literal of a real or of an integer below 1, and
+// no text or blob. A function of [timeFunctions] takes no argument or 'now', which the typed form
 // leaves out too. A call is one deeper than its argument, and 'now' counts as one. Every other
-// function is not supported, at its name: timediff and random by a name of
-// their own; and so is a function outside [defaultFunctions] in a DEFAULT; and a call of a function at
-// a place that does not take what it gives, as [place.callRefusal] says;
-// another number of arguments, at the token after the opening parenthesis where no argument is, or
-// at the comma after the first, but for strftime and the functions of [timeFunctions], whose time value
-// other than 'now' is not supported at the value, and whose modifiers at the first of them; DISTINCT, ALL, and * in the
-// parentheses, and ORDER BY, FILTER, and OVER, by the names of their fields and nodes; and
-// parentheses around the argument, which hold nothing of their own. SQLite gives `wrong number of
-// arguments to function lower()` for another number or for *, `ORDER BY may not be used with
-// non-aggregate lower()`, `FILTER may not be used with non-aggregate lower()`, and `lower() may not
-// be used as a window function` once it has found the tables, and takes DISTINCT and ALL. strftime
-// takes any number of arguments in SQLite, and is NULL without one.
+// function is not supported, at its name: timediff and random by a name of their own; and so is a
+// function outside [defaultFunctions] in a DEFAULT; and a call of a function at a place that does not
+// take what it gives, as [place.callRefusal] says; another number of arguments, at the token after the
+// opening parenthesis where no argument is, or at the comma after the first, but for strftime and the
+// functions of [timeFunctions], whose time value other than 'now' is not supported at the value, and
+// whose modifiers at the first of them; DISTINCT, ALL, and * in the parentheses, and ORDER BY, FILTER,
+// and OVER, by the names of their fields and nodes; and parentheses around the argument, which hold
+// nothing of their own. SQLite gives `wrong number of arguments to function lower()` for another
+// number or for *, `ORDER BY may not be used with non-aggregate lower()`, `FILTER may not be used with
+// non-aggregate lower()`, and `lower() may not be used as a window function` once it has found the
+// tables, and takes DISTINCT and ALL. strftime takes any number of arguments in SQLite, and is NULL
+// without one.
 func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, int) {
 	if what := quotingName(c.Name); what != "" {
 		r.reject(what)
@@ -2353,11 +2395,14 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 	case "date", "time", "datetime", "julianday", "unixepoch":
 		f = timeFunctions[name]
 	case "timediff":
+		if r.inDefault {
+			r.reject("timediff; leave the DEFAULT out, compute the difference in the application, and pass it as a ? in each INSERT")
+		}
 		r.reject("timediff; compute the difference in the application")
 	case "random":
 		r.reject("random other than randomblob")
 	default:
-		r.reject("function other than lower, hex, strftime, or randomblob")
+		r.reject("function other than lower, hex, randomblob, and those of date and time")
 	}
 	if r.inDefault && !defaultFunctions[f] {
 		r.reject("function that a DEFAULT does not take")
@@ -2379,12 +2424,12 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 		// SQLite counts the argument, one below the call.
 		height := 1
 		if len(c.Args) > 0 {
-			r.timeValue(c.Args[0])
+			r.timeValue(c, c.Args[0])
 			height = 2
 		}
 		if len(c.Args) > 1 {
 			r.take(c.Commas[0])
-			r.modifier(f, c.Args[1], len(c.Args) == 2)
+			r.modifier(c, f, c.Args[1], len(c.Args) == 2)
 		}
 		r.parentheses--
 		r.take(c.RParen)
@@ -2402,10 +2447,10 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 	x, height := r.expression(c.Args[0], deep, argument)
 	if len(c.Args) > 1 && f == FuncStrftime {
 		r.take(c.Commas[0])
-		r.timeValue(c.Args[1])
+		r.timeValue(c, c.Args[1])
 		if len(c.Args) > 2 {
 			r.take(c.Commas[1])
-			r.modifier(f, c.Args[2], len(c.Args) == 3)
+			r.modifier(c, f, c.Args[2], len(c.Args) == 3)
 		}
 	} else if len(c.Args) > 1 {
 		r.reject("wrong number of arguments")
@@ -2580,8 +2625,10 @@ func staticClass(e Expression) string {
 		switch e.Function {
 		case FuncRandomblob:
 			return "blob"
-		case FuncUnixepoch, FuncJulianday:
+		case FuncUnixepoch:
 			return "number"
+		case FuncJulianday:
+			return "real"
 		}
 		return "text"
 	case ExprAggregate:
@@ -2772,10 +2819,7 @@ func (r *recognizer) resultColumn(rc *ast.ResultColumn, n int, before []Name) []
 	if !ok || ref.Table.Present() {
 		if r.at() == rc.Bounds().Start {
 			if rc.Expr != nil && isDateOrTime(rc.Expr) {
-				if r.inner.Present() {
-					r.reject("date or time in the select list of a subquery; write it in place of the subquery, or max() of it where the subquery has a FROM")
-				}
-				r.reject("date or time in RETURNING; store the value in a column with SET or a DEFAULT, and return the column")
+				r.timeResult(rc.Expr)
 			}
 			r.reject("result column other than a column or *")
 		}

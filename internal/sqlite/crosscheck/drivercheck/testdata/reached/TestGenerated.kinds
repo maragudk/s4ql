@@ -1065,59 +1065,59 @@
 2	reached: time: advice followed: leave the column out of an insert
 11	reached: time: advice followed: leave the modifier out
 5	reached: time: advice followed: select the column
-6	reached: time: advice followed: store the value and return the column
+15	reached: time: advice followed: select the time in a statement of its own
 8	reached: time: advice followed: subtract seconds
 5	reached: time: advice followed: write strftime for datetime
 8	reached: time: advice followed: write strftime for time
-5	reached: time: advice followed: write the time in place of a subquery
+6	reached: time: advice followed: write the time in place of a subquery
 16	reached: time: date in a list of IN
 16	reached: time: date in a subquery
 60	reached: time: date in DEFAULT
-21	reached: time: date in DO UPDATE SET
-6	reached: time: date in HAVING
-19	reached: time: date in ON
-26	reached: time: date in SET
-40	reached: time: date in the select list
+20	reached: time: date in DO UPDATE SET
+5	reached: time: date in HAVING
+20	reached: time: date in ON
+25	reached: time: date in SET
+44	reached: time: date in the select list
 13	reached: time: date in the WHERE of DO UPDATE
-40	reached: time: date in WHERE
+39	reached: time: date in WHERE
 21	reached: time: datetime in a subquery
 70	reached: time: datetime in DEFAULT
 25	reached: time: datetime in DO UPDATE SET
 5	reached: time: datetime in HAVING
-34	reached: time: datetime in SET
-24	reached: time: datetime in the argument of an aggregate
-55	reached: time: datetime in the select list
+28	reached: time: datetime in SET
+23	reached: time: datetime in the argument of an aggregate
+60	reached: time: datetime in the select list
 8	reached: time: datetime in the WHERE of DO UPDATE
 42	reached: time: datetime in WHERE
-234	reached: time: default computed by an insert
-55	reached: time: julianday in DEFAULT
+231	reached: time: default computed by an insert
+54	reached: time: julianday in DEFAULT
 20	reached: time: julianday in DO UPDATE SET
 29	reached: time: julianday in SET
-24	reached: time: julianday in the argument of an aggregate
-50	reached: time: julianday in the select list
-20	reached: time: julianday in WHERE
+23	reached: time: julianday in the argument of an aggregate
+49	reached: time: julianday in the select list
+19	reached: time: julianday in WHERE
 7	reached: time: refused: leave the column out of an insert
 10	reached: time: refused: leave the modifier out
 8	reached: time: refused: pass the value of a modifier
 7	reached: time: refused: pass the value of another time
 5	reached: time: refused: select the column
-7	reached: time: refused: store the value and return the column
+7	reached: time: refused: select the time in a statement of its own
 9	reached: time: refused: subtract seconds
 6	reached: time: refused: write strftime for datetime
 9	reached: time: refused: write strftime for time
 8	reached: time: refused: write the time in place of a subquery
-338	reached: time: statement that reads the time more than once
+335	reached: time: statement that reads the time more than once
 59	reached: time: time in DEFAULT
-20	reached: time: time in DO UPDATE SET
-29	reached: time: time in SET
+19	reached: time: time in DO UPDATE SET
+28	reached: time: time in SET
 16	reached: time: time in the select list
-32	reached: time: time in WHERE
+31	reached: time: time in WHERE
 16	reached: time: unixepoch in a subquery
-58	reached: time: unixepoch in DEFAULT
+57	reached: time: unixepoch in DEFAULT
 22	reached: time: unixepoch in DO UPDATE SET
 4	reached: time: unixepoch in HAVING
 31	reached: time: unixepoch in SET
 73	reached: time: unixepoch in the argument of an aggregate
-61	reached: time: unixepoch in the select list
-28	reached: time: unixepoch in the WHERE of DO UPDATE
+62	reached: time: unixepoch in the select list
+27	reached: time: unixepoch in the WHERE of DO UPDATE
 96	reached: time: unixepoch in WHERE

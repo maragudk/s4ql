@@ -10,6 +10,7 @@ import (
 
 	"maragu.dev/is"
 
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
@@ -62,13 +63,19 @@ func (p *pair) reachTime(src string, got outcome) {
 	}
 }
 
-// timeJoinOutcome judges the run r of the call c of src, a join or a condition between values of the profile of the time, whose functions
-// and types [stmttest.JoinModel] does not hold, against SQLite's rows as a multiset: a QueryRow gives one of
-// them. s4ql's own error is excused where the text has an operator that can fail so.
+// timeJoinOutcome judges the run r of the call c of src, a join or a condition between values of the
+// profile of the time, whose functions and types [stmttest.JoinModel] does not hold, against SQLite's
+// rows, in their order where it has an ORDER BY and as a multiset without one: a QueryRow gives one of
+// them. [pair.timeQuirk] judges an evaluation error of s4ql.
 func (p *pair) timeJoinOutcome(src string, c call, args, raw []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
-	if strings.HasPrefix(r.err, "s4ql: integer overflow") && strings.ContainsAny(src, "+-*") || strings.HasPrefix(r.err, "s4ql: division by zero") && strings.Contains(src, "/") {
+	parsed, _ := stmt.Check(firstStatement(src))
+	s := parsed.(*stmt.Select)
+	if e, ok := stmttest.EvaluationOf(r.err); ok {
+		if !p.timeQuirk(s, args, e, o) {
+			return "SQLite's result of the operator of the error justifies it for no row"
+		}
 		p.y.excused(excusedEvaluation)
 		return ""
 	}
@@ -87,6 +94,9 @@ func (p *pair) timeJoinOutcome(src string, c call, args, raw []any, r outcome, o
 	}
 	got := joinTexts(tb, r.rows)
 	if c == callQueryRow {
+		if s.OrderBy != nil {
+			want = want[:min(1, len(want))]
+		}
 		if len(got) != 1 || !slices.Contains(want, got[0]) {
 			return fmt.Sprintf("the row is none of SQLite's %q", want)
 		}
@@ -95,12 +105,54 @@ func (p *pair) timeJoinOutcome(src string, c call, args, raw []any, r outcome, o
 	if r.columns == "" && r.types == "" && r.affected != "" {
 		return ""
 	}
-	slices.Sort(got)
-	slices.Sort(want)
+	if s.OrderBy == nil {
+		slices.Sort(got)
+		slices.Sort(want)
+	}
 	if !slices.Equal(got, want) {
 		return fmt.Sprintf("SQLite gives the rows %q", want)
 	}
 	return p.listedColumns(src, c, args, raw, r, o)
+}
+
+// timeQuirk reports whether the select s of the profile of the time has the operator of the evaluation
+// error e, in any of its expressions, and SQLite's own result of that operator, on o, shows the quirk
+// of its kind, as [stmttest.Quirk] says, for a row of its table. Every table that the select reads is
+// that one.
+func (p *pair) timeQuirk(s *stmt.Select, args []any, e *expr.Error, o runner) bool {
+	var roots []stmt.Expression
+	var walk func(q *stmt.Select)
+	walk = func(q *stmt.Select) {
+		for _, r := range q.Results {
+			roots = append(roots, r.Value.Expression)
+		}
+		for _, c := range slices.Concat(q.Where, q.Join.On) {
+			roots = append(roots, c.Expression, c.Tested.Expression, c.Value.Expression)
+		}
+		roots = append(roots, q.Having...)
+		for i := range q.Subqueries {
+			walk(&q.Subqueries[i])
+		}
+	}
+	walk(s)
+	for _, root := range roots {
+		for _, n := range stmttest.Operators(root) {
+			if n.Span.Start != e.Span.Start || n.Kind != e.Op {
+				continue
+			}
+			quirk, bound := stmttest.Quirk(n, e.Kind, args)
+			from := ""
+			if s.HasTable() {
+				from = " from " + stmttest.Quote(s.Table.Value)
+			}
+			rows, err := p.joinQuery(o)("select 1"+from+" where "+quirk, bound)
+			is.NotError(p.tb, err)
+			if len(rows) > 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (p *pair) joinReached(kind string) { p.y.reached("joins: " + kind) }

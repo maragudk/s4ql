@@ -618,6 +618,7 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 		}
 		c := q.Next()
 		log = append(log, fmt.Sprintf("%v -- with %#v%v", c.Src, c.Args, atTime(c)))
+		reads := p.i.clock.count()
 		if failure := p.stepAt(c); failure != "" {
 			fail("%v", failure)
 		}
@@ -630,8 +631,8 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 		case *stmt.CreateIndex, *stmt.DropIndex:
 			indexed = indexed || open == "write" && p.last.err == ""
 		}
-		if open != "" && !c.At.IsZero() && p.last.err == "" {
-			if s, _ := stmt.Check(c.Src); s != nil && len(stmttest.TimeKinds(s)) > 0 {
+		if open != "" && p.last.err == "" {
+			if p.i.clock.count() > reads {
 				if !read.IsZero() && !read.Equal(c.At) {
 					p.count("time: statement of a " + open + " transaction that reads another time than an earlier one")
 				}

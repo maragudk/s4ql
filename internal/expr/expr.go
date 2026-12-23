@@ -156,8 +156,8 @@ func (p place) takes(t Type) bool {
 	return t == TypeInteger || t == TypeReal
 }
 
-// placeOf the operands of a node of the kind k and the function f, which [Program.add] has checked
-// to be lower, hex, strftime, or randomblob for a call.
+// placeOf an operand of a node of the kind k, a call of the function f, which takes an operand, for a
+// call.
 func placeOf(k stmt.ExpressionKind, f stmt.Function) place {
 	switch {
 	case k == stmt.ExprConcat:

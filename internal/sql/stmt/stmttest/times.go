@@ -23,18 +23,8 @@ type timeSequence struct {
 	queue []Call
 }
 
-// timeForms are the forms that read the time, by their class: the text of a timestamp, of a date, and of
-// a time, an integer, and a real.
-var timeForms = map[string][]string{
-	"at":  {"current_timestamp", "Current_Timestamp", "datetime()", "datetime('now')"},
-	"day": {"current_date", "CURRENT_DATE", "date()", "date('now')"},
-	"hms": {"current_time", "current_TIME", "time()", "time('NOW')"},
-	"sec": {"unixepoch()", "unixepoch('now')"},
-	"jd":  {"julianday()", "julianday('now')"},
-}
-
 // timeColumns are the columns of the table events that hold the time, each named as the class of its
-// values in [timeForms].
+// values in [timeDraw.form].
 var timeColumns = []string{"at", "day", "hms", "sec", "jd"}
 
 // timeStarts are the times from which a sequence starts: today's, the epoch, both sides of the year 0,
@@ -52,12 +42,9 @@ var timeStarts = []time.Time{
 	time.Date(9999, 12, 30, 23, 59, 59, 999_000_000, time.UTC),
 }
 
-// The first and the last time of the range of SQLite's date and time functions, in which every call of a
+// timeFirst is the first time of the range of SQLite's date and time functions, in which every call of a
 // sequence runs: outside it s4ql fails where SQLite gives NULL, so that no comparison would hold.
-var (
-	timeFirst = time.Date(-4713, 11, 24, 12, 0, 0, 1_000_000, time.UTC)
-	timeLast  = time.Date(9999, 12, 31, 23, 59, 59, 999_000_000, time.UTC)
-)
+var timeFirst = time.Date(-4713, 11, 24, 12, 0, 0, 1_000_000, time.UTC)
 
 // timeDraw draws the parts of one call.
 type timeDraw struct {
@@ -75,8 +62,17 @@ func (d *timeDraw) param(v any) string {
 	return "?"
 }
 
-// form of the class, bare.
-func (d *timeDraw) form(class string) string { return d.pick(timeForms[class]...) }
+// form that reads the time, bare, of the class: at, the text of a timestamp, day, of a date, and hms, of
+// a time, sec, an integer, and jd, a real.
+func (d *timeDraw) form(class string) string {
+	return d.pick(map[string][]string{
+		"at":  {"current_timestamp", "Current_Timestamp", "datetime()", "datetime('now')"},
+		"day": {"current_date", "CURRENT_DATE", "date()", "date('now')"},
+		"hms": {"current_time", "current_TIME", "time()", "time('NOW')"},
+		"sec": {"unixepoch()", "unixepoch('now')"},
+		"jd":  {"julianday()", "julianday('now')"},
+	}[class]...)
+}
 
 // text, integer, and real give an expression of their type that reads the time, often more than once.
 func (d *timeDraw) text() string {
@@ -154,7 +150,7 @@ func (d *timeDraw) condition(ref string) string {
 		return ref + "day in (" + d.form("day") + ", " + d.pick("'2026-12-03'", "'x'", "null") + ")"
 	case 4:
 		if d.change {
-			// The simulation judges a condition between values in a select alone.
+			// A change has no condition between values without a column.
 			return "k > 1 and k < 9"
 		}
 		return d.form("at") + op + "'2000-01-01'"
@@ -264,8 +260,8 @@ func (s *timeSequence) advance(r Rand) {
 	default:
 		at = timeStarts[r.IntN(len(timeStarts))]
 	}
-	if at.Before(timeFirst) || at.After(timeLast) || at.IsZero() {
-		// The zero time stands for no time in [Call.At].
+	if at.Before(timeFirst) || !at.Before(time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)) || at.IsZero() {
+		// The range ends with the year 9999, and the zero time stands for no time in [Call.At].
 		at = timeStarts[0]
 	}
 	s.at = at
@@ -346,7 +342,7 @@ func (s *timeSequence) refused(d *timeDraw) Call {
 	case 1:
 		return refuse("select time('now', 'subsec')", "write strftime for time", "modifier of a date and time function; write strftime('%H:%M:%f')", "select strftime('%H:%M:%f')")
 	case 2:
-		return refuse("select datetime('now', 'subsecond')", "write strftime for datetime", "modifier of a date and time function; write strftime('%Y-%m-%d %H:%M:%f')", "select strftime('%Y-%m-%d %H:%M:%f')")
+		return refuse("select datetime('now', 'subsecond')", "write strftime for datetime", "modifier of a date and time function; write date() || ' ' || strftime('%H:%M:%f')", "select date() || ' ' || strftime('%H:%M:%f')")
 	case 3:
 		return refuse("select k from events where sec > unixepoch('now', '-1 day')", "subtract seconds", "modifier of a date and time function; add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or "+app, "select k from events where sec > unixepoch() - 86400")
 	case 4:
@@ -359,11 +355,12 @@ func (s *timeSequence) refused(d *timeDraw) Call {
 		return refuse("insert into events (k, at) values ("+k+", "+d.form(d.pick("at", "day", "hms"))+")", "leave the column out of an insert", "date or time in VALUES; leave the column out and declare it with a DEFAULT, such as DEFAULT current_timestamp, or pass the value as a ?",
 			"insert into events (k) values ("+k+")")
 	case 8:
-		return refuse("select k from events where at <= (select "+d.form("at")+")", "write the time in place of a subquery", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it where the subquery has a FROM",
+		return refuse("select k from events where at <= (select "+d.form("at")+")", "write the time in place of a subquery", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
 			"select k from events where at <= "+d.form("at"))
 	}
-	return refuse("update events set s = 'r' where k = "+k+" returning "+d.form(d.pick("at", "sec")), "store the value and return the column", "date or time in RETURNING; store the value in a column with SET or a DEFAULT, and return the column",
-		"update events set s = 'r', at = "+d.form("at")+" where k = "+k+" returning at")
+	form := d.form(d.pick("at", "sec"))
+	return refuse("update events set s = 'r' where k = "+k+" returning "+form, "select the time in a statement of its own", "date or time in RETURNING; select it in a statement of its own, or return a column that the statement stores it in",
+		"update events set s = 'r' where k = "+k, "select "+form)
 }
 
 // TimeKinds of the statement s, which ran: for each form of its text that reads the time of the

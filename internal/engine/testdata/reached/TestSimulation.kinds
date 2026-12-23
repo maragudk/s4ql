@@ -678,70 +678,70 @@
 # The kinds of the profile of the time of a statement, of 2026-12-23, at a third of their totals
 # that day.
 2	time: advice followed: leave the column out of an insert
-14	time: advice followed: leave the modifier out
+15	time: advice followed: leave the modifier out
 10	time: advice followed: select the column
-5	time: advice followed: store the value and return the column
+17	time: advice followed: select the time in a statement of its own
 8	time: advice followed: subtract seconds
 11	time: advice followed: write strftime for datetime
 19	time: advice followed: write strftime for time
-11	time: advice followed: write the time in place of a subquery
-29	time: date in a list of IN
-33	time: date in a subquery
-53	time: date in DEFAULT
-29	time: date in DO UPDATE SET
-14	time: date in HAVING
-35	time: date in ON
-44	time: date in SET
-65	time: date in the select list
-13	time: date in the WHERE of DO UPDATE
-59	time: date in WHERE
-35	time: datetime in a subquery
-65	time: datetime in DEFAULT
-34	time: datetime in DO UPDATE SET
-12	time: datetime in HAVING
-52	time: datetime in SET
+9	time: advice followed: write the time in place of a subquery
+27	time: date in a list of IN
+29	time: date in a subquery
+50	time: date in DEFAULT
+26	time: date in DO UPDATE SET
+13	time: date in HAVING
+34	time: date in ON
+42	time: date in SET
+76	time: date in the select list
+11	time: date in the WHERE of DO UPDATE
+56	time: date in WHERE
+32	time: datetime in a subquery
+64	time: datetime in DEFAULT
+30	time: datetime in DO UPDATE SET
+10	time: datetime in HAVING
+44	time: datetime in SET
 35	time: datetime in the argument of an aggregate
-93	time: datetime in the select list
-17	time: datetime in the WHERE of DO UPDATE
-88	time: datetime in WHERE
-156	time: default computed by an insert into events
-50	time: default computed by an insert into latest
-2	time: evaluation error: s4ql: division by zero
+95	time: datetime in the select list
+15	time: datetime in the WHERE of DO UPDATE
+83	time: datetime in WHERE
+147	time: default computed by an insert into events
+49	time: default computed by an insert into latest
+3	time: evaluation error: s4ql: division by zero
 7	time: evaluation error: s4ql: integer overflow
-54	time: julianday in DEFAULT
-21	time: julianday in DO UPDATE SET
-40	time: julianday in SET
+52	time: julianday in DEFAULT
+20	time: julianday in DO UPDATE SET
+41	time: julianday in SET
 35	time: julianday in the argument of an aggregate
-80	time: julianday in the select list
-35	time: julianday in WHERE
+77	time: julianday in the select list
+34	time: julianday in WHERE
 12	time: refused: leave the column out of an insert
 15	time: refused: leave the modifier out
-20	time: refused: pass the value of a modifier
+19	time: refused: pass the value of a modifier
 17	time: refused: pass the value of another time
 16	time: refused: select the column
-12	time: refused: store the value and return the column
+12	time: refused: select the time in a statement of its own
 15	time: refused: subtract seconds
-11	time: refused: write strftime for datetime
+12	time: refused: write strftime for datetime
 20	time: refused: write strftime for time
 16	time: refused: write the time in place of a subquery
-193	time: statement at a year before 0
-148	time: statement at the last millisecond of a day
+185	time: statement at a year before 0
+149	time: statement at the last millisecond of a day
 66	time: statement at the last millisecond of a minute
-189	time: statement at the last millisecond of a second
-24	time: statement at the last millisecond of a year
-67	time: statement at the last millisecond of an hour
-507	time: statement that reads the time more than once
-61	time: time in DEFAULT
-26	time: time in DO UPDATE SET
-44	time: time in SET
+181	time: statement at the last millisecond of a second
+25	time: statement at the last millisecond of a year
+68	time: statement at the last millisecond of an hour
+479	time: statement that reads the time more than once
+59	time: time in DEFAULT
+24	time: time in DO UPDATE SET
+43	time: time in SET
 32	time: time in the select list
-52	time: time in WHERE
-33	time: unixepoch in a subquery
-56	time: unixepoch in DEFAULT
-25	time: unixepoch in DO UPDATE SET
-13	time: unixepoch in HAVING
-40	time: unixepoch in SET
-119	time: unixepoch in the argument of an aggregate
+50	time: time in WHERE
+29	time: unixepoch in a subquery
+54	time: unixepoch in DEFAULT
+24	time: unixepoch in DO UPDATE SET
+12	time: unixepoch in HAVING
+41	time: unixepoch in SET
+115	time: unixepoch in the argument of an aggregate
 112	time: unixepoch in the select list
-39	time: unixepoch in the WHERE of DO UPDATE
-161	time: unixepoch in WHERE
+35	time: unixepoch in the WHERE of DO UPDATE
+158	time: unixepoch in WHERE

@@ -3997,7 +3997,7 @@ func TestEngine_strftime(t *testing.T) {
 			"select strftime()":                                  "strftime without a format",
 			"select strftime(1)":                                 "number as an argument",
 			"select strftime(n) from t":                          "column of type INT in a call of strftime",
-			"create table u (k int primary key, c text default (strftime('%s', 'now', 'utc'))) strict, without rowid": "modifier of a date and time function; compute the value in the application and pass it as a ?",
+			"create table u (k int primary key, c text default (strftime('%s', 'now', 'utc'))) strict, without rowid": "modifier of a date and time function; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT",
 			"create index t_now on t (strftime('%Y'))":              "index on an expression",
 			"insert into t (k, updated) values (9, strftime('%s'))": "date or time in VALUES",
 		} {
@@ -4221,7 +4221,7 @@ func TestEngine_currentTime(t *testing.T) {
 			{"select date('now', 'subsec')", modifier + "leave it out, which gives the same value", []string{"select date('now')"}, nil},
 			{"select julianday('now', 'subsecond')", modifier + "leave it out, which gives the same value", []string{"select julianday('now')"}, nil},
 			{"select time('now', 'subsec')", modifier + "write strftime('%H:%M:%f')", []string{"select strftime('%H:%M:%f')"}, nil},
-			{"select datetime('now', 'subsec')", modifier + "write strftime('%Y-%m-%d %H:%M:%f')", []string{"select strftime('%Y-%m-%d %H:%M:%f')"}, nil},
+			{"select datetime('now', 'subsec')", modifier + "write date() || ' ' || strftime('%H:%M:%f')", []string{"select date() || ' ' || strftime('%H:%M:%f')"}, nil},
 			{"select unixepoch('now', '-1 day')", modifier + "add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or " + argument, []string{"select unixepoch() - 86400"}, nil},
 			{"select unixepoch('now', '+90 minutes')", modifier + "add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or " + argument, []string{"select unixepoch() + 5400"}, nil},
 			{"select unixepoch('now', 'start of month')", modifier + "add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or " + argument,
@@ -4241,15 +4241,28 @@ func TestEngine_currentTime(t *testing.T) {
 				[]string{"drop table w", "create table w (k int primary key, at text default current_timestamp) strict, without rowid", "insert into w (k) values (1)"}, nil},
 			{"insert into w (k, at) values (1, date())", "date or time in VALUES; leave the column out and declare it with a DEFAULT, such as DEFAULT current_timestamp, or pass the value as a ?",
 				[]string{"insert into w (k, at) values (1, ?)"}, app(standing.Format(time.DateOnly))},
-			{"insert into w (k) values (2) returning current_time", "date or time in RETURNING; store the value in a column with SET or a DEFAULT, and return the column",
-				[]string{"drop table w", "create table w (k int primary key, at text default current_time) strict, without rowid", "insert into w (k) values (2) returning at"}, nil},
-			{"update t set updated = 'x' where k = 1 returning current_timestamp", "date or time in RETURNING; store the value in a column with SET or a DEFAULT, and return the column",
+			{"insert into w (k) values (2) returning current_time", "date or time in RETURNING; select it in a statement of its own, or return a column that the statement stores it in", []string{"insert into w (k) values (2)", "select current_time"}, nil},
+			{"update t set updated = 'x' where k = 1 returning current_timestamp", "date or time in RETURNING; select it in a statement of its own, or return a column that the statement stores it in",
+				[]string{"update t set updated = 'x' where k = 1", "select current_timestamp"}, nil},
+			{"update t set updated = current_timestamp where k = 1 returning current_timestamp", "date or time in RETURNING; select it in a statement of its own, or return a column that the statement stores it in",
 				[]string{"update t set updated = current_timestamp where k = 1 returning updated"}, nil},
-			{"select k from t where s < (select current_timestamp)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it where the subquery has a FROM",
+			{"select date('now', '+' || k || ' day') from t where k = 1", modifier + "select the column and compute the value in the application", []string{"select k from t where k = 1", "select ?"}, app(standing.AddDate(0, 0, 1).Format(time.DateOnly))},
+			{"select k from t where s < (select current_timestamp)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
 				[]string{"select k from t where s < current_timestamp"}, nil},
-			{"select k from t where s < (select date() from t where k = 1)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it where the subquery has a FROM",
+			{"select k from t where s < (select date() from t where k = 1)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
 				[]string{"select k from t where s < (select max(date()) from t where k = 1)"}, nil},
-			{"select k from t where s < (select date() from t where k = 100)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it where the subquery has a FROM",
+			{"select k from t where s < (select date() from t where k > 1 order by k desc limit 1)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
+				[]string{"select k from t where s < (select max(date()) from t where k > 1)"}, nil},
+			{"select k from t where s < (select strftime('%Y', 'now') from t limit 1)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
+				[]string{"select k from t where s < (select max(strftime('%Y', 'now')) from t)"}, nil},
+			{"select k from t where s < (select date('now', '+1 day') from t where k = 1)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
+				[]string{"select k from t where s < (select max(?) from t where k = 1)"}, app(standing.AddDate(0, 0, 1).Format(time.DateOnly))},
+			{"select k from t where s < (select date('now', '+1 day') from t where k = 100)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
+				[]string{"select k from t where s < (select max(?) from t where k = 100)"}, app(standing.AddDate(0, 0, 1).Format(time.DateOnly))},
+			{"delete from t where k = 1 returning unixepoch('now', '-1 day')", "date or time in RETURNING; select it in a statement of its own, or return a column that the statement stores it in", []string{"delete from t where k = 1", "select unixepoch() - 86400"}, nil},
+			{"delete from t where k = 1 returning current_date", "date or time in RETURNING; select it in a statement of its own, or return a column that the statement stores it in", []string{"delete from t where k = 1", "select current_date"}, nil},
+			{"delete from t where k = 1 returning date(s)", "date or time in RETURNING; return the column and compute the value in the application", []string{"delete from t where k = 1 returning s", "select ?"}, app("2026-12-03")},
+			{"select k from t where s < (select date() from t where k = 100)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
 				[]string{"select k from t where s < (select max(date()) from t where k = 100)"}, nil},
 		} {
 			d := newDuo(t, 0, append(setUp, table)...)
@@ -4273,9 +4286,44 @@ func TestEngine_currentTime(t *testing.T) {
 			slices.Sort(want.rows)
 			slices.Sort(rewritten.rows)
 			is.Equal(t, fmt.Sprintf("%q", want.rows), fmt.Sprintf("%q", rewritten.rows), c.src)
-			if strings.HasPrefix(c.src, "insert") && !strings.Contains(c.src, "returning") {
-				is.Equal(t, fmt.Sprintf("%q", d.o.run(t, "select * from w").rows), fmt.Sprintf("%q", d.i.query("select * from w").rows), c.src)
+			for _, src := range []string{"select * from t order by k", "select * from w order by k"} {
+				is.Equal(t, fmt.Sprintf("%q", d.o.run(t, src).rows), fmt.Sprintf("%q", d.i.query(src).rows), c.src)
 			}
+		}
+	})
+
+	t.Run("should refuse each other form in a DEFAULT with the rewrite that stores what SQLite stores for it", func(t *testing.T) {
+		const without = "leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT"
+		for _, c := range []struct {
+			// The type and the default of the column v that s4ql refuses with what, and the column to
+			// write instead, with the argument of v in the insert, or nil.
+			column, what, instead string
+			arg                   any
+		}{
+			{"text default (date('now', '+1 day'))", "modifier of a date and time function; " + without, "text", standing.AddDate(0, 0, 1).Format(time.DateOnly)},
+			{"text default (date('2026-02-30'))", "time value other than 'now'; " + without, "text", "2026-03-02"},
+			{"int default (unixepoch('now', '-1 day'))", "modifier of a date and time function; add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or " + without, "int default (unixepoch() - 86400)", nil},
+			{"int default (unixepoch('now', 'start of day'))", "modifier of a date and time function; add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or " + without, "int",
+				time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC).Unix()},
+			{"text default (time('now', 'subsec'))", "modifier of a date and time function; write strftime('%H:%M:%f')", "text default (strftime('%H:%M:%f'))", nil},
+			{"text default (timediff('now', '2026-12-02 12:34:56.789'))", "timediff; leave the DEFAULT out, compute the difference in the application, and pass it as a ? in each INSERT", "text", "+0000-00-01 00:00:00.000"},
+		} {
+			d := newDuo(t, 0)
+			table := func(column string) string {
+				return "create table d (k int primary key, v " + column + ") strict, without rowid"
+			}
+			got := d.i.exec(table(c.column))
+			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+c.what+" (at offset "), fmt.Sprint(c.column, ": ", got.message))
+			is.Equal(t, "", d.o.run(t, table(c.column)).err)
+			is.Equal(t, "", d.o.run(t, "insert into d (k) values (1)").err)
+			is.Equal(t, "", d.i.exec(table(c.instead)).err)
+			if c.arg == nil {
+				is.Equal(t, "", d.i.exec("insert into d (k) values (1)").err)
+			} else {
+				is.Equal(t, "", d.i.execValues("insert into d (k, v) values (1, ?)", values([]any{c.arg})).err)
+			}
+			const rows = "select k, v from d"
+			is.Equal(t, fmt.Sprintf("%q", d.o.run(t, rows).rows), fmt.Sprintf("%q", d.i.query(rows).rows), c.column)
 		}
 	})
 

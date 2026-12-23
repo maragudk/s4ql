@@ -684,12 +684,6 @@ func TestBound_Eval_strftime(t *testing.T) {
 	})
 }
 
-// currentForms are the forms of the functions of date and time that read the current time.
-var currentForms = []string{
-	"current_timestamp", "current_date", "current_time", "datetime('now')", "date()", "date('now')", "time()", "time('now')",
-	"unixepoch()", "unixepoch('now')", "julianday()", "julianday('now')", "date() || 'T' || time()", "unixepoch() - 86400", "-julianday()",
-}
-
 func TestBound_Eval_current(t *testing.T) {
 	const last = 464269060799999
 
@@ -734,7 +728,10 @@ func TestBound_Eval_current(t *testing.T) {
 		for range 20_000 {
 			instants = append(instants, 1+r.Int64N(last))
 		}
-		for _, src := range currentForms {
+		for _, src := range []string{
+			"current_timestamp", "current_date", "current_time", "datetime('now')", "date()", "date('now')", "time()", "time('now')",
+			"unixepoch()", "unixepoch('now')", "julianday()", "julianday('now')", "date() || 'T' || time()", "unixepoch() - 86400", "-julianday()",
+		} {
 			x := program(t, src)
 			ps, err := o.conn.Prepare("select " + src)
 			is.NotError(t, err)

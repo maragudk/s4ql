@@ -1064,15 +1064,11 @@ func (k *checker) check(c exprCase) string {
 
 // hasNow reports whether the call node of a function of date and time in full has the argument 'now'.
 func hasNow(full string, node stmt.Expression) bool {
-	if node.Function.Current() {
-		return strings.Contains(full[node.Span.Start:node.Span.End], "'")
+	start := node.Span.Start
+	if !node.Function.Current() {
+		start = node.Operands[0].Span.End
 	}
-	for _, tk := range token.Tokens(full[node.Operands[0].Span.End:node.Span.End]) {
-		if tk.Kind == token.Comma {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(token.Tokens(full[start:node.Span.End]), func(tk token.Token) bool { return tk.Kind == token.String })
 }
 
 // longLiteral of e: the first literal in the order of the text that is a text or a blob longer than

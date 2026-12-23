@@ -4963,7 +4963,7 @@ var sequences = map[string][]step{
 		{callExec, "insert into r (k, v) values (1, 'v')", "exec: exec failed with s4ql: length of randomblob that is NULL or below 1 in randomblob in the DEFAULT of the column r.w"},
 		{callExec, "insert into r (k, v, w) values (1, 'v', x'01')", "exec: 1 affected, last insert id 0"},
 		{callQuery, "select * from q order by id", ""},
-		{callExec, "create table x (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid", "exec: exec failed with s4ql: not supported: modifier of a date and time function; compute the value in the application and pass it as a ? (at offset 73)"},
+		{callExec, "create table x (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid", "exec: exec failed with s4ql: not supported: modifier of a date and time function; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT (at offset 73)"},
 		{callExec, "create table x (k int primary key, v text default current_timestamp, d text default (date()), u int default (unixepoch() - 1), j real default (julianday('now'))) strict, without rowid", "exec: 1 affected, last insert id 0"},
 		{callExec, "insert into x (k) values (1)", "exec: 1 affected, last insert id 0"},
 		{callQuery, "select * from x", ""},

@@ -5144,7 +5144,7 @@ func oneToken(text string, k token.Kind) bool {
 }
 
 // checkPlace of the operand x of a node of the kind k, of the function f for a call: arithmetic and
-// text never meet. An operand of arithmetic is no concatenation and no call, and its literal is a
+// text never meet. An operand of arithmetic is no concatenation and no call of text, and its literal is a
 // number; an operand of || and the argument of a function but randomblob are no arithmetic, and
 // their literal is a string, or a blob for hex. The length of randomblob is an operand of
 // arithmetic whose literal is an integer from 1, and randomblob is an operand of hex only. A call of

@@ -7105,24 +7105,28 @@ joins	1708	569	reached: upsert do nothing without a conflict ok
 time	2	=	excused: an error of s4ql's own of a statement with a condition between values
 time	1	=	excused: evaluation error that SQLite's result of its operator justifies
 time	184	61	insert with a parameter UNIQUE constraint failed
-time	196	65	insert with a parameter ok
+time	195	65	insert with a parameter ok
 time	29	9	reached: = on the key ok
 time	4	1	reached: LIMIT 0
-time	12	4	reached: LIMIT by an argument ok
-time	12	4	reached: LIMIT run by every path
-time	8	2	reached: LIMIT that cuts
-time	12	4	reached: LIMIT under an ORDER BY that holds the key ok
+time	11	3	reached: LIMIT by an argument ok
+time	11	3	reached: LIMIT run by every path
+time	7	2	reached: LIMIT that cuts
+time	11	3	reached: LIMIT under an ORDER BY that holds the key ok
 time	34	11	reached: NULL given for a column with a default, which takes NULL ok
 time	95	31	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
-time	90	30	reached: NULL literal into a column that takes NULL ok
+time	89	29	reached: NULL literal into a column that takes NULL ok
 time	7	2	reached: ORDER BY ascending ok
-time	21	7	reached: ORDER BY of 2 columns ok
-time	23	7	reached: ORDER BY of a column of type INT ok
-time	17	5	reached: ORDER BY of a column of type TEXT ok
+time	20	6	reached: ORDER BY of 2 columns ok
+time	22	7	reached: ORDER BY of a column of type INT ok
+time	16	5	reached: ORDER BY of a column of type TEXT ok
 time	11	3	reached: ORDER BY of a column that takes NULL ok
-time	14	4	reached: ORDER BY of mixed directions ok
-time	21	7	reached: ORDER BY run by every path
-time	21	7	reached: ORDER BY without WHERE ok
+time	13	4	reached: ORDER BY of mixed directions ok
+time	20	6	reached: ORDER BY run by every path
+time	20	6	reached: ORDER BY without WHERE ok
+time	14	4	reached: SET with literal text ok, rows changed
+time	27	9	reached: WHERE run by a sample of its paths
+time	27	9	reached: WHERE run by every path
+time	27	9	reached: WHERE run by every path on a table with an index
 time	29	9	reached: WHERE that gives some rows of a table
 time	29	9	reached: WHERE that reads a get of one key ok
 time	48	16	reached: aggregates: avg by full table scan
@@ -7151,24 +7155,24 @@ time	5	1	reached: aggregates: sum by no-row access
 time	12	4	reached: aggregates: sum by primary key range
 time	61	20	reached: aggregates: sum integer
 time	26	8	reached: aggregates: sum no rows
-time	380	126	reached: argument int64
-time	267	89	reached: arithmetic of a select whose due errors the model's access decides
+time	379	126	reached: argument int64
+time	261	87	reached: arithmetic of a select whose due errors the model's access decides
 time	7	2	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: division by zero
 time	3	1	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: integer overflow
-time	195	65	reached: arithmetic with a column in WHERE of a select, ok
+time	194	64	reached: arithmetic with a column in WHERE of a select, ok
 time	3	1	reached: arithmetic with a column in WHERE of a update, an evaluation error: s4ql: integer overflow
 time	71	23	reached: arithmetic with a column in WHERE of a update, ok
 time	40	13	reached: arithmetic without a column in SET of a update, ok
 time	54	18	reached: arithmetic without a column in WHERE of a select, ok
 time	12	4	reached: arithmetic without a column in WHERE of a update, ok
 time	34	11	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
-time	19	6	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+time	18	6	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
 time	3	1	reached: arithmetic: constant expression that serves the pins of an index
-time	60	20	reached: arithmetic: expression compared with a plain value, ok
+time	59	19	reached: arithmetic: expression compared with a plain value, ok
 time	206	68	reached: arithmetic: expression compared with a subquery, ok
 time	266	88	reached: changed both ways
-time	29	9	reached: chosen a get of a table of several indexes
-time	4	1	reached: chosen an index with 0 pinned of a table of several indexes, delivered backward
+time	56	18	reached: chosen a get of a table of several indexes
+time	3	1	reached: chosen an index with 0 pinned of a table of several indexes, delivered backward
 time	6	2	reached: chosen an index with 0 pinned of a table of several indexes, delivered forward
 time	11	3	reached: chosen every row of a table of several indexes, sorted
 time	29	9	reached: comparison with literal integer ok
@@ -7186,7 +7190,7 @@ time	9	3	reached: count(*): ok, all rows with WHERE
 time	27	9	reached: count(*): ok, all rows without WHERE
 time	25	8	reached: count(*): ok, some rows
 time	277	92	reached: create index if not exists did its work
-time	102	34	reached: create index if not exists did nothing: an index of the name exists
+time	101	33	reached: create index if not exists did nothing: an index of the name exists
 time	157	52	reached: create index of 1 columns ok
 time	120	40	reached: create index of 2 columns ok
 time	93	31	reached: create index of a column of type INT ok
@@ -7198,184 +7202,190 @@ time	134	44	reached: create index of a descending column ok
 time	277	92	reached: create index ok
 time	42	14	reached: create index that holds the primary key ok
 time	160	53	reached: create table if not exists did its work
-time	177	59	reached: create table if not exists did nothing: a table of the name exists
+time	175	58	reached: create table if not exists did nothing: a table of the name exists
 time	80	26	reached: create table of 2 columns ok
 time	160	53	reached: create table of mixed types ok
 time	80	26	reached: create table of which no column takes NULL ok
 time	80	26	reached: create table of which some columns outside the key take NULL ok
 time	38	12	reached: create table with a default expression of a concatenation
-time	64	21	reached: create table with a default expression of arithmetic
-time	204	68	reached: create table with a default expression on a column that does not take NULL
-time	816	272	reached: create table with a default expression on a column that takes NULL
+time	63	21	reached: create table with a default expression of arithmetic
+time	202	67	reached: create table with a default expression on a column that does not take NULL
+time	808	269	reached: create table with a default expression on a column that takes NULL
 time	133	44	reached: create table with a default expression on the key
 time	23	7	reached: create table with a default expression that calls hex
 time	17	5	reached: create table with a default expression that calls lower
-time	26	8	reached: create table with a default expression that calls strftime
+time	25	8	reached: create table with a default expression that calls strftime
 time	160	53	reached: create table with the key at 0 ok
 time	80	26	reached: create table with two columns of a type ok
-time	4	1	reached: delete with RETURNING whose rows came in the order of the key
-time	7	2	reached: delete with RETURNING whose rows came in the reverse of the order of the key
-time	554	184	reached: exact write errors: an update or a delete judged by the rules of order
+time	5	1	reached: delete with RETURNING whose rows came in the order of the key
+time	6	2	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+time	527	175	reached: exact write errors: an update or a delete judged by the rules of order
 time	43	14	reached: goqite's send: an insert that leaves out a key with a default and gives the key by RETURNING
-time	11	3	reached: groups: HAVING keeps all
+time	10	3	reached: groups: HAVING keeps all
 time	8	2	reached: groups: HAVING keeps none
 time	3	1	reached: groups: HAVING keeps some
 time	5	1	reached: groups: composite index forward
 time	13	4	reached: groups: no result
-time	5	1	reached: groups: one result
+time	4	1	reached: groups: one result
 time	9	3	reached: groups: several results
 time	203	67	reached: insert into INT UNIQUE constraint failed
-time	205	68	reached: insert into INT ok
-time	83	27	reached: insert into TEXT ok
+time	204	68	reached: insert into INT ok
+time	82	27	reached: insert into TEXT ok
 time	71	23	reached: insert that computes a default expression that calls strftime: ok
-time	205	68	reached: insert that computes a default expression: fails with UNIQUE constraint failed
-time	288	96	reached: insert that computes a default expression: ok
-time	175	58	reached: insert that computes the default expression of the key: ok
+time	204	68	reached: insert that computes a default expression: fails with UNIQUE constraint failed
+time	286	95	reached: insert that computes a default expression: ok
+time	173	57	reached: insert that computes the default expression of the key: ok
 time	69	23	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
 time	51	17	reached: insert that leaves out a column that takes NULL ok
-time	163	54	reached: insert that leaves out a column with a default of integer ok
-time	205	68	reached: insert that leaves out a column with a default of real ok
-time	573	191	reached: insert that leaves out a column with a default of text ok
-time	205	68	reached: insert that leaves out a column with a default that an index holds ok
-time	83	27	reached: insert that leaves out the key with a default ok
-time	443	147	reached: insert through Query that computes a default expression: ok
+time	162	54	reached: insert that leaves out a column with a default of integer ok
+time	204	68	reached: insert that leaves out a column with a default of real ok
+time	570	190	reached: insert that leaves out a column with a default of text ok
+time	204	68	reached: insert that leaves out a column with a default that an index holds ok
+time	82	27	reached: insert that leaves out the key with a default ok
+time	438	146	reached: insert through Query that computes a default expression: ok
 time	47	15	reached: insert with RETURNING * ok
 time	47	15	reached: insert with RETURNING * that gives a row of a table with a column without a default after one with a default
-time	142	47	reached: insert with RETURNING of names ok
+time	141	47	reached: insert with RETURNING of names ok
 time	29	9	reached: insert with RETURNING that gives NULL
-time	103	34	reached: insert with RETURNING that gives a column of INT
-time	51	17	reached: insert with RETURNING that gives a column of INTEGER
-time	103	34	reached: insert with RETURNING that gives a column of REAL
+time	102	34	reached: insert with RETURNING that gives a column of INT
+time	50	16	reached: insert with RETURNING that gives a column of INTEGER
+time	102	34	reached: insert with RETURNING that gives a column of REAL
 time	133	44	reached: insert with RETURNING that gives a column of TEXT
-time	474	158	reached: insert with RETURNING that gives a column that its list leaves out, with a default
+time	472	157	reached: insert with RETURNING that gives a column that its list leaves out, with a default
 time	12	4	reached: insert with RETURNING that gives a column that its list leaves out, without a default
-time	189	63	reached: insert with RETURNING that gives one row
-time	142	47	reached: insert with RETURNING through Query UNIQUE constraint failed
-time	189	63	reached: insert with RETURNING through Query ok
-time	288	96	reached: insert with a list in the order of the table ok
-time	122	40	reached: listed: EXISTS gave 0
-time	24	8	reached: listed: EXISTS gave 1
+time	188	62	reached: insert with RETURNING that gives one row
+time	141	47	reached: insert with RETURNING through Query UNIQUE constraint failed
+time	188	62	reached: insert with RETURNING through Query ok
+time	286	95	reached: insert with a list in the order of the table ok
+time	120	40	reached: listed: EXISTS gave 0
+time	22	7	reached: listed: EXISTS gave 1
 time	30	10	reached: listed: a failure at the first row
 time	6	2	reached: listed: a scalar subquery failed before any row
 time	8	2	reached: listed: a select of LIMIT 0
-time	228	76	reached: listed: a select without FROM
-time	244	81	reached: listed: no row
-time	636	212	reached: listed: rows
+time	282	94	reached: listed: a select without FROM
+time	242	80	reached: listed: no row
+time	634	211	reached: listed: rows
 time	87	29	reached: literal empty text
-time	173	57	reached: literal integer
-time	185	61	reached: literal null
+time	171	57	reached: literal integer
+time	184	61	reached: literal null
 time	140	46	reached: literal text
-time	46	15	reached: path backward
-time	38	12	reached: path forward
-time	46	15	reached: path of an index of a descending column
-time	66	22	reached: path of an index with 0 pinned
-time	18	6	reached: path of every row
+time	104	34	reached: path backward
+time	84	28	reached: path forward
+time	80	26	reached: path of an index of a descending column
+time	133	44	reached: path of an index with 0 pinned
+time	35	11	reached: path of every row
+time	20	6	reached: path of the primary key with 1 pinned
 time	5	1	reached: path that delivers the order
-time	79	26	reached: path that sorts
-time	29	9	reached: plan of the cache checked
-time	277	92	reached: read both ways
+time	75	25	reached: path that sorts
+time	50	16	reached: plan of the cache checked
+time	270	90	reached: read both ways
 time	101	33	reached: replay of indexes into an empty cache
 time	76	25	reached: restart with indexes in the cache
 time	26	8	reached: select * with NULL ok
-time	129	43	reached: select of names ok
-time	531	177	reached: select read by the access that the model chooses
-time	813	271	reached: select with arithmetic read by the access that the model chooses
-time	129	43	reached: select without ORDER BY whose rows came in the order of the key of its access
-time	117	39	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+time	126	42	reached: select of names ok
+time	524	174	reached: select read by the access that the model chooses
+time	806	268	reached: select with arithmetic read by the access that the model chooses
+time	123	41	reached: select without ORDER BY whose rows came in the order of the key of its access
+time	118	39	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 time	41	13	reached: text with a column in WHERE of a select, ok
 time	22	7	reached: text with a column in WHERE of a update, ok
-time	637	212	reached: text without a column in SET of a update, ok
+time	610	203	reached: text without a column in SET of a update, ok
 time	73	24	reached: text without a column in WHERE of a delete, ok
-time	351	117	reached: text without a column in WHERE of a select, ok
+time	345	115	reached: text without a column in WHERE of a select, ok
 time	154	51	reached: text without a column in WHERE of a update, ok
 time	58	19	reached: text without a column in a subquery of a select, ok
 time	22	7	reached: text without a column in a subquery of a update, ok
 time	3	1	reached: text: a text that runs again, ok
-time	139	46	reached: text: constant text that serves a bound of an index
+time	137	45	reached: text: constant text that serves a bound of an index
 time	251	83	reached: text: text beside arithmetic in one statement, ok
 time	25	8	reached: text: the key compared with a text, ok
 time	9	3	reached: time: advice followed: leave the column out of an insert
 time	33	11	reached: time: advice followed: leave the modifier out
 time	21	7	reached: time: advice followed: select the column
-time	27	9	reached: time: advice followed: store the value and return the column
+time	54	18	reached: time: advice followed: select the time in a statement of its own
 time	32	10	reached: time: advice followed: subtract seconds
 time	18	6	reached: time: advice followed: write strftime for datetime
 time	27	9	reached: time: advice followed: write strftime for time
 time	32	10	reached: time: advice followed: write the time in place of a subquery
-time	213	71	reached: time: date in DEFAULT
-time	100	33	reached: time: date in DO UPDATE SET
-time	27	9	reached: time: date in HAVING
+time	211	70	reached: time: date in DEFAULT
+time	99	33	reached: time: date in DO UPDATE SET
+time	26	8	reached: time: date in HAVING
 time	90	30	reached: time: date in ON
 time	126	42	reached: time: date in SET
-time	178	59	reached: time: date in WHERE
-time	81	27	reached: time: date in a list of IN
-time	82	27	reached: time: date in a subquery
-time	51	17	reached: time: date in the WHERE of DO UPDATE
-time	158	52	reached: time: date in the select list
-time	241	80	reached: time: datetime in DEFAULT
+time	176	58	reached: time: date in WHERE
+time	80	26	reached: time: date in a list of IN
+time	80	26	reached: time: date in a subquery
+time	49	16	reached: time: date in the WHERE of DO UPDATE
+time	175	58	reached: time: date in the select list
+time	239	79	reached: time: datetime in DEFAULT
 time	116	38	reached: time: datetime in DO UPDATE SET
 time	25	8	reached: time: datetime in HAVING
-time	165	55	reached: time: datetime in SET
-time	199	66	reached: time: datetime in WHERE
-time	99	33	reached: time: datetime in a subquery
+time	138	46	reached: time: datetime in SET
+time	198	66	reached: time: datetime in WHERE
+time	98	32	reached: time: datetime in a subquery
 time	41	13	reached: time: datetime in the WHERE of DO UPDATE
 time	90	30	reached: time: datetime in the argument of an aggregate
-time	225	75	reached: time: datetime in the select list
-time	799	266	reached: time: default computed by an insert into events
-time	175	58	reached: time: default computed by an insert into latest
+time	241	80	reached: time: datetime in the select list
+time	793	264	reached: time: default computed by an insert into events
+time	173	57	reached: time: default computed by an insert into latest
 time	12	4	reached: time: evaluation error: s4ql: division by zero
 time	10	3	reached: time: evaluation error: s4ql: integer overflow
-time	194	64	reached: time: julianday in DEFAULT
-time	82	27	reached: time: julianday in DO UPDATE SET
+time	192	64	reached: time: julianday in DEFAULT
+time	80	26	reached: time: julianday in DO UPDATE SET
 time	136	45	reached: time: julianday in SET
-time	110	36	reached: time: julianday in WHERE
+time	108	36	reached: time: julianday in WHERE
 time	90	30	reached: time: julianday in the argument of an aggregate
-time	196	65	reached: time: julianday in the select list
+time	194	64	reached: time: julianday in the select list
 time	29	9	reached: time: refused: leave the column out of an insert
 time	33	11	reached: time: refused: leave the modifier out
 time	29	9	reached: time: refused: pass the value of a modifier
 time	24	8	reached: time: refused: pass the value of another time
 time	21	7	reached: time: refused: select the column
-time	27	9	reached: time: refused: store the value and return the column
+time	27	9	reached: time: refused: select the time in a statement of its own
 time	32	10	reached: time: refused: subtract seconds
 time	20	6	reached: time: refused: write strftime for datetime
 time	28	9	reached: time: refused: write strftime for time
 time	33	11	reached: time: refused: write the time in place of a subquery
-time	524	174	reached: time: statement at a year before 0
-time	477	159	reached: time: statement at the last millisecond of a day
-time	177	59	reached: time: statement at the last millisecond of a minute
-time	698	232	reached: time: statement at the last millisecond of a second
-time	92	30	reached: time: statement at the last millisecond of a year
-time	229	76	reached: time: statement at the last millisecond of an hour
-time	1437	479	reached: time: statement that reads the time more than once
-time	210	70	reached: time: time in DEFAULT
-time	98	32	reached: time: time in DO UPDATE SET
+time	522	174	reached: time: statement at a year before 0
+time	480	160	reached: time: statement at the last millisecond of a day
+time	176	58	reached: time: statement at the last millisecond of a minute
+time	690	230	reached: time: statement at the last millisecond of a second
+time	93	31	reached: time: statement at the last millisecond of a year
+time	232	77	reached: time: statement at the last millisecond of an hour
+time	1426	475	reached: time: statement that reads the time more than once
+time	209	69	reached: time: time in DEFAULT
+time	95	31	reached: time: time in DO UPDATE SET
 time	131	43	reached: time: time in SET
-time	143	47	reached: time: time in WHERE
-time	68	22	reached: time: time in the select list
-time	204	68	reached: time: unixepoch in DEFAULT
-time	88	29	reached: time: unixepoch in DO UPDATE SET
-time	21	7	reached: time: unixepoch in HAVING
+time	141	47	reached: time: time in WHERE
+time	67	22	reached: time: time in the select list
+time	202	67	reached: time: unixepoch in DEFAULT
+time	86	28	reached: time: unixepoch in DO UPDATE SET
+time	20	6	reached: time: unixepoch in HAVING
 time	147	49	reached: time: unixepoch in SET
-time	414	138	reached: time: unixepoch in WHERE
-time	82	27	reached: time: unixepoch in a subquery
-time	141	47	reached: time: unixepoch in the WHERE of DO UPDATE
-time	304	101	reached: time: unixepoch in the argument of an aggregate
-time	244	81	reached: time: unixepoch in the select list
-time	56	18	reached: update with RETURNING whose rows came in the order of the key
+time	411	137	reached: time: unixepoch in WHERE
+time	80	26	reached: time: unixepoch in a subquery
+time	140	46	reached: time: unixepoch in the WHERE of DO UPDATE
+time	302	100	reached: time: unixepoch in the argument of an aggregate
+time	251	83	reached: time: unixepoch in the select list
+time	14	4	reached: update WHERE that reads a get of one key ok, rows changed
+time	13	4	reached: update that changes no row of a table with rows
+time	14	4	reached: update that changes some rows of a table
+time	55	18	reached: update with RETURNING whose rows came in the order of the key
 time	64	21	reached: update with RETURNING whose rows came in the reverse of the order of the key
+time	13	4	reached: update with WHERE ok, no row found
+time	14	4	reached: update with WHERE ok, rows changed
 time	360	120	reached: upsert do nothing without a conflict ok
-time	24	8	reached: upsert do update on a conflict ok
+time	22	7	reached: upsert do update on a conflict ok
 time	27	9	reached: upsert do update on a conflict whose WHERE is false
-time	108	36	reached: upsert do update with WHERE on a conflict ok
-time	125	41	reached: upsert do update with WHERE without a conflict ok
-time	68	22	reached: upsert do update without a conflict ok
+time	106	35	reached: upsert do update with WHERE on a conflict ok
+time	124	41	reached: upsert do update with WHERE without a conflict ok
+time	67	22	reached: upsert do update without a conflict ok
 time	361	120	reached: upsert with DO NOTHING that computes a default expression: ok
-time	325	108	reached: upsert with DO UPDATE that computes a default expression: ok
-time	105	35	reached: upsert with RETURNING on a conflict ok
-time	231	77	reached: upsert with RETURNING that gives a row
+time	319	106	reached: upsert with DO UPDATE that computes a default expression: ok
+time	102	34	reached: upsert with RETURNING on a conflict ok
+time	227	75	reached: upsert with RETURNING that gives a row
 time	23	7	reached: upsert with RETURNING that gives no row
-time	149	49	reached: upsert with RETURNING without a conflict ok
+time	148	49	reached: upsert with RETURNING without a conflict ok
 time	11	3	reached: upsert with arithmetic in DO UPDATE ok
-time	86	28	reached: upsert with excluded.c in DO UPDATE ok
-time	130	43	reached: upsert with text in DO UPDATE ok
+time	84	28	reached: upsert with excluded.c in DO UPDATE ok
+time	126	42	reached: upsert with text in DO UPDATE ok

@@ -3,12 +3,12 @@
 # required of it, a third, or = for a count that is pinned exactly, and the kind. The kinds are
 # those of testdata/reached/TestSimulation.kinds. Written with S4QL_RECOUNT=1 in a full run: see stmttest.Reached.
 # Do not edit a number by hand.
-default	1664	554	NULL values in the log
+default	1644	548	NULL values in the log
 default	15235	5078	SQLite's error
 default	53	17	aggregate misuse in non-aggregate statements
 default	36	12	aggregates: avg after own writes
 default	8	2	aggregates: avg all NULL
-default	122	40	aggregates: avg by full table scan
+default	121	40	aggregates: avg by full table scan
 default	12	4	aggregates: avg by index equality
 default	15	5	aggregates: avg by index range
 default	36	12	aggregates: avg by no-row access
@@ -18,7 +18,7 @@ default	18	6	aggregates: avg continues after integer overflow
 default	57	19	aggregates: avg integer
 default	133	44	aggregates: avg no rows
 default	12	4	aggregates: avg non-finite result
-default	94	31	aggregates: avg real
+default	93	31	aggregates: avg real
 default	13	4	aggregates: avg subquery after own writes
 default	19	6	aggregates: avg subquery in DELETE
 default	18	6	aggregates: avg subquery in SELECT
@@ -31,7 +31,7 @@ default	68	22	aggregates: count(x) no rows
 default	6	2	aggregates: count(x) real
 default	10	3	aggregates: count(x) text
 default	5	1	aggregates: count(x) with NULL left out
-default	34	11	aggregates: evaluation error in argument
+default	33	11	aggregates: evaluation error in argument
 default	42	14	aggregates: evaluation error over results
 default	249	83	aggregates: expression over results
 default	80	26	aggregates: expression over sum
@@ -41,37 +41,37 @@ default	4	1	aggregates: max(x) blob
 default	11	3	aggregates: max(x) integer
 default	85	28	aggregates: max(x) no rows
 default	46	15	aggregates: max(x) real
-default	19	6	aggregates: max(x) text
+default	18	6	aggregates: max(x) text
 default	33	11	aggregates: min tied signed zeros
 default	5	1	aggregates: min(x) all NULL
 default	6	2	aggregates: min(x) blob
 default	5	1	aggregates: min(x) integer
 default	83	27	aggregates: min(x) no rows
 default	41	13	aggregates: min(x) real
-default	22	7	aggregates: min(x) text
+default	21	7	aggregates: min(x) text
 default	4	1	aggregates: min(x) with NULL left out
-default	53	17	aggregates: min/max tie at winner
+default	52	17	aggregates: min/max tie at winner
 default	12	4	aggregates: min/max winner in the middle
-default	6	2	aggregates: min/max winner last
+default	4	1	aggregates: min/max winner last
 default	69	23	aggregates: ok in a write transaction after its own writes
 default	8	2	aggregates: refused for competing subquery errors in WHERE
 default	84	28	aggregates: repeated aggregate
 default	166	55	aggregates: subquery in DELETE
-default	262	87	aggregates: subquery in SELECT
+default	258	86	aggregates: subquery in SELECT
 default	156	52	aggregates: subquery in UPDATE
-default	125	41	aggregates: subquery in a write transaction after its own writes
+default	128	42	aggregates: subquery in a write transaction after its own writes
 default	157	52	aggregates: subquery with empty inner result
 default	13	4	aggregates: subquery with index used by outer access
 default	32	10	aggregates: sum after own writes
 default	16	5	aggregates: sum all NULL
-default	138	46	aggregates: sum by full table scan
+default	137	45	aggregates: sum by full table scan
 default	13	4	aggregates: sum by index equality
 default	20	6	aggregates: sum by index range
 default	25	8	aggregates: sum by no-row access
 default	19	6	aggregates: sum by primary key get
 default	58	19	aggregates: sum by primary key range
 default	14	4	aggregates: sum fits but reverse overflows
-default	71	23	aggregates: sum integer
+default	70	23	aggregates: sum integer
 default	47	15	aggregates: sum integer overflow
 default	136	45	aggregates: sum no rows
 default	13	4	aggregates: sum non-finite result
@@ -122,19 +122,19 @@ default	56	18	budget: winners of an alias sort in Go
 default	56	18	budget: winners of an alias sort in a database
 default	56	18	budget: winners of an alias sort moved
 default	43	14	budget: write after refusal
-default	487	162	close and open
-default	4281	1427	commits
-default	166	55	commits of an insert that computed a default expression
+default	488	162	close and open
+default	4265	1421	commits
+default	158	52	commits of an insert that computed a default expression
 default	959	319	commits of more than one statement
-default	1523	507	commits with a parameter
-default	8058	2686	committed writes
-default	307	102	count(*) selects by full table scan
+default	1511	503	commits with a parameter
+default	8038	2679	committed writes
+default	306	102	count(*) selects by full table scan
 default	18	6	count(*) selects by index equality
 default	23	7	count(*) selects by index range
 default	78	26	count(*) selects by no-row access
 default	32	10	count(*) selects by primary key get
 default	76	25	count(*) selects by primary key range
-default	128	42	count(*) selects in a read-only transaction
+default	127	42	count(*) selects in a read-only transaction
 default	69	23	count(*) selects in a write transaction after its own writes
 default	40	13	count(*) selects refused for alias in WHERE
 default	53	17	count(*) selects refused for second aggregate in WHERE
@@ -144,24 +144,24 @@ default	24	8	count(*) selects with SQLite misuse of aggregate in WHERE
 default	46	15	count(*) selects: 0 rows on an empty table
 default	44	14	count(*) selects: 0 rows with WHERE filtering all rows
 default	4	1	count(*) selects: all rows with WHERE
-default	32	10	count(*) selects: all rows without WHERE
+default	31	10	count(*) selects: all rows without WHERE
 default	9	3	count(*) selects: some rows
 default	175	58	crash, then a copy of the cache
 default	171	57	crash, then an empty cache
-default	48	16	crash, then an empty cache, of a log with an index
+default	49	16	crash, then an empty cache, of a log with an index
 default	253	84	create index: 1/1: index … already exists
 default	40	13	create index: 1/1: no such column: …
-default	718	239	create index: 1/1: no such table: …
+default	719	239	create index: 1/1: no such table: …
 default	196	65	create index: 1/1: there is already a table named …
-default	168	56	create index: 8/8: attempt to write a readonly database
-default	1279	426	create index: ok
-default	64	21	create tables with a default expression in the log
-default	139	46	create tables with a default in the log
-default	30	10	deletes read by an index
-default	10	3	deletes with arithmetic that changed rows in a transaction
-default	11	3	deletes with arithmetic that changed rows of their own
-default	89	29	deletes with arithmetic that succeeded in a transaction
-default	47	15	deletes with arithmetic that succeeded of their own
+default	169	56	create index: 8/8: attempt to write a readonly database
+default	1275	425	create index: ok
+default	63	21	create tables with a default expression in the log
+default	138	46	create tables with a default in the log
+default	31	10	deletes read by an index
+default	12	4	deletes with arithmetic that changed rows in a transaction
+default	10	3	deletes with arithmetic that changed rows of their own
+default	91	30	deletes with arithmetic that succeeded in a transaction
+default	45	15	deletes with arithmetic that succeeded of their own
 default	3	1	deletes with subqueries that failed with ErrSubqueryRows
 default	89	29	deletes with subqueries that succeeded
 default	51	17	deletes with subqueries that succeeded in a transaction
@@ -171,25 +171,25 @@ default	38	12	deletes with subqueries that succeeded, whose subqueries the engin
 default	96	32	deletes with subqueries with SQLite's error
 default	407	135	drop index: 1/1: no such index: …
 default	18	6	drop index: 8/8: attempt to write a readonly database
-default	326	108	drop index: ok
+default	325	108	drop index: ok
 default	92	30	evaluation errors that SQLite's result of their operator justifies
-default	1056	352	failed: no lease
+default	1060	353	failed: no lease
 default	66	22	failed: stopped
-default	346	115	failed: timeout
+default	344	114	failed: timeout
 default	398	132	fault: broken read
-default	132	44	fault: conflict
-default	185	61	fault: cut-off
-default	638	212	fault: lost request
-default	617	205	fault: lost response
-default	597	199	fault: no answer
-default	72	24	fault: outage
-default	1341	447	fault: slow way
+default	131	43	fault: conflict
+default	186	62	fault: cut-off
+default	640	213	fault: lost request
+default	619	206	fault: lost response
+default	598	199	fault: no answer
+default	73	24	fault: outage
+default	1338	446	fault: slow way
 default	44	14	fault: write applied after a crash
-default	137	45	fault: write applied after its caller gave up
-default	428	142	fault: write stuck in the network
+default	133	44	fault: write applied after its caller gave up
+default	429	143	fault: write stuck in the network
 default	9	3	groups: HAVING NOT IN
-default	88	29	groups: HAVING keeps all
-default	33	11	groups: HAVING keeps none
+default	87	29	groups: HAVING keeps all
+default	32	10	groups: HAVING keeps none
 default	39	13	groups: HAVING keeps some
 default	9	3	groups: HAVING prevents overflow
 default	14	4	groups: LIMIT 0 skips failing HAVING
@@ -200,7 +200,7 @@ default	76	25	groups: NULL expression key
 default	205	68	groups: NULL key
 default	8	2	groups: ORDER BY key alias
 default	83	27	groups: WHERE rejects an input
-default	50	16	groups: after own writes
+default	51	17	groups: after own writes
 default	21	7	groups: aggregate HAVING before aggregate LIMIT
 default	34	11	groups: aggregate HAVING on expression groups
 default	13	4	groups: aggregate HAVING on ranked column groups
@@ -243,7 +243,7 @@ default	23	7	groups: key strftime
 default	41	13	groups: later group enters top N
 default	14	4	groups: later input key error
 default	24	8	groups: later term displaces a group
-default	77	25	groups: no result
+default	75	25	groups: no result
 default	126	42	groups: one expression
 default	100	33	groups: one result
 default	70	23	groups: order by aggregate
@@ -285,13 +285,13 @@ default	3	1	groups: scalar in UPDATE ErrSubqueryRows after own writes
 default	51	17	groups: scalar in UPDATE one group
 default	4	1	groups: scalar in UPDATE one group after own writes
 default	38	12	groups: several expressions
-default	244	81	groups: several results
+default	243	81	groups: several results
 default	135	45	groups: shared NULL key
 default	33	11	groups: sort backward
 default	42	14	groups: sort forward
 default	18	6	groups: sort inside a group
 default	10	3	groups: text keys differing only in case
-default	114	38	indexes dropped while the rows of a query that read by them were open
+default	113	37	indexes dropped while the rows of a query that read by them were open
 default	29	9	inserts that compute a default judged by the rules
 default	10	3	inserts with an evaluation error of a default: s4ql: division by zero
 default	8	2	inserts with an evaluation error of a default: s4ql: integer overflow
@@ -299,9 +299,9 @@ default	8	2	inserts with an evaluation error of a default: s4ql: length of rando
 default	346	=	integrity checks after a crash
 default	346	=	integrity checks after the replay
 default	692	=	integrity checks at the end
-default	288	96	joins in a read-only transaction compared with SQLite
-default	818	272	joins in a write transaction compared with SQLite
-default	641	213	joins of their own compared with SQLite
+default	285	95	joins in a read-only transaction compared with SQLite
+default	815	271	joins in a write transaction compared with SQLite
+default	644	214	joins of their own compared with SQLite
 default	149	49	joins of their own refused or failed, checked by the rules
 default	20	6	joins: LIMIT 0
 default	20	6	joins: advice followed: compare the key with a column alone
@@ -370,30 +370,30 @@ default	7	2	joins: rows before the error of a join
 default	108	36	joins: sorted order
 default	25	8	joins: sorted order with LIMIT
 default	3379	1126	not run
-default	326	108	pending
-default	1836	612	query not read to its end
-default	1766	588	read-only transactions
+default	325	108	pending
+default	1821	607	query not read to its end
+default	1758	586	read-only transactions
 default	1861	620	refused for the type
-default	182	60	replays of a log with an index
-default	3545	1181	rows of several columns
-default	452	150	selects read by an index
+default	181	60	replays of a log with an index
+default	3533	1177	rows of several columns
+default	453	151	selects read by an index
 default	54	18	selects refused for a LIMIT whose ORDER BY can tie
 default	15	5	selects with LIMIT and without ORDER BY with SQLite's error
 default	699	233	selects with LIMIT that succeeded
-default	575	191	selects with ORDER BY that gave rows
+default	574	191	selects with ORDER BY that gave rows
 default	856	285	selects with ORDER BY with SQLite's error
-default	2993	997	selects with WHERE in a transaction compared with SQLite
+default	2989	996	selects with WHERE in a transaction compared with SQLite
 default	467	155	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
-default	700	233	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
-default	139	46	selects with WHERE in a transaction compared with SQLite, read by an index
-default	689	229	selects with WHERE in a transaction that give rows, compared with SQLite
-default	1103	367	selects with WHERE of their own compared with SQLite
+default	695	231	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
+default	142	47	selects with WHERE in a transaction compared with SQLite, read by an index
+default	686	228	selects with WHERE in a transaction that give rows, compared with SQLite
+default	1099	366	selects with WHERE of their own compared with SQLite
 default	166	55	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
-default	261	87	selects with WHERE of their own compared with SQLite, on an engine that reads every row
-default	45	15	selects with WHERE of their own compared with SQLite, read by an index
-default	227	75	selects with WHERE of their own that give rows, compared with SQLite
-default	722	240	selects with arithmetic that succeeded in a transaction
-default	368	122	selects with arithmetic that succeeded of their own
+default	258	86	selects with WHERE of their own compared with SQLite, on an engine that reads every row
+default	44	14	selects with WHERE of their own compared with SQLite, read by an index
+default	223	74	selects with WHERE of their own that give rows, compared with SQLite
+default	711	237	selects with arithmetic that succeeded in a transaction
+default	364	121	selects with arithmetic that succeeded of their own
 default	16	5	selects with subqueries that failed with ErrSubqueryRows
 default	41	13	selects with subqueries that gave rows
 default	146	48	selects with subqueries that succeeded
@@ -402,59 +402,59 @@ default	48	16	selects with subqueries that succeeded of their own
 default	95	31	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	46	15	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 default	176	58	selects with subqueries with SQLite's error
-default	6111	2037	skipped
-default	29235	9745	statements in a transaction
-default	1186	395	statements of IF NOT EXISTS or IF EXISTS that did nothing
-default	894	298	statements of IF NOT EXISTS or IF EXISTS that did their work
-default	417	139	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default	6106	2035	skipped
+default	29206	9735	statements in a transaction
+default	1180	393	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default	891	297	statements of IF NOT EXISTS or IF EXISTS that did their work
+default	419	139	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 default	219	73	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 default	11	3	statements of the select list judged by the rules, listed: EXISTS failed before any row
-default	125	41	statements of the select list judged by the rules, listed: EXISTS gave 0
+default	120	40	statements of the select list judged by the rules, listed: EXISTS gave 0
 default	92	30	statements of the select list judged by the rules, listed: EXISTS gave 1
-default	4	1	statements of the select list judged by the rules, listed: a failure at a later row
-default	103	34	statements of the select list judged by the rules, listed: a failure at the first row
-default	140	46	statements of the select list judged by the rules, listed: a scalar subquery failed before any row
+default	5	1	statements of the select list judged by the rules, listed: a failure at a later row
+default	102	34	statements of the select list judged by the rules, listed: a failure at the first row
+default	139	46	statements of the select list judged by the rules, listed: a scalar subquery failed before any row
 default	45	15	statements of the select list judged by the rules, listed: a select of LIMIT 0
 default	11	3	statements of the select list judged by the rules, listed: a select sorted by an alias of an expression
-default	48	16	statements of the select list judged by the rules, listed: a select without FROM
-default	138	46	statements of the select list judged by the rules, listed: no row
-default	808	269	statements of the select list judged by the rules, listed: rows
+default	53	17	statements of the select list judged by the rules, listed: a select without FROM
+default	133	44	statements of the select list judged by the rules, listed: no row
+default	801	267	statements of the select list judged by the rules, listed: rows
 default	276	92	statements of the select list judged by the rules, refused by the rules
 default	541	180	statements of the select list judged by the rules, select read by the access that the model chooses
-default	51	17	statements of the select list of their own in the log, checked by the rules
+default	50	16	statements of the select list of their own in the log, checked by the rules
 default	132	44	statements of the select list of their own refused or failed, checked by the rules
-default	496	165	statements of the select list refused or failed in a transaction, checked by the rules
+default	495	165	statements of the select list refused or failed in a transaction, checked by the rules
 default	5790	1930	statements on an engine that forces an index path
 default	155	51	statements read by the index that their engine forces
-default	755	251	statements that do nothing in a transaction, compared with SQLite
-default	431	143	statements that do nothing, compared with SQLite
-default	3020	1006	statements with RETURNING
-default	353	117	statements with RETURNING in a transaction whose rows are compared with SQLite
-default	157	52	statements with RETURNING of their own that gave rows
-default	19	6	statements with RETURNING of their own through Query that failed in their write transaction
-default	9	3	statements with RETURNING of their own through Query whose outcome is unknown
-default	157	52	statements with RETURNING of their own whose rows are compared with the log
-default	167	55	statements with RETURNING that gave rows in a transaction
-default	79	26	statements with RETURNING that gave rows in a transaction that was rolled back
-default	1070	356	statements with RETURNING with SQLite's error
+default	752	250	statements that do nothing in a transaction, compared with SQLite
+default	428	142	statements that do nothing, compared with SQLite
+default	2997	999	statements with RETURNING
+default	350	116	statements with RETURNING in a transaction whose rows are compared with SQLite
+default	152	50	statements with RETURNING of their own that gave rows
+default	16	5	statements with RETURNING of their own through Query that failed in their write transaction
+default	10	3	statements with RETURNING of their own through Query whose outcome is unknown
+default	152	50	statements with RETURNING of their own whose rows are compared with the log
+default	165	55	statements with RETURNING that gave rows in a transaction
+default	81	27	statements with RETURNING that gave rows in a transaction that was rolled back
+default	1065	355	statements with RETURNING with SQLite's error
 default	10	3	statements with a correlated subquery, refused
 default	26	8	statements with a subquery of another type than its column, refused
-default	2521	840	statements with a value on the left
+default	2519	839	statements with a value on the left
 default	281	93	statements with a value on the left read by a key or an index
-default	184	61	statements with a value on the left that found rows
-default	1194	398	statements with a value on the left with SQLite's error
-default	4954	1651	statements with arithmetic
+default	186	62	statements with a value on the left that found rows
+default	1195	398	statements with a value on the left with SQLite's error
+default	4930	1643	statements with arithmetic
 default	303	101	statements with arithmetic refused by the rules of its types
 default	320	106	statements with arithmetic refused for its types in a transaction
 default	161	53	statements with arithmetic refused for its types of their own
-default	269	89	statements with arithmetic refused or failed in a transaction, checked by the rules
+default	268	89	statements with arithmetic refused or failed in a transaction, checked by the rules
 default	49	16	statements with arithmetic that failed: s4ql: division by zero in a transaction
 default	21	7	statements with arithmetic that failed: s4ql: division by zero of their own
-default	46	15	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-default	24	8	statements with arithmetic that failed: s4ql: integer overflow of their own
+default	44	14	statements with arithmetic that failed: s4ql: integer overflow in a transaction
+default	25	8	statements with arithmetic that failed: s4ql: integer overflow of their own
 default	23	7	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
 default	6	2	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-default	1922	640	statements with arithmetic with SQLite's error
+default	1923	641	statements with arithmetic with SQLite's error
 default	24	8	statements with randomblob in SET refused for the type
 default	3	1	statements with randomblob in SET that failed: s4ql: length of randomblob that is NULL or below 1
 default	18	6	statements with randomblob in SET that found no row
@@ -479,7 +479,7 @@ default	45	15	subqueries of the log: subquery whose value was that of its one ro
 default	4	1	subqueries of their own: subquery that gave ErrSubqueryRows
 default	68	22	subqueries of their own: subquery whose value was NULL
 default	40	13	subqueries of their own: subquery whose value was that of its one row
-default	17816	5938	succeeded
+default	17771	5923	succeeded
 default	1125	375	texts of several statements in a transaction
 default	610	203	texts of several statements of their own
 default	133	44	texts of several statements refused before any statement ran
@@ -497,89 +497,89 @@ default	11	3	texts of several statements whose call did not return after a state
 default	97	32	texts of several statements with a commit of each of two statements or more
 default	82	27	texts of several statements with one commit
 default	344	114	texts with aggregate that s4ql does not support
-default	5	1	time: advice followed: leave the column out of an insert
-default	19	6	time: advice followed: leave the modifier out
+default	4	1	time: advice followed: leave the column out of an insert
+default	18	6	time: advice followed: leave the modifier out
 default	9	3	time: advice followed: select the column
-default	5	1	time: advice followed: store the value and return the column
-default	10	3	time: advice followed: subtract seconds
-default	7	2	time: advice followed: write strftime for datetime
-default	14	4	time: advice followed: write strftime for time
+default	12	4	time: advice followed: select the time in a statement of its own
+default	9	3	time: advice followed: subtract seconds
+default	8	2	time: advice followed: write strftime for datetime
+default	13	4	time: advice followed: write strftime for time
 default	10	3	time: advice followed: write the time in place of a subquery
-default	66	22	time: date in DEFAULT
-default	27	9	time: date in DO UPDATE SET
-default	17	5	time: date in HAVING
-default	26	8	time: date in ON
-default	64	21	time: date in SET
-default	66	22	time: date in WHERE
-default	30	10	time: date in a list of IN
-default	39	13	time: date in a subquery
-default	16	5	time: date in the WHERE of DO UPDATE
-default	62	20	time: date in the select list
-default	60	20	time: datetime in DEFAULT
-default	40	13	time: datetime in DO UPDATE SET
-default	10	3	time: datetime in HAVING
-default	70	23	time: datetime in SET
-default	101	33	time: datetime in WHERE
-default	41	13	time: datetime in a subquery
-default	16	5	time: datetime in the WHERE of DO UPDATE
-default	35	11	time: datetime in the argument of an aggregate
-default	77	25	time: datetime in the select list
-default	176	58	time: default computed by an insert into events
-default	60	20	time: default computed by an insert into latest
-default	7	2	time: evaluation error: s4ql: integer overflow
-default	53	17	time: julianday in DEFAULT
-default	22	7	time: julianday in DO UPDATE SET
-default	51	17	time: julianday in SET
-default	32	10	time: julianday in WHERE
-default	35	11	time: julianday in the argument of an aggregate
-default	83	27	time: julianday in the select list
+default	61	20	time: date in DEFAULT
+default	24	8	time: date in DO UPDATE SET
+default	15	5	time: date in HAVING
+default	25	8	time: date in ON
+default	60	20	time: date in SET
+default	64	21	time: date in WHERE
+default	29	9	time: date in a list of IN
+default	32	10	time: date in a subquery
+default	14	4	time: date in the WHERE of DO UPDATE
+default	66	22	time: date in the select list
+default	59	19	time: datetime in DEFAULT
+default	32	10	time: datetime in DO UPDATE SET
+default	8	2	time: datetime in HAVING
+default	61	20	time: datetime in SET
+default	98	32	time: datetime in WHERE
+default	36	12	time: datetime in a subquery
+default	13	4	time: datetime in the WHERE of DO UPDATE
+default	32	10	time: datetime in the argument of an aggregate
+default	76	25	time: datetime in the select list
+default	163	54	time: default computed by an insert into events
+default	64	21	time: default computed by an insert into latest
+default	6	2	time: evaluation error: s4ql: integer overflow
+default	48	16	time: julianday in DEFAULT
+default	18	6	time: julianday in DO UPDATE SET
+default	52	17	time: julianday in SET
+default	31	10	time: julianday in WHERE
+default	32	10	time: julianday in the argument of an aggregate
+default	76	25	time: julianday in the select list
 default	18	6	time: refused: leave the column out of an insert
-default	20	6	time: refused: leave the modifier out
-default	23	7	time: refused: pass the value of a modifier
+default	19	6	time: refused: leave the modifier out
+default	21	7	time: refused: pass the value of a modifier
 default	11	3	time: refused: pass the value of another time
 default	15	5	time: refused: select the column
-default	8	2	time: refused: store the value and return the column
+default	8	2	time: refused: select the time in a statement of its own
 default	17	5	time: refused: subtract seconds
-default	9	3	time: refused: write strftime for datetime
-default	15	5	time: refused: write strftime for time
-default	17	5	time: refused: write the time in place of a subquery
-default	217	72	time: statement at a year before 0
-default	164	54	time: statement at the last millisecond of a day
-default	79	26	time: statement at the last millisecond of a minute
-default	194	64	time: statement at the last millisecond of a second
-default	31	10	time: statement at the last millisecond of a year
-default	62	20	time: statement at the last millisecond of an hour
-default	539	179	time: statement that reads the time more than once
-default	72	24	time: time in DEFAULT
-default	28	9	time: time in DO UPDATE SET
-default	58	19	time: time in SET
-default	48	16	time: time in WHERE
-default	28	9	time: time in the select list
-default	59	19	time: unixepoch in DEFAULT
-default	27	9	time: unixepoch in DO UPDATE SET
-default	10	3	time: unixepoch in HAVING
-default	55	18	time: unixepoch in SET
-default	168	56	time: unixepoch in WHERE
-default	39	13	time: unixepoch in a subquery
-default	39	13	time: unixepoch in the WHERE of DO UPDATE
-default	120	40	time: unixepoch in the argument of an aggregate
-default	113	37	time: unixepoch in the select list
-default	4190	1396	transactions committed
-default	148	49	transactions not committed
-default	1615	538	transactions rolled back
-default	129	43	transactions unknown
-default	185	61	unknown
-default	6929	2309	updates and deletes
-default	1582	527	updates and deletes in a transaction whose count of changes is compared with SQLite
-default	340	113	updates and deletes of their own whose count of changes is compared with SQLite
-default	595	198	updates and deletes that change no row, compared with SQLite
-default	1056	352	updates and deletes that succeeded and changed rows
-default	2593	864	updates and deletes with SQLite's error
+default	10	3	time: refused: write strftime for datetime
+default	14	4	time: refused: write strftime for time
+default	16	5	time: refused: write the time in place of a subquery
+default	210	70	time: statement at a year before 0
+default	160	53	time: statement at the last millisecond of a day
+default	75	25	time: statement at the last millisecond of a minute
+default	179	59	time: statement at the last millisecond of a second
+default	32	10	time: statement at the last millisecond of a year
+default	63	21	time: statement at the last millisecond of an hour
+default	498	166	time: statement that reads the time more than once
+default	67	22	time: time in DEFAULT
+default	27	9	time: time in DO UPDATE SET
+default	56	18	time: time in SET
+default	45	15	time: time in WHERE
+default	25	8	time: time in the select list
+default	54	18	time: unixepoch in DEFAULT
+default	24	8	time: unixepoch in DO UPDATE SET
+default	9	3	time: unixepoch in HAVING
+default	54	18	time: unixepoch in SET
+default	158	52	time: unixepoch in WHERE
+default	32	10	time: unixepoch in a subquery
+default	36	12	time: unixepoch in the WHERE of DO UPDATE
+default	110	36	time: unixepoch in the argument of an aggregate
+default	106	35	time: unixepoch in the select list
+default	4183	1394	transactions committed
+default	145	48	transactions not committed
+default	1617	539	transactions rolled back
+default	130	43	transactions unknown
+default	186	62	unknown
+default	6923	2307	updates and deletes
+default	1591	530	updates and deletes in a transaction whose count of changes is compared with SQLite
+default	337	112	updates and deletes of their own whose count of changes is compared with SQLite
+default	591	197	updates and deletes that change no row, compared with SQLite
+default	1059	353	updates and deletes that succeeded and changed rows
+default	2591	863	updates and deletes with SQLite's error
 default	86	28	updates read by an index
-default	167	55	updates with arithmetic that changed rows in a transaction
-default	101	33	updates with arithmetic that changed rows of their own
-default	321	107	updates with arithmetic that succeeded in a transaction
-default	206	68	updates with arithmetic that succeeded of their own
+default	170	56	updates with arithmetic that changed rows in a transaction
+default	98	32	updates with arithmetic that changed rows of their own
+default	318	106	updates with arithmetic that succeeded in a transaction
+default	200	66	updates with arithmetic that succeeded of their own
 default	9	3	updates with subqueries and RETURNING that gave rows
 default	12	4	updates with subqueries that changed rows in a transaction
 default	11	3	updates with subqueries that changed rows of their own
@@ -590,22 +590,22 @@ default	55	18	updates with subqueries that succeeded of their own
 default	79	26	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	55	18	updates with subqueries that succeeded, whose subqueries the engine computed of their own
 default	163	54	updates with subqueries with SQLite's error
-default	4583	1527	upserts
-default	1837	612	upserts in a transaction whose count of changes is compared with SQLite
+default	4573	1524	upserts
+default	1833	611	upserts in a transaction whose count of changes is compared with SQLite
 default	21	7	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 default	13	4	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-default	348	116	upserts of their own in the log, checked by the rules
-default	339	113	upserts of their own whose count of changes is compared with SQLite
+default	344	114	upserts of their own in the log, checked by the rules
+default	334	111	upserts of their own whose count of changes is compared with SQLite
 default	22	7	upserts refused by s4ql's rules
 default	445	148	upserts that change no row, compared with SQLite
 default	1188	396	upserts with DO NOTHING that succeeded and changed a row
 default	1280	426	upserts with DO NOTHING that succeeded and changed no row
-default	155	51	upserts with DO UPDATE that succeeded and changed a row
+default	146	48	upserts with DO UPDATE that succeeded and changed a row
 default	17	5	upserts with DO UPDATE that succeeded and changed no row
-default	943	314	upserts with SQLite's error
+default	941	313	upserts with SQLite's error
 default	19	6	upserts with an evaluation error
 default	126	42	values of a default in the log
-default	327	109	writes with arithmetic in the log
+default	324	108	writes with arithmetic in the log
 default/mixed	36	12	NULL values in the log
 default/mixed	1522	507	SQLite's error
 default/mixed	45	15	close and open
@@ -2652,223 +2652,220 @@ default/joins	584	194	upserts with DO NOTHING that succeeded and changed a row
 default/joins	757	252	upserts with DO NOTHING that succeeded and changed no row
 default/joins	341	113	upserts with SQLite's error
 default/joins	87	29	writes with arithmetic in the log
-default/time	126	42	NULL values in the log
+default/time	106	35	NULL values in the log
 default/time	705	235	SQLite's error
 default/time	3	1	aggregates: avg after own writes
-default/time	18	6	aggregates: avg by full table scan
+default/time	17	5	aggregates: avg by full table scan
 default/time	4	1	aggregates: avg by primary key range
 default/time	12	4	aggregates: avg no rows
-default/time	12	4	aggregates: avg real
-default/time	3	1	aggregates: evaluation error in argument
+default/time	11	3	aggregates: avg real
 default/time	12	4	aggregates: max(x) no rows
-default/time	12	4	aggregates: max(x) text
+default/time	11	3	aggregates: max(x) text
 default/time	12	4	aggregates: min(x) no rows
-default/time	12	4	aggregates: min(x) text
-default/time	7	2	aggregates: min/max tie at winner
+default/time	11	3	aggregates: min(x) text
+default/time	6	2	aggregates: min/max tie at winner
 default/time	3	1	aggregates: ok in a write transaction after its own writes
-default/time	53	17	aggregates: subquery in SELECT
+default/time	49	16	aggregates: subquery in SELECT
 default/time	31	10	aggregates: subquery in UPDATE
-default/time	11	3	aggregates: subquery in a write transaction after its own writes
+default/time	14	4	aggregates: subquery in a write transaction after its own writes
 default/time	12	4	aggregates: subquery with empty inner result
 default/time	3	1	aggregates: subquery with index used by outer access
 default/time	3	1	aggregates: sum after own writes
-default/time	18	6	aggregates: sum by full table scan
+default/time	17	5	aggregates: sum by full table scan
 default/time	4	1	aggregates: sum by primary key range
-default/time	12	4	aggregates: sum integer
+default/time	11	3	aggregates: sum integer
 default/time	12	4	aggregates: sum no rows
-default/time	31	10	close and open
-default/time	259	86	commits
-default/time	146	48	commits of an insert that computed a default expression
+default/time	32	10	close and open
+default/time	243	81	commits
+default/time	138	46	commits of an insert that computed a default expression
 default/time	39	13	commits of more than one statement
-default/time	126	42	commits with a parameter
-default/time	380	126	committed writes
-default/time	18	6	count(*) selects by full table scan
+default/time	114	38	commits with a parameter
+default/time	360	120	committed writes
+default/time	17	5	count(*) selects by full table scan
 default/time	4	1	count(*) selects by primary key range
-default/time	3	1	count(*) selects in a read-only transaction
 default/time	3	1	count(*) selects in a write transaction after its own writes
 default/time	11	3	count(*) selects: 0 rows with WHERE filtering all rows
-default/time	8	2	count(*) selects: all rows without WHERE
+default/time	7	2	count(*) selects: all rows without WHERE
 default/time	4	1	count(*) selects: some rows
 default/time	8	2	crash, then a copy of the cache
 default/time	12	4	crash, then an empty cache
-default/time	65	21	create index: 1/1: no such table: …
-default/time	10	3	create index: 8/8: attempt to write a readonly database
-default/time	44	14	create index: ok
-default/time	36	12	create tables with a default expression in the log
-default/time	36	12	create tables with a default in the log
-default/time	4	1	deletes with arithmetic that changed rows in a transaction
-default/time	5	1	deletes with arithmetic that changed rows of their own
-default/time	20	6	deletes with arithmetic that succeeded in a transaction
-default/time	17	5	deletes with arithmetic that succeeded of their own
-default/time	10	3	drop index: ok
-default/time	71	23	failed: no lease
+default/time	3	1	crash, then an empty cache, of a log with an index
+default/time	66	22	create index: 1/1: no such table: …
+default/time	11	3	create index: 8/8: attempt to write a readonly database
+default/time	40	13	create index: ok
+default/time	35	11	create tables with a default expression in the log
+default/time	35	11	create tables with a default in the log
+default/time	6	2	deletes with arithmetic that changed rows in a transaction
+default/time	4	1	deletes with arithmetic that changed rows of their own
+default/time	22	7	deletes with arithmetic that succeeded in a transaction
+default/time	15	5	deletes with arithmetic that succeeded of their own
+default/time	9	3	drop index: ok
+default/time	75	25	failed: no lease
 default/time	5	1	failed: stopped
-default/time	29	9	failed: timeout
+default/time	27	9	failed: timeout
 default/time	21	7	fault: broken read
-default/time	9	3	fault: conflict
-default/time	13	4	fault: cut-off
-default/time	41	13	fault: lost request
-default/time	31	10	fault: lost response
-default/time	38	12	fault: no answer
-default/time	4	1	fault: outage
-default/time	78	26	fault: slow way
-default/time	10	3	fault: write applied after its caller gave up
-default/time	24	8	fault: write stuck in the network
-default/time	5	1	groups: HAVING keeps all
-default/time	5	1	groups: no result
-default/time	3	1	groups: several results
-default/time	10	3	indexes dropped while the rows of a query that read by them were open
+default/time	8	2	fault: conflict
+default/time	14	4	fault: cut-off
+default/time	43	14	fault: lost request
+default/time	33	11	fault: lost response
+default/time	39	13	fault: no answer
+default/time	5	1	fault: outage
+default/time	75	25	fault: slow way
+default/time	6	2	fault: write applied after its caller gave up
+default/time	25	8	fault: write stuck in the network
+default/time	4	1	groups: HAVING keeps all
+default/time	3	1	groups: after own writes
+default/time	3	1	groups: no result
+default/time	9	3	indexes dropped while the rows of a query that read by them were open
 default/time	20	=	integrity checks after a crash
 default/time	20	=	integrity checks after the replay
 default/time	40	=	integrity checks at the end
-default/time	15	5	joins in a read-only transaction compared with SQLite
-default/time	22	7	joins in a write transaction compared with SQLite
-default/time	27	9	joins of their own compared with SQLite
-default/time	18	6	pending
-default/time	199	66	query not read to its end
-default/time	79	26	read-only transactions
-default/time	11	3	replays of a log with an index
-default/time	342	114	rows of several columns
-default/time	24	8	selects read by an index
+default/time	12	4	joins in a read-only transaction compared with SQLite
+default/time	19	6	joins in a write transaction compared with SQLite
+default/time	30	10	joins of their own compared with SQLite
+default/time	17	5	pending
+default/time	184	61	query not read to its end
+default/time	71	23	read-only transactions
+default/time	10	3	replays of a log with an index
+default/time	330	110	rows of several columns
+default/time	25	8	selects read by an index
 default/time	18	6	selects with LIMIT that succeeded
-default/time	9	3	selects with ORDER BY that gave rows
+default/time	8	2	selects with ORDER BY that gave rows
 default/time	26	8	selects with ORDER BY with SQLite's error
-default/time	186	62	selects with WHERE in a transaction compared with SQLite
-default/time	78	26	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
-default/time	7	2	selects with WHERE in a transaction compared with SQLite, read by an index
-default/time	45	15	selects with WHERE in a transaction that give rows, compared with SQLite
-default/time	139	46	selects with WHERE of their own compared with SQLite
-default/time	60	20	selects with WHERE of their own compared with SQLite, on an engine that reads every row
-default/time	8	2	selects with WHERE of their own compared with SQLite, read by an index
-default/time	40	13	selects with WHERE of their own that give rows, compared with SQLite
-default/time	160	53	selects with arithmetic that succeeded in a transaction
-default/time	114	38	selects with arithmetic that succeeded of their own
-default/time	161	53	skipped
-default/time	1134	378	statements in a transaction
-default/time	78	26	statements of IF NOT EXISTS or IF EXISTS that did nothing
-default/time	73	24	statements of IF NOT EXISTS or IF EXISTS that did their work
-default/time	79	26	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default/time	182	60	selects with WHERE in a transaction compared with SQLite
+default/time	73	24	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
+default/time	10	3	selects with WHERE in a transaction compared with SQLite, read by an index
+default/time	42	14	selects with WHERE in a transaction that give rows, compared with SQLite
+default/time	135	45	selects with WHERE of their own compared with SQLite
+default/time	57	19	selects with WHERE of their own compared with SQLite, on an engine that reads every row
+default/time	7	2	selects with WHERE of their own compared with SQLite, read by an index
+default/time	36	12	selects with WHERE of their own that give rows, compared with SQLite
+default/time	149	49	selects with arithmetic that succeeded in a transaction
+default/time	110	36	selects with arithmetic that succeeded of their own
+default/time	156	52	skipped
+default/time	1105	368	statements in a transaction
+default/time	72	24	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default/time	70	23	statements of IF NOT EXISTS or IF EXISTS that did their work
+default/time	81	27	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 default/time	31	10	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
-default/time	27	9	statements of the select list judged by the rules, listed: EXISTS gave 0
-default/time	3	1	statements of the select list judged by the rules, listed: a failure at the first row
-default/time	36	12	statements of the select list judged by the rules, listed: a select without FROM
-default/time	52	17	statements of the select list judged by the rules, listed: no row
-default/time	82	27	statements of the select list judged by the rules, listed: rows
+default/time	22	7	statements of the select list judged by the rules, listed: EXISTS gave 0
+default/time	41	13	statements of the select list judged by the rules, listed: a select without FROM
+default/time	47	15	statements of the select list judged by the rules, listed: no row
+default/time	75	25	statements of the select list judged by the rules, listed: rows
 default/time	57	19	statements of the select list judged by the rules, select read by the access that the model chooses
-default/time	13	4	statements of the select list of their own in the log, checked by the rules
-default/time	5	1	statements of the select list refused or failed in a transaction, checked by the rules
-default/time	50	16	statements that do nothing in a transaction, compared with SQLite
-default/time	28	9	statements that do nothing, compared with SQLite
-default/time	537	179	statements with RETURNING
-default/time	111	37	statements with RETURNING in a transaction whose rows are compared with SQLite
-default/time	72	24	statements with RETURNING of their own that gave rows
-default/time	12	4	statements with RETURNING of their own through Query that failed in their write transaction
-default/time	3	1	statements with RETURNING of their own through Query whose outcome is unknown
-default/time	72	24	statements with RETURNING of their own whose rows are compared with the log
-default/time	61	20	statements with RETURNING that gave rows in a transaction
-default/time	25	8	statements with RETURNING that gave rows in a transaction that was rolled back
-default/time	224	74	statements with RETURNING with SQLite's error
-default/time	99	33	statements with a value on the left
+default/time	12	4	statements of the select list of their own in the log, checked by the rules
+default/time	4	1	statements of the select list refused or failed in a transaction, checked by the rules
+default/time	47	15	statements that do nothing in a transaction, compared with SQLite
+default/time	25	8	statements that do nothing, compared with SQLite
+default/time	514	171	statements with RETURNING
+default/time	108	36	statements with RETURNING in a transaction whose rows are compared with SQLite
+default/time	67	22	statements with RETURNING of their own that gave rows
+default/time	9	3	statements with RETURNING of their own through Query that failed in their write transaction
+default/time	4	1	statements with RETURNING of their own through Query whose outcome is unknown
+default/time	67	22	statements with RETURNING of their own whose rows are compared with the log
+default/time	59	19	statements with RETURNING that gave rows in a transaction
+default/time	27	9	statements with RETURNING that gave rows in a transaction that was rolled back
+default/time	219	73	statements with RETURNING with SQLite's error
+default/time	97	32	statements with a value on the left
 default/time	19	6	statements with a value on the left read by a key or an index
-default/time	14	4	statements with a value on the left that found rows
-default/time	37	12	statements with a value on the left with SQLite's error
-default/time	766	255	statements with arithmetic
-default/time	3	1	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-default/time	260	86	statements with arithmetic with SQLite's error
-default/time	1055	351	succeeded
-default/time	5	1	time: advice followed: leave the column out of an insert
-default/time	19	6	time: advice followed: leave the modifier out
+default/time	16	5	statements with a value on the left that found rows
+default/time	38	12	statements with a value on the left with SQLite's error
+default/time	742	247	statements with arithmetic
+default/time	261	87	statements with arithmetic with SQLite's error
+default/time	1010	336	succeeded
+default/time	4	1	time: advice followed: leave the column out of an insert
+default/time	18	6	time: advice followed: leave the modifier out
 default/time	9	3	time: advice followed: select the column
-default/time	5	1	time: advice followed: store the value and return the column
-default/time	10	3	time: advice followed: subtract seconds
-default/time	7	2	time: advice followed: write strftime for datetime
-default/time	14	4	time: advice followed: write strftime for time
+default/time	12	4	time: advice followed: select the time in a statement of its own
+default/time	9	3	time: advice followed: subtract seconds
+default/time	8	2	time: advice followed: write strftime for datetime
+default/time	13	4	time: advice followed: write strftime for time
 default/time	10	3	time: advice followed: write the time in place of a subquery
-default/time	66	22	time: date in DEFAULT
-default/time	27	9	time: date in DO UPDATE SET
-default/time	17	5	time: date in HAVING
-default/time	26	8	time: date in ON
-default/time	64	21	time: date in SET
-default/time	66	22	time: date in WHERE
-default/time	30	10	time: date in a list of IN
-default/time	39	13	time: date in a subquery
-default/time	16	5	time: date in the WHERE of DO UPDATE
-default/time	62	20	time: date in the select list
-default/time	60	20	time: datetime in DEFAULT
-default/time	40	13	time: datetime in DO UPDATE SET
-default/time	10	3	time: datetime in HAVING
-default/time	70	23	time: datetime in SET
-default/time	101	33	time: datetime in WHERE
-default/time	41	13	time: datetime in a subquery
-default/time	16	5	time: datetime in the WHERE of DO UPDATE
-default/time	35	11	time: datetime in the argument of an aggregate
-default/time	77	25	time: datetime in the select list
-default/time	176	58	time: default computed by an insert into events
-default/time	60	20	time: default computed by an insert into latest
-default/time	7	2	time: evaluation error: s4ql: integer overflow
-default/time	53	17	time: julianday in DEFAULT
-default/time	22	7	time: julianday in DO UPDATE SET
-default/time	51	17	time: julianday in SET
-default/time	32	10	time: julianday in WHERE
-default/time	35	11	time: julianday in the argument of an aggregate
-default/time	83	27	time: julianday in the select list
+default/time	61	20	time: date in DEFAULT
+default/time	24	8	time: date in DO UPDATE SET
+default/time	15	5	time: date in HAVING
+default/time	25	8	time: date in ON
+default/time	60	20	time: date in SET
+default/time	64	21	time: date in WHERE
+default/time	29	9	time: date in a list of IN
+default/time	32	10	time: date in a subquery
+default/time	14	4	time: date in the WHERE of DO UPDATE
+default/time	66	22	time: date in the select list
+default/time	59	19	time: datetime in DEFAULT
+default/time	32	10	time: datetime in DO UPDATE SET
+default/time	8	2	time: datetime in HAVING
+default/time	61	20	time: datetime in SET
+default/time	98	32	time: datetime in WHERE
+default/time	36	12	time: datetime in a subquery
+default/time	13	4	time: datetime in the WHERE of DO UPDATE
+default/time	32	10	time: datetime in the argument of an aggregate
+default/time	76	25	time: datetime in the select list
+default/time	163	54	time: default computed by an insert into events
+default/time	64	21	time: default computed by an insert into latest
+default/time	6	2	time: evaluation error: s4ql: integer overflow
+default/time	48	16	time: julianday in DEFAULT
+default/time	18	6	time: julianday in DO UPDATE SET
+default/time	52	17	time: julianday in SET
+default/time	31	10	time: julianday in WHERE
+default/time	32	10	time: julianday in the argument of an aggregate
+default/time	76	25	time: julianday in the select list
 default/time	18	6	time: refused: leave the column out of an insert
-default/time	20	6	time: refused: leave the modifier out
-default/time	23	7	time: refused: pass the value of a modifier
+default/time	19	6	time: refused: leave the modifier out
+default/time	21	7	time: refused: pass the value of a modifier
 default/time	11	3	time: refused: pass the value of another time
 default/time	15	5	time: refused: select the column
-default/time	8	2	time: refused: store the value and return the column
+default/time	8	2	time: refused: select the time in a statement of its own
 default/time	17	5	time: refused: subtract seconds
-default/time	9	3	time: refused: write strftime for datetime
-default/time	15	5	time: refused: write strftime for time
-default/time	17	5	time: refused: write the time in place of a subquery
-default/time	217	72	time: statement at a year before 0
-default/time	164	54	time: statement at the last millisecond of a day
-default/time	79	26	time: statement at the last millisecond of a minute
-default/time	194	64	time: statement at the last millisecond of a second
-default/time	31	10	time: statement at the last millisecond of a year
-default/time	62	20	time: statement at the last millisecond of an hour
-default/time	539	179	time: statement that reads the time more than once
-default/time	72	24	time: time in DEFAULT
-default/time	28	9	time: time in DO UPDATE SET
-default/time	58	19	time: time in SET
-default/time	48	16	time: time in WHERE
-default/time	28	9	time: time in the select list
-default/time	59	19	time: unixepoch in DEFAULT
-default/time	27	9	time: unixepoch in DO UPDATE SET
-default/time	10	3	time: unixepoch in HAVING
-default/time	55	18	time: unixepoch in SET
-default/time	168	56	time: unixepoch in WHERE
-default/time	39	13	time: unixepoch in a subquery
-default/time	39	13	time: unixepoch in the WHERE of DO UPDATE
-default/time	120	40	time: unixepoch in the argument of an aggregate
-default/time	113	37	time: unixepoch in the select list
-default/time	177	59	transactions committed
-default/time	12	4	transactions not committed
-default/time	83	27	transactions rolled back
-default/time	6	2	transactions unknown
-default/time	9	3	unknown
-default/time	318	106	updates and deletes
-default/time	72	24	updates and deletes in a transaction whose count of changes is compared with SQLite
-default/time	46	15	updates and deletes of their own whose count of changes is compared with SQLite
-default/time	46	15	updates and deletes that change no row, compared with SQLite
-default/time	88	29	updates and deletes that succeeded and changed rows
-default/time	115	38	updates and deletes with SQLite's error
+default/time	10	3	time: refused: write strftime for datetime
+default/time	14	4	time: refused: write strftime for time
+default/time	16	5	time: refused: write the time in place of a subquery
+default/time	210	70	time: statement at a year before 0
+default/time	160	53	time: statement at the last millisecond of a day
+default/time	75	25	time: statement at the last millisecond of a minute
+default/time	179	59	time: statement at the last millisecond of a second
+default/time	32	10	time: statement at the last millisecond of a year
+default/time	63	21	time: statement at the last millisecond of an hour
+default/time	498	166	time: statement that reads the time more than once
+default/time	67	22	time: time in DEFAULT
+default/time	27	9	time: time in DO UPDATE SET
+default/time	56	18	time: time in SET
+default/time	45	15	time: time in WHERE
+default/time	25	8	time: time in the select list
+default/time	54	18	time: unixepoch in DEFAULT
+default/time	24	8	time: unixepoch in DO UPDATE SET
+default/time	9	3	time: unixepoch in HAVING
+default/time	54	18	time: unixepoch in SET
+default/time	158	52	time: unixepoch in WHERE
+default/time	32	10	time: unixepoch in a subquery
+default/time	36	12	time: unixepoch in the WHERE of DO UPDATE
+default/time	110	36	time: unixepoch in the argument of an aggregate
+default/time	106	35	time: unixepoch in the select list
+default/time	170	56	transactions committed
+default/time	9	3	transactions not committed
+default/time	85	28	transactions rolled back
+default/time	7	2	transactions unknown
+default/time	10	3	unknown
+default/time	312	104	updates and deletes
+default/time	81	27	updates and deletes in a transaction whose count of changes is compared with SQLite
+default/time	43	14	updates and deletes of their own whose count of changes is compared with SQLite
+default/time	42	14	updates and deletes that change no row, compared with SQLite
+default/time	91	30	updates and deletes that succeeded and changed rows
+default/time	113	37	updates and deletes with SQLite's error
 default/time	8	2	updates read by an index
-default/time	38	12	updates with arithmetic that changed rows in a transaction
-default/time	41	13	updates with arithmetic that changed rows of their own
-default/time	71	23	updates with arithmetic that succeeded in a transaction
-default/time	75	25	updates with arithmetic that succeeded of their own
-default/time	284	94	upserts
-default/time	57	19	upserts in a transaction whose count of changes is compared with SQLite
-default/time	42	14	upserts of their own in the log, checked by the rules
-default/time	41	13	upserts of their own whose count of changes is compared with SQLite
+default/time	41	13	updates with arithmetic that changed rows in a transaction
+default/time	38	12	updates with arithmetic that changed rows of their own
+default/time	68	22	updates with arithmetic that succeeded in a transaction
+default/time	69	23	updates with arithmetic that succeeded of their own
+default/time	274	91	upserts
+default/time	53	17	upserts in a transaction whose count of changes is compared with SQLite
+default/time	38	12	upserts of their own in the log, checked by the rules
+default/time	36	12	upserts of their own whose count of changes is compared with SQLite
 default/time	5	1	upserts that change no row, compared with SQLite
 default/time	13	4	upserts with DO NOTHING that succeeded and changed a row
-default/time	89	29	upserts with DO UPDATE that succeeded and changed a row
+default/time	80	26	upserts with DO UPDATE that succeeded and changed a row
 default/time	11	3	upserts with DO UPDATE that succeeded and changed no row
-default/time	146	48	upserts with SQLite's error
-default/time	85	28	writes with arithmetic in the log
+default/time	144	48	upserts with SQLite's error
+default/time	82	27	writes with arithmetic in the log
 idle	10	3	NULL values in the log
 idle	1755	585	SQLite's error
 idle	94	31	close and open
@@ -3287,22 +3284,22 @@ idle/transactions	5	1	updates and deletes that change no row, compared with SQLi
 idle/transactions	17	5	updates and deletes that succeeded and changed rows
 idle/transactions	105	35	updates and deletes with SQLite's error
 idle/transactions	5	1	updates read by an index
-hammer	3956	1318	NULL values in the log
-hammer	46879	15626	SQLite's error
+hammer	3935	1311	NULL values in the log
+hammer	46984	15661	SQLite's error
 hammer	175	58	aggregate misuse in non-aggregate statements
-hammer	97	32	aggregates: avg after own writes
+hammer	99	33	aggregates: avg after own writes
 hammer	21	7	aggregates: avg all NULL
-hammer	331	110	aggregates: avg by full table scan
-hammer	37	12	aggregates: avg by index equality
+hammer	339	113	aggregates: avg by full table scan
+hammer	35	11	aggregates: avg by index equality
 hammer	30	10	aggregates: avg by index range
-hammer	110	36	aggregates: avg by no-row access
+hammer	109	36	aggregates: avg by no-row access
 hammer	68	22	aggregates: avg by primary key get
-hammer	163	54	aggregates: avg by primary key range
+hammer	162	54	aggregates: avg by primary key range
 hammer	34	11	aggregates: avg continues after integer overflow
 hammer	168	56	aggregates: avg integer
-hammer	394	131	aggregates: avg no rows
+hammer	390	130	aggregates: avg no rows
 hammer	29	9	aggregates: avg non-finite result
-hammer	217	72	aggregates: avg real
+hammer	225	75	aggregates: avg real
 hammer	23	7	aggregates: avg subquery after own writes
 hammer	30	10	aggregates: avg subquery in DELETE
 hammer	46	15	aggregates: avg subquery in SELECT
@@ -3323,43 +3320,43 @@ hammer	66	22	aggregates: max tied signed zeros
 hammer	21	7	aggregates: max(x) all NULL
 hammer	28	9	aggregates: max(x) blob
 hammer	62	20	aggregates: max(x) integer
-hammer	299	99	aggregates: max(x) no rows
+hammer	295	98	aggregates: max(x) no rows
 hammer	105	35	aggregates: max(x) real
-hammer	89	29	aggregates: max(x) text
+hammer	97	32	aggregates: max(x) text
 hammer	25	8	aggregates: max(x) with NULL left out
 hammer	66	22	aggregates: min tied signed zeros
 hammer	43	14	aggregates: min(x) all NULL
 hammer	32	10	aggregates: min(x) blob
 hammer	70	23	aggregates: min(x) integer
-hammer	310	103	aggregates: min(x) no rows
+hammer	306	102	aggregates: min(x) no rows
 hammer	111	37	aggregates: min(x) real
-hammer	88	29	aggregates: min(x) text
+hammer	96	32	aggregates: min(x) text
 hammer	27	9	aggregates: min(x) with NULL left out
-hammer	227	75	aggregates: min/max tie at winner
-hammer	31	10	aggregates: min/max winner first
+hammer	235	78	aggregates: min/max tie at winner
+hammer	32	10	aggregates: min/max winner first
 hammer	40	13	aggregates: min/max winner in the middle
-hammer	33	11	aggregates: min/max winner last
-hammer	312	104	aggregates: ok in a write transaction after its own writes
+hammer	36	12	aggregates: min/max winner last
+hammer	314	104	aggregates: ok in a write transaction after its own writes
 hammer	58	19	aggregates: refused for competing subquery errors in WHERE
 hammer	445	148	aggregates: repeated aggregate
 hammer	286	95	aggregates: subquery in DELETE
-hammer	715	238	aggregates: subquery in SELECT
+hammer	703	234	aggregates: subquery in SELECT
 hammer	345	115	aggregates: subquery in UPDATE
-hammer	257	85	aggregates: subquery in a write transaction after its own writes
-hammer	545	181	aggregates: subquery with empty inner result
-hammer	44	14	aggregates: subquery with index used by outer access
-hammer	116	38	aggregates: sum after own writes
+hammer	260	86	aggregates: subquery in a write transaction after its own writes
+hammer	539	179	aggregates: subquery with empty inner result
+hammer	46	15	aggregates: subquery with index used by outer access
+hammer	118	39	aggregates: sum after own writes
 hammer	50	16	aggregates: sum all NULL
-hammer	341	113	aggregates: sum by full table scan
-hammer	32	10	aggregates: sum by index equality
+hammer	349	116	aggregates: sum by full table scan
+hammer	30	10	aggregates: sum by index equality
 hammer	56	18	aggregates: sum by index range
-hammer	133	44	aggregates: sum by no-row access
+hammer	132	44	aggregates: sum by no-row access
 hammer	71	23	aggregates: sum by primary key get
-hammer	176	58	aggregates: sum by primary key range
+hammer	175	58	aggregates: sum by primary key range
 hammer	33	11	aggregates: sum fits but reverse overflows
-hammer	190	63	aggregates: sum integer
+hammer	198	66	aggregates: sum integer
 hammer	94	31	aggregates: sum integer overflow
-hammer	439	146	aggregates: sum no rows
+hammer	435	145	aggregates: sum no rows
 hammer	27	9	aggregates: sum non-finite result
 hammer	170	56	aggregates: sum real
 hammer	93	31	aggregates: sum real bits differ in reverse
@@ -3367,7 +3364,7 @@ hammer	28	9	aggregates: sum subquery after own writes
 hammer	40	13	aggregates: sum subquery in DELETE
 hammer	93	31	aggregates: sum subquery in SELECT
 hammer	48	16	aggregates: sum subquery in UPDATE
-hammer	55	18	aggregates: sum with NULL left out
+hammer	57	19	aggregates: sum with NULL left out
 hammer	347	115	aggregates: value beside aggregate
 hammer	49	16	budget: alias sort in Go
 hammer	49	16	budget: alias sort in a database
@@ -3408,42 +3405,42 @@ hammer	98	32	budget: winners of an alias sort in Go
 hammer	98	32	budget: winners of an alias sort in a database
 hammer	98	32	budget: winners of an alias sort moved
 hammer	69	23	budget: write after refusal
-hammer	9019	3006	commits
-hammer	270	90	commits of an insert that computed a default expression
-hammer	2237	745	commits of more than one statement
-hammer	4000	1333	commits with a parameter
-hammer	16279	5426	committed writes
-hammer	1113	371	count(*) selects by full table scan
-hammer	63	21	count(*) selects by index equality
+hammer	9004	3001	commits
+hammer	264	88	commits of an insert that computed a default expression
+hammer	2235	745	commits of more than one statement
+hammer	3995	1331	commits with a parameter
+hammer	16267	5422	committed writes
+hammer	1121	373	count(*) selects by full table scan
+hammer	61	20	count(*) selects by index equality
 hammer	77	25	count(*) selects by index range
-hammer	337	112	count(*) selects by no-row access
+hammer	336	112	count(*) selects by no-row access
 hammer	177	59	count(*) selects by primary key get
-hammer	330	110	count(*) selects by primary key range
-hammer	481	160	count(*) selects in a read-only transaction
-hammer	312	104	count(*) selects in a write transaction after its own writes
+hammer	329	109	count(*) selects by primary key range
+hammer	483	161	count(*) selects in a read-only transaction
+hammer	314	104	count(*) selects in a write transaction after its own writes
 hammer	202	67	count(*) selects refused for alias in WHERE
 hammer	258	86	count(*) selects refused for second aggregate in WHERE
 hammer	607	202	count(*) selects that failed with an evaluation error
 hammer	330	110	count(*) selects that succeeded through Exec
 hammer	113	37	count(*) selects with SQLite misuse of aggregate in WHERE
 hammer	99	33	count(*) selects: 0 rows on an empty table
-hammer	199	66	count(*) selects: 0 rows with WHERE filtering all rows
-hammer	36	12	count(*) selects: all rows with WHERE
-hammer	183	61	count(*) selects: all rows without WHERE
-hammer	38	12	count(*) selects: some rows
+hammer	195	65	count(*) selects: 0 rows with WHERE filtering all rows
+hammer	37	12	count(*) selects: all rows with WHERE
+hammer	187	62	count(*) selects: all rows without WHERE
+hammer	41	13	count(*) selects: some rows
 hammer	942	314	create index: 1/1: index … already exists
 hammer	90	30	create index: 1/1: no such column: …
-hammer	2141	713	create index: 1/1: no such table: …
+hammer	2144	714	create index: 1/1: no such table: …
 hammer	553	184	create index: 1/1: there is already a table named …
 hammer	364	121	create index: 8/8: attempt to write a readonly database
-hammer	2404	801	create index: ok
-hammer	67	22	create tables with a default expression in the log
-hammer	218	72	create tables with a default in the log
-hammer	77	25	deletes read by an index
-hammer	41	13	deletes with arithmetic that changed rows in a transaction
-hammer	26	8	deletes with arithmetic that changed rows of their own
-hammer	190	63	deletes with arithmetic that succeeded in a transaction
-hammer	109	36	deletes with arithmetic that succeeded of their own
+hammer	2407	802	create index: ok
+hammer	66	22	create tables with a default expression in the log
+hammer	217	72	create tables with a default in the log
+hammer	76	25	deletes read by an index
+hammer	37	12	deletes with arithmetic that changed rows in a transaction
+hammer	29	9	deletes with arithmetic that changed rows of their own
+hammer	187	62	deletes with arithmetic that succeeded in a transaction
+hammer	111	37	deletes with arithmetic that succeeded of their own
 hammer	9	3	deletes with subqueries and RETURNING that gave rows
 hammer	20	6	deletes with subqueries that changed rows in a transaction
 hammer	6	2	deletes with subqueries that changed rows of their own
@@ -3456,34 +3453,34 @@ hammer	111	37	deletes with subqueries that succeeded, whose subqueries the engin
 hammer	467	155	deletes with subqueries with SQLite's error
 hammer	1164	388	drop index: 1/1: no such index: …
 hammer	82	27	drop index: 8/8: attempt to write a readonly database
-hammer	689	229	drop index: ok
+hammer	691	230	drop index: ok
 hammer	216	72	evaluation errors that SQLite's result of their operator justifies
-hammer	2101	700	failed: no lease
-hammer	5684	1894	failed: timeout
+hammer	2098	699	failed: no lease
+hammer	5692	1897	failed: timeout
 hammer	42	14	fault: broken read
 hammer	299	99	fault: conflict
-hammer	121	40	fault: cut-off
-hammer	489	163	fault: lost request
-hammer	427	142	fault: lost response
-hammer	537	179	fault: no answer
-hammer	50	16	fault: outage
-hammer	972	324	fault: slow way
-hammer	200	66	fault: write applied after its caller gave up
-hammer	922	307	fault: write stuck in the network
+hammer	119	39	fault: cut-off
+hammer	478	159	fault: lost request
+hammer	424	141	fault: lost response
+hammer	528	176	fault: no answer
+hammer	51	17	fault: outage
+hammer	974	324	fault: slow way
+hammer	204	68	fault: write applied after its caller gave up
+hammer	912	304	fault: write stuck in the network
 hammer	9	3	groups: HAVING NOT IN
-hammer	105	35	groups: HAVING keeps all
-hammer	42	14	groups: HAVING keeps none
+hammer	102	34	groups: HAVING keeps all
+hammer	44	14	groups: HAVING keeps none
 hammer	37	12	groups: HAVING keeps some
 hammer	12	4	groups: HAVING prevents overflow
 hammer	17	5	groups: LIMIT 0 skips failing HAVING
 hammer	25	8	groups: LIMIT cuts groups
-hammer	20	6	groups: NULL HAVING comparison
+hammer	21	7	groups: NULL HAVING comparison
 hammer	15	5	groups: NULL aggregate HAVING rejects a group
 hammer	114	38	groups: NULL expression key
 hammer	241	80	groups: NULL key
 hammer	18	6	groups: ORDER BY key alias
 hammer	116	38	groups: WHERE rejects an input
-hammer	55	18	groups: after own writes
+hammer	54	18	groups: after own writes
 hammer	19	6	groups: aggregate HAVING before aggregate LIMIT
 hammer	58	19	groups: aggregate HAVING on expression groups
 hammer	15	5	groups: aggregate HAVING on ranked column groups
@@ -3500,7 +3497,7 @@ hammer	7	2	groups: ascending index backward
 hammer	10	3	groups: ascending index forward
 hammer	16	5	groups: both signs of zero
 hammer	10	3	groups: composite index backward
-hammer	8	2	groups: composite index forward
+hammer	7	2	groups: composite index forward
 hammer	4	1	groups: covering index backward
 hammer	6	2	groups: covering index forward
 hammer	8	2	groups: descending index backward
@@ -3532,9 +3529,9 @@ hammer	27	9	groups: key strftime
 hammer	42	14	groups: later group enters top N
 hammer	17	5	groups: later input key error
 hammer	16	5	groups: later term displaces a group
-hammer	168	56	groups: no result
+hammer	171	57	groups: no result
 hammer	163	54	groups: one expression
-hammer	97	32	groups: one result
+hammer	95	31	groups: one result
 hammer	88	29	groups: order by aggregate
 hammer	73	24	groups: order by aggregate alias
 hammer	21	7	groups: order by aggregate expression
@@ -3577,7 +3574,7 @@ hammer	3	1	groups: scalar in UPDATE ErrSubqueryRows after own writes
 hammer	64	21	groups: scalar in UPDATE one group
 hammer	9	3	groups: scalar in UPDATE one group after own writes
 hammer	49	16	groups: several expressions
-hammer	287	95	groups: several results
+hammer	286	95	groups: several results
 hammer	183	61	groups: shared NULL key
 hammer	34	11	groups: sort backward
 hammer	20	6	groups: sort forward
@@ -3589,9 +3586,9 @@ hammer	7	2	inserts with an evaluation error of a default: s4ql: division by zero
 hammer	4	1	inserts with an evaluation error of a default: s4ql: real result that is not finite
 hammer	493	=	integrity checks after the replay
 hammer	493	=	integrity checks at the end
-hammer	768	256	joins in a read-only transaction compared with SQLite
-hammer	1638	546	joins in a write transaction compared with SQLite
-hammer	1649	549	joins of their own compared with SQLite
+hammer	767	255	joins in a read-only transaction compared with SQLite
+hammer	1634	544	joins in a write transaction compared with SQLite
+hammer	1652	550	joins of their own compared with SQLite
 hammer	471	157	joins of their own refused or failed, checked by the rules
 hammer	48	16	joins: LIMIT 0
 hammer	46	15	joins: advice followed: compare the key with a column alone
@@ -3661,25 +3658,25 @@ hammer	12	4	joins: rows before the error of a join
 hammer	210	70	joins: sorted order
 hammer	51	17	joins: sorted order with LIMIT
 hammer	5126	1708	not run
-hammer	4574	1524	query not read to its end
-hammer	5573	1857	read-only transactions
+hammer	4554	1518	query not read to its end
+hammer	5589	1863	read-only transactions
 hammer	4827	1609	refused for the type
-hammer	285	95	replays of a log with an index
-hammer	8616	2872	rows of several columns
-hammer	1214	404	selects read by an index
+hammer	283	94	replays of a log with an index
+hammer	8543	2847	rows of several columns
+hammer	1219	406	selects read by an index
 hammer	200	66	selects refused for a LIMIT whose ORDER BY can tie
 hammer	72	24	selects with LIMIT and without ORDER BY with SQLite's error
-hammer	1792	597	selects with LIMIT that succeeded
-hammer	1072	357	selects with ORDER BY that gave rows
-hammer	2596	865	selects with ORDER BY with SQLite's error
-hammer	9486	3162	selects with WHERE in a transaction compared with SQLite
-hammer	363	121	selects with WHERE in a transaction compared with SQLite, read by an index
-hammer	1805	601	selects with WHERE in a transaction that give rows, compared with SQLite
-hammer	4237	1412	selects with WHERE of their own compared with SQLite
-hammer	125	41	selects with WHERE of their own compared with SQLite, read by an index
-hammer	751	250	selects with WHERE of their own that give rows, compared with SQLite
-hammer	1921	640	selects with arithmetic that succeeded in a transaction
-hammer	1073	357	selects with arithmetic that succeeded of their own
+hammer	1791	597	selects with LIMIT that succeeded
+hammer	1073	357	selects with ORDER BY that gave rows
+hammer	2601	867	selects with ORDER BY with SQLite's error
+hammer	9512	3170	selects with WHERE in a transaction compared with SQLite
+hammer	368	122	selects with WHERE in a transaction compared with SQLite, read by an index
+hammer	1808	602	selects with WHERE in a transaction that give rows, compared with SQLite
+hammer	4230	1410	selects with WHERE of their own compared with SQLite
+hammer	123	41	selects with WHERE of their own compared with SQLite, read by an index
+hammer	742	247	selects with WHERE of their own that give rows, compared with SQLite
+hammer	1933	644	selects with arithmetic that succeeded in a transaction
+hammer	1040	346	selects with arithmetic that succeeded of their own
 hammer	64	21	selects with subqueries that failed with ErrSubqueryRows
 hammer	141	47	selects with subqueries that gave rows
 hammer	14	4	selects with subqueries that gave rows in a read-only transaction after a write was committed
@@ -3690,58 +3687,58 @@ hammer	443	147	selects with subqueries that succeeded, whose subqueries the engi
 hammer	211	70	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer	55	18	selects with subqueries that the engine computed in a read-only transaction after a write was committed
 hammer	957	319	selects with subqueries with SQLite's error
-hammer	16887	5629	skipped
-hammer	74580	24860	statements in a transaction
-hammer	1973	657	statements of IF NOT EXISTS or IF EXISTS that did nothing
-hammer	1078	359	statements of IF NOT EXISTS or IF EXISTS that did their work
-hammer	709	236	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-hammer	842	280	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
+hammer	16900	5633	skipped
+hammer	74692	24897	statements in a transaction
+hammer	1970	656	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer	1081	360	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer	714	238	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer	841	280	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 hammer	72	24	statements of the select list judged by the rules, listed: EXISTS failed before any row
-hammer	528	176	statements of the select list judged by the rules, listed: EXISTS gave 0
-hammer	506	168	statements of the select list judged by the rules, listed: EXISTS gave 1
-hammer	17	5	statements of the select list judged by the rules, listed: a failure at a later row
-hammer	415	138	statements of the select list judged by the rules, listed: a failure at the first row
+hammer	530	176	statements of the select list judged by the rules, listed: EXISTS gave 0
+hammer	504	168	statements of the select list judged by the rules, listed: EXISTS gave 1
+hammer	18	6	statements of the select list judged by the rules, listed: a failure at a later row
+hammer	417	139	statements of the select list judged by the rules, listed: a failure at the first row
 hammer	9	3	statements of the select list judged by the rules, listed: a key of the sort failed
 hammer	312	104	statements of the select list judged by the rules, listed: a scalar subquery failed before any row
 hammer	78	26	statements of the select list judged by the rules, listed: a select of LIMIT 0
 hammer	46	15	statements of the select list judged by the rules, listed: a select sorted by an alias of an expression
-hammer	170	56	statements of the select list judged by the rules, listed: a select without FROM
-hammer	606	202	statements of the select list judged by the rules, listed: no row
-hammer	2827	942	statements of the select list judged by the rules, listed: rows
+hammer	201	67	statements of the select list judged by the rules, listed: a select without FROM
+hammer	600	200	statements of the select list judged by the rules, listed: no row
+hammer	2826	942	statements of the select list judged by the rules, listed: rows
 hammer	990	330	statements of the select list judged by the rules, refused by the rules
-hammer	2669	889	statements of the select list judged by the rules, select read by the access that the model chooses
-hammer	70	23	statements of the select list of their own in the log, checked by the rules
-hammer	554	184	statements of the select list of their own refused or failed, checked by the rules
-hammer	1604	534	statements of the select list refused or failed in a transaction, checked by the rules
-hammer	1101	367	statements that do nothing in a transaction, compared with SQLite
-hammer	872	290	statements that do nothing, compared with SQLite
-hammer	6787	2262	statements with RETURNING
-hammer	864	288	statements with RETURNING in a transaction whose rows are compared with SQLite
-hammer	248	82	statements with RETURNING of their own that gave rows
-hammer	48	16	statements with RETURNING of their own through Query that failed in their write transaction
+hammer	2667	889	statements of the select list judged by the rules, select read by the access that the model chooses
+hammer	71	23	statements of the select list of their own in the log, checked by the rules
+hammer	552	184	statements of the select list of their own refused or failed, checked by the rules
+hammer	1609	536	statements of the select list refused or failed in a transaction, checked by the rules
+hammer	1109	369	statements that do nothing in a transaction, compared with SQLite
+hammer	861	287	statements that do nothing, compared with SQLite
+hammer	6775	2258	statements with RETURNING
+hammer	859	286	statements with RETURNING in a transaction whose rows are compared with SQLite
+hammer	246	82	statements with RETURNING of their own that gave rows
+hammer	47	15	statements with RETURNING of their own through Query that failed in their write transaction
 hammer	23	7	statements with RETURNING of their own through Query whose outcome is unknown
-hammer	248	82	statements with RETURNING of their own whose rows are compared with the log
-hammer	391	130	statements with RETURNING that gave rows in a transaction
-hammer	138	46	statements with RETURNING that gave rows in a transaction that was rolled back
-hammer	2974	991	statements with RETURNING with SQLite's error
+hammer	246	82	statements with RETURNING of their own whose rows are compared with the log
+hammer	398	132	statements with RETURNING that gave rows in a transaction
+hammer	132	44	statements with RETURNING that gave rows in a transaction that was rolled back
+hammer	2996	998	statements with RETURNING with SQLite's error
 hammer	34	11	statements with a correlated subquery, refused
 hammer	66	22	statements with a subquery of another type than its column, refused
-hammer	10149	3383	statements with a value on the left
-hammer	1436	478	statements with a value on the left read by a key or an index
-hammer	785	261	statements with a value on the left that found rows
-hammer	4986	1662	statements with a value on the left with SQLite's error
-hammer	14406	4802	statements with arithmetic
+hammer	10155	3385	statements with a value on the left
+hammer	1438	479	statements with a value on the left read by a key or an index
+hammer	787	262	statements with a value on the left that found rows
+hammer	4991	1663	statements with a value on the left with SQLite's error
+hammer	14408	4802	statements with arithmetic
 hammer	736	245	statements with arithmetic refused by the rules of its types
 hammer	942	314	statements with arithmetic refused for its types in a transaction
 hammer	458	152	statements with arithmetic refused for its types of their own
 hammer	629	209	statements with arithmetic refused or failed in a transaction, checked by the rules
-hammer	156	52	statements with arithmetic that failed: s4ql: division by zero in a transaction
-hammer	66	22	statements with arithmetic that failed: s4ql: division by zero of their own
-hammer	225	75	statements with arithmetic that failed: s4ql: integer overflow in a transaction
+hammer	158	52	statements with arithmetic that failed: s4ql: division by zero in a transaction
+hammer	64	21	statements with arithmetic that failed: s4ql: division by zero of their own
+hammer	226	75	statements with arithmetic that failed: s4ql: integer overflow in a transaction
 hammer	69	23	statements with arithmetic that failed: s4ql: integer overflow of their own
 hammer	67	22	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
 hammer	31	10	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-hammer	6348	2116	statements with arithmetic with SQLite's error
+hammer	6383	2127	statements with arithmetic with SQLite's error
 hammer	42	14	statements with randomblob in SET refused for the type
 hammer	8	2	statements with randomblob in SET that failed: s4ql: length of randomblob that is NULL or below 1
 hammer	61	20	statements with randomblob in SET that found no row
@@ -3767,7 +3764,7 @@ hammer	143	47	subqueries of the log: subquery whose value was that of its one ro
 hammer	34	11	subqueries of their own: subquery that gave ErrSubqueryRows
 hammer	281	93	subqueries of their own: subquery whose value was NULL
 hammer	124	41	subqueries of their own: subquery whose value was that of its one row
-hammer	38534	12844	succeeded
+hammer	38523	12841	succeeded
 hammer	1028	342	texts of several statements in a transaction
 hammer	633	211	texts of several statements of their own
 hammer	134	44	texts of several statements refused before any statement ran
@@ -3785,89 +3782,89 @@ hammer	74	24	texts of several statements with a commit of each of two statements
 hammer	102	34	texts of several statements with one commit
 hammer	1531	510	texts with aggregate that s4ql does not support
 hammer	3	1	time: advice followed: leave the column out of an insert
-hammer	25	8	time: advice followed: leave the modifier out
-hammer	22	7	time: advice followed: select the column
-hammer	12	4	time: advice followed: store the value and return the column
-hammer	14	4	time: advice followed: subtract seconds
-hammer	26	8	time: advice followed: write strftime for datetime
-hammer	44	14	time: advice followed: write strftime for time
-hammer	23	7	time: advice followed: write the time in place of a subquery
-hammer	94	31	time: date in DEFAULT
-hammer	60	20	time: date in DO UPDATE SET
-hammer	25	8	time: date in HAVING
-hammer	80	26	time: date in ON
-hammer	70	23	time: date in SET
-hammer	111	37	time: date in WHERE
-hammer	57	19	time: date in a list of IN
-hammer	60	20	time: date in a subquery
-hammer	25	8	time: date in the WHERE of DO UPDATE
-hammer	134	44	time: date in the select list
-hammer	135	45	time: datetime in DEFAULT
-hammer	64	21	time: datetime in DO UPDATE SET
-hammer	27	9	time: datetime in HAVING
-hammer	86	28	time: datetime in SET
-hammer	165	55	time: datetime in WHERE
-hammer	65	21	time: datetime in a subquery
-hammer	36	12	time: datetime in the WHERE of DO UPDATE
-hammer	72	24	time: datetime in the argument of an aggregate
-hammer	203	67	time: datetime in the select list
-hammer	293	97	time: default computed by an insert into events
-hammer	91	30	time: default computed by an insert into latest
-hammer	8	2	time: evaluation error: s4ql: division by zero
-hammer	15	5	time: evaluation error: s4ql: integer overflow
-hammer	111	37	time: julianday in DEFAULT
-hammer	42	14	time: julianday in DO UPDATE SET
-hammer	70	23	time: julianday in SET
-hammer	73	24	time: julianday in WHERE
-hammer	72	24	time: julianday in the argument of an aggregate
+hammer	27	9	time: advice followed: leave the modifier out
+hammer	23	7	time: advice followed: select the column
+hammer	41	13	time: advice followed: select the time in a statement of its own
+hammer	17	5	time: advice followed: subtract seconds
+hammer	27	9	time: advice followed: write strftime for datetime
+hammer	45	15	time: advice followed: write strftime for time
+hammer	19	6	time: advice followed: write the time in place of a subquery
+hammer	91	30	time: date in DEFAULT
+hammer	55	18	time: date in DO UPDATE SET
+hammer	24	8	time: date in HAVING
+hammer	78	26	time: date in ON
+hammer	68	22	time: date in SET
+hammer	106	35	time: date in WHERE
+hammer	54	18	time: date in a list of IN
+hammer	55	18	time: date in a subquery
+hammer	21	7	time: date in the WHERE of DO UPDATE
+hammer	162	54	time: date in the select list
+hammer	134	44	time: datetime in DEFAULT
+hammer	59	19	time: datetime in DO UPDATE SET
+hammer	24	8	time: datetime in HAVING
+hammer	73	24	time: datetime in SET
+hammer	151	50	time: datetime in WHERE
+hammer	62	20	time: datetime in a subquery
+hammer	32	10	time: datetime in the WHERE of DO UPDATE
+hammer	73	24	time: datetime in the argument of an aggregate
+hammer	211	70	time: datetime in the select list
+hammer	280	93	time: default computed by an insert into events
+hammer	83	27	time: default computed by an insert into latest
+hammer	10	3	time: evaluation error: s4ql: division by zero
+hammer	16	5	time: evaluation error: s4ql: integer overflow
+hammer	110	36	time: julianday in DEFAULT
+hammer	43	14	time: julianday in DO UPDATE SET
+hammer	73	24	time: julianday in SET
+hammer	71	23	time: julianday in WHERE
+hammer	73	24	time: julianday in the argument of an aggregate
 hammer	157	52	time: julianday in the select list
-hammer	19	6	time: refused: leave the column out of an insert
-hammer	26	8	time: refused: leave the modifier out
-hammer	37	12	time: refused: pass the value of a modifier
-hammer	40	13	time: refused: pass the value of another time
-hammer	33	11	time: refused: select the column
-hammer	29	9	time: refused: store the value and return the column
+hammer	20	6	time: refused: leave the column out of an insert
+hammer	27	9	time: refused: leave the modifier out
+hammer	38	12	time: refused: pass the value of a modifier
+hammer	42	14	time: refused: pass the value of another time
+hammer	34	11	time: refused: select the column
+hammer	29	9	time: refused: select the time in a statement of its own
 hammer	30	10	time: refused: subtract seconds
-hammer	26	8	time: refused: write strftime for datetime
-hammer	45	15	time: refused: write strftime for time
-hammer	31	10	time: refused: write the time in place of a subquery
-hammer	363	121	time: statement at a year before 0
-hammer	280	93	time: statement at the last millisecond of a day
-hammer	119	39	time: statement at the last millisecond of a minute
-hammer	373	124	time: statement at the last millisecond of a second
-hammer	42	14	time: statement at the last millisecond of a year
-hammer	139	46	time: statement at the last millisecond of an hour
-hammer	984	328	time: statement that reads the time more than once
-hammer	112	37	time: time in DEFAULT
-hammer	52	17	time: time in DO UPDATE SET
-hammer	76	25	time: time in SET
-hammer	110	36	time: time in WHERE
-hammer	69	23	time: time in the select list
-hammer	111	37	time: unixepoch in DEFAULT
+hammer	27	9	time: refused: write strftime for datetime
+hammer	46	15	time: refused: write strftime for time
+hammer	33	11	time: refused: write the time in place of a subquery
+hammer	347	115	time: statement at a year before 0
+hammer	287	95	time: statement at the last millisecond of a day
+hammer	123	41	time: statement at the last millisecond of a minute
+hammer	366	122	time: statement at the last millisecond of a second
+hammer	43	14	time: statement at the last millisecond of a year
+hammer	142	47	time: statement at the last millisecond of an hour
+hammer	939	313	time: statement that reads the time more than once
+hammer	110	36	time: time in DEFAULT
+hammer	47	15	time: time in DO UPDATE SET
+hammer	74	24	time: time in SET
+hammer	106	35	time: time in WHERE
+hammer	71	23	time: time in the select list
+hammer	110	36	time: unixepoch in DEFAULT
 hammer	49	16	time: unixepoch in DO UPDATE SET
-hammer	30	10	time: unixepoch in HAVING
-hammer	67	22	time: unixepoch in SET
-hammer	317	105	time: unixepoch in WHERE
-hammer	60	20	time: unixepoch in a subquery
-hammer	78	26	time: unixepoch in the WHERE of DO UPDATE
-hammer	238	79	time: unixepoch in the argument of an aggregate
-hammer	225	75	time: unixepoch in the select list
-hammer	12120	4040	transactions committed
-hammer	454	151	transactions not committed
-hammer	4233	1411	transactions rolled back
-hammer	283	94	transactions unknown
-hammer	377	125	unknown
-hammer	18532	6177	updates and deletes
-hammer	3511	1170	updates and deletes in a transaction whose count of changes is compared with SQLite
-hammer	611	203	updates and deletes of their own whose count of changes is compared with SQLite
-hammer	1228	409	updates and deletes that change no row, compared with SQLite
-hammer	2055	685	updates and deletes that succeeded and changed rows
-hammer	8294	2764	updates and deletes with SQLite's error
-hammer	103	34	updates read by an index
-hammer	327	109	updates with arithmetic that changed rows in a transaction
-hammer	126	42	updates with arithmetic that changed rows of their own
-hammer	750	250	updates with arithmetic that succeeded in a transaction
-hammer	337	112	updates with arithmetic that succeeded of their own
+hammer	28	9	time: unixepoch in HAVING
+hammer	71	23	time: unixepoch in SET
+hammer	316	105	time: unixepoch in WHERE
+hammer	55	18	time: unixepoch in a subquery
+hammer	69	23	time: unixepoch in the WHERE of DO UPDATE
+hammer	235	78	time: unixepoch in the argument of an aggregate
+hammer	232	77	time: unixepoch in the select list
+hammer	12146	4048	transactions committed
+hammer	451	150	transactions not committed
+hammer	4237	1412	transactions rolled back
+hammer	279	93	transactions unknown
+hammer	378	126	unknown
+hammer	18538	6179	updates and deletes
+hammer	3517	1172	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer	610	203	updates and deletes of their own whose count of changes is compared with SQLite
+hammer	1227	409	updates and deletes that change no row, compared with SQLite
+hammer	2056	685	updates and deletes that succeeded and changed rows
+hammer	8303	2767	updates and deletes with SQLite's error
+hammer	102	34	updates read by an index
+hammer	331	110	updates with arithmetic that changed rows in a transaction
+hammer	120	40	updates with arithmetic that changed rows of their own
+hammer	748	249	updates with arithmetic that succeeded in a transaction
+hammer	327	109	updates with arithmetic that succeeded of their own
 hammer	43	14	updates with subqueries and RETURNING that gave rows
 hammer	46	15	updates with subqueries that changed rows in a transaction
 hammer	23	7	updates with subqueries that changed rows of their own
@@ -3878,22 +3875,22 @@ hammer	182	60	updates with subqueries that succeeded of their own
 hammer	310	103	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer	182	60	updates with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer	849	283	updates with subqueries with SQLite's error
-hammer	8756	2918	upserts
+hammer	8766	2922	upserts
 hammer	2727	909	upserts in a transaction whose count of changes is compared with SQLite
 hammer	99	33	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 hammer	13	4	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-hammer	327	109	upserts of their own in the log, checked by the rules
-hammer	312	104	upserts of their own whose count of changes is compared with SQLite
+hammer	312	104	upserts of their own in the log, checked by the rules
+hammer	297	99	upserts of their own whose count of changes is compared with SQLite
 hammer	100	33	upserts refused by s4ql's rules
-hammer	563	187	upserts that change no row, compared with SQLite
-hammer	1591	530	upserts with DO NOTHING that succeeded and changed a row
+hammer	561	187	upserts that change no row, compared with SQLite
+hammer	1589	529	upserts with DO NOTHING that succeeded and changed a row
 hammer	1694	564	upserts with DO NOTHING that succeeded and changed no row
-hammer	297	99	upserts with DO UPDATE that succeeded and changed a row
-hammer	52	17	upserts with DO UPDATE that succeeded and changed no row
-hammer	1945	648	upserts with SQLite's error
+hammer	287	95	upserts with DO UPDATE that succeeded and changed a row
+hammer	50	16	upserts with DO UPDATE that succeeded and changed no row
+hammer	1963	654	upserts with SQLite's error
 hammer	18	6	upserts with an evaluation error
 hammer	327	109	values of a default in the log
-hammer	665	221	writes with arithmetic in the log
+hammer	657	219	writes with arithmetic in the log
 hammer/mixed	68	22	NULL values in the log
 hammer/mixed	2789	929	SQLite's error
 hammer/mixed	535	178	commits
@@ -5937,231 +5934,228 @@ hammer/joins	667	222	upserts with DO NOTHING that succeeded and changed a row
 hammer/joins	1121	373	upserts with DO NOTHING that succeeded and changed no row
 hammer/joins	546	182	upserts with SQLite's error
 hammer/joins	119	39	writes with arithmetic in the log
-hammer/time	238	79	NULL values in the log
-hammer/time	1108	369	SQLite's error
-hammer/time	5	1	aggregates: avg after own writes
-hammer/time	26	8	aggregates: avg by full table scan
-hammer/time	3	1	aggregates: avg by index equality
-hammer/time	4	1	aggregates: avg by no-row access
-hammer/time	16	5	aggregates: avg by primary key range
-hammer/time	21	7	aggregates: avg no rows
-hammer/time	29	9	aggregates: avg real
+hammer/time	217	72	NULL values in the log
+hammer/time	1213	404	SQLite's error
+hammer/time	7	2	aggregates: avg after own writes
+hammer/time	34	11	aggregates: avg by full table scan
+hammer/time	3	1	aggregates: avg by no-row access
+hammer/time	15	5	aggregates: avg by primary key range
+hammer/time	17	5	aggregates: avg no rows
+hammer/time	37	12	aggregates: avg real
 hammer/time	6	2	aggregates: evaluation error in argument
-hammer/time	21	7	aggregates: max(x) no rows
-hammer/time	29	9	aggregates: max(x) text
-hammer/time	21	7	aggregates: min(x) no rows
-hammer/time	29	9	aggregates: min(x) text
-hammer/time	20	6	aggregates: min/max tie at winner
+hammer/time	17	5	aggregates: max(x) no rows
+hammer/time	37	12	aggregates: max(x) text
+hammer/time	17	5	aggregates: min(x) no rows
+hammer/time	37	12	aggregates: min(x) text
+hammer/time	28	9	aggregates: min/max tie at winner
 hammer/time	9	3	aggregates: min/max winner in the middle
-hammer/time	5	1	aggregates: ok in a write transaction after its own writes
-hammer/time	135	45	aggregates: subquery in SELECT
+hammer/time	3	1	aggregates: min/max winner last
+hammer/time	7	2	aggregates: ok in a write transaction after its own writes
+hammer/time	123	41	aggregates: subquery in SELECT
 hammer/time	33	11	aggregates: subquery in UPDATE
-hammer/time	28	9	aggregates: subquery in a write transaction after its own writes
-hammer/time	23	7	aggregates: subquery with empty inner result
-hammer/time	6	2	aggregates: subquery with index used by outer access
-hammer/time	5	1	aggregates: sum after own writes
-hammer/time	26	8	aggregates: sum by full table scan
-hammer/time	3	1	aggregates: sum by index equality
-hammer/time	4	1	aggregates: sum by no-row access
-hammer/time	16	5	aggregates: sum by primary key range
-hammer/time	29	9	aggregates: sum integer
-hammer/time	21	7	aggregates: sum no rows
-hammer/time	402	134	commits
-hammer/time	235	78	commits of an insert that computed a default expression
-hammer/time	78	26	commits of more than one statement
-hammer/time	187	62	commits with a parameter
-hammer/time	583	194	committed writes
-hammer/time	26	8	count(*) selects by full table scan
-hammer/time	3	1	count(*) selects by index equality
-hammer/time	4	1	count(*) selects by no-row access
-hammer/time	16	5	count(*) selects by primary key range
-hammer/time	6	2	count(*) selects in a read-only transaction
-hammer/time	5	1	count(*) selects in a write transaction after its own writes
-hammer/time	20	6	count(*) selects: 0 rows with WHERE filtering all rows
-hammer/time	10	3	count(*) selects: all rows with WHERE
-hammer/time	10	3	count(*) selects: all rows without WHERE
-hammer/time	9	3	count(*) selects: some rows
-hammer/time	72	24	create index: 1/1: no such table: …
+hammer/time	31	10	aggregates: subquery in a write transaction after its own writes
+hammer/time	17	5	aggregates: subquery with empty inner result
+hammer/time	8	2	aggregates: subquery with index used by outer access
+hammer/time	7	2	aggregates: sum after own writes
+hammer/time	34	11	aggregates: sum by full table scan
+hammer/time	3	1	aggregates: sum by no-row access
+hammer/time	15	5	aggregates: sum by primary key range
+hammer/time	37	12	aggregates: sum integer
+hammer/time	17	5	aggregates: sum no rows
+hammer/time	387	129	commits
+hammer/time	229	76	commits of an insert that computed a default expression
+hammer/time	76	25	commits of more than one statement
+hammer/time	182	60	commits with a parameter
+hammer/time	571	190	committed writes
+hammer/time	34	11	count(*) selects by full table scan
+hammer/time	3	1	count(*) selects by no-row access
+hammer/time	15	5	count(*) selects by primary key range
+hammer/time	8	2	count(*) selects in a read-only transaction
+hammer/time	7	2	count(*) selects in a write transaction after its own writes
+hammer/time	16	5	count(*) selects: 0 rows with WHERE filtering all rows
+hammer/time	11	3	count(*) selects: all rows with WHERE
+hammer/time	14	4	count(*) selects: all rows without WHERE
+hammer/time	12	4	count(*) selects: some rows
+hammer/time	75	25	create index: 1/1: no such table: …
 hammer/time	5	1	create index: 8/8: attempt to write a readonly database
-hammer/time	83	27	create index: ok
-hammer/time	38	12	create tables with a default expression in the log
-hammer/time	38	12	create tables with a default in the log
-hammer/time	7	2	deletes read by an index
-hammer/time	9	3	deletes with arithmetic that changed rows in a transaction
-hammer/time	6	2	deletes with arithmetic that changed rows of their own
-hammer/time	18	6	deletes with arithmetic that succeeded in a transaction
-hammer/time	19	6	deletes with arithmetic that succeeded of their own
-hammer/time	21	7	drop index: ok
-hammer/time	86	28	failed: no lease
-hammer/time	222	74	failed: timeout
+hammer/time	86	28	create index: ok
+hammer/time	37	12	create tables with a default expression in the log
+hammer/time	37	12	create tables with a default in the log
+hammer/time	6	2	deletes read by an index
+hammer/time	5	1	deletes with arithmetic that changed rows in a transaction
+hammer/time	9	3	deletes with arithmetic that changed rows of their own
+hammer/time	15	5	deletes with arithmetic that succeeded in a transaction
+hammer/time	21	7	deletes with arithmetic that succeeded of their own
+hammer/time	23	7	drop index: ok
+hammer/time	83	27	failed: no lease
+hammer/time	230	76	failed: timeout
 hammer/time	9	3	fault: conflict
-hammer/time	7	2	fault: cut-off
-hammer/time	27	9	fault: lost request
-hammer/time	20	6	fault: lost response
-hammer/time	30	10	fault: no answer
-hammer/time	36	12	fault: slow way
-hammer/time	4	1	fault: write applied after its caller gave up
-hammer/time	61	20	fault: write stuck in the network
-hammer/time	9	3	groups: HAVING keeps all
-hammer/time	5	1	groups: HAVING keeps none
-hammer/time	6	2	groups: after own writes
-hammer/time	8	2	groups: no result
-hammer/time	4	1	groups: one result
-hammer/time	6	2	groups: several results
+hammer/time	5	1	fault: cut-off
+hammer/time	16	5	fault: lost request
+hammer/time	17	5	fault: lost response
+hammer/time	21	7	fault: no answer
+hammer/time	38	12	fault: slow way
+hammer/time	8	2	fault: write applied after its caller gave up
+hammer/time	51	17	fault: write stuck in the network
+hammer/time	6	2	groups: HAVING keeps all
+hammer/time	7	2	groups: HAVING keeps none
+hammer/time	5	1	groups: after own writes
+hammer/time	11	3	groups: no result
+hammer/time	5	1	groups: several results
 hammer/time	21	7	indexes dropped while the rows of a query that read by them were open
 hammer/time	20	=	integrity checks after the replay
 hammer/time	20	=	integrity checks at the end
-hammer/time	32	10	joins in a read-only transaction compared with SQLite
-hammer/time	60	20	joins in a write transaction compared with SQLite
-hammer/time	73	24	joins of their own compared with SQLite
-hammer/time	373	124	query not read to its end
-hammer/time	154	51	read-only transactions
-hammer/time	14	4	replays of a log with an index
-hammer/time	694	231	rows of several columns
-hammer/time	74	24	selects read by an index
-hammer/time	26	8	selects with LIMIT that succeeded
-hammer/time	18	6	selects with ORDER BY that gave rows
-hammer/time	50	16	selects with ORDER BY with SQLite's error
-hammer/time	366	122	selects with WHERE in a transaction compared with SQLite
-hammer/time	21	7	selects with WHERE in a transaction compared with SQLite, read by an index
-hammer/time	115	38	selects with WHERE in a transaction that give rows, compared with SQLite
-hammer/time	306	102	selects with WHERE of their own compared with SQLite
-hammer/time	15	5	selects with WHERE of their own compared with SQLite, read by an index
-hammer/time	91	30	selects with WHERE of their own that give rows, compared with SQLite
-hammer/time	312	104	selects with arithmetic that succeeded in a transaction
-hammer/time	284	94	selects with arithmetic that succeeded of their own
-hammer/time	339	113	skipped
-hammer/time	1904	634	statements in a transaction
-hammer/time	180	60	statements of IF NOT EXISTS or IF EXISTS that did nothing
-hammer/time	87	29	statements of IF NOT EXISTS or IF EXISTS that did their work
-hammer/time	89	29	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-hammer/time	56	18	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
-hammer/time	37	12	statements of the select list judged by the rules, listed: EXISTS gave 0
-hammer/time	4	1	statements of the select list judged by the rules, listed: EXISTS gave 1
-hammer/time	14	4	statements of the select list judged by the rules, listed: a failure at the first row
+hammer/time	31	10	joins in a read-only transaction compared with SQLite
+hammer/time	56	18	joins in a write transaction compared with SQLite
+hammer/time	76	25	joins of their own compared with SQLite
+hammer/time	353	117	query not read to its end
+hammer/time	170	56	read-only transactions
+hammer/time	12	4	replays of a log with an index
+hammer/time	621	207	rows of several columns
+hammer/time	79	26	selects read by an index
+hammer/time	25	8	selects with LIMIT that succeeded
+hammer/time	19	6	selects with ORDER BY that gave rows
+hammer/time	55	18	selects with ORDER BY with SQLite's error
+hammer/time	392	130	selects with WHERE in a transaction compared with SQLite
+hammer/time	26	8	selects with WHERE in a transaction compared with SQLite, read by an index
+hammer/time	118	39	selects with WHERE in a transaction that give rows, compared with SQLite
+hammer/time	299	99	selects with WHERE of their own compared with SQLite
+hammer/time	13	4	selects with WHERE of their own compared with SQLite, read by an index
+hammer/time	82	27	selects with WHERE of their own that give rows, compared with SQLite
+hammer/time	324	108	selects with arithmetic that succeeded in a transaction
+hammer/time	251	83	selects with arithmetic that succeeded of their own
+hammer/time	352	117	skipped
+hammer/time	2016	672	statements in a transaction
+hammer/time	177	59	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer/time	90	30	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer/time	94	31	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer/time	55	18	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
+hammer/time	39	13	statements of the select list judged by the rules, listed: EXISTS gave 0
+hammer/time	3	1	statements of the select list judged by the rules, listed: a failure at a later row
+hammer/time	16	5	statements of the select list judged by the rules, listed: a failure at the first row
 hammer/time	5	1	statements of the select list judged by the rules, listed: a scalar subquery failed before any row
-hammer/time	86	28	statements of the select list judged by the rules, listed: a select without FROM
-hammer/time	103	34	statements of the select list judged by the rules, listed: no row
-hammer/time	177	59	statements of the select list judged by the rules, listed: rows
-hammer/time	116	38	statements of the select list judged by the rules, select read by the access that the model chooses
-hammer/time	9	3	statements of the select list of their own in the log, checked by the rules
-hammer/time	10	3	statements of the select list of their own refused or failed, checked by the rules
-hammer/time	11	3	statements of the select list refused or failed in a transaction, checked by the rules
-hammer/time	91	30	statements that do nothing in a transaction, compared with SQLite
-hammer/time	89	29	statements that do nothing, compared with SQLite
-hammer/time	914	304	statements with RETURNING
-hammer/time	183	61	statements with RETURNING in a transaction whose rows are compared with SQLite
-hammer/time	78	26	statements with RETURNING of their own that gave rows
-hammer/time	23	7	statements with RETURNING of their own through Query that failed in their write transaction
+hammer/time	117	39	statements of the select list judged by the rules, listed: a select without FROM
+hammer/time	97	32	statements of the select list judged by the rules, listed: no row
+hammer/time	176	58	statements of the select list judged by the rules, listed: rows
+hammer/time	114	38	statements of the select list judged by the rules, select read by the access that the model chooses
+hammer/time	10	3	statements of the select list of their own in the log, checked by the rules
+hammer/time	8	2	statements of the select list of their own refused or failed, checked by the rules
+hammer/time	16	5	statements of the select list refused or failed in a transaction, checked by the rules
+hammer/time	99	33	statements that do nothing in a transaction, compared with SQLite
+hammer/time	78	26	statements that do nothing, compared with SQLite
+hammer/time	902	300	statements with RETURNING
+hammer/time	178	59	statements with RETURNING in a transaction whose rows are compared with SQLite
+hammer/time	76	25	statements with RETURNING of their own that gave rows
+hammer/time	22	7	statements with RETURNING of their own through Query that failed in their write transaction
 hammer/time	6	2	statements with RETURNING of their own through Query whose outcome is unknown
-hammer/time	78	26	statements with RETURNING of their own whose rows are compared with the log
-hammer/time	104	34	statements with RETURNING that gave rows in a transaction
-hammer/time	35	11	statements with RETURNING that gave rows in a transaction that was rolled back
-hammer/time	362	120	statements with RETURNING with SQLite's error
-hammer/time	207	69	statements with a value on the left
-hammer/time	37	12	statements with a value on the left read by a key or an index
-hammer/time	30	10	statements with a value on the left that found rows
-hammer/time	78	26	statements with a value on the left with SQLite's error
-hammer/time	1404	468	statements with arithmetic
-hammer/time	3	1	statements with arithmetic that failed: s4ql: division by zero of their own
-hammer/time	4	1	statements with arithmetic that failed: s4ql: integer overflow in a transaction
+hammer/time	76	25	statements with RETURNING of their own whose rows are compared with the log
+hammer/time	111	37	statements with RETURNING that gave rows in a transaction
+hammer/time	29	9	statements with RETURNING that gave rows in a transaction that was rolled back
+hammer/time	384	128	statements with RETURNING with SQLite's error
+hammer/time	213	71	statements with a value on the left
+hammer/time	39	13	statements with a value on the left read by a key or an index
+hammer/time	32	10	statements with a value on the left that found rows
+hammer/time	83	27	statements with a value on the left with SQLite's error
+hammer/time	1406	468	statements with arithmetic
+hammer/time	3	1	statements with arithmetic that failed: s4ql: division by zero in a transaction
+hammer/time	5	1	statements with arithmetic that failed: s4ql: integer overflow in a transaction
 hammer/time	3	1	statements with arithmetic that failed: s4ql: integer overflow of their own
-hammer/time	461	153	statements with arithmetic with SQLite's error
-hammer/time	1938	646	succeeded
+hammer/time	496	165	statements with arithmetic with SQLite's error
+hammer/time	1927	642	succeeded
 hammer/time	3	1	time: advice followed: leave the column out of an insert
-hammer/time	25	8	time: advice followed: leave the modifier out
-hammer/time	22	7	time: advice followed: select the column
-hammer/time	12	4	time: advice followed: store the value and return the column
-hammer/time	14	4	time: advice followed: subtract seconds
-hammer/time	26	8	time: advice followed: write strftime for datetime
-hammer/time	44	14	time: advice followed: write strftime for time
-hammer/time	23	7	time: advice followed: write the time in place of a subquery
-hammer/time	94	31	time: date in DEFAULT
-hammer/time	60	20	time: date in DO UPDATE SET
-hammer/time	25	8	time: date in HAVING
-hammer/time	80	26	time: date in ON
-hammer/time	70	23	time: date in SET
-hammer/time	111	37	time: date in WHERE
-hammer/time	57	19	time: date in a list of IN
-hammer/time	60	20	time: date in a subquery
-hammer/time	25	8	time: date in the WHERE of DO UPDATE
-hammer/time	134	44	time: date in the select list
-hammer/time	135	45	time: datetime in DEFAULT
-hammer/time	64	21	time: datetime in DO UPDATE SET
-hammer/time	27	9	time: datetime in HAVING
-hammer/time	86	28	time: datetime in SET
-hammer/time	165	55	time: datetime in WHERE
-hammer/time	65	21	time: datetime in a subquery
-hammer/time	36	12	time: datetime in the WHERE of DO UPDATE
-hammer/time	72	24	time: datetime in the argument of an aggregate
-hammer/time	203	67	time: datetime in the select list
-hammer/time	293	97	time: default computed by an insert into events
-hammer/time	91	30	time: default computed by an insert into latest
-hammer/time	8	2	time: evaluation error: s4ql: division by zero
-hammer/time	15	5	time: evaluation error: s4ql: integer overflow
-hammer/time	111	37	time: julianday in DEFAULT
-hammer/time	42	14	time: julianday in DO UPDATE SET
-hammer/time	70	23	time: julianday in SET
-hammer/time	73	24	time: julianday in WHERE
-hammer/time	72	24	time: julianday in the argument of an aggregate
+hammer/time	27	9	time: advice followed: leave the modifier out
+hammer/time	23	7	time: advice followed: select the column
+hammer/time	41	13	time: advice followed: select the time in a statement of its own
+hammer/time	17	5	time: advice followed: subtract seconds
+hammer/time	27	9	time: advice followed: write strftime for datetime
+hammer/time	45	15	time: advice followed: write strftime for time
+hammer/time	19	6	time: advice followed: write the time in place of a subquery
+hammer/time	91	30	time: date in DEFAULT
+hammer/time	55	18	time: date in DO UPDATE SET
+hammer/time	24	8	time: date in HAVING
+hammer/time	78	26	time: date in ON
+hammer/time	68	22	time: date in SET
+hammer/time	106	35	time: date in WHERE
+hammer/time	54	18	time: date in a list of IN
+hammer/time	55	18	time: date in a subquery
+hammer/time	21	7	time: date in the WHERE of DO UPDATE
+hammer/time	162	54	time: date in the select list
+hammer/time	134	44	time: datetime in DEFAULT
+hammer/time	59	19	time: datetime in DO UPDATE SET
+hammer/time	24	8	time: datetime in HAVING
+hammer/time	73	24	time: datetime in SET
+hammer/time	151	50	time: datetime in WHERE
+hammer/time	62	20	time: datetime in a subquery
+hammer/time	32	10	time: datetime in the WHERE of DO UPDATE
+hammer/time	73	24	time: datetime in the argument of an aggregate
+hammer/time	211	70	time: datetime in the select list
+hammer/time	280	93	time: default computed by an insert into events
+hammer/time	83	27	time: default computed by an insert into latest
+hammer/time	10	3	time: evaluation error: s4ql: division by zero
+hammer/time	16	5	time: evaluation error: s4ql: integer overflow
+hammer/time	110	36	time: julianday in DEFAULT
+hammer/time	43	14	time: julianday in DO UPDATE SET
+hammer/time	73	24	time: julianday in SET
+hammer/time	71	23	time: julianday in WHERE
+hammer/time	73	24	time: julianday in the argument of an aggregate
 hammer/time	157	52	time: julianday in the select list
-hammer/time	19	6	time: refused: leave the column out of an insert
-hammer/time	26	8	time: refused: leave the modifier out
-hammer/time	37	12	time: refused: pass the value of a modifier
-hammer/time	40	13	time: refused: pass the value of another time
-hammer/time	33	11	time: refused: select the column
-hammer/time	29	9	time: refused: store the value and return the column
+hammer/time	20	6	time: refused: leave the column out of an insert
+hammer/time	27	9	time: refused: leave the modifier out
+hammer/time	38	12	time: refused: pass the value of a modifier
+hammer/time	42	14	time: refused: pass the value of another time
+hammer/time	34	11	time: refused: select the column
+hammer/time	29	9	time: refused: select the time in a statement of its own
 hammer/time	30	10	time: refused: subtract seconds
-hammer/time	26	8	time: refused: write strftime for datetime
-hammer/time	45	15	time: refused: write strftime for time
-hammer/time	31	10	time: refused: write the time in place of a subquery
-hammer/time	363	121	time: statement at a year before 0
-hammer/time	280	93	time: statement at the last millisecond of a day
-hammer/time	119	39	time: statement at the last millisecond of a minute
-hammer/time	373	124	time: statement at the last millisecond of a second
-hammer/time	42	14	time: statement at the last millisecond of a year
-hammer/time	139	46	time: statement at the last millisecond of an hour
-hammer/time	984	328	time: statement that reads the time more than once
-hammer/time	112	37	time: time in DEFAULT
-hammer/time	52	17	time: time in DO UPDATE SET
-hammer/time	76	25	time: time in SET
-hammer/time	110	36	time: time in WHERE
-hammer/time	69	23	time: time in the select list
-hammer/time	111	37	time: unixepoch in DEFAULT
+hammer/time	27	9	time: refused: write strftime for datetime
+hammer/time	46	15	time: refused: write strftime for time
+hammer/time	33	11	time: refused: write the time in place of a subquery
+hammer/time	347	115	time: statement at a year before 0
+hammer/time	287	95	time: statement at the last millisecond of a day
+hammer/time	123	41	time: statement at the last millisecond of a minute
+hammer/time	366	122	time: statement at the last millisecond of a second
+hammer/time	43	14	time: statement at the last millisecond of a year
+hammer/time	142	47	time: statement at the last millisecond of an hour
+hammer/time	939	313	time: statement that reads the time more than once
+hammer/time	110	36	time: time in DEFAULT
+hammer/time	47	15	time: time in DO UPDATE SET
+hammer/time	74	24	time: time in SET
+hammer/time	106	35	time: time in WHERE
+hammer/time	71	23	time: time in the select list
+hammer/time	110	36	time: unixepoch in DEFAULT
 hammer/time	49	16	time: unixepoch in DO UPDATE SET
-hammer/time	30	10	time: unixepoch in HAVING
-hammer/time	67	22	time: unixepoch in SET
-hammer/time	317	105	time: unixepoch in WHERE
-hammer/time	60	20	time: unixepoch in a subquery
-hammer/time	78	26	time: unixepoch in the WHERE of DO UPDATE
-hammer/time	238	79	time: unixepoch in the argument of an aggregate
-hammer/time	225	75	time: unixepoch in the select list
-hammer/time	332	110	transactions committed
-hammer/time	16	5	transactions not committed
-hammer/time	123	41	transactions rolled back
-hammer/time	11	3	transactions unknown
-hammer/time	10	3	unknown
-hammer/time	497	165	updates and deletes
-hammer/time	108	36	updates and deletes in a transaction whose count of changes is compared with SQLite
-hammer/time	49	16	updates and deletes of their own whose count of changes is compared with SQLite
-hammer/time	51	17	updates and deletes that change no row, compared with SQLite
-hammer/time	122	40	updates and deletes that succeeded and changed rows
-hammer/time	174	58	updates and deletes with SQLite's error
-hammer/time	11	3	updates read by an index
-hammer/time	64	21	updates with arithmetic that changed rows in a transaction
-hammer/time	43	14	updates with arithmetic that changed rows of their own
-hammer/time	114	38	updates with arithmetic that succeeded in a transaction
-hammer/time	81	27	updates with arithmetic that succeeded of their own
-hammer/time	478	159	upserts
+hammer/time	28	9	time: unixepoch in HAVING
+hammer/time	71	23	time: unixepoch in SET
+hammer/time	316	105	time: unixepoch in WHERE
+hammer/time	55	18	time: unixepoch in a subquery
+hammer/time	69	23	time: unixepoch in the WHERE of DO UPDATE
+hammer/time	235	78	time: unixepoch in the argument of an aggregate
+hammer/time	232	77	time: unixepoch in the select list
+hammer/time	358	119	transactions committed
+hammer/time	13	4	transactions not committed
+hammer/time	127	42	transactions rolled back
+hammer/time	7	2	transactions unknown
+hammer/time	11	3	unknown
+hammer/time	503	167	updates and deletes
+hammer/time	114	38	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer/time	48	16	updates and deletes of their own whose count of changes is compared with SQLite
+hammer/time	50	16	updates and deletes that change no row, compared with SQLite
+hammer/time	123	41	updates and deletes that succeeded and changed rows
+hammer/time	183	61	updates and deletes with SQLite's error
+hammer/time	10	3	updates read by an index
+hammer/time	68	22	updates with arithmetic that changed rows in a transaction
+hammer/time	37	12	updates with arithmetic that changed rows of their own
+hammer/time	112	37	updates with arithmetic that succeeded in a transaction
+hammer/time	71	23	updates with arithmetic that succeeded of their own
+hammer/time	488	162	upserts
 hammer/time	100	33	upserts in a transaction whose count of changes is compared with SQLite
-hammer/time	93	31	upserts of their own in the log, checked by the rules
-hammer/time	89	29	upserts of their own whose count of changes is compared with SQLite
-hammer/time	19	6	upserts that change no row, compared with SQLite
-hammer/time	43	14	upserts with DO NOTHING that succeeded and changed a row
-hammer/time	145	48	upserts with DO UPDATE that succeeded and changed a row
-hammer/time	38	12	upserts with DO UPDATE that succeeded and changed no row
-hammer/time	188	62	upserts with SQLite's error
-hammer/time	134	44	writes with arithmetic in the log
+hammer/time	78	26	upserts of their own in the log, checked by the rules
+hammer/time	74	24	upserts of their own whose count of changes is compared with SQLite
+hammer/time	17	5	upserts that change no row, compared with SQLite
+hammer/time	41	13	upserts with DO NOTHING that succeeded and changed a row
+hammer/time	135	45	upserts with DO UPDATE that succeeded and changed a row
+hammer/time	36	12	upserts with DO UPDATE that succeeded and changed no row
+hammer/time	206	68	upserts with SQLite's error
+hammer/time	126	42	writes with arithmetic in the log
 turns	880	293	NULL values in the log
 turns	317	105	SQLite's error
 turns	1322	440	commits
@@ -6369,13 +6363,13 @@ turns/computed	10	3	upserts with an evaluation error
 turns/computed	90	30	values of a default in the log
 turns/computed	86	28	writes with arithmetic in the log
 all/aggregates	18	6	groups: HAVING NOT IN
-all/aggregates	193	64	groups: HAVING keeps all
-all/aggregates	75	25	groups: HAVING keeps none
+all/aggregates	189	63	groups: HAVING keeps all
+all/aggregates	76	25	groups: HAVING keeps none
 all/aggregates	76	25	groups: HAVING keeps some
 all/aggregates	21	7	groups: HAVING prevents overflow
 all/aggregates	31	10	groups: LIMIT 0 skips failing HAVING
 all/aggregates	45	15	groups: LIMIT cuts groups
-all/aggregates	38	12	groups: NULL HAVING comparison
+all/aggregates	39	13	groups: NULL HAVING comparison
 all/aggregates	27	9	groups: NULL aggregate HAVING rejects a group
 all/aggregates	190	63	groups: NULL expression key
 all/aggregates	446	148	groups: NULL key
@@ -6398,7 +6392,7 @@ all/aggregates	13	4	groups: ascending index backward
 all/aggregates	12	4	groups: ascending index forward
 all/aggregates	27	9	groups: both signs of zero
 all/aggregates	14	4	groups: composite index backward
-all/aggregates	10	3	groups: composite index forward
+all/aggregates	9	3	groups: composite index forward
 all/aggregates	6	2	groups: covering index backward
 all/aggregates	8	2	groups: covering index forward
 all/aggregates	15	5	groups: descending index backward
@@ -6430,9 +6424,9 @@ all/aggregates	50	16	groups: key strftime
 all/aggregates	83	27	groups: later group enters top N
 all/aggregates	31	10	groups: later input key error
 all/aggregates	40	13	groups: later term displaces a group
-all/aggregates	245	81	groups: no result
+all/aggregates	246	82	groups: no result
 all/aggregates	289	96	groups: one expression
-all/aggregates	197	65	groups: one result
+all/aggregates	195	65	groups: one result
 all/aggregates	158	52	groups: order by aggregate
 all/aggregates	133	44	groups: order by aggregate alias
 all/aggregates	36	12	groups: order by aggregate expression
@@ -6475,7 +6469,7 @@ all/aggregates	6	2	groups: scalar in UPDATE ErrSubqueryRows after own writes
 all/aggregates	115	38	groups: scalar in UPDATE one group
 all/aggregates	13	4	groups: scalar in UPDATE one group after own writes
 all/aggregates	87	29	groups: several expressions
-all/aggregates	531	177	groups: several results
+all/aggregates	529	176	groups: several results
 all/aggregates	318	106	groups: shared NULL key
 all/aggregates	67	22	groups: sort backward
 all/aggregates	62	20	groups: sort forward
