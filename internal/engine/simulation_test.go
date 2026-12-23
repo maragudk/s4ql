@@ -6115,19 +6115,19 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"joinUncharged", hammerWorkload, "hammer", stmttest.Joins, []string{"two spools of a grouped left join exceeded", "two spools of a grouped join exceeded"}},
 		// The bugs of an insert of several rows, each found by [run.rows], which compares the statement
 		// with the inserts of its rows. A row that fails ends the statement with success.
-		{"rowsKeptOnError", defaultWorkload, "default", stmttest.Inserts, []string{"], and its row "}},
-		{"rowsLastLost", defaultWorkload, "default", stmttest.Inserts, []string{" changes, and its rows ", "], and its row "}},
+		{"rowsKeptOnError", defaultWorkload, "default", stmttest.Inserts, []string{", and its row ", " updated rows, and by its rows it is "}},
+		{"rowsLastLost", defaultWorkload, "default", stmttest.Inserts, []string{" changes, and its rows ", ", and its row "}},
 		// Another row fails first, or the last of the rows of a key is another one, or the first.
 		{"rowsReversed", defaultWorkload, "default", stmttest.Inserts, []string{" as the one that failed, and by its rows it is ", "], and its rows in the order of the text ", ", and its row ", " updated rows, and by its rows it is ", " changes, and its rows ", " for its key after the statements of the commit"}},
 		// A plain insert of a key twice succeeds, and an upsert of one updates nothing.
-		{"rowsBlind", defaultWorkload, "default", stmttest.Inserts, []string{" updated rows, and by its rows it is ", "], and its row ", " changes, and its rows "}},
+		{"rowsBlind", defaultWorkload, "default", stmttest.Inserts, []string{" updated rows, and by its rows it is ", ", and its row ", " changes, and its rows "}},
 		{"rowsReturnedOnce", hammerWorkload, "hammer", stmttest.Inserts, []string{"], and its rows in the order of the text "}},
 		// The event names no row, since the statement fails before its rows, also with the error of the row.
 		{"rowsNotNullFirst", defaultWorkload, "default", stmttest.Inserts, []string{`its event has the row "" as the one that failed, and by its rows it is `, ", and its row "}},
 		// The storage core refuses the value where the row is written, and another row can fail first.
 		{"rowsTypeOfFirst", defaultWorkload, "default", stmttest.Inserts, []string{"the storage core refused a call that the engine had checked: invalid: a value of kind ", "and the rules refuse it first with one of ", "and the rule for the type of a value", "and the rule of an insert that computes a default refuses it first with "}},
 		{"rowsAllCounted", defaultWorkload, "default", stmttest.Inserts, []string{" changes, and its rows ", "is not in the log"}},
-		{"rowsNothingStops", hammerWorkload, "hammer", stmttest.Inserts, []string{" changes, and its rows ", "], and its row "}},
+		{"rowsNothingStops", hammerWorkload, "hammer", stmttest.Inserts, []string{" changes, and its rows ", ", and its row "}},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.

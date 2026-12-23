@@ -707,7 +707,9 @@ func (p *pair) judgeWalk(c stmttest.Call, w *insertWalk, got answer, event map[s
 		return fail("it gives %v, and its row %v %v", got, walk.Failed, walk.Err)
 	case walk.Failed > 0:
 		reached = walk.Failed
-		p.count("rows: " + shape + ": fails on " + map[bool]string{true: "the first row", false: "a later row"}[reached == 1] + ": " + outcome)
+		on := ": fails on " + map[bool]string{true: "the first row", false: "a later row"}[reached == 1]
+		p.count("rows: " + shape + on)
+		p.count("rows: " + strings.TrimSuffix(shape, " with RETURNING") + on + ": " + outcome)
 	}
 	if want := map[bool]string{true: fmt.Sprint(walk.Failed)}[walk.Failed > 0]; event != nil && failed != want {
 		return fail("its event has the row %q as the one that failed, and by its rows it is %q", failed, want)

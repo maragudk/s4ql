@@ -14,7 +14,7 @@ import (
 
 // reachRows counts what the insert s of several rows through the call of got, with the arguments of
 // each run, reaches: its outcome, and whether it runs by its shape and by its call, and for the first run, before which o
-// has the tables, which row fails, and whether one meets a row that an earlier one wrote.
+// has the tables, which row fails, but for a statement that SQLite alone takes, and whether one meets a row that an earlier one wrote.
 func (p *pair) reachRows(src string, s *stmt.Insert, runs [][]any, got outcome, o runner, count func(string)) {
 	p.tb.Helper()
 	shape := stmttest.InsertShape(s)
@@ -37,6 +37,11 @@ func (p *pair) reachRows(src string, s *stmt.Insert, runs [][]any, got outcome, 
 			continue
 		}
 		is.NotError(p.tb, ps.Close())
+		if _, columns := p.columnsIn(o, s.Table.Value); columns != nil {
+			if _, ok := insertQuotedMissing(columns, s); ok {
+				continue
+			}
+		}
 		w := p.walkRows(src, s, runs[i], o, nil)
 		switch {
 		case w.Failed == 1:
