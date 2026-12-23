@@ -110,7 +110,13 @@ func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, ot
 		if !c.Query {
 			want.columns, want.rows = "", nil
 		}
-		if own := a.err == evaluationError || a.err == tooBig || a.err == "1/1: integer overflow"; !own && a.String() != want.String() {
+		switch {
+		case a.err == evaluationError && a.eval != nil && a.eval.Span.Start < q.GroupBy[0].Span.Start && a.eval.Span.Start > q.Table.Offset:
+			return p.justifyListed(&stmt.Select{Table: q.Table, Where: q.Where}, args, a.eval)
+		case a.err == evaluationError || a.err == tooBig || a.err == "1/1: integer overflow":
+			// The rows that reach the groups decide these errors, which the plan does not know here.
+			return ""
+		case a.String() != want.String():
 			return fmt.Sprintf("SQLite gives %v", want)
 		}
 		return ""
@@ -265,6 +271,17 @@ func TestPair_groups(t *testing.T) {
 		wrong := p.last
 		wrong.rows = wrong.rows[1:]
 		is.True(t, p.listedOutcome(c, s, nil, wrong, nil, false) != "")
+
+		// An error of WHERE must be one that a row gives.
+		c.Src = "select count(*) from t where 1 / (k - 2) >= 0 group by s"
+		is.Equal(t, "", p.step(c))
+		failed := p.last
+		is.Equal(t, evaluationError, failed.err)
+		c.Src = "select count(*) from t where 1 / (k - 9) >= 0 group by s"
+		is.Equal(t, "", p.step(c))
+		s, err = stmt.Check(c.Src)
+		is.NotError(t, err)
+		is.True(t, p.listedOutcome(c, s, nil, failed, nil, false) != "")
 	})
 
 	t.Run("should count only the groups and comparisons that the query reaches", func(t *testing.T) {
