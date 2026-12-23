@@ -147,9 +147,10 @@ func conflictNames(ctx context.Context, t *s4qlpb.CreateTable, key int, c *Confl
 // transaction, with "not supported" for the values of another type than what they meet, as an update
 // does, SET before WHERE, and then with what row gives, which refuses a value of the proposed row of
 // another type than its column and one of the RETURNING, so that every refusal comes before anything is
-// computed; and then with the evaluation error of each part without a column, as [build.parts] computes them before the insert, in the order of the text, where the table has a row
-// of the key or not, also SQLite's `string or blob too big` for a text that is too long. A part
-// inside an expression with a column is computed again with it, on the row of the conflict. In a
+// computed, and then computes the defaults of its first row; and then with the evaluation error of each
+// part without a column, as [build.parts] computes them before the insert, in the order of the text, where
+// the table has a row of the key or not, also SQLite's `string or blob too big` for a text that is too
+// long. A part inside an expression with a column is computed again with it, on the row of the conflict. In a
 // [readOnly] transaction, SQLite refuses the write before it looks at a value, so the expressions
 // are neither checked nor computed there, and the update and the filter are built only for their
 // lengths.

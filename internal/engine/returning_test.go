@@ -299,9 +299,39 @@ func TestEngine_returningExpressions(t *testing.T) {
 				// One constant in the list makes the IN an equality.
 				"s || (? || ?) in ('a')", "s || (? || ?) not in (lower('a'))", "lower(s || (? || ?)) in ('a' || 'b')", "s in (? || ?)", "s in (lower(? || ?))", "(? || ?) in (s)"} {
 				src := write + " returning " + list
-				is.Equal(t, "", p.step(stmttest.Call{Src: src, Args: args[:strings.Count(src, "?")], Query: true, Supported: true}), src)
+				args := args[:strings.Count(src, "?")]
+				is.Equal(t, "", p.o.run(t, "savepoint before").err)
+				want := p.o.run(t, src, args...).err
+				is.Equal(t, "", p.o.run(t, "rollback to before").err)
+				is.Equal(t, "", p.o.run(t, "release before").err)
+				is.Equal(t, "", p.step(stmttest.Call{Src: src, Args: args, Query: true, Supported: true}), src)
+				is.Equal(t, want, p.last.err, src)
 				is.Equal(t, p.o.state(t), i.state(), src)
 			}
+		}
+	})
+
+	t.Run("should judge a constant of WHERE that SQLite computes later, and an argument that is too long before a refusal and before a part of the list", func(t *testing.T) {
+		i := newInstanceLimited(t, engine.Options{}, nil, 1000)
+		p := newPairWith(t, i, nil, engine.Options{})
+		long, tooLong := strings.Repeat("a", 600), strings.Repeat("a", 1200)
+		is.Equal(t, "", p.step(stmttest.Call{Src: "create table t (k int primary key, s text) strict, without rowid"}))
+		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into t (k, s) values (1, ?)", Args: []any{long}}))
+		is.Equal(t, "", p.step(stmttest.Call{Src: "create table e (k text primary key) strict, without rowid"}))
+		for _, c := range []struct {
+			src  string
+			args []any
+		}{
+			{"delete from t where k = 99 and s in ('a', 'b', ? || ?) returning k + 1", []any{long, long}},
+			{"delete from e where 1 = 2 and k = ? || ? returning k || 'a'", []any{long, long}},
+			{"delete from e where k > ? || ? and 1 = 2 returning k || 'a'", []any{long, long}},
+			{"delete from t where s = ? || ? returning k + 1", []any{long, long}},
+			{"insert into t (k, s) values (7, 2) returning 1 / (1 - 1), ?", []any{tooLong}},
+			{"insert into t (k, s) values (7, ?) returning 1 / (1 - 1)", []any{tooLong}},
+			{"delete from t where k = 1 returning s in (s, s || s)", nil},
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: c.src, Args: c.args, Query: true, Supported: true}), c.src)
+			is.Equal(t, "18/18: string or blob too big", p.last.err, c.src)
 		}
 	})
 
@@ -364,7 +394,8 @@ func TestEngine_returningExpressions(t *testing.T) {
 			is.Equal(t, o.run(t, src).err, i.query(src).err, src)
 		}
 		p := newPairWith(t, newInstance(t, engine.Options{}), nil, engine.Options{})
-		for _, src := range []string{"create table n (k int primary key, i int) strict, without rowid", "insert into n (k, i) values (null, 'a') returning 1 / (1 - 1)", "insert into n (k, i) values (null, 'a') returning 1 + 1"} {
+		for _, src := range []string{"create table n (k int primary key, i int) strict, without rowid", "insert into n (k, i) values (null, 'a') returning 1 / (1 - 1)", "insert into n (k, i) values (null, 'a') returning 1 + 1",
+			"create table d (k int primary key, i int, d int default (1 + 1)) strict, without rowid", "insert into d (k, i) values (null, 'a') returning 1 + 1"} {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true, Supported: true}), src)
 		}
 	})
@@ -1014,7 +1045,7 @@ type returningWrite struct {
 // no error of its own.
 func returningWriteOf(t testing.TB, o *oracle, src string, args []any, s stmt.Statement, readOnly bool) (*returningWrite, error) {
 	t.Helper()
-	if o.prepare(t, src) != nil || readOnly {
+	if o.prepare(t, src) != nil || readOnly || o.tooLong(args) {
 		w := &returningWrite{want: o.run(t, src, args...)}
 		w.changes, _ = o.changes(t)
 		return w, nil
@@ -1059,10 +1090,12 @@ func returningWriteOf(t testing.TB, o *oracle, src string, args []any, s stmt.St
 	}
 	back()
 	raised := stmttest.ReturningError(w.want.err)
-	if raised == w.want.err && plan.Early == "" && own.err != w.want.err && own.err != tooBig {
+	// SQLite computes no element of an IN after an equal one, and s4ql every one.
+	stopped := own.err == "" && raised == tooBig && slices.ContainsFunc(stmttest.ReturningOf(s).Results, func(r stmt.ResultColumn) bool { return r.Value.Expression.Kind == stmt.ExprIn })
+	if raised == w.want.err && plan.Early == "" && own.err != w.want.err && own.err != tooBig && !stopped {
 		return nil, fmt.Errorf("SQLite gives %v, and for the text of the model %v", own, w.want)
 	}
-	w.want = answer{err: raised}
+	w.want = answer{err: raised, offset: -1}
 	if insert, ok := s.(*stmt.Insert); ok && plan.Early == "" {
 		// The first rows, until one more fails.
 		for w.failed = 1; w.failed < len(insert.Rows()); w.failed++ {
@@ -1095,7 +1128,7 @@ func judgeReturning(w *returningWrite, got answer, event map[string]string, quer
 		return fmt.Sprintf("the engine refuses it with %q", got.message)
 	case own != w.want.err:
 		return fmt.Sprintf("the engine gives the error %q with the rows %q, and SQLite %q with %q", own, got.rows, w.want.err, w.want.rows)
-	case w.plan == nil && got.offset != w.want.offset:
+	case own != "" && got.eval == nil && got.offset != w.want.offset:
 		return fmt.Sprintf("the engine gives the offset %v with the error %q, and SQLite %v", got.offset, own, w.want.offset)
 	case own != "" && len(got.before) > 0:
 		return fmt.Sprintf("the engine gives the rows %q before its error", got.before)
@@ -1262,11 +1295,26 @@ func returningRefusals(t testing.TB, o *oracle, src string, s stmt.Statement, ar
 	refusals := append(arithmeticRefusals(t, o, s, args, readOnly), stmttest.ReturningRefusals(columns, s, args)...)
 	if insert, ok := s.(*stmt.Insert); ok {
 		refusals = append(refusals, stmttest.UpsertRefusals(table, columns, insert, args, readOnly)...)
+		positions, _ := stmttest.Positions(columns, insert)
+		for at, column := range columns {
+			if _, ok := stmttest.DefaultExpression(column.Type, column.Default); ok && !slices.Contains(positions, at) {
+				refusals = append(refusals, stmttest.ComputedTypeRule(table, columns, insert, args))
+			}
+		}
 		if rule := refusedBeforeEarly(t, o, src, insert, args); rule != "" && !readOnly {
 			refusals = append(refusals, rule)
 		}
 	}
 	return append(refusals, typeRule(t, o, src, args))
+}
+
+// tooLong reports whether SQLite refuses to bind one of args for its length limit.
+func (o *oracle) tooLong(args []any) bool {
+	return o.limit > 0 && slices.ContainsFunc(args, func(a any) bool {
+		s, _ := a.(string)
+		b, _ := a.([]byte)
+		return max(len(s), len(b)) > o.limit
+	})
 }
 
 // refusedBeforeEarly is the refusal of a value of the insert s for its type where a part of its RETURNING
@@ -1277,7 +1325,7 @@ func refusedBeforeEarly(t testing.TB, o *oracle, src string, s *stmt.Insert, arg
 	all.Conflict.Action = stmt.DoUpdate
 	table, columns := o.columns(t, s.Table.Value)
 	rule := stmttest.UpsertRowRule(table, columns, &all, args)
-	if rule == "" || o.prepare(t, src) != nil || !stmttest.HoldsReturning(s) {
+	if rule == "" || o.tooLong(args) || o.prepare(t, src) != nil || !stmttest.HoldsReturning(s) {
 		return ""
 	}
 	if plan, err := stmttest.PlanReturning(src, s, args, o.joinRows(t)); err != nil || plan.Early == "" {

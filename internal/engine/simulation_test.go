@@ -1153,7 +1153,7 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 			r.mu.Lock()
 		}
 	case errors.As(err, &se):
-		a.state, a.answer = sqliteFailed, answer{err: fmt.Sprint(se.Code, "/", se.ExtendedCode, ": ", se.Message), offset: se.Offset, access: got.access, direction: got.direction, before: got.before}
+		a.state, a.answer = sqliteFailed, unshifted(answer{err: fmt.Sprint(se.Code, "/", se.ExtendedCode, ": ", se.Message), offset: se.Offset, access: got.access, direction: got.direction, before: got.before}, base)
 	case errors.Is(err, expr.ErrEvaluation):
 		// An evaluation error of arithmetic does nothing, and [run.arithmetic] checks it against SQLite's
 		// result of its operator on the state that the statement saw. The error of a subquery that found
@@ -1251,6 +1251,9 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 func unshifted(a answer, base int) answer {
 	if base == 0 {
 		return a
+	}
+	if strings.Contains(a.err, "/") && a.offset >= 0 {
+		a.offset -= base
 	}
 	if m := atOffset.FindStringSubmatchIndex(a.message); m != nil {
 		n, err := strconv.Atoi(a.message[m[2]:m[3]])

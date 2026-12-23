@@ -28,8 +28,8 @@ type ReturningWrite struct {
 	// "": an expression of SET or of WHERE without a column, and a part of the RETURNING without a column
 	// and without a call, unless SQLite computes what it is inside of whole, with the first row.
 	Early string
-	// Stricter is set where Early is the error of a value of SET, or of a constant with a call of WHERE, which
-	// SQLite computes only with the first row.
+	// Stricter is set where Early is the error of a value of SET, or of a constant of WHERE with a call, in a
+	// list, or beside another condition, which SQLite can compute later or not at all.
 	Stricter bool
 
 	s       stmt.Statement
@@ -230,7 +230,7 @@ func (w *ReturningWrite) early(query JoinQuery) error {
 	for i, t := range constants {
 		if e := t.Expression; len(e.Operands) > 0 && !e.PerRow() {
 			if _, err := query("select "+w.expression(e)+" as v", nil); err != nil {
-				w.Early, w.Stricter = ReturningError(err.Error()), i < set || e.Calls()
+				w.Early, w.Stricter = ReturningError(err.Error()), i < set || e.Calls() || len(where) > 1 || len(where[0].List) > 0
 				return nil
 			}
 		}
@@ -244,22 +244,12 @@ func (w *ReturningWrite) early(query JoinQuery) error {
 			_, err := query("select "+w.expression(e)+" as v", nil)
 			return err
 		}
-		operands := e.Operands
 		if e.Kind == stmt.ExprIn && (len(e.Operands) > 2 || e.Operands[1].PerRow()) {
-			// SQLite computes what is left of IN with the row, and with the first row each element of a
-			// list of more than two constants, whose own operands it can compute before.
-			operands = nil
-			table := len(e.Operands) > 3 && !slices.ContainsFunc(e.Operands[1:], stmt.Expression.PerRow)
-			for _, element := range e.Operands[1:] {
-				switch {
-				case !table:
-					operands = append(operands, element)
-				case element.Kind != stmt.ExprCall:
-					operands = append(operands, element.Operands...)
-				}
-			}
+			// SQLite computes what is left of IN with the row, and [HoldsReturning] holds no list with a part
+			// that can fail.
+			return nil
 		}
-		for _, o := range operands {
+		for _, o := range e.Operands {
 			if err := compute(o); err != nil {
 				return err
 			}

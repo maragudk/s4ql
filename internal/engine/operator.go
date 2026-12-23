@@ -1233,9 +1233,9 @@ type insert struct {
 // checks. An upsert with DO UPDATE checks the types before, when it is built, as [build.doUpdate]
 // says, so that they come before anything is computed.
 //
-// With a RETURNING that has such parts, the defaults of the first row and then the parts of
-// [returning.before] are computed before the NOT NULL too, as SQLite does it. A refusal of a type wins over
-// an error of one of them, and no default is computed for an insert that is refused.
+// With a RETURNING that has parts without a column, which [returning.before] computes, the defaults of the
+// first row and then those parts are computed before the NOT NULL too, as SQLite does it. A refusal of a type
+// wins over an error of one of them, and no default is computed for an insert that is refused.
 //
 // Every other insert checks the types of all its rows first, so that every refusal comes before a
 // value is computed and a row is written, and then computes the defaults of its first row, as
@@ -3795,7 +3795,8 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 // [build.conditions] says; for a name of the RETURNING returning, as [buildReturning] says; and for
 // a value of the SET, then of the WHERE, and then of the RETURNING that is longer than the limit, as
 // SQLite gives it when it binds an argument, the first in the order of the text, which is the order of the
-// parameters too. Then it fails with "not supported" for a value of the SET of another type than its
+// parameters too, but for a literal inside an expression of the WHERE, which is measured where it is
+// computed. Then it fails with "not supported" for a value of the SET of another type than its
 // column, in a write transaction, as [update.checkTypes] says, for a value of the WHERE of another type
 // than its column, as a select does, and for one of the RETURNING, as [returning.bind] says, before it
 // computes anything or reads a row; and then it gives the scan its access, as [build.bind] says. A table
