@@ -1046,7 +1046,8 @@ func (m *JoinModel) list() (string, error) {
 					return "", err
 				}
 			case r.Value.Expression.Present():
-				out = append(out, m.expression(r.Value.Expression))
+				// The text alone would name the column, and can be over a length limit of the test.
+				out = append(out, fmt.Sprintf(`%v as "r%v"`, m.expression(r.Value.Expression), len(out)))
 			default:
 				out = append(out, valueSQL(BoundValue(r.Value, m.args)))
 			}

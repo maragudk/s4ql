@@ -628,6 +628,18 @@ var plantable = map[string]func(b *bugs){
 	"rowsTypeOfFirst":       func(b *bugs) { b.rowsTypeOfFirst = true },
 	"rowsAllCounted":        func(b *bugs) { b.rowsAllCounted = true },
 	"rowsNothingStops":      func(b *bugs) { b.rowsNothingStops = true },
+
+	"bodyConditionDropped":     func(b *bugs) { b.bodyConditionDropped = true },
+	"bodyConditionLast":        func(b *bugs) { b.bodyConditionLast = true },
+	"bodyConditionBeforeLimit": func(b *bugs) { b.bodyConditionBeforeLimit = true },
+	"bodyLimitLate":            func(b *bugs) { b.bodyLimitLate = true },
+	"bodyConditionInGroup":     func(b *bugs) { b.bodyConditionInGroup = true },
+	"bodyListByName":           func(b *bugs) { b.bodyListByName = true },
+	"bodyShadowIgnored":        func(b *bugs) { b.bodyShadowIgnored = true },
+	"bodyTurned":               func(b *bugs) { b.bodyTurned = true },
+	"bodyUncharged":            func(b *bugs) { b.bodyUncharged = true },
+	"bodyStarts":               func(b *bugs) { b.bodyStarts = true },
+	"bodyTiesTaken":            func(b *bugs) { b.bodyTiesTaken = true },
 }
 
 // The names of the event and of its attributes, for the tests of the telemetry.

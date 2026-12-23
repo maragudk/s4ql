@@ -522,6 +522,7 @@ type bugs struct {
 	distinctTiesForward bool
 
 	rowBugs
+	bodyBugs
 }
 
 // rowBugs are the planted bugs of an insert of several rows, which change nothing for one row.
@@ -548,6 +549,125 @@ type rowBugs struct {
 	rowsAllCounted bool
 	// rowsNothingStops ends the statement, with success, at the first row that DO NOTHING passes over.
 	rowsNothingStops bool
+}
+
+// bodyBugs are the planted bugs of a common table expression and of a subquery in FROM.
+type bodyBugs struct {
+	// bodyConditionDropped merges a body without its conditions.
+	bodyConditionDropped bool
+	// bodyConditionLast tests the conditions of a merged body after those of the select around it.
+	bodyConditionLast bool
+	// bodyConditionBeforeLimit tests the conditions around a plain body before its LIMIT takes rows.
+	bodyConditionBeforeLimit bool
+	// bodyLimitLate applies the LIMIT of a body with groups or DISTINCT to the rows that pass the
+	// conditions around it.
+	bodyLimitLate bool
+	// bodyConditionInGroup tests a condition on a min, max, or sum of a body on each row under the aggregate, as
+	// if it were one on the column that the aggregate takes.
+	bodyConditionInGroup bool
+	// bodyListByName gives a name of a column list to the result column that has the name, if one does.
+	bodyListByName bool
+	// bodyShadowIgnored reads the table whose name a common table expression has in place of that.
+	bodyShadowIgnored bool
+	// bodyTurned reads the rows of a body with ORDER BY backward where the draw of the body is.
+	bodyTurned bool
+	// bodyUncharged charges the spools of a body to no budget of the statement.
+	bodyUncharged bool
+	// bodyStarts starts a streamed body before anything asks for its first row.
+	bodyStarts bool
+	// bodyTiesTaken takes a LIMIT over a body whose rows can tie.
+	bodyTiesTaken bool
+}
+
+// replanned is the level with the select s in place of its own.
+func (l *level) replanned(s *stmt.Select) *level {
+	q := queryOf(s)
+	q.Joined, q.Subqueries, q.Select = s.Join.On != nil, subqueriesOf(s.Subqueries), s
+	out := *l
+	out.query = q
+	return &out
+}
+
+// plantBodies moves the LIMIT of a body, or a condition around one, for the planted bugs
+// bodyConditionBeforeLimit, bodyLimitLate, and bodyConditionInGroup.
+func plantBodies(segments []*level, bugs bugs) {
+	for i, l := range segments[1:] {
+		body, around := *segments[i].query.Select, *l.query.Select
+		if around.Where == nil {
+			continue
+		}
+		plain := body.GroupBy == nil && !body.Distinct && !body.HasAggregate()
+		if n, ok := body.Limit.Value.(stmt.Integer); ok && body.Limited() && body.Limit.Parameter == 0 && (plain && bugs.bodyConditionBeforeLimit || !plain && bugs.bodyLimitLate) {
+			body.Limit = stmt.Term{}
+			segments[i] = segments[i].replanned(&body)
+			l.taken = new(int64(n))
+			continue
+		}
+		if !bugs.bodyConditionInGroup || !body.HasAggregate() {
+			continue
+		}
+		results := segments[i].expanded().Results
+		of := columnPositions(l.from)
+		var kept []stmt.Condition
+		where := slices.Clone(body.Where)
+		for _, c := range around.Where {
+			var e stmt.Expression
+			if c.Column != (stmt.Name{}) && c.Value.Subquery == 0 && !c.Value.Expression.Present() {
+				e = results[of[c.Column.Fold()]].Value.Expression
+			}
+			if (e.Aggregate == stmt.AggMin || e.Aggregate == stmt.AggMax || e.Aggregate == stmt.AggSum) && e.Operands[0].Kind == stmt.ExprColumn {
+				c.Column = e.Operands[0].Column
+				where = append(where, c)
+				continue
+			}
+			kept = append(kept, c)
+		}
+		if body.Where, around.Where = where, kept; len(kept) < len(l.query.Select.Where) {
+			segments[i], segments[i+1] = segments[i].replanned(&body), l.replanned(&around)
+		}
+	}
+}
+
+// shadowed reports whether the body has the name of a table, for the planted bug bodyShadowIgnored.
+func (b build) shadowed(ctx context.Context, body *Body) (bool, error) {
+	if !b.how.bugs.bodyShadowIgnored || body.Name.Raw == "" {
+		return false, nil
+	}
+	t, err := b.r.table(ctx, body.Name.Value)
+	return t != nil, err
+}
+
+// turned gives the rows of its source from the last to the first: the planted bug bodyTurned.
+type turned struct{ source }
+
+func (t *turned) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		var rows [][]*s4qlpb.Value
+		for row, err := range t.source.rows(ctx) {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			rows = append(rows, slices.Clone(row))
+		}
+		for _, row := range slices.Backward(rows) {
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
+}
+
+// start the body, for the planted bug bodyStarts: it gives the error of the first row.
+func (l *lazy) start(ctx context.Context) error {
+	for _, err := range l.rows(ctx) {
+		if err != nil {
+			return err
+		}
+		break
+	}
+	l.src, l.given = nil, 0
+	return nil
 }
 
 // plantRows changes the rows of the insert, which is about to write them, for the planted bugs

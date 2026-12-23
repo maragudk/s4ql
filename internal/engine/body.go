@@ -269,6 +269,9 @@ type level struct {
 	// last columns that only sort its rows.
 	last   bool
 	hidden int
+	bugs   bugs
+	// taken is the LIMIT of its body that the planted bugs move to the level, or nil.
+	taken *int64
 
 	// stage at which the build of the level stops, and what it has there: the table that the level
 	// reads, with its scope, and its select list.
@@ -310,6 +313,14 @@ func (b build) check(ctx context.Context, l *level, at stage) error {
 func (b build) buildBodies(ctx context.Context, q *Query) (source, error) {
 	levels := []*level{{query: q, last: true}}
 	for in := q.Body; in != nil; in = in.Query.Body {
+		if shadowed, err := b.shadowed(ctx, in); err != nil {
+			return nil, err
+		} else if shadowed {
+			l := levels[len(levels)-1]
+			l.query = new(*l.query)
+			l.query.Body = nil
+			break
+		}
 		levels = append(levels, &level{query: in.Query})
 	}
 	slices.Reverse(levels)
@@ -320,6 +331,7 @@ func (b build) buildBodies(ctx context.Context, q *Query) (source, error) {
 		if l.last {
 			break
 		}
+		levels[i+1].bugs = b.how.bugs
 		if err := l.show(levels[i+1]); err != nil {
 			return nil, err
 		}
@@ -357,6 +369,7 @@ func (b build) buildBodies(ctx context.Context, q *Query) (source, error) {
 		}
 	}
 	segments := mergeLevels(levels, b.how.bugs)
+	plantBodies(segments, b.how.bugs)
 	for _, l := range segments[:len(segments)-1] {
 		if err := b.check(ctx, l, stagePlanned); err != nil {
 			return nil, err
@@ -387,11 +400,18 @@ func mergeLevels(levels []*level, bugs bugs) []*level {
 			continue
 		}
 		in := segments[len(segments)-1]
-		s, hidden := l.expanded().Merge(in.expanded(), l.columnNames())
+		body := in.expanded()
+		if bugs.bodyConditionDropped {
+			body.Where = nil
+		}
+		s, hidden := l.expanded().Merge(body, l.columnNames())
+		if n := len(s.Where) - len(l.query.Select.Where); bugs.bodyConditionLast {
+			s.Where = slices.Concat(s.Where[n:], s.Where[:n])
+		}
 		q := queryOf(s)
 		q.Joined, q.Subqueries, q.Select = s.Join.On != nil, subqueriesOf(s.Subqueries), s
 		// The merged level has the table of the level that it holds, by whose names it is written.
-		segments[len(segments)-1] = &level{query: q, from: in.from, unkeyed: in.unkeyed, table: in.table, last: l.last, hidden: hidden}
+		segments[len(segments)-1] = &level{query: q, from: in.from, unkeyed: in.unkeyed, bugs: in.bugs, table: in.table, last: l.last, hidden: hidden}
 	}
 	return segments
 }
@@ -403,6 +423,17 @@ func (b build) stream(ctx context.Context, segments []*level) (source, error) {
 		inner := b
 		inner.how = b.how.ofBody()
 		l.body = &lazy{how: inner.how, grouped: before[len(before)-1].query.Select.GroupBy != nil, build: func(ctx context.Context) (source, error) { return inner.stream(ctx, before) }}
+		if bugs := b.how.bugs; bugs.bodyTurned && inner.how.backward && before[len(before)-1].query.Select.OrderBy != nil {
+			l.body.build = func(ctx context.Context) (source, error) {
+				src, err := inner.stream(ctx, before)
+				return &turned{source: src}, err
+			}
+		}
+		if b.how.bugs.bodyStarts {
+			if err := l.body.start(ctx); err != nil {
+				return nil, err
+			}
+		}
 	}
 	b.level, b.subs = l, newSubqueries(l.query.Subqueries)
 	src, err := b.node(ctx, l.query.Root)
@@ -420,6 +451,9 @@ func (r reading) ofBody() reading {
 		in = *r.body
 	}
 	in.usage, in.outside, in.aggSubOutside = r.usage, r.outside, r.aggSubOutside
+	if r.bugs.bodyUncharged {
+		in.usage = &core.SpoolUsage{}
+	}
 	return in
 }
 
@@ -498,7 +532,11 @@ func (l *level) show(around *level) error {
 		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Offset: -1,
 			Message: fmt.Sprintf("table %s has %d values for %d columns", body.Name.Value, len(names), n)}
 	}
+	given := slices.Clone(names)
 	for i, c := range body.Columns {
+		if at := slices.IndexFunc(given, func(n string) bool { return fold(n) == fold(c.Value) }); at >= 0 && around.bugs.bodyListByName {
+			i = at
+		}
 		names[i] = c.Value
 	}
 	var err error
@@ -715,7 +753,7 @@ func typeOf(it resultItem, t *s4qlpb.CreateTable) s4qlpb.Type {
 // show.
 func (l *level) total(by []core.KeyColumn, limit *Limit) error {
 	const what = "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; "
-	if limit == nil {
+	if limit == nil || l.bugs.bodyTiesTaken {
 		return nil
 	}
 	if l.unkeyed != "" {
@@ -818,6 +856,9 @@ func (b build) bodyRows(s *scan, conditions []condition, keys []sortKey, n int64
 	var src source = s
 	if conditions != nil {
 		src = &filter{src: s, conditions: conditions, limit: b.limit}
+	}
+	if b.level != nil && b.level.taken != nil {
+		src = &limit{src: src, n: *b.level.taken}
 	}
 	if b.agg != nil {
 		return src, nil

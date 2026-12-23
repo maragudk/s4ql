@@ -788,8 +788,8 @@ func statementKind(src string) string {
 // each run by its form: * by the number of columns, names, and a name that the table does not have;
 // and of * and of names with NULL among the values of its rows, or, for a QueryRow, of the row that
 // SQLite gives. For every statement, each run that s4ql refuses for a LIMIT, of the statement or of a
-// subquery, as [stmttest.OrderRefusal] tells, by which of the two refusals it is. A join or a SELECT DISTINCT is
-// left to [pair.joinOutcome].
+// subquery, as [stmttest.OrderRefusal] tells, by which of the two refusals it is. A join, a SELECT DISTINCT, or
+// a select over a body is left to [pair.joinOutcome].
 func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	tb := p.tb
 	tb.Helper()
@@ -1716,6 +1716,8 @@ type pair struct {
 	join stmttest.Call
 	// distinct is whether that call is one of the profile of DISTINCT.
 	distinct bool
+	// body is whether it is one of the profile of common table expressions.
+	body bool
 	// timed is set for a sequence of [stmttest.Time].
 	timed bool
 	// created are the names of the tables that a text created, as their values, so that the
@@ -7950,10 +7952,10 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		}
 		log = append(log, fmt.Sprintf("%v: %v -- with %#v", c, src, runs))
 		if src == next.Src {
-			p.join, p.distinct = next, q.Profile() == stmttest.Distinct
+			p.join, p.distinct, p.body = next, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE
 		}
 		_, failure := p.stepRuns(src, c, supported, runs)
-		p.supports, p.join, p.distinct = nil, stmttest.Call{}, false
+		p.supports, p.join, p.distinct, p.body = nil, stmttest.Call{}, false, false
 		if failure != "" {
 			fail(failure)
 		}
@@ -8176,6 +8178,9 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Time:
 		// Include each form in each place, and each advice that is followed.
 		return 80
+	case stmttest.CTE:
+		// Include each error, and each advice that is followed.
+		return 150
 	}
 	return 13
 }

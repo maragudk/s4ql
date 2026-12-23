@@ -1056,7 +1056,7 @@ var checkCases = []checkCase{
 	{name: "a table-valued function", src: "select * from json_each('[]')", err: "s4ql: not supported: table-valued function (at offset 14)"},
 	{name: "a compound", src: "select * from t union select * from t", err: "s4ql: not supported: compound SELECT (at offset 16)"},
 	{name: "values", src: "values (1)", err: "s4ql: not supported: VALUES as a statement; write SELECT with the values of one row, without FROM, once for each row (at offset 0)"},
-	{name: "with", src: "with c as (select 1) select * from c", want: &stmt.Select{Span: stmt.Span{Start: 0, End: 36}, Table: name("c", "c", 35), Body: &stmt.Body{Select: &stmt.Select{Span: stmt.Span{Start: 11, End: 19}, Results: []stmt.ResultColumn{{Value: lit(stmt.Integer(1), 18, 19), Text: "1"}}}}}},
+	{name: "with", src: "with c as (select 1) select * from c", want: &stmt.Select{Span: stmt.Span{Start: 0, End: 36}, Table: name("c", "c", 35), Body: &stmt.Body{Name: name("c", "c", 5), Select: &stmt.Select{Span: stmt.Span{Start: 11, End: 19}, Results: []stmt.ResultColumn{{Value: lit(stmt.Integer(1), 18, 19), Text: "1"}}}}}},
 	{name: "on after the table", src: "select * from t on 1", err: "s4ql: not supported: ON clause (at offset 16)"},
 
 	// DROP.

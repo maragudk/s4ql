@@ -1259,7 +1259,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	r := q.Stream("restarts")
 	p := newPairWith(t, i, y, options)
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
-	p.joins, p.distinct = q.Profile() == stmttest.Joins, q.Profile() == stmttest.Distinct
+	p.joins, p.distinct, p.bodies = q.Profile() == stmttest.Joins, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
 	defer p.other.close()
 	var log []string
@@ -1374,6 +1374,8 @@ type pair struct {
 	joins bool
 	// distinct is set for a sequence of [stmttest.Distinct], as joins is, for [pair.checkDistinctModel].
 	distinct bool
+	// bodies is set for a sequence of [stmttest.CTE], as joins is, for [pair.checkBodyModel].
+	bodies bool
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
@@ -1515,6 +1517,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 	switch {
 	case p.distinct:
 		return "distinct: "
+	case p.bodies:
+		return "cte: "
 	case !c.At.IsZero():
 		return "time: "
 	}
@@ -1548,6 +1552,12 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 		return p.several(c)
 	}
 	src := c.Src
+	if s, err := stmt.Check(src); err == nil && bodies(s) {
+		if p.bodies {
+			return p.checkBodyModel(c, s.(*stmt.Select))
+		}
+		return p.checkBody(c, s.(*stmt.Select))
+	}
 	if s, err := stmt.Check(src); err == nil && p.joins && joins(s) {
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	}
@@ -4880,6 +4890,9 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Distinct:
 		// Include each error, and each advice that is followed.
 		n *= 2
+	case stmttest.CTE:
+		// Include each form of a body under each form of select.
+		n *= 3
 	case stmttest.Time:
 		// Include each form in each place.
 		n *= 2
@@ -5789,8 +5802,8 @@ func FuzzSQL_core(f *testing.F) {
 
 // fuzzSQL is [FuzzSQL] on the instances of newInstance. Its seeds are statements of a sequence of
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
-// and texts with arithmetic, with text, of upserts, of inserts of several rows, of strftime, of the
-// current time, and of randomblob. The clock of the instance moves
+// and texts with arithmetic, with text, of upserts, of inserts of several rows, of common table
+// expressions, of strftime, of the current time, and of randomblob. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
@@ -5926,6 +5939,27 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select distinct count(*) from t1",
 		"select count(distinct v1) from t1",
 		"select distinct v1 from t1 group by v1",
+		// Common table expressions and subqueries in FROM, which the pair judges by [pair.checkBody].
+		"with x as (select k, s from ts where k > 1) select s from x order by k desc limit 1",
+		"with x(a, b) as (select k, s from ts), y as (select b from x where a = 2) select * from y",
+		"with ts as (select v1 as k from t1), y as (select k from ts) select k + 1 from y where k = ?",
+		"select x.n + 1 from (select count(*) as n, s from ts group by s order by s limit 2) as x where n > 0",
+		"select count(*), max(k) from (select distinct k, 6 / (k - 2) as n from ts) where n < 0",
+		"select k from (select k, 6 / (k - 2) as n from ts) as x",
+		"select k from (select k from ts order by k desc limit 2) as x where k in (1, 2) limit 1",
+		"select s from (select x.k, y.s from ts x left join ts y on y.k = x.k and y.k > 1) as z where s is null",
+		"with x as (select 1 as n, ? as m) select n + m from x where exists (select * from ts)",
+		"with x as (select k from ts order by k) select 1 from t1",
+		"with x as (select k from y), y as (select k from ts) select k from x",
+		"with x as (select k from x) select k from x",
+		"with x as (select k from ts), X as (select 1) select * from x",
+		"with x(a) as (select k, s from ts) select a from x",
+		"with x as (select nosuch from ts) select k from nosuch",
+		"with recursive x as (select 1 as n union all select n + 1 from x where n < 3) select n from x",
+		"select k from (select k from ts union select v1 from t1)",
+		"select hex(n) from (select randomblob(4) as n from ts) as x",
+		"with x as (select k from ts) delete from ts where k in (select k from x)",
+		"select a.k from ts a join (select k from ts) b on b.k = a.k",
 		// Names with the table or the alias of a select of one table.
 		"select x.k from ts x where x.k = (select k from ts)",
 		"select x.k from ts x where x.s = (select k from ts)",

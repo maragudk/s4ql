@@ -37,6 +37,9 @@ type DistinctModel struct {
 	// backward is the direction of the scan that delivers the order.
 	backward bool
 	access   Access
+	// from is what the statement reads in place of its table, with the arguments of it, or "".
+	from     string
+	fromArgs []any
 }
 
 // distinctColumn is a result column: that of the table side at position, or a value for a side of -1.
@@ -387,6 +390,13 @@ func (d *DistinctModel) visited(backward bool) (JoinOutcome, error) {
 	list, err := m.list()
 	if err != nil {
 		return JoinOutcome{}, err
+	}
+	if d.from != "" {
+		rows, err := m.query("select "+list+" from "+d.from, d.fromArgs)
+		if err != nil {
+			return JoinOutcome{Rows: rows, Err: joinError(err)}, nil
+		}
+		return JoinOutcome{Rows: rows}, nil
 	}
 	read, args, order, ok := AccessText(m.tables[0].Columns, m.tables[0].Indexes, d.access, backward)
 	if !ok {

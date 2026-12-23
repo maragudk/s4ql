@@ -378,7 +378,7 @@ func (r *report) readsBodies() []slog.Attr {
 	}
 	var rows int64
 	var directions []string
-	drawn := false
+	drawn, streamed := false, 0
 	for s != nil && s.streams {
 		body := s.body
 		rows += body.given
@@ -405,6 +405,15 @@ func (r *report) readsBodies() []slog.Attr {
 	}
 	attrs = append(attrs, slog.Int64(attrBodiesRows, rows))
 	if drawn {
+		for _, how := range r.bodies {
+			// A body around the innermost that is not run hides those in it.
+			if how == "streamed" {
+				streamed++
+			}
+		}
+		for len(directions) < streamed {
+			directions = append(directions, "")
+		}
 		slices.Reverse(directions)
 		attrs = append(attrs, slog.String(attrBodiesDirection, strings.Join(directions, ",")))
 	}

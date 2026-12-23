@@ -13,6 +13,7 @@ import (
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
 func TestEngine_body(t *testing.T) {
@@ -364,6 +365,19 @@ func TestEngine_bodyAccess(t *testing.T) {
 		}
 		is.Equal(t, 2, len(seen))
 	})
+
+	t.Run("should have an empty direction for each body that is not run", func(t *testing.T) {
+		const q = "with w as (select distinct a from t), x as (select distinct a from w where a > 0), y as (select a, count(*) as n from x where 2 > 3 group by a) select a from y"
+		seen := map[string]bool{}
+		for seed := range uint64(12) {
+			i.e.SetSeed(seed)
+			is.Equal(t, "", i.query(q).err)
+			ev, _ := h.last(t)
+			is.Equal(t, "streamed,streamed,streamed", ev["statement.bodies"])
+			seen[ev["statement.bodies.direction"]] = true
+		}
+		is.True(t, len(seen) == 2 && seen[",,forward"] && seen[",,backward"], fmt.Sprint(seen))
+	})
 }
 
 func TestEngine_bodyTransaction(t *testing.T) {
@@ -648,4 +662,113 @@ func TestEngine_bodyStreams(t *testing.T) {
 		d := newDuo(t, 0, "create table t (k int primary key) strict, without rowid", "insert into t values (3)")
 		d.run(src).ok()
 	})
+}
+
+// bodies reports whether s is a select over a common table expression or a subquery in FROM.
+func bodies(s stmt.Statement) bool {
+	sel, ok := s.(*stmt.Select)
+	return ok && sel.Body != nil
+}
+
+// judgeBody compares the answer got of the engine to the call c of the select s over a body, and the event
+// of the statement, or nil, with [stmttest.BodyModel] on the database of o, as [judgeJoin] does, and its
+// rows with those that SQLite gives for the text.
+func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
+	t.Helper()
+	fail := func(format string, args ...any) string {
+		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
+	}
+	args := oracleArgs(c.Args)
+	text := o.run(t, c.Src, args...)
+	if strings.Contains(text.err, "no such ") {
+		if got.err != text.err {
+			return fail("the engine gives %v, and SQLite %v", got, text)
+		}
+		return ""
+	}
+	if failure := judgeAdvice(c, got, count); failure != "" {
+		return fail("%v", failure)
+	}
+	innermost := s
+	for innermost.Body != nil {
+		innermost = innermost.Body.Select
+	}
+	if forced != nil && forced.Index != "" && (!innermost.HasTable() || !slices.ContainsFunc(o.joinTable(t, innermost.Table).Indexes, func(ix stmttest.TableIndex) bool { return ix.Name == forced.Index })) {
+		forced = nil
+	}
+	table := func(n stmt.Name) stmttest.JoinTable {
+		if _, columns := o.columns(t, n.Value); columns == nil {
+			return stmttest.JoinTable{}
+		}
+		return o.joinTable(t, n)
+	}
+	m, err := stmttest.PlanBody(s, args, table, forced, o.joinRows(t))
+	if err != nil {
+		return fail("the model of bodies does not hold the statement: %v", err)
+	}
+	failure, err := m.Judge(joinOutcome(got, event), count)
+	switch {
+	case err != nil:
+		return fail("the model of bodies fails: %v", err)
+	case failure != "":
+		return fail("%v", failure)
+	case got.err == "" && c.Query && (text.err != "" || unsigned(text) != unsigned(got)):
+		return fail("the engine gives %v, and SQLite for the text %v", got, text)
+	}
+	if got.err != "not supported" && c.Follows != "" && count != nil {
+		count("advice followed: " + c.Follows)
+	}
+	return ""
+}
+
+// checkBodyModel runs the call c of the select s over a body on both instances of the pair and compares
+// each with SQLite, as [judgeBody] says: the other instance reads every row of the table.
+func (p *pair) checkBodyModel(c stmttest.Call, s *stmt.Select) string {
+	p.t.Helper()
+	return p.checkModel(c, "cte: ", "select over a body", func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
+		return judgeBody(p.t, p.o, c, s, got, event, forced, count)
+	})
+}
+
+// checkBody runs the call c of the select s over a body, which no profile wrote for the model: its rows
+// are compared with SQLite's as a multiset, and an error that s4ql has alone with what the text can fail by.
+func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
+	t := p.t
+	t.Helper()
+	fail := func(format string, args ...any) string {
+		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
+	}
+	run := p.i.execValues
+	if c.Query {
+		run = p.i.queryValues
+	}
+	a := run(c.Src, values(c.Args))
+	p.last = a
+	p.y.add(c.Src, a)
+	if kind, failure := checkArguments(c, a); kind != "" {
+		if failure == "" {
+			p.y.excused(kind)
+		}
+		return failure
+	}
+	p.y.compared()
+	want := p.o.run(t, c.Src, oracleArgs(c.Args)...)
+	p.prev, _ = p.o.changes(t)
+	evaluated := func(err string) bool { return err == tooBig || err == "1/1: integer overflow" }
+	switch {
+	case a.err == "not supported":
+		p.y.excused("a refusal of a select over a body outside its profile")
+	case a.err == want.err && a.err != "":
+	case a.err == evaluationError, evaluated(a.err) && (want.err == "" || evaluated(want.err)):
+		return p.unmodelled(c, a, false)
+	case a.err != "" || want.err != "" && !evaluated(want.err):
+		return fail("the engine gives %v (%v), and SQLite %v", a, a.message, want)
+	case want.err != "":
+		p.y.excused("SQLite's error in a select over a body outside its profile")
+	case c.Query && unsigned(a) != unsigned(want):
+		return fail("the engine gives %v, and SQLite %v", a, want)
+	default:
+		p.count("cte: select over a body outside its profile")
+	}
+	return ""
 }

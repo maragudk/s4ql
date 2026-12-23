@@ -191,7 +191,7 @@ var InsertRefused = []struct{ Form, Advice, Src string }{
 	{"INSERT with SELECT", "insert them with one INSERT of several rows", "insert into %[1]v (%[2]v) select %[2]v from %[1]v where %[2]v = 1"},
 	{"DEFAULT VALUES", "name one column and give its default in VALUES", "insert into %[1]v default values"},
 	{"VALUES", "write SELECT with the values of one row", "values (1), (2)"},
-	{"WITH", "run its SELECT as a statement of its own", "with w as (select 1) select %[2]v from %[1]v"},
+	{"WITH", "run its SELECT as a statement of its own", "with w as (select 1) insert into %[1]v (%[2]v) values (1), (2)"},
 }
 
 // AdviceKind is the name under which a test counts kind, what [Call.JudgeAdvice] gives for the call c:

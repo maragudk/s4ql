@@ -1,19 +1,48 @@
 # Common table expressions
 
-**Agreed** with Markus on 2026-12-23, not built. Markus asked "Should we maybe tackle CTEs after?" and, shown the research's order with recursive CTEs as its fourth step, said: "Maybe leave out recursive CTEs for now." So `with ... as (...)` is to be built, and `with recursive` stays refused for now. Trees and hierarchies have no single-statement rewrite, so that refusal names none.
+**Agreed** with Markus on 2026-12-23. Markus asked "Should we maybe tackle CTEs after?" and, shown the research's order with recursive CTEs as its fourth step, said: "Maybe leave out recursive CTEs for now." So `with recursive` stays refused. No single statement replaces it, and its refusal says to read a tree level by level.
 
-**The order,** decided by the lead from the research:
+A CTE and a subquery alone in `from` are [built](#a-cte-or-a-subquery-alone-in-from-2026-12-23). **The order of the rest,** decided by the lead from the research:
 
 1. [`coalesce` and `case`](expressions.md), which are not supported today and have no rewrite. A `left join` to a grouped CTE needs `coalesce`, since a missing group gives NULL.
-2. A CTE or a subquery alone in `from`.
-3. A CTE as a join's first table, after joins of three or more tables have landed.
-4. A CTE as a later table of a join, or used twice. This needs a spool with a lookup, and is the open case of an inner table without a key in [joins.md](joins.md).
+2. A CTE as a join's first table, after joins of three or more tables have landed.
+3. A CTE as a later table of a join, or used twice. This needs a spool with a lookup, and is the open case of an inner table without a key in [joins.md](joins.md).
 
-**Details** decided by the lead from the research, for the builder to confirm against SQLite:
-
-- An `order by` in a CTE without `limit` is refused, since SQLite keeps it only sometimes.
-- The first step only reads.
-- SQLite inlines a plain CTE even when it is used twice, so `randomblob` in a CTE's body can show two values. Such bodies are refused.
+A statement that joins two CTEs of one `with` comes with the last two steps. Markus on 2026-12-23: "Add multiple CTEs to the list?"
 
 **Research:** [cte-2026-12-23.md](../research/cte-2026-12-23.md).
-- **Several CTEs in one `with`,** `with a as (...), b as (...) select ...`, where a later one may name an earlier one, are part of this work. Markus on 2026-12-23: "Add multiple CTEs to the list?" A chain in which each CTE reads the one before it comes with the step of a CTE alone in `from`; a statement that joins two CTEs comes with the steps for CTEs in joins.
+
+## A CTE or a subquery alone in `from`, 2026-12-23
+
+`with x as (select ...) select ... from x` and `select ... from (select ...) as x` run, also in each other and with several CTEs in one `with`. The rule is in the [roadmap](../roadmap.md#order-of-rows-and-expressions), how the engine does it in the [engine's README](../../internal/engine/README.md#a-cte-or-a-subquery-in-from), and the checks in [How it is tested](../../internal/engine/README.md#how-it-is-tested) and in the [generator's README](../../internal/sql/stmt/stmttest/README.md#a-cte-or-a-subquery-in-from).
+
+### Decisions
+
+- **A plain body is merged, and every other one is streamed.** A condition around a merged body can then find its rows by a key, and a streamed body stores nothing of its own.
+- **A `limit` around a body requires an `order by` on what tells the body's rows apart.** The rows have no primary key, so the engine derives one from the body: the primary keys of its tables, its grouping terms, or the list of its `distinct`. The body's own `order by` does not count, since rows that tie in it have no order. The refusal names the columns that the `order by` lacks, and says when the body must list them first.
+- **`randomblob` in a body is refused.** SQLite computes such a column once, or again each time the `select` around it names the column, as its planner chooses. So one column of one row can show two values. A streamed body would give each value once, but not always SQLite's answer.
+- **`order by` without `limit` in a body is refused,** since SQLite keeps that order only sometimes.
+- **A CTE that nothing reads is parsed and its arguments are measured,** but its names are not looked up, as in SQLite. A form in it that s4ql does not support is refused, with the advice to leave out the CTE.
+- **The event says how each body ran.** `statement.bodies` has `merged` or `streamed` for each, the innermost first; `statement.bodies.rows` has the rows that the streamed ones gave, and `statement.bodies.direction` the directions drawn for them. The attributes of the table and its access are those of the innermost `select`. A body has no span of its own.
+- **The profile `cte` has slot 28 of `stmttest.Slots`.** Slots 24 to 27 are kept for other branches. `Profiles` lists only the slots that are filled, so the shard of `cte` is 25/25.
+- **The text for `with` in `stmttest.InsertRefused` is now `with w as (select 1) insert ...`,** since a CTE before a `select` runs. This text alone moved the digest of the profile `inserts`.
+
+### Known differences from SQLite
+
+In each, s4ql gives an error where SQLite gives rows, and never other rows. `t` has the columns `k`, its primary key, `g`, `h`, and `s`.
+
+- **A sort around a body that has the order already.** `select w from (select k, s || s || s as w from t order by k limit 3) as x order by k limit 1`, where a later `s` is too long to repeat three times: SQLite leaves out the outer sort and gives the first row. s4ql reads the body whole and gives `string or blob too big`.
+- **A condition that SQLite moves into a body.** `select w from (select g, max(s || s || s) as w from t group by g) as x where g = 1`, where an `s` of another group is too long: SQLite reads the group 1 alone and gives its row. s4ql fails when it reaches the other group.
+- **The differences of every `select`** hold in a body too. `select n from (select 6 / h as n from t order by k limit 3) as x` fails on an `h` of 0, where SQLite gives NULL.
+
+### Limits found, not of this step
+
+- An `order by` must spell a grouping column as `group by` does.
+- Two spellings of one expression in a `distinct` count as two, so a `limit` asks for both.
+
+### Open
+
+- A CTE or a subquery in `from` inside a scalar subquery or `exists`.
+- A `with` before an `insert`, an `update`, or a `delete`.
+- What the model does not hold: columns of blobs in a body, `exists` in a list, two columns of one name, and an expression that a merge would make larger than 1,000 terms.
+- Mutation testing of the new code, in the workflow in CI.

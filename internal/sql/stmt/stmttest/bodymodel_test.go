@@ -1,0 +1,136 @@
+package stmttest_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
+)
+
+// planBody of the text src on the tables of [joinQuery].
+func planBody(t *testing.T, src string, args ...any) *stmttest.BodyModel {
+	t.Helper()
+	s, err := stmt.Check(src)
+	is.NotError(t, err, src)
+	table := func(n stmt.Name) stmttest.JoinTable {
+		return stmttest.JoinTable{
+			Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "g", Type: "INT", Nullable: true}, {Name: "h", Type: "INT"}},
+			Indexes: []stmttest.TableIndex{{Name: n.Value + "_g", Columns: []stmttest.IndexKeyColumn{{Position: 1}}}},
+		}
+	}
+	m, err := stmttest.PlanBody(s.(*stmt.Select), args, table, nil, joinQuery(t))
+	is.NotError(t, err, src)
+	return m
+}
+
+func TestBodyModel_Outcome(t *testing.T) {
+	backward := map[string]string{"statement.direction": "backward", "statement.bodies.direction": "backward"}
+	tests := []struct {
+		name, src string
+		event     map[string]string
+		rows, err string
+	}{
+		{name: "should give the rows of a merged body", src: "with x as (select k, h from a where h > 0) select k from x where h < 3", rows: "1 3"},
+		{name: "should turn the table of a merged body", src: "select k from (select k from a) as x", event: backward, rows: "4 3 2 1"},
+		{name: "should turn the table of a streamed body", src: "select k from (select distinct k from a) as x", event: backward, rows: "4 3 2 1"},
+		{name: "should test the conditions around a body after its LIMIT", src: "select k from (select k, h from a order by k limit 2) as x where h <> 1", rows: "2"},
+		{name: "should test the conditions around a body after its groups", src: "select g, n from (select g, count(*) as n from a group by g) as x where n > 1", rows: "1,2"},
+		{name: "should name the columns by their place", src: "with x(h, k) as (select k, h from a) select h, k from x where k = 0", rows: "2,0"},
+		{name: "should read a body in place of the table whose name it has", src: "with a as (select k, h from b where k > 2), y as (select h from a) select h from y", rows: "6 7"},
+		{name: "should not compute a column of a merged body that nothing uses", src: "select k from (select k, 6 / h as n from a) as x", rows: "1 2 3 4"},
+		{name: "should compute every column of a streamed body", src: "select k from (select k, 6 / h as n from a order by k limit 4) as x", rows: "1", err: stmttest.JoinDivision},
+		{name: "should test the conditions of a merged body first", src: "select k from (select k, h from a where h > 0) as x where 6 / h > 2", rows: "1 3"},
+		{name: "should give the error of a body before that of its row around it", src: "select 6 / (k - 2) as m from (select k, 6 / h as n from a order by k limit 4) as x", rows: "-6", err: stmttest.JoinDivision},
+		{name: "should not run a body under LIMIT 0", src: "select k from (select k, 6 / h as n from a order by k limit 4) as x limit 0"},
+		{name: "should run a body under a comparison with NULL", src: "select k from (select k, 6 / h as n from a order by k limit 4) as x where k = null", err: stmttest.JoinDivision},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got, _, err := planBody(t, test.src).Outcome(test.event)
+			is.NotError(t, err)
+			is.Equal(t, test.rows, strings.Join(got.Rows, " "))
+			is.Equal(t, test.err, kindOfError(got.Err))
+		})
+	}
+}
+
+func TestBodyModel_Result(t *testing.T) {
+	for _, test := range []struct {
+		name, src string
+		early     bool
+	}{
+		{"should fail before a row by a constant of the select around the bodies", "select k from (select distinct k from a) as x where k > 1 / 0", true},
+		{"should fail at a row by a constant of a streamed body", "select k from (select distinct k from a where k > 1 / 0) as x", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, early, err := planBody(t, strings.ReplaceAll(test.src, "1 / 0", "1 / ?"), int64(0)).Result(nil)
+			is.NotError(t, err)
+			is.Equal(t, stmttest.JoinDivision, kindOfError(got.Err))
+			is.Equal(t, test.early, early)
+		})
+	}
+}
+
+func TestBodyModel_Refusal(t *testing.T) {
+	const ties = "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; "
+	for _, test := range []struct{ name, src, want string }{
+		{"should take a LIMIT ordered by the key", "select h from (select distinct k, h from a) as x order by k limit 1", ""},
+		{"should take a LIMIT ordered by the terms of the groups", "select n from (select g, h, count(*) as n from a group by g, h) as x order by h, g limit 1", ""},
+		{"should take a LIMIT over one row", "select n from (select count(*) as n from a) as x limit 1", ""},
+		{"should refuse a LIMIT that misses a term", "select n from (select g, h, count(*) as n from a group by g, h) as x order by h limit 1", ties},
+		{"should refuse a LIMIT over a body that does not show its key", "select h from (select h from a) as x order by h limit 1", ties},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got := planBody(t, test.src).Refusal()
+			is.True(t, strings.HasPrefix(got, test.want) && (got == "") == (test.want == ""), got)
+		})
+	}
+}
+
+func TestBodyModel_Judge(t *testing.T) {
+	event := func(more ...string) map[string]string {
+		e := map[string]string{"statement.access": "index", "statement.index": "a_g", "statement.bodies": "streamed", "statement.bodies.rows": "3", "statement.bodies.direction": "forward"}
+		for i := 0; i < len(more); i += 2 {
+			e[more[i]] = more[i+1]
+		}
+		return e
+	}
+	rows := []string{"1,2", "7,1"}
+	tests := []struct {
+		name string
+		got  stmttest.JoinOutcome
+		want string
+	}{
+		{"should take the rows of the model with its event", stmttest.JoinOutcome{Rows: rows, Event: event()}, ""},
+		{"should find a row that is missing", stmttest.JoinOutcome{Rows: rows[:1], Event: event()}, "a select over a streamed body without some rows: "},
+		{"should find a row too many", stmttest.JoinOutcome{Rows: []string{"null,1", "1,2", "7,1"}, Event: event()}, "a select over a streamed body with rows too many: "},
+		{"should find an order that the event does not name", stmttest.JoinOutcome{Rows: []string{"7,1", "1,2"}, Event: event()}, "a select over a streamed body with its rows in another order: "},
+		{"should find an error", stmttest.JoinOutcome{Err: stmttest.JoinDivision, Event: event()}, "a select over a streamed body with another error: "},
+		{"should find a refusal", stmttest.JoinOutcome{Refused: "WITH clause", Event: event()}, `the engine refuses the select with "WITH clause", and the rules with ""`},
+		{"should find a body that runs in another way", stmttest.JoinOutcome{Rows: rows, Event: event("statement.bodies", "merged")}, `the event of the select over a body has statement.bodies "merged", and the model "streamed"`},
+		{"should find another number of rows", stmttest.JoinOutcome{Rows: rows, Event: event("statement.bodies.rows", "2")}, `the event of the select over a body has statement.bodies.rows "2", and the model "3"`},
+		{"should find a direction that is missing", stmttest.JoinOutcome{Rows: rows, Event: event("statement.bodies.direction", "")}, `the event of the select over a body has statement.bodies.direction "", and the model `},
+	}
+	const src = "select g, n from (select g, count(*) as n from a group by g) as x where g is not null"
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := planBody(t, src).Judge(test.got, nil)
+			is.NotError(t, err)
+			is.True(t, strings.HasPrefix(got, test.want) && (got == "") == (test.want == ""), got)
+		})
+	}
+
+	t.Run("should count what a statement reached", func(t *testing.T) {
+		counts := map[string]int{}
+		got, err := planBody(t, src).Judge(stmttest.JoinOutcome{Rows: rows, Event: event()}, func(kind string) { counts[kind]++ })
+		is.NotError(t, err)
+		is.Equal(t, "", got)
+		is.Equal(t, 1, counts["body streamed"], fmt.Sprint(counts))
+		is.Equal(t, 1, counts["streamed body with GROUP BY"], fmt.Sprint(counts))
+		is.Equal(t, 1, counts["condition that drops rows of a streamed body with GROUP BY"], fmt.Sprint(counts))
+	})
+}

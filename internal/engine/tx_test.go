@@ -519,6 +519,9 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Distinct:
 			// Include each error.
 			times = 4
+		case stmttest.CTE:
+			// Include each form of a body.
+			times = 4
 		case stmttest.Time:
 			// Include each form in each place in both kinds of transactions.
 			times = 4
@@ -558,7 +561,7 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	r := q.Stream("transactions")
 	p := newPair(t, i, y)
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
-	p.joins, p.distinct = q.Profile() == stmttest.Joins, q.Profile() == stmttest.Distinct
+	p.joins, p.distinct, p.bodies = q.Profile() == stmttest.Joins, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE
 	defer p.other.close()
 	var log []string
 	fail := func(format string, args ...any) {

@@ -591,18 +591,6 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 	return nil, total, keys, nil
 }
 
-// lengths of the select list, with the arguments and the length limit of the build b: SQLite's
-// `string or blob too big` for the first name of a result column longer than the limit, and then for
-// the first literal or argument, in the order of the text, longer than the limit, also of an
-// expression, and those of a subquery of EXISTS as [subqueries.existsLengths] checks them. The value
-// of a literal or a parameter alone is evaluated here.
-func (r *resultList) lengths(b build) error {
-	if err := r.columnLengths(b.limit); err != nil {
-		return err
-	}
-	return r.valueLengths(b)
-}
-
 // columnLengths checks that every result column name fits within limit, as SQLite checks at prepare
 // time before binding arguments or checking aggregates in WHERE.
 func (r *resultList) columnLengths(limit int) error {
@@ -614,8 +602,10 @@ func (r *resultList) columnLengths(limit int) error {
 	return nil
 }
 
-// valueLengths checks the lengths of literals, arguments, and EXISTS subqueries in the select list,
-// and evaluates plain literals and parameters.
+// valueLengths of the select list, with the arguments and the length limit of the build b: SQLite's
+// `string or blob too big` for the first literal or argument, in the order of the text, longer than the
+// limit, also of an expression, and those of a subquery of EXISTS as [subqueries.existsLengths] checks
+// them. The value of a literal or a parameter alone is evaluated here.
 func (r *resultList) valueLengths(b build) error {
 	args, limit := b.args, b.limit
 	for i := range r.items {

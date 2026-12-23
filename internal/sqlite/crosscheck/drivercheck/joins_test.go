@@ -29,13 +29,13 @@ func (p *pair) valued(s stmt.Statement) bool {
 	return ok && p.timed && (len(sel.GroupBy) > 0 || slices.ContainsFunc(sel.Where, stmt.Condition.TestsValue))
 }
 
-// modelled reports whether s is a join or a SELECT DISTINCT, whose model [pair.joinOutcome] judges it by.
+// modelled reports whether s is a join, a SELECT DISTINCT, or a select over a body, whose model [pair.joinOutcome] judges it by.
 func modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && (sel.Distinct || joined(s))
+	return ok && (sel.Distinct || sel.Body != nil || joined(s))
 }
 
-// judgeAdvice of the outcome got of the generated join or SELECT DISTINCT that runs, as [stmttest.Call.JudgeAdvice] says.
+// judgeAdvice of the outcome got of the generated join, SELECT DISTINCT, or select over a body that runs, as [stmttest.Call.JudgeAdvice] says.
 func (p *pair) judgeAdvice(got outcome) string {
 	refused := ""
 	if got.notSupported() {
@@ -47,7 +47,7 @@ func (p *pair) judgeAdvice(got outcome) string {
 	if p.timed {
 		return p.join.JudgeAdvice(refused, p.timeReached)
 	}
-	return p.join.JudgeAdvice(refused, func(kind string) { p.y.reached(p.join.AdviceKind(prefixOf(p.distinct), kind)) })
+	return p.join.JudgeAdvice(refused, func(kind string) { p.y.reached(p.join.AdviceKind(prefixOf(p.distinct, p.body), kind)) })
 }
 
 func (p *pair) timeReached(kind string) { p.y.reached("time: " + kind) }
@@ -202,17 +202,20 @@ func outside(src, clause string) int {
 	return len(src)
 }
 
-// prefixOf the kinds that a SELECT DISTINCT, or a join, reaches.
-func prefixOf(distinct bool) string {
-	if distinct {
+// prefixOf the kinds that a select over a body, a SELECT DISTINCT, or a join reaches.
+func prefixOf(distinct, body bool) string {
+	switch {
+	case body:
+		return "cte: "
+	case distinct:
 		return "distinct: "
 	}
 	return "joins: "
 }
 
-// joinOutcome judges the run r of the call c of src, the join or the SELECT DISTINCT s, with the arguments
-// args as SQLite binds them, and raw as the call gave them, on o, by [stmttest.JoinModel] or
-// [stmttest.DistinctModel], with its columns as SQLite has them. A QueryRow reads up to the first row. It gives what is wrong, or "".
+// joinOutcome judges the run r of the call c of src, the join, the SELECT DISTINCT, or the select over a
+// body s, with the arguments args as SQLite binds them, and raw as the call gave them, on o, by
+// [stmttest.JoinModel], [stmttest.DistinctModel], or [stmttest.BodyModel], with its columns as SQLite has them. A QueryRow reads up to the first row. It gives what is wrong, or "".
 func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
@@ -227,7 +230,29 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		Judge(got stmttest.JoinOutcome, count func(kind string)) (string, error)
 	}
 	var early bool
-	if s.Distinct {
+	if s.Body != nil {
+		b, err := stmttest.PlanBody(s, args, side, nil, p.joinQuery(o))
+		if err != nil && p.body {
+			return fmt.Sprintf("the model of bodies does not hold it: %v", err)
+		}
+		if err != nil {
+			return p.unorderedOutcome(src, c, args, raw, r, o, "listed: a select over a body outside its profile")
+		}
+		var want stmttest.JoinOutcome
+		if b.Refusal() == "" {
+			if want, early, err = b.Result(r.event); err != nil {
+				return fmt.Sprintf("the model fails: %v", err)
+			}
+		}
+		if r.affected != "" {
+			// Exec gives no rows for the model to judge, and none of its errors either.
+			if b.Refusal() != "" || want.Err != "" {
+				return fmt.Sprintf("Exec runs a statement that the rules refuse with %q, or that fails with %q", b.Refusal(), want.Err)
+			}
+			return p.unorderedOutcome(src, c, args, raw, r, o, "cte: select over a body through Exec")
+		}
+		m = b
+	} else if s.Distinct {
 		var inner *stmttest.JoinTable
 		if joined(s) {
 			inner = new(side(s.Join.Table))
@@ -250,7 +275,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			}
 		}
 		if err != nil || r.affected != "" {
-			return p.distinctOutcome(src, c, args, raw, r, o)
+			return p.unorderedOutcome(src, c, args, raw, r, o, "listed: a DISTINCT outside its profile")
 		}
 		m, early = d, d.Early()
 	} else {
@@ -260,7 +285,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		}
 		m, early = j, j.Failed != ""
 	}
-	reached := func(kind string) { p.y.reached(prefixOf(s.Distinct) + kind) }
+	reached := func(kind string) { p.y.reached(prefixOf(s.Distinct, s.Body != nil) + kind) }
 	got := stmttest.JoinOutcome{Event: r.event, First: c == callQueryRow}
 	before, at := stages(c)
 	want := at
@@ -294,10 +319,10 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 	return p.listedColumns(src, c, args, raw, r, o)
 }
 
-// distinctOutcome judges the run r of a SELECT DISTINCT that no profile wrote for the model, or that ran
-// through Exec, as [pair.joinOutcome] does, by SQLite's rows for the text. No such statement fails but by
-// its names.
-func (p *pair) distinctOutcome(src string, c call, args, raw []any, r outcome, o runner) string {
+// unorderedOutcome judges the run r of a SELECT DISTINCT or a select over a body that no profile wrote for
+// the model, or that ran through Exec, as [pair.joinOutcome] does, by SQLite's rows for the text. No such
+// statement fails but by its names. It counts the statement as the kind.
+func (p *pair) unorderedOutcome(src string, c call, args, raw []any, r outcome, o runner, kind string) string {
 	tb := p.tb
 	tb.Helper()
 	want, err := p.joinQuery(o)(firstStatement(src), args)
@@ -323,7 +348,7 @@ func (p *pair) distinctOutcome(src string, c call, args, raw []any, r outcome, o
 	case c == callQueryRow && (len(got) != 1 || !slices.Contains(want, got[0])), c != callQueryRow && !slices.Equal(got, want):
 		return fmt.Sprintf("SQLite gives the rows %q", want)
 	}
-	p.y.reached("listed: a DISTINCT outside its profile")
+	p.y.reached(kind)
 	return p.listedColumns(src, c, args, raw, r, o)
 }
 

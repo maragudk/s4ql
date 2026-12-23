@@ -191,6 +191,9 @@ type Profile struct {
 	// Time makes every call one of [timeSequence]: a statement that reads the time of the statement, at
 	// the time [Call.At]. The area of the time is off without it.
 	Time bool
+	// CTE makes every call one of [cteSequence]: a select over a common table expression or a subquery in
+	// FROM, or a write to its tables. The area of the two is off without it.
+	CTE bool
 	// Rows, if not 0, makes one insert in Rows have several rows, as [Sequence.moreRows] draws those
 	// after the first, and one call in 16*Rows a text of [InsertRefused]; the area of several rows is
 	// off with 0.
@@ -381,23 +384,34 @@ var (
 	// it, a value of another type, a text that is too long, and another number of values.
 	Inserts = &Profile{Name: "inserts", Faults: []string{areaRows}, Aim: 3, Weights: weights(3, 22, 4, 1, 2, 2, 2, 1), Where: 1, Indexes: 1, Columns: 2,
 		Defaults: 1, DefaultExpressions: 3, Parameters: 3, Transactions: 3, Keys: 1, Returning: 3, KeyLeftOut: 8, Upserts: 2, Rows: 1}
+	// CTE writes selects over a common table expression or a subquery in FROM, one to three of them in each
+	// other, of two tables of its own and now and then of their joins: bodies that are plain and those
+	// with LIMIT, an aggregate, GROUP BY, or DISTINCT, also over each other, each with conditions, errors,
+	// and values of its own; under a select of every such form; with lists of names, and names that are
+	// those of a table; and the forms that s4ql refuses with advice, each followed by the statement that
+	// the advice leads to.
+	CTE = &Profile{Name: "cte", Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, CTE: true}
 )
 
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
-// Profiles, each at the slot of its place in the list. A profile is added at the end, and none is
-// taken out or moved, since the seeds of each profile are those of its slot: see [Profile.Seed].
+// Profiles, each at the slot of its place in the list of [slotted]. None is taken out or moved, since
+// the seeds of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts}
-	if len(ps) > Slots {
-		panic("stmttest: more profiles than slots")
-	}
-	for i, p := range ps {
-		p.slot = uint64(i)
+	var ps []*Profile
+	for i, p := range slotted {
+		if p != nil {
+			p.slot = uint64(i)
+			ps = append(ps, p)
+		}
 	}
 	return ps
 }()
+
+// slotted is the profile of each slot, or nil for a slot that is kept for one to come.
+var slotted = [Slots]*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts,
+	28: CTE}
 
 // weights of the kinds of statement of a [Profile]: create table, insert, select, drop table,
 // update, delete, create index, and drop index.
@@ -409,8 +423,8 @@ func weights(createTable, insert, selects, dropTable, update, del, createIndex, 
 // ProfileOf the seed: the profile at the slot of the seed modulo [Slots], and [Mixed] for a slot
 // that no profile has yet.
 func ProfileOf(seed uint64) *Profile {
-	if slot := seed % Slots; slot < uint64(len(Profiles)) {
-		return Profiles[slot]
+	if p := slotted[seed%Slots]; p != nil {
+		return p
 	}
 	return Mixed
 }
@@ -487,6 +501,8 @@ const (
 	areaTime = "time"
 	// areaRows draws the rows after the first of an insert, and the texts of [InsertRefused].
 	areaRows = "rows"
+	// areaCTE draws the calls of [cteSequence].
+	areaCTE = "cte"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -539,6 +555,8 @@ func (p *Profile) on(area string) bool {
 		return p.Joins
 	case areaDistinct:
 		return p.Distinct
+	case areaCTE:
+		return p.CTE
 	case areaTime:
 		return p.Time
 	case areaRows:

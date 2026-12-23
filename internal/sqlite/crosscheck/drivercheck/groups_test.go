@@ -20,9 +20,9 @@ import (
 type eventLog struct{}
 
 // eventContext gives a context whose statement puts the attributes of its event into event, if src has
-// a GROUP BY, a DISTINCT, or a join, whose drawn directions the event names.
+// a GROUP BY, a DISTINCT, a join, or a subquery, which a select over a body has, whose drawn directions the event names.
 func eventContext(ctx context.Context, src string, event *map[string]string) context.Context {
-	if text := strings.ToLower(src); !strings.Contains(text, "group") && !strings.Contains(text, "join") && !strings.Contains(text, "distinct") {
+	if text := strings.ToLower(src); !strings.Contains(text, "group") && !strings.Contains(text, "join") && !strings.Contains(text, "distinct") && !strings.Contains(text, "(select") {
 		return ctx
 	}
 	*event = map[string]string{}
