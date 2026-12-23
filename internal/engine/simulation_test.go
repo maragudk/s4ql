@@ -6795,6 +6795,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 				if bug == "groupHavingNull" && strings.Contains(v, "for subquery 1, and the rules [") {
 					return strings.Contains(v, " group by ") && strings.Contains(v, " having max(g) >= 1 order by ")
 				}
+				// These bugs only raise a count over the same rows. A lower one needs a subquery whose
+				// wrong count changed the rows that WHERE took.
+				if (bug == "countDistinctNull" || bug == "countDistinctIgnored" || bug == "countDistinctNeighbors" || bug == "valueSetForgotten") &&
+					strings.Contains(v, " with a lower count: ") {
+					return strings.Contains(v, "(select count(distinct ")
+				}
 				// The probes of an alias sort and of RETURNING group nothing.
 				if (bug == "spoolReverseTies" || bug == "spoolEvictBest") && strings.HasPrefix(v, "budget probe ") {
 					return true
