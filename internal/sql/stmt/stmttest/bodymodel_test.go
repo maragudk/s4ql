@@ -152,6 +152,14 @@ func TestBodyModel_Judge(t *testing.T) {
 		is.Equal(t, "", got)
 	})
 
+	t.Run("should not take a body for read to its end by a select that takes the last row of one around it", func(t *testing.T) {
+		const src = "select one + 1 as z from (select k, 1 as one from (select k from a order by k limit 2) as x where k < 2) as y"
+		e := map[string]string{"statement.access": "full_scan", "statement.bodies": "streamed,streamed", "statement.bodies.rows": "2"}
+		got, err := planBody(t, src).Judge(stmttest.JoinOutcome{Rows: []string{"2"}, First: true, Event: e}, nil)
+		is.NotError(t, err)
+		is.Equal(t, "", got)
+	})
+
 	t.Run("should count what a statement reached", func(t *testing.T) {
 		counts := map[string]int{}
 		got, err := planBody(t, src).Judge(stmttest.JoinOutcome{Rows: rows, Event: event()}, func(kind string) { counts[kind]++ })

@@ -79,6 +79,8 @@ type bodyRows struct {
 	taken  []int
 	all    int
 	unsure bool
+	// whole is whether it takes every row before it gives one.
+	whole bool
 	// none is whether the segment asks for no row at all.
 	none bool
 	// ended is whether the error is that of the segment before it.
@@ -806,7 +808,7 @@ func (b *BodyModel) sort(g *bodySegment, m *JoinModel, list, from string, args [
 		return nil
 	}
 	rows, err := b.query(src, args)
-	out.rows = rows
+	out.rows, out.whole = rows, true
 	for range rows {
 		out.taken = append(out.taken, out.all)
 	}
@@ -1021,6 +1023,7 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 
 // gave notes that the segment took every row for each that it gave.
 func (b *BodyModel) gave(out *bodyRows) error {
+	out.whole = true
 	for range out.rows {
 		out.taken = append(out.taken, out.all)
 	}
@@ -1120,6 +1123,7 @@ func (b *BodyModel) distinct(g *bodySegment, from string, args []any, before *bo
 	if before == nil {
 		return nil
 	}
+	out.whole = !d.delivered
 	stopped := d.delivered && d.limit >= 0 && int64(len(o.Rows)) == d.limit
 	out.all, out.unsure = len(before.rows), out.unsure || stopped || out.err != ""
 	for range o.Rows {
@@ -1407,12 +1411,8 @@ func given(ran []*bodyRows, first bool) (rows []int, runs []bool) {
 			stops = false
 			continue
 		}
-		if n := rows[i-1]; n < len(ran[i-1].rows) {
-			stops = n >= 0
-		} else {
-			// The segment before may have given its last row without reading on.
-			stops = n > 0 && i > 1 && ran[i-1].taken[n-1] < 0
-		}
+		// Without the row after it, the segment before has given its last row and not read on.
+		stops = rows[i-1] >= 0 && (rows[i-1] < len(ran[i-1].rows) || rows[i-1] > 0 && !r.whole)
 	}
 	return rows, runs
 }
