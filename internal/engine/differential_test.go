@@ -1254,7 +1254,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	r := q.Stream("restarts")
 	p := newPairWith(t, i, y, options)
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
-	p.joins = q.Profile() == stmttest.Joins
+	p.joins = q.Profile().OfJoins()
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
 	defer p.other.close()
 	var log []string
@@ -1365,7 +1365,7 @@ type pair struct {
 	severalFailed bool
 	// lastText is the text of the last call with text of ||, lower, or hex, for [pair.reachOfText].
 	lastText string
-	// joins is set for a sequence of [stmttest.Joins], whose joins [pair.checkJoinModel] judges.
+	// joins is set for a sequence of [stmttest.Profile.OfJoins], whose joins [pair.checkJoinModel] judges.
 	joins bool
 }
 
@@ -1466,7 +1466,7 @@ func (p *pair) step(c stmttest.Call) string {
 			return failure
 		}
 		if sel := s.(*stmt.Select); !p.modelled(c, sel) {
-			return p.unmodelled(c, p.last, stmttest.TotalJoinOrder(sel, p.o.joinTable(t, sel.Table), p.o.joinTable(t, sel.Join.Table)))
+			return p.unmodelled(c, p.last, stmttest.TotalJoinOrder(sel, p.o.joinTables(t, sel)))
 		}
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	} else if err == nil && p.namedTwice(c, s) {
@@ -2966,7 +2966,7 @@ func (o *oracle) tableOf(t testing.TB, s stmt.Statement) (string, []stmttest.Tab
 func onAndWhere(s stmt.Statement) []stmt.Condition {
 	_, where := tableWhere(s)
 	if sel, ok := s.(*stmt.Select); ok {
-		return slices.Concat(sel.Join.On, where)
+		return slices.Concat(sel.On(), where)
 	}
 	return where
 }
@@ -4742,7 +4742,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Aggregates:
 		// Include ungrouped counts for which every row passes WHERE.
 		n *= 8
-	case stmttest.Joins:
+	case stmttest.Joins, stmttest.Joins3:
 		// Include each error of a join, and a lookup by two columns.
 		n *= 3
 	}
@@ -5613,6 +5613,17 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.s, max(y.k) as n from ts as x left join ts as y on y.k = x.k and x.k > 1 group by x.s having count(y.k) = 0 order by n",
 		"select * from ts as x join ts as y on y.k = x.k",
 		"select x.k from ts as x right join ts as y on y.k = x.k",
+		"select x.k, y.k, z.k from ts x join ts y on y.k = x.k join ts z on z.k = y.k",
+		"select * from ts x left join ts y on y.k = x.k and y.k > 1 left join ts z on z.k = y.k order by x.k, y.k desc, z.k limit 2",
+		"select x.k, z.k from ts x left join ts y on y.k = x.k and y.k > 1 join ts z on z.k = x.k and 6 / (y.k - 2) < 0",
+		"select x.k, z.k from ts x left join ts y on y.k = x.k and 6 / (y.k - 2) < 0 join ts z on z.k = y.k where y.k <> 2",
+		"select z.s, count(*), max(y.k) as n from ts x left join ts y on y.k = x.k join ts z on z.k = x.k where y.k is null group by z.s order by n",
+		"select x.k from ts x join ts y on y.k = x.k and y.k < z.k join ts z on z.k = 2",
+		"select x.k from ts x left join ts y on y.k = x.k and y.k < z.k join ts z on z.k = x.k",
+		"select x.k from ts x join ts y on y.k = x.k join ts z on z.k = x.k + y.k",
+		"select x.k from ts x left join ts y on x.k > 0 join ts z on z.k = x.k and y.k = x.k",
+		"select x.k from ts x join (ts y join ts z on z.k = y.k) on y.k = x.k",
+		"select a.v1, b.v1, c.v1, d.v1 from t1 a join t1 b on b.v1 = a.v1 left join t1 c on c.v1 = b.v1 + 0 and c.v1 = a.v1 cross join t1 d on d.v1 = c.v1 order by d.v1, a.v1, b.v1, c.v1",
 		"select 0 from t1 a order by a.v1 limit 0",
 		"select a.* from t1 a limit 0",
 		"select count(*) from t1 a group by a.v1",

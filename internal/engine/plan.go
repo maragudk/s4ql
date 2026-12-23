@@ -165,12 +165,12 @@ type Delete struct {
 // NULL without a row, or an error at its second row. A subquery reads the state that
 // the statement reads, once, before the statement gives or changes any row.
 type Query struct {
-	Joined     bool // The outer scan has an inner lookup.
+	Joins      int // How many tables the query joins to the first.
 	Root       Node
 	Subqueries []*Query
 }
 
-// Scan reads one table and, with Inner, looks up the second table for each row.
+// Scan reads one table and, with Inner, looks up the next table for each row.
 // Left is set on the inner scan of a left join, and On then holds the conditions
 // of its ON, which decide which rows match. ON of an inner join filters as WHERE
 // does, so its conditions are in the [Filter] above, after those of WHERE.
@@ -284,8 +284,10 @@ type Condition struct {
 	// operator.
 	List       []Expr
 	ValueFirst bool
-	// On reports whether the condition is one of ON, for the messages that name its clause.
-	On bool
+	// On reports whether the condition is one of ON, for the messages that name its clause, and Join is
+	// the number of its join then, from 1.
+	On   bool
+	Join int
 }
 
 // subqueries of the condition, in the order of the text.
@@ -313,7 +315,7 @@ type Project struct {
 	Star    bool
 	Columns []stmt.Name
 	Results []ResultColumn
-	// Stars holds the offsets of the stars of a join, as [stmt.Join] has them.
+	// Stars holds the offsets of the stars of a join, as [stmt.Select] has them.
 	Stars []int
 }
 
@@ -463,7 +465,7 @@ func NewPlan(s stmt.Statement) Plan {
 		return &Delete{Table: s.Table, Source: rowsOf(s.Table, s.Where), Returning: returningOf(s.Returning), Subqueries: subqueriesOf(s.Subqueries)}
 	case *stmt.Select:
 		q := queryOf(s)
-		q.Joined = s.Join.On != nil
+		q.Joins = len(s.Joins)
 		q.Subqueries = subqueriesOf(s.Subqueries)
 		return q
 	}
@@ -480,14 +482,16 @@ func queryOf(s *stmt.Select) *Query {
 		scan := &Scan{Table: s.Table, Alias: s.Alias, Qualified: s.Qualified}
 		source = scan
 		conditions := conditionsOf(s.Where)
-		if j := s.Join; j.On != nil {
-			scan.Inner = &Scan{Table: j.Table, Alias: j.Alias}
+		last := scan
+		for n, j := range s.Joins {
+			last.Inner = &Scan{Table: j.Table, Alias: j.Alias}
+			last = last.Inner
 			on := conditionsOf(j.On)
 			for i := range on {
-				on[i].On = true
+				on[i].On, on[i].Join = true, n+1
 			}
 			if j.Left {
-				scan.Inner.Left, scan.Inner.On = true, on
+				last.Left, last.On = true, on
 			} else {
 				// SQLite appends inner-join constraints to WHERE.
 				conditions = append(conditions, on...)
@@ -515,7 +519,7 @@ func queryOf(s *stmt.Select) *Query {
 		source = &Limit{Source: source, Count: term(s.Limit), Offset: s.Limit.Span.Start}
 	}
 	if s.Results != nil {
-		p := &Project{Source: source, Stars: s.Join.Stars}
+		p := &Project{Source: source, Stars: s.Stars}
 		for _, r := range s.Results {
 			c := ResultColumn{Star: r.Star, StarTable: r.StarTable, Column: r.Column, Alias: r.Alias, Text: r.Text}
 			if !r.Star && r.Column == (stmt.Name{}) {
@@ -525,7 +529,7 @@ func queryOf(s *stmt.Select) *Query {
 		}
 		return &Query{Root: p}
 	}
-	return &Query{Root: &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns, Stars: s.Join.Stars}}
+	return &Query{Root: &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns, Stars: s.Stars}}
 }
 
 // aggregate of the query, or nil for a plain select, and the number

@@ -1,28 +1,42 @@
 package stmt
 
 import (
+	"fmt"
 	"slices"
 
 	"maragu.dev/s4ql/internal/sql/ast"
 )
 
-// Join reads Table once for each row of the first table. On holds
+// maxJoinTables is how many tables a select can join. The engine runs each join after the first as it runs
+// the second, so the generated checks draw mostly three and four tables, and up to this many now and then.
+const maxJoinTables = 8
+
+// Join reads Table once for each row of the tables before it. On holds
 // the conditions in text order, with parameters numbered before WHERE.
 // Left is set for LEFT JOIN and LEFT OUTER JOIN, which keep a row of the
-// first table that no row of Table matches, with NULL for each column of Table.
+// tables before it that no row of Table matches, with NULL for each column of Table.
 type Join struct {
 	Left         bool
 	Table, Alias Name
 	On           []Condition
-	// Stars holds the offset of the * of each star in the select list, in the order of the text. Only a
-	// star of a join can give a column whose name is ambiguous, and SQLite places the error there.
-	Stars []int
+}
+
+// On gives the conditions of every ON of the select, in the order of the text.
+func (s *Select) On() []Condition {
+	var on []Condition
+	for _, j := range s.Joins {
+		on = append(on, j.On...)
+	}
+	return on
 }
 
 func (r *recognizer) fromTable(item *ast.FromItem) (Name, Name) {
 	r.accept(item)
 	source, ok := item.Source.(*ast.TableSource)
 	if !ok {
+		if nested, ok := item.Source.(*ast.NestedFrom); ok && r.isNext(nested.LParen) {
+			r.rejectNested(item, nested)
+		}
 		r.unexpected()
 	}
 	r.accept(source)
@@ -37,32 +51,35 @@ func (r *recognizer) fromTable(item *ast.FromItem) (Name, Name) {
 	return table, alias
 }
 
-func (r *recognizer) join(items []*ast.FromItem) (Join, int) {
-	if len(items) == 1 {
-		return Join{}, 0
+// joins of the items after the first, and the height of each ON as SQLite counts it.
+func (r *recognizer) joins(items []*ast.FromItem) ([]Join, []int) {
+	var joins []Join
+	var depths []int
+	for i, item := range items[1:] {
+		j, depth := r.join(item, i+2)
+		joins, depths = append(joins, j), append(depths, depth)
 	}
-	item := items[1]
+	return joins, depths
+}
+
+// join of the item, which is the table of the number n in FROM.
+func (r *recognizer) join(item *ast.FromItem, n int) (Join, int) {
 	op := item.Join
 	if r.at() != op.Bounds().Start {
 		r.unexpected()
 	}
 	if r.inner.Present() {
-		switch r.tree.Cmd.(type) {
-		case *ast.Update:
-			r.reject("join in UPDATE")
-		case *ast.Delete:
-			r.reject("join in DELETE")
-		}
-		r.reject("join in a subquery")
+		r.rejectInner()
 	}
 	if op.Comma.Present() {
 		r.reject("comma join")
 	}
+	if n > maxJoinTables {
+		r.reject(fmt.Sprintf("join of more than %v tables; join the first %[1]v, and read the others in a second SELECT by the keys that this one gives", maxJoinTables))
+	}
 	r.accept(op)
 	// SQLite takes the words in any order, and LEFT with RIGHT as FULL.
-	word := func(text string) bool {
-		return slices.ContainsFunc(op.Words, func(w ast.Token) bool { return asciiLower(w.Text) == text })
-	}
+	word := func(text string) bool { return hasWord(op, text) }
 	left := word("left")
 	for _, w := range op.Words {
 		switch asciiLower(w.Text) {
@@ -75,6 +92,9 @@ func (r *recognizer) join(items []*ast.FromItem) (Join, int) {
 			case word("full"), left && word("right"):
 				r.reject("FULL join")
 			case !left:
+				if n > 2 {
+					r.reject("RIGHT join after another join; read its table in a SELECT of its own, and the others in a second SELECT by the keys that this one gives")
+				}
 				r.reject("RIGHT join; swap the tables and write LEFT JOIN")
 			}
 		case "inner", "cross":
@@ -105,10 +125,43 @@ func (r *recognizer) join(items []*ast.FromItem) (Join, int) {
 	default:
 		r.reject("join without ON")
 	}
-	if len(items) > 2 {
-		r.reject("join of more than two tables")
-	}
 	return j, depth
+}
+
+func hasWord(op *ast.JoinOp, text string) bool {
+	return op != nil && slices.ContainsFunc(op.Words, func(w ast.Token) bool { return asciiLower(w.Text) == text })
+}
+
+// rejectInner refuses a join in a subquery. No subquery names a column of the statement around it, so it
+// gives the same alone.
+func (r *recognizer) rejectInner() {
+	what := "join in a subquery"
+	switch r.tree.Cmd.(type) {
+	case *ast.Update:
+		what = "join in UPDATE"
+	case *ast.Delete:
+		what = "join in DELETE"
+	}
+	r.reject(what + "; run the subquery first as a SELECT of its own, and write a parameter for its value, or ? = 1 for EXISTS")
+}
+
+// rejectNested refuses the tables in parentheses of the item. A LEFT JOIN of several of them gives a row
+// of NULLs for all of them together, which no order of joins without parentheses gives.
+func (r *recognizer) rejectNested(item *ast.FromItem, nested *ast.NestedFrom) {
+	if r.inner.Present() {
+		r.rejectInner()
+	}
+	for len(nested.Items) == 1 {
+		within, ok := nested.Items[0].Source.(*ast.NestedFrom)
+		if !ok {
+			break
+		}
+		nested = within
+	}
+	if hasWord(item.Join, "left") && len(nested.Items) > 1 {
+		r.reject("LEFT JOIN of a join in parentheses; read the tables in parentheses in a second SELECT by the keys that this one gives")
+	}
+	r.reject("join in parentheses; write the tables one after another without them, and the ON that follows them after their first table")
 }
 
 func (r *recognizer) reference(x *ast.ColumnRef) Name {

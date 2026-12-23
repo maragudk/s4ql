@@ -1947,14 +1947,22 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		if !ok {
 			return nil, internalError("a projection of a node of type %T", inner)
 		}
-		if table.Inner != nil && table.Inner.Left {
-			// SQLite resolves the names of WHERE and then those of ON, also for a left join. [nestedLoop]
-			// tells the two apart by their number.
-			conditions := table.Inner.On
-			if filtered {
-				conditions = slices.Concat(f.Conditions, conditions)
+		for in := table.Inner; in != nil; in = in.Inner {
+			if !in.Left {
+				continue
 			}
-			f = &Filter{Source: table, Conditions: conditions}
+			var conditions []Condition
+			if f != nil {
+				conditions = f.Conditions
+			}
+			f = &Filter{Source: table, Conditions: slices.Concat(conditions, in.On)}
+		}
+		if table.Inner != nil && f != nil {
+			// SQLite resolves the names of WHERE and then those of each ON, also for a left join.
+			slices.SortStableFunc(f.Conditions, func(a, b Condition) int { return a.Join - b.Join })
+			if b.how.bugs.chainLaterOnFirst {
+				slices.SortStableFunc(f.Conditions, func(a, b Condition) int { return b.Join - a.Join })
+			}
 		}
 		src, err := b.node(ctx, inner)
 		if err != nil {
@@ -1997,7 +2005,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			if err != nil {
 				return nil, err
 			}
-			if list.spooling() || src.(*scan).join != nil && src.(*scan).join.outer.access.order == sorted {
+			if list.spooling() || src.(*scan).join != nil && src.(*scan).join.first().outer.access.order == sorted {
 				return rows, nil
 			}
 			return &resultRows{src: rows, list: list}, nil
@@ -2082,6 +2090,11 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		return nil, &stmt.NotSupportedError{What: "more than 999 sort keys including group tie-breakers", Offset: b.agg.GroupBy[0].Span.Start}
 	}
 	b.order.turnMixed, b.order.ascendLast, b.order.skipGap = b.how.bugs.turnMixed, b.how.bugs.ascendLast, b.how.bugs.skipGap
+	if s.join != nil {
+		if err := s.join.checkOn(s.table, f.Conditions, conditions); err != nil {
+			return nil, err
+		}
+	}
 	if err := b.refusedNames(); err != nil {
 		return nil, err
 	}
@@ -2145,8 +2158,10 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	if err := b.order.total(s.table, total, l); err != nil {
 		return nil, err
 	}
+	var places []place
 	if s.join != nil {
-		if err := s.join.plan(ctx, s.table, f, conditions, b.order, keys); err != nil {
+		var err error
+		if places, err = s.join.plan(ctx, s.table, f, conditions, b.order, keys); err != nil {
 			return nil, err
 		}
 	}
@@ -2160,7 +2175,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	var src source = s
 	if s.join != nil {
 		var err error
-		src, err = b.joinRows(ctx, s, conditions, keys, n)
+		src, err = b.joinRows(ctx, s, conditions, places, keys, n)
 		if err != nil {
 			return nil, err
 		}

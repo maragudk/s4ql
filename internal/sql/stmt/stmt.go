@@ -869,12 +869,16 @@ func (e Expression) parameters() int {
 	return n
 }
 
-// Select of the rows of one or two tables that meet the conditions of its WHERE clause, or of every row, with
+// Select of the rows of one or more tables that meet the conditions of its WHERE clause, or of every row, with
 // the columns that it names, or every column, in the order of its ORDER BY clause, and at most as
 // many as its LIMIT clause says. A select without FROM has no table, and gives one row.
 type Select struct {
-	Alias     Name
-	Join      Join
+	Alias Name
+	// Joins holds the tables after the first, in the order of the text.
+	Joins []Join
+	// Stars holds the offset of the * of each star in the select list of a join, in the order of the text.
+	// Only a star of a join can give a column whose name is ambiguous, and SQLite places the error there.
+	Stars     []int
 	Qualified bool // A column or star names its table.
 
 	Span Span
@@ -1303,10 +1307,7 @@ func (s *Insert) Parameters() int {
 // subqueries of its EXISTS, then of the values of its conditions that are a parameter, with those of
 // its subqueries, then of GROUP BY, HAVING, and ORDER BY, and one more if its LIMIT is a parameter.
 func (s *Select) Parameters() int {
-	n := conditionParameters(s.Where, s.Subqueries)
-	if s.Join.On != nil {
-		n += conditionParameters(s.Join.On, s.Subqueries)
-	}
+	n := conditionParameters(s.Where, s.Subqueries) + conditionParameters(s.On(), s.Subqueries)
 	for _, c := range s.OrderBy {
 		if c.Expression.Present() {
 			n += c.Expression.parameters()

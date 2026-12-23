@@ -464,6 +464,28 @@ type bugs struct {
 	joinLimitFirst bool
 	// joinUncharged charges the rows of the spool of a join to no budget of the statement.
 	joinUncharged bool
+	// chainNullsSurvive gives a row of NULLs of a left join a row of NULLs again in an inner join after it that has no match.
+	chainNullsSurvive bool
+	// chainEarlierRow tests the pairs of a join after the first with the outer row before, and not with their own.
+	chainEarlierRow bool
+	// chainMiddleBackward reads each table between the first and the last of a chain against its direction.
+	chainMiddleBackward bool
+	// chainUnmatchedTwice gives a row of NULLs twice where the next left join has no match for it either.
+	chainUnmatchedTwice bool
+	// chainConditionLate tests the conditions that filter a table in the middle of a chain after the last join.
+	chainConditionLate bool
+	// chainProbeShifted takes the key of a lookup from the table right before it, and not from the earlier one that its ON names.
+	chainProbeShifted bool
+	// chainMatchShared takes a match of a left join for one of the left join after it.
+	chainMatchShared bool
+	// chainOnFilters makes a condition of the ON of a later left join filter the row of an earlier inner table that it names alone.
+	chainOnFilters bool
+	// chainOnMatches lets a condition of the ON of an inner join on an earlier table of a left join decide what matches there.
+	chainOnMatches bool
+	// chainOrderCrossed gives the directions of a delivered order to the inner tables in the wrong order.
+	chainOrderCrossed bool
+	// chainLaterOnFirst tests the conditions of a later ON before those of WHERE and of an earlier ON.
+	chainLaterOnFirst bool
 }
 
 // ofText reports whether a bug is planted that needs the text of several statements that
@@ -955,4 +977,29 @@ func (j *nestedLoop) holds(f *filter, row []*s4qlpb.Value) (bool, error) {
 		}
 	}
 	return true, nil
+}
+
+// nullsBefore reports whether the outer row of the loop has the row of NULLs of the join before it.
+func (j *nestedLoop) nullsBefore(outer []*s4qlpb.Value) bool {
+	return j.before != nil && outer[j.before.width()+primaryKey(j.before.inner.table)[0]].HasNull()
+}
+
+// shifted gives the position of the outer column that supplies a lookup of the loop j. With the planted
+// bug chainProbeShifted, it is the column of the table right before it that has the place and the type of
+// the column at the position outer in its own table.
+func (b *bugs) shifted(j *nestedLoop, outer int) int {
+	if !b.chainProbeShifted || j.before == nil {
+		return outer
+	}
+	at := outer
+	for _, l := range j.loops() {
+		if outer >= l.width() {
+			at = outer - l.width()
+		}
+	}
+	columns, before := j.outer.table.GetColumns(), j.before.width()
+	if to := before + at; to < len(columns) && columns[to].GetType() == columns[outer].GetType() {
+		return to
+	}
+	return outer
 }

@@ -8144,7 +8144,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Aggregates:
 		// Include grouped scalars that fail after earlier writes in the transaction.
 		return 600
-	case stmttest.Joins:
+	case stmttest.Joins, stmttest.Joins3:
 		// Include each error of a join, and each advice that is followed.
 		return 200
 	}

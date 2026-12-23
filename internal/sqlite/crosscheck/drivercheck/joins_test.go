@@ -13,10 +13,10 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// joined reports whether s is a select from two tables.
+// joined reports whether s is a select from two tables or more.
 func joined(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && sel.Join.On != nil
+	return ok && sel.Joins != nil
 }
 
 // judgeAdvice of the outcome got of the generated join that runs, as [stmttest.Call.JudgeAdvice] says.
@@ -43,7 +43,11 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		columns, indexes := p.tableOf(n.Value, o)
 		return stmttest.JoinTable{Columns: columns, Indexes: indexes}
 	}
-	m, err := stmttest.PlanJoin(s, args, side(s.Table), side(s.Join.Table), nil, p.joinQuery(o))
+	tables := []stmttest.JoinTable{side(s.Table)}
+	for _, j := range s.Joins {
+		tables = append(tables, side(j.Table))
+	}
+	m, err := stmttest.PlanJoin(s, args, tables, nil, p.joinQuery(o))
 	if err != nil {
 		return fmt.Sprintf("the model of joins does not hold it: %v", err)
 	}

@@ -45,7 +45,11 @@ func totalOrder(t *s4qlpb.CreateTable, by []core.KeyColumn, l *Limit) error {
 	}
 	named := strings.Join(key, ", ")
 	if len(key) > 1 && strings.ContainsRune(t.GetColumns()[0].GetName(), 0) {
-		return &stmt.NotSupportedError{Offset: l.Offset, What: fmt.Sprintf("LIMIT on a join without ORDER BY on both primary keys; include %v", named)}
+		which := "both"
+		if len(key) > 2 {
+			which = "all"
+		}
+		return &stmt.NotSupportedError{Offset: l.Offset, What: fmt.Sprintf("LIMIT on a join without ORDER BY on %v primary keys; include %v", which, named)}
 	}
 	if len(key) > 1 {
 		named = "(" + named + ")"

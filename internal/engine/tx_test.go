@@ -512,7 +512,7 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Aggregates:
 			// Include ungrouped maxima which ignore NULL inputs.
 			times = 23
-		case stmttest.Joins:
+		case stmttest.Joins, stmttest.Joins3:
 			// Include a bound from the outer row, and each error of a join.
 			times = 6
 		}
@@ -551,7 +551,7 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	r := q.Stream("transactions")
 	p := newPair(t, i, y)
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
-	p.joins = q.Profile() == stmttest.Joins
+	p.joins = q.Profile().OfJoins()
 	defer p.other.close()
 	var log []string
 	fail := func(format string, args ...any) {

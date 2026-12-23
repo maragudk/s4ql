@@ -185,6 +185,9 @@ type Profile struct {
 	// Joins makes every call one of [joinSequence]: a join of two tables, or a write to them. The
 	// area of the joins is off without it.
 	Joins bool
+	// Chains makes every call one of the [joinSequence] of three tables: a join of three tables or more,
+	// or a write to one of them. The area of the chains is off without it.
+	Chains bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one at
@@ -349,7 +352,16 @@ var (
 	// the loops deliver and others, with and without LIMIT; aggregates and groups; and the forms that
 	// s4ql refuses with advice, each followed by the statement that the advice leads to.
 	Joins = &Profile{Name: "joins", Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Joins: true}
+	// Joins3 writes chains of joins, of three to five tables of its own: inner and left joins in every
+	// order, each found by a column of any earlier table; conditions on any tables in each ON and in WHERE,
+	// also two on one table in two places, of which one guards an error of the other; orders that the loops
+	// deliver and others; aggregates and groups; and the forms that s4ql refuses with advice, each followed
+	// by the statement that the advice leads to.
+	Joins3 = &Profile{Name: "joins3", Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Chains: true}
 )
+
+// OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
+func (p *Profile) OfJoins() bool { return p.Joins || p.Chains }
 
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates}
@@ -357,7 +369,7 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 // Profiles, each at the slot of its place in the list. A profile is added at the end, and none is
 // taken out or moved, since the seeds of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Joins3}
 	if len(ps) > Slots {
 		panic("stmttest: more profiles than slots")
 	}
@@ -449,6 +461,8 @@ const (
 	areaAggregates = "aggregates"
 	// areaJoins draws the calls of [joinSequence].
 	areaJoins = "joins"
+	// areaChains draws the calls of [joinSequence] of three tables or more.
+	areaChains = "chains"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -499,6 +513,8 @@ func (p *Profile) on(area string) bool {
 		return p.Aggregates > 0
 	case areaJoins:
 		return p.Joins
+	case areaChains:
+		return p.Chains
 	}
 	return true
 }

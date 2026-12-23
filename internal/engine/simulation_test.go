@@ -501,7 +501,7 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	var nothing bool
 	var ev severalEvent
 	var event map[string]string
-	if h.r.q.Profile() == stmttest.Joins {
+	if h.r.q.Profile().OfJoins() {
 		event = map[string]string{}
 	}
 	rec.Attrs(func(a slog.Attr) bool {
@@ -2400,7 +2400,7 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 	switch r.q.Profile() {
 	case stmttest.Aggregates:
 		r.budget = drawSpoolSample(seed)
-	case stmttest.Joins:
+	case stmttest.Joins, stmttest.Joins3:
 		// The probes of joins have no use for the sample of the sorter. A sort of joined rows takes more
 		// space than one of the rows of a table, so that the ordinary calls need wider rows here to fit.
 		if s := drawSpoolSample(seed); !s.sorter {
@@ -2629,6 +2629,8 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 	}
 	if r.q.Profile() == stmttest.Joins {
 		checkJoinSpools(check)
+	} else if r.q.Profile() == stmttest.Joins3 {
+		checkChainSpools(check)
 	} else if s.sorter {
 		// The cache sorts g while the rank spool keeps one copy
 		// of g as a tie-breaker. An index removes only the sort.
@@ -2735,6 +2737,18 @@ func checkJoinSpools(check func(src, kind string, refuse bool)) {
 		check("select a.k, a.g, b.g"+from+" order by b.k desc, a.k limit 2", "winners of a "+op, false)
 		check("select a.k, max(b.g)"+from+" group by a.k order by a.k", "input spool of a grouped "+op, false)
 		check("select a.k"+from+" group by a.k order by max(b.g) desc, a.k", "two spools of a grouped "+op, true)
+	}
+}
+
+// checkChainSpools probes the spools of joins of three tables, as [checkJoinSpools] does.
+func checkChainSpools(check func(src, kind string, refuse bool)) {
+	for _, op := range []string{"join", "left join"} {
+		from, by, chain := " from spool_probe as a "+op+" spool_probe as b on b.k = a.k "+op+" spool_probe as c on c.k = b.k", " order by c.k desc, b.k, a.k", "chain of "+op+"s"
+		check("select a.k, c.g"+from+by, "sort of a "+chain, false)
+		check("select a.k, b.g, c.g"+from+by, "sort of a "+chain+" with two texts", true)
+		check("select a.k, a.g, c.g"+from+by+" limit 2", "winners of a "+chain, false)
+		check("select a.k, max(c.g)"+from+" group by a.k order by a.k", "input spool of a grouped "+chain, false)
+		check("select a.k"+from+" group by a.k order by max(c.g) desc, a.k", "two spools of a grouped "+chain, true)
 	}
 }
 
@@ -4151,10 +4165,10 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 	return false
 }
 
-// joined reports whether s is a join of the profile of joins, which [run.join] judges.
+// joined reports whether s is a join of a profile of joins, which [run.join] judges.
 func (r *run) joined(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && sel.Join.On != nil && r.q.Profile() == stmttest.Joins
+	return ok && sel.Joins != nil && r.q.Profile().OfJoins()
 }
 
 // join checks the attempt a of the join s against SQLite on the database of o, the state that it saw,
@@ -5089,11 +5103,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Joins3, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Joins3, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}}, 0.25},
 }
 

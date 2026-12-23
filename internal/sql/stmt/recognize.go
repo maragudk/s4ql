@@ -925,17 +925,20 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	r.take(core.From.From)
 	table, alias := r.fromTable(core.From.Items[0])
 	s := &Select{Table: table, Alias: alias, Columns: columns, Results: results}
-	var onDepth int
-	s.Join, onDepth = r.join(core.From.Items)
-	if s.Join.Table.Raw != "" {
+	var onDepths []int
+	s.Joins, onDepths = r.joins(core.From.Items)
+	if s.Joins != nil {
 		for _, rc := range core.Columns {
 			if rc.Star.Present() {
-				s.Join.Stars = append(s.Join.Stars, rc.Star.Offset)
+				s.Stars = append(s.Stars, rc.Star.Offset)
 			}
 		}
 	}
 	grouped := core.GroupBy != nil && results != nil && !exists
 	aggregate := grouped || s.HasAggregate()
+	if core.Where == nil && len(onDepths) > 1 {
+		r.checkOnDepth(s, onDepths[0], onDepths[1:])
+	}
 	if core.Where != nil {
 		if r.inner.Present() {
 			r.inAggWhere = aggregate
@@ -946,14 +949,8 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 			r.inAggWhere, r.whereAggSeen = aggregate, false
 			var depth int
 			s.Where, depth = r.where(core.Where)
-			if onDepth > 0 {
-				// SQLite combines WHERE and ON under one more AND before
-				// resolving the names of either clause.
-				depth = max(onDepth, depth) + 1
-				if depth > maxDepth {
-					r.reject("WHERE deeper than SQLite's limit")
-				}
-				r.checkWhereDepth(s.Join.On, depth)
+			if onDepths != nil {
+				depth = r.checkOnDepth(s, depth, onDepths)
 			}
 			r.checkWhereDepth(s.Where, depth)
 			r.inAggWhere = false
@@ -1496,6 +1493,20 @@ func (r *recognizer) statementWhere(w *ast.Where) ([]Condition, []Select) {
 	where, height := r.where(w)
 	r.checkWhereDepth(where, height)
 	return where, r.subqueries
+}
+
+// checkOnDepth gives the height of the conditions of s, of which one clause has the height depth and each
+// ON after it that of on. SQLite combines the clauses under one more AND for each before it resolves the
+// names of any.
+func (r *recognizer) checkOnDepth(s *Select, depth int, on []int) int {
+	for _, d := range on {
+		depth = max(depth, d) + 1
+	}
+	if depth > maxDepth {
+		r.reject("WHERE deeper than SQLite's limit")
+	}
+	r.checkWhereDepth(s.On(), depth)
+	return depth
 }
 
 func (r *recognizer) checkWhereDepth(where []Condition, height int) {

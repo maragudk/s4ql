@@ -1434,10 +1434,14 @@ A test checks that every name the pass gives in any test is in these tables.
 | `FULL join` | A FULL JOIN, including FULL OUTER JOIN and LEFT RIGHT JOIN, which SQLite reads as FULL JOIN. |
 | `NATURAL join` | A NATURAL JOIN would compare every column name the tables share. |
 | `join without ON` | JOIN, INNER JOIN, CROSS JOIN, or LEFT JOIN omits ON. |
-| `join of more than two tables` | A third table follows the first join. |
-| `join in a subquery` | A subquery of a SELECT reads a second table. |
-| `join in UPDATE` | A join appears in FROM or a subquery of an UPDATE. |
-| `join in DELETE` | A subquery of a DELETE reads a second table. A join directly after the target table is a syntax error. |
+| `RIGHT join after another join; read its table in a SELECT of its own, and the others in a second SELECT by the keys that this one gives` | A RIGHT JOIN follows another join. Swapped, it would be a LEFT JOIN of a join in parentheses. |
+| `join of more than 8 tables; join the first 8, and read the others in a second SELECT by the keys that this one gives` | A ninth table follows. SQLite takes 64. |
+| `join in parentheses; write the tables one after another without them, and the ON that follows them after their first table` | FROM has tables in parentheses, as in `from a join (b join c on c.k = b.k) on b.k = a.k`, which is `from a join b on b.k = a.k join c on c.k = b.k`. |
+| `LEFT JOIN of a join in parentheses; read the tables in parentheses in a second SELECT by the keys that this one gives` | The right side of a LEFT JOIN is several tables in parentheses. It gives NULL for all of them where they do not match together, which no join without parentheses gives. |
+| `join in a subquery; run the subquery first as a SELECT of its own, and write a parameter for its value, or ? = 1 for EXISTS` | A subquery of a SELECT reads a second table. No subquery names a column of the statement around it, so it gives the same alone. |
+| `join in UPDATE` | A join appears in FROM of an UPDATE. |
+| `join in UPDATE; run the subquery first as a SELECT of its own, and write a parameter for its value, or ? = 1 for EXISTS` | A subquery of an UPDATE reads a second table. |
+| `join in DELETE; run the subquery first as a SELECT of its own, and write a parameter for its value, or ? = 1 for EXISTS` | A subquery of a DELETE reads a second table. A join directly after the target table is a syntax error. |
 | `combination of join operators` | INNER or CROSS stands beside another modifier before JOIN, as in LEFT INNER JOIN. |
 | `join operator` | A modifier such as OUTER alone precedes JOIN. |
 | `alias without AS` | A result column of the select list has an alias without AS before it, as in `select v n from t`. |

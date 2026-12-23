@@ -440,6 +440,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaJoins) {
 		q.joins = newJoinSequence(q.entity(areaJoins, "tables"))
 	}
+	if p.on(areaChains) {
+		q.joins = newChainSequence(q.entity(areaChains, "tables"))
+	}
 	return q, nil
 }
 
@@ -2695,7 +2698,9 @@ func returns(s stmt.Statement) bool {
 // next call of the sequence, with an argument for each parameter of a statement of the
 // slices that a sequence writes, and for each ? of a text that is not.
 func (q *Sequence) next() Call {
-	if q.joins != nil {
+	if q.joins != nil && q.joins.chained {
+		return q.joins.next(q.stream(areaChains))
+	} else if q.joins != nil {
 		return q.joins.next(q.stream(areaJoins))
 	}
 	if len(q.aggregateCalls) > 0 {

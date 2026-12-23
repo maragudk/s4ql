@@ -191,8 +191,10 @@ func (e *Engine) queryReading(q *Query) reading {
 		return how
 	}
 	how := e.reading(true)
-	if q.Joined && a == nil {
-		how.innerBackward = e.reading(true).backward
+	if a == nil {
+		for range q.Joins {
+			how.innerBackward = append(how.innerBackward, e.reading(true).backward)
+		}
 	}
 	return how
 }
