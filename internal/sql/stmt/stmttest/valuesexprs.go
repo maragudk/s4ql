@@ -2,6 +2,7 @@ package stmttest
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -39,7 +40,7 @@ func newValuesSequence(r Rand) *valuesSequence {
 		s.queue = append(s.queue, Call{Src: src, Supported: true})
 	}
 	for k := range 4 {
-		// The tables again, whose first creation meets a fault or no lease in some runs.
+		// The tables again, for a sequence whose first creation of one failed.
 		s.queue = append(s.queue, Call{Src: s.setup[k%2], Supported: true})
 		s.queue = append(s.queue, Call{Src: "insert into v (k, n, s) values (?, ? * 10, 'r_' || ?) on conflict (k) do nothing", Args: []any{int64(3*k + 1), int64(k), fmt.Sprint(k)}, Supported: true})
 	}
@@ -438,7 +439,8 @@ func (p *ValuesPlan) Kinds(count func(kind string)) {
 		return
 	}
 	positions, _ := Positions(p.columns, p.s)
-	computed := map[int]bool{}
+	// computed holds, for each row, the columns whose value is an expression.
+	computed := make([]map[int]bool, len(p.s.Rows()))
 	literals, at := false, 0
 	var forms func(e stmt.Expression)
 	forms = func(e stmt.Expression) {
@@ -456,7 +458,8 @@ func (p *ValuesPlan) Kinds(count func(kind string)) {
 			forms(o)
 		}
 	}
-	for _, row := range p.s.Rows() {
+	for n, row := range p.s.Rows() {
+		computed[n] = map[int]bool{}
 		expressions := false
 		for i, v := range row {
 			if v.Parameter > 0 {
@@ -467,7 +470,7 @@ func (p *ValuesPlan) Kinds(count func(kind string)) {
 				continue
 			}
 			expressions = true
-			computed[positions[i]] = true
+			computed[n][positions[i]] = true
 			forms(v.Expression)
 			if c := p.columns[positions[i]]; c.PrimaryKey {
 				count("computed key")
@@ -484,12 +487,10 @@ func (p *ValuesPlan) Kinds(count func(kind string)) {
 	if p.Walk.Met > 0 {
 		count("a row that meets an earlier row of its statement")
 	}
-	if p.Walk.Updated > 0 {
-		for _, a := range p.s.Conflict.Set {
-			for _, name := range excludedNames(a.Value.Expression) {
-				if computed[ColumnOf(p.columns, name)] {
-					count("excluded.c of a computed value")
-				}
+	for _, a := range p.s.Conflict.Set {
+		for _, name := range excludedNames(a.Value.Expression) {
+			if slices.ContainsFunc(p.Walk.UpdatedRows, func(n int) bool { return computed[n][ColumnOf(p.columns, name)] }) {
+				count("excluded.c of a computed value")
 			}
 		}
 	}

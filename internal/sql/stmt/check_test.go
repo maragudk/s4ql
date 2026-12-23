@@ -731,7 +731,9 @@ var checkCases = []checkCase{
 	{name: "a parameter after two minus signs", src: "insert into t (v) values (- - ?)", err: "s4ql: not supported: second sign; compute the value in the application and pass it as a ? (at offset 28)"},
 	{name: "a sign before parentheses with a sign, which would start a comment", src: "insert into t (v) values (-(-1))", err: "s4ql: not supported: parentheses; compute the value in the application and pass it as a ? (at offset 27)"},
 	{name: "a sign before parentheses with 2^63, which would be another literal", src: "insert into t (v) values (-( 9223372036854775808))", err: "s4ql: not supported: parentheses; compute the value in the application and pass it as a ? (at offset 27)"},
-	{name: "a sign with a gap before parentheses with a sign", src: "insert into t (v) values (- (-1))", err: "s4ql: not supported: parentheses; leave them out, which gives the same value (at offset 28)"},
+	{name: "a sign with a gap before parentheses with a sign", src: "insert into t (v) values (- (-1))", err: "s4ql: not supported: parentheses; compute the value in the application and pass it as a ? (at offset 28)"},
+	{name: "a sign and a comment before parentheses with 2^63", src: "insert into t (v) values (-/* - */(/**/09223372036854775808))", err: "s4ql: not supported: parentheses; compute the value in the application and pass it as a ? (at offset 34)"},
+	{name: "a string that ends in a sign before parentheses", src: "insert into t (v) values ('-' || ('a'))", err: "s4ql: not supported: parentheses; leave them out, which gives the same value (at offset 33)"},
 	{name: "a parameter in parentheses", src: "insert into t (v) values ((?))", err: "s4ql: not supported: parentheses; leave them out, which gives the same value (at offset 26)"},
 	{name: "a parameter in an expression", src: "insert into t (v) values (? + 1)",
 		want: insertOf(32, []stmt.Name{name("v", "v", 15)}, ex(eop(stmt.ExprAdd, 26, 31, ep(1, 26), ev(stmt.Integer(1), 30, 31)), 26, 31))},
@@ -1317,7 +1319,7 @@ var checkCases = []checkCase{
 				OrderBy: []stmt.OrderColumn{{Name: name("k", "k", 40)}}, Limit: lit(stmt.Integer(1), 48, 49)}}}},
 	{name: "EXISTS in RETURNING", src: "delete from t returning exists (select k from u)", err: "s4ql: not supported: result column other than a column or * (at offset 24)"},
 	{name: "EXISTS in SET", src: "update t set v = exists (select k from u)", err: "s4ql: not supported: EXISTS (at offset 17)"},
-	{name: "EXISTS in VALUES", src: "insert into t values (exists (select k from u))", err: "s4ql: not supported: EXISTS; run its SELECT as a statement of its own, in the same transaction, and pass the value as a ? (at offset 22)"},
+	{name: "EXISTS in VALUES", src: "insert into t values (exists (select k from u))", err: "s4ql: not supported: EXISTS; run it as the result column of a SELECT of its own, in the same transaction, and pass the value as a ? (at offset 22)"},
 	{name: "EXISTS in DO UPDATE", src: "insert into t values (1) on conflict (k) do update set v = 1 where exists (select k from u)", err: "s4ql: not supported: EXISTS (at offset 67)"},
 	{name: "EXISTS in ORDER BY", src: "select k from t order by exists (select k from u)", err: "s4ql: not supported: ordering term other than a column (at offset 25)"},
 	// IN of a list.
@@ -1540,7 +1542,7 @@ var checkCases = []checkCase{
 	{name: "count(*) with LIMIT", src: "select count(*) from t limit 1", err: "s4ql: not supported: LIMIT with an aggregate (at offset 23)"},
 	{name: "max(a) with LIMIT", src: "select max(a) from t limit 1", err: "s4ql: not supported: LIMIT with an aggregate (at offset 21)"},
 	// Refusals: values, returning, and default keep today's refusals.
-	{name: "count(*) in VALUES", src: "insert into t values (count(*))", err: "s4ql: not supported: aggregate in VALUES; select it in a statement of its own, in the same transaction, and pass the value as a ? (at offset 22)"},
+	{name: "count(*) in VALUES", src: "insert into t values (count(*))", err: "s4ql: not supported: aggregate in VALUES; select it from its table in a statement of its own, in the same transaction, and pass the value as a ? (at offset 22)"},
 	{name: "count(*) in RETURNING", src: "delete from t returning count(*)", err: "s4ql: not supported: result column other than a column or * (at offset 24)"},
 	{name: "count(*) in DEFAULT", src: "create table t (k int primary key, v int default (count(*))) strict, without rowid", err: "s4ql: not supported: function other than lower, hex, randomblob, and those of date and time (at offset 50)"},
 	{name: "min(1) in DEFAULT", src: "create table t (k int primary key, v int default (min(1))) strict, without rowid", err: "s4ql: not supported: function other than lower, hex, randomblob, and those of date and time (at offset 50)"},

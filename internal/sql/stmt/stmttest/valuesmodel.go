@@ -26,8 +26,7 @@ func HasValueExpressions(s stmt.Statement) bool {
 	})
 }
 
-// ErrNotHeld is the error of [PlanValues] for an insert that the rules here do not hold, which its
-// caller compares with SQLite alone.
+// ErrNotHeld is the error of [PlanValues] for an insert that the rules here do not hold.
 var ErrNotHeld = errors.New("the model of an insert with expressions in VALUES does not hold it")
 
 // ValuesPlan is what an insert with expressions in VALUES does by its rule.
@@ -48,8 +47,10 @@ type ValuesPlan struct {
 	DefaultMessage string
 	// Failed is the number, from 1, of the row that its event names as the one that failed, or 0.
 	Failed int
-	// Walk is what the rows do, for an insert that reaches them.
+	// Walk is what the rows do, for an insert that reaches them. bare reports whether it holds no rows
+	// of RETURNING, since SQLite refuses the record of one of them as too long.
 	Walk InsertWalk
+	bare bool
 
 	s, flat *stmt.Insert
 	table   string
@@ -65,32 +66,34 @@ type ValuesPlan struct {
 
 // PlanValues of the insert s of the text src, with an expression in VALUES, which SQLite prepares, with
 // the arguments args as SQLite binds them, into the table of the name and of the columns, under the length
-// limit of limit bytes, or none where it is 0, in a write transaction. query runs a select without the
+// limit of limit bytes, or SQLite's own of 1,000,000,000 where it is 0, in a write transaction. query runs a select without the
 // limit, and run is that of [WalkInsert]; both read the database before the insert, and PlanValues
 // leaves it as it was. The error is [ErrNotHeld], or a fault of the model: where the insert as one of the
 // values that SQLite computed for each expression alone does not do what SQLite does for its text.
 func PlanValues(src string, s *stmt.Insert, args []any, table string, columns []TableColumn, limit int, query JoinQuery,
 	run func(src string, args []any) ([]string, int64, string)) (*ValuesPlan, error) {
+	if limit <= 0 {
+		limit = 1_000_000_000
+	}
 	p := &ValuesPlan{s: s, table: table, columns: columns, limit: limit, query: query, run: run}
 	if len(args) != s.Parameters() {
 		return nil, fmt.Errorf("%v arguments for %v parameters", len(args), s.Parameters())
 	}
-	if limit > 0 {
-		for _, a := range s.Conflict.Set {
-			if p.long(a.Value) {
-				return nil, ErrNotHeld
-			}
+	for _, a := range s.Conflict.Set {
+		if p.long(a.Value) {
+			return nil, ErrNotHeld
 		}
-		for _, c := range s.Conflict.Where {
-			if p.long(c.Value) || p.long(stmt.Term{Expression: c.Expression}) || slices.ContainsFunc(c.List, p.long) {
-				return nil, ErrNotHeld
-			}
+	}
+	for _, c := range s.Conflict.Where {
+		if p.long(c.Value) || p.long(stmt.Term{Expression: c.Expression}) || slices.ContainsFunc(c.List, p.long) {
+			return nil, ErrNotHeld
 		}
-		if slices.ContainsFunc(args, func(a any) bool { return bytesOf(a) > limit }) || slices.ContainsFunc(s.Values, p.long) {
-			// SQLite's error of an argument, and s4ql's of a literal of the first row, come first.
-			p.TooBig = true
-			return p, nil
-		}
+	}
+	alone := func(v stmt.Term) bool { return !v.Expression.Present() && p.long(v) }
+	if slices.ContainsFunc(args, func(a any) bool { return bytesOf(a) > limit }) || slices.ContainsFunc(s.Values, alone) {
+		// SQLite's error of an argument, and s4ql's of a literal of the first row, come first.
+		p.TooBig = true
+		return p, nil
 	}
 	if p.Refusals = UpsertRefusals(table, columns, s, args, false); s.Conflict.Action != stmt.DoUpdate && len(p.Refusals) > 1 {
 		p.Refusals = p.Refusals[:1]
@@ -118,9 +121,6 @@ func PlanValues(src string, s *stmt.Insert, args []any, table string, columns []
 
 // long reports whether the term t is or holds a literal that is longer than the limit.
 func (p *ValuesPlan) long(t stmt.Term) bool {
-	if p.limit <= 0 {
-		return false
-	}
 	if t.Value != nil && bytesOf(BoundValue(stmt.Term{Value: t.Value}, nil)) > p.limit {
 		return true
 	}
@@ -293,12 +293,10 @@ func (p *ValuesPlan) early() (bool, error) {
 				given++
 			}
 		}
-		if p.limit > 0 {
-			_, _, failed := p.run("with v as materialized (values ("+p.Src[row[0].Span.Start:row[len(row)-1].Span.End]+")) select * from v", p.Args[at:at+given])
-			if failed != "" {
-				p.TooBig = true
-				return true, nil
-			}
+		_, _, failed := p.run("with v as materialized (values ("+p.Src[row[0].Span.Start:row[len(row)-1].Span.End]+")) select * from v", p.Args[at:at+given])
+		if failed != "" {
+			p.TooBig = true
+			return true, nil
 		}
 		at += given
 	}
@@ -335,6 +333,7 @@ func (p *ValuesPlan) walk() error {
 	}
 	if tooBigError(p.Walk.Err) && p.s.Returning.Present() {
 		// SQLite refuses a row of RETURNING whose record is too long, and s4ql measures none.
+		p.bare = true
 		bare := *p.flat
 		src := p.Src[:bare.Returning.Span.Start] + p.Src[bare.Returning.Span.End:]
 		bare.Returning = stmt.Returning{}
@@ -436,7 +435,7 @@ func (p *ValuesPlan) checkText(src string, args []any) error {
 		return nil
 	case failed != p.Err:
 		return fmt.Errorf("SQLite gives %q for the text, and %q for the rows of its values", failed, p.Err)
-	case failed == "" && (!slices.Equal(rows, p.Walk.Rows) && p.Walk.Rows != nil || changes != p.Walk.Changes):
+	case failed == "" && (!slices.Equal(rows, p.Walk.Rows) && !p.bare || changes != p.Walk.Changes):
 		return fmt.Errorf("SQLite gives the rows %v and %v changes for the text, and %v and %v for the rows of its values", rows, changes, p.Walk.Rows, p.Walk.Changes)
 	}
 	return nil
@@ -446,9 +445,10 @@ func (p *ValuesPlan) checkText(src string, args []any) error {
 type ValuesAnswer struct {
 	// Err is its error as run gives one of SQLite, or its message for one of s4ql, or "".
 	Err string
-	// Rows are those of its RETURNING, or nil where they are not known, and Backward whether they come
-	// in the reverse of the order of the text, or nil.
+	// Rows are those of its RETURNING, where Read reports that they are known, and Backward whether they
+	// come in the reverse of the order of the text, or nil.
 	Rows     []string
+	Read     bool
 	Backward *bool
 	// Changes is its count of changes, or nil.
 	Changes *int64
@@ -503,7 +503,7 @@ func (p *ValuesPlan) Judge(got ValuesAnswer) string {
 	if updated := got.Event["statement.insert.updated"]; got.Event != nil && p.s.Conflict.Present() && updated != fmt.Sprint(p.Walk.Updated) {
 		return fmt.Sprintf("the event of the insert has %q updated rows, and by the rules %v", updated, p.Walk.Updated)
 	}
-	if got.Rows != nil && p.Walk.Rows != nil {
+	if got.Read && !p.bare {
 		want := p.Walk.Rows
 		if got.Backward != nil && *got.Backward {
 			want = slices.Clone(want)
@@ -527,7 +527,9 @@ func (p *ValuesPlan) Draws() (int, bool) {
 		return len(slices.DeleteFunc(Operators(e), func(o stmt.Expression) bool { return o.Kind != stmt.ExprCall || o.Function != stmt.FuncRandomblob }))
 	}
 	if !p.Succeeds() || slices.ContainsFunc(p.s.Conflict.Set, func(a stmt.Assignment) bool { return a.Value.Expression.Random() }) ||
-		slices.ContainsFunc(p.s.Conflict.Where, func(c stmt.Condition) bool { return c.Expression.Random() || c.Value.Expression.Random() }) {
+		slices.ContainsFunc(p.s.Conflict.Where, func(c stmt.Condition) bool {
+			return c.Expression.Random() || c.Value.Expression.Random() || slices.ContainsFunc(c.List, func(v stmt.Term) bool { return v.Expression.Random() })
+		}) {
 		return 0, false
 	}
 	n := 0

@@ -18,11 +18,11 @@ mixed	2	=	excused: subquery that found a second row, which s4ql fails
 mixed	1	=	excused: text without a column, too long, which the engine computes before any row and SQLite only when a row reaches it
 mixed	546	=	excused: the wrong number of arguments, checked against s4ql's rule
 mixed	27	9	insert  values for 
-mixed	96	32	insert NOT NULL constraint failed
+mixed	93	31	insert NOT NULL constraint failed
 mixed	28	9	insert values were supplied
 mixed	70	23	insert with a parameter UNIQUE constraint failed
-mixed	139	46	insert with a parameter not supported
-mixed	271	90	insert with a parameter ok
+mixed	136	45	insert with a parameter not supported
+mixed	270	90	insert with a parameter ok
 mixed	112	37	insert with a parameter wrong number of arguments
 mixed	61	20	insert wrong number of arguments
 mixed	4	1	reached: != on another column ok
@@ -358,7 +358,7 @@ mixed	3	1	reached: insert of NULL beside a value of another type a value of anot
 mixed	14	4	reached: insert that computes a default expression that calls randomblob: evaluation error: length of randomblob that is NULL or below 1
 mixed	8	2	reached: insert that computes a default expression that calls randomblob: ok
 mixed	5	1	reached: insert that computes a default expression that calls strftime: ok
-mixed	5	1	reached: insert that computes a default expression: a value of another type
+mixed	4	1	reached: insert that computes a default expression: a value of another type
 mixed	5	1	reached: insert that computes a default expression: fails with UNIQUE constraint failed
 mixed	29	9	reached: insert that computes a default expression: ok
 mixed	10	3	reached: insert that computes the default expression of the key: ok
@@ -442,11 +442,6 @@ mixed	514	171	reached: plan of the cache checked
 mixed	922	307	reached: read both ways
 mixed	57	19	reached: replay of indexes into an empty cache
 mixed	45	15	reached: restart with indexes in the cache
-mixed	8	2	reached: rows: fails before its rows: has no column named
-mixed	14	4	reached: rows: fails before its rows: no such table
-mixed	5	1	reached: rows: fails before its rows: not supported
-mixed	3	1	reached: rows: insert: fails on the first row
-mixed	3	1	reached: rows: insert: fails on the first row: NOT NULL constraint failed
 mixed	69	23	reached: select * of 1 columns ok
 mixed	76	25	reached: select * of 2 columns ok
 mixed	73	24	reached: select * of 3 columns ok
@@ -2424,10 +2419,10 @@ arguments	63	=	excused: a value of another type than its column, checked against
 arguments	8	=	excused: already exists after the start of a table, accepted
 arguments	166	=	excused: an argument that no column holds, checked against s4ql's rule
 arguments	276	=	excused: the wrong number of arguments, checked against s4ql's rule
-arguments	5	1	insert NOT NULL constraint failed
+arguments	3	1	insert NOT NULL constraint failed
 arguments	7	2	insert values were supplied
 arguments	28	9	insert with a parameter UNIQUE constraint failed
-arguments	104	34	insert with a parameter not supported
+arguments	101	33	insert with a parameter not supported
 arguments	130	43	insert with a parameter ok
 arguments	119	39	insert with a parameter wrong number of arguments
 arguments	4	1	reached: != on another column ok
@@ -2597,9 +2592,6 @@ arguments	84	28	reached: path of the primary key with 1 pinned
 arguments	38	12	reached: path that reads no row
 arguments	154	51	reached: plan of the cache checked
 arguments	250	83	reached: read both ways
-arguments	8	2	reached: rows: fails before its rows: has no column named
-arguments	11	3	reached: rows: fails before its rows: no such table
-arguments	4	1	reached: rows: fails before its rows: not supported
 arguments	28	9	reached: select * of 1 columns ok
 arguments	37	12	reached: select * of 2 columns ok
 arguments	17	5	reached: select * of 3 columns ok
@@ -4233,7 +4225,7 @@ several	3	1	insert  values for
 several	30	10	insert NOT NULL constraint failed
 several	4	1	insert values were supplied
 several	150	50	insert with a parameter UNIQUE constraint failed
-several	60	20	insert with a parameter not supported
+several	58	19	insert with a parameter not supported
 several	350	116	insert with a parameter ok
 several	37	12	insert with a parameter wrong number of arguments
 several	20	6	insert wrong number of arguments
@@ -4558,7 +4550,6 @@ several	247	82	reached: plan of the cache checked
 several	221	73	reached: read both ways
 several	38	12	reached: replay of indexes into an empty cache
 several	33	11	reached: restart with indexes in the cache
-several	3	1	reached: rows: fails before its rows: has no column named
 several	71	23	reached: select * of 1 columns ok
 several	57	19	reached: select * of 2 columns ok
 several	70	23	reached: select * of 3 columns ok
@@ -4585,15 +4576,15 @@ several	28	9	reached: several statements: fewer arguments than parameters
 several	105	35	reached: several statements: more arguments than parameters
 several	287	95	reached: several statements: one commit of a text outside a transaction
 several	55	18	reached: several statements: refused for a space that mattn trims
-several	105	35	reached: several statements: stopped at a middle statement: SQLite's error
-several	85	28	reached: several statements: stopped at a middle statement: a constraint
+several	104	34	reached: several statements: stopped at a middle statement: SQLite's error
+several	84	28	reached: several statements: stopped at a middle statement: a constraint
 several	9	3	reached: several statements: stopped at a middle statement: an evaluation error
-several	83	27	reached: several statements: stopped at a middle statement: not supported
+several	85	28	reached: several statements: stopped at a middle statement: not supported
 several	8	2	reached: several statements: stopped at a middle statement: too few arguments
-several	249	83	reached: several statements: stopped at the first statement: SQLite's error
+several	246	82	reached: several statements: stopped at the first statement: SQLite's error
 several	128	42	reached: several statements: stopped at the first statement: a constraint
 several	13	4	reached: several statements: stopped at the first statement: an evaluation error
-several	204	68	reached: several statements: stopped at the first statement: not supported
+several	207	69	reached: several statements: stopped at the first statement: not supported
 several	13	4	reached: several statements: stopped at the first statement: too few arguments
 several	56	18	reached: several statements: stopped at the last statement: SQLite's error
 several	36	12	reached: several statements: stopped at the last statement: a constraint
@@ -5709,8 +5700,8 @@ selectlist	246	82	reached: insert without a list ok
 selectlist	76	25	reached: listed: EXISTS failed before any row
 selectlist	840	280	reached: listed: EXISTS gave 0
 selectlist	628	209	reached: listed: EXISTS gave 1
-selectlist	46	15	reached: listed: a failure at a later row
-selectlist	110	36	reached: listed: a failure at the first row
+selectlist	45	15	reached: listed: a failure at a later row
+selectlist	111	37	reached: listed: a failure at the first row
 selectlist	20	6	reached: listed: a key of the sort failed
 selectlist	24	8	reached: listed: a literal or an argument too long
 selectlist	14	4	reached: listed: a scalar subquery failed before any row
@@ -5838,7 +5829,7 @@ selectlist	3	1	reached: value on the left of = finds rows
 selectlist	3	1	reached: value on the left of = not supported
 selectlist	4	1	reached: value on the left of > finds no row
 selectlist	5	1	reached: value on the left of >= finds no row
-selectlist	13	4	select no such column
+selectlist	12	4	select no such column
 computed	4	1	createtable duplicate column name
 computed	2	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
 computed	6	=	excused: a literal longer than the length limit, checked against s4ql's rule

@@ -421,6 +421,10 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 		// SQLite looks the names up when it prepares the statement, and refuses the write when it
 		// steps it.
 		s, err := buildSink(ctx, readOnly{t.read}, p, args, bugs{}, c.e.db.lengthLimit(), r.moment.env(), c.e.reading(false))
+		if _, stepped := errors.AsType[*stepError](err); stepped {
+			// SQLite refuses the write before it finds the error.
+			return Result{SetsChanges: setsChanges(p)}, nil, readOnlyDatabase()
+		}
 		if err != nil {
 			return Result{}, nil, err
 		}

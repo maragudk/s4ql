@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -86,8 +87,8 @@ func isExpression(e Expr) bool {
 
 // bindValues binds each expression of VALUES to the arguments, in the order of the text, and fails with
 // "not supported" for the first argument of a type that its place does not take, as [bindExpression]
-// says. It computes nothing. A literal of a row after the first that is longer than the length limit is
-// no error here: SQLite fails when it builds that row, as [insert.computeValues] does.
+// says. It computes nothing. A literal that is longer than the length limit is no error
+// here: SQLite fails when it builds its row, as [insert.computeValues] does.
 func (i *insert) bindValues() error {
 	if i.values != nil || !i.expressions() {
 		return nil
@@ -102,7 +103,7 @@ func (i *insert) bindValues() error {
 			}
 			v := boundValue{position: position, e: i.argumentsOfFirst(n, a.Expression)}
 			var err error
-			if v.bound, err = i.bindValue(v.e, i.limit, env); n > 0 && isTooBig(err) {
+			if v.bound, err = i.bindValue(v.e, i.limit, env); isTooBig(err) {
 				v.long = true
 				v.bound, err = i.bindValue(v.e, math.MaxInt, env)
 			}
@@ -176,4 +177,57 @@ func (i *insert) computeValues(n int, row []*s4qlpb.Value) ([]*s4qlpb.Value, err
 		}
 	}
 	return row, nil
+}
+
+// hold the values that the insert has computed for the expressions of the n-th row until
+// [insert.takeHeld] takes them, in the order of the rows. They can be far longer than the text of the
+// statement, so they are in a spool as the rows of RETURNING are: in memory while they are few, then in
+// a temporary database, and against the budget of the statement. An engine without the spool keeps them
+// in the row of the source.
+func (i *insert) hold(ctx context.Context, n int, row []*s4qlpb.Value) error {
+	if i.values == nil || len(i.values[n]) == 0 {
+		return nil
+	}
+	if i.e == nil || i.e.newReturning == nil {
+		i.src.data[n] = row
+		return nil
+	}
+	if i.held == nil {
+		held, err := i.e.newReturning(i.usage, i.e.returningMemory)
+		if err != nil {
+			return err
+		}
+		i.held = held
+	}
+	values := make([]*s4qlpb.Value, len(i.values[n]))
+	for k, v := range i.values[n] {
+		values[k] = row[v.position]
+	}
+	return i.held.Put(ctx, nil, values)
+}
+
+// takeHeld gives the n-th row of the source with the values that [insert.hold] holds for it.
+func (i *insert) takeHeld(ctx context.Context, n int, row []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+	if i.held == nil || len(i.values[n]) == 0 {
+		return row, nil
+	}
+	values, err := i.held.Next(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(values) != len(i.values[n]) {
+		return nil, internalError("%v values held for the %v expressions of a row", len(values), len(i.values[n]))
+	}
+	row = slices.Clone(row)
+	for k, v := range i.values[n] {
+		row[v.position] = values[k]
+	}
+	return row, nil
+}
+
+// discardHeld closes the spool of [insert.hold], if there is one.
+func (i *insert) discardHeld(ctx context.Context) {
+	if i.held != nil {
+		_ = i.held.Close(ctx)
+	}
 }

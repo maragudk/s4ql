@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -628,6 +629,17 @@ func (r *recognizer) row(row *ast.ValuesRow) []Term {
 	return terms
 }
 
+// The text around parentheses that are refused, with the spaces and the comments between the tokens: a -
+// before them, a - or 2^63 as the first token that they hold, and parentheses that they hold.
+var (
+	minusBefore        = regexp.MustCompile(`-` + betweenTokens + `$`)
+	minusHeld          = regexp.MustCompile(`^(\(` + betweenTokens + `)+(-|0*9223372036854775808)`)
+	doubledParentheses = regexp.MustCompile(`^\(` + betweenTokens + `\(`)
+)
+
+// betweenTokens matches the spaces and the comments between two tokens of SQL.
+const betweenTokens = `(?:[ \t\n\f\r]|/\*(?s:.*?)\*/|--[^\n]*\n)*`
+
 // insteadInValues says what to write in place of a value of VALUES that is refused as what at the offset
 // of the text src, or is "" for a name that s4ql does not read, since SQLite finds no name there, for a
 // parameter that is not a token of the text, and for an infinity, which s4ql does not store.
@@ -640,16 +652,22 @@ func insteadInValues(what, src string, offset int) string {
 	case "parameter beyond SQLite's limit":
 		return "; insert the rows in several statements, in one transaction"
 	case "parentheses":
-		if held := strings.TrimLeft(src[offset:], "( \t\n\f\r"); strings.HasSuffix(src[:offset], "-") && (strings.HasPrefix(held, "-") || strings.HasPrefix(held, "9223372036854775808")) {
-			// Two minus signs start a comment, and the smallest integer is a literal of its own.
+		if minusBefore.MatchString(src[:offset]) && minusHeld.MatchString(src[offset:]) {
+			// Two minus signs are refused or start a comment, and the smallest integer is a literal of
+			// its own.
 			break
+		}
+		if doubledParentheses.MatchString(src[offset:]) {
+			return "; keep one pair of them around an operator and none around anything else, which gives the same value"
 		}
 		return "; leave them out, which gives the same value"
 	case "+ sign":
 		return "; leave it out, which gives the same value"
 	case "TRUE or FALSE":
 		return "; write 1 or 0"
-	case "subquery", "EXISTS":
+	case "EXISTS":
+		return "; run it as the result column of a SELECT of its own, in the same transaction, and pass the value as a ?"
+	case "subquery":
 		return "; run its SELECT as a statement of its own, in the same transaction, and pass the value as a ?"
 	}
 	return "; compute the value in the application and pass it as a ?"
@@ -2721,7 +2739,7 @@ func (r *recognizer) inApplication(c *ast.FuncCall) string {
 	switch {
 	case r.inDefault:
 		return "leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT"
-	case hasColumn(c):
+	case hasColumn(c) && !r.inValues:
 		// The value differs from row to row, so no parameter can hold it.
 		return "select the column and compute the value in the application"
 	}
@@ -2733,8 +2751,13 @@ func (r *recognizer) inApplication(c *ast.FuncCall) string {
 func (r *recognizer) timeValue(c *ast.FuncCall, e ast.Expr) {
 	if !isNow(e) {
 		const what = "time value other than 'now'"
-		if col, ok := e.(*ast.ColumnRef); ok && !r.inDefault && !col.Table.Present() && quotingName(col.Column) == "" && asciiLower(dequote(col.Column)) == "now" {
-			// A name, also in double quotes, is a column in SQLite, and may be meant as the string.
+		col, ok := e.(*ast.ColumnRef)
+		now := ok && !col.Table.Present() && quotingName(col.Column) == "" && asciiLower(dequote(col.Column)) == "now"
+		// A name, also in double quotes, is a column in SQLite, and may be meant as the string.
+		switch {
+		case now && r.inValues:
+			r.reject(what + "; write 'now' in single quotes")
+		case now && !r.inDefault:
 			r.reject(what + "; write 'now' in single quotes, or select the column of that name and compute the value in the application")
 		}
 		r.reject(what + "; " + r.inApplication(c))
@@ -2800,7 +2823,7 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 	if r.inValues && isAggregateName(name, len(c.Args)) {
 		// Of several rows with a value that is not constant, SQLite makes a select of each, which gives
 		// an aggregate over no table a value.
-		r.reject("aggregate in VALUES; select it in a statement of its own, in the same transaction, and pass the value as a ?")
+		r.reject("aggregate in VALUES; select it from its table in a statement of its own, in the same transaction, and pass the value as a ?")
 	}
 	if !r.inDefault && isAggregateName(name, len(c.Args)) {
 		return r.aggregate(c, deep, p)

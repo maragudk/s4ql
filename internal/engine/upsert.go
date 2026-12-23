@@ -301,11 +301,12 @@ type upsert struct {
 // number of rows that it inserted and changed, a row as often as it did.
 func (u *upsert) run(ctx context.Context) (int64, error) {
 	u.plantRows()
+	defer u.discardHeld(ctx)
 	var changed int64
 	n := 0
 	for row, err := range u.src.rows(ctx) {
 		if err == nil {
-			row, err = u.complete(n, row)
+			row, err = u.complete(ctx, n, row)
 		}
 		var c int64
 		if err == nil {

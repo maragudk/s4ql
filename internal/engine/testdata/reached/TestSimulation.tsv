@@ -3627,6 +3627,233 @@ default/or	625	208	upserts with DO NOTHING that succeeded and changed a row
 default/or	746	248	upserts with DO NOTHING that succeeded and changed no row
 default/or	406	135	upserts with SQLite's error
 default/or	88	29	writes with arithmetic in the log
+default/valuesexprs	1202	400	NULL values in the log
+default/valuesexprs	1076	358	SQLite's error
+default/valuesexprs	48	16	aggregates: max(x) integer
+default/valuesexprs	9	3	aggregates: max(x) with NULL left out
+default/valuesexprs	39	13	aggregates: min(x) text
+default/valuesexprs	10	3	aggregates: min(x) with NULL left out
+default/valuesexprs	15	5	aggregates: min/max tie at winner
+default/valuesexprs	7	2	aggregates: min/max winner first
+default/valuesexprs	30	10	aggregates: min/max winner in the middle
+default/valuesexprs	21	7	aggregates: min/max winner last
+default/valuesexprs	10	3	aggregates: ok in a write transaction after its own writes
+default/valuesexprs	40	13	close and open
+default/valuesexprs	741	247	commits
+default/valuesexprs	503	167	commits of an insert that computed a default expression
+default/valuesexprs	147	49	commits of more than one statement
+default/valuesexprs	620	206	commits with a parameter
+default/valuesexprs	1069	356	committed writes
+default/valuesexprs	48	16	count(*) selects by full table scan
+default/valuesexprs	5	1	count(*) selects in a read-only transaction
+default/valuesexprs	10	3	count(*) selects in a write transaction after its own writes
+default/valuesexprs	40	13	count(*) selects: all rows without WHERE
+default/valuesexprs	20	6	crash, then a copy of the cache
+default/valuesexprs	20	6	crash, then an empty cache
+default/valuesexprs	7	2	crash, then an empty cache, of a log with an index
+default/valuesexprs	33	11	create index: 1/1: no such table: …
+default/valuesexprs	9	3	create index: 8/8: attempt to write a readonly database
+default/valuesexprs	71	23	create index: ok
+default/valuesexprs	78	26	create tables with a default expression in the log
+default/valuesexprs	78	26	create tables with a default in the log
+default/valuesexprs	5	1	drop index: ok
+default/valuesexprs	3	1	evaluation errors that SQLite's result of their operator justifies
+default/valuesexprs	164	54	failed: no lease
+default/valuesexprs	14	4	failed: stopped
+default/valuesexprs	60	20	failed: timeout
+default/valuesexprs	53	17	fault: broken read
+default/valuesexprs	19	6	fault: conflict
+default/valuesexprs	12	4	fault: cut-off
+default/valuesexprs	86	28	fault: lost request
+default/valuesexprs	98	32	fault: lost response
+default/valuesexprs	41	13	fault: no answer
+default/valuesexprs	4	1	fault: outage
+default/valuesexprs	181	60	fault: slow way
+default/valuesexprs	10	3	fault: write applied after a crash
+default/valuesexprs	24	8	fault: write applied after its caller gave up
+default/valuesexprs	38	12	fault: write stuck in the network
+default/valuesexprs	4	1	indexes dropped while the rows of a query that read by them were open
+default/valuesexprs	40	13	inserts with an evaluation error of a default: s4ql: integer overflow
+default/valuesexprs	40	=	integrity checks after a crash
+default/valuesexprs	40	=	integrity checks after the replay
+default/valuesexprs	80	=	integrity checks at the end
+default/valuesexprs	37	12	pending
+default/valuesexprs	153	51	query not read to its end
+default/valuesexprs	148	49	read-only transactions
+default/valuesexprs	123	41	refused for the type
+default/valuesexprs	26	8	replays of a log with an index
+default/valuesexprs	1213	404	rows of several columns
+default/valuesexprs	3	1	rows: a default with randomblob for each row
+default/valuesexprs	16	5	selects read by an index
+default/valuesexprs	55	18	selects with WHERE in a transaction compared with SQLite
+default/valuesexprs	12	4	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
+default/valuesexprs	6	2	selects with WHERE in a transaction compared with SQLite, read by an index
+default/valuesexprs	21	7	selects with WHERE in a transaction that give rows, compared with SQLite
+default/valuesexprs	32	10	selects with WHERE of their own compared with SQLite
+default/valuesexprs	13	4	selects with WHERE of their own compared with SQLite, on an engine that reads every row
+default/valuesexprs	4	1	selects with WHERE of their own compared with SQLite, read by an index
+default/valuesexprs	22	7	selects with WHERE of their own that give rows, compared with SQLite
+default/valuesexprs	429	143	skipped
+default/valuesexprs	2127	709	statements in a transaction
+default/valuesexprs	294	98	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default/valuesexprs	136	45	statements of IF NOT EXISTS or IF EXISTS that did their work
+default/valuesexprs	58	19	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default/valuesexprs	48	16	statements of the select list judged by the rules, listed: rows
+default/valuesexprs	29	9	statements of the select list judged by the rules, select read by the access that the model chooses
+default/valuesexprs	173	57	statements that do nothing in a transaction, compared with SQLite
+default/valuesexprs	121	40	statements that do nothing, compared with SQLite
+default/valuesexprs	764	254	statements with RETURNING
+default/valuesexprs	79	26	statements with RETURNING of their own that gave rows
+default/valuesexprs	9	3	statements with RETURNING of their own through Query that failed in their write transaction
+default/valuesexprs	9	3	statements with RETURNING of their own through Query whose outcome is unknown
+default/valuesexprs	73	24	statements with RETURNING that gave rows in a transaction
+default/valuesexprs	23	7	statements with RETURNING that gave rows in a transaction that was rolled back
+default/valuesexprs	309	103	statements with RETURNING with SQLite's error
+default/valuesexprs	143	47	statements with arithmetic
+default/valuesexprs	26	8	statements with arithmetic with SQLite's error
+default/valuesexprs	1996	665	succeeded
+default/valuesexprs	126	42	time: date in DEFAULT
+default/valuesexprs	209	69	time: datetime in DEFAULT
+default/valuesexprs	22	7	time: datetime in the WHERE of DO UPDATE
+default/valuesexprs	79	26	time: julianday in DEFAULT
+default/valuesexprs	297	99	time: statement at a year before 0
+default/valuesexprs	200	66	time: statement at the last millisecond of a day
+default/valuesexprs	91	30	time: statement at the last millisecond of a minute
+default/valuesexprs	282	94	time: statement at the last millisecond of a second
+default/valuesexprs	41	13	time: statement at the last millisecond of a year
+default/valuesexprs	96	32	time: statement at the last millisecond of an hour
+default/valuesexprs	166	55	time: statement that reads the time more than once
+default/valuesexprs	150	50	time: unixepoch in DEFAULT
+default/valuesexprs	4	1	time: unixepoch in SET
+default/valuesexprs	352	117	transactions committed
+default/valuesexprs	9	3	transactions not committed
+default/valuesexprs	141	47	transactions rolled back
+default/valuesexprs	13	4	transactions unknown
+default/valuesexprs	36	12	unknown
+default/valuesexprs	419	139	updates and deletes
+default/valuesexprs	174	58	updates and deletes in a transaction whose count of changes is compared with SQLite
+default/valuesexprs	75	25	updates and deletes of their own whose count of changes is compared with SQLite
+default/valuesexprs	64	21	updates and deletes that change no row, compared with SQLite
+default/valuesexprs	184	61	updates and deletes that succeeded and changed rows
+default/valuesexprs	74	24	updates and deletes with SQLite's error
+default/valuesexprs	49	16	updates with arithmetic that changed rows in a transaction
+default/valuesexprs	38	12	updates with arithmetic that changed rows of their own
+default/valuesexprs	55	18	updates with arithmetic that succeeded in a transaction
+default/valuesexprs	44	14	updates with arithmetic that succeeded of their own
+default/valuesexprs	1408	469	upserts
+default/valuesexprs	41	13	upserts in a transaction whose count of changes is compared with SQLite
+default/valuesexprs	35	11	upserts of their own in the log, checked by the rules
+default/valuesexprs	34	11	upserts of their own whose count of changes is compared with SQLite
+default/valuesexprs	66	22	upserts refused by s4ql's rules
+default/valuesexprs	5	1	upserts that change no row, compared with SQLite
+default/valuesexprs	316	105	upserts with DO NOTHING that succeeded and changed a row
+default/valuesexprs	61	20	upserts with DO NOTHING that succeeded and changed no row
+default/valuesexprs	333	111	upserts with DO UPDATE that succeeded and changed a row
+default/valuesexprs	10	3	upserts with DO UPDATE that succeeded and changed no row
+default/valuesexprs	412	137	upserts with SQLite's error
+default/valuesexprs	100	33	upserts with an evaluation error
+default/valuesexprs	216	72	values of a default in the log
+default/valuesexprs	206	68	values: NULL of an expression for a column with a default
+default/valuesexprs	171	57	values: NULL of an expression for a column without a default
+default/valuesexprs	53	17	values: a later row fails: NOT NULL constraint failed
+default/valuesexprs	56	18	values: a later row fails: UNIQUE constraint failed
+default/valuesexprs	56	18	values: a later row fails: evaluation error
+default/valuesexprs	185	61	values: a row that meets an earlier row of its statement
+default/valuesexprs	149	49	values: a row without an expression beside one with one
+default/valuesexprs	5250	1750	values: computed key
+default/valuesexprs	3451	1150	values: computed: *
+default/valuesexprs	3781	1260	values: computed: +
+default/valuesexprs	3742	1247	values: computed: -
+default/valuesexprs	503	167	values: computed: /
+default/valuesexprs	18198	6066	values: computed: a parameter in an expression
+default/valuesexprs	647	215	values: computed: hex
+default/valuesexprs	1153	384	values: computed: lower
+default/valuesexprs	1588	529	values: computed: randomblob
+default/valuesexprs	173	57	values: computed: strftime
+default/valuesexprs	1697	565	values: computed: the current time
+default/valuesexprs	4283	1427	values: computed: ||
+default/valuesexprs	5	1	values: do nothing of one row: NOT NULL constraint failed
+default/valuesexprs	3	1	values: do nothing of one row: evaluation error of a default
+default/valuesexprs	1739	579	values: do nothing of one row: ok
+default/valuesexprs	14	4	values: do nothing of several rows: NOT NULL constraint failed
+default/valuesexprs	10	3	values: do nothing of several rows: evaluation error
+default/valuesexprs	250	83	values: do nothing of several rows: ok
+default/valuesexprs	7	2	values: do nothing of several rows: refused
+default/valuesexprs	8	2	values: do nothing with RETURNING of one row: NOT NULL constraint failed
+default/valuesexprs	3	1	values: do nothing with RETURNING of one row: evaluation error
+default/valuesexprs	175	58	values: do nothing with RETURNING of one row: ok
+default/valuesexprs	4	1	values: do nothing with RETURNING of one row: refused
+default/valuesexprs	11	3	values: do nothing with RETURNING of several rows: NOT NULL constraint failed
+default/valuesexprs	10	3	values: do nothing with RETURNING of several rows: evaluation error
+default/valuesexprs	158	52	values: do nothing with RETURNING of several rows: ok
+default/valuesexprs	11	3	values: do nothing with RETURNING of several rows: refused
+default/valuesexprs	13	4	values: do update of one row: NOT NULL constraint failed
+default/valuesexprs	8	2	values: do update of one row: evaluation error
+default/valuesexprs	3	1	values: do update of one row: evaluation error of a default
+default/valuesexprs	684	228	values: do update of one row: ok
+default/valuesexprs	3	1	values: do update of one row: refused
+default/valuesexprs	39	13	values: do update of several rows: NOT NULL constraint failed
+default/valuesexprs	22	7	values: do update of several rows: evaluation error
+default/valuesexprs	4	1	values: do update of several rows: evaluation error of a default
+default/valuesexprs	533	177	values: do update of several rows: ok
+default/valuesexprs	17	5	values: do update of several rows: refused
+default/valuesexprs	10	3	values: do update with RETURNING of one row: NOT NULL constraint failed
+default/valuesexprs	8	2	values: do update with RETURNING of one row: evaluation error
+default/valuesexprs	3	1	values: do update with RETURNING of one row: evaluation error of a default
+default/valuesexprs	312	104	values: do update with RETURNING of one row: ok
+default/valuesexprs	4	1	values: do update with RETURNING of one row: refused
+default/valuesexprs	21	7	values: do update with RETURNING of several rows: NOT NULL constraint failed
+default/valuesexprs	16	5	values: do update with RETURNING of several rows: evaluation error
+default/valuesexprs	3	1	values: do update with RETURNING of several rows: evaluation error of a default
+default/valuesexprs	399	133	values: do update with RETURNING of several rows: ok
+default/valuesexprs	18	6	values: do update with RETURNING of several rows: refused
+default/valuesexprs	28	9	values: evaluation error: division by zero
+default/valuesexprs	67	22	values: evaluation error: integer overflow
+default/valuesexprs	18	6	values: evaluation error: length of randomblob that is NULL or below 1
+default/valuesexprs	24	8	values: evaluation error: real result that is not finite
+default/valuesexprs	1292	430	values: excluded.c of a computed value
+default/valuesexprs	782	260	values: insert in a write transaction
+default/valuesexprs	213	71	values: insert of its own that changes nothing
+default/valuesexprs	136	45	values: insert of its own that fails
+default/valuesexprs	14	4	values: insert of one row: NOT NULL constraint failed
+default/valuesexprs	44	14	values: insert of one row: UNIQUE constraint failed
+default/valuesexprs	10	3	values: insert of one row: evaluation error
+default/valuesexprs	6	2	values: insert of one row: evaluation error of a default
+default/valuesexprs	382	127	values: insert of one row: ok
+default/valuesexprs	9	3	values: insert of one row: refused
+default/valuesexprs	19	6	values: insert of several rows: NOT NULL constraint failed
+default/valuesexprs	64	21	values: insert of several rows: UNIQUE constraint failed
+default/valuesexprs	16	5	values: insert of several rows: evaluation error
+default/valuesexprs	4	1	values: insert of several rows: evaluation error of a default
+default/valuesexprs	204	68	values: insert of several rows: ok
+default/valuesexprs	30	10	values: insert of several rows: refused
+default/valuesexprs	624	208	values: insert of the log
+default/valuesexprs	4059	1353	values: insert of the log before a transaction
+default/valuesexprs	13	4	values: insert with RETURNING of one row: NOT NULL constraint failed
+default/valuesexprs	24	8	values: insert with RETURNING of one row: UNIQUE constraint failed
+default/valuesexprs	7	2	values: insert with RETURNING of one row: evaluation error
+default/valuesexprs	3	1	values: insert with RETURNING of one row: evaluation error of a default
+default/valuesexprs	200	66	values: insert with RETURNING of one row: ok
+default/valuesexprs	8	2	values: insert with RETURNING of one row: refused
+default/valuesexprs	14	4	values: insert with RETURNING of several rows: NOT NULL constraint failed
+default/valuesexprs	51	17	values: insert with RETURNING of several rows: UNIQUE constraint failed
+default/valuesexprs	25	8	values: insert with RETURNING of several rows: evaluation error
+default/valuesexprs	4	1	values: insert with RETURNING of several rows: evaluation error of a default
+default/valuesexprs	117	39	values: insert with RETURNING of several rows: ok
+default/valuesexprs	9	3	values: insert with RETURNING of several rows: refused
+default/valuesexprs	14	4	values: refused: compute a function in the application
+default/valuesexprs	11	3	values: refused: compute an operator in the application
+default/valuesexprs	13	4	values: refused: compute an or in the application
+default/valuesexprs	12	4	values: refused: leave the parentheses out
+default/valuesexprs	12	4	values: refused: leave the sign out
+default/valuesexprs	21	7	values: refused: name a column in place of DEFAULT VALUES
+default/valuesexprs	14	4	values: refused: run the subquery of a value on its own
+default/valuesexprs	14	4	values: refused: write 1 for true
+default/valuesexprs	15	5	values: refused: write a hex literal as a decimal
+default/valuesexprs	65	21	values: the first row fails: NOT NULL constraint failed
+default/valuesexprs	59	19	values: the first row fails: UNIQUE constraint failed
+default/valuesexprs	31	10	values: the first row fails: evaluation error
+default/valuesexprs	70	23	writes with arithmetic in the log
 idle	10	3	NULL values in the log
 idle	1782	594	SQLite's error
 idle	95	31	close and open
@@ -7669,6 +7896,232 @@ hammer/or	786	262	upserts with DO NOTHING that succeeded and changed a row
 hammer/or	1026	342	upserts with DO NOTHING that succeeded and changed no row
 hammer/or	610	203	upserts with SQLite's error
 hammer/or	120	40	writes with arithmetic in the log
+hammer/valuesexprs	1743	581	NULL values in the log
+hammer/valuesexprs	2043	681	SQLite's error
+hammer/valuesexprs	74	24	aggregates: max(x) integer
+hammer/valuesexprs	23	7	aggregates: max(x) with NULL left out
+hammer/valuesexprs	58	19	aggregates: min(x) text
+hammer/valuesexprs	24	8	aggregates: min(x) with NULL left out
+hammer/valuesexprs	21	7	aggregates: min/max tie at winner
+hammer/valuesexprs	9	3	aggregates: min/max winner first
+hammer/valuesexprs	36	12	aggregates: min/max winner in the middle
+hammer/valuesexprs	28	9	aggregates: min/max winner last
+hammer/valuesexprs	10	3	aggregates: ok in a write transaction after its own writes
+hammer/valuesexprs	1108	369	commits
+hammer/valuesexprs	749	249	commits of an insert that computed a default expression
+hammer/valuesexprs	194	64	commits of more than one statement
+hammer/valuesexprs	942	314	commits with a parameter
+hammer/valuesexprs	1560	520	committed writes
+hammer/valuesexprs	77	25	count(*) selects by full table scan
+hammer/valuesexprs	11	3	count(*) selects in a read-only transaction
+hammer/valuesexprs	10	3	count(*) selects in a write transaction after its own writes
+hammer/valuesexprs	60	20	count(*) selects: all rows without WHERE
+hammer/valuesexprs	44	14	create index: 1/1: no such table: …
+hammer/valuesexprs	11	3	create index: 8/8: attempt to write a readonly database
+hammer/valuesexprs	122	40	create index: ok
+hammer/valuesexprs	79	26	create tables with a default expression in the log
+hammer/valuesexprs	79	26	create tables with a default in the log
+hammer/valuesexprs	21	7	drop index: ok
+hammer/valuesexprs	3	1	evaluation errors that SQLite's result of their operator justifies
+hammer/valuesexprs	308	102	failed: no lease
+hammer/valuesexprs	685	228	failed: timeout
+hammer/valuesexprs	4	1	fault: broken read
+hammer/valuesexprs	55	18	fault: conflict
+hammer/valuesexprs	24	8	fault: cut-off
+hammer/valuesexprs	55	18	fault: lost request
+hammer/valuesexprs	82	27	fault: lost response
+hammer/valuesexprs	91	30	fault: no answer
+hammer/valuesexprs	7	2	fault: outage
+hammer/valuesexprs	119	39	fault: slow way
+hammer/valuesexprs	19	6	fault: write applied after its caller gave up
+hammer/valuesexprs	160	53	fault: write stuck in the network
+hammer/valuesexprs	21	7	indexes dropped while the rows of a query that read by them were open
+hammer/valuesexprs	103	34	inserts with an evaluation error of a default: s4ql: integer overflow
+hammer/valuesexprs	40	=	integrity checks after the replay
+hammer/valuesexprs	40	=	integrity checks at the end
+hammer/valuesexprs	310	103	query not read to its end
+hammer/valuesexprs	297	99	read-only transactions
+hammer/valuesexprs	228	76	refused for the type
+hammer/valuesexprs	30	10	replays of a log with an index
+hammer/valuesexprs	1843	614	rows of several columns
+hammer/valuesexprs	60	20	selects read by an index
+hammer/valuesexprs	97	32	selects with WHERE in a transaction compared with SQLite
+hammer/valuesexprs	17	5	selects with WHERE in a transaction compared with SQLite, read by an index
+hammer/valuesexprs	53	17	selects with WHERE in a transaction that give rows, compared with SQLite
+hammer/valuesexprs	99	33	selects with WHERE of their own compared with SQLite
+hammer/valuesexprs	20	6	selects with WHERE of their own compared with SQLite, read by an index
+hammer/valuesexprs	54	18	selects with WHERE of their own that give rows, compared with SQLite
+hammer/valuesexprs	869	289	skipped
+hammer/valuesexprs	3540	1180	statements in a transaction
+hammer/valuesexprs	518	172	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer/valuesexprs	162	54	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer/valuesexprs	84	28	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer/valuesexprs	77	25	statements of the select list judged by the rules, listed: rows
+hammer/valuesexprs	77	25	statements of the select list judged by the rules, select read by the access that the model chooses
+hammer/valuesexprs	257	85	statements that do nothing in a transaction, compared with SQLite
+hammer/valuesexprs	261	87	statements that do nothing, compared with SQLite
+hammer/valuesexprs	1571	523	statements with RETURNING
+hammer/valuesexprs	4	1	statements with RETURNING in a transaction whose rows are compared with SQLite
+hammer/valuesexprs	123	41	statements with RETURNING of their own that gave rows
+hammer/valuesexprs	29	9	statements with RETURNING of their own through Query that failed in their write transaction
+hammer/valuesexprs	12	4	statements with RETURNING of their own through Query whose outcome is unknown
+hammer/valuesexprs	131	43	statements with RETURNING that gave rows in a transaction
+hammer/valuesexprs	37	12	statements with RETURNING that gave rows in a transaction that was rolled back
+hammer/valuesexprs	594	198	statements with RETURNING with SQLite's error
+hammer/valuesexprs	270	90	statements with arithmetic
+hammer/valuesexprs	3	1	statements with arithmetic refused by the rules of its types
+hammer/valuesexprs	3	1	statements with arithmetic refused for its types in a transaction
+hammer/valuesexprs	4	1	statements with arithmetic refused or failed in a transaction, checked by the rules
+hammer/valuesexprs	54	18	statements with arithmetic with SQLite's error
+hammer/valuesexprs	3212	1070	succeeded
+hammer/valuesexprs	197	65	time: date in DEFAULT
+hammer/valuesexprs	331	110	time: datetime in DEFAULT
+hammer/valuesexprs	32	10	time: datetime in the WHERE of DO UPDATE
+hammer/valuesexprs	7	2	time: evaluation error: s4ql: integer overflow
+hammer/valuesexprs	90	30	time: julianday in DEFAULT
+hammer/valuesexprs	350	116	time: statement at a year before 0
+hammer/valuesexprs	357	119	time: statement at the last millisecond of a day
+hammer/valuesexprs	142	47	time: statement at the last millisecond of a minute
+hammer/valuesexprs	440	146	time: statement at the last millisecond of a second
+hammer/valuesexprs	67	22	time: statement at the last millisecond of a year
+hammer/valuesexprs	155	51	time: statement at the last millisecond of an hour
+hammer/valuesexprs	223	74	time: statement that reads the time more than once
+hammer/valuesexprs	227	75	time: unixepoch in DEFAULT
+hammer/valuesexprs	7	2	time: unixepoch in SET
+hammer/valuesexprs	609	203	transactions committed
+hammer/valuesexprs	41	13	transactions not committed
+hammer/valuesexprs	217	72	transactions rolled back
+hammer/valuesexprs	23	7	transactions unknown
+hammer/valuesexprs	68	22	unknown
+hammer/valuesexprs	801	267	updates and deletes
+hammer/valuesexprs	264	88	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer/valuesexprs	117	39	updates and deletes of their own whose count of changes is compared with SQLite
+hammer/valuesexprs	104	34	updates and deletes that change no row, compared with SQLite
+hammer/valuesexprs	297	99	updates and deletes that succeeded and changed rows
+hammer/valuesexprs	167	55	updates and deletes with SQLite's error
+hammer/valuesexprs	80	26	updates with arithmetic that changed rows in a transaction
+hammer/valuesexprs	52	17	updates with arithmetic that changed rows of their own
+hammer/valuesexprs	90	30	updates with arithmetic that succeeded in a transaction
+hammer/valuesexprs	66	22	updates with arithmetic that succeeded of their own
+hammer/valuesexprs	2708	902	upserts
+hammer/valuesexprs	78	26	upserts in a transaction whose count of changes is compared with SQLite
+hammer/valuesexprs	54	18	upserts of their own in the log, checked by the rules
+hammer/valuesexprs	52	17	upserts of their own whose count of changes is compared with SQLite
+hammer/valuesexprs	142	47	upserts refused by s4ql's rules
+hammer/valuesexprs	5	1	upserts that change no row, compared with SQLite
+hammer/valuesexprs	374	124	upserts with DO NOTHING that succeeded and changed a row
+hammer/valuesexprs	120	40	upserts with DO NOTHING that succeeded and changed no row
+hammer/valuesexprs	534	178	upserts with DO UPDATE that succeeded and changed a row
+hammer/valuesexprs	20	6	upserts with DO UPDATE that succeeded and changed no row
+hammer/valuesexprs	752	250	upserts with SQLite's error
+hammer/valuesexprs	255	85	upserts with an evaluation error
+hammer/valuesexprs	536	178	values of a default in the log
+hammer/valuesexprs	474	158	values: NULL of an expression for a column with a default
+hammer/valuesexprs	330	110	values: NULL of an expression for a column without a default
+hammer/valuesexprs	89	29	values: a later row fails: NOT NULL constraint failed
+hammer/valuesexprs	73	24	values: a later row fails: UNIQUE constraint failed
+hammer/valuesexprs	102	34	values: a later row fails: evaluation error
+hammer/valuesexprs	435	145	values: a row that meets an earlier row of its statement
+hammer/valuesexprs	348	116	values: a row without an expression beside one with one
+hammer/valuesexprs	13179	4393	values: computed key
+hammer/valuesexprs	7249	2416	values: computed: *
+hammer/valuesexprs	10514	3504	values: computed: +
+hammer/valuesexprs	8857	2952	values: computed: -
+hammer/valuesexprs	1007	335	values: computed: /
+hammer/valuesexprs	44501	14833	values: computed: a parameter in an expression
+hammer/valuesexprs	1874	624	values: computed: hex
+hammer/valuesexprs	2993	997	values: computed: lower
+hammer/valuesexprs	4300	1433	values: computed: randomblob
+hammer/valuesexprs	259	86	values: computed: strftime
+hammer/valuesexprs	4505	1501	values: computed: the current time
+hammer/valuesexprs	8740	2913	values: computed: ||
+hammer/valuesexprs	12	4	values: do nothing of one row: NOT NULL constraint failed
+hammer/valuesexprs	16	5	values: do nothing of one row: evaluation error
+hammer/valuesexprs	3	1	values: do nothing of one row: evaluation error of a default
+hammer/valuesexprs	2224	741	values: do nothing of one row: ok
+hammer/valuesexprs	3	1	values: do nothing of one row: refused
+hammer/valuesexprs	25	8	values: do nothing of several rows: NOT NULL constraint failed
+hammer/valuesexprs	26	8	values: do nothing of several rows: evaluation error
+hammer/valuesexprs	7	2	values: do nothing of several rows: evaluation error of a default
+hammer/valuesexprs	711	237	values: do nothing of several rows: ok
+hammer/valuesexprs	22	7	values: do nothing of several rows: refused
+hammer/valuesexprs	11	3	values: do nothing with RETURNING of one row: NOT NULL constraint failed
+hammer/valuesexprs	5	1	values: do nothing with RETURNING of one row: evaluation error
+hammer/valuesexprs	4	1	values: do nothing with RETURNING of one row: evaluation error of a default
+hammer/valuesexprs	502	167	values: do nothing with RETURNING of one row: ok
+hammer/valuesexprs	7	2	values: do nothing with RETURNING of one row: refused
+hammer/valuesexprs	16	5	values: do nothing with RETURNING of several rows: NOT NULL constraint failed
+hammer/valuesexprs	25	8	values: do nothing with RETURNING of several rows: evaluation error
+hammer/valuesexprs	6	2	values: do nothing with RETURNING of several rows: evaluation error of a default
+hammer/valuesexprs	617	205	values: do nothing with RETURNING of several rows: ok
+hammer/valuesexprs	15	5	values: do nothing with RETURNING of several rows: refused
+hammer/valuesexprs	21	7	values: do update of one row: NOT NULL constraint failed
+hammer/valuesexprs	13	4	values: do update of one row: evaluation error
+hammer/valuesexprs	11	3	values: do update of one row: evaluation error of a default
+hammer/valuesexprs	1716	572	values: do update of one row: ok
+hammer/valuesexprs	11	3	values: do update of one row: refused
+hammer/valuesexprs	67	22	values: do update of several rows: NOT NULL constraint failed
+hammer/valuesexprs	41	13	values: do update of several rows: evaluation error
+hammer/valuesexprs	16	5	values: do update of several rows: evaluation error of a default
+hammer/valuesexprs	1431	477	values: do update of several rows: ok
+hammer/valuesexprs	47	15	values: do update of several rows: refused
+hammer/valuesexprs	16	5	values: do update with RETURNING of one row: NOT NULL constraint failed
+hammer/valuesexprs	19	6	values: do update with RETURNING of one row: evaluation error
+hammer/valuesexprs	8	2	values: do update with RETURNING of one row: evaluation error of a default
+hammer/valuesexprs	1104	368	values: do update with RETURNING of one row: ok
+hammer/valuesexprs	7	2	values: do update with RETURNING of one row: refused
+hammer/valuesexprs	35	11	values: do update with RETURNING of several rows: NOT NULL constraint failed
+hammer/valuesexprs	44	14	values: do update with RETURNING of several rows: evaluation error
+hammer/valuesexprs	11	3	values: do update with RETURNING of several rows: evaluation error of a default
+hammer/valuesexprs	1026	342	values: do update with RETURNING of several rows: ok
+hammer/valuesexprs	30	10	values: do update with RETURNING of several rows: refused
+hammer/valuesexprs	61	20	values: evaluation error: division by zero
+hammer/valuesexprs	145	48	values: evaluation error: integer overflow
+hammer/valuesexprs	21	7	values: evaluation error: length of randomblob that is NULL or below 1
+hammer/valuesexprs	38	12	values: evaluation error: real result that is not finite
+hammer/valuesexprs	4128	1376	values: excluded.c of a computed value
+hammer/valuesexprs	1243	414	values: insert in a write transaction
+hammer/valuesexprs	397	132	values: insert of its own that changes nothing
+hammer/valuesexprs	287	95	values: insert of its own that fails
+hammer/valuesexprs	20	6	values: insert of one row: NOT NULL constraint failed
+hammer/valuesexprs	88	29	values: insert of one row: UNIQUE constraint failed
+hammer/valuesexprs	12	4	values: insert of one row: evaluation error
+hammer/valuesexprs	5	1	values: insert of one row: evaluation error of a default
+hammer/valuesexprs	961	320	values: insert of one row: ok
+hammer/valuesexprs	14	4	values: insert of one row: refused
+hammer/valuesexprs	43	14	values: insert of several rows: NOT NULL constraint failed
+hammer/valuesexprs	150	50	values: insert of several rows: UNIQUE constraint failed
+hammer/valuesexprs	28	9	values: insert of several rows: evaluation error
+hammer/valuesexprs	14	4	values: insert of several rows: evaluation error of a default
+hammer/valuesexprs	445	148	values: insert of several rows: ok
+hammer/valuesexprs	36	12	values: insert of several rows: refused
+hammer/valuesexprs	863	287	values: insert of the log
+hammer/valuesexprs	10147	3382	values: insert of the log before a transaction
+hammer/valuesexprs	15	5	values: insert with RETURNING of one row: NOT NULL constraint failed
+hammer/valuesexprs	56	18	values: insert with RETURNING of one row: UNIQUE constraint failed
+hammer/valuesexprs	9	3	values: insert with RETURNING of one row: evaluation error
+hammer/valuesexprs	10	3	values: insert with RETURNING of one row: evaluation error of a default
+hammer/valuesexprs	613	204	values: insert with RETURNING of one row: ok
+hammer/valuesexprs	9	3	values: insert with RETURNING of one row: refused
+hammer/valuesexprs	25	8	values: insert with RETURNING of several rows: NOT NULL constraint failed
+hammer/valuesexprs	90	30	values: insert with RETURNING of several rows: UNIQUE constraint failed
+hammer/valuesexprs	27	9	values: insert with RETURNING of several rows: evaluation error
+hammer/valuesexprs	8	2	values: insert with RETURNING of several rows: evaluation error of a default
+hammer/valuesexprs	304	101	values: insert with RETURNING of several rows: ok
+hammer/valuesexprs	24	8	values: insert with RETURNING of several rows: refused
+hammer/valuesexprs	25	8	values: refused: compute a function in the application
+hammer/valuesexprs	27	9	values: refused: compute an operator in the application
+hammer/valuesexprs	35	11	values: refused: compute an or in the application
+hammer/valuesexprs	35	11	values: refused: leave the parentheses out
+hammer/valuesexprs	22	7	values: refused: leave the sign out
+hammer/valuesexprs	35	11	values: refused: name a column in place of DEFAULT VALUES
+hammer/valuesexprs	22	7	values: refused: run the subquery of a value on its own
+hammer/valuesexprs	33	11	values: refused: write 1 for true
+hammer/valuesexprs	36	12	values: refused: write a hex literal as a decimal
+hammer/valuesexprs	122	40	values: the first row fails: NOT NULL constraint failed
+hammer/valuesexprs	167	55	values: the first row fails: UNIQUE constraint failed
+hammer/valuesexprs	50	16	values: the first row fails: evaluation error
+hammer/valuesexprs	104	34	writes with arithmetic in the log
 turns	880	293	NULL values in the log
 turns	317	105	SQLite's error
 turns	1322	440	commits

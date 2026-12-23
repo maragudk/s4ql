@@ -6511,7 +6511,7 @@ func TestCheckMeaning_misusedAggregate(t *testing.T) {
 func TestNamesError(t *testing.T) {
 	t.Run("should give with RowsError what SQLite gives for each insert of up to four rows of constants, of a value for each row, and of names, of one or two values", func(t *testing.T) {
 		values := []string{"1", "lower('a')", "randomblob(1)", "nosuch", "1, 2", "1, randomblob(1)", "nosuch, 2"}
-		d := open(t)
+		d, empty := open(t), open(t)
 		d.must("create table t (k any primary key, v any) strict, without rowid")
 		n := 0
 		var visit func(rows []string)
@@ -6536,7 +6536,7 @@ func TestNamesError(t *testing.T) {
 					t.Fatalf("%q: %v", src, got)
 				}
 				// SQLite gives the error of RowsError without the table too.
-				_, _, without := open(t).run(src, nil)
+				_, _, without := empty.run(src, nil)
 				if insert.RowsError() == nil {
 					want = "no such table: t"
 				}

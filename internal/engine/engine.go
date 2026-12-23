@@ -102,8 +102,8 @@ type Engine struct {
 	newBufferedSpool func(ctx context.Context, descending []bool, usage *core.SpoolUsage, limit int64, compare func(a, b *s4qlpb.Value) (int, error)) (*core.ReadSpool, error)
 	// sortBuffer is the limit of newBufferedSpool for a sort by the alias of an expression.
 	sortBuffer int64
-	// newReturning makes the spool of the rows of a RETURNING, which holds up to
-	// returningMemory bytes of them in memory, as the limit of the statement counts
+	// newReturning makes the spool of the rows of a RETURNING, and of the values that an insert
+	// computes before it writes its first row, which holds up to returningMemory bytes of them in memory, as the limit of the statement counts
 	// them. A database for a single row nearly doubles the time of its statement in
 	// a transaction.
 	newReturning    func(*core.SpoolUsage, int64) (*core.ReadSpool, error)
@@ -882,8 +882,9 @@ func (c *Conn) checkOutside(ctx context.Context, r *report, p Plan, args []*s4ql
 		return internalError("the checks outside of a sink of type %T", s)
 	}
 	name, key := i.table.GetTable(), i.key
+	defer i.discardHeld(ctx)
 	for n, row := range i.src.data {
-		if row, err = i.complete(n, row); err != nil {
+		if row, err = i.complete(ctx, n, row); err != nil {
 			return err
 		}
 		existing, err := rt.get(ctx, name, []*s4qlpb.Value{row[key]})

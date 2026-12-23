@@ -119,6 +119,17 @@ func checkArgument(number int, a *s4qlpb.Value) error {
 	return fmt.Errorf("%w: argument %v, which %v", stmt.ErrNotSupported, number, which)
 }
 
+// checkValueLength is [checkLength] of the value v of e, a literal or a parameter. SQLite measures a
+// literal when it steps the statement, and not when it binds it as an argument, so the error of one is
+// a [stepError].
+func checkValueLength(e Expr, v *s4qlpb.Value, limit int) error {
+	err := checkLength(v, limit)
+	if _, argument := e.(*Parameter); err != nil && !argument {
+		return &stepError{err: err}
+	}
+	return err
+}
+
 // checkLength of the value v: SQLite's error for a text or a blob that is longer than limit bytes,
 // which SQLite gives when it binds such an argument.
 func checkLength(v *s4qlpb.Value, limit int) error {

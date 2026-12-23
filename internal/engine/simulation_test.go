@@ -4422,14 +4422,11 @@ func (r *run) insertValues(o *oracle, a *attempt, s *stmt.Insert, src string, ar
 		r.mu.Lock()
 		got, event := a.answer, a.event
 		r.mu.Unlock()
-		if !a.query || a.partial {
-			got.rows = nil
-		}
 		var changes *int64
 		if got.err == "" && !a.partial {
 			changes = new(a.changes)
 		}
-		if failure := plan.Judge(valuesAnswer(got, changes, event)); failure != "" {
+		if failure := plan.Judge(valuesAnswer(got, a.query && !a.partial, changes, event)); failure != "" {
 			return failure
 		}
 	} else if !plan.Succeeds() {

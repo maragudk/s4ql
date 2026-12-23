@@ -1204,8 +1204,12 @@ type insert struct {
 	bound    []boundDefault
 	first    []*s4qlpb.Value
 	// readFirst reports whether the insert has several rows and a RETURNING, so that SQLite reads all
-	// of them into a temporary table before it writes the first.
+	// of them into a temporary table before it writes the first. held keeps the values of their
+	// expressions from [insert.check] to [insert.complete], as [insert.hold] says, or is nil, and usage
+	// is the budget of the statement that it counts against.
 	readFirst bool
+	held      *core.ReadSpool
+	usage     *core.SpoolUsage
 	insertCounts
 	// limit is the length limit of the database, which no text that a default computes passes.
 	limit int
@@ -1230,9 +1234,10 @@ type insert struct {
 	// planted are the planted bugs of several rows, and keys the keys that [insert.met] has seen.
 	planted rowBugs
 	keys    map[string]bool
-	// wrong are the planted bugs of the expressions of VALUES, and e the engine for them.
+	// wrong are the planted bugs of the expressions of VALUES.
 	wrong valueBugs
-	e     *Engine
+	// e is the engine of the statement, or nil.
+	e *Engine
 	// valueEnv is env for the expressions of VALUES, which only a planted bug makes another.
 	valueEnv expr.Env
 }
@@ -1297,6 +1302,16 @@ func (i *insert) check(ctx context.Context) error {
 	if !i.readFirst {
 		return nil
 	}
+	if err := i.readRows(ctx); err != nil {
+		i.discardHeld(ctx)
+		return err
+	}
+	return nil
+}
+
+// readRows computes the expressions of every row before the first is written, as SQLite does for an
+// insert of several rows with a RETURNING, and holds their values.
+func (i *insert) readRows(ctx context.Context) error {
 	for n, row := range i.src.data {
 		if err := i.checkLengths(n, row); err != nil {
 			return err
@@ -1308,7 +1323,9 @@ func (i *insert) check(ctx context.Context) error {
 			if row, err = i.computeValues(n, row); err != nil {
 				return err
 			}
-			i.src.data[n] = row
+			if err := i.hold(ctx, n, row); err != nil {
+				return err
+			}
 		}
 		var given []*s4qlpb.Value
 		for position, v := range row {
@@ -1319,6 +1336,9 @@ func (i *insert) check(ctx context.Context) error {
 		if sorterLength(nil, given, nil, false, 0) > int64(i.limit) {
 			return tooBig()
 		}
+	}
+	if i.held != nil {
+		return i.held.SealReturning(ctx, false)
 	}
 	return nil
 }
@@ -1341,9 +1361,9 @@ func (i *insert) checkLengths(n int, row []*s4qlpb.Value) error {
 // the statement gives, compute its expressions and then the default of each column without a value, and
 // check the NOT NULL of each column. That is the order in which SQLite builds a row and checks it, but
 // for a blob literal, whose length SQLite finds last, in the record of the row. It leaves the row of the
-// source as it is, so that the values that it computes live no longer than the row does, but where
-// [insert.check] has computed the expressions of every row.
-func (i *insert) complete(n int, row []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+// source as it is, so that the values that it computes live no longer than the row does. Where
+// [insert.check] has computed the expressions of every row, it takes their values from there.
+func (i *insert) complete(ctx context.Context, n int, row []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 	if err := i.checkLengths(n, row); err != nil {
 		return nil, err
 	}
@@ -1351,10 +1371,13 @@ func (i *insert) complete(n int, row []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 		row = i.first
 	} else {
 		var err error
-		if !i.readFirst {
-			if row, err = i.computeValues(n, row); err != nil {
-				return nil, err
-			}
+		if i.readFirst {
+			row, err = i.takeHeld(ctx, n, row)
+		} else {
+			row, err = i.computeValues(n, row)
+		}
+		if err != nil {
+			return nil, err
 		}
 		if i.planted.rowsDefaultOnce && i.first != nil {
 			// The planted bug.
@@ -1444,6 +1467,7 @@ func (i *insert) checkTypes() error {
 // earlier one.
 func (i *insert) run(ctx context.Context) (n int64, err error) {
 	i.plantRows()
+	defer i.discardHeld(ctx)
 	defer func() {
 		switch {
 		case err != nil && (i.planted.rowsKeptOnError || i.wrong.valuesKeptOnError && errors.Is(err, expr.ErrEvaluation)) && n > 0:
@@ -1458,7 +1482,7 @@ func (i *insert) run(ctx context.Context) (n int64, err error) {
 		if err != nil {
 			return n, err
 		}
-		if row, err = i.complete(int(n), row); err != nil {
+		if row, err = i.complete(ctx, int(n), row); err != nil {
 			return n, err
 		}
 		if i.skipUnique {
@@ -3108,7 +3132,7 @@ func (b build) plainValue(e Expr) (*s4qlpb.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	return v, checkLength(v, b.limit)
+	return v, checkValueLength(e, v, b.limit)
 }
 
 // types of the values of the conditions of the filter f of the scan s: "not supported" for the first
@@ -3762,11 +3786,8 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		for n, row := range src.data {
 			for position, v := range row {
 				if a, ok := exprs[n][position].(*Arithmetic); ok {
-					lengths := argumentLengths
-					if n == 0 {
-						lengths = expressionLengths
-					}
-					if err := lengths(a.Expression, args, limit); err != nil {
+					// A literal of an expression is measured when the row is computed.
+					if err := argumentLengths(a.Expression, args, limit); err != nil {
 						return nil, err
 					}
 					continue
@@ -3774,7 +3795,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 				if _, argument := exprs[n][position].(*Parameter); exprs[n][position] == nil || !argument && n > 0 {
 					continue
 				}
-				if err := checkLength(v, limit); err != nil {
+				if err := checkValueLength(exprs[n][position], v, limit); err != nil {
 					return nil, err
 				}
 			}
@@ -3798,7 +3819,8 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		if b.timeWithDate || b.timeYearUnsigned {
 			i.plantedForms = b.timeForms
 		}
-		i.wrong, i.e, i.valueEnv = b.valueBugs, how.e, b.plantEnv(env, how.e, false)
+		i.e, i.usage = how.e, how.usage
+		i.wrong, i.valueEnv = b.valueBugs, b.plantEnv(env, how.e, false)
 		if b.timePerDefault {
 			// The planted bug.
 			i.env.Now = how.e.host.Wall
@@ -4005,7 +4027,7 @@ func (b build) newUpdate(w writer, t *s4qlpb.CreateTable, key int, positions []i
 		if err != nil {
 			return nil, err
 		}
-		if err := checkLength(v, b.limit); err != nil {
+		if err := checkValueLength(a.Value, v, b.limit); err != nil {
 			return nil, err
 		}
 		u.values[i] = v

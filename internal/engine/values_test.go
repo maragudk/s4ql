@@ -12,10 +12,13 @@ import (
 
 	"maragu.dev/is"
 
+	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/expr"
+	"maragu.dev/s4ql/internal/sim"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
+	"maragu.dev/s4ql/internal/store/simstore"
 )
 
 // computedSetUp has a column of each type that an expression of VALUES gives, and defaults, two of
@@ -210,6 +213,11 @@ func TestEngine_valuesExpressions(t *testing.T) {
 			// A literal in an expression is measured where its row is built, and an argument when it is bound.
 			{"insert into t (k, s) values (1, 'a'), (4, lower(" + literal + "))", nil, "19/1555: UNIQUE constraint failed: t.k"},
 			{"insert into t (k, s) values (3, 'a'), (4, lower(" + literal + "))", nil, "18/18: string or blob too big"},
+			// After an insert that sets the count of changes to 1, which the error sets to 0.
+			{"insert into t (k, s) values (5, 'a')", nil, ""},
+			{"insert into t (k, s) values (6, lower(" + literal + "))", nil, "18/18: string or blob too big"},
+			{"insert into t (k, s) values (6, 'a')", nil, ""},
+			{"insert into t (k, s) values (7, lower(" + literal + ")), (8, 'a')", nil, "18/18: string or blob too big"},
 			{"insert into t (k, s) values (1, 'a'), (4, lower(?))", []any{strings.Repeat("y", 1001)}, "18/18: string or blob too big"},
 			// The record of the row, of values that fit alone.
 			{"insert into t (k, s, b) values (1, lower(?), randomblob(600))", []any{long}, "18/18: string or blob too big"},
@@ -239,38 +247,40 @@ func TestEngine_valuesExpressions(t *testing.T) {
 		ran, refused, failed := 0, 0, 0
 		for _, column := range []string{"n", "r", "s", "b"} {
 			for _, e := range expressions {
-				for _, argument := range arguments {
-					n := strings.Count(e, "?")
-					args := slices.Repeat([]any{argument}, n)
-					set, insert := newInstance(t, forward()), newInstance(t, forward())
-					for _, i := range []*instance{set, insert} {
-						is.Equal(t, "", i.exec("create table t (k int primary key, n int, r real, s text, b blob) strict, without rowid").err)
-					}
-					is.Equal(t, "", set.exec("insert into t (k) values (1)").err)
-					want := set.execValues("update t set "+column+" = "+e+" where k = 1", values(args))
-					got := insert.execValues("insert into t (k, "+column+") values (1, "+e+")", values(args))
-					message := func(a answer) string {
-						m, _, _ := strings.Cut(a.message, " (at offset ")
-						if a.err == "not supported" {
-							// VALUES names a rewrite, and SET not always.
-							m, _, _ = strings.Cut(m, "; ")
+				t.Run(e+" for "+column, func(t *testing.T) {
+					for _, argument := range arguments {
+						n := strings.Count(e, "?")
+						args := slices.Repeat([]any{argument}, n)
+						set, insert := newInstance(t, forward()), newInstance(t, forward())
+						for _, i := range []*instance{set, insert} {
+							is.Equal(t, "", i.exec("create table t (k int primary key, n int, r real, s text, b blob) strict, without rowid").err)
 						}
-						return a.err + " " + m
+						is.Equal(t, "", set.exec("insert into t (k) values (1)").err)
+						want := set.execValues("update t set "+column+" = "+e+" where k = 1", values(args))
+						got := insert.execValues("insert into t (k, "+column+") values (1, "+e+")", values(args))
+						message := func(a answer) string {
+							m, _, _ := strings.Cut(a.message, " (at offset ")
+							if a.err == "not supported" {
+								// VALUES names a rewrite, and SET not always.
+								m, _, _ = strings.Cut(m, "; ")
+							}
+							return a.err + " " + m
+						}
+						is.Equal(t, message(want), message(got), fmt.Sprint(e, " for ", column, " with ", argument))
+						switch want.err {
+						case "":
+							is.Equal(t, set.state(), insert.state(), e)
+							ran++
+						case evaluationError:
+							failed++
+						default:
+							refused++
+						}
+						if n == 0 {
+							break
+						}
 					}
-					is.Equal(t, message(want), message(got), fmt.Sprint(e, " for ", column, " with ", argument))
-					switch want.err {
-					case "":
-						is.Equal(t, set.state(), insert.state(), e)
-						ran++
-					case evaluationError:
-						failed++
-					default:
-						refused++
-					}
-					if n == 0 {
-						break
-					}
-				}
+				})
 			}
 		}
 		is.True(t, ran > 40 && refused > 100 && failed > 2, fmt.Sprint(ran, " ran, ", refused, " refused, ", failed, " failed"))
@@ -301,6 +311,38 @@ func TestEngine_valuesExpressions(t *testing.T) {
 		}
 	})
 
+	t.Run("should fail in a read-only transaction as SQLite does, before a literal that is too long, and measure a literal alone when the statement runs", func(t *testing.T) {
+		long := "'" + strings.Repeat("x", 1001) + "'"
+		for _, readOnly := range []bool{false, true} {
+			d := newDuo(t, 1000, computedSetUp...)
+			for _, src := range []string{
+				"insert into t (k, s) values (8, " + long + ")",
+				"insert into t (k, s) values (8, lower(" + long + "))",
+				"insert into t (k, s) values (8, lower(" + long + ")), (9, 'a') returning k",
+				"insert into t (k, s) values (1, 'a') on conflict (k) do update set s = " + long,
+				"update t set s = " + long,
+				"update t set n = 1 where s in ('a', " + long + ")",
+				"delete from t where s = " + long,
+				"delete from t where s = lower(" + long + ")",
+			} {
+				d.run("update t set n = n where k = 1").ok()
+				if readOnly {
+					is.NotError(t, d.i.c.BeginReadOnly(t.Context()))
+					d.o.run(t, "pragma query_only = 1")
+				}
+				want, got := d.o.run(t, src), d.i.exec(src)
+				is.Equal(t, map[bool]string{false: "18/18: string or blob too big", true: "8/8: attempt to write a readonly database"}[readOnly], want.err)
+				is.Equal(t, want.err, got.err, src)
+				changes, _ := d.o.changes(t)
+				is.Equal(t, changes, d.i.changes, src)
+				if readOnly {
+					is.NotError(t, d.i.c.Rollback(t.Context()))
+					d.o.run(t, "pragma query_only = 0")
+				}
+			}
+		}
+	})
+
 	t.Run("should run a prepared text again with other arguments and at another time", func(t *testing.T) {
 		d := newDuo(t, 0, computedSetUp...)
 		for n := range int64(4) {
@@ -308,6 +350,48 @@ func TestEngine_valuesExpressions(t *testing.T) {
 			d.run("insert into t (k, n, s) values (? + 10, ? * 2, 'id_' || current_time), (? + 20, 1, lower(?))", n, n, n, fmt.Sprint("N", n)).ok()
 		}
 		d.same()
+	})
+
+	t.Run("should count the values of every row before the first is written, with RETURNING, against the spool limit, and hold them in a database above the memory of the rows of RETURNING", func(t *testing.T) {
+		// Each row computes about 1000 bytes, of which RETURNING gives none.
+		batch := func(n, from int) string {
+			var rows []string
+			for k := range n {
+				rows = append(rows, fmt.Sprintf("(%v + 1, %v * 0.5, 'x' || lower('Y'), randomblob(1000), %v)", from+k, k, k))
+			}
+			return "insert into t (k, r, s, b, m) values " + strings.Join(rows, ", ")
+		}
+		i := &instance{t: t, host: sim.NewFree(sim.Buggify{}), dir: t.TempDir(), spoolLimit: 100_000}
+		i.store = simstore.New(i.host, simstore.Options{})
+		i.open(true, forward())
+		is.Equal(t, "", i.exec(computedSetUp[0]).err)
+		o := newOracle(t)
+		is.Equal(t, "", o.run(t, computedSetUp[0]).err)
+		from := 0
+		for _, tx := range []bool{false, true} {
+			if tx {
+				is.NotError(t, i.c.Begin(t.Context()))
+			}
+			for _, tail := range []string{" returning k", " on conflict (k) do nothing returning k", " on conflict (k) do update set b = excluded.b returning k"} {
+				_, err := i.c.Query(t.Context(), batch(110, from)+tail)
+				is.Error(t, core.ErrSpoolLimit, err)
+				for _, memory := range []int64{0, 10_000, math.MaxInt64} {
+					i.e.SetReturningMemory(memory)
+					src := batch(90, from) + tail
+					is.EqualSlice(t, o.run(t, src).rows, i.query(src).rows)
+					from += 90
+				}
+			}
+			if tx {
+				is.NotError(t, i.c.Commit(t.Context()))
+			}
+		}
+		// Without RETURNING, the insert holds one row at a time.
+		is.Equal(t, "", i.exec(batch(110, from)).err)
+		is.Equal(t, "", o.run(t, batch(110, from)).err)
+		const read = "select k, r, s, m from t order by k"
+		is.EqualSlice(t, o.run(t, read).rows, i.query(read).rows)
+		is.EqualSlice(t, []string{fmt.Sprint(from + 110)}, i.query("select count(*) from t where b is not null").rows)
 	})
 
 	t.Run("should log the row whose expression failed", func(t *testing.T) {
@@ -339,6 +423,7 @@ func TestEngine_valuesExpressions(t *testing.T) {
 // that s4ql then leaves the rows that the refused text leaves in SQLite.
 func TestValuesAdvice(t *testing.T) {
 	const compute = "; compute the value in the application and pass it as a ?"
+	const exists = "; run it as the result column of a SELECT of its own, in the same transaction, and pass the value as a ?"
 	const separately = "; run its SELECT as a statement of its own, in the same transaction, and pass the value as a ?"
 	insert := func(values string) string { return "insert into t (k, n, s) values " + values }
 	for _, c := range []struct {
@@ -364,13 +449,19 @@ func TestValuesAdvice(t *testing.T) {
 		{"(3, 1, date('now', '+1 day'))", nil, "modifier of a date and time function" + compute, "", "(3, 1, ?)", []any{standing.AddDate(0, 0, 1).Format(time.DateOnly)}},
 		{"(3, 1, 1 || 'a')", nil, "number in a concatenation" + compute, "", "(3, 1, ?)", []any{"1a"}},
 		{"(3, (4), 'x')", nil, "parentheses; leave them out, which gives the same value", "", "(3, 4, 'x')", nil},
+		{"(3, 5 * -(-4), 'x')", nil, "parentheses" + compute, "", "(3, ?, 'x')", []any{int64(20)}},
+		{"(3, - (-4), 'x')", nil, "parentheses" + compute, "", "(3, ?, 'x')", []any{int64(4)}},
+		{"(3, - /* a */ ( /* b */ -4), 'x')", nil, "parentheses" + compute, "", "(3, ?, 'x')", []any{int64(4)}},
+		{"(3, 2 * ((1 + 1)), 'x')", nil, "parentheses; keep one pair of them around an operator and none around anything else, which gives the same value", "", "(3, 2 * (1 + 1), 'x')", nil},
+		{"(3, ((4)), 'x')", nil, "parentheses; keep one pair of them around an operator and none around anything else, which gives the same value", "", "(3, 4, 'x')", nil},
 		{"(3, +4, 'x')", nil, "+ sign; leave it out, which gives the same value", "", "(3, 4, 'x')", nil},
 		{"(3, true, 'x')", nil, "TRUE or FALSE; write 1 or 0", "", "(3, 1, 'x')", nil},
 		{"(?1, ?1, 'x')", []any{int64(3)}, "numbered parameter; write ? for each place that it stands in, and pass the values in the order of the text", "", "(?, ?, 'x')", []any{int64(3), int64(3)}},
 		{"(:k, :k, 'x')", []any{int64(3)}, "named parameter; write ? for each place that it stands in, and pass the values in the order of the text", "", "(?, ?, 'x')", []any{int64(3), int64(3)}},
 		{"(3, (select max(n) from t), 'x')", nil, "subquery" + separately, "select max(n) from t", "(3, ?, 'x')", nil},
 		{"(3, (select n from t where k = 100), 'x')", nil, "subquery" + separately, "select n from t where k = 100", "(3, ?, 'x')", []any{nil}},
-		{"(3, exists (select k from t), 'x')", nil, "EXISTS" + separately, "", "(3, ?, 'x')", []any{int64(1)}},
+		{"(3, exists (select k from t), 'x')", nil, "EXISTS" + exists, "select exists (select k from t)", "(3, ?, 'x')", nil},
+		{"(3, exists (select k from t where k = 100), 'x')", nil, "EXISTS" + exists, "select exists (select k from t where k = 100)", "(3, ?, 'x')", nil},
 	} {
 		t.Run("should follow the advice for "+c.values, func(t *testing.T) {
 			d := newDuo(t, 0, computedSetUp...)
@@ -404,7 +495,7 @@ func TestValuesAdvice(t *testing.T) {
 		d := newDuo(t, 0, computedSetUp...)
 		src := insert("(3, max(5), 'x'), (4, 1, hex(randomblob(1)))")
 		a := d.i.exec(src)
-		is.True(t, strings.HasPrefix(a.message, "s4ql: not supported: aggregate in VALUES; select it in a statement of its own, in the same transaction, and pass the value as a ?"), a.message)
+		is.True(t, strings.HasPrefix(a.message, "s4ql: not supported: aggregate in VALUES; select it from its table in a statement of its own, in the same transaction, and pass the value as a ?"), a.message)
 		is.Equal(t, "1/1: misuse of aggregate: max()", d.o.run(t, src).err)
 		is.EqualSlice(t, []string{"5"}, d.i.query("select max(5) from t").rows)
 		d.run(insert("(3, ?, 'x'), (4, 1, hex(randomblob(1)))"), int64(5)).ok()
@@ -417,6 +508,9 @@ func TestValuesAdvice(t *testing.T) {
 			insert("(3, [a], 'x')"):   "name in brackets",
 			insert("(3, `a`, 'x')"):   "name in backticks",
 			insert("(3, 1e999, 'x')"): "infinite real number",
+			// SQLite finds no column in VALUES, so the messages name none to select.
+			insert("(3, 1, date(now))"): "time value other than 'now'; write 'now' in single quotes",
+			insert("(3, 1, date(k))"):   "time value other than 'now'" + compute,
 		} {
 			got, _, _ := strings.Cut(d.i.exec(src).message, " (at offset ")
 			is.Equal(t, "s4ql: not supported: "+want, got)
@@ -449,9 +543,9 @@ func valuesPlan(t testing.TB, o *oracle, src string, s *stmt.Insert, args []any,
 }
 
 // valuesAnswer is the answer a of the engine to an insert with expressions in VALUES, with its count of
-// changes and its event, or nil for either that is not known.
-func valuesAnswer(a answer, changes *int64, event map[string]string) stmttest.ValuesAnswer {
-	got := stmttest.ValuesAnswer{Err: a.err, Rows: a.rows, Backward: a.backward, Changes: changes, Event: event}
+// changes and its event, or nil for either that is not known. read reports whether its rows are known.
+func valuesAnswer(a answer, read bool, changes *int64, event map[string]string) stmttest.ValuesAnswer {
+	got := stmttest.ValuesAnswer{Err: a.err, Rows: a.rows, Read: read, Backward: a.backward, Changes: changes, Event: event}
 	if a.message != "" && (a.err == "not supported" || a.err == evaluationError || a.dflt != nil) {
 		got.Err = a.message
 	}
@@ -539,7 +633,7 @@ func (p *pair) checkInsertValues(c stmttest.Call, s *stmt.Insert) string {
 		if got.err == "" {
 			changes = new(i.changes)
 		}
-		if failure := plan.Judge(valuesAnswer(got, changes, event)); failure != "" {
+		if failure := plan.Judge(valuesAnswer(got, c.Query, changes, event)); failure != "" {
 			return fail("%v", failure)
 		}
 		if want, known := plan.Draws(); known && i.random != nil {
@@ -568,18 +662,18 @@ func (p *pair) checkInsertValues(c stmttest.Call, s *stmt.Insert) string {
 	if slips {
 		is.Equal(t, "", o.run(t, "rollback to s4ql_values").err)
 		is.Equal(t, "", o.run(t, "release s4ql_values").err)
-		if want.err != tooBig {
-			// SQLite does not measure every record of a statement of several rows.
-			want, changes = answer{err: tooBig}, p.i.changes
+		if want.err != tooBig && s.More != nil {
+			// SQLite does not measure every record of a statement of several rows. The insert fails in
+			// its run, which sets the count of changes to 0.
+			want, changes = answer{err: tooBig}, 0
 		}
 		o.setChanges(t, changes)
 	}
 	if want.err == tooBig && plan != nil && plan.Succeeds() {
-		// SQLite measures a record of RETURNING, and s4ql does not: SQLite runs the insert without it.
-		src, bare := c.Src[:s.Returning.Span.Start]+c.Src[s.Returning.Span.End:], answers[0]
-		is.Equal(t, "", o.run(t, src, args...).err)
+		// SQLite measures a record of RETURNING, and s4ql does not: SQLite runs the insert without the
+		// limit.
+		want = o.unlimited(t, c.Src, args...)
 		changes, _ = o.changes(t)
-		want = bare
 	}
 	if !c.Query {
 		want.columns, want.rows = "", nil

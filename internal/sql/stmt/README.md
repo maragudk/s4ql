@@ -424,7 +424,7 @@ Each name below has the rewrite after it that [What a refusal in VALUES adds](#w
 - A real that SQLite reads as an infinity.
 - A string or a blob after a `-`, as `string after a sign` and `blob after a sign`. SQLite gives the integer 0 for `select -'a'` and for `select -x'01'`.
 - The bare word TRUE or FALSE, as `TRUE or FALSE`. SQLite reads them as 1 and 0 where no column of the name is.
-- Parentheses around the whole value, also around NULL. A double-quoted string, such as `"a"`, is a name and no string: the pinned build of SQLite has `DQS=0`, so SQLite gives `no such column: "a" - should this be a string literal in single-quotes?` for it, and so does the engine.
+- Parentheses around a single value, also around NULL, and around parentheses, as in `(4)` and `((1 + 1))`; `(1 + 1)` is supported. A double-quoted string, such as `"a"`, is a name and no string: the pinned build of SQLite has `DQS=0`, so SQLite gives `no such column: "a" - should this be a string literal in single-quotes?` for it, and so does the engine.
 - A parameter with a number or a name.
 - A test for NULL: `is null` and `is not null`, as `IS`, and `isnull`, `notnull`, and `not null` after a value, as `NULL test`.
 - A comparison, IN, a scalar subquery, EXISTS, OR, an aggregate, and any other expression that SET does not take either, such as `cast('1' as int)`, `cast(null as text)`, `null collate binary`, or `nullif(1, 1)`.
@@ -1440,10 +1440,12 @@ A refusal of a value in VALUES whose name does not say what to write instead get
 | `; compute the value in the application and pass it as a ?` | Every name that no other row has. |
 | `; write ? for each place that it stands in, and pass the values in the order of the text` | `numbered parameter` and `named parameter`. |
 | `; insert the rows in several statements, in one transaction` | `parameter beyond SQLite's limit`. |
-| `; leave them out, which gives the same value` | `parentheses`, but for `-(-1)`, where two signs would start a comment, and `-(9223372036854775808)`, where the literal would be another. |
+| `; leave them out, which gives the same value` | `parentheses`, but for `-(-1)`, where two signs would start a comment or be refused, and `-(9223372036854775808)`, where the literal would be another, also with spaces and comments between the tokens. |
+| `; keep one pair of them around an operator and none around anything else, which gives the same value` | `parentheses` that hold parentheses, as in `((1 + 1))` and `((4))`. |
 | `; leave it out, which gives the same value` | `+ sign`. |
 | `; write 1 or 0` | `TRUE or FALSE`. |
-| `; run its SELECT as a statement of its own, in the same transaction, and pass the value as a ?` | `subquery` and `EXISTS`. |
+| `; run its SELECT as a statement of its own, in the same transaction, and pass the value as a ?` | `subquery`. |
+| `; run it as the result column of a SELECT of its own, in the same transaction, and pass the value as a ?` | `EXISTS`. |
 
 Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name`, `empty name`, `schema name`, and `column with the name of a table`, since SQLite finds no column in VALUES, whatever its name, nor after `infinite real number`, since s4ql stores no infinity, an argument neither.
 
@@ -1612,8 +1614,9 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `strftime without a format` | A call of `strftime` has no argument, which SQLite takes and gives NULL for. The offset is that of the closing parenthesis. |
 | `time value other than 'now'; compute the value in the application and pass it as a ?` | The time value of `strftime`, `date`, `time`, `datetime`, `unixepoch`, or `julianday` is not the string literal `'now'` in some case of its letters, and the call has no column: a date, a number, a parameter, `'subsec'`, `' now'`, or `('now')`. The offset is that of the argument. |
 | `time value other than 'now'; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT` | The same in the parentheses of a DEFAULT, which holds no parameter. |
-| `time value other than 'now'; select the column and compute the value in the application` | The call has a column, so that no one parameter can hold the value of every row, and its time value is not the name of the row below. |
-| `time value other than 'now'; write 'now' in single quotes, or select the column of that name and compute the value in the application` | The time value is the name `now` without a table, bare or in double quotes, outside a DEFAULT, RETURNING, and the select list of a subquery. SQLite reads it as a column, and it may be meant as the string. |
+| `time value other than 'now'; select the column and compute the value in the application` | The call has a column, outside VALUES, where SQLite finds none, so that no one parameter can hold the value of every row, and its time value is not the name of the row below. |
+| `time value other than 'now'; write 'now' in single quotes, or select the column of that name and compute the value in the application` | The time value is the name `now` without a table, bare or in double quotes, outside a DEFAULT, VALUES, RETURNING, and the select list of a subquery. SQLite reads it as a column, and it may be meant as the string. |
+| `time value other than 'now'; write 'now' in single quotes` | The same in VALUES, where SQLite finds no column. |
 | `modifier of a date and time function; compute the value in the application and pass it as a ?` | A call of a function of date and time has an argument after its time value, a modifier, such as `'utc'`, `'localtime'`, or `'+1 day'`, and none of the rows below holds. The offset is that of the first modifier. |
 | `modifier of a date and time function; select the column and compute the value in the application` | The same where the call has a column. |
 | `modifier of a date and time function; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT` | The same in the parentheses of a DEFAULT. |
@@ -1623,7 +1626,7 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `modifier of a date and time function; add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or compute the value in the application and pass it as a ?` | The one modifier of `unixepoch` is a literal other than those two. |
 | `modifier of a date and time function; add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT` | The same in the parentheses of a DEFAULT. |
 | `OR in VALUES; compute the value in the application and pass it as a ?` | A value of VALUES has OR, at its first token. |
-| `aggregate in VALUES; select it in a statement of its own, in the same transaction, and pass the value as a ?` | A value of VALUES calls an aggregate, such as `count(*)`, or `max` or `min` with one argument, at its name. |
+| `aggregate in VALUES; select it from its table in a statement of its own, in the same transaction, and pass the value as a ?` | A value of VALUES calls an aggregate, such as `count(*)`, or `max` or `min` with one argument, at its name. |
 | `date or time in RETURNING; select it in a statement of its own, or return a column that the statement stores it in` | A result column of RETURNING is one of them that s4ql supports elsewhere and that is the same for every row: a keyword, a call without another argument than `'now'`, or `strftime` with a literal or a parameter as its format. |
 | `date or time in RETURNING; compute the value in the application` | The same with any other call without a column, such as `returning date('now', '+1 day')`. |
 | `date or time in RETURNING; return the column and compute the value in the application` | The same with any other call with a column, such as `returning date(created)`. |

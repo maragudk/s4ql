@@ -1,6 +1,7 @@
 package stmttest_test
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -11,20 +12,18 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// valuesTable is the table of the tests of [stmttest.PlanValues], as SQLite and the rules read it.
-var valuesTable = []stmttest.TableColumn{
-	{Name: "k", Type: "INT", PrimaryKey: true},
-	{Name: "n", Type: "INT", Default: "2 * 3"},
-	{Name: "s", Type: "TEXT", Nullable: true},
-}
-
 // planValues of the insert src with args on the table t, which has the row 1, 10, 'a'.
 func planValues(t *testing.T, limit int, src string, args ...any) *stmttest.ValuesPlan {
 	t.Helper()
 	query := walkQuery(t, "create table t (k int primary key, n int not null default (2 * 3), s text) strict, without rowid", "insert into t values (1, 10, 'a')")
 	s, err := stmt.Check(src)
 	is.NotError(t, err)
-	plan, err := stmttest.PlanValues(src, s.(*stmt.Insert), args, "t", valuesTable, limit, query, func(src string, args []any) ([]string, int64, string) {
+	columns := []stmttest.TableColumn{
+		{Name: "k", Type: "INT", PrimaryKey: true},
+		{Name: "n", Type: "INT", Default: "2 * 3"},
+		{Name: "s", Type: "TEXT", Nullable: true},
+	}
+	plan, err := stmttest.PlanValues(src, s.(*stmt.Insert), args, "t", columns, limit, query, func(src string, args []any) ([]string, int64, string) {
 		rows, err := query(src, args)
 		if err != nil {
 			return nil, 0, err.Error()
@@ -71,15 +70,18 @@ func TestPlanValues(t *testing.T) {
 			right: "sqlite: NOT NULL constraint failed: t.n (code 1299)", wrong: []string{""}, failed: 1},
 		{name: "should give a text that is longer than the limit", src: "insert into t (k, s) values (2, ? || ?)", args: []any{strings.Repeat("a", 60), strings.Repeat("a", 60)}, limit: 100,
 			right: "sqlite: string or blob too big (code 18)", wrong: []string{"", "sqlite: UNIQUE constraint failed: t.k (code 1555)"}, failed: 1},
+		{name: "should give a text that is longer than SQLite's own limit", src: "insert into t (k, s) values (2, hex(randomblob(1000000001)))",
+			right: "sqlite: string or blob too big (code 18)", wrong: []string{""}, failed: 1},
+		{name: "should give no row for one that DO NOTHING passes over", src: "insert into t (k, n) values (0 + 1, 1) on conflict (k) do nothing returning k"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			plan := planValues(t, test.limit, test.src, test.args...)
-			is.Equal(t, "", plan.Judge(stmttest.ValuesAnswer{Err: test.right, Rows: test.rows}))
+			is.Equal(t, "", plan.Judge(stmttest.ValuesAnswer{Err: test.right, Rows: test.rows, Read: true}))
 			is.Equal(t, test.right == "", plan.Succeeds())
 			is.Equal(t, test.failed, plan.Failed)
 			for _, wrong := range test.wrong {
-				is.True(t, plan.Judge(stmttest.ValuesAnswer{Err: wrong, Rows: test.rows}) != "", wrong)
+				is.True(t, plan.Judge(stmttest.ValuesAnswer{Err: wrong, Rows: test.rows, Read: true}) != "", wrong)
 			}
 		})
 	}
@@ -92,7 +94,7 @@ func TestValuesPlan_Judge(t *testing.T) {
 			return map[string]string{"statement.insert.rows": rows, "statement.insert.failed_row": failed, "statement.insert.updated": updated}
 		}
 		backward := true
-		right := stmttest.ValuesAnswer{Rows: []string{"2,5", "1,6"}, Changes: new(int64(2)), Event: event("2", "", "1")}
+		right := stmttest.ValuesAnswer{Rows: []string{"2,5", "1,6"}, Read: true, Changes: new(int64(2)), Event: event("2", "", "1")}
 		is.Equal(t, "", plan.Judge(right))
 		reversed := right
 		reversed.Rows, reversed.Backward = []string{"1,6", "2,5"}, &backward
@@ -101,6 +103,7 @@ func TestValuesPlan_Judge(t *testing.T) {
 			"the rows in another order": func(a *stmttest.ValuesAnswer) { a.Rows = []string{"1,6", "2,5"} },
 			"another value":             func(a *stmttest.ValuesAnswer) { a.Rows = []string{"2,5", "1,5"} },
 			"a row too few":             func(a *stmttest.ValuesAnswer) { a.Rows = []string{"2,5"} },
+			"no row":                    func(a *stmttest.ValuesAnswer) { a.Rows = nil },
 			"another count":             func(a *stmttest.ValuesAnswer) { a.Changes = new(int64(1)) },
 			"another number of rows":    func(a *stmttest.ValuesAnswer) { a.Event = event("1", "", "1") },
 			"a row that failed":         func(a *stmttest.ValuesAnswer) { a.Event = event("2", "2", "1") },
@@ -110,6 +113,13 @@ func TestValuesPlan_Judge(t *testing.T) {
 			change(&wrong)
 			is.True(t, plan.Judge(wrong) != "", name)
 		}
+	})
+
+	t.Run("should refuse a row of RETURNING where the insert writes none", func(t *testing.T) {
+		plan := planValues(t, 0, "insert into t (k, n) values (0 + 1, 1) on conflict (k) do nothing returning k")
+		is.Equal(t, "", plan.Judge(stmttest.ValuesAnswer{Read: true}))
+		is.True(t, plan.Judge(stmttest.ValuesAnswer{Read: true, Rows: []string{"1"}}) != "")
+		is.Equal(t, "", plan.Judge(stmttest.ValuesAnswer{Rows: []string{"1"}}))
 	})
 }
 
@@ -133,8 +143,10 @@ func TestValuesPlan_Kinds(t *testing.T) {
 			{"insert into t (k, n) values (0 + 1, 1), (3, 1)", nil, []string{"insert of several rows: UNIQUE constraint failed", "the first row fails: UNIQUE constraint failed"}},
 			{"insert into t (k, n) values (0 + 2, null) returning k", nil, []string{"insert with RETURNING of one row: NOT NULL constraint failed"}},
 			{"insert into t (k, n) values (1 + ?, 1) on conflict (k) do nothing", []any{"a"}, []string{"do nothing of one row: refused"}},
+			{"insert into t (k, n) values (2, 1 + 1), (0 + 1, 4) on conflict (k) do update set n = excluded.n", nil, []string{"do update of several rows: ok"}},
 		} {
 			got := kinds(test.src, test.args...)
+			is.Equal(t, slices.Contains(test.kinds, "excluded.c of a computed value"), got["excluded.c of a computed value"] > 0, test.src)
 			for _, kind := range test.kinds {
 				is.True(t, got[kind] > 0, test.src, kind)
 			}
@@ -151,6 +163,8 @@ func TestValuesPlan_Draws(t *testing.T) {
 		is.True(t, known)
 		is.Equal(t, 0, n)
 		_, known = planValues(t, 0, "insert into t (k, s) values (1, hex(randomblob(2)))").Draws()
+		is.True(t, !known)
+		_, known = planValues(t, 0, "insert into t (k, s) values (0 + 1, 'x') on conflict (k) do update set s = excluded.s where s in (hex(randomblob(1)))").Draws()
 		is.True(t, !known)
 	})
 }
