@@ -695,7 +695,6 @@
 14	distinct: advice followed: add the key to the order
 17	distinct: advice followed: add the rest to the order
 13	distinct: advice followed: add the term to the list
-13	distinct: advice followed: count the rows of a DISTINCT
 14	distinct: advice followed: order by the whole list
 7	distinct: delivered backward
 9	distinct: delivered forward
@@ -716,7 +715,6 @@
 21	distinct: refused: add the key to the order
 23	distinct: refused: add the rest to the order
 18	distinct: refused: add the term to the list
-29	distinct: refused: count the rows of a DISTINCT
 20	distinct: refused: group and order by min
 34	distinct: refused: leave out DISTINCT beside GROUP BY
 26	distinct: refused: leave out DISTINCT beside an aggregate
@@ -801,6 +799,60 @@
 112	time: unixepoch in the select list
 35	time: unixepoch in the WHERE of DO UPDATE
 158	time: unixepoch in WHERE
+
+# count(distinct x), of the profile countdistinct: a third of what it reaches.
+6	budget: one copy of the texts of a count(distinct x)
+6	budget: repeated text of a count(distinct x)
+6	budget: repeated text of one of two count(distinct x)
+6	budget: two copies of the texts of a count(distinct x)
+6	budget: two copies of the texts of a count(distinct x) in groups
+35	countdistinct: LIMIT 0
+240	countdistinct: NULL that does not count
+8	countdistinct: advice followed: leave out DISTINCT before a count
+13	countdistinct: advice followed: leave out DISTINCT before a count of groups
+10	countdistinct: advice followed: leave out DISTINCT in min and max
+147	countdistinct: count(distinct x) in HAVING
+223	countdistinct: count(distinct x) in a scalar subquery
+503	countdistinct: count(distinct x) of duplicates beside another aggregate
+51	countdistinct: count(distinct x) over a left join
+24	countdistinct: count(distinct x) over a left join: duplicate dropped
+395	countdistinct: count(distinct x) over a table
+207	countdistinct: count(distinct x) over a table: duplicate dropped
+34	countdistinct: count(distinct x) over an inner join
+16	countdistinct: count(distinct x) over an inner join: duplicate dropped
+90	countdistinct: count(distinct x) over groups of a left join
+38	countdistinct: count(distinct x) over groups of a left join: duplicate dropped
+566	countdistinct: count(distinct x) over groups of a table
+226	countdistinct: count(distinct x) over groups of a table: duplicate dropped
+51	countdistinct: count(distinct x) over groups of an inner join
+17	countdistinct: count(distinct x) over groups of an inner join: duplicate dropped
+87	countdistinct: count(distinct x) that fails: s4ql: division by zero
+19	countdistinct: count(distinct x) that fails: s4ql: integer overflow
+62	countdistinct: duplicate after more than five values
+257	countdistinct: duplicate apart from its like
+70	countdistinct: duplicate with a zero of the other sign
+56	countdistinct: groups in delivered order
+220	countdistinct: groups in sorted order
+92	countdistinct: groups in the order of an aggregate
+173	countdistinct: groups with LIMIT
+207	countdistinct: groups with different counts
+39	countdistinct: refused by the rules: join without a lookup
+36	countdistinct: refused by the rules: left join without a lookup
+21	countdistinct: refused: add the values
+20	countdistinct: refused: add the values of total
+17	countdistinct: refused: average the values of a group
+18	countdistinct: refused: join the values
+15	countdistinct: refused: leave out DISTINCT before a count
+21	countdistinct: refused: leave out DISTINCT before a count of groups
+17	countdistinct: refused: leave out DISTINCT in min and max
+14	countdistinct: rows before the error of a count(distinct x)
+232	countdistinct: several count(distinct x)
+45	countdistinct: value of another count(distinct x)
+217	countdistinct: value of the group before
+10	distinct: advice followed: add the values
+11	distinct: advice followed: add the values of total
+10	distinct: advice followed: average the values of a group
+8	distinct: advice followed: join the values
 # Inserts of several rows, of the profile inserts, and the forms beside them that s4ql refuses: a
 # third of what it reaches.
 21	rows: RETURNING in the order of the text

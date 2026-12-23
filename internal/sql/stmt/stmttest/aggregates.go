@@ -24,7 +24,8 @@ import (
 // forms of [AggregateRefused]. Every draw of the generator is from [Sequence.rAggregates].
 
 // AggregateRefused are texts that the statement pass refuses for their aggregate, each with the
-// name of a table for %[1]v and of a column for %[2]v where the text uses them.
+// name of a table for %[1]v and of a column for %[2]v where the text uses them. The one with
+// count(distinct x) runs.
 var AggregateRefused = []string{
 	"select sum(*) from %[1]v",
 	"select avg(*) from %[1]v",
@@ -38,7 +39,7 @@ var AggregateRefused = []string{
 	"select %[2]v = max(%[2]v) from %[1]v",                                           // column beside an aggregate
 	"select count() from %[1]v",                                                      // count without *
 	"select count(%[2]v, %[2]v) from %[1]v",                                          // wrong number of arguments
-	"select count(distinct %[2]v) from %[1]v",                                        // DISTINCT in count
+	"select count(distinct %[2]v) from %[1]v",                                        // count(distinct x), which runs
 	"select distinct count(*) from %[1]v",                                            // DISTINCT with an aggregate
 	"select min(all %[2]v) from %[1]v",                                               // ALL in a call
 	"select count(*) filter (where %[2]v is not null) from %[1]v",                    // FILTER clause

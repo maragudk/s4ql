@@ -420,6 +420,12 @@ func misuseAggregateFunction(name stmt.Name) error {
 	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "misuse of aggregate function " + name.Value + "()", Offset: name.Offset}
 }
 
+// wrongArgumentCount is `wrong number of arguments to function %s()`, which SQLite gives for a call of
+// a function that takes another number of arguments.
+func wrongArgumentCount(name stmt.Name) error {
+	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "wrong number of arguments to function " + name.Value + "()", Offset: name.Offset}
+}
+
 // misuseAggregate is `misuse of aggregate: %s()`, which SQLite gives when an aggregate appears in
 // the WHERE of an aggregate query, after all names in the WHERE have resolved.
 func misuseAggregate(name stmt.Name) error {

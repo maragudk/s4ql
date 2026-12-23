@@ -766,7 +766,7 @@ func ExpressionText(e stmt.Expression, args []any) (string, []any) {
 			return e.Aggregate.String(), nil
 		}
 		text, bound := ExpressionText(e.Operands[0], args)
-		return e.Aggregate.String() + "(" + text + ")", bound
+		return e.Aggregate.Call(text), bound
 	case stmt.ExprValue:
 		return "?", []any{BoundValue(stmt.Term{Value: e.Value}, args)}
 	case stmt.ExprParameter:

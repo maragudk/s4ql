@@ -510,6 +510,9 @@ func NewMemory(h host.Host, options Options, spoolDB func() *core.DB) (*Engine, 
 	e.newBufferedSpool = func(ctx context.Context, dirs []bool, usage *core.SpoolUsage, limit int64, compare func(a, b *s4qlpb.Value) (int, error)) (*core.ReadSpool, error) {
 		return spoolDB().NewBufferedReadSpool(ctx, dirs, usage, limit, compare)
 	}
+	e.newValueSet = func(usage *core.SpoolUsage, limit int64) (*core.ValueSet, error) {
+		return spoolDB().NewValueSet(usage, limit)
+	}
 	return e, m.state
 }
 
