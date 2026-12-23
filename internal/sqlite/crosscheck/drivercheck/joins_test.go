@@ -15,11 +15,11 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// joined reports whether s is a select from two tables, or one with an OR, which [pair.joinOutcome]
+// joined reports whether s is a select from two tables, or one with an OR or a LIKE, which [pair.joinOutcome]
 // judges.
 func joined(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && (sel.Join.On != nil || stmttest.HasOr(sel))
+	return ok && (sel.Join.On != nil || sel.Table.Raw != "" && stmttest.HasFilter(sel))
 }
 
 // valued reports whether s is a select of the profile of the time with a condition between values or with
@@ -51,19 +51,24 @@ func (p *pair) judgeAdvice(got outcome) string {
 		reached = p.timeReached
 	case p.distinct:
 		reached = func(kind string) { p.y.reached(prefixOf(true) + kind) }
-	case !p.ors:
+	case p.filters == "":
 		reached = func(kind string) { p.y.reached(p.join.AdviceKind(prefixOf(false), kind)) }
 	}
 	return p.join.JudgeAdvice(refused, reached)
 }
 
-// joinReached counts what the text src reached, of a DISTINCT or of an OR where it has one or stands for one.
+// joinReached counts what the text src reached, of a DISTINCT, an OR, or a LIKE where it has one or stands
+// for one.
 func (p *pair) joinReached(src string) func(string) {
 	s, _ := stmt.Check(src)
 	sel, _ := s.(*stmt.Select)
 	what := prefixOf(sel != nil && sel.Distinct || s == nil && p.distinct)
-	if (sel == nil || !sel.Distinct) && (p.ors || s != nil && stmttest.HasOr(s)) {
-		what = "or: "
+	switch {
+	case sel != nil && sel.Distinct:
+	case p.filters != "":
+		what = p.filters + ": "
+	case s != nil && stmttest.HasFilter(s):
+		what = stmttest.FilterWord(s) + ": "
 	}
 	return func(kind string) { p.y.reached(what + kind) }
 }

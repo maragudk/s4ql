@@ -1,0 +1,277 @@
+package stmttest
+
+import (
+	"errors"
+	"slices"
+	"strings"
+
+	"maragu.dev/s4ql/internal/sql/stmt"
+)
+
+// isLike reports whether op is LIKE or NOT LIKE.
+func isLike(op stmt.Operator) bool { return op == stmt.OpLike || op == stmt.OpNotLike }
+
+// hasLike reports whether e is or holds a LIKE or a NOT LIKE.
+func hasLike(e stmt.Expression) bool {
+	return e.Kind == stmt.ExprLike || slices.ContainsFunc(e.Operands, hasLike)
+}
+
+// HasLike reports whether s has a LIKE or a NOT LIKE: in WHERE, in ON, in HAVING, in the select list, in
+// GROUP BY, in the WHERE of DO UPDATE, or in a subquery.
+func HasLike(s stmt.Statement) bool {
+	in := func(cs []stmt.Condition) bool {
+		return slices.ContainsFunc(Leaves(cs), func(c stmt.Condition) bool { return isLike(c.Operator) })
+	}
+	inside := func(qs []stmt.Select) bool {
+		return slices.ContainsFunc(qs, func(q stmt.Select) bool { return HasLike(&q) })
+	}
+	switch s := s.(type) {
+	case *stmt.Select:
+		return in(s.Where) || in(s.Join.On) || inside(s.Subqueries) || slices.ContainsFunc(slices.Concat(s.Having, s.GroupBy), hasLike) ||
+			slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return hasLike(r.Value.Expression) })
+	case *stmt.Update:
+		return in(s.Where) || inside(s.Subqueries)
+	case *stmt.Delete:
+		return in(s.Where) || inside(s.Subqueries)
+	case *stmt.Insert:
+		return in(s.Conflict.Where)
+	}
+	return false
+}
+
+// HasFilter reports whether s has an OR or a LIKE, which [JoinModel] judges in a statement of one table
+// too.
+func HasFilter(s stmt.Statement) bool { return HasOr(s) || HasLike(s) }
+
+// FilterWord is what the kinds of the statement s with an OR or a LIKE are counted under: "like" for one
+// with a LIKE, and "or" for any other.
+func FilterWord(s stmt.Statement) string {
+	if HasLike(s) {
+		return "like"
+	}
+	return "or"
+}
+
+// holdsLike gives an error for a statement with a LIKE that names a column of REAL or BLOB outside of the
+// operands of LIKE and the select list, where the model has the texts and the integers of [Joins] alone.
+func (m *JoinModel) holdsLike() error {
+	var failed error
+	see := func(n stmt.Name) {
+		if side, position, err := m.resolve(n); err == nil && !plainType(m.tables[side].Columns[position].Type) {
+			failed = errors.New("a column of the type " + m.tables[side].Columns[position].Type + " outside of LIKE")
+		}
+	}
+	var names func(e stmt.Expression)
+	// operand sees the columns of e, but not the one that e is or is the least or the greatest of.
+	operand := func(e stmt.Expression) {
+		if e.Kind == stmt.ExprAggregate && (e.Aggregate == stmt.AggMin || e.Aggregate == stmt.AggMax) {
+			e = e.Operands[0]
+		}
+		if e.Kind != stmt.ExprColumn {
+			names(e)
+		}
+	}
+	names = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprColumn {
+			see(e.Column)
+		}
+		for _, o := range e.Operands {
+			if e.Kind == stmt.ExprLike {
+				operand(o)
+			} else {
+				names(o)
+			}
+		}
+	}
+	for _, c := range Leaves(slices.Concat(m.q.Where, m.q.Join.On)) {
+		like := isLike(c.Operator)
+		if c.Column.Raw != "" && !like {
+			see(c.Column)
+		}
+		names(c.Expression)
+		for _, t := range append([]stmt.Term{c.Tested, c.Value}, c.List...) {
+			if like {
+				operand(t.Expression)
+			} else {
+				names(t.Expression)
+			}
+		}
+	}
+	for _, r := range m.q.Results {
+		if r.Value.Expression.Kind != stmt.ExprColumn {
+			names(r.Value.Expression)
+		}
+	}
+	for _, e := range slices.Concat(m.q.GroupBy, m.q.Having) {
+		names(e)
+	}
+	for _, o := range m.q.OrderBy {
+		names(o.Expression)
+		if _, position, ok, err := m.orderColumn(o); ok && err == nil {
+			side, _, _, _ := m.orderColumn(o)
+			see(stmt.Name{Qualifier: m.names[side], Raw: "o", Value: m.tables[side].Columns[position].Name})
+		}
+	}
+	return failed
+}
+
+// plainType reports whether the declared type is one of those that the model of joins has everywhere.
+func plainType(declared string) bool {
+	return slices.Contains([]string{"INT", "INTEGER", "TEXT"}, strings.ToUpper(declared))
+}
+
+// likeText writes left LIKE or NOT LIKE, by op, the pattern and the escape character of list. SQLite
+// computes the pattern before the left side and s4ql in the order of the text, so where the pattern or the
+// escape is computed all of them are computed in that order first: a typeof is never NULL.
+func likeText(left string, op stmt.Operator, list []string, computed bool) string {
+	text := left + " " + op.String() + " " + list[0]
+	if len(list) > 1 {
+		text += " escape " + list[1]
+	}
+	if !computed {
+		return "(" + text + ")"
+	}
+	first := "typeof(" + left + ")"
+	for _, e := range list {
+		first += " || typeof(" + e + ")"
+	}
+	return "(case when " + first + " is null then null else " + text + " end)"
+}
+
+// settleOn settles the LIKE c between values in ON of a left join, which s4ql tests for each pair that
+// reaches it, so that its error comes with a pair alone.
+func (m *JoinModel) settleOn(c *joinCondition) error {
+	truth, err := m.evaluate("case when " + c.text + " then 'true' when " + c.text + " is null then 'NULL' else 'false' end")
+	switch {
+	case m.Failed != "":
+		c.outcome, m.Failed = "an error", ""
+	case err != nil:
+		return err
+	default:
+		c.outcome = strings.Trim(*truth, "'")
+	}
+	c.text = "(" + m.column(0, m.key(0)) + " is null or " + c.text + ")"
+	return nil
+}
+
+// likeKinds counts what the LIKEs of the select, whose rows are known, reached.
+func (m *JoinModel) likeKinds(count func(string)) {
+	for c := range m.each() {
+		if !isLike(c.Operator) || !c.left && !c.right {
+			continue
+		}
+		op, where := strings.ToLower(c.Operator.String()), m.place(c)
+		for _, q := range []struct{ kind, test string }{
+			{"row that " + op + " lets through, in " + where, c.text},
+			{"NULL that " + op + " leaves out, in " + where, c.text + " is null"},
+		} {
+			// An error is one of another LIKE that this one guards.
+			if ok, err := m.passes(c, q.test); err == nil && ok {
+				count(q.kind)
+			}
+		}
+		if m.rejects(c) {
+			count("row that " + op + " alone leaves out, in " + where)
+		}
+	}
+}
+
+// likeShapes counts how the LIKEs of the select are written, and where.
+func (m *JoinModel) likeShapes(count func(string)) {
+	for c := range m.each() {
+		place := m.place(c)
+		for _, leaf := range Leaves([]stmt.Condition{c.Condition}) {
+			if !isLike(leaf.Operator) {
+				continue
+			}
+			if c.sides != nil {
+				count("like in an or")
+			} else {
+				count("like in " + place)
+				if c.left && c.right {
+					count("like over both tables")
+				}
+				if !c.left && !c.right {
+					count("like between values that is " + c.outcome)
+				}
+			}
+			x := leaf.Expression
+			switch {
+			case leaf.Column.Raw != "":
+				x = stmt.Expression{Kind: stmt.ExprColumn, Column: leaf.Column}
+			case !x.Present():
+				x = expressionOf(leaf.Tested)
+			}
+			operands := []stmt.Expression{x}
+			for _, t := range leaf.List {
+				operands = append(operands, expressionOf(t))
+			}
+			m.likeOperands(leaf.Operator, operands, count)
+		}
+	}
+	var walk func(place string, e stmt.Expression)
+	walk = func(place string, e stmt.Expression) {
+		if e.Kind == stmt.ExprLike {
+			count("like in " + place)
+			m.likeOperands(e.Operator, e.Operands, count)
+			return
+		}
+		for _, o := range e.Operands {
+			walk(place, o)
+		}
+	}
+	for _, r := range m.q.Results {
+		walk("the select list", r.Value.Expression)
+	}
+	for _, e := range m.q.GroupBy {
+		walk("GROUP BY", e)
+	}
+	for _, e := range m.q.Having {
+		walk("HAVING", e)
+	}
+	if slices.ContainsFunc(m.q.Subqueries, func(q stmt.Select) bool { return HasLike(&q) }) {
+		count("like in a subquery")
+	}
+}
+
+// expressionOf the term t, which is no subquery.
+func expressionOf(t stmt.Term) stmt.Expression {
+	switch {
+	case t.Expression.Present():
+		return t.Expression
+	case t.Parameter > 0:
+		return stmt.Expression{Kind: stmt.ExprParameter, Parameter: t.Parameter}
+	}
+	return stmt.Expression{Kind: stmt.ExprValue, Value: t.Value}
+}
+
+// likeOperands counts the operands of a LIKE: what it tests, the pattern, and the escape character if
+// there is one.
+func (m *JoinModel) likeOperands(op stmt.Operator, operands []stmt.Expression, count func(string)) {
+	if op == stmt.OpNotLike {
+		count("not like")
+	}
+	for i, e := range operands {
+		name := []string{"tested value", "pattern", "escape"}[i]
+		switch e.Kind {
+		case stmt.ExprColumn:
+			if side, position, err := m.resolve(e.Column); err == nil {
+				count(name + " of a column of " + strings.ToLower(m.tables[side].Columns[position].Type))
+			}
+		case stmt.ExprValue, stmt.ExprParameter:
+			t := stmt.Term{Value: e.Value, Parameter: e.Parameter}
+			kind := "NULL"
+			switch BoundValue(t, m.args).(type) {
+			case int64, float64:
+				kind = "number"
+			case string:
+				kind = "text"
+			case []byte:
+				kind = "blob"
+			}
+			count(name + map[bool]string{true: " as an argument: ", false: " as a literal: "}[e.Kind == stmt.ExprParameter] + kind)
+		default:
+			count(name + " that is computed")
+		}
+	}
+}

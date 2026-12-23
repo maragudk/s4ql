@@ -81,6 +81,9 @@ type JoinModel struct {
 	keep []string
 	// reals is set where a value may be a real.
 	reals bool
+	// likes is set where a table may have a column of REAL or BLOB, which only a LIKE and the select list
+	// then name.
+	likes bool
 }
 
 type joinCondition struct {
@@ -121,6 +124,12 @@ func newJoinModel(q *stmt.Select, outer, inner JoinTable) *JoinModel {
 // rules choose. It computes the constants and the subqueries of q with query. An error is a statement
 // that it does not model, or one of query.
 func PlanJoin(q *stmt.Select, args []any, outer, inner JoinTable, forced *Access, query JoinQuery) (*JoinModel, error) {
+	return planJoin(q, args, outer, inner, forced, query, HasLike(q))
+}
+
+// planJoin is [PlanJoin] for a statement whose tables can have columns of every type if likes, as one with
+// a LIKE can.
+func planJoin(q *stmt.Select, args []any, outer, inner JoinTable, forced *Access, query JoinQuery, likes bool) (*JoinModel, error) {
 	// The alias of a value ties every row, and no sort reads it.
 	ordered := *q
 	ordered.OrderBy = slices.DeleteFunc(slices.Clone(q.OrderBy), func(o stmt.OrderColumn) bool {
@@ -132,7 +141,7 @@ func PlanJoin(q *stmt.Select, args []any, outer, inner JoinTable, forced *Access
 	})
 	q = &ordered
 	m := newJoinModel(q, outer, inner)
-	m.args, m.query, m.forced = args, query, forced != nil && forced.Full
+	m.args, m.query, m.forced, m.likes = args, query, forced != nil && forced.Full, likes
 	if q.Limited() {
 		n, ok := BoundValue(q.Limit, args).(int64)
 		if !ok {
@@ -165,11 +174,18 @@ func PlanJoin(q *stmt.Select, args []any, outer, inner JoinTable, forced *Access
 func (m *JoinModel) holds() error {
 	for _, t := range m.tables {
 		for _, c := range t.Columns {
-			if !slices.Contains([]string{"INT", "INTEGER", "TEXT"}, strings.ToUpper(c.Type)) {
+			if !plainType(c.Type) && !m.likes {
 				return fmt.Errorf("a column of the type %v", c.Type)
 			}
 		}
 	}
+	var failed error
+	if m.likes {
+		failed = m.holdsLike()
+	}
+	// ofLike gives an error for an operand of LIKE that the model does not have. It has every literal and
+	// argument.
+	var ofLike func(e stmt.Expression) error
 	value := func(t stmt.Term) error {
 		switch v := BoundValue(t, m.args).(type) {
 		case nil, int64, string:
@@ -200,12 +216,22 @@ func (m *JoinModel) holds() error {
 		case stmt.ExprExists, stmt.ExprExcluded:
 			return errors.New("EXISTS or EXCLUDED in an expression")
 		}
+		check := expression
+		if e.Kind == stmt.ExprLike {
+			check = ofLike
+		}
 		for _, o := range e.Operands {
-			if err := expression(o); err != nil {
+			if err := check(o); err != nil {
 				return err
 			}
 		}
 		return nil
+	}
+	ofLike = func(e stmt.Expression) error {
+		if e.Kind == stmt.ExprValue || e.Kind == stmt.ExprParameter {
+			return nil
+		}
+		return expression(e)
 	}
 	term := func(t stmt.Term) error {
 		switch {
@@ -216,11 +242,17 @@ func (m *JoinModel) holds() error {
 		}
 		return value(t)
 	}
-	var failed error
 	for _, r := range m.q.Results {
 		failed = errors.Join(failed, term(r.Value))
 	}
 	for _, c := range Leaves(slices.Concat(m.q.Where, m.q.Join.On)) {
+		if isLike(c.Operator) {
+			failed = errors.Join(failed, expression(c.Expression))
+			for _, t := range append([]stmt.Term{c.Tested}, c.List...) {
+				failed = errors.Join(failed, ofLike(t.Expression))
+			}
+			continue
+		}
 		failed = errors.Join(failed, term(c.Tested), expression(c.Expression), term(c.Value))
 		for _, t := range c.List {
 			failed = errors.Join(failed, term(t))
@@ -262,6 +294,12 @@ func holdsSubquery(sub stmt.Select) error {
 		}
 	}
 	for _, c := range Leaves(sub.Where) {
+		if isLike(c.Operator) && !c.Expression.Present() && !slices.ContainsFunc(append([]stmt.Term{c.Tested}, c.List...), func(t stmt.Term) bool {
+			return t.Expression.Present() && t.Expression.Kind != stmt.ExprColumn
+		}) {
+			// SQLite and s4ql compute nothing before a LIKE of columns and values.
+			continue
+		}
 		if c.Expression.Present() || slices.ContainsFunc(append([]stmt.Term{c.Tested, c.Value}, c.List...), func(t stmt.Term) bool { return t.Expression.Present() }) {
 			return errors.New("a subquery that computes a condition")
 		}
@@ -289,7 +327,7 @@ func leaves(e stmt.Expression) int {
 			times = 3
 		case stmt.ExprDivide:
 			times = 4
-		case stmt.ExprIn:
+		case stmt.ExprIn, stmt.ExprLike:
 			times = 2
 		}
 		if n += times * leaves(o); n > maxLeaves {
@@ -434,7 +472,7 @@ func (m *JoinModel) lookup() error {
 		if m.matches() && !c.on {
 			continue
 		}
-		if c.Column.Raw == "" || isIn(c.Condition) || !c.right {
+		if c.Column.Raw == "" || isIn(c.Condition) || isLike(c.Operator) || !c.right {
 			continue
 		}
 		side, position, err := m.resolve(c.Column)
@@ -554,6 +592,14 @@ func (m *JoinModel) orderColumn(o stmt.OrderColumn) (side, position int, ok bool
 	return side, position, true, err
 }
 
+// sortsValue reports whether a term of ORDER BY is a value that the statement computes for each row.
+func (m *JoinModel) sortsValue() bool {
+	return slices.ContainsFunc(m.q.OrderBy, func(o stmt.OrderColumn) bool {
+		_, _, column, _ := m.orderColumn(o)
+		return !column
+	})
+}
+
 // compute the constants of WHERE and then of ON, the subqueries in the order of the text, and the
 // outcome of each condition between values.
 func (m *JoinModel) compute() error {
@@ -592,7 +638,7 @@ func (m *JoinModel) compute() error {
 		return err
 	}
 	values := make([]*string, len(m.q.Subqueries))
-	// An OR between values can fail, and those that have no subquery do so before any subquery.
+	// An OR and a LIKE between values can fail, and those that have no subquery do so before any subquery.
 	if err := all(func(c *joinCondition) error {
 		if c.left || c.right || c.subquery {
 			return nil
@@ -678,7 +724,7 @@ func (m *JoinModel) compute() error {
 }
 
 // settle the condition c, whose subqueries have the values: its text and, of one between values, its
-// outcome, which can set m.Failed for an OR.
+// outcome, which can set m.Failed for an OR and a LIKE.
 func (m *JoinModel) settle(c *joinCondition, values []*string) error {
 	if c.settled {
 		return nil
@@ -691,16 +737,20 @@ func (m *JoinModel) settle(c *joinCondition, values []*string) error {
 	if c.left || c.right {
 		return nil
 	}
-	if c.sides != nil && !m.reaches(c) {
+	tests := c.sides != nil || isLike(c.Operator)
+	if tests && !m.reaches(c) {
 		c.outcome, c.text = "true", "1"
 		return nil
+	}
+	if isLike(c.Operator) && m.matches() && c.on {
+		return m.settleOn(c)
 	}
 	from := ""
 	if c.sides != nil {
 		from = m.constantRow()
 	}
 	truth, err := m.evaluate("case when "+c.text+" then 'true' when "+c.text+" is null then 'NULL' else 'false' end", from)
-	if c.sides != nil && m.Failed != "" {
+	if tests && m.Failed != "" {
 		return nil
 	}
 	if err != nil || truth == nil {
@@ -808,6 +858,12 @@ func (m *JoinModel) expression(e stmt.Expression) string {
 			list = append(list, m.expression(o))
 		}
 		return "(" + inList(m.expression(e.Operands[0]), e.Operator, list, slices.ContainsFunc(e.Operands[1:], computed)) + ")"
+	case stmt.ExprLike:
+		var list []string
+		for _, o := range e.Operands[1:] {
+			list = append(list, m.expression(o))
+		}
+		return likeText(m.expression(e.Operands[0]), e.Operator, list, slices.ContainsFunc(e.Operands[1:], computed))
 	case stmt.ExprOr:
 		// A condition, of which only its truth counts, as [JoinModel.writeSides] writes one.
 		text := "(case"
@@ -892,12 +948,16 @@ func (m *JoinModel) write(c *joinCondition) error {
 	switch {
 	case c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull:
 		c.text = left + " " + c.Operator.String()
-	case isIn(c.Condition):
+	case isIn(c.Condition), isLike(c.Operator):
 		var list []string
 		for i, t := range c.List {
 			list = append(list, term(t, c.list[i]))
 		}
-		c.text = inList(left, c.Operator, list, slices.ContainsFunc(c.List, func(t stmt.Term) bool { return computed(t.Expression) }))
+		text := inList
+		if isLike(c.Operator) {
+			text = likeText
+		}
+		c.text = text(left, c.Operator, list, slices.ContainsFunc(c.List, func(t stmt.Term) bool { return computed(t.Expression) }))
 	case c.ValueFirst:
 		c.text = term(c.Value, c.value) + " " + c.Operator.Swapped().String() + " " + left
 	default:
@@ -911,7 +971,7 @@ func (m *JoinModel) outerTerms() ([]stmt.Condition, error) {
 	columns := m.tables[0].Columns
 	var terms []stmt.Condition
 	for c := range m.each() {
-		if m.matches() && c.on || c.right || c.Column.Raw == "" || isIn(c.Condition) || c.Value.Expression.PerRow() {
+		if m.matches() && c.on || c.right || c.Column.Raw == "" || isIn(c.Condition) || isLike(c.Operator) || c.Value.Expression.PerRow() {
 			continue
 		}
 		_, position, err := m.resolve(c.Column)
@@ -978,7 +1038,7 @@ func (m *JoinModel) access(forced *Access) error {
 	if m.one && forced != nil && !m.Outer.None && !m.Outer.Get {
 		m.Outer.Delivered, m.Outer.Backward = m.placed(terms)
 	}
-	if m.Order == "sorted" && m.delivers() {
+	if m.Order == "sorted" && !(m.one && m.sortsValue()) && m.delivers() {
 		m.Order = "delivered"
 	}
 	return nil
@@ -1395,8 +1455,8 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 		count("first row of a join")
 		return "", nil
 	}
-	if m.ors() {
-		return "", m.orKinds(want, drawn, count)
+	if HasFilter(m.q) {
+		return "", m.filterKinds(want, drawn, count)
 	}
 	return "", m.kinds(want, drawn, got.Event != nil, count)
 }
@@ -1576,6 +1636,10 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 		if m.Outer.kind() == "index" {
 			want["statement.index"] = m.Outer.Index
 		}
+	}
+	if m.one && m.sortsValue() {
+		// The spool sorts the rows by a value of the select list, and the scan has no order.
+		want["statement.order"] = ""
 	}
 	if m.aggregated() || m.Unsure {
 		// Loops that read nothing deliver every order.

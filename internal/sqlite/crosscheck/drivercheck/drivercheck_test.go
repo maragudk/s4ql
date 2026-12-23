@@ -149,7 +149,7 @@ type outcome struct {
 	// gives them, that came before its error, which the text of the outcome does not hold.
 	before []string
 	// event holds the attributes of s4ql's event of the last run of a statement with GROUP BY, a
-	// join, or an OR, as [eventContext] says, or is nil.
+	// join, an OR, or a LIKE, as [eventContext] says, or is nil.
 	event map[string]string
 }
 
@@ -789,11 +789,12 @@ func statementKind(src string) string {
 // and of * and of names with NULL among the values of its rows, or, for a QueryRow, of the row that
 // SQLite gives. For every statement, each run that s4ql refuses for a LIMIT, of the statement or of a
 // subquery, as [stmttest.OrderRefusal] tells, by which of the two refusals it is. A join, a SELECT DISTINCT,
-// or a select with an OR is left to [pair.joinOutcome], and an update or a delete with an OR to [pair.orOutcome].
+// or a select with an OR or a LIKE is left to [pair.joinOutcome], and an update or a delete with one to
+// [pair.filterOutcome].
 func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	tb := p.tb
 	tb.Helper()
-	if s, _ := stmt.Check(src); p.y == nil || modelled(s) || p.valued(s) || orChange(s) {
+	if s, _ := stmt.Check(src); p.y == nil || modelled(s) || p.valued(s) || filterChange(s) {
 		return
 	}
 	count := func(what string) { p.y["reached: "+what]++ }
@@ -1718,8 +1719,8 @@ type pair struct {
 	distinct bool
 	// timed is set for a sequence of [stmttest.Time].
 	timed bool
-	// ors reports whether the profile of OR generates the calls.
-	ors bool
+	// filters is the name of the profile of OR or of that of LIKE, if it generates the calls, or "".
+	filters string
 	// created are the names of the tables that a text created, as their values, so that the
 	// comparison of the tables also asks for those that SQLite no longer has.
 	created map[string]bool
@@ -2166,9 +2167,9 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 	firstSQL, replay := firstStatement(src), runs
 	if st, _ := stmt.Check(src); st != nil {
 		var failure string
-		if orChange(st) {
+		if filterChange(st) {
 			var raw []any
-			firstSQL, raw, failure = p.orOpenWrite(src, st, runs[0], got, o)
+			firstSQL, raw, failure = p.filterOpenWrite(src, st, runs[0], got, o)
 			replay = [][]any{raw}
 		} else if listedStatement(st) || p.valued(st) {
 			var terms []stmt.Term
@@ -7917,7 +7918,9 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	k := seed / stmttest.Slots
 	p := newPair(t, w, k%2 == 0, y)
 	p.timed = q.Profile() == stmttest.Time
-	p.ors = q.Profile() == stmttest.Or
+	if q.Profile() == stmttest.Or || q.Profile() == stmttest.Like {
+		p.filters = q.Profile().Name
+	}
 	var log []string
 	fail := func(failure string) {
 		t.Helper()
@@ -8184,7 +8187,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Time:
 		// Include each form in each place, and each advice that is followed.
 		return 80
-	case stmttest.Or:
+	case stmttest.Or, stmttest.Like:
 		// Include each advice that is followed, and a write that fails.
 		return 200
 	}

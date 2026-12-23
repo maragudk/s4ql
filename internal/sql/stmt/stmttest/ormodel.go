@@ -110,7 +110,7 @@ func concatenates(e stmt.Expression) bool {
 	return false
 }
 
-// reaches reports whether the OR c between values is tested: LIMIT is not 0, and no condition between
+// reaches reports whether the OR or the LIKE c between values is tested: LIMIT is not 0, and no condition between
 // values before it leaves out every row. One with a subquery comes after those without, but for those of ON
 // of a left join, which come in the order of the text.
 func (m *JoinModel) reaches(c *joinCondition) bool {
@@ -123,7 +123,7 @@ func (m *JoinModel) reaches(c *joinCondition) bool {
 			before = false
 			continue
 		}
-		if o.left || o.right || !o.settled || o.Operator == stmt.OpExists && (!m.matches() || !c.on) || o.outcome == "true" || m.matches() && o.on && !c.on {
+		if o.left || o.right || !o.settled || isLike(o.Operator) && m.matches() && o.on || o.Operator == stmt.OpExists && (!m.matches() || !c.on) || o.outcome == "true" || m.matches() && o.on && !c.on {
 			continue
 		}
 		if before && (c.subquery || !o.subquery) || c.subquery && !o.subquery && (!m.matches() || !c.on) {
@@ -329,78 +329,64 @@ func (m *JoinModel) OuterAccess() (kind, index string) {
 	return kind, index
 }
 
-// ors reports whether the select has an OR.
-func (m *JoinModel) ors() bool { return HasOr(m.q) }
-
-// orKinds counts what the select with an OR, which SQLite answered with the outcome o, reached, where the
-// outer loop ran in the direction drawn.
-func (m *JoinModel) orKinds(o JoinOutcome, drawn [2]bool, count func(string)) error {
+// filterKinds counts what the select with an OR or a LIKE, which SQLite answered with the outcome o, reached,
+// where the outer loop ran in the direction drawn. It counts what a LIKE reached for one with a LIKE, and
+// what an OR did for any other.
+func (m *JoinModel) filterKinds(o JoinOutcome, drawn [2]bool, count func(string)) error {
+	word := FilterWord(m.q)
 	from := "one table"
 	if !m.one {
 		from = map[bool]string{true: "a left join", false: "an inner join"}[m.matches()]
 	}
-	count("or in a select of " + from)
-	if slices.ContainsFunc(m.q.Having, func(e stmt.Expression) bool { return e.Kind == stmt.ExprOr }) {
-		count("or in HAVING")
-	}
-	if slices.ContainsFunc(m.q.Subqueries, func(q stmt.Select) bool { return HasOr(&q) }) {
-		count("or in a subquery")
-	}
+	count(word + " in a select of " + from)
 	var ors []*joinCondition
-	for c := range m.each() {
-		if c.sides != nil {
-			ors = append(ors, c)
-			m.shapes(c, count)
+	if word == "like" {
+		m.likeShapes(count)
+	} else {
+		if slices.ContainsFunc(m.q.Having, func(e stmt.Expression) bool { return e.Kind == stmt.ExprOr }) {
+			count("or in HAVING")
+		}
+		if slices.ContainsFunc(m.q.Subqueries, func(q stmt.Select) bool { return HasOr(&q) }) {
+			count("or in a subquery")
+		}
+		for c := range m.each() {
+			if c.sides != nil {
+				ors = append(ors, c)
+				m.shapes(c, count)
+			}
 		}
 	}
 	if o.Err != "" {
 		failure, _, _ := strings.Cut(o.Err, " in ")
 		failure, _, _ = strings.Cut(failure, " (at ")
-		count("or beside an error: " + failure)
+		count(word + " beside an error: " + failure)
 		if len(o.Rows) > 0 {
-			count("rows before the error of a select with or")
+			count("rows before the error of a select with " + word)
 		}
 		return nil
 	}
-	if len(ors) == 0 {
+	if len(ors) == 0 && word == "or" {
 		return nil
 	}
-	count("or beside the access " + m.Outer.kind())
+	count(word + " beside the access " + m.Outer.kind())
 	switch {
 	case m.aggregated():
-		count("or below an aggregate or GROUP BY")
+		count(word + " below an aggregate or GROUP BY")
 	case m.Order != "" && len(o.Rows) > 1:
-		count("or in " + m.Order + " order")
+		count(word + " in " + m.Order + " order")
 	case len(o.Rows) > 1:
-		count("or read " + map[bool]string{true: "backward", false: "forward"}[drawn[0]])
+		count(word + " read " + map[bool]string{true: "backward", false: "forward"}[drawn[0]])
 	}
 	if m.limit > 0 && int64(len(o.Rows)) == m.limit {
-		count("or with a LIMIT that ends it")
+		count(word + " with a LIMIT that ends it")
 	}
 	if m.Empty || m.limit >= 0 {
 		// The questions below read rows that the statement does not.
 		return nil
 	}
-	on, where := m.texts((*joinCondition).inOn), m.texts((*joinCondition).inWhere)
-	// passes reports whether a pair, or a row of one table, passes all conditions and test.
-	passes := func(c *joinCondition, test string) (bool, error) {
-		// SQLite would test a condition on the outer table alone before it reads the inner one.
-		key := m.column(0, m.key(0))
-		if !m.one {
-			key = m.column(1, m.key(1))
-		}
-		test = "case when typeof(" + key + ") = '' then 0 else " + test + " end"
-		if m.matches() && c.on {
-			n, err := m.number("count("+m.column(1, m.key(1))+")", append(slices.Clone(on), test), m.read())
-			return n > 0, err
-		}
-		// ON of an inner join comes after WHERE.
-		tested, last := append(slices.Clone(on), test), where
-		if m.one || !c.on {
-			tested, last = on, append(slices.Clone(where), test)
-		}
-		n, err := m.number("count(*)", tested, last)
-		return n > 0, err
+	if word == "like" {
+		m.likeKinds(count)
+		return nil
 	}
 	for _, c := range ors {
 		if !c.left && !c.right {
@@ -419,7 +405,7 @@ func (m *JoinModel) orKinds(o JoinOutcome, drawn [2]bool, count func(string)) er
 			{"row that a later side alone lets through", "coalesce(" + texts[0] + ", 0) = 0"},
 			{"row that a later side lets through beside a NULL of the first", "(" + texts[0] + ") is null"},
 		} {
-			ok, err := passes(c, q.test)
+			ok, err := m.passes(c, q.test)
 			if err != nil {
 				return err
 			}
@@ -428,7 +414,7 @@ func (m *JoinModel) orKinds(o JoinOutcome, drawn [2]bool, count func(string)) er
 			}
 		}
 		for _, text := range texts[1:] {
-			if ok, err := passes(c, "coalesce("+text+", 1) in (0, 1)"); err != nil && !ok {
+			if ok, err := m.passes(c, "coalesce("+text+", 1) in (0, 1)"); err != nil && !ok {
 				count("error of a later side that a true one hides")
 			}
 		}
@@ -437,6 +423,33 @@ func (m *JoinModel) orKinds(o JoinOutcome, drawn [2]bool, count func(string)) er
 		}
 	}
 	return nil
+}
+
+// passes reports whether a pair, or a row of one table, passes all conditions and test, which stands where
+// the condition c does.
+func (m *JoinModel) passes(c *joinCondition, test string) (bool, error) {
+	on, where := m.texts((*joinCondition).inOn), m.texts((*joinCondition).inWhere)
+	// Without the condition c, whose truth test asks for in another way.
+	if isLike(c.Operator) {
+		on, where = m.texts(func(o *joinCondition) bool { return o.on && o != c }), m.texts(func(o *joinCondition) bool { return !o.on && o != c })
+	}
+	// SQLite would test a condition on the outer table alone before it reads the inner one.
+	key := m.column(0, m.key(0))
+	if !m.one {
+		key = m.column(1, m.key(1))
+	}
+	test = "case when typeof(" + key + ") = '' then 0 else " + test + " end"
+	if m.matches() && c.on {
+		n, err := m.number("count("+m.column(1, m.key(1))+")", append(slices.Clone(on), test), m.read())
+		return n > 0, err
+	}
+	// ON of an inner join comes after WHERE.
+	tested, last := append(slices.Clone(on), test), where
+	if m.one || !c.on {
+		tested, last = on, append(slices.Clone(where), test)
+	}
+	n, err := m.number("count(*)", tested, last)
+	return n > 0, err
 }
 
 // place names where the condition c is.
@@ -450,7 +463,7 @@ func (m *JoinModel) place(c *joinCondition) string {
 	return "ON of an inner join"
 }
 
-// rejects reports whether a pair, or a row of one table, passes the conditions without the OR c alone.
+// rejects reports whether a pair, or a row of one table, passes the conditions without c and not with it.
 func (m *JoinModel) rejects(c *joinCondition) bool {
 	texts := func(on, with bool) []string {
 		return m.texts(func(o *joinCondition) bool { return o.on == on && (with || o != c) })
@@ -461,7 +474,7 @@ func (m *JoinModel) rejects(c *joinCondition) bool {
 	}
 	all, err := m.number(what, texts(true, false), read(false))
 	if err != nil {
-		// The OR guards an error of another condition.
+		// The condition c guards an error of another one.
 		return false
 	}
 	some, err := m.number(what, texts(true, true), read(true))
@@ -503,7 +516,7 @@ func (m *JoinModel) shapes(c *joinCondition, count func(string)) {
 	}
 }
 
-// OrWrite is an update or a delete with an OR: what [JoinModel] says of the select of the keys of the rows
+// OrWrite is an update or a delete with an OR or a LIKE: what [JoinModel] says of the select of the keys of the rows
 // with its condition.
 type OrWrite struct {
 	model *JoinModel
@@ -535,7 +548,7 @@ func OrTable(s stmt.Statement) stmt.Name {
 // query gives.
 func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forced *Access, query JoinQuery) (*OrWrite, error) {
 	sel := &stmt.Select{Table: OrTable(s)}
-	w := &OrWrite{}
+	w, word := &OrWrite{}, FilterWord(s)
 	var set []stmt.ResultColumn
 	switch s := s.(type) {
 	case *stmt.Update:
@@ -547,12 +560,12 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 				set = append(set, stmt.ResultColumn{Value: a.Value})
 			}
 		}
-		sel.Where, sel.Subqueries, w.write = s.Where, s.Subqueries, "update with or"
+		sel.Where, sel.Subqueries, w.write = s.Where, s.Subqueries, "update with "+word
 		if s.Returning.Present() {
 			w.write += " and RETURNING"
 		}
 	case *stmt.Delete:
-		sel.Where, sel.Subqueries, w.write = s.Where, s.Subqueries, "delete with or"
+		sel.Where, sel.Subqueries, w.write = s.Where, s.Subqueries, "delete with "+word
 		if s.Returning.Present() {
 			w.write += " and RETURNING"
 		}
@@ -560,7 +573,7 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 	key := table.Columns[slices.IndexFunc(table.Columns, func(c TableColumn) bool { return c.PrimaryKey })].Name
 	sel.Columns = []stmt.Name{{Raw: Quote(key), Value: key}}
 	var err error
-	if w.model, err = PlanJoin(sel, args, table, JoinTable{}, forced, query); err != nil {
+	if w.model, err = planJoin(sel, args, table, JoinTable{}, forced, query, HasLike(s)); err != nil {
 		return nil, err
 	}
 	got, err := w.model.Outcome([2]bool{})
@@ -581,7 +594,7 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 		rules := w.model
 		if forced != nil {
 			// The access of the rules decides, whatever access is forced.
-			if rules, err = PlanJoin(sel, args, table, JoinTable{}, nil, query); err != nil {
+			if rules, err = planJoin(sel, args, table, JoinTable{}, nil, query, HasLike(s)); err != nil {
 				return nil, err
 			}
 		}
@@ -591,7 +604,7 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 			}
 		}
 		if changing != nil {
-			values, err := PlanJoin(changing, args, table, JoinTable{}, forced, query)
+			values, err := planJoin(changing, args, table, JoinTable{}, forced, query, HasLike(s))
 			if err != nil {
 				return nil, err
 			}

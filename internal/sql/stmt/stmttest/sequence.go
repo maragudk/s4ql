@@ -175,6 +175,8 @@ type Sequence struct {
 	times *timeSequence
 	// ors draws every call of a profile of conditions with OR, on the tables of joins, or is nil.
 	ors *orSequence
+	// likes draws every call of a profile of LIKE, whose setup and queue are those of joins, or is nil.
+	likes *likeSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
 	// since then no drop table, whether SQLite took the statement or not. The texts of [Others] are
 	// not followed, of which one creates a table and one drops one.
@@ -462,6 +464,10 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaOrs) {
 		q.ors = newOrSequence(q.entity(areaOrs, "tables"))
 		q.joins = q.ors.tables
+	}
+	if p.on(areaLikes) {
+		q.likes = newLikeSequence(q.entity(areaLikes, "tables"))
+		q.joins = q.likes.tables
 	}
 	return q, nil
 }
@@ -2726,6 +2732,9 @@ func returns(s stmt.Statement) bool {
 func (q *Sequence) next() Call {
 	if q.ors != nil {
 		return q.ors.next(q.stream(areaOrs))
+	}
+	if q.likes != nil {
+		return q.likes.next(q.stream(areaLikes))
 	}
 	if q.joins != nil {
 		return q.joins.next(q.stream(areaJoins))

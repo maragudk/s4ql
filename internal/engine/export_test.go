@@ -638,6 +638,16 @@ var plantable = map[string]func(b *bugs){
 	"orOuterLoop":           func(b *bugs) { b.orOuterLoop = true },
 	"orOnWhere":             func(b *bugs) { b.orOnWhere = true },
 	"orEager":               func(b *bugs) { b.orEager = true },
+	"likeCase":              func(b *bugs) { b.likeCase = true },
+	"likeFoldsAll":          func(b *bugs) { b.likeFoldsAll = true },
+	"likeByte":              func(b *bugs) { b.likeByte = true },
+	"likePercentOne":        func(b *bugs) { b.likePercentOne = true },
+	"likeEscapeIgnored":     func(b *bugs) { b.likeEscapeIgnored = true },
+	"likeEscapeAny":         func(b *bugs) { b.likeEscapeAny = true },
+	"likeNullFalse":         func(b *bugs) { b.likeNullFalse = true },
+	"likeSwapped":           func(b *bugs) { b.likeSwapped = true },
+	"likeNumber":            func(b *bugs) { b.likeNumber = true },
+	"likePrefix":            func(b *bugs) { b.likePrefix = true },
 }
 
 // The names of the event and of its attributes, for the tests of the telemetry.

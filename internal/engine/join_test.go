@@ -1508,8 +1508,8 @@ func judgeAdvice(c stmttest.Call, got answer, count func(string)) string {
 func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 	p.t.Helper()
 	prefix, what := "joins: ", "join"
-	if stmttest.HasOr(s) {
-		prefix, what = "or: ", "select"
+	if stmttest.HasFilter(s) {
+		prefix, what = stmttest.FilterWord(s)+": ", "select"
 	}
 	return p.checkModel(c, prefix, what, func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
 		return judgeJoin(p.t, p.o, c, s, got, event, forced, count)
