@@ -1978,7 +1978,7 @@ A value on the left of a comparison, on 2026-11-21, with one comparison in three
 
 The workload profiles, on 2026-11-21, with the profile `order` of slice 13 among them: `TestDifferential` runs 800 sequences of 48 statements and compares 34,042 calls with SQLite, where its 300 sequences before the profiles compared 12,108. `TestConn_differential` runs 300 sequences of 60 statements and compares 16,317 calls, where its 60 sequences compared 2,998. Each test fails if it compares fewer calls than before the profiles. `TestSimulation` runs 276 seeds in its three environments. No run found a difference from SQLite or a violation.
 
-The planted bugs, each on the first 200 seeds of its profile, in its environment, and those of slice 15, of the error of a second row, of arithmetic, of several statements, of upserts, of the select list, of the defaults and `randomblob`, of aggregates, of joins, and of lease transfers on the first 1,000:
+The planted bugs, each on the first 200 seeds of its profile, in its environment, and those of slice 15, of the error of a second row, of arithmetic, of several statements, of upserts, of the select list, of the defaults and `randomblob`, of aggregates, of joins, of DISTINCT, and of lease transfers on the first 1,000:
 
 | Bug | Seeds that found it | Before the profiles | Seeds that found anything without the bug |
 | --- | --- | --- | --- |
@@ -2145,6 +2145,18 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `joinWhereFirst` | 287 of 1,000, 129 of them by its own violation, "left join in the drawn order with another error" | none, a bug of joins | 0 |
 | `joinLimitFirst` | 488 of 1,000, 329 of them by its own violation, "left join in sorted order with other rows" | none, a bug of joins | 0 |
 | `joinUncharged` | 275 of 1,000, each by its own violation, "two spools of a grouped left join exceeded" | none, a bug of joins | 0 |
+| `distinctLimitFirst` | 770 of 1,000, 353 of them by its own violation, "DISTINCT over a table in sorted order without some rows" | none, a bug of DISTINCT | 0 |
+| `distinctUnsorted` | 910 of 1,000, 749 of them by its own violation, "DISTINCT over a table in sorted order with rows too many" | none, a bug of DISTINCT | 0 |
+| `distinctLastLeftOut` | 797 of 1,000, 732 of them by its own violation, "DISTINCT over a table in sorted order without some rows" | none, a bug of DISTINCT | 0 |
+| `distinctShowsLast` | 648 of 1,000, 507 of them by its own violation, "DISTINCT over a table in sorted order with another row of a group" | none, a bug of DISTINCT | 0 |
+| `distinctKeyDropsJoin` | 233 of 1,000, 165 of them by its own violation, "DISTINCT over a left join in sorted order with rows too many" | none, a bug of DISTINCT | 0 |
+| `distinctIndexUnique` | 531 of 1,000, 376 of them by its own violation, "DISTINCT over a table in sorted order with rows too many" | none, a bug of DISTINCT | 0 |
+| `distinctEvicts` | 641 of 1,000, 419 of them by its own violation, "DISTINCT over a table in sorted order without some rows" | none, a bug of DISTINCT | 0 |
+| `distinctEveryRow` | 930 of 1,000, 273 of them by its own violation, "repeated text of a DISTINCT fits but was refused" | none, a bug of DISTINCT | 0 |
+| `distinctSubquery` | 742 of 1,000, 732 of them by its own violation, `with another error: the engine gives the error "s4ql: subquery used as a value gave more than one row` | none, a bug of DISTINCT | 0 |
+| `distinctOutsideTaken` | 450 of 1,000, each by its own violation, `the engine refuses the DISTINCT with "", and the rules with "ORDER BY` | none, a bug of DISTINCT | 0 |
+| `distinctNulls` | 683 of 1,000, 572 of them by its own violation, "DISTINCT over a table in sorted order with rows too many" | none, a bug of DISTINCT | 0 |
+| `distinctTiesForward` | 710 of 1,000, 667 of them by its own violation, "DISTINCT over a table in sorted order with its rows in another order" | none, a bug of DISTINCT | 0 |
 | `defaultKept` | 933 of 1,000, 931 by a wrong row of `relay` and two by stale defaults on generated tables | none, a bug of lease transfers | 0 |
 | `leaseKept` | 995 of 1,000, 988 by a successful read on the spare and seven by a missing table | none, a bug of lease transfers | 0 |
 | `positionKept` | 1,000 of 1,000, each by a read that reports a different cache file after catch-up | none, a bug of lease transfers | 0 |
@@ -2153,7 +2165,7 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `indexesKept` | 905 of 1,000, 379 by a missing `relay_v` and 526 by the wrong path for `relay` | none, a bug of lease transfers | 0 |
 | `columnsKept` | 931 of 1,000, each by column descriptions that differ from SQLite's | none, a bug of lease transfers | 0 |
 
-We measured the first 200 seeds on 2026-11-21 and repeated the checks for slice 14 on 2026-11-23 with `S4QL_ENGINE_SIM_SEEDS=200`. With `S4QL_ENGINE_SIM_SEEDS=1000`, we measured several statements on 2026-11-26, slice 15, `firstOfSeveral`, and arithmetic on 2026-11-30 after subqueries began failing at the second row and the generators began targeting those rows, upserts on 2026-12-03, the select list on 2026-12-04, and defaults and `randomblob` on 2026-12-08. We ran the seven bugs of `turns` on 2026-12-21 at 1,000 seeds each. On 2026-12-22 we ran all 71 bugs of the `aggregates` profile, `keyFailsLate`, `listBeforeLimit`, three of `returning`, and the fifteen bugs of joins.
+We measured the first 200 seeds on 2026-11-21 and repeated the checks for slice 14 on 2026-11-23 with `S4QL_ENGINE_SIM_SEEDS=200`. With `S4QL_ENGINE_SIM_SEEDS=1000`, we measured several statements on 2026-11-26, slice 15, `firstOfSeveral`, and arithmetic on 2026-11-30 after subqueries began failing at the second row and the generators began targeting those rows, upserts on 2026-12-03, the select list on 2026-12-04, and defaults and `randomblob` on 2026-12-08. We ran the seven bugs of `turns` on 2026-12-21 at 1,000 seeds each. On 2026-12-22 we ran all 71 bugs of the `aggregates` profile, `keyFailsLate`, `listBeforeLimit`, three of `returning`, and the fifteen bugs of joins. On 2026-12-23 we ran the twelve bugs of DISTINCT.
 
 For the first three bugs of `turns`, we also tried the same 1,000 seeds of `computed` in default and hammer. Neither found `defaultKept` or `leaseKept`. With `positionKept`, 186 seeds in default and 403 in hammer showed a violation. These two counts include any violation, and each detecting seed passed without the bug. Even hammer's single instance can fall behind its own log. If a manifest swap succeeds after the caller gives up, [the lease task](../core/lease.go) discovers the commit and catches up the cache before serving again.
 
