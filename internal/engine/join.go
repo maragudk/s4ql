@@ -411,6 +411,10 @@ func (j *nestedLoop) keepBounds() {
 // usesInner walks the expression operands too, including IN elements, and the sides of an OR.
 func usesInner(fc Condition, of map[string]int, width int, c condition) bool {
 	for i, side := range fc.Sides {
+		if i > 0 && c.bugs != nil && c.bugs.orOuterLoop {
+			// The planted bug.
+			break
+		}
 		for j, inside := range side {
 			if usesInner(inside, of, width, c.sides[i][j]) {
 				return true
@@ -471,7 +475,15 @@ func (j *nestedLoop) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 				yield(nil, err)
 				return
 			}
-			ok, err := j.left.holds(outer)
+			tested := outer
+			if j.bugs.orOuterLoop {
+				// The planted bug reads the columns of the inner table as NULL.
+				tested = slices.Clip(outer)
+				for range j.inner.table.GetColumns() {
+					tested = append(tested, null())
+				}
+			}
+			ok, err := j.left.holds(tested)
 			if err != nil {
 				yield(nil, err)
 				return
@@ -579,7 +591,8 @@ func (b build) joinRows(ctx context.Context, s *scan, cs []condition, keys []sor
 		switch {
 		case j.outerOnly[i]:
 			at = &j.left
-		case j.matches(i, len(cs)):
+		case j.matches(i, len(cs)) && (!j.bugs.orOnWhere || c.sides == nil):
+			// The planted bug orOnWhere leaves an OR of ON to the conditions of WHERE.
 			at = &j.match
 		}
 		at.conditions = append(at.conditions, c)

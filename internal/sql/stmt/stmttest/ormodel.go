@@ -501,3 +501,109 @@ func (m *JoinModel) shapes(c *joinCondition, count func(string)) {
 		}
 	}
 }
+
+// OrWrite is an update or a delete with an OR: what [JoinModel] says of the select of the keys of the rows
+// with its condition.
+type OrWrite struct {
+	model *JoinModel
+	write string
+	// Keyed is the text of the write that has the keys of its rows in place of its condition, and Args its
+	// arguments, for a write that SQLite fails because it tests its conditions in another order.
+	Keyed string
+	Args  []any
+	// Errs are the errors that the write can fail with, by the direction in which it reads its rows, or
+	// "" twice.
+	Errs [2]string
+	keys []string
+}
+
+// OrTable gives the name of the table of the update or the delete s.
+func OrTable(s stmt.Statement) stmt.Name {
+	switch s := s.(type) {
+	case *stmt.Update:
+		return s.Table
+	case *stmt.Delete:
+		return s.Table
+	}
+	return stmt.Name{}
+}
+
+// PlanOrWrite of the update or the delete s of the text src, which writes `where` and `returning` as the
+// generator does, with the arguments args, of the table, whose access is forced or nil, by the rows that
+// query gives.
+func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forced *Access, query JoinQuery) (*OrWrite, error) {
+	sel := &stmt.Select{Table: OrTable(s)}
+	w := &OrWrite{}
+	switch s := s.(type) {
+	case *stmt.Update:
+		sel.Where, sel.Subqueries, w.write = s.Where, s.Subqueries, "update with or"
+		if s.Returning.Present() {
+			w.write += " and RETURNING"
+		}
+	case *stmt.Delete:
+		sel.Where, sel.Subqueries, w.write = s.Where, s.Subqueries, "delete with or"
+		if s.Returning.Present() {
+			w.write += " and RETURNING"
+		}
+	}
+	key := table.Columns[slices.IndexFunc(table.Columns, func(c TableColumn) bool { return c.PrimaryKey })].Name
+	sel.Columns = []stmt.Name{{Raw: Quote(key), Value: key}}
+	var err error
+	if w.model, err = PlanJoin(sel, args, table, JoinTable{}, forced, query); err != nil {
+		return nil, err
+	}
+	for i := range w.Errs {
+		got, err := w.model.Outcome([2]bool{i == 1})
+		if err != nil {
+			return nil, err
+		}
+		w.Errs[i], w.keys = got.Err, got.Rows
+	}
+	where := strings.Index(src, " where ")
+	if where < 0 {
+		return nil, errors.New("a write without its WHERE")
+	}
+	w.Args = args[:strings.Count(src[:where], "?")]
+	w.Keyed = src[:where] + " where " + Quote(key) + " in (" + strings.Join(w.keys, ", ") + ")"
+	if len(w.keys) == 0 {
+		w.Keyed = src[:where] + " where 1 = 0"
+	}
+	if at := strings.Index(src, " returning "); at >= 0 {
+		w.Keyed += src[at:]
+	}
+	return w, nil
+}
+
+// Judge the error of the engine for the write, or "", its refusal, or "", and the event of the write, or
+// nil, before SQLite runs it. It gives what differs, or "".
+func (w *OrWrite) Judge(err, refused string, event map[string]string) string {
+	if w.Errs[0] != "" || err != "" || refused != "" {
+		if refused != "" || !slices.Contains(w.Errs[:], err) {
+			return fmt.Sprintf("the rows of the condition, read forward and backward, the errors %q", w.Errs)
+		}
+		return ""
+	}
+	if event != nil && !w.model.Unsure {
+		access, index := w.model.OuterAccess()
+		if event["statement.access"] != access || event["statement.index"] != index {
+			return fmt.Sprintf("the write reads its rows by the access %v %q, and the model by %v %q", event["statement.access"], event["statement.index"], access, index)
+		}
+	}
+	return ""
+}
+
+// Kinds counts with count what the write reached.
+func (w *OrWrite) Kinds(count func(string)) {
+	kind := strings.TrimSuffix(w.write, " and RETURNING")
+	switch {
+	case w.Errs[0] != "":
+		count(kind + " that fails")
+	case len(w.keys) == 0:
+		count(kind + " that changes no row")
+	default:
+		count(kind)
+		if kind != w.write {
+			count(w.write)
+		}
+	}
+}

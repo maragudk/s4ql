@@ -464,6 +464,26 @@ type bugs struct {
 	joinLimitFirst bool
 	// joinUncharged charges the rows of the spool of a join to no budget of the statement.
 	joinUncharged bool
+	// orServes takes the conditions of the first side of an OR for conditions of the statement when it chooses the access.
+	orServes bool
+	// orFlat reads `a or b and c` as `(a or b) and c`.
+	orFlat bool
+	// orBothSides computes every side of an OR, so that the error of one after a true side comes.
+	orBothSides bool
+	// orErrorLost drops the error of a side of an OR where a later side is true.
+	orErrorLost bool
+	// orNullEnds ends an OR at a side whose first condition compares a NULL.
+	orNullEnds bool
+	// orFalseEnds ends an OR at a side that a condition between values makes false.
+	orFalseEnds bool
+	// orLastFilters tests the last condition of the last side of an OR on the rows of the first side too.
+	orLastFilters bool
+	// orOuterLoop tests an OR whose first side names only the outer table of a join on the outer row, with NULLs for the inner one.
+	orOuterLoop bool
+	// orOnWhere makes an OR in the ON of a left join leave out pairs as WHERE does, after they have matched.
+	orOnWhere bool
+	// orEager computes the constants and the subqueries in an OR before any row reaches them.
+	orEager bool
 }
 
 // ofText reports whether a bug is planted that needs the text of several statements that
@@ -955,4 +975,100 @@ func (j *nestedLoop) holds(f *filter, row []*s4qlpb.Value) (bool, error) {
 		}
 	}
 	return true, nil
+}
+
+// either tests the sides of the OR c on the row, as [condition.either] does, with one of the bugs of b
+// planted that change what an OR gives.
+func (b *bugs) either(c condition, row []*s4qlpb.Value, limit int) (bool, error) {
+	var ok bool
+	var lost error
+	for i, side := range c.sides {
+		if b.orFlat {
+			for j := range side {
+				if ok != (j > 0) {
+					// A true value ends an OR, and a false one an AND.
+					continue
+				}
+				var err error
+				if ok, err = all(side[j:j+1], row, limit); err != nil {
+					return false, err
+				}
+			}
+			continue
+		}
+		held, err := all(side, row, limit)
+		if last := c.sides[len(c.sides)-1]; b.orLastFilters && held && i == 0 && len(last) > 1 {
+			held, err = all(last[len(last)-1:], row, limit)
+		}
+		switch {
+		case err != nil && b.orErrorLost:
+			lost = cmp.Or(lost, err)
+		case err != nil:
+			return false, err
+		case b.orBothSides:
+			ok = ok || held
+		case held:
+			return true, nil
+		}
+		first := side[0]
+		if b.orNullEnds && first.position >= 0 && first.position < len(row) && row[first.position].HasNull() && first.op != stmt.OpIsNull && first.op != stmt.OpIsNotNull {
+			return false, nil
+		}
+		if b.orFalseEnds && slices.ContainsFunc(side, func(c condition) bool { return c.once && c.first == nil && !c.outcome }) {
+			return false, nil
+		}
+	}
+	return ok, lost
+}
+
+// serving gives the conditions, and those of the first side of each OR whose values are known: the
+// planted bug orServes.
+func (b bugs) serving(conditions []condition) []condition {
+	if !b.orServes {
+		return conditions
+	}
+	served := slices.Clone(conditions)
+	for _, c := range conditions {
+		if c.sides != nil {
+			served = append(served, slices.DeleteFunc(slices.Clone(c.sides[0]), func(c condition) bool {
+				return c.position < 0 || c.value == nil && c.op != stmt.OpIsNull && c.op != stmt.OpIsNotNull
+			})...)
+		}
+	}
+	return served
+}
+
+// eager computes what the conditions inside each OR compute once, whatever reaches them: the planted
+// bug orEager.
+func (b bugs) eager(conditions []condition) error {
+	if !b.orEager {
+		return nil
+	}
+	for _, c := range conditions {
+		for _, side := range c.sides {
+			for i := range side {
+				if side[i].sides != nil {
+					if err := b.eager(side[i : i+1]); err != nil {
+						return err
+					}
+				}
+				if side[i].first == nil {
+					continue
+				}
+				if err := side[i].first(); err != nil {
+					return err
+				}
+				side[i].first = nil
+			}
+		}
+	}
+	return nil
+}
+
+// ofOr gives b if a bug is planted that [bugs.either] knows, and nil otherwise.
+func (b bugs) ofOr() *bugs {
+	if b.orFlat || b.orBothSides || b.orErrorLost || b.orNullEnds || b.orFalseEnds || b.orLastFilters || b.orOuterLoop {
+		return &b
+	}
+	return nil
 }

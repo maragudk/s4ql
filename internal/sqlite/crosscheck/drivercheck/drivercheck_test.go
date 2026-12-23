@@ -148,8 +148,8 @@ type outcome struct {
 	// before are the rows of a query that failed at Next, each with its scan, as [outcome.pairs]
 	// gives them, that came before its error, which the text of the outcome does not hold.
 	before []string
-	// event holds the attributes of s4ql's event of the last run of a statement with GROUP BY or a
-	// join, as [eventContext] says, or is nil.
+	// event holds the attributes of s4ql's event of the last run of a statement with GROUP BY, a
+	// join, or an OR, as [eventContext] says, or is nil.
 	event map[string]string
 }
 
@@ -789,11 +789,11 @@ func statementKind(src string) string {
 // and of * and of names with NULL among the values of its rows, or, for a QueryRow, of the row that
 // SQLite gives. For every statement, each run that s4ql refuses for a LIMIT, of the statement or of a
 // subquery, as [stmttest.OrderRefusal] tells, by which of the two refusals it is. A join is left to
-// [pair.joinOutcome].
+// [pair.joinOutcome], and so is a select with an OR, and an update or a delete with one to [pair.orOutcome].
 func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	tb := p.tb
 	tb.Helper()
-	if s, _ := stmt.Check(src); p.y == nil || joined(s) {
+	if s, _ := stmt.Check(src); p.y == nil || joined(s) || orChange(s) {
 		return
 	}
 	count := func(what string) { p.y["reached: "+what]++ }
@@ -1708,6 +1708,8 @@ type pair struct {
 	supports []bool
 	// join is the generated call that runs, whose refusal and advice [pair.judgeAdvice] checks.
 	join stmttest.Call
+	// ors reports whether the profile of OR generates the calls.
+	ors bool
 	// created are the names of the tables that a text created, as their values, so that the
 	// comparison of the tables also asks for those that SQLite no longer has.
 	created map[string]bool
@@ -2152,7 +2154,11 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 	firstSQL, replay := firstStatement(src), runs
 	if st, _ := stmt.Check(src); st != nil {
 		var failure string
-		if listedStatement(st) {
+		if orChange(st) {
+			var raw []any
+			firstSQL, raw, failure = p.orOpenWrite(src, st, runs[0], got, o)
+			replay = [][]any{raw}
+		} else if listedStatement(st) {
 			var terms []stmt.Term
 			terms, failure = p.listedOpenWrite(src, st, runs[0], got, o)
 			if failure == "" && hasAggregateSubquery(st) {
@@ -7890,6 +7896,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	// the seed among the seeds of its profile, so that each profile runs with every variant.
 	k := seed / stmttest.Slots
 	p := newPair(t, w, k%2 == 0, y)
+	p.ors = q.Profile() == stmttest.Or
 	var log []string
 	fail := func(failure string) {
 		t.Helper()
@@ -8146,6 +8153,9 @@ func generatedOf(p *stmttest.Profile) uint64 {
 		return 600
 	case stmttest.Joins:
 		// Include each error of a join, and each advice that is followed.
+		return 200
+	case stmttest.Or:
+		// Include each advice that is followed, and a write that fails.
 		return 200
 	}
 	return 13

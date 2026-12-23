@@ -13,10 +13,11 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// joined reports whether s is a select from two tables.
+// joined reports whether s is a select from two tables, or one with an OR, which [pair.joinOutcome]
+// judges.
 func joined(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && sel.Join.On != nil
+	return ok && (sel.Join.On != nil || stmttest.HasOr(sel))
 }
 
 // judgeAdvice of the outcome got of the generated join that runs, as [stmttest.Call.JudgeAdvice] says.
@@ -28,10 +29,17 @@ func (p *pair) judgeAdvice(got outcome) string {
 		// An index may serve the join by now.
 		return ""
 	}
-	return p.join.JudgeAdvice(refused, p.joinReached)
+	return p.join.JudgeAdvice(refused, p.joinReached(p.join.Src))
 }
 
-func (p *pair) joinReached(kind string) { p.y.reached("joins: " + kind) }
+// joinReached counts what the text src reached, of an OR where it has one or stands for one.
+func (p *pair) joinReached(src string) func(string) {
+	what := "joins: "
+	if s, _ := stmt.Check(src); s != nil && stmttest.HasOr(s) || p.ors {
+		what = "or: "
+	}
+	return func(kind string) { p.y.reached(what + kind) }
+}
 
 // joinOutcome judges the run r of the call c of src, the join s, with the arguments args as SQLite binds
 // them, and raw as the call gave them, on o, by [stmttest.JoinModel], with its columns as SQLite has
@@ -40,6 +48,9 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 	tb := p.tb
 	tb.Helper()
 	side := func(n stmt.Name) stmttest.JoinTable {
+		if n.Raw == "" {
+			return stmttest.JoinTable{}
+		}
 		columns, indexes := p.tableOf(n.Value, o)
 		return stmttest.JoinTable{Columns: columns, Indexes: indexes}
 	}
@@ -65,7 +76,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 	if r.failed != want {
 		return fmt.Sprintf("a join that fails so fails at the step %q", want)
 	}
-	failure, err := m.Judge(got, p.joinReached)
+	failure, err := m.Judge(got, p.joinReached(src))
 	switch {
 	case err != nil:
 		return fmt.Sprintf("the model of joins fails: %v", err)
@@ -75,7 +86,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		p.y.excused(excusedListedRefusal)
 		return ""
 	case r.failed == "" && p.join.Follows != "":
-		p.joinReached("advice followed: " + p.join.Follows)
+		p.joinReached(src)("advice followed: " + p.join.Follows)
 	}
 	return p.listedColumns(src, c, args, raw, r, o)
 }

@@ -74,6 +74,8 @@ type JoinModel struct {
 	none bool
 	// one reports whether the select reads one table, which is the outer one.
 	one bool
+	// only is the condition on the first term of GROUP BY that [JoinModel.groupsGiven] adds, or "".
+	only string
 }
 
 type joinCondition struct {
@@ -1163,6 +1165,9 @@ func (m *JoinModel) Query(drawn [2]bool) (string, []any, error) {
 	if m.Empty {
 		where = []string{"0"}
 	}
+	if m.only != "" {
+		where = []string{"case when " + m.only + " then " + strings.Join(append(shield(where), "1"), " and ") + " else 0 end"}
+	}
 	from, args := m.loops(backward, m.texts((*joinCondition).inOn), where)
 	src := "select " + list + from
 	down := map[bool]string{true: " desc"}
@@ -1299,7 +1304,7 @@ func (m *JoinModel) Refusal() string {
 // [JoinModel.Refusal] can give, and not that of another rule or of a subquery.
 func JoinRefusal(message string) bool {
 	refusal, ok := strings.CutPrefix(message, "s4ql: not supported: ")
-	return ok && slices.ContainsFunc([]string{refusedGroupLimit, refusedLimit, "left " + refusedLookup, refusedLookup, refusedUnordered, refusedTies}, func(prefix string) bool { return strings.HasPrefix(refusal, prefix) })
+	return ok && slices.ContainsFunc([]string{refusedGroupLimit, refusedLimit, "left " + refusedLookup, refusedLookup}, func(prefix string) bool { return strings.HasPrefix(refusal, prefix) })
 }
 
 // Judge compares the outcome got of the engine with that of SQLite in the directions that the event of
@@ -1327,9 +1332,15 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 	if got.First && len(want.Rows) > 0 {
 		want.Rows, want.Err = want.Rows[:1], ""
 	}
-	if m.one && m.grouped() && want.Err != "" {
-		// Groups that a key delivers can come before the row that fails, and SQLite sorts them all here.
-		want.Rows = got.Rows
+	if m.one && m.grouped() && want.Err != "" && len(got.Rows) > 0 {
+		given, err := m.groupsGiven(got.Rows, drawn)
+		if err != nil {
+			return "", err
+		}
+		want.Rows = given.Rows
+		if got.First || given.Err != "" {
+			want.Err = given.Err
+		}
 	}
 	if got.Err != want.Err || !slices.Equal(got.Rows, want.Rows) {
 		src, _, _ := m.Query(drawn)
@@ -1359,10 +1370,41 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 	return "", m.kinds(want, drawn, got.Event != nil, count)
 }
 
+// groupsGiven gives SQLite's outcome for the groups of the rows alone, which the engine gave before an
+// error, or as the first row: groups that a key delivers come before a row that fails, and SQLite sorts
+// all of them here. The first result of a select with GROUP BY and an OR is the first term of GROUP BY.
+func (m *JoinModel) groupsGiven(rows []string, drawn [2]bool) (JoinOutcome, error) {
+	term := m.expression(m.q.GroupBy[0])
+	list, err := m.list()
+	if err != nil {
+		return JoinOutcome{}, err
+	}
+	if !strings.HasPrefix(list, term+",") {
+		return JoinOutcome{}, fmt.Errorf("the results %v before an error do not start with the group %v", list, term)
+	}
+	var values []string
+	for _, row := range rows {
+		value, _, _ := strings.Cut(row, ",")
+		if quoted, err := strconv.QuotedPrefix(row); err == nil {
+			if value, err = strconv.Unquote(quoted); err != nil {
+				return JoinOutcome{}, err
+			}
+			value = valueSQL(value)
+		}
+		values = append(values, term+" is "+value)
+	}
+	some := *m
+	some.only = strings.Join(values, " or ")
+	return some.Outcome(drawn)
+}
+
 // difference names how got differs from want: by the kind of the join, what gives its order, and the
 // error or the rows.
 func (m *JoinModel) difference(got, want JoinOutcome) string {
 	how := map[bool]string{true: "left join", false: "inner join"}[m.matches()]
+	if m.one {
+		how = "select of one table"
+	}
 	switch {
 	case m.aggregated():
 		how += " with aggregates"

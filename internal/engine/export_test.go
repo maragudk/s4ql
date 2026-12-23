@@ -594,6 +594,16 @@ var plantable = map[string]func(b *bugs){
 	"joinWhereFirst":        func(b *bugs) { b.joinWhereFirst = true },
 	"joinLimitFirst":        func(b *bugs) { b.joinLimitFirst = true },
 	"joinUncharged":         func(b *bugs) { b.joinUncharged = true },
+	"orServes":              func(b *bugs) { b.orServes = true },
+	"orFlat":                func(b *bugs) { b.orFlat = true },
+	"orBothSides":           func(b *bugs) { b.orBothSides = true },
+	"orErrorLost":           func(b *bugs) { b.orErrorLost = true },
+	"orNullEnds":            func(b *bugs) { b.orNullEnds = true },
+	"orFalseEnds":           func(b *bugs) { b.orFalseEnds = true },
+	"orLastFilters":         func(b *bugs) { b.orLastFilters = true },
+	"orOuterLoop":           func(b *bugs) { b.orOuterLoop = true },
+	"orOnWhere":             func(b *bugs) { b.orOnWhere = true },
+	"orEager":               func(b *bugs) { b.orEager = true },
 }
 
 // The names of the event and of its attributes, for the tests of the telemetry.

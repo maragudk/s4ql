@@ -1,7 +1,6 @@
 package engine_test
 
 import (
-	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -287,6 +286,28 @@ func TestEngine_or(t *testing.T) {
 	})
 }
 
+func TestEngine_orAgain(t *testing.T) {
+	t.Run("should compute what an OR keeps again for each run of a statement", func(t *testing.T) {
+		d := newDuo(t, 0, orSetUp...)
+		const src = "select k from t where a = ? + 1 or n = (select max(a) from u) or s = ? || 'x' order by k"
+		for _, args := range [][]any{{int64(9), ""}, {int64(29), "z"}, {nil, nil}, {int64(9), ""}} {
+			d.run(src, args...).ok()
+		}
+		d.run("update u set a = 2 where k = 1 or a > 20").ok()
+		is.EqualSlice(t, []string{"3", "4"}, d.i.queryValues(src, values([]any{nil, nil})).rows)
+		d.run(src, nil, nil).ok()
+	})
+
+	t.Run("should draw random bytes for a side only where a row reaches it", func(t *testing.T) {
+		d := newDuo(t, 0, orSetUp...)
+		for _, where := range []string{"n >= 0 or b = randomblob(1000)", "n >= 0 or hex(randomblob(4)) = s", "n = 1 or b <> randomblob(4)", "b = x'01' or hex(randomblob(2)) = '00'"} {
+			d.run("select k from t where " + where + " order by k").ok()
+		}
+		is.Equal(t, "", d.i.query("select k from t where n >= 0 or b = randomblob(1000000001)").err)
+		is.Equal(t, "18/18: string or blob too big", d.i.query("select k from t where n > 0 or b = randomblob(1000000001)").err)
+	})
+}
+
 func TestEngine_orNames(t *testing.T) {
 	d := newDuo(t, 0, orSetUp...)
 	for _, src := range []string{
@@ -530,7 +551,160 @@ func TestEngine_orAdvice(t *testing.T) {
 	refused("select a.k, b.k from a left join b on b.k > a.k where b.k = a.k or b.g = a.g", "left "+strings.Replace(strings.Replace(pin, "equality", "equality in ON", 1), "outer", "left", 1))
 }
 
+// TestEngine_orRewrites follows the advice of each refusal of NOT and of an OR in another place, and
+// requires SQLite's rows of the refused statement of the rewrite.
+func TestEngine_orRewrites(t *testing.T) {
+	const opposite = "NOT operator; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites"
+	for _, c := range []struct{ refused, want, rewrite string }{
+		{"select k from t where not a = 10", opposite, "select k from t where a <> 10"},
+		{"select k from t where n = 2 or not a < 20", opposite, "select k from t where n = 2 or a >= 20"},
+		{"select k from t where not a is null", opposite, "select k from t where a is not null"},
+		{"select k from t where not a in (10, null)", opposite, "select k from t where a not in (10, null)"},
+		{"select n from t group by n having not count(*) > 1", opposite, "select n from t group by n having count(*) <= 1"},
+		{"select k from t where not (a = 10 or s = 'y')", "NOT operator; write the opposite of each condition, with OR for AND and AND for OR", "select k from t where a <> 10 and s <> 'y'"},
+		{"select k from t where not (a = 10 and s = 'x')", "NOT operator; write the opposite of each condition, with OR for AND and AND for OR", "select k from t where a <> 10 or s <> 'x'"},
+		{"select k from t where not exists (select * from u where a = 99) or k = 1", "NOT operator; write (SELECT count(*) FROM ... WHERE ...) = 0", "select k from t where (select count(*) from u where a = 99) = 0 or k = 1"},
+		{"select k from t where not exists (select * from u) or k = 1", "NOT operator; write (SELECT count(*) FROM ... WHERE ...) = 0", "select k from t where (select count(*) from u) = 0 or k = 1"},
+		{"select k from t where not not (a = 10)", "NOT operator; leave out both NOTs", "select k from t where a = 10"},
+		{"select k from t where not n", "NOT operator; compare the value with 0, as in v = 0", "select k from t where n = 0"},
+		{"select k, not (a = 10 or n = 2) from t", "NOT operator; select each condition as a result column of its own", "select k, a = 10, n = 2 from t"},
+		{"select k, not exists (select * from u) from t", "NOT operator; select EXISTS (...), which is 0 where NOT EXISTS is 1", "select k, exists (select * from u) from t"},
+		{"select k from t where (a = 10 or n = 2) = 1", "OR as an operand; write it as a condition of its own", "select k from t where a = 10 or n = 2"},
+		{"select k, a = 10 or n = 2 from t", "OR as a value; select each side as a result column of its own", "select k, a = 10, n = 2 from t"},
+	} {
+		d := newDuo(t, 0, orSetUp...)
+		got := d.i.query(c.refused)
+		is.Equal(t, "not supported", got.err, c.refused)
+		is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+c.want+" (at offset "), c.refused+": "+got.message)
+		want := d.o.run(t, c.refused)
+		is.Equal(t, "", want.err, c.refused)
+		rewritten := d.i.query(c.rewrite)
+		is.Equal(t, "", rewritten.err, c.rewrite)
+		rows := rewritten.rows
+		if strings.HasPrefix(c.refused, "select k, ") {
+			// The application computes the value of the refused column from those of the rewrite.
+			rows = nil
+			for _, row := range rewritten.rows {
+				v := strings.Split(row, ",")
+				truth := "0"
+				switch {
+				case slices.Contains(v[1:], "1"):
+					truth = "1"
+				case slices.Contains(v[1:], "null"):
+					truth = "null"
+				}
+				if strings.Contains(c.refused, ", not ") {
+					truth = map[string]string{"0": "1", "1": "0", "null": "null"}[truth]
+				}
+				rows = append(rows, v[0]+","+truth)
+			}
+		}
+		is.EqualSlice(t, slices.Sorted(slices.Values(want.rows)), slices.Sorted(slices.Values(rows)), c.refused)
+	}
+
+	const (
+		each    = "; write one UPDATE for each value, with the condition in WHERE"
+		literal = "; write the value that it gives, 0, 1, or NULL"
+		upsert  = "insert into t (k, n) values (1, 7) on conflict (k) do "
+	)
+	for _, c := range []struct {
+		refused, want string
+		rewrite       []string
+	}{
+		{"update t set n = a = 10 or n = 2 where a is not null", "OR in SET" + each, []string{
+			"update t set n = -1 where a is not null and (a = 10 or n = 2)", "update t set n = 0 where a is not null and n <> -1", "update t set n = 1 where n = -1",
+		}},
+		{"update t set n = not (a = 10 or n = 2) where a is not null", "NOT operator" + each, []string{
+			"update t set n = -1 where a is not null and (a = 10 or n = 2)", "update t set n = 1 where a is not null and n <> -1", "update t set n = 0 where n = -1",
+		}},
+		{"update t set n = not n where n in (0, 1)", "NOT operator; write 1 - v for a value v of 0 or 1", []string{"update t set n = 1 - n where n in (0, 1)"}},
+		{upsert + "update set a = 5 where a = 10 or n = 9", "OR in DO UPDATE; write DO NOTHING and, if it inserts no row, an UPDATE with the condition", []string{
+			upsert + "nothing", "update t set a = 5 where k = 1 and (a = 10 or n = 9)",
+		}},
+		{"create table v (k int primary key, v int default (1 = 2 or 3 = 3)) strict, without rowid", "OR in a DEFAULT" + literal, []string{
+			"create table v (k int primary key, v int default 1) strict, without rowid", "insert into v (k) values (1)",
+		}},
+		{"create table v (k int primary key, v int default (not 1 = 2)) strict, without rowid", "NOT operator" + literal, []string{
+			"create table v (k int primary key, v int default 1) strict, without rowid", "insert into v (k) values (1)",
+		}},
+	} {
+		d := newDuo(t, 0, orSetUp...)
+		got := d.i.exec(c.refused)
+		is.Equal(t, "not supported", got.err, c.refused)
+		is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+c.want+" (at offset "), c.refused+": "+got.message)
+		is.Equal(t, "", d.o.run(t, c.refused).err, c.refused)
+		for _, src := range c.rewrite {
+			is.Equal(t, "", d.i.exec(src).err, src)
+		}
+		table := "t"
+		if strings.HasPrefix(c.refused, "create") {
+			table = "v"
+			is.Equal(t, "", d.o.run(t, c.rewrite[1]).err)
+		}
+		q := "select * from " + table + " order by k"
+		is.EqualSlice(t, d.o.run(t, q).rows, d.i.query(q).rows, c.refused)
+	}
+}
+
+func TestEngine_orTransaction(t *testing.T) {
+	t.Run("should see the transaction's own changes in every side, and in a subquery of one, and take back a write that fails", func(t *testing.T) {
+		d := newDuo(t, 0, orSetUp...)
+		is.NotError(t, d.i.c.Begin(t.Context()))
+		is.Equal(t, "", d.o.run(t, "begin immediate").err)
+		for _, src := range []string{
+			"update t set a = 77 where k = 1 or s = 'z'",
+			"insert into u values (4, 77, 'n')",
+			"select k, a from t where a = 77 or n = 2 order by k",
+			"select k from t where n = 9 or a = (select max(a) from u where a = 77 or a = 5) order by k",
+			"delete from t where a = 77 and k = 1 or exists (select * from u where a = 78)",
+			"update t set a = a + 1 where a = 77 or a = 30",
+			"select k, a from t where a = 78 or a = 31 or a = 77 order by k",
+			"update t set n = n + 1 where n = 0 or 6 / (k - 6) > 9",
+			"update t set k = 3 where a = 20 or a is null",
+			"update t set n = null where n = 7 or a is null and k = 6",
+		} {
+			d.run(src)
+		}
+		is.NotError(t, d.i.c.Commit(t.Context()))
+		is.Equal(t, "", d.o.run(t, "commit").err)
+		d.same()
+	})
+
+	t.Run("should run in a read-only transaction, and refuse a write there", func(t *testing.T) {
+		d := newDuo(t, 0, orSetUp...)
+		is.NotError(t, d.i.c.BeginReadOnly(t.Context()))
+		d.run("select k from t where a = 10 or n = (select max(n) from t) order by k").ok()
+		is.Equal(t, "8/8: attempt to write a readonly database", d.i.exec("delete from t where a = 10 or n = 2").err)
+		is.NotError(t, d.i.c.Rollback(t.Context()))
+	})
+}
+
 func TestEngine_orWrites(t *testing.T) {
+	t.Run("should fail as SQLite does for a row that an OR finds, in SQLite's order of the rows, and change nothing", func(t *testing.T) {
+		d := newDuo(t, 0, orSetUp...)
+		before := d.same()
+		for _, c := range []struct{ src, want string }{
+			{"update t set n = null where a = 20 or n = 2", "19/1299: NOT NULL constraint failed: t.n"},
+			{"update t set k = 3 where a = 20 or a is null", "19/1555: UNIQUE constraint failed: t.k"},
+			{"update t set k = k + 1 where a = 10 or n = 2", "19/1555: UNIQUE constraint failed: t.k"},
+			{"update t set k = 7, n = null where k = 6 or a = 20", "19/1299: NOT NULL constraint failed: t.n"},
+			{"update t set a = 6 / (k - 4) where k = 1 or n = 2", evaluationError},
+			// An update of the key finds its rows first, and one of another column tests and changes row by row.
+			{"update t set k = k + 1 where a = 10 and n = 1 or 6 / (k - 4) > 9", evaluationError},
+			{"update t set n = null where a = 10 and n = 1 or 6 / (k - 4) > 9", "19/1299: NOT NULL constraint failed: t.n"},
+			{"update t set k = k + 100 where k = 1 or 6 / (k - 4) > 9", evaluationError},
+			{"delete from t where k = 1 or 6 / (k - 4) > 9", evaluationError},
+			{"delete from t where k = 1 or a = (select a from u)", evaluationError},
+		} {
+			got := d.i.exec(c.src)
+			if c.want != evaluationError {
+				is.Equal(t, got.String(), d.o.run(t, c.src).String(), c.src)
+			}
+			is.Equal(t, c.want, got.err, c.src)
+			is.Equal(t, before, d.same(), c.src)
+		}
+	})
+
 	d := newDuo(t, 0, orSetUp...)
 	for _, c := range orConditions {
 		found := d.i.queryValues("select k from t where "+c.where+" order by k", values(c.args)).rows
@@ -585,101 +759,21 @@ func (p *pair) checkOr(c stmttest.Call, s stmt.Statement) string {
 	return p.checkOrWrite(c, s)
 }
 
-// orWrite is an update or a delete with an OR: what [stmttest.JoinModel] says of the select of the keys
-// of the rows with its condition.
-type orWrite struct {
-	model *stmttest.JoinModel
-	// keyed is the text of the write that has the keys of its rows in place of its condition, and args its
-	// arguments.
-	keyed string
-	args  []any
-	// errs are the errors that the write can fail with, by the direction in which it reads its rows, or
-	// "" twice.
-	errs [2]string
-	keys []string
-}
-
 // orWriteOf the write s of the text src with the arguments args, on the database of o, whose outer
 // access is forced.
-func orWriteOf(t testing.TB, o *oracle, src string, args []any, s stmt.Statement, forced *stmttest.Access) (*orWrite, error) {
+func orWriteOf(t testing.TB, o *oracle, src string, args []any, s stmt.Statement, forced *stmttest.Access) (*stmttest.OrWrite, error) {
 	t.Helper()
-	sel := &stmt.Select{}
-	switch s := s.(type) {
-	case *stmt.Update:
-		sel.Table, sel.Where, sel.Subqueries = s.Table, s.Where, s.Subqueries
-	case *stmt.Delete:
-		sel.Table, sel.Where, sel.Subqueries = s.Table, s.Where, s.Subqueries
-	}
-	table := o.joinTable(t, sel.Table)
-	key := table.Columns[slices.IndexFunc(table.Columns, func(c stmttest.TableColumn) bool { return c.PrimaryKey })].Name
-	sel.Columns = []stmt.Name{{Raw: stmttest.Quote(key), Value: key}}
-	m, err := stmttest.PlanJoin(sel, args, table, stmttest.JoinTable{}, forced, o.joinRows(t))
-	if err != nil {
-		return nil, err
-	}
-	w := &orWrite{model: m}
-	for i := range w.errs {
-		got, err := m.Outcome([2]bool{i == 1})
-		if err != nil {
-			return nil, err
-		}
-		w.errs[i], w.keys = got.Err, got.Rows
-	}
-	where := strings.Index(src, " where ")
-	if where < 0 {
-		return nil, errors.New("a write without its WHERE")
-	}
-	w.args = args[:strings.Count(src[:where], "?")]
-	w.keyed = src[:where] + " where " + stmttest.Quote(key) + " in (" + strings.Join(w.keys, ", ") + ")"
-	if len(w.keys) == 0 {
-		w.keyed = src[:where] + " where 1 = 0"
-	}
-	if at := strings.Index(src, " returning "); at >= 0 {
-		w.keyed += src[at:]
-	}
-	return w, nil
+	return stmttest.PlanOrWrite(src, s, args, o.joinTable(t, stmttest.OrTable(s)), forced, o.joinRows(t))
 }
 
-// judge the answer got of the engine to the write before SQLite runs it, and the event of the write,
-// or nil. It gives what differs, or "".
-func (w *orWrite) judge(got answer, event map[string]string) string {
-	if o := joinOutcome(got, nil); w.errs[0] != "" || o.Err != "" || o.Refused != "" {
-		if o.Refused != "" || !slices.Contains(w.errs[:], o.Err) {
-			return fmt.Sprintf("the engine gives %v, and the rows of the condition, read forward and backward, the errors %q", got, w.errs)
-		}
-		return ""
-	}
-	if event != nil && !w.model.Unsure {
-		access, index := w.model.OuterAccess()
-		if event["statement.access"] != access || event["statement.index"] != index {
-			return fmt.Sprintf("the write reads its rows by the access %v %q, and the model by %v %q", event["statement.access"], event["statement.index"], access, index)
-		}
+// judgeOrWrite is [stmttest.OrWrite.Judge] of the answer got of the engine to the write w, and its event,
+// or nil.
+func judgeOrWrite(w *stmttest.OrWrite, got answer, event map[string]string) string {
+	o := joinOutcome(got, nil)
+	if failure := w.Judge(o.Err, o.Refused, event); failure != "" {
+		return fmt.Sprintf("the engine gives %v, and %v", got, failure)
 	}
 	return ""
-}
-
-// orWriteKinds counts with count what the write s of the answer got reached.
-func orWriteKinds(s stmt.Statement, w *orWrite, got answer, count func(string)) {
-	kind := "update"
-	returning := false
-	switch s := s.(type) {
-	case *stmt.Update:
-		returning = s.Returning.Present()
-	case *stmt.Delete:
-		kind, returning = "delete", s.Returning.Present()
-	}
-	kind += " with or"
-	switch {
-	case w.errs[0] != "":
-		count(kind + " that fails")
-	case len(w.keys) == 0:
-		count(kind + " that changes no row")
-	default:
-		count(kind)
-		if returning {
-			count(kind + " and RETURNING")
-		}
-	}
 }
 
 // checkOrWrite runs the update or the delete s of the call c, which has an OR, on both instances of the
@@ -705,11 +799,11 @@ func (p *pair) checkOrWrite(c stmttest.Call, s stmt.Statement) string {
 		if i.e.ScansAll() {
 			forced = &stmttest.Access{Full: true}
 		}
-		var w *orWrite
+		var w *stmttest.OrWrite
 		if !p.readOnly && prepared {
 			var err error
 			w, err = orWriteOf(t, o, c.Src, args, s, forced)
-			if n == 1 && err == nil && w.errs[0] != "" && answers[0].err == "" {
+			if n == 1 && err == nil && w.Errs[0] != "" && answers[0].err == "" {
 				// A scan reads a row that fails and that the access of the rules leaves out. The tables of the
 				// two must stay the same.
 				i.e.SetPath(engine.Path{})
@@ -745,11 +839,11 @@ func (p *pair) checkOrWrite(c stmttest.Call, s stmt.Statement) string {
 		if w == nil {
 			continue
 		}
-		if failure := w.judge(got, event); failure != "" {
+		if failure := judgeOrWrite(w, got, event); failure != "" {
 			return fail("%v", failure)
 		}
 		if n == 0 {
-			orWriteKinds(s, w, got, func(kind string) { p.count("or: " + kind) })
+			w.Kinds(func(kind string) { p.count("or: " + kind) })
 		}
 	}
 	if answers[0].err != "" && !p.readOnly && prepared {
@@ -759,7 +853,7 @@ func (p *pair) checkOrWrite(c stmttest.Call, s stmt.Statement) string {
 		return ""
 	}
 	// The rows of the model, before SQLite changes them.
-	var w *orWrite
+	var w *stmttest.OrWrite
 	if !p.readOnly && prepared {
 		var err error
 		if w, err = orWriteOf(t, o, c.Src, args, s, nil); err != nil {
@@ -769,7 +863,7 @@ func (p *pair) checkOrWrite(c stmttest.Call, s stmt.Statement) string {
 	want := o.run(t, c.Src, args...)
 	if want.err != "" && w != nil {
 		p.count("or: write that SQLite fails in its own order")
-		want = o.run(t, w.keyed, w.args...)
+		want = o.run(t, w.Keyed, w.Args...)
 	}
 	if !c.Query {
 		want.columns, want.rows = "", nil

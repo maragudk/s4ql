@@ -4250,10 +4250,10 @@ func (r *run) orWrite(o *oracle, a *attempt, s stmt.Statement, src string, args 
 		got, event = a.answer, a.event
 		r.mu.Unlock()
 	}
-	if failure := w.judge(got, event); failure != "" {
+	if failure := judgeOrWrite(w, got, event); failure != "" {
 		return failure
 	}
-	orWriteKinds(s, w, got, func(kind string) { r.event("or: " + kind) })
+	w.Kinds(func(kind string) { r.event("or: " + kind) })
 	r.event("or: write " + where)
 	if got.err != "" {
 		return ""
@@ -4263,7 +4263,7 @@ func (r *run) orWrite(o *oracle, a *attempt, s stmt.Statement, src string, args 
 	if want.err != "" {
 		is.Equal(r.t, "", o.run(r.t, "rollback to s4ql_or").err)
 		r.event("or: write that SQLite fails in its own order")
-		want = o.run(r.t, w.keyed, w.args...)
+		want = o.run(r.t, w.Keyed, w.Args...)
 	}
 	is.Equal(r.t, "", o.run(r.t, "release s4ql_or").err)
 	changes, _ := o.changes(r.t)
@@ -4288,14 +4288,7 @@ func (r *run) forcedIndex(o *oracle, a *attempt, s stmt.Statement) *stmttest.Acc
 	if forced == nil || forced.Index == "" {
 		return forced
 	}
-	var table stmt.Name
-	switch s := s.(type) {
-	case *stmt.Update:
-		table = s.Table
-	case *stmt.Delete:
-		table = s.Table
-	}
-	if !slices.ContainsFunc(o.joinTable(r.t, table).Indexes, func(ix stmttest.TableIndex) bool { return ix.Name == forced.Index }) {
+	if !slices.ContainsFunc(o.joinTable(r.t, stmttest.OrTable(s)).Indexes, func(ix stmttest.TableIndex) bool { return ix.Name == forced.Index }) {
 		return nil
 	}
 	return forced
@@ -5542,6 +5535,21 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	const moved = "left join with aggregates with its rows in another order: the engine gives"
 	left, both := []string{"left"}, []string{"left", "inner"}
 	const unmatched = `the event of the join has statement.join.unmatched "`
+	// orFinds are the joinFinds of both kinds, after those of a select of one table.
+	orFinds := func(differences ...string) []string {
+		var finds []string
+		for _, find := range joinFinds([]string{""}, differences...) {
+			finds = append(finds, "select of one table"+strings.TrimPrefix(find, " join"))
+		}
+		return append(finds, joinFinds(both, differences...)...)
+	}
+	// changed are the differences of a write with an OR that finds other rows, and writeFails and
+	// writeSucceeds those of one that fails where no row does, and the other way round.
+	changed := []string{"the engine changes no row, and SQLite ", "the engine counts ", `], and SQLite columns "`}
+	const (
+		writeFails    = "the engine gives evaluation error, and the rows of the condition, read forward and backward, the errors "
+		writeSucceeds = "], and the rows of the condition, read forward and backward, the errors "
+	)
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
 	// the profile found the bug on 2026-11-21, with S4QL_ENGINE_SIM_SEEDS=200. Count them again when
@@ -6192,6 +6200,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"joinLimitFirst", hammerWorkload, "hammer", stmttest.Joins, []string{"left join in sorted order with other rows: the engine gives", "inner join in sorted order with other rows: the engine gives",
 			"left join in sorted order with another error: the engine gives", "inner join in sorted order with another error: the engine gives", unmatched}},
 		{"joinUncharged", hammerWorkload, "hammer", stmttest.Joins, []string{"two spools of a grouped left join exceeded", "two spools of a grouped join exceeded"}},
+		// The bugs of an OR, on the profile that has one in most statements.
+		{"orServes", defaultWorkload, "default", stmttest.Or, slices.Concat([]string{`the event of the join has statement.access "`, "the write reads its rows by the access ", `the event of the join has statement.direction "`}, orFinds("without some rows", "with other rows", "with another error"), changed)},
+		{"orFlat", defaultWorkload, "default", stmttest.Or, slices.Concat(orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), changed, []string{unmatched, writeFails, writeSucceeds})},
+		{"orBothSides", defaultWorkload, "default", stmttest.Or, append(orFinds("with another error", "with other rows before its error"), writeFails)},
+		{"orErrorLost", defaultWorkload, "default", stmttest.Or, append(orFinds("with another error", "with other rows before its error"), writeSucceeds)},
+		{"orNullEnds", defaultWorkload, "default", stmttest.Or, slices.Concat(orFinds("without some rows", "with other rows", "with another error"), changed, []string{unmatched, writeSucceeds})},
+		{"orFalseEnds", defaultWorkload, "default", stmttest.Or, slices.Concat(orFinds("without some rows", "with other rows", "with another error"), changed, []string{unmatched, writeSucceeds, `the event of the join has statement.access "none"`, "the write reads its rows by the access none"})},
+		{"orLastFilters", defaultWorkload, "default", stmttest.Or, slices.Concat(orFinds("without some rows", "with other rows", "with other rows before its error", "with another error"), changed, []string{unmatched, writeFails, writeSucceeds})},
+		{"orOuterLoop", defaultWorkload, "default", stmttest.Or, append([]string{unmatched}, joinFinds(both, "without some rows", "with rows too many", "with other rows", "with another error")...)},
+		{"orOnWhere", defaultWorkload, "default", stmttest.Or, append(joinFinds(left, "without some rows", "with other rows", "with other rows before its error", "with another error"), unmatched)},
+		{"orEager", defaultWorkload, "default", stmttest.Or, append(orFinds("with another error", "with other rows before its error"), writeFails, `the event of the join has statement.access "none"`, `the event of the join has statement.access ""`)},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.

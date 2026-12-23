@@ -41,6 +41,9 @@ func all(conditions []condition, row []*s4qlpb.Value, limit int) (bool, error) {
 
 // either reports whether a side of the OR c is true of the row, up to the first that is.
 func (c condition) either(row []*s4qlpb.Value, limit int) (bool, error) {
+	if c.bugs != nil {
+		return c.bugs.either(c, row, limit)
+	}
 	for _, side := range c.sides {
 		ok, err := all(side, row, limit)
 		if err != nil || ok {
@@ -54,7 +57,7 @@ func (c condition) either(row []*s4qlpb.Value, limit int) (bool, error) {
 // whose every condition is between values is one between values itself, and so is an EXISTS in it, whose
 // value is one for the statement.
 func (b build) orTypes(fc Condition, s *scan, c *condition) error {
-	c.once = true
+	c.once, c.bugs = true, b.how.bugs.ofOr()
 	for i, side := range fc.Sides {
 		if err := b.types(&Filter{Conditions: side}, s, c.sides[i]); err != nil {
 			return err

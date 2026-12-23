@@ -724,6 +724,8 @@ type condition struct {
 	// first computes what a condition inside an OR computes once, for the first row that reaches it, as
 	// [build.later] says; nil once it has, and for every other condition.
 	first func() error
+	// bugs planted in an OR, for the tests of this package, or nil: see [bugs.either].
+	bugs *bugs
 	// atStart holds the [textsAtStart] of a condition inside an OR.
 	atStart []*expr.Bound
 }
@@ -2200,6 +2202,9 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		if err := b.compute(ctx, f, s, conditions, l != nil && n == 0 && !b.how.bugs.limitZeroComputes); err != nil {
 			return nil, err
 		}
+		if err := b.how.bugs.eager(conditions); err != nil && (l == nil || n != 0) {
+			return nil, err
+		}
 	}
 
 	var src source = s
@@ -2735,6 +2740,9 @@ func (b build) computeAndReach(ctx context.Context, f *Filter, s *scan, conditio
 	if err := b.compute(ctx, f, s, conditions, false); err != nil {
 		return nil, err
 	}
+	if err := b.how.bugs.eager(conditions); err != nil {
+		return nil, err
+	}
 	if err := b.reach(ctx, s, conditions); err != nil {
 		return nil, err
 	}
@@ -3173,7 +3181,7 @@ func (b build) access(ctx context.Context, t *s4qlpb.CreateTable, conditions []c
 	if emptied(conditions) {
 		return o.sort(t, access{none: true}), nil
 	}
-	conditions = bounds(conditions)
+	conditions = bounds(b.how.bugs.serving(conditions))
 	// rules is what the rules choose for: the statement without its ORDER BY, for a path that sorts.
 	rules := o
 	if p.sort {
