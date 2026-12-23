@@ -75,12 +75,15 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		}
 		if err == nil && r.affected != "" {
 			// Exec gives no rows for the model to judge, and none of its errors either.
-			want, _, _, err := d.Outcome(false)
+			if d.Refusal() != "" || d.Early() {
+				return fmt.Sprintf("Exec runs a statement that the rules refuse with %q, or that fails before it reads a row", d.Refusal())
+			}
+			want, _, _, err := d.Outcome(r.event["statement.direction"] == "backward")
 			if err != nil {
 				return fmt.Sprintf("the model fails: %v", err)
 			}
-			if d.Refusal() != "" || d.Early() || want.Err != "" {
-				return fmt.Sprintf("Exec runs a statement that the rules refuse with %q, or that fails with %q", d.Refusal(), want.Err)
+			if want.Err != "" {
+				return fmt.Sprintf("Exec runs a statement that fails with %q", want.Err)
 			}
 		}
 		if err != nil || r.affected != "" {

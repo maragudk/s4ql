@@ -1,6 +1,8 @@
 package stmt
 
 import (
+	"slices"
+
 	"maragu.dev/s4ql/internal/sql/ast"
 	"maragu.dev/s4ql/internal/sql/token"
 )
@@ -71,7 +73,7 @@ func (r *recognizer) distinctGroups(s *Select, limited bool) {
 			continue
 		}
 		switch {
-		case !s.HasAggregate() && s.Having == nil:
+		case !s.HasAggregate() && s.Having == nil && !slices.ContainsFunc(s.OrderBy, func(c OrderColumn) bool { return c.Expression.HasAggregate() }):
 			what = "DISTINCT with GROUP BY; leave out GROUP BY"
 		case limited:
 			what = "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT and LIMIT, and drop the duplicates in the application"
@@ -89,7 +91,6 @@ func (r *recognizer) distinctGroups(s *Select, limited bool) {
 // depends on which of the equal rows its plan visits first.
 func (r *recognizer) distinctOrder(o *ast.OrderBy, s *Select, limited bool) ([]OrderColumn, int) {
 	results := s.Results
-	outside := "ORDER BY outside the list of SELECT DISTINCT; " + r.distinctAdvice(s, limited)
 	height := 0
 	r.accept(o)
 	r.take(o.Order)
@@ -122,7 +123,7 @@ func (r *recognizer) distinctOrder(o *ast.OrderBy, s *Select, limited bool) ([]O
 		c.Result = r.resultOf(results, e)
 		switch {
 		case c.Result == 0:
-			panic(stop{&NotSupportedError{What: outside, Offset: at}})
+			panic(stop{&NotSupportedError{What: "ORDER BY outside the list of SELECT DISTINCT; " + r.distinctAdvice(s, e, limited), Offset: at}})
 		case starBefore(results, c.Result):
 			panic(stop{&NotSupportedError{What: "ORDER BY an expression after * in the list of SELECT DISTINCT; write the expression before the *", Offset: at}})
 		}
@@ -131,45 +132,37 @@ func (r *recognizer) distinctOrder(o *ast.OrderBy, s *Select, limited bool) ([]O
 	return columns, height
 }
 
-// distinctAdvice says what to write in place of an ORDER BY of an expression outside the list of the
-// select s with DISTINCT, where limited is whether it has a LIMIT, under which its groups need the whole
-// list in their ORDER BY. The groups take no *, no value without a column, no parameter, and no column
-// that an alias hides.
-func (r *recognizer) distinctAdvice(s *Select, limited bool) string {
-	results := s.Results
-	grouped, varies := results != nil || s.Columns != nil, results == nil
-	for i, c := range results {
-		e := c.Value.Expression
-		switch {
-		case c.Column != (Name{}):
-			varies = true
-			if at := aliasOf(results, c.Column.Fold()); c.Column.Qualifier == "" && at > 0 && at != i+1 && results[at-1].Column.Fold() != c.Column.Fold() {
-				grouped = false
-			}
-		case c.Star:
-			grouped, varies = false, true
-		default:
-			varies = varies || e.PerRow()
-			grouped = grouped && e.PerRow() && e.parameters() == 0
-		}
-	}
-	by := "write GROUP BY in place of DISTINCT and ORDER BY min() of the term"
-	if limited {
-		by += " and then the columns of the list"
-	}
+// distinctAdvice says what to write in place of an ORDER BY of the expression e outside the list of the
+// select s with DISTINCT, where limited is whether it has a LIMIT. A scalar subquery has one column, so
+// it takes no other: its groups need that column in their ORDER BY too.
+func (r *recognizer) distinctAdvice(s *Select, e Expression, limited bool) string {
+	varies := s.Results == nil || slices.ContainsFunc(s.Results, func(c ResultColumn) bool {
+		return c.Star || c.Column != (Name{}) || c.Value.Expression.PerRow()
+	})
 	switch {
 	case !varies:
 		return "leave out ORDER BY, which decides nothing for one row"
 	case r.inner.Present() && !limited:
 		return "leave out ORDER BY, which decides nothing in a subquery without LIMIT"
+	case r.inner.Present() && (s.Columns == nil || !e.HasColumn() || slices.Contains([]ExpressionKind{ExprCompare, ExprIsNull, ExprIn}, e.Kind)):
+		// The groups have no *, and min takes no comparison.
+		return "read the value in a statement of its own, and bind it"
 	case r.inner.Present():
-		return by
-	case grouped:
-		return "add the term to the list, before any *, with an alias to order by, or " + by
-	case limited:
-		return "add the term to the list, before any *, with an alias to order by, leave out LIMIT, and drop the duplicates in the application"
+		return "write GROUP BY in place of DISTINCT and ORDER BY min() of each term outside the list and then the column of the list"
 	}
-	return "add the term to the list, before any *, with an alias to order by, and drop the duplicates in the application"
+	add := "add the term to the list, before any *, with an alias to order by"
+	if readsAlias(s.Results, e) {
+		add = "add the term, with the expression in place of each alias that is no column, to the list, before any *, with an alias to order by"
+	}
+	if limited {
+		return add + ", leave out LIMIT, and drop the duplicates in the application"
+	}
+	return add + ", and drop the duplicates in the application"
+}
+
+// readsAlias reports whether a name in e is an alias of the result columns results.
+func readsAlias(results []ResultColumn, e Expression) bool {
+	return e.Kind == ExprColumn && e.Column.Qualifier == "" && aliasOf(results, e.Column.Fold()) > 0 || slices.ContainsFunc(e.Operands, func(o Expression) bool { return readsAlias(results, o) })
 }
 
 // distinctInCall names DISTINCT or ALL, the token t, in the parentheses of a call of the aggregate of

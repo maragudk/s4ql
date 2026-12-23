@@ -49,8 +49,8 @@ type distinct struct {
 	starred int
 	// from is the name by which the statement can qualify the columns of its one table.
 	from string
-	// ungrouped is whether GROUP BY does not take the list: it has a *, a value without a column, a
-	// parameter, or a column that an alias hides.
+	// ungrouped is whether GROUP BY does not take the list as it stands: it has a *, a value without a
+	// column, a parameter, a column that an alias hides, or one in two spellings.
 	ungrouped bool
 	// limited is whether a LIMIT counts the rows, and scalar whether they are those of a scalar subquery.
 	limited, scalar bool
@@ -136,7 +136,16 @@ func newDistinct(offset int, from *Scan, t *s4qlpb.CreateTable, list *resultList
 			d.texts[at] = identifier(c.Column.Value)
 			if c.Column.Qualifier != "" {
 				d.texts[at] = identifier(c.Column.Qualifier) + "." + d.texts[at]
-			} else if other, ok := d.aliases[c.Column.Fold()]; ok && d.items[other].position != d.items[at].position {
+			}
+			if first := slices.IndexFunc(d.items, func(it resultItem) bool { return it.position == d.items[at].position }); first < at && d.texts[first] != d.texts[at] {
+				// GROUP BY takes two spellings of a column for two columns.
+				d.ungrouped = true
+			}
+			if c.Column.Qualifier != "" {
+				at++
+				continue
+			}
+			if other, ok := d.aliases[c.Column.Fold()]; ok && d.items[other].position != d.items[at].position {
 				d.ungrouped = true
 			}
 		}
@@ -234,14 +243,28 @@ func (d *distinct) advice(o *Order, position int) string {
 		return what + "leave out ORDER BY, which decides nothing for one row"
 	case d.scalar && !d.limited:
 		return what + "leave out ORDER BY, which decides nothing in a subquery without LIMIT"
-	case d.ungrouped && d.limited:
-		return what + "add " + name + " to the list, leave out LIMIT, and drop the duplicates in the application"
-	case d.ungrouped:
-		return what + "add " + name + " to the list, and drop the duplicates in the application"
-	case !d.scalar:
-		what += "add " + name + " to the list, or "
+	case d.scalar:
+	case d.limited:
+		what += "add " + name + " to the list, leave out LIMIT, and drop the duplicates in the application"
+	default:
+		what += "add " + name + " to the list, and drop the duplicates in the application"
 	}
 	of := columnPositions(d.table)
+	outside := 0
+	for _, c := range o.Columns {
+		if !slices.ContainsFunc(d.keys, func(k distinctKey) bool { return d.names(c, k, of) }) {
+			outside++
+		}
+	}
+	switch {
+	case d.scalar && outside > 1:
+		return what + "read the value in a statement of its own, and bind it"
+	case d.ungrouped || outside > 1:
+		// The least values of two terms can be of two rows.
+		return what
+	case !d.scalar:
+		what += ", or "
+	}
 	// term by which the groups order by the key k: they match a column by the name that the list has for it.
 	term := func(k distinctKey) string {
 		at := slices.IndexFunc(d.items, func(it resultItem) bool { return k.position >= 0 && it.position == k.position })
@@ -255,6 +278,10 @@ func (d *distinct) advice(o *Order, position int) string {
 	for _, c := range o.Columns {
 		at := slices.IndexFunc(d.keys, func(k distinctKey) bool { return d.names(c, k, of) })
 		var text string
+		if at >= 0 && ordered[at] {
+			// Two aliases can name one expression.
+			continue
+		}
 		if at >= 0 {
 			ordered[at] = true
 			text = term(d.keys[at])
@@ -279,7 +306,9 @@ func (d *distinct) names(c OrderColumn, k distinctKey, of map[string]int) bool {
 	position, e := -1, c.Expression
 	if !e.Present() {
 		if at, ok := d.aliases[c.Column.Fold()]; !ok {
-			position = of[c.Column.Fold()]
+			if at, ok := of[c.Column.Fold()]; ok {
+				position = at
+			}
 		} else if it := d.items[at]; it.arithmetic != nil {
 			e = it.arithmetic.Expression
 		} else {
@@ -303,6 +332,20 @@ func (d *distinct) name(position int) string {
 		return identifier(table)
 	}
 	return identifier(table) + "." + identifier(column)
+}
+
+// orderedAsListed reports whether the ORDER BY has the items of the select list in their order.
+func (d *distinct) orderedAsListed() bool {
+	if len(d.terms) != len(d.items) {
+		return false
+	}
+	for i, term := range d.terms {
+		it := d.items[i]
+		if term.position != it.position || term.position < 0 && (it.arithmetic == nil || d.items[term.item].arithmetic == nil || !it.arithmetic.Expression.Equal(d.items[term.item].arithmetic.Expression)) {
+			return false
+		}
+	}
+	return true
 }
 
 // place the items of the select list in the rows that the operator gives, which hold the keys.
@@ -604,8 +647,9 @@ func (r *distinctRows) key(row []*s4qlpb.Value, sequence int64) ([]*s4qlpb.Value
 	// each term of the ORDER BY beside the row, and the number of the row. So a row between the
 	// shortest and the longest fails by SQLite's plan alone.
 	grouped, sorted := slices.Clone(out), slices.Clone(out)
-	if len(d.terms) == len(d.items) {
-		// SQLite groups in place of a DISTINCT only for an ORDER BY of the whole list.
+	if d.orderedAsListed() {
+		// SQLite groups in place of a DISTINCT for an ORDER BY of the list, and its record then has the columns
+		// that the expressions read.
 		for _, position := range d.sources {
 			grouped = append(grouped, row[position])
 		}
