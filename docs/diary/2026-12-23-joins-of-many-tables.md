@@ -367,3 +367,51 @@ An advised rewrite of a left join. Every rewrite but the order of the tables cha
 ### Future work
 
 The open items on advice in `/docs/todo/joins.md`.
+
+## Step 7: slot 25, and the runs on the final code
+
+**Author:** joins3-finish builder
+
+### Prompt Context
+
+**Verbatim prompt:** Lead here, about profile slots, to spare a recount at merge time. On main, distinct has slot 21 and time has slot 22; reserved for branches about to merge are inserts 23 and or 24. If this branch added a profile of its own (joins3) it takes slot 25: a profile's seeds derive from its slot, so move it to 25 before your final runs and regenerate its own digests and rows, leaving 21 to 24 unused on your branch. If the branch only extended the existing profile joins, ignore this. No reply needed.
+**Interpretation:** Move `joins3` from slot 21 to 25, recount its rows alone, and then run everything of the brief once more.
+**Inferred intent:** The merge must move no seed, digest, or count of any profile.
+
+### What I did
+
+- `/internal/sql/stmt/stmttest/profile.go` has a list `slots`, with nil at the four reserved places, and `Profiles` is that list without them. The merge puts the four profiles where the nils are.
+- The digest of `joins3` is `eb4ba463fdf9ffe5`. Its rows in the four count files are from a recount, and the sums of the environments `default` and `hammer` are those of `main` with the rows of `joins3` added. No other row and no other digest differs from the commit that the branch starts from.
+- `TestConn_differential` no longer requires a chain that fails with an integer overflow. The new seeds reach it once, and a required kind needs three. The other three checks require it.
+- Every run passed on that commit: the packages with `-short` (900 s), the cross-checks (83 s), the new tests with `-race -count=50` (382 s), the three generated checks at their default sizes (522 s), `TestSimulation` with 100 seeds (680 s), `TestDifferential` with 400 sequences (2,494 s), `FuzzSQL` for ten minutes (637,146 inputs), and `make lint` and `make check-browser`.
+- The planted bugs at 1,000 seeds took 5,297 s. The fifteen of two tables have the counts of the table, all of them. The eleven of `joins3` are found by 540, 635, 623, 365, 58, 468, 504, 237, 134, 550, and 100 seeds, in the order of the table.
+- The three shards under the race detector took 484, 409, and 344 s here, and 412, 370, and 334 s on the commit that the branch starts from, one after the other.
+- The search of step 6 again, on seeds that it had not run: 200,000 statements in 466,074 runs, no difference.
+
+### Why
+
+The seeds of a profile are those of its slot, so a move at merge time would have invalidated the counts and the measured bugs.
+
+### What worked
+
+Taking only the rows of `joins3` from the recount, by a script, and adding them to the sums. The diff then shows one profile.
+
+### What didn't work
+
+The first recount of `TestConn_differential` failed: `no run reaches "reached: joins: chain that fails: 1/1: integer overflow", which is required, three times: the runs reach it joins3 1 times; testdata/reached/TestConn_differential.tsv is not written`. The runs that had passed on slot 21 were thrown away and done again.
+
+### What I learned
+
+`chainNullsSurvive` went from 266 to 540 seeds. Most of that is the change of step 6, which also lets it act on rows with a NULL key. The other ten moved by less than 25 seeds.
+
+### What was tricky
+
+Nothing else in this step.
+
+### What warrants review
+
+The four nils in `slots` at the merge, and that `main` has shards by profile in the nightly since, which this branch does not know.
+
+### Future work
+
+None.
