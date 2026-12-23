@@ -678,7 +678,10 @@ func whereText(where []stmt.Condition, subs []stmt.Select, args []any) (string, 
 			continue
 		}
 		tested, testedArgs := Quote(c.Column.Value), []any(nil)
-		if c.Expression.Present() {
+		switch {
+		case c.TestsValue():
+			tested, testedArgs = TermText(c.Tested, subs, args)
+		case c.Expression.Present():
 			tested, testedArgs = ExpressionText(c.Expression, args)
 		}
 		if c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull {

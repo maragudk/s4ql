@@ -286,6 +286,34 @@ func TestEngine_or(t *testing.T) {
 	})
 }
 
+func TestEngine_orEvent(t *testing.T) {
+	h := &events{}
+	i := newInstance(t, engine.Options{Logger: slog.New(h)})
+	for _, src := range orSetUp {
+		is.Equal(t, "", i.exec(src).err, src)
+	}
+	for _, c := range []struct{ src, want string }{
+		{"select k from t where a = 10 and n = 1", ""},
+		{"select k from t where a = 10 or n = 1", "1"},
+		{"select k from t where a = 10 or n = 1 or s = 'x'", "1"},
+		{"select k from t where (a = 10 or n = 1) and (a = 20 or n = 1 and (s = 'x' or k = 1))", "3"},
+		{"select k from t where k = (select k from u where a = 10 or s = 'x' limit 1)", "1"},
+		{"select n from t where a = 10 or n = 1 group by n having count(*) > 1 or 6 / (n + 1) = 3 and (n = 1 or n = 2)", "3"},
+		{"select t.k from t left join u on u.k = t.k and (t.a = 10 or u.a = 10) where t.n = 1 or u.k is null", "2"},
+		{"update t set a = 11 where a = 10 or n = 7 returning k", "1"},
+		{"delete from t where a = 99 or n = 99", "1"},
+		{"delete from t where a = 99 or nosuch = 99", "1"},
+	} {
+		if strings.HasPrefix(c.src, "delete") {
+			i.exec(c.src)
+		} else {
+			i.query(c.src)
+		}
+		e, _ := h.last(t)
+		is.Equal(t, c.want, e["statement.ors"], c.src)
+	}
+}
+
 func TestEngine_orAgain(t *testing.T) {
 	t.Run("should compute what an OR keeps again for each run of a statement", func(t *testing.T) {
 		d := newDuo(t, 0, orSetUp...)
