@@ -9,7 +9,8 @@ import "slices"
 // FROM, a WHERE, and values that each have a column, but for those that s names only alone in its
 // select list.
 //
-// The names of the result columns are lost. The last hidden result columns are not of s: they only
+// The conditions of ON of an inner join in body are the first of WHERE in the merged select, whose
+// Join.On is then empty and not nil. The names of the result columns are lost. The last hidden result columns are not of s: they only
 // sort the rows.
 func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int) {
 	m := &merge{body: body, columns: map[string]int{}, groups: map[string]int{}, places: make([]int, len(s.GroupBy))}

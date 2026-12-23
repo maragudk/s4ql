@@ -1407,7 +1407,12 @@ func given(ran []*bodyRows, first bool) (rows []int, runs []bool) {
 			stops = false
 			continue
 		}
-		stops = rows[i-1] >= 0 && rows[i-1] < len(ran[i-1].rows)
+		if n := rows[i-1]; n < len(ran[i-1].rows) {
+			stops = n >= 0
+		} else {
+			// The segment before may have given its last row without reading on.
+			stops = n > 0 && i > 1 && ran[i-1].taken[n-1] < 0
+		}
 	}
 	return rows, runs
 }

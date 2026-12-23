@@ -144,6 +144,14 @@ func TestBodyModel_Judge(t *testing.T) {
 		is.Equal(t, `the event of the select over a body has statement.bodies.rows "1", and the model "2"`, got)
 	})
 
+	t.Run("should not know the rows of a body under a DISTINCT that is a body itself whose first row alone is read", func(t *testing.T) {
+		const src = "select v from (select distinct 1 as v from (select k from a order by k limit 2) as x where k > 0) as y"
+		e := map[string]string{"statement.access": "full_scan", "statement.bodies": "streamed,streamed", "statement.bodies.rows": "2"}
+		got, err := planBody(t, src).Judge(stmttest.JoinOutcome{Rows: []string{"1"}, First: true, Event: e}, nil)
+		is.NotError(t, err)
+		is.Equal(t, "", got)
+	})
+
 	t.Run("should count what a statement reached", func(t *testing.T) {
 		counts := map[string]int{}
 		got, err := planBody(t, src).Judge(stmttest.JoinOutcome{Rows: rows, Event: event()}, func(kind string) { counts[kind]++ })

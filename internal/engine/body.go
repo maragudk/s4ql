@@ -692,7 +692,9 @@ func (l *level) describe(around *level) {
 		for g, e := range a.GroupBy {
 			name := keyName{written: "the expression of its GROUP BY"}
 			if e.Kind == stmt.ExprColumn {
-				name = keyNameOf(l.table.GetColumns()[l.at(e.Column)].GetName())
+				if name = keyNameOf(e.Column.Value); e.Column.Qualifier != "" {
+					name.written = identifier(e.Column.Qualifier) + "." + name.written
+				}
 			}
 			show(name, func(i int) bool {
 				c := r.results[i]
@@ -808,11 +810,14 @@ func (l *level) total(by []core.KeyColumn, limit *Limit) error {
 			what += " and to that of each body inside it that lacks it"
 		}
 		shown := columnPositions(l.from)
-		if slices.ContainsFunc(l.unkeyed, func(n keyName) bool {
-			_, taken := shown[fold(n.column)]
-			return taken || l.hides(n.column, -1)
+		if l.deep || slices.ContainsFunc(l.unkeyed, func(n keyName) bool {
+			// A second column of a name gets another one, and so do these two words.
+			name := fold(n.column)
+			_, taken := shown[name]
+			shown[name] = -1
+			return taken || name == "true" || name == "false" || l.hides(n.column, -1)
 		}) {
-			what += " under a name of its own"
+			what += ", under a name of its own"
 		}
 		what += ", and order by it"
 		if rest != nil {
