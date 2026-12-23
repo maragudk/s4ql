@@ -16,3 +16,4 @@
 - SQLite inlines a plain CTE even when it is used twice, so `randomblob` in a CTE's body can show two values. Such bodies are refused.
 
 **Research:** [cte-2026-12-23.md](../research/cte-2026-12-23.md).
+- **Several CTEs in one `with`,** `with a as (...), b as (...) select ...`, where a later one may name an earlier one, are part of this work. Markus on 2026-12-23: "Add multiple CTEs to the list?" A chain in which each CTE reads the one before it comes with the step of a CTE alone in `from`; a statement that joins two CTEs comes with the steps for CTEs in joins.
