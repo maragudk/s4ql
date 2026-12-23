@@ -354,6 +354,10 @@ func (d *orDraw) change() Call {
 	} else {
 		value := []any{nil, int64(1), int64(2), int64(3)}[d.r.IntN(4)]
 		c.Src, c.Args = "update "+d.a.table+" set g = ?", []any{value}
+		if value != nil && d.r.IntN(3) == 0 {
+			// A row that the condition finds can fail.
+			c.Src = "update " + d.a.table + " set g = 6 / (h - ?)"
+		}
 		if d.r.IntN(2) == 0 {
 			c.Src += ", s = " + d.pick("'a'", "'b'", "null")
 		}

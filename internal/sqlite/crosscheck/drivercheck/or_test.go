@@ -63,7 +63,10 @@ func (p *pair) orOutcome(src string, c call, s stmt.Statement, args, raw []any, 
 		if r.failed != before {
 			return fmt.Sprintf("a write that fails so fails at the step %q", before)
 		}
-		// SQLite sets changes() to 0 for a write that fails, as s4ql does.
+		if _, ok := stmttest.EvaluationOf(failed); ok {
+			return ""
+		}
+		// An error of SQLite sets changes() to 0, and one of evaluation leaves it.
 		_, err := o.ExecContext(tb.Context(), "delete from "+stmttest.Quote(stmttest.OrTable(s).Value)+" where 0")
 		is.NotError(tb, err)
 		return ""

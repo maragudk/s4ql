@@ -120,7 +120,8 @@ const (
 	// attrSubqueriesAccess is how each subquery of the statement read the rows of its table, in
 	// the words of [attrAccess], in the order of the text, joined by commas: none also for a subquery
 	// of LIMIT 0, which reads nothing, and skipped for one in an OR that no row reached, which the
-	// statement did not compute.
+	// statement did not compute. One in an OR that fails the statement has its access too, or none if it
+	// failed before it read.
 	attrSubqueriesAccess = "statement.subqueries.access"
 	// attrSubqueriesIndex is the name of the index that each subquery of the statement read by,
 	// in the order of the text, joined by commas, empty for one that read by no index. A statement

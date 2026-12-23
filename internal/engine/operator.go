@@ -718,8 +718,8 @@ type condition struct {
 	// it computes once for each row. Nil for every other operator.
 	list []condition
 	// sides of [stmt.OpOr], each the conditions that AND joins, in the order of the text; nil for every
-	// other operator. position is -1 then, and the condition has nothing else but once, outcome, and
-	// inLoop.
+	// other operator. position is -1 then, and of the rest the condition has once, outcome, inLoop, match,
+	// first, and bugs only.
 	sides [][]condition
 	// first computes what a condition inside an OR computes once, for the first row that reaches it, as
 	// [build.later] says; nil once it has, and for every other condition.
@@ -979,7 +979,7 @@ func (c condition) testedOf(row []*s4qlpb.Value) (scalar, error) {
 // tested those without a subquery. In a [readOnly] transaction it tests none, as nothing is computed
 // there. An OR between values is not tested, and so computes nothing, where the statement reads nothing,
 // or where another condition leaves no row that SQLite tests before it: one before it in the text, or
-// one without a subquery, for an OR with one.
+// one without a subquery, for an OR with one that is not in ON of a left join.
 func (b build) settle(conditions []condition) error {
 	return b.test(conditions, true)
 }
@@ -991,10 +991,11 @@ func (b build) test(conditions []condition, inLoop bool) error {
 		return nil
 	}
 	// reached reports whether the conditions that SQLite tests before the one at i leave it a row, which
-	// one of ON of a left join always does for one of WHERE.
+	// one of ON of a left join always does for one of WHERE. In ON of a left join each counts at its place
+	// in the text.
 	reached := func(i int) bool {
 		for j, o := range conditions {
-			before := j < i && o.inLoop == inLoop || inLoop && !o.inLoop
+			before := j < i && (inLoop || !o.inLoop) || inLoop && !o.inLoop && !conditions[i].match
 			if before && o.once && !o.outcome && (conditions[i].match || !o.match) {
 				return false
 			}

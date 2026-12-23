@@ -314,12 +314,6 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slo
 		// arithmetic.
 		p = placeArithmetic
 	}
-	// A finished group supplies the matching key as a slot. The same
-	// subtree in a pushed-down HAVING still evaluates on the input row.
-	if slot != nil && e.Group != 0 {
-		e.Kind = stmt.ExprAggregate
-	}
-	n := node{kind: e.Kind, place: p, span: e.Span}
 	// condition reports whether a comparison, a test for NULL, IN, OR, or AND may stand there.
 	condition := p == placeRoot || p == placeCondition
 	if p == placeCondition {
@@ -329,6 +323,12 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slo
 			return 0, internalError("%v %v", nodeName(e.Kind, e.Function), p)
 		}
 	}
+	// A finished group supplies the matching key as a slot. The same
+	// subtree in a pushed-down HAVING still evaluates on the input row.
+	if slot != nil && e.Group != 0 {
+		e.Kind = stmt.ExprAggregate
+	}
+	n := node{kind: e.Kind, place: p, span: e.Span}
 	operands := 0
 	switch e.Kind {
 	case stmt.ExprValue:

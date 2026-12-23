@@ -1,0 +1,108 @@
+package stmttest_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
+)
+
+func TestJoinModel_Judge_groups(t *testing.T) {
+	// The groups of a are NULL, 1, and 7, and a row of the last has 0 in h.
+	const (
+		having = "select g, count(*) from a group by g having count(*) > 9 or 6 / max(h) > 0 order by g"
+		where  = "select g, count(*) from a where h > 9 or 6 / h > 0 group by g order by g"
+		sum    = "select g + 0, count(*) from a where h > 9 or 6 / h > 0 group by g + 0 order by g + 0"
+		byAgg  = "select g, count(*) from a group by g having count(*) > 9 or 6 / max(h) > 0 order by count(*), g"
+	)
+	for _, test := range []struct {
+		name, src string
+		rows      []string
+		first, ok bool
+	}{
+		{"should take every group before the one that fails", having, []string{"null,1", "1,2"}, false, true},
+		{"should report a group that is missing before the error", having, []string{"1,2"}, false, false},
+		{"should report the last group that is missing before the error", having, []string{"null,1"}, false, false},
+		{"should report an error without the groups before it", having, nil, false, false},
+		{"should take the first group", having, []string{"null,1"}, true, true},
+		{"should report another group as the first", having, []string{"1,2"}, true, false},
+		{"should take every group before a row that fails", where, []string{"null,1", "1,2"}, false, true},
+		{"should take the groups without the last, which has not ended, before a row that fails", where, []string{"null,1"}, false, true},
+		{"should report a row that fails without the groups before it", where, nil, false, false},
+		{"should take no group before a row that fails, where the rows are sorted by a computed term", sum, nil, false, true},
+		{"should report a group before a row that fails, where the rows are sorted by a computed term", sum, []string{"null,1", "1,2"}, false, false},
+		{"should take no group before one that fails, where an aggregate orders them", byAgg, nil, false, true},
+		{"should report a group before one that fails, where an aggregate orders them", byAgg, []string{"null,1"}, false, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got := stmttest.JoinOutcome{Rows: test.rows, First: test.first}
+			if !test.first {
+				got.Err = fmt.Sprintf("%v in / (at offset %v)", stmttest.JoinDivision, strings.Index(test.src, "/")-2)
+			}
+			failure, err := planJoin(t, test.src, nil, joinQuery(t)).Judge(got, nil)
+			is.NotError(t, err)
+			is.Equal(t, test.ok, failure == "", failure)
+		})
+	}
+}
+
+func TestOrWrite_Judge(t *testing.T) {
+	// In the order of the key, the first row of a overflows in the condition, or divides by zero in SET, and
+	// the last divides by zero in the condition.
+	const (
+		where = " where h + 9223372036854775807 < 0 or 6 / (k - 4) > 9"
+		set   = "update a set h = 6 / (k - 1) where k = 1 or 6 / (k - 4) < 9"
+	)
+	fails := func(src, kind, operand string) string {
+		return fmt.Sprintf("%v (at offset %v)", kind, strings.Index(src, operand))
+	}
+	const overflow, division = "s4ql: integer overflow in +", stmttest.JoinDivision + " in /"
+	for _, test := range []struct {
+		name, src, err string
+		ok             bool
+	}{
+		{"should take the error of the first row that fails", "update a set g = 1" + where, fails("update a set g = 1"+where, overflow, "h +"), true},
+		{"should report the error of a later row", "update a set g = 1" + where, fails("update a set g = 1"+where, division, "6 / (k - 4)"), false},
+		{"should report a write that succeeds where a row fails", "delete from a" + where, "", false},
+		{"should take the error of the first row of a delete with RETURNING", "delete from a" + where + " returning k", fails("delete from a"+where, overflow, "h +"), true},
+		{"should take the error of SET before that of the condition of a later row", set, fails(set, division, "6 / (k - 1)"), true},
+		{"should report the error of the condition of a later row than one whose SET fails", set, fails(set, division, "6 / (k - 4)"), false},
+		{"should take the error of the condition first where RETURNING needs the rows first", set + " returning k", fails(set, division, "6 / (k - 4)"), true},
+		{"should report the error of SET where RETURNING needs the rows first", set + " returning k", fails(set, division, "6 / (k - 1)"), false},
+		{"should take the error of SET where the condition fails for no row", set[:strings.Index(set, "6 / (k - 4)")] + "k = 2 returning k", fails(set, division, "6 / (k - 1)"), true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s, err := stmt.Check(test.src)
+			is.NotError(t, err)
+			table := stmttest.JoinTable{Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "g", Type: "INT", Nullable: true}, {Name: "h", Type: "INT"}}}
+			w, err := stmttest.PlanOrWrite(test.src, s, nil, table, nil, joinQuery(t, "update a set h = 0 where k = 4"))
+			is.NotError(t, err)
+			failure := w.Judge(test.err, "", nil)
+			is.Equal(t, test.ok, failure == "", failure)
+		})
+	}
+}
+
+func TestJoinModel_Outcome_betweenValues(t *testing.T) {
+	const on = "select a.k, b.k from a left join b on b.g = a.g and "
+	const sub = "(1 = 2 or (select k from b) = 1)"
+	for _, test := range []struct {
+		name, src string
+		fails     bool
+	}{
+		{"should compute an OR in ON of a left join before a later condition that is false", on + sub + " and 1 = 0", true},
+		{"should not compute an OR in ON of a left join after a condition that is false", on + "1 = 0 and " + sub, false},
+		{"should not compute an OR in ON of a left join after a subquery that is false", on + "(select max(k) from b) = 0 and " + sub, false},
+		{"should not compute an OR with a subquery in WHERE before a later condition that is false", "select k from a where " + sub + " and 1 = 0", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := planJoin(t, test.src, nil, joinQuery(t)).Outcome([2]bool{})
+			is.NotError(t, err)
+			is.Equal(t, test.fails, got.Err != "", got.Err)
+		})
+	}
+}

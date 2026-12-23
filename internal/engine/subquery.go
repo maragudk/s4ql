@@ -911,7 +911,8 @@ func (b build) exists(ctx context.Context, in *inner) (*s4qlpb.Value, subqueryRe
 	before := b.r.rowsRead()
 	for row, err := range src.rows(ctx) {
 		if err != nil {
-			return nil, subqueryRead{}, err
+			read.rows = b.r.rowsRead() - before
+			return nil, read, err
 		}
 		for _, bound := range in.listed {
 			// The planted bug existsComputesList.
@@ -1031,11 +1032,15 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 	}
 	read := readOf(in.s.access)
 	before := b.r.rowsRead()
+	failed := func(err error) (*s4qlpb.Value, subqueryRead, error) {
+		read.rows = b.r.rowsRead() - before
+		return nil, read, err
+	}
 	v := null()
 	var found int
 	for row, err := range src.rows(ctx) {
 		if err != nil {
-			return nil, subqueryRead{}, err
+			return failed(err)
 		}
 		if in.position < 0 || in.position >= len(row) {
 			return nil, subqueryRead{}, internalError("a subquery of the column at %v of a row of %v values", in.position, len(row))
@@ -1052,7 +1057,7 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 			continue
 		}
 		if found == 2 {
-			return nil, subqueryRead{}, &subqueryRowsError{offset: offset}
+			return failed(&subqueryRowsError{offset: offset})
 		}
 		v, read.found = row[in.position], true
 		if found == stop {

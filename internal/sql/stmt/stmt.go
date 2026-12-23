@@ -644,7 +644,7 @@ const (
 	ExprAggregate
 	// ExprOr is OR of its operands, two or more, and ExprAnd AND of them, each a condition, in a
 	// [Select.Having] only: ExprOr is true where an operand is, else NULL where one is, and else false;
-	// ExprAnd is false where an operand is, else NULL where one is, and else true. An operand of an
+	// ExprAnd is that of its first operand that is not true, NULL or false, and else true. An operand of an
 	// ExprOr is none itself, and neither is one of an ExprAnd an ExprAnd.
 	ExprOr
 	ExprAnd

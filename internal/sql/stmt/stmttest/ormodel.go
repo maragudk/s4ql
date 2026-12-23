@@ -111,7 +111,8 @@ func concatenates(e stmt.Expression) bool {
 }
 
 // reaches reports whether the OR c between values is tested: LIMIT is not 0, and no condition between
-// values before it leaves out every row.
+// values before it leaves out every row. One with a subquery comes after those without, but for those of ON
+// of a left join, which come in the order of the text.
 func (m *JoinModel) reaches(c *joinCondition) bool {
 	if m.limit == 0 {
 		return false
@@ -125,7 +126,7 @@ func (m *JoinModel) reaches(c *joinCondition) bool {
 		if o.left || o.right || !o.settled || o.Operator == stmt.OpExists || o.outcome == "true" || m.matches() && o.on && !c.on {
 			continue
 		}
-		if before && o.subquery == c.subquery || c.subquery && !o.subquery {
+		if before && (c.subquery || !o.subquery) || c.subquery && !o.subquery && !(m.matches() && c.on) {
 			return false
 		}
 	}
@@ -252,7 +253,7 @@ func (m *JoinModel) outerSelect(where []stmt.Condition) *stmt.Select {
 	return s
 }
 
-// placed reports whether a scan of one table by the key of the outer access, which a test forces, gives
+// placed reports whether a scan of one table by the key of the outer access, which is forced, gives
 // the rows in the order of ORDER BY, and whether it gives them backward: the columns that the conditions
 // terms pin count in neither.
 func (m *JoinModel) placed(terms []stmt.Condition) (delivered, backward bool) {
@@ -511,10 +512,11 @@ type OrWrite struct {
 	// arguments, for a write that SQLite fails because it tests its conditions in another order.
 	Keyed string
 	Args  []any
-	// Errs are the errors that the write can fail with, by the direction in which it reads its rows, or
-	// "" twice.
-	Errs [2]string
+	// Err is the error of the first row that fails, or "".
+	Err string
 	keys []string
+	// computes reports whether SET has an expression.
+	computes bool
 }
 
 // OrTable gives the name of the table of the update or the delete s.
@@ -534,8 +536,14 @@ func OrTable(s stmt.Statement) stmt.Name {
 func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forced *Access, query JoinQuery) (*OrWrite, error) {
 	sel := &stmt.Select{Table: OrTable(s)}
 	w := &OrWrite{}
+	var set []stmt.ResultColumn
 	switch s := s.(type) {
 	case *stmt.Update:
+		for _, a := range s.Set {
+			if a.Value.Expression.Present() {
+				set = append(set, stmt.ResultColumn{Value: a.Value})
+			}
+		}
 		sel.Where, sel.Subqueries, w.write = s.Where, s.Subqueries, "update with or"
 		if s.Returning.Present() {
 			w.write += " and RETURNING"
@@ -552,13 +560,36 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 	if w.model, err = PlanJoin(sel, args, table, JoinTable{}, forced, query); err != nil {
 		return nil, err
 	}
-	for i := range w.Errs {
-		got, err := w.model.Outcome([2]bool{i == 1})
-		if err != nil {
-			return nil, err
-		}
-		w.Errs[i], w.keys = got.Err, got.Rows
+	got, err := w.model.Outcome([2]bool{})
+	if err != nil {
+		return nil, err
 	}
+	w.keys = got.Rows
+	w.Err = got.Err
+	if up, ok := s.(*stmt.Update); ok && set != nil {
+		// An update in one pass computes SET for each row before it reads the next, and another does so for
+		// the rows that it read, in the order of the key.
+		changing := &stmt.Select{Table: sel.Table, Where: sel.Where, Subqueries: sel.Subqueries, Results: set}
+		if !w.onePass(up) {
+			if changing.Where, changing.Subqueries, forced = nil, nil, &(Access{Full: true}); w.Err != "" || len(w.keys) == 0 {
+				changing = nil
+			}
+		}
+		if changing != nil {
+			values, err := PlanJoin(changing, args, table, JoinTable{}, forced, query)
+			if err != nil {
+				return nil, err
+			}
+			if changing.Where == nil {
+				values.only = values.column(0, values.key(0)) + " in (" + strings.Join(w.keys, ", ") + ")"
+			}
+			if got, err = values.Outcome([2]bool{}); err != nil {
+				return nil, err
+			}
+			w.Err = got.Err
+		}
+	}
+	w.computes = set != nil
 	where := strings.Index(src, " where ")
 	if where < 0 {
 		return nil, errors.New("a write without its WHERE")
@@ -574,13 +605,24 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 	return w, nil
 }
 
+// onePass reports whether the update s changes each row before it reads the next: it sets no column by
+// which it reads, and has no subquery and no RETURNING.
+func (w *OrWrite) onePass(s *stmt.Update) bool {
+	key, _ := AccessKey(w.model.tables[0].Columns, w.model.tables[0].Indexes, w.model.Outer)
+	return len(s.Subqueries) == 0 && !s.Returning.Present() && !slices.ContainsFunc(s.Set, func(a stmt.Assignment) bool {
+		return slices.ContainsFunc(key, func(k IndexKeyColumn) bool {
+			return asciiFold(w.model.tables[0].Columns[k.Position].Name) == asciiFold(a.Column.Value)
+		})
+	})
+}
+
 // Judge the error of the engine for the write, or "", its refusal, or "", and the event of the write, or
 // nil, before SQLite runs it. It gives what differs, or "".
 func (w *OrWrite) Judge(err, refused string, event map[string]string) string {
-	if w.Errs[0] != "" || err != "" || refused != "" {
-		if refused != "" || !slices.Contains(w.Errs[:], err) {
-			return fmt.Sprintf("the rows of the condition, read forward and backward, the errors %q", w.Errs)
-		}
+	if refused != "" || err != w.Err {
+		return fmt.Sprintf("the rows of its condition the error %q", w.Err)
+	}
+	if err != "" {
 		return ""
 	}
 	if event != nil && !w.model.Unsure {
@@ -596,12 +638,15 @@ func (w *OrWrite) Judge(err, refused string, event map[string]string) string {
 func (w *OrWrite) Kinds(count func(string)) {
 	kind := strings.TrimSuffix(w.write, " and RETURNING")
 	switch {
-	case w.Errs[0] != "":
+	case w.Err != "":
 		count(kind + " that fails")
 	case len(w.keys) == 0:
 		count(kind + " that changes no row")
 	default:
 		count(kind)
+		if w.computes {
+			count(kind + " that computes a value")
+		}
 		if kind != w.write {
 			count(w.write)
 		}

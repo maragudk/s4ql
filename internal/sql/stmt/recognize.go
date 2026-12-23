@@ -52,6 +52,9 @@ type recognizer struct {
 	// EXISTS, whose select list is any that a select takes, and inResult whether it reads a result
 	// column of a select list, where a condition gives a value, as [recognizer.result] says.
 	exists, inResult bool
+	// inGroupBy and inHaving report whether it reads a term of GROUP BY or a condition of HAVING, as the
+	// value of a result column.
+	inGroupBy, inHaving bool
 	// scalarAggregate permits aggregates and a result alias in this scalar subquery only.
 	scalarAggregate bool
 	// parentheses of an expression that the recognizer reads, which are open at the next token.
@@ -851,8 +854,8 @@ func (r *recognizer) unaryRefusal(op ast.Token, x ast.Expr) string {
 	inner := withoutParentheses(x)
 	if r.inResult {
 		switch b, _ := inner.(*ast.Binary); {
-		case b != nil && (b.Op.Kind == token.And || b.Op.Kind == token.Or):
-			return "NOT operator; select each condition as a result column of its own"
+		case r.inAgg || r.inHaving || b != nil && (b.Op.Kind == token.And || b.Op.Kind == token.Or):
+			return "NOT operator" + r.insteadOfValue()
 		case isExists(inner):
 			return "NOT operator; select EXISTS (...), which is 0 where NOT EXISTS is 1"
 		}
@@ -865,6 +868,19 @@ func (r *recognizer) unaryRefusal(op ast.Token, x ast.Expr) string {
 		}
 	}
 	return "NOT operator; write the value that it gives, 0, 1, or NULL"
+}
+
+// insteadOfValue says what to write in place of the value of a condition that has none.
+func (r *recognizer) insteadOfValue() string {
+	switch {
+	case r.inAgg:
+		return "; count the rows with the condition in WHERE"
+	case r.inHaving:
+		return "; write it as a condition of its own"
+	case r.inGroupBy:
+		return "; group by each condition as a key of its own"
+	}
+	return "; select each condition as a result column of its own"
 }
 
 // isExists reports whether e is EXISTS and a subquery.
@@ -1068,6 +1084,8 @@ func (r *recognizer) groupBy(g *ast.GroupBy) ([]Expression, int) {
 	r.accept(g)
 	r.take(g.Group)
 	r.take(g.By)
+	r.inGroupBy = true
+	defer func() { r.inGroupBy = false }()
 	var keys []Expression
 	var depth int
 	for i, x := range g.Exprs {
@@ -1112,8 +1130,8 @@ func (r *recognizer) matchGroup(keys []Expression, e Expression) int {
 // having reuses the select list's typed conditions, joined by AND and OR, and gives the ones that AND
 // joins at the top, and their height as SQLite counts it.
 func (r *recognizer) having(e ast.Expr) ([]Expression, int) {
-	r.inResult = true
-	defer func() { r.inResult = false }()
+	r.inResult, r.inHaving = true, true
+	defer func() { r.inResult, r.inHaving = false, false }()
 	return r.havingConditions(e)
 }
 
@@ -1700,7 +1718,7 @@ func (r *recognizer) joined(e ast.Expr, op token.Kind, deep string, operand func
 		}
 		if op == token.Or && r.doUpdate {
 			// SQLite takes it there. Two statements in one transaction do the same.
-			r.reject("OR in DO UPDATE; write DO NOTHING and, if it inserts no row, an UPDATE with the condition")
+			r.reject("OR in DO UPDATE; write DO NOTHING and, if it inserts no row, an UPDATE of the row of that key with the condition, in one transaction")
 		}
 		r.take(spine[i].Op)
 		height = max(height, operand(spine[i].Y)) + 1
@@ -1755,7 +1773,10 @@ func isCondition(e ast.Expr) bool {
 // notRefusal names NOT of the condition or the value x, and what to write in its place: a condition
 // that is true, false, and NULL where NOT of x is.
 func notRefusal(x ast.Expr) string {
-	const name = "NOT operator"
+	const (
+		name             = "NOT operator"
+		oppositeOperator = "; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites"
+	)
 	switch x := withoutParentheses(x).(type) {
 	case *ast.Is, *ast.InList:
 		return name + oppositeOperator
@@ -1769,8 +1790,11 @@ func notRefusal(x ast.Expr) string {
 	case *ast.Exists:
 		return name + "; write (SELECT count(*) FROM ... WHERE ...) = 0"
 	case *ast.Unary:
-		if x.Op.Kind == token.Not {
+		switch {
+		case x.Op.Kind == token.Not && isCondition(x.X):
 			return name + "; leave out both NOTs"
+		case x.Op.Kind == token.Not:
+			return name + "; compare the value with 0, as in v <> 0"
 		}
 	case *ast.ColumnRef, *ast.Variable, *ast.Literal, *ast.Subquery, *ast.FuncCall:
 	default:
@@ -1778,8 +1802,6 @@ func notRefusal(x ast.Expr) string {
 	}
 	return name + "; compare the value with 0, as in v = 0"
 }
-
-const oppositeOperator = "; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites"
 
 // maxDepth of an expression in SQLite, SQLITE_MAX_EXPR_DEPTH, which the binding in internal/sqlite
 // keeps at its default.
@@ -2037,7 +2059,8 @@ func spanOf(e ast.Expr) Span {
 // [recognizer.expression] reads it, which may be a column alone. SQLite checks the depth of each
 // value of SET on its own.
 func (r *recognizer) setValue(e ast.Expr) Term {
-	const perValue = "; write one UPDATE for each value, with the condition in WHERE"
+	// An UPDATE for each value would test the condition on what the one before it set.
+	const perValue = "; select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE"
 	switch x := withoutParentheses(e).(type) {
 	case *ast.Binary:
 		if x.Op.Kind == token.Or {
@@ -2167,7 +2190,7 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 			case x.Op.Kind == token.And:
 				r.reject("AND as a value")
 			case x.Op.Kind == token.Or:
-				r.reject("OR as a value; select each side as a result column of its own")
+				r.reject("OR as a value" + r.insteadOfValue())
 			}
 		case *ast.Is:
 			r.reject("comparison as an operand")

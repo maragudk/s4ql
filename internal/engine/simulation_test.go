@@ -3393,7 +3393,7 @@ func (r *run) verify(ctx context.Context) {
 				if s, _ := stmt.Check(note); r.orChange(s) {
 					own := of
 					if of != nil && of.tx != nil {
-						// [run.verifyTxs] checks what its caller was given.
+						// [run.verifyTxs] checks the answer of a statement of a transaction.
 						own = nil
 					}
 					if failure := r.orWrite(o, own, s, note, oracleValues(given), false, "of the log"); failure != "" {
@@ -3643,7 +3643,7 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 				continue
 			}
 			if r.orChange(s) {
-				if a.position == "" || a.state != succeeded && a.state != sqliteFailed && a.answer.err != evaluationError {
+				if a.position == "" || a.state != succeeded && a.state != sqliteFailed && !a.typeRefused && a.answer.err != evaluationError {
 					continue
 				}
 				if failure := r.orWrite(o, a, s, a.src, oracleValues(a.args), tx.readOnly, "in a "+kind+" transaction"); failure != "" {
@@ -4232,7 +4232,7 @@ func (r *run) forced(a *attempt) *stmttest.Access {
 // failed changes nothing in SQLite either. It gives what is wrong, or "".
 func (r *run) orWrite(o *oracle, a *attempt, s stmt.Statement, src string, args []any, readOnly bool, where string) string {
 	r.t.Helper()
-	known := a != nil && (a.state == succeeded || a.state == sqliteFailed || a.answer.err == evaluationError)
+	known := a != nil && (a.state == succeeded || a.state == sqliteFailed || a.typeRefused || a.answer.err == evaluationError)
 	if err := o.prepare(r.t, src); err != nil || readOnly {
 		if want := o.run(r.t, src, args...); !known || a.answer.err != want.err {
 			return fmt.Sprintf("the engine does not give the error of SQLite, %v", want)
@@ -5544,11 +5544,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		return append(finds, joinFinds(both, differences...)...)
 	}
 	// changed are the differences of a write with an OR that finds other rows, and writeFails and
-	// writeSucceeds those of one that fails where no row does, and the other way round.
+	// writeSucceeds those of one that fails where no row does or another does, and of one that succeeds
+	// where a row fails.
 	changed := []string{"the engine changes no row, and SQLite ", "the engine counts ", `], and SQLite columns "`}
 	const (
-		writeFails    = "the engine gives evaluation error, and the rows of the condition, read forward and backward, the errors "
-		writeSucceeds = "], and the rows of the condition, read forward and backward, the errors "
+		writeFails    = "the write fails with "
+		writeSucceeds = "], and the rows of its condition the error "
 	)
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
@@ -6204,7 +6205,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"orServes", defaultWorkload, "default", stmttest.Or, slices.Concat([]string{`the event of the join has statement.access "`, "the write reads its rows by the access ", `the event of the join has statement.direction "`}, orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error", "with its rows in another order"), changed, []string{writeSucceeds})},
 		{"orFlat", defaultWorkload, "default", stmttest.Or, slices.Concat(orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), changed, []string{unmatched, writeFails, writeSucceeds})},
 		{"orBothSides", defaultWorkload, "default", stmttest.Or, append(orFinds("with another error", "with other rows before its error"), writeFails)},
-		{"orErrorLost", defaultWorkload, "default", stmttest.Or, append(orFinds("with another error", "with other rows before its error"), writeSucceeds)},
+		{"orErrorLost", defaultWorkload, "default", stmttest.Or, append(orFinds("with another error", "with other rows before its error"), writeFails, writeSucceeds)},
 		{"orNullEnds", defaultWorkload, "default", stmttest.Or, slices.Concat(orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), changed, []string{unmatched, writeSucceeds})},
 		{"orFalseEnds", defaultWorkload, "default", stmttest.Or, slices.Concat(orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), changed, []string{unmatched, writeSucceeds, `the event of the join has statement.access "none"`, "the write reads its rows by the access none"})},
 		{"orLastFilters", defaultWorkload, "default", stmttest.Or, slices.Concat(orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), changed, []string{unmatched, writeFails, writeSucceeds})},
@@ -6256,6 +6257,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 				// The probes of an alias sort and of RETURNING group nothing.
 				if (bug == "spoolReverseTies" || bug == "spoolEvictBest") && strings.HasPrefix(v, "budget probe ") {
 					return true
+				}
+				if bug == "orBothSides" && strings.Contains(v, `the engine gives the error ""`) ||
+					bug == "orErrorLost" && (strings.Contains(v, `SQLite the error ""`) || strings.Contains(v, `the rows of its condition the error ""`)) {
+					// The first gives an error that no row has, and the second loses one, and not the other way round.
+					return false
 				}
 				if bug == "groupRankZero" && !strings.Contains(v, " order by count(*)") {
 					return false

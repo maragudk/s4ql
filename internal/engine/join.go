@@ -350,7 +350,7 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 func (j *nestedLoop) finds(side []condition, indexes []*s4qlpb.CreateIndex) bool {
 	return slices.ContainsFunc(side, func(c condition) bool {
 		by, _, ok := j.lookupBy(c)
-		return ok && by.op == stmt.OpEqual && leadsKey(j.inner.table, indexes, by.position)
+		return ok && (by.op == stmt.OpEqual || by.op == stmt.OpIsNull) && leadsKey(j.inner.table, indexes, by.position)
 	})
 }
 

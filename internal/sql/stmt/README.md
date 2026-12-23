@@ -792,7 +792,7 @@ Not supported:
 - A column of the target in parentheses, as `parentheses`, which SQLite matches as the column; a literal, a parameter, or an expression, as `conflict target other than a column`, which SQLite matches to no index of a table of s4ql; TRUE or FALSE, as `TRUE or FALSE`; and a column with the name of its table, `t.k` or `excluded.k`, as `column with the name of a table`. SQLite takes `t.k` as the column `k`, and gives `no such column: excluded.k` for the other.
 - A second ON CONFLICT clause, as `second ON CONFLICT clause`, at its ON. SQLite takes the first clause whose target the row meets, and a clause without a target only as the last.
 - An assignment of DO UPDATE to a column of the target, as `assignment to a column of the conflict target`, at the column. SQLite changes the key of the row that the table holds, and gives `UNIQUE constraint failed: t.k` when the new key is that of another row. In a table of s4ql the target is the key, so this refuses every change of the key in an upsert.
-- OR in the WHERE of DO UPDATE, as `OR in DO UPDATE; write DO NOTHING and, if it inserts no row, an UPDATE with the condition`, at the first OR. The two statements belong in one transaction. Parentheses around conditions that AND joins are supported there.
+- OR in the WHERE of DO UPDATE, as `OR in DO UPDATE; write DO NOTHING and, if it inserts no row, an UPDATE of the row of that key with the condition, in one transaction`, at the first OR. Parentheses around conditions that AND joins are supported there.
 - A subquery in DO UPDATE, as `subquery`, at its parenthesis, in SET as for an update and in WHERE, where an update takes one. SQLite takes both, and a subquery there can name the columns of both rows.
 - A column of the row of the table with the name of its table, as `column with the name of a table`: `set v = t.v`, which SQLite takes. In an upsert into a table named `excluded`, as `Name.Fold` compares names, `excluded.v` is the same: SQLite reads it as the column of the table and not of the row of the insert, `insert into excluded values (1, 5) on conflict (k) do update set v = excluded.v + 100` on a row `(1, 1)` gives 101.
 - `excluded` with a schema, `main.excluded.v`, as `column with the name of a table`, for which SQLite gives `no such column: main.excluded.v`; and in single quotes, in brackets, or in backticks, which SQLite takes, as `single-quoted name`, `name in brackets`, and `name in backticks`.
@@ -890,7 +890,7 @@ Not supported, each at its first token unless the list says otherwise:
 
 - A comparison, a test for NULL, or IS as an operand of an operator, of a call, or of another comparison, as `comparison as an operand`, at the operand: `lower(v = 1)`, `v = 1 = 1`, and `v = 1 is null`. In parentheses it is `parentheses`: `(v = 1)` and `(v = 1) + 1`.
 - EXISTS as an operand, as `EXISTS as an operand`: `exists (select k from u) + 1` and `1 = exists (select k from u)`. In parentheses it is `parentheses`.
-- AND and OR between values, as `AND as a value` and `OR as a value; select each side as a result column of its own`: `select v = 1 and w = 2 from t`. NOT is refused by a name that says what to select, as in `select not exists (select k from u)`; see [the names of the checks](#names-of-the-checks).
+- AND and OR between values, as `AND as a value` and `OR as a value; select each condition as a result column of its own`: `select v = 1 and w = 2 from t`. NOT is refused by a name that says what to select, as in `select not exists (select k from u)`; see [the names of the checks](#names-of-the-checks).
 - IS with a value other than NULL, as `IS with a value other than NULL`, and IS DISTINCT FROM, as `IS DISTINCT FROM`, at the value and at DISTINCT, as in WHERE.
 - A scalar subquery as an operand of a comparison of the select list, as `subquery`: `select v = (select k from u) from t`.
 - An alias in the select list of the subquery of EXISTS, as `alias in a subquery`, at its AS. SQLite takes it for a name of the WHERE and the ORDER BY of the subquery.
@@ -1438,13 +1438,17 @@ A test checks that every name the pass gives in any test is in these tables.
 | `NOT operator; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites` | NOT stands before a comparison, a test for NULL, or IN, as a condition or a result column. The opposite is NULL where NOT is. |
 | `NOT operator; write the opposite of each condition, with OR for AND and AND for OR` | NOT stands before conditions joined by AND or OR, as in `not (a = 1 or b = 2)`, which is `a <> 1 and b <> 2`. |
 | `NOT operator; write (SELECT count(*) FROM ... WHERE ...) = 0` | NOT stands before EXISTS as a condition. |
-| `NOT operator; leave out both NOTs` | NOT stands before NOT. |
+| `NOT operator; leave out both NOTs` | NOT stands before the NOT of a condition. |
 | `NOT operator; compare the value with 0, as in v = 0` | NOT stands before a value, as in `where not v`. |
+| `NOT operator; compare the value with 0, as in v <> 0` | NOT stands before the NOT of a value, as in `where not not v`. |
 | `NOT operator; select each condition as a result column of its own` | A result column is NOT of conditions joined by AND or OR. |
+| `NOT operator; group by each condition as a key of its own` | A term of GROUP BY is NOT of conditions joined by AND or OR. |
+| `NOT operator; count the rows with the condition in WHERE` | The argument of an aggregate is a NOT, as in `sum(not v = 1)`. |
+| `NOT operator; write it as a condition of its own` | An operand of a condition of HAVING is a NOT, as in `having (not (v = 1 or v = 2)) = 1`. |
 | `NOT operator; select EXISTS (...), which is 0 where NOT EXISTS is 1` | A result column is NOT EXISTS. |
 | `NOT operator; write 1 - v for a value v of 0 or 1` | A value or an operand is NOT of a column or a parameter, as in `set v = not v`. |
 | `NOT operator; write the value that it gives, 0, 1, or NULL` | A value, an operand, or a DEFAULT is NOT of anything else, as in `values (not 1)`. |
-| `NOT operator; write one UPDATE for each value, with the condition in WHERE` | The value of an assignment is NOT of a condition. |
+| `NOT operator; select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE` | The value of an assignment is NOT of a condition. |
 | `second sign` | The value has a `+` or `-` after its `-`, as in `- -5 = v` and `- -v`. The offset is that of the second sign. |
 | `hex literal` | The value or the count of LIMIT is a hex literal. |
 | `number with a digit separator` | The value or the count of LIMIT has a digit separator. |
@@ -1478,7 +1482,10 @@ A test checks that every name the pass gives in any test is in these tables.
 | `comparison as an operand` | A comparison, a test for NULL, or IS of the select list is an operand of another operator, of a call, or of another comparison, as in `select lower(v = 1) from t`, `select v = 1 = 1 from t`, or `select v = 1 is null from t`. In parentheses it is `parentheses`, as in `select (v = 1) + 1 from t`. The offset is that of the operand. |
 | `EXISTS as an operand` | EXISTS in the select list is an operand of an operator, of a call, or of a comparison, as in `select exists (select k from u) + 1`. The offset is that of the EXISTS. |
 | `AND as a value` | A result column of the select list has AND, as in `select v = 1 and w = 2 from t`. The offset is that of the result column, or of the operand that has the AND. |
-| `OR as a value; select each side as a result column of its own` | A result column of the select list has OR, as in `select v = 1 or w = 2 from t`. The offset is that of the result column, or of the operand that has the OR. |
+| `OR as a value; select each condition as a result column of its own` | A result column of the select list has OR, as in `select v = 1 or w = 2 from t`. The offset is that of the result column, or of the operand that has the OR. |
+| `OR as a value; group by each condition as a key of its own` | A term of GROUP BY has OR, as in `group by v = 1 or w = 2`. |
+| `OR as a value; count the rows with the condition in WHERE` | The argument of an aggregate has OR, as in `sum(v = 1 or w = 2)`. |
+| `OR as a value; write it as a condition of its own` | An operand of a condition of HAVING has OR. |
 | `alias in a subquery` | A result column of the select list of the subquery of EXISTS has an alias, as in `exists (select k as n from u)`. The offset is that of the AS. |
 | `SELECT without FROM` | The select of a subquery has no FROM, as in `(select k)`. The offset is that of the closing parenthesis. |
 | `WHERE without FROM` | A select without FROM has a WHERE, as in `select 1 where ? > 0`. SQLite takes it. The offset is that of the WHERE. |
@@ -1490,8 +1497,8 @@ A test checks that every name the pass gives in any test is in these tables.
 | `value before IS` | IS has a literal on the left, or a value after a sign, as in `null is null`, `-? is not null`, or `5 is v`. A `?` or a subquery there is supported before NULL and NOT NULL. |
 | `column with the name of a table` | A column has a schema and table name, as in `main.t.v`, or a table qualifier outside a top-level SELECT with FROM, as in `set v = u.v`. In DO UPDATE, `excluded.v` is a column of the row of the insert, and not this, but for an upsert into a table named `excluded`, where SQLite reads it as the column of the table, and with a schema, as in `main.excluded.v`. SQLite gives `the "." operator prohibited in index expressions` for it in CREATE INDEX. |
 | `OR as an operand; write it as a condition of its own` | An operand in WHERE or SET has OR, as in `(v = 1 or w = 2) = 1`. The offset is that of the operand. |
-| `OR in SET; write one UPDATE for each value, with the condition in WHERE` | The value of an assignment is an OR, as in `set v = w = 1 or x = 2`. |
-| `OR in DO UPDATE; write DO NOTHING and, if it inserts no row, an UPDATE with the condition` | The WHERE of DO UPDATE has OR. The offset is that of the first OR, after the conditions before it. The two statements belong in one transaction. |
+| `OR in SET; select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE` | The value of an assignment is an OR, as in `set v = w = 1 or x = 2`. The keys come first, because an UPDATE for one value can change what the condition of the next reads. |
+| `OR in DO UPDATE; write DO NOTHING and, if it inserts no row, an UPDATE of the row of that key with the condition, in one transaction` | The WHERE of DO UPDATE has OR. The offset is that of the first OR, after the conditions before it. |
 | `IS DISTINCT FROM` | A condition of WHERE or a result column of the select list is IS DISTINCT FROM or IS NOT DISTINCT FROM. The offset is that of DISTINCT. |
 | `IS with a value other than NULL` | A condition of WHERE or a result column of the select list is IS or IS NOT with a literal other than NULL, a parameter, a name, a value after a sign, or a subquery, as in `v is 1`, `v is true`, or `v is (select k from u)`. The offset is that of the value. |
 | `WHERE deeper than SQLite's limit` | The conditions of WHERE and ON, joined by AND and OR, and by AND when both clauses occur, make an expression deeper than 1,000, `SQLITE_MAX_EXPR_DEPTH`, or the WHERE and the select of a subquery in it are together higher than 1,000. SQLite gives `Expression tree is too large (maximum depth 1000)`, for the first while it parses, and for the second when it resolves the names, once it has found the tables. The offset is that of the AND or OR that makes it too deep, or of the token after a condition with a subquery that makes the AND or OR before it too deep, or of the closing parenthesis of a subquery whose select makes it too deep, or of the token after a comparison with a subquery or an expression that makes it too deep, or of the opening parenthesis of the first subquery whose select is too high together with the WHERE. |

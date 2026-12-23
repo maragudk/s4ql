@@ -74,7 +74,7 @@ type JoinModel struct {
 	none bool
 	// one reports whether the select reads one table, which is the outer one.
 	one bool
-	// only is the condition on the first term of GROUP BY that [JoinModel.groupsGiven] adds, or "".
+	// only is the condition on the terms of GROUP BY that [JoinModel.groupsBefore] adds, or "".
 	only string
 }
 
@@ -918,7 +918,7 @@ func (m *JoinModel) access(forced *Access) error {
 		terms = append(terms, term)
 	}
 	if m.one && len(m.where) == 0 && m.q.GroupBy == nil && m.q.OrderBy == nil && forced != nil && !forced.Full {
-		// The engine reads one table without a condition or an order by the rules, whatever index a test forces.
+		// The engine reads one table without a condition or an order by the rules, whatever index is forced.
 		forced = nil
 	}
 	var ok bool
@@ -1161,14 +1161,7 @@ func (m *JoinModel) Query(drawn [2]bool) (string, []any, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	where := m.texts((*joinCondition).inWhere)
-	if m.Empty {
-		where = []string{"0"}
-	}
-	if m.only != "" {
-		where = []string{"case when " + m.only + " then " + strings.Join(append(shield(where), "1"), " and ") + " else 0 end"}
-	}
-	from, args := m.loops(backward, m.texts((*joinCondition).inOn), where)
+	from, args := m.loops(backward, m.texts((*joinCondition).inOn), m.wheres())
 	src := "select " + list + from
 	down := map[bool]string{true: " desc"}
 	var having []string
@@ -1203,6 +1196,18 @@ func (m *JoinModel) Query(drawn [2]bool) (string, []any, error) {
 		src += fmt.Sprint(" limit ", m.limit)
 	}
 	return src, args, nil
+}
+
+// wheres gives the conditions of WHERE for SQLite.
+func (m *JoinModel) wheres() []string {
+	where := m.texts((*joinCondition).inWhere)
+	if m.Empty {
+		where = []string{"0"}
+	}
+	if m.only != "" {
+		where = []string{"case when " + m.only + " then " + strings.Join(append(shield(where), "1"), " and ") + " else 0 end"}
+	}
+	return where
 }
 
 // groups gives the terms of GROUP BY and of ORDER BY for SQLite: those that ORDER BY names first, and
@@ -1277,8 +1282,6 @@ const (
 	refusedGroupLimit = "LIMIT without ORDER BY on every GROUP BY column"
 	refusedLimit      = "LIMIT on a join without ORDER BY on both primary keys; include "
 	refusedLookup     = "join without a lookup on "
-	refusedUnordered  = "LIMIT without ORDER BY; "
-	refusedTies       = "LIMIT under an ORDER BY that can tie; "
 )
 
 // Refusal is the start of the message with which s4ql refuses the statement, or "".
@@ -1287,9 +1290,9 @@ func (m *JoinModel) Refusal() string {
 	case !m.Keyed && m.aggregated():
 		return refusedGroupLimit
 	case !m.Keyed && m.one && m.q.OrderBy == nil:
-		return refusedUnordered
+		return "LIMIT without ORDER BY; "
 	case !m.Keyed && m.one:
-		return refusedTies
+		return "LIMIT under an ORDER BY that can tie; "
 	case !m.Keyed:
 		return refusedLimit
 	case !m.Lookup && m.matches():
@@ -1301,7 +1304,7 @@ func (m *JoinModel) Refusal() string {
 }
 
 // JoinRefusal reports whether message, of an error of s4ql, is that of a refusal that
-// [JoinModel.Refusal] can give, and not that of another rule or of a subquery.
+// [JoinModel.Refusal] can give for a join, and not that of another rule or of a subquery.
 func JoinRefusal(message string) bool {
 	refusal, ok := strings.CutPrefix(message, "s4ql: not supported: ")
 	return ok && slices.ContainsFunc([]string{refusedGroupLimit, refusedLimit, "left " + refusedLookup, refusedLookup}, func(prefix string) bool { return strings.HasPrefix(refusal, prefix) })
@@ -1329,18 +1332,20 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 	if err != nil {
 		return "", err
 	}
-	if got.First && len(want.Rows) > 0 {
-		want.Rows, want.Err = want.Rows[:1], ""
-	}
-	if m.one && m.grouped() && want.Err != "" && len(got.Rows) > 0 {
-		given, err := m.groupsGiven(got.Rows, drawn)
+	if m.one && m.grouped() && want.Err != "" {
+		can, err := m.groupsBefore(want, drawn)
 		if err != nil {
 			return "", err
 		}
-		want.Rows = given.Rows
-		if got.First || given.Err != "" {
-			want.Err = given.Err
+		want = can[0]
+		for _, o := range can[1:] {
+			if got.Err == o.Err && slices.Equal(got.Rows, o.Rows) {
+				want = o
+			}
 		}
+	}
+	if got.First && len(want.Rows) > 0 {
+		want.Rows, want.Err = want.Rows[:1], ""
 	}
 	if got.Err != want.Err || !slices.Equal(got.Rows, want.Rows) {
 		src, _, _ := m.Query(drawn)
@@ -1370,32 +1375,61 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 	return "", m.kinds(want, drawn, got.Event != nil, count)
 }
 
-// groupsGiven gives SQLite's outcome for the groups of the rows alone, which the engine gave before an
-// error, or as the first row: groups that a key delivers come before a row that fails, and SQLite sorts
-// all of them here. The first result of a select with GROUP BY and an OR is the first term of GROUP BY.
-func (m *JoinModel) groupsGiven(rows []string, drawn [2]bool) (JoinOutcome, error) {
-	term := m.expression(m.q.GroupBy[0])
-	list, err := m.list()
+// groupsBefore gives what the engine can give for groups of which one fails, where SQLite, which reads
+// every row first, gives the outcome want: the groups before the one that fails, each computed alone, in
+// the order of the groups. A row that fails WHERE ends the statement before the group before it, whose end
+// only a row of the next group shows, unless one has passed. Where the rows are kept to sort them, by a
+// computed term, that error comes before any group, and where the groups are, by an aggregate, every error.
+func (m *JoinModel) groupsBefore(want JoinOutcome, drawn [2]bool) ([]JoinOutcome, error) {
+	computed := slices.ContainsFunc(m.q.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn })
+	if m.Failed != "" || slices.ContainsFunc(m.q.OrderBy, func(o stmt.OrderColumn) bool { return o.Group == 0 }) || computed && m.failsWhere() {
+		return []JoinOutcome{{Err: want.Err}}, nil
+	}
+	group, by := m.groups(drawn[0])
+	var texts []string
+	for _, term := range group {
+		texts = append(texts, valueSQL(term+" is ")+" || quote("+term+")")
+	}
+	from, args := m.loops(m.directions(drawn), nil, nil)
+	keys, err := m.query("select "+strings.Join(texts, " || ' and ' || ")+from+" group by "+strings.Join(group, ", ")+" order by "+strings.Join(by, ", "), args)
 	if err != nil {
-		return JoinOutcome{}, err
+		return nil, err
 	}
-	if !strings.HasPrefix(list, term+",") {
-		return JoinOutcome{}, fmt.Errorf("the results %v before an error do not start with the group %v", list, term)
-	}
-	var values []string
-	for _, row := range rows {
-		value, _, _ := strings.Cut(row, ",")
-		if quoted, err := strconv.QuotedPrefix(row); err == nil {
-			if value, err = strconv.Unquote(quoted); err != nil {
-				return JoinOutcome{}, err
-			}
-			value = valueSQL(value)
+	first := *m
+	first.limit = -1
+	var rows []string
+	for _, key := range keys {
+		first.only = key
+		if text, err := strconv.Unquote(key); err == nil {
+			first.only = text
 		}
-		values = append(values, term+" is "+value)
+		alone, err := first.Outcome(drawn)
+		switch {
+		case err != nil:
+			return nil, err
+		case alone.Err == "":
+			rows = append(rows, alone.Rows...)
+			continue
+		case !first.failsWhere() || len(rows) == 0:
+			return []JoinOutcome{m.limited(rows, alone.Err)}, nil
+		}
+		return []JoinOutcome{m.limited(rows, alone.Err), m.limited(rows[:len(rows)-1], alone.Err)}, nil
 	}
-	some := *m
-	some.only = strings.Join(values, " or ")
-	return some.Outcome(drawn)
+	return nil, fmt.Errorf("SQLite gives %q for the groups %v, and for none of them alone", want.Err, keys)
+}
+
+// failsWhere reports whether a row fails the conditions with an error.
+func (m *JoinModel) failsWhere() bool {
+	_, err := m.number("count(*)", nil, m.wheres())
+	return err != nil
+}
+
+// limited gives the outcome of a statement that would give the rows and then the error err, up to its LIMIT.
+func (m *JoinModel) limited(rows []string, err string) JoinOutcome {
+	if m.limit >= 0 && int64(len(rows)) >= m.limit {
+		return JoinOutcome{Rows: rows[:m.limit]}
+	}
+	return JoinOutcome{Rows: rows, Err: err}
 }
 
 // difference names how got differs from want: by the kind of the join, what gives its order, and the

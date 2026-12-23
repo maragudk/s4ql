@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -96,7 +97,9 @@ func (b build) later(c *condition) error {
 			if err := evalTexts(inside[0].atStart); err != nil {
 				return err
 			}
-			inside[0].first = func() error { return b.constants(inside) }
+			if c := inside[0]; c.once || c.testedConstant != nil || c.constant != nil || c.list != nil {
+				inside[0].first = func() error { return b.constants(inside) }
+			}
 		}
 	}
 	return nil
@@ -158,8 +161,10 @@ func (b build) sideLater(ctx context.Context, s *scan, fcs []Condition, side []c
 		}
 		constants := side[i].first
 		side[i].first = func() error {
-			if err := constants(); err != nil {
-				return err
+			if constants != nil {
+				if err := constants(); err != nil {
+					return err
+				}
 			}
 			for _, p := range places {
 				var v *s4qlpb.Value
@@ -170,10 +175,12 @@ func (b build) sideLater(ctx context.Context, s *scan, fcs []Condition, side []c
 				} else {
 					v, read, err = b.value(ctx, p.in, p.offset)
 				}
+				// A subquery that fails before it reads has no access yet.
+				read.access = cmp.Or(read.access, "none")
+				s.subqueries[reads[p.in.number]] = read
 				if err != nil {
 					return err
 				}
-				s.subqueries[reads[p.in.number]] = read
 				p.at.set(v)
 			}
 			return b.settle(side[i : i+1])
@@ -186,7 +193,7 @@ func (b build) sideLater(ctx context.Context, s *scan, fcs []Condition, side []c
 // that SQLite computes when a statement starts, whatever a row reaches and also where the table has no
 // row. Those are the sides of a comparison and the elements of IN that are a concatenation of literals
 // and arguments alone. One with a call SQLite computes where a row reaches it, and so it does every
-// expression in ON of a left join, but for those in a subquery there.
+// expression in ON of a left join, but for those in a subquery there, unless WHERE rejects the row of NULLs.
 func textsAtStart(fcs []Condition, conditions []condition) []*expr.Bound {
 	var texts []*expr.Bound
 	add := func(e Expr, bound *expr.Bound) {
