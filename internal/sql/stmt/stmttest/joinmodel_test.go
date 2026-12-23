@@ -152,6 +152,8 @@ func TestPlanJoin_holds(t *testing.T) {
 		{"should hold a subquery of one row", "a.k = (select max(k) from b where g > 0 and h is not null)", true},
 		{"should hold a subquery with a LIMIT", "a.k = (select k from b order by k limit 1)", true},
 		{"should hold an EXISTS", "exists (select * from b where k in (1, 99))", true},
+		{"should hold a few operators in one another", "a.k * 2 + b.h - 1 > 0", true},
+		{"should not hold many operators in one another", "a.k" + strings.Repeat(" + 1", 12) + " > 0", false},
 		{"should not hold a subquery of groups", "a.k = (select count(*) from b group by k)", false},
 		{"should not hold a subquery with HAVING", "a.k = (select count(*) from b having count(*) > 9)", false},
 		{"should not hold a subquery that can overflow", "a.k = (select sum(k) from b)", false},

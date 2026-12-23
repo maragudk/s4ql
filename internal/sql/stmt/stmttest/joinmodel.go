@@ -160,6 +160,9 @@ func (m *JoinModel) holds() error {
 	}
 	var expression func(e stmt.Expression) error
 	expression = func(e stmt.Expression) error {
+		if n := leaves(e); n > maxLeaves {
+			return fmt.Errorf("an expression that the model writes with %v values", n)
+		}
 		switch e.Kind {
 		case stmt.ExprValue:
 			return value(stmt.Term{Value: e.Value})
@@ -236,6 +239,29 @@ func holdsSubquery(sub stmt.Select) error {
 		}
 	}
 	return nil
+}
+
+// maxLeaves is how many values the model writes for one expression. The operators of the profile
+// [Joins] stay below it.
+const maxLeaves = 1000
+
+// leaves gives how many values [JoinModel.expression] writes for e, which has each operand of an integer
+// operator several times, or more than [maxLeaves] once there are more.
+func leaves(e stmt.Expression) int {
+	n := 0
+	for _, o := range e.Operands {
+		times := 1
+		switch e.Kind {
+		case stmt.ExprNegate, stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply:
+			times = 3
+		case stmt.ExprDivide:
+			times = 4
+		}
+		if n += times * leaves(o); n > maxLeaves {
+			return n
+		}
+	}
+	return max(n, 1)
 }
 
 func asciiFold(s string) string { return (stmt.Name{Value: s}).Fold() }
