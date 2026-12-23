@@ -1730,3 +1730,23 @@ internal/engine/results.go resultRows.rows operator: 2*len(p.list.aggTerms) => 2
 # The planted bug convertReal, in insert.checkTypes.
 internal/engine/operator.go insert.checkTypes operator: typ == s4qlpb.Type_TYPE_INT => typ != s4qlpb.Type_TYPE_INT
 	The planted bug convertReal then converts a real for a column of every type but INT, REAL among them, another wrong answer, which its tests find.
+internal/engine/operator.go insert.checkTypes condition: v.HasReal() => true
+	The planted bug convertReal then takes a value of another kind for the real 0 that GetReal gives, so an INT or INTEGER column gets 0 in place of every integer too, another wrong answer; TestSimulation_plantedBugs finds the bug as before, also by its own violation.
+internal/engine/operator.go insert.checkTypes operator: math.Abs(f) < 1<<63 => math.Abs(f) >= 1<<63
+	The planted bug convertReal then converts only the whole reals from 2^63 on in either direction, to an integer that Go's conversion makes up for all but -2^63, and the check of the log finds a value of another type than its column either way.
+
+# The survivors of the second sample of 2026-12-22 in the engine, internal/engine, beside the two of
+# convertReal above: HasReal, and the bound of 1<<63 turned round.
+#
+# The planted bugs of default expressions, in buildSink. TestSimulation_plantedBugs still finds each.
+internal/engine/operator.go buildSink condition: b.defaultKept => false
+	The planted bug defaultKept then also keeps a default over a create table of its own engine, which matters where the engine still holds the default of an earlier table of the name, such as after a peer's drop or a roll back: another stale default, which its tests find.
+internal/engine/operator.go buildSink condition: src.data[0][position].HasNull() => true
+	The planted bug nullTakesDefault then computes the default of a column whose default is an expression in place of every value that the statement gives, not only of NULL, another wrong answer, which its tests find.
+# Work that changes no answer.
+internal/engine/operator.go condition.in condition: limit > 0 && (v.class == classText || v.class == classBlob) => true
+	The length limit is at least 1,000 in every engine, as core.Options requires, and an element that is a number or NULL has no text, so its record of 2 bytes passes no limit.
+internal/engine/operator.go update.bind remove statement: continue => #2
+	A column alone in SET is then bound as an expression too, which cannot fail for a column that the table has. checkTypes and newRow look at copied before computed, and evalConstants passes over an expression with a column, so nothing reads the bound expression.
+internal/engine/results.go newResultList condition: outer != nil || c.Alias != (stmt.Name{}) => true
+	The scope of an expression without an alias then enters the scope of the list of a statement or of a subquery without an outer table. Only subqueries reads the scope of a list, for a name or an aggregate of the outer table, and such a list has none.
