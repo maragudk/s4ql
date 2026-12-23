@@ -75,7 +75,7 @@ type bodyRows struct {
 	rows []string
 	err  string
 	// taken is the number of rows that the segment had taken from the one before it when it gave each row,
-	// and all the number that it takes in all. unsure is set where the model does not know them.
+	// or -1 where the model does not know it, and all the number that it takes in all. unsure is set where the model does not know them.
 	taken  []int
 	all    int
 	unsure bool
@@ -1121,9 +1121,13 @@ func (b *BodyModel) distinct(g *bodySegment, from string, args []any, before *bo
 		return nil
 	}
 	stopped := d.delivered && d.limit >= 0 && int64(len(o.Rows)) == d.limit
-	out.all, out.unsure = len(before.rows), out.unsure || d.delivered || out.err != ""
+	out.all, out.unsure = len(before.rows), out.unsure || stopped || out.err != ""
 	for range o.Rows {
-		out.taken = append(out.taken, out.all)
+		n := out.all
+		if d.delivered {
+			n = -1
+		}
+		out.taken = append(out.taken, n)
 	}
 	if before.err != "" && out.err == "" && !stopped {
 		if out.err, out.ended = before.err, true; !d.delivered {

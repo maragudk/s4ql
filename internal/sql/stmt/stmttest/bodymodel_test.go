@@ -138,6 +138,10 @@ func TestBodyModel_Judge(t *testing.T) {
 		got, err := planBody(t, src).Judge(stmttest.JoinOutcome{Rows: []string{"1"}, First: true, Event: e}, nil)
 		is.NotError(t, err)
 		is.Equal(t, "", got)
+		// Read to its end, it takes both.
+		got, err = planBody(t, src).Judge(stmttest.JoinOutcome{Rows: []string{"1"}, Event: e}, nil)
+		is.NotError(t, err)
+		is.Equal(t, `the event of the select over a body has statement.bodies.rows "1", and the model "2"`, got)
 	})
 
 	t.Run("should count what a statement reached", func(t *testing.T) {

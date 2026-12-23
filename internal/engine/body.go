@@ -805,10 +805,14 @@ func (l *level) total(by []core.KeyColumn, limit *Limit) error {
 		}
 		what := what + "add " + strings.Join(names, ", ") + " to its list"
 		if l.deep {
-			what += " and to those of the bodies inside it"
+			what += " and to that of each body inside it that lacks it"
 		}
-		if slices.ContainsFunc(l.unkeyed, func(n keyName) bool { return l.hides(n.column, -1) }) {
-			what += " under a name that no result column has"
+		shown := columnPositions(l.from)
+		if slices.ContainsFunc(l.unkeyed, func(n keyName) bool {
+			_, taken := shown[fold(n.column)]
+			return taken || l.hides(n.column, -1)
+		}) {
+			what += " under a name of its own"
 		}
 		what += ", and order by it"
 		if rest != nil {

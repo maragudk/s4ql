@@ -264,7 +264,7 @@ func names(tree ast.Node, except *ast.CTE, name string) bool {
 
 // bodyInJoin gives the name of the refusal of the body sel beside another table, with the rewrite for
 // what the body is. right reports whether it is the table after LEFT JOIN, and around whether the select
-// around it has GROUP BY or an aggregate.
+// around it has DISTINCT, GROUP BY, or an aggregate.
 func bodyInJoin(sel *ast.Select, right, around bool) string {
 	const what = "CTE or subquery in FROM beside another table; "
 	core, ok := sel.First.(*ast.SimpleSelect)

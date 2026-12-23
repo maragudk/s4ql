@@ -1444,7 +1444,7 @@ A test checks that every name the pass gives in any test is in these tables.
 | `CTE or subquery in FROM beside another table; write its table in its place, with its conditions in WHERE` | A join has a CTE or a subquery in FROM without aggregates, GROUP BY, DISTINCT, and LIMIT. |
 | `CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON` | The same, as the table after LEFT JOIN. |
 | `CTE or subquery in FROM beside another table; join its table to the other, and GROUP BY the primary key of the other, the columns that it groups by, and those that the SELECT names` | A join has one with GROUP BY. |
-| `CTE or subquery in FROM beside another table; run its SELECT and the rest as two statements, and put their rows together in the application` | The same, as the table after LEFT JOIN or where the SELECT around it has GROUP BY or an aggregate, or one that reads a join itself. |
+| `CTE or subquery in FROM beside another table; run its SELECT and the rest as two statements, and put their rows together in the application` | The same, as the table after LEFT JOIN or where the SELECT around it has DISTINCT, GROUP BY, or an aggregate, or one that reads a join itself. |
 | `CTE or subquery in FROM beside another table; run its SELECT in a statement of its own, and give what it reads as arguments, as in k IN (?, ?)` | A join has one with DISTINCT, LIMIT, or an aggregate without GROUP BY, or without FROM. |
 | `statement` | The recognizer expected a token after the end of the statement. No statement of SQLite's grammar gives this. |
 | `name in brackets` | A name is in `[brackets]`. |

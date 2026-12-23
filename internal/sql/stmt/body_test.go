@@ -353,6 +353,7 @@ func TestBody_refusals(t *testing.T) {
 		{"select * from u left join (select k, v from t where v > 1) as x on u.k = x.k", "(select", plainOn},
 		{"with x as (select v, count(*) as n from t group by v) select * from u join x on u.k = x.v", "x on", groups},
 		{"with x as (select v, count(*) as n from t group by v) select sum(n) from u join x on u.k = x.v", "x on", groupsOn},
+		{"with x as (select v, count(*) as n from t group by v) select distinct u.v, n from u join x on u.k = x.v", "x on", groupsOn},
 		{"with x as (select v, count(*) as n from t group by v) select u.v from x join u on u.k = x.v group by u.v", "x join", groupsOn},
 		{"with x as (select v, count(*) as n from t group by v) select * from u left join x on u.k = x.v", "x on", groupsOn},
 		{"with x as (select k from t order by k limit 2) select * from x join u on u.k = x.k", "x join", rows},

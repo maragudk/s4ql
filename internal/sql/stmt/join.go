@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"maragu.dev/s4ql/internal/sql/ast"
+	"maragu.dev/s4ql/internal/sql/token"
 )
 
 // Join reads Table once for each row of the first table. On holds
@@ -35,7 +36,7 @@ func (r *recognizer) fromTable(core *ast.SimpleSelect, i int) (Name, Name, *Body
 			r.reject(inner)
 		}
 		if len(items) > 1 {
-			r.reject(bodyInJoin(sel, i > 0 && leftJoin(item.Join), core.GroupBy != nil || aggregatesIn(core)))
+			r.reject(bodyInJoin(sel, i > 0 && leftJoin(item.Join), core.GroupBy != nil || core.Distinct.Kind == token.Distinct || aggregatesIn(core)))
 		}
 	}
 	switch source := item.Source.(type) {
