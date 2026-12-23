@@ -252,11 +252,7 @@ func cloneValue(v *s4qlpb.Value) *s4qlpb.Value {
 	case s4qlpb.Value_Text_case:
 		return s4qlpb.Value_builder{Text: new(strings.Clone(v.GetText()))}.Build()
 	case s4qlpb.Value_Blob_case:
-		b := bytes.Clone(v.GetBlob())
-		if b == nil {
-			b = []byte{}
-		}
-		return s4qlpb.Value_builder{Blob: b}.Build()
+		return s4qlpb.Value_builder{Blob: bytes.Clone(v.GetBlob())}.Build()
 	case s4qlpb.Value_Null_case:
 		return s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
 	}
@@ -915,19 +911,18 @@ func (c condition) computed(row []*s4qlpb.Value) (bool, error) {
 // of the statement made sure of.
 func (c condition) in(row []*s4qlpb.Value, limit int) (bool, error) {
 	var tested scalar
+	var err error
 	if c.test != nil {
-		v, err := c.test.Eval(row)
-		if err != nil {
+		var v expr.Value
+		if v, err = c.test.Eval(row); err != nil {
 			return false, fromExpr(err)
 		}
-		if tested, err = scalarOf(v); err != nil {
-			return false, err
-		}
+		tested, err = scalarOf(v)
 	} else {
-		var err error
-		if tested, err = c.testedOf(row); err != nil {
-			return false, err
-		}
+		tested, err = c.testedOf(row)
+	}
+	if err != nil {
+		return false, err
 	}
 	found, null := false, tested.class == classAny
 	for _, e := range c.list {
