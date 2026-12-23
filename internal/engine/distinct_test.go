@@ -219,7 +219,7 @@ func TestEngine_distinct(t *testing.T) {
 		d.run("select distinct p.s = c.v from p join c on c.p = p.k").ok()
 		d.run("select distinct p.s = c.v, p.k from p join c on c.p = p.k order by p.k").ok()
 		d.run("select distinct p.a as x, p.s = c.v as y from p join c on c.p = p.k order by y, x").ok()
-		for _, tc := range []string{"p.a as x, p.s = c.v as y", "7 as x, p.s = c.v as y", "p.s = c.v as y, s = v as x", "p.s = c.v as z, 7 as y, 7 as x"} {
+		for _, tc := range []string{"p.a as x, p.s = c.v as y", "7 as x, p.s = c.v as y", "p.s = c.v as y, s = v as x", "p.s = c.v as z, 7 as y, 7 as x", "p.s = c.v as z, 0 as y, 1 is null as x"} {
 			src := "select distinct " + tc + " from p join c on c.p = p.k order by " + map[bool]string{true: "z, "}[strings.Contains(tc, " z")] + "x, y"
 			is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, src).err, src)
 			is.True(t, strings.Contains(d.i.query(src).message, "over the length limit"), src)
@@ -282,6 +282,7 @@ func TestEngine_distinctAdvice(t *testing.T) {
 		{"select distinct k, a from p order by s, a desc limit 9", "ORDER BY s outside the list of SELECT DISTINCT; add s to the list, leave out LIMIT, and drop the duplicates and limit the rows in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(s), a desc, k", "s, a desc", "select k, a from p group by k, a order by min(s), a desc, k limit 9", nil},
 		{"select distinct a from p order by s, k desc limit 9", "ORDER BY s outside the list of SELECT DISTINCT; add s to the list, leave out LIMIT, and drop the duplicates and limit the rows in the application", "s, k desc", "select distinct a, s, k from p order by s, k desc", dropOutside},
 		{"select distinct a + 1 as x, a + 1 as y from p order by x, y, k limit 9", "ORDER BY k outside the list of SELECT DISTINCT; add k to the list, leave out LIMIT, and drop the duplicates and limit the rows in the application", "k limit", "select distinct a + 1 as x, a + 1 as y, k from p order by x, y, k", withoutLast},
+		{"select distinct a + 1 as x from p order by x, a + 1, k limit 9", "ORDER BY k outside the list of SELECT DISTINCT; add k to the list, leave out LIMIT, and drop the duplicates and limit the rows in the application, or write GROUP BY in place of DISTINCT and ORDER BY x, min(k)", "k limit", "select a + 1 as x from p group by a + 1 order by x, min(k) limit 9", nil},
 		{"select distinct a as x from p order by x + 1", "ORDER BY outside the list of SELECT DISTINCT; add the term, with the expression in place of each alias that is no column, to the list, before any *, with an alias to order by, and drop the duplicates in the application", "x + 1", "select distinct a + 1 as n, a as x from p order by n", withoutFirst},
 		{"select distinct a, p.a from p where a is not null order by k", "ORDER BY p.k outside the list of SELECT DISTINCT; add p.k to the list, and drop the duplicates in the application", "k", "select distinct a, p.a, p.k from p where a is not null order by p.k", withoutLast},
 		{"select distinct a from p order by p.k limit 9", "ORDER BY p.k outside the list of SELECT DISTINCT; add p.k to the list, leave out LIMIT, and drop the duplicates and limit the rows in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(p.k), a", "p.k limit", "select a from p group by a order by min(p.k), a limit 9", nil},
@@ -329,8 +330,6 @@ func TestEngine_distinctAdvice(t *testing.T) {
 	}
 }
 
-// Each refusal of a generated statement leads to one that runs, in at most four steps, and that gives the
-// rows of SQLite, also those for the first statement where it has no LIMIT. The aliases take the names of columns, so that a name of ORDER BY can mean either.
 func TestEngine_distinctAdvice_value(t *testing.T) {
 	d := distinctDuo(t, 0)
 	for _, tc := range []struct {
@@ -341,7 +340,7 @@ func TestEngine_distinctAdvice_value(t *testing.T) {
 		{"select distinct a from p group by a, s having count(*) > 0 order by a desc, s limit 1", "leave out DISTINCT and LIMIT", "select a from p group by a, s having count(*) > 0 order by a desc, s"},
 		{"select distinct a from p where k > 1 order by s desc, r limit 1", "add s to the list, leave out LIMIT", "select distinct a, s, r from p where k > 1 order by s desc, r"},
 		{"select distinct a from p order by k + 1, s limit 1", "add the term to the list, before any *, with an alias to order by, leave out LIMIT", "select distinct a, k + 1 as n, s from p order by n, s"},
-		{"select distinct count(randomblob(1)) from p where a = 1 group by a limit 1", "leave out DISTINCT and LIMIT", "select count(randomblob(1)) from p where a = 1 group by a"},
+		{"select distinct count(randomblob(1)) from p where k = 1 group by a limit 1", "leave out DISTINCT and LIMIT", "select count(randomblob(1)) from p where k = 1 group by a"},
 	} {
 		t.Run("should read the value in a statement of its own: "+tc.refused, func(t *testing.T) {
 			src := "select k from p where a = (" + tc.refused + ") order by k"
@@ -352,11 +351,16 @@ func TestEngine_distinctAdvice_value(t *testing.T) {
 			is.NotError(t, err)
 			got := d.i.queryValues("select k from p where a = ? order by k", values([]any{value}))
 			is.Equal(t, "", got.err)
-			is.EqualSlice(t, d.o.run(t, src).rows, got.rows)
+			want := d.o.run(t, src)
+			is.Equal(t, "", want.err)
+			is.True(t, len(want.rows) > 0, "the value of "+tc.refused+" finds no row")
+			is.EqualSlice(t, want.rows, got.rows)
 		})
 	}
 }
 
+// Each refusal of a generated statement leads to one that runs, in at most four steps, and that gives the
+// rows of SQLite, also those for the first statement where it has no LIMIT. The aliases take the names of columns, so that a name of ORDER BY can mean either.
 func TestEngine_distinctAdvice_generated(t *testing.T) {
 	d := distinctDuo(t, 0)
 	limit := regexp.MustCompile(`; (?:write (.+) before the \*, and )?add (?:ORDER BY )?(.+?)(?: to the ORDER BY)?$`)

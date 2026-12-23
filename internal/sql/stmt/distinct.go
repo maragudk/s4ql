@@ -70,8 +70,8 @@ func (r *recognizer) distinctGroups(s *Select, limited bool) {
 		}
 		listed = append(listed, e)
 	}
-	// A subquery used as a value has one column, which only GROUP BY lets be an expression or have an alias.
-	bare := !r.inner.Present() || len(s.Results) == 1 && s.Results[0].Value.Expression.Kind == 0 && s.Results[0].Alias == (Name{}) && s.Results[0].Column.Qualifier == ""
+	// A subquery used as a value has one column, which only GROUP BY lets be a value or have an alias.
+	bare := !r.inner.Present() || len(s.Results) == 1 && s.Results[0].Column != (Name{}) && s.Results[0].Alias == (Name{}) && s.Results[0].Column.Qualifier == ""
 	what := "DISTINCT with GROUP BY; leave out DISTINCT"
 	for _, key := range s.GroupBy {
 		if r.matchGroup(listed, key) > 0 {

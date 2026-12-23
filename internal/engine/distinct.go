@@ -280,7 +280,7 @@ func (d *distinct) advice(o *Order, position int) string {
 		at := slices.IndexFunc(d.keys, func(k distinctKey) bool { return d.names(c, k, of) })
 		var text string
 		if at >= 0 && ordered[at] {
-			// Two aliases can name one key.
+			// An alias and its expression name one key.
 			continue
 		}
 		if at >= 0 {
@@ -353,21 +353,28 @@ func (d *distinct) name(position int) string {
 }
 
 // orderedAsListed reports whether the terms of the ORDER BY are the items of the select list, in its
-// order. It takes any two values for equal, so that it never misses a list that SQLite finds equal.
+// order. It takes any two items for equal that are the same in every row, since SQLite computes such an
+// expression before it compares the lists.
 func (d *distinct) orderedAsListed() bool {
 	if len(d.terms) != len(d.items) {
 		return false
 	}
 	of := columnPositions(d.table)
+	constant := func(it resultItem) bool {
+		return it.position < 0 && (it.arithmetic == nil || !it.arithmetic.Expression.PerRow())
+	}
 	for i, term := range d.terms {
 		it, by := d.items[i], resultItem{position: term.position}
 		if term.position < 0 {
 			by = d.items[term.item]
 		}
-		if it.position != by.position || (it.arithmetic == nil) != (by.arithmetic == nil) {
+		if constant(it) && constant(by) {
+			continue
+		}
+		if it.position != by.position || constant(it) || constant(by) {
 			return false
 		}
-		if it.arithmetic != nil && !resolvedExpression(it.arithmetic.Expression, of).Equal(resolvedExpression(by.arithmetic.Expression, of)) {
+		if it.position < 0 && !resolvedExpression(it.arithmetic.Expression, of).Equal(resolvedExpression(by.arithmetic.Expression, of)) {
 			return false
 		}
 	}

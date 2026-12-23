@@ -5454,6 +5454,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	anywhere, joinsAlone, table := []string{"a table", "a left join", "an inner join"}, []string{"a left join", "an inner join"}, []string{"a table"}
 	anyOrder, inSort := []string{"sorted", "delivered"}, []string{"sorted"}
 	const compared, spooled = `the event of the DISTINCT has statement.distinct.rows "`, `the event of the DISTINCT has statement.spool_rows "`
+	// A scalar subquery without its DISTINCT finds a second row, in a select that the model checks and in a write.
+	severalRows := []string{`with another error: the engine gives the error "s4ql: subquery used as a value gave more than one row`, `gives "s4ql: subquery used as a value gave more than one row`}
 	const unmatched = `the event of the join has statement.join.unmatched "`
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
@@ -6106,17 +6108,18 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			"left join in sorted order with another error: the engine gives", "inner join in sorted order with another error: the engine gives", unmatched}},
 		{"joinUncharged", hammerWorkload, "hammer", stmttest.Joins, []string{"two spools of a grouped left join exceeded", "two spools of a grouped join exceeded"}},
 		// The bugs of DISTINCT. One that changes the value of a subquery gives other rows, or another error.
-		{"distinctLimitFirst", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, anyOrder, "without some rows", "with other rows", "with rows too many"), compared)},
-		{"distinctUnsorted", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, inSort, "with rows too many", "with its rows in another order", "with other rows", "with other rows before its error"), spooled)},
+		// The rows that these two leave out or give twice include the first, which a scalar subquery takes.
+		{"distinctLimitFirst", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, anyOrder, "without some rows", "with other rows", "with rows too many"), compared, "gives the subquery")},
+		{"distinctUnsorted", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, inSort, "with rows too many", "with its rows in another order", "with other rows", "with other rows before its error"), spooled, "gives the subquery")},
 		{"distinctLastLeftOut", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, anyOrder, "without some rows", "with other rows", "with other rows before its error"), compared)},
 		// An error on another row than the first comes after another number of rows.
 		{"distinctShowsLast", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(table, inSort, "with another row of a group", "with another error"), compared)},
 		{"distinctKeyDropsJoin", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(joinsAlone, inSort, "with rows too many", "with other rows"), spooled)},
-		{"distinctIndexUnique", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(table, anyOrder, "with rows too many", "with other rows", "with other rows before its error"), spooled)},
-		{"distinctEvicts", defaultWorkload, "default", stmttest.Distinct, distinctFinds(anywhere, inSort, "without some rows")},
+		{"distinctIndexUnique", defaultWorkload, "default", stmttest.Distinct, append(append(distinctFinds(table, anyOrder, "with rows too many", "with other rows", "with other rows before its error"), spooled), severalRows...)},
+		{"distinctEvicts", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, inSort, "without some rows"), spooled)},
 		// The duplicates in the spool also take the places of rows under a LIMIT.
 		{"distinctEveryRow", hammerWorkload, "hammer", stmttest.Distinct, append([]string{"repeated text of a DISTINCT fits but was refused", spooled}, distinctFinds(anywhere, inSort, "without some rows")...)},
-		{"distinctSubquery", defaultWorkload, "default", stmttest.Distinct, []string{`with another error: the engine gives the error "s4ql: subquery used as a value gave more than one row`}},
+		{"distinctSubquery", defaultWorkload, "default", stmttest.Distinct, severalRows},
 		{"distinctOutsideTaken", defaultWorkload, "default", stmttest.Distinct, []string{`the engine refuses the DISTINCT with "", and the rules with "ORDER BY `}},
 		{"distinctNulls", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, anyOrder, "with rows too many", "with other rows", "without some rows", "with other rows before its error"), spooled)},
 		{"distinctTiesForward", defaultWorkload, "default", stmttest.Distinct, distinctFinds(anywhere, inSort, "with its rows in another order", "with other rows")},
@@ -6140,6 +6143,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"groupKeyLate":         " / (k - ",
 		"groupRankLast":        " limit 1)",
 		"sortUncharged":        "g || g as n from spool_probe order by n",
+		"distinctLimitFirst":   " distinct ",
+		"distinctUnsorted":     " distinct ",
+		"distinctIndexUnique":  " distinct ",
+		"distinctSubquery":     " distinct ",
 		"returningUncharged":   "update spool_probe set g = g || 'y' returning g, g",
 	}
 	clean := cleanRuns{simulate: simulate}
