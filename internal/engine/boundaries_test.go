@@ -55,6 +55,7 @@ func TestEngine_aggregatesAtTheEdge(t *testing.T) {
 		for src, name := range map[string]string{
 			"select count(*) from t where k + count(*) > 1":                                "count",
 			"select count(*) from t where 1 < k + max(i)":                                  "max",
+			"select count(*) from t where 1 + sum(i) < k":                                  "sum",
 			"select count(*) from t where s in ('a', hex(max(b)))":                         "max",
 			"select k from t where k = (select max(k) from u where k + count(*) > 1)":      "count",
 			"select count(*) from t a join u b on a.k = b.k where a.k + count(*) > 1":      "count",
@@ -97,6 +98,13 @@ func TestEngine_joinLimit(t *testing.T) {
 			}
 			is.Equal(t, 1, len(w.same(true, src+" order by a.k, b.k limit 1").rows), join)
 		}
+	})
+
+	t.Run("should name the one primary key where it refuses a LIMIT on one table that has an alias", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		w.refused("LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key a.k", "1", "select a.k from t a limit 1")
+		w.refused("LIMIT under an ORDER BY that can tie; add the columns of a unique key of t to the ORDER BY, such as its primary key a.k", "1", "select a.k from t a order by a.i limit 1")
+		is.Equal(t, 1, len(w.same(true, "select a.k from t a order by a.k limit 1").rows))
 	})
 }
 

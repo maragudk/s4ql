@@ -160,6 +160,7 @@ func TestAggInput_eval(t *testing.T) {
 		}{
 			{a: aggInput{agg: stmt.AggCount, col: -1}, err: "an aggregate argument without a source"},
 			{a: aggInput{agg: stmt.AggCount, col: 1}, err: "the column at 1 of a row of 1 values"},
+			{a: aggInput{agg: stmt.AggCount, col: 2}, err: "the column at 2 of a row of 1 values"},
 		} {
 			v, err := c.a.eval(row)
 			is.True(t, v == nil, c.err)
@@ -225,7 +226,7 @@ func TestGroupInputs_columns(t *testing.T) {
 }
 
 func TestSplitInteger(t *testing.T) {
-	t.Run("should split an integer from 2^52 on in either direction, and no smaller one, as SQLite's kahanBabuskaNeumaierStepInt64 does", func(t *testing.T) {
+	t.Run("should split an integer from 2^52 on in either direction, and no smaller one, as SQLite's kahanBabuskaNeumaierInit does", func(t *testing.T) {
 		for _, c := range []struct {
 			x      int64
 			hi, lo float64
