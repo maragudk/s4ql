@@ -722,8 +722,11 @@ type condition struct {
 	// list of IN and NOT IN: for each element, in the order of the text, the condition `x = element`
 	// that [elements] gives, with the value of the element, or the column or the expression that
 	// computes it for each row. The side that the condition tests is its own, position or test, which
-	// it computes once for each row. Nil for every other operator.
+	// it computes once for each row. For LIKE and NOT LIKE it holds the pattern and then the escape
+	// character, if there is one, in the same way. Nil for every other operator.
 	list []condition
+	// matcher gives LIKE for [stmt.OpLike] and [stmt.OpNotLike].
+	matcher expr.LikeFunc
 	// sides of [stmt.OpOr], each the conditions that AND joins, in the order of the text; nil for every
 	// other operator. position is -1 then, and of the rest the condition has once, outcome, inLoop, match,
 	// first, and bugs only.
@@ -738,7 +741,7 @@ type condition struct {
 }
 
 // perRow reports whether the condition has a side that is computed for each row, or compares two
-// columns of the row, or is IN or NOT IN, or tests a value without a column, or is an OR, which serves
+// columns of the row, or is IN or NOT IN a value without a column, or is an OR, which serves
 // no access.
 func (c condition) perRow() bool {
 	// With the planted bug constantsServeNothing, unserved is set for a constant.
@@ -806,6 +809,9 @@ func (c condition) holds(row []*s4qlpb.Value, limit int) (bool, error) {
 	if c.op == stmt.OpExists {
 		// The value of EXISTS, 1 or 0, which the statement computes once.
 		return c.value.HasInteger() && c.value.GetInteger() == 1, nil
+	}
+	if isLike(c.op) {
+		return c.like(row)
 	}
 	if c.list != nil {
 		return c.in(row, limit)
@@ -984,9 +990,9 @@ func (c condition) testedOf(row []*s4qlpb.Value) (scalar, error) {
 // settle tests each of the conditions that is one between values and has a subquery, once the values of
 // the subqueries are computed, so that it has its outcome before any row is read. [build.constants] has
 // tested those without a subquery. In a [readOnly] transaction it tests none, as nothing is computed
-// there. An OR between values is not tested, and so computes nothing, where the statement reads nothing,
-// or where another condition leaves no row that SQLite tests before it: one before it in the text, or
-// one without a subquery, for an OR with one that is not in ON of a left join.
+// there. An OR or a LIKE between values is not tested, and so gives no error, where the statement reads
+// nothing, or where another condition leaves no row that SQLite tests before it: one before it in the
+// text, or one without a subquery, for an OR with one that is not in ON of a left join.
 func (b build) settle(conditions []condition) error {
 	return b.test(conditions, true)
 }
@@ -1028,6 +1034,13 @@ func (b build) test(conditions []condition, inLoop bool) error {
 			c.outcome = c.tested.HasNull()
 		case c.op == stmt.OpIsNotNull:
 			c.outcome = !c.tested.HasNull()
+		case isLike(c.op):
+			switch {
+			case b.none:
+				c.outcome = true
+			case reached(i):
+				c.outcome, err = c.like(nil)
+			}
 		case c.list != nil:
 			c.outcome, err = c.in(nil, b.limit)
 		default:
@@ -2565,7 +2578,7 @@ func (b build) walkSide(ctx context.Context, n *resolver, where []Condition, out
 			position, colErr = lookup(c.Column, n.allowAgg)
 			colErr = n.placed(colErr)
 		}
-		if c.Tested != nil {
+		if c.Tested != nil && !isLike(c.Operator) {
 			if err := b.testedNames(ctx, n, c, outer); err != nil {
 				return nil, err
 			}
@@ -2693,6 +2706,15 @@ func (b build) walkSide(ctx context.Context, n *resolver, where []Condition, out
 				// A literal or a parameter after a pending error ends the walk.
 				return nil, n.pending
 			}
+		case stmt.OpLike, stmt.OpNotLike:
+			if c.Value != nil || len(c.List) == 0 || len(c.List) > 2 || c.ValueFirst {
+				return nil, internalError("LIKE with a value or with %v operands after it", len(c.List))
+			}
+			if err := n.like(c, colErr); err != nil {
+				return nil, err
+			}
+			conditions[i] = condition{position: position, op: c.Operator, fixed: c.Tested != nil, list: make([]condition, len(c.List))}
+			continue
 		case stmt.OpIn, stmt.OpNotIn:
 			// SQLite resolves the side that IN tests and then each element, in the order of the text,
 			// as the two sides of a comparison.
@@ -2959,7 +2981,7 @@ func (b build) constants(conditions []condition) error {
 					}
 					elem.value = v.Proto()
 				}
-				if !lookups && elem.value != nil {
+				if !lookups && elem.value != nil && !isLike(c.op) {
 					if err := checkInRecordLength(elem.value, b.limit); err != nil {
 						return err
 					}
@@ -3083,6 +3105,12 @@ func (b build) types(f *Filter, s *scan, conditions []condition) error {
 			}
 			continue
 		}
+		if isLike(fc.Operator) {
+			if err := b.likeTypes(fc, s.table, c); err != nil {
+				return err
+			}
+			continue
+		}
 		if fc.List != nil {
 			// Each element as the value of `x = element`, in the order of the text; the side that IN
 			// tests is bound with each, and computed once for each row, by the binding of the first.
@@ -3160,20 +3188,20 @@ func (b build) types(f *Filter, s *scan, conditions []condition) error {
 // condition c, and refuses the first that is not of the class of what the condition tests, as
 // [comparable] says. SQLite compares two values without a column by no affinity but that of the
 // column of a subquery, so it orders an integer before every text, or converts the one to the other:
-// the rule refuses both.
+// the rule refuses both. LIKE takes every type.
 func (b build) fixedTypes(fc Condition, t *s4qlpb.CreateTable, c *condition) error {
 	tested, name, err := b.side(fc.Tested, t, &condition{value: c.tested}, &c.testedConstant)
 	if err != nil {
 		return err
 	}
 	_, c.inLoop = fc.Tested.(*Subquery)
-	c.once = true
+	c.once, c.matcher = true, b.env.Matcher()
 	meet := func(e Expr, into *condition) error {
 		class, what, err := b.side(e, t, into, &into.constant)
 		if err != nil {
 			return err
 		}
-		if !comparable(tested, class) {
+		if !isLike(fc.Operator) && !comparable(tested, class) {
 			return fmt.Errorf("%w: %v compared with %v", stmt.ErrNotSupported, what, strings.TrimSuffix(name, ","))
 		}
 		if _, ok := e.(*Subquery); ok {
@@ -3186,6 +3214,10 @@ func (b build) fixedTypes(fc Condition, t *s4qlpb.CreateTable, c *condition) err
 		if err := meet(e, &c.list[i]); err != nil {
 			return err
 		}
+	}
+	if isLike(c.op) && c.match {
+		// SQLite tests it, and gives its error, only where a pair of rows reaches it.
+		c.once = false
 	}
 	if fc.Value == nil {
 		return nil

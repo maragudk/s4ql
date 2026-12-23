@@ -81,6 +81,7 @@ var allowed = map[string]bool{
 	"Exists": true, "Exists.Exists": true, "Exists.LParen": true, "Exists.Select": true, "Exists.RParen": true,
 	"InList": true, "InList.X": true, "InList.Not": true, "InList.In": true, "InList.LParen": true, "InList.List": true,
 	"InList.Commas": true, "InList.RParen": true,
+	"Like": true, "Like.X": true, "Like.Not": true, "Like.Op": true, "Like.Y": true, "Like.Escape": true, "Like.EscapeX": true,
 
 	"Paren": true, "Paren.LParen": true, "Paren.X": true, "Paren.RParen": true,
 

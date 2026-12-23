@@ -88,10 +88,16 @@ func fieldKeys(n ast.Node, t ast.Token) []string {
 }
 
 // nodeName of the node n, from [nodeNames], which names every type of node. NOT INDEXED has a name of
-// its own, apart from INDEXED BY, which is a node of the same type.
+// its own, apart from INDEXED BY, which is a node of the same type, and so have GLOB, REGEXP, and
+// MATCH, apart from LIKE.
 func nodeName(n ast.Node) string {
 	if ib, ok := n.(*ast.IndexedBy); ok && ib.Not.Present() {
 		return "NOT INDEXED"
+	}
+	if l, ok := n.(*ast.Like); ok {
+		if op := asciiLower(l.Op.Text); op != "like" {
+			return likeRefusal(op, l.Not.Present())
+		}
 	}
 	return nodeNames[reflect.TypeOf(n).Elem().Name()]
 }
@@ -135,7 +141,7 @@ var nodeNames = map[string]string{
 	"Binary":    "binary operator",
 	"Is":        "IS",
 	"NullTest":  "NULL test",
-	"Like":      "LIKE, GLOB, REGEXP, or MATCH",
+	"Like":      "LIKE",
 	"Between":   "BETWEEN",
 	"InList":    "IN",
 	"InSelect":  "IN of a subquery",
