@@ -324,11 +324,9 @@ func (j *nestedLoop) adviceOn(ctx context.Context, together *s4qlpb.CreateTable,
 	switch {
 	case found && stays:
 		return "move the condition into WHERE for the same rows", nil
-	case found && !later.leftJoin:
-		// The equality can be all that the ON of the later table has.
-		return fmt.Sprintf("move the condition into the ON of %s, and the equality that finds the rows of %s into its ON, for the same rows", laterName, name), nil
 	case found:
-		return fmt.Sprintf("move the condition into WHERE, and the equality that finds the rows of %s into its ON, for the same rows", name), nil
+		// The equality stays where it is as well, since it can be all that the ON of another join has.
+		return fmt.Sprintf("move the condition into WHERE, and repeat the equality that finds the rows of %s in its ON, for the same rows", name), nil
 	case first && !needs:
 		return fmt.Sprintf("join %s before %s", laterName, name), nil
 	case l.leftJoin && stays:

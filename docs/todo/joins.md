@@ -76,7 +76,7 @@ A top-level `select` joins up to eight tables, inner and left in any mix, with e
 - **At most eight tables.** SQLite takes 64. A join of more than eight is more likely a mistake than a question. Nothing in the design costs more with the number, so the limit can be raised.
 - **One loop, repeated.** The rows of each loop are the outer rows of the next. Two tables run the same code as eight, so the checks of steps 1 to 5 test it too.
 - **An `on` that names a later table is refused.** SQLite takes it for an inner join as a condition of `where`, and fails for a left one. The message gives the first piece of advice that fits:
-  - Move the condition into `where`, for the same rows, where an equality finds the rows of an inner join without the later table. If that equality is not in the `on` that the condition leaves, it moves there, and the condition moves into the `on` of a later table that is inner-joined.
+  - Move the condition into `where`, for the same rows, where an equality finds the rows of an inner join without the later table. If the `on` keeps no other condition, that equality is repeated in it.
   - Join the later table first, where it finds its rows there.
   - Move the condition into the `on` of the later table, for a left join.
   - Join the later table first, and sort the conditions of the two `on`s by the tables that they name, for two inner joins next to each other.

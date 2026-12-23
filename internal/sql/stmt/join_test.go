@@ -88,7 +88,8 @@ func TestJoinRefusals(t *testing.T) {
 		{"select * from (a) right join b on b.k=a.k", "RIGHT join; swap the tables and write LEFT JOIN"},
 		{"select * from (a join b on b.k=a.k) right join c on c.k=b.k", rightAfter},
 		{"select * from a join (b join c on c.k=b.k right join d on d.k=c.k) on b.k=a.k", rightAfter},
-		{"select * from a left join (b join c on c.k=b.k right join d on d.k=c.k) on d.k=a.k", "LEFT JOIN of a join in parentheses; read the tables in parentheses in a second SELECT by the keys that this one gives"},
+		{"select * from a left join (b join c on c.k=b.k right join d on d.k=c.k) on d.k=a.k", nestedLeft},
+		{"select * from a left join (b join c on c.k=b.k) on b.k=a.k right join d on d.k=c.k", rightAfter},
 		{"select * from a join (b full join c on c.k=b.k) on b.k=a.k", "FULL join"},
 		{"select * from a join (b left outer right join c on c.k=b.k) on b.k=a.k", "FULL join"},
 		// The table of the innermost subquery is not one of the join.

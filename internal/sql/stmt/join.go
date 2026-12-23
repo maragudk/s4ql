@@ -215,28 +215,29 @@ func (r *recognizer) rejectNested(items []*ast.FromItem) {
 		return len(unwrap(nested)) > 1
 	}
 	var full, right, rightAfter, leftOf bool
-	var walk func(items []*ast.FromItem)
-	walk = func(items []*ast.FromItem) {
+	// A RIGHT JOIN within the parentheses of a LEFT JOIN waits until they are a SELECT of their own.
+	var walk func(items []*ast.FromItem, within bool)
+	walk = func(items []*ast.FromItem, within bool) {
 		for i, item := range items {
 			toLeft, toRight := hasWord(item.Join, "left"), hasWord(item.Join, "right")
 			full = full || hasWord(item.Join, "full") || toLeft && toRight
-			right = right || toRight
-			rightAfter = rightAfter || toRight && (i > 1 || several(items[0]))
+			right = right || toRight && !within
+			rightAfter = rightAfter || toRight && !within && (i > 1 || several(items[0]))
 			leftOf = leftOf || toLeft && several(item)
 			nested, _ := item.Source.(*ast.NestedFrom)
-			walk(unwrap(nested))
+			walk(unwrap(nested), within || toLeft)
 		}
 	}
-	walk(items)
+	walk(items, false)
 	switch {
 	case full:
 		r.reject("FULL join")
-	case leftOf:
-		r.reject("LEFT JOIN of a join in parentheses; read the tables in parentheses in a second SELECT by the keys that this one gives")
 	case rightAfter:
 		r.reject("RIGHT join after another join; read its table in a SELECT of its own, and the others in a second SELECT by the keys that this one gives")
 	case right:
 		r.reject("RIGHT join; swap the tables and write LEFT JOIN")
+	case leftOf:
+		r.reject("LEFT JOIN of a join in parentheses; read the tables in parentheses in a second SELECT by the keys that this one gives")
 	}
 	r.reject("join in parentheses; write the tables one after another without them, and the ON that follows them after their first table")
 }

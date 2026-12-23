@@ -223,6 +223,14 @@ A second round of the three, on the change that fixed the first, again found no 
 - A table named only in an inner subquery hid that the one around it is correlated (all three), a `left join` in a subquery of an `on` was taken for one of the `from` around it (OpenAI, Gemini), and a `right join` in parentheses was told to leave them out, which gives other rows (Claude).
 - The key of a distinct row in the model's counter joined values with a comma (OpenAI). It quotes them now.
 
+A third and a fourth round, each on the change before it, found the same kind of fault in the advice alone:
+
+- Moving an equality into the `on` of its table could leave the `on` that gave it up empty (all three, twice: first the `on` of the later table, and then that of a fourth table). The advice says to repeat the equality now, as the Claude reviewer proposed, which needs no case for either.
+- "Write each condition in the `on` of the last table that it names" put a condition on an earlier table into the `on` of a left join, which gives other rows (OpenAI). The advice sorts the conditions of the two `on`s only, and sends the rest to `where`.
+- Of a `right join` and a `left join` of several tables in parentheses, the outer one is refused first (all three).
+
+Left alone, as true and without weight: an alias that repeats one of the statement around it, a table in parentheses with an alias in a subquery, `natural` inside parentheses, and an equality that is an `is null`.
+
 ### Why
 
 A refusal is part of the interface here, and an agent that follows a wrong one ends in a second refusal, or with other rows.
@@ -234,7 +242,7 @@ Making the tests follow every message literally. Each wrong piece of advice came
 ### What didn't work
 
 - The first `adviceOn` asked `nestedLoop.lookupBy` whether the rest finds the rows. It runs before the types are checked, when no condition is paired yet, so `on a.k = b.k and ...` was told to join the later table first, while `on b.k = a.k and ...` was right. The generated checks found it within minutes: `the engine refuses the join with "... join z before y", and the advice is "... move the condition into WHERE for the same rows"`. `nestedLoop.pins` reads the text instead.
-- The first round's fix was itself wrong in the ways above, because its tests held one case for each piece of advice. A throwaway test then wrote 60,000 random joins of three tables whose first `on` names the third, did what the message said, and compared the rows with SQLite's. For two inner joins every rewrite ran and gave the same rows wherever one of the two orders could run at all, but for 711 joins that got the last advice although one order runs.
+- The first round's fix was itself wrong in the ways above, because its tests held one case for each piece of advice. A throwaway test then wrote 60,000 random joins of three tables whose first `on` names the third, did what the message said, and compared the rows with SQLite's, once for each version of the advice. It had three tables, so it missed the empty `on` of a fourth. For two inner joins every rewrite ran and gave the same rows wherever one of the two orders could run at all, but for 711 joins that got the last advice although one order runs.
 - A run of the planted bugs at 1,000 seeds was thrown away, because the generator changed after it started.
 
 ### What I learned
