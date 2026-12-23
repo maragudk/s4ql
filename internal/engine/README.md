@@ -2216,15 +2216,15 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `timeYearUnsigned` | 519 of 1,000, 389 of them by its own violation, "insert: a year of three digits" | none, a bug of the time | 0 |
 | `timeDefaultFrozen` | 975 of 1,000, 932 of them by its own violation, `at TEXT DEFAULT "` | none, a bug of the time | 0 |
 | `timePerDefault` | 893 of 1,000, 864 of them by its own violation, "insert: a moment later" | none, a bug of the time | 0 |
-| `rowsKeptOnError` | 977 of 1,000, 976 of them by its own violation, "and its row" | none, a bug of inserts of several rows | 0 |
-| `rowsLastLost` | 984 of 1,000, 976 of them by its own violation, "changes, and its rows" | none, a bug of inserts of several rows | 0 |
-| `rowsReversed` | 982 of 1,000, 962 of them by its own violation, "as the one that failed, and by its rows it is" | none, a bug of inserts of several rows | 0 |
-| `rowsBlind` | 972 of 1,000, 730 of them by its own violation, "updated rows, and by its rows it is" | none, a bug of inserts of several rows | 0 |
-| `rowsReturnedOnce` | 427 of 1,000, 427 of them by its own violation, "and its rows in the order of the text" | none, a bug of inserts of several rows | 0 |
-| `rowsNotNullFirst` | 912 of 1,000, 892 of them by its own violation, "its event has the row "" as the one that failed, and by its rows it is" | none, a bug of inserts of several rows | 0 |
-| `rowsTypeOfFirst` | 939 of 1,000, 874 of them by its own violation, "the storage core refused a call that the engine had checked: invalid: a value of kind" | none, a bug of inserts of several rows | 0 |
-| `rowsAllCounted` | 883 of 1,000, 881 of them by its own violation, "changes, and its rows" | none, a bug of inserts of several rows | 0 |
-| `rowsNothingStops` | 678 of 1,000, 638 of them by its own violation, "changes, and its rows" | none, a bug of inserts of several rows | 0 |
+| `rowsKeptOnError` | 968 of 1,000, 968 of them by its own violation, "and its row" | none, a bug of inserts of several rows | 0 |
+| `rowsLastLost` | 982 of 1,000, 981 of them by its own violation, "changes, and its rows" | none, a bug of inserts of several rows | 0 |
+| `rowsReversed` | 978 of 1,000, 953 of them by its own violation, "as the one that failed, and by its rows it is" | none, a bug of inserts of several rows | 0 |
+| `rowsBlind` | 971 of 1,000, 731 of them by its own violation, "updated rows, and by its rows it is" | none, a bug of inserts of several rows | 0 |
+| `rowsReturnedOnce` | 437 of 1,000, 437 of them by its own violation, "and its rows in the order of the text" | none, a bug of inserts of several rows | 0 |
+| `rowsNotNullFirst` | 918 of 1,000, 890 of them by its own violation, "its event has the row "" as the one that failed, and by its rows it is" | none, a bug of inserts of several rows | 0 |
+| `rowsTypeOfFirst` | 942 of 1,000, 870 of them by its own violation, "the storage core refused a call that the engine had checked: invalid: a value of kind" | none, a bug of inserts of several rows | 0 |
+| `rowsAllCounted` | 871 of 1,000, 870 of them by its own violation, "changes, and its rows" | none, a bug of inserts of several rows | 0 |
+| `rowsNothingStops` | 701 of 1,000, 637 of them by its own violation, "changes, and its rows" | none, a bug of inserts of several rows | 0 |
 | `defaultKept` | 933 of 1,000, 931 by a wrong row of `relay` and two by stale defaults on generated tables | none, a bug of lease transfers | 0 |
 | `leaseKept` | 995 of 1,000, 988 by a successful read on the spare and seven by a missing table | none, a bug of lease transfers | 0 |
 | `positionKept` | 1,000 of 1,000, each by a read that reports a different cache file after catch-up | none, a bug of lease transfers | 0 |
