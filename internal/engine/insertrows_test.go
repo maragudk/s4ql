@@ -316,12 +316,16 @@ func TestInsertAdvice(t *testing.T) {
 			[]string{"insert into d2 values (1), (2) on conflict (k) do nothing"}, "", false},
 		{"default values of defaults that are expressions", "insert into d3 default values", "DEFAULT VALUES; name one column and give its default in VALUES, or an argument that you compute if the default is an expression, and leave the others out", "",
 			[]string{"insert into d3 (k) values ('ab')"}, "", false},
-		{"replace with ON CONFLICT", "replace into t values (1, 11, 'b'), (3, 30, 'c') on conflict (k) do nothing", "REPLACE with ON CONFLICT; write INSERT, since ON CONFLICT says what a row of a key that the table has does", "",
+		{"replace with ON CONFLICT", "replace into t values (1, 11, 'b'), (3, 30, 'c') on conflict (k) do nothing", "REPLACE with ON CONFLICT; write INSERT, since ON CONFLICT decides for a key that the table has, while REPLACE also gives a NOT NULL column its default in place of NULL", "",
 			[]string{"insert into t values (1, 11, 'b'), (3, 30, 'c') on conflict (k) do nothing"}, "", false},
-		{"or replace with ON CONFLICT", "insert or replace into t values (1, 11, 'b') on conflict (k) do nothing", "INSERT OR REPLACE with ON CONFLICT; leave OR REPLACE out, since ON CONFLICT says what a row of a key that the table has does", "",
+		{"or replace with ON CONFLICT", "insert or replace into t values (1, 11, 'b') on conflict (k) do nothing", "INSERT OR REPLACE with ON CONFLICT; leave OR REPLACE out, since ON CONFLICT decides for a key that the table has, while OR REPLACE also gives a NOT NULL column its default in place of NULL", "",
 			[]string{"insert into t values (1, 11, 'b') on conflict (k) do nothing"}, "", false},
-		{"or ignore with ON CONFLICT", "insert or ignore into t values (1, 11, 'b') on conflict (k) do update set n = excluded.n", "INSERT OR IGNORE with ON CONFLICT; leave OR IGNORE out, since ON CONFLICT says what a row of a key that the table has does", "",
+		{"or ignore with ON CONFLICT", "insert or ignore into t values (1, 11, 'b') on conflict (k) do update set n = excluded.n", "INSERT OR IGNORE with ON CONFLICT; leave OR IGNORE out, since ON CONFLICT decides for a key that the table has, while OR IGNORE also skips a row that has NULL in a NOT NULL column", "",
 			[]string{"insert into t values (1, 11, 'b') on conflict (k) do update set n = excluded.n"}, "", false},
+		{"or replace with ON CONFLICT of a NULL in a NOT NULL column", "insert or replace into t values (3, null, 'b') on conflict (k) do nothing", "INSERT OR REPLACE with ON CONFLICT; leave OR REPLACE out, since ON CONFLICT decides for a key that the table has, while OR REPLACE also gives a NOT NULL column its default in place of NULL", "",
+			[]string{"insert into t values (3, null, 'b') on conflict (k) do nothing"}, notNull, true},
+		{"or ignore with ON CONFLICT of a NULL in a NOT NULL column", "insert or ignore into t values (3, null, 'b'), (4, 40, 'c') on conflict (k) do nothing", "INSERT OR IGNORE with ON CONFLICT; leave OR IGNORE out, since ON CONFLICT decides for a key that the table has, while OR IGNORE also skips a row that has NULL in a NOT NULL column", "",
+			[]string{"insert into t values (3, null, 'b'), (4, 40, 'c') on conflict (k) do nothing"}, notNull, true},
 		{"replace without every column set", "replace into t (k, n) values (1, 11)", "REPLACE; " + replace, "",
 			[]string{"insert into t (k, n) values (1, 11) on conflict (k) do update set n = excluded.n"}, "", true},
 		{"replace of a NULL in a NOT NULL column, which takes its default in SQLite", "replace into t values (1, null, 'b')", "REPLACE; " + replace, "",
@@ -551,12 +555,9 @@ func (p *pair) newInsertWalk(src string, s *stmt.Insert, args []any) *insertWalk
 		}
 	}
 	refused := false
-	query := p.walkQuery(&refused)
-	_, _, dflt, _ := stmttest.DefaultFailure(columns, s, o.limit, query)
-	parts, _ := stmttest.UpsertPartsFailure(s, w.args, o.limit, query)
 	long := s.Returning.Present() && p.i.limit > 0 && slices.ContainsFunc(slices.Concat(s.Rows()...), func(v stmt.Term) bool { return byteLength(v.Value) > p.i.limit })
-	w.refused = p.insertRefused(s, src, w.args)
-	w.before = w.refused || long || dflt != nil || parts != nil || p.leafTooLong(s, w.args)
+	w.refused, w.before = p.insertEarly(s, src, w.args, p.walkQuery(&refused))
+	w.before = w.before || long || p.leafTooLong(s, w.args)
 	if refused {
 		// SQLite refuses a query of the rules, which then do not say what fails.
 		return w
@@ -582,12 +583,17 @@ func (p *pair) newInsertWalk(src string, s *stmt.Insert, args []any) *insertWalk
 	return w
 }
 
-// insertRefused reports whether s4ql refuses the insert s, which SQLite prepares, of the text src with
-// the arguments args, for the type of a value or for what its DO UPDATE does.
-func (p *pair) insertRefused(s *stmt.Insert, src string, args []any) bool {
+// insertEarly reports of the insert s, which SQLite prepares, of the text src with the arguments args,
+// whether s4ql refuses it, for the type of a value or for what its DO UPDATE does, and whether that, a
+// default of its first row, or a part of DO UPDATE without a column fails it before it writes a row.
+// It queries SQLite with query.
+func (p *pair) insertEarly(s *stmt.Insert, src string, args []any, query func(src string, args []any) ([]string, error)) (refused, early bool) {
 	p.t.Helper()
 	table, columns := p.o.columns(p.t, s.Table.Value)
-	return len(stmttest.UpsertRefusals(table, columns, s, args, false)) > 0 || typeRule(p.t, p.o, src, args) != ""
+	refused = len(stmttest.UpsertRefusals(table, columns, s, args, false)) > 0 || typeRule(p.t, p.o, src, args) != ""
+	_, _, dflt, _ := stmttest.DefaultFailure(columns, s, p.o.limit, query)
+	parts, _ := stmttest.UpsertPartsFailure(s, args, p.o.limit, query)
+	return refused, refused || dflt != nil || parts != nil
 }
 
 // rowsSlip reports whether the insert s of several rows, of the text src with the arguments args, which
@@ -596,28 +602,37 @@ func (p *pair) insertRefused(s *stmt.Insert, src string, args []any) bool {
 // record of the values, which a RETURNING needs of every row first, or that of the row, the first
 // error of the rows one after another. See [pair.recordSlips].
 func (p *pair) rowsSlip(s *stmt.Insert, src string, args []any) bool {
-	t := p.t
+	t, o := p.t, p.o
 	t.Helper()
-	_, columns := p.o.columns(t, s.Table.Value)
+	_, columns := o.columns(t, s.Table.Value)
 	rows, err := stmttest.InsertRows(s, src, args)
 	is.NotError(t, err)
-	if s.Returning.Present() && slices.ContainsFunc(rows, func(r stmttest.InsertRow) bool {
-		// Without ON CONFLICT and with a RETURNING whose own record is short, so that SQLite's error is
-		// that of the values.
-		behind := s.Returning.Span.Start
-		if s.Conflict.Present() {
-			behind = s.Conflict.Span.Start
-		}
-		values := 0
-		for _, v := range r.S.Values {
-			if v.Parameter > 0 {
-				values++
+	if s.Returning.Present() {
+		// The values alone, in a table without a default, so that no other record is measured.
+		for _, r := range rows {
+			n := 0
+			for _, v := range r.S.Values {
+				if v.Parameter > 0 {
+					n++
+				}
+			}
+			values := r.Src[r.S.Values[0].Span.Start:r.S.Values[len(r.S.Values)-1].Span.End]
+			var names []string
+			for i := range r.S.Values {
+				names = append(names, fmt.Sprint("v", i))
+			}
+			is.Equal(t, "", o.run(t, "savepoint s4ql_values").err)
+			is.Equal(t, "", o.run(t, "create table s4ql_values ("+strings.Join(names, ", ")+")").err)
+			a := o.run(t, "insert into s4ql_values values ("+values+")", r.Args[:n]...)
+			is.Equal(t, "", o.run(t, "rollback to s4ql_values").err)
+			is.Equal(t, "", o.run(t, "release s4ql_values").err)
+			if a.err == tooBig {
+				return true
 			}
 		}
-		a, _ := p.upsertProbe(r.Twice[:len(r.Twice)-len(src)+behind]+"returning 1", r.TwiceArgs[:2*values])
-		return a.err == tooBig
-	}) {
-		return true
+		bare := *s
+		src, bare.Returning = src[:s.Returning.Span.Start]+src[s.Returning.Span.End:], stmt.Returning{}
+		s = &bare
 	}
 	w := p.walkRows(s, src, columns, args, nil)
 	return w.Failed > 1 && w.Err == tooBig
@@ -632,6 +647,8 @@ func TestRowsSlip(t *testing.T) {
 		want      bool
 	}{
 		{"not excuse a record of RETURNING that is too long", "insert into t values (1, 'x'), (2, '" + half + "') returning v, v ;", false},
+		{"not excuse a record of RETURNING behind rows that succeed", "insert into t values (2, 'x'), (3, '" + half + "') returning v, v", false},
+		{"not excuse a record that a default makes too long, behind a row that fails", "insert into d (k, v) values (1, 'x'), (2, '" + half + "') returning k", false},
 		{"excuse a record of the values that is too long, also behind a row that fails", "insert into t values (1, 'x'), (2, '" + half + half + "') returning k ;", true},
 		{"not excuse a record of DO UPDATE that is too long", "insert into t values (2, 'x'), (3, '" + half + "') on conflict (k) do update set v = v || excluded.v returning k", false},
 		{"excuse a record of the row that is too long", "insert into t values (2, 'x'), (3, '" + half + half + "')", true},
@@ -639,7 +656,10 @@ func TestRowsSlip(t *testing.T) {
 	} {
 		t.Run("should "+c.name, func(t *testing.T) {
 			p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, 1000), tally{})
-			for _, src := range []string{"create table t (k int primary key, v text) strict, without rowid", "insert into t values (1, 'a')"} {
+			for _, src := range []string{
+				"create table t (k int primary key, v text) strict, without rowid", "insert into t values (1, 'a')",
+				"create table d (k int primary key, v text, w text default '" + half + "') strict, without rowid", "insert into d values (1, 'a', 'b')",
+			} {
 				is.Equal(t, "", p.i.exec(src).err)
 				is.Equal(t, "", p.o.run(t, src).err)
 			}
@@ -733,6 +753,9 @@ func (p *pair) judgeWalk(c stmttest.Call, w *insertWalk, got answer, event map[s
 		}
 	}
 	failed := event["statement.insert.failed_row"]
+	if updated, ok := event["statement.insert.updated"]; event != nil && (ok != w.s.Conflict.Present() || got.err != "" && ok && updated != "0") {
+		return fail("its event has %q updated rows, and it gives %v", updated, got)
+	}
 	shape := stmttest.InsertShape(w.s)
 	outcome := "ok"
 	if got.err != "" {
@@ -751,11 +774,8 @@ func (p *pair) judgeWalk(c stmttest.Call, w *insertWalk, got answer, event map[s
 		w.before = true
 	}
 	if w.walk == nil || w.before {
-		if failed != "" && (w.walk == nil || got.err == "") {
+		if failed != "" {
 			return fail("its event names the row %v, and it fails before its rows", failed)
-		}
-		if w.refused && failed != "" {
-			return fail("its event names the row %v, and it is refused before its rows", failed)
 		}
 		if w.refused && p.i.random != nil {
 			if draws, _ := p.i.random.drawn(); draws != w.draws {

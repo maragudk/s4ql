@@ -1837,15 +1837,11 @@ func checkRows(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Inse
 				d.insert(table, [][]stmt.Value{row})
 			}
 			d.must("begin")
-			d.stepLimit = exprStepLimit(hasRandomblob(s), len(names), 3*len(s.Rows()), false)
-			d.resultBudget = resultBudget
+			d.stepLimit = exprStepLimit(hasRandomblob(s), max(len(names), len(s.Returning.Columns)), 3*len(s.Rows()), true)
 			var given strings.Builder
 			failed := ""
 			for i, sql := range texts {
 				_, rows, err := d.run(sql, args[i])
-				if err == nil && given.Len() > resultBudget {
-					err = errBudgetExceeded
-				}
 				if err != nil {
 					failed = err.Error()
 					break
@@ -1854,7 +1850,7 @@ func checkRows(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Inse
 					fmt.Fprintln(&given, showRows([][]stmt.Value{row}))
 				}
 			}
-			d.stepLimit, d.resultBudget = 0, 0
+			d.stepLimit = 0
 			if failed != "" && len(texts) > 1 {
 				d.must("rollback")
 				given.Reset()
@@ -1870,7 +1866,9 @@ func checkRows(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Inse
 		}
 		canonicalFailed, canonicalGot := run([]string{canonical(s)}, [][]stmt.Value{args})
 		rowFailed, rowGot := run(singles, singleArgs)
-		if slices.Contains([]string{failed, canonicalFailed, rowFailed}, errBudgetExceeded.Error()) {
+		if failed != rowFailed && slices.ContainsFunc([]string{failed, rowFailed}, func(f string) bool { return strings.Contains(f, "string or blob too big") }) {
+			// With RETURNING, SQLite measures the values of every row before it writes the first, so under
+			// the step limit of this check the statement can fail there, and its rows for another reason.
 			continue
 		}
 		is.Equal(t, failed, canonicalFailed, src)

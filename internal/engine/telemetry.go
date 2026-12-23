@@ -138,9 +138,9 @@ const (
 	attrRows = "statement.rows"
 	// attrInsertRows is the number of rows that the VALUES of an insert has.
 	attrInsertRows = "statement.insert.rows"
-	// attrInsertUpdated is the number of times that the DO UPDATE of an insert changed a row. The rest
-	// of [attrRows] are rows that it inserted, and the rest of [attrInsertRows] rows that met a row
-	// of their key and changed nothing. It is 0 for an insert that failed, as [attrRows] is. Only an
+	// attrInsertUpdated is the number of times that the DO UPDATE of an insert changed a row. Of an
+	// insert that succeeded, the rest of [attrRows] are rows that it inserted, and the rest of
+	// [attrInsertRows] rows that met a row of their key and changed nothing. It is 0 for an insert that failed, as [attrRows] is. Only an
 	// insert with ON CONFLICT has it.
 	attrInsertUpdated = "statement.insert.updated"
 	// attrInsertFailedRow is the number, from 1, of the row of VALUES that an insert was checking or

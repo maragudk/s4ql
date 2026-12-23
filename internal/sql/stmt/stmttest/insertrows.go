@@ -20,11 +20,6 @@ type InsertRow struct {
 	Src  string
 	S    *stmt.Insert
 	Args []any
-	// Twice is the text of an insert of the row two times, and TwiceArgs its arguments. SQLite writes
-	// the values of the rows of an insert of several with RETURNING to a table of its own, and checks
-	// the length of the record of the first row there whatever its allocator does.
-	Twice     string
-	TwiceArgs []any
 	// Shift is what an offset in Src behind the values has more than in the text of the insert of
 	// several rows.
 	Shift int
@@ -48,7 +43,7 @@ func InsertRows(s *stmt.Insert, src string, args []any) ([]InsertRow, error) {
 	at := 0
 	for _, row := range all {
 		values := src[row[0].Span.Start:row[len(row)-1].Span.End]
-		r := InsertRow{Src: head + values + tail, Twice: head + values + "),(" + values + tail}
+		r := InsertRow{Src: head + values + tail}
 		n := at
 		for _, v := range row {
 			if v.Parameter > 0 {
@@ -56,7 +51,6 @@ func InsertRows(s *stmt.Insert, src string, args []any) ([]InsertRow, error) {
 			}
 		}
 		r.Args = slices.Concat(args[at:n], args[given:])
-		r.TwiceArgs = slices.Concat(args[at:n], args[at:n], args[given:])
 		at = n
 		one, err := stmt.Check(r.Src)
 		if err != nil {

@@ -235,16 +235,16 @@ func (i *insert) computeFirst() error {
 // leaves out and whose default is an expression, in the order of the table, or the row itself if there
 // is none. It runs when the row is built: once for each row, and never for a column that the statement
 // gives a value, NULL among them. The expression is computed as every other expression of a statement
-// is, by [bindExpression] and the evaluator,
-// under the length limit of the database and with the [expr.Env] of the statement, so it fails with
-// what the same expression gives in a statement: SQLite's `string or blob too big` for a text or a
-// blob that is too long, as [fromExpr] says, and an evaluation error, as a [*DefaultError], for an
-// overflow, a division by zero, a real that is not finite, a time outside the range of strftime, or
-// a length of randomblob below 1. strftime sees the time of the statement, the same in every row and
-// in every other expression of the statement, and randomblob draws anew at each computation, for
-// each column and each row. A value has the type of its column, or is NULL where the expression calls
-// strftime, which gives NULL for a format that SQLite gives NULL for, and which the NOT NULL of the row
-// then judges; one of another type, and NULL of an expression without strftime, is an internal error.
+// is, by [bindExpression] and the evaluator, under the length limit of the database and with the
+// [expr.Env] of the statement, so it fails with what the same expression gives in a statement:
+// SQLite's `string or blob too big` for a text or a blob that is too long, as [fromExpr] says, and an
+// evaluation error, as a [*DefaultError], for an overflow, a division by zero, a real that is not
+// finite, a time outside the range of strftime, or a length of randomblob below 1. strftime sees the
+// time of the statement, the same in every row and in every other expression of the statement, and
+// randomblob draws anew at each computation, for each column and each row. A value has the type of
+// its column, or is NULL where the expression calls strftime, which gives NULL for a format that
+// SQLite gives NULL for, and which the NOT NULL of the row then judges; one of another type, and NULL
+// of an expression without strftime, is an internal error.
 //
 // It runs after every refusal of the statement and before the NOT NULL of the row, as SQLite computes
 // the values of a row before it checks them; see [insert.check]. The row of the source stays as it

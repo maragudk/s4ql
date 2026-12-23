@@ -31,17 +31,14 @@ func TestInsertRows(t *testing.T) {
 		for i, want := range []struct {
 			values string
 			args   []any
-			twice  []any
 		}{
-			{"?, 1", []any{10, 40, 50}, []any{10, 10, 40, 50}},
-			{"2, ?", []any{20, 40, 50}, []any{20, 20, 40, 50}},
-			{"?, ?", []any{30, 31, 40, 50}, []any{30, 31, 30, 31, 40, 50}},
+			{"?, 1", []any{10, 40, 50}},
+			{"2, ?", []any{20, 40, 50}},
+			{"?, ?", []any{30, 31, 40, 50}},
 		} {
 			r := rows[i]
 			is.Equal(t, "insert into t (k, n) values ("+want.values+")"+tail, r.Src)
-			is.Equal(t, "insert into t (k, n) values ("+want.values+"),("+want.values+")"+tail, r.Twice)
 			is.EqualSlice(t, want.args, r.Args)
-			is.EqualSlice(t, want.twice, r.TwiceArgs)
 			is.Equal(t, strings.Index(src, "returning")+r.Shift, strings.Index(r.Src, "returning"))
 			is.True(t, r.S.More == nil)
 		}

@@ -497,29 +497,29 @@ func (r *recognizer) insert(c *ast.Insert) *Insert {
 	const replace = "REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL"
 	if r.isNext(c.Insert) && c.Insert.Kind == token.Replace {
 		if c.Upserts != nil {
-			r.reject("REPLACE with ON CONFLICT; write INSERT, since ON CONFLICT says what a row of a key that the table has does")
+			r.reject("REPLACE with ON CONFLICT; write INSERT, since ON CONFLICT decides for a key that the table has, while REPLACE also gives a NOT NULL column its default in place of NULL")
 		}
 		r.reject(replace)
 	}
 	r.take(c.Insert)
 	if r.isNext(c.Or) {
 		word := strings.ToUpper(c.Resolution.Text)
-		if c.Upserts != nil && (word == "IGNORE" || word == "REPLACE") {
-			r.reject("INSERT OR " + word + " with ON CONFLICT; leave OR " + word + " out, since ON CONFLICT says what a row of a key that the table has does")
-		}
-		switch word {
-		case "ABORT":
+		switch {
+		case word == "ABORT":
 			r.reject("INSERT OR ABORT; leave OR ABORT out, which is what INSERT does")
-		case "FAIL":
+		case word == "FAIL":
 			r.reject("INSERT OR FAIL; insert each row in a statement of its own and stop at the first error, which keeps the rows before it")
-		case "IGNORE":
+		case word == "IGNORE" && c.Upserts != nil:
+			r.reject("INSERT OR IGNORE with ON CONFLICT; leave OR IGNORE out, since ON CONFLICT decides for a key that the table has, while OR IGNORE also skips a row that has NULL in a NOT NULL column")
+		case word == "IGNORE":
 			r.reject("INSERT OR IGNORE; write ON CONFLICT (key) DO NOTHING, which skips a row for its key only, while OR IGNORE also skips a row that has NULL in a NOT NULL column")
-		case "ROLLBACK":
+		case word == "ROLLBACK":
 			r.reject("INSERT OR ROLLBACK; leave OR ROLLBACK out and roll the transaction back when INSERT fails")
-		case "REPLACE":
+		case c.Upserts != nil:
+			r.reject("INSERT OR REPLACE with ON CONFLICT; leave OR REPLACE out, since ON CONFLICT decides for a key that the table has, while OR REPLACE also gives a NOT NULL column its default in place of NULL")
+		default:
 			r.reject("INSERT OR " + replace)
 		}
-		r.reject("INSERT OR " + word)
 	}
 	r.take(c.Into)
 	r.accept(c.Table)
