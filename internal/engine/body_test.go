@@ -243,6 +243,8 @@ func TestEngine_bodyEvaluation(t *testing.T) {
 		d := setup(t)
 		const src = "select distinct 1 from (select k, s || s || s as w from t order by k limit 3) as x"
 		d.run(src + " limit 1").ok()
+		// SQLite reads the body whole for an ORDER BY.
+		d.run("select distinct 1 as g from (select k, s || s || s as w from t order by k limit 3) as x where w <> 'q' order by g limit 1").is(tooBig)
 		got := d.i.query(src)
 		is.Equal(t, tooBig, got.err)
 		is.EqualSlice(t, []string{"1"}, got.before)
@@ -522,7 +524,7 @@ func TestEngine_bodyRefusals(t *testing.T) {
 			"select a from (select distinct a, s from p) as x order by a, s limit 4"},
 		{"should say to give a sixth column of one name an alias", "select k from (select k, a, a, a, a, a, a from p) as x where k = 1", "more than five columns of one name in a CTE or a subquery in FROM; give each an alias of its own",
 			"select k from (select k, a, a, a, a, a, a as g from p) as x where k = 1"},
-		{"should say to move an ORDER BY without LIMIT", "select k, a from (select k, a from p order by a desc, k) as x", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has an aggregate or GROUP BY",
+		{"should say to move an ORDER BY without LIMIT", "select k, a from (select k, a from p order by a desc, k) as x", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY",
 			"select k, a from (select k, a from p) as x order by a desc, k"},
 		{"should say to leave out RECURSIVE", "with recursive x as (select k from p) select k from x", "WITH RECURSIVE; leave out RECURSIVE where no CTE reads itself, and read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next",
 			"with x as (select k from p) select k from x"},
@@ -538,14 +540,24 @@ func TestEngine_bodyRefusals(t *testing.T) {
 			"select p.k, p.a, count(*) as n from p join c on c.p = p.k group by p.k, c.p, p.a"},
 		{"should say to group by the key of the other table where the select does not name it", "with x as (select p, count(*) as n from c group by p) select p.a, n from p join x on x.p = p.k", "CTE or subquery in FROM beside another table; join its table to the other, and GROUP BY the primary key of the other, the columns that it groups by, and those that the SELECT names",
 			"select p.a, count(*) as n from p join c on c.p = p.k group by p.k, c.p, p.a"},
-		{"should say to leave out an ORDER BY under an aggregate", "select sum(a) from (select a from p order by k)", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has an aggregate or GROUP BY",
+		{"should say to leave out an ORDER BY under an aggregate", "select sum(a) from (select a from p order by k)", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY",
 			"select sum(a) from (select a from p)"},
-		{"should say to show the column of an ORDER BY", "select k from (select k from p order by a, k) as x", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has an aggregate or GROUP BY",
+		{"should say to leave out an ORDER BY under a DISTINCT", "select distinct a from (select a from p order by k)", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY",
+			"select distinct a from (select a from p)"},
+		{"should say to move the ORDER BY of a DISTINCT by its own columns", "select a from (select distinct a from p order by a desc)", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and for an ORDER BY k outside the list of the DISTINCT, write GROUP BY in place of the DISTINCT, with min(k) in the list",
+			"select a from (select distinct a from p) order by a desc"},
+		{"should say to group for the ORDER BY of a DISTINCT by another column", "select a from (select distinct a from p order by k)", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and for an ORDER BY k outside the list of the DISTINCT, write GROUP BY in place of the DISTINCT, with min(k) in the list",
+			"select a from (select a, min(k) as first from p group by a) order by first"},
+		{"should say to show the column of an ORDER BY", "select k from (select k from p order by a, k) as x", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY",
 			"select k from (select k, a from p) as x order by a, k"},
 		{"should name a grouping term of a join by its table", "select n from (select count(*) as n from p join c on c.p = p.k group by p.k) as x order by n limit 2", ties + "add p.k to its list, and order by it too",
 			"select n from (select count(*) as n, p.k as g from p join c on c.p = p.k group by p.k) as x order by n, g limit 2"},
 		{"should say to show a key through each body", "select a from (select a from (select a from p) as y) as x order by a limit 2", ties + "add k to its list and to those of the bodies inside it, and order by it too",
 			"select a from (select a, k from (select a, k from p) as y) as x order by a, k limit 2"},
+		{"should say to show a key under another name than that of a result column", "select a as k from (select a from p) as x order by a limit 2", ties + "add k to its list under a name that no result column has, and order by it too",
+			"select a as k from (select a, k as key from p) as x order by a, key limit 2"},
+		{"should name also the rest of a key that a body shows in part two bodies down", "select n from (select n, a from (select count(*) as n, a from p group by a, s) as y) as x order by n limit 2", ties + "add s to its list and to those of the bodies inside it, and order by it and a too",
+			"select n from (select n, a, s from (select count(*) as n, a, s from p group by a, s) as y) as x order by n, s, a limit 2"},
 		{"should name also the rest of a key that the body shows in part", "select n from (select a, count(*) as n from p group by a, s) as x order by n limit 2", ties + "add s to its list, and order by it and a too",
 			"select n from (select a, count(*) as n, s from p group by a, s) as x order by n, s, a limit 2"},
 		{"should name a key that a result column hides by its table", "select a as k from (select k, a from p) as x order by a limit 2", ties + "order by x.k too",
@@ -566,11 +578,7 @@ func TestEngine_bodyRefusals(t *testing.T) {
 			follow := d.run(tc.follow)
 			follow.ok()
 			rows := follow.got.rows
-			if !strings.Contains(tc.refused, "order by") || strings.Contains(tc.refused, "nothing reads") {
-				slices.Sort(rows)
-				slices.Sort(want.rows)
-			}
-			if strings.HasPrefix(tc.message, "part of") {
+			if strings.LastIndex(tc.follow, "order by") <= strings.LastIndex(tc.follow, ")") {
 				slices.Sort(rows)
 				slices.Sort(want.rows)
 			}

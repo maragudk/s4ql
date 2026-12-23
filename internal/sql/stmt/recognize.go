@@ -1037,10 +1037,10 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	}
 	r.accept(core.From)
 	r.take(core.From.From)
-	table, alias, body := r.fromTable(core.From.Items, 0)
+	table, alias, body := r.fromTable(core, 0)
 	s := &Select{Table: table, Alias: alias, Body: body, Columns: columns, Results: results, Distinct: distinct, DistinctAt: distinctAt}
 	var onDepth int
-	s.Join, onDepth = r.join(core.From.Items)
+	s.Join, onDepth = r.join(core)
 	if s.Join.Table.Raw != "" {
 		for _, rc := range core.Columns {
 			if rc.Star.Present() {
@@ -1088,7 +1088,10 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	}
 	if core.OrderBy != nil {
 		if r.bodyEnd.Present() && !r.inner.Present() && core.Limit == nil && r.isNext(core.OrderBy.Order) {
-			r.reject("ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has an aggregate or GROUP BY")
+			if distinct {
+				r.reject("ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and for an ORDER BY k outside the list of the DISTINCT, write GROUP BY in place of the DISTINCT, with min(k) in the list")
+			}
+			r.reject("ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY")
 		}
 		var depth int
 		r.inAggWhere = false

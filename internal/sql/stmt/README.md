@@ -1435,7 +1435,8 @@ A test checks that every name the pass gives in any test is in these tables.
 | `compound SELECT in a CTE or a subquery in FROM; run each SELECT in a statement of its own, and put the rows together in the application` | A body has UNION, UNION ALL, INTERSECT, or EXCEPT. |
 | `VALUES in a CTE or a subquery in FROM; write SELECT with the values of one row, without FROM` | A body is a VALUES. |
 | `MATERIALIZED; leave out the hint, which changes no row` | A CTE says MATERIALIZED or NOT MATERIALIZED. The offset is that of the first word. |
-| `ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has an aggregate or GROUP BY` | A body has an ORDER BY and no LIMIT. SQLite keeps the order for the rows of the SELECT around it only in some statements. |
+| `ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY` | A body has an ORDER BY and no LIMIT. SQLite keeps the order for the rows of the SELECT around it only in some statements. |
+| `ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and for an ORDER BY k outside the list of the DISTINCT, write GROUP BY in place of the DISTINCT, with min(k) in the list` | The same for a body with DISTINCT, where another column in the list would give more rows. |
 | `randomblob in a CTE or a subquery in FROM; call it in the SELECT that reads the rows` | A body calls `randomblob`. SQLite computes a column of a body again for each time that the SELECT around it names it, or once, by how it runs the body. |
 | `more than 100 CTEs and subqueries in FROM, each read by the next` | A chain of more than 100 bodies. SQLite refuses about 1,000. The offset is that of the statement. |
 | `CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and give its value as an argument` | The FROM of a scalar subquery or of EXISTS names a CTE. |
@@ -1443,7 +1444,7 @@ A test checks that every name the pass gives in any test is in these tables.
 | `CTE or subquery in FROM beside another table; write its table in its place, with its conditions in WHERE` | A join has a CTE or a subquery in FROM without aggregates, GROUP BY, DISTINCT, and LIMIT. |
 | `CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON` | The same, as the table after LEFT JOIN. |
 | `CTE or subquery in FROM beside another table; join its table to the other, and GROUP BY the primary key of the other, the columns that it groups by, and those that the SELECT names` | A join has one with GROUP BY. |
-| `CTE or subquery in FROM beside another table; run its SELECT and the rest as two statements, and put their rows together in the application` | The same, as the table after LEFT JOIN, or one that reads a join itself. |
+| `CTE or subquery in FROM beside another table; run its SELECT and the rest as two statements, and put their rows together in the application` | The same, as the table after LEFT JOIN or where the SELECT around it has GROUP BY or an aggregate, or one that reads a join itself. |
 | `CTE or subquery in FROM beside another table; run its SELECT in a statement of its own, and give what it reads as arguments, as in k IN (?, ?)` | A join has one with DISTINCT, LIMIT, or an aggregate without GROUP BY, or without FROM. |
 | `statement` | The recognizer expected a token after the end of the statement. No statement of SQLite's grammar gives this. |
 | `name in brackets` | A name is in `[brackets]`. |

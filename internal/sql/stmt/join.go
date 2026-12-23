@@ -19,9 +19,10 @@ type Join struct {
 	Stars []int
 }
 
-// fromTable reads the i-th of the items of a FROM: the name of a table, or of a common table
+// fromTable reads the i-th of the items of the FROM of core: the name of a table, or of a common table
 // expression with its body, or a subquery, which has a body and no name; and its alias.
-func (r *recognizer) fromTable(items []*ast.FromItem, i int) (Name, Name, *Body) {
+func (r *recognizer) fromTable(core *ast.SimpleSelect, i int) (Name, Name, *Body) {
+	items := core.From.Items
 	item := items[i]
 	r.accept(item)
 	var table Name
@@ -34,7 +35,7 @@ func (r *recognizer) fromTable(items []*ast.FromItem, i int) (Name, Name, *Body)
 			r.reject(inner)
 		}
 		if len(items) > 1 {
-			r.reject(bodyInJoin(sel, i > 0 && leftJoin(item.Join)))
+			r.reject(bodyInJoin(sel, i > 0 && leftJoin(item.Join), core.GroupBy != nil || aggregatesIn(core)))
 		}
 	}
 	switch source := item.Source.(type) {
@@ -71,7 +72,8 @@ func leftJoin(op *ast.JoinOp) bool {
 	return op != nil && slices.ContainsFunc(op.Words, func(w ast.Token) bool { return asciiLower(w.Text) == "left" })
 }
 
-func (r *recognizer) join(items []*ast.FromItem) (Join, int) {
+func (r *recognizer) join(core *ast.SimpleSelect) (Join, int) {
+	items := core.From.Items
 	if len(items) == 1 {
 		return Join{}, 0
 	}
@@ -127,7 +129,7 @@ func (r *recognizer) join(items []*ast.FromItem) (Join, int) {
 	r.take(op.Join)
 	j := Join{Left: left}
 	var depth int
-	j.Table, j.Alias, _ = r.fromTable(items, 1)
+	j.Table, j.Alias, _ = r.fromTable(core, 1)
 	switch c := item.Constraint.(type) {
 	case *ast.JoinUsing:
 		r.reject("USING clause")

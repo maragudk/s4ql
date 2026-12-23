@@ -311,7 +311,7 @@ func TestBody_refusals(t *testing.T) {
 		compound  = "compound SELECT in a CTE or a subquery in FROM; run each SELECT in a statement of its own, and put the rows together in the application"
 		values    = "VALUES in a CTE or a subquery in FROM; write SELECT with the values of one row, without FROM"
 		hint      = "MATERIALIZED; leave out the hint, which changes no row"
-		order     = "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has an aggregate or GROUP BY"
+		order     = "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY"
 		random    = "randomblob in a CTE or a subquery in FROM; call it in the SELECT that reads the rows"
 		unread    = "part of a CTE that nothing reads; leave out the CTE"
 		beside    = "CTE or subquery in FROM beside another table; "
@@ -352,6 +352,8 @@ func TestBody_refusals(t *testing.T) {
 		{"with x as (select k, v from t where v > 1) select * from x left join u on u.k = x.k", "x left", plain},
 		{"select * from u left join (select k, v from t where v > 1) as x on u.k = x.k", "(select", plainOn},
 		{"with x as (select v, count(*) as n from t group by v) select * from u join x on u.k = x.v", "x on", groups},
+		{"with x as (select v, count(*) as n from t group by v) select sum(n) from u join x on u.k = x.v", "x on", groupsOn},
+		{"with x as (select v, count(*) as n from t group by v) select u.v from x join u on u.k = x.v group by u.v", "x join", groupsOn},
 		{"with x as (select v, count(*) as n from t group by v) select * from u left join x on u.k = x.v", "x on", groupsOn},
 		{"with x as (select k from t order by k limit 2) select * from x join u on u.k = x.k", "x join", rows},
 		{"with x as (select distinct v from t) select * from x, u", "x, u", rows},
@@ -360,6 +362,8 @@ func TestBody_refusals(t *testing.T) {
 		{"with x as (select t.k, count(*) as n from t join u on u.k = t.k group by t.k) select * from x join v on v.k = x.k", "x join", groupsOn},
 		{"with x as (select k from t order by k) select u.k from u join x on x.k = u.k", "order", order},
 		{"with x as (select k from t order by k) select k from u where k = (select max(k) from x)", "order", order},
+		{"with x as (select k from t order by k) select k from u where k in x", "order", order},
+		{"select * from (select distinct k from t order by v)", "order", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and for an ORDER BY k outside the list of the DISTINCT, write GROUP BY in place of the DISTINCT, with min(k) in the list"},
 		{"with x as (select k from t union select k from u) select k from u where exists (select 1 from X)", "union", compound},
 		{"with x as (values (1)) select k from u union select * from x", "values", values},
 		{"with x as (select k from t order by k), y as (select k from x) select k from u", "order", order},

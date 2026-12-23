@@ -51,6 +51,8 @@ type bodySegment struct {
 	// doubled is whether two of its grouping terms name one value of a merged body, for which a
 	// direction can be drawn that decides nothing.
 	doubled bool
+	// ordered is whether it has an ORDER BY, also one of values alone, which is not in sel.
+	ordered bool
 	// around is the number of its conditions that come from the selects around the innermost.
 	around int
 	// offset is the number of the subqueries of sel, for those of the next select.
@@ -503,6 +505,7 @@ func (g *bodySegment) add(s *stmt.Select, from []bodyColumn, innermost bool) ([]
 	for _, e := range s.Having {
 		sel.Having = append(sel.Having, write(e))
 	}
+	g.ordered = s.OrderBy != nil
 	for _, o := range s.OrderBy {
 		e := o.Expression
 		switch {
@@ -1101,7 +1104,7 @@ func (b *BodyModel) distinct(g *bodySegment, from string, args []any, before *bo
 	}
 	if g.staged >= 0 {
 		d.from, d.fromArgs = from, args
-		d.access, d.delivered = Access{Full: true}, !slices.ContainsFunc(d.columns, distinctColumn.varies)
+		d.access, d.delivered = Access{Full: true}, !g.ordered && !slices.ContainsFunc(d.columns, distinctColumn.varies)
 	} else {
 		out.access = &d.access
 	}
@@ -1118,7 +1121,7 @@ func (b *BodyModel) distinct(g *bodySegment, from string, args []any, before *bo
 		return nil
 	}
 	stopped := d.delivered && d.limit >= 0 && int64(len(o.Rows)) == d.limit
-	out.all, out.unsure = len(before.rows), out.unsure || stopped || out.err != ""
+	out.all, out.unsure = len(before.rows), out.unsure || d.delivered || out.err != ""
 	for range o.Rows {
 		out.taken = append(out.taken, out.all)
 	}

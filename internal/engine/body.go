@@ -258,11 +258,11 @@ var errStage = errors.New("engine: the build of a level stops at its stage")
 // level of a chain of bodies, or of the selects of a segment of it, which are merged into one.
 type level struct {
 	query *Query
-	// from is the table of the rows that the level reads in place of a table, or nil. unkeyed says what
-	// tells its rows apart that it does not show, or is "", shown are the columns of from that are the
+	// from is the table of the rows that the level reads in place of a table, or nil. unkeyed names what
+	// tells its rows apart that it does not show, or is nil, shown are the columns of from that are the
 	// rest of that key, and deep is whether a body inside that of the level does not show it either.
 	from    *s4qlpb.CreateTable
-	unkeyed string
+	unkeyed []string
 	shown   []uint32
 	deep    bool
 	// body gives the rows of from, or nil while the level is checked.
@@ -702,10 +702,11 @@ func (l *level) describe(around *level) {
 			})
 		}
 	default:
-		if l.unkeyed != "" {
-			hidden, around.deep = append(hidden, l.unkeyed), true
+		primary := l.table.GetPrimaryKey()
+		if l.unkeyed != nil {
+			hidden, around.deep, primary = slices.Clone(l.unkeyed), true, l.shown
 		}
-		for _, k := range l.table.GetPrimaryKey() {
+		for _, k := range primary {
 			show(scopedIdentifier(l.table.GetColumns()[k].GetName()), func(i int) bool { return r.items[i].position == int(k) })
 		}
 		if hidden != nil && l.query.Root.(*Project).Distinct {
@@ -719,7 +720,7 @@ func (l *level) describe(around *level) {
 		around.shown, key = key, nil
 	}
 	t.SetPrimaryKey(key)
-	around.unkeyed = strings.Join(hidden, ", ")
+	around.unkeyed = hidden
 }
 
 // scopedIdentifier writes the name of a column of a table, or of a join with that of its table before it.
@@ -777,7 +778,7 @@ func (l *level) total(by []core.KeyColumn, limit *Limit) error {
 			continue
 		}
 		name := identifier(l.from.GetColumns()[k].GetName())
-		if l.hides(int(k)) {
+		if l.hides(l.from.GetColumns()[k].GetName(), int(k)) {
 			// The ORDER BY would take the name for that of the result column.
 			scan := l.query.scan()
 			switch {
@@ -792,10 +793,13 @@ func (l *level) total(by []core.KeyColumn, limit *Limit) error {
 		rest = append(rest, name)
 	}
 	switch {
-	case l.unkeyed != "":
-		what := what + "add " + l.unkeyed + " to its list"
+	case l.unkeyed != nil:
+		what := what + "add " + strings.Join(l.unkeyed, ", ") + " to its list"
 		if l.deep {
 			what += " and to those of the bodies inside it"
+		}
+		if slices.ContainsFunc(l.unkeyed, func(name string) bool { return l.hides(name, -1) }) {
+			what += " under a name that no result column has"
 		}
 		what += ", and order by it"
 		if rest != nil {
@@ -809,11 +813,11 @@ func (l *level) total(by []core.KeyColumn, limit *Limit) error {
 }
 
 // hides reports whether a result column of the level with another value has the name of the column k of
-// its body as its alias, which an ORDER BY takes first.
-func (l *level) hides(k int) bool {
-	name := fold(l.from.GetColumns()[k].GetName())
+// its body, or of one that the body does not show, for which k is -1, as its alias, which an ORDER BY
+// takes first.
+func (l *level) hides(name string, k int) bool {
 	return slices.ContainsFunc(l.query.Select.Results, func(r stmt.ResultColumn) bool {
-		return fold(r.Alias.Value) == name && (r.Column == (stmt.Name{}) || l.at(r.Column) != k)
+		return r.Alias.Raw != "" && fold(r.Alias.Value) == fold(name) && (r.Column == (stmt.Name{}) || l.at(r.Column) != k)
 	})
 }
 
@@ -910,7 +914,7 @@ func (b build) bodyRows(s *scan, conditions []condition, keys []sortKey, n int64
 		return src, nil
 	}
 	if d := b.order.distinct; d != nil {
-		if s.access.order = sorted; len(d.keys) == 0 {
+		if s.access.order = sorted; len(d.keys) == 0 && b.level.query.Select.OrderBy == nil {
 			s.access.order = delivered
 		}
 		return src, nil

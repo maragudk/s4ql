@@ -52,6 +52,7 @@ func TestBodyModel_Outcome(t *testing.T) {
 		{name: "should not run a body under a false condition between values", src: "select k from (select k, 6 / h as n from a order by k limit 4) as x where 1 = 2"},
 		{name: "should give the row of a DISTINCT of values alone before the error of a body", src: "select distinct 1 from (select k, 6 / h as n from a order by k limit 4) as x", rows: "1", err: stmttest.JoinDivision},
 		{name: "should not reach the error of a body under a DISTINCT of values alone with a LIMIT", src: "select distinct 1 from (select k, 6 / h as n from a order by k limit 4) as x limit 1", rows: "1"},
+		{name: "should read a body whole for the ORDER BY of a DISTINCT of values alone", src: "select distinct 1 as g from (select k, 6 / h as n from a order by k limit 4) as x order by g limit 1", err: stmttest.JoinDivision},
 		{name: "should give the error of a body before the rows of a DISTINCT of its columns", src: "select distinct k from (select k, 6 / h as n from a order by k limit 4) as x", err: stmttest.JoinDivision},
 		{name: "should run a body under a comparison with NULL", src: "select k from (select k, 6 / h as n from a order by k limit 4) as x where k = null", err: stmttest.JoinDivision},
 	}
@@ -130,6 +131,14 @@ func TestBodyModel_Judge(t *testing.T) {
 			is.True(t, strings.HasPrefix(got, test.want) && (got == "") == (test.want == ""), got)
 		})
 	}
+
+	t.Run("should not know the rows of a body under a DISTINCT of values alone whose first row alone is read", func(t *testing.T) {
+		const src = "select distinct 1 from (select k from a order by k limit 2) as x where k > 0"
+		e := map[string]string{"statement.access": "full_scan", "statement.order": "delivered", "statement.bodies": "streamed", "statement.bodies.rows": "1"}
+		got, err := planBody(t, src).Judge(stmttest.JoinOutcome{Rows: []string{"1"}, First: true, Event: e}, nil)
+		is.NotError(t, err)
+		is.Equal(t, "", got)
+	})
 
 	t.Run("should count what a statement reached", func(t *testing.T) {
 		counts := map[string]int{}

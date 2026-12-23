@@ -2143,7 +2143,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			if n.Distinct {
 				b.order.distinct = newDistinct(n.DistinctAt, table, src.(*scan).table, list)
 				b.order.distinct.limited = l != nil
-				b.order.distinct.unkeyed = b.level != nil && b.level.unkeyed != ""
+				b.order.distinct.unkeyed = b.level != nil && b.level.unkeyed != nil
 			}
 			b.subs.outerAliases(list.aliases)
 			rows, err := b.ordered(ctx, src.(*scan), f, o, l)

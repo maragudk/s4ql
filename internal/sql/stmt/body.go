@@ -239,7 +239,7 @@ func (r *recognizer) body(sel *ast.Select, end ast.Token, name string, body *Bod
 	r.reading = outer
 }
 
-// names reports whether a FROM in the tree has a table of the name, but for the part except, if it is
+// names reports whether a FROM or an IN in the tree has a table of the name, but for the part except, if it is
 // not nil.
 func names(tree ast.Node, except *ast.CTE, name string) bool {
 	found := false
@@ -247,27 +247,33 @@ func names(tree ast.Node, except *ast.CTE, name string) bool {
 		if c, ok := n.(*ast.CTE); ok && c == except {
 			return false
 		}
-		if t, ok := n.(*ast.TableSource); ok {
-			found = found || !t.Name.Schema.Present() && nameKey(t.Name.Name) == name
+		var table ast.QualifiedName
+		switch n := n.(type) {
+		case *ast.TableSource:
+			table = n.Name
+		case *ast.InTable:
+			table = n.Name
+		default:
+			return !found
 		}
+		found = found || !table.Schema.Present() && nameKey(table.Name) == name
 		return !found
 	})
 	return found
 }
 
 // bodyInJoin gives the name of the refusal of the body sel beside another table, with the rewrite for
-// what the body is. right reports whether it is the table after LEFT JOIN.
-func bodyInJoin(sel *ast.Select, right bool) string {
+// what the body is. right reports whether it is the table after LEFT JOIN, and around whether the select
+// around it has GROUP BY or an aggregate.
+func bodyInJoin(sel *ast.Select, right, around bool) string {
 	const what = "CTE or subquery in FROM beside another table; "
 	core, ok := sel.First.(*ast.SimpleSelect)
 	grouped := ok && core.GroupBy != nil
-	aggregated := ok && slices.ContainsFunc(core.Columns, func(c *ast.ResultColumn) bool {
-		return c.Expr != nil && aggregateResult(c.Expr)
-	})
+	aggregated := ok && aggregatesIn(core)
 	switch {
 	case !ok || core.From == nil || core.Limit != nil || core.Distinct.Kind == token.Distinct || aggregated && !grouped || len(sel.Compounds) > 0:
 		return what + "run its SELECT in a statement of its own, and give what it reads as arguments, as in k IN (?, ?)"
-	case grouped && right || len(core.From.Items) > 1:
+	case grouped && (right || around) || len(core.From.Items) > 1:
 		return what + "run its SELECT and the rest as two statements, and put their rows together in the application"
 	case grouped:
 		return what + "join its table to the other, and GROUP BY the primary key of the other, the columns that it groups by, and those that the SELECT names"
@@ -275,4 +281,11 @@ func bodyInJoin(sel *ast.Select, right bool) string {
 		return what + "write its table in its place, with its conditions in ON"
 	}
 	return what + "write its table in its place, with its conditions in WHERE"
+}
+
+// aggregatesIn reports whether the select list of core has an aggregate.
+func aggregatesIn(core *ast.SimpleSelect) bool {
+	return slices.ContainsFunc(core.Columns, func(c *ast.ResultColumn) bool {
+		return c.Expr != nil && aggregateResult(c.Expr)
+	})
 }
