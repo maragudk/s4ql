@@ -366,15 +366,24 @@ func (p *Profile) OfJoins() bool { return p.Joins || p.Chains }
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates}
 
-// Profiles, each at the slot of its place in the list. A profile is added at the end, and none is
-// taken out or moved, since the seeds of each profile are those of its slot: see [Profile.Seed].
+// slots has the profile of each slot, or nil for a slot that is reserved. A profile is added at the end or
+// at its reserved slot, and none is taken out or moved, since the seeds of each profile are those of its
+// slot: see [Profile.Seed].
+var slots = []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins,
+	// Slots 21 to 24 are reserved.
+	nil, nil, nil, nil, Joins3}
+
+// Profiles, in the order of their slots.
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Joins3}
-	if len(ps) > Slots {
+	if len(slots) > Slots {
 		panic("stmttest: more profiles than slots")
 	}
-	for i, p := range ps {
-		p.slot = uint64(i)
+	var ps []*Profile
+	for i, p := range slots {
+		if p != nil {
+			p.slot = uint64(i)
+			ps = append(ps, p)
+		}
 	}
 	return ps
 }()
@@ -389,8 +398,8 @@ func weights(createTable, insert, selects, dropTable, update, del, createIndex, 
 // ProfileOf the seed: the profile at the slot of the seed modulo [Slots], and [Mixed] for a slot
 // that no profile has yet.
 func ProfileOf(seed uint64) *Profile {
-	if slot := seed % Slots; slot < uint64(len(Profiles)) {
-		return Profiles[slot]
+	if slot := seed % Slots; slot < uint64(len(slots)) && slots[slot] != nil {
+		return slots[slot]
 	}
 	return Mixed
 }
