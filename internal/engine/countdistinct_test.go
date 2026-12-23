@@ -291,11 +291,7 @@ func TestEngine_countDistinctSpool(t *testing.T) {
 				{"select count(distinct a), count(distinct s), count(distinct a + 1) from t", "5,2,5", "12", "337"},
 				{"select count(distinct k) from t where k < 38", "38", "38", "988"},
 				{"select count(distinct k) from t where k < 0", "0", "0", "0"},
-				{"select sum(n) from t", "", "", ""},
 			} {
-				if tc.want == "" {
-					continue
-				}
 				got := i.query(tc.q)
 				is.Equal(t, "", got.err, tc.q+got.message)
 				is.EqualSlice(t, []string{tc.want}, got.rows)

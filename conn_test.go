@@ -5839,7 +5839,7 @@ func TestCountStar(t *testing.T) {
 			{"select count(*), * from users", "* beside an aggregate (at offset 17)"},
 			{"select count() from users", "count without * (at offset 13)"},
 			{"select count(id, grp) from users", "wrong number of arguments (at offset 15)"},
-			{"select count(distinct id) from users", "DISTINCT in count; select the values with SELECT DISTINCT where they are not NULL, and count the rows (at offset 13)"},
+			{"select sum(distinct id) from users", "DISTINCT in sum or avg; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add or average those that are not NULL in the application (at offset 11)"},
 			{"select count(*) filter (where id > 0) from users", "FILTER clause (at offset 16)"},
 			{"select count(*) over () from users", "OVER clause (at offset 16)"},
 			{"select total(id) from users", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
@@ -6692,6 +6692,36 @@ func TestJoinSpoolLimit(t *testing.T) {
 	is.EqualSlice(t, []int64{1, 2, 3}, values(t, tx, "select a.k"+from+" order by a.k,b.k"))
 	is.NotError(t, tx.Commit())
 	is.EqualSlice(t, []int64{3}, values(t, db, "select count(*)"+from))
+}
+
+func TestCountDistinct(t *testing.T) {
+	w := newWorld(t)
+	o := w.options("a")
+	// Three values of a number take 26 bytes each.
+	o.SpoolLimit = 3 * 26
+	db, err := s4ql.OpenStore(t.Context(), w.host, w.client(), o, coreOptions())
+	is.NotError(t, err)
+	defer func() { is.NotError(t, db.Close()) }()
+	is.NotError(t, db.PingContext(t.Context()))
+	exec(t, db, "create table t (k int primary key, g int) strict, without rowid")
+	for k := range 20 {
+		exec(t, db, fmt.Sprintf("insert into t values (%v, %v)", k, k%3))
+	}
+	tx := begin(t, db, nil)
+	for _, r := range []querier{db, tx} {
+		is.EqualSlice(t, []int64{3}, values(t, r, "select count(distinct g) from t"))
+		is.EqualSlice(t, []int64{3}, values(t, r, "select count(distinct k) from t where k < 3"))
+		_, err = query(t.Context(), r, "select count(distinct k) from t")
+		is.Error(t, s4ql.ErrSpoolLimit, err)
+	}
+	// The transaction goes on after the refusal.
+	res, err := tx.ExecContext(t.Context(), "delete from t where k > (select count(distinct g) from t)")
+	is.NotError(t, err)
+	n, err := res.RowsAffected()
+	is.NotError(t, err)
+	is.Equal(t, int64(16), n)
+	is.NotError(t, tx.Commit())
+	is.EqualSlice(t, []int64{4}, values(t, db, "select count(*) from t"))
 }
 
 func TestReadSpoolAlias(t *testing.T) {
