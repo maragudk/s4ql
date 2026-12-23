@@ -5866,6 +5866,7 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select s, count(*) from ts where k = ? or ? is null group by s having count(*) > 1 or s is null order by s",
 		"select x.k, y.k from ts as x left join ts as y on y.k = x.k and (x.s = 'a' or y.s is null) where x.k > 0 or y.k is null order by x.k, y.k",
 		"select x.k from ts as x join ts as y on y.k = x.k or y.s = x.s",
+		"select x.k, y.k, z.k from ts as x left join ts as y on y.k = x.k and 1 = 0 left join ts as z on z.k = x.k and (1 = 2 or 2 = 2) where x.k > 0 or z.k is null order by x.k, y.k, z.k",
 		"update ts set s = 'b' where s = 'a' or k = 2 returning *",
 		"delete from ts where 1 = '1' or 1 = 1",
 		"delete from ts where (k = 1 or (s = 'a' and k + 9223372036854775807 > 0))",

@@ -111,8 +111,18 @@ The engine resolved a bare name that three tables have to the third, where SQLit
 - **Eleven planted bugs,** whose names start with `chain`. The [engine's README](../../internal/engine/README.md#how-it-is-tested) lists them, and [its results](../../internal/engine/README.md#results) say how many of 1,000 seeds find each.
 - **The oracle itself,** checked by three faults that were put in and taken out again: an engine that refuses a third table, a SQLite that fails for every statement with two joins, and a model that reads every table after the second forward. Each of the four generated checks reported all three.
 
+### With `or`, `distinct`, and the current time
+
+These landed on `main` beside this step, for one and two tables. In a join of more tables they follow the same rules, and none needed a new one.
+
+- **An `or` is tested whole at the first loop that has every column it names,** as any other condition. In the `on` of a left join it decides which rows match, and a row that nothing matches stays.
+- **An `or` finds no rows of any table.** A table whose rows only an `or` could find is refused, exactly as with two tables. The advice of one join for each side comes where every side alone would find the rows, also by a column of any earlier table. Of a left join, the rows that no pair has then go through the later joins as rows of NULLs.
+- **A false condition between values in the `on` of a left join** leaves only the later conditions of that `on` untested. An `or` between values in the `on` of another left join is still tested: in `from a left join b on b.k = a.k and 1 = 0 left join c on c.k = a.k and (1 = 2 or 2 = 2)`, each row of `a` finds its row of `c`. `TestEngine_orChain` pins it.
+- **A search against SQLite,** not committed: 24,000 statements of three to five tables with `or` on up to five of them, `distinct`, aggregates, and the time, in 600 databases and 47,000 runs over the drawn directions, each also judged by an evaluator of the rules in Go. No rows differ. In 521 runs s4ql fails where SQLite gives rows, and in 136 SQLite fails where s4ql gives rows, each time as the rules say: SQLite changed the order of the loops or of the sides. The advice of one join for each side was followed 1,799 times and gave the rows of the refused join. The profiles draw no `or` and no `distinct` over three tables.
+
 ## Next and open
 
+- **Open.** No profile draws an `or` or a `distinct` over three tables or more. `TestEngine_orChain` and a search outside the tree cover them.
 - **Later.** Add `using`. A join with `using` must also decide which columns a star shows.
 - **Open.** Should an expression of the outer row, such as `a.k + 1`, supply the key of a lookup? The [roadmap](../roadmap.md#order-of-rows-and-expressions) says no today. The values would be exact. The rule would need to say when an error in the expression comes, since it would be computed once per outer row, before any pair and also where no row matches.
 - **Open.** Two errors of a wrong statement differ from SQLite's, for inner and left joins alike. A missing table in a subquery of `on` is named before one in `where`, where SQLite names the one in `where`. Of two aggregates in `on`, or one in `on` and one in `where`, the engine names the first in its order and SQLite the last.

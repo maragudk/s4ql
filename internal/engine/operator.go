@@ -715,7 +715,9 @@ type condition struct {
 	// [build.settle] has tested it, before the access is chosen. inLoop reports whether it has a subquery,
 	// so that SQLite tests it on each row, after the conditions before it in the text.
 	once, outcome, inLoop bool
-	// match reports whether the condition is one of ON of a left join, which leaves out no row.
+	// on is the number of the join whose ON has the condition, from 1, or 0. match reports whether that is a
+	// left join, whose ON leaves out no row.
+	on    int
 	match bool
 	// bugs planted in the conditions of arithmetic, for the tests of this package: see [bugs].
 	nullCompares, errorSkipsRow, unserved bool
@@ -725,7 +727,7 @@ type condition struct {
 	// it computes once for each row. Nil for every other operator.
 	list []condition
 	// sides of [stmt.OpOr], each the conditions that AND joins, in the order of the text; nil for every
-	// other operator. position is -1 then, and of the rest the condition has once, outcome, inLoop, match,
+	// other operator. position is -1 then, and of the rest the condition has once, outcome, inLoop, on, match,
 	// first, and bugs only.
 	sides [][]condition
 	// first computes what a condition inside an OR computes once, for the first row that reaches it, as
@@ -998,13 +1000,13 @@ func (b build) test(conditions []condition, inLoop bool) error {
 		return nil
 	}
 	// reached reports whether the conditions that SQLite tests before the one at i leave it a row, which
-	// one of ON of a left join always does for one of WHERE. In ON of a left join a condition with a
+	// one of ON of a left join always does for one outside that ON. In ON of a left join a condition with a
 	// subquery is tested after those before it in the text alone.
 	reached := func(i int) bool {
 		for j, o := range conditions {
 			before := j < i && (inLoop || !o.inLoop) || inLoop && !o.inLoop && !conditions[i].match
 			never := o.once && !o.outcome || conditions[i].match && o.op == stmt.OpExists && o.value != nil && o.value.GetInteger() == 0
-			if before && never && (conditions[i].match || !o.match) {
+			if before && never && (!o.match || o.on == conditions[i].on) {
 				return false
 			}
 		}
@@ -3088,7 +3090,10 @@ func (b build) plainValue(e Expr) (*s4qlpb.Value, error) {
 func (b build) types(f *Filter, s *scan, conditions []condition) error {
 	for i := range conditions {
 		c, fc := &conditions[i], f.Conditions[i]
-		c.match = fc.On && s.join.loops()[fc.Join-1].leftJoin
+		if fc.On {
+			c.on = fc.Join
+			c.match = s.join.loops()[fc.Join-1].leftJoin
+		}
 		if fc.Sides != nil {
 			if err := b.orTypes(fc, s, c); err != nil {
 				return err
