@@ -3285,7 +3285,7 @@ func (r *run) verify(ctx context.Context) {
 		}
 		if s, _ := stmt.Check(a.src); s == nil && (a.state == skipped || a.state == succeeded || a.state == sqliteFailed) {
 			// [run.model] judges the advice of a statement that the pass supports.
-			if failure := judgeAdvice(a.call, a.answer, func(kind string) { r.event(r.modelNames().prefix + kind) }); failure != "" {
+			if failure := judgeAdvice(a.call, a.answer, func(kind string) { r.event(r.modelNames(nil).prefix + kind) }); failure != "" {
 				r.violate(ctx, "the statement %v, %q: %v", a.id, a.src, failure)
 			}
 		}
@@ -3341,7 +3341,7 @@ func (r *run) verify(ctx context.Context) {
 			o.at(a)
 			s, _ := stmt.Check(a.src)
 			if r.modelled(s) {
-				names := r.modelNames()
+				names := r.modelNames(s)
 				if failure := r.model(o, a, s.(*stmt.Select)); failure != "" {
 					r.violate(ctx, "the %v %v at commit %v: %v", names.one, a.id, k, failure)
 				}
@@ -3426,7 +3426,7 @@ func (r *run) verify(ctx context.Context) {
 		for _, a := range refused[k] {
 			o.at(a)
 			if s, _ := stmt.Check(a.src); r.modelled(s) {
-				names := r.modelNames()
+				names := r.modelNames(s)
 				if failure := r.model(o, a, s.(*stmt.Select)); failure != "" {
 					r.violate(ctx, "the %v %v at commit %v: %v", names.one, a.id, k, failure)
 				}
@@ -3714,7 +3714,7 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 				if a.position == "" || a.partial || a.state != succeeded && a.state != sqliteFailed && !a.typeRefused && a.answer.err != evaluationError {
 					continue
 				}
-				names := r.modelNames()
+				names := r.modelNames(s)
 				if failure := r.model(o, a, s.(*stmt.Select)); failure != "" {
 					r.violate(ctx, "the %v %v of the transaction %v (%v), which began at commit %v: %v", names.one, a.id, tx.id, kind, at, failure)
 				}
@@ -4277,12 +4277,13 @@ func (r *run) modelled(s stmt.Statement) bool {
 	return ok && (sel.Join.On != nil && r.q.Profile() == stmttest.Joins || sel.Distinct && r.q.Profile() == stmttest.Distinct)
 }
 
-// modelNames are what the run calls the statements that [run.model] judges, and what it counts the kinds
-// of the model under.
+// modelNames are what the run calls a statement that [run.model] judges, and what it counts the kinds of
+// the model under.
 type modelNames struct{ one, many, prefix string }
 
-func (r *run) modelNames() modelNames {
-	if r.q.Profile() == stmttest.Distinct {
+// modelNames of s, or, for nil, of a statement that the pass does not take.
+func (r *run) modelNames(s stmt.Statement) modelNames {
+	if r.q.Profile() == stmttest.Distinct || r.q.Profile() == stmttest.CountDistinct && distincts(s) {
 		return modelNames{"DISTINCT", "DISTINCTs", "distinct: "}
 	}
 	if r.q.Profile() == stmttest.CountDistinct {
@@ -4325,14 +4326,14 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	if event == nil {
 		return "the statement logs no event"
 	}
-	judge, prefix := judgeJoin, r.modelNames().prefix
+	judge := judgeJoin
 	switch {
 	case s.Distinct:
-		judge, prefix = judgeDistinct, "distinct: "
+		judge = judgeDistinct
 	case r.q.Profile() == stmttest.CountDistinct:
 		judge = judgeCountDistinct
 	}
-	return judge(r.t, o, call, s, a.answer, event, forced, func(kind string) { r.event(prefix + kind) })
+	return judge(r.t, o, call, s, a.answer, event, forced, func(kind string) { r.event(r.modelNames(s).prefix + kind) })
 }
 
 // listedExec reports whether the attempt a is a select of the select list, as [listedStatement] says,
@@ -5796,8 +5797,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	anyCount := []string{"with other rows", "without some rows", "with rows too many", "with its rows in another order", "with another error", "with other rows before its error"}
 	const held = `the event of the count(distinct x) has statement.spool_rows "`
 	// A subquery whose count is another one has the statement around it judged by its rules, or gives it
-	// other rows.
-	countedElsewhere := []string{held, "for subquery 1, and the rules ["}
+	// other rows, which can have fewer values.
+	countedElsewhere := append(countFinds(everything, "with a lower count"), held, "for subquery 1, and the rules [")
 	const unmatched = `the event of the join has statement.join.unmatched "`
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of

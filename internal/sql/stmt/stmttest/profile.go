@@ -384,9 +384,9 @@ var (
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates}
 
 // Profiles, each at the slot of its place in the list, but for [CountDistinct] at slot 27: slots 23 to 26
-// are reserved, for profiles that come before it, and that set their slot while one below it is free.
-// Another is added at the end, and none is taken out or moved, since the seeds of each profile are those
-// of its slot: see [Profile.Seed].
+// are reserved, for profiles that come before it. Another is added at the end. While a slot below that of
+// a profile is free, it sets its slot, as [CountDistinct] does. None is taken out or moved, since the
+// seeds of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
 	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, CountDistinct}
 	if len(ps) > Slots {

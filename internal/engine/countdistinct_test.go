@@ -350,6 +350,7 @@ func TestEngine_countDistinctSpool(t *testing.T) {
 			{"select g, count(distinct k) from t group by g having 1 = 0 order by count(distinct k), g", "0"},
 			{"select count(distinct a) from t having 1 = 0", "5"},
 			{"select a, count(distinct k) from t group by a order by a limit 0", ""},
+			{"select a, count(distinct k) from t group by a order by count(distinct k), a limit 0", ""},
 		} {
 			got := i.query(tc.q)
 			is.Equal(t, "", got.err, tc.q+got.message)

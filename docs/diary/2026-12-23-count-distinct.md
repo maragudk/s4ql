@@ -247,6 +247,8 @@ The three families reviewed the merge, cc1c683f. None found a wrong result, erro
 
 Then ran the counts again. Of the other profiles, only rows of `distinct` moved.
 
+The panel ran once more on those fixes, cb591f3c without its last lines, and found that the model took any `statement.spool_rows` where a constant HAVING ends the statement, and that a move to the database copied each text once more than it needs. Both are fixed. Gemini said that `m[T{…, string(b)}]` copies a blob. It does not: a repeated blob of 1 MiB allocates nothing.
+
 ### Why
 
 `distinct` writes `count(distinct x)` as a refused text, which now runs, so it has fewer refusals, and what runs draws directions.
