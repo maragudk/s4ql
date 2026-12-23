@@ -1960,7 +1960,9 @@ func TestJoinChainRefusals(t *testing.T) {
 		{"should suggest an index for both in their places", "join b on b.x=a.k and b.k>c.k join c on c.x=b.k", "ON that names c" + later + "create an index on b(x) and one on c(x), and move the condition into WHERE for the same rows", "join b on b.x=a.k join c on c.x=b.k where b.k>c.k", "b(x) c(x)", false},
 		{"should suggest one index for two tables of the same name", "join b on b.x=c.k join b c on c.x=a.k", "ON that names c" + later + "create an index on b(x), and join c before b", "join b c on c.x=a.k join b on b.x=c.k", "b(x)", false},
 		{"should count the condition that moves into a left ON for the later table", "left join b on b.g=a.g and b.k=c.k left join c on c.x>b.x", "ON of a left join that names c" + later + "move the condition into the ON of c, where it decides which rows of c match", "left join b on b.g=a.g left join c on c.x>b.x and b.k=c.k", "", true},
-		{"should leave a later table without an equality to the next refusal", "join b on b.g=a.g and b.k>c.k join c on c.x>0", "ON that names c" + later + "move the condition into WHERE for the same rows", "join b on b.g=a.g join c on c.x>0 and c.k=1 where b.k>c.k", "", true},
+		{"should ask for an equality of a later table without one", "join b on b.g=a.g and b.k>c.k join c on c.x>0", "ON that names c" + later + "move the condition into WHERE, and find the rows of c by an equality in its ON of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", "join b on b.g=a.g join c on c.x>0 and c.k=1 where b.k>c.k", "", true},
+		{"should leave an equality that a left join does not use to the next refusal", "join b on b.g=a.g and b.k>c.k left join c on c.x>0 where c.k=a.k", "ON that names c" + later + "move the condition into WHERE for the same rows", "join b on b.g=a.g join c on c.x>0 where c.k=a.k and b.k>c.k", "", false},
+		{"should ask for an equality in the ON of a left join", "left join b on b.k=c.k join c on c.g=b.g", "ON of a left join that names c" + later + "find the rows of b by an equality in its ON of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", "left join b on b.g=a.g join c on c.g=b.g and b.k=c.k", "", true},
 		{"should prefer a rewrite that needs no index", "left join b on b.g=a.g and b.k=c.k join c on c.x=a.k and c.g=1", "ON of a left join that names c" + later + "join c before b", "join c on c.x=a.k and c.g=1 left join b on b.g=a.g and b.k=c.k", "", true},
 		{"should keep the ON of a left join whole where an index allows it", "left join b on b.g=a.g and b.k=c.k join c on c.x=a.k", "ON of a left join that names c" + later + "create an index on c(x), and join c before b", "join c on c.x=a.k left join b on b.g=a.g and b.k=c.k", "c(x)", true},
 		{"should not join the later table first for a range of the other", "join b on b.k>c.k join c on c.k=a.k", "ON that names c" + later + "find the rows of b by an equality of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", "join b on b.g=a.g join c on c.k=a.k where b.k>c.k", "", true},
@@ -2019,6 +2021,29 @@ func TestJoinChainRefusals(t *testing.T) {
 		got := d.i.query("select a.*,b.*,c.* from a join c on c.k=a.k join b on b.k=c.k" + by)
 		is.Equal(t, "", got.err, got.message)
 		is.EqualSlice(t, d.o.runAsWritten(t, "select *"+joins+by).rows, got.rows)
+	})
+
+	t.Run("should not write a star for a name that two tables have", func(t *testing.T) {
+		d := chained(t)
+		d.run("create table e(ek int primary key) strict, without rowid").ok()
+		d.run("insert into e values(1)").ok()
+		got := d.i.query("select * from e x join b on b.k=X.k join c X on X.k=x.ek")
+		is.True(t, strings.Contains(got.message, "; join X before b, and write the columns in the order that they have now in place of * (at"), got.message)
+		const joins = " from e x join c X on X.k=x.ek join b on b.k=X.k"
+		followed := d.i.query("select x.ek,b.*,X.k,X.g,X.x,X.v,X.only" + joins)
+		is.Equal(t, "", followed.err, followed.message)
+		is.EqualSlice(t, d.o.runAsWritten(t, "select * from e x join b on b.k=X.k join c X on X.k=x.ek").rows, followed.rows)
+	})
+
+	t.Run("should write the key of one table for a LIMIT as the statement can", func(t *testing.T) {
+		d := chained(t)
+		d.run(`create table "p q"("a-b" int primary key,x int) strict, without rowid`).ok()
+		for list, key := range map[string]string{`"a-b"`: `"a-b"`, `"p q".x`: `"p q"."a-b"`} {
+			src := "select " + list + ` from "p q"`
+			got := d.i.query(src + " limit 1")
+			is.True(t, strings.Contains(got.message, "such as its primary key "+key+" (at"), got.message)
+			is.Equal(t, "", d.i.query(src+" order by "+key+" limit 1").err)
+		}
 	})
 
 	t.Run("should write the keys for a LIMIT as the statement can", func(t *testing.T) {

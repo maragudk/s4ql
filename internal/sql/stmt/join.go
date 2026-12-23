@@ -214,8 +214,8 @@ func (r *recognizer) rejectNested(items []*ast.FromItem) {
 		nested, _ := item.Source.(*ast.NestedFrom)
 		return len(unwrap(nested)) > 1
 	}
-	// after is that an ON follows tables in parentheses that have one of their own.
-	var full, right, rightAfter, leftOf, after bool
+	// after is that an ON follows several tables in parentheses, and using that a USING does.
+	var full, right, rightAfter, leftOf, after, using bool
 	// A RIGHT JOIN within the parentheses of a LEFT JOIN waits until they are a SELECT of their own.
 	var walk func(items []*ast.FromItem, within bool)
 	walk = func(items []*ast.FromItem, within bool) {
@@ -225,7 +225,10 @@ func (r *recognizer) rejectNested(items []*ast.FromItem) {
 			right = right || toRight && !within
 			rightAfter = rightAfter || toRight && !within && (i > 1 || several(items[0]))
 			leftOf = leftOf || toLeft && several(item)
-			after = after || i > 0 && several(item)
+			_, on := item.Constraint.(*ast.JoinOn)
+			after = after || on && several(item)
+			_, by := item.Constraint.(*ast.JoinUsing)
+			using = using || by && several(item)
 			nested, _ := item.Source.(*ast.NestedFrom)
 			walk(unwrap(nested), within || toLeft)
 		}
@@ -240,6 +243,10 @@ func (r *recognizer) rejectNested(items []*ast.FromItem) {
 		r.reject("RIGHT join; swap the tables and write LEFT JOIN")
 	case leftOf:
 		r.reject("LEFT JOIN of a join in parentheses; read the tables in parentheses in a second SELECT of the same transaction, by the keys that this one gives")
+	}
+	if using {
+		// Without the parentheses, it would follow an ON.
+		r.reject("USING clause")
 	}
 	const advice = "join in parentheses; write the tables one after another without them"
 	if after {

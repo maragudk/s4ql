@@ -41,11 +41,12 @@ func totalOrder(t *s4qlpb.CreateTable, by []core.KeyColumn, l *Limit) error {
 	}
 	var key []string
 	for _, position := range t.GetPrimaryKey() {
-		name := t.GetColumns()[position].GetName()
-		if table, column, joined := strings.Cut(name, "\x00"); joined {
-			name = identifier(table) + "." + identifier(column)
+		// In a join and in a select that qualifies its columns, the name of the table comes first.
+		words := strings.Split(t.GetColumns()[position].GetName(), "\x00")
+		for i, word := range words {
+			words[i] = identifier(word)
 		}
-		key = append(key, name)
+		key = append(key, strings.Join(words, "."))
 	}
 	named := strings.Join(key, ", ")
 	if len(key) > 1 && strings.ContainsRune(t.GetColumns()[0].GetName(), 0) {
