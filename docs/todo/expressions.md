@@ -10,12 +10,13 @@ What is agreed and not built about expressions and functions, and what is open. 
   - a comparison of values of different types by SQLite's order of types.
 
   An integer with a real, such as `1 + 0.5`, works as in SQLite.
-- **Agreed with Markus on 2026-11-24, built for time through `strftime` and for randomness through `randomblob`: time and randomness come from the host.** `'now'` is the host's clock, read once for each statement, so every `'now'` in one statement has the same value. This also holds inside a transaction, where each statement reads the clock again. `strftime(format)` and `strftime(format, 'now')` are built so since 2026-12-03, and the check against SQLite gives both sides the same instant; [date-functions.md](date-functions.md) has the piece of work and what is open in it. Random bytes come from the host's source of randomness, `host.Host.Random`. `randomblob` is built so since 2026-12-04, computed anew for each row and each call; [randomness.md](randomness.md) has the piece of work and what is open in it. The simulation drives both, as the spec has it for time and randomness. A commit records rows, so replay never calls such a function again. For random bytes the check against SQLite compares their type and their length with SQLite's own `randomblob`, and the bytes exactly with one stream of bytes on both sides. The simulation gives the bytes from its seed.
+- **Agreed with Markus on 2026-11-24, built for time through `strftime` and [the current time](#the-current-time) and for randomness through `randomblob`: time and randomness come from the host.** `'now'` is the host's clock, read once for each statement, so every `'now'` in one statement has the same value. This also holds inside a transaction, where each statement reads the clock again. `strftime(format)` and `strftime(format, 'now')` are built so since 2026-12-03, and the check against SQLite gives both sides the same instant; [date-functions.md](date-functions.md) has the piece of work and what is open in it. Random bytes come from the host's source of randomness, `host.Host.Random`. `randomblob` is built so since 2026-12-04, computed anew for each row and each call; [randomness.md](randomness.md) has the piece of work and what is open in it. The simulation drives both, as the spec has it for time and randomness. A commit records rows, so replay never calls such a function again. For random bytes the check against SQLite compares their type and their length with SQLite's own `randomblob`, and the bytes exactly with one stream of bytes on both sides. The simulation gives the bytes from its seed.
 - **Decided by the lead on 2026-11-24: which operators and functions come first is decided by what is needed next,** and the others follow by need. The arithmetic `received = received + 1` in the `set` of goqite's receive is left out of [slice 15](../roadmap.md#slice-15-a-scalar-subquery-in-where), and comes after it.
 - **Agreed with Markus on 2026-11-26: the annotation of a statement does not record the time that it read or the random bytes that it drew.** The annotation says what the client sent. What a statement saw is in the rows that it wrote, and it is more than a clock and random bytes: above all the order in which the statement met the rows ([the research note](../research/non-determinism.md)). A partial record would look complete and not be, so it is all or nothing, and all is out of reach. The tests that run annotated statements again take a statement's time, random bytes, and subquery values from test hooks.
 - **Decided by the builders of the evaluator and of the engine step of arithmetic on 2026-11-25, built: which error a refused expression gets, and when.** Arithmetic on text or a blob is "not supported", and an overflow, a division by zero, and a real result that is not finite are an evaluation error of their own. An expression without a column is computed once for each run, before any row, so its error comes also where no row is read; one with a column is computed on each row that the rule evaluates. Through the driver, an evaluation error matches `s4ql.ErrEvaluation` and its kind. [arithmetic.md](arithmetic.md#the-engine-and-the-driver) has the details.
 - **Decided by the lead on 2026-11-25, built: a NULL that a column or an argument gives in arithmetic gives NULL,** as in SQLite and standard SQL, which is no quirk. The literal NULL stays refused by the pass, as `NULL in arithmetic`, since such an expression is always NULL. The evaluator computes the other operand of a NULL all the same, so its error comes where SQLite gives NULL; [arithmetic.md](arithmetic.md) has the facts.
 - **Decided by the builder of the engine step of arithmetic on 2026-11-25, built: the types of an expression in SET and in a comparison.** The rule of exact types holds by four classes, integer, real, text, and blob, and the two sides of a comparison, and a value and its column in SET, must be of one class. Arithmetic never meets text or a blob, so a TEXT or BLOB column beside an expression is refused from the schema, where SQLite converts the number by the column's affinity. [arithmetic.md](arithmetic.md#the-engine-and-the-driver) has the details.
+- **Decided by the lead on 2026-12-23, agreed, not built: `coalesce` and `case`,** before [common table expressions](cte.md). Neither is supported today, neither has a rewrite, and a `left join` to a grouped CTE needs `coalesce`, since a missing group gives NULL.
 
 ## Comparisons between values
 
@@ -30,4 +31,52 @@ Built on 2026-12-22. A condition may compare two values, neither of which has a 
 - **Refused: a literal before `is null`.** SQLite replaces `5 is null` by 0 while it parses, and may drop the conditions beside it before it looks their names up, so the refusal keeps s4ql from giving `no such column` where SQLite answers. An expression without a column there is refused as before, as `binary operator` or `function call`. A `?` and a subquery are not replaced.
 - **Refused: a subquery of `*` of more than one column,** as `subquery of * of more than one column beside a value`. SQLite compares two of one width as row values, and for one alone gives an error that depends on its plan.
 - **The checks.** `TestEngine_values` has the hand tests of each place, operator, class, access, and error, and `TestEngine_valueSearch` draws statements of all of them against SQLite, 4,000 by default and any number with `-value-statements`. `FuzzSQL` runs the statements between values through the same judge, since the rules of `stmttest` do not read them.
-- **Open: the generated workloads draw no comparison between values,** so the simulation and the nightly's differential test do not reach them. Of the rules in `stmttest`, only `whereRefusals`, `inComparisons`, and `MissingColumn` read `Condition.Tested`. Before a profile may draw them, `ArithmeticRefusal`, `HasExpression`, `WhereRule`, `WhereCases`, `KeyAccess`, `ChosenAccess`, `CorrelatedRefusal`, and `FirstFailure` need it too.
+- **Open: the generated workloads draw no comparison between values,** so the simulation and the nightly's differential test do not reach them, but for those of [the current time](#the-current-time) in a `select`, which are judged against SQLite directly. Of the rules in `stmttest`, only `whereRefusals`, `inComparisons`, and `MissingColumn` read `Condition.Tested`. Before a profile may draw them, `ArithmeticRefusal`, `HasExpression`, `WhereRule`, `WhereCases`, `KeyAccess`, `ChosenAccess`, `CorrelatedRefusal`, and `FirstFailure` need it too.
+
+## The current time
+
+Built on 2026-12-23. `current_timestamp`, `current_date`, and `current_time`, and `datetime()`, `date()`, `time()`, `unixepoch()`, and `julianday()`, each function also with `'now'`, give the time of the statement. The rules of the clock and of the range are those of [`strftime` of the current time](date-functions.md#the-clock), and none is new.
+
+```sql
+create table posts (id int primary key, created text not null default current_timestamp, day text default (date())) strict, without rowid;
+update posts set created = datetime('now') where day < current_date;
+select id, unixepoch() from posts where created <= current_timestamp;
+```
+
+- **Functions of their own, not `strftime` rewritten.** A keyword is the function that gives the same value, `current_timestamp` is `datetime()`, and a call has no operand in the typed form. A rewrite would be wrong before the year 0, where `date()` gives `-0005-03-01` and `strftime('%Y-%m-%d')` gives `-005-03-01`, and it could not give an integer or a real.
+- **Types.** `unixepoch` is an integer, `julianday` a real, and the others text, by the rule of exact types: `current_date + 1` and `set received = current_timestamp` on an `int` column are refused. No call gives NULL.
+- **The places** are those of `strftime`. A `default` takes a keyword bare or in parentheses and a function in parentheses only, as SQLite does, and it is computed at the time of each `insert`.
+- **Storage.** A write stores the value, and a replay computes nothing. A default is stored as a call of one of five new functions of the commit format; see [storage-formats.md](storage-formats.md).
+- **Telemetry.** Nothing is new. The time is on neither the span nor the event.
+- **Refused, with the rewrite in the message.** The messages for `values`, `returning`, and the select list of a subquery hold for `strftime` too, which was a `function call` in `values` and a `result column other than a column or *` in `returning`.
+
+  | The form | What the message says to write |
+  | --- | --- |
+  | `values (current_timestamp)` | Leave the column out and declare it with a `default`, or pass the value as a `?`. |
+  | `returning current_timestamp` | A `select` of the time, as a statement of its own, or a column that the statement stores it in. |
+  | `(select current_date)` | The time in place of the subquery, or `max()` of it, without `order by` and `limit 1`, where the subquery has a `from`. |
+  | `date('2026-12-23')` | Compute the value in the application, and pass it as a `?`. |
+  | `unixepoch(created)` | Select the column, and compute the value in the application. |
+  | `returning date(created)` | The column, and compute the value in the application. |
+  | `(select date(created) from t where k = 1)` | Select the column in a statement of its own, compute the value in the application, and pass it as a `?` in place of the subquery. |
+  | `date("now")` | `'now'` in single quotes, or select the column of that name. |
+  | `date('now', step)` | Select the column, and compute the value in the application. |
+  | `date('now', '+1 day')` | Compute the value in the application, and pass it as a `?`. |
+  | `date('now', 'subsec')` | Leave the modifier out, which gives the same value. |
+  | `time('now', 'subsec')`, `datetime('now', 'subsec')` | `strftime('%H:%M:%f')`, `date() \|\| ' ' \|\| strftime('%H:%M:%f')` |
+  | `unixepoch('now', '-1 day')` | Seconds added or subtracted, as in `unixepoch() - 86400`. |
+  | `timediff('now', created)` | Compute the difference in the application. |
+  | `default (date('now', '+1 day'))` | Leave the `default` out, and pass the value as a `?` in each `insert`. |
+
+- **Known differences from SQLite,** all from the rules of `strftime`:
+  - SQLite reads its clock at each step of a statement, and s4ql once. `select k, strftime(s, 'now') from t`, read slowly, may give several times in SQLite and gives one in s4ql.
+  - A time out of range is an error. At a clock past the year 9999, `select date('now')` gives NULL in SQLite, and `select date()` a value from a date of no time at all.
+- **The checks.** `TestEngine_currentTime` compares every form in every place with SQLite at nine instants, after a replay too, counts one read of the clock for each statement, and runs the rewrite that each message names. `TestBound_Eval_current` compares the values over the whole range. The profile `time` of [the generator](../../internal/sql/stmt/stmttest/README.md#the-current-time) writes the forms at the last millisecond of a second, an hour, or a day, on a clock that moves within the statement, so that a second read shows. `TestDifferential`, `TestConn_differential`, `TestSimulation`, and the driver's `TestGenerated` run it. Twelve bugs of the time are planted for good; the [engine's README](../../internal/engine/README.md#how-it-is-tested) lists them.
+- **Open, all refused today:**
+  - an expression in `values`, the time among them, and in `returning`;
+  - the time in the select list of a scalar subquery outside an aggregate;
+  - a time value other than `'now'`, such as `date(created)`, which grouping by day needs;
+  - modifiers, such as `'utc'` and `'+1 day'`;
+  - `timediff`;
+  - `order by` a time, as `ordering term other than a column`, and an index on one, as `index on an expression`;
+  - `current_date is null` in a `where`, as `value before IS`, although it works in a select list.

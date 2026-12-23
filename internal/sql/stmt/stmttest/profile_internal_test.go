@@ -160,11 +160,11 @@ func TestNewSequence(t *testing.T) {
 	// recounted, with S4QL_RECOUNT=1.
 	t.Run("should give each profile the sequences that its digest pins, which change only with the areas that the profile has on", func(t *testing.T) {
 		want := map[string]string{
-			"mixed": "8c5f3831ad3899b9", "tables": "29ebcd8aa183db68", "where": "4bda84f3f43b104a", "changes": "e9ff49a7282d4cf7",
+			"mixed": "b4c5a1a98980361f", "tables": "29ebcd8aa183db68", "where": "4bda84f3f43b104a", "changes": "e9ff49a7282d4cf7",
 			"indexes": "414a9a700d02c392", "exists": "2b60aa13e8d46150", "defaults": "7691b53223e1efdf", "valuefirst": "d395629f1c472444",
 			"transactions": "d131350fa1745ac7", "arguments": "8c37d49ea586cc44", "order": "d4a45ffb8c202385",
-			"returning": "cd327a3fc439add9", "subquery": "310173b7635f1aa7", "arithmetic": "7a706f84f4ba9e8c", "several": "08c65a4b2d3295e2", "textfunctions": "cdbc6c63a9c34e4c",
-			"upserts": "00d660afc343f90c", "selectlist": "43c86bbe3bf65357", "computed": "62fc6d5702342dbb", "aggregates": "d7b6da539d7f32e0", "joins": "38e1aac4495a6759", "joins3": "eb4ba463fdf9ffe5",
+			"returning": "cd327a3fc439add9", "subquery": "310173b7635f1aa7", "arithmetic": "7a706f84f4ba9e8c", "several": "08c65a4b2d3295e2", "textfunctions": "231291839bdea779",
+			"upserts": "00d660afc343f90c", "selectlist": "43c86bbe3bf65357", "computed": "62fc6d5702342dbb", "aggregates": "d7b6da539d7f32e0", "joins": "38e1aac4495a6759", "distinct": "273bde3e144f3bfa", "time": "e4c48a74af15b8e2", "inserts": "42c57ab2e7e1b839", "or": "595a64fb54f06c97", "joins3": "eb4ba463fdf9ffe5",
 		}
 		is.Equal(t, len(Profiles), len(want))
 		for _, p := range Profiles {
@@ -198,7 +198,7 @@ func TestNewSequence(t *testing.T) {
 			}
 			_, _ = fmt.Fprintf(h, "%x\n", d.Sum(nil)[:8])
 		}
-		is.Equal(t, "033bb9c2ea8b053f", fmt.Sprintf("%x", h.Sum(nil)[:8]))
+		is.Equal(t, "4f49fc48f598b242", fmt.Sprintf("%x", h.Sum(nil)[:8]))
 		for k := range uint64(5) {
 			q, err := NewSequenceWithoutUpserts(Upserts.Seed(k))
 			is.NotError(t, err)

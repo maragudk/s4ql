@@ -37,9 +37,9 @@ var AggregateRefused = []string{
 	"select %[2]v = max(%[2]v) from %[1]v",                                           // column beside an aggregate
 	"select count() from %[1]v",                                                      // count without *
 	"select count(%[2]v, %[2]v) from %[1]v",                                          // wrong number of arguments
-	"select count(distinct %[2]v) from %[1]v",                                        // DISTINCT or ALL
-	"select distinct count(*) from %[1]v",                                            // DISTINCT or ALL
-	"select min(all %[2]v) from %[1]v",                                               // DISTINCT or ALL
+	"select count(distinct %[2]v) from %[1]v",                                        // DISTINCT in count
+	"select distinct count(*) from %[1]v",                                            // DISTINCT with an aggregate
+	"select min(all %[2]v) from %[1]v",                                               // ALL in a call
 	"select count(*) filter (where %[2]v is not null) from %[1]v",                    // FILTER clause
 	"select count(*) over () from %[1]v",                                             // OVER clause
 	"select total(%[2]v) from %[1]v",                                                 // aggregate other than count, min, max, sum, or avg
@@ -60,7 +60,7 @@ var AggregateRefused = []string{
 	"insert into %[1]v (%[2]v) values (count(*))",                                         // function call
 	"delete from %[1]v returning count(*)",                                                // result column other than a column or *
 	"create table %[1]v (%[2]v int primary key default (count(*))) strict, without rowid", // function call
-	"create table %[1]v (%[2]v int primary key default (min(1))) strict, without rowid",   // function other than lower, hex, strftime, or randomblob
+	"create table %[1]v (%[2]v int primary key default (min(1))) strict, without rowid",   // function other than lower, hex, randomblob, and those of date and time
 	"select (count(*)) from %[1]v",                                                        // parentheses
 	"select min((%[2]v)) from %[1]v",                                                      // parentheses
 	"select min(randomblob(4)), min(randomblob(4)) from %[1]v",                            // duplicate aggregate with randomblob

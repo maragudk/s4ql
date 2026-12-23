@@ -1334,6 +1334,10 @@ func (o *oracle) joinRows(t testing.TB) stmttest.JoinQuery {
 				err = s.BindInt64(i+1, a)
 			case string:
 				err = s.BindText(i+1, a)
+			case float64:
+				err = s.BindDouble(i+1, a)
+			case []byte:
+				err = s.BindBlob(i+1, a)
 			case nil:
 				err = s.BindNull(i + 1)
 			default:
@@ -1388,9 +1392,13 @@ func joinOutcome(got answer, event map[string]string) stmttest.JoinOutcome {
 	return o
 }
 
-// joinTable gives the columns and the indexes of the table n of o.
+// joinTable gives the columns and the indexes of the table n of o, or none for the inner table of a
+// select of one.
 func (o *oracle) joinTable(t testing.TB, n stmt.Name) stmttest.JoinTable {
 	t.Helper()
+	if n.Raw == "" {
+		return stmttest.JoinTable{}
+	}
 	table, columns := o.columns(t, n.Value)
 	_, indexes := o.tableIndexes(t, table, columns)
 	return stmttest.JoinTable{Columns: columns, Indexes: indexes}
@@ -1435,6 +1443,9 @@ func (p *pair) unmodelled(c stmttest.Call, a answer, total bool) string {
 		fails = strings.Contains(c.Src, "/")
 	case a.eval != nil && a.eval.Kind == expr.ErrOverflow:
 		fails = strings.ContainsAny(c.Src, "+-*/")
+	case a.eval != nil && a.eval.Kind == expr.ErrTimeRange:
+		// No statement runs at a time outside the range.
+		fails = false
 	case a.err == "" && c.Query && total:
 		if want := p.o.run(p.t, c.Src, oracleArgs(c.Args)...); want.err == "" && !slices.Equal(a.rows, want.rows) {
 			return fmt.Sprintf("%q with %#v: the engine gives the rows %q in order, and SQLite %q", c.Src, c.Args, a.rows, want.rows)
@@ -1505,6 +1516,20 @@ func judgeAdvice(c stmttest.Call, got answer, count func(string)) string {
 // checkJoinModel runs the call c of the join s on both instances of the pair and compares each with
 // SQLite, as [judgeJoin] says: the other instance reads every row of the outer table.
 func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
+	p.t.Helper()
+	prefix, what := "joins: ", "join"
+	if stmttest.HasOr(s) {
+		prefix, what = "or: ", "select"
+	}
+	return p.checkModel(c, prefix, what, func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
+		return judgeJoin(p.t, p.o, c, s, got, event, forced, count)
+	})
+}
+
+// checkModel runs the call c on both instances of the pair and has judge compare each answer, with the
+// event of the statement and the access that the instance is forced to. It counts under prefix what the
+// statement, a what, reached.
+func (p *pair) checkModel(c stmttest.Call, prefix, what string, judge func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string) string {
 	t := p.t
 	t.Helper()
 	for n, i := range []*instance{p.i, p.other} {
@@ -1527,17 +1552,17 @@ func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 		var event map[string]string
 		if i.events != nil {
 			if event = i.events.keep(false); event == nil {
-				return fmt.Sprintf("%q with %#v: the join logs no event", c.Src, c.Args)
+				return fmt.Sprintf("%q with %#v: the %v logs no event", c.Src, c.Args, what)
 			}
 		}
-		count := func(kind string) { p.count("joins: " + kind) }
+		count := func(kind string) { p.count(prefix + kind) }
 		if n == 0 {
 			p.last = got
 			p.y.add(c.Src, got)
 		} else {
 			count = nil
 		}
-		if failure := judgeJoin(t, p.o, c, s, got, event, forced, count); failure != "" {
+		if failure := judge(got, event, forced, count); failure != "" {
 			return failure
 		}
 	}
@@ -1546,7 +1571,7 @@ func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 		if p.wrote {
 			where += " after a change of rows"
 		}
-		p.count("joins: join in " + where)
+		p.count(prefix + what + " in " + where)
 	}
 	p.y.compared()
 	p.prev, _ = p.o.changes(t)

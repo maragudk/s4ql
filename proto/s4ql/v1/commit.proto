@@ -271,6 +271,31 @@ enum Function {
   // 1, where SQLite gives one byte, and SQLite's own `string or blob too
   // big` for n above the length limit; neither draws.
   FUNCTION_RANDOMBLOB = 4;
+  // `date()` of no argument: the date of the instant of the statement that
+  // computes it, the instant that FUNCTION_STRFTIME describes, in UTC, as
+  // `YYYY-MM-DD`, with a year before 0 as a `-` and four digits. It gives
+  // text. SQL's `date()`, `date('now')`, and `CURRENT_DATE` are all this
+  // call. This function and the four below give s4ql's error for an instant
+  // outside the range of FUNCTION_STRFTIME, where SQLite gives NULL for
+  // `'now'`, and never NULL.
+  FUNCTION_DATE = 5;
+  // `time()` of no argument: the time of day of the same instant, as
+  // `HH:MM:SS`, with the milliseconds cut off. It gives text. SQL's
+  // `time()`, `time('now')`, and `CURRENT_TIME` are all this call.
+  FUNCTION_TIME = 6;
+  // `datetime()` of no argument: what FUNCTION_DATE gives, a space, and what
+  // FUNCTION_TIME gives. It gives text. SQL's `datetime()`,
+  // `datetime('now')`, and `CURRENT_TIMESTAMP` are all this call.
+  FUNCTION_DATETIME = 7;
+  // `unixepoch()` of no argument: the whole seconds from 1970-01-01 00:00:00
+  // UTC to the same instant, rounded down. It gives an integer. SQL's
+  // `unixepoch()` and `unixepoch('now')` are both this call.
+  FUNCTION_UNIXEPOCH = 8;
+  // `julianday()` of no argument: the Julian day number of the same instant,
+  // to the millisecond, as the real nearest to its milliseconds divided by
+  // 86,400,000. It gives a real. SQL's `julianday()` and `julianday('now')`
+  // are both this call.
+  FUNCTION_JULIANDAY = 9;
 }
 
 // The declared type of a column, as the column was declared: INT and

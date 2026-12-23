@@ -7,8 +7,10 @@ import (
 	"iter"
 	"slices"
 	"strings"
+	"time"
 
 	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
@@ -301,6 +303,36 @@ type bugs struct {
 	// access as any constant does, where randomblob is computed for each row that reaches it and serves
 	// no access.
 	randomServes bool
+	// timePerExpression makes each expression of a statement that reads the time read the clock, and
+	// not the statement once.
+	timePerExpression bool
+	// timePerRow makes an update compute each value of SET that reads the time for each row that it
+	// changes, at a reading of the clock of the row.
+	timePerRow bool
+	// timePerSubquery makes the conditions and the results of a subquery read a time of their own.
+	timePerSubquery bool
+	// timeKept gives every statement of an instance the time of its first statement that read it.
+	timeKept bool
+	// timeOfTx gives every statement of a transaction the time of its first statement, as PostgreSQL
+	// gives it.
+	timeOfTx bool
+	// timeLocal gives a statement the time of a zone two hours east of UTC.
+	timeLocal bool
+	// timeRounded rounds the time of a statement to the nearest second, where the texts and unixepoch
+	// cut it off.
+	timeRounded bool
+	// timeWholeSeconds cuts the milliseconds off the time of a statement, which julianday and %f hold.
+	timeWholeSeconds bool
+	// timeWithDate makes time and current_time give the date too, as datetime does.
+	timeWithDate bool
+	// timeYearUnsigned makes date and current_date write a year before 0 as %Y of strftime does, with
+	// three digits after its sign.
+	timeYearUnsigned bool
+	// timeDefaultFrozen makes a create table store the time of its own statement in place of each call
+	// in a DEFAULT that reads the time.
+	timeDefaultFrozen bool
+	// timePerDefault makes each default that an insert computes read a time of its own.
+	timePerDefault bool
 	// countBeforeFilter makes an aggregate query count every row of its scan before the WHERE filter,
 	// skipping the filter's conditions and evaluation errors.
 	countBeforeFilter bool
@@ -486,6 +518,112 @@ type bugs struct {
 	chainOrderCrossed bool
 	// chainLaterOnFirst tests the conditions of a later ON before those of WHERE and of an earlier ON.
 	chainLaterOnFirst bool
+	// distinctLimitFirst applies the LIMIT of a DISTINCT to the rows before their duplicates go.
+	distinctLimitFirst bool
+	// distinctUnsorted compares each row of a DISTINCT with the row before it alone, without the sort.
+	distinctUnsorted bool
+	// distinctLastLeftOut leaves the last column out of the comparison of the rows of a DISTINCT.
+	distinctLastLeftOut bool
+	// distinctShowsLast reads the rows that a DISTINCT sorts backward, so that the last one of a group shows.
+	distinctShowsLast bool
+	// distinctKeyDropsJoin drops the DISTINCT of a join whose select list holds the primary key of one of its tables.
+	distinctKeyDropsJoin bool
+	// distinctIndexUnique drops the DISTINCT whose select list holds every column of an index, which is not unique.
+	distinctIndexUnique bool
+	// distinctEvicts keeps the duplicates in the spool of a DISTINCT with a LIMIT, where they take the places of other rows.
+	distinctEvicts bool
+	// distinctEveryRow keeps every row in the spool of a DISTINCT.
+	distinctEveryRow bool
+	// distinctSubquery ignores the DISTINCT of a scalar subquery.
+	distinctSubquery bool
+	// distinctOutsideTaken takes an ORDER BY of a DISTINCT outside its select list, and orders nothing by it.
+	distinctOutsideTaken bool
+	// distinctNulls has no two rows of a DISTINCT equal that hold a NULL.
+	distinctNulls bool
+	// distinctTiesForward orders the rows of a DISTINCT that tie forward whatever the draw.
+	distinctTiesForward bool
+	// orServes takes the conditions of the first side of an OR for conditions of the statement when it chooses the access.
+	orServes bool
+	// orFlat reads `a or b and c` as `(a or b) and c`.
+	orFlat bool
+	// orBothSides computes every side of an OR, so that the error of one after a true side comes.
+	orBothSides bool
+	// orErrorLost drops the error of a side of an OR where a later side is true.
+	orErrorLost bool
+	// orNullEnds ends an OR at a side whose first condition compares a NULL.
+	orNullEnds bool
+	// orFalseEnds ends an OR at a side that a condition between values makes false.
+	orFalseEnds bool
+	// orLastFilters tests the last condition of the last side of an OR on the rows of the first side too.
+	orLastFilters bool
+	// orOuterLoop tests an OR whose first side names only the outer table of a join on the outer row, with NULLs for the inner one.
+	orOuterLoop bool
+	// orOnWhere makes an OR in the ON of a left join leave out pairs as WHERE does, after they have matched.
+	orOnWhere bool
+	// orEager computes the constants and the subqueries in an OR before any row reaches them.
+	orEager bool
+
+	rowBugs
+}
+
+// rowBugs are the planted bugs of an insert of several rows, which change nothing for one row.
+type rowBugs struct {
+	// rowsDefaultOnce computes a default that is an expression once for the statement and gives every
+	// row its value.
+	rowsDefaultOnce bool
+	// rowsKeptOnError ends the statement at a row that fails, with success and with the rows before it.
+	rowsKeptOnError bool
+	// rowsLastLost writes every row but the last.
+	rowsLastLost bool
+	// rowsReversed writes the rows from the last to the first.
+	rowsReversed bool
+	// rowsBlind writes a row over an earlier one of the statement with its key, as if it had met none.
+	rowsBlind bool
+	// rowsReturnedOnce gives RETURNING a row of the table the first time only that an upsert writes it.
+	rowsReturnedOnce bool
+	// rowsNotNullFirst checks the NOT NULL of every row before the statement writes the first.
+	rowsNotNullFirst bool
+	// rowsTypeOfFirst checks the types of the values of the first row alone.
+	rowsTypeOfFirst bool
+	// rowsAllCounted counts every row of the statement as a change, one that DO NOTHING or the WHERE of
+	// DO UPDATE passed over among them.
+	rowsAllCounted bool
+	// rowsNothingStops ends the statement, with success, at the first row that DO NOTHING passes over.
+	rowsNothingStops bool
+}
+
+// plantRows changes the rows of the insert, which is about to write them, for the planted bugs
+// rowsLastLost and rowsReversed.
+func (i *insert) plantRows() {
+	last := len(i.src.data) - 1
+	if last < 1 {
+		return
+	}
+	if i.planted.rowsLastLost {
+		i.src.data = i.src.data[:last]
+	}
+	if i.planted.rowsReversed {
+		slices.Reverse(i.src.data)
+		slices.Reverse(i.exprs)
+		i.first = nil
+	}
+}
+
+// met reports whether an earlier row of the statement had the key of the row, for the planted bugs
+// rowsBlind and rowsReturnedOnce.
+func (i *insert) met(row []*s4qlpb.Value) bool {
+	if !i.planted.rowsBlind && !i.planted.rowsReturnedOnce {
+		return false
+	}
+	key := row[i.key].String()
+	if i.keys[key] {
+		return true
+	}
+	if i.keys == nil {
+		i.keys = map[string]bool{}
+	}
+	i.keys[key] = true
+	return false
 }
 
 // ofText reports whether a bug is planted that needs the text of several statements that
@@ -1002,4 +1140,248 @@ func (b *bugs) shifted(j *nestedLoop, outer int) int {
 		return to
 	}
 	return outer
+}
+
+// plantedClock is what [moment.env] does to the clock of a statement of the engine with a planted bug
+// of the time, or nil.
+func (e *Engine) plantedClock() func(now func() time.Time) func() time.Time {
+	var change func(at time.Time) time.Time
+	switch b := e.bugs; {
+	case b.timePerExpression:
+		return func(func() time.Time) func() time.Time { return e.host.Wall }
+	case b.timeKept:
+		return func(now func() time.Time) func() time.Time {
+			return func() time.Time { return e.keptTime("", now) }
+		}
+	case b.timeLocal:
+		change = func(at time.Time) time.Time { return at.Add(2 * time.Hour) }
+	case b.timeRounded:
+		change = func(at time.Time) time.Time { return at.Round(time.Second) }
+	case b.timeWholeSeconds:
+		change = func(at time.Time) time.Time { return at.Truncate(time.Second) }
+	default:
+		return nil
+	}
+	return func(now func() time.Time) func() time.Time {
+		return func() time.Time { return change(now()) }
+	}
+}
+
+// keptTime is the time that now gave at the first call for the key.
+func (e *Engine) keptTime(key any, now func() time.Time) time.Time {
+	type timeOf struct{ key any }
+	at, ok := e.kept.Load(timeOf{key})
+	if !ok {
+		at, _ = e.kept.LoadOrStore(timeOf{key}, now())
+	}
+	return at.(time.Time)
+}
+
+// plantTime gives the statement of r, in the transaction of the connection, the time of the first
+// statement of the transaction: the planted bug timeOfTx.
+func (c *Conn) plantTime(r *report) {
+	if c.e.bugs.timeOfTx {
+		r.moment.at, r.moment.read = c.e.keptTime(c.tx, r.moment.now), true
+	}
+}
+
+// timeForms makes the bugs of what a form gives: timeWithDate and timeYearUnsigned.
+func (b bugs) timeForms(e stmt.Expression) stmt.Expression {
+	if e.Kind == stmt.ExprCall && e.Function == stmt.FuncTime && b.timeWithDate {
+		e.Function = stmt.FuncDatetime
+	}
+	if e.Kind == stmt.ExprCall && e.Function == stmt.FuncDate && b.timeYearUnsigned {
+		e.Function = stmt.FuncStrftime
+		e.Operands = []stmt.Expression{{Kind: stmt.ExprValue, Value: stmt.Text("%Y-%m-%d"), Span: e.Span}}
+		return e
+	}
+	e.Operands = slices.Clone(e.Operands)
+	for i, o := range e.Operands {
+		e.Operands[i] = b.timeForms(o)
+	}
+	return e
+}
+
+// timeFormsOf changes the expressions of the statement s, but for its defaults, as [bugs.timeForms] does.
+func (b bugs) timeFormsOf(s stmt.Statement) {
+	if !b.timeWithDate && !b.timeYearUnsigned {
+		return
+	}
+	of := func(e *stmt.Expression) { *e = b.timeForms(*e) }
+	conditions := func(cs []stmt.Condition) {
+		for i := range cs {
+			of(&cs[i].Expression)
+			of(&cs[i].Tested.Expression)
+			of(&cs[i].Value.Expression)
+			for k := range cs[i].List {
+				of(&cs[i].List[k].Expression)
+			}
+		}
+	}
+	set := func(as []stmt.Assignment) {
+		for i := range as {
+			of(&as[i].Value.Expression)
+		}
+	}
+	var query func(q *stmt.Select)
+	query = func(q *stmt.Select) {
+		for i := range q.Results {
+			of(&q.Results[i].Value.Expression)
+		}
+		for _, j := range q.Joins {
+			conditions(j.On)
+		}
+		conditions(q.Where)
+		for i := range q.Having {
+			of(&q.Having[i])
+		}
+		for i := range q.Subqueries {
+			query(&q.Subqueries[i])
+		}
+	}
+	switch s := s.(type) {
+	case *stmt.Select:
+		query(s)
+	case *stmt.Insert:
+		set(s.Conflict.Set)
+		conditions(s.Conflict.Where)
+	case *stmt.Update:
+		set(s.Set)
+		conditions(s.Where)
+		for i := range s.Subqueries {
+			query(&s.Subqueries[i])
+		}
+	case *stmt.Delete:
+		conditions(s.Where)
+		for i := range s.Subqueries {
+			query(&s.Subqueries[i])
+		}
+	}
+}
+
+// frozenTime is the expression e of a default with the value that env gives in place of each call that
+// reads the time: the planted bug timeDefaultFrozen.
+func frozenTime(e stmt.Expression, limit int, env expr.Env) (stmt.Expression, error) {
+	if e.Kind == stmt.ExprCall && e.Function.Current() {
+		bound, err := bindExpression(&s4qlpb.CreateTable{}, e, nil, limit, env)
+		if err != nil {
+			return e, err
+		}
+		v, err := bound.Eval(nil)
+		if err != nil {
+			return e, fromExpr(err)
+		}
+		e = stmt.Expression{Kind: stmt.ExprValue, Value: stmt.Text(v.Proto().GetText()), Span: e.Span}
+		switch p := v.Proto(); p.WhichKind() {
+		case s4qlpb.Value_Integer_case:
+			e.Value = stmt.Integer(p.GetInteger())
+		case s4qlpb.Value_Real_case:
+			e.Value = stmt.Real(p.GetReal())
+		}
+		return e, nil
+	}
+	e.Operands = slices.Clone(e.Operands)
+	for i, o := range e.Operands {
+		var err error
+		if e.Operands[i], err = frozenTime(o, limit, env); err != nil {
+			return e, err
+		}
+	}
+	return e, nil
+}
+
+// either tests the sides of the OR c on the row, as [condition.either] does, with one of the bugs of b
+// planted that change what an OR gives.
+func (b *bugs) either(c condition, row []*s4qlpb.Value, limit int) (bool, error) {
+	var ok bool
+	var lost error
+	for i, side := range c.sides {
+		if b.orFlat {
+			for j := range side {
+				if ok != (j > 0) {
+					// A true value ends an OR, and a false one an AND.
+					continue
+				}
+				var err error
+				if ok, err = all(side[j:j+1], row, limit); err != nil {
+					return false, err
+				}
+			}
+			continue
+		}
+		held, err := all(side, row, limit)
+		if last := c.sides[len(c.sides)-1]; b.orLastFilters && held && i == 0 && len(last) > 1 {
+			held, err = all(last[len(last)-1:], row, limit)
+		}
+		switch {
+		case err != nil && b.orErrorLost:
+			lost = cmp.Or(lost, err)
+		case err != nil:
+			return false, err
+		case b.orBothSides:
+			ok = ok || held
+		case held:
+			return true, nil
+		}
+		first := side[0]
+		if b.orNullEnds && first.position >= 0 && first.position < len(row) && row[first.position].HasNull() && first.op != stmt.OpIsNull && first.op != stmt.OpIsNotNull {
+			return false, nil
+		}
+		if b.orFalseEnds && slices.ContainsFunc(side, func(c condition) bool { return c.once && c.first == nil && !c.outcome }) {
+			return false, nil
+		}
+	}
+	return ok, lost
+}
+
+// serving gives the conditions, and those of the first side of each OR whose values are known: the
+// planted bug orServes.
+func (b bugs) serving(conditions []condition) []condition {
+	if !b.orServes {
+		return conditions
+	}
+	served := slices.Clone(conditions)
+	for _, c := range conditions {
+		if c.sides != nil {
+			served = append(served, slices.DeleteFunc(slices.Clone(c.sides[0]), func(c condition) bool {
+				return c.position < 0 || c.value == nil && c.op != stmt.OpIsNull && c.op != stmt.OpIsNotNull
+			})...)
+		}
+	}
+	return served
+}
+
+// eager computes what the conditions inside each OR compute once, whatever reaches them: the planted
+// bug orEager.
+func (b bugs) eager(conditions []condition) error {
+	if !b.orEager {
+		return nil
+	}
+	for _, c := range conditions {
+		for _, side := range c.sides {
+			for i := range side {
+				if side[i].sides != nil {
+					if err := b.eager(side[i : i+1]); err != nil {
+						return err
+					}
+				}
+				if side[i].first == nil {
+					continue
+				}
+				if err := side[i].first(); err != nil {
+					return err
+				}
+				side[i].first = nil
+			}
+		}
+	}
+	return nil
+}
+
+// ofOr gives b if a bug is planted that [bugs.either] knows, and nil otherwise.
+func (b bugs) ofOr() *bugs {
+	if b.orFlat || b.orBothSides || b.orErrorLost || b.orNullEnds || b.orFalseEnds || b.orLastFilters || b.orOuterLoop {
+		return &b
+	}
+	return nil
 }

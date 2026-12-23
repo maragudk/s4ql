@@ -674,6 +674,274 @@
 6	joins: rows before the error of a join
 106	joins: sorted order
 25	joins: sorted order with LIMIT
+
+# SELECT DISTINCT, of the profile distinct: a third of what it reaches.
+8	budget: repeated text of a DISTINCT
+8	budget: repeated text of a DISTINCT with LIMIT
+8	budget: texts of a DISTINCT
+8	budget: winners of a DISTINCT
+61	distinct: DISTINCT in EXISTS
+205	distinct: DISTINCT in a scalar subquery
+120	distinct: DISTINCT over a left join
+65	distinct: DISTINCT over a left join: duplicates dropped
+946	distinct: DISTINCT over a table
+387	distinct: DISTINCT over a table: duplicates dropped
+70	distinct: DISTINCT over an inner join
+29	distinct: DISTINCT over an inner join: duplicates dropped
+30	distinct: DISTINCT that fails after a duplicate
+52	distinct: DISTINCT that fails: s4ql: division by zero
+19	distinct: DISTINCT that fails: s4ql: integer overflow
+36	distinct: LIMIT 0
+14	distinct: advice followed: add the key to the order
+17	distinct: advice followed: add the rest to the order
+13	distinct: advice followed: add the term to the list
+13	distinct: advice followed: count the rows of a DISTINCT
+14	distinct: advice followed: order by the whole list
+7	distinct: delivered backward
+9	distinct: delivered forward
+75	distinct: delivered order
+11	distinct: delivered order with LIMIT
+242	distinct: duplicate apart from its first row
+57	distinct: duplicate in sorted order after as many rows as the LIMIT
+448	distinct: duplicate next to its first row
+137	distinct: duplicate with a NULL
+74	distinct: duplicate with a NULL beside a value
+63	distinct: duplicate with a zero of the other sign
+46	distinct: error before any row: s4ql: subquery used as a value gave more than one row
+47	distinct: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
+19	distinct: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY
+38	distinct: refused by the rules: ORDER BY outside the list
+35	distinct: refused by the rules: join without a lookup
+39	distinct: refused by the rules: left join without a lookup
+21	distinct: refused: add the key to the order
+23	distinct: refused: add the rest to the order
+18	distinct: refused: add the term to the list
+29	distinct: refused: count the rows of a DISTINCT
+20	distinct: refused: group and order by min
+34	distinct: refused: leave out DISTINCT beside GROUP BY
+26	distinct: refused: leave out DISTINCT beside an aggregate
+24	distinct: refused: leave out DISTINCT beside randomblob
+19	distinct: refused: order by the whole list
+17	distinct: row of a left join without a match equal to one with a match
+9	distinct: rows before the error of a DISTINCT
+166	distinct: rows that differ in the last column alone
+63	distinct: scalar subquery with one row by its DISTINCT alone
+269	distinct: sorted order
+96	distinct: sorted order with LIMIT
+8	distinct: ties backward
+6	distinct: ties forward
+#
+# The kinds of the profile of the time of a statement, of 2026-12-23, at a third of their totals
+# that day.
+2	time: advice followed: leave the column out of an insert
+15	time: advice followed: leave the modifier out
+10	time: advice followed: select the column
+17	time: advice followed: select the time in a statement of its own
+8	time: advice followed: subtract seconds
+11	time: advice followed: write strftime for datetime
+19	time: advice followed: write strftime for time
+9	time: advice followed: write the time in place of a subquery
+27	time: date in a list of IN
+29	time: date in a subquery
+50	time: date in DEFAULT
+26	time: date in DO UPDATE SET
+13	time: date in HAVING
+34	time: date in ON
+42	time: date in SET
+76	time: date in the select list
+11	time: date in the WHERE of DO UPDATE
+56	time: date in WHERE
+32	time: datetime in a subquery
+64	time: datetime in DEFAULT
+30	time: datetime in DO UPDATE SET
+10	time: datetime in HAVING
+44	time: datetime in SET
+35	time: datetime in the argument of an aggregate
+95	time: datetime in the select list
+15	time: datetime in the WHERE of DO UPDATE
+83	time: datetime in WHERE
+147	time: default computed by an insert into events
+49	time: default computed by an insert into latest
+3	time: evaluation error: s4ql: division by zero
+7	time: evaluation error: s4ql: integer overflow
+52	time: julianday in DEFAULT
+20	time: julianday in DO UPDATE SET
+41	time: julianday in SET
+35	time: julianday in the argument of an aggregate
+77	time: julianday in the select list
+34	time: julianday in WHERE
+12	time: refused: leave the column out of an insert
+15	time: refused: leave the modifier out
+19	time: refused: pass the value of a modifier
+17	time: refused: pass the value of another time
+16	time: refused: select the column
+12	time: refused: select the time in a statement of its own
+15	time: refused: subtract seconds
+12	time: refused: write strftime for datetime
+20	time: refused: write strftime for time
+16	time: refused: write the time in place of a subquery
+185	time: statement at a year before 0
+149	time: statement at the last millisecond of a day
+66	time: statement at the last millisecond of a minute
+181	time: statement at the last millisecond of a second
+25	time: statement at the last millisecond of a year
+68	time: statement at the last millisecond of an hour
+479	time: statement that reads the time more than once
+59	time: time in DEFAULT
+24	time: time in DO UPDATE SET
+43	time: time in SET
+32	time: time in the select list
+50	time: time in WHERE
+29	time: unixepoch in a subquery
+54	time: unixepoch in DEFAULT
+24	time: unixepoch in DO UPDATE SET
+12	time: unixepoch in HAVING
+41	time: unixepoch in SET
+115	time: unixepoch in the argument of an aggregate
+112	time: unixepoch in the select list
+35	time: unixepoch in the WHERE of DO UPDATE
+158	time: unixepoch in WHERE
+# Inserts of several rows, of the profile inserts, and the forms beside them that s4ql refuses: a
+# third of what it reaches.
+21	rows: RETURNING in the order of the text
+16	rows: RETURNING in the reverse of the order of the text
+5	rows: a default with randomblob for each row
+20	rows: do nothing that writes some of its rows
+17	rows: do nothing whose row meets an earlier one
+10	rows: do nothing with RETURNING that writes some of its rows
+6	rows: do nothing with RETURNING whose row meets an earlier one
+16	rows: do nothing with RETURNING with parameters
+18	rows: do nothing with RETURNING: ok
+27	rows: do nothing with parameters
+6	rows: do nothing: fails on a later row
+9	rows: do nothing: fails on a later row: NOT NULL constraint failed
+1	rows: do nothing: fails on the first row: NOT NULL constraint failed
+30	rows: do nothing: ok
+25	rows: do update that changes a row
+11	rows: do update that writes some of its rows
+22	rows: do update whose row meets an earlier one
+12	rows: do update with RETURNING that changes a row
+4	rows: do update with RETURNING that writes some of its rows
+12	rows: do update with RETURNING whose row meets an earlier one
+23	rows: do update with RETURNING with parameters
+7	rows: do update with RETURNING: fails on a later row
+26	rows: do update with RETURNING: ok
+55	rows: do update with parameters
+8	rows: do update: fails on a later row
+15	rows: do update: fails on a later row: NOT NULL constraint failed
+4	rows: do update: fails on the first row
+6	rows: do update: fails on the first row: NOT NULL constraint failed
+60	rows: do update: ok
+11	rows: fails before its rows:  values for 
+89	rows: fails before its rows: 1/1: all VALUES must have the same number of terms
+129	rows: fails before its rows: attempt to write a readonly database
+13	rows: fails before its rows: evaluation error
+12	rows: fails before its rows: has no column named
+8	rows: fails before its rows: no such column
+278	rows: fails before its rows: no such table
+134	rows: fails before its rows: not supported
+9	rows: fails before its rows: values were supplied
+18	rows: insert in a read-only transaction: 1/1: all VALUES must have the same number of terms
+129	rows: insert in a read-only transaction: attempt to write a readonly database
+54	rows: insert in a read-only transaction: no such table
+5	rows: insert in a write transaction:  values for 
+47	rows: insert in a write transaction: 1/1: all VALUES must have the same number of terms
+34	rows: insert in a write transaction: NOT NULL constraint failed
+59	rows: insert in a write transaction: UNIQUE constraint failed
+8	rows: insert in a write transaction: evaluation error
+5	rows: insert in a write transaction: has no column named
+4	rows: insert in a write transaction: no such column
+138	rows: insert in a write transaction: no such table
+76	rows: insert in a write transaction: not supported
+133	rows: insert in a write transaction: ok
+5	rows: insert in a write transaction: values were supplied
+17	rows: insert with RETURNING with parameters
+34	rows: insert with RETURNING: fails on a later row
+5	rows: insert with RETURNING: fails on the first row
+20	rows: insert with RETURNING: ok
+36	rows: insert with parameters
+78	rows: insert: fails on a later row
+14	rows: insert: fails on a later row: NOT NULL constraint failed
+98	rows: insert: fails on a later row: UNIQUE constraint failed
+9	rows: insert: fails on the first row
+11	rows: insert: fails on the first row: NOT NULL constraint failed
+41	rows: insert: ok
+11	rows: refused: DEFAULT VALUES
+12	rows: refused: INSERT OR ABORT
+10	rows: refused: INSERT OR FAIL
+10	rows: refused: INSERT OR IGNORE
+11	rows: refused: INSERT OR REPLACE
+9	rows: refused: INSERT OR ROLLBACK
+13	rows: refused: INSERT with SELECT
+12	rows: refused: REPLACE
+14	rows: refused: VALUES
+13	rows: refused: WITH
+# Conditions with OR, of the profile or: a third of what it reaches.
+8	or: advice followed: count the rows of NOT EXISTS
+9	or: advice followed: write OR as a condition of its own
+10	or: advice followed: write the opposite operator
+666	or: and in an or
+90	or: delete with or
+28	or: delete with or and RETURNING
+143	or: delete with or that changes no row
+28	or: error before any row: s4ql: division by zero
+42	or: error of a later side that a true one hides
+150	or: or below an aggregate or GROUP BY
+20	or: or beside an error: s4ql: division by zero
+6	or: or beside an error: s4ql: integer overflow
+9	or: or beside an error: s4ql: subquery used as a value gave more than one row
+456	or: or beside the access full_scan
+102	or: or beside the access index
+40	or: or beside the access none
+136	or: or beside the access primary_key
+72	or: or between values that is not true
+64	or: or between values that is true
+98	or: or in HAVING
+91	or: or in ON of a left join
+57	or: or in ON of an inner join
+819	or: or in WHERE
+113	or: or in a select of a left join
+85	or: or in a select of an inner join
+620	or: or in a select of one table
+165	or: or in a subquery
+289	or: or in an and in an or
+43	or: or in delivered order
+51	or: or in sorted order
+152	or: or over both tables
+41	or: or read backward
+46	or: or read forward
+19	or: or with a LIMIT that ends it
+57	or: refused by the rules: join without a lookup
+52	or: refused by the rules: left join without a lookup
+20	or: refused: count the rows of NOT EXISTS
+20	or: refused: write OR as a condition of its own
+15	or: refused: write one join for each side of the OR
+21	or: refused: write the opposite of each condition
+24	or: refused: write the opposite operator
+167	or: row that a later side alone lets through
+36	or: row that a later side lets through beside a NULL of the first
+21	or: row that no side lets through, in ON of a left join
+14	or: row that no side lets through, in ON of an inner join
+243	or: row that no side lets through, in WHERE
+200	or: row that the first side lets through
+452	or: side between values
+513	or: side that computes a value
+243	or: side with EXISTS
+321	or: side with IN
+66	or: side with IS NOT NULL
+120	or: side with IS NULL
+108	or: side with NOT IN
+337	or: side with a scalar subquery
+497	or: update with or
+149	or: update with or and RETURNING
+139	or: update with or that changes no row
+58	or: update with or that computes a value
+21	or: update with or that fails
+142	or: write in a write transaction
+72	or: write of its own that changes nothing
+9	or: write of its own that fails
+87	or: write of the log
+584	or: write of the log before a transaction
 # Joins of three tables or more, of the profile joins3: a third of what it reaches.
 5	budget: input spool of a grouped chain of joins
 5	budget: input spool of a grouped chain of left joins

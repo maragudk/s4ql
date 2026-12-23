@@ -93,8 +93,10 @@ type inner struct {
 	// its LIMIT and its count.
 	conditions []condition
 	by         orderBy
-	count      *s4qlpb.Value
-	n          int64
+	// outside refuses the ORDER BY of a DISTINCT, or is nil.
+	outside *stmt.NotSupportedError
+	count   *s4qlpb.Value
+	n       int64
 	// named is set once its names are looked up.
 	named bool
 	// exists is set for the subquery of EXISTS, which an [*Exists] names, and whose select list is not
@@ -432,6 +434,9 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 		}
 		in.by.columns = columns
 	}
+	if in.project.Distinct && !in.exists {
+		return in.nameDistinct()
+	}
 	return nil
 }
 
@@ -445,7 +450,7 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 func (s *subqueries) widths(f *Filter) error {
 	// Without subqueries, no condition has one, and s is not read.
 	var wide []Condition
-	for _, c := range f.Conditions {
+	for _, c := range leaves(f.Conditions) {
 		for _, sub := range c.subqueries() {
 			if s.list[sub.Number-1].width <= 1 {
 				continue
@@ -500,7 +505,7 @@ func (s *subqueries) aggregateMisuse(f *Filter) error {
 	seenMisuse := false
 	wide := false
 	var subs []*Subquery
-	for _, c := range f.Conditions {
+	for _, c := range leaves(f.Conditions) {
 		subs = append(subs, c.subqueries()...)
 	}
 	for _, sub := range subs {
@@ -587,6 +592,10 @@ func (in *inner) lengths(b build) error {
 // has no SQLite affinity. The class counts even when no row passes
 // and the result will be NULL.
 func (s *subqueries) bind(b build, sub *Subquery) (class, string, error) {
+	if b.how.bugs.timePerSubquery {
+		// The planted bug.
+		b.env.Now = b.how.e.host.Wall
+	}
 	in, err := s.at(sub, nil)
 	if err != nil {
 		return 0, "", err
@@ -646,6 +655,10 @@ func (s *subqueries) types(b build, sub *Subquery, t *s4qlpb.CreateTable, positi
 // but s4ql refuses what it would refuse anywhere, before any value is computed. The length of a
 // literal of the select list is not checked there, as SQLite computes none.
 func (s *subqueries) existsTypes(b build, in *inner) error {
+	if b.how.bugs.timePerSubquery {
+		// The planted bug.
+		b.env.Now = b.how.e.host.Wall
+	}
 	// Without a filter, there are no conditions, and types checks none.
 	if err := b.types(in.filter, in.s, in.conditions); err != nil {
 		return err
@@ -701,7 +714,11 @@ type subqueryRead struct {
 //
 // The expressions without a column of the conditions are computed before any subquery, also before an
 // EXISTS of the select list, as [build.constants] says.
+//
+// A subquery of a condition inside an OR is not computed here, but when the first row reaches its
+// condition, or never. Its read keeps its place in the text, with the access "skipped" until then.
 func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []condition, none bool) error {
+	b.none = none
 	if err := b.constants(conditions); err != nil {
 		return err
 	}
@@ -733,6 +750,22 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 			offsets[in.number] = sub.Offset
 		}
 	}
+	// reads are the places in the reads of s of the subqueries of the conditions inside an OR.
+	reads := make(map[int]int)
+	if _, lookups := b.r.(readOnly); !none && !lookups {
+		if err := b.subqueriesLater(ctx, s, where, conditions, reads); err != nil {
+			return err
+		}
+	} else {
+		for _, c := range leaves(where) {
+			if c.Operator == stmt.OpExists {
+				reads[c.Value.(*Exists).Number] = -1
+			}
+			for _, sub := range c.subqueries() {
+				reads[sub.Number] = -1
+			}
+		}
+	}
 	items := make(map[int]*resultItem)
 	for _, it := range listed {
 		items[it.exists.number] = it
@@ -740,7 +773,8 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 	for _, in := range b.subs.all() {
 		_, inList := items[in.number]
 		_, inWhere := at[in.number]
-		if !inList && !inWhere {
+		_, inOr := reads[in.number]
+		if !inList && !inWhere && !inOr {
 			return internalError("the subquery %v in neither the select list nor the WHERE", in.number)
 		}
 	}
@@ -766,6 +800,11 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 	for _, in := range all {
 		it, inList := items[in.number]
 		p := at[in.number]
+		if _, inOr := reads[in.number]; inOr {
+			reads[in.number] = len(s.subqueries)
+			s.subqueries = append(s.subqueries, subqueryRead{access: "skipped"})
+			continue
+		}
 		if in.exists {
 			v, read, err := b.exists(ctx, in)
 			if err != nil {
@@ -885,7 +924,8 @@ func (b build) exists(ctx context.Context, in *inner) (*s4qlpb.Value, subqueryRe
 	before := b.r.rowsRead()
 	for row, err := range src.rows(ctx) {
 		if err != nil {
-			return nil, subqueryRead{}, err
+			read.rows = b.r.rowsRead() - before
+			return nil, read, err
 		}
 		for _, bound := range in.listed {
 			// The planted bug existsComputesList.
@@ -958,7 +998,7 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 	}
 	inside.order.limited = in.limit != nil
 	inside.order.turnMixed, inside.order.ascendLast, inside.order.skipGap = inside.how.bugs.turnMixed, inside.how.bugs.ascendLast, inside.how.bugs.skipGap
-	if in.filter != nil || inside.order.columns != nil {
+	if in.filter != nil || inside.order.columns != nil || inside.order.distinct != nil {
 		if err := inside.reach(ctx, in.s, in.conditions); err != nil {
 			return nil, subqueryRead{}, err
 		}
@@ -1003,18 +1043,30 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 			src = &resultRows{src: src, list: in.list}
 		}
 	}
+	position := in.position
+	if in.by.distinct != nil {
+		var err error
+		if src, err = inside.distinctRows(ctx, src, in.by.distinct, in.limit != nil, in.n); err != nil {
+			return nil, subqueryRead{}, err
+		}
+		position = 0
+	}
 	read := readOf(in.s.access)
 	before := b.r.rowsRead()
+	failed := func(err error) (*s4qlpb.Value, subqueryRead, error) {
+		read.rows = b.r.rowsRead() - before
+		return nil, read, err
+	}
 	v := null()
 	var found int
 	for row, err := range src.rows(ctx) {
 		if err != nil {
-			return nil, subqueryRead{}, err
+			return failed(err)
 		}
-		if in.position < 0 || in.position >= len(row) {
-			return nil, subqueryRead{}, internalError("a subquery of the column at %v of a row of %v values", in.position, len(row))
+		if position < 0 || position >= len(row) {
+			return nil, subqueryRead{}, internalError("a subquery of the column at %v of a row of %v values", position, len(row))
 		}
-		if b.how.bugs.firstNotNull && row[in.position].HasNull() {
+		if b.how.bugs.firstNotNull && row[position].HasNull() {
 			// The planted bug: a row whose value is NULL is passed over.
 			continue
 		}
@@ -1022,13 +1074,13 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 		if b.how.bugs.lastRow {
 			// The planted bug: every row is read, past a LIMIT and past a second row, and the last gives
 			// the value.
-			v, read.found = row[in.position], true
+			v, read.found = row[position], true
 			continue
 		}
 		if found == 2 {
-			return nil, subqueryRead{}, &subqueryRowsError{offset: offset}
+			return failed(&subqueryRowsError{offset: offset})
 		}
-		v, read.found = row[in.position], true
+		v, read.found = row[position], true
 		if found == stop {
 			break
 		}

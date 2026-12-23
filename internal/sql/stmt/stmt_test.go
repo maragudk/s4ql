@@ -74,10 +74,25 @@ func exprStepLimit(random bool, cols, rows int, ordered bool) int {
 	return max(stmttest.LengthLimit, limit)
 }
 
+// leaves of the conditions where, in the order of the text: each that is no OR, and those of the sides
+// of each OR.
+func leaves(where []stmt.Condition) []stmt.Condition {
+	var flat []stmt.Condition
+	for _, c := range where {
+		if c.Operator != stmt.OpOr {
+			flat = append(flat, c)
+		}
+		for _, side := range c.Sides {
+			flat = append(flat, leaves(side)...)
+		}
+	}
+	return flat
+}
+
 // hasRandomblob reports whether any expression of s (or its subqueries) calls randomblob.
 func hasRandomblob(s stmt.Statement) bool {
 	inWhere := func(where []stmt.Condition) bool {
-		for _, c := range where {
+		for _, c := range leaves(where) {
 			if slices.ContainsFunc(conditionExpressions(c), stmt.Expression.Random) {
 				return true
 			}
@@ -544,19 +559,23 @@ func canonical(s stmt.Statement) string {
 		}
 		return createColumns(s.Table.Value, s.Columns)
 	case *stmt.Insert:
-		var values []string
-		for _, v := range s.Values {
-			if v.Parameter > 0 {
-				values = append(values, "?")
-			} else {
-				values = append(values, literal(v.Value))
+		var rows []string
+		for _, row := range s.Rows() {
+			var values []string
+			for _, v := range row {
+				if v.Parameter > 0 {
+					values = append(values, "?")
+				} else {
+					values = append(values, literal(v.Value))
+				}
 			}
+			rows = append(rows, "("+strings.Join(values, ", ")+")")
 		}
 		list := ""
 		if s.Columns != nil {
 			list = " (" + quoteNames(s.Columns) + ")"
 		}
-		return fmt.Sprintf("insert into %v%v values (%v)%v%v", quote(s.Table.Value), list, strings.Join(values, ", "),
+		return fmt.Sprintf("insert into %v%v values %v%v%v", quote(s.Table.Value), list, strings.Join(rows, ", "),
 			canonicalConflict(s.Conflict, canonicalExpression), canonicalReturning(s.Returning))
 	case *stmt.Select:
 		list := "*"
@@ -565,6 +584,9 @@ func canonical(s stmt.Statement) string {
 		}
 		if s.Results != nil {
 			list = resultList(s.Results, func(v stmt.Term) string { return resultTerm(v, s.Subqueries, canonicalExpression) }, true)
+		}
+		if s.Distinct {
+			list = "distinct " + list
 		}
 		if !s.HasTable() {
 			return "select " + list
@@ -683,7 +705,7 @@ func subqueryNames(q stmt.Select) []stmt.Name {
 		}
 	}
 	named = append(named, orderNames(q.OrderBy)...)
-	for _, c := range q.Where {
+	for _, c := range leaves(q.Where) {
 		if c.Column.Raw != "" {
 			named = append(named, c.Column)
 		}
@@ -717,6 +739,9 @@ func canonicalExpression(e stmt.Expression) string {
 	case stmt.ExprNegate:
 		return "-" + group(e.Operands[0], false)
 	case stmt.ExprCall:
+		if e.Function.Current() {
+			return e.Function.String() + "()"
+		}
 		return e.Function.String() + "(" + canonicalExpression(e.Operands[0]) + ")"
 	case stmt.ExprAggregate:
 		if e.Aggregate == stmt.AggCountStar {
@@ -735,6 +760,16 @@ func canonicalExpression(e stmt.Expression) string {
 			list = append(list, canonicalExpression(x))
 		}
 		return canonicalExpression(e.Operands[0]) + " " + e.Operator.String() + " (" + strings.Join(list, ", ") + ")"
+	case stmt.ExprOr, stmt.ExprAnd:
+		var list []string
+		for _, x := range e.Operands {
+			text := canonicalExpression(x)
+			if e.Kind == stmt.ExprAnd && x.Kind == stmt.ExprOr {
+				text = "(" + text + ")"
+			}
+			list = append(list, text)
+		}
+		return strings.Join(list, " "+e.Kind.String()+" ")
 	case stmt.ExprExists:
 		panic("canonicalExpression of EXISTS, whose subquery resultTerm writes")
 	}
@@ -773,6 +808,9 @@ func parenthesized(e stmt.Expression) string {
 	case stmt.ExprNegate:
 		return "(-" + parenthesized(e.Operands[0]) + ")"
 	case stmt.ExprCall:
+		if e.Function.Current() {
+			return e.Function.String() + "('now')"
+		}
 		return e.Function.String() + "(" + parenthesized(e.Operands[0]) + ")"
 	case stmt.ExprCompare:
 		return "(" + parenthesized(e.Operands[0]) + " " + e.Operator.String() + " " + parenthesized(e.Operands[1]) + ")"
@@ -784,6 +822,12 @@ func parenthesized(e stmt.Expression) string {
 			list = append(list, parenthesized(x))
 		}
 		return "(" + parenthesized(e.Operands[0]) + " " + e.Operator.String() + " (" + strings.Join(list, ", ") + "))"
+	case stmt.ExprOr, stmt.ExprAnd:
+		var list []string
+		for _, x := range e.Operands {
+			list = append(list, parenthesized(x))
+		}
+		return "(" + strings.Join(list, " "+e.Kind.String()+" ") + ")"
 	case stmt.ExprExists:
 		panic("parenthesized EXISTS, whose subquery resultTerm writes")
 	}
@@ -799,8 +843,17 @@ func canonicalWhere(where []stmt.Condition, subqueries []stmt.Select) string {
 
 // whereText of the conditions where, whose subqueries are subqueries: " where " and the conditions
 // joined by " and ", each with its two sides in the order of the text, a subquery as its canonical
-// select in parentheses, and each expression as expression writes it, or "" for no conditions.
+// select in parentheses, each expression as expression writes it, and each OR in parentheses, or "" for
+// no conditions.
 func whereText(where []stmt.Condition, subqueries []stmt.Select, expression func(stmt.Expression) string) string {
+	if where == nil {
+		return ""
+	}
+	return " where " + conditionsText(where, subqueries, expression)
+}
+
+// conditionsText is the conditions of [whereText], joined by " and ".
+func conditionsText(where []stmt.Condition, subqueries []stmt.Select, expression func(stmt.Expression) string) string {
 	term := func(v stmt.Term) string {
 		if v.Expression.Present() {
 			return expression(v.Expression)
@@ -809,6 +862,18 @@ func whereText(where []stmt.Condition, subqueries []stmt.Select, expression func
 	}
 	var conditions []string
 	for _, c := range where {
+		if c.Operator == stmt.OpOr {
+			var sides []string
+			for _, side := range c.Sides {
+				sides = append(sides, conditionsText(side, subqueries, expression))
+			}
+			text := strings.Join(sides, " or ")
+			if len(where) > 1 {
+				text = "(" + text + ")"
+			}
+			conditions = append(conditions, text)
+			continue
+		}
 		if c.Operator == stmt.OpExists {
 			conditions = append(conditions, "exists ("+canonical(&subqueries[c.Value.Subquery-1])+")")
 			continue
@@ -846,10 +911,7 @@ func whereText(where []stmt.Condition, subqueries []stmt.Select, expression func
 			conditions = append(conditions, tested+" "+c.Operator.String()+" "+value)
 		}
 	}
-	if conditions == nil {
-		return ""
-	}
-	return " where " + strings.Join(conditions, " and ")
+	return strings.Join(conditions, " and ")
 }
 
 // canonicalConflict of the ON CONFLICT clause c, with each expression as expression writes it: " on
@@ -897,12 +959,24 @@ func groupText(s *stmt.Select, expression func(stmt.Expression) string) string {
 	}
 	var conditions []string
 	for _, e := range s.Having {
-		conditions = append(conditions, expression(e))
+		condition := expression(e)
+		if e.Kind == stmt.ExprOr && len(s.Having) > 1 {
+			condition = "(" + condition + ")"
+		}
+		conditions = append(conditions, condition)
 	}
 	if len(conditions) > 0 {
 		text += " having " + strings.Join(conditions, " and ")
 	}
 	return text
+}
+
+// distinctText of the select s: "distinct ", or "" without it.
+func distinctText(s *stmt.Select) string {
+	if s.Distinct {
+		return "distinct "
+	}
+	return ""
 }
 
 func groupNames(s *stmt.Select) []stmt.Name {
@@ -1063,8 +1137,8 @@ func testsValue(s stmt.Statement) bool {
 	case *stmt.Insert:
 		where = s.Conflict.Where
 	}
-	return slices.ContainsFunc(where, stmt.Condition.TestsValue) ||
-		slices.ContainsFunc(subqueries, func(q stmt.Select) bool { return slices.ContainsFunc(q.Where, stmt.Condition.TestsValue) })
+	return slices.ContainsFunc(leaves(where), stmt.Condition.TestsValue) ||
+		slices.ContainsFunc(subqueries, func(q stmt.Select) bool { return slices.ContainsFunc(leaves(q.Where), stmt.Condition.TestsValue) })
 }
 
 // checkValues of a statement s with a condition between values: SQLite gives one answer to
@@ -1542,6 +1616,10 @@ func checkDefaults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.
 // table that holds them, and only the stored values are not checked.
 func checkInsert(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Insert) {
 	t.Helper()
+	if s.More != nil {
+		checkRows(t, open, src, s)
+		return
+	}
 	checkLiterals(t, open, src, s.Values)
 	table := swapCase(s.Table.Value)
 	sqliteError(t, src, open(t).exec(src, parameterArgs(src, s)...), 1, "no such table: "+s.Table.Value)
@@ -1694,7 +1772,7 @@ func conflictExpressions(c stmt.Conflict) []stmt.Expression {
 	for _, a := range c.Set {
 		expressions = append(expressions, a.Value.Expression)
 	}
-	for _, w := range c.Where {
+	for _, w := range leaves(c.Where) {
 		expressions = append(expressions, conditionExpressions(w)...)
 	}
 	return slices.DeleteFunc(expressions, func(e stmt.Expression) bool { return !e.Present() })
@@ -1708,6 +1786,168 @@ func conditionExpressions(c stmt.Condition) []stmt.Expression {
 		all = append(all, v.Expression)
 	}
 	return slices.DeleteFunc(all, func(e stmt.Expression) bool { return !e.Present() })
+}
+
+// checkRows is [checkMeaning] of an INSERT of several rows, with ON CONFLICT or without. Each literal
+// has the value that SQLite gives its text. SQLite gives `too many columns in result set` for a first
+// row of more than 2,000 values, and `all VALUES must have the same number of terms` for rows that
+// differ in number, both before it looks the table up, and then `no such table`. On a table of a
+// column of the type ANY for each name of the statement, src does what its canonical text does, and
+// what an insert of each of its rows does, one after the other, in a transaction that ends at the
+// first that fails: the same rows of RETURNING, or none and the same error, and the same rows left in
+// the table, which are those from before where one fails. The table is empty, or has a row of the key
+// of one of the rows of the insert.
+func checkRows(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Insert) {
+	t.Helper()
+	n := len(s.Values)
+	args := make([]stmt.Value, s.Parameters())
+	for i := range args {
+		args[i] = stmt.Integer((i + len(src)) % 7)
+	}
+	for _, row := range s.Rows() {
+		checkLiterals(t, open, src, row)
+	}
+	checkExprLiterals(t, open, src, conflictExpressions(s.Conflict))
+	_, _, err := open(t).run(src, args)
+	if e := s.RowsError(); e != nil {
+		sqliteError(t, src, err, 1, e.Message)
+		return
+	}
+	sqliteError(t, src, err, 1, "no such table: "+s.Table.Value)
+
+	named := slices.Concat(s.Conflict.Target, s.Columns)
+	for _, a := range s.Conflict.Set {
+		named = append(named, a.Column)
+	}
+	for _, c := range s.Conflict.Where {
+		if c.Column != (stmt.Name{}) {
+			named = append(named, c.Column)
+		}
+	}
+	for _, e := range conflictExpressions(s.Conflict) {
+		for _, node := range nodesOf(e) {
+			if node.Kind == stmt.ExprColumn || node.Kind == stmt.ExprExcluded {
+				named = append(named, node.Column)
+			}
+		}
+	}
+	var names []string
+	for _, c := range distinct(append(named, s.Returning.Columns...)) {
+		names = append(names, swapCase(c.Value))
+	}
+	for i := 1; s.Columns == nil && len(names) < n; i++ {
+		pad := fmt.Sprint("s4ql c", i)
+		if !slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(name, pad) }) {
+			names = append(names, pad)
+		}
+	}
+	if len(names) > 2000 {
+		return
+	}
+	table := swapCase(s.Table.Value)
+	create := "create table " + quote(table) + " (" + strings.Join(quoted(names), " any, ") + " any, primary key (" + quote(names[0]) + ")) strict, without rowid"
+	switch {
+	case s.Columns != nil && len(s.Columns) != n:
+		d := open(t)
+		d.must(create)
+		_, _, err := d.run(src, args)
+		sqliteError(t, src, err, 1, fmt.Sprintf("%v values for %v columns", n, len(s.Columns)))
+		return
+	case s.Columns == nil && len(names) != n:
+		d := open(t)
+		d.must(create)
+		_, _, err := d.run(src, args)
+		sqliteError(t, src, err, 1, fmt.Sprintf("table %v has %v columns but %v values were supplied", s.Table.Value, len(names), n))
+		return
+	}
+
+	// Each row as a statement of its own, with its arguments.
+	var singles []string
+	var singleArgs [][]stmt.Value
+	bound := 0
+	for _, row := range s.Rows() {
+		single := *s
+		single.Values, single.More = row, nil
+		of := single.Parameters() - (&stmt.Insert{Conflict: s.Conflict}).Parameters()
+		singles = append(singles, canonical(&single))
+		singleArgs = append(singleArgs, slices.Clone(args[bound:bound+of]))
+		bound += of
+	}
+	for i := range singleArgs {
+		singleArgs[i] = append(singleArgs[i], args[bound:]...)
+	}
+	// The column of the key among the values, or -1.
+	key := 0
+	if s.Columns != nil {
+		key = slices.IndexFunc(s.Columns, func(c stmt.Name) bool { return swapCase(c.Value) == names[0] })
+	}
+	keys := []stmt.Value{nil}
+	for i, row := range s.Rows() {
+		if key < 0 {
+			break
+		}
+		v := row[key].Value
+		if p := row[key].Parameter; p > 0 {
+			v = args[p-1]
+		}
+		if _, null := v.(stmt.Null); !null && (i < 3 || i == len(s.More)) {
+			keys = append(keys, v)
+		}
+	}
+	for _, held := range keys {
+		run := func(texts []string, args [][]stmt.Value) (string, string) {
+			d := open(t)
+			d.must(create)
+			if held != nil {
+				row := make([]stmt.Value, len(names))
+				for i := range row {
+					row[i] = expressionSamples[i%len(expressionSamples)]
+				}
+				row[0] = held
+				d.insert(table, [][]stmt.Value{row})
+			}
+			d.must("begin")
+			d.stepLimit = exprStepLimit(hasRandomblob(s), max(len(names), len(s.Returning.Columns)), 3*len(s.Rows()), true)
+			var given strings.Builder
+			failed := ""
+			for i, sql := range texts {
+				_, rows, err := d.run(sql, args[i])
+				if err != nil {
+					failed = err.Error()
+					break
+				}
+				for _, row := range rows {
+					fmt.Fprintln(&given, showRows([][]stmt.Value{row}))
+				}
+			}
+			d.stepLimit = 0
+			if failed != "" && len(texts) > 1 {
+				d.must("rollback")
+				given.Reset()
+			} else {
+				d.must("commit")
+			}
+			_, left := d.query("select * from " + quote(table))
+			return failed, given.String() + fmt.Sprintln(left)
+		}
+		failed, got := run([]string{src}, [][]stmt.Value{args})
+		if strings.Contains(failed, "interrupt") {
+			continue
+		}
+		canonicalFailed, canonicalGot := run([]string{canonical(s)}, [][]stmt.Value{args})
+		rowFailed, rowGot := run(singles, singleArgs)
+		if failed != rowFailed && slices.ContainsFunc([]string{failed, rowFailed}, func(f string) bool { return strings.Contains(f, "string or blob too big") }) {
+			// With RETURNING, SQLite measures the values of every row before it writes the first, so under
+			// the step limit of this check the statement can fail there, and its rows for another reason.
+			continue
+		}
+		is.Equal(t, failed, canonicalFailed, src)
+		is.Equal(t, failed, rowFailed, src)
+		if !hasRandomblob(s) {
+			is.Equal(t, got, canonicalGot, src)
+			is.Equal(t, got, rowGot, src)
+		}
+	}
 }
 
 // upsertText of the insert s with ON CONFLICT, as [canonical] writes it, with each expression of the
@@ -1733,6 +1973,10 @@ func upsertText(s *stmt.Insert, expression func(stmt.Expression) string) string 
 // UNIQUE constraint`.
 func checkUpsert(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Insert) {
 	t.Helper()
+	if s.More != nil {
+		checkRows(t, open, src, s)
+		return
+	}
 	checkLiterals(t, open, src, s.Values)
 	expressions := conflictExpressions(s.Conflict)
 	checkExprLiterals(t, open, src, expressions)
@@ -1748,7 +1992,7 @@ func checkUpsert(t testing.TB, open func(testing.TB) *db, src string, s *stmt.In
 	for _, a := range s.Conflict.Set {
 		named = append(named, a.Column)
 	}
-	for _, c := range s.Conflict.Where {
+	for _, c := range leaves(s.Conflict.Where) {
 		if c.Column != (stmt.Name{}) {
 			named = append(named, c.Column)
 		}
@@ -2175,7 +2419,7 @@ func checkExprLiterals(t testing.TB, open func(testing.TB) *db, src string, expr
 // conditionValues of where: the value of each condition, which is the zero Term for a test for NULL.
 func conditionValues(where []stmt.Condition) []stmt.Term {
 	var terms []stmt.Term
-	for _, c := range where {
+	for _, c := range leaves(where) {
 		terms = append(terms, c.Value)
 		terms = append(terms, c.List...)
 	}
@@ -2242,7 +2486,7 @@ func (a anyTable) rows(src string, where []stmt.Condition, args []stmt.Value, le
 // each type but the real, and nil for every other column.
 func (a anyTable) pools(where []stmt.Condition, args []stmt.Value) [][]stmt.Value {
 	pools := make([][]stmt.Value, len(a.names))
-	for _, c := range where {
+	for _, c := range leaves(where) {
 		if c.Column.Raw == "" {
 			continue
 		}
@@ -2297,7 +2541,7 @@ func (a anyTable) checkMissing(t testing.TB, open func(testing.TB) *db, src stri
 	t.Helper()
 	reported := func(missing map[string]bool) stmt.Name {
 		var n stmt.Name
-		for _, c := range where {
+		for _, c := range leaves(where) {
 			test := c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull
 			if n.Raw != "" && !test {
 				break
@@ -2312,7 +2556,7 @@ func (a anyTable) checkMissing(t testing.TB, open func(testing.TB) *db, src stri
 		return n
 	}
 	first, all := map[string]bool{}, map[string]bool{}
-	for _, c := range where {
+	for _, c := range leaves(where) {
 		if !listed[c.Column.Fold()] {
 			if len(first) == 0 {
 				first[c.Column.Fold()] = true
@@ -2345,7 +2589,7 @@ func checkWhere(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Sel
 		args[s.Limit.Parameter-1] = limitArg(src)
 	}
 	named := slices.Clone(s.Columns)
-	for _, c := range s.Where {
+	for _, c := range leaves(s.Where) {
 		named = append(named, c.Column)
 	}
 	for _, c := range s.OrderBy {
@@ -2417,7 +2661,7 @@ func checkWhere(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Sel
 	a.checkMissing(t, open, src, args, s.Where, listed)
 	// SQLite looks for the columns of ORDER BY after those of the select list and the conditions, in
 	// the order of the text.
-	for _, c := range s.Where {
+	for _, c := range leaves(s.Where) {
 		listed[c.Column.Fold()] = true
 	}
 	var missing []stmt.Name
@@ -2527,7 +2771,7 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 		tables[f].where = append(tables[f].where, where...)
 	}
 	main := append(slices.Clone(listed), ordered...)
-	for _, c := range s.Where {
+	for _, c := range leaves(s.Where) {
 		if c.Column.Raw != "" {
 			main = append(main, c.Column)
 		}
@@ -2571,7 +2815,7 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 	}
 	a := all[0].a
 	starScalar := false
-	for _, c := range s.Where {
+	for _, c := range leaves(s.Where) {
 		if c.Value.Subquery == 0 || c.Operator == stmt.OpExists {
 			continue
 		}
@@ -2651,7 +2895,7 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 		}
 		order = append(order, by)
 	}
-	ref := fmt.Sprintf("select %v from %v%v", resultList(s.Results, term, false), quote(s.Table.Value), whereText(s.Where, s.Subqueries, parenthesized))
+	ref := fmt.Sprintf("select %v%v from %v%v", distinctText(s), resultList(s.Results, term, false), quote(s.Table.Value), whereText(s.Where, s.Subqueries, parenthesized))
 	ref += groupText(s, parenthesized)
 	if order != nil {
 		ref += " order by " + strings.Join(order, ", ")
@@ -2766,7 +3010,7 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 			extra = append(extra, expressionColumns(a.Value.Expression)...)
 		}
 	}
-	for _, c := range where {
+	for _, c := range leaves(where) {
 		if c.Column.Raw != "" {
 			extra = append(extra, c.Column)
 		}
@@ -2791,7 +3035,7 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 		for _, r := range q.Results {
 			innerMisuse = innerMisuse || hasNestedAggregate(r.Value.Expression, false)
 		}
-		for _, c := range q.Where {
+		for _, c := range leaves(q.Where) {
 			for _, e := range conditionExpressions(c) {
 				innerMisuse = innerMisuse || e.HasAggregate()
 			}
@@ -2897,6 +3141,8 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 	switch s := s.(type) {
 	case *stmt.Insert:
 		switch {
+		case s.RowsError() != nil:
+			wantExact = s.RowsError().Message
 		case s.Columns != nil && len(s.Columns) != len(s.Values):
 			wantExact = fmt.Sprintf("%v values for %v columns", len(s.Values), len(s.Columns))
 		case s.Columns == nil && colCount[table.Fold()] > len(s.Values):
@@ -2982,7 +3228,7 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 		}
 		whereAllowAgg := isSelect && aggSelect
 		walkConditions := func() {
-			for _, c := range where {
+			for _, c := range leaves(where) {
 				switch c.Operator {
 				case stmt.OpExists:
 					if pending != "" {
@@ -3253,7 +3499,7 @@ func checkWithoutFrom(t testing.TB, open func(testing.TB) *db, src string, s *st
 	term := func(v stmt.Term) string {
 		return resultTerm(v, s.Subqueries, parenthesized)
 	}
-	ref := "select " + resultList(results, term, false)
+	ref := "select " + distinctText(s) + resultList(results, term, false)
 	_, want, refErr := runWith(ref)
 	is.Equal(t, fmt.Sprint(refErr), fmt.Sprint(err), src+"\n"+ref)
 	is.Equal(t, showRows(want), showRows(got), src+"\n"+ref)
@@ -3284,7 +3530,7 @@ var orderValues = []stmt.Value{stmt.Null{}, stmt.Integer(math.MinInt64), stmt.In
 // tests.
 func (a anyTable) orderedRows(src string, s *stmt.Select, args []stmt.Value, least int) [][]stmt.Value {
 	tested := map[string]bool{}
-	for _, c := range s.Where {
+	for _, c := range leaves(s.Where) {
 		tested[c.Column.Fold()] = true
 	}
 	pools := a.pools(s.Where, args)
@@ -3311,6 +3557,10 @@ func limitArg(src string) stmt.Value {
 // select list. read reads the rows of a text with the arguments of its parameters.
 func checkOrder(t testing.TB, src string, s *stmt.Select, a anyTable, args []stmt.Value, got [][]stmt.Value, read func(string, []stmt.Value) ([][]stmt.Value, error)) {
 	t.Helper()
+	if s.Distinct {
+		checkDistinctOrder(t, src, s, args, got, read)
+		return
+	}
 	star := *s
 	star.Columns = nil
 	all, starErr := read(canonical(&star), args)
@@ -3388,6 +3638,63 @@ func checkOrder(t testing.TB, src string, s *stmt.Select, a anyTable, args []stm
 	}
 }
 
+// checkDistinctOrder is [checkOrder] of a select with DISTINCT and a list of columns, or of *, which
+// has no wider list to compare with: no two rows of got are equal, they come in the order of the
+// columns of ORDER BY that the list holds, up to the first that it does not, and as many as LIMIT says
+// of those that the text without LIMIT reads.
+func checkDistinctOrder(t testing.TB, src string, s *stmt.Select, args []stmt.Value, got [][]stmt.Value, read func(string, []stmt.Value) ([][]stmt.Value, error)) {
+	t.Helper()
+	compareRows := func(a, b []stmt.Value) int {
+		for i := range a {
+			if c := compareValues(a[i], b[i]); c != 0 {
+				return c
+			}
+		}
+		return 0
+	}
+	sorted := slices.SortedFunc(slices.Values(got), compareRows)
+	for i := 1; i < len(sorted); i++ {
+		if compareRows(sorted[i-1], sorted[i]) == 0 {
+			t.Fatalf("%q: two equal rows: %v", src, showRows(sorted[i-1:i+1]))
+		}
+	}
+	for i := 1; i < len(got); i++ {
+		for _, c := range s.OrderBy {
+			at := slices.IndexFunc(s.Columns, func(n stmt.Name) bool { return n.Fold() == c.Name.Fold() })
+			if at < 0 {
+				break
+			}
+			cmp := compareValues(got[i-1][at], got[i][at])
+			if c.Descending {
+				cmp = -cmp
+			}
+			if cmp < 0 {
+				break
+			}
+			if cmp > 0 {
+				t.Fatalf("%q: the rows are not in the order of ORDER BY at row %v:\n%v", src, i, showRows(got))
+			}
+		}
+	}
+	if !s.Limited() {
+		return
+	}
+	limit := s.Limit.Value
+	if s.Limit.Parameter > 0 {
+		limit = args[s.Limit.Parameter-1]
+	}
+	unlimited := *s
+	unlimited.Limit = stmt.Term{}
+	every, err := read(canonical(&unlimited), args[:unlimited.Parameters()])
+	if errors.Is(err, errBudgetExceeded) {
+		return
+	}
+	is.NotError(t, err, src)
+	if n := min(int64(len(every)), int64(limit.(stmt.Integer))); int64(len(got)) != n {
+		t.Fatalf("%q: %v rows with LIMIT %v, of %v without it", src, len(got), show(limit), len(every))
+	}
+}
+
 // compareValues a and b as SQLite orders values without a collation: NULL first, then the numbers,
 // an integer and a real by their exact values, then the texts by their bytes, then the blobs by
 // their bytes. It gives a negative number if a comes first, a positive one if b does, and 0 if they
@@ -3445,7 +3752,7 @@ func checkChange(t testing.TB, open func(testing.TB) *db, src string, s stmt.Sta
 		named = append(named, as.Column)
 	}
 	checkLiterals(t, open, src, append(terms, conditionValues(where)...))
-	for _, c := range where {
+	for _, c := range leaves(where) {
 		named = append(named, c.Column)
 	}
 	named = append(named, returning.Columns...)
@@ -3540,7 +3847,7 @@ func checkChange(t testing.TB, open func(testing.TB) *db, src string, s stmt.Sta
 		}
 		// Without the columns of the conditions too, SQLite names the column of the assignment.
 		missing := map[string]bool{last.Fold(): true}
-		for _, c := range where {
+		for _, c := range leaves(where) {
 			if !listed[c.Column.Fold()] {
 				missing[c.Column.Fold()] = true
 			}
@@ -3554,7 +3861,7 @@ func checkChange(t testing.TB, open func(testing.TB) *db, src string, s stmt.Sta
 	checkChangeReturning(t, open, src, s, a, rows, args, set, where, returning)
 	// SQLite looks for the columns of RETURNING after those of the assignments and the conditions, in
 	// the order of the text.
-	for _, c := range where {
+	for _, c := range leaves(where) {
 		listed[c.Column.Fold()] = true
 	}
 	var missing []stmt.Name
@@ -3705,7 +4012,7 @@ func checkSubqueries(t testing.TB, open func(testing.TB) *db, src string, s stmt
 			folds = append(folds, n.Fold())
 		}
 		tb.named = append(tb.named, named...)
-		for _, c := range where {
+		for _, c := range leaves(where) {
 			if c.Column.Raw != "" {
 				tb.named = append(tb.named, c.Column)
 			}
@@ -3744,14 +4051,14 @@ func checkSubqueries(t testing.TB, open func(testing.TB) *db, src string, s stmt
 		tb := tables[f]
 		a := newAnyTable(swapCase(tb.name.Value), tb.named)
 		var plain []stmt.Condition
-		for _, c := range tb.where {
+		for _, c := range leaves(tb.where) {
 			if c.Value.Subquery == 0 {
 				plain = append(plain, c)
 			}
 		}
 		pools := a.pools(plain, args)
 		others := slices.Clone(tb.selected)
-		for _, c := range tb.where {
+		for _, c := range leaves(tb.where) {
 			if c.Value.Subquery > 0 && c.Operator != stmt.OpExists {
 				others = append(others, c.Column)
 			}
@@ -3775,7 +4082,7 @@ func checkSubqueries(t testing.TB, open func(testing.TB) *db, src string, s stmt
 		return d
 	}
 	_, isSelect := s.(*stmt.Select)
-	for _, c := range where {
+	for _, c := range leaves(where) {
 		if c.Value.Subquery == 0 || c.Operator == stmt.OpExists {
 			continue
 		}
@@ -3802,7 +4109,7 @@ func checkSubqueries(t testing.TB, open func(testing.TB) *db, src string, s stmt
 	}
 	is.Equal(t, len(args), len(offsets), src)
 	spans := make([]stmt.Span, len(subqueries))
-	for _, c := range where {
+	for _, c := range leaves(where) {
 		if k := c.Value.Subquery; k > 0 {
 			spans[k-1] = c.Value.Span
 		}
@@ -3824,7 +4131,7 @@ func checkSubqueries(t testing.TB, open func(testing.TB) *db, src string, s stmt
 			t.Fatalf("%q: the subquery %q: %v", src, src[q.Span.Start:q.Span.End], err)
 		}
 		var v stmt.Value = stmt.Null{}
-		if exists := where[slices.IndexFunc(where, func(c stmt.Condition) bool { return c.Value.Subquery == k+1 })].Operator == stmt.OpExists; exists {
+		if exists := leaves(where)[slices.IndexFunc(leaves(where), func(c stmt.Condition) bool { return c.Value.Subquery == k+1 })].Operator == stmt.OpExists; exists {
 			v = stmt.Integer(min(len(rows), 1))
 		} else if len(rows) > 0 {
 			v = rows[0][0]
@@ -4123,8 +4430,10 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 		t.Fatalf("%q: span %v", src, b)
 	}
 	// SQLite's tail is after the statement's semicolon, or at the end of the text if it has none. A
-	// statement with an error of its columns stops SQLite's parse before its end.
-	if ct, ok := s.(*stmt.CreateTable); !ok || ct.ColumnsError() == nil {
+	// statement with an error of its columns, or of its rows, stops SQLite's parse before its end.
+	ct, table := s.(*stmt.CreateTable)
+	insert, rows := s.(*stmt.Insert)
+	if (!table || ct.ColumnsError() == nil) && (!rows || insert.RowsError() == nil) {
 		tail := oracle.Judge(src).Tail
 		if src[b.End-1] == ';' && tail != b.End || src[b.End-1] != ';' && tail != len(src) {
 			t.Fatalf("%q: span %v, SQLite's tail %v", src, b, tail)
@@ -4158,8 +4467,13 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 		checkOnce(t, src, s.Columns)
 		parameters := 0
 		end := b.Start
-		for _, v := range s.Values {
-			names = append(names, checkTerm(t, src, b, &end, &parameters, v, nil)...)
+		for _, row := range s.Rows() {
+			if len(row) == 0 {
+				t.Fatalf("%q: a row of no values", src)
+			}
+			for _, v := range row {
+				names = append(names, checkTerm(t, src, b, &end, &parameters, v, nil)...)
+			}
 		}
 		names = append(names, checkConflict(t, src, b, &end, &parameters, s.Conflict)...)
 		names = append(names, checkReturning(t, src, b, end, s.Returning)...)
@@ -4251,6 +4565,9 @@ func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 	}
 	if subs == nil && (!exists && (len(s.Columns) > 1 || s.Results != nil && (len(s.Results) != 1 || !s.HasAggregate() && s.GroupBy == nil)) || s.Subqueries != nil) {
 		t.Fatalf("%q: a subquery of %v columns, %v result columns, and %v subqueries", src, len(s.Columns), len(s.Results), len(s.Subqueries))
+	}
+	if s.Distinct && (s.DistinctAt < b.Start || !strings.EqualFold(src[s.DistinctAt:s.DistinctAt+len("distinct")], "distinct")) {
+		t.Fatalf("%q: DISTINCT at %v", src, s.DistinctAt)
 	}
 	names = append(names, checkResultPositions(t, src, b, s, parameters, subs)...)
 	if s.Alias.Raw != "" {
@@ -4445,7 +4762,7 @@ func (s *subqueryState) done(t testing.TB, src string) {
 // conditionsEnd gives the end of the conditions where, which come after end, or end if there are
 // none.
 func conditionsEnd(end int, where []stmt.Condition) int {
-	for _, c := range where {
+	for _, c := range leaves(where) {
 		end = max(end, c.Column.Offset+len(c.Column.Raw), c.Expression.Span.End, c.Tested.Span.End, c.Value.Span.End)
 		for _, v := range c.List {
 			end = max(end, v.Span.End)
@@ -4704,6 +5021,23 @@ func checkConditions(t testing.TB, src string, b stmt.Span, end int, parameters 
 		end = c.Column.Offset + len(c.Column.Raw)
 	}
 	for _, c := range where {
+		if c.Operator == stmt.OpOr {
+			// The sides come in the order of the text, each after an OR.
+			if len(c.Sides) < 2 || c.Column != (stmt.Name{}) || c.Expression.Present() || c.TestsValue() || c.Value.Span != (stmt.Span{}) || c.List != nil || c.ValueFirst {
+				t.Fatalf("%q: OR with %+v", src, c)
+			}
+			for _, side := range c.Sides {
+				if len(side) == 0 || len(side) == 1 && side[0].Operator == stmt.OpOr {
+					t.Fatalf("%q: a side of OR of %v conditions", src, len(side))
+				}
+				names = append(names, checkConditions(t, src, b, end, parameters, side, subs)...)
+				end = conditionsEnd(end, side)
+			}
+			continue
+		}
+		if c.Sides != nil {
+			t.Fatalf("%q: %v with sides", src, c.Operator)
+		}
 		if c.Operator == stmt.OpExists {
 			v := c.Value
 			if c.Column != (stmt.Name{}) || c.Expression.Present() || c.ValueFirst || v.Value != nil || v.Parameter != 0 || v.Expression.Present() {
@@ -4956,6 +5290,26 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 			}
 			names = append(names, operand(y)...)
 		}
+	case stmt.ExprOr, stmt.ExprAnd:
+		if len(e.Operands) < 2 || e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) || e.Function != 0 {
+			t.Fatalf("%q: %v %+v", src, e.Kind, e)
+		}
+		*end = sp.Start
+		for i, y := range e.Operands {
+			switch y.Kind {
+			case stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn:
+			case stmt.ExprOr, stmt.ExprAnd:
+				if y.Kind == e.Kind {
+					t.Fatalf("%q: %v is an operand of itself", src, e.Kind)
+				}
+			default:
+				t.Fatalf("%q: the operand %v of %v", src, y.Kind, e.Kind)
+			}
+			if i > 0 && !operatorsOnly(src[e.Operands[i-1].Span.End:y.Span.Start], e.Kind.String()) {
+				t.Fatalf("%q: the operands of %v at %v and %v", src, e.Kind, e.Operands[i-1].Span, y.Span)
+			}
+			names = append(names, checkExpression(t, src, sp, end, parameters, y)...)
+		}
 	case stmt.ExprValue:
 		// The place of the literal decides its types, which the parent checks.
 		switch e.Value.(type) {
@@ -4999,6 +5353,12 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 		names = checkExpression(t, src, sp, end, parameters, x)
 		checkPlace(t, src, e.Kind, 0, x)
 	case stmt.ExprCall:
+		if e.Function.Current() {
+			if e.Operands != nil || e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) || currentFunction(src[sp.Start:sp.End]) != e.Function {
+				t.Fatalf("%q: the call %+v", src, e)
+			}
+			break
+		}
 		if len(e.Operands) != 1 || e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) || e.Function.String() == "" {
 			t.Fatalf("%q: the call %+v", src, e)
 		}
@@ -5072,6 +5432,32 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 	return names
 }
 
+// currentFunction that text calls: CURRENT_DATE, CURRENT_TIME, or CURRENT_TIMESTAMP alone, or a
+// function of [stmt.Function.Current] with no argument or 'now', with spaces and comments between the
+// tokens, or 0.
+func currentFunction(text string) stmt.Function {
+	var words []string
+	for _, tk := range token.Tokens(text) {
+		if tk.Kind != token.Space && tk.Kind != token.Comment {
+			words = append(words, strings.ToLower(tk.Text(text)))
+		}
+	}
+	switch strings.Join(words, " ") {
+	case "current_date":
+		return stmt.FuncDate
+	case "current_time":
+		return stmt.FuncTime
+	case "current_timestamp":
+		return stmt.FuncDatetime
+	}
+	for f := stmt.FuncDate; f <= stmt.FuncJulianday; f++ {
+		if strings.Trim(words[0], `"`) == f.String() && slices.Contains([]string{"( )", "( 'now' )"}, strings.Join(words[1:], " ")) {
+			return f
+		}
+	}
+	return 0
+}
+
 // nowThenEnd reports whether text, besides spaces and comments, is a comma, the string 'now' in any
 // case of its letters, and a closing parenthesis: the end of a call of strftime with a time value.
 func nowThenEnd(text string) bool {
@@ -5106,10 +5492,11 @@ func oneToken(text string, k token.Kind) bool {
 }
 
 // checkPlace of the operand x of a node of the kind k, of the function f for a call: arithmetic and
-// text never meet. An operand of arithmetic is no concatenation and no call, and its literal is a
+// text never meet. An operand of arithmetic is no concatenation and no call of text, and its literal is a
 // number; an operand of || and the argument of a function but randomblob are no arithmetic, and
 // their literal is a string, or a blob for hex. The length of randomblob is an operand of
-// arithmetic whose literal is an integer from 1, and randomblob is an operand of hex only.
+// arithmetic whose literal is an integer from 1, and randomblob is an operand of hex only. A call of
+// unixepoch or julianday is a number, and unixepoch alone may be a length.
 func checkPlace(t testing.TB, src string, k stmt.ExpressionKind, f stmt.Function, x stmt.Expression) {
 	t.Helper()
 	length := k == stmt.ExprCall && f == stmt.FuncRandomblob
@@ -5122,6 +5509,12 @@ func checkPlace(t testing.TB, src string, k stmt.ExpressionKind, f stmt.Function
 	}
 	if _, ok := x.Value.(stmt.Real); ok && length {
 		t.Fatalf("%q: the real length %v of randomblob", src, x.Value)
+	}
+	if x.Kind == stmt.ExprCall && (x.Function == stmt.FuncUnixepoch || x.Function == stmt.FuncJulianday) {
+		if text || length && x.Function == stmt.FuncJulianday {
+			t.Fatalf("%q: %v as an operand of %v %v", src, x.Function, k, f)
+		}
+		return
 	}
 	switch x.Kind {
 	case stmt.ExprConcat, stmt.ExprCall:
@@ -5196,7 +5589,7 @@ func operatorsOnly(text, op string) bool {
 	if op == "" {
 		return others == nil
 	}
-	return len(others) == 1 && others[0] == op
+	return len(others) == 1 && strings.EqualFold(others[0], op)
 }
 
 // statementParts of the statement s: its table, its conditions, and its subqueries, for a select, an
@@ -5227,7 +5620,7 @@ func expressionsOf(s stmt.Statement) ([]stmt.Expression, []stmt.Name) {
 		}
 	}
 	add := func(table stmt.Name, where []stmt.Condition) {
-		for _, c := range where {
+		for _, c := range leaves(where) {
 			for _, e := range conditionExpressions(c) {
 				expressions, tables = append(expressions, e), append(tables, table)
 			}
@@ -5321,7 +5714,7 @@ func checkExpressions(t testing.TB, open func(testing.TB) *db, src string, s stm
 		named = append(named, subqueryNames(q)...)
 		conditions = append(conditions, q.Where...)
 	}
-	for _, c := range conditions {
+	for _, c := range leaves(conditions) {
 		if c.Column != (stmt.Name{}) {
 			named = append(named, c.Column)
 		}
@@ -5505,10 +5898,10 @@ func TestName_Fold(t *testing.T) {
 func TestOperator_String(t *testing.T) {
 	t.Run("should give each operator as SQL writes it, and nothing for no operator", func(t *testing.T) {
 		var got []string
-		for o := stmt.Operator(0); o <= stmt.OpNotIn+1; o++ {
+		for o := stmt.Operator(0); o <= stmt.OpOr+1; o++ {
 			got = append(got, o.String())
 		}
-		is.Equal(t, fmt.Sprint([]string{"", "=", "!=", "<", "<=", ">", ">=", "IS NULL", "IS NOT NULL", "EXISTS", "IN", "NOT IN", ""}), fmt.Sprint(got))
+		is.Equal(t, fmt.Sprint([]string{"", "=", "!=", "<", "<=", ">", ">=", "IS NULL", "IS NOT NULL", "EXISTS", "IN", "NOT IN", "OR", ""}), fmt.Sprint(got))
 	})
 }
 
@@ -5517,10 +5910,10 @@ func TestExpressionKind_String(t *testing.T) {
 		var got []string
 		for _, k := range []stmt.ExpressionKind{0, stmt.ExprValue, stmt.ExprParameter, stmt.ExprColumn, stmt.ExprNegate, stmt.ExprAdd,
 			stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat, stmt.ExprCall, stmt.ExprExcluded, stmt.ExprCompare,
-			stmt.ExprIsNull, stmt.ExprExists, stmt.ExprIn, stmt.ExprAggregate, stmt.ExprAggregate + 1} {
+			stmt.ExprIsNull, stmt.ExprExists, stmt.ExprIn, stmt.ExprAggregate, stmt.ExprOr, stmt.ExprAnd, stmt.ExprAnd + 1} {
 			got = append(got, k.String())
 		}
-		is.Equal(t, fmt.Sprint([]string{"", "value", "parameter", "column", "-", "+", "-", "*", "/", "||", "call", "excluded", "comparison", "IS NULL", "EXISTS", "IN", "aggregate", ""}), fmt.Sprint(got))
+		is.Equal(t, fmt.Sprint([]string{"", "value", "parameter", "column", "-", "+", "-", "*", "/", "||", "call", "excluded", "comparison", "IS NULL", "EXISTS", "IN", "aggregate", "OR", "AND", ""}), fmt.Sprint(got))
 		is.True(t, !stmt.Expression{}.Present())
 	})
 }
@@ -5559,10 +5952,10 @@ func TestExpression_Equal(t *testing.T) {
 func TestFunction_String(t *testing.T) {
 	t.Run("should give each function by its name, and nothing for no function", func(t *testing.T) {
 		var got []string
-		for f := stmt.Function(0); f <= stmt.FuncRandomblob+1; f++ {
+		for f := stmt.Function(0); f <= stmt.FuncJulianday+1; f++ {
 			got = append(got, f.String())
 		}
-		is.Equal(t, fmt.Sprint([]string{"", "lower", "hex", "strftime", "randomblob", ""}), fmt.Sprint(got))
+		is.Equal(t, fmt.Sprint([]string{"", "lower", "hex", "strftime", "randomblob", "date", "time", "datetime", "unixepoch", "julianday", ""}), fmt.Sprint(got))
 	})
 }
 
@@ -5606,12 +5999,12 @@ func TestConflict_Present(t *testing.T) {
 }
 
 func TestOperator_Swapped(t *testing.T) {
-	t.Run("should swap < and >, <= and >=, keep = and !=, and give no operator for a test for NULL, EXISTS, IN, or no operator", func(t *testing.T) {
+	t.Run("should swap < and >, <= and >=, keep = and !=, and give no operator for a test for NULL, EXISTS, IN, OR, or no operator", func(t *testing.T) {
 		var got []string
-		for o := stmt.Operator(0); o <= stmt.OpNotIn+1; o++ {
+		for o := stmt.Operator(0); o <= stmt.OpOr+1; o++ {
 			got = append(got, o.Swapped().String())
 		}
-		is.Equal(t, fmt.Sprint([]string{"", "=", "!=", ">", ">=", "<", "<=", "", "", "", "", "", ""}), fmt.Sprint(got))
+		is.Equal(t, fmt.Sprint([]string{"", "=", "!=", ">", ">=", "<", "<=", "", "", "", "", "", "", ""}), fmt.Sprint(got))
 	})
 
 	t.Run("should give the operator back when swapped twice", func(t *testing.T) {
@@ -5681,6 +6074,11 @@ func TestTypeOf(t *testing.T) {
 			{"hex of a blob", call(stmt.FuncHex, blob), stmt.TypeText},
 			{"strftime", call(stmt.FuncStrftime, text), stmt.TypeText},
 			{"randomblob", call(stmt.FuncRandomblob, integer), stmt.TypeBlob},
+			{"date", stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncDate}, stmt.TypeText},
+			{"time", stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncTime}, stmt.TypeText},
+			{"datetime", stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncDatetime}, stmt.TypeText},
+			{"unixepoch", stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncUnixepoch}, stmt.TypeInteger},
+			{"julianday", stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncJulianday}, stmt.TypeReal},
 			{"hex of randomblob", call(stmt.FuncHex, call(stmt.FuncRandomblob, integer)), stmt.TypeText},
 		} {
 			is.Equal(t, c.want, stmt.TypeOf(c.e), c.name)
@@ -5703,7 +6101,7 @@ func TestTypeOf(t *testing.T) {
 			{"a parameter on the right", op(stmt.ExprAdd, real, parameter)},
 			{"a text in arithmetic", op(stmt.ExprAdd, text, integer)},
 			{"a blob in arithmetic", op(stmt.ExprAdd, integer, blob)},
-			{"a function without a type", call(stmt.FuncRandomblob+1, text)},
+			{"a function without a type", call(stmt.FuncJulianday+1, text)},
 			{"a comparison", stmt.Expression{Kind: stmt.ExprCompare, Operator: stmt.OpEqual, Operands: []stmt.Expression{integer, integer}}},
 			{"EXISTS", stmt.Expression{Kind: stmt.ExprExists, Subquery: 1}},
 		} {

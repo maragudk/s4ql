@@ -1,8 +1,9 @@
 // Package expr evaluates a [stmt.Expression] over the values of a row and the arguments of a
 // statement: the arithmetic +, -, *, and / on integers and reals, and - before an operand; the
-// concatenation || of text; the functions lower, hex, strftime, and randomblob; and, as the whole
-// expression, a comparison, a test for NULL, and IN and NOT IN of a list, which give the integer 1
-// or 0, or NULL. For every expression it gives the
+// concatenation || of text; the functions lower, hex, strftime, and randomblob, and date, time,
+// datetime, unixepoch, and julianday of the current time; and, as the whole
+// expression, a comparison, a test for NULL, and IN and NOT IN of a list, and OR and AND of those,
+// which give the integer 1 or 0, or NULL. For every expression it gives the
 // value that SQLite gives, bit for bit and of the same type, or an error, and never another value;
 // for randomblob, a blob of the length that SQLite gives, of bytes from the [Env] of the statement.
 //
@@ -117,6 +118,9 @@ const (
 	// placeCompare is an operand of a comparison or of a test for NULL, which takes every type, and a
 	// literal NULL.
 	placeCompare
+	// placeCondition is an operand of OR and AND, which is a condition: a comparison, a test for NULL,
+	// IN, or an OR or AND of its own.
+	placeCondition
 )
 
 // String of the place, as a refusal or an internal error names it: "in arithmetic".
@@ -134,6 +138,8 @@ func (p place) String() string {
 		return "as the length of randomblob"
 	case placeCompare:
 		return "in a comparison"
+	case placeCondition:
+		return "as a condition"
 	case placeRoot:
 		return "at the root"
 	}
@@ -155,8 +161,8 @@ func (p place) takes(t Type) bool {
 	return t == TypeInteger || t == TypeReal
 }
 
-// placeOf the operands of a node of the kind k and the function f, which [Program.add] has checked
-// to be lower, hex, strftime, or randomblob for a call.
+// placeOf an operand of a node of the kind k. The function f is that of a call, and one that takes an
+// operand.
 func placeOf(k stmt.ExpressionKind, f stmt.Function) place {
 	switch {
 	case k == stmt.ExprConcat:
@@ -171,6 +177,8 @@ func placeOf(k stmt.ExpressionKind, f stmt.Function) place {
 		return placeHex
 	case k == stmt.ExprCompare || k == stmt.ExprIsNull || k == stmt.ExprIn:
 		return placeCompare
+	case k == stmt.ExprOr || k == stmt.ExprAnd:
+		return placeCondition
 	}
 	return placeArithmetic
 }
@@ -194,9 +202,10 @@ type node struct {
 	typ Type
 	// left and right operands of an operator, as indexes in the nodes. A negation and a call have a
 	// left one only, and nothing reads them for another node. IN has the operand before it as its
-	// left one, and its elements in list.
+	// left one, and its elements in list. OR and AND have neither.
 	left, right int32
-	// list of the elements of IN, as indexes in the nodes, in the order of the text.
+	// list of the elements of IN, or of the operands of OR and AND, as indexes in the nodes, in the
+	// order of the text.
 	list []int32
 	// span of the node in the text of the statement.
 	span stmt.Span
@@ -306,8 +315,17 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slo
 		// arithmetic.
 		p = placeArithmetic
 	}
-	// A finished group supplies the matching key as a slot. The same
-	// subtree in a pushed-down HAVING still evaluates on the input row.
+	// condition reports whether a comparison, a test for NULL, IN, OR, or AND may stand there.
+	condition := p == placeRoot || p == placeCondition
+	if p == placeCondition {
+		switch e.Kind {
+		case stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn, stmt.ExprOr, stmt.ExprAnd:
+		default:
+			return 0, internalError("%v %v", nodeName(e.Kind, e.Function), p)
+		}
+	}
+	// A slot holds the value of a key of GROUP BY, and takes the place of any kind of node, so
+	// the kind of a condition is checked before.
 	if slot != nil && e.Group != 0 {
 		e.Kind = stmt.ExprAggregate
 	}
@@ -376,14 +394,21 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slo
 	case stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat:
 		operands = 2
 	case stmt.ExprCall:
-		if len(e.Operands) != 1 || e.Function < stmt.FuncLower || e.Function > stmt.FuncRandomblob {
+		operands = 1
+		if e.Function.Current() {
+			operands = 0
+		}
+		if len(e.Operands) != operands || e.Function < stmt.FuncLower || e.Function > stmt.FuncJulianday {
 			return 0, internalError("a call of function %v with %v operands", int(e.Function), len(e.Operands))
 		}
+		if operands == 0 && !p.takes(typeOfCurrent(e.Function)) {
+			return 0, internalError("%v %v", e.Function, p)
+		}
 		n.function = e.Function
-		operands = 1
 	case stmt.ExprCompare, stmt.ExprIsNull:
-		// The pass gives a comparison and a test for NULL as the whole value of a result column only.
-		if p != placeRoot || e.Kind == stmt.ExprCompare && (e.Operator < stmt.OpEqual || e.Operator > stmt.OpGreaterOrEqual) ||
+		// The pass gives a comparison and a test for NULL as the whole value of a result column, or as a
+		// condition, only.
+		if !condition || e.Kind == stmt.ExprCompare && (e.Operator < stmt.OpEqual || e.Operator > stmt.OpGreaterOrEqual) ||
 			e.Kind == stmt.ExprIsNull && e.Operator != stmt.OpIsNull && e.Operator != stmt.OpIsNotNull {
 			return 0, internalError("%v of the operator %v %v", e.Kind, int(e.Operator), p)
 		}
@@ -393,12 +418,26 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slo
 			operands = 1
 		}
 	case stmt.ExprIn:
-		// The pass gives IN as the whole value of a result column only, with one element or more.
-		if p != placeRoot || e.Operator != stmt.OpIn && e.Operator != stmt.OpNotIn || len(e.Operands) < 2 {
+		// The pass gives IN as the whole value of a result column, or as a condition, only, with one
+		// element or more.
+		if !condition || e.Operator != stmt.OpIn && e.Operator != stmt.OpNotIn || len(e.Operands) < 2 {
 			return 0, internalError("%v of the operator %v with %v operands %v", e.Kind, int(e.Operator), len(e.Operands), p)
 		}
 		n.op = e.Operator
 		operands = len(e.Operands)
+	case stmt.ExprOr, stmt.ExprAnd:
+		if !condition || len(e.Operands) < 2 {
+			return 0, internalError("%v with %v operands %v", e.Kind, len(e.Operands), p)
+		}
+		for _, o := range e.Operands {
+			i, err := x.add(o, placeCondition, columns, slot)
+			if err != nil {
+				return 0, err
+			}
+			n.list = append(n.list, i)
+		}
+		x.nodes = append(x.nodes, n)
+		return int32(len(x.nodes) - 1), nil
 	default:
 		return 0, internalError("an expression of kind %v", int(e.Kind))
 	}
@@ -412,7 +451,7 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slo
 		text := !blob && (e.Kind == stmt.ExprConcat || e.Kind == stmt.ExprCall)
 		number := p == placeArithmetic || p == placeLength
 		if text && number || blob && !p.takes(TypeBlob) ||
-			!text && !blob && !number && p != placeRoot && p != placeCompare {
+			!text && !blob && !number && !condition && p != placeCompare {
 			return 0, internalError("%v %v", nodeName(e.Kind, e.Function), p)
 		}
 	}
@@ -441,6 +480,17 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slo
 	return int32(len(x.nodes) - 1), nil
 }
 
+// typeOfCurrent is the type of the function f of [stmt.Function.Current], which is never NULL.
+func typeOfCurrent(f stmt.Function) Type {
+	switch f {
+	case stmt.FuncUnixepoch:
+		return TypeInteger
+	case stmt.FuncJulianday:
+		return TypeReal
+	}
+	return TypeText
+}
+
 // nodeName of an operator of the kind k, or of a call of the function f, or of a literal, in a
 // message: "+", "||", "lower", or "a literal".
 func nodeName(k stmt.ExpressionKind, f stmt.Function) string {
@@ -449,6 +499,10 @@ func nodeName(k stmt.ExpressionKind, f stmt.Function) string {
 		return f.String()
 	case stmt.ExprValue:
 		return "a literal"
+	case stmt.ExprParameter:
+		return "a parameter"
+	case stmt.ExprColumn:
+		return "a column"
 	}
 	return k.String()
 }
@@ -457,6 +511,16 @@ func nodeName(k stmt.ExpressionKind, f stmt.Function) string {
 func (x *Program) hasParameter() bool {
 	for _, n := range x.nodes {
 		if n.kind == stmt.ExprParameter {
+			return true
+		}
+	}
+	return false
+}
+
+// readsClock reports whether x has a call of a function that reads the time of the statement.
+func (x *Program) readsClock() bool {
+	for _, n := range x.nodes {
+		if n.kind == stmt.ExprCall && (n.function == stmt.FuncStrftime || n.function.Current()) {
 			return true
 		}
 	}
@@ -485,9 +549,11 @@ func (x *Program) Type() (Type, bool) {
 // operand is NULL, which only an argument is for every row, or else [TypeReal] if an operand is a
 // real, and [TypeInteger] otherwise; that of a concatenation, of lower, and of strftime [TypeNull]
 // if an operand is NULL, and [TypeText] otherwise; and that of hex [TypeText], since hex(NULL) is
-// the empty text; that of randomblob [TypeBlob], since it is never NULL; and that of a comparison
+// the empty text; that of randomblob [TypeBlob], and that of a function of the current time
+// [TypeText], [TypeInteger], or [TypeReal], since they are never NULL; and that of a comparison
 // [TypeNull] if an operand is NULL, and [TypeInteger] otherwise, and that of a test for NULL
-// [TypeInteger]; and that of IN [TypeNull] if the operand before it is NULL or every element is,
+// [TypeInteger]; that of OR and AND [TypeNull] if every operand is NULL, and [TypeInteger] otherwise;
+// and that of IN [TypeNull] if the operand before it is NULL or every element is,
 // and [TypeInteger] otherwise. The error is a refusal for the first parameter, in the order of the text, whose
 // argument is of a type that its place does not take, or else for a length of randomblob of
 // arithmetic of a real, at the length, as "real as the length of randomblob", or else for a
@@ -534,6 +600,8 @@ func (x *Program) typeOf(args []*s4qlpb.Value) (Type, error) {
 		case stmt.ExprCall:
 			types[i] = TypeText
 			switch {
+			case n.function.Current():
+				types[i] = typeOfCurrent(n.function)
 			case n.function == stmt.FuncRandomblob && types[n.left] == TypeReal:
 				// SQLite takes the integer part of a real as the length.
 				return 0, &stmt.NotSupportedError{What: "real as the length of randomblob", Offset: x.nodes[n.left].span.Start}
@@ -544,6 +612,13 @@ func (x *Program) typeOf(args []*s4qlpb.Value) (Type, error) {
 			}
 		case stmt.ExprIsNull:
 			types[i] = TypeInteger
+		case stmt.ExprOr, stmt.ExprAnd:
+			types[i] = TypeNull
+			for _, j := range n.list {
+				if types[j] != TypeNull {
+					types[i] = TypeInteger
+				}
+			}
 		case stmt.ExprIn:
 			l := x.sortOf(n.left, types)
 			null := true
@@ -647,7 +722,7 @@ func (x *Program) sortOf(i int32, types []Type) sort {
 // Env of a statement: what its expressions read beyond their rows and its arguments. Either
 // function may be nil for an expression that does not call it, as [Program.Bind] says.
 type Env struct {
-	// Now gives the time of the statement, which every call of strftime reads.
+	// Now gives the time of the statement, which every call of a function of date and time reads.
 	Now func() time.Time
 	// Random fills p with random bytes, at each call of randomblob, for each row. It keeps no
 	// reference to p after it returns, since the blob of the call is p.
@@ -671,8 +746,8 @@ type Bound struct {
 // 1, with the length limit, the largest text or blob in bytes that SQLite makes, which must be
 // positive, and which Bind takes as SQLite does: a limit below 30 as 30, and one above
 // 1,000,000,000 as 1,000,000,000; and with the env of the statement, whose Now gives the time of the
-// statement that every call of strftime reads, to the millisecond, rounded down, as SQLite reads the
-// clock of the system, and whose Random gives the bytes of every call of randomblob. It gives the
+// statement that every call of a function of date and time reads, to the millisecond, rounded down, as
+// SQLite reads the clock of the system, and whose Random gives the bytes of every call of randomblob. It gives the
 // [Bound], or the [stmt.NotSupportedError] for the first parameter of x, in
 // the order of the text, whose argument is of a type that its place does not take: "argument 2 in
 // arithmetic, which is text" or "argument 2 in arithmetic, which is a blob" for an operand of
@@ -691,7 +766,7 @@ type Bound struct {
 // which SQLite refuses when it binds it, gives the error of the first operation that makes a text
 // longer than the limit, or NULL. An expression without a parameter takes any args, also nil, and
 // allocates nothing. Bind calls env.Now once, after every refusal and error, if x has a call of
-// strftime, and not otherwise; env.Now may be nil for an x without one, and env.Random for an x
+// a function of date and time, and not otherwise; env.Now may be nil for an x without one, and env.Random for an x
 // without a call of randomblob. Bind never calls env.Random.
 func (x *Program) Bind(args []*s4qlpb.Value, limit int, env Env) (Bound, error) {
 	switch {
@@ -717,9 +792,9 @@ func (x *Program) Bind(args []*s4qlpb.Value, limit int, env Env) (Bound, error) 
 	if x.calls(stmt.FuncRandomblob) && env.Random == nil {
 		return Bound{}, internalError("a call of randomblob without random bytes")
 	}
-	if x.calls(stmt.FuncStrftime) {
+	if x.readsClock() {
 		if env.Now == nil {
-			return Bound{}, internalError("a call of strftime without the time of the statement")
+			return Bound{}, internalError("a function of date and time without the time of the statement")
 		}
 		b.now = julianMillis(env.Now())
 	}
@@ -765,6 +840,12 @@ func (b Bound) Slot(position int) Slot {
 // text or blob element whose 1-column record ([InRecordLength]) exceeds the limit fails with
 // [ErrTooLong]. It is 1 if the operand equals an element, as = compares them, and else NULL if the
 // operand or an element is NULL, and else 0. NOT IN is 0 for 1, 1 for 0, and NULL for NULL.
+//
+// OR and AND are conditions, of which only whether they are true counts, so they compute no more than
+// that takes, as SQLite does for a row that a condition keeps or leaves out. OR computes its operands
+// from the left up to the first that is true, and is 1 then, and else NULL if one is NULL, and else 0.
+// AND computes them up to the first that is not true, and is that one, 0 or NULL, and else 1. So the
+// error of an operand after that one does not come.
 //
 // || joins the bytes of its operands; lower changes the ASCII letters A to Z to a to z and leaves
 // every other byte as it is, as SQLite does without ICU; and hex writes each byte of a blob, or of
@@ -821,6 +902,8 @@ func (b Bound) evalNode(i int32, row []*s4qlpb.Value) (Value, error) {
 			return b.strftime(n, row)
 		case stmt.FuncRandomblob:
 			return b.randomblob(n, row)
+		case stmt.FuncDate, stmt.FuncTime, stmt.FuncDatetime, stmt.FuncUnixepoch, stmt.FuncJulianday:
+			return b.current(n)
 		case stmt.FuncLower:
 		default:
 			return Value{}, internalError("a call of function %v", int(n.function))
@@ -843,6 +926,8 @@ func (b Bound) evalNode(i int32, row []*s4qlpb.Value) (Value, error) {
 		return truth(v.Null() == (n.op == stmt.OpIsNull)), nil
 	case stmt.ExprIn:
 		return b.in(n, row)
+	case stmt.ExprOr, stmt.ExprAnd:
+		return b.connective(n, row)
 	}
 	l, err := b.evalNode(n.left, row)
 	if err != nil {
@@ -934,8 +1019,8 @@ func (b Bound) strftime(n *node, row []*s4qlpb.Value) (Value, error) {
 	if err != nil || v.kind == kindNull {
 		return v, err
 	}
-	if b.now < 1 || b.now > 464269060799999 {
-		return Value{}, &Error{Kind: ErrTimeRange, Op: n.kind, Function: n.function, Span: n.span}
+	if err := b.timeRange(n); err != nil {
+		return Value{}, err
 	}
 	s, long, ok := strftime(v.text, b.now, b.limit)
 	switch {
@@ -945,6 +1030,36 @@ func (b Bound) strftime(n *node, row []*s4qlpb.Value) (Value, error) {
 		return Value{}, &Error{Kind: ErrTooLong, Op: n.kind, Function: n.function, Span: n.span}
 	}
 	return textValue(s), nil
+}
+
+// timeRange is an [ErrTimeRange] of the call n for a time of the statement outside the range of
+// SQLite's functions of date and time, as [Bound.strftime] says, and nil inside it.
+func (b Bound) timeRange(n *node) error {
+	if b.now < 1 || b.now > 464269060799999 {
+		return &Error{Kind: ErrTimeRange, Op: n.kind, Function: n.function, Span: n.span}
+	}
+	return nil
+}
+
+// current value of the call n of date, time, datetime, unixepoch, or julianday, at the time of the
+// statement, or an [ErrTimeRange], as [Bound.strftime] gives it. Every text is shorter than the
+// least length limit.
+func (b Bound) current(n *node) (Value, error) {
+	if err := b.timeRange(n); err != nil {
+		return Value{}, err
+	}
+	switch n.function {
+	case stmt.FuncUnixepoch:
+		return integerValue(unixepoch(b.now)), nil
+	case stmt.FuncJulianday:
+		return realValue(float64(b.now) / dayMillis), nil
+	case stmt.FuncDate:
+		return textValue(dateText(dateOf(b.now))), nil
+	case stmt.FuncTime:
+		return textValue(timeText(dateOf(b.now))), nil
+	}
+	d := dateOf(b.now)
+	return textValue(dateText(d) + " " + timeText(d)), nil
 }
 
 // randomblob of the length, the argument of the call n, on the row: a new blob of that many bytes
@@ -1014,6 +1129,28 @@ func (b Bound) in(n *node, row []*s4qlpb.Value) (Value, error) {
 		return Value{}, nil
 	}
 	return truth(n.op == stmt.OpNotIn), nil
+}
+
+// connective gives OR or AND of the node n on the row, as [Bound.Eval] says.
+func (b Bound) connective(n *node, row []*s4qlpb.Value) (Value, error) {
+	null := false
+	for _, j := range n.list {
+		v, err := b.evalNode(j, row)
+		switch {
+		case err != nil:
+			return Value{}, err
+		case v.Null() && n.kind == stmt.ExprAnd:
+			return Value{}, nil
+		case v.Null():
+			null = true
+		case (v.bits == 1) == (n.kind == stmt.ExprOr):
+			return v, nil
+		}
+	}
+	if null {
+		return Value{}, nil
+	}
+	return truth(n.kind == stmt.ExprAnd), nil
 }
 
 // equal reports whether the values l and r, neither NULL and of the same type, are equal, as

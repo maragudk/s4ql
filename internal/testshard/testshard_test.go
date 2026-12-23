@@ -38,7 +38,7 @@ func TestParse(t *testing.T) {
 func TestShard_Holds(t *testing.T) {
 	t.Run("should put every subtest in exactly one of the n shards", func(t *testing.T) {
 		for n := 1; n <= 16; n++ {
-			for count := range 100 {
+			for count := range 300 {
 				held := make([]int, count)
 				for i := 1; i <= n; i++ {
 					s, err := testshard.Parse(fmt.Sprintf("%v/%v", i, n))
@@ -58,7 +58,7 @@ func TestShard_Holds(t *testing.T) {
 
 	t.Run("should give the shards counts of subtests that differ by one at most", func(t *testing.T) {
 		for n := 1; n <= 16; n++ {
-			for count := range 100 {
+			for count := range 300 {
 				least, most := count, 0
 				for i := 1; i <= n; i++ {
 					s, err := testshard.Parse(fmt.Sprintf("%v/%v", i, n))

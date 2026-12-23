@@ -191,7 +191,7 @@ func (e *Engine) queryReading(q *Query) reading {
 		return how
 	}
 	how := e.reading(true)
-	if a == nil {
+	if p, ok := q.Root.(*Project); a == nil && (!ok || !p.Distinct) {
 		for range q.Joins {
 			how.innerBackward = append(how.innerBackward, e.reading(true).backward)
 		}
@@ -549,6 +549,7 @@ func prepare(r *report, src string, args []*s4qlpb.Value) (Plan, string, error) 
 		return nil, "", err
 	}
 	r.of(s)
+	r.e.bugs.timeFormsOf(s)
 	if err := checkArguments(s.Parameters(), args); err != nil {
 		return nil, "", err
 	}
@@ -632,6 +633,7 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 		return built(p, err), nil, err
 	}
 	r.reads(tx, s)
+	defer func() { r.inserted(s) }()
 	if returns {
 		r.drew(order)
 		if ret := returnsOf(s); ret != nil {
@@ -882,7 +884,10 @@ func (c *Conn) checkOutside(ctx context.Context, r *report, p Plan, args []*s4ql
 		return internalError("the checks outside of a sink of type %T", s)
 	}
 	name, key := i.table.GetTable(), i.key
-	for _, row := range i.src.data {
+	for n, row := range i.src.data {
+		if row, err = i.complete(n, row); err != nil {
+			return err
+		}
 		existing, err := rt.get(ctx, name, []*s4qlpb.Value{row[key]})
 		if err != nil {
 			return err

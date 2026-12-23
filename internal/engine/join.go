@@ -168,6 +168,7 @@ func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (_ *Project, _ *Or
 		order.Columns = slices.Clone(o.Columns)
 		for i, c := range order.Columns {
 			if n, ok := names[c.Column.Fold()]; ok && c.Result == 0 {
+				n.Offset = c.Column.Offset
 				order.Columns[i].Column = n
 			}
 		}
@@ -580,7 +581,8 @@ func (j *nestedLoop) lookupBy(c condition) (by condition, outer int, ok bool) {
 	case c.paired && c.position < width && c.pair >= width:
 		by.position, by.op = c.pair-width, c.op.Swapped()
 		return by, c.position, true
-	case c.perRow() || c.position < width:
+	case c.perRow() || c.position < width || by.position >= len(j.inner.table.GetColumns()):
+		// A side of an OR can also name a table after this one.
 		return condition{}, 0, false
 	}
 	// A test for NULL of a column that is NOT NULL cannot pin a key. Leave it to the filter.
@@ -665,7 +667,24 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 			return refuse(fmt.Sprintf("an expression of %[1]s row cannot supply the key; compare %[2]s with a column of %[1]s table alone or a constant", outerName, name(c.position)))
 		}
 	}
+	for i, c := range cs {
+		if c.sides == nil || places[i].match != j.leftJoin || j.leftJoin && places[i].loop != j.number || slices.ContainsFunc(c.sides, func(side []condition) bool { return !j.finds(side, indexes) }) {
+			continue
+		}
+		if j.leftJoin {
+			return refuse("an OR does not find rows of the right table; write one JOIN for each side of the OR, take a pair that two of them give once, and select the left rows that no pair has on their own")
+		}
+		return refuse("an OR does not find rows; write one join for each side of the OR, and take a pair that two of them give once")
+	}
 	return refuse(fmt.Sprintf("pin the first column of a key or index by equality%s with a column of %s table or a constant", in, outerName))
+}
+
+// finds reports whether the conditions of a side of an OR would give a join of their own its lookup.
+func (j *nestedLoop) finds(side []condition, indexes []*s4qlpb.CreateIndex) bool {
+	return slices.ContainsFunc(side, func(c condition) bool {
+		by, _, ok := j.lookupBy(c)
+		return ok && (by.op == stmt.OpEqual || by.op == stmt.OpIsNull) && leadsKey(j.inner.table, indexes, by.position)
+	})
 }
 
 // identifier gives the name of a table or a column as a statement can write it: in quotes where the
@@ -722,13 +741,25 @@ func (j *nestedLoop) keepBounds() {
 	j.constraints, j.probes = j.constraints[:n], j.probes[:n]
 }
 
-// usesInner walks the expression operands too, including IN elements.
+// usesInner reports whether the condition has a column of a table after the first width columns.
 func usesInner(fc Condition, of map[string]int, width int, c condition) bool {
 	return uses(fc, of, c, func(position int) bool { return position >= width })
 }
 
-// uses reports whether the condition has a column at a position that in accepts.
+// uses reports whether the condition has a column at a position that in accepts. It walks the expression
+// operands too, including IN elements, and the sides of an OR.
 func uses(fc Condition, of map[string]int, c condition, in func(int) bool) bool {
+	for i, side := range fc.Sides {
+		if i > 0 && c.bugs != nil && c.bugs.orOuterLoop {
+			// The planted bug.
+			break
+		}
+		for j, inside := range side {
+			if uses(inside, of, c.sides[i][j], in) {
+				return true
+			}
+		}
+	}
 	if in(c.position) || c.paired && in(c.pair) {
 		return true
 	}
@@ -800,7 +831,15 @@ func (j *nestedLoop) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 				yield(nil, err)
 				return
 			}
-			ok, err := j.left.holds(outer)
+			tested := outer
+			if j.bugs.orOuterLoop {
+				// The planted bug reads the columns of the inner table as NULL.
+				tested = slices.Clip(outer)
+				for range j.inner.table.GetColumns() {
+					tested = append(tested, null())
+				}
+			}
+			ok, err := j.left.holds(tested)
 			if err != nil {
 				yield(nil, err)
 				return
@@ -838,7 +877,7 @@ func (j *nestedLoop) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 			if !j.bugs.joinMatchKept {
 				matched = j.bugs.chainMatchShared && j.before != nil && j.before.leftJoin && !j.nullsBefore(outer)
 			}
-			tested := outer
+			tested = outer
 			if j.bugs.chainEarlierRow && j.before != nil && last != nil {
 				tested = last
 			}
@@ -940,6 +979,10 @@ func (b build) joinRows(ctx context.Context, s *scan, cs []condition, places []p
 		at := &loops[0].left
 		if p := places[i]; p.match {
 			at = &loops[p.loop-1].match
+			if j.bugs.orOnWhere && c.sides != nil {
+				// The planted bug leaves an OR of ON to the conditions of WHERE.
+				at = &loops[p.loop-1].right
+			}
 			// The planted bug takes a condition between values of ON for one of WHERE.
 			empty = empty || b.how.bugs.joinFalseEmpties && c.once && !c.outcome
 		} else if p.loop > 0 {
@@ -961,6 +1004,12 @@ func (b build) joinRows(ctx context.Context, s *scan, cs []condition, places []p
 	}
 	outer.access = a
 	if b.agg != nil {
+		return j, nil
+	}
+	if d := b.order.distinct; d != nil {
+		if outer.access.order = sorted; len(d.keys) == 0 {
+			outer.access.order = delivered
+		}
 		return j, nil
 	}
 	outer.access.backward = b.how.backward

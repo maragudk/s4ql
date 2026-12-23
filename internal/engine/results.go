@@ -152,7 +152,7 @@ func (b build) firstSubqueryTable(ctx context.Context, conditions []Condition) e
 		return nil
 	}
 	on := map[int]bool{}
-	for _, c := range conditions {
+	for _, c := range leaves(conditions) {
 		for _, e := range append([]Expr{c.Tested, c.Value}, c.List...) {
 			switch e := e.(type) {
 			case *Subquery:
@@ -222,6 +222,8 @@ type resultList struct {
 	aliases map[string]resultAlias
 	// aliasRefusal records the earliest use of an alias in ON, WHERE, GROUP BY, or HAVING.
 	aliasRefusal *stmt.NotSupportedError
+	// outside refuses the ORDER BY of a DISTINCT, or is nil.
+	outside *stmt.NotSupportedError
 	// inOn reports whether the condition whose names are looked up is one of ON, and not of WHERE.
 	inOn bool
 	// scope of the expressions of a scalar subquery's select list and HAVING.

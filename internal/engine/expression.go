@@ -31,10 +31,10 @@ import (
 //     where the engine computes it, as [fromExpr] says, which is not always where SQLite's plan
 //     computes it.
 
-// isText reports whether the expression e is of text: a concatenation or a call at its root, whose
-// operands are text too, as the pass gives them.
+// isText reports whether the expression e is of text: a concatenation or a call at its root, but of
+// unixepoch or julianday, whose operands are text too, as the pass gives them.
 func isText(e stmt.Expression) bool {
-	return e.Kind == stmt.ExprConcat || e.Kind == stmt.ExprCall
+	return e.Kind == stmt.ExprConcat || e.Kind == stmt.ExprCall && e.Function != stmt.FuncUnixepoch && e.Function != stmt.FuncJulianday
 }
 
 // resolver of the expressions of one walk of SQLite over the names of a statement, as SQLite resolves

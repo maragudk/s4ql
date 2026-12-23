@@ -54,7 +54,6 @@ Since 2026-12-22 the statement pass gives neither `value compared with a value` 
 
 ## Rewrites in the messages
 
-**Agreed** with Markus on 2026-12-22, not built.
+**Agreed** with Markus on 2026-12-22, built only for the forms of `insert`, `values` as a statement, and `with`, whose messages name their rewrites since 2026-12-23 ([writing.md](writing.md#refusals-that-name-a-rewrite)).
 
-- `insert or ignore` and `insert or replace` stay refused, and the refusal names the rewrite: `insert ... on conflict (key) do nothing` for `or ignore`, and `on conflict (key) do update set ...` for `or replace`. The message for `or replace` must say that every column has to be set, since SQLite's `or replace` deletes the row and inserts it again.
 - Every refusal that has a rewrite names it, and a test follows each piece of advice. [The study of the refusals](../research/refusals-2026-12-22.md) found that of 444 refused forms, 274 name no rewrite although one exists, and 7 name advice that fails or changes the answer.

@@ -182,3 +182,21 @@
 7	case: refused, argument as the length of randomblob, which is text
 8	case: refused, argument as the length of randomblob, which is a blob
 11	case: refused, real as the length of randomblob
+#
+# The kinds of the functions of the current time, 600 cases of each seed after the others, of
+# 2026-12-23, at a third of their totals that day.
+131	date, year below 0 false
+112	date, year below 0 true
+13	date: time outside the range
+126	time, year below 0 false
+113	time, year below 0 true
+11	time: time outside the range
+131	datetime, year below 0 false
+110	datetime, year below 0 true
+11	datetime: time outside the range
+309	unixepoch, year below 0 false
+239	unixepoch, year below 0 true
+32	unixepoch: time outside the range
+231	julianday, year below 0 false
+198	julianday, year below 0 true
+29	julianday: time outside the range

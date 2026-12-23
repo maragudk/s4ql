@@ -83,6 +83,16 @@ func (s *subqueries) total() error {
 		if in.s == nil {
 			continue
 		}
+		if d := in.by.distinct; d != nil {
+			if err := d.total(in.limit); err != nil {
+				return err
+			}
+			continue
+		}
+		if in.exists && in.project.Distinct {
+			// No order decides whether there is a row.
+			continue
+		}
 		if err := in.by.total(in.s.table, in.by.columns, in.limit); err != nil {
 			return err
 		}
