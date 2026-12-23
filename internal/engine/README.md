@@ -2119,18 +2119,18 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `joinWhereFirst` | 287 of 1,000, 129 of them by its own violation, "left join in the drawn order with another error" | none, a bug of joins | 0 |
 | `joinLimitFirst` | 488 of 1,000, 329 of them by its own violation, "left join in sorted order with other rows" | none, a bug of joins | 0 |
 | `joinUncharged` | 275 of 1,000, each by its own violation, "two spools of a grouped left join exceeded" | none, a bug of joins | 0 |
-| `timePerExpression` | @@timePerExpression@@ of 1,000 | none, a bug of the time | 0 |
-| `timePerRow` | @@timePerRow@@ of 1,000 | none, a bug of the time | 0 |
-| `timePerSubquery` | @@timePerSubquery@@ of 1,000 | none, a bug of the time | 0 |
-| `timeKept` | @@timeKept@@ of 1,000 | none, a bug of the time | 0 |
-| `timeOfTx` | @@timeOfTx@@ of 1,000 | none, a bug of the time | 0 |
-| `timeLocal` | @@timeLocal@@ of 1,000 | none, a bug of the time | 0 |
-| `timeRounded` | @@timeRounded@@ of 1,000 | none, a bug of the time | 0 |
-| `timeWholeSeconds` | @@timeWholeSeconds@@ of 1,000 | none, a bug of the time | 0 |
-| `timeWithDate` | @@timeWithDate@@ of 1,000 | none, a bug of the time | 0 |
-| `timeYearUnsigned` | @@timeYearUnsigned@@ of 1,000 | none, a bug of the time | 0 |
-| `timeDefaultFrozen` | @@timeDefaultFrozen@@ of 1,000 | none, a bug of the time | 0 |
-| `timePerDefault` | @@timePerDefault@@ of 1,000 | none, a bug of the time | 0 |
+| `timePerExpression` | 946 of 1,000, 897 of them by its own violation, "insert: a moment later" | none, a bug of the time | 0 |
+| `timePerRow` | 775 of 1,000, 548 of them by its own violation, "update: a moment later" | none, a bug of the time | 0 |
+| `timePerSubquery` | 767 of 1,000, 750 of them by its own violation, "for subquery 1, and the rules [" | none, a bug of the time | 0 |
+| `timeKept` | 989 of 1,000, 898 of them by its own violation, "insert: another time" | none, a bug of the time | 0 |
+| `timeOfTx` | 968 of 1,000, 734 of them by its own violation, "select: another time" | none, a bug of the time | 0 |
+| `timeLocal` | 998 of 1,000, 917 of them by its own violation, "insert: two hours" | none, a bug of the time | 0 |
+| `timeRounded` | 998 of 1,000, 922 of them by its own violation, "insert: a moment later" | none, a bug of the time | 0 |
+| `timeWholeSeconds` | 987 of 1,000, 882 of them by its own violation, "insert: less than a second" | none, a bug of the time | 0 |
+| `timeWithDate` | 933 of 1,000, 832 of them by its own violation, "insert: a date with a time" | none, a bug of the time | 0 |
+| `timeYearUnsigned` | 497 of 1,000, 353 of them by its own violation, "insert: a year of three digits" | none, a bug of the time | 0 |
+| `timeDefaultFrozen` | 986 of 1,000, 914 of them by its own violation, `at TEXT DEFAULT "` | none, a bug of the time | 0 |
+| `timePerDefault` | 919 of 1,000, 892 of them by its own violation, "insert: a moment later" | none, a bug of the time | 0 |
 | `defaultKept` | 933 of 1,000, 931 by a wrong row of `relay` and two by stale defaults on generated tables | none, a bug of lease transfers | 0 |
 | `leaseKept` | 995 of 1,000, 988 by a successful read on the spare and seven by a missing table | none, a bug of lease transfers | 0 |
 | `positionKept` | 1,000 of 1,000, each by a read that reports a different cache file after catch-up | none, a bug of lease transfers | 0 |

@@ -57,6 +57,7 @@ select id, unixepoch() from posts where created <= current_timestamp;
   | `date('2026-12-23')` | Compute the value in the application, and pass it as a `?`. |
   | `unixepoch(created)` | Select the column, and compute the value in the application. |
   | `returning date(created)` | The column, and compute the value in the application. |
+  | `(select date(created) from t where k = 1)` | Select the column in a statement of its own, compute the value in the application, and pass it as a `?` in place of the subquery. |
   | `date("now")` | `'now'` in single quotes, or select the column of that name. |
   | `date('now', step)` | Select the column, and compute the value in the application. |
   | `date('now', '+1 day')` | Compute the value in the application, and pass it as a `?`. |
