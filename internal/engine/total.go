@@ -114,7 +114,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 		if err := misplacedGroup(e, i, len(list.results)); err != nil {
 			return err
 		}
-		names := resolver{allowAgg: true, lookup: func(n stmt.Name, _ bool) error {
+		names := resolver{allowAgg: true, lookup: func(n stmt.Name, allowAgg bool) error {
 			if _, ok := of[n.Fold()]; ok {
 				return nil
 			}
@@ -122,6 +122,9 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 				return missingColumn(of, n)
 			}
 			if alias, ok := list.aliases[n.Fold()]; ok {
+				if !allowAgg && alias.agg {
+					return misuseAliasedAggregate(alias.name)
+				}
 				aggregateAlias = aggregateAlias || alias.agg
 				if a.Refused == nil {
 					list.refuseAlias(n, "GROUP BY")

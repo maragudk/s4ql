@@ -320,6 +320,9 @@ func (p *pair) listedAsSQLite(c stmttest.Call, args []any, got, all answer) stri
 		}
 	}
 	if se := o.prepare(t, c.Src); se != nil && c.Names {
+		if got.offset != se.Offset {
+			return fmt.Sprintf("%q: the engine gives %v at the offset %v, and SQLite at %v", c.Src, got, got.offset, se.Offset)
+		}
 		if kind := stmttest.NameErrorKind(c.Src, se.Message, se.Offset); kind != "" {
 			p.count("names: " + kind)
 		}

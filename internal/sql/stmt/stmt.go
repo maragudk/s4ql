@@ -1441,7 +1441,11 @@ func (s *Select) Parameters() int {
 			n += c.Expression.parameters()
 		}
 	}
-	for _, e := range s.GroupBy {
+	for i, e := range s.GroupBy {
+		if s.GroupOffsets != nil && e.Span.Start != s.GroupOffsets[i] {
+			// The term is a position, and its expression stands in the select list.
+			continue
+		}
 		n += e.parameters()
 	}
 	for _, e := range s.Having {

@@ -2577,7 +2577,7 @@ func TestEngine_groupByRefusals(t *testing.T) {
 	for _, tc := range []struct{ src, what, at string }{
 		{"select g as c from t where c=1 group by g having min(c) is null", "alias in WHERE", "c=1"},
 		{"select g as c from t group by g having min(c) is null", "alias in HAVING", "c)"},
-		{"select 1 as n from t group by n", "value in GROUP BY; add count(*) to the select list, leave out GROUP BY, and add count(*) > 0 to HAVING", "n"},
+		{"select 1 as n from t group by n", "value in GROUP BY; add count(*) to the select list, leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING", "n"},
 		{"select k from t where k=(select 1 as n from u group by n) and g=0", "value in GROUP BY; read the value in a statement of its own, and bind it", "n)"},
 		{"delete from t where k=(select k as a from u group by k having sum(a)>0) returning bad", "correlated subquery", "k as a"},
 		{"delete from t where k=(select count(k)+sum(j) from u group by j) returning bad", "correlated subquery", "k)+"},

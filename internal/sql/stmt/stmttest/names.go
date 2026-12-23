@@ -10,8 +10,8 @@ import (
 )
 
 // What a name or a position in ORDER BY and GROUP BY stands for depends on the tables of a select where
-// the select list has a * or GROUP BY names an alias. The functions here say it by SQLite's rules,
-// apart from the statement pass and the engine, so that the models of a select judge both.
+// the select list has a * or GROUP BY names an alias. The functions here say it by SQLite's rules, and do
+// not use what package stmt has resolved.
 
 // resultName is a column of the rows of a select: its name, folded, if it has an alias or a * gives it,
 // and either the column of the * or the number, from 1, of its result column.
@@ -78,7 +78,7 @@ func Named(q *stmt.Select, outer, inner []TableColumn) *stmt.Select {
 		for i, o := range q.OrderBy {
 			at := o.Position - 1
 			if o.Position == 0 {
-				if o.Expression.Present() || o.Name.Qualifier != "" {
+				if o.Expression.Present() || o.Name.Qualifier != "" || o.Result > 0 && !starBefore(q.Results, o.Result) {
 					continue
 				}
 				at = slices.IndexFunc(names, func(n resultName) bool { return n.name == o.Name.Fold() })
@@ -102,6 +102,9 @@ func Named(q *stmt.Select, outer, inner []TableColumn) *stmt.Select {
 				continue
 			}
 			k := slices.IndexFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Alias.Raw != "" && r.Alias.Fold() == e.Column.Fold() })
+			if k < 0 {
+				continue
+			}
 			if value := resultValue(q.Results[k]); value.HasColumn() {
 				named.GroupBy[i] = value
 			}
@@ -123,6 +126,11 @@ func Named(q *stmt.Select, outer, inner []TableColumn) *stmt.Select {
 		}
 	}
 	return &named
+}
+
+// starBefore reports whether a * comes before the result column of the number k, from 1, of results.
+func starBefore(results []stmt.ResultColumn, k int) bool {
+	return slices.ContainsFunc(results[:k-1], func(r stmt.ResultColumn) bool { return r.Star })
 }
 
 // resultValue gives the value of the result column r as an expression, or none for a literal and a
@@ -299,6 +307,11 @@ func aliasedGroupRefusal(q *stmt.Select, name stmt.Name) []string {
 		return nil
 	}
 	what := "value in GROUP BY; "
+	const one = "leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING"
+	var single func(e stmt.Expression) bool // Whether a column of e is in no aggregate.
+	single = func(e stmt.Expression) bool {
+		return e.Kind == stmt.ExprColumn || e.Kind != stmt.ExprAggregate && slices.ContainsFunc(e.Operands, single)
+	}
 	switch e := q.Results[k].Value.Expression; {
 	case e.HasAggregate():
 		return nil
@@ -308,10 +321,14 @@ func aliasedGroupRefusal(q *stmt.Select, name stmt.Name) []string {
 		return nil
 	case len(q.GroupBy) > 1:
 		what += "leave out the term, which groups nothing"
+	case slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool {
+		return r.Star || r.Column.Raw != "" || single(r.Value.Expression)
+	}):
+		what += "put each column in an aggregate, such as min, " + one
 	case slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Value.Expression.HasAggregate() }):
-		what += "leave out GROUP BY, and add count(*) > 0 to HAVING"
+		what += one
 	default:
-		what += "add count(*) to the select list, leave out GROUP BY, and add count(*) > 0 to HAVING"
+		what += "add count(*) to the select list, " + one
 	}
 	return []string{fmt.Sprintf("s4ql: not supported: %v (at offset %v)", what, name.Offset)}
 }

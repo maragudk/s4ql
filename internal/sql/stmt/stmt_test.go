@@ -1047,8 +1047,7 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 	checkPositions(t, src, s)
 	s, ok := withGroups(s)
 	if !ok {
-		// Only a table with a column of the name of the alias makes the statement a supported one, which
-		// the tests of the engine check.
+		// Only a table with a column of the name of the alias makes the statement a supported one.
 		return
 	}
 

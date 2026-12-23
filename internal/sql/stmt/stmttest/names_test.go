@@ -10,21 +10,20 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// namedTables are a table a (k, g, s) and a table b (k, h).
-var namedTables = [2][]stmttest.TableColumn{
-	{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "g", Type: "INT"}, {Name: "s", Type: "TEXT"}},
-	{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "h", Type: "INT"}},
-}
-
+// selectOf gives the select src with the columns of its tables: a (k, g, s), and b (k, h) for a join.
 func selectOf(t *testing.T, src string) (q *stmt.Select, outer, inner []stmttest.TableColumn) {
 	t.Helper()
+	tables := [2][]stmttest.TableColumn{
+		{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "g", Type: "INT"}, {Name: "s", Type: "TEXT"}},
+		{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "h", Type: "INT"}},
+	}
 	s, err := stmt.Check(src)
 	is.NotError(t, err, src)
 	q = s.(*stmt.Select)
 	if q.Join.On != nil {
-		inner = namedTables[1]
+		inner = tables[1]
 	}
-	return q, namedTables[0], inner
+	return q, tables[0], inner
 }
 
 func TestNamed(t *testing.T) {
@@ -43,6 +42,7 @@ func TestNamed(t *testing.T) {
 			{"select * from a join b on b.k = a.k order by k, h, 4", "[a.k b.h b.k]", "[]"},
 			{"select b.*, a.g from a join b on b.k = a.k order by k, 2, 3", "[b.k b.h 2]", "[]"},
 			{"select * from a order by a.k, 9", "[a.k out]", "[]"},
+			{`select s as "2", *, g as "1" from a order by 1`, "[1]", "[]"},
 			{"select g + 1 as n, count(*) from a group by n", "[]", "[expression]"},
 			{"select s as g, count(*) from a group by g", "[]", "[column g]"},
 			{"select s as n, count(*) from a group by n", "[]", "[column s]"},
@@ -83,6 +83,11 @@ func TestNamed(t *testing.T) {
 			q, outer, inner := selectOf(t, src)
 			is.True(t, q == stmttest.Named(q, outer, inner), src)
 		}
+	})
+
+	t.Run("should keep a grouping term that only a statement around the select has", func(t *testing.T) {
+		q, outer, inner := selectOf(t, "select s as n, count(*) from a group by n, h")
+		is.Equal(t, "h", stmttest.Named(q, outer, inner).GroupBy[1].Column.Value)
 	})
 
 	t.Run("should match an ORDER BY with a grouping term that is an alias", func(t *testing.T) {

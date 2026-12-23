@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 
 	"maragu.dev/s4ql/internal/sql/ast"
 	"maragu.dev/s4ql/internal/sql/token"
@@ -87,13 +88,11 @@ func (s *Select) ResolveGroups(columns func(Name) int) (resolved *Select, err er
 				ambiguous = true
 			}
 		}
-		if !ambiguous {
-			a.r.checkGroupTerm(e, keys, c.Results, len(c.GroupBy), c.GroupOffsets[i])
-		}
 		keys = append(keys, e)
 	}
 	c.GroupBy = keys
-	if !ambiguous {
+	if !ambiguous && !failsGroups(keys) {
+		a.r.checkGroupTerms(keys, c.Results, c.GroupOffsets)
 		a.r.checkGroups(&c, a.groupsCheck)
 	}
 	return &c, nil
@@ -181,13 +180,14 @@ func positionInDisguise(x ast.Expr) bool {
 				continue
 			}
 		case *ast.Literal:
-			if e.Value.Kind == token.Integer {
-				i, err := strconv.ParseInt(e.Value.Text, 0, 64)
-				if _, _, decimal := integerLiteral(e); decimal {
-					return true
+			if e.Value.Kind == token.Integer || e.Value.Kind == token.QNumber {
+				// SQLite leaves out the _ between digits.
+				digits, base := strings.ReplaceAll(e.Value.Text, "_", ""), 10
+				if hex, ok := strings.CutPrefix(asciiLower(digits), "0x"); ok {
+					digits, base = hex, 16
 				}
-				hex := len(e.Value.Text) > 1 && asciiLower(e.Value.Text[1:2]) == "x"
-				return hex && err == nil && i <= math.MaxInt32
+				i, err := strconv.ParseInt(digits, base, 64)
+				return err == nil && i <= math.MaxInt32
 			}
 		}
 		return false
@@ -246,6 +246,9 @@ func (c OrderColumn) target(results []ResultColumn) string {
 	return resultTarget(results, c.Result)
 }
 
+// listedAdvice says what to write in place of an expression in the ORDER BY of a statement.
+const listedAdvice = "add it to the select list with an alias that is no column, and order by the alias"
+
 // orderAdvice says what to write in place of an expression in an ORDER BY that takes names and positions
 // only: of the subquery of EXISTS if exists, of a scalar subquery inside another statement, or of a
 // statement.
@@ -258,7 +261,7 @@ func (r *recognizer) orderAdvice(exists, limited bool) string {
 	case r.inner.Present():
 		return "read the value in a statement of its own, and bind it"
 	}
-	return "add it to the select list with an alias that is no column, and order by the alias"
+	return listedAdvice
 }
 
 // groupPosition gives the grouping term of the result column at the position p, or a value for SQLite's
@@ -270,14 +273,21 @@ func groupPosition(p, at int, results []ResultColumn) Expression {
 	return resultExpression(results[p-1])
 }
 
+// checkGroupTerms refuses the first of the grouping terms keys, at the offsets, that [recognizer.checkGroupTerm]
+// refuses.
+func (r *recognizer) checkGroupTerms(keys []Expression, results []ResultColumn, offsets []int) {
+	for i, e := range keys {
+		r.checkGroupTerm(e, keys[:i], results, len(keys), offsets[i])
+	}
+}
+
 // checkGroupTerm refuses the grouping term e, at the offset at, after the terms keys and out of terms, with the
-// select list results. A position that no result column has, and an aggregate, are for SQLite's errors.
+// select list results.
 func (r *recognizer) checkGroupTerm(e Expression, keys []Expression, results []ResultColumn, terms, at int) {
 	refuse := func(what string) {
 		panic(stop{&NotSupportedError{What: what, Offset: at}})
 	}
 	switch {
-	case e.Kind == ExprValue, e.HasAggregate():
 	case e.Random():
 		refuse("randomblob in GROUP BY; group the rows in the application")
 	case !e.HasColumn():
@@ -290,16 +300,21 @@ func (r *recognizer) checkGroupTerm(e Expression, keys []Expression, results []R
 // groupValueRefusal of a grouping term that is one value for every row, out of terms. Alone it makes one group
 // of all rows, and none of no rows, unlike an aggregate without GROUP BY.
 func (r *recognizer) groupValueRefusal(results []ResultColumn, terms int) string {
-	const what = "value in GROUP BY; "
+	const (
+		what = "value in GROUP BY; "
+		one  = "leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING"
+	)
 	switch {
 	case terms > 1:
 		return what + "leave out the term, which groups nothing"
+	case slices.ContainsFunc(results, func(rc ResultColumn) bool { _, refusal := forbiddenBesideAggregate(rc, 0); return refusal != "" }):
+		return what + "put each column in an aggregate, such as min, " + one
 	case hasAggregate(results):
-		return what + "leave out GROUP BY, and add count(*) > 0 to HAVING"
+		return what + one
 	case r.inner.Present():
 		return what + "read the value in a statement of its own, and bind it"
 	}
-	return what + "add count(*) to the select list, leave out GROUP BY, and add count(*) > 0 to HAVING"
+	return what + "add count(*) to the select list, " + one
 }
 
 // failsGroups reports whether SQLite gives an error for a grouping term whatever the table holds: a
@@ -392,4 +407,19 @@ func aliasedTerms(g *ast.GroupBy, keys []Expression, results []ResultColumn) map
 		aliases[i] = k
 	}
 	return aliases
+}
+
+// namesAlias reports whether a name in x, outside its subqueries, is an alias of the result columns results.
+func namesAlias(results []ResultColumn, x ast.Expr) bool {
+	found := false
+	ast.Walk(x, func(n ast.Node) bool {
+		switch c := n.(type) {
+		case *ast.ColumnRef:
+			found = found || !c.Table.Present() && aliasOf(results, asciiLower(dequote(c.Column))) > 0
+		case *ast.Subquery, *ast.Exists:
+			return false
+		}
+		return true
+	})
+	return found
 }

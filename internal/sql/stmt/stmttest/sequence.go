@@ -2506,8 +2506,8 @@ type Call struct {
 	// [InsertRefused], and Advice is a part of its message, or both are "". A join that the indexes of
 	// the moment serve is not refused.
 	Refusal, Advice string
-	// Names reports whether the generator wrote the call for the names or the positions of its terms, so
-	// that a test counts what [NameKinds] and [NameErrorKind] say of it.
+	// Names reports whether the generator wrote the call for the names or the positions of its terms, of
+	// which [NameKinds] and [NameErrorKind] say what it reaches.
 	Names bool
 	// Follows names the advice of a refusal that the statement of the call follows, or is "".
 	Follows string

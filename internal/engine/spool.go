@@ -251,7 +251,7 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 			if c.Result == 0 && c.Group == 0 {
 				k.expression = &c.Expression
 			}
-		case c.Result > 0 && r.items[c.Result-1].plain != nil:
+		case c.Result > 0 && (r.items[c.Result-1].plain != nil || r.items[c.Result-1].exists != nil):
 			// The groups are not what SQLite takes, and have its error.
 			continue
 		case c.Result > 0 && r.items[c.Result-1].arithmetic != nil:

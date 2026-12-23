@@ -106,7 +106,8 @@ type listed struct {
 }
 
 // listedColumns of the projection p of the table t, where expanded says that [expandStars] writes each *
-// as its columns, which counts in the numbers of the result columns after it.
+// as its columns, which counts in the numbers of the result columns after it. It stops after more columns
+// than SQLite takes.
 func listedColumns(p *Project, t *s4qlpb.CreateTable, expanded bool) []listed {
 	results := p.Results
 	if p.Star {
@@ -135,6 +136,9 @@ func listedColumns(p *Project, t *s4qlpb.CreateTable, expanded bool) []listed {
 				continue
 			}
 			list = append(list, listed{name: fold(ref.Value), column: ref})
+		}
+		if len(list) > maxResultColumns {
+			break
 		}
 	}
 	return list
@@ -218,9 +222,13 @@ func misplacedGroup(e stmt.Expression, i, width int) error {
 	return outOfRange(i, "GROUP", width, e.Span.Start)
 }
 
-// failedGroups gives SQLite's error for the grouping terms keys that comes after every name of them: for the
-// first position after the end of the list of width result columns, or else for an aggregate.
+// failedGroups gives SQLite's error for the grouping terms keys that comes after every name of them: for more
+// terms than [maxResultColumns], for the first position after the end of the list of width result
+// columns, or else for an aggregate.
 func failedGroups(keys []stmt.Expression, width int) error {
+	if len(keys) > maxResultColumns {
+		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "too many terms in GROUP BY clause", Offset: -1}
+	}
 	for i, e := range keys {
 		if e.Kind == stmt.ExprValue {
 			return outOfRange(i, "GROUP", width, -1)
@@ -272,7 +280,7 @@ func orderedTwice(t *s4qlpb.CreateTable, o *Order, list *resultList) error {
 		if c.Expression.Present() {
 			continue
 		}
-		target := of[c.Column.Fold()]
+		target, found := of[c.Column.Fold()]
 		if c.Result > 0 && list != nil {
 			i, err := list.item(c.Result)
 			if err != nil {
@@ -281,6 +289,10 @@ func orderedTwice(t *s4qlpb.CreateTable, o *Order, list *resultList) error {
 			if target = list.items[i].position; target < 0 {
 				target = -i - 1
 			}
+		}
+		if !found && c.Result == 0 {
+			// A column of the statement around a subquery.
+			continue
 		}
 		if seen[target] {
 			return &stmt.NotSupportedError{What: "column named twice in ORDER BY; leave out the later one", Offset: c.Column.Offset}

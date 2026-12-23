@@ -462,6 +462,11 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 			return err
 		}
 		in.by.columns = columns
+		if !in.exists {
+			if err := orderedTwice(t, in.order, nil); err != nil {
+				return err
+			}
+		}
 	}
 	if in.project.Distinct && !in.exists {
 		return in.nameDistinct()

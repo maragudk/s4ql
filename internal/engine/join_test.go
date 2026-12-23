@@ -1524,6 +1524,9 @@ func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 		prefix, what = "or: ", "select"
 	}
 	return p.checkModel(c, prefix, what, func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
+		if se := p.o.prepare(p.t, c.Src); se != nil && c.Names && got.offset != se.Offset {
+			return fmt.Sprintf("%q: the engine gives %v at the offset %v, and SQLite at %v", c.Src, got, got.offset, se.Offset)
+		}
 		return judgeJoin(p.t, p.o, c, s, got, event, forced, count)
 	})
 }

@@ -538,10 +538,18 @@ func (m *JoinModel) repeats() error {
 	for i, e := range m.q.GroupBy {
 		term := located(m.q, e, m.tables[0].Columns, m.tables[1].Columns)
 		if slices.ContainsFunc(terms, term.Equal) {
-			m.twice = fmt.Sprintf("column named twice in GROUP BY; write it once, in one spelling throughout the statement (at offset %v)", m.q.GroupOffsets[i])
+			advice := "write it once, in one spelling throughout the statement"
+			if slices.ContainsFunc(m.q.GroupBy[:i], e.Equal) {
+				advice = "leave out the later one"
+			}
+			m.twice = fmt.Sprintf("column named twice in GROUP BY; %v (at offset %v)", advice, m.q.GroupOffsets[i])
 			return nil
 		}
 		terms = append(terms, term)
+	}
+	if m.aggregated() {
+		// The statement pass says which terms repeat another there.
+		return nil
 	}
 	seen := map[[2]int]bool{}
 	for _, o := range m.q.OrderBy {
@@ -1616,7 +1624,7 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 	if m.one {
 		want["statement.join.kind"], want["statement.join.access"] = "", ""
 		if m.Order == "sorted" && !m.aggregated() && m.sortedFirst() == nil {
-			// The spool of the results sorts, and not the storage.
+			// The event leaves it out where the sort is not by the columns of the table alone.
 			want["statement.order"] = ""
 		}
 	}

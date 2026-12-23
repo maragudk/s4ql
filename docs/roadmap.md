@@ -117,7 +117,7 @@ A statement with several wrong names gives the error of the one that SQLite look
 
 1. The tables of `from`, and then those of the subqueries: of the select list, `where`, and `on`, each in the order of the text.
 2. The names of the select list, `having`, `where`, `on`, `order by`, and `group by`, in that order. The numbers of `order by` and `group by` outside the range of 1 to 65,535 fail with the names of their clause.
-3. The numbers that are higher than the select list is long, those of `order by` first, and then an aggregate in `group by`.
+3. More than 2,000 terms in `group by`, then its numbers that are higher than the select list is long, and then an aggregate in it. Those of `order by` fail before the names of `group by`.
 
 SQLite reads `on` as the last condition of `where`, as in `where and (on)`. A missing name under `is null` or `is not null` does not end the lookup at once: a later such test replaces it, and the next comparison ends it. So does an `and` or an `or` that begins on the right of another, as that of an `on` with two conditions does, and that of `x is null and (y is null and z is null)`. s4ql stops where SQLite does.
 
@@ -126,7 +126,7 @@ What a name or a number stands for:
 - **A name in `order by`** is the first result column of that name, and else a column of the tables. The columns of a `*` have their names there, at the place of the `*`. So `select v as k, k as v from t order by k` orders by `v`, and in `select *, 0 - k as k from t order by k` the column wins.
 - **A name in `group by`** is a column of the tables, and else the first result column with that alias. So `select v as g, count(*) from t group by g` groups by the column `g` where `t` has one, and `order by g` beside it orders by `v`.
 - **A name that both tables of a join have** gives `ambiguous column name`, also in `group by` where it is an alias too. A name that one table has needs no table before it.
-- **A whole number alone** in `order by` or `group by` is the position of a result column, from 1. One outside the list gives `1st ORDER BY term out of range - should be between 1 and 2`. Anything else is a value and no position: `1 + 0`, `?`, `'1'`, `1.0`, and a number that does not fit 32 bits. A value orders and groups nothing, so s4ql refuses it and says what to leave out. It also refuses the other spellings of a position, `+1`, `(1)`, and `0x1`, with `write the number alone`.
+- **A whole number alone** in `order by` or `group by` is the position of a result column, from 1. One outside the list gives `1st ORDER BY term out of range - should be between 1 and 2`. Anything else is a value and no position: `1 + 0`, `?`, `'1'`, `1.0`, and a number that does not fit 32 bits. A value orders and groups nothing, so s4ql refuses it and says what to leave out. It also refuses the other spellings of a position, `+1`, `(1)`, `0x1`, and `0_1`, with `write the number alone`.
 
 ## Milestones
 

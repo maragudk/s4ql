@@ -1084,7 +1084,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	aggregate := grouped || s.HasAggregate()
 	if !r.inner.Present() {
 		// The WHERE and the ON of a statement are one expression for SQLite.
-		r.inAggWhere, r.whereAggSeen = aggregate, false
+		r.inAggWhere, r.whereAggSeen, r.hasOn = aggregate, false, len(core.From.Items) > 1
 	}
 	var onDepth int
 	s.Join, onDepth = r.join(core.From.Items)
@@ -1199,10 +1199,8 @@ func (r *recognizer) groupBy(g *ast.GroupBy, results []ResultColumn) ([]Expressi
 		depth = max(depth, h)
 	}
 	aliases := aliasedTerms(g, keys, results)
-	if len(aliases) == 0 {
-		for i, e := range keys {
-			r.checkGroupTerm(e, keys[:i], results, len(keys), offsets[i])
-		}
+	if len(aliases) == 0 && !failsGroups(keys) {
+		r.checkGroupTerms(keys, results, offsets)
 	}
 	return keys, offsets, aliases, depth
 }
@@ -1492,7 +1490,7 @@ func (r *recognizer) orderBy(o *ast.OrderBy, s *Select, aggregate bool, advice s
 		}
 		if _, plain := term.X.(*ast.ColumnRef); aggregate && !plain {
 			r.accept(term)
-			c, ok := r.positionTerm(term, s, nil)
+			c, ok := r.positionTerm(term, s, seen)
 			if !ok {
 				r.refuseConstant(term.X)
 				var h int
@@ -1510,16 +1508,14 @@ func (r *recognizer) orderBy(o *ast.OrderBy, s *Select, aggregate bool, advice s
 }
 
 // positionTerm takes the term o of the ORDER BY of the select s if it is a position, as
-// [recognizer.position] says. It refuses one that orders by what seen holds, unless seen is nil.
+// [recognizer.position] says. It refuses one that orders by what seen holds.
 func (r *recognizer) positionTerm(o *ast.OrderingTerm, s *Select, seen map[string]bool) (OrderColumn, bool) {
 	p, at, ok := r.position(o.X)
 	if !ok {
 		return OrderColumn{}, false
 	}
 	c := orderPosition(p, at, s.Columns, s.Results)
-	if seen != nil {
-		r.see(seen, c, s.Results)
-	}
+	r.see(seen, c, s.Results)
 	c.Descending = r.descending(o)
 	return c, true
 }
@@ -1662,7 +1658,10 @@ func (r *recognizer) orderColumn(o *ast.OrderingTerm, seen map[string]bool, s *S
 		case *ast.ColumnRef:
 			r.reject("parentheses in ORDER BY; leave them out")
 		case *ast.Subquery, *ast.Exists:
-			r.reject("subquery in ORDER BY; leave out the term, which is the same for every row")
+			r.reject("subquery in ORDER BY; leave out the term, which is the same for every row unless the subquery reads a column of the statement")
+		}
+		if advice == listedAdvice && namesAlias(s.Results, o.X) {
+			advice = "add it, with the expression in place of each alias that is no column, to the select list with an alias that is no column, and order by the alias"
 		}
 		r.reject("expression in ORDER BY; " + advice)
 	}
