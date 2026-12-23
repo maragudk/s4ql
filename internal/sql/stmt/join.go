@@ -115,7 +115,8 @@ func (r *recognizer) reference(x *ast.ColumnRef) Name {
 	if !x.Table.Present() {
 		return r.name(x.Column)
 	}
-	if !r.qualified || r.inner.Present() || x.Schema.Present() {
+	// No column of VALUES is one of a table, so SQLite gives `no such column` for it with its table too.
+	if !r.qualified && !r.inValues || r.inner.Present() || x.Schema.Present() {
 		r.reject("column with the name of a table")
 	}
 	r.hasQualifier = true

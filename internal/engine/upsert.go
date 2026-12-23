@@ -3,8 +3,10 @@ package engine
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
@@ -307,9 +309,9 @@ func (u *upsert) run(ctx context.Context) (int64, error) {
 		}
 		var c int64
 		if err == nil {
-			c, err = u.upsert(ctx, row)
+			c, err = u.upsert(ctx, n, row)
 		}
-		if err != nil && u.planted.rowsKeptOnError && n > 0 {
+		if err != nil && (u.planted.rowsKeptOnError || u.wrong.valuesKeptOnError && errors.Is(err, expr.ErrEvaluation)) && n > 0 {
 			// The planted bug.
 			break
 		}
@@ -331,8 +333,8 @@ func (u *upsert) run(ctx context.Context) (int64, error) {
 	return changed, nil
 }
 
-// upsert the row, and give the number of rows that it inserted or changed, 1 or 0.
-func (u *upsert) upsert(ctx context.Context, row []*s4qlpb.Value) (int64, error) {
+// upsert the n-th row, and give the number of rows that it inserted or changed, 1 or 0.
+func (u *upsert) upsert(ctx context.Context, n int, row []*s4qlpb.Value) (int64, error) {
 	name := u.table.GetTable()
 	if u.bugs.countNoInsert {
 		// The planted bug: a row that meets no row of its key is counted and given, and not inserted.
@@ -377,6 +379,13 @@ func (u *upsert) upsert(ctx context.Context, row []*s4qlpb.Value) (int64, error)
 	if u.bugs.excludedNoDefault {
 		// The planted bug: excluded.c of a column whose default the insert computed is NULL.
 		proposed = proposedWithoutDefaults(row, u.defaults)
+	}
+	if u.bugs.valuesExcludedNull && u.values != nil {
+		// The planted bug: excluded.c of a column that an expression gives is NULL.
+		proposed = slices.Clone(proposed)
+		for _, v := range u.values[n] {
+			proposed[v.position] = null()
+		}
 	}
 	if u.bugs.excludedOld {
 		// The planted bug: excluded.c is the column of the row of the table.

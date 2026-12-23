@@ -225,15 +225,19 @@ func (i *insert) computes() bool {
 	return slices.ContainsFunc(i.defaults, func(d *s4qlpb.Expression) bool { return d != nil })
 }
 
-// computeFirst computes the defaults of the first row and keeps the row for [insert.complete]. It runs
-// before the insert writes a row. Every row leaves out the same columns, so a default that fails
-// whatever its row fails here, and only one that depends on its random bytes can fail for a later row.
+// computeFirst computes the expressions and then the defaults of the first row and keeps the row for
+// [insert.complete]. It runs before the insert writes a row. Every row leaves out the same columns, so a
+// default that fails whatever its row fails here, and only one that depends on its random bytes can fail
+// for a later row.
 func (i *insert) computeFirst() error {
-	if i.first != nil || !i.computes() {
+	if i.first != nil || !i.computes() && !i.expressions() {
 		return nil
 	}
-	first, err := i.compute(i.src.data[0])
+	first, err := i.computeValues(0, i.src.data[0])
 	if err != nil {
+		return err
+	}
+	if first, err = i.compute(first); err != nil {
 		return err
 	}
 	i.first = first
