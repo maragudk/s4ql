@@ -1089,7 +1089,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	if core.OrderBy != nil {
 		if r.bodyEnd.Present() && !r.inner.Present() && core.Limit == nil && r.isNext(core.OrderBy.Order) {
 			if distinct {
-				r.reject("ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and for an ORDER BY k outside the list of the DISTINCT, write GROUP BY in place of the DISTINCT, with min(k) in the list")
+				r.reject("ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY, and for an ORDER BY k outside the list of the DISTINCT, write GROUP BY in place of the DISTINCT, with min(k) in the list")
 			}
 			r.reject("ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY")
 		}

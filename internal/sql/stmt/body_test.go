@@ -363,7 +363,7 @@ func TestBody_refusals(t *testing.T) {
 		{"with x as (select k from t order by k) select u.k from u join x on x.k = u.k", "order", order},
 		{"with x as (select k from t order by k) select k from u where k = (select max(k) from x)", "order", order},
 		{"with x as (select k from t order by k) select k from u where k in x", "order", order},
-		{"select * from (select distinct k from t order by v)", "order", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and for an ORDER BY k outside the list of the DISTINCT, write GROUP BY in place of the DISTINCT, with min(k) in the list"},
+		{"select * from (select distinct k from t order by v)", "order", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY, and for an ORDER BY k outside the list of the DISTINCT, write GROUP BY in place of the DISTINCT, with min(k) in the list"},
 		{"with x as (select k from t union select k from u) select k from u where exists (select 1 from X)", "union", compound},
 		{"with x as (values (1)) select k from u union select * from x", "values", values},
 		{"with x as (select k from t order by k), y as (select k from x) select k from u", "order", order},

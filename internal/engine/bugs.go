@@ -553,7 +553,7 @@ type rowBugs struct {
 
 // bodyBugs are the planted bugs of a common table expression and of a subquery in FROM.
 type bodyBugs struct {
-	// bodyConditionDropped merges a body without its conditions.
+	// bodyConditionDropped merges a body without its conditions in WHERE, unless ON is among them.
 	bodyConditionDropped bool
 	// bodyConditionLast tests the conditions of a merged body after those of the select around it.
 	bodyConditionLast bool

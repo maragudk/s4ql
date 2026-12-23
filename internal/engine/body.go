@@ -262,7 +262,7 @@ type level struct {
 	// tells its rows apart that it does not show, or is nil, shown are the columns of from that are the
 	// rest of that key, and deep is whether a body inside that of the level does not show it either.
 	from    *s4qlpb.CreateTable
-	unkeyed []string
+	unkeyed []keyName
 	shown   []uint32
 	deep    bool
 	// body gives the rows of from, or nil while the level is checked.
@@ -403,7 +403,8 @@ func mergeLevels(levels []*level, bugs bugs) []*level {
 		}
 		in := segments[len(segments)-1]
 		body := in.expanded()
-		if bugs.bodyConditionDropped {
+		// An inner join that was merged before has its ON there, and no join is without a condition.
+		if bugs.bodyConditionDropped && (body.Join.On == nil || len(body.Join.On) > 0) {
 			body.Where = nil
 		}
 		s, hidden := l.expanded().Merge(body, l.columnNames())
@@ -675,8 +676,8 @@ func (l *level) describe(around *level) {
 		c.SetType(typeOf(r.items[i], of))
 	}
 	var key []uint32
-	var hidden []string
-	show := func(name string, is func(i int) bool) {
+	var hidden []keyName
+	show := func(name keyName, is func(i int) bool) {
 		for i := range r.items {
 			if is(i) {
 				key = append(key, uint32(i))
@@ -689,9 +690,9 @@ func (l *level) describe(around *level) {
 	case l.query.scan() == nil, a != nil && a.GroupBy == nil:
 	case a != nil:
 		for g, e := range a.GroupBy {
-			name := "the expression of its GROUP BY"
+			name := keyName{written: "the expression of its GROUP BY"}
 			if e.Kind == stmt.ExprColumn {
-				name = scopedIdentifier(l.table.GetColumns()[l.at(e.Column)].GetName())
+				name = keyNameOf(l.table.GetColumns()[l.at(e.Column)].GetName())
 			}
 			show(name, func(i int) bool {
 				c := r.results[i]
@@ -707,7 +708,7 @@ func (l *level) describe(around *level) {
 			hidden, around.deep, primary = slices.Clone(l.unkeyed), true, l.shown
 		}
 		for _, k := range primary {
-			show(scopedIdentifier(l.table.GetColumns()[k].GetName()), func(i int) bool { return r.items[i].position == int(k) })
+			show(keyNameOf(l.table.GetColumns()[k].GetName()), func(i int) bool { return r.items[i].position == int(k) })
 		}
 		if hidden != nil && l.query.Root.(*Project).Distinct {
 			key, hidden = nil, nil
@@ -723,13 +724,17 @@ func (l *level) describe(around *level) {
 	around.unkeyed = hidden
 }
 
-// scopedIdentifier writes the name of a column of a table, or of a join with that of its table before it.
-func scopedIdentifier(name string) string {
+// keyName is the name of a column that tells the rows of a level apart: as it is, or "" for an
+// expression, and as a message writes it.
+type keyName struct{ column, written string }
+
+// keyNameOf the column name of a table, or of a join, which a message writes with its table before it.
+func keyNameOf(name string) keyName {
 	table, column, scoped := strings.Cut(name, "\x00")
 	if !scoped {
-		return identifier(name)
+		return keyName{name, identifier(name)}
 	}
-	return identifier(table) + "." + identifier(column)
+	return keyName{column, identifier(table) + "." + identifier(column)}
 }
 
 // at gives the position of the column n in the table of the level.
@@ -794,11 +799,15 @@ func (l *level) total(by []core.KeyColumn, limit *Limit) error {
 	}
 	switch {
 	case l.unkeyed != nil:
-		what := what + "add " + strings.Join(l.unkeyed, ", ") + " to its list"
+		var names []string
+		for _, n := range l.unkeyed {
+			names = append(names, n.written)
+		}
+		what := what + "add " + strings.Join(names, ", ") + " to its list"
 		if l.deep {
 			what += " and to those of the bodies inside it"
 		}
-		if slices.ContainsFunc(l.unkeyed, func(name string) bool { return l.hides(name, -1) }) {
+		if slices.ContainsFunc(l.unkeyed, func(n keyName) bool { return l.hides(n.column, -1) }) {
 			what += " under a name that no result column has"
 		}
 		what += ", and order by it"
