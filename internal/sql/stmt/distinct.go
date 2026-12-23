@@ -123,7 +123,7 @@ func (r *recognizer) distinctOrder(o *ast.OrderBy, s *Select, limited bool) ([]O
 		c.Result = r.resultOf(results, e)
 		switch {
 		case c.Result == 0:
-			panic(stop{&NotSupportedError{What: "ORDER BY outside the list of SELECT DISTINCT; " + r.distinctAdvice(s, e, limited), Offset: at}})
+			panic(stop{&NotSupportedError{What: "ORDER BY outside the list of SELECT DISTINCT; " + r.distinctAdvice(s, e, len(o.Terms) == 1, limited), Offset: at}})
 		case starBefore(results, c.Result):
 			panic(stop{&NotSupportedError{What: "ORDER BY an expression after * in the list of SELECT DISTINCT; write the expression before the *", Offset: at}})
 		}
@@ -133,9 +133,10 @@ func (r *recognizer) distinctOrder(o *ast.OrderBy, s *Select, limited bool) ([]O
 }
 
 // distinctAdvice says what to write in place of an ORDER BY of the expression e outside the list of the
-// select s with DISTINCT, where limited is whether it has a LIMIT. A scalar subquery has one column, so
-// it takes no other: its groups need that column in their ORDER BY too.
-func (r *recognizer) distinctAdvice(s *Select, e Expression, limited bool) string {
+// select s with DISTINCT, where alone is whether it is the only term, and limited whether there is a
+// LIMIT. A scalar subquery has one column, so it takes no other: its groups need that column in their
+// ORDER BY too.
+func (r *recognizer) distinctAdvice(s *Select, e Expression, alone, limited bool) string {
 	varies := s.Results == nil || slices.ContainsFunc(s.Results, func(c ResultColumn) bool {
 		return c.Star || c.Column != (Name{}) || c.Value.Expression.PerRow()
 	})
@@ -144,11 +145,11 @@ func (r *recognizer) distinctAdvice(s *Select, e Expression, limited bool) strin
 		return "leave out ORDER BY, which decides nothing for one row"
 	case r.inner.Present() && !limited:
 		return "leave out ORDER BY, which decides nothing in a subquery without LIMIT"
-	case r.inner.Present() && (s.Columns == nil || !e.HasColumn() || slices.Contains([]ExpressionKind{ExprCompare, ExprIsNull, ExprIn}, e.Kind)):
-		// The groups have no *, and min takes no comparison.
+	case r.inner.Present() && (!alone || s.Columns == nil || !e.HasColumn() || slices.Contains([]ExpressionKind{ExprCompare, ExprIsNull, ExprIn}, e.Kind)):
+		// The least values of two terms can be of two rows, the groups have no *, and min takes no comparison.
 		return "read the value in a statement of its own, and bind it"
 	case r.inner.Present():
-		return "write GROUP BY in place of DISTINCT and ORDER BY min() of each term outside the list and then the column of the list"
+		return "write GROUP BY in place of DISTINCT and ORDER BY min() of the term and then the column of the list"
 	}
 	add := "add the term to the list, before any *, with an alias to order by"
 	if readsAlias(s.Results, e) {

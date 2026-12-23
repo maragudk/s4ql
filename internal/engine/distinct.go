@@ -334,20 +334,6 @@ func (d *distinct) name(position int) string {
 	return identifier(table) + "." + identifier(column)
 }
 
-// orderedAsListed reports whether the ORDER BY has the items of the select list in their order.
-func (d *distinct) orderedAsListed() bool {
-	if len(d.terms) != len(d.items) {
-		return false
-	}
-	for i, term := range d.terms {
-		it := d.items[i]
-		if term.position != it.position || term.position < 0 && (it.arithmetic == nil || d.items[term.item].arithmetic == nil || !it.arithmetic.Expression.Equal(d.items[term.item].arithmetic.Expression)) {
-			return false
-		}
-	}
-	return true
-}
-
 // place the items of the select list in the rows that the operator gives, which hold the keys.
 func (d *distinct) place() {
 	for i := range d.items {
@@ -647,8 +633,8 @@ func (r *distinctRows) key(row []*s4qlpb.Value, sequence int64) ([]*s4qlpb.Value
 	// each term of the ORDER BY beside the row, and the number of the row. So a row between the
 	// shortest and the longest fails by SQLite's plan alone.
 	grouped, sorted := slices.Clone(out), slices.Clone(out)
-	if d.orderedAsListed() {
-		// SQLite groups in place of a DISTINCT for an ORDER BY of the list, and its record then has the columns
+	if len(d.terms) == len(d.items) {
+		// SQLite groups in place of a DISTINCT for an ORDER BY of the whole list, and its record then has the columns
 		// that the expressions read.
 		for _, position := range d.sources {
 			grouped = append(grouped, row[position])

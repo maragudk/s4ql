@@ -217,6 +217,12 @@ func TestEngine_distinct(t *testing.T) {
 		d.run("insert into p values (8, 1, 1.5, ?, null)", longer).ok()
 		d.run("insert into c values (8, 8, ?)", longer).ok()
 		d.run("select distinct p.s = c.v from p join c on c.p = p.k").ok()
+		d.run("select distinct p.s = c.v, p.k from p join c on c.p = p.k order by p.k").ok()
+		for _, tc := range []string{"p.a as x, p.s = c.v as y", "7 as x, p.s = c.v as y"} {
+			src := "select distinct " + tc + " from p join c on c.p = p.k order by x, y"
+			is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, src).err, src)
+			is.True(t, strings.Contains(d.i.query(src).message, "over the length limit"), src)
+		}
 	})
 
 	t.Run("should refuse more columns than a spool sorts by", func(t *testing.T) {
@@ -247,7 +253,7 @@ func TestEngine_distinctAdvice(t *testing.T) {
 		{"select distinct 7, 8 from p order by k", "ORDER BY k outside the list of SELECT DISTINCT; leave out ORDER BY, which decides nothing for one row", "k", "select distinct 7, 8 from p", nil},
 		{"select distinct lower(s) as s, s from p where s is not null order by k", "ORDER BY k outside the list of SELECT DISTINCT; add k to the list, and drop the duplicates in the application", "k", "select distinct lower(s) as s, s, k from p where s is not null order by k", withoutLast},
 		{"select distinct a, 7 from p order by k limit 9", "ORDER BY k outside the list of SELECT DISTINCT; add k to the list, leave out LIMIT, and drop the duplicates in the application", "k limit", "select distinct a, 7, k from p order by k", withoutLast},
-		{"select k from p where a = (select distinct a from p order by a + 1 limit 1) order by k", "ORDER BY outside the list of SELECT DISTINCT; write GROUP BY in place of DISTINCT and ORDER BY min() of each term outside the list and then the column of the list", "a + 1", "select k from p where a = (select a from p group by a order by min(a + 1), a limit 1) order by k", nil},
+		{"select k from p where a = (select distinct a from p order by a + 1 limit 1) order by k", "ORDER BY outside the list of SELECT DISTINCT; write GROUP BY in place of DISTINCT and ORDER BY min() of the term and then the column of the list", "a + 1", "select k from p where a = (select a from p group by a order by min(a + 1), a limit 1) order by k", nil},
 		{"select distinct p.a from p join c on c.p = p.k order by c.k", "ORDER BY c.k outside the list of SELECT DISTINCT; add c.k to the list, and drop the duplicates in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(c.k)", "c.k", "select p.a from p join c on c.p = p.k group by p.a order by min(c.k)", nil},
 		{"select distinct a + 1, s from p order by k", "ORDER BY k outside the list of SELECT DISTINCT; add k to the list, and drop the duplicates in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(k)", "k", "select a + 1, s from p group by a + 1, s order by min(k)", nil},
 		{"select distinct p.* from p where p.k > 5 order by p.a + 1", "ORDER BY outside the list of SELECT DISTINCT; add the term to the list, before any *, with an alias to order by, and drop the duplicates in the application", "p.a + 1", "select distinct p.a + 1, p.* from p where p.k > 5 order by p.a + 1", withoutFirst},
@@ -753,7 +759,7 @@ func (p *pair) checkDistinctModel(c stmttest.Call, s *stmt.Select) string {
 
 // columnsAlone reports whether the select s gives columns of one table, and tests and computes nothing.
 func columnsAlone(s *stmt.Select) bool {
-	return !joins(s) && s.Where == nil && !s.Limited() && len(s.OrderBy) < 2 && !slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return !r.Star && r.Column.Raw == "" }) && !slices.ContainsFunc(s.OrderBy, func(o stmt.OrderColumn) bool { return o.Expression.Present() })
+	return !joins(s) && s.Where == nil && !s.Limited() && !slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return !r.Star && r.Column.Raw == "" }) && !slices.ContainsFunc(s.OrderBy, func(o stmt.OrderColumn) bool { return o.Expression.Present() })
 }
 
 // checkDistinct runs the call c of the SELECT DISTINCT s, which no profile wrote for the model. The model
@@ -773,7 +779,7 @@ func (p *pair) checkDistinct(c stmttest.Call, s *stmt.Select) string {
 	p.last = a
 	args := oracleArgs(c.Args)
 	kind, failure := checkArguments(c, a)
-	if kind == "" && c.Query && (a.err != "not supported" || stmttest.DistinctRefusal(a.message) || stmttest.JoinRefusal(a.message) || columnsAlone(s) && !strings.Contains(a.message, "over the length limit") && !strings.Contains(a.message, "more than 999 columns")) {
+	if kind == "" && c.Query && (a.err != "not supported" || stmttest.DistinctRefusal(a.message) || stmttest.JoinRefusal(a.message) || columnsAlone(s) && !strings.Contains(a.message, "over the length limit") && !strings.Contains(a.message, "more than 999 columns") && !strings.Contains(a.message, "column named twice")) {
 		// The model has no refusal of a type, which a statement of columns alone does not get either.
 		if want := p.o.run(t, c.Src, args...); want.err == "" || a.err != want.err {
 			var inner *stmttest.JoinTable
