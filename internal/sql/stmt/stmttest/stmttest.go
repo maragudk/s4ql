@@ -191,6 +191,10 @@ type Generator struct {
 	// [Generator.Columns], as the raw text of each name, or nil for an insert without a list, and its
 	// values, in place of a list and values at random. A list that it gives is not empty.
 	Insert func(table stmt.Name) (list []string, values []stmt.Value)
+	// MoreRows, if not nil and with Insert, gives the values of each row after the first of an insert
+	// into the table, whose list and first values Insert gave, or nil for an insert of one row. A row is
+	// not empty.
+	MoreRows func(table stmt.Name, list []string, first []stmt.Value) [][]stmt.Value
 	// Conflict, if not nil, gives the ON CONFLICT clause of an insert into the table, after its values
 	// and before its RETURNING, and whether it has one: the raw text of the name of each column of its
 	// Target, its Action, and for DO UPDATE its assignments and the conditions of its WHERE, as
@@ -1437,10 +1441,14 @@ func (g *Generator) statement(k Kind) (string, stmt.Statement, []any) {
 		c.Table = g.name(InsertTable)
 		values := 1
 		var given []stmt.Value
+		var more [][]stmt.Value
 		switch {
 		case g.Columns > 0 && g.Insert != nil:
 			var list []string
 			list, given = g.Insert(c.Table)
+			if g.MoreRows != nil {
+				more = g.MoreRows(c.Table, list, given)
+			}
 			values = len(given)
 			c.Columns = g.list(list)
 		case g.Columns == 0:
@@ -1477,6 +1485,27 @@ func (g *Generator) statement(k Kind) (string, stmt.Statement, []any) {
 		}
 		g.gap(false)
 		g.punct(")")
+		for _, values := range more {
+			g.gap(false)
+			g.punct(",")
+			g.gap(false)
+			g.punct("(")
+			g.gap(false)
+			var row []stmt.Term
+			for i, v := range values {
+				if i > 0 {
+					g.gap(false)
+					g.punct(",")
+					g.gap(false)
+				}
+				var term stmt.Term
+				term, args = g.term(v, args)
+				row = append(row, term)
+			}
+			g.gap(false)
+			g.punct(")")
+			c.More = append(c.More, row)
+		}
 		if g.Conflict != nil {
 			if conflict, ok := g.Conflict(c.Table); ok {
 				c.Conflict, args = g.conflict(c.Table, conflict, args)

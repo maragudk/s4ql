@@ -1127,10 +1127,20 @@ type insert struct {
 	exprs [][]Expr
 	// defaults holds, at the position of its column, the default of each column that the statement
 	// leaves out and whose default is an expression, and nil for every other column. A row of the
-	// source has nil for such a column until [insert.compute] has computed it, and computed says
-	// whether it has.
+	// source has nil for such a column, which [insert.complete] computes for the row that it writes.
+	// bound holds the expressions that [insert.compute] has bound, and first the first row with its
+	// defaults, once [insert.computeFirst] has computed them.
 	defaults []*s4qlpb.Expression
-	computed bool
+	bound    []boundDefault
+	first    []*s4qlpb.Value
+	// readFirst reports whether the insert has several rows and a RETURNING, so that SQLite reads all
+	// of them into a temporary table before it writes the first.
+	readFirst bool
+	// upserts reports whether the insert is that of an [upsert]. updated counts the rows that its DO
+	// UPDATE changed, and failed is the number, from 1, of the row at which run failed, or 0.
+	upserts bool
+	updated int64
+	failed  int
 	// limit is the length limit of the database, which no text that a default computes passes.
 	limit int
 	// env gives the time of the statement and the host's random bytes, which a default is computed
@@ -1149,63 +1159,127 @@ type insert struct {
 	uniqueFirst, defaultErrorNull, operandsReversed bool
 	// keepDefaults is the engine of the planted bug defaultKept.
 	keepDefaults *Engine
+	// planted are the planted bugs of several rows, and keys the keys that [insert.met] has seen.
+	planted rowBugs
+	keys    map[string]bool
 }
 
-// check each row as SQLite's constraint checks do: first the NOT NULL of each column, in the order
-// of the table, the key among them, and then the type of each column, in the order of the table, as
+// check what fails before the insert writes a row. For an insert of one row that computes no default,
+// that is what SQLite's constraint checks find: first the NOT NULL of each column, in the order of the
+// table, the key among them, and then the type of each column, in the order of the table, as
 // [insert.checkTypes] says, where SQLite has its OP_TypeCheck, which comes before the check of the
 // key. A NULL that the statement gives and one of a column that it leaves out are the same to both
 // checks. An upsert with DO UPDATE checks the types before, when it is built, as [build.doUpdate]
 // says, so that they come before anything is computed.
 //
-// An insert that computes a default, as [insert.computes] says, checks the types first, so that every
-// refusal comes before a value is computed; then it computes its defaults, as [insert.compute] says;
-// and then it checks the NOT NULL of each column. SQLite computes the values of the row before it
-// checks them too, so its `string or blob too big` for a default that is too long comes before `NOT
-// NULL constraint failed`, whatever the order of the columns.
+// Every other insert checks the types of all its rows first, so that every refusal comes before a
+// value is computed and a row is written, and then computes the defaults of its first row, as
+// [insert.computeFirst] says. The NOT NULL of a row comes when the insert writes it, as
+// [insert.complete] says, since a row before it may fail with another error first.
+//
+// With a RETURNING, SQLite reads the rows of an insert of several into a temporary table before it
+// writes the first, so its `string or blob too big` for a literal, or for the record of a row of that
+// table, comes before any other error of a row. Without one, it comes when the row is written.
 func (i *insert) check(ctx context.Context) error {
-	if i.computes() {
-		if err := i.checkTypes(); err != nil {
-			return err
-		}
-		if i.uniqueFirst && i.exprs[0][i.key] != nil && !i.src.data[0][i.key].HasNull() {
-			// The planted bug: the key is looked for before the defaults are computed.
-			old, err := i.w.get(ctx, i.table.GetTable(), []*s4qlpb.Value{i.src.data[0][i.key]})
-			if err != nil {
-				return err
-			}
-			if old != nil {
-				return uniqueFailed(i.table.GetTable(), i.table.GetColumns()[i.key].GetName())
-			}
-		}
-		if err := i.compute(); err != nil {
-			return err
-		}
-		return i.checkNotNull()
-	}
-	if err := i.checkNotNull(); err != nil {
-		return err
-	}
-	return i.checkTypes()
-}
-
-// checkNotNull of each row, in the order of the table: SQLite's error for the first NULL in a column
-// that does not take it, the key among them. A default that the insert has computed is checked as any
-// other value, NULL that strftime gives among them; see [insert.compute]. A column without a value is
-// passed over, since [insert.checkTypes] refuses it.
-func (i *insert) checkNotNull() error {
 	if len(i.src.data) != len(i.exprs) {
 		return internalError("an insert of %v rows from %v rows of expressions", len(i.src.data), len(i.exprs))
 	}
-	columns := i.table.GetColumns()
-	for n, row := range i.src.data {
-		if len(row) != len(columns) || len(i.exprs[n]) != len(columns) {
-			return internalError("an insert of %v values from %v expressions into %v columns", len(row), len(i.exprs[n]), len(columns))
+	if len(i.src.data) == 1 && !i.computes() {
+		if err := i.checkNotNull(0, i.src.data[0]); err != nil {
+			return err
 		}
-		for position, v := range row {
-			if v.HasNull() && (position == i.key || !columns[position].GetNullable()) {
-				return notNullFailed(i.table.GetTable(), columns[position].GetName())
+	}
+	if err := i.checkTypes(); err != nil {
+		return err
+	}
+	if i.uniqueFirst && i.computes() && i.exprs[0][i.key] != nil && !i.src.data[0][i.key].HasNull() {
+		// The planted bug: the key is looked for before the defaults are computed.
+		old, err := i.w.get(ctx, i.table.GetTable(), []*s4qlpb.Value{i.src.data[0][i.key]})
+		if err != nil {
+			return err
+		}
+		if old != nil {
+			return uniqueFailed(i.table.GetTable(), i.table.GetColumns()[i.key].GetName())
+		}
+	}
+	if err := i.computeFirst(); err != nil {
+		return err
+	}
+	if i.planted.rowsNotNullFirst {
+		for n, row := range i.src.data {
+			if err := i.checkNotNull(n, row); err != nil {
+				return err
 			}
+		}
+	}
+	if !i.readFirst {
+		return nil
+	}
+	for n, row := range i.src.data {
+		var given []*s4qlpb.Value
+		for position, v := range row {
+			if i.exprs[n][position] == nil {
+				continue
+			}
+			if err := checkLength(v, i.limit); err != nil {
+				return err
+			}
+			given = append(given, v)
+		}
+		if sorterLength(nil, given, nil, false, 0) > int64(i.limit) {
+			return tooBig()
+		}
+	}
+	return nil
+}
+
+// complete the n-th row of the source for its write, in the order in which SQLite builds a row and
+// checks it: the length of each value that the statement gives, the default of each column without a
+// value, which it computes, and the NOT NULL of each column. It leaves the row of the source as it is,
+// so that the values that it computes live no longer than the row does.
+func (i *insert) complete(n int, row []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+	if i.exprs != nil {
+		for position, v := range row {
+			if i.exprs[n][position] == nil {
+				continue
+			}
+			if err := checkLength(v, i.limit); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if n == 0 && i.first != nil {
+		row = i.first
+	} else {
+		if i.planted.rowsDefaultOnce && i.first != nil {
+			// The planted bug.
+			row = slices.Clone(row)
+			for position, v := range row {
+				if v == nil {
+					row[position] = i.first[position]
+				}
+			}
+		}
+		var err error
+		if row, err = i.compute(row); err != nil {
+			return nil, err
+		}
+	}
+	return row, i.checkNotNull(n, row)
+}
+
+// checkNotNull of the n-th row, in the order of the table: SQLite's error for the first NULL in a
+// column that does not take it, the key among them. A default that the insert has computed is checked
+// as any other value, NULL that strftime gives among them; see [insert.compute]. A column without a
+// value is passed over, since [insert.checkTypes] refuses it.
+func (i *insert) checkNotNull(n int, row []*s4qlpb.Value) error {
+	columns := i.table.GetColumns()
+	if es := i.exprs; es != nil && len(es[n]) != len(row) || len(row) != len(columns) {
+		return internalError("an insert of %v values from %v expressions into %v columns", len(row), len(es[n]), len(columns))
+	}
+	for position, v := range row {
+		if v.HasNull() && (position == i.key || !columns[position].GetNullable()) {
+			return notNullFailed(i.table.GetTable(), columns[position].GetName())
 		}
 	}
 	return nil
@@ -1213,18 +1287,18 @@ func (i *insert) checkNotNull() error {
 
 // pending reports whether the column at position has a default that the insert has yet to compute.
 func (i *insert) pending(position int) bool {
-	return !i.computed && position < len(i.defaults) && i.defaults[position] != nil
+	return position < len(i.defaults) && i.defaults[position] != nil
 }
 
 // checkTypes of each row, in the order of the table: "not supported" for the first value other than
-// NULL of another type than its column. It reads no row and computes nothing, and a default that is
-// not computed yet has the type of its column.
+// NULL of another type than its column. It reads no row and computes nothing, and a default that the
+// insert has yet to compute has the type of its column.
 func (i *insert) checkTypes() error {
-	if len(i.src.data) != len(i.exprs) {
-		return internalError("an insert of %v rows from %v rows of expressions", len(i.src.data), len(i.exprs))
-	}
 	columns := i.table.GetColumns()
 	for n, row := range i.src.data {
+		if n > 0 && i.planted.rowsTypeOfFirst {
+			break
+		}
 		if len(row) != len(columns) || len(i.exprs[n]) != len(columns) {
 			return internalError("an insert of %v values from %v expressions into %v columns", len(row), len(i.exprs[n]), len(columns))
 		}
@@ -1250,11 +1324,26 @@ func (i *insert) checkTypes() error {
 	return nil
 }
 
-func (i *insert) run(ctx context.Context) (int64, error) {
+// run writes the rows, each once it is complete, as [insert.complete] says, in the order of the text,
+// so that the insert fails with the error of the first row that fails, and a row meets the key of an
+// earlier one.
+func (i *insert) run(ctx context.Context) (n int64, err error) {
+	i.plantRows()
+	defer func() {
+		switch {
+		case err != nil && i.planted.rowsKeptOnError && n > 0:
+			// The planted bug.
+			err = nil
+		case err != nil:
+			i.failed = int(n) + 1
+		}
+	}()
 	name, key := i.table.GetTable(), i.key
-	var n int64
 	for row, err := range i.src.rows(ctx) {
 		if err != nil {
+			return n, err
+		}
+		if row, err = i.complete(int(n), row); err != nil {
 			return n, err
 		}
 		if i.skipUnique {
@@ -1275,6 +1364,13 @@ func (i *insert) run(ctx context.Context) (int64, error) {
 		inserted, err := i.w.insertNew(ctx, name, row)
 		if err != nil {
 			return n, err
+		}
+		if met := i.met(row); met && !inserted && i.planted.rowsBlind {
+			// The planted bug.
+			inserted = true
+			if err := i.w.upsert(ctx, name, row); err != nil {
+				return n, err
+			}
 		}
 		if !inserted {
 			return n, uniqueFailed(name, i.table.GetColumns()[key].GetName())
@@ -3314,6 +3410,16 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		}
 		return &dropTable{w: w, name: t.GetTable()}, nil
 	case *Insert:
+		v, ok := p.Source.(*Values)
+		if !ok {
+			return nil, internalError("an insert from a node of type %T", p.Source)
+		}
+		if len(v.Rows) == 0 {
+			return nil, internalError("an insert of no rows")
+		}
+		if err := rowsError(v); err != nil {
+			return nil, err
+		}
 		t, err := w.table(ctx, p.Table.Value)
 		if err != nil {
 			return nil, err
@@ -3358,13 +3464,6 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 				positions[i] = i
 			}
 		}
-		v, ok := p.Source.(*Values)
-		if !ok {
-			return nil, internalError("an insert from a node of type %T", p.Source)
-		}
-		if len(v.Rows) != 1 {
-			return nil, internalError("an insert of %v rows", len(v.Rows))
-		}
 		n := len(v.Rows[0])
 		switch {
 		case p.Columns == nil && n != width:
@@ -3396,31 +3495,36 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		if b.nullTakesDefault {
 			// The planted bug: a NULL that the statement gives to a column whose default is an expression
 			// leaves the default to compute.
-			for position, c := range t.GetColumns() {
-				if exprs[0][position] != nil && src.data[0][position].HasNull() && c.HasDefault() && !c.GetDefault().HasLiteral() {
-					src.data[0][position] = nil
+			for n, row := range src.data {
+				for position, c := range t.GetColumns() {
+					if exprs[n][position] != nil && row[position].HasNull() && c.HasDefault() && !c.GetDefault().HasLiteral() {
+						row[position], exprs[n][position] = nil, nil
+					}
 				}
 			}
 		}
 		if p.Columns != nil {
 			for position, c := range t.GetColumns() {
-				switch {
-				case named[position]:
-				case b.zeroLeftOut && c.GetNullable() && !c.HasDefault():
-					// The planted bug: a column that takes NULL, has no default, and that the list leaves
-					// out gets the zero value of its type.
-					src.data[0][position] = zeroOf(c.GetType())
-				case b.nullDefault && c.HasDefault():
-					// The planted bug: a column with a default that the list leaves out gets NULL.
-					src.data[0][position] = null()
+				for _, row := range src.data {
+					switch {
+					case named[position]:
+					case b.zeroLeftOut && c.GetNullable() && !c.HasDefault():
+						// The planted bug: a column that takes NULL, has no default, and that the list leaves
+						// out gets the zero value of its type.
+						row[position] = zeroOf(c.GetType())
+					case b.nullDefault && c.HasDefault():
+						// The planted bug: a column with a default that the list leaves out gets NULL.
+						row[position] = null()
+					}
 				}
 			}
 		}
-		// SQLite checks the length of a value that the statement gives, a literal or an argument, when
-		// it binds it. A default is only in the record of the row, which the storage measures.
+		// SQLite checks the length of an argument when it binds it, and that of a literal when it
+		// builds its row: the first row here, and a later one in [insert.complete]. A default is only in
+		// the record of the row, which the storage measures.
 		for n, row := range src.data {
 			for position, v := range row {
-				if exprs[n][position] == nil {
+				if _, argument := exprs[n][position].(*Parameter); exprs[n][position] == nil || !argument && n > 0 {
 					continue
 				}
 				if err := checkLength(v, limit); err != nil {
@@ -3429,14 +3533,14 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			}
 		}
 		// The defaults that are expressions, of the columns that still have no value: the insert
-		// computes them when it builds its rows, after its refusals.
+		// computes them for each row when it writes it, after its refusals.
 		defaults := make([]*s4qlpb.Expression, width)
 		for position, c := range t.GetColumns() {
-			if src.data[0][position] == nil {
+			if slices.ContainsFunc(src.data, func(row []*s4qlpb.Value) bool { return row[position] == nil }) {
 				defaults[position] = c.GetDefault()
 			}
 		}
-		i := insert{w: w, table: t, key: key, src: src, exprs: exprs, defaults: defaults, limit: limit, env: env, ret: ret, skipUnique: b.skipUnique, convertReal: b.convertReal,
+		i := insert{w: w, table: t, key: key, src: src, exprs: exprs, defaults: defaults, readFirst: len(src.data) > 1 && p.Returning != nil, limit: limit, env: env, ret: ret, planted: b.rowBugs, skipUnique: b.skipUnique, convertReal: b.convertReal,
 			uniqueFirst: b.uniqueFirst && p.Conflict == nil, defaultErrorNull: b.defaultErrorNull, operandsReversed: b.operandsReversed}
 		if b.defaultKept {
 			i.keepDefaults = how.e
@@ -3444,15 +3548,16 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		if p.Conflict == nil {
 			return &i, nil
 		}
+		i.upserts = true
 		u := &upsert{insert: i, nothing: p.Conflict.Action == stmt.DoNothing, bugs: b}
 		if !u.nothing {
-			// The row that the upsert proposes: its types, and then its defaults, which SQLite computes
-			// before the parts of DO UPDATE too.
+			// The rows that the upsert proposes: their types, and then the defaults of the first,
+			// which SQLite computes before the parts of DO UPDATE too.
 			row := func() error {
 				if err := u.checkTypes(); err != nil {
 					return err
 				}
-				return u.compute()
+				return u.computeFirst()
 			}
 			// Of the planted bugs, DO UPDATE takes only its own, and none of those of an update.
 			planted := bugs{partsOnConflict: b.partsOnConflict}
@@ -3795,6 +3900,19 @@ func columnsError(p *CreateTable) error {
 		s.Columns = append(s.Columns, stmt.Column{Name: c.Name, Default: stmt.Default{NotConstant: c.NotConstant}})
 	}
 	if err := s.ColumnsError(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// rowsError of the rows of v: SQLite's error for rows of more values than it allows, or of different
+// numbers of values, as [stmt.RowsError] gives it, or nil.
+func rowsError(v *Values) error {
+	widths := make([]int, len(v.Rows))
+	for i, row := range v.Rows {
+		widths[i] = len(row)
+	}
+	if err := stmt.RowsError(widths); err != nil {
 		return err
 	}
 	return nil

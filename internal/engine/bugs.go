@@ -464,6 +464,68 @@ type bugs struct {
 	joinLimitFirst bool
 	// joinUncharged charges the rows of the spool of a join to no budget of the statement.
 	joinUncharged bool
+
+	rowBugs
+}
+
+// rowBugs are the planted bugs of an insert of several rows, which change nothing for one row.
+type rowBugs struct {
+	// rowsDefaultOnce computes a default that is an expression once for the statement and gives every
+	// row its value: the fault F10 of docs/todo/default-expressions.md.
+	rowsDefaultOnce bool
+	// rowsKeptOnError ends the statement at a row that fails, with success and with the rows before it.
+	rowsKeptOnError bool
+	// rowsLastLost writes every row but the last.
+	rowsLastLost bool
+	// rowsReversed writes the rows from the last to the first.
+	rowsReversed bool
+	// rowsBlind writes a row over an earlier one of the statement with its key, as if it had met none.
+	rowsBlind bool
+	// rowsReturnedOnce gives RETURNING a row of the table the first time only that an upsert writes it.
+	rowsReturnedOnce bool
+	// rowsNotNullFirst checks the NOT NULL of every row before the statement writes the first.
+	rowsNotNullFirst bool
+	// rowsTypeOfFirst checks the types of the values of the first row alone.
+	rowsTypeOfFirst bool
+	// rowsAllCounted counts every row of the statement as a change, one that DO NOTHING or the WHERE of
+	// DO UPDATE passed over among them.
+	rowsAllCounted bool
+	// rowsNothingStops ends the statement, with success, at the first row that DO NOTHING passes over.
+	rowsNothingStops bool
+}
+
+// plantRows changes the rows of the insert, which is about to write them, for the planted bugs
+// rowsLastLost and rowsReversed.
+func (i *insert) plantRows() {
+	last := len(i.src.data) - 1
+	if last < 1 {
+		return
+	}
+	if i.planted.rowsLastLost {
+		i.src.data = i.src.data[:last]
+	}
+	if i.planted.rowsReversed {
+		slices.Reverse(i.src.data)
+		slices.Reverse(i.exprs)
+		i.first = nil
+	}
+}
+
+// met reports whether an earlier row of the statement had the key of the row, for the planted bugs
+// rowsBlind and rowsReturnedOnce.
+func (i *insert) met(row []*s4qlpb.Value) bool {
+	if !i.planted.rowsBlind && !i.planted.rowsReturnedOnce {
+		return false
+	}
+	key := row[i.key].String()
+	if i.keys[key] {
+		return true
+	}
+	if i.keys == nil {
+		i.keys = map[string]bool{}
+	}
+	i.keys[key] = true
+	return false
 }
 
 // ofText reports whether a bug is planted that needs the text of several statements that

@@ -461,6 +461,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	planted.returnProposed, planted.partsOnConflict, planted.anyTarget = c.e.bugs.returnProposed, c.e.bugs.partsOnConflict, c.e.bugs.anyTarget
 	planted.nullTakesDefault, planted.uniqueFirst, planted.defaultErrorNull = c.e.bugs.nullTakesDefault, c.e.bugs.uniqueFirst, c.e.bugs.defaultErrorNull
 	planted.operandsReversed, planted.excludedNoDefault, planted.randomOnce = c.e.bugs.operandsReversed, c.e.bugs.excludedNoDefault, c.e.bugs.randomOnce
+	planted.rowBugs = c.e.bugs.rowBugs
 	order := c.e.order(p)
 	how := c.e.reading(false)
 	how.usage = &r.spool

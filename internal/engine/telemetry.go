@@ -136,6 +136,16 @@ const (
 	// attrRows is the number of rows that the statement returned or changed: for an insert, an update,
 	// or a delete with RETURNING, both, which are the same number.
 	attrRows = "statement.rows"
+	// attrInsertRows is the number of rows that the VALUES of an insert has.
+	attrInsertRows = "statement.insert.rows"
+	// attrInsertUpdated is the number of times that the DO UPDATE of an insert changed a row. The rest
+	// of [attrRows] are rows that it inserted, and the rest of [attrInsertRows] rows that met a row
+	// of their key and changed nothing. Only an insert with ON CONFLICT whose sink was built has it.
+	attrInsertUpdated = "statement.insert.updated"
+	// attrInsertFailedRow is the number, from 1, of the row of VALUES at which an insert failed while it
+	// wrote its rows, which no error of a constraint names. An insert that failed before that, as for
+	// a name or for the type of a value, has none.
+	attrInsertFailedRow = "statement.insert.failed_row"
 	// attrPosition is the last commit object of the state that the statement saw: the position of its
 	// read transaction, or the parent of its write transaction.
 	attrPosition = "statement.position"
@@ -238,6 +248,10 @@ type report struct {
 	// tx is the kind of the transaction that spans statements in which the statement runs, or empty.
 	tx   string
 	rows int64
+	// given is the number of rows of the VALUES of an insert, or 0 for another statement, and insert its
+	// sink, once it is built.
+	given  int
+	insert *insert
 	// index is the name of the index that a create index or a drop index names, or of the access.
 	index string
 	// access is how the statement reads the rows of its table, once that is chosen, and reader is the
@@ -284,7 +298,7 @@ func (r *report) of(s stmt.Statement) {
 	case *stmt.DropIndex:
 		r.kind, r.index, r.clause = "drop_index", s.Index.Value, s.IfExists
 	case *stmt.Insert:
-		r.kind, r.table = "insert", s.Table.Value
+		r.kind, r.table, r.given = "insert", s.Table.Value, 1+len(s.More)
 	case *stmt.Update:
 		r.kind, r.table, r.subqueries = "update", s.Table.Value, len(s.Subqueries)
 	case *stmt.Delete:
@@ -297,8 +311,15 @@ func (r *report) of(s stmt.Statement) {
 
 // reads records how the statement reads the rows of its table in the transaction of rd: the access
 // of the scan of built, the operators of the statement, a source or a sink, if it has one, and what
-// its subqueries read, whose rows count as rows that the statement read.
+// its subqueries read, whose rows count as rows that the statement read. Of an insert, which reads no
+// rows, it keeps the sink, which counts what it does.
 func (r *report) reads(rd reader, built any) {
+	switch s := built.(type) {
+	case *insert:
+		r.insert = s
+	case *upsert:
+		r.insert = &s.insert
+	}
 	s := scanOf(built)
 	if s == nil {
 		return
@@ -510,6 +531,17 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	}
 	if r.access != "" && r.read != nil {
 		attrs = append(attrs, r.subqueryAttrs()...)
+	}
+	if r.given > 0 {
+		attrs = append(attrs, slog.Int(attrInsertRows, r.given))
+	}
+	if i := r.insert; i != nil {
+		if i.upserts {
+			attrs = append(attrs, slog.Int64(attrInsertUpdated, i.updated))
+		}
+		if i.failed > 0 {
+			attrs = append(attrs, slog.Int(attrInsertFailedRow, i.failed))
+		}
 	}
 	if r.looked {
 		attrs = append(attrs, slog.Bool(attrNothing, r.nothing))

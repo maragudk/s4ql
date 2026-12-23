@@ -488,14 +488,32 @@ func isWord(t ast.Token, w string) bool {
 	return asciiLower(t.Text) == w
 }
 
-// insert: INSERT INTO table, an optional list of columns, VALUES with one row of values, where each
-// value is a literal or a parameter, an optional ON CONFLICT, and an optional RETURNING.
+// insteadOfReplace is what a message says to write in place of REPLACE. The row that an ON CONFLICT
+// clause proposes has the default of each column that the statement leaves out, so setting every column
+// from excluded gives the row that REPLACE gives.
+const insteadOfReplace = "; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, since REPLACE deletes the row and inserts a new one"
+
+// insteadOf is what a message says to write in place of INSERT OR and the word of its key.
+var insteadOf = map[string]string{
+	"ABORT":    "; leave OR ABORT out, which is what INSERT does",
+	"FAIL":     "; insert each row in a statement of its own and stop at the first error, which keeps the rows before it",
+	"IGNORE":   "; write ON CONFLICT (key) DO NOTHING, which skips a row for its key only, while OR IGNORE also skips a row that has NULL in a NOT NULL column",
+	"REPLACE":  insteadOfReplace,
+	"ROLLBACK": "; leave OR ROLLBACK out and roll the transaction back when INSERT fails",
+}
+
+// insert: INSERT INTO table, an optional list of columns, VALUES with one or more rows of values,
+// where each value is a literal or a parameter, an optional ON CONFLICT, and an optional RETURNING.
 func (r *recognizer) insert(c *ast.Insert) *Insert {
 	r.accept(c)
 	if r.isNext(c.Insert) && c.Insert.Kind == token.Replace {
-		r.reject("REPLACE")
+		r.reject("REPLACE" + insteadOfReplace)
 	}
 	r.take(c.Insert)
+	if r.isNext(c.Or) {
+		word := strings.ToUpper(c.Resolution.Text)
+		r.reject("INSERT OR " + word + insteadOf[word])
+	}
 	r.take(c.Into)
 	r.accept(c.Table)
 	s := &Insert{Table: r.tableName(c.Table.Name)}
@@ -518,33 +536,52 @@ func (r *recognizer) insert(c *ast.Insert) *Insert {
 		r.take(c.RParen)
 	}
 	if c.Select == nil {
+		if r.isNext(c.Default) {
+			r.reject("DEFAULT VALUES; name one column and give its default in VALUES, and leave the others out")
+		}
 		r.unexpected()
 	}
 	r.accept(c.Select)
 	values, ok := c.Select.First.(*ast.Values)
 	if !ok {
 		if r.at() == c.Select.First.Bounds().Start {
-			r.reject("INSERT with SELECT")
+			r.reject("INSERT with SELECT; read the rows with SELECT and insert them with one INSERT of several rows")
 		}
 		r.unexpected()
 	}
 	r.accept(values)
 	r.take(values.Values)
-	row := values.Rows[0]
-	r.accept(row)
-	r.take(row.LParen)
-	for i, e := range row.Exprs {
+	for i, row := range values.Rows {
 		if i > 0 {
-			r.take(row.Commas[i-1])
+			r.take(values.Commas[i-1])
 		}
-		s.Values = append(s.Values, r.term(e))
+		terms := r.row(row)
+		if i == 0 {
+			s.Values = terms
+			continue
+		}
+		s.More = append(s.More, terms)
 	}
-	r.take(row.RParen)
 	if c.Upserts != nil {
 		s.Conflict = r.conflict(s.Table, c.Upserts)
 	}
 	s.Returning = r.returning(c.Returning)
 	return s
+}
+
+// row of VALUES: one or more values in parentheses, each a literal or a parameter.
+func (r *recognizer) row(row *ast.ValuesRow) []Term {
+	r.accept(row)
+	r.take(row.LParen)
+	var terms []Term
+	for i, e := range row.Exprs {
+		if i > 0 {
+			r.take(row.Commas[i-1])
+		}
+		terms = append(terms, r.term(e))
+	}
+	r.take(row.RParen)
+	return terms
 }
 
 // conflict: the ON CONFLICT clauses us of an insert into table, of which one is supported: ON
@@ -861,6 +898,9 @@ func unaryName(op ast.Token) string {
 // [recognizer.withoutFrom] reads it.
 func (r *recognizer) selectCmd(c *ast.SelectCmd) *Select {
 	r.accept(c)
+	if v, ok := c.Select.First.(*ast.Values); ok && r.isNext(v.Values) {
+		r.reject("VALUES as a statement; write SELECT with the values of one row, without FROM, once for each row")
+	}
 	s, _ := r.selectOf(c.Select)
 	return s
 }

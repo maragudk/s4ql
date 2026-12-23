@@ -125,6 +125,11 @@ func verify(t testing.TB, src string) (outcome, stmt.Statement) {
 		if v.Kind != oracle.NotSaid || v.Reason != oracle.StoppedEarly || v.Message != c.ColumnsError().Message {
 			t.Fatalf("%q: is supported with the error %q of its columns, SQLite gives %+v", src, c.ColumnsError(), v)
 		}
+	} else if i, ok := s.(*stmt.Insert); ok && i.RowsError() != nil && v.Kind == oracle.NotSaid && v.Reason == oracle.StoppedEarly {
+		// SQLite counts the values of rows of literals while it parses, which stops it early too.
+		if v.Message != i.RowsError().Message {
+			t.Fatalf("%q: is supported with the error %q of its rows, SQLite gives %+v", src, i.RowsError(), v)
+		}
 	} else if v.Kind != oracle.Parses {
 		t.Fatalf("%q: is supported, SQLite gives %+v", src, v)
 	}
@@ -309,7 +314,7 @@ func TestCheck_corpus(t *testing.T) {
 	if slow() {
 		sqls = every(sqls, 10)
 	}
-	excused(t, verifyAll(t, sqls), 62, 237)
+	excused(t, verifyAll(t, sqls), 62, 232)
 }
 
 // TestCheck_corpusMutants checks the pass against SQLite on one-token mutants of the corpus.
@@ -578,17 +583,31 @@ var checkCases = []checkCase{
 	{name: "a table constraint after the column", src: "create table t (v int primary key, check (v > 0)) strict, without rowid", err: "s4ql: not supported: table constraint (at offset 33)"},
 
 	// INSERT.
-	{name: "replace", src: "replace into t (v) values (1)", err: "s4ql: not supported: REPLACE (at offset 0)"},
-	{name: "insert or replace", src: "insert or replace into t (v) values (1)", err: "s4ql: not supported: INSERT OR (at offset 7)"},
-	{name: "with and replace", src: "with c as (select 1) replace into t (v) values (1)", err: "s4ql: not supported: WITH clause (at offset 0)"},
-	{name: "a select with a with", src: "insert into t (v) with c as (select 1) select * from c", err: "s4ql: not supported: WITH clause (at offset 18)"},
-	{name: "with", src: "with c as (select 1) insert into t (v) values (1)", err: "s4ql: not supported: WITH clause (at offset 0)"},
+	{name: "replace", src: "replace into t (v) values (1)", err: "s4ql: not supported: REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, since REPLACE deletes the row and inserts a new one (at offset 0)"},
+	{name: "insert or replace", src: "insert or replace into t (v) values (1)", err: "s4ql: not supported: INSERT OR REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, since REPLACE deletes the row and inserts a new one (at offset 7)"},
+	{name: "with and replace", src: "with c as (select 1) replace into t (v) values (1)", err: "s4ql: not supported: WITH clause; run its SELECT as a statement of its own and give what it reads as arguments (at offset 0)"},
+	{name: "a select with a with", src: "insert into t (v) with c as (select 1) select * from c", err: "s4ql: not supported: WITH clause; run its SELECT as a statement of its own and give what it reads as arguments (at offset 18)"},
+	{name: "with", src: "with c as (select 1) insert into t (v) values (1)", err: "s4ql: not supported: WITH clause; run its SELECT as a statement of its own and give what it reads as arguments (at offset 0)"},
 	{name: "an alias", src: "insert into t as u (v) values (1)", err: "s4ql: not supported: alias (at offset 14)"},
 	{name: "an alias and no column list", src: "insert into t as u values (1)", err: "s4ql: not supported: alias (at offset 14)"},
-	{name: "default values", src: "insert into t default values", err: "s4ql: not supported: DEFAULT VALUES (at offset 14)"},
-	{name: "default values with a column list", src: "insert into t (v) default values", err: "s4ql: not supported: DEFAULT VALUES (at offset 18)"},
-	{name: "two rows", src: "insert into t (v) values (1), (2)", err: "s4ql: not supported: second row (at offset 28)"},
-	{name: "a select", src: "insert into t (v) select 1", err: "s4ql: not supported: INSERT with SELECT (at offset 18)"},
+	{name: "default values", src: "insert into t default values", err: "s4ql: not supported: DEFAULT VALUES; name one column and give its default in VALUES, and leave the others out (at offset 14)"},
+	{name: "default values with a column list", src: "insert into t (v) default values", err: "s4ql: not supported: DEFAULT VALUES; name one column and give its default in VALUES, and leave the others out (at offset 18)"},
+	{name: "two rows", src: "insert into t (v) values (1), (2)",
+		want: &stmt.Insert{Span: stmt.Span{Start: 0, End: 33}, Table: name("t", "t", 12), Columns: []stmt.Name{name("v", "v", 15)}, Values: []stmt.Term{{Value: stmt.Integer(1), Span: stmt.Span{Start: 26, End: 27}}}, More: [][]stmt.Term{{{Value: stmt.Integer(2), Span: stmt.Span{Start: 31, End: 32}}}}}},
+	{name: "three rows with comments between them and a semicolon", src: "insert into t (v) values (1)/* a */,(2) , --b\n (3);",
+		want: &stmt.Insert{Span: stmt.Span{Start: 0, End: 51}, Table: name("t", "t", 12), Columns: []stmt.Name{name("v", "v", 15)}, Values: []stmt.Term{{Value: stmt.Integer(1), Span: stmt.Span{Start: 26, End: 27}}}, More: [][]stmt.Term{{{Value: stmt.Integer(2), Span: stmt.Span{Start: 37, End: 38}}}, {{Value: stmt.Integer(3), Span: stmt.Span{Start: 48, End: 49}}}}}},
+	{name: "rows of different numbers of values, which SQLite refuses before it looks the table up", src: "insert into t values (1, 2), (3), (4, 5, 6)",
+		want: &stmt.Insert{Span: stmt.Span{Start: 0, End: 43}, Table: name("t", "t", 12), Values: []stmt.Term{{Value: stmt.Integer(1), Span: stmt.Span{Start: 22, End: 23}}, {Value: stmt.Integer(2), Span: stmt.Span{Start: 25, End: 26}}}, More: [][]stmt.Term{{{Value: stmt.Integer(3), Span: stmt.Span{Start: 30, End: 31}}}, {{Value: stmt.Integer(4), Span: stmt.Span{Start: 35, End: 36}}, {Value: stmt.Integer(5), Span: stmt.Span{Start: 38, End: 39}}, {Value: stmt.Integer(6), Span: stmt.Span{Start: 41, End: 42}}}}}},
+	{name: "a second row with a value that is not supported", src: "insert into t (v) values (1), (1 + 1)", err: "s4ql: not supported: binary operator (at offset 31)"},
+	{name: "a comma without a row after it", src: "insert into t (v) values (1),", err: "incomplete input"},
+	{name: "a second row without values", src: "insert into t (v) values (1), ()", err: "near \")\": syntax error"},
+	{name: "rows and a compound", src: "insert into t (v) values (1), (2) union all values (3)", err: "s4ql: not supported: compound SELECT (at offset 34)"},
+	{name: "rows and an order", src: "insert into t (v) values (1), (2) order by 1", err: `near "order": syntax error`},
+	{name: "insert or ignore", src: "insert or ignore into t (v) values (1)", err: "s4ql: not supported: INSERT OR IGNORE; write ON CONFLICT (key) DO NOTHING, which skips a row for its key only, while OR IGNORE also skips a row that has NULL in a NOT NULL column (at offset 7)"},
+	{name: "insert or abort", src: "insert or abort into t (v) values (1)", err: "s4ql: not supported: INSERT OR ABORT; leave OR ABORT out, which is what INSERT does (at offset 7)"},
+	{name: "insert or fail", src: "insert OR fail into t (v) values (1)", err: "s4ql: not supported: INSERT OR FAIL; insert each row in a statement of its own and stop at the first error, which keeps the rows before it (at offset 7)"},
+	{name: "insert or rollback", src: "insert or Rollback into t (v) values (1)", err: "s4ql: not supported: INSERT OR ROLLBACK; leave OR ROLLBACK out and roll the transaction back when INSERT fails (at offset 7)"},
+	{name: "a select", src: "insert into t (v) select 1", err: "s4ql: not supported: INSERT with SELECT; read the rows with SELECT and insert them with one INSERT of several rows (at offset 18)"},
 	{name: "values with a compound", src: "insert into t (v) values (1) union select 2", err: "s4ql: not supported: compound SELECT (at offset 29)"},
 	{name: "an upsert without a target", src: "insert into t (v) values (1) on conflict do nothing", err: "s4ql: not supported: ON CONFLICT without a target (at offset 41)"},
 	{name: "a plus sign", src: "insert into t (v) values (+1)", err: "s4ql: not supported: + sign (at offset 26)"},
@@ -694,7 +713,10 @@ var checkCases = []checkCase{
 	{name: "a parameter in parentheses", src: "insert into t (v) values ((?))", err: "s4ql: not supported: parentheses (at offset 26)"},
 	{name: "a parameter in an expression", src: "insert into t (v) values (? + 1)", err: "s4ql: not supported: binary operator (at offset 26)"},
 	{name: "a parameter in a cast", src: "insert into t (v) values (cast(? as int))", err: "s4ql: not supported: CAST (at offset 26)"},
-	{name: "a parameter and a second row", src: "insert into t (v) values (?), (?)", err: "s4ql: not supported: second row (at offset 28)"},
+	{name: "parameters of two rows", src: "insert into t (v) values (?), (?)",
+		want: &stmt.Insert{Span: stmt.Span{Start: 0, End: 33}, Table: name("t", "t", 12), Columns: []stmt.Name{name("v", "v", 15)}, Values: []stmt.Term{{Parameter: 1, Span: stmt.Span{Start: 26, End: 27}}}, More: [][]stmt.Term{{{Parameter: 2, Span: stmt.Span{Start: 31, End: 32}}}}}},
+	{name: "parameters of three rows among literals", src: "insert into t values (1, ?), (?, 'a'), (?, ?)",
+		want: &stmt.Insert{Span: stmt.Span{Start: 0, End: 45}, Table: name("t", "t", 12), Values: []stmt.Term{{Value: stmt.Integer(1), Span: stmt.Span{Start: 22, End: 23}}, {Parameter: 1, Span: stmt.Span{Start: 25, End: 26}}}, More: [][]stmt.Term{{{Parameter: 2, Span: stmt.Span{Start: 30, End: 31}}, {Value: stmt.Text("a"), Span: stmt.Span{Start: 33, End: 36}}}, {{Parameter: 3, Span: stmt.Span{Start: 40, End: 41}}, {Parameter: 4, Span: stmt.Span{Start: 43, End: 44}}}}}},
 	{name: "a parameter in a second statement", src: "insert into t (v) values (?); insert into t (v) values (?)", err: "s4ql: not supported: second statement (at offset 30)"},
 	{name: "a parameter in an upsert that assigns to its target", src: "insert into t (v) values (?) on conflict (v) do update set v = ?", err: "s4ql: not supported: assignment to a column of the conflict target (at offset 59)"},
 	{name: "a parameter as a table", src: "insert into ? (v) values (1)", err: `near "?": syntax error`},
@@ -1030,8 +1052,8 @@ var checkCases = []checkCase{
 	{name: "a subquery", src: "select * from (select 1)", err: "s4ql: not supported: subquery in FROM (at offset 14)"},
 	{name: "a table-valued function", src: "select * from json_each('[]')", err: "s4ql: not supported: table-valued function (at offset 14)"},
 	{name: "a compound", src: "select * from t union select * from t", err: "s4ql: not supported: compound SELECT (at offset 16)"},
-	{name: "values", src: "values (1)", err: "s4ql: not supported: VALUES (at offset 0)"},
-	{name: "with", src: "with c as (select 1) select * from c", err: "s4ql: not supported: WITH clause (at offset 0)"},
+	{name: "values", src: "values (1)", err: "s4ql: not supported: VALUES as a statement; write SELECT with the values of one row, without FROM, once for each row (at offset 0)"},
+	{name: "with", src: "with c as (select 1) select * from c", err: "s4ql: not supported: WITH clause; run its SELECT as a statement of its own and give what it reads as arguments (at offset 0)"},
 	{name: "on after the table", src: "select * from t on 1", err: "s4ql: not supported: ON clause (at offset 16)"},
 
 	// DROP.
@@ -1104,7 +1126,8 @@ var checkCases = []checkCase{
 	{name: "a column named twice in a list", src: "insert into t1 (v1, v2, v2) values (1, 'a', 'b')", err: "s4ql: not supported: column named twice (at offset 24)"},
 	{name: "a column named twice in another case", src: "insert into t (a, A) values (1, 2)", err: "s4ql: not supported: column named twice (at offset 18)"},
 	{name: "a column named twice, once in quotes", src: `insert into t (a, "a") values (1, 2)`, err: "s4ql: not supported: column named twice (at offset 18)"},
-	{name: "two rows without a column list", src: "insert into t values (1), (2)", err: "s4ql: not supported: second row (at offset 24)"},
+	{name: "two rows without a column list", src: "insert into t values (1), (2)",
+		want: &stmt.Insert{Span: stmt.Span{Start: 0, End: 29}, Table: name("t", "t", 12), Values: []stmt.Term{{Value: stmt.Integer(1), Span: stmt.Span{Start: 22, End: 23}}}, More: [][]stmt.Term{{{Value: stmt.Integer(2), Span: stmt.Span{Start: 27, End: 28}}}}}},
 	{name: "null as a second value", src: "insert into t values (1, null)",
 		want: &stmt.Insert{Span: stmt.Span{Start: 0, End: 30}, Table: name("t", "t", 12), Values: []stmt.Term{lit(stmt.Integer(1), 22, 23), lit(stmt.Null{}, 25, 29)}}},
 	{name: "a numbered parameter after a plain one", src: "insert into t (a, b) values (?, ?1)", err: "s4ql: not supported: numbered parameter (at offset 32)"},
@@ -1630,8 +1653,9 @@ var checkCases = []checkCase{
 	{name: "not null after a value", src: "insert into t (v) values (1 not null)", err: "s4ql: not supported: NULL test (at offset 26)"},
 	{name: "a cast of null", src: "insert into t (v) values (cast(null as text))", err: "s4ql: not supported: CAST (at offset 26)"},
 	{name: "nullif", src: "insert into t (v) values (nullif(1, 1))", err: "s4ql: not supported: function call (at offset 26)"},
-	{name: "null and a second row", src: "insert into t (v) values (null), (null)", err: "s4ql: not supported: second row (at offset 31)"},
-	{name: "null in a select", src: "insert into t (v) select null", err: "s4ql: not supported: INSERT with SELECT (at offset 18)"},
+	{name: "null in two rows", src: "insert into t (v) values (null), (null)",
+		want: &stmt.Insert{Span: stmt.Span{Start: 0, End: 39}, Table: name("t", "t", 12), Columns: []stmt.Name{name("v", "v", 15)}, Values: []stmt.Term{{Value: stmt.Null{}, Span: stmt.Span{Start: 26, End: 30}}}, More: [][]stmt.Term{{{Value: stmt.Null{}, Span: stmt.Span{Start: 34, End: 38}}}}}},
+	{name: "null in a select", src: "insert into t (v) select null", err: "s4ql: not supported: INSERT with SELECT; read the rows with SELECT and insert them with one INSERT of several rows (at offset 18)"},
 	{name: "null as a result column", src: "select null from t",
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 18}, Table: name("t", "t", 17), Results: []stmt.ResultColumn{{Value: lit(stmt.Null{}, 7, 11), Text: "null"}}}},
 	{name: "null after a column in the select list", src: "select v, NULL from t",
@@ -1796,7 +1820,7 @@ var checkCases = []checkCase{
 	{name: "a join before where", src: "select * from t, u where v = 1", err: "s4ql: not supported: comma join (at offset 15)"},
 	{name: "indexed by before where", src: "select * from t indexed by i where v = 1", err: "s4ql: not supported: INDEXED BY (at offset 16)"},
 	{name: "a where in a subquery in FROM", src: "select * from (select * from u where v = 1)", err: "s4ql: not supported: subquery in FROM (at offset 14)"},
-	{name: "a where in an insert", src: "insert into t select * from u where v = 1", err: "s4ql: not supported: INSERT with SELECT (at offset 14)"},
+	{name: "a where in an insert", src: "insert into t select * from u where v = 1", err: "s4ql: not supported: INSERT with SELECT; read the rows with SELECT and insert them with one INSERT of several rows (at offset 14)"},
 	{name: "a where in create table as", src: "create table t as select * from u where v = 1", err: "s4ql: not supported: CREATE TABLE AS (at offset 15)"},
 
 	// Slice 8: UPDATE and DELETE.
@@ -1892,8 +1916,8 @@ var checkCases = []checkCase{
 	{name: "not indexed in an update", src: "update t not indexed set v = 1", err: "s4ql: not supported: NOT INDEXED (at offset 9)"},
 	{name: "indexed by in a delete", src: "delete from t indexed by i where v = 1", err: "s4ql: not supported: INDEXED BY (at offset 14)"},
 	{name: "not indexed in a delete", src: "delete from t not indexed where v = 1", err: "s4ql: not supported: NOT INDEXED (at offset 14)"},
-	{name: "with before an update", src: "with x as (select 1) update t set v = 1", err: "s4ql: not supported: WITH clause (at offset 0)"},
-	{name: "with before a delete", src: "with x as (select 1) delete from t", err: "s4ql: not supported: WITH clause (at offset 0)"},
+	{name: "with before an update", src: "with x as (select 1) update t set v = 1", err: "s4ql: not supported: WITH clause; run its SELECT as a statement of its own and give what it reads as arguments (at offset 0)"},
+	{name: "with before a delete", src: "with x as (select 1) delete from t", err: "s4ql: not supported: WITH clause; run its SELECT as a statement of its own and give what it reads as arguments (at offset 0)"},
 	{name: "explain update", src: "explain update t set v = 1", err: "s4ql: not supported: EXPLAIN (at offset 0)"},
 	{name: "explain delete", src: "explain query plan delete from t", err: "s4ql: not supported: EXPLAIN QUERY PLAN (at offset 0)"},
 	{name: "a schema in an update", src: "update main.t set v = 1", err: "s4ql: not supported: schema name (at offset 7)"},
@@ -2506,12 +2530,13 @@ var checkCases = []checkCase{
 	{name: "a name in backticks in returning", src: "delete from t returning `v`", err: "s4ql: not supported: name in backticks (at offset 24)"},
 	{name: "an empty name in returning", src: `delete from t returning ""`, err: "s4ql: not supported: empty name (at offset 24)"},
 	{name: "returning after an upsert without a target", src: "insert into t (v) values (1) on conflict do nothing returning *", err: "s4ql: not supported: ON CONFLICT without a target (at offset 41)"},
-	{name: "returning after default values", src: "insert into t default values returning *", err: "s4ql: not supported: DEFAULT VALUES (at offset 14)"},
-	{name: "returning after a second row", src: "insert into t (v) values (1), (2) returning *", err: "s4ql: not supported: second row (at offset 28)"},
-	{name: "returning after an insert with select", src: "insert into t (v) select 1 returning *", err: "s4ql: not supported: INSERT with SELECT (at offset 18)"},
+	{name: "returning after default values", src: "insert into t default values returning *", err: "s4ql: not supported: DEFAULT VALUES; name one column and give its default in VALUES, and leave the others out (at offset 14)"},
+	{name: "returning after a second row", src: "insert into t (v) values (1), (2) returning *",
+		want: &stmt.Insert{Span: stmt.Span{Start: 0, End: 45}, Table: name("t", "t", 12), Columns: []stmt.Name{name("v", "v", 15)}, Values: []stmt.Term{{Value: stmt.Integer(1), Span: stmt.Span{Start: 26, End: 27}}}, More: [][]stmt.Term{{{Value: stmt.Integer(2), Span: stmt.Span{Start: 31, End: 32}}}}, Returning: stmt.Returning{Span: stmt.Span{Start: 34, End: 45}}}},
+	{name: "returning after an insert with select", src: "insert into t (v) select 1 returning *", err: "s4ql: not supported: INSERT with SELECT; read the rows with SELECT and insert them with one INSERT of several rows (at offset 18)"},
 	{name: "returning after update or replace", src: "update or replace t set v = 1 returning *", err: "s4ql: not supported: UPDATE OR (at offset 7)"},
 	{name: "returning after update from", src: "update t set v = 1 from u returning *", err: "s4ql: not supported: FROM clause (at offset 19)"},
-	{name: "returning after with", src: "with x as (select 1) delete from t returning *", err: "s4ql: not supported: WITH clause (at offset 0)"},
+	{name: "returning after with", src: "with x as (select 1) delete from t returning *", err: "s4ql: not supported: WITH clause; run its SELECT as a statement of its own and give what it reads as arguments (at offset 0)"},
 	{name: "returning after explain", src: "explain delete from t returning *", err: "s4ql: not supported: EXPLAIN (at offset 0)"},
 	{name: "returning and a second statement", src: "delete from t returning *; select 1", err: "s4ql: not supported: second statement (at offset 27)"},
 	{name: "returning without a column", src: "insert into t (v) values (1) returning", err: "incomplete input"},
@@ -2638,7 +2663,7 @@ var checkCases = []checkCase{
 	{name: "a subquery in parentheses", src: "select * from t where k = ((select k from u))", err: "s4ql: not supported: parentheses (at offset 26)"},
 	{name: "a subquery with collate", src: "select * from t where k = (select k from u) collate nocase", err: "s4ql: not supported: COLLATE (at offset 26)"},
 	{name: "a subquery with OR after it", src: "select * from t where k = (select k from u) or v = 1", err: "s4ql: not supported: OR (at offset 44)"},
-	{name: "a subquery with with", src: "select * from t where k = (with x as (select 1) select k from u)", err: "s4ql: not supported: WITH clause (at offset 27)"},
+	{name: "a subquery with with", src: "select * from t where k = (with x as (select 1) select k from u)", err: "s4ql: not supported: WITH clause; run its SELECT as a statement of its own and give what it reads as arguments (at offset 27)"},
 	{name: "a subquery with distinct", src: "select * from t where k = (select distinct k from u)", err: "s4ql: not supported: DISTINCT or ALL (at offset 34)"},
 	{name: "a subquery without from", src: "select * from t where k = (select k)", err: "s4ql: not supported: SELECT without FROM (at offset 35)"},
 	{name: "a subquery of values", src: "select * from t where k = (values (1))", err: "s4ql: not supported: VALUES (at offset 27)"},
@@ -3109,12 +3134,13 @@ var checkCases = []checkCase{
 	{name: "a column named twice in DO UPDATE SET", src: "insert into t values (1) on conflict (k) do update set v = 1, v = 2", err: "s4ql: not supported: column named twice (at offset 62)"},
 	{name: "DO UPDATE SET of a list of columns", src: "insert into t values (1) on conflict (k) do update set (v, w) = (1, 2)", err: "s4ql: not supported: SET of a list of columns (at offset 55)"},
 	{name: "OR in the where of DO UPDATE", src: "insert into t values (1) on conflict (k) do update set v = 1 where v = 1 or v = 2", err: "s4ql: not supported: OR (at offset 73)"},
-	{name: "INSERT OR with an upsert", src: "insert or replace into t values (1) on conflict (k) do nothing", err: "s4ql: not supported: INSERT OR (at offset 7)"},
-	{name: "REPLACE with an upsert", src: "replace into t values (1) on conflict (k) do nothing", err: "s4ql: not supported: REPLACE (at offset 0)"},
-	{name: "a second row of an upsert", src: "insert into t values (1), (2) on conflict (k) do nothing", err: "s4ql: not supported: second row (at offset 24)"},
-	{name: "an upsert of a select", src: "insert into t select * from u where true on conflict (k) do nothing", err: "s4ql: not supported: INSERT with SELECT (at offset 14)"},
+	{name: "INSERT OR with an upsert", src: "insert or replace into t values (1) on conflict (k) do nothing", err: "s4ql: not supported: INSERT OR REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, since REPLACE deletes the row and inserts a new one (at offset 7)"},
+	{name: "REPLACE with an upsert", src: "replace into t values (1) on conflict (k) do nothing", err: "s4ql: not supported: REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, since REPLACE deletes the row and inserts a new one (at offset 0)"},
+	{name: "a second row of an upsert", src: "insert into t values (1), (2) on conflict (k) do nothing",
+		want: &stmt.Insert{Span: stmt.Span{Start: 0, End: 56}, Table: name("t", "t", 12), Values: []stmt.Term{{Value: stmt.Integer(1), Span: stmt.Span{Start: 22, End: 23}}}, More: [][]stmt.Term{{{Value: stmt.Integer(2), Span: stmt.Span{Start: 27, End: 28}}}}, Conflict: stmt.Conflict{Span: stmt.Span{Start: 30, End: 56}, Target: []stmt.Name{name("k", "k", 43)}, Action: stmt.DoNothing}}},
+	{name: "an upsert of a select", src: "insert into t select * from u where true on conflict (k) do nothing", err: "s4ql: not supported: INSERT with SELECT; read the rows with SELECT and insert them with one INSERT of several rows (at offset 14)"},
 	{name: "an upsert with an alias", src: "insert into t as x values (1) on conflict (k) do update set v = x.v", err: "s4ql: not supported: alias (at offset 14)"},
-	{name: "an upsert after WITH", src: "with c as (select 1) insert into t values (1) on conflict (k) do nothing", err: "s4ql: not supported: WITH clause (at offset 0)"},
+	{name: "an upsert after WITH", src: "with c as (select 1) insert into t values (1) on conflict (k) do nothing", err: "s4ql: not supported: WITH clause; run its SELECT as a statement of its own and give what it reads as arguments (at offset 0)"},
 	{name: "a string in arithmetic with excluded", src: "insert into t values (1) on conflict (k) do update set v = excluded.v + 'a'", err: "s4ql: not supported: string in arithmetic (at offset 72)"},
 	{name: "a number in a concatenation with excluded", src: "insert into t values (1) on conflict (k) do update set v = excluded.v || 1", err: "s4ql: not supported: number in a concatenation (at offset 73)"},
 	{name: "a function other than lower, hex, strftime, or randomblob of excluded", src: "insert into t values (1) on conflict (k) do update set v = abs(excluded.v)", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 59)"},
@@ -3520,6 +3546,61 @@ func TestCheck(t *testing.T) {
 		_, err = stmt.Check(src)
 		is.Equal(t, fmt.Sprintf("s4ql: not supported: parameter beyond SQLite's limit (at offset %v)", len(src)-2), err.Error())
 		is.Equal(t, "too many SQL variables", oracle.Judge(src).Message)
+	})
+
+	t.Run("should take as many rows of an insert as SQLite, which counts their parameters together and has no limit on the rows", func(t *testing.T) {
+		rows := func(row string, n int) string {
+			return "insert into t values " + strings.TrimSuffix(strings.Repeat(row+", ", n), ", ")
+		}
+		src := rows("(?, ?, 1)", 32766/2)
+		s, err := stmt.Check(src)
+		is.NotError(t, err)
+		is.Equal(t, 32766, s.Parameters())
+		insert := s.(*stmt.Insert)
+		is.Equal(t, 32766/2, len(insert.Rows()))
+		is.Equal(t, 32766, insert.More[32766/2-2][1].Parameter)
+		is.Equal(t, oracle.Parses, oracle.Judge(src).Kind)
+
+		src += ", (1, 2, ?)"
+		_, err = stmt.Check(src)
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: parameter beyond SQLite's limit (at offset %v)", len(src)-2), err.Error())
+		is.Equal(t, "too many SQL variables", oracle.Judge(src).Message)
+
+		// SQLITE_MAX_COMPOUND_SELECT is 500.
+		for _, row := range []string{"(1, 2)", "(1, ?)"} {
+			src = rows(row, 5000)
+			_, err = stmt.Check(src)
+			is.NotError(t, err)
+			is.Equal(t, oracle.Parses, oracle.Judge(src).Kind)
+		}
+	})
+
+	t.Run("should give SQLite's error for rows of more than 2,000 values before that for rows of different numbers of values", func(t *testing.T) {
+		row := func(v string, n int) string {
+			return "(" + strings.TrimSuffix(strings.Repeat(v+", ", n), ", ") + ")"
+		}
+		const many, differ = "too many columns in result set", "all VALUES must have the same number of terms"
+		for _, c := range []struct{ rows, want string }{
+			{row("1", 2000) + ", " + row("1", 2000), ""},
+			{row("1", 2001) + ", " + row("1", 2001), many},
+			{row("?", 2001) + ", " + row("1", 2001), many},
+			{row("1", 2001) + ", (1)", many},
+			{"(1), " + row("?", 2001), differ},
+			{"(1, 2), (?, 3), (4)", differ},
+			{row("1", 2001), ""},
+		} {
+			src := "insert into t values " + c.rows
+			s, err := stmt.Check(src)
+			is.NotError(t, err)
+			got := ""
+			if err := s.(*stmt.Insert).RowsError(); err != nil {
+				got = err.Message
+			}
+			is.Equal(t, c.want, got)
+			if s.(*stmt.Insert).More != nil {
+				verify(t, src)
+			}
+		}
 	})
 
 	t.Run("should take expressions, literals, parameters, aliases, and * with other result columns in the select list, as SQLite reads them", func(t *testing.T) {

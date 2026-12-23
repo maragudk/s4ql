@@ -35,7 +35,7 @@ var allowed = map[string]bool{
 	"TargetTable": true, "TargetTable.Name.Name": true,
 	"IDList": true, "IDList.Names": true, "IDList.Commas": true,
 	"Select": true, "Select.First": true,
-	"Values": true, "Values.Values": true, "Values.Rows": true,
+	"Values": true, "Values.Values": true, "Values.Rows": true, "Values.Commas": true,
 	"ValuesRow": true, "ValuesRow.LParen": true, "ValuesRow.Exprs": true, "ValuesRow.Commas": true, "ValuesRow.RParen": true,
 	"Unary": true, "Unary.Op": true, "Unary.X": true,
 	"Literal": true, "Literal.Value": true,

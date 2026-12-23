@@ -913,6 +913,10 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	if !ok {
 		return
 	}
+	if insert.More != nil {
+		p.reachRows(src, insert, runs, got, o, count)
+		return
+	}
 	if insert.Conflict.Present() {
 		p.reachUpsert(src, insert, runs, got, o, count)
 	}
@@ -1546,6 +1550,7 @@ func messageKind(err string) string {
 		"wrong number of arguments", "attempt to write a readonly database", "there is already a table named", "there is already an index named",
 		"no such index", "row value misused", "sub-select returns", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified",
 		"too many columns in result set", "misuse of aggregate function", "misuse of aggregate:", "misuse of aliased aggregate",
+		"all VALUES must have the same number of terms",
 		"s4ql: integer overflow", "s4ql: division by zero", "s4ql: real result that is not finite", "s4ql: subquery used as a value gave more than one row",
 	} {
 		if strings.Contains(err, kind) {
@@ -1562,6 +1567,7 @@ var prepareKinds = []string{
 	"no such table", "already exists", "has no column named", "no such column", "values were supplied", " values for ", "duplicate column name", "too many columns on",
 	"there is already a table named", "there is already an index named", "no such index", "row value misused", "sub-select returns",
 	"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified", "too many columns in result set", "misuse of aggregate function",
+	"all VALUES must have the same number of terms",
 }
 
 // The kinds of the texts that the comparison excuses, under which [tally.excused] counts them.
@@ -4055,6 +4061,9 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 	sites := stmttest.UpsertSites(s.Conflict)
 	if len(sites) == 0 {
 		return false, false
+	}
+	if s.More != nil {
+		return p.rowsQuirk(src, s, columns, args, e, o)
 	}
 	defer keepChanges(tb, o)()
 	bound := boundArgs(args)
@@ -8108,7 +8117,8 @@ func TestGenerated(t *testing.T) {
 // of the select list runs 120 for a failure at a later row, a key of a sort that fails, and a write
 // with EXISTS that fails by the rules, each reached a few times in twenty sequences. The profile of
 // the computed values runs 40 for the evaluation errors of its defaults and of randomblob, and for
-// its upserts that compute a default, each reached a few times in ten sequences.
+// its upserts that compute a default, each reached a few times in ten sequences. The profile of the
+// inserts of several rows runs 60 for a later row that fails with each error, in each call.
 func generatedOf(p *stmttest.Profile) uint64 {
 	switch p {
 	case stmttest.Mixed:
@@ -8144,6 +8154,8 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Aggregates:
 		// Include grouped scalars that fail after earlier writes in the transaction.
 		return 600
+	case stmttest.Inserts:
+		return 60
 	case stmttest.Joins:
 		// Include each error of a join, and each advice that is followed.
 		return 200

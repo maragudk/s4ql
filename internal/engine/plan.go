@@ -448,11 +448,15 @@ func NewPlan(s stmt.Statement) Plan {
 	case *stmt.DropIndex:
 		return &DropIndex{Index: s.Index, IfExists: s.IfExists}
 	case *stmt.Insert:
-		row := make([]Expr, len(s.Values))
-		for i, t := range s.Values {
-			row[i] = term(t)
+		v := &Values{}
+		for _, terms := range s.Rows() {
+			row := make([]Expr, len(terms))
+			for i, t := range terms {
+				row[i] = term(t)
+			}
+			v.Rows = append(v.Rows, row)
 		}
-		p := &Insert{Table: s.Table, Columns: s.Columns, Source: &Values{Rows: [][]Expr{row}}, Returning: returningOf(s.Returning)}
+		p := &Insert{Table: s.Table, Columns: s.Columns, Source: v, Returning: returningOf(s.Returning)}
 		if c := s.Conflict; c.Present() {
 			p.Conflict = &Conflict{Target: c.Target, Action: c.Action, Set: assignmentsOf(c.Set), Where: conditionsOf(c.Where)}
 		}
