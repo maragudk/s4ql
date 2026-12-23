@@ -350,6 +350,7 @@ Planting the bugs under the search. Without that, "no difference in 93,405 runs"
 
 - Two of my evaluator's first "differences" were its own: it lacked the recorded rule that `= NULL` on the first table's key reads no row.
 - Quoting the key of one table for a `limit` in the engine alone failed `TestDifferential`: `the engine gives not supported ("... such as its primary key \"RIGHT\" (at offset 155)"), and the rule "... such as its primary key RIGHT (at offset 155)"`. The rule of `stmttest.OrderRule` had to learn it too.
+- I wrote the tests of the review's fixes together with the fixes, not before them. I ran them on the code before each fix afterwards, by overlay, and they fail there.
 - I started a round of the panel after a loop that waited with `pgrep -f 'engine.test -test'`. The pattern matched the loop's own command line, so it never ended, and codex and agy failed for want of the prompt. The round ran again.
 
 ### What I learned
