@@ -154,8 +154,8 @@ const (
 	// [attrInsertRows] rows that met a row of their key and changed nothing. It is 0 for an insert that failed, as [attrRows] is. Only an
 	// insert with ON CONFLICT has it.
 	attrInsertUpdated = "statement.insert.updated"
-	// attrInsertFailedRow is the number, from 1, of the row of VALUES that an insert was checking or
-	// writing when it failed, which no error of a constraint names. An insert that failed before its
+	// attrInsertFailedRow is the number, from 1, of the row of VALUES that an insert was checking,
+	// writing, or computing the RETURNING of when it failed, which no error of a constraint names. An insert that failed before its
 	// first row, as for a name, for the type of a value, or for what it computes or measures before
 	// it writes, has none.
 	attrInsertFailedRow = "statement.insert.failed_row"

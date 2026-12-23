@@ -519,8 +519,8 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Distinct:
 			// Include each error.
 			times = 4
-		case stmttest.Time:
-			// Include each form in each place in both kinds of transactions.
+		case stmttest.Time, stmttest.ReturningExprs:
+			// Include each form in each place in both kinds of transactions, or each error of each statement.
 			times = 4
 		}
 		for k := range n * times {
@@ -560,6 +560,7 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
 	p.joins, p.ors = q.Profile() == stmttest.Joins || q.Profile() == stmttest.Or, q.Profile() == stmttest.Or
 	p.distinct = q.Profile() == stmttest.Distinct
+	p.returnings = q.Profile() == stmttest.ReturningExprs
 	defer p.other.close()
 	var log []string
 	fail := func(format string, args ...any) {

@@ -147,14 +147,16 @@ ORDER BY compares terms from left to right. NULL comes first in ascending order 
 
 The offsets of the keywords ORDER, BY, and LIMIT are not kept. ORDER is the last token of its kind before the first term of `OrderBy`, and LIMIT the last of its kind before the span of `Limit`.
 
-A `stmt.Returning` is the RETURNING clause of an insert, an update, or a delete, which is slice 14. With it, the statement gives a row for each row that it inserts, updates, or deletes, with the columns that the clause names, as a select gives the columns of its select list. It has two fields:
+A `stmt.Returning` is the RETURNING clause of an insert, an update, or a delete, which is slice 14. With it, the statement gives a row for each row that it inserts, updates, or deletes, with the columns that the clause names, as a select gives the columns of its select list. It has these fields:
 
-- `Span` is the bytes of the clause, from the keyword RETURNING to the end of its last column, or of its `*`.
-- `Columns` holds the names of the clause, in the order of the text, each as often as the clause names it, as `Select.Columns` holds the select list. It is nil for `*`, which is every column in the order of the table.
+- `Span` is the bytes of the clause, from the keyword RETURNING to the end of its last result column.
+- `Columns` holds the names of the clause, in the order of the text, each as often as the clause names it, as `Select.Columns` holds the select list. It is nil for `*`, which is every column in the order of the table, and for a clause with `Results`.
+- `Results` holds the result columns of any other clause, as `Select.Results` does: one with a value, an alias, or `*` beside another result column. An aggregate can stand beside any of them, since the engine gives SQLite's error for it.
+- `Qualified` reports whether a column of the clause names its table.
 
 An insert and an update give the values of the row after the change, and a delete the values that the row had. The rows come in no order that the statement says.
 
-A statement without RETURNING has the zero `Returning`, which has the zero `Span` and nil `Columns`. `Returning.Present()` reports whether the statement has the clause, so `returning *`, whose `Columns` is nil too, is not taken for no RETURNING. `Returning` is no pointer, as `Select.Limit` is none: no statement holds one, and the statements are compared and printed by value. The span is kept, where the offsets of ORDER BY and LIMIT are not, because `*` has no name with an offset: the offset of the keyword RETURNING is `Span.Start`. RETURNING holds no parameter, so it adds nothing to `Parameters()` of an insert, an update, or a delete.
+A statement without RETURNING has the zero `Returning`, which has the zero `Span` and nil `Columns`. `Returning.Present()` reports whether the statement has the clause, so `returning *`, whose `Columns` is nil too, is not taken for no RETURNING. `Returning` is no pointer, as `Select.Limit` is none: no statement holds one, and the statements are compared and printed by value. The span is kept, where the offsets of ORDER BY and LIMIT are not, because `*` has no name with an offset: the offset of the keyword RETURNING is `Span.Start`. The parameters of `Results` come last in the statement, and `Parameters()` of an insert, an update, and a delete counts them.
 
 `Subqueries`, of a `Select`, an `Update`, and a `Delete`, holds the subqueries of the statement, in the order of the text: for a `Select`, those of EXISTS in the select list first (which `ExprExists.Subquery` names), then the scalar subqueries and those of EXISTS in ON and WHERE (which `Term.Subquery` names); for an `Update` or a `Delete`, the scalar subqueries and those of EXISTS in the WHERE clause. For a scalar subquery (slice 15), a condition whose `Value.Subquery` is k compares its column with the value of the k-th subquery, `Subqueries[k-1]`: the value of its one column in its first row, or NULL if it gives no row; if it gives more than one row, the engine fails with `engine.ErrSubqueryRows`. For `OpExists` and `ExprExists`, the subquery tests whether it gives a row. A statement without a subquery has nil `Subqueries`.
 
@@ -726,17 +728,19 @@ RETURNING column [, column]...
 
 RETURNING, which is slice 14, is the last clause of an insert, an update, or a delete, and the `Returning` of the statement holds it. What follows the keyword is the `returning-list` of [INSERT](#insert), [UPDATE](#update), and [DELETE](#delete). SQLite's grammar takes a select list there, and the pass reads each column with the code that reads a column of the select list of [SELECT](#select). So the two support the same forms, and refuse every other form under the same name.
 
-- `*` alone is every column, in the order of the table.
-- A `column` is the name of a column alone, without a table before it: a bare name or a name in double quotes. `"*"` in double quotes is a name.
-- The list has one or more columns, in any order. A column need not be one that the statement names before: `insert into t (v) values (1) returning w` is supported.
+- `*` is every column, in the order of the table, alone or beside other result columns.
+- A `column` is the name of a column, bare or in double quotes, also with the name of a table before it. `"*"` in double quotes is a name. Only the engine knows whether the name is that of the table of the statement: `excluded.v` and `new.v` give SQLite's `no such column` there.
+- A value is whatever the select list of a select from one table supports but a subquery: a literal, a parameter, arithmetic, `||`, a call, a comparison, a test for NULL, IN of a list, and a date or a time.
+- An alias comes after AS.
+- An aggregate is supported here, for the engine to refuse with SQLite's `misuse of aggregate`, which comes after the errors of the names.
+- The list has one or more result columns, in any order. A column need not be one that the statement names before: `insert into t (v) values (1) returning w` is supported.
 - The list can name a column more than once, as a select list can, and the statement gives the column as often: `returning v, V, v` gives three columns. The list of an INSERT, the SET of an UPDATE, the columns of a CREATE INDEX, and an ORDER BY refuse a column named twice, because the later one does nothing there. A later column of RETURNING is a column of the result.
 - A keyword that SQLite reads as the name of a column there is a name, such as `abort`. These are the same 84 keywords as in the select list, after an insert, an update, and a delete, first in the list and after another column: `TestCheck` checks each against SQLite.
 - `rowid` is a name like any other.
-- RETURNING holds no parameter. A `?` there is not supported, and `Parameters()` counts those of the rest of the statement.
 
-The pass does not know the table, so these facts of SQLite are for the engine. `checkInsertReturning` and `checkChangeReturning` in the tests check the rows on every supported text, and `checkReturningMissing` and `checkChange` the first missing column. A subtest of `TestCheck` pins the order of the errors and the failures of constraints; see [How it is tested](#how-it-is-tested).
+The pass does not know the table, so these facts of SQLite are for the engine. `checkInsertReturning` and `checkChangeReturning` in the tests check the rows on every supported text, and `checkReturningMissing` and `checkChange` the first missing column. `checkReturningResults` checks a clause with `Results` or with the name of a table. A subtest of `TestCheck` pins the order of the errors and the failures of constraints; see [How it is tested](#how-it-is-tested).
 
-- SQLite names a result column of RETURNING by the name as the table stores it, as in a select. With a column `K`, `returning k` gives a column named `K`, and `returning k, K` gives two of that name.
+- SQLite names a result column of RETURNING by the name as the table stores it, as in a select. With a column `K`, `returning k` gives a column named `K`, and `returning k, K` gives two of that name. It names a value by its alias, or by its text without one.
 - An insert gives one row, with the values that a select of the same columns reads after it: the DEFAULT of a column that the list leaves out, or NULL for a column without one, and `0.0` for a `-0.0` in a REAL column.
 - An update gives one row for each row that its WHERE chooses, as many as `changes()` counts, also for a row whose values do not change. The row has the values after the update, also of the key: `update t set k = 100 where k = 1 returning k` gives 100.
 - A delete gives one row for each row that it deletes, with the values that the row had.
@@ -751,12 +755,13 @@ Four more facts are for the engine. They were measured with SQLite's shell only,
 - Under `pragma query_only`, as a read-only transaction of s4ql runs it, an insert, an update, and a delete with RETURNING give `attempt to write a readonly database`.
 - `changes()` after an insert with RETURNING is 1, as without it.
 
-Not supported in RETURNING, each at the first token of its column but the alias, with what SQLite does where it bears on the decision:
+Not supported in RETURNING:
 
-- `*` with another column, as `* and another result column`, at the first `*`: `returning *, v`, `returning v, *`, and `returning *, *`. SQLite takes all three, and gives the columns of `*` and the others in the order of the text. This is the rule of the select list, which slice 5 decided.
-- An expression, a function, a literal, a parameter, parentheses around a column, and COLLATE after a column, as `result column other than a column or *`: `v + 1`, `abs(v)`, `1`, `null`, `'v'`, `?`, `(v)`, and `v collate nocase`. SQLite reads a string in single quotes as a string there, and never as a name, so `returning 'v'` is not `single-quoted name`.
-- A column with the name of its table, and `*` with one, as `result column other than a column or *` too: `t.v`, `main.t.v`, `excluded.v`, and `t.*`. SQLite takes `t.v`. When it prepares the statement, it refuses `t.*` with `RETURNING may not use "TABLE.*" wildcards`, and `main.t.v` with `no such column: main.t.v`.
-- An alias, with AS or without it, as `alias`, at the AS or at the alias: `returning v as x` and `returning v x`.
+- A subquery, also EXISTS and IN of a subquery, as `subquery in RETURNING; ...`, at the subquery, at the EXISTS, or at the operand of the IN. SQLite computes it for each row right after it changes that row, so with several rows it reads a table that has only some of the changes.
+- `*` with the name of a table, as `* of a table in RETURNING; write *`. SQLite gives `RETURNING may not use "TABLE.*" wildcards` when it prepares the statement.
+- An alias without AS, as `alias without AS in RETURNING; write AS before it`, at the alias.
+- A comparison, IN, or AND as an operand or a value, with what to return instead.
+- Whatever else the select list of a select from one table does not support, by the same name and at the same token, such as `parentheses` for `(v)`, `COLLATE` for `v collate nocase`, and `column with the name of a table` for `main.t.v`.
 - The bare word TRUE or FALSE, as `TRUE or FALSE`. SQLite reads `true` as 1.
 - A name in brackets or in backticks, and the empty name, as [Names](#names) says for every name.
 
@@ -812,7 +817,7 @@ Not supported:
 - A subquery in DO UPDATE, as `subquery`, at its parenthesis, in SET as for an update and in WHERE, where an update takes one. SQLite takes both, and a subquery there can name the columns of both rows.
 - A column of the row of the table with the name of its table, as `column with the name of a table`: `set v = t.v`, which SQLite takes. In an upsert into a table named `excluded`, as `Name.Fold` compares names, `excluded.v` is the same: SQLite reads it as the column of the table and not of the row of the insert, `insert into excluded values (1, 5) on conflict (k) do update set v = excluded.v + 100` on a row `(1, 1)` gives 101.
 - `excluded` with a schema, `main.excluded.v`, as `column with the name of a table`, for which SQLite gives `no such column: main.excluded.v`; and in single quotes, in brackets, or in backticks, which SQLite takes, as `single-quoted name`, `name in brackets`, and `name in backticks`.
-- A column of excluded outside DO UPDATE: in VALUES, which SQLite refuses with `no such column: excluded.k`, as `column reference`; in RETURNING, which SQLite refuses with `no such column: excluded.v`, as `result column other than a column or *`; and in an update, as `column with the name of a table`.
+- A column of excluded outside DO UPDATE: in VALUES, which SQLite refuses with `no such column: excluded.k`, as `column reference`; in RETURNING, which the engine refuses with SQLite's `no such column: excluded.v`; and in an update, as `column with the name of a table`.
 - Everything that an update refuses in SET and in WHERE, by the same names: `column named twice`, `SET of a list of columns`, the names of NOT, `value before IS`, `IS with a value other than NULL`, `IS DISTINCT FROM`, `NULL test`, and the names of arithmetic and of text, such as `string in arithmetic` for `excluded.v + 'a'`.
 - What an insert refuses before the clause keeps its name: REPLACE, INSERT OR, WITH, an alias, and SELECT.
 
@@ -880,7 +885,7 @@ Not supported around a subquery in a WHERE, each at its first token unless the l
 A subquery anywhere but in a comparison of a WHERE is not supported, by the name that its place gives it, at its parenthesis unless the list says otherwise:
 
 - In FROM, as `subquery in FROM`.
-- In the select list, as `subquery`, and in RETURNING, as `result column other than a column or *`.
+- In the select list, as `subquery`, and in RETURNING, as `subquery in RETURNING; ...`.
 - In SET and in VALUES, as `subquery`.
 - In ORDER BY, as `ordering term other than a column`.
 - In LIMIT, as `LIMIT of an expression`.
@@ -913,7 +918,7 @@ Not supported, each at its first token unless the list says otherwise:
 - A subquery or EXISTS in the subquery of EXISTS, and EXISTS in a scalar subquery, as `subquery in a subquery`, at the parenthesis of the inner subquery or at its EXISTS.
 - A subquery without FROM, as `SELECT without FROM`, at its closing parenthesis: `exists (select 1)`.
 - EXISTS of the select list whose height and that of its select are together more than SQLite's limit of 1,000, as `expression deeper than SQLite's limit`, at EXISTS. The select list of EXISTS counts in the height of its select, as SQLite counts it, and SQLite gives `Expression tree is too large (maximum depth 1000)` when it resolves the names, once it has found the tables. `select exists (select 1 + 1 + ... from u)` takes 499 ones, and not 500. In a WHERE, EXISTS counts the same way, as `WHERE deeper than SQLite's limit`. The subtest "should count the select list of EXISTS in the height of its select, as SQLite does" of `TestCheck` checks each edge against SQLite.
-- EXISTS in RETURNING, as `result column other than a column or *`; in SET and in VALUES, as `EXISTS`; in the WHERE of DO UPDATE, as `EXISTS`; and in ORDER BY, as `ordering term other than a column`.
+- EXISTS in RETURNING, as `subquery in RETURNING; ...`; in SET and in VALUES, as `EXISTS`; in the WHERE of DO UPDATE, as `EXISTS`; and in ORDER BY, as `ordering term other than a column`.
 
 The first token that is not supported decides the name, so a text whose first such token is inside a subquery has the name for that token. `select * from t where v = (select 1)` is `result column other than a column or *`, at the `1`. Before slice 15 it was `subquery`, at the parenthesis.
 
@@ -1001,7 +1006,7 @@ Not supported, each at its first token unless the list says otherwise:
 - A second outermost aggregate in the WHERE of an aggregate SELECT, whatever its name, as `second aggregate in WHERE`, at the second aggregate: which aggregate's name and offset SQLite reports in `misuse of aggregate: <Name>()` depends on SQLite's plan.
 - An aggregate in the select list or WHERE of EXISTS, or in the WHERE of an ungrouped scalar subquery of a column or `*`, as `aggregate in a subquery`.
 - An aggregate without FROM as `aggregate without FROM`. Without GROUP BY, an aggregate select that orders by a bare column gives `ORDER BY with an aggregate`. A LIMIT there gives `LIMIT with an aggregate`.
-- In VALUES, RETURNING, and DEFAULT, today's refusal of a function stays (`function call`, `result column other than a column or *`, and `function other than lower, hex, randomblob, and those of date and time`).
+- In VALUES and DEFAULT, today's refusal of a function stays (`function call` and `function other than lower, hex, randomblob, and those of date and time`).
 
 ### Arithmetic
 
@@ -1032,7 +1037,7 @@ Where an expression can stand:
 - As either side of a comparison of the WHERE of a select, an update, a delete, or a scalar subquery, with each of the six operators in each of their eight spellings: `v + 1 = 2`, `5 < v + 1`, `5 + 1 < v`, `-v = 1`, `a = b + 1`, `a + 1 = b`, and `a * 2 < b * 3`. One side has a column; [the typed form](#the-typed-form) says which side the condition tests.
 - In the select list as a result column, in GROUP BY as a grouping term, in HAVING as part of a condition, and in ORDER BY as a [grouping term or part of an aggregate sort key](#aggregates).
 - In the parentheses of a DEFAULT, without a column and without a parameter: `default (1 + 1)`; see [CREATE TABLE](#create-table).
-- Nowhere else. Each other place keeps its refusal, at the first token of the expression: RETURNING, `returning v + 1`, as `result column other than a column or *`; VALUES, `insert into t values (1 + 1)`, as `binary operator`; ORDER BY of a non-aggregate query, `order by v + 1`, as `ordering term other than a column`; LIMIT, `limit 1 + 1`, as `LIMIT of an expression`; and the operand of IS, `v + 1 is null`, as `binary operator`, and `-v is null`, as `unary operator`.
+- Nowhere else. Each other place keeps its refusal, at the first token of the expression: VALUES, `insert into t values (1 + 1)`, as `binary operator`; ORDER BY of a non-aggregate query, `order by v + 1`, as `ordering term other than a column`; LIMIT, `limit 1 + 1`, as `LIMIT of an expression`; and the operand of IS, `v + 1 is null`, as `binary operator`, and `-v is null`, as `unary operator`.
 
 The tree is the one that SQLite builds, which `checkExpressions` checks on every supported text with an expression:
 
@@ -1098,7 +1103,7 @@ Where an expression of text can stand is where arithmetic can:
 - As either side of a comparison of the WHERE of a select, an update, a delete, or a scalar subquery, with each of the six operators: `lower(v) = ?`, `hex(v) > 'A'`, `'x' || v < w`, and `k = (select k from u where lower(x) = 'a')`. The condition tests the side with a column, as [the typed form](#the-typed-form) says.
 - In the select list as a result column, in GROUP BY as a grouping term, in HAVING as part of a condition, and in ORDER BY as a [grouping term or part of an aggregate sort key](#aggregates).
 - In the parentheses of a DEFAULT, without a column and without a parameter: `default ('m_' || lower(hex(x'00ff')))`; see [CREATE TABLE](#create-table).
-- Nowhere else. Each other place keeps its refusal, at the first token of the expression: RETURNING, `returning lower(v)`, as `result column other than a column or *`; VALUES, `insert into t values (lower('a'))`, as `function call`, and `insert into t values ('a' || 'b')`, as `binary operator`; IS, `lower(v) is null`, as `function call`; and ORDER BY and LIMIT as for arithmetic.
+- Nowhere else. Each other place keeps its refusal, at the first token of the expression: VALUES, `insert into t values (lower('a'))`, as `function call`, and `insert into t values ('a' || 'b')`, as `binary operator`; IS, `lower(v) is null`, as `function call`; and ORDER BY and LIMIT as for arithmetic.
 
 The tree is the one that SQLite builds, which `checkExpressions` checks on every supported text with an expression:
 
@@ -1154,7 +1159,7 @@ Not supported, in this order inside a call: the format first, then the time valu
 - A second argument other than `'now'`, at the argument, by the names of a `time value other than 'now'`: `strftime('%Y', '2024-01-01')`, `strftime('%Y', ?)`, `strftime('%s', w)`, `strftime('%Y', 1700000000)`, `strftime('%Y', ' now')`, `strftime('%Y', 'now ')`, `strftime('%Y', ('now'))`, and `strftime('%Y', "now")`.
 - A third argument, a modifier, by the names of a `modifier of a date and time function`, at the first modifier: `strftime('%Y', 'now', 'utc')` and `strftime('%Y', 'now', '+1 day', 'localtime')`. A time value that is refused comes first: `strftime('%Y', 'now()', 'utc')` is a `time value other than 'now'`.
 - DISTINCT, ALL, parentheses around the format, and the clauses after a call keep the names that they have for `lower`.
-- `insert into t values (strftime('%Y'))` is a `date or time in VALUES`, `returning strftime('%Y')` is a `date or time in RETURNING`, and `create index i on t (strftime('%Y', 'now'))` is `index on an expression`.
+- `insert into t values (strftime('%Y'))` is a `date or time in VALUES`, and `create index i on t (strftime('%Y', 'now'))` is `index on an expression`.
 - Syntax errors are SQLite's: `strftime('%Y', 'now'` is `incomplete input`, and `strftime('%Y', 'now',)` is `near ")": syntax error`. SQLite has no error for the number of arguments of `strftime` below 1,001 arguments, and the pass refuses the third before SQLite's `too many arguments on function strftime` could come.
 
 The tests of the pass open SQLite through a VFS of [`internal/sqlite/clockvfs`](../../sqlite/clockvfs) whose clock stands still, since they run a supported text twice and compare the answers.
@@ -1180,7 +1185,7 @@ Not supported, each at the argument unless it says otherwise:
 - A time value other than `'now'`, by the names of a `time value other than 'now'`: `date('2026-12-23')`, `datetime(v)`, and `date('subsec')`.
 - A modifier, by the names of a `modifier of a date and time function`, at the first. The name says what to write instead: `strftime` for the milliseconds of `time` and `datetime`, after `date()` for the latter, since `%Y` writes a year before 0 with a digit less, arithmetic for `unixepoch`, and nothing for `date` and `julianday`, whose value `'subsec'` does not change.
 - `timediff`, at its name.
-- VALUES, RETURNING, and the select list of a scalar subquery, at the name or the keyword, as a `date or time in VALUES`, a `date or time in RETURNING`, and a `date or time in the select list of a subquery`. `(select max(current_date) from t)` is supported, as every other aggregate.
+- VALUES and the select list of a scalar subquery, at the name or the keyword, as a `date or time in VALUES` and a `date or time in the select list of a subquery`. `(select max(current_date) from t)` is supported, as every other aggregate.
 - `order by current_timestamp` is `ordering term other than a column`, `current_date is null` in a WHERE is `value before IS`, `create index i on t (date())` is `index on an expression`, and `(current_time)` as a value is `parentheses`, as for every other expression there.
 
 ### randomblob
@@ -1206,7 +1211,7 @@ Not supported, at the first token of the length unless said otherwise:
 - Inside the length, arithmetic keeps its names: `randomblob(1 + 'a')` is `string in arithmetic`, at the string.
 - No argument or more than one, as `wrong number of arguments`, and `*`, as `* as an argument`, as for `lower`: SQLite gives `wrong number of arguments to function randomblob()` once it has found the tables.
 - `random`, as `random other than randomblob`, at the name, with any arguments.
-- The other places keep their refusals: `insert into t values (randomblob(4))` is `function call`, `returning randomblob(4)` is `result column other than a column or *`, and `create index i on t (randomblob(4))` is `index on an expression`.
+- The other places keep their refusals: `insert into t values (randomblob(4))` is `function call`, and `create index i on t (randomblob(4))` is `index on an expression`.
 
 The tests of the pass register, on every database they open, a `randomblob` whose bytes are a function of their number, with `AddTestRandomblob` of [`internal/sqlite`](../../sqlite), so that a supported text and its canonical text give the same value. A length of a column of the sample values may be above the length limit, and both texts then give `string or blob too big`.
 
@@ -1517,9 +1522,10 @@ A test checks that every name the pass gives in any test is in these tables.
 | `named parameter` | The value or the count of LIMIT is a parameter with a name: `:name`, `@name`, `$name`, or `#name`. |
 | `parameter beyond SQLite's limit` | The value or the count of LIMIT is the 32,767th parameter of the statement, also in a subquery. SQLite gives `too many SQL variables`. |
 | `parameter after a sign` | The value of an INSERT is a parameter after its `-`. In an assignment of SET, in a comparison of WHERE, and in the select list, `-?` is an arithmetic expression. |
-| `result column other than a column or *` | RETURNING or a scalar subquery has a result such as `1`, `v + 1`, `t.v`, or `t.*`. Both take a column or `*`. A scalar subquery also takes one grouped or aggregate result column. |
-| `* and another result column` | RETURNING or a scalar subquery has `*` and another result column. |
-| `* of a table` | A qualified star, such as `t.*`, outside a top-level SELECT with FROM. |
+| `result column other than a column or *` | A scalar subquery has a result such as `1`, `v + 1`, `t.v`, or `t.*`. It takes a column, `*`, or one grouped or aggregate result column. |
+| `* and another result column` | A scalar subquery has `*` and another result column. |
+| `* of a table` | A qualified star, such as `t.*`, in the subquery of EXISTS. |
+| `* of a table in RETURNING; write *` | RETURNING has a qualified star, such as `t.*`. |
 | `comma join` | A comma separates tables, as in `from t, u`. |
 | `RIGHT join; swap the tables and write LEFT JOIN` | A RIGHT JOIN, including RIGHT OUTER JOIN. `b left join a` gives the rows of `a right join b`, with the columns of `*` in the other order. |
 | `FULL join` | A FULL JOIN, including FULL OUTER JOIN and LEFT RIGHT JOIN, which SQLite reads as FULL JOIN. |
@@ -1532,6 +1538,13 @@ A test checks that every name the pass gives in any test is in these tables.
 | `combination of join operators` | INNER or CROSS stands beside another modifier before JOIN, as in LEFT INNER JOIN. |
 | `join operator` | A modifier such as OUTER alone precedes JOIN. |
 | `alias without AS` | A result column of the select list has an alias without AS before it, as in `select v n from t`. |
+| `alias without AS in RETURNING; write AS before it` | The same in RETURNING, as in `returning v n`. |
+| `subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed` | RETURNING has a scalar subquery, EXISTS, or IN of a subquery or a table, alone or as an operand. The two agree where the statement changes one row, or where the subquery does not read the table that the statement changes. |
+| `comparison as an operand; return each condition as a result column of its own, and combine the values in the application` | A result column of RETURNING has a comparison, a test for NULL, or IS as an operand, as in `returning lower(v = 1)`. |
+| `IN as an operand; return each condition as a result column of its own, and combine the values in the application` | The same with IN of a list, as in `returning v in (1) + 1`. |
+| `AND as a value; return each condition as a result column of its own, and combine the values in the application` | A result column of RETURNING has AND, as in `returning v = 1 and w = 2`. |
+| `OR as a value; return each condition as a result column of its own` | A result column of RETURNING has OR. |
+| `NOT operator; return each condition as a result column of its own` | A result column of RETURNING is NOT of conditions joined by AND or OR. |
 | `alias after * in ORDER BY` | A name of ORDER BY is the alias of a result column after `*`, as in `select *, v + 1 as w from t order by w`. SQLite names each column of `*` by its name, so a column of the table of that name would come first. |
 | `comparison as an operand` | A comparison, a test for NULL, or IS of the select list is an operand of another operator, of a call, or of another comparison, as in `select lower(v = 1) from t`, `select v = 1 = 1 from t`, or `select v = 1 is null from t`. In parentheses it is `parentheses`, as in `select (v = 1) + 1 from t`. The offset is that of the operand. |
 | `EXISTS as an operand` | EXISTS in the select list is an operand of an operator, of a call, or of a comparison, as in `select exists (select k from u) + 1`. The offset is that of the EXISTS. |
@@ -1592,9 +1605,12 @@ A test checks that every name the pass gives in any test is in these tables.
 | `time value other than 'now'; compute the value in the application and pass it as a ?` | The time value of `strftime`, `date`, `time`, `datetime`, `unixepoch`, or `julianday` is not the string literal `'now'` in some case of its letters, and the call has no column: a date, a number, a parameter, `'subsec'`, `' now'`, or `('now')`. The offset is that of the argument. |
 | `time value other than 'now'; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT` | The same in the parentheses of a DEFAULT, which holds no parameter. |
 | `time value other than 'now'; select the column and compute the value in the application` | The call has a column, so that no one parameter can hold the value of every row, and its time value is not the name of the row below. |
+| `time value other than 'now'; return the column and compute the value in the application` | The same in RETURNING. |
 | `time value other than 'now'; write 'now' in single quotes, or select the column of that name and compute the value in the application` | The time value is the name `now` without a table, bare or in double quotes, outside a DEFAULT, RETURNING, and the select list of a subquery. SQLite reads it as a column, and it may be meant as the string. |
+| `time value other than 'now'; write 'now' in single quotes, or return the column of that name and compute the value in the application` | The same in RETURNING. |
 | `modifier of a date and time function; compute the value in the application and pass it as a ?` | A call of a function of date and time has an argument after its time value, a modifier, such as `'utc'`, `'localtime'`, or `'+1 day'`, and none of the rows below holds. The offset is that of the first modifier. |
 | `modifier of a date and time function; select the column and compute the value in the application` | The same where the call has a column. |
+| `modifier of a date and time function; return the column and compute the value in the application` | The same where the call has a column, in RETURNING. |
 | `modifier of a date and time function; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT` | The same in the parentheses of a DEFAULT. |
 | `modifier of a date and time function; leave it out, which gives the same value` | The one modifier of `date` or `julianday` is `'subsec'` or `'subsecond'`. A date has no seconds, and `julianday` has its milliseconds without it. |
 | `modifier of a date and time function; write strftime('%H:%M:%f')` | The one modifier of `time` is `'subsec'` or `'subsecond'`. |
@@ -1602,10 +1618,7 @@ A test checks that every name the pass gives in any test is in these tables.
 | `modifier of a date and time function; add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or compute the value in the application and pass it as a ?` | The one modifier of `unixepoch` is a literal other than those two. |
 | `modifier of a date and time function; add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT` | The same in the parentheses of a DEFAULT. |
 | `date or time in VALUES; leave the column out and declare it with a DEFAULT, such as DEFAULT current_timestamp, or pass the value as a ?` | A value of VALUES is CURRENT_DATE, CURRENT_TIME, or CURRENT_TIMESTAMP, or a call of `strftime`, `date`, `time`, `datetime`, `unixepoch`, or `julianday`. As an operand of another value it has the name of that value: `lower(date())` is `function call`. |
-| `date or time in RETURNING; select it in a statement of its own, or return a column that the statement stores it in` | A result column of RETURNING is one of them that s4ql supports elsewhere and that is the same for every row: a keyword, a call without another argument than `'now'`, or `strftime` with a literal or a parameter as its format. |
-| `date or time in RETURNING; compute the value in the application` | The same with any other call without a column, such as `returning date('now', '+1 day')`. |
-| `date or time in RETURNING; return the column and compute the value in the application` | The same with any other call with a column, such as `returning date(created)`. |
-| `date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM` | The result column of a scalar subquery is one that the first of these rows names, as in `(select current_timestamp)`. |
+| `date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM` | The result column of a scalar subquery is a time that is the same for every row, as in `(select current_timestamp)`: a keyword, a call without another argument than `'now'`, or `strftime` with a literal or a parameter as its format. |
 | `date or time in the select list of a subquery; compute the value in the application, and pass it as a ? in place of the subquery, or as max(?) in it where it has a FROM` | The same with any other call without a column. |
 | `date or time in the select list of a subquery; select the column in a statement of its own, compute the value in the application, and pass it as a ? in place of the subquery` | The same with any other call with a column, as in `(select date(created) from t where k = 1)`, since `max()` of it need not be the value of the first row. |
 | `wrong number of arguments` | A call of `lower`, `hex`, `randomblob`, `sum`, or `avg` has no argument or more than one, `sum` or `avg` takes `*`, or `count` has more than one argument. SQLite gives `wrong number of arguments to function lower()` once it has found the tables. The offset is that of the token after the opening parenthesis for a missing argument or `*`, or of the comma after the first argument. |
@@ -1682,7 +1695,7 @@ These are the tokens of a node that the recognizer accepted, in a field that no 
 | `NULLS FIRST or NULLS LAST` | `OrderingTerm.Nulls`, in a column of CREATE INDEX or of ORDER BY |
 | `UPDATE OR` | `Update.Or` |
 | `SET of a list of columns` | `Assignment.LParen`, for `set (v, w) = ...` |
-| `alias` | `TargetTable.As`, `FromItem.As`, `FromItem.Alias`, `ResultColumn.As` and `ResultColumn.Alias` (in RETURNING and scalar subqueries) |
+| `alias` | `TargetTable.As`, `FromItem.As`, `FromItem.Alias`, `ResultColumn.As` and `ResultColumn.Alias` (in scalar subqueries) |
 | `DISTINCT or ALL` | `SimpleSelect.Distinct`, `FuncCall.Distinct` |
 | `* as an argument` | `FuncCall.Star` |
 

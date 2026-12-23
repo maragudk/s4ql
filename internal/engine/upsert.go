@@ -360,6 +360,10 @@ func (u *upsert) upsert(ctx context.Context, row []*s4qlpb.Value) (int64, error)
 		return 1, u.ret.add(ctx, row)
 	}
 	if u.nothing {
+		if u.bugs.returningNothing {
+			// The planted bug.
+			return 0, u.ret.add(ctx, row)
+		}
 		if u.bugs.nothingWrites {
 			// The planted bug: DO NOTHING writes the row over the row of its key.
 			return 0, u.w.upsert(ctx, name, row)

@@ -638,28 +638,41 @@ var plantable = map[string]func(b *bugs){
 	"orOuterLoop":           func(b *bugs) { b.orOuterLoop = true },
 	"orOnWhere":             func(b *bugs) { b.orOnWhere = true },
 	"orEager":               func(b *bugs) { b.orEager = true },
+	"returningOld":          func(b *bugs) { b.returningOld = true },
+	"returningGone":         func(b *bugs) { b.returningGone = true },
+	"returningNothing":      func(b *bugs) { b.returningNothing = true },
+	"returningClock":        func(b *bugs) { b.returningClock = true },
+	"returningDrawsOnce":    func(b *bugs) { b.returningDrawsOnce = true },
+	"returningErrorKept":    func(b *bugs) { b.returningErrorKept = true },
+	"returningErrorLate":    func(b *bugs) { b.returningErrorLate = true },
+	"returningDivisionNull": func(b *bugs) { b.returningDivisionNull = true },
+	"returningConstantLate": func(b *bugs) { b.returningConstantLate = true },
+	"returningExecBlind":    func(b *bugs) { b.returningExecBlind = true },
+	"returningAliasLost":    func(b *bugs) { b.returningAliasLost = true },
+	"returningStarLast":     func(b *bugs) { b.returningStarLast = true },
 }
 
 // The names of the event and of its attributes, for the tests of the telemetry.
 const (
-	EventStatement   = eventStatement
-	AttrKind         = attrKind
-	AttrTable        = attrTable
-	AttrSQL          = attrSQL
-	AttrRows         = attrRows
-	AttrAccess       = attrAccess
-	AttrIndex        = attrIndex
-	AttrDirection    = attrDirection
-	AttrOrder        = attrOrder
-	AttrRowsRead     = attrRowsRead
-	AttrPosition     = attrPosition
-	AttrParent       = attrParent
-	AttrOutcome      = attrOutcome
-	AttrError        = attrError
-	AttrCode         = attrCode
-	AttrExtendedCode = attrExtendedCode
-	AttrDuration     = attrDuration
-	AttrNothing      = attrNothing
+	EventStatement      = eventStatement
+	AttrKind            = attrKind
+	AttrTable           = attrTable
+	AttrSQL             = attrSQL
+	AttrRows            = attrRows
+	AttrFailedRow = attrInsertFailedRow
+	AttrAccess          = attrAccess
+	AttrIndex           = attrIndex
+	AttrDirection       = attrDirection
+	AttrOrder           = attrOrder
+	AttrRowsRead        = attrRowsRead
+	AttrPosition        = attrPosition
+	AttrParent          = attrParent
+	AttrOutcome         = attrOutcome
+	AttrError           = attrError
+	AttrCode            = attrCode
+	AttrExtendedCode    = attrExtendedCode
+	AttrDuration        = attrDuration
+	AttrNothing         = attrNothing
 )
 
 // FromCore is [fromCore].

@@ -771,7 +771,7 @@ func (e *Engine) order(p Plan) reading {
 // for a statement without one.
 func returnedOf(s sink, order reading) *returned {
 	ret := returnsOf(s)
-	if ret == nil {
+	if ret == nil || ret.dropped {
 		return nil
 	}
 	return newReturned(ret, order)

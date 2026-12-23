@@ -3,6 +3,7 @@ package stmttest
 import (
 	"hash/fnv"
 	"math/bits"
+	"slices"
 )
 
 // Profile of a [Sequence]: how often it writes each kind of statement, and the odds of each area
@@ -198,6 +199,10 @@ type Profile struct {
 	// Ors makes every call one of [orSequence]: a statement with an OR, or a write to its tables. The
 	// area of OR is off without it.
 	Ors bool
+	// ReturningExprs makes every call one of [returningSequence]: a write whose RETURNING computes a
+	// value, or a statement on its tables, at the time [Call.At]. The area of the expressions in
+	// RETURNING is off without it.
+	ReturningExprs bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one at
@@ -390,20 +395,27 @@ var (
 	// and the forms that s4ql refuses with advice, each followed by the statement that the advice leads
 	// to. Its tables are those of Joins.
 	Or = &Profile{Name: "or", Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Ors: true}
+	// ReturningExprs computes values in RETURNING of an insert of one row and of several, with and without
+	// ON CONFLICT, of an update, and of a delete, over the row as it is written or was: arithmetic, text,
+	// conditions, the time of the statement, and random bytes, beside columns and *, with aliases and with
+	// parameters; values that fail for some rows, for all, or before the first; and the forms that s4ql
+	// refuses with advice, each followed by the statements that the advice leads to.
+	ReturningExprs = &Profile{Name: "returningexprs", Weights: weights(1, 13, 1, 0, 8, 5, 0, 0), Transactions: 4, Parameters: 1, ReturningExprs: true, slot: 30}
 )
 
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
-// Profiles, each at the slot of its place in the list. A profile is added at the end, and none is
-// taken out or moved, since the seeds of each profile are those of its slot: see [Profile.Seed].
+// Profiles, in the order of their slots, each at the slot of its place in the list but for one that names
+// a later slot itself. A profile is added at the end, and none is taken out or moved to another slot, since
+// the seeds of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, ReturningExprs}
 	if len(ps) > Slots {
 		panic("stmttest: more profiles than slots")
 	}
 	for i, p := range ps {
-		p.slot = uint64(i)
+		p.slot = max(p.slot, uint64(i))
 	}
 	return ps
 }()
@@ -418,8 +430,8 @@ func weights(createTable, insert, selects, dropTable, update, del, createIndex, 
 // ProfileOf the seed: the profile at the slot of the seed modulo [Slots], and [Mixed] for a slot
 // that no profile has yet.
 func ProfileOf(seed uint64) *Profile {
-	if slot := seed % Slots; slot < uint64(len(Profiles)) {
-		return Profiles[slot]
+	if i := slices.IndexFunc(Profiles, func(p *Profile) bool { return p.slot == seed%Slots }); i >= 0 {
+		return Profiles[i]
 	}
 	return Mixed
 }
@@ -498,6 +510,8 @@ const (
 	areaRows = "rows"
 	// areaOrs draws the tables and the calls of [orSequence].
 	areaOrs = "ors"
+	// areaReturningExprs draws the tables and the calls of [returningSequence].
+	areaReturningExprs = "returningexprs"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -556,6 +570,8 @@ func (p *Profile) on(area string) bool {
 		return p.Rows > 0
 	case areaOrs:
 		return p.Ors
+	case areaReturningExprs:
+		return p.ReturningExprs
 	}
 	return true
 }

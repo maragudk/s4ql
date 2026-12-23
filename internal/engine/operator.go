@@ -1768,6 +1768,9 @@ func (u *update) runIn(ctx context.Context, o changeOrder) (int64, error) {
 			// The planted bug: the row as it was.
 			given = old
 		}
+		if u.ret != nil && u.bugs.returningOld {
+			u.ret.was = old
+		}
 		if same == 0 {
 			if err := u.w.upsert(ctx, name, row); err != nil {
 				return err
@@ -2056,6 +2059,9 @@ type build struct {
 	aggRefusal error
 	// none reports whether the statement reads nothing whatever its conditions, as with LIMIT 0.
 	none bool
+	// returning reports whether the list is that of a RETURNING, in which SQLite finds an aggregate
+	// only after every name, as [buildReturning] says.
+	returning bool
 }
 
 // node: the source of the rows of the node n of a query.
@@ -3659,7 +3665,8 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 				return nil, err
 			}
 		}
-		ret, err := buildReturning(t, p.Returning, b)
+		rb := build{r: w, args: args, limit: limit, env: env, how: how, bugs: b}
+		ret, err := buildReturning(ctx, rb, t, p.Returning)
 		if err != nil {
 			return nil, err
 		}
@@ -3707,6 +3714,10 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 				}
 			}
 		}
+		_, lookups := w.(readOnly)
+		if err := ret.bind(rb, lookups); err != nil {
+			return nil, err
+		}
 		// The defaults that are expressions, of the columns that still have no value: the insert
 		// computes them for each row when it writes it, after its refusals.
 		defaults := make([]*s4qlpb.Expression, width)
@@ -3728,7 +3739,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			i.env.Now = how.e.host.Wall
 		}
 		if p.Conflict == nil {
-			return &i, nil
+			return &i, ret.before(i.checkTypes)
 		}
 		u := &upsert{insert: i, nothing: p.Conflict.Action == stmt.DoNothing, bugs: b}
 		if !u.nothing {
@@ -3746,7 +3757,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 				return nil, err
 			}
 		}
-		return u, nil
+		return u, ret.before(u.checkTypes)
 	}
 	return nil, internalError("a plan of type %T", p)
 }
@@ -3756,7 +3767,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 // SQLite's errors in SQLite's order: for a table that does not exist; for a column of the SET that
 // the table does not have, the first in the order of the text, with the value of its name and
 // nothing about quotes, as SQLite's update itself gives it; for a column of the WHERE, as
-// [build.conditions] says; for a column of the RETURNING returning, as [buildReturning] says; and for
+// [build.conditions] says; for a name of the RETURNING returning, as [buildReturning] says; and for
 // a value of the SET and then of the WHERE that is longer than
 // the limit, as SQLite gives it when it binds an argument, the first in the order of the text, which
 // is the order of the parameters too. Then it fails with "not supported" for a value of the SET of
@@ -3814,7 +3825,7 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 			return nil, b.refusedNames()
 		}
 	}
-	ret, err := buildReturning(t, returning, b.bugs)
+	ret, err := buildReturning(ctx, b, t, returning)
 	if err != nil {
 		return nil, err
 	}
@@ -3848,6 +3859,11 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		if err := b.types(f, s, conditions); err != nil {
 			return nil, err
 		}
+	}
+	if err := ret.bind(b, lookups); err != nil {
+		return nil, err
+	}
+	if filtered {
 		if err := b.subs.total(); err != nil {
 			return nil, err
 		}
@@ -3862,7 +3878,13 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 			return nil, err
 		}
 	}
+	if err := ret.before(nil); err != nil {
+		return nil, err
+	}
 	if !isUpdate {
+		if ret != nil {
+			ret.gone = b.bugs.returningGone
+		}
 		return &remove{w: w, table: t, key: int(key[0]), src: src, ret: ret, bugs: b.bugs}, nil
 	}
 	if len(set) == 0 {

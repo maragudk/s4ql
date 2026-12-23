@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"maragu.dev/is"
 
@@ -104,6 +105,401 @@ var returningCalls = []returningCall{
 	{src: "delete from t where k = 1 returning nope"},
 	{src: "delete from t returning d, k"},
 	{src: "delete from t returning *"},
+}
+
+// returningExpressionCalls are statements whose RETURNING has more than columns, in their order, which
+// the tests run against SQLite after [returningSetUp].
+var returningExpressionCalls = []returningCall{
+	// Each kind of expression, over the values that an insert writes, its defaults and -0.0 among them.
+	{src: "insert into t (k, i, r, s, b, d) values (1, 10, 1.5, 'Ab', x'01', 3) returning k + 1, i * 2 - d, -i, r / 2.0, s || '!' || s, lower(s), hex(s), hex(b)"},
+	{src: "insert into t (k) values (2) returning d + 1, s || 'y', i is null, s is not null, i + 1, b is null"},
+	{src: "insert into t (k, r) values (3, -0.0) returning -r, r + 0.0, r * 1.0, r = 0.0, r"},
+	{src: "insert into t (k, r) values (4, 5.0) returning r / 2.0, r + k, r"},
+	{src: "insert into t (k, i) values (5, 7) returning k = 5, k <> 5, i < k, i >= 7, k in (1, 5), k not in (1, 5), i in (null, 1), null = k, 'x' = s, k in (d - 2, 9)"},
+	{src: "insert into t (k, i) values (?, ?) returning ?, k + ?, s || ?, k = ?, ? is null", args: []any{int64(6), nil, "a", int64(3), "b", int64(6), nil}},
+	{src: "insert into t (k) values (7) returning 1, 'a', null, x'0a', 1.5, -3, 1 + 2, 'a' || 'b', 1 = 1"},
+	// Names: an alias, which no other result column sees, the text of an expression, * beside others, and
+	// the name of the table before a column.
+	{src: "insert into t (k) values (8) returning k as a, k + 1 as \"b c\", k + 1, k+1 , k /* c */ + 1, *, s as k"},
+	{src: "insert into t (k) values (9) returning *, k, *"},
+	{src: "insert into t (k) values (10) returning t.k, T.S, t.k + 1, \"t\".\"d\" as x"},
+	{src: "insert into t (k) values (11) returning k as z, z"},
+	{src: "insert into t (k) values (11) returning k + 1, u.k"},
+	{src: "insert into t (k) values (11) returning t.nope"},
+	{src: "insert into t (k) values (11) returning excluded.k"},
+	{src: "insert into t (k) values (11) returning hex(nope) || s, nope2"},
+	// Several rows, each with its own values, and an upsert, which gives the row as it is after it.
+	{src: "insert into t (k, i) values (11, 1), (12, 2), (13, null) returning k * 10 + i, s || 'q'"},
+	{src: "insert into t (k, i) values (11, 5), (14, 6) on conflict (k) do nothing returning i + 1, k"},
+	{src: "insert into t (k, i) values (11, 5), (15, 6) on conflict (k) do update set i = excluded.i + 100 returning i - 1, k = 11"},
+	{src: "insert into t (k, i) values (11, 5), (11, 6) on conflict (k) do update set i = i + excluded.i where i < 110 returning i, i * 2"},
+	{src: "insert into t (k) values (11) on conflict (k) do nothing returning k + 1"},
+	{src: "insert into t (k) values (16) returning k + 1", exec: true},
+	// The errors of a write that come before those of its RETURNING, and after a row of it.
+	{src: "insert into t (k) values (17), (1) returning k + 1"},
+	{src: "insert into t (k, s) values (17, null) returning k + 1"},
+	{src: "insert into t (k) values (null) returning k + 1"},
+	// An aggregate, which RETURNING does not take, after every column that the table does not have.
+	{src: "insert into t (k) values (17) returning count(*)"},
+	{src: "insert into t (k) values (17) returning k, max(k) + 1"},
+	{src: "insert into t (k) values (17) returning count(*), nope"},
+	{src: "insert into t (k) values (17) returning 1 + count(*), count(k)"},
+	{src: "insert into t (k) values (17) returning count(*) > hex(max(s))"},
+	{src: "update t set s = 'q' where nope = 1 returning sum(k)"},
+	{src: "delete from t returning min(k), *"},
+	// An update gives the values after it, of its key too, and a delete those of the row that it deletes.
+	{src: "update t set i = i + 1, s = s || 'u' where k < 5 returning i, i + 1, s || '.', k"},
+	{src: "update t set k = k + 100 where k = 1 returning k, k - 100, t.k"},
+	{src: "update t set k = k - 100 where k > 100 returning k + 100 as old, *"},
+	{src: "update t set i = null, r = -0.0 where k in (1, 2) returning i is null, r * 2.0, -r"},
+	{src: "update t set d = ? where k > ? returning d * ?, k > ?", args: []any{int64(2), int64(9), int64(3), int64(12)}},
+	{src: "update t set d = 5 where k > 1000 returning d + 1, 2"},
+	{src: "update t set d = 5 returning k * 2", exec: true},
+	{src: "delete from t where k = 2 returning k + 1, s || 'd', d"},
+	{src: "delete from t where s = 'x' returning -k, d is null, lower(s) as l"},
+	{src: "delete from t where k > 1000 returning k + 1"},
+	{src: "delete from t returning *, k + 1, t.s || t.k is null"},
+}
+
+func TestEngine_returningExpressions(t *testing.T) {
+	setUp := func(t *testing.T, i *instance) *pair {
+		t.Helper()
+		p := newPair(t, i, nil)
+		for _, src := range returningSetUp {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+		return p
+	}
+
+	t.Run("should give what SQLite gives for expressions, aliases, * beside others, and columns of the table by its name, with its names and its errors", func(t *testing.T) {
+		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+			p := setUp(t, i)
+			for range 3 {
+				for _, c := range returningExpressionCalls {
+					if failure := p.step(c.call()); failure != "" {
+						t.Fatal(failure)
+					}
+				}
+			}
+			is.Equal(t, p.o.state(t), i.state())
+		}
+	})
+
+	t.Run("should do so in a transaction, and give the same table from the log", func(t *testing.T) {
+		for _, commit := range []bool{true, false} {
+			i := newInstance(t, engine.Options{})
+			p := setUp(t, i)
+			p.beginTx(false)
+			for _, c := range returningExpressionCalls[:len(returningExpressionCalls)-1] {
+				if failure := p.step(c.call()); failure != "" {
+					t.Fatal(failure)
+				}
+			}
+			p.endTx(commit)
+			is.Equal(t, p.o.state(t), i.state())
+			i.restart(true, engine.Options{})
+			is.Equal(t, p.o.state(t), i.state())
+		}
+	})
+
+	t.Run("should fail the statement with the error of an expression, give no row, and leave nothing of the statement, in a transaction too", func(t *testing.T) {
+		overflow := func(op string) string { return "s4ql: integer overflow in " + op }
+		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+			p := setUp(t, i)
+			is.Equal(t, "", p.step(stmttest.Call{Src: "insert into t (k, i, s) values (1, 1, 'a'), (2, 9223372036854775807, 'b'), (3, 0, 'c')", Supported: true}))
+			before := i.state()
+			for _, c := range []struct {
+				src, err string
+				args     []any
+				// at starts the part that fails, at its last place in src.
+				at string
+			}{
+				// The second row fails, after the first is written.
+				{"insert into t (k, i) values (8, 1), (9, 9223372036854775807) returning k, i + 1", overflow("+"), nil, "i + 1"},
+				{"insert into t (k, i) values (8, 1), (1, 9223372036854775800) on conflict (k) do update set i = excluded.i returning i * 10", overflow("*"), nil, "i * 10"},
+				{"update t set s = 'z' returning i + 1", overflow("+"), nil, "i + 1"},
+				{"update t set i = i - 1 where i < 10 returning 10 / i", "s4ql: division by zero in /", nil, "10 /"},
+				{"delete from t returning 10 / i", "s4ql: division by zero in /", nil, "10 /"},
+				{"delete from t where k < 3 returning hex(s), -i - ?", overflow("-"), []any{int64(9)}, "-i"},
+				{"delete from t returning r, randomblob(i - k)", "s4ql: length of randomblob that is NULL or below 1 in randomblob", nil, "randomblob"},
+				{"update t set r = 1e308 where k = 1 returning r * 10.0", "s4ql: real result that is not finite in *", nil, "r *"},
+				// Two errors in one row: the first in the order of the text.
+				{"delete from t where k = 2 returning i + 1, k / (k - k)", "s4ql: integer overflow in +", nil, "i + 1"},
+				{"delete from t where k = 2 returning k / (k - 2), i + 1", "s4ql: division by zero in /", nil, "k /"},
+				// A part without a column, before any row and with none, and before a constraint.
+				{"delete from t where k = 99 returning k, 1 / (1 - 1)", "s4ql: division by zero in /", nil, "1 / (1"},
+				{"update t set s = 'z' where k = 99 returning k + (9223372036854775807 + ?)", overflow("+"), []any{int64(1)}, "9223"},
+				{"insert into t (k) values (1) returning 1 / (1 - 1)", "s4ql: division by zero in /", nil, "1 / (1"},
+				{"insert into t (k, s) values (9, null) returning 1 / (1 - 1)", "s4ql: division by zero in /", nil, "1 / (1"},
+				{"insert into t (k) values (1) on conflict (k) do nothing returning 1 / (1 - 1)", "s4ql: division by zero in /", nil, "1 / (1"},
+				// The error of a row comes before a constraint that a later row fails.
+				{"insert into t (k) values (9), (1) returning k / (k - k)", "s4ql: division by zero in /", nil, "k /"},
+				{"insert into t (k) values (9), (1) returning 1 / (k - 9)", "s4ql: division by zero in /", nil, "1 / (k"},
+			} {
+				want := fmt.Sprintf("%v (at offset %v)", c.err, strings.LastIndex(c.src, c.at))
+				for _, exec := range []bool{false, true} {
+					run := i.queryValues
+					if exec {
+						run = i.execValues
+					}
+					got := run(c.src, values(c.args))
+					is.Equal(t, evaluationError, got.err, c.src)
+					is.Equal(t, want, got.message, c.src)
+					is.Equal(t, 0, len(got.rows)+len(got.before), c.src)
+					is.Equal(t, before, i.state(), c.src)
+
+					// The transaction goes on after it, and keeps what it had.
+					is.NotError(t, i.c.Begin(t.Context()))
+					is.Equal(t, "", i.exec("insert into t (k) values (50)").err)
+					is.Equal(t, want, run(c.src, values(c.args)).message, c.src)
+					is.Equal(t, `["1" "2" "3" "50"]`, fmt.Sprintf("%q", slices.Sorted(slices.Values(i.query("select k from t").rows))), c.src)
+					is.NotError(t, i.c.Rollback(t.Context()))
+				}
+			}
+			// With the constraint first, it is the constraint that fails, and SQLite says so too.
+			for _, src := range []string{"insert into t (k) values (1), (9) returning 1 / (k - 9)", "insert into t (k) values (1) returning k / (k - 1)", "insert into t (k, s) values (1, null) returning k / (k - 1)"} {
+				is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true, Supported: true}), src)
+			}
+			// No row, no error of a part that has a column or a call.
+			for _, src := range []string{"delete from t where k = 99 returning 1 / (k - k), randomblob(1 - 2)", "update t set k = 9 where k = 99 returning randomblob(1 - 1)", "insert into t (k) values (1) on conflict (k) do nothing returning k / (k - k)"} {
+				is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true, Supported: true}), src)
+			}
+			is.Equal(t, before, i.state())
+			is.Equal(t, p.o.state(t), i.state())
+		}
+	})
+
+	t.Run("should give SQLite's string or blob too big for a value longer than the limit, and leave nothing of the statement", func(t *testing.T) {
+		long := strings.Repeat("a", 600)
+		i := newInstanceLimited(t, engine.Options{}, nil, 1000)
+		p := newPair(t, i, nil)
+		p.o.lengthLimit(t, 1000)
+		for _, src := range []string{"create table t (k int primary key, s text) strict, without rowid", "insert into t (k, s) values (1, 'a'), (2, '" + long + "')"} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+		for _, src := range []string{
+			"insert into t (k, s) values (3, 'b'), (4, '" + long + "') returning s || s",
+			"insert into t (k, s) values (1, '" + long + "') on conflict (k) do update set s = excluded.s returning hex(s) as h",
+			"update t set k = k + 10 returning s || s as d",
+			"delete from t returning k, s || s",
+			"delete from t where k = 2 returning randomblob(1001)",
+			"delete from t where k = 2 returning k as " + strings.Repeat("n", 1001),
+		} {
+			is.Equal(t, tooBig, i.query(src).err, src)
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true, Supported: true}), src)
+			is.Equal(t, p.o.state(t), i.state(), src)
+		}
+	})
+
+	t.Run("should draw random bytes for each row and each call, also through Exec, and none for a row that is not written", func(t *testing.T) {
+		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+			is.Equal(t, "", i.exec("create table t (k int primary key, b blob default (randomblob(2))) strict, without rowid").err)
+			i.random.count()
+			start, _ := i.random.drawn()
+			at := func(n int) string { return fmt.Sprintf(`x'%02x%02x'`, byte(start+n), byte((start+n)>>8)) }
+			drawn := func() int {
+				n, _ := i.random.drawn()
+				return n - start
+			}
+			// The defaults of a row, then its RETURNING, and then the next row.
+			a := i.query("insert into t (k) values (1), (2) returning k, b, randomblob(2), randomblob(2)")
+			is.Equal(t, "", a.err, a.message)
+			want := []string{"1," + at(1) + "," + at(2) + "," + at(3), "2," + at(4) + "," + at(5) + "," + at(6)}
+			is.Equal(t, fmt.Sprintf("%q", want), fmt.Sprintf("%q", slices.Sorted(slices.Values(a.rows))))
+			is.Equal(t, 6, drawn())
+			is.Equal(t, 2, len(i.query("update t set k = k returning randomblob(2) = b").rows))
+			is.Equal(t, 8, drawn())
+			is.Equal(t, "", i.exec("update t set k = k returning randomblob(2)").err)
+			is.Equal(t, 10, drawn())
+			// The default of the row that conflicts, and nothing for the row that it does not write.
+			is.Equal(t, 0, len(i.query("insert into t (k) values (1) on conflict (k) do nothing returning randomblob(2)").rows))
+			is.Equal(t, 11, drawn())
+			is.Equal(t, 0, len(i.query("delete from t where k = 9 returning randomblob(2)").rows))
+			is.Equal(t, 11, drawn())
+			// What the table holds is the default's, and not what RETURNING drew.
+			is.Equal(t, fmt.Sprintf("%q", []string{at(1), at(4)}), fmt.Sprintf("%q", slices.Sorted(slices.Values(i.query("select b from t").rows))))
+		}
+	})
+
+	t.Run("should read the clock once for a statement, its defaults, its SET, its WHERE, and its RETURNING, and never for one whose RETURNING has no time", func(t *testing.T) {
+		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+			is.Equal(t, "", i.exec("create table t (k int primary key, at text default (strftime('%f'))) strict, without rowid").err)
+			// Each read of the clock gives a time of its own.
+			at := time.Date(2026, 12, 3, 23, 59, 58, 999_000_000, time.UTC)
+			i.clock.tick(time.Millisecond)
+			for _, c := range []struct {
+				src   string
+				rows  string
+				reads int
+			}{
+				{"insert into t (k) values (1), (2) returning k, at = strftime('%f'), current_date", `["1,1,\"2026-12-03\"" "2,1,\"2026-12-03\""]`, 1},
+				{"insert into t (k, at) values (1, 'x') on conflict (k) do update set at = strftime('%f') returning at = strftime('%f')", `["1"]`, 1},
+				{"update t set at = strftime('%f') where current_date > '' returning at = strftime('%f'), unixepoch() = unixepoch('now')", `["1,1" "1,1"]`, 1},
+				{"update t set at = 'x' where k = 1 returning k + 1", `["2"]`, 0},
+				{"delete from t where k = 9 returning current_timestamp", `[]`, 1},
+				{"delete from t where k = 1 returning unixepoch() - k, at", `["1796342397,\"x\""]`, 1},
+			} {
+				i.clock.set(at)
+				reads := i.clock.count()
+				a := i.query(c.src)
+				is.Equal(t, "", a.err, a.message)
+				is.Equal(t, c.rows, fmt.Sprintf("%q", slices.Sorted(slices.Values(a.rows))), c.src)
+				is.Equal(t, c.reads, i.clock.count()-reads, c.src)
+			}
+		}
+	})
+
+	t.Run("should log the rows that the statement wrote and its text, and nothing of what RETURNING gave", func(t *testing.T) {
+		i := newInstance(t, engine.Options{})
+		is.Equal(t, "", i.exec("create table t (k int primary key, s text) strict, without rowid").err)
+		i.random.count()
+		calls := []struct{ src, change string }{
+			{"insert into t (k, s) values (1, 'a') returning k + 41, hex(randomblob(3)), current_timestamp", `upsert t 1,"a"`},
+			{"update t set s = s || 'b' returning s || 'secret', strftime('%f')", `upsert t 1,"ab"`},
+			{"insert into t (k, s) values (1, 'c') on conflict (k) do update set s = excluded.s returning hex(s), randomblob(2)", `upsert t 1,"c"`},
+			{"delete from t returning k * 7, unixepoch()", "delete t 1"},
+		}
+		for _, c := range calls {
+			a := i.query(c.src)
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, 1, len(a.rows), c.src)
+		}
+		notes, changes := logAnnotations(t, i.store), logChanges(t, i.store)
+		is.Equal(t, len(calls)+1, len(changes))
+		for n, c := range calls {
+			is.EqualSlice(t, []string{c.change}, changes[n+1])
+			is.EqualSlice(t, []string{c.src}, notes[n+1])
+		}
+	})
+
+	t.Run("should name and type the columns as a select list does: a column with its declared type, an expression with its text and no type, and an alias with its own name", func(t *testing.T) {
+		i := newInstance(t, engine.Options{})
+		is.Equal(t, "", i.exec("create table T (K int primary key, V text) strict, without rowid").err)
+		for _, c := range []struct{ src, columns string }{
+			{"insert into t (k, v) values (1, 'a') returning k, t.V, k as n, k  +  1, K+1 as m, lower( v ), ?1, 'x', null as \"a b\", *", `K INT, V TEXT, n INT, k  +  1, m, lower( v ), ?1, 'x', a b, K INT, V TEXT`},
+			{"delete from t where k = 9 returning -K, v || v, v is null", "-K, v || v, v is null"},
+		} {
+			var args []*s4qlpb.Value
+			if strings.Contains(c.src, "?1") {
+				c.src, c.columns = strings.ReplaceAll(c.src, "?1", "?"), strings.ReplaceAll(c.columns, "?1", "?")
+				args = values([]any{int64(1)})
+			}
+			for _, tx := range []bool{false, true} {
+				if tx {
+					is.NotError(t, i.c.Begin(t.Context()))
+				}
+				rows, err := i.c.Query(t.Context(), c.src, args...)
+				is.NotError(t, err, c.src)
+				var columns []string
+				for _, column := range rows.Columns() {
+					columns = append(columns, strings.TrimSuffix(column.Name+" "+column.DeclType, " "))
+				}
+				is.Equal(t, c.columns, strings.Join(columns, ", "), c.src)
+				is.NotError(t, rows.Close())
+				if tx {
+					is.NotError(t, i.c.Commit(t.Context()))
+				} else {
+					is.Equal(t, "", i.exec("delete from t").err)
+				}
+			}
+		}
+	})
+
+	t.Run("should take 2,000 result columns, each * counting as the columns of the table, and give SQLite's error for one more, before a name that the table does not have", func(t *testing.T) {
+		p := setUp(t, newInstance(t, engine.Options{}))
+		most := strings.Repeat("k + 1, ", 1994)
+		for _, c := range []struct {
+			src string
+			err string
+		}{
+			{"insert into t (k) values (1) returning " + most + "*", ""},
+			{"insert into t (k) values (2) returning " + most + "*, k", "1/1: too many columns in result set"},
+			{"insert into t (k) values (2) returning nope, " + most + "*, k", "1/1: too many columns in result set"},
+			{"delete from t returning " + strings.Repeat("*, ", 333) + "k + 1, k", ""},
+			{"delete from t returning " + strings.Repeat("*, ", 333) + "k + 1, k, k", "1/1: too many columns in result set"},
+		} {
+			if c.err != "" {
+				is.Equal(t, c.err, p.i.query(c.src).err)
+			}
+			is.Equal(t, "", p.step(stmttest.Call{Src: c.src, Query: true, Supported: true}))
+		}
+		is.Equal(t, p.o.state(t), p.i.state())
+	})
+
+	t.Run("should refuse a write in a read-only transaction after the errors of the names of its RETURNING, and compute nothing", func(t *testing.T) {
+		i := newInstance(t, engine.Options{})
+		p := setUp(t, i)
+		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into t (k) values (1)", Supported: true}))
+		drawn, _ := i.random.drawn()
+		reads := i.clock.count()
+		p.beginTx(true)
+		for _, c := range []struct{ src, err string }{
+			{"insert into t (k) values (2) returning k + 1", "8/8: attempt to write a readonly database"},
+			{"insert into t (k) values (2) returning nope + 1", "1/1: no such column: nope"},
+			{"update t set s = 'y' returning count(*)", "1/1: misuse of aggregate function count()"},
+			{"update t set s = 'y' returning randomblob(4), current_timestamp", "8/8: attempt to write a readonly database"},
+			{"delete from t returning hex(s)", "8/8: attempt to write a readonly database"},
+			{"delete from t where k = 9 returning 1 / (1 - 1)", "8/8: attempt to write a readonly database"},
+		} {
+			is.Equal(t, c.err, i.query(c.src).err, c.src)
+			is.Equal(t, "", p.step(stmttest.Call{Src: c.src, Query: true, Supported: true}))
+		}
+		after, _ := i.random.drawn()
+		is.Equal(t, drawn, after)
+		is.Equal(t, reads, i.clock.count())
+	})
+
+	t.Run("should refuse a subquery, * of a table, and a type that an operator does not take, with a message whose advice gives SQLite's rows for the refused statement", func(t *testing.T) {
+		const after = "run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed"
+		for _, c := range []struct {
+			src, message string
+			// The statements that the message says to run instead, whose values together, each row's
+			// joined to the next statement's, are those of the refused statement in SQLite.
+			follow []string
+		}{
+			{"insert into t (k, i) values (9, 4) returning k, (select max(i) from t)", "subquery in RETURNING; " + after, []string{"insert into t (k, i) values (9, 4) returning k", "select max(i) from t"}},
+			{"update t set i = 70 where k = 1 returning k, (select max(i) from t)", "subquery in RETURNING; " + after, []string{"update t set i = 70 where k = 1 returning k", "select max(i) from t"}},
+			{"delete from t where k = 2 returning k, exists (select k from t where k = 2) as more", "subquery in RETURNING; " + after, []string{"delete from t where k = 2 returning k", "select exists (select k from t where k = 2) as more"}},
+			{"delete from t where k = 2 returning t.*", "* of a table in RETURNING; write *", []string{"delete from t where k = 2 returning *"}},
+			{"delete from t where k = 2 returning k + 1, t.*", "* of a table in RETURNING; write *", []string{"delete from t where k = 2 returning k + 1, *"}},
+		} {
+			p := setUp(t, newInstance(t, engine.Options{}))
+			is.Equal(t, "", p.step(stmttest.Call{Src: "insert into t (k, i) values (1, 10), (2, 20)", Supported: true}))
+			state := p.i.state()
+			got := p.i.query(c.src)
+			is.Equal(t, "not supported", got.err, c.src)
+			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+c.message+" (at offset "), got.message)
+			is.Equal(t, state, p.i.state())
+			is.NotError(t, p.i.c.Begin(t.Context()))
+			var row []string
+			for _, src := range c.follow {
+				a := p.i.query(src)
+				is.Equal(t, "", a.err, a.message)
+				is.Equal(t, 1, len(a.rows), src)
+				row = append(row, a.rows...)
+			}
+			is.NotError(t, p.i.c.Commit(t.Context()))
+			// SQLite takes no * of a table in RETURNING, and gives the rows of the others.
+			want := p.o.run(t, strings.ReplaceAll(c.src, "t.*", "*"))
+			is.Equal(t, fmt.Sprintf("%q", want.rows), fmt.Sprintf("%q", []string{strings.Join(row, ",")}), c.src)
+			is.Equal(t, p.o.state(t), p.i.state())
+		}
+	})
+
+	t.Run("should say in the event of an insert of several rows which row's RETURNING failed", func(t *testing.T) {
+		h := &events{}
+		i := newInstanceLogged(t, engine.Options{Logger: slog.New(h)}, nil)
+		is.Equal(t, "", i.exec("create table t (k int primary key, i int) strict, without rowid").err)
+		for _, c := range []struct{ src, row string }{
+			{"insert into t (k, i) values (1, 1), (2, 0), (3, 1) returning 1 / i", "2"},
+			{"insert into t (k, i) values (1, 1), (2, 2) returning 1 / (1 - 1)", ""},
+		} {
+			is.Equal(t, evaluationError, i.query(c.src).err, c.src)
+			e, _ := h.last(t)
+			is.Equal(t, c.row, e[engine.AttrFailedRow], c.src)
+			is.Equal(t, "0", e[engine.AttrRows], c.src)
+		}
+	})
 }
 
 func TestEngine_returning(t *testing.T) {
@@ -506,8 +902,275 @@ func TestConn_returning(t *testing.T) {
 	})
 }
 
+// returnsMore reports whether s has a RETURNING with more than columns, which [pair.checkReturning] judges.
+func returnsMore(s stmt.Statement) bool {
+	return stmttest.ReturningOf(s).Results != nil
+}
+
+// returningWrite is what SQLite gives for a statement with [returnsMore]: s4ql's answer to it, by
+// [stmttest.PlanReturning], with its rows in the order in which SQLite writes them, and SQLite's count of
+// changes after it.
+type returningWrite struct {
+	want    answer
+	changes int64
+	// failed is the number, from 1, of the row of an insert whose error want has, or 0 for one that
+	// succeeds, that fails before its first row, or that SQLite refuses.
+	failed int
+	// plan of the statement, or nil where SQLite gives an error of its names or refuses the write.
+	plan *stmttest.ReturningWrite
+	// tooBig is set where SQLite refuses only the record of the rows of the RETURNING, as
+	// [pair.returningTooBig] says.
+	tooBig bool
+}
+
+// returningWriteOf runs the statement s of the text src on SQLite, in a read-only transaction if readOnly,
+// and leaves what it changes, which is nothing if it fails. It gives an error for a statement that
+// [stmttest.PlanReturning] does not hold, or whose text there gives another answer than src where s4ql has
+// no error of its own.
+func returningWriteOf(t testing.TB, o *oracle, src string, args []any, s stmt.Statement, readOnly bool) (*returningWrite, error) {
+	t.Helper()
+	if o.prepare(t, src) != nil || readOnly {
+		w := &returningWrite{want: o.run(t, src, args...)}
+		w.changes, _ = o.changes(t)
+		return w, nil
+	}
+	plan, err := stmttest.PlanReturning(src, s, args, o.joinRows(t))
+	if err != nil {
+		return nil, err
+	}
+	w := &returningWrite{plan: plan}
+	back := func() {
+		is.Equal(t, "", o.run(t, "rollback to s4ql_returning").err)
+	}
+	is.Equal(t, "", o.run(t, "savepoint s4ql_returning").err)
+	defer func() { is.Equal(t, "", o.run(t, "release s4ql_returning").err) }()
+	own := o.run(t, src, args...)
+	back()
+	w.want.err = plan.Early
+	if plan.Early == "" {
+		w.want = o.run(t, plan.Text)
+		if w.want.err == tooBig && own.err == tooBig {
+			// The record of a row of RETURNING can be too long where none of its values is.
+			back()
+			if w.want = o.run(t, plan.Lengths); w.want.err == "" {
+				back()
+				w.want, w.tooBig = o.unlimited(t, plan.Text), true
+			}
+		}
+	}
+	w.changes, _ = o.changes(t)
+	if w.want.err == "" {
+		if w.want.columns = own.columns; !w.tooBig && !slices.Equal(own.rows, w.want.rows) {
+			return nil, fmt.Errorf("SQLite gives %v, and for the text of the model %v", own, w.want)
+		}
+		if w.tooBig {
+			// SQLite refuses the statement itself, and names its columns as for the same rows without a limit.
+			w.want.columns = columnsOf(t, o, src)
+		}
+		return w, nil
+	}
+	back()
+	raised := stmttest.ReturningError(w.want.err)
+	if raised == w.want.err && plan.Early == "" && own.err != w.want.err && own.err != tooBig {
+		return nil, fmt.Errorf("SQLite gives %v, and for the text of the model %v", own, w.want)
+	}
+	w.want = answer{err: raised}
+	if insert, ok := s.(*stmt.Insert); ok && plan.Early == "" {
+		// The first rows, until one more fails.
+		for w.failed = 1; w.failed < len(insert.Rows()); w.failed++ {
+			short := *insert
+			short.More = insert.More[:w.failed-1]
+			plan, err := stmttest.PlanReturning(src, &short, args, o.joinRows(t))
+			if err != nil {
+				return nil, err
+			}
+			got := o.run(t, plan.Lengths)
+			back()
+			if got.err != "" {
+				break
+			}
+		}
+	}
+	return w, nil
+}
+
+// judgeReturning gives what differs between the answer got of the engine to a call, a query if query, and
+// that of SQLite, or "". The rows must be those of SQLite in its order, or in its reverse where the engine
+// drew backward. The event of an insert, unless it is nil, must name the row that fails.
+func judgeReturning(w *returningWrite, got answer, event map[string]string, query bool) string {
+	own := got.err
+	if got.eval != nil {
+		own = got.eval.Error()
+	}
+	switch {
+	case got.err == "not supported":
+		return fmt.Sprintf("the engine refuses it with %q", got.message)
+	case own != w.want.err:
+		return fmt.Sprintf("the engine gives the error %q with the rows %q, and SQLite %q with %q", own, got.rows, w.want.err, w.want.rows)
+	case own != "" && len(got.before) > 0:
+		return fmt.Sprintf("the engine gives the rows %q before its error", got.before)
+	case event != nil && w.plan != nil && event["statement.insert.failed_row"] != map[bool]string{true: fmt.Sprint(w.failed)}[w.failed > 0]:
+		return fmt.Sprintf("its event has the row %q as the one that failed, and in SQLite it is %v", event["statement.insert.failed_row"], w.failed)
+	case own != "" || !query:
+		return ""
+	case got.columns != w.want.columns:
+		return fmt.Sprintf("the engine names the columns %q, and SQLite %q", got.columns, w.want.columns)
+	case got.backward == nil && len(w.want.rows) > 1:
+		return "the engine says no direction of its rows"
+	}
+	rows, backward := slices.Clone(w.want.rows), got.backward != nil && *got.backward
+	if backward {
+		slices.Reverse(rows)
+	}
+	if !slices.Equal(got.rows, rows) {
+		return fmt.Sprintf("the engine gives the rows\n%v\nbackward: %v, and SQLite, in the order of its writes,\n%v", got.rows, backward, w.want.rows)
+	}
+	return ""
+}
+
+// checkReturning runs the call c of the statement s, which [returnsMore] reports, on both instances of the
+// pair, and compares each with SQLite, as [judgeReturning] does, with their counts of changes. It judges a
+// statement that s4ql refuses, or that [stmttest.PlanReturning] does not hold, as [pair.checkValues] does,
+// unless the profile of the sequence is that of the expressions in RETURNING.
+func (p *pair) checkReturning(c stmttest.Call, s stmt.Statement) string {
+	t, o := p.t, p.o
+	t.Helper()
+	fail := func(format string, args ...any) string {
+		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
+	}
+	args := oracleArgs(c.Args)
+	if !stmttest.HoldsReturning(s) {
+		if p.returnings {
+			return fail("the model does not hold the statement")
+		}
+		return p.checkValues(c, s)
+	}
+	before, other := p.prev, p.other.changes
+	var answers []answer
+	var events []map[string]string
+	var draws []int
+	for n, i := range []*instance{p.i, p.other} {
+		if n == 1 {
+			i.e.SetPath(engine.Path{Full: !stmttest.ConditionsCompute(s)})
+		}
+		drawn, _ := i.random.drawn()
+		if i.events != nil {
+			i.events.keep(true)
+		}
+		var got answer
+		if c.Query {
+			got = i.queryValues(c.Src, values(c.Args))
+		} else {
+			got = i.execValues(c.Src, values(c.Args))
+		}
+		var event map[string]string
+		if i.events != nil {
+			if event = i.events.keep(false); event == nil && got.err != "not supported" {
+				return fail("the write logs no event")
+			}
+		}
+		answers, events = append(answers, got), append(events, event)
+		after, _ := i.random.drawn()
+		draws = append(draws, after-drawn)
+	}
+	got := answers[0]
+	p.last = got
+	p.y.add(c.Src, got)
+	if kind, failure := checkArguments(c, got); kind != "" {
+		if failure == "" {
+			p.y.excused(kind)
+		}
+		return failure
+	}
+	if got.err == "not supported" && answers[1].message == got.message && !p.returnings {
+		// The caller names the refusal.
+		if refusals := returningRefusals(t, o, c.Src, s, args, p.readOnly); !slices.Contains(refusals, got.message) {
+			return fail("the engine refuses it with %q, and the rules have %q", got.message, refusals)
+		}
+		p.y.excused(excusedListedRefusal)
+		return ""
+	}
+	if insert, ok := s.(*stmt.Insert); ok && got.dflt != nil {
+		if kind, failure := p.checkDefault(c, insert, args, got); kind != "" {
+			if failure == "" {
+				p.y.excused(kind)
+			}
+			return failure
+		}
+	}
+	w, err := returningWriteOf(t, o, c.Src, args, s, p.readOnly)
+	if err != nil {
+		return fail("the model does not hold the statement: %v", err)
+	}
+	for n, got := range answers {
+		if failure := judgeReturning(w, got, events[n], c.Query); failure != "" {
+			return fail("%v", failure)
+		}
+		// The bytes of a draw are a function of their number, so only the count of the draws tells whether
+		// two rows share one. Another part of the statement can draw too, but not of a delete.
+		_, deletes := s.(*stmt.Delete)
+		if want := len(w.want.rows) * stmttest.ReturningDraws(s); p.returnings && w.want.err == "" && (draws[n] < want || deletes && draws[n] > want) {
+			return fail("it draws random bytes %v times, and its rows of RETURNING %v times", draws[n], want)
+		}
+	}
+	p.y.compared()
+	if p.returnings && c.Follows != "" && w.want.err == "" {
+		p.count("returning: advice followed: " + c.Follows)
+	}
+	if w.plan != nil {
+		w.plan.Kinds(w.want.err, w.want.rows, func(kind string) { p.count("returning: " + kind) })
+	}
+	if got.err == evaluationError {
+		// An error of evaluation leaves the count of changes, and SQLite's own error sets it to 0.
+		o.setChanges(t, before)
+		p.prev = before
+		if p.i.changes != before || p.other.changes != other {
+			return fail("the instances count %v and %v changes after the error, and %v and %v before it", p.i.changes, p.other.changes, before, other)
+		}
+		return ""
+	}
+	if got.err != "" && w.plan != nil {
+		o.setChanges(t, 0)
+		w.changes = 0
+	}
+	p.prev = w.changes
+	if p.i.changes != w.changes || p.other.changes != w.changes {
+		return fail("the instances count %v and %v changes, and SQLite %v", p.i.changes, p.other.changes, w.changes)
+	}
+	return ""
+}
+
+// returningRefusals are the messages with which s4ql can refuse the statement s for a type or a value, by
+// the rules of a select list for its RETURNING.
+func returningRefusals(t testing.TB, o *oracle, src string, s stmt.Statement, args []any, readOnly bool) []string {
+	t.Helper()
+	name := stmttest.OrTable(s)
+	if insert, ok := s.(*stmt.Insert); ok {
+		name = insert.Table
+	}
+	table, columns := o.columns(t, name.Value)
+	refusals := append(arithmeticRefusals(t, o, s, args, readOnly), stmttest.ReturningRefusals(columns, s, args)...)
+	if insert, ok := s.(*stmt.Insert); ok {
+		refusals = append(refusals, stmttest.UpsertRefusals(table, columns, insert, args, readOnly)...)
+	}
+	return append(refusals, typeRule(t, o, src, args))
+}
+
+// columnsOf the statement src that SQLite prepares, as an [answer] has them.
+func columnsOf(t testing.TB, o *oracle, src string) string {
+	t.Helper()
+	s, err := o.c.Prepare(src)
+	is.NotError(t, err, src)
+	defer func() { _ = s.Finalize() }()
+	var columns []string
+	for i := range s.ColumnCount() {
+		columns = append(columns, s.ColumnName(i)+" "+s.ColumnDeclType(i))
+	}
+	return strings.Join(columns, ", ")
+}
+
 func TestCheck_returning(t *testing.T) {
-	t.Run("should check an insert, an update, or a delete with RETURNING as without it, and give the pass's error for a column of RETURNING that it does not support", func(t *testing.T) {
+	t.Run("should check an insert, an update, or a delete with RETURNING as without it, and give the pass's error for a result column of RETURNING that it does not support", func(t *testing.T) {
 		for _, c := range []struct {
 			src string
 			n   int
@@ -517,13 +1180,15 @@ func TestCheck_returning(t *testing.T) {
 			{"delete from t1 where v1 = ? returning *", 1},
 			{" ; DELETE FROM t /* returning */ RETURNING \"returning\";", 0},
 			{"insert into goqite (queue, body, timeout, priority) values (?, ?, ?, ?) returning id", 4},
+			{"insert into t (k) values (?) on conflict (k) do update set v = ? where v < ? returning v + ?, k as id, *", 4},
+			{"delete from t returning ?", 1},
 		} {
 			is.NotError(t, engine.Check(c.src, c.n), c.src)
 			is.Error(t, engine.ErrArguments, engine.Check(c.src, c.n+1), c.src)
 		}
-		err := engine.Check("delete from t returning v + 1", 0)
+		err := engine.Check("delete from t returning (select v from t)", 0)
 		is.Error(t, stmt.ErrNotSupported, err)
-		is.Equal(t, "s4ql: not supported: result column other than a column or * (at offset 24)", err.Error())
+		is.Equal(t, "s4ql: not supported: subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed (at offset 24)", err.Error())
 	})
 }
 

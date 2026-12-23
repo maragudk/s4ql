@@ -58,7 +58,7 @@ var AggregateRefused = []string{
 	"select count(*) as n from %[1]v order by n limit 1",                                  // LIMIT without GROUP BY
 	"select count(*) from %[1]v limit 1",                                                  // LIMIT with an aggregate
 	"insert into %[1]v (%[2]v) values (count(*))",                                         // function call
-	"delete from %[1]v returning count(*)",                                                // result column other than a column or *
+	"delete from %[1]v returning count(*)",                                                // SQLite's misuse of aggregate
 	"create table %[1]v (%[2]v int primary key default (count(*))) strict, without rowid", // function call
 	"create table %[1]v (%[2]v int primary key default (min(1))) strict, without rowid",   // function other than lower, hex, randomblob, and those of date and time
 	"select (count(*)) from %[1]v",                                                        // parentheses
