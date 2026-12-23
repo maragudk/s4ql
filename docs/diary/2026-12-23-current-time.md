@@ -190,6 +190,7 @@ Two families or more agreed on nearly every fault of the messages, so there was 
 - My first fix of RETURNING passed an empty name for an expression that is too deep, and gave `s4ql: not supported:  (at offset 7030)`. All three reviewers found it in the second round.
 - The finds that I widened for those seeds were one list for all twelve bugs, which the second round called too broad. A build that logged how `shiftOf` names every violation, at 1,000 seeds, showed which names each bug causes, and each bug now has its own.
 - A third round, of the fixes alone, found that `timeResult` no longer looked at the arguments: it told `(select strftime(hex(randomblob(1))) from t)` to use `max()`, which is another value than that of the first row, and sent `date('now', '+1 day')` to a place that refuses it again. It also found that the driver check excused an evaluation error of the select list by a row that the WHERE excludes.
+- `TestDifferential -sequences 400` hit its timeout of 60 minutes, `panic: test timed out after 1h0m0s`, on a machine with a load of 50. It was still opening databases, and with 180 minutes it passed in 73.
 - My first fix of `max()` sent `(select date('now', '+1 day') from t where k = 100)` to a `?` in place of the subquery, which gives rows where SQLite's NULL gives none.
 
 ### What I learned
