@@ -5878,7 +5878,6 @@ distinct	11	3	reached: groups: aggregate ascending
 distinct	11	3	reached: groups: aggregate order without LIMIT
 distinct	3	1	reached: groups: aggregate tie backward
 distinct	6	2	reached: groups: aggregate tie forward
-distinct	3	1	reached: groups: composite index forward
 distinct	11	3	reached: groups: order by aggregate
 distinct	14	4	reached: groups: several results
 distinct	4	1	reached: groups: shared NULL key
