@@ -384,16 +384,21 @@ func (m *JoinModel) orKinds(o JoinOutcome, drawn [2]bool, count func(string)) er
 	// passes reports whether a pair, or a row of one table, passes all conditions and test.
 	passes := func(c *joinCondition, test string) (bool, error) {
 		// SQLite would test a condition on the outer table alone before it reads the inner one.
-		last := m.column(0, m.key(0))
+		key := m.column(0, m.key(0))
 		if !m.one {
-			last = m.column(1, m.key(1))
+			key = m.column(1, m.key(1))
 		}
-		test = "case when typeof(" + last + ") = '' then 0 else " + test + " end"
+		test = "case when typeof(" + key + ") = '' then 0 else " + test + " end"
 		if m.matches() && c.on {
 			n, err := m.number("count("+m.column(1, m.key(1))+")", append(slices.Clone(on), test), m.read())
 			return n > 0, err
 		}
-		n, err := m.number("count(*)", on, append(slices.Clone(where), test))
+		// ON of an inner join comes after WHERE.
+		tested, last := append(slices.Clone(on), test), where
+		if m.one || !c.on {
+			tested, last = on, append(slices.Clone(where), test)
+		}
+		n, err := m.number("count(*)", tested, last)
 		return n > 0, err
 	}
 	for _, c := range ors {

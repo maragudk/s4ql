@@ -501,7 +501,7 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	var nothing bool
 	var ev severalEvent
 	var event map[string]string
-	if h.r.q.Profile() == stmttest.Joins {
+	if h.r.q.Profile() == stmttest.Joins || h.r.q.Profile() == stmttest.Or {
 		event = map[string]string{}
 	}
 	rec.Attrs(func(a slog.Attr) bool {
@@ -3182,7 +3182,8 @@ func (r *run) verify(ctx context.Context) {
 	for _, a := range r.order {
 		if s, _ := stmt.Check(a.src); s == nil && (a.state == skipped || a.state == succeeded || a.state == sqliteFailed) {
 			// [run.join] judges the advice of a join that the pass supports.
-			if failure := judgeAdvice(a.call, a.answer, func(kind string) { r.event("joins: " + kind) }); failure != "" {
+			advised := map[bool]string{true: "or: ", false: "joins: "}[r.q.Profile() == stmttest.Or]
+			if failure := judgeAdvice(a.call, a.answer, func(kind string) { r.event(advised + kind) }); failure != "" {
 				r.violate(ctx, "the statement %v, %q: %v", a.id, a.src, failure)
 			}
 		}
@@ -3241,6 +3242,16 @@ func (r *run) verify(ctx context.Context) {
 					r.violate(ctx, "the join %v at commit %v: %v", a.id, k, failure)
 				}
 				r.event("joins of their own compared with SQLite")
+				continue
+			}
+			if r.orChange(s) {
+				// It changed nothing in the engine, and SQLite stays at the state of the log.
+				is.Equal(r.t, "", o.run(r.t, "savepoint s4ql_seen").err)
+				if failure := r.orWrite(o, a, s, a.src, oracleValues(a.args), false, "of its own that changes nothing"); failure != "" {
+					r.violate(ctx, "the write %v, %q, at commit %v: %v", a.id, a.src, k, failure)
+				}
+				is.Equal(r.t, "", o.run(r.t, "rollback to s4ql_seen").err)
+				is.Equal(r.t, "", o.run(r.t, "release s4ql_seen").err)
 				continue
 			}
 			listed := s != nil && listedStatement(s)
@@ -3326,6 +3337,12 @@ func (r *run) verify(ctx context.Context) {
 				r.event("joins of their own refused or failed, checked by the rules")
 				continue
 			}
+			if s, _ := stmt.Check(a.src); r.orChange(s) {
+				if failure := r.orWrite(o, a, s, a.src, oracleValues(a.args), false, "of its own that fails"); failure != "" {
+					r.violate(ctx, "the write %v, %q, at commit %v: %v", a.id, a.src, k, failure)
+				}
+				continue
+			}
 			if s, _ := stmt.Check(a.src); s != nil && listedStatement(s) {
 				// A statement of the select list that was refused or failed did nothing.
 				if failure := r.listed(o, a, s, false); failure != "" {
@@ -3373,6 +3390,17 @@ func (r *run) verify(ctx context.Context) {
 		if k < len(log) {
 			for _, note := range log[k].notes {
 				of, given := r.noteOf(note)
+				if s, _ := stmt.Check(note); r.orChange(s) {
+					own := of
+					if of != nil && of.tx != nil {
+						// [run.verifyTxs] checks what its caller was given.
+						own = nil
+					}
+					if failure := r.orWrite(o, own, s, note, oracleValues(given), false, "of the log"); failure != "" {
+						r.violate(ctx, "commit %v, %q: %v", k+1, note, failure)
+					}
+					continue
+				}
 				// The value of an insert of the log has the type of its column, which SQLite would
 				// convert or refuse otherwise.
 				if want := typeRule(r.t, o, note, oracleValues(given)); want != "" {
@@ -3586,7 +3614,11 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 				// [run.verify] checks the values of the subqueries of the log on the same states.
 				of, given := r.noteOf(note)
 				src, args := note, oracleValues(given)
-				if s, _ := stmt.Check(note); s != nil && hasAggregateSubquery(s) {
+				if s, _ := stmt.Check(note); r.orChange(s) {
+					// [run.verify] checks the write on the same state.
+					_ = r.orWrite(o, nil, s, src, args, false, "of the log before a transaction")
+					continue
+				} else if s != nil && hasAggregateSubquery(s) {
 					src, args = r.aggregateWrite(of, s, src, args)
 				} else {
 					src, args, _ = r.flattened(o, of, note, args, "")
@@ -3608,6 +3640,15 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 					r.violate(ctx, "the join %v of the transaction %v (%v), which began at commit %v: %v", a.id, tx.id, kind, at, failure)
 				}
 				r.event("joins in a " + kind + " transaction compared with SQLite")
+				continue
+			}
+			if r.orChange(s) {
+				if a.position == "" || a.state != succeeded && a.state != sqliteFailed && a.answer.err != evaluationError {
+					continue
+				}
+				if failure := r.orWrite(o, a, s, a.src, oracleValues(a.args), tx.readOnly, "in a "+kind+" transaction"); failure != "" {
+					r.violate(ctx, "the write %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
+				}
 				continue
 			}
 			listed := s != nil && listedStatement(s)
@@ -4151,30 +4192,127 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 	return false
 }
 
-// joined reports whether s is a join of the profile of joins, which [run.join] judges.
+// joined reports whether s is a join of the profile of joins or of that of OR, or a select with an OR of
+// the latter, which [run.join] judges.
 func (r *run) joined(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && sel.Join.On != nil && r.q.Profile() == stmttest.Joins
+	switch r.q.Profile() {
+	case stmttest.Joins:
+		return ok && sel.Join.On != nil
+	case stmttest.Or:
+		return ok && (sel.Join.On != nil || stmttest.HasOr(sel))
+	}
+	return false
+}
+
+// orChange reports whether s is an update or a delete with an OR of the profile of OR, which
+// [run.orWrite] judges.
+func (r *run) orChange(s stmt.Statement) bool {
+	return isChange(s) && r.q.Profile() == stmttest.Or && stmttest.HasOr(s)
+}
+
+// forced gives the access that the engine of the attempt a, which can be nil, is forced to, or nil.
+func (r *run) forced(a *attempt) *stmttest.Access {
+	if a == nil {
+		return nil
+	}
+	switch way := r.way(a); {
+	case way == "every row":
+		return &stmttest.Access{Full: true}
+	case strings.HasPrefix(way, "index "):
+		return &stmttest.Access{Index: strings.TrimPrefix(way, "index ")}
+	}
+	return nil
+}
+
+// orWrite runs the update or the delete s of the text src, which has an OR, with the arguments args on
+// the database of o, the state that it saw, in a read-only transaction if readOnly, and checks what the
+// engine gave for its attempt a, as [pair.checkOrWrite] does: where names the attempt for the events. An
+// attempt that is nil, or whose outcome is unknown, is one of the log, which succeeded. A write that
+// failed changes nothing in SQLite either. It gives what is wrong, or "".
+func (r *run) orWrite(o *oracle, a *attempt, s stmt.Statement, src string, args []any, readOnly bool, where string) string {
+	r.t.Helper()
+	known := a != nil && (a.state == succeeded || a.state == sqliteFailed || a.answer.err == evaluationError)
+	if err := o.prepare(r.t, src); err != nil || readOnly {
+		if want := o.run(r.t, src, args...); !known || a.answer.err != want.err {
+			return fmt.Sprintf("the engine does not give the error of SQLite, %v", want)
+		}
+		return ""
+	}
+	w, err := orWriteOf(r.t, o, src, args, s, r.forcedIndex(o, a, s))
+	if err != nil {
+		return fmt.Sprintf("the model of joins does not hold the write: %v", err)
+	}
+	var got answer
+	var event map[string]string
+	if known {
+		r.mu.Lock()
+		got, event = a.answer, a.event
+		r.mu.Unlock()
+	}
+	if failure := w.judge(got, event); failure != "" {
+		return failure
+	}
+	orWriteKinds(s, w, got, func(kind string) { r.event("or: " + kind) })
+	r.event("or: write " + where)
+	if got.err != "" {
+		return ""
+	}
+	is.Equal(r.t, "", o.run(r.t, "savepoint s4ql_or").err)
+	want := o.run(r.t, src, args...)
+	if want.err != "" {
+		is.Equal(r.t, "", o.run(r.t, "rollback to s4ql_or").err)
+		r.event("or: write that SQLite fails in its own order")
+		want = o.run(r.t, w.keyed, w.args...)
+	}
+	is.Equal(r.t, "", o.run(r.t, "release s4ql_or").err)
+	changes, _ := o.changes(r.t)
+	switch {
+	case want.err != "":
+		return fmt.Sprintf("the engine changes the rows, and SQLite gives %v", want)
+	case !known:
+	case a.query && !a.partial && got.String() != want.String():
+		return fmt.Sprintf("the engine gives %v, and SQLite %v", got, want)
+	case a.unchanged && changes != 0:
+		return fmt.Sprintf("the engine changes no row, and SQLite %v", changes)
+	case a.changes != changes:
+		return fmt.Sprintf("the engine counts %v changes, and SQLite %v", a.changes, changes)
+	}
+	return ""
+}
+
+// forcedIndex is [run.forced], or nil for an index that the table of the write s does not have in o,
+// whose engine then reads by the rules.
+func (r *run) forcedIndex(o *oracle, a *attempt, s stmt.Statement) *stmttest.Access {
+	forced := r.forced(a)
+	if forced == nil || forced.Index == "" {
+		return forced
+	}
+	var table stmt.Name
+	switch s := s.(type) {
+	case *stmt.Update:
+		table = s.Table
+	case *stmt.Delete:
+		table = s.Table
+	}
+	if !slices.ContainsFunc(o.joinTable(r.t, table).Indexes, func(ix stmttest.TableIndex) bool { return ix.Name == forced.Index }) {
+		return nil
+	}
+	return forced
 }
 
 // join checks the attempt a of the join s against SQLite on the database of o, the state that it saw,
 // as [judgeJoin] says, by the path that its engine is forced to. It gives what is wrong, or "".
 func (r *run) join(o *oracle, a *attempt, s *stmt.Select) string {
 	r.t.Helper()
-	var forced *stmttest.Access
-	switch way := r.way(a); {
-	case way == "every row":
-		forced = &stmttest.Access{Full: true}
-	case strings.HasPrefix(way, "index "):
-		forced = &stmttest.Access{Index: strings.TrimPrefix(way, "index ")}
-	}
 	r.mu.Lock()
 	call, event := a.call, a.event
 	r.mu.Unlock()
 	if event == nil {
 		return "the join logs no event"
 	}
-	return judgeJoin(r.t, o, call, s, a.answer, event, forced, func(kind string) { r.event("joins: " + kind) })
+	what := map[bool]string{true: "or: ", false: "joins: "}[stmttest.HasOr(s)]
+	return judgeJoin(r.t, o, call, s, a.answer, event, r.forced(a), func(kind string) { r.event(what + kind) })
 }
 
 // listedExec reports whether the attempt a is a select of the select list, as [listedStatement] says,
@@ -5089,11 +5227,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Or, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Or, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}}, 0.25},
 }
 

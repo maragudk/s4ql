@@ -915,6 +915,10 @@ func (m *JoinModel) access(forced *Access) error {
 		}
 		terms = append(terms, term)
 	}
+	if m.one && len(m.where) == 0 && m.q.GroupBy == nil && m.q.OrderBy == nil && forced != nil && !forced.Full {
+		// The engine reads one table without a condition or an order by the rules, whatever index a test forces.
+		forced = nil
+	}
 	var ok bool
 	if m.Outer, ok = ChosenAccess(columns, m.tables[0].Indexes, m.outerSelect(terms), nil); !ok {
 		return errors.New("no access to the outer table")
