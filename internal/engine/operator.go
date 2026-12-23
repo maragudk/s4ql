@@ -242,7 +242,8 @@ func (a aggInput) eval(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
 
 // cloneValue returns an owned copy of v whose text or blob bytes do not alias v's backing storage,
 // so a value kept across rows of an aggregate scan outlives the row it came from. NULL is copied
-// too: a source may give each row in the same values.
+// too: a source may give each row in the same values. A value that holds a blob never holds nil, so a
+// blob of no bytes stays a blob.
 func cloneValue(v *s4qlpb.Value) *s4qlpb.Value {
 	switch v.WhichKind() {
 	case s4qlpb.Value_Integer_case:
