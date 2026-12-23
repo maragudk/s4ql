@@ -33,10 +33,78 @@ func TestEngine_namesAtTheEdge(t *testing.T) {
 		w.refused("alias in WHERE", "m = 1", "select k from t where k = (select k as m from u where m = 1 group by k) and i > (select k as n from u where n = 2 group by k)")
 	})
 
+	t.Run("should refuse the first of two aliases in one WHERE, and one in ON before one in WHERE", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		w.refused("alias in WHERE", "y = 1", "select i as y, k + 1 as z from t where y = 1 and z = 2")
+		w.refused("alias in WHERE", "z = 1", "select i as y, k + 1 as z from t where z = 1 and y = 2")
+		for _, join := range []string{"join", "left join"} {
+			w.refused("alias in ON", "z = b.k", "select a.i as y, a.k + 1 as z from t a "+join+" u b on z = b.k where y = 2")
+		}
+	})
+
 	t.Run("should refuse an alias of an expression in an aggregate of ORDER BY, and give SQLite's error for one of an aggregate", func(t *testing.T) {
 		w := newSelectListTrio(t, 0)
 		w.refused("alias in ORDER BY", "a)", "select i + 1 as a, count(*) from t group by i order by max(a)")
 		is.Equal(t, "1/1: misuse of aliased aggregate a", w.same(false, "select count(*) as a from t group by i order by max(a)").err)
+	})
+}
+
+func TestEngine_aggregatesAtTheEdge(t *testing.T) {
+	t.Run("should give SQLite's misuse of an aggregate inside an expression of WHERE and of ON", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		for src, name := range map[string]string{
+			"select count(*) from t where k + count(*) > 1":                                "count",
+			"select count(*) from t where 1 < k + max(i)":                                  "max",
+			"select count(*) from t where 1 + sum(i) < k":                                  "sum",
+			"select count(*) from t where s in ('a', hex(max(b)))":                         "max",
+			"select k from t where k = (select max(k) from u where k + count(*) > 1)":      "count",
+			"select count(*) from t a join u b on a.k = b.k where a.k + count(*) > 1":      "count",
+			"select count(*) from t a left join u b on a.k = b.k + count(*)":               "count",
+			"select count(*) from t a left join u b on a.k = b.k where a.k + min(b.k) > 1": "min",
+			"select i, count(*) from t where lower(s) = 'a' and k + sum(i) > 1 group by i": "sum",
+		} {
+			is.Equal(t, "1/1: misuse of aggregate: "+name+"()", w.same(false, src).err, src)
+		}
+	})
+
+	t.Run("should refuse an expression of ORDER BY over groups whose types do not fit, and not order by another value", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		w.refused("aggregate of type text in arithmetic", "max(s)", "select i, count(*) from t group by i order by max(s) + 1")
+		w.refused("text compared with an integer", "max(s)", "select i, count(*) from t group by i order by max(s) = 1")
+	})
+
+	t.Run("should give SQLite's error for a result that ORDER BY sorts groups and joined rows by and that is too long, and go on", func(t *testing.T) {
+		w := newSelectListTrio(t, 1000)
+		for _, src := range []string{
+			"select i, max(s) || ? as a from t where k = 1 group by i order by a",
+			"select i, max(s) || ? as a from t where k = 1 group by i order by a, i limit 1",
+			"select t.k, s || ? as a from t join u on t.k = u.k where t.k = 1 order by a",
+			"select t.k, s || ? as a from t left join u on t.k = u.k where t.k = 1 order by a",
+		} {
+			// The text of the row is of two bytes.
+			is.Equal(t, "18/18: string or blob too big", w.same(true, src, strings.Repeat("a", 999)).err, src)
+			is.Equal(t, 1, len(w.same(true, src, strings.Repeat("a", 900)).rows), src)
+		}
+	})
+}
+
+func TestEngine_joinLimit(t *testing.T) {
+	t.Run("should name both primary keys where it refuses a LIMIT on a join, and take the ORDER BY that it names", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		for _, join := range []string{"join", "left join"} {
+			src := "select a.k from t a " + join + " u b on a.k = b.k"
+			for _, by := range []string{"", " order by a.k", " order by b.k desc"} {
+				w.refused("LIMIT on a join without ORDER BY on both primary keys; include a.k, b.k", "1", src+by+" limit 1")
+			}
+			is.Equal(t, 1, len(w.same(true, src+" order by a.k, b.k limit 1").rows), join)
+		}
+	})
+
+	t.Run("should name the one primary key where it refuses a LIMIT on one table that has an alias", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		w.refused("LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key a.k", "1", "select a.k from t a limit 1")
+		w.refused("LIMIT under an ORDER BY that can tie; add the columns of a unique key of t to the ORDER BY, such as its primary key a.k", "1", "select a.k from t a order by a.i limit 1")
+		is.Equal(t, 1, len(w.same(true, "select a.k from t a order by a.k limit 1").rows))
 	})
 }
 

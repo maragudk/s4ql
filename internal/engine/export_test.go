@@ -318,11 +318,24 @@ func PathAccessOf(src string, ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIn
 	if err != nil || s == nil || len(args) != s.Parameters() {
 		return Access{}, false
 	}
+	return pathAccess(s, ct, indexes, args, p)
+}
+
+// PathAccessOfSelect is [PathAccessOf] for the parsed select s, which may be a part of a statement,
+// such as a subquery: args are the arguments of the whole statement, as the parameters of s number
+// them.
+func PathAccessOfSelect(s *stmt.Select, ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, args []*s4qlpb.Value, p Path) (Access, bool) {
+	return pathAccess(s, ct, indexes, args, p)
+}
+
+// pathAccess is [PathAccessOf] for the parsed statement s.
+func pathAccess(s stmt.Statement, ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, args []*s4qlpb.Value, p Path) (Access, bool) {
 	how := reading{path: p.path()}
 	how.backward = how.path.direction == directionBackward
 	// The access does not depend on the time, which strftime alone reads, nor on random bytes.
 	now := expr.Env{Now: func() time.Time { return time.Unix(0, 0) }, Random: func([]byte) {}}
 	var built any
+	var err error
 	// The access of an update or a delete does not depend on its RETURNING, so a column of RETURNING
 	// that ct does not have does not keep it from one.
 	switch s := s.(type) {

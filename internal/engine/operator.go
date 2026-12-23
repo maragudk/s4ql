@@ -242,7 +242,8 @@ func (a aggInput) eval(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
 
 // cloneValue returns an owned copy of v whose text or blob bytes do not alias v's backing storage,
 // so a value kept across rows of an aggregate scan outlives the row it came from. NULL is copied
-// too: a source may give each row in the same values.
+// too: a source may give each row in the same values. A value that holds a blob never holds nil, so a
+// blob of no bytes stays a blob.
 func cloneValue(v *s4qlpb.Value) *s4qlpb.Value {
 	switch v.WhichKind() {
 	case s4qlpb.Value_Integer_case:
@@ -252,11 +253,7 @@ func cloneValue(v *s4qlpb.Value) *s4qlpb.Value {
 	case s4qlpb.Value_Text_case:
 		return s4qlpb.Value_builder{Text: new(strings.Clone(v.GetText()))}.Build()
 	case s4qlpb.Value_Blob_case:
-		b := bytes.Clone(v.GetBlob())
-		if b == nil {
-			b = []byte{}
-		}
-		return s4qlpb.Value_builder{Blob: b}.Build()
+		return s4qlpb.Value_builder{Blob: bytes.Clone(v.GetBlob())}.Build()
 	case s4qlpb.Value_Null_case:
 		return s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
 	}
@@ -915,19 +912,18 @@ func (c condition) computed(row []*s4qlpb.Value) (bool, error) {
 // of the statement made sure of.
 func (c condition) in(row []*s4qlpb.Value, limit int) (bool, error) {
 	var tested scalar
+	var err error
 	if c.test != nil {
-		v, err := c.test.Eval(row)
-		if err != nil {
+		var v expr.Value
+		if v, err = c.test.Eval(row); err != nil {
 			return false, fromExpr(err)
 		}
-		if tested, err = scalarOf(v); err != nil {
-			return false, err
-		}
+		tested, err = scalarOf(v)
 	} else {
-		var err error
-		if tested, err = c.testedOf(row); err != nil {
-			return false, err
-		}
+		tested, err = c.testedOf(row)
+	}
+	if err != nil {
+		return false, err
 	}
 	found, null := false, tested.class == classAny
 	for _, e := range c.list {

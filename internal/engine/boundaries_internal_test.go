@@ -2,9 +2,12 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"iter"
+	"math"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/expr"
@@ -95,6 +98,12 @@ func TestBuildQuery_otherPlans(t *testing.T) {
 		})
 	})
 
+	t.Run("should give an internal error for an aggregate of nothing, and for a projection of rows other than those of a scan", func(t *testing.T) {
+		refused(t, "an aggregate of []", "select 1 from t", func(p *Project) { p.Source = &Aggregate{Source: p.Source} })
+		refused(t, "a projection of a node of type *engine.Project", "select k from t", func(p *Project) { p.Source = &Project{Source: p.Source, Star: true} })
+		refused(t, "a projection of a node of type *engine.Values", "select k from t where k = 1", func(p *Project) { p.Source.(*Filter).Source = &Values{} })
+	})
+
 	t.Run("should give an internal error for an aggregate that the plan does not compute, and for count(*) of an argument", func(t *testing.T) {
 		refused(t, "aggregate max missing from plan", "select count(*), max(k) from t", func(p *Project) {
 			a := p.Source.(*Aggregate)
@@ -140,6 +149,99 @@ func (o overwritingSource) rows(context.Context) iter.Seq2[[]*s4qlpb.Value, erro
 			}
 		}
 	}
+}
+
+func TestAggInput_eval(t *testing.T) {
+	t.Run("should give the internal error of an argument that has no source, and of a column that the row does not have", func(t *testing.T) {
+		row := []*s4qlpb.Value{integer(1)}
+		for _, c := range []struct {
+			a   aggInput
+			err string
+		}{
+			{a: aggInput{agg: stmt.AggCount, col: -1}, err: "an aggregate argument without a source"},
+			{a: aggInput{agg: stmt.AggCount, col: 1}, err: "the column at 1 of a row of 1 values"},
+			{a: aggInput{agg: stmt.AggCount, col: 2}, err: "the column at 2 of a row of 1 values"},
+		} {
+			v, err := c.a.eval(row)
+			is.True(t, v == nil, c.err)
+			is.Error(t, ErrInternal, err)
+			is.Equal(t, "s4ql: internal error: "+c.err, err.Error())
+		}
+	})
+}
+
+func TestCloneValue(t *testing.T) {
+	t.Run("should keep a blob of no bytes a blob, whichever way it was made", func(t *testing.T) {
+		set := &s4qlpb.Value{}
+		set.SetBlob(nil)
+		encoded, err := proto.Marshal(set)
+		is.NotError(t, err)
+		read := &s4qlpb.Value{}
+		is.NotError(t, proto.Unmarshal(encoded, read))
+		for _, v := range []*s4qlpb.Value{set, read, s4qlpb.Value_builder{Blob: []byte{}}.Build()} {
+			c := cloneValue(v)
+			is.True(t, c != v)
+			is.True(t, c.HasBlob())
+			is.Equal(t, 0, len(c.GetBlob()))
+		}
+	})
+}
+
+func TestAggregate_sameGroup(t *testing.T) {
+	t.Run("should give the internal error of keys of two types, and not take them for one group", func(t *testing.T) {
+		a := &aggregate{group: []int{0}}
+		text, blob := s4qlpb.Value_builder{Text: new("a")}.Build(), s4qlpb.Value_builder{Blob: []byte("a")}.Build()
+		same, err := a.sameGroup([]*s4qlpb.Value{text}, []*s4qlpb.Value{blob})
+		is.True(t, !same)
+		is.Error(t, ErrInternal, err)
+		is.Equal(t, "s4ql: internal error: a comparison of a value of kind text with one of kind blob", err.Error())
+	})
+}
+
+func TestCondition_in(t *testing.T) {
+	t.Run("should give the internal error of IN of a column that the row does not have, and of a value of no kind", func(t *testing.T) {
+		for _, c := range []struct {
+			c   condition
+			err string
+		}{
+			{c: condition{position: 1}, err: "a condition of the column at 1 of a row of 1 values"},
+			{c: condition{fixed: true, tested: &s4qlpb.Value{}}, err: "a value of kind not set in a comparison of an expression"},
+		} {
+			for _, op := range []stmt.Operator{stmt.OpIn, stmt.OpNotIn} {
+				c.c.op, c.c.list = op, []condition{{position: 0, op: stmt.OpEqual, value: integer(2)}}
+				ok, err := c.c.holds([]*s4qlpb.Value{integer(1)}, 1000)
+				is.True(t, !ok, c.err)
+				is.Error(t, ErrInternal, err)
+				is.Equal(t, "s4ql: internal error: "+c.err, err.Error())
+			}
+		}
+	})
+}
+
+func TestGroupInputs_columns(t *testing.T) {
+	t.Run("should give the columns of the source and then one without a name for each key, as its rows hold them", func(t *testing.T) {
+		g := &groupInputs{source: overwritingSource{}, width: 1, keys: make([]stmt.Expression, 2)}
+		is.EqualSlice(t, []Column{{Name: "i"}, {}, {}}, g.columns())
+	})
+}
+
+func TestSplitInteger(t *testing.T) {
+	t.Run("should split an integer from 2^52 on in either direction, and no smaller one, as SQLite's kahanBabuskaNeumaierInit does", func(t *testing.T) {
+		for _, c := range []struct {
+			x      int64
+			hi, lo float64
+		}{
+			{0, 0, 0}, {1, 1, 0}, {-1, -1, 0}, {16385, 16385, 0}, {-16385, -16385, 0},
+			{1<<52 - 1, 1<<52 - 1, 0}, {-(1<<52 - 1), -(1<<52 - 1), 0},
+			{1 << 52, 1 << 52, 0}, {-1 << 52, -1 << 52, 0},
+			{1<<52 + 1, 1 << 52, 1}, {-(1<<52 + 1), -1 << 52, -1},
+			{math.MaxInt64, 1<<63 - 16384, 16383}, {math.MinInt64, -1 << 63, 0},
+		} {
+			hi, lo := splitInteger(c.x)
+			is.Equal(t, c.hi, hi, fmt.Sprint(c.x))
+			is.Equal(t, c.lo, lo, fmt.Sprint(c.x))
+		}
+	})
 }
 
 func TestAggregate_groupsOfNull(t *testing.T) {
