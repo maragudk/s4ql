@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -737,6 +738,136 @@ func TestEngine_orRewrites(t *testing.T) {
 		q := "select * from " + table + " order by k"
 		is.EqualSlice(t, d.o.run(t, q).rows, d.i.query(q).rows, c.refused)
 	}
+}
+
+// TestEngine_orRewritesOutside follows the advice whose rewrite leaves a part to the application, and
+// requires SQLite's rows of the refused statement of what the application computes.
+func TestEngine_orRewritesOutside(t *testing.T) {
+	// either gives the value of an OR of two conditions by theirs, and negated that of NOT of one.
+	either := func(a, b string) string {
+		switch {
+		case a == "1" || b == "1":
+			return "1"
+		case a == "null" || b == "null":
+			return "null"
+		}
+		return "0"
+	}
+	negated := func(v string) string { return map[string]string{"0": "1", "1": "0", "null": "null"}[v] }
+	const (
+		aggregate = "; select each condition as a result column of its own, and group and aggregate the rows outside the statement"
+		group     = "; group by each condition as a key of its own, and combine the groups"
+		sort      = "; select each condition as a result column of its own, and sort by the whole value outside the statement, without LIMIT"
+	)
+	// rows of the rewrite, each cut into its values.
+	rows := func(t *testing.T, i *instance, src string) [][]string {
+		t.Helper()
+		got := i.query(src)
+		is.Equal(t, "", got.err, src)
+		var cut [][]string
+		for _, row := range got.rows {
+			cut = append(cut, strings.Split(row, ","))
+		}
+		return cut
+	}
+	// counted gives how many of the values are not NULL.
+	counted := func(values []string) string {
+		return fmt.Sprint(len(slices.DeleteFunc(slices.Clone(values), func(v string) bool { return v == "null" })))
+	}
+	// combined adds the counts of the groups with one value.
+	combined := func(rows [][]string, value func(row []string) string) []string {
+		counts := map[string]int{}
+		for _, row := range rows {
+			n, err := strconv.Atoi(row[len(row)-1])
+			is.NotError(t, err)
+			counts[value(row)] += n
+		}
+		var got []string
+		for _, n := range counts {
+			got = append(got, fmt.Sprint(n))
+		}
+		return got
+	}
+	// sorted puts NULL first, and then 0 before 1, and gives the first two columns.
+	sorted := func(rows [][]string, value func(row []string) string) []string {
+		slices.SortStableFunc(rows, func(a, b []string) int {
+			rank := map[string]int{"null": 0, "0": 1, "1": 2}
+			return rank[value(a)] - rank[value(b)]
+		})
+		var got []string
+		for _, row := range rows {
+			got = append(got, row[0]+","+row[1])
+		}
+		return got
+	}
+	ofBoth := func(from int) func(row []string) string {
+		return func(row []string) string { return either(row[from], row[from+1]) }
+	}
+	ofNot := func(from int) func(row []string) string {
+		return func(row []string) string { return negated(either(row[from], row[from+1])) }
+	}
+	values := func(rows [][]string, value func(row []string) string) []string {
+		var got []string
+		for _, row := range rows {
+			got = append(got, value(row))
+		}
+		return got
+	}
+	for _, c := range []struct {
+		refused, want, rewrite string
+		compute                func(rows [][]string) []string
+		ordered                bool
+	}{
+		{"select count(a = 10 or n = 2) from t", "OR as a value" + aggregate, "select a = 10, n = 2 from t",
+			func(rows [][]string) []string { return []string{counted(values(rows, ofBoth(0)))} }, false},
+		{"select count(not (a = 10 or n = 2)) from t", "NOT operator" + aggregate, "select a = 10, n = 2 from t",
+			func(rows [][]string) []string { return []string{counted(values(rows, ofNot(0)))} }, false},
+		{"select count(*) from t group by a = 10 or n = 2", "OR as a value" + group, "select a = 10, n = 2, count(*) from t group by a = 10, n = 2",
+			func(rows [][]string) []string { return combined(rows, ofBoth(0)) }, false},
+		{"select count(*) from t group by not (a = 10 or n = 2)", "NOT operator" + group, "select a = 10, n = 2, count(*) from t group by a = 10, n = 2",
+			func(rows [][]string) []string { return combined(rows, ofNot(0)) }, false},
+		{"select a, count(*) from t group by a order by a = 10 or a = 30, a", "OR as a value" + sort, "select a, count(*), a = 10, a = 30 from t group by a order by a",
+			func(rows [][]string) []string { return sorted(rows, ofBoth(2)) }, true},
+		{"select a, count(*) from t group by a order by not (a = 10 or a = 30), a", "NOT operator" + sort, "select a, count(*), a = 10, a = 30 from t group by a order by a",
+			func(rows [][]string) []string { return sorted(rows, ofNot(2)) }, true},
+		{"select n from t group by n having not exists (select * from e)", "NOT operator; select EXISTS (...) in a statement of its own first", "select exists (select * from e)",
+			func(rows [][]string) []string {
+				return []string{"0", "1", "2", "3"}[:4*map[string]int{"0": 1}[rows[0][0]]]
+			}, false},
+	} {
+		d := newDuo(t, 0, orSetUp...)
+		got := d.i.query(c.refused)
+		is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+c.want+" (at offset "), c.refused+": "+got.message)
+		want := d.o.run(t, c.refused)
+		is.Equal(t, "", want.err, c.refused)
+		computed := c.compute(rows(t, d.i, c.rewrite))
+		if !c.ordered {
+			slices.Sort(want.rows)
+			slices.Sort(computed)
+		}
+		is.EqualSlice(t, want.rows, computed, c.refused)
+	}
+
+	t.Run("should set the value of DO UPDATE that a select of the row gives", func(t *testing.T) {
+		for _, c := range []struct {
+			value, want string
+			set         map[string]string
+		}{
+			{"a = 10 or n = 2", "OR in SET", map[string]string{"1": "1", "0": "0"}},
+			{"not (a = 10 or n = 2)", "NOT operator", map[string]string{"1": "0", "0": "1"}},
+		} {
+			for _, k := range []string{"1", "3", "5"} {
+				d := newDuo(t, 0, orSetUp...)
+				insert := "insert into t (k, n) values (" + k + ", 7) on conflict (k) do update set n = "
+				got := d.i.exec(insert + c.value)
+				is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+c.want+"; compute it from a SELECT of the row of that key, in the same transaction, and write the value, 0, 1, or NULL (at offset "), got.message)
+				is.Equal(t, "", d.o.run(t, insert+c.value).err)
+				row := rows(t, d.i, "select a = 10, n = 2 from t where k = "+k)[0]
+				is.Equal(t, "", d.i.exec(insert+c.set[either(row[0], row[1])]).err)
+				is.EqualSlice(t, d.o.run(t, "select * from t order by k").rows, d.i.query("select * from t order by k").rows, k)
+			}
+		}
+	})
 }
 
 func TestEngine_orTransaction(t *testing.T) {

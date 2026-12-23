@@ -27,7 +27,7 @@ Four more decisions:
 - **A nested `or` is flattened.** `(a or b) or c` is one `or` of three sides, since the sides run in the same order either way.
 - **100 parentheses** may be open at once, counted with those of expressions, as before. SQLite has no such limit.
 - **The advice of a join** depends on its sides. If each side would find the rows of the inner table on its own, the refusal advises one join for each side. Otherwise it asks for a key or an index as for any join. `TestEngine_orAdvice` follows the advice.
-- **Every `not` has a rewrite of its own.** The refusal depends on what the `not` negates and where it stands. `TestEngine_orRewrites` runs each rewrite and compares it with SQLite's answer to the refused form.
+- **Every `not` has a rewrite of its own.** The refusal depends on what the `not` negates and where it stands. `TestEngine_orRewrites` runs each rewrite and compares it with SQLite's answer to the refused form, and `TestEngine_orRewritesOutside` does so where the application computes a part.
 
 ### Generated checks and planted bugs
 
