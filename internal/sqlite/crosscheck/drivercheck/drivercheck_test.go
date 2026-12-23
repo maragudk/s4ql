@@ -910,7 +910,8 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 		return
 	}
 	insert, ok := s.(*stmt.Insert)
-	if !ok {
+	if !ok || stmttest.HasValueExpressions(s) {
+		// What an insert with expressions in VALUES reaches is counted by [pair.valuesOutcome].
 		return
 	}
 	if insert.More != nil {
@@ -1718,6 +1719,8 @@ type pair struct {
 	distinct bool
 	// timed is set for a sequence of [stmttest.Time].
 	timed bool
+	// exprs is set for a sequence of [stmttest.ValuesExprs].
+	exprs bool
 	// ors reports whether the profile of OR generates the calls.
 	ors bool
 	// created are the names of the tables that a text created, as their values, so that the
@@ -2170,6 +2173,8 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 			var raw []any
 			firstSQL, raw, failure = p.orOpenWrite(src, st, runs[0], got, o)
 			replay = [][]any{raw}
+		} else if stmttest.HasValueExpressions(st) {
+			failure = p.valuesOpen(src, st.(*stmt.Insert), runs[0], o)
 		} else if listedStatement(st) || p.valued(st) {
 			var terms []stmt.Term
 			terms, failure = p.listedOpenWrite(src, st, runs[0], got, o)
@@ -5053,7 +5058,7 @@ var sequences = map[string][]step{
 		{callQuery, "select random()", "query: query failed with s4ql: not supported: random other than randomblob (at offset 7)"},
 		{callQuery, "select randomblob(2.5)", "query: query failed with s4ql: not supported: real as the length of randomblob (at offset 18)"},
 		{callQuery, "select randomblob(h) from t5", "query: query failed with s4ql: not supported: column of type TEXT as the length of randomblob (at offset 18)"},
-		{callExec, "insert into t5 (k, b) values (4, randomblob(4))", "exec: exec failed with s4ql: not supported: function call (at offset 33)"},
+		{callExec, "insert into t5 (k, b) values (4, randomblob(4))", "exec: 1 affected, last insert id 0"},
 		{callBegin, "", "begin"},
 		{callExec, "update t5 set b = randomblob(8) where k = 2", "exec: 1 affected, last insert id 0"},
 		{callBeside, "select hex(b) from t5", ""},
@@ -7917,7 +7922,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	k := seed / stmttest.Slots
 	p := newPair(t, w, k%2 == 0, y)
 	p.timed = q.Profile() == stmttest.Time
-	p.ors = q.Profile() == stmttest.Or
+	p.ors, p.exprs = q.Profile() == stmttest.Or, q.Profile() == stmttest.ValuesExprs
 	var log []string
 	fail := func(failure string) {
 		t.Helper()
@@ -8184,7 +8189,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Time:
 		// Include each form in each place, and each advice that is followed.
 		return 80
-	case stmttest.Or:
+	case stmttest.Or, stmttest.ValuesExprs:
 		// Include each advice that is followed, and a write that fails.
 		return 200
 	}

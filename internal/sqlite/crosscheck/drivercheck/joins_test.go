@@ -49,6 +49,8 @@ func (p *pair) judgeAdvice(got outcome) string {
 	switch {
 	case p.timed:
 		reached = p.timeReached
+	case p.exprs:
+		reached = func(kind string) { p.y.reached("values: " + kind) }
 	case p.distinct:
 		reached = func(kind string) { p.y.reached(prefixOf(true) + kind) }
 	case !p.ors:

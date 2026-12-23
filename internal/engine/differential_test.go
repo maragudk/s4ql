@@ -1260,7 +1260,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	p := newPairWith(t, i, y, options)
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
 	p.joins, p.ors = q.Profile() == stmttest.Joins || q.Profile() == stmttest.Or, q.Profile() == stmttest.Or
-	p.distinct = q.Profile() == stmttest.Distinct
+	p.distinct, p.exprs = q.Profile() == stmttest.Distinct, q.Profile() == stmttest.ValuesExprs
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
 	defer p.other.close()
 	var log []string
@@ -1376,6 +1376,8 @@ type pair struct {
 	joins, ors bool
 	// distinct is set for a sequence of [stmttest.Distinct], as joins is, for [pair.checkDistinctModel].
 	distinct bool
+	// exprs is set for a sequence of [stmttest.ValuesExprs].
+	exprs bool
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
@@ -1477,6 +1479,9 @@ func (p *pair) stepAt(c stmttest.Call) string {
 	if failure != "" {
 		return failure
 	}
+	if p.exprs {
+		return ""
+	}
 	timeReached(c, p.last, func(kind string) { p.count("time: " + kind) })
 	return ""
 }
@@ -1517,6 +1522,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 	switch {
 	case p.distinct:
 		return "distinct: "
+	case p.exprs:
+		return "values: "
 	case !c.At.IsZero():
 		return "time: "
 	case p.ors:
@@ -1536,6 +1543,9 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 // An insert of several rows must also do what the inserts of its rows do, as [pair.checkWalk] says.
 func (p *pair) step(c stmttest.Call) string {
 	p.t.Helper()
+	if s, err := stmt.Check(c.Src); err == nil && stmttest.HasValueExpressions(s) {
+		return p.checkInsertValues(c, s.(*stmt.Insert))
+	}
 	walk := p.walkInsert(c)
 	failure := p.stepAlone(c)
 	if failure == "" && walk != nil {
@@ -4884,8 +4894,8 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Aggregates:
 		// Include ungrouped counts for which every row passes WHERE.
 		n *= 8
-	case stmttest.Joins, stmttest.Or:
-		// Include each error of a join, and a lookup by two columns.
+	case stmttest.Joins, stmttest.Or, stmttest.ValuesExprs:
+		// Include each error of a join, a lookup by two columns, and each advice of VALUES that is followed.
 		n *= 3
 	case stmttest.Distinct:
 		// Include each error, and each advice that is followed.
@@ -5799,8 +5809,8 @@ func FuzzSQL_core(f *testing.F) {
 
 // fuzzSQL is [FuzzSQL] on the instances of newInstance. Its seeds are statements of a sequence of
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
-// and texts with arithmetic, with text, of upserts, of inserts of several rows, of strftime, of the
-// current time, and of randomblob. The clock of the instance moves
+// and texts with arithmetic, with text, of upserts, of inserts of several rows, of expressions in
+// VALUES, of strftime, of the current time, and of randomblob. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
@@ -6023,6 +6033,22 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"insert into d2 (k, o) values (1, 2), (2, 3)",
 		"insert into d3 (k) values (2), (3), (4) returning *",
 		"insert into d3 (k, n) values (2, 'x'), (1, null), (3, 4)",
+		// Expressions in VALUES, which the pair judges by [stmttest.ValuesPlan].
+		"insert into t1 values (? + 1) returning v1",
+		"insert into t1 values (1 + 1), (2 * 3), (6 / 2), (-(2 * 3))",
+		"insert into t1 values (2), (1 / ?), (3)",
+		"insert into t1 values (v1 + 1)",
+		"insert into t1 values (2), (excluded.v1)",
+		"insert into t1 values (1 + 1), (2, 3)",
+		"insert into t1 values ('a' || 'b')",
+		"insert into t1 values ((select max(v1) from t1))",
+		"insert into ts (k, s) values (5, lower(hex(randomblob(4)))), (6, lower(hex(randomblob(4)))) returning s",
+		"insert into ts (k, s) values (5, current_timestamp), (unixepoch(), datetime('now') || ?)",
+		"insert into ts (k, s) values (? * 1, 'x' || ?), (2 - 1, lower('Y')) on conflict (k) do update set s = excluded.s || s where excluded.k > 0 returning *",
+		"insert into ts (k, s) values (9223372036854775807 + ?, 'a'), (3, null || ?) on conflict (k) do nothing",
+		"insert into d1 (k, s, n) values (2 + 1, strftime('%Q'), ? + 1) returning *",
+		"insert into d2 (k, o) values (1 + 1, 2 * 2)",
+		"insert into d3 (k, b, c) values (4, randomblob(? - 1), strftime('%f')), (5 * 1, x'01', strftime('%f')) returning *",
 		"insert or ignore into t1 values (1), (2)",
 		"insert or replace into t1 values (1), (2)",
 		"insert into t1 select v1 + 5 from t1",

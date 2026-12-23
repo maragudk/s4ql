@@ -352,7 +352,9 @@ func (s *timeSequence) refused(d *timeDraw) Call {
 	case 6:
 		return refuse("select unixepoch(at) from events", "select the column", "time value other than 'now'; select the column and compute the value in the application", "select at from events")
 	case 7:
-		return refuse("insert into events (k, at) values ("+k+", "+d.form(d.pick("at", "day", "hms"))+")", "leave the column out of an insert", "date or time in VALUES; leave the column out and declare it with a DEFAULT, such as DEFAULT current_timestamp, or pass the value as a ?",
+		// A form is drawn and not used, so that what the sequence draws after it stays.
+		d.form(d.pick("at", "day", "hms"))
+		return refuse("insert into events default values", "leave the column out of an insert", "DEFAULT VALUES; name one column and give its default in VALUES, and leave the others out",
 			"insert into events (k) values ("+k+")")
 	case 8:
 		return refuse("select k from events where at <= (select "+d.form("at")+")", "write the time in place of a subquery", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",

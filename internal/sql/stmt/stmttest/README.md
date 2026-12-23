@@ -23,7 +23,7 @@ So one number replays a run. The flags `-seed` and `-replay` of the engine's tes
 
 ### The profiles by slot
 
-`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, and `or` profiles generate aggregate queries, only `joins`, `distinct`, `time`, and `or` generate joins, only `inserts` generates inserts of several rows, and only `or` writes an OR.
+`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, and `or` profiles generate aggregate queries, only `joins`, `distinct`, `time`, and `or` generate joins, only `inserts` and `valuesexprs` generate inserts of several rows, only `or` writes an OR, and only `valuesexprs` writes an expression in VALUES that runs.
 
 Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `text`. The table gives the other areas that each profile has on. `Profile.on` decides it from the fields of the profile.
 
@@ -53,6 +53,9 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | 22 | `time` | [The current time](#the-current-time): `current_timestamp`, `current_date`, `current_time`, `date`, `time`, `datetime`, `unixepoch`, and `julianday` in every place that takes an expression, on two tables of its own whose defaults read the time. Also the forms that s4ql refuses with advice, most of them followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `time` |
 | 23 | `inserts` | [Inserts of several rows](#inserts-of-several-rows), with a list and without, with literals and parameters, with defaults that each row computes, and with RETURNING and both actions of ON CONFLICT, in and out of transactions. A row has a new key, that of an earlier row of its statement, or that of a row of the table. Its faults are those of a row after the first. Also the forms beside them that s4ql refuses with advice. | `selects`, `changes`, `indexes`, `defaults`, `arguments`, `returning`, `upserts`, `rows` |
 | 24 | `or` | [OR](#or) between conditions, in WHERE, ON, HAVING, and subqueries, on the tables of `joins`: selects of one table, groups, joins, updates, and deletes. Its sides hold every kind of condition, with NULL, nested ORs, and sides that fail on the rows where another is true. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `ors` |
+| 29 | `valuesexprs` | [Expressions in VALUES](#expressions-in-values), of one row and of several, on two tables of its own with indexes and with defaults that are expressions: arithmetic, text, the current time, and `randomblob`, with parameters, NULL, and errors in every place, with RETURNING and both actions of ON CONFLICT, in and out of transactions. Also names that SQLite does not find, and the forms that s4ql refuses with advice, most of them followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `valuesexprs` |
+
+No profile has the slots 25 to 28, which are kept for branches that were built at the same time as `valuesexprs`.
 
 ### The fields of a profile
 
@@ -300,6 +303,26 @@ The conditions come from four functions:
 
 `TestDifferential`, `TestConn_differential`, `TestSimulation`, and the driver's `TestGenerated` use both, and `FuzzSQL` uses the model where it holds the statement. `Leaves`, `HasOr`, and `OrTable` are the helpers that tests outside the package need.
 
+### Expressions in VALUES
+
+`valuesSequence` in `valuesexprs.go` writes the calls of the profile `valuesexprs`, with the times and the forms of the time of [`timeSequence`](#the-current-time). The table `v` has a column of each type, an integer key, and two indexes, and `w` a key of text. A seed draws their defaults, among them ones that read the time, that draw, and that fail. Of 24 calls, two are the setup again, one is an insert that SQLite does not prepare, one is a form that s4ql refuses, six are deletes, updates, and selects of what the inserts stored, and the rest are inserts with expressions (`valuesDraw.insert`).
+
+- **The rows.** Three inserts in seven have one row, and the others two to four. The keys are few, from 1 to 16, and most are computed, so rows meet each other and those of the table. The key is the last value in one insert of `v` in four.
+- **A value** is an expression of its column's type three times in four, and a literal or a parameter otherwise. One in 48 is of another type, and one argument of arithmetic in 64.
+- **What fails.** Additions at the edge of 64 bits, divisions by an argument that can be 0, reals that overflow, lengths of `randomblob` that can be 0, texts longer than `LengthLimit` made of shorter ones, and NULL from an argument or from `strftime('%Q')`.
+- **ON CONFLICT.** One insert in five has DO NOTHING, and two in five have DO UPDATE, whose SET reads `excluded` of the columns that the insert computes.
+
+### The model of expressions in VALUES
+
+`PlanValues` in `valuesmodel.go` plans an insert with an expression in VALUES by s4ql's rule, and `ValuesPlan.Judge` says what differs. SQLite computes each expression alone, and `ExpressionFailure`, the model of evaluation errors, says whether s4ql gives its value. The plan then writes the insert again with a `?` in place of each expression, of the same length so that no offset moves, binds the values, and lets [`WalkInsert`](#the-model-of-an-insert-of-several-rows) run its rows.
+
+- **The order** is that of the rule: the refusals of every row; the expressions, the literals, and the defaults of the first row; the parts of DO UPDATE without a column; with RETURNING and several rows, the expressions and the record of every row; and then each row in turn. The first that fails is what the insert must give, with the operator and the offset of an evaluation error, and the number of the row in its event.
+- **The original text checks the plan.** Where the plan ends in no evaluation error, SQLite runs the text of the insert too, in a savepoint, and must give the same rows, count, and error. Otherwise `PlanValues` fails, since the model is then at fault. The `randomblob` of the tests gives bytes that depend on the length alone, so this holds for an expression that draws too.
+- **`Draws`** is how often the insert draws random bytes, in VALUES and in the defaults.
+- **`ErrNotHeld`** is for DO UPDATE with a literal near the length limit. The caller compares such an insert with SQLite alone.
+
+The tests take an insert with an expression of any other profile to the model too, such as a text of `other` that SQLite takes.
+
 ### Each profile runs on seeds of its own
 
 A test runs each profile on the seeds `p.Seed(0)`, `p.Seed(1)`, and so on, and keeps a tally for each profile. So a new profile runs on seeds that no other profile has. The other profiles write the same sequences as before, and their tallies do not move.
@@ -519,7 +542,7 @@ A `Generator` writes the clause where `Generator.OrderBy` is set, or where the h
    2. Add a field to `Profile` for the odds of the area. Slice 13 added two, `Order` and `Limit`.
    3. Add a case to `Profile.on`: the area is on if a field of it is not 0. Without a case, the area is on in every profile, and its stream never panics.
    4. If the statements of the area have faults, add the area to `allFaults`.
-   5. Add the new profile at the end of `Profiles`. It takes the next free slot. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, `time`, `inserts`, and `or` took slots 17 to 24, so the next is 25. No seed of another profile changes.
+   5. Add the new profile at the end of `Profiles`. It takes the next free slot. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, `time`, `inserts`, and `or` took slots 17 to 24, so the next is 25. A branch that runs beside others can reserve a later slot with `Profile.slot`, as `valuesexprs` has slot 29, so that no seed moves whichever is merged first. No seed of another profile changes.
    6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins`, `distinct`, `time`, and `or` do, stays off in `Mixed`. The area `rows` is off there too, so that no digest of `mixed` moved.
 2. **Add the stream and the hook in `sequence.go`.**
    1. Give `Sequence` a stream for the area, as `rOrder` is one. Set it in `newSequence`, as `q.stream(areaOrder)` sets that one.
