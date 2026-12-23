@@ -222,6 +222,8 @@ type resultList struct {
 	aliases map[string]resultAlias
 	// aliasRefusal records the earliest use of an alias in ON, WHERE, GROUP BY, or HAVING.
 	aliasRefusal *stmt.NotSupportedError
+	// outside refuses the ORDER BY of a DISTINCT, or is nil.
+	outside *stmt.NotSupportedError
 	// inOn reports whether the condition whose names are looked up is one of ON, and not of WHERE.
 	inOn bool
 	// scope of the expressions of a scalar subquery's select list and HAVING.

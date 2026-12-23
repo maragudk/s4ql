@@ -161,6 +161,7 @@ func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (_ *Project, _ *Or
 		order.Columns = slices.Clone(o.Columns)
 		for i, c := range order.Columns {
 			if n, ok := names[c.Column.Fold()]; ok && c.Result == 0 {
+				n.Offset = c.Column.Offset
 				order.Columns[i].Column = n
 			}
 		}
@@ -577,6 +578,12 @@ func (b build) joinRows(ctx context.Context, s *scan, cs []condition, keys []sor
 	}
 	j.outer.access = a
 	if b.agg != nil {
+		return j, nil
+	}
+	if d := b.order.distinct; d != nil {
+		if j.outer.access.order = sorted; len(d.keys) == 0 {
+			j.outer.access.order = delivered
+		}
 		return j, nil
 	}
 	j.outer.access.backward = b.how.backward

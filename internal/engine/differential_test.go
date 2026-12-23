@@ -1254,7 +1254,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	r := q.Stream("restarts")
 	p := newPairWith(t, i, y, options)
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
-	p.joins = q.Profile() == stmttest.Joins
+	p.joins, p.distinct = q.Profile() == stmttest.Joins, q.Profile() == stmttest.Distinct
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
 	defer p.other.close()
 	var log []string
@@ -1367,6 +1367,8 @@ type pair struct {
 	lastText string
 	// joins is set for a sequence of [stmttest.Joins], whose joins [pair.checkJoinModel] judges.
 	joins bool
+	// distinct is set for a sequence of [stmttest.Distinct], as joins is, for [pair.checkDistinctModel].
+	distinct bool
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
@@ -1460,6 +1462,12 @@ func (p *pair) step(c stmttest.Call) string {
 	if s, err := stmt.Check(src); err == nil && p.joins && joins(s) {
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	}
+	if s, err := stmt.Check(src); err == nil && distincts(s) {
+		if p.distinct {
+			return p.checkDistinctModel(c, s.(*stmt.Select))
+		}
+		return p.checkDistinct(c, s.(*stmt.Select))
+	}
 	// The rules below, and those of [pair.checkListed], know one table.
 	if s, err := stmt.Check(src); err == nil && joins(s) {
 		if failure := p.checkValues(c, s); failure != "" {
@@ -1492,7 +1500,9 @@ func (p *pair) step(c stmttest.Call) string {
 	p.last = got
 	p.y.add(src, got)
 	p.reach(c, got)
-	if failure := judgeAdvice(c, got, func(kind string) { p.count("joins: " + kind) }); failure != "" {
+	if failure := judgeAdvice(c, got, func(kind string) {
+		p.count(map[bool]string{true: "distinct: ", false: "joins: "}[p.distinct] + kind)
+	}); failure != "" {
 		return fmt.Sprintf("%q: %v", src, failure)
 	}
 	if failure := p.sub.check(t, "the engine", p.computed, p.count); failure != "" {
@@ -4745,8 +4755,74 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Joins:
 		// Include each error of a join, and a lookup by two columns.
 		n *= 3
+	case stmttest.Distinct:
+		// Include each error, and each advice that is followed.
+		n *= 2
 	}
 	return uint64(n)
+}
+
+// profileShare gives the profiles of [stmttest.Profiles] that the shard holds, in order: those whose
+// place in the list, from 0, is in the shard, as [testshard.Shard.Holds] says. So a profile that is
+// added to the list is in exactly one shard of each number of shards, without a list of names that
+// could leave it out.
+func profileShare(shard testshard.Shard) []*stmttest.Profile {
+	var share []*stmttest.Profile
+	for i, p := range stmttest.Profiles {
+		if shard.Holds(i) {
+			share = append(share, p)
+		}
+	}
+	return share
+}
+
+// profileNames gives the names of the profiles, in order, joined by a comma.
+func profileNames(ps []*stmttest.Profile) string {
+	names := make([]string, len(ps))
+	for i, p := range ps {
+		names[i] = p.Name
+	}
+	return strings.Join(names, ", ")
+}
+
+func TestProfileShare(t *testing.T) {
+	t.Run("should give each profile to exactly one shard, for any number of shards up to that of the profiles", func(t *testing.T) {
+		for n := 1; n <= len(stmttest.Profiles); n++ {
+			shards := map[*stmttest.Profile]int{}
+			for i := 1; i <= n; i++ {
+				shard, err := testshard.Parse(fmt.Sprintf("%v/%v", i, n))
+				is.NotError(t, err)
+				share := profileShare(shard)
+				is.True(t, len(share) > 0, fmt.Sprintf("the shard %v holds no profile", shard))
+				for _, p := range share {
+					shards[p]++
+				}
+				t.Logf("shard %v: %v", shard, profileNames(share))
+			}
+			for _, p := range stmttest.Profiles {
+				is.Equal(t, 1, shards[p], fmt.Sprintf("the shards of %v that hold the profile %v", n, p.Name))
+			}
+		}
+	})
+
+	t.Run("should give every profile without a shard", func(t *testing.T) {
+		is.EqualSlice(t, stmttest.Profiles, profileShare(testshard.Shard{}))
+	})
+}
+
+// checkShare checks the least numbers of the rows of each run named, and nothing else, for a run of
+// a test in shards: the totals of the kinds need every profile, and the exact counts the sequences
+// of the full run alone.
+func checkShare(t *testing.T, reached stmttest.Reached, names []string, runs map[string]map[string]int) {
+	t.Helper()
+	noRecount(t)
+	for _, name := range names {
+		failures, err := reached.LeastFor(name, runs)
+		is.NotError(t, err)
+		for _, failure := range failures {
+			t.Error(failure)
+		}
+	}
 }
 
 // checkReached checks what the runs of the test reached, by the name of each, against the file of
@@ -4811,6 +4887,9 @@ func flagSet(name string) bool {
 // the profile of its seed, and checks no count. With more -sequences than the default, it runs that
 // many of each profile, those of the full run among them, and checks the least numbers alone.
 //
+// With S4QL_TEST_SHARD, it runs only the profiles of that shard, as [profileShare] gives them, and
+// checks the least numbers of their rows, and not the totals over all profiles. See [testshard].
+//
 // A sequence that fails is reported, and the run goes on to the next one until ten have failed, so
 // that one failure does not hide another. A run in which a sequence failed checks no count.
 func TestDifferential(t *testing.T) {
@@ -4823,6 +4902,7 @@ func TestDifferential(t *testing.T) {
 	runs := map[string]tally{}
 	var names []string
 	failed := 0
+	sharded := false
 	run := func(s uint64) {
 		p := stmttest.ProfileOf(s)
 		if runs[p.Name] == nil {
@@ -4844,10 +4924,14 @@ func TestDifferential(t *testing.T) {
 			run(*seed + s)
 		}
 	} else {
-		for _, p := range stmttest.Profiles {
+		share := profileShare(testshard.Get(t))
+		sharded = len(share) < len(stmttest.Profiles)
+		for _, p := range share {
+			start := time.Now()
 			for k := range sequencesOf(p, n) {
 				run(p.Seed(k))
 			}
+			t.Logf("%v: %v sequences in %v", p.Name, sequencesOf(p, n), time.Since(start).Round(time.Millisecond))
 		}
 	}
 	if len(names) == 0 {
@@ -4866,6 +4950,13 @@ func TestDifferential(t *testing.T) {
 	}
 	const doc = "What each profile of TestDifferential of the engine reaches in its full run."
 	switch full := !slow() && !replayed && atDefault("length"); {
+	case full && sharded && n >= flagDefault("sequences"):
+		path := filepath.Join("testdata", "reached", t.Name())
+		counts := map[string]map[string]int{}
+		for name, y := range runs {
+			counts[name] = y
+		}
+		checkShare(t, stmttest.Reached{Kinds: path + ".kinds", Counts: path + ".tsv"}, names, counts)
 	case full && atDefault("sequences"):
 		checkReached(t, doc, names, runs, false)
 		// A floor under the calls that run in SQLite: the 12,108 of the run of 2026-11-20.
@@ -4893,8 +4984,8 @@ func TestDifferential(t *testing.T) {
 	// The outcomes of a parameter that every run must reach, also the tenth of the sequences of a slow
 	// run: an insert through a parameter that succeeds, that meets a key that exists, and that the
 	// rule for arguments refuses, and an argument for a statement without a parameter; and the errors
-	// of the names of slice 5.
-	if !replayed {
+	// of the names of slice 5. A shard need not reach them, since they are of all profiles together.
+	if !replayed && !sharded {
 		for _, kind := range []string{
 			"insert with a parameter ok", "insert with a parameter UNIQUE constraint failed", "insert with a parameter wrong number of arguments",
 			"insert with a parameter not supported", "insert wrong number of arguments", "select wrong number of arguments",
@@ -5686,6 +5777,22 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.k from ts x join ts y on y.k = x.k where x.k = (select sum(k) + 9223372036854775807 from ts)",
 		"select x.k from ts x join ts y on y.k = x.k where exists (select * from ts where 1 / (k - k) = 1)",
 		"select x.k from ts x join ts y on y.k = x.k where x.k = (select k from ts order by k desc limit 1)",
+		// DISTINCT, which the pair judges by [pair.checkDistinct].
+		"select distinct v1 from t1 order by v1 desc limit 1",
+		"select distinct v1 > 0 as n, null from t1",
+		"select distinct v1 * 0.0 from t1 order by v1 * 0.0",
+		"select distinct * from ts order by s limit 2",
+		"select distinct lower(s), 6 / (k - 2) from ts",
+		"select distinct s from ts order by k",
+		"select distinct r, c, k from d1 order by c, r",
+		"select distinct y.s, x.k is null from ts x left join ts y on y.k = x.k and y.k > 1 order by y.s limit 5",
+		"select distinct x.s from ts x join ts y on y.k = 1 where exists (select distinct s from ts) order by x.s",
+		"select k from ts where s = (select distinct s from ts order by s limit 1)",
+		"select distinct b, c from d3",
+		"select distinct v1, v1 from t1 where v1 in (1, ?) limit 1",
+		"select distinct count(*) from t1",
+		"select count(distinct v1) from t1",
+		"select distinct v1 from t1 group by v1",
 		// Names with the table or the alias of a select of one table.
 		"select x.k from ts x where x.k = (select k from ts)",
 		"select x.k from ts x where x.s = (select k from ts)",
@@ -5698,8 +5805,8 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.k from ts x left join ts y on y.k = x.k where y.k in (y.k, 1 / (y.k - y.k))",
 		"select x.k, y.k not in (y.k, 1 / (y.k - y.k)) from ts x join ts y on y.k = x.k",
 	} {
-		// The model of joins judges the rows of a join, which Query alone gives.
-		add(src, i%2 == 1 && !strings.Contains(src, " join "))
+		// The models of joins and of DISTINCT judge rows, which Query alone gives.
+		add(src, i%2 == 1 && !strings.Contains(src, " join ") && !strings.Contains(src, "distinct"))
 	}
 	// Defaults that are expressions: a create table with one, with one that is not constant, and with
 	// one that s4ql refuses, and inserts and upserts that leave out, give, and give NULL to the columns

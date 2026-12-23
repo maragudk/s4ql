@@ -10,7 +10,7 @@ The decisions and notes of the builders of the piece of work "text functions", t
   - **Refused from the text, each at the token named, with what SQLite does:**
     - `function other than lower or hex`, at the name: `abs(v)`, `upper(v)`, and `randomblob(16)`.
     - `wrong number of arguments`, at the closing parenthesis of `lower()` or the comma of `lower(v, w)`, and `* as an argument` for `hex(*)`. SQLite gives `wrong number of arguments to function lower()` once it has found the tables, and `no such table` first on an empty database, so the pass cannot give its error.
-    - `DISTINCT or ALL` for `lower(distinct v)` and `hex(all v)`, which SQLite takes and which change nothing.
+    - `DISTINCT in a call; leave out DISTINCT` for `lower(distinct v)` and `ALL in a call; leave out ALL` for `hex(all v)`, which SQLite takes and which change nothing.
     - `ORDER BY clause`, `FILTER clause`, and `OVER clause` for `lower(v order by v)`, `lower(v) filter (where 1)`, and `hex(v) over ()`. SQLite gives `ORDER BY may not be used with non-aggregate lower()`, `FILTER may not be used with non-aggregate lower()`, and `hex() may not be used as a window function` once it has found the tables.
     - `name in brackets` and `name in backticks` for `[lower](v)` and `` `hex`(v) ``, which SQLite takes. A name in double quotes is taken, as SQLite takes it.
     - `text in arithmetic` for a concatenation or a call as an operand of `+`, `-`, `*`, `/`, or a negation: `v * lower(w)`, `-hex(w)`, `(w || 'a') * 2`, and `v + 1 || 'a'`. SQLite reads the text as a number.
