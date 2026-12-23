@@ -288,6 +288,7 @@ func ScalarGroups(src string, q stmt.Select) stmt.Select {
 // PlanGroups chooses the physical access or fits a forced scan to the grouping
 // terms. For scalar queries without LIMIT, omit ORDER BY.
 func PlanGroups(q *stmt.Select, args []any, cols []TableColumn, ix []TableIndex, forced *Access, sort bool) (GroupPlan, error) {
+	q = withoutQualifiers(q)
 	computed := slices.ContainsFunc(q.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn })
 	scan := &stmt.Select{Table: q.Table, Where: q.Where, GroupBy: q.GroupBy, Limit: q.Limit}
 	for _, o := range q.OrderBy {
@@ -332,7 +333,7 @@ func PlanGroups(q *stmt.Select, args []any, cols []TableColumn, ix []TableIndex,
 	}
 	delivered := !sort
 	for i, o := range groupOrder(&grouped) {
-		pos := ColumnOf(cols, stmt.Name{Value: o.Name.Value})
+		pos := ColumnOf(cols, o.Name)
 		if pos < 0 {
 			return GroupPlan{}, fmt.Errorf("unknown group term %v", o.Name)
 		}
@@ -358,6 +359,38 @@ func PlanGroups(q *stmt.Select, args []any, cols []TableColumn, ix []TableIndex,
 	}
 	p.Access = a
 	return p, nil
+}
+
+// withoutQualifiers gives a copy of the select q of one table whose WHERE and GROUP BY name each column
+// without the table, as the rules of an access look it up. The names of ORDER BY stay.
+func withoutQualifiers(q *stmt.Select) *stmt.Select {
+	var expression func(e stmt.Expression) stmt.Expression
+	expression = func(e stmt.Expression) stmt.Expression {
+		e.Column.Qualifier = ""
+		e.Operands = slices.Clone(e.Operands)
+		for i, o := range e.Operands {
+			e.Operands[i] = expression(o)
+		}
+		return e
+	}
+	bare := *q
+	bare.Where = slices.Clone(q.Where)
+	for i := range bare.Where {
+		c := &bare.Where[i]
+		c.Column.Qualifier = ""
+		c.Expression = expression(c.Expression)
+		c.Tested.Expression = expression(c.Tested.Expression)
+		c.Value.Expression = expression(c.Value.Expression)
+		c.List = slices.Clone(c.List)
+		for j := range c.List {
+			c.List[j].Expression = expression(c.List[j].Expression)
+		}
+	}
+	bare.GroupBy = slices.Clone(q.GroupBy)
+	for i, e := range bare.GroupBy {
+		bare.GroupBy[i] = expression(e)
+	}
+	return &bare
 }
 
 // GroupRow holds a SQLite query for one streamed group or the entire

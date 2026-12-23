@@ -96,9 +96,25 @@ func groupDirection(p stmttest.GroupPlan, a engine.Access) string {
 	return "unexpected grouped access"
 }
 
+// computedWhere reports whether a condition of WHERE computes a value. [stmttest.PlanGroups] does not hold
+// such a select, since neither its access nor its first error follows from the columns alone.
+func computedWhere(q *stmt.Select) bool {
+	return stmttest.HasExpression(&stmt.Select{Table: q.Table, Where: q.Where})
+}
+
 func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, other bool) string {
 	t := p.t
 	t.Helper()
+	if computedWhere(q) {
+		want := p.o.run(t, c.Src, args...)
+		if !c.Query {
+			want.columns, want.rows = "", nil
+		}
+		if own := a.err == evaluationError || a.err == tooBig || a.err == "1/1: integer overflow"; !own && a.String() != want.String() {
+			return fmt.Sprintf("SQLite gives %v", want)
+		}
+		return ""
+	}
 	path := p.i.e.ForcedPath()
 	plan, cols := p.groupPlan(q, args, path)
 	if c.Query && a.access == nil {
@@ -181,6 +197,9 @@ func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select,
 	if other {
 		e = p.other.e
 	}
+	if computedWhere(&q) {
+		return nil, nil, "", false
+	}
 	plan, cols := p.groupPlan(&q, args, e.ForcedPath())
 	result, err := plan.Groups(src, &q, args, cols, false, 2, p.walkQuery(nil))
 	is.NotError(p.t, err)
@@ -222,6 +241,29 @@ func TestPair_groups(t *testing.T) {
 		is.NotError(t, err)
 		wrong := p.last
 		wrong.direction = map[string]string{"forward": "backward", "backward": "forward"}[wrong.direction]
+		is.True(t, p.listedOutcome(c, s, nil, wrong, nil, false) != "")
+	})
+
+	t.Run("should judge groups by names with their table, and beside a condition that computes", func(t *testing.T) {
+		p := newPair(t, newMemoryInstance(t), nil)
+		for _, src := range []string{
+			"create table t(k int primary key, s text) strict, without rowid", "insert into t values(1, 'a')", "insert into t values(2, 'a')", "insert into t values(3, null)",
+			"select count(*) from t a group by a.k order by a.k",
+			"select a.k as n from t a where a.k > 1 group by a.k order by n desc limit 1",
+			"select t.s, count(*) from t group by t.s having count(t.k) > 0 order by count(t.k), t.s",
+			"select count(*) from t a group by a.k + 1 order by a.k + 1",
+			"select s, count(*) from t where k = k and k + 1 > 2 group by s order by s",
+			"select count(*) from t a where a.k = a.k group by a.s",
+			"select k from t where k = (select count(*) from t where k = k group by s order by s limit 1)",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: strings.HasPrefix(src, "select")}), src)
+		}
+		c := stmttest.Call{Src: "select k from t where k = k group by k order by k", Query: true}
+		is.Equal(t, "", p.step(c))
+		s, err := stmt.Check(c.Src)
+		is.NotError(t, err)
+		wrong := p.last
+		wrong.rows = wrong.rows[1:]
 		is.True(t, p.listedOutcome(c, s, nil, wrong, nil, false) != "")
 	})
 
