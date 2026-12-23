@@ -608,7 +608,8 @@ func (p *pair) rowsSlip(s *stmt.Insert, src string, args []any) bool {
 	rows, err := stmttest.InsertRows(s, src, args)
 	is.NotError(t, err)
 	if s.Returning.Present() {
-		// The values alone, in a table without a default, so that no other record is measured.
+		// The values alone, which SQLite writes to a table of its own here too: no other record is
+		// measured, and the last insert rowid stays.
 		for _, r := range rows {
 			n := 0
 			for _, v := range r.S.Values {
@@ -617,15 +618,7 @@ func (p *pair) rowsSlip(s *stmt.Insert, src string, args []any) bool {
 				}
 			}
 			values := r.Src[r.S.Values[0].Span.Start:r.S.Values[len(r.S.Values)-1].Span.End]
-			var names []string
-			for i := range r.S.Values {
-				names = append(names, fmt.Sprint("v", i))
-			}
-			is.Equal(t, "", o.run(t, "savepoint s4ql_values").err)
-			is.Equal(t, "", o.run(t, "create table s4ql_values ("+strings.Join(names, ", ")+")").err)
-			a := o.run(t, "insert into s4ql_values values ("+values+")", r.Args[:n]...)
-			is.Equal(t, "", o.run(t, "rollback to s4ql_values").err)
-			is.Equal(t, "", o.run(t, "release s4ql_values").err)
+			a := o.run(t, "with v as materialized (values ("+values+")) select * from v", r.Args[:n]...)
 			if a.err == tooBig {
 				return true
 			}
@@ -666,8 +659,25 @@ func TestRowsSlip(t *testing.T) {
 			s, err := stmt.Check(c.src)
 			is.NotError(t, err)
 			is.Equal(t, c.want, p.rowsSlip(s.(*stmt.Insert), c.src, nil))
+			_, rowid := p.o.changes(t)
+			is.Equal(t, int64(0), rowid)
 		})
 	}
+	t.Run("should measure a record of the values as SQLite measures that of a first row", func(t *testing.T) {
+		p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, 1000), tally{})
+		is.Equal(t, "", p.o.run(t, "create table t (k int primary key, v text) strict, without rowid").err)
+		outcomes := map[bool]int{}
+		for n := 985; n <= 1000; n++ {
+			src := "insert into t values (1, '" + strings.Repeat("h", n) + "'), (2, 'x') returning k"
+			s, err := stmt.Check(src)
+			is.NotError(t, err)
+			slips := p.rowsSlip(s.(*stmt.Insert), src, nil)
+			is.Equal(t, p.o.run(t, src).err == tooBig, slips, n)
+			is.Equal(t, "", p.o.run(t, "delete from t").err)
+			outcomes[slips]++
+		}
+		is.True(t, outcomes[true] > 0 && outcomes[false] > 0)
+	})
 }
 
 // randomCalls is the number of calls of randomblob in e.

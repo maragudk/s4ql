@@ -5262,7 +5262,7 @@ var sequences = map[string][]step{
 	},
 	"statements and texts that are not supported": {
 		{callExec, t1, "exec: 0 affected, last insert id 0"},
-		{callExec, "insert into t1 (v1) values (1), (2)", ""},
+		{callExec, "insert into t1 (v1) select 1", ""},
 		{callExec, "insert into t1 (v1) values (9223372036854775808)", ""},
 		{callQuery, "select v1 from t1", ""},
 		{callExec, "insert into t1 (v1) values (?)", "exec: exec failed with s4ql: wrong number of arguments: 0 for a statement with 1 parameter"},
@@ -5469,7 +5469,7 @@ var sequences = map[string][]step{
 		{callQueryOpen, "select * from t1", ""},
 		{callExecArgument, "insert into t1 (v1) values (1)", "exec with an argument: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
 		{callQueryOpen, "select * from t1", ""},
-		{callExec, "insert into t1 (v1) values (1), (2)", ""},
+		{callExec, "insert into t1 (v1) select 1", ""},
 		{callQueryOpen, "select * from t1", ""},
 		{callCommit, "", "commit"},
 		{callBeginReadOnly, "", "begin read-only"},
