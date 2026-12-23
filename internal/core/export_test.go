@@ -313,6 +313,9 @@ func (s *ReadSpool) Handles() (c *sqlite.Conn, put, evict *sqlite.Stmt) {
 // Opened reports whether the spool has a database open.
 func (s *ReadSpool) Opened() bool { return s.c != nil }
 
+// Opened reports whether the set has a database open.
+func (s *ValueSet) Opened() bool { return s.spool.Opened() }
+
 // ExecCache runs a single SQLite statement inside the transaction.
 // The caller must roll back any changes to main before committing.
 func (tx *Tx) ExecCache(ctx context.Context, q string) error {

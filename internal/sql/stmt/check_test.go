@@ -1424,7 +1424,31 @@ var checkCases = []checkCase{
 	{name: "count with two arguments", src: "select count(a, b) from t", err: "s4ql: not supported: wrong number of arguments (at offset 14)"},
 	{name: "count with parenthesized argument", src: "select count((a)) from t", err: "s4ql: not supported: parentheses (at offset 13)"},
 	{name: "min with parenthesized argument", src: "select min((a + 1)) from t", err: "s4ql: not supported: parentheses (at offset 11)"},
-	{name: "count with DISTINCT", src: "select count(distinct a) from t", err: "s4ql: not supported: DISTINCT in count; select the values with SELECT DISTINCT where they are not NULL, and count the rows (at offset 13)"},
+	{name: "count with DISTINCT", src: "select count(distinct a), COUNT( DISTINCT a+1 ) from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 54}, Table: name("t", "t", 53), Results: []stmt.ResultColumn{
+			{Value: ex(eagg(stmt.AggCountDistinct, name("count", "count", 7), 7, 24, ec("a", 22)), 7, 24), Text: "count(distinct a)"},
+			{Value: ex(eagg(stmt.AggCountDistinct, name("COUNT", "COUNT", 26), 26, 47, eop(stmt.ExprAdd, 42, 45, ec("a", 42), ev(stmt.Integer(1), 44, 45))), 26, 47), Text: "COUNT( DISTINCT a+1 )"}}}},
+	{name: "count with DISTINCT and two arguments", src: "select count(distinct a, 1+b) from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 36}, Table: name("t", "t", 35), Results: []stmt.ResultColumn{
+			{Value: ex(func() stmt.Expression {
+				e := eagg(stmt.AggCountDistinct, name("count", "count", 7), 7, 29, ec("a", 22))
+				e.Operands = append(e.Operands, eop(stmt.ExprAdd, 25, 28, ev(stmt.Integer(1), 25, 26), ec("b", 27)))
+				return e
+			}(), 7, 29), Text: "count(distinct a, 1+b)"}}}},
+	{name: "count with DISTINCT and more arguments than SQLite takes", src: "select count(distinct a" + strings.Repeat(",1", 1000) + ") from t", err: "s4ql: not supported: wrong number of arguments (at offset 2021)"},
+	{name: "count with DISTINCT and a parenthesized second argument", src: "select count(distinct a, (b)) from t", err: "s4ql: not supported: parentheses (at offset 25)"},
+	{name: "count with DISTINCT and none", src: "select count(distinct) from t", err: "s4ql: not supported: count without * (at offset 13)"},
+	{name: "count with DISTINCT and *", src: "select count(distinct *) from t", err: `near "*": syntax error`},
+	{name: "count with DISTINCT and FILTER", src: "select count(distinct a) filter (where a > 0) from t", err: "s4ql: not supported: FILTER clause (at offset 25)"},
+	{name: "count with DISTINCT and OVER", src: "select count(distinct a) over () from t", err: "s4ql: not supported: OVER clause (at offset 25)"},
+	{name: "count with DISTINCT and a parenthesized argument", src: "select count(distinct (a)) from t", err: "s4ql: not supported: parentheses (at offset 22)"},
+	{name: "count with DISTINCT in arithmetic of text", src: "select lower(count(distinct a)) from t", err: "s4ql: not supported: number as an argument (at offset 13)"},
+	{name: "count with DISTINCT in EXISTS", src: "select k from t where exists (select count(distinct a) from u)", err: "s4ql: not supported: aggregate in a subquery (at offset 37)"},
+	{name: "duplicate count with DISTINCT and randomblob", src: "select count(distinct randomblob(4)), count(distinct randomblob(4)) from t", err: "s4ql: not supported: duplicate aggregate with randomblob (at offset 38)"},
+	{name: "sum with DISTINCT", src: "select sum(distinct a) from t", err: "s4ql: not supported: DISTINCT in sum or avg; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add or average those that are not NULL in the application (at offset 11)"},
+	{name: "total with DISTINCT", src: "select total(distinct a) from t", err: "s4ql: not supported: DISTINCT in total; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add those that are not NULL in the application (at offset 7)"},
+	{name: "group_concat with DISTINCT", src: "select group_concat(distinct a) from t", err: "s4ql: not supported: DISTINCT in group_concat or string_agg; select the values with SELECT DISTINCT, beside any GROUP BY terms, and join those that are not NULL in the application (at offset 7)"},
+	{name: "string_agg with DISTINCT", src: "select String_Agg(distinct a, ',') from t", err: "s4ql: not supported: DISTINCT in group_concat or string_agg; select the values with SELECT DISTINCT, beside any GROUP BY terms, and join those that are not NULL in the application (at offset 7)"},
 	{name: "count with ALL", src: "select count(all a) from t", err: "s4ql: not supported: ALL in a call; leave out ALL (at offset 13)"},
 	{name: "min with DISTINCT", src: "select min(distinct a) from t", err: "s4ql: not supported: DISTINCT in a call; leave out DISTINCT (at offset 11)"},
 	{name: "max with ALL", src: "select max(all a) from t", err: "s4ql: not supported: ALL in a call; leave out ALL (at offset 11)"},
@@ -1500,7 +1524,9 @@ var checkCases = []checkCase{
 	{name: "count(*) IS NOT NULL in WHERE of scalar subquery", src: "select k from t where a = (select k from u where count(*) is not null)", err: "s4ql: not supported: aggregate in a subquery (at offset 49)"},
 	// Refusals: other aggregate forms before IS NULL / IS NOT NULL in WHERE give the same refusal as beside any other operator.
 	{name: "count() IS NULL in WHERE", src: "select k from t where count() is null", err: "s4ql: not supported: count without * (at offset 28)"},
-	{name: "count(distinct k) IS NULL in WHERE", src: "select k from t where count(distinct k) is null", err: "s4ql: not supported: DISTINCT in count; select the values with SELECT DISTINCT where they are not NULL, and count the rows (at offset 28)"},
+	{name: "count(distinct k) IS NULL in WHERE", src: "select k from t where count(distinct k) is null",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 47}, Table: name("t", "t", 14), Columns: []stmt.Name{name("k", "k", 7)},
+			Where: []stmt.Condition{{Expression: eagg(stmt.AggCountDistinct, name("count", "count", 22), 22, 39, ec("k", 37)), Operator: stmt.OpIsNull}}}},
 	{name: "count(*) FILTER IS NULL in WHERE", src: "select k from t where count(*) filter (where a > 0) is null", err: "s4ql: not supported: FILTER clause (at offset 31)"},
 	{name: "count(*) OVER IS NULL in WHERE", src: "select k from t where count(*) over () is null", err: "s4ql: not supported: OVER clause (at offset 31)"},
 	{name: "quoted sum(k) IS NULL in WHERE", src: `select k from t where "sum"(k) is null`,
@@ -3673,6 +3699,17 @@ func TestCheck(t *testing.T) {
 			verify(t, c.src)
 		})
 	}
+
+	t.Run("should take a count with DISTINCT and two arguments in every place, and name it as the text does", func(t *testing.T) {
+		for _, src := range []string{
+			"select COUNT(distinct a, b) from t", "select 1 from t having Count(distinct a, b) > 0", "select a from t group by a having count(distinct a, b) > 0",
+			"select a from t group by a order by count(distinct a, b)", "select a from t where a = (select count(distinct a, b, a) from u)",
+			"select count(distinct a" + strings.Repeat(",1", 999) + ") from t", "select a from t where count(distinct a, b) = 1", "update t set a = count(distinct a, b)", "insert into t (a, b) values (1, 2) on conflict (a) do update set b = count(distinct a, b)",
+		} {
+			o, _ := verify(t, src)
+			is.Equal(t, supported, o, src)
+		}
+	})
 
 	t.Run("should take a table with IF NOT EXISTS and two integer columns with DEFAULT 0, as goqite's queue has", func(t *testing.T) {
 		src := "create table if not exists goqite (\n  id text primary key,\n  queue text not null,\n  body blob not null,\n" +

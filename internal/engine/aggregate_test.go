@@ -423,7 +423,6 @@ func TestEngine_countStar(t *testing.T) {
 			{"select *, count(*) from t", "* beside an aggregate"},
 			{"select count() from t", "count without *"},
 			{"select count(a, k) from t", "wrong number of arguments"},
-			{"select count(distinct a) from t", "DISTINCT in count; select the values with SELECT DISTINCT where they are not NULL, and count the rows"},
 			{"select min(distinct a) from t", "DISTINCT in a call; leave out DISTINCT"},
 			{"select max(all a) from t", "ALL in a call; leave out ALL"},
 			{"select min(a order by k) from t", "ORDER BY clause"},

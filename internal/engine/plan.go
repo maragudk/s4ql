@@ -239,7 +239,7 @@ type Aggregate struct {
 	InvalidHaving bool
 }
 
-// AggregateTerm is one distinct aggregate computed by an [Aggregate] node: count(*), count(x),
+// AggregateTerm is one distinct aggregate computed by an [Aggregate] node: count(*), count(x), count(distinct x),
 // min(x), max(x), sum(x), or avg(x), with Argument holding x for the 1-argument forms and the zero
 // [stmt.Expression] for [stmt.AggCountStar]. Span covers the term's first
 // occurrence in the statement text and is ignored when comparing terms for equality.
@@ -249,12 +249,12 @@ type AggregateTerm struct {
 	Span      stmt.Span
 }
 
-// String of the aggregate term as [Format] prints it: count(*), count(x), min(x), max(x), sum(x), or avg(x).
+// String of the aggregate term as [Format] prints it: count(*), count(x), count(distinct x), min(x), max(x), sum(x), or avg(x).
 func (a AggregateTerm) String() string {
 	if a.Aggregate == stmt.AggCountStar {
 		return "count(*)"
 	}
-	return fmt.Sprint(a.Aggregate, "(", formatArithmetic(a.Argument), ")")
+	return a.Aggregate.Call(formatArithmetic(a.Argument))
 }
 
 // Condition of a [Filter]: the column of the name, as the statement writes it, or the arithmetic of
@@ -629,7 +629,8 @@ func collectAggregates(results []stmt.ResultColumn, having []stmt.Expression, or
 // aggregateTermOf an [stmt.ExprAggregate] expression e.
 func aggregateTermOf(e stmt.Expression) AggregateTerm {
 	t := AggregateTerm{Aggregate: e.Aggregate, Span: e.Span}
-	if len(e.Operands) == 1 {
+	if len(e.Operands) > 0 {
+		// A count(distinct x, y) fails before its plan runs.
 		t.Argument = e.Operands[0]
 	}
 	return t
@@ -1117,6 +1118,13 @@ func formatArithmetic(e stmt.Expression) string {
 	case stmt.ExprAggregate:
 		if e.Aggregate == stmt.AggCountStar {
 			return e.Name.Raw + "(*)"
+		}
+		if e.Aggregate == stmt.AggCountDistinct {
+			var args []string
+			for _, o := range e.Operands {
+				args = append(args, formatArithmetic(o))
+			}
+			return fmt.Sprint(e.Name.Raw, "(distinct ", strings.Join(args, ", "), ")")
 		}
 		return fmt.Sprint(e.Name.Raw, "(", formatArithmetic(e.Operands[0]), ")")
 	case stmt.ExprCompare:

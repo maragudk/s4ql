@@ -171,6 +171,8 @@ type Sequence struct {
 	joins *joinSequence
 	// distinct draws every call of a profile of DISTINCT, or is nil.
 	distinct *distinctSequence
+	// countDistinct draws every call of a profile of count(distinct x), or is nil.
+	countDistinct *countDistinctSequence
 	// times draws every call of a sequence of [Profile.Time], or is nil.
 	times *timeSequence
 	// ors draws every call of a profile of conditions with OR, on the tables of joins, or is nil.
@@ -230,6 +232,9 @@ func (q *Sequence) IndexNames() []string {
 	}
 	if q.distinct != nil {
 		names = append(names, q.distinct.indexes...)
+	}
+	if q.countDistinct != nil {
+		names = append(names, q.countDistinct.indexes...)
 	}
 	return names
 }
@@ -455,6 +460,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaDistinct) {
 		q.distinct = newDistinctSequence(q.entity(areaDistinct, "tables"))
+	}
+	if p.on(areaCountDistinct) {
+		q.countDistinct = newCountDistinctSequence(q.entity(areaCountDistinct, "tables"))
 	}
 	if p.on(areaTime) {
 		q.times = newTimeSequence(q.entity(areaTime, "tables"))
@@ -2558,6 +2566,9 @@ func (q *Sequence) OpeningLen() int {
 	if q.distinct != nil {
 		return len(q.distinct.queue)
 	}
+	if q.countDistinct != nil {
+		return len(q.countDistinct.queue)
+	}
 	return len(q.aggregateCalls)
 }
 
@@ -2732,6 +2743,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.distinct != nil {
 		return q.distinct.next(q.stream(areaDistinct))
+	}
+	if q.countDistinct != nil {
+		return q.countDistinct.next(q.stream(areaCountDistinct))
 	}
 	if q.times != nil {
 		return q.times.next(q.stream(areaTime))
