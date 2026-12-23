@@ -122,17 +122,17 @@ func TestPlanOrWrite(t *testing.T) {
 		Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "g", Type: "INT", Nullable: true}, {Name: "h", Type: "INT"}},
 		Indexes: []stmttest.TableIndex{{Name: "a_g", Columns: []stmttest.IndexKeyColumn{{Position: 1}}}},
 	}
-	plan := func(src string, forced *stmttest.Access) (*stmttest.OrWrite, error) {
+	plan := func(t *testing.T, src string, forced *stmttest.Access, setup ...string) (*stmttest.OrWrite, error) {
 		t.Helper()
 		s, err := stmt.Check(src)
 		is.NotError(t, err)
-		return stmttest.PlanOrWrite(src, s, nil, table, forced, joinQuery(t))
+		return stmttest.PlanOrWrite(src, s, nil, table, forced, joinQuery(t, setup...))
 	}
 
 	t.Run("should collect the rows first for an update of the index of the rules, also where another access is forced", func(t *testing.T) {
 		const src = "update a set g = 6 / (h - 1) where g = 1 and (k = 1 or 6 / (k - 4) < 9)"
 		for _, forced := range []*stmttest.Access{nil, {Full: true}} {
-			w, err := plan(src, forced)
+			w, err := plan(t, src, forced)
 			is.NotError(t, err)
 			is.Equal(t, fmt.Sprintf("%v in / (at offset %v)", stmttest.JoinDivision, strings.LastIndex(src, "6 /")), w.Err)
 		}
@@ -145,15 +145,24 @@ func TestPlanOrWrite(t *testing.T) {
 			{"update a set h = 1 where g >= 1 and (6 / (k - 2) > 9 or 7 / (k - 4) > 9)", "7 /"},
 		} {
 			for _, forced := range []*stmttest.Access{nil, {Full: true}} {
-				w, err := plan(test.src, forced)
+				w, err := plan(t, test.src, forced)
 				is.NotError(t, err)
 				is.Equal(t, fmt.Sprintf("%v in / (at offset %v)", stmttest.JoinDivision, strings.Index(test.src, test.fails)), w.Err)
 			}
 		}
 	})
 
+	t.Run("should take the error of an OR between values of an update of an empty table, also where another access is forced", func(t *testing.T) {
+		const src = "update a set h = 1 where g >= 1 and (1 = 2 or 1 + 9223372036854775807 = 1)"
+		for _, forced := range []*stmttest.Access{nil, {Full: true}} {
+			w, err := plan(t, src, forced, "delete from a")
+			is.NotError(t, err)
+			is.Equal(t, fmt.Sprintf("s4ql: integer overflow in + (at offset %v)", strings.Index(src, "1 +")), w.Err)
+		}
+	})
+
 	t.Run("should not hold a value of SET without a column", func(t *testing.T) {
-		_, err := plan("update a set g = 6 / 5 where k = 98 or k = 99", nil)
+		_, err := plan(t, "update a set g = 6 / 5 where k = 98 or k = 99", nil)
 		is.True(t, err != nil)
 	})
 }

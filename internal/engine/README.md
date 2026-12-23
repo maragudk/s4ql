@@ -2131,16 +2131,16 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `joinWhereFirst` | 287 of 1,000, 129 of them by its own violation, "left join in the drawn order with another error" | none, a bug of joins | 0 |
 | `joinLimitFirst` | 488 of 1,000, 329 of them by its own violation, "left join in sorted order with other rows" | none, a bug of joins | 0 |
 | `joinUncharged` | 275 of 1,000, each by its own violation, "two spools of a grouped left join exceeded" | none, a bug of joins | 0 |
-| `orServes` | COUNT | none, a bug of `or` | 0 |
-| `orFlat` | COUNT | none, a bug of `or` | 0 |
-| `orBothSides` | COUNT | none, a bug of `or` | 0 |
-| `orErrorLost` | COUNT | none, a bug of `or` | 0 |
-| `orNullEnds` | COUNT | none, a bug of `or` | 0 |
-| `orFalseEnds` | COUNT | none, a bug of `or` | 0 |
-| `orLastFilters` | COUNT | none, a bug of `or` | 0 |
-| `orOuterLoop` | COUNT | none, a bug of `or` | 0 |
-| `orOnWhere` | COUNT | none, a bug of `or` | 0 |
-| `orEager` | COUNT | none, a bug of `or` | 0 |
+| `orServes` | 774 of 1,000, 602 of them by its own violation, "the event of the join has statement.access" | none, a bug of `or` | 0 |
+| `orFlat` | 747 of 1,000, 297 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of `or` | 0 |
+| `orBothSides` | 771 of 1,000, 306 of them by its own violation, "select of one table in the drawn order with another error" | none, a bug of `or` | 0 |
+| `orErrorLost` | 339 of 1,000, 80 of them by its own violation, "select of one table in the drawn order with another error" | none, a bug of `or` | 0 |
+| `orNullEnds` | 641 of 1,000, 421 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of `or` | 0 |
+| `orFalseEnds` | 744 of 1,000, 160 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of `or` | 0 |
+| `orLastFilters` | 676 of 1,000, 237 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of `or` | 0 |
+| `orOuterLoop` | 225 of 1,000, 113 of them by its own violation, "the event of the join has statement.join.unmatched" | none, a bug of `or` | 0 |
+| `orOnWhere` | 517 of 1,000, 183 of them by its own violation, "left join in the drawn order without some rows" | none, a bug of `or` | 0 |
+| `orEager` | 802 of 1,000, 290 of them by its own violation, "select of one table in the drawn order with another error" | none, a bug of `or` | 0 |
 | `defaultKept` | 933 of 1,000, 931 by a wrong row of `relay` and two by stale defaults on generated tables | none, a bug of lease transfers | 0 |
 | `leaseKept` | 995 of 1,000, 988 by a successful read on the spare and seven by a missing table | none, a bug of lease transfers | 0 |
 | `positionKept` | 1,000 of 1,000, each by a read that reports a different cache file after catch-up | none, a bug of lease transfers | 0 |

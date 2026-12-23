@@ -602,7 +602,7 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 				return nil, err
 			}
 			if w.Err = got.Err; w.Err != "" && forced != nil && changing.Where != nil {
-				if w.Err, err = values.firstError(rules); err != nil {
+				if w.Err, err = values.firstError(rules, w.Err); err != nil {
 					return nil, err
 				}
 			}
@@ -624,13 +624,14 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 	return w, nil
 }
 
-// firstError gives the error of the first row of m that fails, in the order in which rules reads the table.
-func (m *JoinModel) firstError(rules *JoinModel) (string, error) {
+// firstError gives the error of the first row of m that fails, in the order in which rules reads the table,
+// or before, that of an OR between values, where the table is empty.
+func (m *JoinModel) firstError(rules *JoinModel, before string) (string, error) {
 	_, _, order, _ := AccessText(m.tables[0].Columns, m.tables[0].Indexes, rules.Outer, false)
 	id := m.column(0, m.key(0))
 	keys, err := m.query("select "+id+" from "+Quote(m.q.Table.Value)+" as a"+order, nil)
-	if err != nil {
-		return "", err
+	if err != nil || len(keys) == 0 {
+		return before, err
 	}
 	for _, key := range keys {
 		row := *m
