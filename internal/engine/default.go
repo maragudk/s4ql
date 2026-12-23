@@ -218,8 +218,7 @@ func (i *insert) computes() bool {
 
 // computeFirst computes the defaults of the first row and keeps the row for [insert.complete]. It runs
 // before the insert writes a row. Every row leaves out the same columns, so a default that fails
-// for one row fails for the first, with the same error, and a default never fails after a row is
-// written.
+// whatever its row fails here, and only one that depends on its random bytes can fail for a later row.
 func (i *insert) computeFirst() error {
 	if i.first != nil || !i.computes() {
 		return nil
@@ -234,9 +233,8 @@ func (i *insert) computeFirst() error {
 
 // compute gives the row with the default of each column that has no value yet, one that the statement
 // leaves out and whose default is an expression, in the order of the table, or the row itself if there
-// is none. It runs
-// when the row is built: once for each row, and never for a column that the statement gives a value,
-// NULL among them. The expression
+// is none. It runs when the row is built: once for each row, and never for a column that the statement
+// gives a value, NULL among them. The expression
 // is computed as every other expression of a statement is, by [bindExpression] and the evaluator,
 // under the length limit of the database and with the [expr.Env] of the statement, so it fails with
 // what the same expression gives in a statement: SQLite's `string or blob too big` for a text or a

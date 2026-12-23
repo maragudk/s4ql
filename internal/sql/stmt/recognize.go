@@ -488,31 +488,30 @@ func isWord(t ast.Token, w string) bool {
 	return asciiLower(t.Text) == w
 }
 
-// insteadOfReplace is what a message says to write in place of REPLACE. The row that an ON CONFLICT
-// clause proposes has the default of each column that the statement leaves out, so setting every column
-// from excluded gives the row that REPLACE gives.
-const insteadOfReplace = "; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, since REPLACE deletes the row and inserts a new one"
-
-// insteadOf is what a message says to write in place of INSERT OR and the word of its key.
-var insteadOf = map[string]string{
-	"ABORT":    "; leave OR ABORT out, which is what INSERT does",
-	"FAIL":     "; insert each row in a statement of its own and stop at the first error, which keeps the rows before it",
-	"IGNORE":   "; write ON CONFLICT (key) DO NOTHING, which skips a row for its key only, while OR IGNORE also skips a row that has NULL in a NOT NULL column",
-	"REPLACE":  insteadOfReplace,
-	"ROLLBACK": "; leave OR ROLLBACK out and roll the transaction back when INSERT fails",
-}
-
 // insert: INSERT INTO table, an optional list of columns, VALUES with one or more rows of values,
 // where each value is a literal or a parameter, an optional ON CONFLICT, and an optional RETURNING.
 func (r *recognizer) insert(c *ast.Insert) *Insert {
 	r.accept(c)
+	// The row that an ON CONFLICT clause proposes has the default of each column that the statement
+	// leaves out, so setting every column from excluded gives the row that REPLACE gives.
+	const replace = "REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL"
 	if r.isNext(c.Insert) && c.Insert.Kind == token.Replace {
-		r.reject("REPLACE" + insteadOfReplace)
+		r.reject(replace)
 	}
 	r.take(c.Insert)
 	if r.isNext(c.Or) {
-		word := strings.ToUpper(c.Resolution.Text)
-		r.reject("INSERT OR " + word + insteadOf[word])
+		switch word := strings.ToUpper(c.Resolution.Text); word {
+		case "ABORT":
+			r.reject("INSERT OR ABORT; leave OR ABORT out, which is what INSERT does")
+		case "FAIL":
+			r.reject("INSERT OR FAIL; insert each row in a statement of its own and stop at the first error, which keeps the rows before it")
+		case "IGNORE":
+			r.reject("INSERT OR IGNORE; write ON CONFLICT (key) DO NOTHING, which skips a row for its key only, while OR IGNORE also skips a row that has NULL in a NOT NULL column")
+		case "ROLLBACK":
+			r.reject("INSERT OR ROLLBACK; leave OR ROLLBACK out and roll the transaction back when INSERT fails")
+		default:
+			r.reject("INSERT OR " + replace)
+		}
 	}
 	r.take(c.Into)
 	r.accept(c.Table)
@@ -537,7 +536,7 @@ func (r *recognizer) insert(c *ast.Insert) *Insert {
 	}
 	if c.Select == nil {
 		if r.isNext(c.Default) {
-			r.reject("DEFAULT VALUES; name one column and give its default in VALUES, and leave the others out")
+			r.reject("DEFAULT VALUES; name one column and give its default in VALUES, or an argument that you compute if the default is an expression, and leave the others out")
 		}
 		r.unexpected()
 	}

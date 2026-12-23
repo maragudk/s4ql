@@ -491,6 +491,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 		return built(p, err), nil, err
 	}
 	r.reads(w, s)
+	defer func() { r.inserted(s) }()
 	if returns {
 		r.drew(order)
 		if ret := returnsOf(s); ret != nil {

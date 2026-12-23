@@ -75,8 +75,8 @@ func InsertRows(s *stmt.Insert, src string, args []any) ([]InsertRow, error) {
 type InsertWalk struct {
 	// Rows are the rows of its RETURNING, in the order of the text, none if it fails.
 	Rows []string
-	// Changes is the number of rows that it inserts or changes, 0 if it fails, and Updated how many of
-	// them its DO UPDATE changes, those before the row that fails if it does.
+	// Changes is the number of rows that it inserts or changes, and Updated how many of them its DO
+	// UPDATE changes, both 0 if it fails.
 	Changes, Updated int64
 	// Failed is the number, from 1, of the row that fails, or 0, and Err its error, or "" where
 	// stop gave the row up for an evaluation error.
@@ -148,7 +148,7 @@ func WalkInsert(rows []InsertRow, key string, run func(src string, args []any) (
 		}
 	}
 	if w.Failed > 0 {
-		w.Rows, w.Changes = nil, 0
+		w.Rows, w.Changes, w.Updated = nil, 0, 0
 	}
 	if err := must("rollback to s4ql_rows"); err != nil {
 		return w, err
@@ -165,8 +165,7 @@ func InsertConflictQuery(r InsertRow, key string) (string, []any) {
 		}
 	}
 	end := r.S.Values[len(r.S.Values)-1].Span.End
-	end += strings.IndexByte(r.Src[end:], ')') + 1
-	return r.Src[:end] + " on conflict (" + Quote(key) + ") do nothing", r.Args[:n]
+	return r.Src[:end] + ") on conflict (" + Quote(key) + ") do nothing", r.Args[:n]
 }
 
 // InsertShape names the shape of an insert of several rows for a count of what a test reaches: its

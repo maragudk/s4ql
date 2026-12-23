@@ -1106,15 +1106,26 @@ func (l *limit) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	}
 }
 
+// insertCounts are what an insert counts for the event of its statement.
+type insertCounts struct {
+	// upserts reports whether the insert is that of an [upsert].
+	upserts bool
+	// updated is how often its DO UPDATE changed a row, also before a row that fails.
+	updated int64
+	// failed is the number, from 1, of the row that failed, or 0.
+	failed int
+}
+
 // insert writes each row of its source into a table whose primary key is one column, as a new row,
 // and fails with SQLite's error for a row whose key the table has, also one that an earlier row of
 // the source wrote. Each row of the source has a value for each column of the table, in the order
 // of the table, and for a column that the statement leaves out the literal of its default, or NULL
 // without one, or no value yet where its default is an expression, which the insert computes.
 //
-// Its check fails, in SQLite's order, with SQLite's error for NULL in a column that does not take
-// it, the key among them, and then with "not supported" for a value of another type than its
-// column; an insert that computes a default has another order, as [insert.check] says.
+// Its check refuses a value of another type than its column, with "not supported", before the insert
+// writes a row. SQLite's error for NULL in a column that does not take it, the key among them, comes
+// before that for an insert of one row, and when its row is written for one of several rows, or that
+// computes a default, as [insert.check] says.
 type insert struct {
 	w     writer
 	table *s4qlpb.CreateTable
@@ -1136,11 +1147,7 @@ type insert struct {
 	// readFirst reports whether the insert has several rows and a RETURNING, so that SQLite reads all
 	// of them into a temporary table before it writes the first.
 	readFirst bool
-	// upserts reports whether the insert is that of an [upsert]. updated counts the rows that its DO
-	// UPDATE changed, and failed is the number, from 1, of the row at which run failed, or 0.
-	upserts bool
-	updated int64
-	failed  int
+	insertCounts
 	// limit is the length limit of the database, which no text that a default computes passes.
 	limit int
 	// env gives the time of the statement and the host's random bytes, which a default is computed
@@ -1186,6 +1193,7 @@ func (i *insert) check(ctx context.Context) error {
 	}
 	if len(i.src.data) == 1 && !i.computes() {
 		if err := i.checkNotNull(0, i.src.data[0]); err != nil {
+			i.failed = 1
 			return err
 		}
 	}
@@ -1233,19 +1241,18 @@ func (i *insert) check(ctx context.Context) error {
 	return nil
 }
 
-// complete the n-th row of the source for its write, in the order in which SQLite builds a row and
-// checks it: the length of each value that the statement gives, the default of each column without a
-// value, which it computes, and the NOT NULL of each column. It leaves the row of the source as it is,
+// complete the n-th row of the source for its write: check the length of each value that the statement
+// gives, compute the default of each column without a value, and check the NOT NULL of each column. That
+// is the order in which SQLite builds a row and checks it, but for a blob literal, whose length SQLite
+// finds last, in the record of the row. It leaves the row of the source as it is,
 // so that the values that it computes live no longer than the row does.
 func (i *insert) complete(n int, row []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
-	if i.exprs != nil {
-		for position, v := range row {
-			if i.exprs[n][position] == nil {
-				continue
-			}
-			if err := checkLength(v, i.limit); err != nil {
-				return nil, err
-			}
+	for position, v := range row {
+		if i.exprs[n][position] == nil {
+			continue
+		}
+		if err := checkLength(v, i.limit); err != nil {
+			return nil, err
 		}
 	}
 	if n == 0 && i.first != nil {
@@ -1274,8 +1281,8 @@ func (i *insert) complete(n int, row []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 // value is passed over, since [insert.checkTypes] refuses it.
 func (i *insert) checkNotNull(n int, row []*s4qlpb.Value) error {
 	columns := i.table.GetColumns()
-	if es := i.exprs; es != nil && len(es[n]) != len(row) || len(row) != len(columns) {
-		return internalError("an insert of %v values from %v expressions into %v columns", len(row), len(es[n]), len(columns))
+	if len(row) != len(columns) || len(i.exprs[n]) != len(columns) {
+		return internalError("an insert of %v values from %v expressions into %v columns", len(row), len(i.exprs[n]), len(columns))
 	}
 	for position, v := range row {
 		if v.HasNull() && (position == i.key || !columns[position].GetNullable()) {
@@ -3225,11 +3232,11 @@ func (b build) access(ctx context.Context, t *s4qlpb.CreateTable, conditions []c
 // the table, with the default of a column that positions do not name, as SQLite gives a column that
 // an insert leaves out, or NULL if the column has none. Its expression is nil. A NULL that the
 // statement gives is NULL, whatever the default of its column. A default that is an expression is
-// not computed here: the row has nil for its column, which [insert.compute] fills.
+// not computed here: the row has nil for its column, which [insert.compute] gives a value in the row that is written.
 func buildValues(v *Values, args []*s4qlpb.Value, positions []int, columns []*s4qlpb.Column) (*values, [][]Expr, error) {
 	src := &values{}
 	var exprs [][]Expr
-	width := len(columns)
+	width, absent := len(columns), null()
 	for _, row := range v.Rows {
 		if len(row) != len(positions) {
 			return nil, nil, internalError("a row of %v values for %v columns", len(row), len(positions))
@@ -3249,7 +3256,7 @@ func buildValues(v *Values, args []*s4qlpb.Value, positions []int, columns []*s4
 				data[position] = c.GetDefault().GetLiteral()
 			case c.HasDefault():
 			default:
-				data[position] = null()
+				data[position] = absent
 			}
 		}
 		src.data, exprs = append(src.data, data), append(exprs, es)

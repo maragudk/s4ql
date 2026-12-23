@@ -245,8 +245,9 @@ func TestConn_returning(t *testing.T) {
 			direction                     bool
 		}{
 			{"insert into t (k, v) values (3, 'b') returning *", "insert", "", "1", "", false},
-			{"update t set v = 'c' where k > 0 returning k", "update", "primary_key", "3", "6", true},
-			{"delete from t returning v", "delete", "full_scan", "4", "8", true},
+			{"insert into t (k, v) values (4, 'b'), (5, 'c') returning *", "insert", "", "2", "", true},
+			{"update t set v = 'c' where k > 0 returning k", "update", "primary_key", "5", "10", true},
+			{"delete from t returning v", "delete", "full_scan", "6", "12", true},
 			{"delete from t where k = 9 returning v", "delete", "primary_key", "0", "0", true},
 		} {
 			n := len(h.records)

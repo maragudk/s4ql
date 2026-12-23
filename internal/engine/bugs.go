@@ -471,7 +471,7 @@ type bugs struct {
 // rowBugs are the planted bugs of an insert of several rows, which change nothing for one row.
 type rowBugs struct {
 	// rowsDefaultOnce computes a default that is an expression once for the statement and gives every
-	// row its value: the fault F10 of docs/todo/default-expressions.md.
+	// row its value.
 	rowsDefaultOnce bool
 	// rowsKeptOnError ends the statement at a row that fails, with success and with the rows before it.
 	rowsKeptOnError bool

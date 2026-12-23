@@ -10,8 +10,8 @@ import (
 )
 
 // The upserts: `insert ... on conflict (key) do nothing` and `insert ... on conflict (key) do update
-// set ... [where ...]`, of one row. The insert proposes its row as an insert does; where the table
-// has no row of its key, the upsert inserts it, and otherwise it does what its clause says.
+// set ... [where ...]`. The insert proposes each of its rows in turn, as an insert does; where the
+// table has no row of its key, the upsert inserts it, and otherwise it does what its clause says.
 //
 // DO UPDATE reads two rows: the row that the table holds, whose columns it names as an update does,
 // and the row that the insert proposes, whose columns it names as excluded.c. The engine reads them as

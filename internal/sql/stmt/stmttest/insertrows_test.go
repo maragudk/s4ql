@@ -65,7 +65,8 @@ func TestWalkInsert(t *testing.T) {
 			walk: stmttest.InsertWalk{Changes: 1, Met: 1}},
 		{name: "should count the rows that DO UPDATE changes, each time", src: "insert into t values (2, 2), (2, 3), (1, 5), (2, 0)" + doUpdate + " returning k, n", rows: "2,2 2,5 1,15",
 			walk: stmttest.InsertWalk{Changes: 3, Updated: 2, Met: 2}},
-		{name: "should keep the changed rows before the row that fails", src: "insert into t values (1, 5), (2, null)" + doUpdate, walk: stmttest.InsertWalk{Failed: 2, Err: "sqlite: NOT NULL constraint failed: t.n (code 1299)", Updated: 1}},
+		{name: "should count no row that changed before the row that fails", src: "insert into t values (1, 5), (2, null)" + doUpdate, walk: stmttest.InsertWalk{Failed: 2, Err: "sqlite: NOT NULL constraint failed: t.n (code 1299)"}},
+		{name: "should find the end of the values behind a parenthesis in a comment", src: "insert into t values (2, 2), (2, 3 /* ) */)" + doUpdate, walk: stmttest.InsertWalk{Changes: 2, Updated: 1, Met: 1}},
 		{name: "should end where stop does", src: "insert into t values (2, 2), (3, 3), (1, 1)", stop: func(r stmttest.InsertRow) (bool, string) { return strings.Contains(r.Src, "(3"), "why" },
 			walk: stmttest.InsertWalk{Failed: 2, Err: "why"}},
 	}

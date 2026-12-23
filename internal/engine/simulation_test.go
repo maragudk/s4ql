@@ -6127,7 +6127,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The storage core refuses the value where the row is written, and another row can fail first.
 		{"rowsTypeOfFirst", defaultWorkload, "default", stmttest.Inserts, []string{"the storage core refused a call that the engine had checked: invalid: a value of kind ", "and the rules refuse it first with one of ", "and the rule for the type of a value", "and the rule of an insert that computes a default refuses it first with "}},
 		{"rowsAllCounted", defaultWorkload, "default", stmttest.Inserts, []string{" changes, and its rows ", "is not in the log"}},
-		{"rowsNothingStops", hammerWorkload, "hammer", stmttest.Inserts, []string{" changes, and its rows ", ", and its row "}},
+		{"rowsNothingStops", defaultWorkload, "default", stmttest.Inserts, []string{" changes, and its rows ", ", and its row "}},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.

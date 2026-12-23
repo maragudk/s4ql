@@ -1765,8 +1765,11 @@ func checkRows(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Inse
 	for _, c := range distinct(append(named, s.Returning.Columns...)) {
 		names = append(names, swapCase(c.Value))
 	}
-	for i := len(names); s.Columns == nil && i < n; i++ {
-		names = append(names, fmt.Sprint("s4ql c", i+1))
+	for i := 1; s.Columns == nil && len(names) < n; i++ {
+		pad := fmt.Sprint("s4ql c", i)
+		if !slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(name, pad) }) {
+			names = append(names, pad)
+		}
 	}
 	if len(names) > 2000 {
 		return
@@ -1834,7 +1837,7 @@ func checkRows(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Inse
 				d.insert(table, [][]stmt.Value{row})
 			}
 			d.must("begin")
-			d.stepLimit = exprStepLimit(hasRandomblob(s), len(names), 3*len(s.Rows()), false)
+			d.stepLimit = exprStepLimit(hasRandomblob(s), len(names), 3*len(s.Rows()), true)
 			var given strings.Builder
 			failed := ""
 			for i, sql := range texts {
