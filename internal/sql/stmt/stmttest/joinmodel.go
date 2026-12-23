@@ -256,8 +256,9 @@ func holdsSubquery(sub stmt.Select) error {
 }
 
 // maxLeaves is how many values the model writes for one expression. The operators of the profile
-// [Joins] stay below it.
-const maxLeaves = 1000
+// [Joins] stay below it, and so do those of [CTE] that merges put into one another: 6 / (n - 2) of one
+// of a level before writes about twelve times the values of that.
+const maxLeaves = 20_000
 
 // leaves gives how many values [JoinModel.expression] writes for e, which has each operand of an integer
 // operator several times, or more than [maxLeaves] once there are more.

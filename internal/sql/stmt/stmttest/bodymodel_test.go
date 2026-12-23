@@ -52,6 +52,7 @@ func TestBodyModel_Outcome(t *testing.T) {
 		{name: "should not run a body under a false condition between values", src: "select k from (select k, 6 / h as n from a order by k limit 4) as x where 1 = 2"},
 		{name: "should give the row of a DISTINCT of values alone before the error of a body", src: "select distinct 1 from (select k, 6 / h as n from a order by k limit 4) as x", rows: "1", err: stmttest.JoinDivision},
 		{name: "should not reach the error of a body under a DISTINCT of values alone with a LIMIT", src: "select distinct 1 from (select k, 6 / h as n from a order by k limit 4) as x limit 1", rows: "1"},
+		{name: "should hold a division in the values of merged bodies three deep", src: "select 6 / (n - 2) + 1 as m from (select 6 / (n - 2) as n from (select 6 / (h - 2) as n from a where k = 1)) as x", rows: "-2"},
 		{name: "should read a body whole for the ORDER BY of a DISTINCT of values alone", src: "select distinct 1 as g from (select k, 6 / h as n from a order by k limit 4) as x order by g limit 1", err: stmttest.JoinDivision},
 		{name: "should give the error of a body before the rows of a DISTINCT of its columns", src: "select distinct k from (select k, 6 / h as n from a order by k limit 4) as x", err: stmttest.JoinDivision},
 		{name: "should run a body under a comparison with NULL", src: "select k from (select k, 6 / h as n from a order by k limit 4) as x where k = null", err: stmttest.JoinDivision},
