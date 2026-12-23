@@ -1245,6 +1245,18 @@ func (i *insert) check(ctx context.Context) error {
 	if len(i.src.data) != len(i.exprs) {
 		return internalError("an insert of %v rows from %v rows of expressions", len(i.src.data), len(i.exprs))
 	}
+	if i.ret.early() {
+		// SQLite computes the parts of RETURNING without a column before it checks a row.
+		if err := i.checkTypes(); err != nil {
+			return err
+		}
+		if err := i.computeFirst(); err != nil {
+			return err
+		}
+		if err := i.ret.before(); err != nil {
+			return err
+		}
+	}
 	if len(i.src.data) == 1 && !i.computes() {
 		if err := i.checkNotNull(0, i.src.data[0]); err != nil {
 			i.failed = 1
@@ -3714,8 +3726,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 				}
 			}
 		}
-		_, lookups := w.(readOnly)
-		if err := ret.bind(rb, lookups); err != nil {
+		if err := ret.lengths(rb); err != nil {
 			return nil, err
 		}
 		// The defaults that are expressions, of the columns that still have no value: the insert
@@ -3738,15 +3749,26 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			// The planted bug.
 			i.env.Now = how.e.host.Wall
 		}
+		// The types of RETURNING, unless SQLite refuses the write of a read-only transaction before it
+		// looks at a value.
+		bind := func() error {
+			if _, lookups := w.(readOnly); lookups {
+				return nil
+			}
+			return ret.bind(rb)
+		}
 		if p.Conflict == nil {
-			return &i, ret.before(i.checkTypes)
+			return &i, bind()
 		}
 		u := &upsert{insert: i, nothing: p.Conflict.Action == stmt.DoNothing, bugs: b}
 		if !u.nothing {
-			// The rows that the upsert proposes: their types, and then the defaults of the first,
-			// which SQLite computes before the parts of DO UPDATE too.
+			// The rows that the upsert proposes: their types, those of RETURNING, and then the defaults
+			// of the first, which SQLite computes before the parts of DO UPDATE too.
 			row := func() error {
 				if err := u.checkTypes(); err != nil {
+					return err
+				}
+				if err := bind(); err != nil {
 					return err
 				}
 				return u.computeFirst()
@@ -3756,8 +3778,9 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			if u.set, u.where, err = (build{r: w, args: args, limit: limit, env: env, how: how, bugs: planted}).doUpdate(ctx, w, t, p.Conflict, conflictPositions, row); err != nil {
 				return nil, err
 			}
+			return u, nil
 		}
-		return u, ret.before(u.checkTypes)
+		return u, bind()
 	}
 	return nil, internalError("a plan of type %T", p)
 }
@@ -3842,7 +3865,10 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 			return nil, err
 		}
 	}
-	// The expressions of SET, in the order of the text, after the lengths of SET and of WHERE, and then
+	if err := ret.lengths(b); err != nil {
+		return nil, err
+	}
+	// The expressions of SET, in the order of the text, after the lengths of the statement, and then
 	// the types of the values of SET, before those of WHERE, as DO UPDATE checks them: nothing is
 	// computed and no row is read before a refusal. In a read-only transaction, SQLite refuses the write
 	// before it looks at a value of SET, so the values of SET are neither checked nor computed there.
@@ -3860,8 +3886,10 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 			return nil, err
 		}
 	}
-	if err := ret.bind(b, lookups); err != nil {
-		return nil, err
+	if !lookups {
+		if err := ret.bind(b); err != nil {
+			return nil, err
+		}
 	}
 	if filtered {
 		if err := b.subs.total(); err != nil {
@@ -3878,7 +3906,7 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 			return nil, err
 		}
 	}
-	if err := ret.before(nil); err != nil {
+	if err := ret.before(); err != nil {
 		return nil, err
 	}
 	if !isUpdate {

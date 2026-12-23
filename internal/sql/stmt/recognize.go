@@ -741,7 +741,7 @@ func (r *recognizer) excludedColumn(x ast.Expr) (Expression, int) {
 // delete, each read as [recognizer.result] reads one of the select list of a select from one table, but
 // for a subquery, which SQLite computes again for each row, from the table as it is between two of the
 // changes of the statement, and for * with the name of a table, which is an error there. An aggregate
-// is an error there too, which the engine gives, since SQLite first looks for a column that the table
+// is an error there too, but the clause keeps it, since SQLite first looks for a column that the table
 // does not have. A clause that the parser read before a token that the recognizer has not taken, such as
 // the FROM of an update, stops at that token.
 func (r *recognizer) returning(ret *ast.Returning) Returning {
@@ -777,7 +777,7 @@ func (r *recognizer) returning(ret *ast.Returning) Returning {
 
 // subqueryInReturning refuses a subquery in a RETURNING, with what to write instead. The two agree where
 // the statement changes one row, or where the subquery does not read the table that it changes.
-const subqueryInReturning = "subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed"
+const subqueryInReturning = "subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed, and return each column of the changed row that it names, to pass the value as a ?"
 
 // ownColumn is what to write in place of a condition that is an operand in a RETURNING, or "" elsewhere.
 func (r *recognizer) ownColumn() string {
@@ -973,13 +973,21 @@ func (r *recognizer) unaryRefusal(op ast.Token, x ast.Expr) string {
 			negated = withoutParentheses(u.X)
 		}
 		b, _ := negated.(*ast.Binary)
+		subquery := false
+		ast.Walk(inner, func(n ast.Node) bool {
+			switch n.(type) {
+			case *ast.Subquery, *ast.Exists, *ast.InSelect, *ast.InTable:
+				subquery = true
+			}
+			return !subquery
+		})
 		switch {
+		case r.inReturning && subquery:
+			return subqueryInReturning
 		case r.inAgg && !bare, r.inHaving && isCondition(inner), r.inSort && !r.inGroupBy,
 			b != nil && (b.Op.Kind == token.And || b.Op.Kind == token.Or):
 			return name + r.insteadOfValue()
 		case r.inAgg, r.inHaving:
-		case isExists(inner) && r.inReturning:
-			return subqueryInReturning
 		case isExists(inner):
 			return name + "; select EXISTS (...), which is 0 where NOT EXISTS is 1"
 		default:
@@ -1013,6 +1021,7 @@ const asCondition = "; write it as a condition of its own, or its opposite where
 // insteadOfValue says what to write in place of the value of a condition that has none.
 func (r *recognizer) insteadOfValue() string {
 	switch {
+	case r.inReturning:
 	case r.inSum:
 		return "; in a statement of its own, count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row"
 	case r.inAgg:

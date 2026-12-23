@@ -764,7 +764,11 @@ func (p *pair) checkValues(c stmttest.Call, s stmt.Statement) string {
 		path.Full = true
 	}
 	p.other.e.SetPath(path)
-	other, _ := run(p.other)
+	other := got
+	if _, ok := s.(*stmt.Select); ok || !p.walking {
+		// A write of a text of several runs on the other instance only with the text.
+		other, _ = run(p.other)
+	}
 	if own := (got.err == evaluationError || got.err == tooBig || other.err == evaluationError || other.err == tooBig); !own && other.String() != got.String() {
 		return fmt.Sprintf("%q with %#v: the engine gives %v, and by the path %+v %v", c.Src, c.Args, got, path, other)
 	}

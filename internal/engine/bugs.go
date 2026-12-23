@@ -570,6 +570,8 @@ type returningBugs struct {
 	returningDivisionNull bool
 	// returningConstantLate computes nothing of a RETURNING before the first row.
 	returningConstantLate bool
+	// returningPartEarly computes the parts of a constant with a call in RETURNING before the first row.
+	returningPartEarly bool
 	// returningExecBlind computes nothing of a RETURNING through [Conn.Exec].
 	returningExecBlind bool
 	// returningAliasLost names the columns of RETURNING without their aliases.

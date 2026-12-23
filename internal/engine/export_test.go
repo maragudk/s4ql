@@ -647,6 +647,7 @@ var plantable = map[string]func(b *bugs){
 	"returningErrorLate":    func(b *bugs) { b.returningErrorLate = true },
 	"returningDivisionNull": func(b *bugs) { b.returningDivisionNull = true },
 	"returningConstantLate": func(b *bugs) { b.returningConstantLate = true },
+	"returningPartEarly":    func(b *bugs) { b.returningPartEarly = true },
 	"returningExecBlind":    func(b *bugs) { b.returningExecBlind = true },
 	"returningAliasLost":    func(b *bugs) { b.returningAliasLost = true },
 	"returningStarLast":     func(b *bugs) { b.returningStarLast = true },

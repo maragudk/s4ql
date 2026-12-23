@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/token"
 )
 
 // ReturningWrite is an insert, an update, or a delete whose RETURNING has more than columns, written again
@@ -25,7 +26,7 @@ type ReturningWrite struct {
 	Lengths string
 	// Early is the error of a value that is computed before the first row, whether there is one or not, or
 	// "": an expression of SET or of WHERE without a column, and a part of the RETURNING without a column
-	// and without a call.
+	// and without a call that is not inside a constant with a call.
 	Early string
 
 	s       stmt.Statement
@@ -76,7 +77,7 @@ func HoldsReturning(s stmt.Statement) bool {
 			all = append(all, append([]stmt.Term{c.Tested, c.Value}, c.List...)...)
 		}
 		for _, t := range all[len(insert.Returning.Results):] {
-			if len(t.Expression.Operands) > 0 && !t.Expression.HasColumn() && !excludes(t.Expression) {
+			if constantPart(t.Expression) {
 				return false
 			}
 		}
@@ -96,9 +97,10 @@ func HoldsReturning(s stmt.Statement) bool {
 		!slices.ContainsFunc(all, func(t stmt.Term) bool { return leaves(t.Expression) > 200 })
 }
 
-// ReturningDraws is the number of calls of randomblob in the RETURNING of s, each of which draws bytes of
-// its own for each row.
-func ReturningDraws(s stmt.Statement) int {
+// ReturningDraws is how often the statement s of [ReturningExprs], which succeeds and returns the rows,
+// draws random bytes: for each call of randomblob in its RETURNING and in its SET, once for each of them,
+// and once for each row of an insert, for the default of its table.
+func ReturningDraws(s stmt.Statement, rows int) int {
 	draws := 0
 	var walk func(e stmt.Expression)
 	walk = func(e stmt.Expression) {
@@ -112,7 +114,20 @@ func ReturningDraws(s stmt.Statement) int {
 	for _, r := range ReturningOf(s).Results {
 		walk(r.Value.Expression)
 	}
-	return draws
+	switch s := s.(type) {
+	case *stmt.Insert:
+		return draws*rows + len(s.Rows())
+	case *stmt.Update:
+		for _, a := range s.Set {
+			walk(a.Value.Expression)
+		}
+	}
+	return draws * rows
+}
+
+// constantPart reports whether e, or an operand inside it, computes a value without a column.
+func constantPart(e stmt.Expression) bool {
+	return len(e.Operands) > 0 && (!e.HasColumn() && !excludes(e) || slices.ContainsFunc(e.Operands, constantPart))
 }
 
 // excludes reports whether e names a column of the row of the insert.
@@ -121,7 +136,7 @@ func excludes(e stmt.Expression) bool {
 }
 
 // ConditionsCompute reports whether the WHERE of the update or the delete s computes a value, which can
-// fail on a row that only another access reads.
+// fail for a row that the rest of the WHERE leaves out.
 func ConditionsCompute(s stmt.Statement) bool {
 	where, _ := whereOf(s)
 	return slices.ContainsFunc(Leaves(where), func(c stmt.Condition) bool {
@@ -181,7 +196,8 @@ func (w *ReturningWrite) early(query JoinQuery) error {
 			constants = append(constants, a.Value)
 		}
 	}
-	for _, c := range Leaves(where) {
+	for _, c := range where {
+		// One inside an OR is computed where a row reaches it.
 		constants = append(constants, append([]stmt.Term{c.Tested, c.Value}, c.List...)...)
 	}
 	for _, t := range constants {
@@ -194,7 +210,10 @@ func (w *ReturningWrite) early(query JoinQuery) error {
 	}
 	var compute func(e stmt.Expression) error
 	compute = func(e stmt.Expression) error {
-		if len(e.Operands) > 0 && !e.PerRow() && !e.Calls() {
+		if !e.PerRow() {
+			if len(e.Operands) == 0 || e.Calls() {
+				return nil
+			}
 			_, err := query("select "+w.expression(e)+" as v", nil)
 			return err
 		}
@@ -318,13 +337,18 @@ func (w *ReturningWrite) conditions(src string, conditions []stmt.Condition, sub
 
 // subquery writes q as src has it, with a value for each parameter.
 func (w *ReturningWrite) subquery(src string, q stmt.Select) string {
-	n := strings.Count(src[:q.Span.Start], "?")
-	parts := strings.Split(src[q.Span.Start:q.Span.End], "?")
-	text := parts[0]
-	for i, part := range parts[1:] {
-		text += valueSQL(w.args[n+i]) + part
+	n, text, at := 0, "", q.Span.Start
+	for _, tok := range token.Tokens(src) {
+		if tok.Kind != token.Variable {
+			continue
+		}
+		if tok.Offset >= q.Span.Start && tok.Offset < q.Span.End {
+			text += src[at:tok.Offset] + valueSQL(w.args[n])
+			at = tok.Offset + tok.Len
+		}
+		n++
 	}
-	return "(" + text + ")"
+	return "(" + text + src[at:q.Span.End] + ")"
 }
 
 func (w *ReturningWrite) term(t stmt.Term) string {
@@ -343,12 +367,6 @@ func (w *ReturningWrite) raise(own string, e stmt.Expression) string {
 	return fmt.Sprintf("json_extract('{}', '%v in %v (at offset %v)')", own, name, e.Span.Start)
 }
 
-// The errors of s4ql for which SQLite gives a real, NULL, or a blob of one byte.
-const (
-	returningNotFinite = "s4ql: real result that is not finite"
-	returningRandom    = "s4ql: length of randomblob that is NULL or below 1"
-)
-
 // expression writes e, whose operands it computes in the order of the text, as SQLite does.
 func (w *ReturningWrite) expression(e stmt.Expression) string {
 	switch e.Kind {
@@ -366,7 +384,7 @@ func (w *ReturningWrite) expression(e stmt.Expression) string {
 		}
 		x := w.expression(e.Operands[0])
 		if e.Function == stmt.FuncRandomblob {
-			return fmt.Sprintf("(case when coalesce(%[1]v, 0) < 1 then %[2]v else randomblob(%[1]v) end)", x, w.raise(returningRandom, e))
+			return fmt.Sprintf("(case when coalesce(%[1]v, 0) < 1 then %[2]v else randomblob(%[1]v) end)", x, w.raise("s4ql: length of randomblob that is NULL or below 1", e))
 		}
 		return e.Function.String() + "(" + x + ")"
 	case stmt.ExprIsNull:
@@ -394,7 +412,7 @@ func (w *ReturningWrite) expression(e stmt.Expression) string {
 		text += fmt.Sprintf(" when %v is not null and %v = 0 then %v", l, r, w.raise(JoinDivision, e))
 	}
 	return text + fmt.Sprintf(" when typeof(%[1]v) = 'integer' and typeof(%[2]v) = 'integer' and typeof(%[1]v %[3]v %[2]v) = 'real' then %[4]v when (%[1]v %[3]v %[2]v) in (9e999, -9e999) then %[5]v else %[1]v %[3]v %[2]v end)",
-		l, r, op, w.raise(JoinOverflow, e), w.raise(returningNotFinite, e))
+		l, r, op, w.raise(JoinOverflow, e), w.raise("s4ql: real result that is not finite", e))
 }
 
 // Kinds counts with count what the statement reached, whose answer in SQLite is the error err, as

@@ -435,9 +435,9 @@ type run struct {
 // attemptClock is the host of an engine of a run of [stmttest.Time] or of [stmttest.ReturningExprs], whose
 // wall clock gives the statement that reads it the time of its call, [stmttest.Call.At], and a millisecond
 // more at each later read of the statement, so that a statement that reads the clock twice gets two times
-// where SQLite's clock, which stands at the time of the call, gives one. Callers run at once on one engine, and a statement waits
-// between its start and its read, so the goroutine of a read tells whose it is: the scheduler lets no
-// task run in another goroutine than its own.
+// where SQLite's clock, which stands at the time of the call, gives one. Statements run at once on one
+// engine, and one waits between its start and its read, so the goroutine of a read tells whose it is: no
+// task of the run runs in another goroutine than its own.
 type attemptClock struct {
 	clocked
 	r *run
@@ -4454,7 +4454,6 @@ func (r *run) returningWrite(o *oracle, a *attempt, s stmt.Statement, src string
 		r.mu.Unlock()
 	}
 	if got.err == "not supported" && r.q.Profile() != stmttest.ReturningExprs {
-		// The caller names the refusal.
 		if refusals := returningRefusals(r.t, o, src, s, args, readOnly); !slices.Contains(refusals, got.message) {
 			return fmt.Sprintf("the engine refuses it with %q, and the rules have %q", got.message, refusals)
 		}
@@ -6786,6 +6785,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The event names no row that fails, or the error of a later row comes.
 		{"returningErrorLate", defaultWorkload, "default", stmttest.ReturningExprs, []string{"its event has the row ", `the engine gives the error "`}},
 		{"returningDivisionNull", defaultWorkload, "default", stmttest.ReturningExprs, []string{`the engine gives the error "`, "the engine changes the rows, and SQLite gives the error "}},
+		{"returningPartEarly", hammerWorkload, "hammer", stmttest.ReturningExprs, []string{`the engine gives the error "`, "the engine changes the rows, and SQLite gives the error ", "its event has the row "}},
 		{"returningConstantLate", hammerWorkload, "hammer", stmttest.ReturningExprs, []string{`the engine gives the error "`, "the engine changes the rows, and SQLite gives the error ", "its event has the row "}},
 		{"returningExecBlind", defaultWorkload, "default", stmttest.ReturningExprs, []string{`the engine gives the error "`, "the engine changes the rows, and SQLite gives the error "}},
 		{"returningAliasLost", defaultWorkload, "default", stmttest.ReturningExprs, []string{"the engine names the columns "}},

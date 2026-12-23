@@ -107,61 +107,59 @@ var returningCalls = []returningCall{
 	{src: "delete from t returning *"},
 }
 
-// returningExpressionCalls are statements whose RETURNING has more than columns, in their order, which
-// the tests run against SQLite after [returningSetUp].
-var returningExpressionCalls = []returningCall{
-	// Each kind of expression, over the values that an insert writes, its defaults and -0.0 among them.
-	{src: "insert into t (k, i, r, s, b, d) values (1, 10, 1.5, 'Ab', x'01', 3) returning k + 1, i * 2 - d, -i, r / 2.0, s || '!' || s, lower(s), hex(s), hex(b)"},
-	{src: "insert into t (k) values (2) returning d + 1, s || 'y', i is null, s is not null, i + 1, b is null"},
-	{src: "insert into t (k, r) values (3, -0.0) returning -r, r + 0.0, r * 1.0, r = 0.0, r"},
-	{src: "insert into t (k, r) values (4, 5.0) returning r / 2.0, r + k, r"},
-	{src: "insert into t (k, i) values (5, 7) returning k = 5, k <> 5, i < k, i >= 7, k in (1, 5), k not in (1, 5), i in (null, 1), null = k, 'x' = s, k in (d - 2, 9)"},
-	{src: "insert into t (k, i) values (?, ?) returning ?, k + ?, s || ?, k = ?, ? is null", args: []any{int64(6), nil, "a", int64(3), "b", int64(6), nil}},
-	{src: "insert into t (k) values (7) returning 1, 'a', null, x'0a', 1.5, -3, 1 + 2, 'a' || 'b', 1 = 1"},
-	// Names: an alias, which no other result column sees, the text of an expression, * beside others, and
-	// the name of the table before a column.
-	{src: "insert into t (k) values (8) returning k as a, k + 1 as \"b c\", k + 1, k+1 , k /* c */ + 1, *, s as k"},
-	{src: "insert into t (k) values (9) returning *, k, *"},
-	{src: "insert into t (k) values (10) returning t.k, T.S, t.k + 1, \"t\".\"d\" as x"},
-	{src: "insert into t (k) values (11) returning k as z, z"},
-	{src: "insert into t (k) values (11) returning k + 1, u.k"},
-	{src: "insert into t (k) values (11) returning t.nope"},
-	{src: "insert into t (k) values (11) returning excluded.k"},
-	{src: "insert into t (k) values (11) returning hex(nope) || s, nope2"},
-	// Several rows, each with its own values, and an upsert, which gives the row as it is after it.
-	{src: "insert into t (k, i) values (11, 1), (12, 2), (13, null) returning k * 10 + i, s || 'q'"},
-	{src: "insert into t (k, i) values (11, 5), (14, 6) on conflict (k) do nothing returning i + 1, k"},
-	{src: "insert into t (k, i) values (11, 5), (15, 6) on conflict (k) do update set i = excluded.i + 100 returning i - 1, k = 11"},
-	{src: "insert into t (k, i) values (11, 5), (11, 6) on conflict (k) do update set i = i + excluded.i where i < 110 returning i, i * 2"},
-	{src: "insert into t (k) values (11) on conflict (k) do nothing returning k + 1"},
-	{src: "insert into t (k) values (16) returning k + 1", exec: true},
-	// The errors of a write that come before those of its RETURNING, and after a row of it.
-	{src: "insert into t (k) values (17), (1) returning k + 1"},
-	{src: "insert into t (k, s) values (17, null) returning k + 1"},
-	{src: "insert into t (k) values (null) returning k + 1"},
-	// An aggregate, which RETURNING does not take, after every column that the table does not have.
-	{src: "insert into t (k) values (17) returning count(*)"},
-	{src: "insert into t (k) values (17) returning k, max(k) + 1"},
-	{src: "insert into t (k) values (17) returning count(*), nope"},
-	{src: "insert into t (k) values (17) returning 1 + count(*), count(k)"},
-	{src: "insert into t (k) values (17) returning count(*) > hex(max(s))"},
-	{src: "update t set s = 'q' where nope = 1 returning sum(k)"},
-	{src: "delete from t returning min(k), *"},
-	// An update gives the values after it, of its key too, and a delete those of the row that it deletes.
-	{src: "update t set i = i + 1, s = s || 'u' where k < 5 returning i, i + 1, s || '.', k"},
-	{src: "update t set k = k + 100 where k = 1 returning k, k - 100, t.k"},
-	{src: "update t set k = k - 100 where k > 100 returning k + 100 as old, *"},
-	{src: "update t set i = null, r = -0.0 where k in (1, 2) returning i is null, r * 2.0, -r"},
-	{src: "update t set d = ? where k > ? returning d * ?, k > ?", args: []any{int64(2), int64(9), int64(3), int64(12)}},
-	{src: "update t set d = 5 where k > 1000 returning d + 1, 2"},
-	{src: "update t set d = 5 returning k * 2", exec: true},
-	{src: "delete from t where k = 2 returning k + 1, s || 'd', d"},
-	{src: "delete from t where s = 'x' returning -k, d is null, lower(s) as l"},
-	{src: "delete from t where k > 1000 returning k + 1"},
-	{src: "delete from t returning *, k + 1, t.s || t.k is null"},
-}
-
 func TestEngine_returningExpressions(t *testing.T) {
+	// calls have more than columns in their RETURNING. They run in their order, after [returningSetUp].
+	calls := []returningCall{
+		// Each kind of expression, over the values that an insert writes, its defaults and -0.0 among them.
+		{src: "insert into t (k, i, r, s, b, d) values (1, 10, 1.5, 'Ab', x'01', 3) returning k + 1, i * 2 - d, -i, r / 2.0, s || '!' || s, lower(s), hex(s), hex(b)"},
+		{src: "insert into t (k) values (2) returning d + 1, s || 'y', i is null, s is not null, i + 1, b is null"},
+		{src: "insert into t (k, r) values (3, -0.0) returning -r, r + 0.0, r * 1.0, r = 0.0, r"},
+		{src: "insert into t (k, r) values (4, 5.0) returning r / 2.0, r + k, r"},
+		{src: "insert into t (k, i) values (5, 7) returning k = 5, k <> 5, i < k, i >= 7, k in (1, 5), k not in (1, 5), i in (null, 1), null = k, 'x' = s, k in (d - 2, 9)"},
+		{src: "insert into t (k, i) values (?, ?) returning ?, k + ?, s || ?, k = ?, ? is null", args: []any{int64(6), nil, "a", int64(3), "b", int64(6), nil}},
+		{src: "insert into t (k) values (7) returning 1, 'a', null, x'0a', 1.5, -3, 1 + 2, 'a' || 'b', 1 = 1"},
+		// Names: an alias, which no other result column sees, the text of an expression, * beside others, and
+		// the name of the table before a column.
+		{src: "insert into t (k) values (8) returning k as a, k + 1 as \"b c\", k + 1, k+1 , k /* c */ + 1, *, s as k"},
+		{src: "insert into t (k) values (9) returning *, k, *"},
+		{src: "insert into t (k) values (10) returning t.k, T.S, t.k + 1, \"t\".\"d\" as x"},
+		{src: "insert into t (k) values (11) returning k as z, z"},
+		{src: "insert into t (k) values (11) returning k + 1, u.k"},
+		{src: "insert into t (k) values (11) returning t.nope"},
+		{src: "insert into t (k) values (11) returning excluded.k"},
+		{src: "insert into t (k) values (11) returning hex(nope) || s, nope2"},
+		// Several rows, each with its own values, and an upsert, which gives the row as it is after it.
+		{src: "insert into t (k, i) values (11, 1), (12, 2), (13, null) returning k * 10 + i, s || 'q'"},
+		{src: "insert into t (k, i) values (11, 5), (14, 6) on conflict (k) do nothing returning i + 1, k"},
+		{src: "insert into t (k, i) values (11, 5), (15, 6) on conflict (k) do update set i = excluded.i + 100 returning i - 1, k = 11"},
+		{src: "insert into t (k, i) values (11, 5), (11, 6) on conflict (k) do update set i = i + excluded.i where i < 110 returning i, i * 2"},
+		{src: "insert into t (k) values (11) on conflict (k) do nothing returning k + 1"},
+		{src: "insert into t (k) values (16) returning k + 1", exec: true},
+		// The errors of a write that come before those of its RETURNING, and after a row of it.
+		{src: "insert into t (k) values (17), (1) returning k + 1"},
+		{src: "insert into t (k, s) values (17, null) returning k + 1"},
+		{src: "insert into t (k) values (null) returning k + 1"},
+		// An aggregate, which RETURNING does not take, after every column that the table does not have.
+		{src: "insert into t (k) values (17) returning count(*)"},
+		{src: "insert into t (k) values (17) returning k, max(k) + 1"},
+		{src: "insert into t (k) values (17) returning count(*), nope"},
+		{src: "insert into t (k) values (17) returning 1 + count(*), count(k)"},
+		{src: "insert into t (k) values (17) returning count(*) > hex(max(s))"},
+		{src: "update t set s = 'q' where nope = 1 returning sum(k)"},
+		{src: "delete from t returning min(k), *"},
+		// An update gives the values after it, of its key too, and a delete those of the row that it deletes.
+		{src: "update t set i = i + 1, s = s || 'u' where k < 5 returning i, i + 1, s || '.', k"},
+		{src: "update t set k = k + 100 where k = 1 returning k, k - 100, t.k"},
+		{src: "update t set k = k - 100 where k > 100 returning k + 100 as old, *"},
+		{src: "update t set i = null, r = -0.0 where k in (1, 2) returning i is null, r * 2.0, -r"},
+		{src: "update t set d = ? where k > ? returning d * ?, k > ?", args: []any{int64(2), int64(9), int64(3), int64(12)}},
+		{src: "update t set d = 5 where k > 1000 returning d + 1, 2"},
+		{src: "update t set d = 5 returning k * 2", exec: true},
+		{src: "delete from t where k = 2 returning k + 1, s || 'd', d"},
+		{src: "delete from t where s = 'x' returning -k, d is null, lower(s) as l"},
+		{src: "delete from t where k > 1000 returning k + 1"},
+		{src: "delete from t returning *, k + 1, t.s || t.k is null"},
+	}
 	setUp := func(t *testing.T, i *instance) *pair {
 		t.Helper()
 		p := newPair(t, i, nil)
@@ -175,7 +173,7 @@ func TestEngine_returningExpressions(t *testing.T) {
 		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
 			p := setUp(t, i)
 			for range 3 {
-				for _, c := range returningExpressionCalls {
+				for _, c := range calls {
 					if failure := p.step(c.call()); failure != "" {
 						t.Fatal(failure)
 					}
@@ -190,7 +188,7 @@ func TestEngine_returningExpressions(t *testing.T) {
 			i := newInstance(t, engine.Options{})
 			p := setUp(t, i)
 			p.beginTx(false)
-			for _, c := range returningExpressionCalls[:len(returningExpressionCalls)-1] {
+			for _, c := range calls[:len(calls)-1] {
 				if failure := p.step(c.call()); failure != "" {
 					t.Fatal(failure)
 				}
@@ -288,6 +286,54 @@ func TestEngine_returningExpressions(t *testing.T) {
 			is.Equal(t, tooBig, i.query(src).err, src)
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true, Supported: true}), src)
 			is.Equal(t, p.o.state(t), i.state(), src)
+		}
+		// A concatenation of arguments alone comes before any row, and inside a constant with a call or a
+		// comparison with one, only with the first row.
+		args := []any{long, long}
+		for _, write := range []string{"delete from t where k = 99", "update t set k = 9 where k = 99", "insert into t (k) values (1) on conflict (k) do nothing", "insert into t (k) values (1)", "delete from t where k = 1"} {
+			for _, list := range []string{"? || ?", "s || (? || ?)", "s = ? || ?", "k, lower(s) || lower('a') || (? || ?)", "lower(? || ?)", "'x' || lower(? || ?)", "lower('x') = ? || ?", "hex(x'00') || (? || ?)", "strftime(? || ?)", "s || lower(? || ?)", "k, lower(s) = lower(? || ?)", "lower('x') in ('y', ? || ?)"} {
+				src := write + " returning " + list
+				is.Equal(t, "", p.step(stmttest.Call{Src: src, Args: args, Query: true, Supported: true}), src)
+				is.Equal(t, p.o.state(t), i.state(), src)
+			}
+		}
+	})
+
+	t.Run("should give SQLite's string or blob too big for a value of any part of the statement before it refuses a type of another", func(t *testing.T) {
+		i := newInstanceLimited(t, engine.Options{}, nil, 1000)
+		o := newOracle(t)
+		o.lengthLimit(t, 1000)
+		const table = "create table t (k int primary key, s text) strict, without rowid"
+		is.Equal(t, "", i.exec(table).err)
+		is.Equal(t, "", o.run(t, table).err)
+		long := strings.Repeat("a", 1001)
+		for _, src := range []string{
+			"update t set s = 1 returning ?",
+			"update t set k = s returning k = ?",
+			"delete from t where s = 1 returning ?",
+			"insert into t (k, s) values (1, 2) returning lower(?)",
+			"insert into t (k, s) values (1, ?) returning s + 1",
+			"insert into t (k, s) values (1, 'a') on conflict (k) do update set s = ? returning s + 1",
+			"insert into t (k, s) values (1, 'a') on conflict (k) do update set s = 'b' where s = ? returning s + 1",
+			"insert into t (k, s) values (1, 'a') on conflict (k) do update set s = k returning s = ?",
+		} {
+			is.Equal(t, "not supported", i.queryValues(src, values([]any{"a"})).err, src)
+			is.Equal(t, tooBig, o.run(t, src, long).err, src)
+			is.Equal(t, tooBig, i.queryValues(src, values([]any{long})).err, src)
+			is.NotError(t, i.c.BeginReadOnly(t.Context()))
+			is.Equal(t, tooBig, i.queryValues(src, values([]any{long})).err, src)
+			is.NotError(t, i.c.Rollback(t.Context()))
+		}
+	})
+
+	t.Run("should give the error of a default of the first row before that of a part of RETURNING without a column, and a type that the table does not take before both", func(t *testing.T) {
+		i := newInstance(t, engine.Options{})
+		is.Equal(t, "", i.exec("create table t (k int primary key, i int default (1 / (2 - 2))) strict, without rowid").err)
+		for _, conflict := range []string{"", " on conflict (k) do nothing", " on conflict (k) do update set i = 2"} {
+			src := "insert into t (k) values (1)" + conflict + " returning 1 / (1 - 1)"
+			is.Equal(t, "s4ql: division by zero in / in the DEFAULT of the column t.i", i.query(src).message, src)
+			src = "insert into t (k) values ('a')" + conflict + " returning 1 / (1 - 1)"
+			is.Equal(t, "not supported", i.query(src).err, src)
 		}
 	})
 
@@ -450,18 +496,21 @@ func TestEngine_returningExpressions(t *testing.T) {
 	})
 
 	t.Run("should refuse a subquery, * of a table, and a type that an operator does not take, with a message whose advice gives SQLite's rows for the refused statement", func(t *testing.T) {
-		const after = "run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed"
+		const after = "run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed, and return each column of the changed row that it names, to pass the value as a ?"
 		for _, c := range []struct {
 			src, message string
 			// The statements that the message says to run instead, whose values together, each row's
 			// joined to the next statement's, are those of the refused statement in SQLite.
 			follow []string
+			// args of the last of them: values of the row that the first gives.
+			args []any
 		}{
-			{"insert into t (k, i) values (9, 4) returning k, (select max(i) from t)", "subquery in RETURNING; " + after, []string{"insert into t (k, i) values (9, 4) returning k", "select max(i) from t"}},
-			{"update t set i = 70 where k = 1 returning k, (select max(i) from t)", "subquery in RETURNING; " + after, []string{"update t set i = 70 where k = 1 returning k", "select max(i) from t"}},
-			{"delete from t where k = 2 returning k, exists (select k from t where k = 2) as more", "subquery in RETURNING; " + after, []string{"delete from t where k = 2 returning k", "select exists (select k from t where k = 2) as more"}},
-			{"delete from t where k = 2 returning t.*", "* of a table in RETURNING; write *", []string{"delete from t where k = 2 returning *"}},
-			{"delete from t where k = 2 returning k + 1, t.*", "* of a table in RETURNING; write *", []string{"delete from t where k = 2 returning k + 1, *"}},
+			{"insert into t (k, i) values (9, 4) returning k, (select max(i) from t)", "subquery in RETURNING; " + after, []string{"insert into t (k, i) values (9, 4) returning k", "select max(i) from t"}, nil},
+			{"update t set i = 70 where k = 1 returning k, (select max(i) from t)", "subquery in RETURNING; " + after, []string{"update t set i = 70 where k = 1 returning k", "select max(i) from t"}, nil},
+			{"delete from t where k = 2 returning k, exists (select k from t where k = 2) as more", "subquery in RETURNING; " + after, []string{"delete from t where k = 2 returning k", "select exists (select k from t where k = 2) as more"}, nil},
+			{"delete from t where k = 2 returning k, (select max(u.i) from t as u where u.k < t.k)", "subquery in RETURNING; " + after, []string{"delete from t where k = 2 returning k", "select max(u.i) from t as u where u.k < ?"}, []any{int64(2)}},
+			{"delete from t where k = 2 returning t.*", "* of a table in RETURNING; write *", []string{"delete from t where k = 2 returning *"}, nil},
+			{"delete from t where k = 2 returning k + 1, t.*", "* of a table in RETURNING; write *", []string{"delete from t where k = 2 returning k + 1, *"}, nil},
 		} {
 			p := setUp(t, newInstance(t, engine.Options{}))
 			is.Equal(t, "", p.step(stmttest.Call{Src: "insert into t (k, i) values (1, 10), (2, 20)", Supported: true}))
@@ -472,8 +521,12 @@ func TestEngine_returningExpressions(t *testing.T) {
 			is.Equal(t, state, p.i.state())
 			is.NotError(t, p.i.c.Begin(t.Context()))
 			var row []string
-			for _, src := range c.follow {
-				a := p.i.query(src)
+			for n, src := range c.follow {
+				var args []any
+				if n == len(c.follow)-1 {
+					args = c.args
+				}
+				a := p.i.queryValues(src, values(args))
 				is.Equal(t, "", a.err, a.message)
 				is.Equal(t, 1, len(a.rows), src)
 				row = append(row, a.rows...)
@@ -947,6 +1000,9 @@ func returningWriteOf(t testing.TB, o *oracle, src string, args []any, s stmt.St
 	own := o.run(t, src, args...)
 	back()
 	w.want.err = plan.Early
+	if plan.Early != "" && !strings.HasPrefix(plan.Early, "s4ql: ") && own.err != plan.Early {
+		return nil, fmt.Errorf("SQLite gives %v, and the model the error %q before any row", own, plan.Early)
+	}
 	if plan.Early == "" {
 		w.want = o.run(t, plan.Text)
 		if w.want.err == tooBig && own.err == tooBig {
@@ -1007,6 +1063,8 @@ func judgeReturning(w *returningWrite, got answer, event map[string]string, quer
 		return fmt.Sprintf("the engine refuses it with %q", got.message)
 	case own != w.want.err:
 		return fmt.Sprintf("the engine gives the error %q with the rows %q, and SQLite %q with %q", own, got.rows, w.want.err, w.want.rows)
+	case w.plan == nil && got.offset != w.want.offset:
+		return fmt.Sprintf("the engine gives the offset %v with the error %q, and SQLite %v", got.offset, own, w.want.offset)
 	case own != "" && len(got.before) > 0:
 		return fmt.Sprintf("the engine gives the rows %q before its error", got.before)
 	case event != nil && w.plan != nil && event["statement.insert.failed_row"] != map[bool]string{true: fmt.Sprint(w.failed)}[w.failed > 0]:
@@ -1089,12 +1147,22 @@ func (p *pair) checkReturning(c stmttest.Call, s stmt.Statement) string {
 		return failure
 	}
 	if got.err == "not supported" && answers[len(answers)-1].message == got.message && !p.returnings {
-		// The caller names the refusal.
 		if refusals := returningRefusals(t, o, c.Src, s, args, p.readOnly); !slices.Contains(refusals, got.message) {
 			return fail("the engine refuses it with %q, and the rules have %q", got.message, refusals)
 		}
 		p.count("returning: refused for its types")
 		return ""
+	}
+	if got.err == "" {
+		// The statement ran, so the rules refuse none of the types of its RETURNING.
+		table := stmttest.OrTable(s)
+		if insert, ok := s.(*stmt.Insert); ok {
+			table = insert.Table
+		}
+		_, columns := o.columns(t, table.Value)
+		if refusals := stmttest.ReturningRefusals(columns, s, args); len(refusals) > 0 {
+			return fail("the engine runs it, and the rules refuse it with one of %q", refusals)
+		}
 	}
 	if insert, ok := s.(*stmt.Insert); ok && got.dflt != nil {
 		if kind, failure := p.checkDefault(c, insert, args, got); kind != "" {
@@ -1113,10 +1181,9 @@ func (p *pair) checkReturning(c stmttest.Call, s stmt.Statement) string {
 			return fail("%v", failure)
 		}
 		// The bytes of a draw are a function of their number, so only the count of the draws tells whether
-		// two rows share one. Another part of the statement can draw too, but not of a delete.
-		_, deletes := s.(*stmt.Delete)
-		if want := len(w.want.rows) * stmttest.ReturningDraws(s); p.returnings && w.want.err == "" && (draws[n] < want || deletes && draws[n] > want) {
-			return fail("it draws random bytes %v times, and its rows of RETURNING %v times", draws[n], want)
+		// two rows share one.
+		if want := stmttest.ReturningDraws(s, len(w.want.rows)); p.returnings && w.want.err == "" && draws[n] != want {
+			return fail("it draws random bytes %v times, and its rows need %v", draws[n], want)
 		}
 	}
 	p.y.compared()

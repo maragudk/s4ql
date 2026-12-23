@@ -209,7 +209,7 @@ func (d *returningDraw) columns(names ...string) []string {
 // then for none.
 func (d *returningDraw) failing() string {
 	n := d.pick(d.columns("n", "n", "m")...)
-	switch d.r.IntN(12) {
+	switch d.r.IntN(13) {
 	case 0, 1, 2:
 		return "100 / (" + n + " - " + d.param(int64(d.r.IntN(8)-1)) + ")"
 	case 3:
@@ -231,6 +231,12 @@ func (d *returningDraw) failing() string {
 		return d.pick(d.columns("u")...) + " || " + d.param(strings.Repeat("x", LengthLimit-d.r.IntN(3)))
 	case 10:
 		return "hex(randomblob(500 + " + n + "))"
+	case 11:
+		// A constant with a call, whose part fails.
+		if d.r.IntN(2) == 0 {
+			return d.pick("unixepoch() * (1 / (1 - 1))", "unixepoch() - (9223372036854775807 + 1)", "julianday() + (1e308 * 10)")
+		}
+		return d.pick("lower(", "strftime(", "'' || lower(", "hex(x'') || (") + d.param(strings.Repeat("x", LengthLimit)) + " || " + d.param("y") + ")"
 	}
 	return "7 / " + n
 }
@@ -416,14 +422,6 @@ func (s *returningSequence) draw(d *returningDraw) Call {
 	return d.call(s.insert(d) + d.returning())
 }
 
-// The refused forms of RETURNING.
-const (
-	returningSubquery = "run a subquery of RETURNING after the statement"
-	returningExists   = "run an EXISTS of RETURNING after the statement"
-	returningSeconds  = "add seconds to the time in RETURNING"
-	returningStar     = "write * for * of a table in RETURNING"
-)
-
 // refused gives a form that s4ql refuses with advice, and puts the calls that follow the advice in the
 // queue, or a form that SQLite refuses too.
 func (s *returningSequence) refused(d *returningDraw) Call {
@@ -441,14 +439,14 @@ func (s *returningSequence) refused(d *returningDraw) Call {
 	switch d.r.IntN(6) {
 	case 0, 1:
 		q := d.pick("select max(n) from notes", "select count(*) from notes", "select n from tags where name = 'a'")
-		return refuse(write+" returning "+d.pick("k, ", "")+"("+q+")", returningSubquery, after, write+" returning k, m + 0", q)
+		return refuse(write+" returning "+d.pick("k, ", "")+"("+q+")", "run a subquery of RETURNING after the statement", after, write+" returning k, m + 0", q)
 	case 2:
 		q := "select k from notes where n > 0"
-		return refuse(write+" returning exists ("+q+") as more", returningExists, after, write+" returning k + 0", q)
+		return refuse(write+" returning exists ("+q+") as more", "run an EXISTS of RETURNING after the statement", after, write+" returning k + 0", q)
 	case 3:
-		return refuse(write+" returning k, unixepoch('now', '-1 day')", returningSeconds, "add or subtract seconds, as in unixepoch() - 86400 for '-1 day'", write+" returning k, unixepoch() - 86400")
+		return refuse(write+" returning k, unixepoch('now', '-1 day')", "add seconds to the time in RETURNING", "add or subtract seconds, as in unixepoch() - 86400 for '-1 day'", write+" returning k, unixepoch() - 86400")
 	case 4:
-		return refuse(write+" returning "+d.pick("", "k + 1, ")+"notes.*", returningStar, "* of a table in RETURNING; write *", write+" returning m - 1, *")
+		return refuse(write+" returning "+d.pick("", "k + 1, ")+"notes.*", "write * for * of a table in RETURNING", "* of a table in RETURNING; write *", write+" returning m - 1, *")
 	}
 	return Call{Src: write + " returning " + d.pick("count(*)", "max(n) + 1", "k, sum(n)", "nosuch + 1", "excluded.n + 1", "k, tags.n + 1", "lower(other)"), Query: true, Supported: true}
 }

@@ -56,16 +56,16 @@ func TestPlanReturning(t *testing.T) {
 }
 
 func TestReturningDraws(t *testing.T) {
-	t.Run("should count every call of randomblob in RETURNING, and none elsewhere", func(t *testing.T) {
+	t.Run("should count each call of randomblob in RETURNING and in SET for each row, and the default of each row of an insert", func(t *testing.T) {
 		for src, want := range map[string]int{
-			"update n set b = randomblob(4) returning randomblob(1), k, hex(randomblob(2)) || hex(randomblob(k))": 3,
-			"update n set b = randomblob(4) where b <> randomblob(4) returning k + 1":                             0,
-			"delete from n returning *":    0,
-			"insert into n (k) values (1)": 0,
+			"update n set b = randomblob(4) returning randomblob(1), k, hex(randomblob(2)) || hex(randomblob(k))": 8,
+			"update n set b = randomblob(4) where b <> randomblob(4) returning k + 1":                             2,
+			"delete from n returning *": 0,
+			"insert into n (k) values (1), (2), (3) on conflict (k) do nothing returning randomblob(1)": 5,
 		} {
 			s, err := stmt.Check(src)
 			is.NotError(t, err, src)
-			is.Equal(t, want, stmttest.ReturningDraws(s), src)
+			is.Equal(t, want, stmttest.ReturningDraws(s, 2), src)
 		}
 	})
 }

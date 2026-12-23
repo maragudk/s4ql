@@ -21,8 +21,9 @@ import (
 // SQLite runs RETURNING as a trigger after each row. So the expressions of a row are computed in the
 // order of the text once the row is written and before the next one is, and an error of one comes
 // before any error of a later row. It fails the statement, of which nothing stays then, and no row is
-// given. A part without a column and without a call is computed before the statement writes a row, as
-// SQLite computes it once at the start of a statement: see [returning.before].
+// given. A part without a column and without a call is computed before the statement writes a row, unless
+// it is inside a constant with a call, as SQLite computes it once at the start of a statement: see
+// [returning.before].
 type returning struct {
 	// table whose rows the statement changes, for the columns of the rows that it gives. Where a
 	// column of RETURNING names its table, its columns have the names of [build.scope].
@@ -154,27 +155,38 @@ func (b build) returnedList(ctx context.Context, t *s4qlpb.CreateTable, p *Proje
 	return ret, nil
 }
 
-// bind the expressions of the list with the arguments of the build b: SQLite's `string or blob too
-// big` for a literal or an argument longer than the length limit, and then, unless the statement
-// only looks its names up, "not supported" for a type that its place does not take, as in a select
-// list. It computes nothing. It does nothing on a nil returning.
-func (r *returning) bind(b build, lookups bool) error {
+// lengths checks the literals and the arguments of the list, with those of the build b: SQLite's `string
+// or blob too big` for one longer than the length limit, which comes before every refusal of a type in
+// the statement. It does nothing on a nil returning.
+func (r *returning) lengths(b build) error {
+	if r == nil || r.list == nil {
+		return nil
+	}
+	return r.list.valueLengths(b)
+}
+
+// bind the expressions of the list with the arguments of the build b, after [returning.lengths]: "not
+// supported" for a type that its place does not take, as in a select list. It computes nothing. It does
+// nothing on a nil returning.
+func (r *returning) bind(b build) error {
 	if r == nil || r.list == nil {
 		return nil
 	}
 	if r.planted.returningClock {
 		b.env.Now = b.how.e.host.Wall
 	}
-	if err := r.list.valueLengths(b); err != nil || lookups {
-		return err
-	}
 	if err := r.list.bind(b, r.table); err != nil {
 		return err
 	}
-	// The largest operators without a column and without a call, also inside other expressions.
+	// The largest operators without a column and without a call, also inside an expression with a column
+	// or a call of randomblob, but not inside another constant, which SQLite computes whole.
 	var add func(e stmt.Expression) error
 	add = func(e stmt.Expression) error {
-		if len(e.Operands) > 0 && !e.PerRow() && !e.Calls() {
+		switch {
+		case e.PerRow() || e.Calls() && r.planted.returningPartEarly:
+		case len(e.Operands) == 0 || e.Calls():
+			return nil
+		default:
 			bound, err := bindExpression(r.table, e, b.args, b.limit, b.env)
 			r.first = append(r.first, bound)
 			return err
@@ -197,26 +209,25 @@ func (r *returning) bind(b build, lookups bool) error {
 	return nil
 }
 
-// before the statement writes its first row, compute the parts of the list without a column and
+// before the statement writes its first row, and after the rest that it computes then, compute the parts of the list without a column and
 // without a call, once, in the order of the text, whether the statement finds a row or not. The first
-// error fails the statement, unless the types of what it writes, which refused checks if it is not
-// nil, are refused. A part with a call and without a column is computed with each row, since SQLite
-// computes it when it reaches the first. It does nothing on a nil returning.
-func (r *returning) before(refused func() error) error {
+// error fails the statement. A constant with a call, such as `lower(? || ?)`, is computed whole with each row,
+// since SQLite computes it when it reaches the first. It does nothing on a nil returning.
+func (r *returning) before() error {
 	if r == nil || r.planted.returningConstantLate {
 		return nil
 	}
 	for _, e := range r.first {
 		if _, err := e.Eval(nil); err != nil {
-			if refused != nil {
-				if err := refused(); err != nil {
-					return err
-				}
-			}
 			return fromExpr(err)
 		}
 	}
 	return nil
+}
+
+// early reports whether [returning.before] computes anything.
+func (r *returning) early() bool {
+	return r != nil && len(r.first) > 0
 }
 
 // computes reports whether the rows have a value that is computed, which can fail.
@@ -332,9 +343,9 @@ func returnsOf(s sink) *returning {
 }
 
 // dropReturns of the sink s, whose rows of RETURNING no one takes, as for [Conn.Exec]: it holds none
-// of them, and a delete reads no row again to give its values. The names of its RETURNING are
-// resolved all the same, when the sink is built, and a RETURNING that computes a value computes it
-// for each row, so the statement fails as through [Conn.Query].
+// of them. The names of its RETURNING are resolved all the same, when the sink is built. A RETURNING that
+// computes a value computes it for each row, so the statement fails as through [Conn.Query], and without
+// one a delete reads no row again to give its values.
 func dropReturns(s sink) {
 	if r := returnsOf(s); r != nil && r.computes() && !r.planted.returningExecBlind {
 		r.dropped = true

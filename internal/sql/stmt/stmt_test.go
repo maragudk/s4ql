@@ -2415,7 +2415,12 @@ func checkReturningResults(t testing.TB, open func(testing.TB) *db, src string, 
 				v = args[p-1]
 			}
 			if _, null := v.(stmt.Null); v != nil && !null {
-				keys = slices.DeleteFunc(keys, func(k stmt.Value) bool { return show(k) == show(v) })
+				keys = slices.DeleteFunc(keys, func(k stmt.Value) bool {
+					// The integer 3 and the real 3.0 are one key.
+					i, isInteger := k.(stmt.Integer)
+					r, isReal := v.(stmt.Real)
+					return show(k) == show(v) || isInteger && isReal && float64(i) == float64(r)
+				})
 				keys = append(keys, v)
 			}
 		}
