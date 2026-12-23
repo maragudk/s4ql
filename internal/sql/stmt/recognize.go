@@ -975,6 +975,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	height := 1
 	exists := r.exists
 	r.exists = false
+	distinct, distinctAt := r.distinct(core, exists)
 	if r.inner.Present() {
 		// An inner SELECT has its own aggregate scope, but shares the statement's
 		// counts of parameters and aggregate calls.
@@ -1008,12 +1009,14 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 			}
 			r.unexpected()
 		}
-		return r.withoutFrom(core, start, columns, results), height
+		s := r.withoutFrom(core, start, columns, results)
+		s.Distinct, s.DistinctAt = distinct, distinctAt
+		return s, height
 	}
 	r.accept(core.From)
 	r.take(core.From.From)
 	table, alias := r.fromTable(core.From.Items[0])
-	s := &Select{Table: table, Alias: alias, Columns: columns, Results: results}
+	s := &Select{Table: table, Alias: alias, Columns: columns, Results: results, Distinct: distinct, DistinctAt: distinctAt}
 	var onDepth int
 	s.Join, onDepth = r.join(core.From.Items)
 	if s.Join.Table.Raw != "" {
@@ -1064,7 +1067,11 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	if core.OrderBy != nil {
 		var depth int
 		r.inAggWhere = false
-		s.OrderBy, depth = r.orderBy(core.OrderBy, results, aggregate)
+		if distinct && !exists && !aggregate {
+			s.OrderBy, depth = r.distinctOrder(core.OrderBy, s, core.Limit != nil)
+		} else {
+			s.OrderBy, depth = r.orderBy(core.OrderBy, results, aggregate)
+		}
 		height = max(height, depth)
 		if aggregate {
 			seen := map[int]bool{}
@@ -1102,6 +1109,9 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	}
 	if aggregate && (grouped || s.Having != nil || s.OrderBy != nil) {
 		r.checkGroupColumns(s)
+	}
+	if distinct && grouped {
+		r.distinctGroups(s, core.Limit != nil)
 	}
 	if core.Limit != nil {
 		if !grouped && s.HasAggregate() && r.isNext(core.Limit.Limit) {
@@ -1433,14 +1443,7 @@ func (r *recognizer) orderBy(o *ast.OrderBy, results []ResultColumn, aggregate b
 				r.take(term.Order)
 			}
 			c := OrderColumn{Expression: e, Descending: term.Order.Kind == token.Desc}
-			// SQLite resolves an expression to the last matching result.
-			for j := len(results) - 1; j >= 0; j-- {
-				other := results[j].Value.Expression
-				if e.Equal(other) && r.sameSortLiterals(e, other) {
-					c.Result = j + 1
-					break
-				}
-			}
+			c.Result = r.resultOf(results, e)
 			columns = append(columns, c)
 			continue
 		}
@@ -1450,6 +1453,18 @@ func (r *recognizer) orderBy(o *ast.OrderBy, results []ResultColumn, aggregate b
 		columns = append(columns, c)
 	}
 	return columns, height
+}
+
+// resultOf gives the number, from 1, of the result column of results that the expression e of ORDER BY
+// repeats, or 0. SQLite resolves an expression to the last matching result.
+func (r *recognizer) resultOf(results []ResultColumn, e Expression) int {
+	for j := len(results) - 1; j >= 0; j-- {
+		other := results[j].Value.Expression
+		if e.Equal(other) && r.sameSortLiterals(e, other) {
+			return j + 1
+		}
+	}
+	return 0
 }
 
 // sameSortLiterals checks the spelling SQLite uses to match a sort key
@@ -2523,7 +2538,10 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 	}
 	r.take(c.LParen)
 	r.parentheses++
-	if c.Distinct.Present() || c.Star.Present() {
+	if c.Distinct.Present() && r.isNext(c.Distinct) {
+		r.reject(distinctInCall(c.Distinct, ""))
+	}
+	if c.Star.Present() {
 		r.unexpected()
 	}
 	if len(c.Args) == 0 {
@@ -2610,8 +2628,8 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 	}
 	r.take(c.LParen)
 	r.parentheses++
-	if c.Distinct.Present() {
-		r.unexpected()
+	if c.Distinct.Present() && r.isNext(c.Distinct) {
+		r.reject(distinctInCall(c.Distinct, lower))
 	}
 	if numeric && len(c.Args) == 0 {
 		r.reject("wrong number of arguments")

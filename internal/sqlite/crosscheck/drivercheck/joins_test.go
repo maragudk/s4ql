@@ -3,6 +3,7 @@ package drivercheck_test
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -20,7 +21,13 @@ func joined(s stmt.Statement) bool {
 	return ok && (sel.Join.On != nil || stmttest.HasOr(sel))
 }
 
-// judgeAdvice of the outcome got of the generated join that runs, as [stmttest.Call.JudgeAdvice] says.
+// modelled reports whether s is a join or a SELECT DISTINCT, whose model [pair.joinOutcome] judges it by.
+func modelled(s stmt.Statement) bool {
+	sel, ok := s.(*stmt.Select)
+	return ok && (sel.Distinct || joined(s))
+}
+
+// judgeAdvice of the outcome got of the generated join or SELECT DISTINCT that runs, as [stmttest.Call.JudgeAdvice] says.
 func (p *pair) judgeAdvice(got outcome) string {
 	refused := ""
 	if got.notSupported() {
@@ -29,21 +36,35 @@ func (p *pair) judgeAdvice(got outcome) string {
 		// An index may serve the join by now.
 		return ""
 	}
-	return p.join.JudgeAdvice(refused, p.joinReached(p.join.Src))
+	reached := p.joinReached(p.join.Src)
+	if p.distinct {
+		reached = func(kind string) { p.y.reached(prefixOf(true) + kind) }
+	}
+	return p.join.JudgeAdvice(refused, reached)
 }
 
-// joinReached counts what the text src reached, of an OR where it has one or stands for one.
+// joinReached counts what the text src reached, of a DISTINCT or of an OR where it has one or stands for one.
 func (p *pair) joinReached(src string) func(string) {
-	what := "joins: "
-	if s, _ := stmt.Check(src); s != nil && stmttest.HasOr(s) || p.ors {
+	s, _ := stmt.Check(src)
+	sel, _ := s.(*stmt.Select)
+	what := prefixOf(sel != nil && sel.Distinct || s == nil && p.distinct)
+	if (sel == nil || !sel.Distinct) && (p.ors || s != nil && stmttest.HasOr(s)) {
 		what = "or: "
 	}
 	return func(kind string) { p.y.reached(what + kind) }
 }
 
-// joinOutcome judges the run r of the call c of src, the join s, with the arguments args as SQLite binds
-// them, and raw as the call gave them, on o, by [stmttest.JoinModel], with its columns as SQLite has
-// them. A QueryRow reads up to the first row. It gives what is wrong, or "".
+// prefixOf the kinds that a SELECT DISTINCT, or a join, reaches.
+func prefixOf(distinct bool) string {
+	if distinct {
+		return "distinct: "
+	}
+	return "joins: "
+}
+
+// joinOutcome judges the run r of the call c of src, the join or the SELECT DISTINCT s, with the arguments
+// args as SQLite binds them, and raw as the call gave them, on o, by [stmttest.JoinModel] or
+// [stmttest.DistinctModel], with its columns as SQLite has them. A QueryRow reads up to the first row. It gives what is wrong, or "".
 func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
@@ -54,10 +75,44 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		columns, indexes := p.tableOf(n.Value, o)
 		return stmttest.JoinTable{Columns: columns, Indexes: indexes}
 	}
-	m, err := stmttest.PlanJoin(s, args, side(s.Table), side(s.Join.Table), nil, p.joinQuery(o))
-	if err != nil {
-		return fmt.Sprintf("the model of joins does not hold it: %v", err)
+	var m interface {
+		Judge(got stmttest.JoinOutcome, count func(kind string)) (string, error)
 	}
+	var early bool
+	if s.Distinct {
+		var inner *stmttest.JoinTable
+		if joined(s) {
+			inner = new(side(s.Join.Table))
+		}
+		d, err := stmttest.PlanDistinct(s, args, side(s.Table), inner, nil, p.joinQuery(o))
+		if err != nil && p.distinct {
+			return fmt.Sprintf("the model of DISTINCT does not hold it: %v", err)
+		}
+		if err == nil && r.affected != "" {
+			// Exec gives no rows for the model to judge, and none of its errors either.
+			if d.Refusal() != "" || d.Early() {
+				return fmt.Sprintf("Exec runs a statement that the rules refuse with %q, or that fails before it reads a row", d.Refusal())
+			}
+			want, _, _, err := d.Outcome(r.event["statement.direction"] == "backward")
+			if err != nil {
+				return fmt.Sprintf("the model fails: %v", err)
+			}
+			if want.Err != "" {
+				return fmt.Sprintf("Exec runs a statement that fails with %q", want.Err)
+			}
+		}
+		if err != nil || r.affected != "" {
+			return p.distinctOutcome(src, c, args, raw, r, o)
+		}
+		m, early = d, d.Early()
+	} else {
+		j, err := stmttest.PlanJoin(s, args, side(s.Table), side(s.Join.Table), nil, p.joinQuery(o))
+		if err != nil {
+			return fmt.Sprintf("the model of joins does not hold it: %v", err)
+		}
+		m, early = j, j.Failed != ""
+	}
+	reached := p.joinReached(src)
 	got := stmttest.JoinOutcome{Event: r.event, First: c == callQueryRow}
 	before, at := stages(c)
 	want := at
@@ -69,25 +124,58 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		got.Refused, want = strings.TrimPrefix(r.err, "s4ql: not supported: "), before
 	default:
 		got.Rows, got.Err = joinTexts(tb, r.before), r.err
-		if m.Failed != "" {
+		if early {
 			want = before
 		}
 	}
 	if r.failed != want {
-		return fmt.Sprintf("a join that fails so fails at the step %q", want)
+		return fmt.Sprintf("a statement that fails so fails at the step %q", want)
 	}
-	failure, err := m.Judge(got, p.joinReached(src))
+	failure, err := m.Judge(got, reached)
 	switch {
 	case err != nil:
-		return fmt.Sprintf("the model of joins fails: %v", err)
+		return fmt.Sprintf("the model fails: %v", err)
 	case failure != "":
 		return failure
 	case r.notSupported():
 		p.y.excused(excusedListedRefusal)
 		return ""
 	case r.failed == "" && p.join.Follows != "":
-		p.joinReached(src)("advice followed: " + p.join.Follows)
+		reached("advice followed: " + p.join.Follows)
 	}
+	return p.listedColumns(src, c, args, raw, r, o)
+}
+
+// distinctOutcome judges the run r of a SELECT DISTINCT that no profile wrote for the model, or that ran
+// through Exec, as [pair.joinOutcome] does, by SQLite's rows for the text. No such statement fails but by
+// its names.
+func (p *pair) distinctOutcome(src string, c call, args, raw []any, r outcome, o runner) string {
+	tb := p.tb
+	tb.Helper()
+	want, err := p.joinQuery(o)(firstStatement(src), args)
+	is.NotError(tb, err, src)
+	unsigned := func(rows []string) []string {
+		var texts []string
+		for _, row := range rows {
+			// The rows of a group decide the sign of its zero.
+			texts = append(texts, strings.ReplaceAll(row, "float64:-0", "float64:0"))
+		}
+		slices.Sort(texts)
+		return texts
+	}
+	want = unsigned(want)
+	switch got := unsigned(joinTexts(tb, r.rows)); {
+	case r.failed == "scan" && r.err == "no rows" && c == callQueryRow && len(want) == 0:
+	case r.failed != "":
+		return fmt.Sprintf("SQLite gives the rows %q", want)
+	case r.affected != "":
+		if why := p.execChanges(r, o); why != "" {
+			return why
+		}
+	case c == callQueryRow && (len(got) != 1 || !slices.Contains(want, got[0])), c != callQueryRow && !slices.Equal(got, want):
+		return fmt.Sprintf("SQLite gives the rows %q", want)
+	}
+	p.y.reached("listed: a DISTINCT outside its profile")
 	return p.listedColumns(src, c, args, raw, r, o)
 }
 

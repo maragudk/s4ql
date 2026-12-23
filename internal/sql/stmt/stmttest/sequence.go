@@ -168,6 +168,8 @@ type Sequence struct {
 	pools [][]string
 	// joins draws every call of a profile of joins, or is nil.
 	joins *joinSequence
+	// distinct draws every call of a profile of DISTINCT, or is nil.
+	distinct *distinctSequence
 	// ors draws every call of a profile of conditions with OR, on the tables of joins, or is nil.
 	ors *orSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
@@ -222,6 +224,9 @@ func (q *Sequence) IndexNames() []string {
 	}
 	if q.joins != nil {
 		names = append(names, q.joins.indexes...)
+	}
+	if q.distinct != nil {
+		names = append(names, q.distinct.indexes...)
 	}
 	return names
 }
@@ -441,6 +446,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaJoins) {
 		q.joins = newJoinSequence(q.entity(areaJoins, "tables"))
+	}
+	if p.on(areaDistinct) {
+		q.distinct = newDistinctSequence(q.entity(areaDistinct, "tables"))
 	}
 	if p.on(areaOrs) {
 		q.ors = newOrSequence(q.entity(areaOrs, "tables"))
@@ -2535,6 +2543,9 @@ func (q *Sequence) OpeningLen() int {
 	if q.joins != nil {
 		return len(q.joins.queue)
 	}
+	if q.distinct != nil {
+		return len(q.distinct.queue)
+	}
 	return len(q.aggregateCalls)
 }
 
@@ -2706,6 +2717,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.joins != nil {
 		return q.joins.next(q.stream(areaJoins))
+	}
+	if q.distinct != nil {
+		return q.distinct.next(q.stream(areaDistinct))
 	}
 	if len(q.aggregateCalls) > 0 {
 		c := q.aggregateCalls[0]

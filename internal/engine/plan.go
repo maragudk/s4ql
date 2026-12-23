@@ -342,13 +342,18 @@ type Values struct {
 // as often as it is named, or, if Star, `*`: every column, in the order of the table. A select list
 // of another form is Results, one for each result column, in their order, and Star and Columns are
 // then false and nil.
+//
+// Distinct drops each row that is equal to one before it in every column, for the DISTINCT at
+// DistinctAt in the text, which [Format] does not print.
 type Project struct {
 	Source  Node
 	Star    bool
 	Columns []stmt.Name
 	Results []ResultColumn
 	// Stars holds the offsets of the stars of a join, as [stmt.Join] has them.
-	Stars []int
+	Stars      []int
+	Distinct   bool
+	DistinctAt int
 }
 
 // ResultColumn of a [Project]: `*`, if Star; the column of the name Column, if Value is nil; or else
@@ -547,7 +552,7 @@ func queryOf(s *stmt.Select) *Query {
 		source = &Limit{Source: source, Count: term(s.Limit), Offset: s.Limit.Span.Start}
 	}
 	if s.Results != nil {
-		p := &Project{Source: source, Stars: s.Join.Stars}
+		p := &Project{Source: source, Stars: s.Join.Stars, Distinct: s.Distinct, DistinctAt: s.DistinctAt}
 		for _, r := range s.Results {
 			c := ResultColumn{Star: r.Star, StarTable: r.StarTable, Column: r.Column, Alias: r.Alias, Text: r.Text}
 			if !r.Star && r.Column == (stmt.Name{}) {
@@ -557,7 +562,7 @@ func queryOf(s *stmt.Select) *Query {
 		}
 		return &Query{Root: p}
 	}
-	return &Query{Root: &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns, Stars: s.Join.Stars}}
+	return &Query{Root: &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns, Stars: s.Join.Stars, Distinct: s.Distinct, DistinctAt: s.DistinctAt}}
 }
 
 // aggregate of the query, or nil for a plain select, and the number
@@ -917,6 +922,9 @@ func formatNode(b *strings.Builder, n Node, depth int) {
 		formatNode(b, n.Source, depth+1)
 	case *Project:
 		b.WriteString("project")
+		if n.Distinct {
+			b.WriteString(" distinct")
+		}
 		switch {
 		case n.Star:
 			b.WriteString(" *")

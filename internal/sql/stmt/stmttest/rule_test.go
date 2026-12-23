@@ -948,6 +948,11 @@ func TestOrderRule(t *testing.T) {
 		{"delete from t where k = (select v from u order by w desc limit 1)", fmt.Sprintf(ties, "u", "v", 63)},
 		{"delete from t where k = (select v from u order by v desc limit 1)", ""},
 		{"insert into t values (1, 2)", ""},
+		// A DISTINCT compares its one column, whatever the key.
+		{"delete from t where k = (select distinct w from u limit 1)", "s4ql: not supported: LIMIT on SELECT DISTINCT without ORDER BY; add ORDER BY w (at offset 56)"},
+		{"delete from t where k = (select distinct w from u order by w limit 1)", ""},
+		{"delete from t where exists (select distinct w from u limit 1)", ""},
+		{"select exists (select distinct w from u limit 1), a from t", ""},
 	} {
 		s, err := stmt.Check(c.src)
 		is.NotError(t, err, c.src)

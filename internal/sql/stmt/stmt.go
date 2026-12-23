@@ -886,6 +886,13 @@ type Select struct {
 	Alias     Name
 	Join      Join
 	Qualified bool // A column or star names its table.
+	// Distinct reports whether the select says DISTINCT, whose offset is DistinctAt: of the rows whose
+	// values are equal in every result column, it gives one. It has neither aggregates nor GROUP BY
+	// then, and each term of its ORDER BY is the name of a column, an alias, or an expression that the
+	// select list repeats. Whether the list holds a column that ORDER BY names is not decided here,
+	// since a * may give it. A select that says ALL is one that says neither.
+	Distinct   bool
+	DistinctAt int
 
 	Span Span
 	// Table of the FROM clause, or the zero Name for a select without FROM, as [Select.HasTable]

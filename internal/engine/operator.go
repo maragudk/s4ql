@@ -89,9 +89,10 @@ type replayer interface {
 // each row, and the cache stops a sort of the rows of the access, in which it reads every row
 // before it gives the first, when the context ends during it.
 type scan struct {
-	join  *nestedLoop
-	r     reader
-	table *s4qlpb.CreateTable
+	join     *nestedLoop
+	distinct *distinct
+	r        reader
+	table    *s4qlpb.CreateTable
 	// access is how the scan reads the rows of the table.
 	access access
 	// subqueries holds what each subquery of the statement read, scalar or of EXISTS, in the order of
@@ -292,6 +293,8 @@ type aggregate struct {
 	extremum int // one-based min/max selecting the representative row, or zero
 	having   havingConditions
 	where    *filter
+	// firstRow makes it give the first row of each group, as [aggregate.firstRows] says.
+	firstRow bool
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
 }
@@ -361,6 +364,9 @@ func (a *aggregate) columns() []Column {
 }
 
 func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	if a.firstRow {
+		return a.firstRows(ctx)
+	}
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		if err := ctx.Err(); err != nil {
 			yield(nil, err)
@@ -2035,18 +2041,25 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			}
 			b.agg = agg
 		}
+		if n.Distinct {
+			n = n.listed()
+		}
 		if n.Results != nil {
 			list, err := newResultList(ctx, b, n, src.(*scan).table, nil)
 			if err != nil {
 				return nil, err
 			}
 			b.list = list
+			if n.Distinct {
+				b.order.distinct = newDistinct(n.DistinctAt, table, src.(*scan).table, list)
+				b.order.distinct.limited = l != nil
+			}
 			b.subs.outerAliases(list.aliases)
 			rows, err := b.ordered(ctx, src.(*scan), f, o, l)
 			if err != nil {
 				return nil, err
 			}
-			if list.spooling() || src.(*scan).join != nil && src.(*scan).join.outer.access.order == sorted {
+			if !n.Distinct && (list.spooling() || src.(*scan).join != nil && src.(*scan).join.outer.access.order == sorted) {
 				return rows, nil
 			}
 			return &resultRows{src: rows, list: list}, nil
@@ -2118,6 +2131,13 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			return nil, err
 		}
 		b.order.columns = columns
+	}
+	d := b.order.distinct
+	if d != nil {
+		if err := b.list.orderDistinct(d, o, b.order.columns, keys, b.how.bugs.distinctOutsideTaken); err != nil {
+			return nil, err
+		}
+		b.order.columns, keys = nil, nil
 	}
 	b.order.limited = l != nil
 	b.joined = s.join != nil
@@ -2191,7 +2211,11 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	if err := b.subs.total(); err != nil {
 		return nil, err
 	}
-	if err := b.order.total(s.table, total, l); err != nil {
+	if d != nil {
+		if err := d.total(l); err != nil {
+			return nil, err
+		}
+	} else if err := b.order.total(s.table, total, l); err != nil {
 		return nil, err
 	}
 	if s.join != nil {
@@ -2217,13 +2241,19 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			return nil, err
 		}
 		keys = nil
-	} else if f != nil || o != nil || b.order.grouped {
+	} else if f != nil || o != nil || b.order.grouped || d != nil {
 		if err := b.reach(ctx, s, conditions); err != nil {
 			return nil, err
 		}
 	}
 	if f != nil && s.join == nil {
 		src = &filter{src: s, conditions: conditions, limit: b.limit}
+	}
+	if d != nil {
+		var err error
+		if src, err = b.distinctRows(ctx, src, d, l != nil, n); err != nil {
+			return nil, err
+		}
 	}
 	if b.agg != nil {
 		if b.how.bugs.countBeforeFilter {
@@ -2351,7 +2381,9 @@ func (b build) walk(ctx context.Context, f *Filter, t, outer *s4qlpb.CreateTable
 }
 
 // refusedNames refuses the first unsupported alias or correlated name
-// in text order, once SQLite has resolved the names of the statement.
+// in text order, once SQLite has resolved the names of the statement. A correlated name in any
+// subquery comes before the ORDER BY of a DISTINCT in one, whose rewrite can be to take the subquery out
+// of the statement.
 func (b build) refusedNames() error {
 	var first *stmt.NotSupportedError
 	if b.list != nil {
@@ -2361,6 +2393,12 @@ func (b build) refusedNames() error {
 		if in.list != nil && in.list.aliasRefusal != nil && (first == nil || in.list.aliasRefusal.Offset < first.Offset) {
 			first = in.list.aliasRefusal
 		}
+		if in.outside != nil && b.subs.correlated == nil && (first == nil || in.outside.Offset < first.Offset) {
+			first = in.outside
+		}
+	}
+	if b.list != nil && b.list.outside != nil && (first == nil || b.list.outside.Offset < first.Offset) {
+		first = b.list.outside
 	}
 	if b.subs != nil && b.subs.correlated != nil && (first == nil || b.subs.correlated.Offset < first.Offset) {
 		return &stmt.NotSupportedError{What: "correlated subquery", Offset: b.subs.correlated.Offset}
@@ -3158,6 +3196,14 @@ func (b build) reach(ctx context.Context, s *scan, conditions []condition) error
 		if b.how.backward && !b.how.bugs.groupIgnoreDraw && !b.list.spooling() && (b.list == nil || b.list.inputs == nil) {
 			// The planted bug groupIgnoreDraw reports the draw but reads forward.
 			b.order.reverseGroups(s.table, &a, &b.how.bugs)
+		}
+	} else if b.order.distinct != nil {
+		if a.turns {
+			a.backward = b.how.backward
+		}
+		if b.how.bugs.distinctShowsLast && a.order == sorted {
+			// The planted bug visits the last row of each group first.
+			a.backward = true
 		}
 	} else if a.order != delivered {
 		a.backward = b.how.backward

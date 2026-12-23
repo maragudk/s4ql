@@ -620,7 +620,7 @@ func FoundQuery(table stmt.Name, where []stmt.Condition, subs []stmt.Select, arg
 	return "select 1 from " + Quote(table.Value) + conditions + " limit 1", bound
 }
 
-// SelectText of the select s with the arguments args of its parameters: the select again, with its
+// SelectText of the select s with the arguments args of its parameters: the select again, with its DISTINCT, its
 // select list, each value of it as [TermText] writes it and without its alias, or *, its table, and its WHERE, each name in double quotes, a ? for each value of a
 // condition, a subquery of slice 15 as [subqueryText] writes it, and orderBy after it, and the
 // arguments of its parameters, as [FoundQuery] gives them.
@@ -650,7 +650,11 @@ func SelectText(s *stmt.Select, args []any, orderBy string) (string, []any) {
 		list = strings.Join(names, ", ")
 	}
 	conditions, whereArgs := whereText(s.Where, s.Subqueries, args)
-	return "select " + list + " from " + Quote(s.Table.Value) + conditions + orderBy, append(bound, whereArgs...)
+	verb := "select "
+	if s.Distinct {
+		verb += "distinct "
+	}
+	return verb + list + " from " + Quote(s.Table.Value) + conditions + orderBy, append(bound, whereArgs...)
 }
 
 // whereText of the conditions of a WHERE, whose scalar subqueries are subs, with a ? for each value,
@@ -793,7 +797,7 @@ func subqueryText(q stmt.Select, args []any) (string, []any) {
 	if by != nil {
 		orderBy = " order by " + strings.Join(by, ", ")
 	}
-	text, bound := SelectText(&stmt.Select{Table: q.Table, Columns: q.Columns, Results: q.Results, Where: q.Where}, args, orderBy)
+	text, bound := SelectText(&stmt.Select{Distinct: q.Distinct, Table: q.Table, Columns: q.Columns, Results: q.Results, Where: q.Where}, args, orderBy)
 	switch {
 	case q.Limit.Parameter > 0:
 		text += " limit ?"
@@ -2020,8 +2024,10 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 			limited = append(limited, &s.Subqueries[i])
 		}
 	}
-	for _, q := range limited {
-		if !q.Limited() {
+	exists := existsOf(s)
+	for i, q := range limited {
+		if !q.Limited() || q.Distinct && slices.Contains(exists, i+1) {
+			// The order of the rows of a DISTINCT does not decide whether there is one.
 			continue
 		}
 		name, columns := columnsOf(q.Table.Value)
@@ -2052,6 +2058,17 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 	case q.Qualified:
 		qualifier = name + "."
 	}
+	if q.Distinct {
+		// A list of one column, which is the only one that the ORDER BY can name.
+		at := ColumnOf(columns, distinctColumnOf(q))
+		if q.Columns == nil && q.Results == nil && len(columns) == 1 {
+			at = 0
+		}
+		if at >= 0 && q.OrderBy == nil {
+			return fmt.Sprintf("s4ql: not supported: LIMIT on SELECT DISTINCT without ORDER BY; add ORDER BY %v (at offset %v)", qualifier+columns[at].Name, q.Limit.Span.Start)
+		}
+		return ""
+	}
 	for position, c := range columns {
 		if !c.PrimaryKey {
 			continue
@@ -2072,6 +2089,18 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 		return fmt.Sprintf("s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of %v, such as its primary key %v (at offset %v)", name, named, q.Limit.Span.Start)
 	}
 	return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v (at offset %v)", name, named, q.Limit.Span.Start)
+}
+
+// distinctColumnOf the select q, a scalar subquery with DISTINCT: its one column, or the zero name for a
+// value.
+func distinctColumnOf(q *stmt.Select) stmt.Name {
+	if len(q.Columns) == 1 {
+		return q.Columns[0]
+	}
+	if len(q.Results) == 1 {
+		return q.Results[0].Column
+	}
+	return stmt.Name{}
 }
 
 // AccessOrder of the select q: the terms of its ORDER BY by which its access delivers or sorts its
@@ -2109,5 +2138,6 @@ func OrderedName(q *stmt.Select, o stmt.OrderColumn) stmt.Name {
 
 // OrderRefusal reports whether message is of a kind of refusal that [OrderRule] gives.
 func OrderRefusal(message string) bool {
-	return strings.HasPrefix(message, "s4ql: not supported: LIMIT without ORDER BY on every GROUP BY column (at offset ") || strings.HasPrefix(message, "s4ql: not supported: LIMIT without ORDER BY; ") || strings.HasPrefix(message, "s4ql: not supported: LIMIT under an ORDER BY that can tie; ")
+	return strings.HasPrefix(message, "s4ql: not supported: LIMIT without ORDER BY on every GROUP BY column (at offset ") || strings.HasPrefix(message, "s4ql: not supported: LIMIT without ORDER BY; ") ||
+		strings.HasPrefix(message, "s4ql: not supported: LIMIT on SELECT DISTINCT without ORDER BY; ") || strings.HasPrefix(message, "s4ql: not supported: LIMIT under an ORDER BY that can tie; ")
 }

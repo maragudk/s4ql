@@ -26,7 +26,7 @@ In `select a.k, b.k from a join b on b.parent = a.k where b.k > ?`, an index on 
 
 The [roadmap](../roadmap.md#order-of-rows-and-expressions) gives the order of conditions, rows, errors, and groups. A joined row needs both primary keys for a total order. A grouped join orders its inputs through the [read spool](operators.md#spooling-reads), even when it groups by columns alone.
 
-The [statement pass](../../internal/sql/stmt/README.md#select) refuses `right` and `full` joins, `natural`, `using`, comma joins, a third table, subqueries as tables, and joins inside subqueries or writes. All join operators require `on`. A bare `cross join` asks for the Cartesian product, which would scan the entire inner table for each outer row. The same syntax rule applies even if a later `where` could supply a lookup. `distinct` remains unsupported.
+The [statement pass](../../internal/sql/stmt/README.md#select) refuses `right` and `full` joins, `natural`, `using`, comma joins, a third table, subqueries as tables, and joins inside subqueries or writes. All join operators require `on`. A bare `cross join` asks for the Cartesian product, which would scan the entire inner table for each outer row. The same syntax rule applies even if a later `where` could supply a lookup. [`distinct`](distinct.md) came later.
 
 ## Step 2: fixes from the review
 
@@ -69,6 +69,7 @@ The profile `joins` of the generator writes inner and left joins of two tables o
 
 ## Next and open
 
+- **Agreed, not built: joins of three or more tables.** Markus agreed on 2026-12-23, to be built after the rewrites in the refusal messages and `count(distinct x)`. The [three rules of 2026-12-22](#decided-with-markus) on inner joins carry over unchanged: the written order is the loop order, each table after the first is found by a key or an index or the statement is refused with advice, and without `order by` each table has its own drawn direction. Open for the builder: the order of evaluation across three loops, how a left join's row of NULLs meets a third table, and a search against SQLite and planted bugs of its own, since published outer-join bugs cluster in chains of joins.
 - **Later.** Add `using`. A join with `using` must also decide which columns a star shows.
 - **Open.** Should an expression of the outer row, such as `a.k + 1`, supply the key of a lookup? The [roadmap](../roadmap.md#order-of-rows-and-expressions) says no today. The values would be exact. The rule would need to say when an error in the expression comes, since it would be computed once per outer row, before any pair and also where no row matches.
 - **Open.** Two errors of a wrong statement differ from SQLite's, for inner and left joins alike. A missing table in a subquery of `on` is named before one in `where`, where SQLite names the one in `where`. Of two aggregates in `on`, or one in `on` and one in `where`, the engine names the first in its order and SQLite the last.
@@ -78,4 +79,4 @@ The profile `joins` of the generator writes inner and left joins of two tables o
 - **Open.** The profile `joins` writes every column with its table or alias. It draws no bare name that only one table has and no ambiguous name. Its tables have integer and text columns only, no real or blob.
 - **Open.** Where no model holds a join of `FuzzSQL`, an evaluation error is excused if the text has an operator that can fail, whether or not a row makes it fail, and so is a `string or blob too big`. The profile draws no such join.
 - **Open.** The model does not compare `statement.join.lookups` and `statement.spool_bytes`, and no `statement.spool_rows` of a grouped join.
-- **Open.** How should the engine handle an inner table without an index for the lookup? One option is a spool with a seek by key. The order of further work on joins of more tables and joins in subqueries is open.
+- **Open.** How should the engine handle an inner table without an index for the lookup? One option is a spool with a seek by key. When to work further on joins in subqueries is open.

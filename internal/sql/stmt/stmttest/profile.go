@@ -185,6 +185,9 @@ type Profile struct {
 	// Joins makes every call one of [joinSequence]: a join of two tables, or a write to them. The
 	// area of the joins is off without it.
 	Joins bool
+	// Distinct makes every call one of [distinctSequence]: a SELECT DISTINCT, or a write to its
+	// tables. The area of DISTINCT is off without it.
+	Distinct bool
 	// Ors makes every call one of [orSequence]: a statement with an OR, or a write to its tables. The
 	// area of OR is off without it.
 	Ors bool
@@ -352,6 +355,12 @@ var (
 	// the loops deliver and others, with and without LIMIT; aggregates and groups; and the forms that
 	// s4ql refuses with advice, each followed by the statement that the advice leads to.
 	Joins = &Profile{Name: "joins", Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Joins: true}
+	// Distinct writes SELECT DISTINCT of two tables of its own, over one of them and over their joins,
+	// whose lists repeat rows, side by side in a key and apart, with NULL and with zeros of both signs;
+	// with every ORDER BY of terms of the list, with and without LIMIT; with a DISTINCT in a scalar
+	// subquery that alone leaves it one row, and in EXISTS; and the forms that s4ql refuses with
+	// advice, each followed by the statement that the advice leads to.
+	Distinct = &Profile{Name: "distinct", Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Distinct: true}
 	// Or writes OR in WHERE of a select, an update, and a delete, in ON of an inner and of a left join, in
 	// HAVING, and in WHERE of a subquery, with sides of every kind of condition, joined by AND and nested,
 	// beside conditions that serve each access; sides that fail, before and after one that guards them;
@@ -366,7 +375,7 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 // Profiles, each at the slot of its place in the list. A profile is added at the end, and none is
 // taken out or moved, since the seeds of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Or}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Or}
 	if len(ps) > Slots {
 		panic("stmttest: more profiles than slots")
 	}
@@ -458,6 +467,8 @@ const (
 	areaAggregates = "aggregates"
 	// areaJoins draws the calls of [joinSequence].
 	areaJoins = "joins"
+	// areaDistinct draws the calls of [distinctSequence].
+	areaDistinct = "distinct"
 	// areaOrs draws the tables and the calls of [orSequence].
 	areaOrs = "ors"
 	// areaOthers draws the texts of [Others].
@@ -510,6 +521,8 @@ func (p *Profile) on(area string) bool {
 		return p.Aggregates > 0
 	case areaJoins:
 		return p.Joins
+	case areaDistinct:
+		return p.Distinct
 	case areaOrs:
 		return p.Ors
 	}

@@ -1257,9 +1257,9 @@ internal/engine/subquery.go build.compute constant: values[0] => values[1] #2
 	The planted bug swapSubqueries then gives both subqueries the value of one of them, another wrong value, which the tests of the planted bugs find.
 internal/engine/subquery.go build.value remove statement: inside.order.turnMixed, inside.order.ascendLast, inside.order.skipGap = inside.how.bugs.turnMixed, inside.how.bugs.ascendLast, inside.how.bugs.skipGap =>
 	The planted bugs turnMixed, ascendLast, and skipGap left out of the ORDER BY of a subquery, which the ORDER BY of the statements finds, as before slice 15.
-internal/engine/subquery.go build.value condition: row[in.position].HasNull() => true
+internal/engine/subquery.go build.value condition: row[position].HasNull() => true
 	The planted bug firstNotNull then passes over every row, so the subquery is NULL, another wrong value, which the tests of the planted bugs find as they find firstNotNull.
-internal/engine/subquery.go build.value condition: row[in.position].HasNull() => !row[in.position].HasNull()
+internal/engine/subquery.go build.value condition: row[position].HasNull() => !row[position].HasNull()
 	The planted bug firstNotNull then passes over every row that is not NULL, another wrong value, which the tests of the planted bugs find.
 internal/engine/tx.go Conn.writeIn remove statement: defer func() { _ = rd.close(ctx) }() =>
 	The planted bug outsideTx then leaves its reader open, which only its runs open.

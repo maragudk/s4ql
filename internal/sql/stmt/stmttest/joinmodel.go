@@ -79,6 +79,8 @@ type JoinModel struct {
 	only string
 	late bool
 	keep []string
+	// reals is set where a value may be a real.
+	reals bool
 }
 
 type joinCondition struct {
@@ -172,6 +174,11 @@ func (m *JoinModel) holds() error {
 		switch v := BoundValue(t, m.args).(type) {
 		case nil, int64, string:
 			return nil
+		case float64:
+			if m.reals {
+				return nil
+			}
+			return errors.New("a real")
 		default:
 			return fmt.Errorf("a value of the type %T", v)
 		}
@@ -764,6 +771,8 @@ func valueSQL(v any) string {
 		return "null"
 	case string:
 		return "'" + strings.ReplaceAll(v, "'", "''") + "'"
+	case float64:
+		return strconv.FormatFloat(v, 'e', -1, 64)
 	case []byte:
 		return fmt.Sprintf("x'%x'", v)
 	}
@@ -897,12 +906,8 @@ func (m *JoinModel) write(c *joinCondition) error {
 	return nil
 }
 
-// access chooses how the outer table is read, by the conditions on it alone that filter, and whether
-// the loops deliver the order.
-func (m *JoinModel) access(forced *Access) error {
-	if m.limit == 0 {
-		m.Empty = true
-	}
+// outerTerms gives the conditions that can serve the access to the outer table, with their values.
+func (m *JoinModel) outerTerms() ([]stmt.Condition, error) {
 	columns := m.tables[0].Columns
 	var terms []stmt.Condition
 	for c := range m.each() {
@@ -911,7 +916,7 @@ func (m *JoinModel) access(forced *Access) error {
 		}
 		_, position, err := m.resolve(c.Column)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		term := stmt.Condition{Column: stmt.Name{Raw: Quote(columns[position].Name), Value: columns[position].Name}, Operator: c.Operator}
 		if c.Operator != stmt.OpIsNull && c.Operator != stmt.OpIsNotNull {
@@ -919,7 +924,7 @@ func (m *JoinModel) access(forced *Access) error {
 			case c.value != nil:
 				v, err := parseLiteral(*c.value)
 				if err != nil {
-					return err
+					return nil, err
 				}
 				term.Value = LiteralTerm(v)
 			default:
@@ -927,6 +932,20 @@ func (m *JoinModel) access(forced *Access) error {
 			}
 		}
 		terms = append(terms, term)
+	}
+	return terms, nil
+}
+
+// access chooses how the outer table is read, by the conditions on it alone that filter, and whether
+// the loops deliver the order.
+func (m *JoinModel) access(forced *Access) error {
+	if m.limit == 0 {
+		m.Empty = true
+	}
+	columns := m.tables[0].Columns
+	terms, err := m.outerTerms()
+	if err != nil {
+		return err
 	}
 	if m.one && len(m.where) == 0 && m.q.GroupBy == nil && m.q.OrderBy == nil && forced != nil && !forced.Full {
 		// The engine reads one table without a condition or an order by the rules, whatever index is forced.

@@ -281,6 +281,10 @@ func TestSequence_selectList(t *testing.T) {
 			}
 			is.True(t, !strings.Contains(src, "%!"), src)
 			_, err := stmt.Check(src)
+			if form == "select distinct %[2]v from %[1]v" {
+				is.NotError(t, err, src)
+				continue
+			}
 			is.True(t, err != nil && strings.Contains(err.Error(), "not supported"), fmt.Sprintf("%s: %v", src, err))
 		}
 		seen := map[string]bool{}

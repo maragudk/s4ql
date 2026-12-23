@@ -515,6 +515,9 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Joins, stmttest.Or:
 			// Include a bound from the outer row, and each error of a join.
 			times = 6
+		case stmttest.Distinct:
+			// Include each error.
+			times = 4
 		}
 		for k := range n * times {
 			// Other seeds of each profile than those of [TestDifferential].
@@ -552,6 +555,7 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	p := newPair(t, i, y)
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
 	p.joins, p.ors = q.Profile() == stmttest.Joins || q.Profile() == stmttest.Or, q.Profile() == stmttest.Or
+	p.distinct = q.Profile() == stmttest.Distinct
 	defer p.other.close()
 	var log []string
 	fail := func(format string, args ...any) {
