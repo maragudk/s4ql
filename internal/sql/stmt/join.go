@@ -207,8 +207,8 @@ func unwrap(nested *ast.NestedFrom) []*ast.FromItem {
 
 // rejectNested refuses the parentheses in the items of a FROM. A LEFT JOIN of several tables in parentheses
 // gives a row of NULLs for all of them together, which the same joins without the parentheses do not give,
-// unless all of them are left joins that no row of NULLs matches. A RIGHT or FULL JOIN in parentheses keeps
-// the rows of its own tables, and without them those of every table before it too.
+// unless all of them are left joins that no row of NULLs matches. A RIGHT or FULL JOIN in parentheses gives
+// NULLs for the tables before it there alone, and without them for every table before it.
 func (r *recognizer) rejectNested(items []*ast.FromItem) {
 	several := func(item *ast.FromItem) bool {
 		nested, _ := item.Source.(*ast.NestedFrom)
@@ -231,12 +231,12 @@ func (r *recognizer) rejectNested(items []*ast.FromItem) {
 	switch {
 	case full:
 		r.reject("FULL join")
+	case leftOf:
+		r.reject("LEFT JOIN of a join in parentheses; read the tables in parentheses in a second SELECT by the keys that this one gives")
 	case rightAfter:
 		r.reject("RIGHT join after another join; read its table in a SELECT of its own, and the others in a second SELECT by the keys that this one gives")
 	case right:
 		r.reject("RIGHT join; swap the tables and write LEFT JOIN")
-	case leftOf:
-		r.reject("LEFT JOIN of a join in parentheses; read the tables in parentheses in a second SELECT by the keys that this one gives")
 	}
 	r.reject("join in parentheses; write the tables one after another without them, and the ON that follows them after their first table")
 }

@@ -302,19 +302,15 @@ func (j *nestedLoop) adviceOn(ctx context.Context, together *s4qlpb.CreateTable,
 		return "", err
 	}
 	between := func(position int) bool { return position >= l.width() && position < later.width() }
-	passed := func(position int) bool {
-		return position >= l.width() && position < l.width()+len(l.inner.table.GetColumns())
-	}
 	// stays is that the ON keeps a condition, and found that an equality finds the rows of its table. needs is
 	// that the ON of the later table names one that it would pass, and first and moved that an equality finds
-	// its rows before them, the second one in either ON. names is that either ON names the table of the join at.
-	var stays, found, needs, first, moved, names bool
+	// its rows before them, the second one in either ON.
+	var stays, found, needs, first, moved bool
 	for i, c := range cs {
 		fc := fcs[i]
 		own, others := fc.On && fc.Join == at, fc.On && fc.Join == last
 		stays = stays || own && j.lastTable(fc, of, c) <= at
 		needs = needs || others && uses(fc, of, c, between)
-		names = names || (own || others) && uses(fc, of, c, passed)
 		filters := !fc.On || !loops[fc.Join-1].leftJoin
 		if filters && !l.leftJoin {
 			found = found || l.pins(fc, of, c, l.width(), func(position int) bool { return leadsKey(l.inner.table, indexes, position) })
@@ -328,14 +324,17 @@ func (j *nestedLoop) adviceOn(ctx context.Context, together *s4qlpb.CreateTable,
 	switch {
 	case found && stays:
 		return "move the condition into WHERE for the same rows", nil
+	case found && !later.leftJoin:
+		// The equality can be all that the ON of the later table has.
+		return fmt.Sprintf("move the condition into the ON of %s, and the equality that finds the rows of %s into its ON, for the same rows", laterName, name), nil
 	case found:
 		return fmt.Sprintf("move the condition into WHERE, and the equality that finds the rows of %s into its ON, for the same rows", name), nil
 	case first && !needs:
 		return fmt.Sprintf("join %s before %s", laterName, name), nil
 	case l.leftJoin && stays:
 		return fmt.Sprintf("move the condition into the ON of %s", laterName), nil
-	case moved && names && last == at+1 && !l.leftJoin && !later.leftJoin:
-		return fmt.Sprintf("join %s before %s, and write each condition of their two ONs in the ON of the last table that it names", laterName, name), nil
+	case moved && last == at+1 && !l.leftJoin && !later.leftJoin:
+		return fmt.Sprintf("join %s before %s; of the conditions in their two ONs, write each that names %[2]s in the ON of %[2]s, each other that names %[1]s in the ON of %[1]s, and the rest in WHERE", laterName, name), nil
 	}
 	return fmt.Sprintf("find the rows of %s by an equality of the first column of a key or index with a column of an earlier table or a constant", name), nil
 }
