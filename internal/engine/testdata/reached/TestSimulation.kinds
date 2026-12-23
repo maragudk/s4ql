@@ -876,3 +876,69 @@
 12	rows: refused: REPLACE
 14	rows: refused: VALUES
 13	rows: refused: WITH
+# Conditions with OR, of the profile or: a third of what it reaches.
+8	or: advice followed: count the rows of NOT EXISTS
+9	or: advice followed: write OR as a condition of its own
+10	or: advice followed: write the opposite operator
+666	or: and in an or
+90	or: delete with or
+28	or: delete with or and RETURNING
+143	or: delete with or that changes no row
+28	or: error before any row: s4ql: division by zero
+42	or: error of a later side that a true one hides
+150	or: or below an aggregate or GROUP BY
+20	or: or beside an error: s4ql: division by zero
+6	or: or beside an error: s4ql: integer overflow
+9	or: or beside an error: s4ql: subquery used as a value gave more than one row
+456	or: or beside the access full_scan
+102	or: or beside the access index
+40	or: or beside the access none
+136	or: or beside the access primary_key
+72	or: or between values that is not true
+64	or: or between values that is true
+98	or: or in HAVING
+91	or: or in ON of a left join
+57	or: or in ON of an inner join
+819	or: or in WHERE
+113	or: or in a select of a left join
+85	or: or in a select of an inner join
+620	or: or in a select of one table
+165	or: or in a subquery
+289	or: or in an and in an or
+43	or: or in delivered order
+51	or: or in sorted order
+152	or: or over both tables
+41	or: or read backward
+46	or: or read forward
+19	or: or with a LIMIT that ends it
+57	or: refused by the rules: join without a lookup
+52	or: refused by the rules: left join without a lookup
+20	or: refused: count the rows of NOT EXISTS
+20	or: refused: write OR as a condition of its own
+15	or: refused: write one join for each side of the OR
+21	or: refused: write the opposite of each condition
+24	or: refused: write the opposite operator
+167	or: row that a later side alone lets through
+36	or: row that a later side lets through beside a NULL of the first
+21	or: row that no side lets through, in ON of a left join
+14	or: row that no side lets through, in ON of an inner join
+243	or: row that no side lets through, in WHERE
+200	or: row that the first side lets through
+452	or: side between values
+513	or: side that computes a value
+243	or: side with EXISTS
+321	or: side with IN
+66	or: side with IS NOT NULL
+120	or: side with IS NULL
+108	or: side with NOT IN
+337	or: side with a scalar subquery
+497	or: update with or
+149	or: update with or and RETURNING
+139	or: update with or that changes no row
+58	or: update with or that computes a value
+21	or: update with or that fails
+142	or: write in a write transaction
+72	or: write of its own that changes nothing
+9	or: write of its own that fails
+87	or: write of the log
+584	or: write of the log before a transaction

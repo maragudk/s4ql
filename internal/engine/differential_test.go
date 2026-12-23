@@ -1259,7 +1259,8 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	r := q.Stream("restarts")
 	p := newPairWith(t, i, y, options)
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
-	p.joins, p.distinct = q.Profile() == stmttest.Joins, q.Profile() == stmttest.Distinct
+	p.joins, p.ors = q.Profile() == stmttest.Joins || q.Profile() == stmttest.Or, q.Profile() == stmttest.Or
+	p.distinct = q.Profile() == stmttest.Distinct
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
 	defer p.other.close()
 	var log []string
@@ -1371,7 +1372,8 @@ type pair struct {
 	// lastText is the text of the last call with text of ||, lower, or hex, for [pair.reachOfText].
 	lastText string
 	// joins is set for a sequence of [stmttest.Joins], whose joins [pair.checkJoinModel] judges.
-	joins bool
+	// ors is set for one of [stmttest.Or], whose statements with an OR [pair.checkOr] judges by the model.
+	joins, ors bool
 	// distinct is set for a sequence of [stmttest.Distinct], as joins is, for [pair.checkDistinctModel].
 	distinct bool
 }
@@ -1517,6 +1519,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "distinct: "
 	case !c.At.IsZero():
 		return "time: "
+	case p.ors:
+		return "or: "
 	}
 	return "joins: "
 }
@@ -1548,6 +1552,9 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 		return p.several(c)
 	}
 	src := c.Src
+	if s, err := stmt.Check(src); err == nil && stmttest.HasOr(s) && !distincts(s) {
+		return p.checkOr(c, s)
+	}
 	if s, err := stmt.Check(src); err == nil && p.joins && joins(s) {
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	}
@@ -1591,6 +1598,9 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	p.reach(c, got)
 	if failure := judgeAdvice(c, got, func(kind string) { p.count(c.AdviceKind(p.adviceOf(c), kind)) }); failure != "" {
 		return fmt.Sprintf("%q: %v", src, failure)
+	}
+	if p.ors && c.Follows != "" && got.err == "" {
+		p.count("or: advice followed: " + c.Follows)
 	}
 	if failure := p.sub.check(t, "the engine", p.computed, p.count); failure != "" {
 		return failure
@@ -4874,7 +4884,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Aggregates:
 		// Include ungrouped counts for which every row passes WHERE.
 		n *= 8
-	case stmttest.Joins:
+	case stmttest.Joins, stmttest.Or:
 		// Include each error of a join, and a lookup by two columns.
 		n *= 3
 	case stmttest.Distinct:
@@ -5837,6 +5847,17 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.s, max(y.k) as n from ts as x left join ts as y on y.k = x.k and x.k > 1 group by x.s having count(y.k) = 0 order by n",
 		"select * from ts as x join ts as y on y.k = x.k",
 		"select x.k from ts as x right join ts as y on y.k = x.k",
+		// OR, which the pair judges by the rules of or_test.go.
+		"select * from ts where k = 1 or s = 'a'",
+		"select k from ts where k > 1 and (s = 'a' or s is null and k <> 2 or 6 / (k - 2) < 0) order by k desc limit 2",
+		"select k from ts where (1 = 2 or null = 1) or k in (1, 2) and not k = 1",
+		"select k from ts where k = (select max(k) from ts) or exists (select * from t1 where v1 = 1 or v1 = 2)",
+		"select s, count(*) from ts where k = ? or ? is null group by s having count(*) > 1 or s is null order by s",
+		"select x.k, y.k from ts as x left join ts as y on y.k = x.k and (x.s = 'a' or y.s is null) where x.k > 0 or y.k is null order by x.k, y.k",
+		"select x.k from ts as x join ts as y on y.k = x.k or y.s = x.s",
+		"update ts set s = 'b' where s = 'a' or k = 2 returning *",
+		"delete from ts where 1 = '1' or 1 = 1",
+		"delete from ts where (k = 1 or (s = 'a' and k + 9223372036854775807 > 0))",
 		"select 0 from t1 a order by a.v1 limit 0",
 		"select a.* from t1 a limit 0",
 		"select count(*) from t1 a group by a.v1",

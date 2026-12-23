@@ -423,9 +423,9 @@ func TestEngine_parameters(t *testing.T) {
 		i := newInstance(t, engine.Options{})
 		is.Equal(t, "", i.exec(t1).err)
 		text := map[string]string{
-			"insert into t1 (v1) values (? ?)":        `near "?": syntax error`,
-			"insert into t1 (v1) values (?1)":         "s4ql: not supported: numbered parameter (at offset 28)",
-			"select * from t1 where v1 = ? or v1 = ?": "s4ql: not supported: OR (at offset 30)",
+			"insert into t1 (v1) values (? ?)":          `near "?": syntax error`,
+			"insert into t1 (v1) values (?1)":           "s4ql: not supported: numbered parameter (at offset 28)",
+			"select * from t1 where v1 between ? and ?": "s4ql: not supported: BETWEEN (at offset 23)",
 			" ; ": "s4ql: the text holds no statement",
 		}
 		ctx, cancel := context.WithCancel(t.Context())
@@ -2551,7 +2551,7 @@ func TestEngine_where(t *testing.T) {
 			{src: "insert into w values (3, 'c')"},
 			{src: "select * from w where k > 1 and k < 5", want: `rows 3,"c"`},
 			{src: "select * from w where k = ?", args: []any{3}, want: `rows 3,"c"`},
-			{src: "select k from w where s is null or k = 1", want: "not supported"},
+			{src: "select k from w where s is null or k = 1", want: "rows 1 5"},
 			{src: "select k from w where s is null", want: "rows 5"},
 			{src: "select * from w where k = 'x'", want: "not supported"},
 			{src: "select * from w where x = 1", want: "1/1: no such column: x"},

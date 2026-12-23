@@ -103,6 +103,11 @@ const (
 	// it changes, and, for a delete with RETURNING through [Conn.Query], each row again that it
 	// deletes, whose values it gives; through [Conn.Exec], which drops them, it reads none again.
 	attrRowsRead = "statement.rows_read"
+	// attrOrs is the number of ORs in the conditions of a select, an update, or a delete, those of its
+	// subqueries too, which a statement without one does not have: `a or b or c` is one, and one inside
+	// another counts too. An OR serves no access, so beside [attrAccess] and [attrRowsRead] it tells a
+	// statement that reads its whole table for want of a condition outside its ORs.
+	attrOrs = "statement.ors"
 	// attrSubqueries is the number of subqueries of a select, an update, or a delete, scalar or of
 	// EXISTS, which a statement without one does not have.
 	attrSubqueries = "statement.subqueries"
@@ -118,7 +123,9 @@ const (
 	attrSubqueriesRowsRead = "statement.subqueries.rows_read"
 	// attrSubqueriesAccess is how each subquery of the statement read the rows of its table, in
 	// the words of [attrAccess], in the order of the text, joined by commas: none also for a subquery
-	// of LIMIT 0, which reads nothing.
+	// of LIMIT 0, which reads nothing, and skipped for one in an OR that no row reached, which the
+	// statement did not compute. One in an OR that fails the statement has its access too, or none if it
+	// failed before it read.
 	attrSubqueriesAccess = "statement.subqueries.access"
 	// attrSubqueriesIndex is the name of the index that each subquery of the statement read by,
 	// in the order of the text, joined by commas, empty for one that read by no index. A statement
@@ -281,6 +288,8 @@ type report struct {
 	// they are computed.
 	subqueries int
 	read       []subqueryRead
+	// ors is the number of ORs of the statement, as [attrOrs] says.
+	ors int
 	// clause is set for a statement of IF NOT EXISTS or IF EXISTS, looked once its sink is built, and
 	// nothing if that sink does nothing.
 	clause, looked, nothing bool
@@ -313,12 +322,49 @@ func (r *report) of(s stmt.Statement) {
 		r.kind, r.table, r.given, r.upserts = "insert", s.Table.Value, 1+len(s.More), s.Conflict.Present()
 	case *stmt.Update:
 		r.kind, r.table, r.subqueries = "update", s.Table.Value, len(s.Subqueries)
+		r.ors = orsOf(s.Where) + orsOfSubqueries(s.Subqueries)
 	case *stmt.Delete:
 		r.kind, r.table, r.subqueries = "delete", s.Table.Value, len(s.Subqueries)
+		r.ors = orsOf(s.Where) + orsOfSubqueries(s.Subqueries)
 	case *stmt.Select:
 		r.kind, r.table, r.subqueries = "select", s.Table.Value, len(s.Subqueries)
 		r.grouped = len(s.GroupBy) > 0
+		r.ors = orsOf(s.Join.On) + orsOf(s.Where) + orsIn(s.Having) + orsOfSubqueries(s.Subqueries)
 	}
+}
+
+// orsOf gives the number of ORs of the conditions, those inside another too.
+func orsOf(conditions []stmt.Condition) int {
+	n := 0
+	for _, c := range conditions {
+		if c.Sides != nil {
+			n++
+		}
+		for _, side := range c.Sides {
+			n += orsOf(side)
+		}
+	}
+	return n
+}
+
+// orsIn gives the number of ORs of the expressions of a HAVING.
+func orsIn(having []stmt.Expression) int {
+	n := 0
+	for _, e := range having {
+		if e.Kind == stmt.ExprOr {
+			n++
+		}
+		n += orsIn(e.Operands)
+	}
+	return n
+}
+
+func orsOfSubqueries(subqueries []stmt.Select) int {
+	n := 0
+	for _, s := range subqueries {
+		n += orsOf(s.Where) + orsIn(s.Having)
+	}
+	return n
 }
 
 // reads records how the statement reads the rows of its table in the transaction of rd: the access
@@ -543,6 +589,9 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	}
 	if r.access != "" {
 		attrs = append(attrs, slog.Int64(attrRowsRead, r.reader.rowsRead()-r.before))
+	}
+	if r.ors > 0 {
+		attrs = append(attrs, slog.Int(attrOrs, r.ors))
 	}
 	if r.subqueries > 0 {
 		attrs = append(attrs, slog.Int(attrSubqueries, r.subqueries))

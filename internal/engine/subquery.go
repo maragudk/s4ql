@@ -450,7 +450,7 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 func (s *subqueries) widths(f *Filter) error {
 	// Without subqueries, no condition has one, and s is not read.
 	var wide []Condition
-	for _, c := range f.Conditions {
+	for _, c := range leaves(f.Conditions) {
 		for _, sub := range c.subqueries() {
 			if s.list[sub.Number-1].width <= 1 {
 				continue
@@ -505,7 +505,7 @@ func (s *subqueries) aggregateMisuse(f *Filter) error {
 	seenMisuse := false
 	wide := false
 	var subs []*Subquery
-	for _, c := range f.Conditions {
+	for _, c := range leaves(f.Conditions) {
 		subs = append(subs, c.subqueries()...)
 	}
 	for _, sub := range subs {
@@ -714,7 +714,11 @@ type subqueryRead struct {
 //
 // The expressions without a column of the conditions are computed before any subquery, also before an
 // EXISTS of the select list, as [build.constants] says.
+//
+// A subquery of a condition inside an OR is not computed here, but when the first row reaches its
+// condition, or never. Its read keeps its place in the text, with the access "skipped" until then.
 func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []condition, none bool) error {
+	b.none = none
 	if err := b.constants(conditions); err != nil {
 		return err
 	}
@@ -746,6 +750,22 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 			offsets[in.number] = sub.Offset
 		}
 	}
+	// reads are the places in the reads of s of the subqueries of the conditions inside an OR.
+	reads := make(map[int]int)
+	if _, lookups := b.r.(readOnly); !none && !lookups {
+		if err := b.subqueriesLater(ctx, s, where, conditions, reads); err != nil {
+			return err
+		}
+	} else {
+		for _, c := range leaves(where) {
+			if c.Operator == stmt.OpExists {
+				reads[c.Value.(*Exists).Number] = -1
+			}
+			for _, sub := range c.subqueries() {
+				reads[sub.Number] = -1
+			}
+		}
+	}
 	items := make(map[int]*resultItem)
 	for _, it := range listed {
 		items[it.exists.number] = it
@@ -753,7 +773,8 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 	for _, in := range b.subs.all() {
 		_, inList := items[in.number]
 		_, inWhere := at[in.number]
-		if !inList && !inWhere {
+		_, inOr := reads[in.number]
+		if !inList && !inWhere && !inOr {
 			return internalError("the subquery %v in neither the select list nor the WHERE", in.number)
 		}
 	}
@@ -779,6 +800,11 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 	for _, in := range all {
 		it, inList := items[in.number]
 		p := at[in.number]
+		if _, inOr := reads[in.number]; inOr {
+			reads[in.number] = len(s.subqueries)
+			s.subqueries = append(s.subqueries, subqueryRead{access: "skipped"})
+			continue
+		}
 		if in.exists {
 			v, read, err := b.exists(ctx, in)
 			if err != nil {
@@ -898,7 +924,8 @@ func (b build) exists(ctx context.Context, in *inner) (*s4qlpb.Value, subqueryRe
 	before := b.r.rowsRead()
 	for row, err := range src.rows(ctx) {
 		if err != nil {
-			return nil, subqueryRead{}, err
+			read.rows = b.r.rowsRead() - before
+			return nil, read, err
 		}
 		for _, bound := range in.listed {
 			// The planted bug existsComputesList.
@@ -1026,11 +1053,15 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 	}
 	read := readOf(in.s.access)
 	before := b.r.rowsRead()
+	failed := func(err error) (*s4qlpb.Value, subqueryRead, error) {
+		read.rows = b.r.rowsRead() - before
+		return nil, read, err
+	}
 	v := null()
 	var found int
 	for row, err := range src.rows(ctx) {
 		if err != nil {
-			return nil, subqueryRead{}, err
+			return failed(err)
 		}
 		if position < 0 || position >= len(row) {
 			return nil, subqueryRead{}, internalError("a subquery of the column at %v of a row of %v values", position, len(row))
@@ -1047,7 +1078,7 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 			continue
 		}
 		if found == 2 {
-			return nil, subqueryRead{}, &subqueryRowsError{offset: offset}
+			return failed(&subqueryRowsError{offset: offset})
 		}
 		v, read.found = row[position], true
 		if found == stop {

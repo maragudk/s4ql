@@ -674,13 +674,25 @@ func whereText(where []stmt.Condition, subs []stmt.Select, args []any) (string, 
 	var conditions []string
 	var bound []any
 	for _, c := range where {
+		if c.Operator == stmt.OpOr {
+			var sides []string
+			for _, side := range c.Sides {
+				text, textArgs := whereText(side, subs, args)
+				sides, bound = append(sides, strings.TrimPrefix(text, " where ")), append(bound, textArgs...)
+			}
+			conditions = append(conditions, "("+strings.Join(sides, " or ")+")")
+			continue
+		}
 		if c.Operator == stmt.OpExists {
 			text, textArgs := subqueryText(subs[c.Value.Subquery-1], args)
 			conditions, bound = append(conditions, "exists "+text), append(bound, textArgs...)
 			continue
 		}
 		tested, testedArgs := Quote(c.Column.Value), []any(nil)
-		if c.Expression.Present() {
+		switch {
+		case c.TestsValue():
+			tested, testedArgs = TermText(c.Tested, subs, args)
+		case c.Expression.Present():
 			tested, testedArgs = ExpressionText(c.Expression, args)
 		}
 		if c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull {

@@ -1,0 +1,148 @@
+package drivercheck_test
+
+import (
+	"fmt"
+	"slices"
+	"testing"
+
+	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
+)
+
+// orChange reports whether s is an update or a delete with an OR, which [pair.orOutcome] judges.
+func orChange(s stmt.Statement) bool {
+	switch s.(type) {
+	case *stmt.Update, *stmt.Delete:
+		return stmttest.HasOr(s)
+	}
+	return false
+}
+
+// orWrite of the write s of the text src with the arguments args on o, as [stmttest.PlanOrWrite] gives it.
+func (p *pair) orWrite(src string, s stmt.Statement, args []any, o runner) (*stmttest.OrWrite, error) {
+	columns, indexes := p.tableOf(stmttest.OrTable(s).Value, o)
+	return stmttest.PlanOrWrite(src, s, args, stmttest.JoinTable{Columns: columns, Indexes: indexes}, nil, p.joinQuery(o))
+}
+
+// orOutcome judges the run r of the call c of src, the update or the delete s with an OR, with the
+// arguments args as SQLite binds them, and raw as the call gave them, on o, by [stmttest.OrWrite]: it
+// fails where the select of its rows does, and then the write does not run in SQLite. Otherwise SQLite
+// runs it, or, where it fails because it tests a subquery last, the write of the rows of the model by
+// their keys, and must give what s4ql gives. It gives what is wrong, or "".
+func (p *pair) orOutcome(src string, c call, s stmt.Statement, args, raw []any, r outcome, o runner) string {
+	tb := p.tb
+	tb.Helper()
+	before, _ := stages(c)
+	first := firstStatement(src)
+	if p.tx != nil && p.tx.readOnly {
+		_, err := o.ExecContext(tb.Context(), first, raw...)
+		if err == nil || r.failed != before || r.err != mattnText(tb, err) {
+			return fmt.Sprintf("SQLite gives %v in the read-only transaction", err)
+		}
+		p.joinReached(src)("write in a read-only transaction")
+		return ""
+	}
+	w, err := p.orWrite(src, s, args, o)
+	if err != nil {
+		return fmt.Sprintf("the model of joins does not hold it: %v", err)
+	}
+	failed, refused := r.err, ""
+	switch {
+	case c == callQueryRow && r.failed == "scan" && r.err == "no rows":
+		failed = ""
+	case r.notSupported():
+		failed, refused = "", r.err
+	}
+	if failure := w.Judge(failed, refused, r.event); failure != "" {
+		return failure
+	}
+	w.Kinds(p.joinReached(src))
+	if failed != "" {
+		if r.failed != before {
+			return fmt.Sprintf("a write that fails so fails at the step %q", before)
+		}
+		if _, ok := stmttest.EvaluationOf(failed); ok {
+			return ""
+		}
+		// An error of SQLite sets changes() to 0, and one of evaluation leaves it.
+		_, err := o.ExecContext(tb.Context(), "delete from "+stmttest.Quote(stmttest.OrTable(s).Value)+" where 0")
+		is.NotError(tb, err)
+		return ""
+	}
+	// One run, prepared where it runs, as in [pair.listedWrite].
+	single := c
+	switch c {
+	case callPrepareExecRuns, callStmtExec:
+		single = callPrepareExec
+	case callStmtQuery:
+		single = callPrepareQuery
+	}
+	runOne := func(text string, args []any) outcome {
+		if returns(s) {
+			return execByQuery(tb, o, single, text, [][]any{args})
+		}
+		return run(tb, o, single, text, [][]any{args}, mattnText)
+	}
+	want := runOne(first, raw)
+	if want.failed != "" && want.err != "no rows" {
+		p.joinReached(src)("write that SQLite fails in its own order")
+		want = runOne(w.Keyed, raw[:len(w.Args)])
+	}
+	want.call, r.call = "", ""
+	if c == callQueryRow && r.failed == "" && want.failed == "" && len(r.rows) == 1 && slices.Contains(want.rows, r.rows[0]) {
+		want.rows = r.rows
+	}
+	if got, want := p.poolAffected(s, r), p.poolAffected(s, want); got.full() != want.full() {
+		return fmt.Sprintf("SQLite gives %v", want.full())
+	}
+	return ""
+}
+
+// orOpenWrite judges the first row that s4ql gave in r of src, the update or the delete s with an OR and
+// RETURNING, with the arguments args, whose rows [pair.openWrite] leaves open: no row fails. It gives the
+// text and the arguments of the write that SQLite runs, as [pair.orOutcome] says, and what is wrong, or "".
+func (p *pair) orOpenWrite(src string, s stmt.Statement, args []any, r outcome, o runner) (string, []any, string) {
+	tb := p.tb
+	tb.Helper()
+	fail := func(format string, more ...any) (string, []any, string) {
+		return "", nil, fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and %v", src, args, r, fmt.Sprintf(format, more...))
+	}
+	if p.tx != nil && p.tx.readOnly {
+		return fail("the transaction is read-only")
+	}
+	w, err := p.orWrite(src, s, boundArgs(args), o)
+	if err != nil {
+		return fail("the model of joins does not hold it: %v", err)
+	}
+	if failure := w.Judge("", "", nil); failure != "" {
+		return fail("%v", failure)
+	}
+	w.Kinds(p.joinReached(src))
+	first := firstStatement(src)
+	is.Equal(tb, "", mattnError(tb, o, "savepoint s4ql_or"))
+	rows, err := o.QueryContext(tb.Context(), first, args...)
+	if err == nil {
+		for rows.Next() {
+		}
+		err = rows.Err()
+		is.NotError(tb, rows.Close())
+	}
+	is.Equal(tb, "", mattnError(tb, o, "rollback to s4ql_or"))
+	is.Equal(tb, "", mattnError(tb, o, "release s4ql_or"))
+	if err != nil {
+		p.joinReached(src)("write that SQLite fails in its own order")
+		return w.Keyed, args[:len(w.Args)], ""
+	}
+	return first, args, ""
+}
+
+// mattnError runs src on o, and gives SQLite's error, or "".
+func mattnError(tb testing.TB, o runner, src string) string {
+	tb.Helper()
+	if _, err := o.ExecContext(tb.Context(), src); err != nil {
+		return mattnText(tb, err)
+	}
+	return ""
+}

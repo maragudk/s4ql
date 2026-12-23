@@ -148,8 +148,8 @@ type outcome struct {
 	// before are the rows of a query that failed at Next, each with its scan, as [outcome.pairs]
 	// gives them, that came before its error, which the text of the outcome does not hold.
 	before []string
-	// event holds the attributes of s4ql's event of the last run of a statement with GROUP BY or a
-	// join, as [eventContext] says, or is nil.
+	// event holds the attributes of s4ql's event of the last run of a statement with GROUP BY, a
+	// join, or an OR, as [eventContext] says, or is nil.
 	event map[string]string
 }
 
@@ -788,12 +788,12 @@ func statementKind(src string) string {
 // each run by its form: * by the number of columns, names, and a name that the table does not have;
 // and of * and of names with NULL among the values of its rows, or, for a QueryRow, of the row that
 // SQLite gives. For every statement, each run that s4ql refuses for a LIMIT, of the statement or of a
-// subquery, as [stmttest.OrderRefusal] tells, by which of the two refusals it is. A join or a SELECT DISTINCT is
-// left to [pair.joinOutcome].
+// subquery, as [stmttest.OrderRefusal] tells, by which of the two refusals it is. A join, a SELECT DISTINCT,
+// or a select with an OR is left to [pair.joinOutcome], and an update or a delete with an OR to [pair.orOutcome].
 func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	tb := p.tb
 	tb.Helper()
-	if s, _ := stmt.Check(src); p.y == nil || modelled(s) || p.valued(s) {
+	if s, _ := stmt.Check(src); p.y == nil || modelled(s) || p.valued(s) || orChange(s) {
 		return
 	}
 	count := func(what string) { p.y["reached: "+what]++ }
@@ -1718,6 +1718,8 @@ type pair struct {
 	distinct bool
 	// timed is set for a sequence of [stmttest.Time].
 	timed bool
+	// ors reports whether the profile of OR generates the calls.
+	ors bool
 	// created are the names of the tables that a text created, as their values, so that the
 	// comparison of the tables also asks for those that SQLite no longer has.
 	created map[string]bool
@@ -2164,7 +2166,11 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 	firstSQL, replay := firstStatement(src), runs
 	if st, _ := stmt.Check(src); st != nil {
 		var failure string
-		if listedStatement(st) || p.valued(st) {
+		if orChange(st) {
+			var raw []any
+			firstSQL, raw, failure = p.orOpenWrite(src, st, runs[0], got, o)
+			replay = [][]any{raw}
+		} else if listedStatement(st) || p.valued(st) {
 			var terms []stmt.Term
 			terms, failure = p.listedOpenWrite(src, st, runs[0], got, o)
 			if failure == "" && hasAggregateSubquery(st) {
@@ -5125,7 +5131,7 @@ var sequences = map[string][]step{
 		{callQuery, "select n = 'a' from t3", `query: query failed with s4ql: not supported: an integer compared with text (at offset 7)`},
 		{callQuery, "select exists (select * from nosuch)", `query: query failed with 1/1: no such table: nosuch`},
 		{callQuery, "select k from t3 where exists (select nope from t3)", `query: query failed with 1/1: no such column: nope`},
-		{callQuery, "select not exists (select * from t3)", `query: query failed with s4ql: not supported: NOT operator (at offset 7)`},
+		{callQuery, "select not exists (select * from t3)", `query: query failed with s4ql: not supported: NOT operator; select EXISTS (...), which is 0 where NOT EXISTS is 1 (at offset 7)`},
 		{callBegin, "", `begin`},
 		{callExec, "delete from migrations", `exec: 1 affected, last insert id 0`},
 		{callQueryRow, "select exists (select * from migrations)", `query row: row ["int64:0"]`},
@@ -5301,7 +5307,7 @@ var sequences = map[string][]step{
 		{callExecArgument, "selec", `exec with an argument: exec failed with 1/1: near "selec": syntax error`},
 		{callExecArgument, "select v1 from t1 where", "exec with an argument: exec failed with 1/1: incomplete input"},
 		{callExecArgument, "select * from t1 group by v1", "exec with an argument: exec failed with s4ql: not supported: GROUP BY clause (at offset 17)"},
-		{callExecArgument, "select * from t1 where v1 = 1 or v1 = 2", "exec with an argument: exec failed with s4ql: not supported: OR (at offset 30)"},
+		{callExecArgument, "select * from t1 where not v1 = 1", "exec with an argument: exec failed with s4ql: not supported: NOT operator; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites (at offset 23)"},
 		{callExecArgument, "select * from t1 where v1 = 1", "exec with an argument: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
 		{callExecArgument, "select * from t1 order by v1 limit 1", "exec with an argument: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
 		{callExecArgument, "insert into t1 (v1) values (? ?)", `exec with an argument: exec failed with 1/1: near "?": syntax error`},
@@ -5339,7 +5345,8 @@ var sequences = map[string][]step{
 		// s4ql's rule for a value of another type than its column, in the order of the text.
 		{callQuery, "select * from t1 where v2 is null and v1 = '1' and v2 = 2", "query: query failed with s4ql: not supported: a string literal compared with the column t1.v1 of type INT"},
 		{callQueryArgument, "select * from t1 where v2 = ?", "query with an argument: query failed with s4ql: not supported: argument 1, which is an integer, compared with the column t1.v2 of type TEXT"},
-		{callPrepareQuery, "select * from t1 where v1 = 1 or v1 = 2", "prepare, query: prepare failed with s4ql: not supported: OR (at offset 30)"},
+		{callPrepareQuery, "select * from t1 where v1 = 1 or v1 = 2", `prepare, query: columns "v1,v2" of types "INT,TEXT", rows ["int64:1" "string:a"] ["int64:2" "<nil>:<nil>"]`},
+		{callPrepareQuery, "select * from t1 where not v1 = 1", "prepare, query: prepare failed with s4ql: not supported: NOT operator; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites (at offset 23)"},
 		{callBegin, "", "begin"},
 		{callExec, "insert into t1 values (4, 'd')", "exec: 1 affected, last insert id 0"},
 		{callQuery, "select v1 from t1 where v1 > 2", `query: columns "v1" of types "INT", rows ["int64:3"] ["int64:4"]`},
@@ -7910,6 +7917,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	k := seed / stmttest.Slots
 	p := newPair(t, w, k%2 == 0, y)
 	p.timed = q.Profile() == stmttest.Time
+	p.ors = q.Profile() == stmttest.Or
 	var log []string
 	fail := func(failure string) {
 		t.Helper()
@@ -8176,6 +8184,9 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Time:
 		// Include each form in each place, and each advice that is followed.
 		return 80
+	case stmttest.Or:
+		// Include each advice that is followed, and a write that fails.
+		return 200
 	}
 	return 13
 }
