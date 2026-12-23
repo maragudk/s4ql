@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -317,6 +318,10 @@ func TestEngine_valuesExpressions(t *testing.T) {
 		i := &instance{t: t, host: sim.NewFree(sim.Buggify{}), dir: t.TempDir(), limit: 1000, spoolLimit: 1100}
 		i.store = simstore.New(i.host, simstore.Options{})
 		i.open(true, forward())
+		t.Cleanup(func() {
+			i.close()
+			is.NotError(t, i.c.Close(context.WithoutCancel(t.Context())))
+		})
 		is.Equal(t, "", i.exec(computedSetUp[0]).err)
 		is.Equal(t, tooBig, i.query("insert into t (k, s, b) values (10, 'a', null), (11, hex(randomblob(300)), randomblob(600)) returning k").err)
 	})
@@ -334,7 +339,7 @@ func TestEngine_valuesExpressions(t *testing.T) {
 			_, _ = i.c.Exec(t.Context(), "insert into t (k, b) values (1, randomblob(9)), (2, randomblob(9)), (3, randomblob(9)) returning k")
 		}()
 		is.True(t, held != nil)
-		// A closed spool has no row to give.
+		// A closed spool takes no row.
 		is.Error(t, core.ErrInvalid, held.Put(t.Context(), nil, nil))
 	})
 
@@ -400,6 +405,10 @@ func TestEngine_valuesExpressions(t *testing.T) {
 		i := &instance{t: t, host: sim.NewFree(sim.Buggify{}), dir: t.TempDir(), spoolLimit: 100_000}
 		i.store = simstore.New(i.host, simstore.Options{})
 		i.open(true, forward())
+		t.Cleanup(func() {
+			i.close()
+			is.NotError(t, i.c.Close(context.WithoutCancel(t.Context())))
+		})
 		is.Equal(t, "", i.exec(computedSetUp[0]).err)
 		o := newOracle(t)
 		is.Equal(t, "", o.run(t, computedSetUp[0]).err)
@@ -489,12 +498,15 @@ func TestValuesAdvice(t *testing.T) {
 		{"(3, 1, 1 || 'a')", nil, "number in a concatenation" + compute, "", "(3, 1, ?)", []any{"1a"}},
 		{"(3, (4), 'x')", nil, "parentheses; leave them out, which gives the same value", "", "(3, 4, 'x')", nil},
 		{"(3, 5 * -(-4), 'x')", nil, "parentheses" + compute, "", "(3, ?, 'x')", []any{int64(20)}},
+		{"(3, -(-- a\n4), 'x')", nil, "parentheses" + compute, "", "(3, ?, 'x')", []any{int64(-4)}},
 		{"(3, - (-4), 'x')", nil, "parentheses" + compute, "", "(3, ?, 'x')", []any{int64(4)}},
 		{"(3, - /* a */ ( /* b */ -4), 'x')", nil, "parentheses" + compute, "", "(3, ?, 'x')", []any{int64(4)}},
-		{"(3, 2 * ((1 + 1)), 'x')", nil, "parentheses; keep one pair of them around an operator and none around anything else, which gives the same value", "", "(3, 2 * (1 + 1), 'x')", nil},
-		{"(3, 1, lower((('A' || 'b'))))", nil, "parentheses; leave them out, which gives the same value", "", "(3, 1, lower('A' || 'b'))", nil},
+		{"(3, 2 * ((1 + 1)), 'x')", nil, "parentheses; keep one pair around an operator that is not the whole argument of a function, and none around anything else, which gives the same value", "", "(3, 2 * (1 + 1), 'x')", nil},
+		{"(3, 1, lower((('A' || 'b'))))", nil, "parentheses; keep one pair around an operator that is not the whole argument of a function, and none around anything else, which gives the same value", "", "(3, 1, lower('A' || 'b'))", nil},
+		{"(3, 1, hex(randomblob(((1 + 2)) * 3)))", nil, "parentheses; keep one pair around an operator that is not the whole argument of a function, and none around anything else, which gives the same value", "", "(3, 1, hex(randomblob((1 + 2) * 3)))", nil},
+		{"(3, 1, hex(randomblob(((1 + 2) * 3))))", nil, "parentheses; keep one pair around an operator that is not the whole argument of a function, and none around anything else, which gives the same value", "", "(3, 1, hex(randomblob((1 + 2) * 3)))", nil},
 		{"(3, -- -\n(4), 'x')", nil, "parentheses; leave them out, which gives the same value", "", "(3, 4, 'x')", nil},
-		{"(3, ((4)), 'x')", nil, "parentheses; keep one pair of them around an operator and none around anything else, which gives the same value", "", "(3, 4, 'x')", nil},
+		{"(3, ((4)), 'x')", nil, "parentheses; keep one pair around an operator that is not the whole argument of a function, and none around anything else, which gives the same value", "", "(3, 4, 'x')", nil},
 		{"(3, +4, 'x')", nil, "+ sign; leave it out, which gives the same value", "", "(3, 4, 'x')", nil},
 		{"(3, true, 'x')", nil, "TRUE or FALSE; write 1 or 0", "", "(3, 1, 'x')", nil},
 		{"(?1, ?1, 'x')", []any{int64(3)}, "numbered parameter; write ? for each place that it stands in, and pass the values in the order of the text", "", "(?, ?, 'x')", []any{int64(3), int64(3)}},

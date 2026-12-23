@@ -5974,7 +5974,7 @@ func TestCountStar(t *testing.T) {
 			{"select count(*) from users order by id", "ORDER BY with an aggregate (at offset 27)"},
 			{"select count(*) from users limit 1", "LIMIT with an aggregate (at offset 27)"},
 			{"select count(*) as n from users where n > 0", "alias in WHERE (at offset 38)"},
-			{"insert into empty values (1, count(*))", "aggregate in VALUES; select it in a statement of its own, in the same transaction, and pass the value as a ? (at offset 29)"},
+			{"insert into empty values (1, count(*))", "aggregate in VALUES; select it from its table in a statement of its own, in the same transaction, and pass the value as a ? (at offset 29)"},
 			{"delete from empty returning count(*)", "result column other than a column or * (at offset 28)"},
 			{"create table w (k int primary key, v int default (count(*))) strict, without rowid", "function other than lower, hex, randomblob, and those of date and time (at offset 50)"},
 		} {

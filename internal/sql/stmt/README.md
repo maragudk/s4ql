@@ -1440,8 +1440,8 @@ A refusal of a value in VALUES whose name does not say what to write instead get
 | `; compute the value in the application and pass it as a ?` | Every name that no other row has. |
 | `; write ? for each place that it stands in, and pass the values in the order of the text` | `numbered parameter` and `named parameter`. |
 | `; insert the rows in several statements, in one transaction` | `parameter beyond SQLite's limit`. |
-| `; leave them out, which gives the same value` | `parentheses`, but for `-(-1)`, where two signs would start a comment or be refused, and `-(9223372036854775808)`, where the literal would be another, also with spaces and comments between the tokens. |
-| `; keep one pair of them around an operator and none around anything else, which gives the same value` | `parentheses` that hold parentheses, as in `((1 + 1))` and `((4))`. |
+| `; leave them out, which gives the same value` | `parentheses`, but for `-(-1)`, where two signs would start a comment or be refused, `-(-- a comment`, where the comment would take the sign, and `-(9223372036854775808)`, where the literal would be another, also with spaces and comments between the tokens. |
+| `; keep one pair around an operator that is not the whole argument of a function, and none around anything else, which gives the same value` | `parentheses` whose first token is a parenthesis, as in `((1 + 1))`, `((4))`, and `randomblob(((1 + 2) * 3))`. |
 | `; leave it out, which gives the same value` | `+ sign`. |
 | `; write 1 or 0` | `TRUE or FALSE`. |
 | `; run its SELECT as a statement of its own, in the same transaction, and pass the value as a ?` | `subquery`. |

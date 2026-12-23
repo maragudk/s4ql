@@ -628,21 +628,6 @@ func (r *recognizer) row(row *ast.ValuesRow) []Term {
 	return terms
 }
 
-// opensCall reports whether the token at the index is the opening parenthesis of a call in VALUES, which
-// comes after a name, where that of a row comes after VALUES or a comma.
-func (r *recognizer) opensCall(at int) bool {
-	if at < 1 || r.tokens[at].Kind != token.LP {
-		return false
-	}
-	switch name := r.tokens[at-1].Text; {
-	case asciiLower(name) == "values":
-		return false
-	default:
-		c := name[0]
-		return c == '_' || c >= 0x80 || 'a' <= c|0x20 && c|0x20 <= 'z' || strings.IndexByte("\"`[", c) >= 0
-	}
-}
-
 // insteadInValues says what to write in place of a value of VALUES that is refused as what at the offset
 // of the text, or is "" for a name that s4ql does not read, since SQLite finds no name there, for a
 // parameter that is not a token of the text, and for an infinity, which s4ql does not store.
@@ -660,13 +645,13 @@ func (r *recognizer) insteadInValues(what string, offset int) string {
 		for held < len(r.tokens)-1 && r.tokens[held].Kind == token.LP {
 			held++
 		}
-		if first := r.tokens[held]; r.tokens[at-1].Kind == token.Minus && (first.Kind == token.Minus || strings.TrimLeft(first.Text, "0") == "9223372036854775808") {
-			// A second sign is refused or starts a comment, and the smallest integer is a literal of
-			// its own.
+		if first := r.tokens[held]; r.tokens[at-1].Kind == token.Minus && (first.Kind == token.Minus || strings.Contains(r.src[offset:first.Offset], "-") || strings.TrimLeft(first.Text, "0") == "9223372036854775808") {
+			// A second sign is refused or starts a comment, a comment takes the sign before it, and the
+			// smallest integer is a literal of its own.
 			break
 		}
-		if held-at > 1 && !r.opensCall(at-1) {
-			return "; keep one pair of them around an operator and none around anything else, which gives the same value"
+		if held-at > 1 {
+			return "; keep one pair around an operator that is not the whole argument of a function, and none around anything else, which gives the same value"
 		}
 		return "; leave them out, which gives the same value"
 	case "+ sign":

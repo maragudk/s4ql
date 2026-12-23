@@ -1317,8 +1317,8 @@ func (i *insert) check(ctx context.Context) error {
 }
 
 // readRows computes the expressions of every row before the first is written, as SQLite does for an
-// insert of several rows with a RETURNING, and holds the values of those after the first, which
-// [insert.first] has.
+// insert of several rows with a RETURNING, and holds the values of the rows after the first. Those
+// of the first are in [insert.first].
 func (i *insert) readRows(ctx context.Context) error {
 	for n, row := range i.src.data {
 		if err := i.checkLengths(n, row); err != nil {

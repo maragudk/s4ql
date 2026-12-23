@@ -333,20 +333,19 @@ func (c *Conn) begin(ctx context.Context) (writeTx, error) {
 //
 // An update and a delete change the rows that a select with their WHERE would give, each once, in
 // the order of the key, and count each, also a row whose values an update does not change. They
-// fail, in this order, with SQLite's `no such table`, with `no such column` for a column of SET, the
-// first in the order of the text, and then for one of WHERE, as for a select, with `string or blob
-// too big` for an argument or a literal alone of SET and then of WHERE that is longer than the limit;
-// in a write transaction, with `string or blob too big` for a literal inside an expression of SET,
-// and with "not supported" for the first value of SET, in the order of the table, of another type
-// than its column; then, condition by condition in the order of the text, also in a read-only
-// transaction, with `string or blob too big` for a literal inside an expression of WHERE and with
-// "not supported" for a value of WHERE of another type than its column; all of these before anything
-// is computed. Then they fail with SQLite's error
-// of a read-only transaction, with SQLite's `NOT NULL constraint failed` for the first column of SET,
-// in the order of the table, that does not take NULL and gets it, if the update finds a row, and then,
-// row by row, with `string or blob too big` for a
-// row that is longer than the limit and with SQLite's error of a key that exists, for an update that
-// gives a row the key of another.
+// fail, in this order, with SQLite's `no such table`, with `no such column` for a column of SET,
+// the first in the order of the text, and then for one of WHERE, as for a select, with `string or
+// blob too big` for an argument or a literal alone of SET and then of WHERE that is longer than the
+// limit; in a write transaction, with `string or blob too big` for a literal inside an expression
+// of SET, and with "not supported" for the first value of SET, in the order of the table, of
+// another type than its column; then, condition by condition in the order of the text, with `string
+// or blob too big` for a literal inside an expression of WHERE and, also in a read-only
+// transaction, with "not supported" for a value of WHERE of another type than its column; all of
+// these before anything is computed. Then they fail with SQLite's error of a read-only transaction,
+// with SQLite's `NOT NULL constraint failed` for the first column of SET, in the order of the
+// table, that does not take NULL and gets it, if the update finds a row, and then, row by row, with
+// `string or blob too big` for a row that is longer than the limit and with SQLite's error of a key
+// that exists, for an update that gives a row the key of another.
 //
 // A read-only transaction gives its error in place of the `string or blob too big` of a literal in an
 // insert, an update, or a delete, since SQLite measures a literal when it runs the statement.
