@@ -35,7 +35,7 @@ The profile `or` of the generator writes `or` in selects of one table, in groups
 
 - **The oracle** is the model of joins, which now holds a select of one table too. It writes each `or` as a `case`, so SQLite tests the sides in the engine's order, and it raises the errors that only s4ql has where a row reaches them. A write is judged by the select of its keys and of the values that it computes.
 - **Ten planted bugs** cover the access, the binding of `and`, the order of the sides, their errors, NULL, a false constant, and joins. The [engine's README](../../internal/engine/README.md#how-it-is-tested) lists them, and [its results](../../internal/engine/README.md#results) say how many of 1,000 seeds find each.
-- **A search outside the tree** compared 105,600 statements with SQLite 3.54.1. It found faults that this step fixed, and none at the end.
+- **A search outside the tree** compared 316,800 statements with SQLite 3.54.1. It found faults that this step fixed. At the end seven statements differ: six are the `or` between values in the `on` of a left join, below, and one is an `exists` whose rows SQLite reads by an index that the engine does not choose.
 
 ## Known differences from SQLite
 
