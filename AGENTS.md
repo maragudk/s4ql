@@ -195,3 +195,10 @@ s4ql does not have to run every spelling of a query. When a form has an equivale
 
 - **Why:** Markus on 2026-12-22: "We're not building a storage engine for all possible queries under the sun, but the ones that are used the most, and AIs will be writing most of the queries for apps. That means that query rewriting is trivially easy for them if we point them in the right direction."
 - **How to apply:** choose what to build by how often applications need it, not by completeness against SQLite's grammar. Before adding a second way to say something (`right join`, `using`, a comma join, an engine-chosen order), ask whether a refusal with the rewrite does the job. The refusal's message is then part of the interface: it names the form to write, the advice must run, and a test follows it. That the messages should be written for an agent to act on without a person is the lead's reading. This does not loosen "SQLite's answer or an error", and it is no reason to refuse something that has no supported equivalent.
+
+### Say that there are questions, and ask them only when Markus says so
+
+When the lead has questions for Markus, its message says only that there are questions, and how many. It does not state them, and it does not repeat them at the end of later messages.
+
+- **Why:** Markus on 2026-12-23, after the lead had ended eleven status messages in a row with the same open question: "just tell me when you have questions, not what it is. I don't read all your output. When I say so, give me the questions one at a time with proper context."
+- **How to apply:** end a message with a line such as "I have four questions on `or` when you are ready." When he asks for them, give one question per message, each with the context it needs to be answered without reading anything earlier, and wait for the answer before the next. Work that does not depend on the answers goes on meanwhile. That status messages should be short for the same reason is the lead's reading.
