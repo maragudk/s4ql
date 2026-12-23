@@ -2210,6 +2210,16 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `timeYearUnsigned` | 519 of 1,000, 389 of them by its own violation, "insert: a year of three digits" | none, a bug of the time | 0 |
 | `timeDefaultFrozen` | 975 of 1,000, 932 of them by its own violation, `at TEXT DEFAULT "` | none, a bug of the time | 0 |
 | `timePerDefault` | 893 of 1,000, 864 of them by its own violation, "insert: a moment later" | none, a bug of the time | 0 |
+| `countDistinctNull` | 840 of 1,000, 642 of them by its own violation, "count(distinct x) over a table with a higher count: the engine gives" | none, a bug of `count(distinct x)` | 0 |
+| `countDistinctIgnored` | 897 of 1,000, 778 of them by its own violation, "count(distinct x) over a table with a higher count: the engine gives" | none, a bug of `count(distinct x)` | 0 |
+| `countDistinctNeighbors` | 894 of 1,000, 705 of them by its own violation, "count(distinct x) over a table with a higher count: the engine gives" | none, a bug of `count(distinct x)` | 0 |
+| `countDistinctShared` | 571 of 1,000, 314 of them by its own violation, "count(distinct x) over a table with a lower count: the engine gives" | none, a bug of `count(distinct x)` | 0 |
+| `countDistinctZeros` | 688 of 1,000, 406 of them by its own violation, "count(distinct x) over a table with a higher count: the engine gives" | none, a bug of `count(distinct x)` | 0 |
+| `countDistinctKeepSet` | 831 of 1,000, 743 of them by its own violation, "count(distinct x) over groups of a table with a lower count: the engine gives" | none, a bug of `count(distinct x)` | 0 |
+| `countDistinctFirstGroup` | 801 of 1,000, 417 of them by its own violation, "count(distinct x) over groups of a table with a higher count: the engine gives" | none, a bug of `count(distinct x)` | 0 |
+| `valueSetForgotten` | 274 of 1,000, 202 of them by its own violation, "count(distinct x) over a table with a higher count: the engine gives" | none, a bug of `count(distinct x)` | 0 |
+| `valueSetUncharged` | 251 of 1,000, 251 of them by its own violation, "two copies of the texts of a count(distinct x) exceeded" | none, a bug of `count(distinct x)` | 0 |
+| `valueSetKept` | 251 of 1,000, 251 of them by its own violation, "two copies of the texts of a count(distinct x) in groups fits but was refused" | none, a bug of `count(distinct x)` | 0 |
 | `defaultKept` | 933 of 1,000, 931 by a wrong row of `relay` and two by stale defaults on generated tables | none, a bug of lease transfers | 0 |
 | `leaseKept` | 995 of 1,000, 988 by a successful read on the spare and seven by a missing table | none, a bug of lease transfers | 0 |
 | `positionKept` | 1,000 of 1,000, each by a read that reports a different cache file after catch-up | none, a bug of lease transfers | 0 |

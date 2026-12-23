@@ -261,6 +261,8 @@ The panel ran once more on those fixes, cb591f3c without its last lines, and fou
 
 `TestGenerated` failed with `s4ql gives query, rows left open: rows failed with 1/1: integer overflow, and the model fails: sum that overflows`. The driver's test writes the largest integers through its arguments, and the model did not know the error of a sum. `make lint` failed with `QF1001: could apply De Morgan's law` in the model.
 
+At 1,000 seeds, the planted `valueSetForgotten` failed with `seed 13179 finds the bug by another violation: … count(distinct x) over groups of a table with a lower count`. The bug can only raise a count over the same rows. The statement had a scalar subquery with a count of its own, whose wrong value made WHERE drop another row. The test now accepts a lower count for the four bugs that can do this.
+
 A recount writes only the kinds that the `.kinds` file has, so a new kind goes there first. I had it the other way round once, and lost a recount.
 
 ### What I learned
