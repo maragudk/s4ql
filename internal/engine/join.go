@@ -579,6 +579,12 @@ func (b build) joinRows(ctx context.Context, s *scan, cs []condition, keys []sor
 	if b.agg != nil {
 		return j, nil
 	}
+	if d := b.order.distinct; d != nil {
+		if j.outer.access.order = sorted; len(d.keys) == 0 {
+			j.outer.access.order = delivered
+		}
+		return j, nil
+	}
 	j.outer.access.backward = b.how.backward
 	j.drawn = b.how.drawn
 	j.inner.access.backward = b.how.innerBackward

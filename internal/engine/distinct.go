@@ -1,0 +1,560 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+	"iter"
+	"slices"
+	"strings"
+
+	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/stmt"
+)
+
+// SELECT DISTINCT groups the rows of a query by every column of its select list, with the grouping
+// operator, [aggregate], and gives the first row of each group. It runs for every such query, also
+// where a key in the list makes the rows differ already.
+//
+// Two rows are equal if their columns are, as a GROUP BY compares them: NULL equals NULL, and the two
+// zeros are equal, so the first row that the scan visits decides which zero shows. The select list is
+// computed for every row before the rows are compared, so an expression that fails on a duplicate
+// fails the statement.
+//
+// The rows reach the operator with equal ones side by side. An access whose key holds them so, as
+// [distinct.delivers] says, streams them: a LIMIT stops the scan, and the rows before an error are
+// given. Otherwise a spool sorts them, and holds the first row of each group alone.
+//
+// The order of the rows is that of the ORDER BY, whose terms the select list must hold. The columns
+// that it leaves out order the rows that tie, in the direction that the engine draws, or as the key
+// of a streaming access holds them.
+
+// distinct is the DISTINCT of a query, or of a scalar subquery.
+type distinct struct {
+	// offset of DISTINCT in the text.
+	offset int
+	// table that the positions of the keys are in, with both tables of a join.
+	table *s4qlpb.CreateTable
+	// keys are the columns to compare: the first explicit ones are the terms of the ORDER BY, and the
+	// rest the other columns of the select list, each once.
+	keys     []distinctKey
+	explicit int
+	// items of the select list, whose values make up a row, or nil for the one column of a subquery.
+	items []resultItem
+	// labels name the items of the select list that are expressions in an ORDER BY.
+	labels map[int]string
+	// terms of the ORDER BY as written, also those that order nothing, for the length of a record.
+	terms []distinctKey
+	// sources are the columns that the expressions of the list read.
+	sources []int
+	// rows is the number of rows that were compared, for the event of the statement.
+	rows int64
+}
+
+// distinctKey is a column to compare: that of the table at position, or, for a position of -1, the
+// expression of the item of the select list. descending is its direction under the ORDER BY.
+type distinctKey struct {
+	position, item int
+	descending     bool
+}
+
+// newDistinct of the select list for the DISTINCT at offset, before its ORDER BY is known. A value
+// without a column is the same in every row, so it is no key.
+func newDistinct(offset int, t *s4qlpb.CreateTable, list *resultList) *distinct {
+	d := &distinct{offset: offset, table: t, items: list.items, labels: map[int]string{}}
+	of := columnPositions(t)
+	for i, it := range list.items {
+		switch {
+		case it.position >= 0:
+			d.add(distinctKey{position: it.position, item: i})
+		case it.arithmetic != nil && it.arithmetic.Expression.PerRow():
+			if d.computed(it.arithmetic.Expression) < 0 {
+				d.keys = append(d.keys, distinctKey{position: -1, item: i})
+			}
+			for _, position := range expressionPositions(it.arithmetic.Expression, of) {
+				if !slices.Contains(d.sources, position) {
+					d.sources = append(d.sources, position)
+				}
+			}
+		}
+	}
+	at := 0
+	for _, c := range list.results {
+		switch {
+		case c.Star:
+			at += len(t.GetColumns())
+			continue
+		case c.Alias != (stmt.Name{}):
+			d.labels[at] = identifier(c.Alias.Value)
+		case c.Value != nil:
+			d.labels[at] = c.Text
+			if a, ok := c.Value.(*Arithmetic); ok && hasParameter(a.Expression) {
+				// Two parameters are never the same expression.
+				d.labels[at] = "an alias of " + c.Text
+			}
+		}
+		at++
+	}
+	return d
+}
+
+func hasParameter(e stmt.Expression) bool {
+	return e.Kind == stmt.ExprParameter || slices.ContainsFunc(e.Operands, hasParameter)
+}
+
+// expressionPositions of the columns of e in the table whose columns are of.
+func expressionPositions(e stmt.Expression, of map[string]int) []int {
+	var positions []int
+	if e.Kind == stmt.ExprColumn {
+		positions = append(positions, of[e.Column.Fold()])
+	}
+	for _, o := range e.Operands {
+		positions = append(positions, expressionPositions(o, of)...)
+	}
+	return positions
+}
+
+// add the key of a column, unless it is one already.
+func (d *distinct) add(k distinctKey) {
+	if d.find(k.position) < 0 {
+		d.keys = append(d.keys, k)
+	}
+}
+
+// find the key of the column at the position of the table, or -1.
+func (d *distinct) find(position int) int {
+	return slices.IndexFunc(d.keys, func(k distinctKey) bool { return k.position == position })
+}
+
+// computed finds the key of the expression e, which the select list may hold several times, or -1.
+func (d *distinct) computed(e stmt.Expression) int {
+	return slices.IndexFunc(d.keys, func(k distinctKey) bool {
+		return k.position < 0 && d.items[k.item].arithmetic.Expression.Equal(e)
+	})
+}
+
+// order the keys by the ORDER BY o, whose terms, but for those of one value in every row, are the
+// columns, or the keys of a sort for one with an expression, as [resultList.orderKeys] gives them.
+// It refuses the first term that the select list does not hold.
+func (d *distinct) order(o *Order, columns []core.KeyColumn, keys []sortKey) error {
+	for _, c := range columns {
+		keys = append(keys, sortKey{position: c.Position, descending: c.Descending})
+	}
+	for _, k := range keys {
+		var at int
+		if k.item != nil {
+			at = d.computed(k.item.arithmetic.Expression)
+		} else {
+			at = d.find(k.position)
+		}
+		switch {
+		case at < 0 && k.item != nil:
+			// An expression without a column orders nothing.
+			continue
+		case at < 0:
+			return d.outside(o, k.position)
+		case at < d.explicit:
+			continue
+		}
+		key := d.keys[at]
+		key.descending = k.descending
+		d.keys = slices.Insert(slices.Delete(d.keys, at, at+1), d.explicit, key)
+		d.explicit++
+	}
+	return nil
+}
+
+// outside refuses the first term of the ORDER BY o on the column at position, which the select list
+// does not hold. SQLite takes it, and the order is then that of the row of each group that its plan
+// visits first.
+func (d *distinct) outside(o *Order, position int) error {
+	of := columnPositions(d.table)
+	for _, c := range o.Columns {
+		if at, ok := of[c.Column.Fold()]; ok && at == position && c.Result == 0 {
+			name := d.name(position)
+			return &stmt.NotSupportedError{Offset: c.Column.Offset, What: fmt.Sprintf(
+				"ORDER BY %[1]s outside the list of SELECT DISTINCT; add %[1]s to the list, or write GROUP BY in place of DISTINCT and ORDER BY min(%[1]s)", name)}
+		}
+	}
+	return internalError("an ORDER BY of the column at %v without a term", position)
+}
+
+// name of the column at the position of the table as a statement can write it, with its table in a
+// join.
+func (d *distinct) name(position int) string {
+	table, column, joined := strings.Cut(d.table.GetColumns()[position].GetName(), "\x00")
+	if !joined {
+		return identifier(table)
+	}
+	return identifier(table) + "." + identifier(column)
+}
+
+// place the items of the select list in the rows that the operator gives, which hold the keys.
+func (d *distinct) place() {
+	for i := range d.items {
+		it := &d.items[i]
+		switch it.key = -1; {
+		case it.position >= 0:
+			it.key = d.find(it.position)
+		case it.arithmetic != nil:
+			it.key = d.computed(it.arithmetic.Expression)
+		}
+	}
+}
+
+// tooMany refuses more keys than a spool can sort by.
+func (d *distinct) tooMany() error {
+	if len(d.keys) > core.MaxSpoolKeys {
+		return &stmt.NotSupportedError{What: "SELECT DISTINCT of more than 999 columns; leave out columns that the others decide", Offset: d.offset}
+	}
+	return nil
+}
+
+// total refuses the LIMIT l unless the ORDER BY leaves no two distinct rows tied. It does not if it
+// holds every key, or if it holds the primary key of each table that the keys it leaves out read.
+func (d *distinct) total(l *Limit) error {
+	if l == nil {
+		return nil
+	}
+	of := columnPositions(d.table)
+	ordered := func(position int) bool {
+		at := d.find(position)
+		return at >= 0 && at < d.explicit
+	}
+	var missing, primary []string
+	listed := true
+	for _, k := range d.keys[d.explicit:] {
+		read := []int{k.position}
+		if k.position < 0 {
+			read = expressionPositions(d.items[k.item].arithmetic.Expression, of)
+		}
+		decided := true
+		for _, position := range read {
+			for _, key := range d.primaryOf(position) {
+				if ordered(key) {
+					continue
+				}
+				decided = false
+				listed = listed && d.find(key) >= 0
+				if name := d.name(key); !slices.Contains(primary, name) {
+					primary = append(primary, name)
+				}
+			}
+		}
+		if !decided {
+			missing = append(missing, d.term(k))
+		}
+	}
+	if missing == nil {
+		return nil
+	}
+	if listed && len(primary) <= len(missing) {
+		missing = primary
+	}
+	what := "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add %v to the ORDER BY"
+	if d.explicit == 0 {
+		what = "LIMIT on SELECT DISTINCT without ORDER BY; add ORDER BY %v"
+	}
+	return &stmt.NotSupportedError{What: fmt.Sprintf(what, strings.Join(missing, ", ")), Offset: l.Offset}
+}
+
+// primaryOf gives the positions of the primary key of the table that has the column at position.
+func (d *distinct) primaryOf(position int) []int {
+	table := func(i int) string {
+		name, _, _ := strings.Cut(d.table.GetColumns()[i].GetName(), "\x00")
+		return name
+	}
+	joined := strings.ContainsRune(d.table.GetColumns()[0].GetName(), 0)
+	var key []int
+	for _, k := range primaryKey(d.table) {
+		if !joined || table(k) == table(position) {
+			key = append(key, k)
+		}
+	}
+	return key
+}
+
+// term by which an ORDER BY can name the key k.
+func (d *distinct) term(k distinctKey) string {
+	if k.position >= 0 {
+		return d.name(k.position)
+	}
+	return d.labels[k.item]
+}
+
+// delivers reports whether a scan in the order of the key, for a filter of the conditions, gives
+// equal rows side by side and in the order of the ORDER BY, and whether it reads backward for that
+// order. matched is whether the ORDER BY decides the direction. The columns that the conditions pin
+// order nothing. After the terms of the ORDER BY, the key must hold the other columns of the select
+// list, in any order, or the select list must hold the whole primary key, which leaves no two rows
+// equal.
+func (d *distinct) delivers(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []condition) (ok, backward, matched bool) {
+	var by []core.KeyColumn
+	left := map[int]bool{}
+	computed := false
+	for i, k := range d.keys {
+		switch {
+		case k.position >= 0 && pinOf(t, k.position, conditions) != nil:
+		case k.position >= 0:
+			left[k.position] = true
+			if i < d.explicit {
+				by = append(by, core.KeyColumn{Position: k.position, Descending: k.descending})
+			}
+		case i < d.explicit:
+			return false, false, false
+		default:
+			computed = true
+		}
+	}
+	if ok, backward = delivers(t, key, conditions, by); !ok {
+		return false, false, false
+	}
+	unique := map[int]bool{}
+	for _, position := range primaryKey(t) {
+		if pinOf(t, position, conditions) == nil {
+			unique[position] = true
+		}
+	}
+	for _, c := range key {
+		if len(unique) == 0 || !left[c.Position] && pinOf(t, c.Position, conditions) == nil {
+			break
+		}
+		delete(left, c.Position)
+		delete(unique, c.Position)
+	}
+	return len(unique) == 0 || len(left) == 0 && !computed, backward, len(by) > 0
+}
+
+// place the rows of the access a, a scan by the key for a filter of the conditions, as
+// [orderBy.place] does for an ORDER BY.
+func (o orderBy) placeDistinct(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []condition, a access) access {
+	ok, backward, matched := o.distinct.delivers(t, key, conditions)
+	if !ok {
+		return o.sortDistinct(t, a)
+	}
+	a.order, a.backward, a.turns = delivered, backward, !matched
+	return a
+}
+
+// sortDistinct leaves the sort of the rows of the access a to the spool of [distinctRows], as
+// [orderBy.sort] does to the storage.
+func (o orderBy) sortDistinct(t *s4qlpb.CreateTable, a access) access {
+	a.backward = false
+	if a.order = sorted; a.atMostOne(t) || len(o.distinct.keys) == 0 {
+		a.order = delivered
+	}
+	return a
+}
+
+// distinctRows are the rows that the [aggregate] of a DISTINCT groups. Each holds the keys alone, in
+// their order.
+type distinctRows struct {
+	source
+	d     *distinct
+	limit int
+	// sort is whether a spool sorts the rows, by dirs, and keeps the first n of them under a LIMIT.
+	sort    bool
+	dirs    []bool
+	limited bool
+	n       int64
+	engine  *Engine
+	usage   *core.SpoolUsage
+}
+
+// distinctRows groups the rows of src, whose scan has its access: the first row of each group, as the
+// keys of d, in the order of the ORDER BY.
+func (b build) distinctRows(src source, d *distinct, limited bool, n int64) source {
+	s := src.scanned()
+	s.distinct = d
+	r := &distinctRows{source: src, d: d, limit: b.limit, sort: s.access.order == sorted, limited: limited, n: n, engine: b.how.e, usage: b.how.usage}
+	group := make([]int, len(d.keys))
+	for i, k := range d.keys {
+		group[i] = i
+		r.dirs = append(r.dirs, k.descending || i >= d.explicit && b.how.backward)
+	}
+	return &aggregate{src: r, group: group, firstRow: true, bugs: b.how.bugs}
+}
+
+func (r *distinctRows) columns() []Column {
+	return make([]Column, len(r.d.keys))
+}
+
+func (r *distinctRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	if r.sort {
+		return readSpool(ctx, r.source, r.engine, r.usage, r.dirs, r.put)
+	}
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		var sequence int64
+		for row, err := range r.source.rows(ctx) {
+			var key []*s4qlpb.Value
+			if err == nil {
+				key, err = r.key(row, sequence)
+			}
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			sequence++
+			if !yield(key, nil) {
+				return
+			}
+		}
+	}
+}
+
+// key of the row, the number sequence of those that are compared. It computes the expressions of the
+// select list in the order of the text.
+func (r *distinctRows) key(row []*s4qlpb.Value, sequence int64) ([]*s4qlpb.Value, error) {
+	d := r.d
+	key := make([]*s4qlpb.Value, len(d.keys))
+	var out []*s4qlpb.Value
+	for i := range d.items {
+		v, err := d.items[i].groupValue(row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	for i, k := range d.keys {
+		if k.position >= 0 {
+			key[i] = row[k.position]
+		} else {
+			key[i] = out[k.item]
+		}
+	}
+	if d.items == nil {
+		out = key
+	}
+	// SQLite makes a record of the row to compare it, but not where a key or an index keeps the rows
+	// apart. Where it sorts, the record is longer: it holds the columns that the expressions read, or
+	// each term of the ORDER BY beside the row, and the number of the row. So a row between the
+	// shortest and the longest fails by SQLite's plan alone.
+	grouped, sorted := slices.Clone(out), slices.Clone(out)
+	for _, position := range d.sources {
+		grouped = append(grouped, row[position])
+	}
+	for _, k := range d.terms {
+		if k.position >= 0 {
+			sorted = append(sorted, row[k.position])
+		} else {
+			sorted = append(sorted, out[k.item])
+		}
+	}
+	if max(sorterLength(grouped, nil, nil, true, sequence), sorterLength(sorted, nil, nil, true, sequence)) > int64(r.limit) {
+		return nil, &stmt.NotSupportedError{What: "SELECT DISTINCT of a row over the length limit; leave out a long column", Offset: d.offset}
+	}
+	d.rows++
+	return key, nil
+}
+
+// put the row in the spool, unless it holds a row with the same key.
+func (r *distinctRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, sequence int64) error {
+	key, err := r.key(row, sequence)
+	if err != nil {
+		return err
+	}
+	if held, err := s.Held(ctx, key); err != nil || held {
+		return err
+	}
+	if r.limited {
+		if keep, err := s.Candidate(ctx, key, r.n); err != nil || !keep {
+			return err
+		}
+	}
+	return s.Put(ctx, key, key)
+}
+
+// firstRows gives the first row of each group as soon as it arrives, so that a LIMIT stops the source
+// there.
+func (a *aggregate) firstRows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		first, found := []*s4qlpb.Value{}, false
+		for row, err := range a.src.rows(ctx) {
+			if err == nil && found {
+				var same bool
+				if same, err = a.sameGroup(first, row); err == nil && same {
+					continue
+				}
+			}
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			first, found = first[:0], true
+			for _, v := range row {
+				first = append(first, cloneValue(v))
+			}
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
+}
+
+// listed gives the projection with a [ResultColumn] for each column of its select list.
+func (p *Project) listed() *Project {
+	if p.Results != nil {
+		return p
+	}
+	project := *p
+	project.Star, project.Columns = false, nil
+	if p.Star {
+		project.Results = []ResultColumn{{Star: true}}
+	}
+	for _, name := range p.Columns {
+		project.Results = append(project.Results, ResultColumn{Column: name})
+	}
+	return &project
+}
+
+// orderDistinct gives d its order, as [distinct.order] does, and the items of the list their places in
+// its rows. It keeps the refusal of a term outside the list until every name is looked up.
+func (r *resultList) orderDistinct(d *distinct, o *Order, columns []core.KeyColumn, keys []sortKey) error {
+	err := d.order(o, columns, keys)
+	if e, ok := err.(*stmt.NotSupportedError); ok {
+		r.outside, err = e, nil
+	}
+	if err != nil {
+		return err
+	}
+	if o != nil {
+		of := columnPositions(d.table)
+		for _, c := range o.Columns {
+			term := distinctKey{position: of[c.Column.Fold()]}
+			if c.Result != 0 {
+				if term.item, err = r.item(c.Result); err != nil {
+					return err
+				}
+				term.position = -1
+			}
+			d.terms = append(d.terms, term)
+		}
+	}
+	d.place()
+	return d.tooMany()
+}
+
+// nameDistinct sets up the DISTINCT of a scalar subquery once its names are looked up: its one column
+// is the only key.
+func (in *inner) nameDistinct() error {
+	d := &distinct{offset: in.project.DistinctAt, table: in.s.table}
+	if in.position >= 0 {
+		d.add(distinctKey{position: in.position})
+	}
+	by := slices.DeleteFunc(slices.Clone(in.by.columns), func(c core.KeyColumn) bool { return c.Position < 0 })
+	for _, c := range by {
+		d.terms = append(d.terms, distinctKey{position: c.Position})
+	}
+	err := d.order(in.order, by, nil)
+	if e, ok := err.(*stmt.NotSupportedError); ok {
+		in.outside, err = e, nil
+	}
+	in.by.columns, in.by.distinct = nil, d
+	return err
+}
+
+// drawn reports whether the direction that the engine draws decides the order of the rows of a: of
+// all of them for a key that delivers them both ways, and otherwise of those that tie in a sort.
+func (d *distinct) drawn(a access) bool {
+	return d != nil && (a.turns || a.order == sorted && d.explicit < len(d.keys))
+}

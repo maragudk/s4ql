@@ -1254,7 +1254,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	r := q.Stream("restarts")
 	p := newPairWith(t, i, y, options)
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
-	p.joins = q.Profile() == stmttest.Joins
+	p.joins, p.distinct = q.Profile() == stmttest.Joins, q.Profile() == stmttest.Distinct
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
 	defer p.other.close()
 	var log []string
@@ -1367,6 +1367,8 @@ type pair struct {
 	lastText string
 	// joins is set for a sequence of [stmttest.Joins], whose joins [pair.checkJoinModel] judges.
 	joins bool
+	// distinct is set for a sequence of [stmttest.Distinct], as joins is, for [pair.checkDistinctModel].
+	distinct bool
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
@@ -1460,6 +1462,9 @@ func (p *pair) step(c stmttest.Call) string {
 	if s, err := stmt.Check(src); err == nil && p.joins && joins(s) {
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	}
+	if s, err := stmt.Check(src); err == nil && p.distinct && distincts(s) {
+		return p.checkDistinctModel(c, s.(*stmt.Select))
+	}
 	// The rules below, and those of [pair.checkListed], know one table.
 	if s, err := stmt.Check(src); err == nil && joins(s) {
 		if failure := p.checkValues(c, s); failure != "" {
@@ -1492,7 +1497,9 @@ func (p *pair) step(c stmttest.Call) string {
 	p.last = got
 	p.y.add(src, got)
 	p.reach(c, got)
-	if failure := judgeAdvice(c, got, func(kind string) { p.count("joins: " + kind) }); failure != "" {
+	if failure := judgeAdvice(c, got, func(kind string) {
+		p.count(map[bool]string{true: "distinct: ", false: "joins: "}[p.distinct] + kind)
+	}); failure != "" {
 		return fmt.Sprintf("%q: %v", src, failure)
 	}
 	if failure := p.sub.check(t, "the engine", p.computed, p.count); failure != "" {
@@ -4745,6 +4752,9 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Joins:
 		// Include each error of a join, and a lookup by two columns.
 		n *= 3
+	case stmttest.Distinct:
+		// Include each error, and each advice that is followed.
+		n *= 2
 	}
 	return uint64(n)
 }

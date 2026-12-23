@@ -782,6 +782,9 @@ func subqueryText(q stmt.Select, args []any) (string, []any) {
 		orderBy = " order by " + strings.Join(by, ", ")
 	}
 	text, bound := SelectText(&stmt.Select{Table: q.Table, Columns: q.Columns, Results: q.Results, Where: q.Where}, args, orderBy)
+	if q.Distinct {
+		text = "select distinct" + strings.TrimPrefix(text, "select")
+	}
 	switch {
 	case q.Limit.Parameter > 0:
 		text += " limit ?"

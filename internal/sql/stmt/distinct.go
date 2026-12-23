@@ -1,0 +1,142 @@
+package stmt
+
+import (
+	"maragu.dev/s4ql/internal/sql/ast"
+	"maragu.dev/s4ql/internal/sql/token"
+)
+
+// distinct takes DISTINCT or ALL after SELECT, and reports whether it is DISTINCT, and the offset then.
+// ALL is what a select does without it. DISTINCT compares the rows of the select list, so it is refused where
+// that decides nothing: with an aggregate and no GROUP BY, which gives one row, and with a randomblob in the list,
+// which makes the rows differ by chance. The list of EXISTS is not computed, so it takes DISTINCT with
+// whatever it takes without it. [recognizer.distinctGroups] refuses DISTINCT beside GROUP BY.
+func (r *recognizer) distinct(core *ast.SimpleSelect, exists bool) (bool, int) {
+	if !core.Distinct.Present() {
+		return false, 0
+	}
+	refuse := func(what string) {
+		if r.isNext(core.Distinct) {
+			r.reject(what)
+		}
+	}
+	if core.Distinct.Kind == token.Distinct && !exists {
+		for _, c := range core.Columns {
+			if core.GroupBy == nil && aggregateResult(c.Expr) {
+				refuse("DISTINCT with an aggregate; leave out DISTINCT")
+			}
+			if callsRandomblob(c.Expr) {
+				refuse("DISTINCT with randomblob; leave randomblob out of the select list, and make the random bytes in the application")
+			}
+		}
+	}
+	if r.take(core.Distinct).Kind == token.All {
+		return false, 0
+	}
+	return true, core.Distinct.Offset
+}
+
+// callsRandomblob reports whether e calls randomblob outside a subquery.
+func callsRandomblob(e ast.Expr) bool {
+	found := false
+	ast.Walk(e, func(n ast.Node) bool {
+		switch c := n.(type) {
+		case *ast.Subquery, *ast.Exists:
+			return false
+		case *ast.FuncCall:
+			found = found || asciiLower(dequote(c.Name)) == "randomblob"
+		}
+		return !found
+	})
+	return found
+}
+
+// distinctGroups refuses DISTINCT beside GROUP BY, with what to write instead. A list that holds every
+// grouping term has no two equal rows, so DISTINCT does nothing. Without an aggregate and HAVING, the
+// groups are the rows of DISTINCT, split further by the terms that the list leaves out.
+func (r *recognizer) distinctGroups(s *Select, limited bool) {
+	var listed []Expression
+	for _, c := range s.Results {
+		e := c.Value.Expression
+		if c.Column != (Name{}) {
+			e = Expression{Kind: ExprColumn, Column: c.Column}
+		}
+		listed = append(listed, e)
+	}
+	what := "DISTINCT with GROUP BY; leave out DISTINCT"
+	for _, key := range s.GroupBy {
+		if r.matchGroup(listed, key) > 0 {
+			continue
+		}
+		switch {
+		case !s.HasAggregate() && s.Having == nil:
+			what = "DISTINCT with GROUP BY; leave out GROUP BY"
+		case limited:
+			what = "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT and LIMIT, and drop the duplicates in the application"
+		default:
+			what = "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT, and drop the duplicates in the application"
+		}
+		break
+	}
+	panic(stop{&NotSupportedError{What: what, Offset: s.DistinctAt}})
+}
+
+// distinctOrder reads the ORDER BY of a select with DISTINCT and the select list results: the names that
+// [recognizer.orderColumn] takes, and the expressions that the list repeats, which order by the last
+// such result, as SQLite resolves them. SQLite takes any other expression too, and its order then
+// depends on which of the equal rows its plan visits first.
+func (r *recognizer) distinctOrder(o *ast.OrderBy, results []ResultColumn) ([]OrderColumn, int) {
+	const outside = "ORDER BY outside the list of SELECT DISTINCT; add the term to the list, or write GROUP BY in place of DISTINCT and ORDER BY min() of the term"
+	height := 0
+	r.accept(o)
+	r.take(o.Order)
+	r.take(o.By)
+	seen := map[string]bool{}
+	var columns []OrderColumn
+	for i, term := range o.Terms {
+		if i > 0 {
+			r.take(o.Commas[i-1])
+		}
+		switch term.X.(type) {
+		case *ast.ColumnRef, *ast.Collate, *ast.Paren, *ast.Literal, *ast.Variable:
+			c := r.orderColumn(term, seen, results)
+			c.Result = aliasOf(results, c.Name.Fold())
+			seen[orderTarget(results, c.Name.Fold())] = true
+			columns = append(columns, c)
+			continue
+		}
+		at := r.at()
+		r.accept(term)
+		if aggregateResult(term.X) {
+			r.reject("ORDER BY an aggregate with DISTINCT, which gives one row; write GROUP BY in place of DISTINCT for a row of each value")
+		}
+		e, h := r.sortExpression(term.X)
+		height = max(height, h)
+		if term.Order.Present() {
+			r.take(term.Order)
+		}
+		c := OrderColumn{Expression: e, Descending: term.Order.Kind == token.Desc}
+		c.Result = r.resultOf(results, e)
+		switch {
+		case c.Result == 0:
+			panic(stop{&NotSupportedError{What: outside, Offset: at}})
+		case starBefore(results, c.Result):
+			panic(stop{&NotSupportedError{What: "ORDER BY an expression after * in the list of SELECT DISTINCT; write the expression before the *", Offset: at}})
+		}
+		columns = append(columns, c)
+	}
+	return columns, height
+}
+
+// distinctInCall names DISTINCT or ALL, the token t, in the parentheses of a call of the aggregate of
+// the name, or of another function for an empty name, with what to write instead.
+func distinctInCall(t ast.Token, name string) string {
+	switch {
+	case t.Kind == token.All:
+		return "ALL in a call; leave out ALL"
+	case name == "count":
+		return "DISTINCT in count; select the values with SELECT DISTINCT where they are not NULL, and count the rows"
+	case name == "sum" || name == "avg":
+		return "DISTINCT in sum or avg; select the values with SELECT DISTINCT, and add them in the application"
+	}
+	return "DISTINCT in a call; leave out DISTINCT"
+}
