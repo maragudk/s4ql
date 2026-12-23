@@ -2037,10 +2037,10 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `lastRow` | 970 of 1,000, each by its own violation, "gives the subquery" | none, a bug of slice 15 | 0 |
 | `firstNotNull` | 527 of 1,000, each by its own violation, "gives the subquery" | none, a bug of slice 15 | 0 |
 | `ownChanges` | 909 of 1,000, 674 of them by its own violation, "rows in SQLite, and its caller was told" | none, a bug of slice 15 | 0 |
-| `keepValue` | 718 of 1,000, each by its own violation, "gives the subquery" | none, a bug of slice 15 | 0 |
-| `noRowMatches` | 965 of 1,000, 934 of them by its own violation, ", and in SQLite" | none, a bug of slice 15 | 0 |
+| `keepValue` | 738 of 1,000, each by its own violation, "gives the subquery" | none, a bug of slice 15 | 0 |
+| `noRowMatches` | 964 of 1,000, 932 of them by its own violation, ", and in SQLite" | none, a bug of slice 15 | 0 |
 | `outsideTx` | 723 of 1,000, 543 of them by its own violation, "gives the subquery" | none, a bug of slice 15 | 0 |
-| `swapSubqueries` | 698 of 1,000, 681 of them by its own violation, "gives the subquery" | none, a bug of slice 15 | 0 |
+| `swapSubqueries` | 741 of 1,000, 727 of them by its own violation, "gives the subquery" | none, a bug of slice 15 | 0 |
 | `limitZeroRow` | 672 of 1,000, each by its own violation, "gives the subquery" | none, a bug of slice 15 | 0 |
 | `orderIgnored` | 898 of 1,000, each by its own violation, "gives the subquery" | none, a bug of slice 15 | 0 |
 | `firstOfSeveral` | 792 of 1,000, each by its own violation, "gives the subquery" | none, a bug of the error of a second row | 0 |
@@ -2202,7 +2202,7 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `indexesKept` | 905 of 1,000, 379 by a missing `relay_v` and 526 by the wrong path for `relay` | none, a bug of lease transfers | 0 |
 | `columnsKept` | 931 of 1,000, each by column descriptions that differ from SQLite's | none, a bug of lease transfers | 0 |
 
-We measured the first 200 seeds on 2026-11-21 and repeated the checks for slice 14 on 2026-11-23 with `S4QL_ENGINE_SIM_SEEDS=200`. With `S4QL_ENGINE_SIM_SEEDS=1000`, we measured several statements on 2026-11-26, slice 15, `firstOfSeveral`, and arithmetic on 2026-11-30 after subqueries began failing at the second row and the generators began targeting those rows, upserts on 2026-12-03, the select list on 2026-12-04, and defaults and `randomblob` on 2026-12-08. We ran the seven bugs of `turns` on 2026-12-21 at 1,000 seeds each. On 2026-12-22 we ran all 71 bugs of the `aggregates` profile, `keyFailsLate`, `listBeforeLimit`, three of `returning`, and the fifteen bugs of joins. On 2026-12-23 we ran the twelve bugs of DISTINCT.
+We measured the first 200 seeds on 2026-11-21 and repeated the checks for slice 14 on 2026-11-23 with `S4QL_ENGINE_SIM_SEEDS=200`. With `S4QL_ENGINE_SIM_SEEDS=1000`, we measured several statements on 2026-11-26, slice 15, `firstOfSeveral`, and arithmetic on 2026-11-30 after subqueries began failing at the second row and the generators began targeting those rows, upserts on 2026-12-03, the select list on 2026-12-04, and defaults and `randomblob` on 2026-12-08. We ran the seven bugs of `turns` on 2026-12-21 at 1,000 seeds each. On 2026-12-22 we ran all 71 bugs of the `aggregates` profile, `keyFailsLate`, `listBeforeLimit`, three of `returning`, and the fifteen bugs of joins. On 2026-12-23 we ran the twelve bugs of DISTINCT. On the same day we ran `keepValue`, `noRowMatches`, and `swapSubqueries` again.
 
 For the first three bugs of `turns`, we also tried the same 1,000 seeds of `computed` in default and hammer. Neither found `defaultKept` or `leaseKept`. With `positionKept`, 186 seeds in default and 403 in hammer showed a violation. These two counts include any violation, and each detecting seed passed without the bug. Even hammer's single instance can fall behind its own log. If a manifest swap succeeds after the caller gives up, [the lease task](../core/lease.go) discovers the commit and catches up the cache before serving again.
 

@@ -5846,17 +5846,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// run of the log or of its transaction: 909 seeds (907), 674 (704) of them by their own violation.
 		{"ownChanges", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds("rows in SQLite, and its caller was told")},
 		// A value kept from the last run of a statement of the same plan, which the profile's texts run
-		// again: 718 seeds (721), all by their own violation.
+		// again: 738 seeds (721), all by their own violation.
 		{"keepValue", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds("gives the subquery")},
-		// No row taken for a value that every row matches, found by the rows of a select: 965 seeds
-		// (967), 934 (934) of them by their own violation.
+		// No row taken for a value that every row matches, found by the rows of a select: 964 seeds
+		// (967), 932 (934) of them by their own violation.
 		{"noRowMatches", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds(", and in SQLite")},
 		// A subquery of a write in a transaction that reads the newest committed state: 723 seeds (740),
 		// 543 (545) of them by a value that is not SQLite's on the state of the transaction. The others
 		// find that the committed state lacks a table that the transaction created, which the storage
 		// refuses.
 		{"outsideTx", hammerWorkload, "hammer", stmttest.Subquery, append(subqueryFinds("gives the subquery"), "the storage core refused a call that the engine had checked")},
-		// The values of two subqueries swapped: 698 seeds (756), 681 (739) of them by their own violation.
+		// The values of two subqueries swapped: 741 seeds (756), 727 (739) of them by their own violation.
 		// The others find that a value of another type than its column, which the swap gave a condition
 		// after the check of the types, reaches the storage, which refuses it, or the engine's own
 		// comparison, which fails as an internal error, as in seed 10252.
