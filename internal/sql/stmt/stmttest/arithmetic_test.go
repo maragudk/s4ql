@@ -66,6 +66,8 @@ func TestArithmeticRefusals(t *testing.T) {
 		{"select * from t where r = s + 1", nil, false, []string{"s4ql: not supported: column of type TEXT in arithmetic (at offset 26)"}},
 		{"select * from t where -b < 1", nil, false, []string{"s4ql: not supported: column of type BLOB in arithmetic (at offset 23)"}},
 		{"select * from t where k + ? = (select r from u)", []any{"a"}, false, []string{"s4ql: not supported: argument 1 in arithmetic, which is text (at offset 26)"}},
+		{"select * from t where strftime(i) = 'a'", nil, false, []string{"s4ql: not supported: column of type INTEGER in a call of strftime (at offset 31)"}},
+		{"select * from t where strftime(?) = s", []any{int64(1)}, false, []string{"s4ql: not supported: argument 1 in a call of strftime, which is an integer (at offset 31)"}},
 		{"update t set r = -s", nil, false, []string{"s4ql: not supported: column of type TEXT in arithmetic (at offset 18)"}},
 		{"update t set k = ? * 2", []any{[]byte{1}}, false, []string{"s4ql: not supported: argument 1 in arithmetic, which is a blob (at offset 17)"}},
 		{"select * from t where k + 1 = 5.5", nil, false, []string{"s4ql: not supported: a real literal compared with an expression of type integer"}},
