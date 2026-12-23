@@ -86,11 +86,13 @@ func (b build) later(c *condition) error {
 				if err := b.later(&inside[0]); err != nil {
 					return err
 				}
-				inside[0].first = func() error {
-					if err := b.test(inside, false); err != nil {
-						return err
+				if inside[0].once {
+					inside[0].first = func() error {
+						if err := b.test(inside, false); err != nil {
+							return err
+						}
+						return b.settle(inside)
 					}
-					return b.settle(inside)
 				}
 				continue
 			}

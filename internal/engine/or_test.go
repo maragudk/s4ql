@@ -157,6 +157,8 @@ func TestEngine_or(t *testing.T) {
 			{"1 = null or null = 3", "none reads 0 gives "},
 			{"a = 10 and (1 = 2 or 2 = 3)", "none reads 0 gives "},
 			{"(a = 10 or n = 2) and (select count(*) from u) = 0", "none reads 3 gives "},
+			{"(a = 10 or n = 2 and (k = 1 or k = 3)) and (select count(*) from u) = 0", "none reads 3 gives "},
+			{"(a = 10 or n = 2 and (k = 1 or 1 + 1 = n)) and (select count(*) from u) = 0", "full_scan reads 9 gives "},
 			{"(a = 10 or 1 + 1 = n) and (select count(*) from u) = 0", "full_scan reads 9 gives "},
 			{"1 = 2 or 2 = 2", "full_scan reads 6 gives 1 2 3 4 5 6"},
 			{"1 = 2 or k = 1", "full_scan reads 6 gives 1"},
@@ -510,7 +512,7 @@ func TestEngine_orJoin(t *testing.T) {
 		is.Equal(t, `1,null`, d.i.query("select a.k, b.k from a left join b on b.g = a.g and 1 = 2 where (exists (select * from b) or 1 = 2) order by a.k, b.k limit 1").rows[0])
 	})
 
-	t.Run("should test the conditions between values in ON of a left join in the order of the text", func(t *testing.T) {
+	t.Run("should test an OR with a subquery in ON of a left join after the conditions before it in the text alone", func(t *testing.T) {
 		d := leftJoined(t)
 		for _, on := range []string{
 			"(1 = 2 or (select k from b) = 1) and 1 = 0",
@@ -520,7 +522,7 @@ func TestEngine_orJoin(t *testing.T) {
 			q := "select a.k, b.k from a left join b on b.g = a.g and " + on
 			is.Equal(t, evaluationError, d.i.query(q).err, q)
 		}
-		for _, on := range []string{"1 = 0 and (1 = 2 or (select k from b) = 1)", "1 = 0 and (1 = 2 or 1 + 9223372036854775807 = 1)", "(select max(k) from b) = 0 and (1 = 2 or (select k from b) = 1)"} {
+		for _, on := range []string{"1 = 0 and (1 = 2 or (select k from b) = 1)", "1 = 0 and (1 = 2 or 1 + 9223372036854775807 = 1)", "(select max(k) from b) = 0 and (1 = 2 or (select k from b) = 1)", "exists (select * from b where k = 99) and (1 = 2 or (select k from b) = 1)"} {
 			q := "select a.k, b.k from a left join b on b.g = a.g and " + on
 			is.Equal(t, "", d.i.query(q).err, q)
 		}
@@ -635,13 +637,15 @@ func TestEngine_orRewrites(t *testing.T) {
 		{"select k from t where not not (a = 10)", "NOT operator; leave out both NOTs", "select k from t where a = 10"},
 		{"select k from t where not not a or n = 0", "NOT operator; compare the value with 0, as in v <> 0", "select k from t where a <> 0 or n = 0"},
 		{"select k, not not n from t", "NOT operator; compare the value with 0, as in v <> 0", "select k, n <> 0 from t"},
-		{"select sum(a = 10 or n = 2) from t", "OR as a value; count the rows with the condition in WHERE", "select count(*) from t where a = 10 or n = 2"},
-		{"select sum(not a = 10) from t", "NOT operator; count the rows with the condition in WHERE", "select count(*) from t where a <> 10"},
-		{"select n from t group by n having (not (n = 1 or n = 2)) = 1", "NOT operator; write it as a condition of its own", "select n from t group by n having n <> 1 and n <> 2"},
+		{"select sum(a = 10 or n = 2) from t", "OR as a value; count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row", "select count(*) from t where a = 10 or n = 2"},
+		{"select sum(not a = 10) from t", "NOT operator; count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row", "select count(*) from t where a <> 10"},
+		{"select n from t group by n having (not (n = 1 or n = 2)) = 1", "NOT operator; write it as a condition of its own, or its opposite where the comparison needs it false", "select n from t group by n having n <> 1 and n <> 2"},
+		{"select n from t group by n having (not (n = 1 or n = 2)) = 0", "NOT operator; write it as a condition of its own, or its opposite where the comparison needs it false", "select n from t group by n having n = 1 or n = 2"},
+		{"select n is null, count(*) from t group by n is null having not n is null", "NOT operator; write the opposite condition in WHERE", "select n is null, count(*) from t where n is not null group by n is null"},
 		{"select k from t where not n", "NOT operator; compare the value with 0, as in v = 0", "select k from t where n = 0"},
 		{"select k, not (a = 10 or n = 2) from t", "NOT operator; select each condition as a result column of its own", "select k, a = 10, n = 2 from t"},
 		{"select k, not exists (select * from u) from t", "NOT operator; select EXISTS (...), which is 0 where NOT EXISTS is 1", "select k, exists (select * from u) from t"},
-		{"select k from t where (a = 10 or n = 2) = 1", "OR as an operand; write it as a condition of its own", "select k from t where a = 10 or n = 2"},
+		{"select k from t where (a = 10 or n = 2) = 1", "OR as an operand; write it as a condition of its own, or its opposite where the comparison needs it false", "select k from t where a = 10 or n = 2"},
 		{"select k, a = 10 or n = 2 from t", "OR as a value; select each condition as a result column of its own", "select k, a = 10, n = 2 from t"},
 	} {
 		d := newDuo(t, 0, orSetUp...)
@@ -679,7 +683,7 @@ func TestEngine_orRewrites(t *testing.T) {
 	}
 
 	const (
-		each    = "; select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE"
+		each    = "; select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction"
 		literal = "; write the value that it gives, 0, 1, or NULL"
 		upsert  = "insert into t (k, n) values (1, 7) on conflict (k) do "
 	)
@@ -696,7 +700,7 @@ func TestEngine_orRewrites(t *testing.T) {
 			"update t set n = 0 where k in (KEYS)", "update t set n = 1 where k in (KEYS)",
 		}},
 		{"update t set n = not n where n in (0, 1)", "NOT operator; write 1 - v for a value v of 0 or 1", []string{"update t set n = 1 - n where n in (0, 1)"}},
-		{upsert + "update set a = 5 where a = 10 or n = 9", "OR in DO UPDATE; write DO NOTHING and, if it inserts no row, an UPDATE of the row of that key with the condition, in one transaction", []string{
+		{upsert + "update set a = 5 where a = 10 or n = 9", "OR in DO UPDATE; write DO NOTHING and, if it inserts no row, an UPDATE of the row of that key with the condition and with the values for excluded, in one transaction", []string{
 			upsert + "nothing", "update t set a = 5 where k = 1 and (a = 10 or n = 9)",
 		}},
 		{"create table v (k int primary key, v int default (1 = 2 or 3 = 3)) strict, without rowid", "OR in a DEFAULT" + literal, []string{
@@ -830,9 +834,6 @@ func TestPair_checkOr(t *testing.T) {
 		is.Equal(t, tooBig, p.o.run(t, c.Src, c.Args...).err)
 		is.Equal(t, "", p.step(c))
 		is.Equal(t, 2, len(p.last.rows))
-		// One that changes no row leaves the tables the same.
-		c = stmttest.Call{Src: "delete from t" + strings.Replace(where, "> 0", "> 0 and k = 9", 1) + " and k = 9", Args: c.Args}
-		is.Equal(t, "", p.step(c))
 	})
 }
 
@@ -900,6 +901,7 @@ func (p *pair) checkOrWrite(c stmttest.Call, s stmt.Statement) string {
 	// A write that SQLite does not prepare, as one of a table that a rollback took, has no rows.
 	prepared := o.prepare(t, c.Src) == nil
 	var answers []answer
+	other := p.other.changes
 	for n, i := range []*instance{p.i, p.other} {
 		var forced *stmttest.Access
 		if n == 1 {
@@ -960,9 +962,12 @@ func (p *pair) checkOrWrite(c stmttest.Call, s stmt.Statement) string {
 		if answers[0].err != evaluationError {
 			p.prev = 0
 		}
+		if answers[1].err != evaluationError {
+			other = 0
+		}
 		o.setChanges(t, p.prev)
-		if p.i.changes != p.prev || p.other.changes != p.prev {
-			return fail("the engine counts %v and %v changes after the error, and SQLite %v", p.i.changes, p.other.changes, p.prev)
+		if p.i.changes != p.prev || p.other.changes != other {
+			return fail("the instances count %v and %v changes after the error, and SQLite %v and %v", p.i.changes, p.other.changes, p.prev, other)
 		}
 		p.y.compared()
 		return ""

@@ -323,8 +323,8 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slo
 			return 0, internalError("%v %v", nodeName(e.Kind, e.Function), p)
 		}
 	}
-	// A finished group supplies the matching key as a slot. The same
-	// subtree in a pushed-down HAVING still evaluates on the input row.
+	// A slot holds the value of a key of GROUP BY, and takes the place of any kind of node, so
+	// the kind of a condition is checked before.
 	if slot != nil && e.Group != 0 {
 		e.Kind = stmt.ExprAggregate
 	}

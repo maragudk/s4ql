@@ -854,10 +854,6 @@ func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.S
 	}
 	if want.err != "" && computed == nil && subqueries {
 		counted()
-		if stmttest.HasOr(s) && evaluated(want.err) && got.result.Changes == 0 {
-			// The engine computes the subquery of a side at its place, which no observer sees.
-			return "SQLite's error of a side of an OR, which it tests in another order than the text's", ""
-		}
 		if sel, ok := s.(*stmt.Select); !ok || !limitZero(sel.Limit, c.Args) || !evaluated(want.err) && want.err != evaluationError {
 			return differs("the engine gives %v without computing its subqueries, and SQLite %v", got, want)
 		}

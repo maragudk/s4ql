@@ -387,7 +387,7 @@ func (d *orDraw) refused() Call {
 	case 2:
 		return where("count the rows of NOT EXISTS", "; write (SELECT count(*) FROM ... WHERE ...) = 0", "g = 1 or not exists (select * from authors where k = 77)", "g = 1 or (select count(*) from authors where k = 77) = 0")
 	case 3:
-		return where("write OR as a condition of its own", "; write it as a condition of its own", "(g = 1 or h > 2) = 1", "g = 1 or h > 2")
+		return where("write OR as a condition of its own", "; write it as a condition of its own, or its opposite where the comparison needs it false", "(g = 1 or h > 2) = 1", "g = 1 or h > 2")
 	}
 	const why = "write one join for each side of the OR"
 	d.b = joinSide{map[bool]string{true: "authors", false: "posts"}[d.a.table == "posts"], ""}

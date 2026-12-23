@@ -991,12 +991,13 @@ func (b build) test(conditions []condition, inLoop bool) error {
 		return nil
 	}
 	// reached reports whether the conditions that SQLite tests before the one at i leave it a row, which
-	// one of ON of a left join always does for one of WHERE. In ON of a left join each counts at its place
-	// in the text.
+	// one of ON of a left join always does for one of WHERE. In ON of a left join a condition with a
+	// subquery is tested after those before it in the text alone.
 	reached := func(i int) bool {
 		for j, o := range conditions {
 			before := j < i && (inLoop || !o.inLoop) || inLoop && !o.inLoop && !conditions[i].match
-			if before && o.once && !o.outcome && (conditions[i].match || !o.match) {
+			never := o.once && !o.outcome || conditions[i].match && o.op == stmt.OpExists && o.value != nil && o.value.GetInteger() == 0
+			if before && never && (conditions[i].match || !o.match) {
 				return false
 			}
 		}

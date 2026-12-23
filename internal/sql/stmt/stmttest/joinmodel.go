@@ -74,8 +74,10 @@ type JoinModel struct {
 	none bool
 	// one reports whether the select reads one table, which is the outer one.
 	one bool
-	// only is the condition on the terms of GROUP BY that [JoinModel.groupsBefore] adds, or "".
+	// only is a condition that a row must meet before those of WHERE are tested, or "", and keep are more
+	// conditions of WHERE.
 	only string
+	keep []string
 }
 
 type joinCondition struct {
@@ -1200,12 +1202,12 @@ func (m *JoinModel) Query(drawn [2]bool) (string, []any, error) {
 
 // wheres gives the conditions of WHERE for SQLite.
 func (m *JoinModel) wheres() []string {
-	where := m.texts((*joinCondition).inWhere)
+	where := slices.Concat(m.texts((*joinCondition).inWhere), m.keep)
 	if m.Empty {
 		where = []string{"0"}
 	}
 	if m.only != "" {
-		where = []string{"case when " + m.only + " then " + strings.Join(append(shield(where), "1"), " and ") + " else 0 end"}
+		where = []string{"case when " + m.only + " then " + chain(append(shield(where), "1")) + " else 0 end"}
 	}
 	return where
 }
@@ -1333,15 +1335,8 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 		return "", err
 	}
 	if m.one && m.grouped() && want.Err != "" {
-		can, err := m.groupsBefore(want, drawn)
-		if err != nil {
+		if want, err = m.groupsBefore(drawn); err != nil {
 			return "", err
-		}
-		want = can[0]
-		for _, o := range can[1:] {
-			if got.Err == o.Err && slices.Equal(got.Rows, o.Rows) {
-				want = o
-			}
 		}
 	}
 	if got.First && len(want.Rows) > 0 {
@@ -1375,28 +1370,49 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 	return "", m.kinds(want, drawn, got.Event != nil, count)
 }
 
-// groupsBefore gives what the engine can give for groups of which one fails, where SQLite, which reads
-// every row first, gives the outcome want: the groups before the one that fails, each computed alone, in
-// the order of the groups. A row that fails WHERE ends the statement before the group before it, whose end
-// only a row of the next group shows, unless one has passed. Where the rows are kept to sort them, by a
-// computed term, that error comes before any group, and where the groups are, by an aggregate, every error.
-func (m *JoinModel) groupsBefore(want JoinOutcome, drawn [2]bool) ([]JoinOutcome, error) {
-	computed := slices.ContainsFunc(m.q.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn })
-	if m.Failed != "" || slices.ContainsFunc(m.q.OrderBy, func(o stmt.OrderColumn) bool { return o.Group == 0 }) || computed && m.failsWhere() {
-		return []JoinOutcome{{Err: want.Err}}, nil
+// groupsBefore gives the outcome of a select of one table with groups of which one fails: the groups before
+// the one that fails, each computed alone, in the order of the groups, because SQLite reads every row before
+// it gives one. A group ends before the first row of the next one meets a condition. The error of a row comes
+// before any group where the rows are kept to sort them, by a computed term, and so does that of a group
+// where the groups are sorted, by an aggregate.
+func (m *JoinModel) groupsBefore(drawn [2]bool) (JoinOutcome, error) {
+	if m.Failed != "" {
+		return JoinOutcome{Err: m.Failed}, nil
+	}
+	first, q := *m, *m.q
+	first.limit, first.q, q.Having = -1, &q, nil
+	for _, h := range m.q.Having {
+		if h.HasColumn() && !h.HasAggregate() {
+			// A condition on the terms of GROUP BY alone is one on each row.
+			first.keep = append(first.keep, m.expression(h))
+			continue
+		}
+		q.Having = append(q.Having, h)
 	}
 	group, by := m.groups(drawn[0])
 	var texts []string
 	for _, term := range group {
 		texts = append(texts, valueSQL(term+" is ")+" || quote("+term+")")
 	}
-	from, args := m.loops(m.directions(drawn), nil, nil)
-	keys, err := m.query("select "+strings.Join(texts, " || ' and ' || ")+from+" group by "+strings.Join(group, ", ")+" order by "+strings.Join(by, ", "), args)
-	if err != nil {
-		return nil, err
+	key, where := strings.Join(texts, " || ' and ' || "), []string(nil)
+	if slices.ContainsFunc(m.q.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn }) {
+		where = first.wheres()
+		from, args := m.loops([2]bool{}, nil, where)
+		if _, err := m.query("select "+key+from, args); err != nil {
+			return JoinOutcome{Err: joinError(err)}, nil
+		}
 	}
-	first := *m
-	first.limit = -1
+	sorted := len(by) > len(group)
+	if sorted {
+		ordered := *m
+		ordered.q = &stmt.Select{GroupBy: m.q.GroupBy}
+		group, by = ordered.groups(drawn[0])
+	}
+	from, args := m.loops(m.directions(drawn), nil, where)
+	keys, err := m.query("select "+key+from+" group by "+strings.Join(group, ", ")+" order by "+strings.Join(by, ", "), args)
+	if err != nil {
+		return JoinOutcome{}, err
+	}
 	var rows []string
 	for _, key := range keys {
 		first.only = key
@@ -1406,22 +1422,15 @@ func (m *JoinModel) groupsBefore(want JoinOutcome, drawn [2]bool) ([]JoinOutcome
 		alone, err := first.Outcome(drawn)
 		switch {
 		case err != nil:
-			return nil, err
-		case alone.Err == "":
-			rows = append(rows, alone.Rows...)
-			continue
-		case !first.failsWhere() || len(rows) == 0:
-			return []JoinOutcome{m.limited(rows, alone.Err)}, nil
+			return JoinOutcome{}, err
+		case alone.Err != "" && sorted:
+			return JoinOutcome{Err: alone.Err}, nil
+		case alone.Err != "":
+			return m.limited(rows, alone.Err), nil
 		}
-		return []JoinOutcome{m.limited(rows, alone.Err), m.limited(rows[:len(rows)-1], alone.Err)}, nil
+		rows = append(rows, alone.Rows...)
 	}
-	return nil, fmt.Errorf("SQLite gives %q for the groups %v, and for none of them alone", want.Err, keys)
-}
-
-// failsWhere reports whether a row fails the conditions with an error.
-func (m *JoinModel) failsWhere() bool {
-	_, err := m.number("count(*)", nil, m.wheres())
-	return err != nil
+	return JoinOutcome{}, fmt.Errorf("SQLite fails for the groups %v, and for none of them alone", keys)
 }
 
 // limited gives the outcome of a statement that would give the rows and then the error err, up to its LIMIT.

@@ -123,7 +123,7 @@ func (m *JoinModel) reaches(c *joinCondition) bool {
 			before = false
 			continue
 		}
-		if o.left || o.right || !o.settled || o.Operator == stmt.OpExists || o.outcome == "true" || m.matches() && o.on && !c.on {
+		if o.left || o.right || !o.settled || o.Operator == stmt.OpExists && (!m.matches() || !c.on) || o.outcome == "true" || m.matches() && o.on && !c.on {
 			continue
 		}
 		if before && (c.subquery || !o.subquery) || c.subquery && !o.subquery && (!m.matches() || !c.on) {
@@ -513,7 +513,7 @@ type OrWrite struct {
 	Keyed string
 	Args  []any
 	// Err is the error of the first row that fails, or "".
-	Err string
+	Err  string
 	keys []string
 	// computes reports whether SET has an expression.
 	computes bool
@@ -541,6 +541,9 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 	case *stmt.Update:
 		for _, a := range s.Set {
 			if a.Value.Expression.Present() {
+				if !a.Value.Expression.HasColumn() {
+					return nil, errors.New("a value of SET without a column")
+				}
 				set = append(set, stmt.ResultColumn{Value: a.Value})
 			}
 		}
@@ -564,13 +567,22 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 	if err != nil {
 		return nil, err
 	}
-	w.keys = got.Rows
+	for _, key := range got.Rows {
+		w.keys = append(w.keys, literalSQL(key))
+	}
 	w.Err = got.Err
 	if up, ok := s.(*stmt.Update); ok && set != nil {
 		// An update in one pass computes SET for each row before it reads the next, and another does so for
 		// the rows that it read, in the order of the key.
 		changing := &stmt.Select{Table: sel.Table, Where: sel.Where, Subqueries: sel.Subqueries, Results: set}
-		if !w.onePass(up) {
+		rules := w.model
+		if forced != nil {
+			// The access of the rules decides, whatever access is forced.
+			if rules, err = PlanJoin(sel, args, table, JoinTable{}, nil, query); err != nil {
+				return nil, err
+			}
+		}
+		if !rules.onePass(up) {
 			if changing.Where, changing.Subqueries, forced = nil, nil, &(Access{Full: true}); w.Err != "" || len(w.keys) == 0 {
 				changing = nil
 			}
@@ -605,13 +617,13 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 	return w, nil
 }
 
-// onePass reports whether the update s changes each row before it reads the next: it sets no column by
-// which it reads, and has no subquery and no RETURNING.
-func (w *OrWrite) onePass(s *stmt.Update) bool {
-	key, _ := AccessKey(w.model.tables[0].Columns, w.model.tables[0].Indexes, w.model.Outer)
+// onePass reports whether the update s, whose rows m reads, changes each row before it reads the next: it
+// sets no column by which it reads, and has no subquery and no RETURNING.
+func (m *JoinModel) onePass(s *stmt.Update) bool {
+	key, _ := AccessKey(m.tables[0].Columns, m.tables[0].Indexes, m.Outer)
 	return len(s.Subqueries) == 0 && !s.Returning.Present() && !slices.ContainsFunc(s.Set, func(a stmt.Assignment) bool {
 		return slices.ContainsFunc(key, func(k IndexKeyColumn) bool {
-			return asciiFold(w.model.tables[0].Columns[k.Position].Name) == asciiFold(a.Column.Value)
+			return asciiFold(m.tables[0].Columns[k.Position].Name) == asciiFold(a.Column.Value)
 		})
 	})
 }
