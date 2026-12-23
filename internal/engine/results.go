@@ -696,6 +696,10 @@ func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 			return err
 		}
 		if it.key >= 0 && expressionClass(e, bound).several() {
+			// The rows of a DISTINCT have a key for each value of the list that depends on the row.
+			if b.order.distinct != nil {
+				return severalIn("DISTINCT", e.Span.Start)
+			}
 			return severalIn("ORDER BY", e.Span.Start)
 		}
 		it.bound = bound
@@ -927,7 +931,7 @@ func bindAggregateTerm(b build, t *s4qlpb.CreateTable, of map[string]int, at Agg
 	return in, s, nil
 }
 
-// severalIn is "not supported" for values of several types in what orders or groups by them, at the
+// severalIn is "not supported" for values of several types in what compares, orders, or groups by them, at the
 // offset.
 func severalIn(what string, offset int) error {
 	return &stmt.NotSupportedError{What: "values of several types in " + what + expr.OneType, Offset: offset}
