@@ -704,8 +704,12 @@ func TestEngine_orRewrites(t *testing.T) {
 			"update t set n = 0 where k in (KEYS)", "update t set n = 1 where k in (KEYS)",
 		}},
 		{"update t set n = not n where n in (0, 1)", "NOT operator; write 1 - v for a value v of 0 or 1", []string{"update t set n = 1 - n where n in (0, 1)"}},
-		{upsert + "update set a = 5 where a = 10 or n = 9", "OR in DO UPDATE; write DO NOTHING and, if it inserts no row, an UPDATE of the row of that key with the condition and with the values for excluded, in one transaction", []string{
+		{upsert + "update set a = 5 where a = 10 or n = 9", "OR in DO UPDATE; for each row, write an INSERT of its own with DO NOTHING and, if it inserts no row, an UPDATE of the row of that key with the condition and with the values for excluded, all in one transaction", []string{
 			upsert + "nothing", "update t set a = 5 where k = 1 and (a = 10 or n = 9)",
+		}},
+		// Of several rows, some insert and some meet a row, so each needs statements of its own.
+		{"insert into t (k, n) values (50, 7), (1, 8) on conflict (k) do update set a = excluded.n where a = 10 or n = 9", "OR in DO UPDATE; for each row, write an INSERT of its own with DO NOTHING and, if it inserts no row, an UPDATE of the row of that key with the condition and with the values for excluded, all in one transaction", []string{
+			"insert into t (k, n) values (50, 7) on conflict (k) do nothing", "insert into t (k, n) values (1, 8) on conflict (k) do nothing", "update t set a = 8 where k = 1 and (a = 10 or n = 9)",
 		}},
 		{"create table v (k int primary key, v int default (1 = 2 or 3 = 3)) strict, without rowid", "OR in a DEFAULT" + literal, []string{
 			"create table v (k int primary key, v int default 1) strict, without rowid", "insert into v (k) values (1)",

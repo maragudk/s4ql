@@ -19,7 +19,7 @@ On 2026-12-22, from the research:
 Built on 2026-12-23. The step departs from the research in three places:
 
 - **Constants and subqueries inside an `or` wait for a row.** The research computed them before the rows, as outside an `or`. Then `k > 0 or hex(?) = ''` would fail for a long text where every row has a true first side, and a caller could not use one side to guard the next. Computed at the first row that reaches them, they follow SQLite, which also computes them there. SQLite computes a concatenation of literals and arguments alone when the statement starts, so the engine does too.
-- **`do update` takes no `or`.** The refusal names the rewrite: `do nothing`, and an `update` of the row of that key, with the condition and the values for `excluded`, if no row was inserted, both in one transaction. Parentheses around conditions that `and` joins do work there.
+- **`do update` takes no `or`.** The refusal names the rewrite, for each row of the `insert`: an `insert` of that row with `do nothing`, and an `update` of the row of that key, with the condition and the values for `excluded`, if no row was inserted, all in one transaction. Parentheses around conditions that `and` joins do work there.
 - **`statement.ors` is new.** The research found that `full_scan` with `statement.rows_read` tells the truth, and it does. It does not tell which scans have an `or` as their cause. The count of the `or`s does, and so finds the statements that a union would help. `statement.access` keeps its values. `statement.subqueries.access` says `skipped` for a subquery that no row reached. Nothing records which side was true: that is work on each row, and answers no question of an operator.
 
 Four more decisions:

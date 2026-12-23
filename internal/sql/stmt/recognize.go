@@ -1888,7 +1888,7 @@ func (r *recognizer) joined(e ast.Expr, op token.Kind, deep string, operand func
 		}
 		if op == token.Or && r.doUpdate {
 			// SQLite takes it there. Two statements in one transaction do the same.
-			r.reject("OR in DO UPDATE; write DO NOTHING and, if it inserts no row, an UPDATE of the row of that key with the condition and with the values for excluded, in one transaction")
+			r.reject("OR in DO UPDATE; for each row, write an INSERT of its own with DO NOTHING and, if it inserts no row, an UPDATE of the row of that key with the condition and with the values for excluded, all in one transaction")
 		}
 		r.take(spine[i].Op)
 		height = max(height, operand(spine[i].Y)) + 1
