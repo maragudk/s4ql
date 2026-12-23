@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -52,6 +53,11 @@ type recognizer struct {
 	// EXISTS, whose select list is any that a select takes, and inResult whether it reads a result
 	// column of a select list, where a condition gives a value, as [recognizer.result] says.
 	exists, inResult bool
+	// inGroupBy and inHaving report whether it reads a term of GROUP BY or a condition of HAVING, as the
+	// value of a result column.
+	inGroupBy, inHaving bool
+	// inSort reports whether it reads a term of GROUP BY or ORDER BY.
+	inSort bool
 	// scalarAggregate permits aggregates and a result alias in this scalar subquery only.
 	scalarAggregate bool
 	// parentheses of an expression that the recognizer reads, which are open at the next token.
@@ -73,6 +79,13 @@ type recognizer struct {
 	// whereAggSeen whether an outermost aggregate has already been seen there, and inAgg whether
 	// it is inside the argument of an aggregate.
 	inAggWhere, whereAggSeen, inAgg bool
+	// inSum reports whether that aggregate is sum in a select list, of a condition or a negated value.
+	inSum bool
+	// perValue says what to write in place of a condition in the value of an assignment, which the
+	// recognizer reads, or is "".
+	perValue string
+	// keys of the GROUP BY of the select whose HAVING the recognizer reads.
+	keys []Expression
 }
 
 // stop is the panic with which the recognizer unwinds when the statement is not supported.
@@ -289,7 +302,8 @@ func (r *recognizer) column(d *ast.ColumnDef, key bool) Column {
 // a value of an insert is, of the type of the column or NULL. SQLite takes a literal of any type
 // there, and converts it or refuses it when an insert stores it; by the exact types of an insert,
 // s4ql could never store a literal of another type than its column, so the declaration is not
-// supported. SQLite reads a name after DEFAULT, also one in quotes, as a string, and TRUE and FALSE
+// supported. CURRENT_DATE, CURRENT_TIME, and CURRENT_TIMESTAMP stand there without parentheses too, and
+// are the [Default.Expression] that they are in parentheses. SQLite reads a name after DEFAULT, also one in quotes, as a string, and TRUE and FALSE
 // as 1 and 0; a DEFAULT in parentheses is an expression, as [recognizer.defaultExpression] reads it.
 func (r *recognizer) defaultValue(d *ast.DefaultConstraint, typ Type) Default {
 	start := r.at()
@@ -299,6 +313,13 @@ func (r *recognizer) defaultValue(d *ast.DefaultConstraint, typ Type) Default {
 	}
 	if d.LParen.Present() {
 		return r.defaultExpression(d, typ)
+	}
+	if l, ok := d.X.(*ast.Literal); ok && l.Value.Kind == token.CTimeKw && !d.Sign.Present() {
+		e := r.currentKeyword(l, anywhere)
+		if !holds(typ, TypeOf(e)) {
+			panic(stop{&NotSupportedError{What: "DEFAULT of another type than its column", Offset: start}})
+		}
+		return Default{Expression: e, Span: e.Span}
 	}
 	// Any other name is no literal, and value names it, the next token.
 	negative := false
@@ -319,6 +340,7 @@ func (r *recognizer) defaultValue(d *ast.DefaultConstraint, typ Type) Default {
 // function on its own.
 var defaultFunctions = map[Function]bool{
 	FuncLower: true, FuncHex: true, FuncStrftime: true, FuncRandomblob: true,
+	FuncDate: true, FuncTime: true, FuncDatetime: true, FuncUnixepoch: true, FuncJulianday: true,
 	FuncCoalesce: true, FuncIfnull: true, FuncNullif: true, FuncIif: true, FuncIf: true,
 }
 
@@ -514,14 +536,39 @@ func isWord(t ast.Token, w string) bool {
 	return asciiLower(t.Text) == w
 }
 
-// insert: INSERT INTO table, an optional list of columns, VALUES with one row of values, where each
-// value is a literal or a parameter, an optional ON CONFLICT, and an optional RETURNING.
+// insert: INSERT INTO table, an optional list of columns, VALUES with one or more rows of values,
+// where each value is a literal or a parameter, an optional ON CONFLICT, and an optional RETURNING.
 func (r *recognizer) insert(c *ast.Insert) *Insert {
 	r.accept(c)
+	// The row that an ON CONFLICT clause proposes has the default of each column that the statement
+	// leaves out, so setting every column from excluded gives the row that REPLACE gives.
+	const replace = "REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL"
 	if r.isNext(c.Insert) && c.Insert.Kind == token.Replace {
-		r.reject("REPLACE")
+		if c.Upserts != nil {
+			r.reject("REPLACE with ON CONFLICT; write INSERT, since ON CONFLICT decides for a key that the table has, while REPLACE also gives a NOT NULL column its default in place of NULL")
+		}
+		r.reject(replace)
 	}
 	r.take(c.Insert)
+	if r.isNext(c.Or) {
+		word := strings.ToUpper(c.Resolution.Text)
+		switch {
+		case word == "ABORT":
+			r.reject("INSERT OR ABORT; leave OR ABORT out, which is what INSERT does")
+		case word == "FAIL":
+			r.reject("INSERT OR FAIL; insert each row in a statement of its own and stop at the first error, which keeps the rows before it")
+		case word == "IGNORE" && c.Upserts != nil:
+			r.reject("INSERT OR IGNORE with ON CONFLICT; leave OR IGNORE out, since ON CONFLICT decides for a key that the table has, while OR IGNORE also skips a row that has NULL in a NOT NULL column")
+		case word == "IGNORE":
+			r.reject("INSERT OR IGNORE; write ON CONFLICT (key) DO NOTHING, which skips a row for its key only, while OR IGNORE also skips a row that has NULL in a NOT NULL column")
+		case word == "ROLLBACK":
+			r.reject("INSERT OR ROLLBACK; leave OR ROLLBACK out and roll the transaction back when INSERT fails")
+		case c.Upserts != nil:
+			r.reject("INSERT OR REPLACE with ON CONFLICT; leave OR REPLACE out, since ON CONFLICT decides for a key that the table has, while OR REPLACE also gives a NOT NULL column its default in place of NULL")
+		default:
+			r.reject("INSERT OR " + replace)
+		}
+	}
 	r.take(c.Into)
 	r.accept(c.Table)
 	s := &Insert{Table: r.tableName(c.Table.Name)}
@@ -544,33 +591,55 @@ func (r *recognizer) insert(c *ast.Insert) *Insert {
 		r.take(c.RParen)
 	}
 	if c.Select == nil {
+		if r.isNext(c.Default) {
+			r.reject("DEFAULT VALUES; name one column and give its default in VALUES, or an argument that you compute if the default is an expression, and leave the others out")
+		}
 		r.unexpected()
 	}
 	r.accept(c.Select)
 	values, ok := c.Select.First.(*ast.Values)
 	if !ok {
 		if r.at() == c.Select.First.Bounds().Start {
-			r.reject("INSERT with SELECT")
+			r.reject("INSERT with SELECT; read the rows with SELECT and insert them with one INSERT of several rows")
 		}
 		r.unexpected()
 	}
 	r.accept(values)
 	r.take(values.Values)
-	row := values.Rows[0]
-	r.accept(row)
-	r.take(row.LParen)
-	for i, e := range row.Exprs {
+	for i, row := range values.Rows {
 		if i > 0 {
-			r.take(row.Commas[i-1])
+			r.take(values.Commas[i-1])
 		}
-		s.Values = append(s.Values, r.term(e))
+		terms := r.row(row)
+		if i == 0 {
+			s.Values = terms
+			continue
+		}
+		s.More = append(s.More, terms)
 	}
-	r.take(row.RParen)
 	if c.Upserts != nil {
 		s.Conflict = r.conflict(s.Table, c.Upserts)
 	}
 	s.Returning = r.returning(c.Returning)
 	return s
+}
+
+// row of VALUES: one or more values in parentheses, each a literal or a parameter.
+func (r *recognizer) row(row *ast.ValuesRow) []Term {
+	r.accept(row)
+	r.take(row.LParen)
+	var terms []Term
+	for i, e := range row.Exprs {
+		if i > 0 {
+			r.take(row.Commas[i-1])
+		}
+		if isDateOrTime(e) {
+			r.reject("date or time in VALUES; leave the column out and declare it with a DEFAULT, such as DEFAULT current_timestamp, or pass the value as a ?")
+		}
+		terms = append(terms, r.term(e))
+	}
+	r.take(row.RParen)
+	return terms
 }
 
 // conflict: the ON CONFLICT clauses us of an insert into table, of which one is supported: ON
@@ -771,7 +840,7 @@ func (r *recognizer) sign(op ast.Token, x ast.Expr) {
 		r.reject("NULL after a sign")
 	}
 	if op.Kind != token.Minus {
-		r.reject(unaryName(op))
+		r.reject(r.unaryRefusal(op, x))
 	}
 	r.take(op)
 	switch x := x.(type) {
@@ -779,7 +848,7 @@ func (r *recognizer) sign(op ast.Token, x ast.Expr) {
 		if x.Op.Kind == token.Minus || x.Op.Kind == token.Plus {
 			r.reject("second sign")
 		}
-		r.reject(unaryName(x.Op))
+		r.reject(r.unaryRefusal(x.Op, x.X))
 	case *ast.Variable:
 		r.reject("parameter after a sign")
 	}
@@ -862,10 +931,88 @@ func literalName(t ast.Token) string {
 	case token.QNumber:
 		return "number with a digit separator"
 	case token.CTimeKw:
-		return "current date or time"
+		// Read here only after a sign, since it is an expression elsewhere: SQLite reads its text as a
+		// number.
+		return "text in arithmetic"
 	default:
 		return "literal"
 	}
+}
+
+// unaryRefusal names the unary operator op of the value x, other than -, and for NOT what to write in
+// its place.
+func (r *recognizer) unaryRefusal(op ast.Token, x ast.Expr) string {
+	if op.Kind != token.Not {
+		return unaryName(op)
+	}
+	const name = "NOT operator"
+	inner := withoutParentheses(x)
+	_, column := inner.(*ast.ColumnRef)
+	_, parameter := inner.(*ast.Variable)
+	bare := column || parameter
+	if r.inResult {
+		// NOT NOT of conditions has the value of the conditions, which has no form of its own either.
+		negated := inner
+		for u, ok := negated.(*ast.Unary); ok && u.Op.Kind == token.Not; u, ok = negated.(*ast.Unary) {
+			negated = withoutParentheses(u.X)
+		}
+		b, _ := negated.(*ast.Binary)
+		switch {
+		case r.inAgg && !bare, r.inHaving && isCondition(inner), r.inSort && !r.inGroupBy,
+			b != nil && (b.Op.Kind == token.And || b.Op.Kind == token.Or):
+			return name + r.insteadOfValue()
+		case r.inAgg, r.inHaving:
+		case isExists(inner):
+			return name + "; select EXISTS (...), which is 0 where NOT EXISTS is 1"
+		default:
+			return notRefusal(x)
+		}
+	}
+	constant := true
+	ast.Walk(inner, func(n ast.Node) bool {
+		switch n.(type) {
+		case *ast.ColumnRef, *ast.FuncCall, *ast.Subquery, *ast.Exists:
+			constant = false
+		}
+		return constant
+	})
+	switch {
+	case bare && !r.inDefault:
+		return name + "; write 1 - v for a value v of 0 or 1"
+	case constant || r.inDefault:
+		return name + "; write the value that it gives, 0, 1, or NULL"
+	case r.perValue != "":
+		return name + r.perValue
+	case isCondition(inner):
+		return name + asCondition
+	}
+	return name + "; compare the value with 0 in a condition of its own"
+}
+
+// asCondition is what to write in place of the value of a condition that is an operand.
+const asCondition = "; write it as a condition of its own, or its opposite where the comparison needs it false"
+
+// insteadOfValue says what to write in place of the value of a condition that has none.
+func (r *recognizer) insteadOfValue() string {
+	switch {
+	case r.inSum:
+		return "; in a statement of its own, count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row"
+	case r.inAgg:
+		return "; select each condition as a result column of its own, and group and aggregate the rows outside the statement"
+	case r.inHaving:
+		return asCondition
+	case r.inGroupBy:
+		return "; group by each condition as a key of its own, and combine the groups"
+	case r.inSort:
+		return "; select each condition as a result column of its own, and sort by the whole value outside the statement, without LIMIT"
+	}
+	return "; select each condition as a result column of its own"
+}
+
+// isExists reports whether e is EXISTS and a subquery.
+func isExists(e ast.Expr) bool {
+	_, ok := e.(*ast.Exists)
+	return ok
 }
 
 // unaryName of a unary operator other than -.
@@ -887,6 +1034,9 @@ func unaryName(op ast.Token) string {
 // [recognizer.withoutFrom] reads it.
 func (r *recognizer) selectCmd(c *ast.SelectCmd) *Select {
 	r.accept(c)
+	if v, ok := c.Select.First.(*ast.Values); ok && r.isNext(v.Values) {
+		r.reject("VALUES as a statement; write SELECT with the values of one row, without FROM, once for each row")
+	}
 	s, _ := r.selectOf(c.Select)
 	return s
 }
@@ -912,6 +1062,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	height := 1
 	exists := r.exists
 	r.exists = false
+	distinct, distinctAt := r.distinct(core, exists)
 	if r.inner.Present() {
 		// An inner SELECT has its own aggregate scope, but shares the statement's
 		// counts of parameters and aggregate calls.
@@ -945,12 +1096,14 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 			}
 			r.unexpected()
 		}
-		return r.withoutFrom(core, start, columns, results), height
+		s := r.withoutFrom(core, start, columns, results)
+		s.Distinct, s.DistinctAt = distinct, distinctAt
+		return s, height
 	}
 	r.accept(core.From)
 	r.take(core.From.From)
 	table, alias := r.fromTable(core.From.Items[0])
-	s := &Select{Table: table, Alias: alias, Columns: columns, Results: results}
+	s := &Select{Table: table, Alias: alias, Columns: columns, Results: results, Distinct: distinct, DistinctAt: distinctAt}
 	var onDepth int
 	s.Join, onDepth = r.join(core.From.Items)
 	if s.Join.Table.Raw != "" {
@@ -995,13 +1148,17 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 		r.take(h.Having)
 		r.inAggWhere = false
 		var depth int
-		s.Having, depth = r.having(h.X)
+		s.Having, depth = r.having(h.X, s.GroupBy)
 		height = max(height, depth)
 	}
 	if core.OrderBy != nil {
 		var depth int
 		r.inAggWhere = false
-		s.OrderBy, depth = r.orderBy(core.OrderBy, results, aggregate)
+		if distinct && !exists && !aggregate {
+			s.OrderBy, depth = r.distinctOrder(core.OrderBy, s, core.Limit != nil)
+		} else {
+			s.OrderBy, depth = r.orderBy(core.OrderBy, results, aggregate)
+		}
 		height = max(height, depth)
 		if aggregate {
 			seen := map[int]bool{}
@@ -1040,6 +1197,9 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	if aggregate && (grouped || s.Having != nil || s.OrderBy != nil) {
 		r.checkGroupColumns(s)
 	}
+	if distinct && grouped {
+		r.distinctGroups(s, core.Limit != nil)
+	}
 	if core.Limit != nil {
 		if !grouped && s.HasAggregate() && r.isNext(core.Limit.Limit) {
 			r.reject("LIMIT with an aggregate")
@@ -1063,6 +1223,8 @@ func (r *recognizer) groupBy(g *ast.GroupBy) ([]Expression, int) {
 	r.accept(g)
 	r.take(g.Group)
 	r.take(g.By)
+	r.inGroupBy = true
+	defer func() { r.inGroupBy = false }()
 	var keys []Expression
 	var depth int
 	for i, x := range g.Exprs {
@@ -1084,11 +1246,15 @@ func (r *recognizer) groupBy(g *ast.GroupBy) ([]Expression, int) {
 }
 
 func (r *recognizer) sortExpression(x ast.Expr) (Expression, int) {
-	if _, ok := x.(*ast.Exists); ok {
+	exists := x
+	for u, ok := exists.(*ast.Unary); ok && u.Op.Kind == token.Not; u, ok = exists.(*ast.Unary) {
+		exists = withoutParentheses(u.X)
+	}
+	if isExists(exists) {
 		r.reject("EXISTS in a sort key")
 	}
-	r.inResult = true
-	defer func() { r.inResult = false }()
+	r.inResult, r.inSort = true, true
+	defer func() { r.inResult, r.inSort = false, false }()
 	if e, h, ok := r.conditionValue(x); ok {
 		return e, h
 	}
@@ -1104,42 +1270,93 @@ func (r *recognizer) matchGroup(keys []Expression, e Expression) int {
 	return 0
 }
 
-// having reuses the select list's typed conditions. SQLite associates AND
-// to the left, so read that spine in reverse to preserve parameter order.
-func (r *recognizer) having(e ast.Expr) ([]Expression, int) {
-	var ands []*ast.Binary
-	for isBinary(e, token.And) {
-		b := e.(*ast.Binary)
-		r.accept(b)
-		ands = append(ands, b)
-		e = b.X
+// having reads the conditions of e, those of the select list joined by AND and OR. The keys are those of
+// GROUP BY, to name the NOT of one. It gives the conditions that AND joins at the top, and their height
+// as SQLite counts it.
+func (r *recognizer) having(e ast.Expr, keys []Expression) ([]Expression, int) {
+	r.inResult, r.inHaving, r.keys = true, true, keys
+	defer func() { r.inResult, r.inHaving = false, false }()
+	return r.havingConditions(e)
+}
+
+// negatesKey reports whether e, or a condition that AND or OR joins in it, is a key of GROUP BY.
+func (r *recognizer) negatesKey(e ast.Expr) bool {
+	e = withoutParentheses(e)
+	if b, ok := e.(*ast.Binary); ok && (b.Op.Kind == token.And || b.Op.Kind == token.Or) {
+		return r.negatesKey(b.X) || r.negatesKey(b.Y)
 	}
-	r.inResult = true
-	defer func() { r.inResult = false }()
+	text := r.tokensOf(spanOf(e))
+	return slices.ContainsFunc(r.keys, func(k Expression) bool { return slices.Equal(text, r.tokensOf(k.Span)) })
+}
+
+// tokensOf gives the tokens at s, a name and a keyword in lower case and without quotes.
+func (r *recognizer) tokensOf(s Span) []string {
+	var texts []string
+	for _, t := range r.tokens {
+		switch {
+		case t.Offset < s.Start || t.End() > s.End:
+		case t.Kind == token.String:
+			texts = append(texts, t.Text)
+		default:
+			texts = append(texts, asciiLower(dequote(t)))
+		}
+	}
+	return texts
+}
+
+// havingConditions of e as [recognizer.conditions] reads those of a WHERE: the conditions that AND
+// joins, where one of OR is an [ExprOr], whose sides that AND joins are an [ExprAnd] each.
+func (r *recognizer) havingConditions(e ast.Expr) ([]Expression, int) {
+	if isBinary(e, token.Or) {
+		var sides []Expression
+		height := r.joined(e, token.Or, "expression deeper than SQLite's limit", func(e ast.Expr) int {
+			conditions, height := r.havingConditions(e)
+			side := conditions[0]
+			if len(conditions) > 1 {
+				side = Expression{Kind: ExprAnd, Operands: conditions, Span: spanOf(withoutParentheses(e))}
+			}
+			if side.Kind == ExprOr {
+				sides = append(sides, side.Operands...)
+			} else {
+				sides = append(sides, side)
+			}
+			return height
+		})
+		return []Expression{{Kind: ExprOr, Operands: sides, Span: spanOf(e)}}, height
+	}
 	var conditions []Expression
-	depth := 0
-	for i := len(ands); i >= 0; i-- {
-		if i < len(ands) {
-			r.take(ands[i].Op)
-			e = ands[i].Y
+	height := r.joined(e, token.And, "expression deeper than SQLite's limit", func(e ast.Expr) int {
+		if p, ok := e.(*ast.Paren); ok && isCondition(e) {
+			var inner []Expression
+			var height int
+			r.grouped(p, func() { inner, height = r.havingConditions(p.X) })
+			conditions = append(conditions, inner...)
+			return height
+		}
+		if u, ok := e.(*ast.Unary); ok && u.Op.Kind == token.Not {
+			switch {
+			case isExists(withoutParentheses(u.X)):
+				r.reject("NOT operator; select EXISTS (...) in a statement of its own first")
+			case isCondition(u.X) && r.negatesKey(u.X):
+				// The opposite of a key is no key.
+				r.reject(notRefusal(u.X) + "; add the opposite of a key to GROUP BY")
+			}
+			r.reject(notRefusal(u.X))
 		}
 		if _, ok := e.(*ast.Exists); ok {
 			r.reject("HAVING other than a condition")
 		}
-		c, h, ok := r.conditionValue(e)
+		c, height, ok := r.conditionValue(e)
 		if !ok {
 			r.reject("HAVING other than a condition")
 		}
-		depth = max(depth, h)
-		if i < len(ands) {
-			depth++
-		}
-		if depth > maxDepth {
+		if height > maxDepth {
 			r.reject("expression deeper than SQLite's limit")
 		}
 		conditions = append(conditions, c)
-	}
-	return conditions, depth
+		return height
+	})
+	return conditions, height
 }
 
 // checkGroupColumns checks references outside calls against GROUP BY and
@@ -1313,14 +1530,7 @@ func (r *recognizer) orderBy(o *ast.OrderBy, results []ResultColumn, aggregate b
 				r.take(term.Order)
 			}
 			c := OrderColumn{Expression: e, Descending: term.Order.Kind == token.Desc}
-			// SQLite resolves an expression to the last matching result.
-			for j := len(results) - 1; j >= 0; j-- {
-				other := results[j].Value.Expression
-				if e.Equal(other) && r.sameSortLiterals(e, other) {
-					c.Result = j + 1
-					break
-				}
-			}
+			c.Result = r.resultOf(results, e)
 			columns = append(columns, c)
 			continue
 		}
@@ -1330,6 +1540,18 @@ func (r *recognizer) orderBy(o *ast.OrderBy, results []ResultColumn, aggregate b
 		columns = append(columns, c)
 	}
 	return columns, height
+}
+
+// resultOf gives the number, from 1, of the result column of results that the expression e of ORDER BY
+// repeats, or 0. SQLite resolves an expression to the last matching result.
+func (r *recognizer) resultOf(results []ResultColumn, e Expression) int {
+	for j := len(results) - 1; j >= 0; j-- {
+		other := results[j].Value.Expression
+		if e.Equal(other) && r.sameSortLiterals(e, other) {
+			return j + 1
+		}
+	}
+	return 0
 }
 
 // sameSortLiterals checks the spelling SQLite uses to match a sort key
@@ -1347,6 +1569,21 @@ func (r *recognizer) sameSortLiterals(a, b Expression) bool {
 	case Integer, Real, Blob:
 		// The final token excludes the sign and any intervening comments.
 		return r.tokens[last(a)].Text == r.tokens[last(b)].Text
+	}
+	if a.Function.Current() {
+		// CURRENT_DATE and date() are calls of two functions in SQLite, which compares their names in
+		// any case, and date() and date('now') differ in their arguments, as below.
+		spelling := func(e Expression) string {
+			i := last(e)
+			switch {
+			case r.tokens[i].Kind == token.CTimeKw:
+				return "keyword"
+			case r.tokens[i-1].Kind == token.String:
+				return r.tokens[i-1].Text
+			}
+			return ""
+		}
+		return spelling(a) == spelling(b)
 	}
 	if a.Function == FuncStrftime {
 		// The typed expression omits the optional time argument. SQLite
@@ -1489,7 +1726,7 @@ func (r *recognizer) limitCount(x ast.Expr) Term {
 			}
 			r.take(t)
 			return Term{Value: Integer(i), Span: Span{Start: t.Offset, End: t.End()}}
-		case token.Float, token.String, token.Blob, token.Null:
+		case token.Float, token.String, token.Blob, token.Null, token.CTimeKw:
 			r.reject("LIMIT other than an integer")
 		}
 		r.reject(literalName(t))
@@ -1526,6 +1763,9 @@ func (r *recognizer) statementWhere(w *ast.Where) ([]Condition, []Select) {
 
 func (r *recognizer) checkWhereDepth(where []Condition, height int) {
 	for _, c := range where {
+		for _, side := range c.Sides {
+			r.checkWhereDepth(side, height)
+		}
 		for _, t := range []Term{c.Tested, c.Value} {
 			if k := t.Subquery; k > 0 && height+r.heights[k-1] > maxDepth {
 				panic(stop{&NotSupportedError{What: "WHERE deeper than SQLite's limit", Offset: t.Span.Start}})
@@ -1615,52 +1855,154 @@ func (r *recognizer) delete(c *ast.Delete) *Delete {
 	return s
 }
 
-// conditions of a WHERE clause, the expression e: one condition, or conditions joined by AND, in the
-// order of the text, and their height as SQLite counts it.
+// conditions of a WHERE clause, the expression e, and their height as SQLite counts it: the ones that
+// AND joins, in the order of the text, where those that OR joins are one condition, of [OpOr]. AND
+// binds more tightly than OR. Parentheses around conditions group them and are nothing of their own,
+// so `a AND (b AND c)` is three conditions, and `(a OR b) OR c` is one of three sides.
 func (r *recognizer) conditions(e ast.Expr) ([]Condition, int) {
-	// OR binds less tightly than AND, so the conditions before the first OR are the leftmost operand of
-	// the ORs; that OR comes after them. The ORs are accepted, as the ANDs are below, so that a token
-	// of those conditions that stops the recognizer is named for what holds it.
-	or := false
-	for isBinary(e, token.Or) {
-		or = true
-		r.accept(e)
-		e = e.(*ast.Binary).X
+	if isBinary(e, token.Or) {
+		c := Condition{Operator: OpOr}
+		height := r.joined(e, token.Or, "WHERE deeper than SQLite's limit", func(e ast.Expr) int {
+			side, height := r.conditions(e)
+			if len(side) == 1 && side[0].Operator == OpOr {
+				c.Sides = append(c.Sides, side[0].Sides...)
+			} else {
+				c.Sides = append(c.Sides, side)
+			}
+			return height
+		})
+		return []Condition{c}, height
 	}
-	// AND groups to the left, so `a AND b AND c` is `(a AND b) AND c`: the ANDs are a spine down the
-	// left, whose last holds the first condition. They are all accepted before the first condition is
-	// read, so that a token that stops the recognizer there is named for what holds it.
-	var ands []*ast.Binary
-	for isBinary(e, token.And) {
+	var conditions []Condition
+	height := r.joined(e, token.And, "WHERE deeper than SQLite's limit", func(e ast.Expr) int {
+		if p, ok := e.(*ast.Paren); ok && isCondition(e) {
+			var inner []Condition
+			var height int
+			r.grouped(p, func() { inner, height = r.conditions(p.X) })
+			conditions = append(conditions, inner...)
+			return height
+		}
+		c, height := r.condition(e)
+		conditions = append(conditions, c)
+		return height
+	})
+	return conditions, height
+}
+
+// joined operands of e, which op, AND or OR, joins, each read by operand in the order of the text,
+// which gives its height: the height of all of them as SQLite counts it, or a refusal as deep where it
+// is more than [maxDepth]. An e that op does not join is one operand.
+func (r *recognizer) joined(e ast.Expr, op token.Kind, deep string, operand func(ast.Expr) int) int {
+	// AND and OR group to the left, so `a AND b AND c` is `(a AND b) AND c`: the operators are a spine
+	// down the left, whose last holds the first operand. They are all accepted before the first operand
+	// is read, so that a token that stops the recognizer there is named for what holds it.
+	var spine []*ast.Binary
+	for isBinary(e, op) {
 		b := e.(*ast.Binary)
 		r.accept(b)
-		ands = append(ands, b)
+		spine = append(spine, b)
 		e = b.X
 	}
-	c, height := r.condition(e)
-	conditions := []Condition{c}
-	for i := len(ands) - 1; i >= 0; i-- {
-		// SQLite gives an AND the depth of its deeper operand and one more, and refuses an expression
-		// deeper than maxDepth while it parses, whatever the database holds. When the conditions before
-		// make the AND too deep, the error is at the AND. A condition after it with a subquery or an
-		// expression can make it too deep too, and the AND is checked again after it.
+	height := operand(e)
+	for i := len(spine) - 1; i >= 0; i-- {
+		// SQLite gives an AND and an OR the depth of its deeper operand and one more, and refuses an
+		// expression deeper than maxDepth while it parses, whatever the database holds. When the operands
+		// before make it too deep, the error is at the operator. The operand after it can make it too deep
+		// too, and it is checked again after it.
 		if height+1 > maxDepth {
-			r.reject("WHERE deeper than SQLite's limit")
+			r.reject(deep)
 		}
-		r.take(ands[i].Op)
-		c, h := r.condition(ands[i].Y)
-		conditions = append(conditions, c)
-		height = max(height, h) + 1
+		if op == token.Or && r.doUpdate {
+			// SQLite takes it there. Two statements in one transaction do the same.
+			r.reject("OR in DO UPDATE; for each row, write an INSERT of its own with DO NOTHING and, if it inserts no row, an UPDATE of the row of that key with the condition and with the values for excluded, all in one transaction")
+		}
+		r.take(spine[i].Op)
+		height = max(height, operand(spine[i].Y)) + 1
 		if height > maxDepth {
-			// The condition after the AND has a subquery or an expression that makes the AND too deep,
-			// which SQLite refuses once it has read the condition, at the token after it.
-			r.reject("WHERE deeper than SQLite's limit")
+			// The operand after the operator has a subquery or an expression that makes it too deep, which
+			// SQLite refuses once it has read the operand, at the token after it.
+			r.reject(deep)
 		}
 	}
-	if or {
-		r.reject("OR")
+	return height
+}
+
+// grouped takes the parentheses p around conditions, at most [maxParentheses] open at once with those
+// of expressions, and what they hold with inner.
+func (r *recognizer) grouped(p *ast.Paren, inner func()) {
+	if r.parentheses == maxParentheses {
+		r.reject("parentheses deeper than 100")
 	}
-	return conditions, height
+	r.accept(p)
+	r.take(p.LParen)
+	r.parentheses++
+	inner()
+	r.parentheses--
+	r.take(p.RParen)
+}
+
+// withoutParentheses around it, the expression e.
+func withoutParentheses(e ast.Expr) ast.Expr {
+	for {
+		p, ok := e.(*ast.Paren)
+		if !ok {
+			return e
+		}
+		e = p.X
+	}
+}
+
+// isCondition reports whether e, without the parentheses around it, is a condition or more, and not a
+// value, which takes no parentheses where it stands alone.
+func isCondition(e ast.Expr) bool {
+	switch x := withoutParentheses(e).(type) {
+	case *ast.Literal, *ast.Variable, *ast.ColumnRef, *ast.Subquery, *ast.FuncCall, *ast.Case:
+		return false
+	case *ast.Unary:
+		return x.Op.Kind == token.Not
+	case *ast.Binary:
+		return x.Op.Kind == token.And || x.Op.Kind == token.Or || comparisons[x.Op.Kind] != 0
+	}
+	return true
+}
+
+// truth reports whether e is an OR or a NOT, whose value is 1, 0, or NULL.
+func truth(e ast.Expr) bool {
+	u, ok := e.(*ast.Unary)
+	return isBinary(e, token.Or) || ok && u.Op.Kind == token.Not
+}
+
+// notRefusal names NOT of the condition or the value x, and what to write in its place: a condition
+// that is true, false, and NULL where NOT of x is.
+func notRefusal(x ast.Expr) string {
+	const (
+		name             = "NOT operator"
+		oppositeOperator = "; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites"
+	)
+	switch x := withoutParentheses(x).(type) {
+	case *ast.Is, *ast.InList:
+		return name + oppositeOperator
+	case *ast.Binary:
+		switch {
+		case comparisons[x.Op.Kind] != 0:
+			return name + oppositeOperator
+		case x.Op.Kind == token.And || x.Op.Kind == token.Or:
+			return name + "; write the opposite of each condition, with OR for AND and AND for OR"
+		}
+	case *ast.Exists:
+		return name + "; write (SELECT count(*) FROM ... WHERE ...) = 0"
+	case *ast.Unary:
+		switch {
+		case x.Op.Kind == token.Not && isCondition(x.X):
+			return name + "; leave out both NOTs"
+		case x.Op.Kind == token.Not:
+			return name + "; compare the value with 0, as in v <> 0"
+		}
+	case *ast.ColumnRef, *ast.Variable, *ast.Literal, *ast.Subquery, *ast.FuncCall, *ast.Case:
+	default:
+		return name
+	}
+	return name + "; compare the value with 0, as in v = 0"
 }
 
 // maxDepth of an expression in SQLite, SQLITE_MAX_EXPR_DEPTH, which the binding in internal/sqlite
@@ -1709,7 +2051,7 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 		return Condition{Operator: OpExists, Value: Term{Subquery: k, Span: span}}, height
 	case *ast.Unary:
 		if e.Op.Kind == token.Not {
-			r.reject("NOT operator")
+			r.reject(notRefusal(e.X))
 		}
 	case *ast.ColumnRef:
 		if isTrueOrFalse(e) {
@@ -1919,6 +2261,22 @@ func spanOf(e ast.Expr) Span {
 // [recognizer.expression] reads it, which may be a column alone. SQLite checks the depth of each
 // value of SET on its own.
 func (r *recognizer) setValue(e ast.Expr) Term {
+	// An UPDATE for each value would test the condition on what the one before it set.
+	r.perValue = "; select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction"
+	if r.doUpdate {
+		r.perValue = "; compute it from a SELECT of the row of that key, in the same transaction, and write the value, 0, 1, or NULL"
+	}
+	defer func() { r.perValue = "" }()
+	switch x := withoutParentheses(e).(type) {
+	case *ast.Binary:
+		if x.Op.Kind == token.Or {
+			r.reject("OR in SET" + r.perValue)
+		}
+	case *ast.Unary:
+		if x.Op.Kind == token.Not && isCondition(x.X) {
+			r.reject("NOT operator" + r.perValue)
+		}
+	}
 	if plainValue(e) {
 		return r.term(e)
 	}
@@ -1943,11 +2301,14 @@ func (r *recognizer) setValue(e ast.Expr) Term {
 // plainValue reports whether e is read as a plain value, a literal or a parameter, by
 // [recognizer.term], or refused by it with the names that it gives: a literal, a ?, or a unary
 // operator other than a - before a parameter, a name, parentheses, a call, or a CASE, each of which is
-// an expression. A binary operator is never the operand of a -, which binds more tightly than every
+// an expression, as CURRENT_DATE, CURRENT_TIME, and CURRENT_TIMESTAMP are. A binary operator is never
+// the operand of a -, which binds more tightly than every
 // binary operator.
 func plainValue(e ast.Expr) bool {
 	switch e := e.(type) {
-	case *ast.Literal, *ast.Variable:
+	case *ast.Literal:
+		return e.Value.Kind != token.CTimeKw
+	case *ast.Variable:
 		return true
 	case *ast.Unary:
 		if e.Op.Kind != token.Minus {
@@ -2038,7 +2399,7 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 			case x.Op.Kind == token.And:
 				r.reject("AND as a value")
 			case x.Op.Kind == token.Or:
-				r.reject("OR as a value")
+				r.reject("OR as a value" + r.insteadOfValue())
 			}
 		case *ast.Is:
 			r.reject("comparison as an operand")
@@ -2076,7 +2437,11 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 		case r.inDefault && x.Op.Kind == token.And:
 			r.reject("AND in a DEFAULT")
 		case r.inDefault && x.Op.Kind == token.Or:
-			r.reject("OR in a DEFAULT")
+			r.reject("OR in a DEFAULT; write the value that it gives, 0, 1, or NULL")
+		case x.Op.Kind == token.Or && r.perValue != "":
+			r.reject("OR in SET" + r.perValue)
+		case x.Op.Kind == token.Or:
+			r.reject("OR as an operand" + asCondition)
 		case kind == 0:
 			r.unexpected()
 		}
@@ -2115,6 +2480,9 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 		n, span := r.parameter(x)
 		return Expression{Kind: ExprParameter, Parameter: n, Span: span}, 1
 	case *ast.Literal:
+		if x.Value.Kind == token.CTimeKw {
+			return r.currentKeyword(x, p), 1
+		}
 		r.operandLiteral(x, p)
 		v, span := r.value(x, false, r.at())
 		if p == inLength {
@@ -2129,8 +2497,7 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 // operandLiteral l at the place p: not supported if p does not take it, by what the text shows of its
 // type. In arithmetic, SQLite reads a string or a blob as a number and gives NULL for NULL; for ||
 // and for the functions, it writes a number or a blob as text, and gives NULL for NULL, or the empty
-// text for hex. A form of a literal that no place takes, such as CURRENT_DATE, is for
-// [recognizer.value].
+// text for hex.
 func (r *recognizer) operandLiteral(l *ast.Literal, p place) {
 	if p == inArithmetic {
 		switch l.Value.Kind {
@@ -2197,7 +2564,7 @@ func (r *recognizer) unary(u *ast.Unary, deep string, p place) (Expression, int)
 	case u.Op.Kind == token.Plus && isNull(u.X):
 		r.reject("NULL after a sign")
 	case u.Op.Kind != token.Minus:
-		r.reject(unaryName(u.Op))
+		r.reject(r.unaryRefusal(u.Op, u.X))
 	case p.refusal("number") != "":
 		r.reject(p.refusal("number"))
 	}
@@ -2207,7 +2574,7 @@ func (r *recognizer) unary(u *ast.Unary, deep string, p place) (Expression, int)
 		if x.Op.Kind == token.Minus || x.Op.Kind == token.Plus {
 			r.reject("second sign")
 		}
-		r.reject(unaryName(x.Op))
+		r.reject(r.unaryRefusal(x.Op, x.X))
 	}
 	x, height := r.expression(u.X, deep, inArithmetic)
 	if height+1 > maxDepth {
@@ -2216,27 +2583,195 @@ func (r *recognizer) unary(u *ast.Unary, deep string, p place) (Expression, int)
 	return Expression{Kind: ExprNegate, Operands: []Expression{x}, Span: spanOf(u)}, height + 1
 }
 
-// call c of a function at the place p: lower, hex, strftime, or randomblob, by a bare name or one in
-// double quotes in any case of its ASCII letters, as SQLite finds a function, with one argument, an
-// expression at the place of the argument of that function, in parentheses that count to
-// [maxParentheses]. The format of strftime takes what the argument of lower takes, and strftime may
-// have a second argument, the time value 'now' as [isNow] reads it, which the typed form leaves
-// out, since strftime(f) and strftime(f, 'now') are the same call. The length of randomblob is
-// arithmetic, as an operand of arithmetic is, but no literal of a real or of an integer below 1,
-// and no text or blob. A call is one deeper than its argument. Every other function is not
-// supported, at its name: the other functions of date and time of SQLite and random by a name of
-// their own; and so is a function outside [defaultFunctions] in a DEFAULT; a call of lower, hex,
-// or strftime in arithmetic or as the length of randomblob, since it gives text, and a call of
-// randomblob where a blob is not taken, as [place.refusal] says;
-// another number of arguments, at the token after the opening parenthesis where no argument is, or
-// at the comma after the first, but for strftime, whose time value other than 'now' is not
-// supported at the value, and whose modifiers at the first of them; DISTINCT, ALL, and * in the
-// parentheses, and ORDER BY, FILTER, and OVER, by the names of their fields and nodes; and
-// parentheses around the argument, which hold nothing of their own. SQLite gives `wrong number of
-// arguments to function lower()` for another number or for *, `ORDER BY may not be used with
-// non-aggregate lower()`, `FILTER may not be used with non-aggregate lower()`, and `lower() may not
-// be used as a window function` once it has found the tables, and takes DISTINCT and ALL. strftime
-// takes any number of arguments in SQLite, and is NULL without one.
+// currentKeyword l, CURRENT_DATE, CURRENT_TIME, or CURRENT_TIMESTAMP, at the place p, in any case of
+// its ASCII letters: the call of date, time, or datetime without an argument, which SQLite reads as a
+// call of a function of the name of the keyword that computes the same. It is 1 deep. As the text of
+// any other call, it is not supported in arithmetic or as the length of randomblob.
+func (r *recognizer) currentKeyword(l *ast.Literal, p place) Expression {
+	f := map[string]Function{"current_date": FuncDate, "current_time": FuncTime, "current_timestamp": FuncDatetime}[asciiLower(l.Value.Text)]
+	if what := p.callRefusal(f); what != "" {
+		r.reject(what)
+	}
+	r.accept(l)
+	r.take(l.Value)
+	return Expression{Kind: ExprCall, Function: f, Span: spanOf(l)}
+}
+
+// callRefusal of a call of the function f at the place p, by the type of what f gives, or "" where p
+// takes it.
+func (p place) callRefusal(f Function) string {
+	switch {
+	case f == FuncRandomblob:
+		// SQLite reads a blob as a number in arithmetic and for the length, and as text for || and
+		// lower.
+		return p.refusal("blob")
+	case f == FuncUnixepoch, f == FuncJulianday && p != inLength:
+		return p.refusal("number")
+	case f == FuncJulianday:
+		// SQLite takes the integer part of a real as the length.
+		return p.refusal("real")
+	case p == inArithmetic:
+		// SQLite reads the text that the function gives as a number.
+		return "text in arithmetic"
+	case p == inLength:
+		return p.refusal("text")
+	}
+	return ""
+}
+
+// isDateOrTime reports whether e is CURRENT_DATE, CURRENT_TIME, or CURRENT_TIMESTAMP, or a call of
+// strftime or of one of [timeFunctions].
+func isDateOrTime(e ast.Expr) bool {
+	switch e := e.(type) {
+	case *ast.Literal:
+		return e.Value.Kind == token.CTimeKw
+	case *ast.FuncCall:
+		name := asciiLower(dequote(e.Name))
+		return quotingName(e.Name) == "" && (name == "strftime" || timeFunctions[name] != 0)
+	}
+	return false
+}
+
+// timeFunctions that take no argument but 'now', by their names: see [Function.Current].
+var timeFunctions = map[string]Function{
+	"date": FuncDate, "time": FuncTime, "datetime": FuncDatetime, "unixepoch": FuncUnixepoch, "julianday": FuncJulianday,
+}
+
+// timeResult refuses e, the date or the time of [isDateOrTime] at its first token, as the result column
+// of a RETURNING or of a scalar subquery, with what to write instead: the same value elsewhere where e
+// [isPlainTime], and what the application computes where not.
+func (r *recognizer) timeResult(e ast.Expr) {
+	what, instead := "date or time in RETURNING; ", "compute the value in the application"
+	if r.inner.Present() {
+		what = "date or time in the select list of a subquery; "
+		instead += ", and pass it as a ? in place of the subquery, or as max(?) in it where it has a FROM"
+	}
+	switch {
+	case isPlainTime(e) && r.inner.Present():
+		instead = "write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM"
+	case isPlainTime(e):
+		instead = "select it in a statement of its own, or return a column that the statement stores it in"
+	case hasColumn(e) && r.inner.Present():
+		// The rows of the subquery may differ in the value, so max() need not be that of the first.
+		instead = "select the column in a statement of its own, compute the value in the application, and pass it as a ? in place of the subquery"
+	case hasColumn(e):
+		instead = "return the column and compute the value in the application"
+	}
+	r.reject(what + instead)
+}
+
+// isPlainTime reports whether e, a date or a time of [isDateOrTime], is one that [recognizer.call]
+// takes and that is the same for every row: a keyword, or a call with no argument but 'now' and, for
+// strftime, a format that is a literal or a parameter.
+func isPlainTime(e ast.Expr) bool {
+	c, ok := e.(*ast.FuncCall)
+	if !ok {
+		return true
+	}
+	if c.Distinct.Present() || c.Star.Present() || c.OrderBy != nil || c.Filter != nil || c.Over != nil {
+		return false
+	}
+	times := c.Args
+	if asciiLower(dequote(c.Name)) == "strftime" {
+		if len(times) == 0 {
+			return false
+		}
+		switch times[0].(type) {
+		case *ast.Literal, *ast.Variable:
+		default:
+			return false
+		}
+		times = times[1:]
+	}
+	return len(times) == 0 || len(times) == 1 && isNow(times[0])
+}
+
+// hasColumn reports whether e is or has a column.
+func hasColumn(e ast.Expr) bool {
+	found := false
+	ast.Walk(e, func(n ast.Node) bool {
+		_, ok := n.(*ast.ColumnRef)
+		found = found || ok
+		return !found
+	})
+	return found
+}
+
+// inApplication is what to do instead of the call c of a function of date and time that s4ql does not
+// compute.
+func (r *recognizer) inApplication(c *ast.FuncCall) string {
+	switch {
+	case r.inDefault:
+		return "leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT"
+	case hasColumn(c):
+		// The value differs from row to row, so no parameter can hold it.
+		return "select the column and compute the value in the application"
+	}
+	return "compute the value in the application and pass it as a ?"
+}
+
+// timeValue e of the call c of a function of date and time, the string 'now' as [isNow] reads it. Any
+// other is not supported, at e, with what to do instead.
+func (r *recognizer) timeValue(c *ast.FuncCall, e ast.Expr) {
+	if !isNow(e) {
+		const what = "time value other than 'now'"
+		if col, ok := e.(*ast.ColumnRef); ok && !r.inDefault && !col.Table.Present() && quotingName(col.Column) == "" && asciiLower(dequote(col.Column)) == "now" {
+			// A name, also in double quotes, is a column in SQLite, and may be meant as the string.
+			r.reject(what + "; write 'now' in single quotes, or select the column of that name and compute the value in the application")
+		}
+		r.reject(what + "; " + r.inApplication(c))
+	}
+	r.accept(e)
+	r.take(e.(*ast.Literal).Value)
+}
+
+// modifier e, the first of the call c of the function f of date and time, which no call takes, at e, with
+// what to write instead. only reports whether it is the one modifier of the call.
+func (r *recognizer) modifier(c *ast.FuncCall, f Function, e ast.Expr, only bool) {
+	l, ok := e.(*ast.Literal)
+	name := ""
+	if ok && only && l.Value.Kind == token.String {
+		name = asciiLower(l.Value.Text)
+	}
+	const what = "modifier of a date and time function"
+	if name == "'subsec'" || name == "'subsecond'" {
+		// SQLite writes the milliseconds with it, but for a date, and julianday always has them.
+		switch f {
+		case FuncDate, FuncJulianday:
+			r.reject(what + "; leave it out, which gives the same value")
+		case FuncTime:
+			r.reject(what + "; write strftime('%H:%M:%f')")
+		case FuncDatetime:
+			r.reject(what + "; write date() || ' ' || strftime('%H:%M:%f')")
+		}
+	}
+	if ok && only && f == FuncUnixepoch && name != "'subsec'" && name != "'subsecond'" {
+		r.reject(what + "; add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or " + r.inApplication(c))
+	}
+	r.reject(what + "; " + r.inApplication(c))
+}
+
+// call c of a function at the place p: lower, hex, strftime, randomblob, or one of [timeFunctions], by
+// a bare name or one in double quotes in any case of its ASCII letters, as SQLite finds a function,
+// with one argument, an expression at the place of the argument of that function, in parentheses that
+// count to [maxParentheses]. The format of strftime takes what the argument of lower takes, and
+// strftime may have a second argument, the time value 'now' as [isNow] reads it, which the typed form
+// leaves out, since strftime(f) and strftime(f, 'now') are the same call. The length of randomblob is
+// arithmetic, as an operand of arithmetic is, but no literal of a real or of an integer below 1, and
+// no text or blob. A function of [timeFunctions] takes no argument or 'now', which the typed form
+// leaves out too. A call is one deeper than its argument, and 'now' counts as one. Every other
+// function is not supported, at its name: timediff and random by a name of their own; and so is a
+// function outside [defaultFunctions] in a DEFAULT; and a call of a function at a place that does not
+// take what it gives, as [place.callRefusal] says; another number of arguments, at the token after the
+// opening parenthesis where no argument is, or at the comma after the first, but for strftime and the
+// functions of [timeFunctions], whose time value other than 'now' is not supported at the value, and
+// whose modifiers at the first of them; DISTINCT, ALL, and * in the parentheses, and ORDER BY, FILTER,
+// and OVER, by the names of their fields and nodes; and parentheses around the argument, which hold
+// nothing of their own. SQLite gives `wrong number of arguments to function lower()` for another
+// number or for *, `ORDER BY may not be used with non-aggregate lower()`, `FILTER may not be used with
+// non-aggregate lower()`, and `lower() may not be used as a window function` once it has found the
+// tables, and takes DISTINCT and ALL. strftime takes any number of arguments in SQLite, and is NULL
+// without one.
 func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, int) {
 	if what := quotingName(c.Name); what != "" {
 		r.reject(what)
@@ -2266,26 +2801,23 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 		return r.choice(c, FuncIif, deep, p)
 	case "if":
 		return r.choice(c, FuncIf, deep, p)
-	case "date", "time", "datetime", "julianday", "unixepoch", "timediff":
-		r.reject("date and time function other than strftime")
+	case "date", "time", "datetime", "julianday", "unixepoch":
+		f = timeFunctions[name]
+	case "timediff":
+		if r.inDefault {
+			r.reject("timediff; " + r.inApplication(c))
+		}
+		r.reject("timediff; compute the difference in the application")
 	case "random":
 		r.reject("random other than randomblob")
 	default:
-		r.reject("function other than lower, hex, strftime, randomblob, coalesce, ifnull, nullif, or iif")
+		r.reject("function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time")
 	}
 	if r.inDefault && !defaultFunctions[f] {
 		r.reject("function that a DEFAULT does not take")
 	}
-	switch {
-	case f == FuncRandomblob && p.refusal("blob") != "":
-		// SQLite reads a blob as a number in arithmetic and for the length, and as text for || and
-		// lower.
-		r.reject(p.refusal("blob"))
-	case f != FuncRandomblob && p == inArithmetic:
-		// SQLite reads the text that the function gives as a number.
-		r.reject("text in arithmetic")
-	case f != FuncRandomblob && p == inLength:
-		r.reject(p.refusal("text"))
+	if what := p.callRefusal(f); what != "" {
+		r.reject(what)
 	}
 	r.accept(c)
 	r.take(c.Name)
@@ -2294,8 +2826,26 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 	}
 	r.take(c.LParen)
 	r.parentheses++
-	if c.Distinct.Present() || c.Star.Present() {
+	if c.Distinct.Present() && r.isNext(c.Distinct) {
+		r.reject(distinctInCall(c.Distinct, ""))
+	}
+	if c.Star.Present() {
 		r.unexpected()
+	}
+	if f.Current() {
+		// SQLite counts the argument, one below the call.
+		height := 1
+		if len(c.Args) > 0 {
+			r.timeValue(c, c.Args[0])
+			height = 2
+		}
+		if len(c.Args) > 1 {
+			r.take(c.Commas[0])
+			r.modifier(c, f, c.Args[1], len(c.Args) == 2)
+		}
+		r.parentheses--
+		r.take(c.RParen)
+		return Expression{Kind: ExprCall, Function: f, Span: Span{Start: c.Name.Offset, End: c.RParen.End()}}, height
 	}
 	if len(c.Args) == 0 {
 		if f == FuncStrftime {
@@ -2309,14 +2859,10 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 	x, height := r.expression(c.Args[0], deep, argument)
 	if len(c.Args) > 1 && f == FuncStrftime {
 		r.take(c.Commas[0])
-		if !isNow(c.Args[1]) {
-			r.reject("time value other than 'now'")
-		}
-		r.accept(c.Args[1])
-		r.take(c.Args[1].(*ast.Literal).Value)
+		r.timeValue(c, c.Args[1])
 		if len(c.Args) > 2 {
 			r.take(c.Commas[1])
-			r.reject("modifier of strftime")
+			r.modifier(c, f, c.Args[2], len(c.Args) == 3)
 		}
 	} else if len(c.Args) > 1 {
 		r.reject("wrong number of arguments")
@@ -2622,8 +3168,8 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 	}
 	r.take(c.LParen)
 	r.parentheses++
-	if c.Distinct.Present() {
-		r.unexpected()
+	if c.Distinct.Present() && r.isNext(c.Distinct) {
+		r.reject(distinctInCall(c.Distinct, lower))
 	}
 	if numeric && len(c.Args) == 0 {
 		r.reject("wrong number of arguments")
@@ -2643,10 +3189,10 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 	if _, ok := c.Args[0].(*ast.Paren); ok {
 		r.reject("parentheses")
 	}
-	inAgg := r.inAgg
-	r.inAgg = true
+	inAgg, inSum := r.inAgg, r.inSum
+	r.inAgg, r.inSum = true, lower == "sum" && !r.inHaving && !r.inSort && truth(c.Args[0])
 	arg, height := r.expression(c.Args[0], deep, anywhere)
-	r.inAgg = inAgg
+	r.inAgg, r.inSum = inAgg, inSum
 	if len(c.Args) > 1 {
 		r.reject("wrong number of arguments")
 	}
@@ -2739,11 +3285,16 @@ func staticClass(e Expression) string {
 	case ExprConcat:
 		return "text"
 	case ExprCall:
-		switch {
-		case e.Chooses():
+		if e.Chooses() {
 			return ""
-		case e.Function == FuncRandomblob:
+		}
+		switch e.Function {
+		case FuncRandomblob:
 			return "blob"
+		case FuncUnixepoch:
+			return "number"
+		case FuncJulianday:
+			return "real"
 		}
 		return "text"
 	case ExprAggregate:
@@ -2933,6 +3484,9 @@ func (r *recognizer) resultColumn(rc *ast.ResultColumn, n int, before []Name) []
 	ref, ok := rc.Expr.(*ast.ColumnRef)
 	if !ok || ref.Table.Present() {
 		if r.at() == rc.Bounds().Start {
+			if rc.Expr != nil && isDateOrTime(rc.Expr) {
+				r.timeResult(rc.Expr)
+			}
 			r.reject("result column other than a column or *")
 		}
 		r.unexpected()

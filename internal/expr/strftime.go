@@ -106,6 +106,28 @@ func (d date) thursday() date {
 	return dateOf(d.jd + int64(3-d.daysAfterMonday())*dayMillis)
 }
 
+// unixepoch of the instant jd: the whole seconds since 1970-01-01 00:00:00 UTC, as SQLite computes
+// them for unixepoch() and for %s, rounded down from an instant after year -4713.
+func unixepoch(jd int64) int64 {
+	return jd/1000 - unixEpochMillis/1000
+}
+
+// dateText of d as date() of SQLite writes it, YYYY-MM-DD. A year before 0 is a - and four digits, so
+// that it is a byte longer than %Y of strftime: -0005 where that writes -005.
+func dateText(d date) string {
+	sign := ""
+	year := d.year
+	if year < 0 {
+		sign, year = "-", -year
+	}
+	return fmt.Sprintf("%v%04d-%02d-%02d", sign, year, d.month, d.day)
+}
+
+// timeText of d as time() of SQLite writes it, HH:MM:SS, with the milliseconds cut off.
+func timeText(d date) string {
+	return fmt.Sprintf("%02d:%02d:%02d", d.hour, d.minute, d.millis/1000)
+}
+
 // strftime of the format at the instant jd, from 1 to 464269060799999, as strftimeFunc of SQLite
 // writes it; whether SQLite's buffer of the text fails for the length limit, limit, as it does where
 // its allocator gives no more room than it asks for; and true, or false where SQLite gives NULL: for
@@ -205,11 +227,11 @@ func strftime(format string, jd int64, limit int) (text string, long, ok bool) {
 		case 'R':
 			fmt.Fprintf(&s, "%02d:%02d", d.hour, d.minute)
 		case 's':
-			fmt.Fprintf(&s, "%d", jd/1000-unixEpochMillis/1000)
+			fmt.Fprintf(&s, "%d", unixepoch(jd))
 		case 'S':
 			fmt.Fprintf(&s, "%02d", d.millis/1000)
 		case 'T':
-			fmt.Fprintf(&s, "%02d:%02d:%02d", d.hour, d.minute, d.millis/1000)
+			s.WriteString(timeText(d))
 		case 'u':
 			w := d.daysAfterSunday()
 			if w == 0 {

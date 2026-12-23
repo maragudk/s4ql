@@ -27,6 +27,7 @@ func TestStoredDefault(t *testing.T) {
 	call := func(f stmt.Function, x stmt.Expression) stmt.Expression {
 		return stmt.Expression{Kind: stmt.ExprCall, Function: f, Operands: []stmt.Expression{x}}
 	}
+	current := func(f stmt.Function) stmt.Expression { return stmt.Expression{Kind: stmt.ExprCall, Function: f} }
 	calls := func(f stmt.Function, operands ...stmt.Expression) stmt.Expression {
 		return stmt.Expression{Kind: stmt.ExprCall, Function: f, Operands: operands}
 	}
@@ -67,6 +68,11 @@ func TestStoredDefault(t *testing.T) {
 			{call(stmt.FuncHex, value(stmt.Blob{0, 255})), `hex(blob:"\x00\xff")`},
 			{call(stmt.FuncStrftime, value(stmt.Text("%Y-%m-%dT%H:%M:%fZ"))), `strftime(text:"%Y-%m-%dT%H:%M:%fZ")`},
 			{call(stmt.FuncRandomblob, value(stmt.Integer(16))), "randomblob(integer:16)"},
+			{current(stmt.FuncDate), "date()"},
+			{current(stmt.FuncTime), "time()"},
+			{current(stmt.FuncDatetime), "datetime()"},
+			{op(stmt.ExprSubtract, current(stmt.FuncUnixepoch), value(stmt.Integer(86400))), "(unixepoch() - integer:86400)"},
+			{op(stmt.ExprNegate, current(stmt.FuncJulianday)), "-(julianday())"},
 			{calls(stmt.FuncCoalesce, null, value(stmt.Integer(1)), value(stmt.Integer(2))), "coalesce(null, integer:1, integer:2)"},
 			{calls(stmt.FuncIfnull, null, value(stmt.Text("a"))), `ifnull(null, text:"a")`},
 			{calls(stmt.FuncNullif, value(stmt.Integer(1)), value(stmt.Integer(2))), "nullif(integer:1, integer:2)"},
@@ -103,6 +109,12 @@ func TestStoredDefault(t *testing.T) {
 			switch f {
 			case stmt.FuncRandomblob:
 				typ, argument = "blob", "1"
+			case stmt.FuncDate, stmt.FuncTime, stmt.FuncDatetime:
+				argument = ""
+			case stmt.FuncUnixepoch:
+				typ, argument = "int", ""
+			case stmt.FuncJulianday:
+				typ, argument = "real", ""
 			case stmt.FuncCoalesce, stmt.FuncIfnull, stmt.FuncNullif:
 				argument = "'a', 'b'"
 			case stmt.FuncIif, stmt.FuncIf:
@@ -172,6 +184,7 @@ func TestDefaultExpression(t *testing.T) {
 			"an addition of one operand":       operation(s4qlpb.Operator_OPERATOR_ADD, literal(1)),
 			"an addition of three operands":    operation(s4qlpb.Operator_OPERATOR_ADD, literal(1), literal(2), literal(3)),
 			"a call without an argument":       call(s4qlpb.Function_FUNCTION_LOWER),
+			"a call of date with an argument":  call(s4qlpb.Function_FUNCTION_DATE, literal(1)),
 			"a call of two arguments":          call(s4qlpb.Function_FUNCTION_HEX, literal(1), literal(2)),
 			"a NULL inside":                    operation(s4qlpb.Operator_OPERATOR_NEGATE, s4qlpb.Expression_builder{Literal: null()}.Build()),
 			"a literal of no kind":             operation(s4qlpb.Operator_OPERATOR_NEGATE, s4qlpb.Expression_builder{Literal: &s4qlpb.Value{}}.Build()),
@@ -249,8 +262,10 @@ func TestDefault_meanings(t *testing.T) {
 	const limit = 1000
 	long := strings.Repeat("a", limit)
 
-	// The instant of the statement that computes a tree, and one after the range of strftime.
+	// The instant of the statement that computes a tree, and one before the year 0 and one after
+	// the range of the functions of date and time.
 	instant := time.Date(2026, 12, 4, 13, 14, 15, 678_999_999, time.UTC)
+	before := time.Date(-5, 3, 1, 1, 2, 3, 0, time.UTC)
 	after := time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
 	fixed := func(n int) string {
 		p := make([]byte, n)
@@ -369,35 +384,50 @@ func TestDefault_meanings(t *testing.T) {
 		{name: "randomblob(smallest)", tree: call(4, integer(smallest)), fail: expr.ErrRandomLength},
 		{name: "goqite's id", tree: operation(6, text("m_"), call(1, call(2, call(4, integer(16))))), want: `text "m_` + fixed(16) + `"`},
 		{name: "hex(randomblob(4))", tree: call(2, call(4, integer(4))), want: fmt.Sprintf("text %q", strings.ToUpper(fixed(4)))},
-		// FUNCTION_COALESCE = 5: the first argument that is not NULL, and no argument after it.
-		{name: "coalesce(NULL, 2, 1 / 0)", tree: call(5, none, integer(2), fails), want: "integer 2"},
-		{name: "coalesce(NULL, NULL)", tree: call(5, none, none), want: "null"},
-		{name: "coalesce(NULL, 1 / 0, 2)", tree: call(5, none, fails, integer(2)), fail: expr.ErrDivisionByZero},
-		// FUNCTION_IFNULL = 6.
-		{name: "ifnull('a', 'b')", tree: call(6, text("a"), text("b")), want: `text "a"`},
-		{name: "ifnull(NULL, 'b')", tree: call(6, none, text("b")), want: `text "b"`},
-		{name: "ifnull(1, 1 / 0)", tree: call(6, integer(1), fails), want: "integer 1"},
-		// FUNCTION_NULLIF = 7: both arguments are computed, and NULL equals nothing.
-		{name: "nullif(1, 2)", tree: call(7, integer(1), integer(2)), want: "integer 1"},
-		{name: "nullif(2, 2)", tree: call(7, integer(2), integer(2)), want: "null"},
-		{name: "nullif(1, NULL)", tree: call(7, integer(1), none), want: "integer 1"},
-		{name: "nullif(NULL, 1 / 0)", tree: call(7, none, fails), fail: expr.ErrDivisionByZero},
-		{name: "nullif('a', 'A')", tree: call(7, text("a"), text("A")), want: `text "a"`},
-		// FUNCTION_IIF = 8 and FUNCTION_IF = 9.
-		{name: "iif(1 = 1, 'a', 'b')", tree: call(8, yes, text("a"), text("b")), want: `text "a"`},
-		{name: "iif(1 = 2, 1 / 0, 7)", tree: call(8, no, fails, integer(7)), want: "integer 7"},
-		{name: "iif(1 = NULL, 'a')", tree: call(8, unknown, text("a")), want: "null"},
-		{name: "iif(1 = 2, 'a', 1 = 1, 'b', 'c')", tree: call(8, no, text("a"), yes, text("b"), text("c")), want: `text "b"`},
-		{name: "if(1 = 2, 'a', 'b')", tree: call(9, no, text("a"), text("b")), want: `text "b"`},
-		{name: "if(1 = 1, 'a')", tree: call(9, yes, text("a")), want: `text "a"`},
+		// FUNCTION_DATE = 5, FUNCTION_TIME = 6, FUNCTION_DATETIME = 7, FUNCTION_UNIXEPOCH = 8, and
+		// FUNCTION_JULIANDAY = 9: the instant of the statement, in UTC.
+		{name: "date()", tree: call(5), want: `text "2026-12-04"`},
+		{name: "time()", tree: call(6), want: `text "13:14:15"`},
+		{name: "datetime()", tree: call(7), want: `text "2026-12-04 13:14:15"`},
+		{name: "unixepoch()", tree: call(8), want: "integer 1796390055"},
+		{name: "julianday()", tree: call(9), want: "real 2.461379051570347e+06"},
+		{name: "date() before the year 0", tree: call(5), at: before, want: `text "-0005-03-01"`},
+		{name: "datetime() before the year 0", tree: call(7), at: before, want: `text "-0005-03-01 01:02:03"`},
+		{name: "date() after 9999", tree: call(5), at: after, fail: expr.ErrTimeRange},
+		{name: "time() after 9999", tree: call(6), at: after, fail: expr.ErrTimeRange},
+		{name: "datetime() after 9999", tree: call(7), at: after, fail: expr.ErrTimeRange},
+		{name: "unixepoch() after 9999", tree: call(8), at: after, fail: expr.ErrTimeRange},
+		{name: "julianday() after 9999", tree: call(9), at: after, fail: expr.ErrTimeRange},
+		{name: "unixepoch() - 86400", tree: operation(3, call(8), integer(86400)), want: "integer 1796303655"},
+		// FUNCTION_COALESCE = 10: the first argument that is not NULL, and no argument after it.
+		{name: "coalesce(NULL, 2, 1 / 0)", tree: call(10, none, integer(2), fails), want: "integer 2"},
+		{name: "coalesce(NULL, NULL)", tree: call(10, none, none), want: "null"},
+		{name: "coalesce(NULL, 1 / 0, 2)", tree: call(10, none, fails, integer(2)), fail: expr.ErrDivisionByZero},
+		// FUNCTION_IFNULL = 11.
+		{name: "ifnull('a', 'b')", tree: call(11, text("a"), text("b")), want: `text "a"`},
+		{name: "ifnull(NULL, 'b')", tree: call(11, none, text("b")), want: `text "b"`},
+		{name: "ifnull(1, 1 / 0)", tree: call(11, integer(1), fails), want: "integer 1"},
+		// FUNCTION_NULLIF = 12: both arguments are computed, and NULL equals nothing.
+		{name: "nullif(1, 2)", tree: call(12, integer(1), integer(2)), want: "integer 1"},
+		{name: "nullif(2, 2)", tree: call(12, integer(2), integer(2)), want: "null"},
+		{name: "nullif(1, NULL)", tree: call(12, integer(1), none), want: "integer 1"},
+		{name: "nullif(NULL, 1 / 0)", tree: call(12, none, fails), fail: expr.ErrDivisionByZero},
+		{name: "nullif('a', 'A')", tree: call(12, text("a"), text("A")), want: `text "a"`},
+		// FUNCTION_IIF = 13 and FUNCTION_IF = 14.
+		{name: "iif(1 = 1, 'a', 'b')", tree: call(13, yes, text("a"), text("b")), want: `text "a"`},
+		{name: "iif(1 = 2, 1 / 0, 7)", tree: call(13, no, fails, integer(7)), want: "integer 7"},
+		{name: "iif(1 = NULL, 'a')", tree: call(13, unknown, text("a")), want: "null"},
+		{name: "iif(1 = 2, 'a', 1 = 1, 'b', 'c')", tree: call(13, no, text("a"), yes, text("b"), text("c")), want: `text "b"`},
+		{name: "if(1 = 2, 'a', 'b')", tree: call(14, no, text("a"), text("b")), want: `text "b"`},
+		{name: "if(1 = 1, 'a')", tree: call(14, yes, text("a")), want: `text "a"`},
 		// OPERATOR_EQUAL = 7 to OPERATOR_GREATER_OR_EQUAL = 12, each true, and false or NULL.
 		{name: "the six comparisons of 1 and 2", tree: truths(7, 8, 9, 10, 11, 12)(integer(1), integer(2)), want: `text "011100"`},
 		{name: "the six comparisons of 2 and 2", tree: truths(7, 8, 9, 10, 11, 12)(integer(2), integer(2)), want: `text "100101"`},
 		{name: "the six comparisons of 'b' and 'B'", tree: truths(7, 8, 9, 10, 11, 12)(text("b"), text("B")), want: `text "010011"`},
 		{name: "the six comparisons of 1 and NULL", tree: truths(7, 8, 9, 10, 11, 12)(integer(1), none), want: `text "000000"`},
 		// OPERATOR_IS_NULL = 13 and OPERATOR_IS_NOT_NULL = 14.
-		{name: "the tests of NULL for NULL", tree: truths(13, 14)(call(5, none, none)), want: `text "10"`},
-		{name: "the tests of 1 for NULL", tree: truths(13, 14)(call(5, none, integer(1))), want: `text "01"`},
+		{name: "the tests of NULL for NULL", tree: truths(13, 14)(call(10, none, none)), want: `text "10"`},
+		{name: "the tests of 1 for NULL", tree: truths(13, 14)(call(10, none, integer(1))), want: `text "01"`},
 		// OPERATOR_IN = 15 and OPERATOR_NOT_IN = 16.
 		{name: "2 in and not in (1, 2)", tree: truths(15, 16)(integer(2), integer(1), integer(2)), want: `text "10"`},
 		{name: "2 in and not in (1, 3)", tree: truths(15, 16)(integer(2), integer(1), integer(3)), want: `text "01"`},

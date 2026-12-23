@@ -720,21 +720,20 @@ func TestEngine_defaultExpressions(t *testing.T) {
 			{"create table t (k int primary key, v blob default ('a' || 'b')) strict, without rowid", "DEFAULT of another type than its column (at offset 50)"},
 			{"create table t (k int primary key, v blob default (hex(x'00'))) strict, without rowid", "DEFAULT of another type than its column (at offset 50)"},
 			{"create table t (k int primary key, v int default (lower('1'))) strict, without rowid", "DEFAULT of another type than its column (at offset 49)"},
-			{"create table t (k int primary key, v text default (upper('a'))) strict, without rowid", "function other than lower, hex, strftime, randomblob, coalesce, ifnull, nullif, or iif (at offset 51)"},
-			{"create table t (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid", "modifier of strftime (at offset 73)"},
-			{"create table t (k int primary key, v text default (strftime('%Y', '2026-12-04'))) strict, without rowid", "time value other than 'now' (at offset 66)"},
+			{"create table t (k int primary key, v text default (upper('a'))) strict, without rowid", "function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time (at offset 51)"},
+			{"create table t (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid", "modifier of a date and time function; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT (at offset 73)"},
+			{"create table t (k int primary key, v text default (strftime('%Y', '2026-12-04'))) strict, without rowid", "time value other than 'now'; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT (at offset 66)"},
 			{"create table t (k int primary key, v blob default (strftime('%Y'))) strict, without rowid", "DEFAULT of another type than its column (at offset 50)"},
 			{"create table t (k int primary key, v blob default (randomblob(0))) strict, without rowid", "length of randomblob below 1 (at offset 62)"},
 			{"create table t (k int primary key, v blob default (randomblob(2.5))) strict, without rowid", "real as the length of randomblob (at offset 62)"},
 			{"create table t (k int primary key, v blob default (randomblob(1 + 1.5))) strict, without rowid", "real as the length of randomblob (at offset 62)"},
 			{"create table t (k int primary key, v text default (randomblob(16))) strict, without rowid", "DEFAULT of another type than its column (at offset 50)"},
-			{"create table t (k int primary key, v text default (date('now'))) strict, without rowid", "date and time function other than strftime (at offset 51)"},
 			{"create table t (k int primary key, v int default (random())) strict, without rowid", "random other than randomblob (at offset 50)"},
-			{"create table t (k int primary key, v text default (current_timestamp)) strict, without rowid", "current date or time (at offset 51)"},
+			{"create table t (k int primary key, v int default (current_timestamp)) strict, without rowid", "DEFAULT of another type than its column (at offset 49)"},
 			{"create table t (k int primary key, v int default (1 = 1)) strict, without rowid", "comparison in a DEFAULT (at offset 50)"},
 			{"create table t (k int primary key, v int default (1 and 2)) strict, without rowid", "AND in a DEFAULT (at offset 50)"},
-			{"create table t (k int primary key, v int default (1 or 2)) strict, without rowid", "OR in a DEFAULT (at offset 50)"},
-			{"create table t (k int primary key, v int default (not 1)) strict, without rowid", "NOT operator (at offset 50)"},
+			{"create table t (k int primary key, v int default (1 or 2)) strict, without rowid", "OR in a DEFAULT; write the value that it gives, 0, 1, or NULL (at offset 50)"},
+			{"create table t (k int primary key, v int default (not 1)) strict, without rowid", "NOT operator; write the value that it gives, 0, 1, or NULL (at offset 50)"},
 			{"create table t (k int primary key, v int default (1 is null)) strict, without rowid", "IS (at offset 50)"},
 			{"create table t (k int primary key, v int default (1 / 0)) strict, without rowid", "division by zero (at offset 54)"},
 			{"create table t (k int primary key, v int default ('a' + 1)) strict, without rowid", "string in arithmetic (at offset 50)"},
@@ -1605,7 +1604,8 @@ type vectorSection struct {
 var vectorSections = []vectorSection{
 	{name: "OPERATOR_NEGATE to OPERATOR_CONCATENATE (1 to 6), FUNCTION_LOWER and FUNCTION_HEX (1 and 2)", vectors: vectorsOfLowerAndHex},
 	{name: "FUNCTION_STRFTIME and FUNCTION_RANDOMBLOB (3 and 4)", vectors: vectorsOfStrftimeAndRandomblob},
-	{name: "OPERATOR_EQUAL to OPERATOR_CASE_OF (7 to 19) and FUNCTION_COALESCE to FUNCTION_IF (5 to 9)", vectors: vectorsOfChoices},
+	{name: "FUNCTION_DATE to FUNCTION_JULIANDAY (5 to 9), which read now= as FUNCTION_STRFTIME does", vectors: vectorsOfCurrentTime},
+	{name: "OPERATOR_EQUAL to OPERATOR_CASE_OF (7 to 19) and FUNCTION_COALESCE to FUNCTION_IF (10 to 14)", vectors: vectorsOfChoices},
 }
 
 // The trees of the vectors, written from the numbers of the enumerations.
@@ -1660,11 +1660,16 @@ const (
 	vHex         = 2
 	vStrftime    = 3
 	vRandomblob  = 4
-	vCoalesce    = 5
-	vIfnull      = 6
-	vNullif      = 7
-	vIif         = 8
-	vIf          = 9
+	vDate        = 5
+	vTime        = 6
+	vDatetime    = 7
+	vUnixepoch   = 8
+	vJulianday   = 9
+	vCoalesce    = 10
+	vIfnull      = 11
+	vNullif      = 12
+	vIif         = 13
+	vIf          = 14
 	// vDefaultLimit is SQLite's default length limit, which s4ql takes too.
 	vDefaultLimit = 1_000_000_000
 )
@@ -2108,10 +2113,69 @@ func vectorsOfStrftimeAndRandomblob() []vector {
 	return vs
 }
 
-// vectorsOfChoices of the third section: every comparison, test for NULL, and list of the edges of each
+// vectorsOfCurrentTime of the third section: date, time, datetime, unixepoch, and julianday at the
+// edges of the calendar and of the range of SQLite's date and time functions, and in years before 0,
+// outside that range, and as the operands of every operator and function that takes them.
+func vectorsOfCurrentTime() []vector {
+	var vs []vector
+	add := func(typ string, now int64, tree *s4qlpb.Expression) {
+		vs = append(vs, vector{limit: vDefaultLimit, typ: typ, tree: tree, now: now})
+	}
+	types := map[int32]string{vDate: "text", vTime: "text", vDatetime: "text", vUnixepoch: "integer", vJulianday: "real"}
+	standing := vJulian(time.Date(2026, 12, 4, 13, 14, 15, 678_000_000, time.UTC))
+	for _, at := range []int64{
+		vJulian(time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC)),
+		vJulian(time.Date(1970, 1, 1, 0, 0, 0, 999_000_000, time.UTC)),
+		vJulian(time.Date(1969, 12, 31, 23, 59, 59, 999_000_000, time.UTC)),
+		vJulian(time.Date(1900, 2, 28, 23, 59, 59, 999_000_000, time.UTC)),
+		vJulian(time.Date(2000, 2, 29, 0, 0, 0, 1_000_000, time.UTC)),
+		vJulian(time.Date(2026, 12, 31, 23, 59, 59, 999_000_000, time.UTC)),
+		vJulian(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)),
+		vJulian(time.Date(2038, 1, 19, 3, 14, 8, 0, time.UTC)),
+		vJulian(time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC)),
+		vJulian(time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC)),
+		vJulian(time.Date(-1, 12, 31, 23, 59, 59, 999_000_000, time.UTC)),
+		vJulian(time.Date(-999, 6, 7, 8, 9, 10, 0, time.UTC)),
+		vJulian(time.Date(-1000, 6, 7, 8, 9, 10, 0, time.UTC)),
+		vJulian(time.Date(9999, 12, 31, 23, 59, 59, 999_000_000, time.UTC)),
+		1, 43_200_000, 464269060799999, standing,
+		// Outside the range, where SQLite gives NULL.
+		0, -1, 464269060800000,
+	} {
+		for f := int32(vDate); f <= vJulianday; f++ {
+			add(types[f], at, vCall(f))
+		}
+	}
+	text := func(s string) *s4qlpb.Expression { return vLiteral(s) }
+	integer := func(n int64) *s4qlpb.Expression { return vLiteral(n) }
+	for _, tree := range []*s4qlpb.Expression{
+		vCall(vLower, vCall(vDatetime)), vCall(vHex, vCall(vDate)), vCall(vStrftime, vCall(vTime)),
+		vOperation(vConcatenate, vCall(vDate), vOperation(vConcatenate, text("T"), vCall(vTime))),
+		vOperation(vConcatenate, vCall(vStrftime, text("%Y/")), vCall(vDatetime)),
+	} {
+		add("text", standing, tree)
+	}
+	for _, tree := range []*s4qlpb.Expression{
+		vOperation(vSubtract, vCall(vUnixepoch), integer(86400)), vOperation(vMultiply, vCall(vUnixepoch), integer(1000)),
+		vOperation(vDivide, vCall(vUnixepoch), integer(60)), vOperation(vNegate, vCall(vUnixepoch)),
+		vOperation(vAdd, vCall(vUnixepoch), integer(math.MaxInt64)), vOperation(vDivide, vCall(vUnixepoch), integer(0)),
+	} {
+		add("integer", standing, tree)
+	}
+	for _, tree := range []*s4qlpb.Expression{
+		vOperation(vAdd, vCall(vJulianday), vLiteral(0.5)), vOperation(vSubtract, vCall(vJulianday), vCall(vJulianday)),
+		vOperation(vMultiply, vCall(vJulianday), integer(24)), vOperation(vNegate, vCall(vJulianday)),
+		vOperation(vAdd, vCall(vUnixepoch), vCall(vJulianday)), vOperation(vMultiply, vCall(vJulianday), vLiteral(math.MaxFloat64)),
+	} {
+		add("real", standing, tree)
+	}
+	return vs
+}
+
+// vectorsOfChoices of the fourth section: every comparison, test for NULL, and list of the edges of each
 // type and NULL, AND of every pair of truths, each function that gives one of its arguments and both
 // forms of CASE, with an operand that fails where it is computed and where it is not; and random trees
-// of every operator and function but the two that read the host.
+// of every operator and function but those that read the host.
 func vectorsOfChoices() []vector {
 	var vs []vector
 	add := func(typ string, tree *s4qlpb.Expression) {
@@ -2266,7 +2330,8 @@ func vectorsOfChoices() []vector {
 // writes it, at the instant now, or "" for a tree that reads nothing.
 func vectorReads(tree *s4qlpb.Expression, now int64) string {
 	var reads []string
-	if vectorCalls(tree, vStrftime) {
+	if vectorCalls(tree, vStrftime) || vectorCalls(tree, vDate) || vectorCalls(tree, vTime) || vectorCalls(tree, vDatetime) ||
+		vectorCalls(tree, vUnixepoch) || vectorCalls(tree, vJulianday) {
 		reads = append(reads, fmt.Sprint("now=", now))
 	}
 	if vectorCalls(tree, vRandomblob) {
@@ -2368,6 +2433,7 @@ var (
 	vectorComparisons = map[s4qlpb.Operator]stmt.Operator{vEqual: stmt.OpEqual, vNotEqual: stmt.OpNotEqual, vLess: stmt.OpLess, vLessEqual: stmt.OpLessOrEqual,
 		vGreater: stmt.OpGreater, vGreaterEq: stmt.OpGreaterOrEqual, vIsNull: stmt.OpIsNull, vIsNotNull: stmt.OpIsNotNull, vIn: stmt.OpIn, vNotIn: stmt.OpNotIn}
 	vectorFunctions = map[s4qlpb.Function]stmt.Function{vLower: stmt.FuncLower, vHex: stmt.FuncHex, vStrftime: stmt.FuncStrftime, vRandomblob: stmt.FuncRandomblob,
+		vDate: stmt.FuncDate, vTime: stmt.FuncTime, vDatetime: stmt.FuncDatetime, vUnixepoch: stmt.FuncUnixepoch, vJulianday: stmt.FuncJulianday,
 		vCoalesce: stmt.FuncCoalesce, vIfnull: stmt.FuncIfnull, vNullif: stmt.FuncNullif, vIif: stmt.FuncIif, vIf: stmt.FuncIf}
 )
 
@@ -2421,7 +2487,7 @@ func vectorExpression(t *testing.T, tree *s4qlpb.Expression) stmt.Expression {
 // An evaluation error must be the first operator, in s4ql's order, whose result in SQLite shows the
 // quirk of its kind, as the walk finds it, and SQLite's value of the whole tree must be one that
 // s4ql refuses: of a tree of integers a real or NULL, and NULL for a division by zero. A time
-// outside the range of strftime must be one where SQLite's 'now' is NULL. The clocks of the oracles
+// outside the range must be one where SQLite's 'now' is NULL. The clocks of the oracles
 // must stand at the instant of v, and their randomblob give the bytes of [fixedrandom.Fill].
 func vectorOfSQLite(t *testing.T, v vector, result string, o *oracle, walk func(src string, args []any) ([]string, error)) string {
 	t.Helper()

@@ -10,8 +10,8 @@ import (
 )
 
 // The upserts: `insert ... on conflict (key) do nothing` and `insert ... on conflict (key) do update
-// set ... [where ...]`, of one row. The insert proposes its row as an insert does; where the table
-// has no row of its key, the upsert inserts it, and otherwise it does what its clause says.
+// set ... [where ...]`. The insert proposes each of its rows in turn, as an insert does; where the
+// table has no row of its key, the upsert inserts it, and otherwise it does what its clause says.
 //
 // DO UPDATE reads two rows: the row that the table holds, whose columns it names as an update does,
 // and the row that the insert proposes, whose columns it names as excluded.c. The engine reads them as
@@ -274,8 +274,8 @@ func (b build) parts(both *s4qlpb.CreateTable, set []Assignment, f *Filter) erro
 	return nil
 }
 
-// upsert is the sink of an insert with ON CONFLICT, of one row into a table whose primary key is one
-// column: the insert of its row, which it checks as an [insert] does, where the table has no row of
+// upsert is the sink of an insert with ON CONFLICT into a table whose primary key is one column: for
+// each row, the insert of the row, which it checks as an [insert] does, where the table has no row of
 // its key, and otherwise nothing for DO NOTHING, or, for DO UPDATE, the change of the row of the key
 // that the table holds, if the conditions of where hold for it, with the values of set. A row whose
 // record is too long gets `string or blob too big` before the upsert looks for its key, as SQLite
@@ -296,14 +296,46 @@ type upsert struct {
 	bugs bugs
 }
 
+// run upserts the rows, each once it is complete, as [insert.complete] says, in the order of the text,
+// so that a row meets the row of its key that an earlier one inserted or changed, and gives the
+// number of rows that it inserted and changed, a row as often as it did.
 func (u *upsert) run(ctx context.Context) (int64, error) {
-	if len(u.src.data) != 1 {
-		return 0, internalError("an upsert of %v rows", len(u.src.data))
+	u.plantRows()
+	var changed int64
+	n := 0
+	for row, err := range u.src.rows(ctx) {
+		if err == nil {
+			row, err = u.complete(n, row)
+		}
+		var c int64
+		if err == nil {
+			c, err = u.upsert(ctx, row)
+		}
+		if err != nil && u.planted.rowsKeptOnError && n > 0 {
+			// The planted bug.
+			break
+		}
+		if err != nil {
+			u.failed = n + 1
+			return changed, err
+		}
+		changed += c
+		n++
+		if u.planted.rowsNothingStops && u.nothing && c == 0 {
+			// The planted bug.
+			break
+		}
 	}
-	if u.computes() {
-		return 0, internalError("an upsert that runs before it has computed its defaults")
+	if u.planted.rowsAllCounted {
+		// The planted bug.
+		changed = int64(n)
 	}
-	name, row := u.table.GetTable(), u.src.data[0]
+	return changed, nil
+}
+
+// upsert the row, and give the number of rows that it inserted or changed, 1 or 0.
+func (u *upsert) upsert(ctx context.Context, row []*s4qlpb.Value) (int64, error) {
+	name := u.table.GetTable()
 	if u.bugs.countNoInsert {
 		// The planted bug: a row that meets no row of its key is counted and given, and not inserted.
 		old, err := u.w.get(ctx, name, []*s4qlpb.Value{row[u.key]})
@@ -317,6 +349,14 @@ func (u *upsert) run(ctx context.Context) (int64, error) {
 	inserted, err := u.w.insertNew(ctx, name, row)
 	if err != nil {
 		return 0, err
+	}
+	met := u.met(row)
+	if met && !inserted && u.planted.rowsBlind {
+		// The planted bug.
+		inserted = true
+		if err := u.w.upsert(ctx, name, row); err != nil {
+			return 0, err
+		}
 	}
 	if inserted {
 		return 1, u.ret.add(ctx, row)
@@ -365,9 +405,14 @@ func (u *upsert) run(ctx context.Context) (int64, error) {
 	if err := u.w.upsert(ctx, name, changed); err != nil {
 		return 0, err
 	}
+	u.updated++
 	if u.bugs.returnProposed {
 		// The planted bug: RETURNING gives the row that the insert proposes.
 		changed = row
+	}
+	if met && u.planted.rowsReturnedOnce {
+		// The planted bug.
+		return 1, nil
 	}
 	return 1, u.ret.add(ctx, changed)
 }

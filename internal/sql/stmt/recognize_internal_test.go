@@ -264,9 +264,10 @@ func TestRecognize_defaultFunctions(t *testing.T) {
 		return recognize(src, tree)
 	}
 
-	t.Run("should take every function that an expression has in a DEFAULT, and no other", func(t *testing.T) {
-		is.Equal(t, 9, len(defaultFunctions))
-		for _, f := range []Function{FuncLower, FuncHex, FuncStrftime, FuncRandomblob, FuncCoalesce, FuncIfnull, FuncNullif, FuncIif, FuncIf} {
+	t.Run("should take every function of the pass in a DEFAULT, and no other", func(t *testing.T) {
+		is.Equal(t, 14, len(defaultFunctions))
+		for _, f := range []Function{FuncLower, FuncHex, FuncStrftime, FuncRandomblob, FuncDate, FuncTime, FuncDatetime, FuncUnixepoch, FuncJulianday,
+			FuncCoalesce, FuncIfnull, FuncNullif, FuncIif, FuncIf} {
 			is.True(t, defaultFunctions[f], f.String())
 			is.True(t, f.InDefault(), f.String())
 		}

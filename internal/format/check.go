@@ -477,6 +477,11 @@ var functions = map[s4qlpb.Function]signature{
 	s4qlpb.Function_FUNCTION_HEX:        {arguments: []valueType{typeText | typeBlob}, result: typeText},
 	s4qlpb.Function_FUNCTION_STRFTIME:   {arguments: []valueType{typeText}, result: typeText},
 	s4qlpb.Function_FUNCTION_RANDOMBLOB: {arguments: []valueType{typeInteger}, result: typeBlob},
+	s4qlpb.Function_FUNCTION_DATE:       {result: typeText},
+	s4qlpb.Function_FUNCTION_TIME:       {result: typeText},
+	s4qlpb.Function_FUNCTION_DATETIME:   {result: typeText},
+	s4qlpb.Function_FUNCTION_UNIXEPOCH:  {result: typeInteger},
+	s4qlpb.Function_FUNCTION_JULIANDAY:  {result: typeReal},
 	s4qlpb.Function_FUNCTION_COALESCE:   {choice: &choice{least: 2, role: func(int, int) role { return chosen }}},
 	s4qlpb.Function_FUNCTION_IFNULL:     {choice: &choice{least: 2, most: 2, role: func(int, int) role { return chosen }}},
 	s4qlpb.Function_FUNCTION_NULLIF: {choice: &choice{least: 2, most: 2, role: func(i, _ int) role {

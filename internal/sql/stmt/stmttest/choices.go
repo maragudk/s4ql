@@ -281,6 +281,8 @@ func (k *choices) kinds(e stmt.Expression) (set typeSet, null bool) {
 			set &^= typeArithmetic
 		}
 		return set, null
+	case currentClass(e) != "":
+		return typesOf(currentClass(e)), false
 	case e.Kind == stmt.ExprConcat, e.Kind == stmt.ExprCall:
 		if e.Function == stmt.FuncRandomblob {
 			return typeBlob, false
@@ -360,6 +362,10 @@ func (k *choices) refusals(e stmt.Expression, place string) []string {
 	switch e.Kind {
 	case stmt.ExprValue:
 		return nil
+	case stmt.ExprCall:
+		if currentClass(e) != "" {
+			return nil
+		}
 	case stmt.ExprColumn:
 		if set, _ := k.kinds(e); set&^takes != 0 {
 			return refuse("column of type %v %v", k.columns[ColumnOf(k.columns, e.Column)].Type, place)

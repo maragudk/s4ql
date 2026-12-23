@@ -117,9 +117,15 @@ func (p *pair) upsertParts(c stmttest.Call, s *stmt.Insert, args []any, got answ
 // [stmttest.UpsertQuirkQuery] says: of the operator of the evaluation error ee, of its kind, or, for
 // a nil ee, of any operator, of any kind. Of two operators of one spelling whose nodes start at one
 // offset, which the message of the error does not tell apart, either justifies the error.
+//
+// Of an insert of several rows, it is an operator of the first row for which one shows a quirk, on the
+// table as the rows before it leave it, as [pair.rowsQuirk] says.
 func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableColumn, args []any, ee *expr.Error) bool {
 	t, o := p.t, p.o
 	t.Helper()
+	if s.More != nil {
+		return p.rowsQuirk(src, s, columns, args, ee)
+	}
 	key := keyName(columns)
 	probe := p.upsertProbe
 	// The probes write, which sets SQLite's count of changes, so the count is set back once they have
@@ -199,6 +205,10 @@ func (p *pair) upsertProbe(q string, args []any) (answer, int64) {
 func (p *pair) reachUpsert(c stmttest.Call, s *stmt.Insert, got answer) {
 	t, o := p.t, p.o
 	t.Helper()
+	if s.More != nil {
+		// [pair.checkWalk] counts what an insert of several rows reaches.
+		return
+	}
 	outcome := "ok"
 	switch {
 	case got.err == evaluationError && got.eval != nil:

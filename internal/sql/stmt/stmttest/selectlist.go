@@ -351,7 +351,7 @@ func aggregateClass(e stmt.Expression, columns []TableColumn, args []any) (class
 }
 
 // SelectListRefused are texts that the statement pass refuses in the select list, or around it, each
-// with the name of a table for %[1]v and of a column for %[2]v.
+// with the name of a table for %[1]v and of a column for %[2]v. The one with DISTINCT runs.
 var SelectListRefused = []string{
 	"select %[2]v + 1 n from %[1]v",                                  // alias without AS
 	"select %[2]v as 'n' from %[1]v",                                 // single-quoted name
@@ -361,8 +361,8 @@ var SelectListRefused = []string{
 	"select 1 limit 1",                                               // LIMIT without FROM
 	"select (%[2]v) from %[1]v",                                      // parentheses
 	"select (%[2]v = 1) from %[1]v",                                  // parentheses
-	"select upper(%[2]v) from %[1]v",                                 // function other than lower, hex, strftime, randomblob, coalesce, ifnull, nullif, or iif
-	"select distinct %[2]v from %[1]v",                               // DISTINCT or ALL
+	"select upper(%[2]v) from %[1]v",                                 // function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time
+	"select distinct %[2]v from %[1]v",                               // runs
 	"select not exists (select * from %[1]v)",                        // NOT operator
 	"select %[2]v = 1 and %[2]v = 2 from %[1]v",                      // AND as a value
 	"select %[2]v = 1 or %[2]v = 2 from %[1]v",                       // OR as a value

@@ -202,3 +202,10 @@ When the lead has questions for Markus, its message says only that there are que
 
 - **Why:** Markus on 2026-12-23, after the lead had ended eleven status messages in a row with the same open question: "just tell me when you have questions, not what it is. I don't read all your output. When I say so, give me the questions one at a time with proper context."
 - **How to apply:** end a message with a line such as "I have four questions on `or` when you are ready." When he asks for them, give one question per message, each with the context it needs to be answered without reading anything earlier, and wait for the answer before the next. Work that does not depend on the answers goes on meanwhile. That status messages should be short for the same reason is the lead's reading.
+
+### Watch how long an iteration takes
+
+The lead keeps track of how long a builder's round and a merge take, and acts when they grow, without being asked.
+
+- **Why:** Markus on 2026-12-23, with five builders running: "make sure to check whether iterations start taking too long again." Mutation testing had slowed the project once before (see above). That day, with the load at 25 to 50 on twelve cores, the nightly-size differential took 49 to 73 minutes where it takes about 20 alone, and merging a finished branch with `main` and verifying it took 52, 94, 113, and 120 minutes for four branches in a row, each longer than the last, because every merged feature adds a profile that the next one reruns and collides with.
+- **How to apply:** read the durations in each report against the last ones. When they grow, find what grew: the machine's load (run fewer builders at once), a suite that every branch reruns in full (run the shard of the branch's own profile with `S4QL_TEST_SHARD`, and leave the rest to CI), or work repeated at merge time (reserve each branch's profile slot when it starts, and land branches in the order they finish). Tell Markus what an iteration takes now and what was changed.

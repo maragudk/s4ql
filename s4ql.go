@@ -218,9 +218,10 @@
 //   - An error that matches [ErrEvaluation], and at most one of [ErrOverflow], [ErrDivisionByZero],
 //     [ErrNotFinite], or [ErrSubqueryRows], for an expression whose value SQLite gives and s4ql
 //     refuses: an integer overflow, a division by zero, a real result that is not finite, a scalar
-//     subquery that finds more than one row, strftime at a time outside the range of SQLite's date
-//     and time functions, or randomblob of a length that is NULL or below 1 (the last two match no
-//     kind). It carries no result code either.
+//     subquery that finds more than one row, a function of date and time, such as strftime, date,
+//     or current_timestamp, at a time outside the range of SQLite's date and time functions, or
+//     randomblob of a length that is NULL or below 1 (the last two match no kind). It carries no
+//     result code either.
 //   - An error that matches [ErrNotServing], [ErrOutcomeUnknown], or [ErrStopped], for the state of
 //     the instance.
 //   - An error that matches [ErrTooLarge], for a commit that is larger than the object store takes.

@@ -3990,8 +3990,8 @@ func TestEngine_strftime(t *testing.T) {
 		d := newDuo(t, 0, setUp...)
 		reads := d.i.clock.count()
 		for src, want := range map[string]string{
-			"select strftime('%Y', 'now', 'utc')":                "modifier of strftime",
-			"select strftime('%Y', 'now', '+1 day', 'start of')": "modifier of strftime",
+			"select strftime('%Y', 'now', 'utc')":                "modifier of a date and time function; compute the value in the application and pass it as a ?",
+			"select strftime('%Y', 'now', '+1 day', 'start of')": "modifier of a date and time function; compute the value in the application and pass it as a ?",
 			"select strftime('%Y', '2026-12-03')":                "time value other than 'now'",
 			"select strftime('%Y', ' now')":                      "time value other than 'now'",
 			"select strftime('%Y', ?)":                           "time value other than 'now'",
@@ -3999,14 +3999,9 @@ func TestEngine_strftime(t *testing.T) {
 			"select strftime()":                                  "strftime without a format",
 			"select strftime(1)":                                 "number as an argument",
 			"select strftime(n) from t":                          "column of type INT in a call of strftime",
-			"select date('now')":                                 "date and time function other than strftime",
-			"select julianday('now')":                            "date and time function other than strftime",
-			"select unixepoch()":                                 "date and time function other than strftime",
-			"select current_timestamp":                           "current date or time",
-			"update t set updated = current_date":                "current date or time",
-			"create table u (k int primary key, c text default (strftime('%s', 'now', 'utc'))) strict, without rowid": "modifier of strftime",
+			"create table u (k int primary key, c text default (strftime('%s', 'now', 'utc'))) strict, without rowid": "modifier of a date and time function; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT",
 			"create index t_now on t (strftime('%Y'))":              "index on an expression",
-			"insert into t (k, updated) values (9, strftime('%s'))": "function call",
+			"insert into t (k, updated) values (9, strftime('%s'))": "date or time in VALUES",
 		} {
 			got := d.run(src)
 			is.Equal(t, "not supported", got.got.err, src)
@@ -4021,7 +4016,7 @@ func TestEngine_strftime(t *testing.T) {
 		// SQLite's only error of the number of arguments of strftime is for more than 1,000, where s4ql
 		// has refused the second already.
 		got := d.run("select strftime('%Y', 'now'" + strings.Repeat(", 'now'", 999) + ")")
-		is.Equal(t, "s4ql: not supported: modifier of strftime (at offset 29)", got.got.message)
+		is.Equal(t, "s4ql: not supported: modifier of a date and time function; compute the value in the application and pass it as a ? (at offset 29)", got.got.message)
 		is.Equal(t, "1/1: too many arguments on function strftime", d.o.run(t, "select strftime('%Y', 'now'"+strings.Repeat(", 'now'", 999)+")").err)
 		d.same()
 	})
@@ -4038,6 +4033,10 @@ func TestEngine_strftime(t *testing.T) {
 		is.Equal(t, "", i.exec("update t set updated = strftime('%Y-%m-%dT%H:%M:%fZ')").err)
 		a := i.query("select strftime('%s %J'), updated from t where k = 1")
 		is.Equal(t, `columns "strftime('%s %J') , updated TEXT", rows ["\"549864182 2446951.66877316\",\"1987-06-05T04:03:02.001Z\""]`, a.String())
+		is.Equal(t, "", i.exec("create table u (k int primary key, at text default current_timestamp, day text default (date())) strict, without rowid").err)
+		is.Equal(t, "", i.exec("insert into u (k) values (1)").err)
+		a = i.query("select at, day, current_time, unixepoch(), julianday() from u where at = datetime('now')")
+		is.Equal(t, `columns "at TEXT, day TEXT, current_time , unixepoch() , julianday() ", rows ["\"1987-06-05 04:03:02\",\"1987-06-05\",\"04:03:02\",549864182,real 2.44695166877316e+06"]`, a.String())
 		var b strings.Builder
 		b.WriteString(log.String())
 		for _, s := range sr.Ended() {
@@ -4051,9 +4050,324 @@ func TestEngine_strftime(t *testing.T) {
 			}
 		}
 		// Texts of the time that no seed or identifier of the log holds by chance.
-		for _, text := range []string{"1987-06-05", "04:03:02", "549864182", "2446951.66"} {
+		for _, text := range []string{"1987-06-05", "04:03:02", "549864182", "2446951.66", "2.44695166"} {
 			is.True(t, !strings.Contains(b.String(), text), text, b.String())
 		}
+	})
+}
+
+func TestEngine_currentTime(t *testing.T) {
+	setUp := []string{
+		"create table t (k int primary key, s text, n integer, r real, updated text not null default '') strict, without rowid",
+		"create index t_updated on t (updated)",
+		"insert into t (k, s, n, r) values (1, '2026-12-03', 1796301296, 0.5)",
+		"insert into t (k, s, n, r) values (2, '12:34:56', 0, 2461378.0)",
+		"insert into t (k, s, n, r) values (3, null, null, null)",
+		"insert into t (k, s, n, r) values (4, '2026-12-03 12:34:56', -1, -0.5)",
+	}
+	instants := []time.Time{
+		standing,
+		time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(1969, 12, 31, 23, 59, 59, 999_000_000, time.UTC),
+		time.Date(2024, 2, 29, 23, 59, 59, 999_000_000, time.UTC),
+		time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(0, 2, 29, 0, 0, 0, 0, time.UTC),
+		// A year before 0 is a sign and four digits, where %Y of strftime writes -005.
+		time.Date(-5, 3, 1, 1, 2, 3, 4_000_000, time.UTC),
+		time.Date(-4712, 1, 1, 12, 0, 0, 0, time.UTC),
+		time.Date(9999, 12, 31, 23, 59, 59, 999_000_000, time.UTC),
+	}
+
+	// both runs src, a statement that writes and gives rows, on both engines, and gives the answer.
+	both := func(t *testing.T, d *duo, src string, args ...any) answer {
+		t.Helper()
+		got := d.i.queryValues(src, values(args))
+		is.Equal(t, d.o.run(t, src, oracleArgs(args)...).String(), got.String(), src)
+		return got
+	}
+
+	t.Run("should give SQLite's value of each form in each place that takes an expression, at each instant, and the same rows after a replay", func(t *testing.T) {
+		d := newDuo(t, 0, setUp...)
+		for _, at := range instants {
+			d.setClock(at)
+			for _, c := range []struct {
+				src  string
+				args []any
+			}{
+				{"select current_timestamp, current_date, current_time", nil},
+				{"select CURRENT_TIMESTAMP as a, Current_Date as b, current_TIME as c from t", nil},
+				{"select datetime(), date(), time(), unixepoch(), julianday()", nil},
+				{"select datetime('now'), DATE('NOW'), \"time\"('Now'), unixepoch('nOw'), julianday('now')", nil},
+				{"select k, s || current_date, lower(current_timestamp), hex(current_time), strftime(date()) from t", nil},
+				{"select n - unixepoch(), unixepoch() / 60, -unixepoch(), julianday() - r, -julianday(), unixepoch() + 0.5 from t", nil},
+				{"select current_date = strftime('%F'), unixepoch() > ?, julianday() is null, current_time in ('12:34:56', s) from t", []any{0}},
+				{"select max(current_timestamp), min(unixepoch()), sum(unixepoch()), avg(julianday()), count(date()) from t", nil},
+				{"select k from t where s = current_date and s <> current_time", nil},
+				{"select k from t where s = current_date and unixepoch() > n", nil},
+				{"select k from t where current_timestamp > s", nil},
+				{"select k from t where n <= unixepoch() - 86400", nil},
+				{"select k from t where r < julianday()", nil},
+				{"update t set updated = current_timestamp where k = 1", nil},
+				{"update t set updated = date() || 'T' || time() where k >= 2 returning updated", nil},
+				{"update t set n = unixepoch(), r = julianday() where k = 3", nil},
+				{"select k, updated from t where updated <= current_timestamp", nil},
+				{"select k from t where updated = current_timestamp and k = 1", nil},
+				{"select k from t where k = (select k from t where updated <= current_timestamp order by updated desc, k limit 1)", nil},
+				{"select k from t where exists (select k from t where updated = datetime('now'))", nil},
+				{"insert into t (k, s) values (1, 'x') on conflict (k) do update set updated = current_date || excluded.s where excluded.s < current_time", nil},
+				{"insert into t (k, s) values (5, 'y') on conflict (k) do update set n = unixepoch()", nil},
+				{"update t set s = current_time where k = 5 returning s", nil},
+				{"delete from t where k = 5 and s = current_time returning k", nil},
+			} {
+				got := d.run(c.src, c.args...)
+				is.True(t, got.got.err != "not supported", fmt.Sprint(c.src, ": ", got.got.message))
+			}
+			d.same()
+		}
+		d.i.restart(true, engine.Options{})
+		d.same()
+	})
+
+	t.Run("should give every form in a statement one time, where the clock moves at every read within the statement", func(t *testing.T) {
+		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+			for _, src := range setUp {
+				is.Equal(t, "", i.exec(src).err, src)
+			}
+			// A second read in one statement gives the next second, minute, hour, and day.
+			i.clock.set(time.Date(2026, 12, 3, 23, 59, 59, 999_000_000, time.UTC))
+			i.clock.moveWithin()
+			reads := i.clock.count()
+			a := i.query("select current_timestamp, current_date, current_time, unixepoch(), julianday(), strftime('%f') from t where updated < current_timestamp and k <> (select count(*) from t where s > current_date)")
+			is.Equal(t, "", a.err, a.message)
+			is.True(t, len(a.rows) >= 3, fmt.Sprint(a.rows))
+			for _, row := range a.rows {
+				is.Equal(t, `"2026-12-03 23:59:59","2026-12-03","23:59:59",1796342399,real 2.4613784999999884e+06,"59.999"`, row)
+			}
+			is.Equal(t, 1, i.clock.count()-reads)
+			a = i.query("update t set updated = datetime(), n = unixepoch() where updated < current_timestamp returning updated, n, updated = current_timestamp")
+			is.Equal(t, "not supported", a.err)
+			is.Equal(t, 1, i.clock.count()-reads, "a refusal reads no clock")
+			a = i.query("update t set updated = datetime(), n = unixepoch() where updated < current_timestamp returning updated, n")
+			is.Equal(t, 4, len(a.rows), a.message)
+			for _, row := range a.rows {
+				is.Equal(t, `"2026-12-03 23:59:59",1796342399`, row)
+			}
+			is.Equal(t, 2, i.clock.count()-reads)
+		}
+	})
+
+	t.Run("should compute each form in a default at the time of each insert, and keep the rows after a replay and a restart at another time", func(t *testing.T) {
+		d := newDuo(t, 0)
+		created := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+		d.setClock(created)
+		d.run("create table d (k int primary key, a text not null default current_timestamp, b text default CURRENT_DATE, c text default (current_time), " +
+			"e integer default (unixepoch()), f int default (unixepoch('now') - 86400), g real default (julianday()), h text default (date() || 'T' || time('now'))) strict, without rowid").ok()
+		d.run("create table key (at text primary key default current_timestamp, v int) strict, without rowid").ok()
+		is.Equal(t, `d (k INT, a TEXT DEFAULT datetime(), b TEXT NULL DEFAULT date(), c TEXT NULL DEFAULT time(), e INTEGER NULL DEFAULT unixepoch(), `+
+			`f INT NULL DEFAULT (unixepoch() - 86400), g REAL NULL DEFAULT julianday(), h TEXT NULL DEFAULT ((date() || "T") || time())): `+"\nkey (at TEXT DEFAULT datetime(), v INT): \n", strings.ReplaceAll(d.same(), "v INT NULL", "v INT"))
+		for n, at := range instants {
+			d.setClock(at)
+			both(t, d, "insert into d (k) values (?) returning *", int64(n))
+			both(t, d, "insert into d (k, a, g) values (?, 'given', null) returning *", int64(100+n))
+			both(t, d, "insert into d (k) values (0) on conflict (k) do update set a = excluded.a, h = current_time || excluded.h returning *")
+			both(t, d, "insert into key (v) values (?) returning at", int64(n))
+			d.run("insert into key (v) values (?)", int64(n)).is("19/1555: UNIQUE constraint failed: key.at")
+		}
+		want := d.same()
+		for _, empty := range []bool{true, false} {
+			d.i.clock.set(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
+			d.i.restart(empty, engine.Options{})
+			is.Equal(t, want, d.i.state(), fmt.Sprint("after a restart, with an empty cache: ", empty))
+		}
+		d.setClock(time.Date(2031, 6, 7, 8, 9, 10, 0, time.UTC))
+		is.Equal(t, `50,"2031-06-07 08:09:10","2031-06-07","08:09:10",1938586150,1938499750,real 2.463024839699074e+06,"2031-06-07T08:09:10"`,
+			strings.Join(both(t, d, "insert into d (k) values (50) returning *").rows, " "))
+		d.same()
+	})
+
+	t.Run("should fail with an evaluation error for a time outside the range of SQLite's date and time functions, where SQLite gives NULL", func(t *testing.T) {
+		d := newDuo(t, 0, append(setUp, "create table d (k int primary key, a text default current_timestamp) strict, without rowid")...)
+		for _, at := range []time.Time{time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(-4714, 11, 24, 12, 0, 0, 0, time.UTC)} {
+			d.setClock(at)
+			for _, f := range []string{"date", "time", "datetime", "unixepoch", "julianday"} {
+				src := "select " + f + "('now')"
+				is.Equal(t, `["null"]`, fmt.Sprintf("%q", d.o.run(t, src).rows), src)
+				got := d.i.query(src)
+				is.Equal(t, evaluationError, got.err, src)
+				is.True(t, errors.Is(got.eval, expr.ErrTimeRange), got.message)
+				is.Equal(t, "s4ql: time outside the range of the date and time functions in "+f+" (at offset 7)", got.message, src)
+			}
+			got := d.i.exec("insert into d (k) values (1)")
+			is.Equal(t, "s4ql: time outside the range of the date and time functions in datetime in the DEFAULT of the column d.a", got.message)
+		}
+		d.setClock(standing)
+		d.same()
+	})
+
+	t.Run("should refuse each other form with the rewrite that gives SQLite's rows for it, before it reads the clock", func(t *testing.T) {
+		app := func(v any) []any { return []any{v} }
+		const (
+			modifier  = "modifier of a date and time function; "
+			timeValue = "time value other than 'now'; "
+			argument  = "compute the value in the application and pass it as a ?"
+		)
+		// The table as the refused statement and its rewrite leave it, for a write.
+		const table = "create table w (k int primary key, at text) strict, without rowid"
+		for _, c := range []struct {
+			// src that s4ql refuses with what, and the statements to write instead, the last of which
+			// gives what SQLite gives for src, or leaves the table w as src does.
+			src, what string
+			instead   []string
+			args      []any
+		}{
+			{"select date('now', 'subsec')", modifier + "leave it out, which gives the same value", []string{"select date('now')"}, nil},
+			{"select julianday('now', 'subsecond')", modifier + "leave it out, which gives the same value", []string{"select julianday('now')"}, nil},
+			{"select time('now', 'subsec')", modifier + "write strftime('%H:%M:%f')", []string{"select strftime('%H:%M:%f')"}, nil},
+			{"select datetime('now', 'subsec')", modifier + "write date() || ' ' || strftime('%H:%M:%f')", []string{"select date() || ' ' || strftime('%H:%M:%f')"}, nil},
+			{"select unixepoch('now', '-1 day')", modifier + "add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or " + argument, []string{"select unixepoch() - 86400"}, nil},
+			{"select unixepoch('now', '+90 minutes')", modifier + "add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or " + argument, []string{"select unixepoch() + 5400"}, nil},
+			{"select unixepoch('now', 'start of month')", modifier + "add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or " + argument,
+				[]string{"select ?"}, app(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC).Unix())},
+			{"select unixepoch('now', 'subsec')", modifier + argument, []string{"select ?"}, app(float64(standing.UnixMilli()) / 1000)},
+			{"select date('now', '+1 month', '-1 day')", modifier + argument, []string{"select ?"}, app(standing.AddDate(0, 1, -1).Format(time.DateOnly))},
+			{"select datetime('now', '-7 days')", modifier + argument, []string{"select ?"}, app(standing.AddDate(0, 0, -7).Format(time.DateTime))},
+			{"select strftime('%Y', 'now', 'utc')", modifier + argument, []string{"select ?"}, app(standing.Format("2006"))},
+			{"select k from t where s < date('now', '+1 day')", modifier + argument, []string{"select k from t where s < ?"}, app(standing.AddDate(0, 0, 1).Format(time.DateOnly))},
+			{"select date('2024-02-30')", timeValue + argument, []string{"select ?"}, app(time.Date(2024, 2, 30, 0, 0, 0, 0, time.UTC).Format(time.DateOnly))},
+			{"select unixepoch('2026-12-23 01:02:03')", timeValue + argument, []string{"select ?"}, app(time.Date(2026, 12, 23, 1, 2, 3, 0, time.UTC).Unix())},
+			{"select datetime(1796301296, 'unixepoch')", timeValue + argument, []string{"select ?"}, app(time.Unix(1796301296, 0).UTC().Format(time.DateTime))},
+			{"select unixepoch(s) from t where k = 1", timeValue + "select the column and compute the value in the application", []string{"select s from t where k = 1", "select ?"},
+				app(time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC).Unix())},
+			{"select timediff('now', '2026-12-02 12:34:56.789')", "timediff; compute the difference in the application", []string{"select ?"}, app("+0000-00-01 00:00:00.000")},
+			{"insert into w (k, at) values (1, current_timestamp)", "date or time in VALUES; leave the column out and declare it with a DEFAULT, such as DEFAULT current_timestamp, or pass the value as a ?",
+				[]string{"drop table w", "create table w (k int primary key, at text default current_timestamp) strict, without rowid", "insert into w (k) values (1)"}, nil},
+			{"insert into w (k, at) values (1, date())", "date or time in VALUES; leave the column out and declare it with a DEFAULT, such as DEFAULT current_timestamp, or pass the value as a ?",
+				[]string{"insert into w (k, at) values (1, ?)"}, app(standing.Format(time.DateOnly))},
+			{"insert into w (k) values (2) returning current_time", "date or time in RETURNING; select it in a statement of its own, or return a column that the statement stores it in", []string{"insert into w (k) values (2)", "select current_time"}, nil},
+			{"update t set updated = 'x' where k = 1 returning current_timestamp", "date or time in RETURNING; select it in a statement of its own, or return a column that the statement stores it in",
+				[]string{"update t set updated = 'x' where k = 1", "select current_timestamp"}, nil},
+			{"update t set updated = current_timestamp where k = 1 returning current_timestamp", "date or time in RETURNING; select it in a statement of its own, or return a column that the statement stores it in",
+				[]string{"update t set updated = current_timestamp where k = 1 returning updated"}, nil},
+			{"select date('now', '+' || k || ' day') from t where k = 1", modifier + "select the column and compute the value in the application", []string{"select k from t where k = 1", "select ?"}, app(standing.AddDate(0, 0, 1).Format(time.DateOnly))},
+			{"select k from t where s < (select current_timestamp)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
+				[]string{"select k from t where s < current_timestamp"}, nil},
+			{"select k from t where s < (select date() from t where k = 1)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
+				[]string{"select k from t where s < (select max(date()) from t where k = 1)"}, nil},
+			{"select k from t where s < (select date() from t where k > 1 order by k desc limit 1)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
+				[]string{"select k from t where s < (select max(date()) from t where k > 1)"}, nil},
+			{"select k from t where s < (select strftime('%Y', 'now') from t limit 1)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
+				[]string{"select k from t where s < (select max(strftime('%Y', 'now')) from t)"}, nil},
+			{"select k from t where s < (select date('now', '+1 day') from t where k = 1)", "date or time in the select list of a subquery; compute the value in the application, and pass it as a ? in place of the subquery, or as max(?) in it where it has a FROM",
+				[]string{"select k from t where s < (select max(?) from t where k = 1)"}, app(standing.AddDate(0, 0, 1).Format(time.DateOnly))},
+			{"select k from t where s < (select date('now', '+1 day') from t where k = 100)", "date or time in the select list of a subquery; compute the value in the application, and pass it as a ? in place of the subquery, or as max(?) in it where it has a FROM",
+				[]string{"select k from t where s < (select max(?) from t where k = 100)"}, app(standing.AddDate(0, 0, 1).Format(time.DateOnly))},
+			{"delete from t where k = 1 returning unixepoch('now', '-1 day')", "date or time in RETURNING; compute the value in the application", []string{"delete from t where k = 1", "select ?"}, app(standing.AddDate(0, 0, -1).Unix())},
+			{"delete from t where k = 1 returning strftime()", "date or time in RETURNING; compute the value in the application", []string{"delete from t where k = 1", "select ?"}, []any{nil}},
+			{"select k from t where s < (select date('2026-12-23'))", "date or time in the select list of a subquery; compute the value in the application, and pass it as a ? in place of the subquery, or as max(?) in it where it has a FROM",
+				[]string{"select k from t where s < ?"}, app("2026-12-23")},
+			{"select k from t where s < (select date(s, '+1 day') from t where k = 1)", "date or time in the select list of a subquery; select the column in a statement of its own, compute the value in the application, and pass it as a ? in place of the subquery",
+				[]string{"select s from t where k = 1", "select k from t where s < ?"}, app(time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC).Format(time.DateOnly))},
+			{"delete from t where k = 1 returning current_date", "date or time in RETURNING; select it in a statement of its own, or return a column that the statement stores it in", []string{"delete from t where k = 1", "select current_date"}, nil},
+			{"delete from t where k = 1 returning date(s)", "date or time in RETURNING; return the column and compute the value in the application", []string{"delete from t where k = 1 returning s", "select ?"}, app("2026-12-03")},
+			{"select k from t where s < (select date() from t where k = 100)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
+				[]string{"select k from t where s < (select max(date()) from t where k = 100)"}, nil},
+		} {
+			d := newDuo(t, 0, append(setUp, table)...)
+			reads := d.i.clock.count()
+			got := d.i.query(c.src)
+			is.Equal(t, "not supported", got.err, c.src)
+			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+c.what+" (at offset "), fmt.Sprint(c.src, ": ", got.message))
+			is.Equal(t, reads, d.i.clock.count(), c.src)
+			want := d.o.run(t, c.src)
+			is.Equal(t, "", want.err, c.src)
+			var rewritten answer
+			for n, src := range c.instead {
+				if n == len(c.instead)-1 && c.args != nil {
+					rewritten = d.i.queryValues(src, values(c.args))
+				} else {
+					rewritten = d.i.query(src)
+				}
+				is.Equal(t, "", rewritten.err, fmt.Sprint(src, ": ", rewritten.message))
+			}
+			// The engine draws the direction of its scans, and no statement here has an order.
+			slices.Sort(want.rows)
+			slices.Sort(rewritten.rows)
+			is.Equal(t, fmt.Sprintf("%q", want.rows), fmt.Sprintf("%q", rewritten.rows), c.src)
+			for _, src := range []string{"select * from t order by k", "select * from w order by k"} {
+				is.Equal(t, fmt.Sprintf("%q", d.o.run(t, src).rows), fmt.Sprintf("%q", d.i.query(src).rows), c.src)
+			}
+		}
+	})
+
+	t.Run("should refuse each other form in a DEFAULT with the rewrite that stores what SQLite stores for it", func(t *testing.T) {
+		const without = "leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT"
+		for _, c := range []struct {
+			// The type and the default of the column v that s4ql refuses with what, and the column to
+			// write instead, with the argument of v in the insert, or nil.
+			column, what, instead string
+			arg                   any
+		}{
+			{"text default (date('now', '+1 day'))", "modifier of a date and time function; " + without, "text", standing.AddDate(0, 0, 1).Format(time.DateOnly)},
+			{"text default (date('2026-02-30'))", "time value other than 'now'; " + without, "text", "2026-03-02"},
+			{"int default (unixepoch('now', '-1 day'))", "modifier of a date and time function; add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or " + without, "int default (unixepoch() - 86400)", nil},
+			{"int default (unixepoch('now', 'start of day'))", "modifier of a date and time function; add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or " + without, "int",
+				time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC).Unix()},
+			{"text default (time('now', 'subsec'))", "modifier of a date and time function; write strftime('%H:%M:%f')", "text default (strftime('%H:%M:%f'))", nil},
+			{"text default (timediff('now', '2026-12-02 12:34:56.789'))", "timediff; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT", "text", "+0000-00-01 00:00:00.000"},
+		} {
+			d := newDuo(t, 0)
+			table := func(column string) string {
+				return "create table d (k int primary key, v " + column + ") strict, without rowid"
+			}
+			got := d.i.exec(table(c.column))
+			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+c.what+" (at offset "), fmt.Sprint(c.column, ": ", got.message))
+			is.Equal(t, "", d.o.run(t, table(c.column)).err)
+			is.Equal(t, "", d.o.run(t, "insert into d (k) values (1)").err)
+			is.Equal(t, "", d.i.exec(table(c.instead)).err)
+			if c.arg == nil {
+				is.Equal(t, "", d.i.exec("insert into d (k) values (1)").err)
+			} else {
+				is.Equal(t, "", d.i.execValues("insert into d (k, v) values (1, ?)", values([]any{c.arg})).err)
+			}
+			const rows = "select k, v from d"
+			is.Equal(t, fmt.Sprintf("%q", d.o.run(t, rows).rows), fmt.Sprintf("%q", d.i.query(rows).rows), c.column)
+		}
+	})
+
+	t.Run("should refuse or fail as every other expression does where the form is of another type, and give SQLite's errors", func(t *testing.T) {
+		d := newDuo(t, 0, setUp...)
+		for src, want := range map[string]string{
+			"update t set n = current_timestamp":          "an expression of type text for the column t.n of type INTEGER",
+			"update t set updated = unixepoch()":          "an expression of type integer for the column t.updated of type TEXT",
+			"update t set n = julianday()":                "an expression of type real for the column t.n of type INTEGER",
+			"update t set r = unixepoch()":                "an expression of type integer for the column t.r of type REAL",
+			"select k from t where r < unixepoch()":       "an expression of type integer compared with the column t.r of type REAL",
+			"select k from t where s = unixepoch()":       "an expression of type integer compared with the column t.s of type TEXT",
+			"select unixepoch() = julianday()":            "an integer compared with a real",
+			"select sum(current_date) from t":             "text in sum",
+			"select k from t order by current_timestamp":  "ordering term other than a column",
+			"select current_date + 1":                     "text in arithmetic",
+			"create index t_now on t (current_timestamp)": "index on an expression",
+		} {
+			got := d.run(src)
+			is.Equal(t, "not supported", got.got.err, src)
+			is.True(t, strings.Contains(got.got.message, want), fmt.Sprint(src, ": ", got.got.message))
+		}
+		d.run("select current_timestamp()").is(`1/1: near "(": syntax error`)
+		d.run("select date(").is("1/1: incomplete input")
+		d.run("select current_date from nosuch").is("1/1: no such table: nosuch")
+		d.run("update t set nosuch = current_date").is("1/1: no such column: nosuch")
+		d.run("select unixepoch() + nosuch from t").is("1/1: no such column: nosuch")
+		// An error of an operation on the time is that of every other.
+		is.Equal(t, "s4ql: integer overflow in + (at offset 7)", d.i.query("select unixepoch() + 9223372036854775807").message)
+		is.Equal(t, "s4ql: division by zero in / (at offset 7)", d.i.query("select unixepoch() / (n - n) from t where k = 1").message)
+		d.same()
+	})
+
+	t.Run("should show each form in the plan as the function that it calls", func(t *testing.T) {
+		s, err := stmt.Check("update t set updated = current_timestamp where s < date('now') and n = unixepoch() - 1")
+		is.NotError(t, err)
+		is.Equal(t, "update t set updated = datetime()\n  filter s < date() and n = (unixepoch() - 1)\n    scan t\n", engine.Format(engine.NewPlan(s)))
 	})
 }
 

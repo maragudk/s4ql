@@ -53,11 +53,11 @@ func hasAggregateSubquery(s stmt.Statement) bool {
 }
 
 // listedStatement reports whether s is one that [pair.checkListed] judges: a select whose select list
-// has a value or an alias, a select without FROM, a join, or a select, an update, or a delete with EXISTS
-// or an aggregate scalar subquery.
+// has a value or an alias, a select without FROM, a DISTINCT, a join, or a select, an update, or a delete with EXISTS,
+// an aggregate scalar subquery, or an OR.
 func listedStatement(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && (sel.Results != nil || sel.Table.Raw == "" || joined(s)) || hasExists(s) || hasAggregateSubquery(s)
+	return ok && (sel.Results != nil || sel.Table.Raw == "" || modelled(s)) || hasExists(s) || hasAggregateSubquery(s) || orChange(s)
 }
 
 // stages of the call c: the step that fails where a run fails before it gives a row, and the one that
@@ -112,7 +112,7 @@ func (p *pair) checkListed(src string, c call, s stmt.Statement, runs [][]any, g
 //     that s4ql does not support its refusal, as [argumentRefusal] gives it.
 //   - A text that the pinned build of SQLite does not prepare on the tables of o gives its error, as
 //     [pair.pinnedPrepare] gives it, unless [pair.listedPrepare] finds an overriding s4ql refusal.
-//   - A join gives what [pair.joinOutcome] says.
+//   - A join or a DISTINCT gives what [pair.joinOutcome] says.
 //   - Where s4ql's rules refuse it, as [stmttest.ArithmeticRefusals] and
 //     [stmttest.SelectListRefusals] say, it gives one of their refusals, in an order of s4ql's own,
 //     and where they do not, none.
@@ -176,8 +176,11 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 		}
 		return ""
 	}
-	if joined(s) {
+	if modelled(s) || p.valued(s) {
 		return p.joinOutcome(src, c, s.(*stmt.Select), bound, args, r, o)
+	}
+	if orChange(s) {
+		return p.orOutcome(src, c, s, bound, args, r, o)
 	}
 	refusals := p.listedRefusals(src, s, bound, o)
 	if len(refusals) > 0 || r.notSupported() {
@@ -692,7 +695,7 @@ func (p *pair) scalarOf(q stmt.Select, args []any, o runner) (stmt.Term, bool, b
 	case len(rows) == 0:
 		return stmt.Term{Value: stmt.Null{}}, false, true
 	}
-	text, bound := stmttest.SelectText(&stmt.Select{Table: q.Table, Columns: q.Columns, Where: q.Where}, args, orderByClause(q.OrderBy))
+	text, bound := stmttest.SelectText(&stmt.Select{Distinct: q.Distinct, Table: q.Table, Columns: q.Columns, Where: q.Where}, args, orderByClause(q.OrderBy))
 	var v any
 	is.NotError(tb, o.QueryRowContext(tb.Context(), text, bound...).Scan(&v))
 	return stmttest.LiteralTerm(v), false, true
@@ -714,7 +717,8 @@ func (p *pair) listedAccess(s *stmt.Select, args []any, o runner) (stmttest.Acce
 		chosen.Limit = stmttest.LiteralTerm(stmttest.BoundValue(s.Limit, args))
 	}
 	for _, c := range s.Where {
-		if c.Expression.Present() || c.Value.Expression.PerRow() {
+		if c.Expression.Present() || c.Value.Expression.PerRow() || c.List != nil {
+			// A list of IN serves no access.
 			continue
 		}
 		switch {
@@ -866,7 +870,7 @@ func (p *pair) listedColumns(src string, c call, args, raw []any, r outcome, o r
 	// Read metadata without stepping through an unordered aggregate.
 	first := firstStatement(src)
 	if s, err := stmt.Check(src); err == nil {
-		if sel, ok := s.(*stmt.Select); ok && (sel.HasAggregate() || len(sel.GroupBy) > 0 || hasAggregateSubquery(s) || joined(s)) {
+		if sel, ok := s.(*stmt.Select); ok && (sel.HasAggregate() || len(sel.GroupBy) > 0 || hasAggregateSubquery(s) || modelled(s)) {
 			switch {
 			case !sel.Limited():
 				first = strings.TrimSuffix(first, ";") + "\nlimit 0"

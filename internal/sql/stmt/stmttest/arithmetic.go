@@ -402,9 +402,23 @@ func setRefusals(name string, columns []TableColumn, set []stmt.Assignment, args
 }
 
 // isArithmetic reports whether e is an arithmetic expression: neither the zero Expression, nor a
-// column alone, nor text, a concatenation or a call at its root.
+// column alone, nor text, a concatenation or a call at its root but of unixepoch or julianday.
 func isArithmetic(e stmt.Expression) bool {
-	return e.Present() && e.Kind != stmt.ExprColumn && e.Kind != stmt.ExprConcat && e.Kind != stmt.ExprCall
+	return e.Present() && e.Kind != stmt.ExprColumn && e.Kind != stmt.ExprConcat && (e.Kind != stmt.ExprCall || currentClass(e) != "" && !isText(e))
+}
+
+// currentClass of the call e of a function of [stmt.Function.Current]: the class of its values,
+// "text", "integer", or "real", which are never NULL, or "" for another expression.
+func currentClass(e stmt.Expression) string {
+	switch e.Function {
+	case stmt.FuncDate, stmt.FuncTime, stmt.FuncDatetime:
+		return "text"
+	case stmt.FuncUnixepoch:
+		return "integer"
+	case stmt.FuncJulianday:
+		return "real"
+	}
+	return ""
 }
 
 // expressionClass of the expression e over the columns, with the arguments args: the class of its
@@ -418,6 +432,9 @@ func isArithmetic(e stmt.Expression) bool {
 // [lengthRefusals] gives them. Where there are refusals, the expression has no class, and the class
 // is "".
 func expressionClass(e stmt.Expression, columns []TableColumn, args []any) (string, []string) {
+	if class := currentClass(e); class != "" {
+		return class, nil
+	}
 	if hasChoice(e) {
 		return choiceClass(e, "", columns, args)
 	}
@@ -498,6 +515,9 @@ func textRefusals(e stmt.Expression, place string, columns []TableColumn, args [
 	case stmt.ExprConcat:
 		return append(textRefusals(e.Operands[0], "in a concatenation", columns, args), textRefusals(e.Operands[1], "in a concatenation", columns, args)...)
 	case stmt.ExprCall:
+		if e.Function.Current() {
+			return nil
+		}
 		if e.Function == stmt.FuncRandomblob {
 			return lengthRefusals(e.Operands[0], columns, args)
 		}
@@ -1587,6 +1607,10 @@ func (w *walk) tooLong(n stmt.Expression, args []any) (string, []any) {
 		right, rightArgs := bytes(n.Operands[1])
 		return left + " + " + right + " > " + limit, slices.Concat(leftArgs, rightArgs)
 	case stmt.ExprCall:
+		if n.Function.Current() {
+			// The value is a number or a text of at most 20 bytes, and SQLite's lowest length limit is 30.
+			return "", nil
+		}
 		if n.Function == stmt.FuncRandomblob {
 			// SQLite asks for the bytes of the blob alone.
 			length, lengthArgs := ExpressionText(n.Operands[0], args)

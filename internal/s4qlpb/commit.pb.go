@@ -221,34 +221,64 @@ const (
 	// 1, where SQLite gives one byte, and SQLite's own `string or blob too
 	// big` for n above the length limit; neither draws.
 	Function_FUNCTION_RANDOMBLOB Function = 4
+	// `date()` of no argument: the date of the instant of the statement that
+	// computes it, the instant that FUNCTION_STRFTIME describes, in UTC, as
+	// `YYYY-MM-DD`, with a year before 0 as a `-` and four digits. It gives
+	// text. SQL's `date()`, `date('now')`, and `CURRENT_DATE` are all this
+	// call. This function and the four below give s4ql's error for an instant
+	// outside the range of FUNCTION_STRFTIME, where SQLite gives NULL for
+	// `'now'`, and never NULL.
+	Function_FUNCTION_DATE Function = 5
+	// `time()` of no argument: the time of day of the same instant, as
+	// `HH:MM:SS`, with the milliseconds cut off. It gives text. SQL's
+	// `time()`, `time('now')`, and `CURRENT_TIME` are all this call.
+	Function_FUNCTION_TIME Function = 6
+	// `datetime()` of no argument: what FUNCTION_DATE gives, a space, and what
+	// FUNCTION_TIME gives. It gives text. SQL's `datetime()`,
+	// `datetime('now')`, and `CURRENT_TIMESTAMP` are all this call.
+	Function_FUNCTION_DATETIME Function = 7
+	// `unixepoch()` of no argument: the whole seconds from 1970-01-01 00:00:00
+	// UTC to the same instant, rounded down. It gives an integer. SQL's
+	// `unixepoch()` and `unixepoch('now')` are both this call.
+	Function_FUNCTION_UNIXEPOCH Function = 8
+	// `julianday()` of no argument: the Julian day number of the same instant,
+	// to the millisecond, as the real nearest to its milliseconds divided by
+	// 86,400,000. It gives a real. SQL's `julianday()` and `julianday('now')`
+	// are both this call.
+	Function_FUNCTION_JULIANDAY Function = 9
 	// `coalesce(x, y, ...)` of two or more arguments, all choices: the first
 	// that is not NULL, or NULL. The arguments after it are not computed.
-	Function_FUNCTION_COALESCE Function = 5
+	Function_FUNCTION_COALESCE Function = 10
 	// `ifnull(x, y)`: FUNCTION_COALESCE of two arguments.
-	Function_FUNCTION_IFNULL Function = 6
+	Function_FUNCTION_IFNULL Function = 11
 	// `nullif(x, y)` of two arguments, of one type, the first the choice: NULL
 	// where they are equal, and x otherwise, also where either is NULL. Both
 	// are computed.
-	Function_FUNCTION_NULLIF Function = 7
+	Function_FUNCTION_NULLIF Function = 12
 	// `iif(c, x, ...)`: OPERATOR_CASE of the same operands.
-	Function_FUNCTION_IIF Function = 8
+	Function_FUNCTION_IIF Function = 13
 	// `if(c, x, ...)`: FUNCTION_IIF by its other name.
-	Function_FUNCTION_IF Function = 9
+	Function_FUNCTION_IF Function = 14
 )
 
 // Enum value maps for Function.
 var (
 	Function_name = map[int32]string{
-		0: "FUNCTION_UNSPECIFIED",
-		1: "FUNCTION_LOWER",
-		2: "FUNCTION_HEX",
-		3: "FUNCTION_STRFTIME",
-		4: "FUNCTION_RANDOMBLOB",
-		5: "FUNCTION_COALESCE",
-		6: "FUNCTION_IFNULL",
-		7: "FUNCTION_NULLIF",
-		8: "FUNCTION_IIF",
-		9: "FUNCTION_IF",
+		0:  "FUNCTION_UNSPECIFIED",
+		1:  "FUNCTION_LOWER",
+		2:  "FUNCTION_HEX",
+		3:  "FUNCTION_STRFTIME",
+		4:  "FUNCTION_RANDOMBLOB",
+		5:  "FUNCTION_DATE",
+		6:  "FUNCTION_TIME",
+		7:  "FUNCTION_DATETIME",
+		8:  "FUNCTION_UNIXEPOCH",
+		9:  "FUNCTION_JULIANDAY",
+		10: "FUNCTION_COALESCE",
+		11: "FUNCTION_IFNULL",
+		12: "FUNCTION_NULLIF",
+		13: "FUNCTION_IIF",
+		14: "FUNCTION_IF",
 	}
 	Function_value = map[string]int32{
 		"FUNCTION_UNSPECIFIED": 0,
@@ -256,11 +286,16 @@ var (
 		"FUNCTION_HEX":         2,
 		"FUNCTION_STRFTIME":    3,
 		"FUNCTION_RANDOMBLOB":  4,
-		"FUNCTION_COALESCE":    5,
-		"FUNCTION_IFNULL":      6,
-		"FUNCTION_NULLIF":      7,
-		"FUNCTION_IIF":         8,
-		"FUNCTION_IF":          9,
+		"FUNCTION_DATE":        5,
+		"FUNCTION_TIME":        6,
+		"FUNCTION_DATETIME":    7,
+		"FUNCTION_UNIXEPOCH":   8,
+		"FUNCTION_JULIANDAY":   9,
+		"FUNCTION_COALESCE":    10,
+		"FUNCTION_IFNULL":      11,
+		"FUNCTION_NULLIF":      12,
+		"FUNCTION_IIF":         13,
+		"FUNCTION_IF":          14,
 	}
 )
 
@@ -3225,18 +3260,24 @@ const file_s4ql_v1_commit_proto_rawDesc = "" +
 	"\x0fOPERATOR_NOT_IN\x10\x10\x12\x10\n" +
 	"\fOPERATOR_AND\x10\x11\x12\x11\n" +
 	"\rOPERATOR_CASE\x10\x12\x12\x14\n" +
-	"\x10OPERATOR_CASE_OF\x10\x13*\xde\x01\n" +
+	"\x10OPERATOR_CASE_OF\x10\x13*\xcb\x02\n" +
 	"\bFunction\x12\x18\n" +
 	"\x14FUNCTION_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eFUNCTION_LOWER\x10\x01\x12\x10\n" +
 	"\fFUNCTION_HEX\x10\x02\x12\x15\n" +
 	"\x11FUNCTION_STRFTIME\x10\x03\x12\x17\n" +
-	"\x13FUNCTION_RANDOMBLOB\x10\x04\x12\x15\n" +
-	"\x11FUNCTION_COALESCE\x10\x05\x12\x13\n" +
-	"\x0fFUNCTION_IFNULL\x10\x06\x12\x13\n" +
-	"\x0fFUNCTION_NULLIF\x10\a\x12\x10\n" +
-	"\fFUNCTION_IIF\x10\b\x12\x0f\n" +
-	"\vFUNCTION_IF\x10\t*i\n" +
+	"\x13FUNCTION_RANDOMBLOB\x10\x04\x12\x11\n" +
+	"\rFUNCTION_DATE\x10\x05\x12\x11\n" +
+	"\rFUNCTION_TIME\x10\x06\x12\x15\n" +
+	"\x11FUNCTION_DATETIME\x10\a\x12\x16\n" +
+	"\x12FUNCTION_UNIXEPOCH\x10\b\x12\x16\n" +
+	"\x12FUNCTION_JULIANDAY\x10\t\x12\x15\n" +
+	"\x11FUNCTION_COALESCE\x10\n" +
+	"\x12\x13\n" +
+	"\x0fFUNCTION_IFNULL\x10\v\x12\x13\n" +
+	"\x0fFUNCTION_NULLIF\x10\f\x12\x10\n" +
+	"\fFUNCTION_IIF\x10\r\x12\x0f\n" +
+	"\vFUNCTION_IF\x10\x0e*i\n" +
 	"\x04Type\x12\x14\n" +
 	"\x10TYPE_UNSPECIFIED\x10\x00\x12\f\n" +
 	"\bTYPE_INT\x10\x01\x12\x10\n" +

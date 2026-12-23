@@ -63,11 +63,11 @@ const (
 	// attrDirection is the direction that the engine drew for a query, forward or backward, as
 	// [Engine.reading] draws it, so that a run whose rows depend on it can be told from its event: the
 	// direction of the scan of a query without ORDER BY, of the rows that tie of a query whose rows are
-	// sorted, and of the rows of an update or a delete with RETURNING through [Conn.Query], as
-	// [Engine.order] draws it. Through [Conn.Exec], which gives no rows, the draw is made and the
+	// sorted, and of the rows of an update, a delete, or an insert of several rows with RETURNING
+	// through [Conn.Query], as [Engine.order] draws it. Through [Conn.Exec], which gives no rows, the draw is made and the
 	// statement has none. A statement that draws none, an update or a delete without RETURNING, or a
-	// statement whose path the tests force, has none, and so has a statement without the attribute
-	// [attrAccess], such as an insert with RETURNING. A query whose access
+	// statement whose path the tests force, has none, and so has any other statement without the
+	// attribute [attrAccess], such as an insert of one row with RETURNING. A query whose access
 	// delivers its order omits the draw except with GROUP BY, where even
 	// a delivered key can turn the unspecified grouping terms.
 	attrDirection = "statement.direction"
@@ -93,12 +93,21 @@ const (
 	// attrJoinDirection is the direction that the engine drew for the lookups, forward or backward.
 	// A join whose loops fix the inner direction, or whose rows are aggregated, has none.
 	attrJoinDirection = "statement.join.direction"
+	// attrDistinctRows is the number of rows that the DISTINCT of a select compared, those that passed
+	// the conditions, of which [attrRows] are left. Only a select with DISTINCT over a table has it.
+	// Its [attrOrder] says how equal rows came together: delivered by a key, or sorted in a spool.
+	attrDistinctRows = "statement.distinct.rows"
 	// attrRowsRead is the number of rows that the statement read from the cache, whether or not its
 	// conditions held for them: by its scan or its get, by its subqueries, and, for an update, also
 	// the row that it reads to check a NULL for a column that does not take it, and each row again that
 	// it changes, and, for a delete with RETURNING through [Conn.Query], each row again that it
 	// deletes, whose values it gives; through [Conn.Exec], which drops them, it reads none again.
 	attrRowsRead = "statement.rows_read"
+	// attrOrs is the number of ORs in the conditions of a select, an update, or a delete, those of its
+	// subqueries too, which a statement without one does not have: `a or b or c` is one, and one inside
+	// another counts too. An OR serves no access, so beside [attrAccess] and [attrRowsRead] it tells a
+	// statement that reads its whole table for want of a condition outside its ORs.
+	attrOrs = "statement.ors"
 	// attrSubqueries is the number of subqueries of a select, an update, or a delete, scalar or of
 	// EXISTS, which a statement without one does not have.
 	attrSubqueries = "statement.subqueries"
@@ -114,7 +123,9 @@ const (
 	attrSubqueriesRowsRead = "statement.subqueries.rows_read"
 	// attrSubqueriesAccess is how each subquery of the statement read the rows of its table, in
 	// the words of [attrAccess], in the order of the text, joined by commas: none also for a subquery
-	// of LIMIT 0, which reads nothing.
+	// of LIMIT 0, which reads nothing, and skipped for one in an OR that no row reached, which the
+	// statement did not compute. One in an OR that fails the statement has its access too, or none if it
+	// failed before it read.
 	attrSubqueriesAccess = "statement.subqueries.access"
 	// attrSubqueriesIndex is the name of the index that each subquery of the statement read by,
 	// in the order of the text, joined by commas, empty for one that read by no index. A statement
@@ -136,6 +147,18 @@ const (
 	// attrRows is the number of rows that the statement returned or changed: for an insert, an update,
 	// or a delete with RETURNING, both, which are the same number.
 	attrRows = "statement.rows"
+	// attrInsertRows is the number of rows that the VALUES of an insert has.
+	attrInsertRows = "statement.insert.rows"
+	// attrInsertUpdated is the number of times that the DO UPDATE of an insert changed a row. Of an
+	// insert that succeeded, the rest of [attrRows] are rows that it inserted, and the rest of
+	// [attrInsertRows] rows that met a row of their key and changed nothing. It is 0 for an insert that failed, as [attrRows] is. Only an
+	// insert with ON CONFLICT has it.
+	attrInsertUpdated = "statement.insert.updated"
+	// attrInsertFailedRow is the number, from 1, of the row of VALUES that an insert was checking or
+	// writing when it failed, which no error of a constraint names. An insert that failed before its
+	// first row, as for a name, for the type of a value, or for what it computes or measures before
+	// it writes, has none.
+	attrInsertFailedRow = "statement.insert.failed_row"
 	// attrPosition is the last commit object of the state that the statement saw: the position of its
 	// read transaction, or the parent of its write transaction.
 	attrPosition = "statement.position"
@@ -222,7 +245,12 @@ func outcomeOf(err error) (string, slog.Level) {
 
 // report of one statement, which becomes its event when it ends.
 type report struct {
-	join  *nestedLoop
+	join *nestedLoop
+	// distinct is the DISTINCT of a select, and drawn whether the drawn direction decides the order of
+	// its rows.
+	distinct *distinct
+	drawn    bool
+
 	spool core.SpoolUsage
 	e     *Engine
 	start time.Duration
@@ -238,6 +266,11 @@ type report struct {
 	// tx is the kind of the transaction that spans statements in which the statement runs, or empty.
 	tx   string
 	rows int64
+	// given is the number of rows of the VALUES of an insert, or 0 for another statement, upserts
+	// whether it has ON CONFLICT, and insert what its sink counted, once that has ended.
+	given   int
+	upserts bool
+	insert  insertCounts
 	// index is the name of the index that a create index or a drop index names, or of the access.
 	index string
 	// access is how the statement reads the rows of its table, once that is chosen, and reader is the
@@ -255,6 +288,8 @@ type report struct {
 	// they are computed.
 	subqueries int
 	read       []subqueryRead
+	// ors is the number of ORs of the statement, as [attrOrs] says.
+	ors int
 	// clause is set for a statement of IF NOT EXISTS or IF EXISTS, looked once its sink is built, and
 	// nothing if that sink does nothing.
 	clause, looked, nothing bool
@@ -284,15 +319,52 @@ func (r *report) of(s stmt.Statement) {
 	case *stmt.DropIndex:
 		r.kind, r.index, r.clause = "drop_index", s.Index.Value, s.IfExists
 	case *stmt.Insert:
-		r.kind, r.table = "insert", s.Table.Value
+		r.kind, r.table, r.given, r.upserts = "insert", s.Table.Value, 1+len(s.More), s.Conflict.Present()
 	case *stmt.Update:
 		r.kind, r.table, r.subqueries = "update", s.Table.Value, len(s.Subqueries)
+		r.ors = orsOf(s.Where) + orsOfSubqueries(s.Subqueries)
 	case *stmt.Delete:
 		r.kind, r.table, r.subqueries = "delete", s.Table.Value, len(s.Subqueries)
+		r.ors = orsOf(s.Where) + orsOfSubqueries(s.Subqueries)
 	case *stmt.Select:
 		r.kind, r.table, r.subqueries = "select", s.Table.Value, len(s.Subqueries)
 		r.grouped = len(s.GroupBy) > 0
+		r.ors = orsOf(s.Join.On) + orsOf(s.Where) + orsIn(s.Having) + orsOfSubqueries(s.Subqueries)
 	}
+}
+
+// orsOf gives the number of ORs of the conditions, those inside another too.
+func orsOf(conditions []stmt.Condition) int {
+	n := 0
+	for _, c := range conditions {
+		if c.Sides != nil {
+			n++
+		}
+		for _, side := range c.Sides {
+			n += orsOf(side)
+		}
+	}
+	return n
+}
+
+// orsIn gives the number of ORs of the expressions of a HAVING.
+func orsIn(having []stmt.Expression) int {
+	n := 0
+	for _, e := range having {
+		if e.Kind == stmt.ExprOr {
+			n++
+		}
+		n += orsIn(e.Operands)
+	}
+	return n
+}
+
+func orsOfSubqueries(subqueries []stmt.Select) int {
+	n := 0
+	for _, s := range subqueries {
+		n += orsOf(s.Where) + orsIn(s.Having)
+	}
+	return n
 }
 
 // reads records how the statement reads the rows of its table in the transaction of rd: the access
@@ -303,7 +375,7 @@ func (r *report) reads(rd reader, built any) {
 	if s == nil {
 		return
 	}
-	r.join = s.join
+	r.join, r.distinct, r.drawn = s.join, s.distinct, s.distinct.drawn(s.access)
 	r.access, r.index, r.order = s.access.describe()
 	r.reader, r.before, r.read = rd, rd.rowsRead(), s.subqueries
 	for _, sub := range s.subqueries {
@@ -352,6 +424,16 @@ func (r *report) drew(how reading) {
 		r.direction = "backward"
 	default:
 		r.direction = "forward"
+	}
+}
+
+// inserted records what the sink s counted, if it is that of an insert.
+func (r *report) inserted(s sink) {
+	switch s := s.(type) {
+	case *insert:
+		r.insert = s.insertCounts
+	case *upsert:
+		r.insert = s.insertCounts
 	}
 }
 
@@ -496,20 +578,40 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	if r.index != "" {
 		attrs = append(attrs, slog.String(attrIndex, r.index))
 	}
-	if r.access != "" && r.direction != "" && (r.grouped || r.order != "delivered") {
+	if (r.access != "" || r.given > 1) && r.direction != "" && (r.grouped || r.order != "delivered" || r.drawn) && (r.distinct == nil || r.drawn) {
 		attrs = append(attrs, slog.String(attrDirection, r.direction))
 	}
 	if r.access != "" && r.order != "" {
 		attrs = append(attrs, slog.String(attrOrder, r.order))
 	}
+	if r.distinct != nil {
+		attrs = append(attrs, slog.Int64(attrDistinctRows, r.distinct.rows))
+	}
 	if r.access != "" {
 		attrs = append(attrs, slog.Int64(attrRowsRead, r.reader.rowsRead()-r.before))
+	}
+	if r.ors > 0 {
+		attrs = append(attrs, slog.Int(attrOrs, r.ors))
 	}
 	if r.subqueries > 0 {
 		attrs = append(attrs, slog.Int(attrSubqueries, r.subqueries))
 	}
 	if r.access != "" && r.read != nil {
 		attrs = append(attrs, r.subqueryAttrs()...)
+	}
+	if r.given > 0 {
+		attrs = append(attrs, slog.Int(attrInsertRows, r.given))
+	}
+	if r.upserts {
+		updated := r.insert.updated
+		if err != nil {
+			// As [attrRows], which counts no row of an insert that failed.
+			updated = 0
+		}
+		attrs = append(attrs, slog.Int64(attrInsertUpdated, updated))
+	}
+	if r.insert.failed > 0 {
+		attrs = append(attrs, slog.Int(attrInsertFailedRow, r.insert.failed))
 	}
 	if r.looked {
 		attrs = append(attrs, slog.Bool(attrNothing, r.nothing))

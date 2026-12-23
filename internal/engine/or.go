@@ -1,0 +1,239 @@
+package engine
+
+import (
+	"cmp"
+	"context"
+	"slices"
+
+	"maragu.dev/s4ql/internal/expr"
+	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/stmt"
+)
+
+// An OR is one condition of the filter that has it, [stmt.OpOr], and holds its sides, each a list of
+// conditions that AND joins. It serves no access and no lookup of a join, nor does anything in it: it is
+// tested on each row that the other conditions of the statement let through, at its place in the text.
+//
+// A row goes through it as through SQLite's: the sides from the left, up to the first whose every
+// condition is true, and the conditions of a side up to the first that is not true. Nothing after that is
+// computed, so its error does not come. That holds for the parts without a column too, which a condition
+// outside an OR has computed before any row is read: inside one, an expression without a column and a
+// subquery are computed when the first row reaches their condition, and keep their value for the rest of
+// the statement, as [build.later] says.
+
+// all reports whether every one of the conditions is true of the row, which it tests in their order, up
+// to the first that is not. A condition inside an OR first gets the values that it computes once.
+func all(conditions []condition, row []*s4qlpb.Value, limit int) (bool, error) {
+	for i := range conditions {
+		c := &conditions[i]
+		if c.first != nil {
+			if err := c.first(); err != nil {
+				return false, err
+			}
+			c.first = nil
+		}
+		ok, err := c.holds(row, limit)
+		if err != nil || !ok {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// either reports whether a side of the OR c is true of the row, up to the first that is.
+func (c condition) either(row []*s4qlpb.Value, limit int) (bool, error) {
+	if c.bugs != nil {
+		return c.bugs.either(c, row, limit)
+	}
+	for _, side := range c.sides {
+		ok, err := all(side, row, limit)
+		if err != nil || ok {
+			return ok, err
+		}
+	}
+	return false, nil
+}
+
+// orTypes of the sides of the OR c, whose plan is fc, of the scan s, as [build.types] checks them. An OR
+// whose every condition is between values is one between values itself, and so is an EXISTS in it, whose
+// value is one for the statement.
+func (b build) orTypes(fc Condition, s *scan, c *condition) error {
+	c.once, c.bugs = true, b.how.bugs.ofOr()
+	for i, side := range fc.Sides {
+		if err := b.types(&Filter{Conditions: side}, s, c.sides[i]); err != nil {
+			return err
+		}
+		for j := range c.sides[i] {
+			inside := &c.sides[i][j]
+			if !inside.match {
+				inside.atStart = textsAtStart(side[j:j+1], c.sides[i][j:j+1])
+			}
+			exists := inside.op == stmt.OpExists
+			c.once = c.once && (inside.once || exists)
+			c.inLoop = c.inLoop || inside.inLoop || exists
+		}
+	}
+	return nil
+}
+
+// later leaves what the conditions inside the OR c compute once for the first row that reaches them,
+// but for their [textsAtStart], whose error comes before any row. [build.compute] adds the subqueries.
+func (b build) later(c *condition) error {
+	for _, side := range c.sides {
+		for i := range side {
+			inside := side[i : i+1]
+			if inside[0].sides != nil {
+				if err := b.later(&inside[0]); err != nil {
+					return err
+				}
+				if inside[0].once {
+					inside[0].first = func() error {
+						if err := b.test(inside, false); err != nil {
+							return err
+						}
+						return b.settle(inside)
+					}
+				}
+				continue
+			}
+			if err := evalTexts(inside[0].atStart); err != nil {
+				return err
+			}
+			if c := inside[0]; c.once || c.testedConstant != nil || c.constant != nil || c.list != nil {
+				inside[0].first = func() error { return b.constants(inside) }
+			}
+		}
+	}
+	return nil
+}
+
+// subqueriesLater leaves each subquery of a condition inside an OR of the conditions, whose plans are
+// fcs, for the first row that reaches the condition, after its constants. It puts the number of each in
+// reads, where [build.compute] puts the place of its read in those of the scan s.
+func (b build) subqueriesLater(ctx context.Context, s *scan, fcs []Condition, conditions []condition, reads map[int]int) error {
+	for i, fc := range fcs {
+		for j, side := range fc.Sides {
+			if err := b.sideLater(ctx, s, side, conditions[i].sides[j], reads); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// sideLater does for the conditions of one side what [build.subqueriesLater] says.
+func (b build) sideLater(ctx context.Context, s *scan, fcs []Condition, side []condition, reads map[int]int) error {
+	for i, fc := range fcs {
+		if fc.Sides != nil {
+			if err := b.subqueriesLater(ctx, s, fcs[i:i+1], side[i:i+1], reads); err != nil {
+				return err
+			}
+			continue
+		}
+		type place struct {
+			in     *inner
+			offset int
+			at     subqueryPlace
+		}
+		var places []place
+		if e, ok := fc.Value.(*Exists); ok {
+			in, err := b.subs.existsAt(e, nil)
+			if err != nil {
+				return err
+			}
+			places = append(places, place{in: in, at: subqueryPlace{condition: &side[i]}})
+		}
+		for _, sub := range fc.subqueries() {
+			in, err := b.subs.at(sub, nil)
+			if err != nil {
+				return err
+			}
+			places = append(places, place{in: in, offset: sub.Offset, at: subqueryPlace{condition: &side[i], tested: Expr(sub) == fc.Tested}})
+		}
+		if places == nil {
+			continue
+		}
+		for _, p := range places {
+			reads[p.in.number] = -1
+			if p.in.filter != nil {
+				if err := evalTexts(textsAtStart(p.in.filter.Conditions, p.in.conditions)); err != nil {
+					return err
+				}
+			}
+		}
+		constants := side[i].first
+		side[i].first = func() error {
+			if constants != nil {
+				if err := constants(); err != nil {
+					return err
+				}
+			}
+			for _, p := range places {
+				var v *s4qlpb.Value
+				var read subqueryRead
+				var err error
+				if p.in.exists {
+					v, read, err = b.exists(ctx, p.in)
+				} else {
+					v, read, err = b.value(ctx, p.in, p.offset)
+				}
+				// A subquery that fails before it reads has no access yet.
+				read.access = cmp.Or(read.access, "none")
+				s.subqueries[reads[p.in.number]] = read
+				if err != nil {
+					return err
+				}
+				p.at.set(v)
+			}
+			return b.settle(side[i : i+1])
+		}
+	}
+	return nil
+}
+
+// textsAtStart of the conditions, whose plans are fcs, and of those of their sides: the expressions
+// that SQLite computes when a statement starts, whatever a row reaches and also where the table has no
+// row. Those are the sides of a comparison and the elements of IN that are a concatenation of literals
+// and arguments alone. One with a call SQLite computes where a row reaches it, and so it does every
+// expression in ON of a left join, but for those in a subquery there, unless WHERE rejects the row of NULLs.
+func textsAtStart(fcs []Condition, conditions []condition) []*expr.Bound {
+	var texts []*expr.Bound
+	add := func(e Expr, bound *expr.Bound) {
+		if a, ok := e.(*Arithmetic); ok && a.Expression.Kind == stmt.ExprConcat && plainText(a.Expression) && bound != nil {
+			texts = append(texts, bound)
+		}
+	}
+	for i, fc := range fcs {
+		c := &conditions[i]
+		for j, side := range fc.Sides {
+			texts = append(texts, textsAtStart(side, c.sides[j])...)
+		}
+		add(fc.Tested, c.testedConstant)
+		add(fc.Value, c.constant)
+		for j, e := range fc.List {
+			add(e, c.list[j].constant)
+		}
+	}
+	return texts
+}
+
+// plainText reports whether the expression e is a literal, a parameter, or a concatenation of those.
+func plainText(e stmt.Expression) bool {
+	switch e.Kind {
+	case stmt.ExprValue, stmt.ExprParameter:
+		return true
+	case stmt.ExprConcat:
+		return !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return !plainText(o) })
+	}
+	return false
+}
+
+// evalTexts computes the texts for their errors.
+func evalTexts(texts []*expr.Bound) error {
+	for _, bound := range texts {
+		if _, err := bound.Eval(nil); err != nil {
+			return fromExpr(err)
+		}
+	}
+	return nil
+}
