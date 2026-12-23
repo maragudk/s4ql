@@ -416,3 +416,51 @@ The four nils in `slots` at the merge, and that `main` has shards by profile in 
 ### Future work
 
 None.
+
+## Step 8: the merge with `or`, `distinct`, the time, and inserts of several rows
+
+**Author:** a sub-agent of the lead
+
+### Prompt Context
+
+**Verbatim prompt (excerpt):** "`git merge main`. `joins3` keeps slot 25, so its digest (`eb4ba463fdf9ffe5`) and rows should stand unless `main` changed what its statements do: check, and regenerate only what the merge really changes."
+**Interpretation:** Merge the four features that landed beside the joins, and look for faults where they meet joins of three tables or more.
+**Inferred intent:** The thorough merge is done once, before two more branches land.
+
+### What I did
+
+- Put the four profiles of `main` in the reserved slots. `joins3` and its digest stayed.
+- Made `stmttest.JoinModel` one model for one table (`or`), for two, and for more, and gave `stmttest.PlanDistinct` the list of tables that `stmttest.PlanJoin` takes.
+- Recounted the four count files. The rows of `joins3` are those of the branch, and the rows of every other profile are those of `main`.
+- Searched for differences between s4ql and SQLite with `or`, `distinct`, aggregates, and the time over three to five tables ([the result](../todo/joins.md#with-or-distinct-and-the-current-time)).
+
+### Why
+
+Each side had changed the same functions: `main` gave a condition sides, and the branch gave it the number of its join.
+
+### What worked
+
+Reading both sides of each function for what the other did not know. That found both faults below before any test ran.
+
+### What didn't work
+
+Two pieces of `main` were wrong for a chain as they stood:
+
+- `build.types` asked the last loop whether a condition stands in the `on` of a left join, where the condition can be of an earlier one.
+- `build.test` left an `or` between values in one left join untested when a condition between values in another was false, so `a left join b on b.k = a.k and 1 = 0 left join c on c.k = a.k and (1 = 2 or 2 = 2)` gave NULLs for `c`. No generated check draws this. `TestEngine_orChain` fails without the fix: `Expected "1,null,1", but got "1,null,null"`.
+
+### What I learned
+
+With one `on`, "a condition in the `on` of a left join" names the `on`. With several, code has to ask which.
+
+### What was tricky
+
+`nestedLoop.finds` tests a side of an `or` that can name a table after the join, whose columns the inner table does not have.
+
+### What warrants review
+
+`condition.on` in `operator.go`, and the placement of an `or` by `uses` in `join.go`.
+
+### Future work
+
+No profile draws an `or` or a `distinct` over three tables.
