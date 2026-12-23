@@ -129,6 +129,103 @@ func TestReadSpoolCandidates(t *testing.T) {
 	}
 }
 
+func TestReadSpool_Held(t *testing.T) {
+	t.Run("should hold a key that is equal to that of a row as SQLite compares values", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", core.Options{})
+		s, err := d.NewReadSpool(t.Context(), []bool{false, true}, nil)
+		is.NotError(t, err)
+		defer func() { is.NotError(t, s.Close(t.Context())) }()
+		held := func(key ...any) bool {
+			t.Helper()
+			ok, err := s.Held(t.Context(), row(key...))
+			is.NotError(t, err)
+			return ok
+		}
+		is.True(t, !held(nil, nil), "an empty spool")
+		for _, key := range [][]any{{nil, 1}, {0.0, nil}, {"a", []byte("a")}, {int64(math.MaxInt64), ""}} {
+			is.True(t, !held(key...), fmt.Sprint(key))
+			is.NotError(t, s.Put(t.Context(), row(key...), row(1)))
+			is.True(t, held(key...), fmt.Sprint(key))
+		}
+		is.True(t, held(nil, 1.0))
+		is.True(t, held(math.Copysign(0, -1), nil))
+		for _, key := range [][]any{{nil, nil}, {0, 0}, {nil, 0}, {"A", []byte("a")}, {"a", "a"}, {[]byte("a"), []byte("a")}, {float64(math.MaxInt64), ""}} {
+			is.True(t, !held(key...), fmt.Sprint(key))
+		}
+		is.Equal(t, int64(4), s.Rows())
+	})
+
+	for _, width := range []int{0, 1, 31, 32, core.MaxSpoolKeys} {
+		t.Run(fmt.Sprintf("should tell keys of %v terms apart by the last one, also after an eviction", width), func(t *testing.T) {
+			d := newWorld(t).serve(t, "a", core.Options{})
+			s, err := d.NewReadSpool(t.Context(), make([]bool, width), nil)
+			is.NotError(t, err)
+			defer func() { is.NotError(t, s.Close(t.Context())) }()
+			key := func(last int) []*s4qlpb.Value {
+				args := make([]any, width)
+				if width > 0 {
+					args[width-1] = last
+				}
+				return row(args...)
+			}
+			is.NotError(t, s.Put(t.Context(), key(2), nil))
+			ok, err := s.Held(t.Context(), key(2))
+			is.NotError(t, err)
+			is.True(t, ok)
+			if width == 0 {
+				return
+			}
+			ok, err = s.Held(t.Context(), key(1))
+			is.NotError(t, err)
+			is.True(t, !ok)
+			keep, err := s.Candidate(t.Context(), key(1), 1)
+			is.NotError(t, err)
+			is.True(t, keep)
+			ok, err = s.Held(t.Context(), key(2))
+			is.NotError(t, err)
+			is.True(t, !ok)
+		})
+	}
+
+	t.Run("should refuse a key of another width, a spool that is read or in Go, and an instance that has stopped", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", core.Options{})
+		s, err := d.NewReadSpool(t.Context(), []bool{false}, nil)
+		is.NotError(t, err)
+		c, _, _ := s.Handles()
+		is.NotError(t, s.Put(t.Context(), row(1), row(1)))
+		_, err = s.Held(t.Context(), row(1, 2))
+		is.Error(t, core.ErrInvalid, err)
+		_, err = s.Held(t.Context(), row(1))
+		is.NotError(t, err)
+		_, err = s.Next(t.Context())
+		is.NotError(t, err)
+		_, err = s.Held(t.Context(), row(1))
+		is.Error(t, core.ErrInvalid, err)
+		is.NotError(t, s.Close(t.Context()))
+		checkSpoolClosed(t, c)
+		b, err := d.NewBufferedReadSpool(t.Context(), []bool{false}, nil, 1000, func(a, b *s4qlpb.Value) (int, error) { return 0, nil })
+		is.NotError(t, err)
+		_, err = b.Held(t.Context(), row(1))
+		is.Error(t, core.ErrInvalid, err)
+		is.NotError(t, b.Close(t.Context()))
+		is.NotError(t, d.Close(t.Context()))
+		_, err = s.Held(t.Context(), row(1))
+		is.Error(t, core.ErrStopped, err)
+	})
+
+	t.Run("should close the spool on a fault of the database", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", core.Options{})
+		s, err := d.NewReadSpool(t.Context(), []bool{false}, nil)
+		is.NotError(t, err)
+		c, _, _ := s.Handles()
+		is.NotError(t, s.Put(t.Context(), row(1), nil))
+		is.NotError(t, c.Exec("drop table spool"))
+		_, err = s.Held(t.Context(), row(1))
+		is.Error(t, core.ErrLocal, err)
+		checkSpoolClosed(t, c)
+	})
+}
+
 func TestReadSpoolSharedCache(t *testing.T) {
 	w := newWorld(t)
 	a := w.serve(t, "a", core.Options{})
