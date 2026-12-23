@@ -1,0 +1,498 @@
+package stmttest
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	"maragu.dev/s4ql/internal/sql/stmt"
+)
+
+// Leaves gives the conditions of where, in the order of the text, with the conditions of the sides of an
+// OR in place of the OR.
+func Leaves(where []stmt.Condition) []stmt.Condition {
+	if !slices.ContainsFunc(where, func(c stmt.Condition) bool { return c.Sides != nil }) {
+		return where
+	}
+	var all []stmt.Condition
+	for _, c := range where {
+		if c.Sides == nil {
+			all = append(all, c)
+		}
+		for _, side := range c.Sides {
+			all = append(all, Leaves(side)...)
+		}
+	}
+	return all
+}
+
+// HasOr reports whether s has an OR in WHERE, in ON, in HAVING, or in a subquery.
+func HasOr(s stmt.Statement) bool {
+	in := func(cs []stmt.Condition) bool {
+		return slices.ContainsFunc(cs, func(c stmt.Condition) bool { return c.Sides != nil })
+	}
+	switch s := s.(type) {
+	case *stmt.Select:
+		return in(s.Where) || in(s.Join.On) || slices.ContainsFunc(s.Having, func(e stmt.Expression) bool { return e.Kind == stmt.ExprOr }) ||
+			slices.ContainsFunc(s.Subqueries, func(q stmt.Select) bool { return HasOr(&q) })
+	case *stmt.Update:
+		return in(s.Where) || slices.ContainsFunc(s.Subqueries, func(q stmt.Select) bool { return HasOr(&q) })
+	case *stmt.Delete:
+		return in(s.Where) || slices.ContainsFunc(s.Subqueries, func(q stmt.Select) bool { return HasOr(&q) })
+	}
+	return false
+}
+
+// raisedPattern finds the error that [raiseText] writes.
+var raisedPattern = regexp.MustCompile(`s4ql raises (.*) here`)
+
+// raiseText is an expression of SQLite that fails with the error text once a row reaches it. It names
+// the key of the inner table if inner, and else that of the outer one: SQLite tests a condition as soon
+// as it has the tables that it names, and can compute one that names none before any row.
+func (m *JoinModel) raiseText(text string, inner bool) string {
+	side := map[bool]int{true: 1, false: 0}[inner]
+	return "json_extract('{}', 's4ql raises " + strings.ReplaceAll(text, "'", "''") + " here' || substr(typeof(" + m.column(side, m.key(side)) + "), 1, 0))"
+}
+
+// constantRow is a table of one row for the text of an OR between values, which can name the key as
+// [JoinModel.raiseText] does. SQLite does not see that the row is constant.
+func (m *JoinModel) constantRow() string {
+	key := Quote(m.tables[0].Columns[m.key(0)].Name)
+	return " from (select 1 as " + key + " union all select 2 limit 1) as a"
+}
+
+// put the values of the subqueries in the condition c, and in those of its sides.
+func (m *JoinModel) put(c *joinCondition, values []*string) {
+	for _, v := range []struct {
+		t  stmt.Term
+		at **string
+	}{{c.Tested, &c.tested}, {c.Value, &c.value}} {
+		if v.t.Subquery > 0 {
+			*v.at = values[v.t.Subquery-1]
+		}
+	}
+	for _, side := range c.sides {
+		for i := range side {
+			m.put(&side[i], values)
+		}
+	}
+}
+
+// early computes the operands and the elements of IN of the OR c that concatenate literals and arguments
+// alone, whose error comes before any row but in ON of a left join. It sets m.Failed for an error.
+func (m *JoinModel) early(c *joinCondition) error {
+	if m.matches() && c.on {
+		return nil
+	}
+	for _, leaf := range Leaves([]stmt.Condition{c.Condition}) {
+		for _, t := range append([]stmt.Term{leaf.Tested, leaf.Value}, leaf.List...) {
+			if t.Expression.Kind != stmt.ExprConcat || !concatenates(t.Expression) {
+				continue
+			}
+			if _, err := m.evaluate(m.expression(t.Expression)); err != nil || m.Failed != "" {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// concatenates reports whether e is a literal, a parameter, or a concatenation of those.
+func concatenates(e stmt.Expression) bool {
+	switch e.Kind {
+	case stmt.ExprValue, stmt.ExprParameter:
+		return true
+	case stmt.ExprConcat:
+		return concatenates(e.Operands[0]) && concatenates(e.Operands[1])
+	}
+	return false
+}
+
+// reaches reports whether the OR c between values is tested: LIMIT is not 0, and no condition between
+// values before it leaves out every row.
+func (m *JoinModel) reaches(c *joinCondition) bool {
+	if m.limit == 0 {
+		return false
+	}
+	before := true
+	for o := range m.each() {
+		if o == c {
+			before = false
+			continue
+		}
+		if o.left || o.right || !o.settled || o.Operator == stmt.OpExists || o.outcome == "true" || m.matches() && o.on && !c.on {
+			continue
+		}
+		if before && o.subquery == c.subquery || c.subquery && !o.subquery {
+			return false
+		}
+	}
+	return true
+}
+
+// writeSides writes the OR c for SQLite, as a CASE that tests the sides from the left up to the first
+// that is true, and each condition of a side up to the first that is not. What the engine computes for
+// the first row that reaches a condition, the model computes once, and an error of it is raised there.
+func (m *JoinModel) writeSides(c *joinCondition) error {
+	c.text = "(case"
+	for _, side := range c.sides {
+		var texts []string
+		for i := range side {
+			if err := m.writeInside(&side[i]); err != nil {
+				return err
+			}
+			texts = append(texts, side[i].text)
+		}
+		c.text += " when " + chain(texts) + " then 1"
+	}
+	c.text += " else 0 end)"
+	return nil
+}
+
+// chain writes the conditions texts, of which SQLite tests each only where those before it are true, as one.
+func chain(texts []string) string {
+	text := texts[len(texts)-1]
+	for _, t := range slices.Backward(texts[:len(texts)-1]) {
+		text = "case when " + t + " then " + text + " else 0 end"
+	}
+	return text
+}
+
+// writeInside writes a condition of a side of an OR.
+func (m *JoinModel) writeInside(c *joinCondition) error {
+	if c.sides != nil {
+		return m.writeSides(c)
+	}
+	raised := ""
+	once := func(t stmt.Term, known **string) error {
+		if !t.Expression.Present() || t.Expression.PerRow() || raised != "" {
+			return nil
+		}
+		v, err := m.evaluate(m.expression(t.Expression))
+		if m.Failed != "" {
+			raised, m.Failed = m.Failed, ""
+		}
+		*known = v
+		return err
+	}
+	failed := errors.Join(once(c.Tested, &c.tested), once(c.Value, &c.value))
+	for i, t := range c.List {
+		failed = errors.Join(failed, once(t, &c.list[i]))
+	}
+	if failed != nil {
+		return failed
+	}
+	if raised != "" {
+		c.text = m.raiseText(raised, c.right)
+		return nil
+	}
+	for _, t := range []struct {
+		subquery int
+		known    *string
+	}{{c.Tested.Subquery, c.tested}, {c.Value.Subquery, c.value}} {
+		// The engine computes the subquery before it reads the other side.
+		if t.subquery > 0 && raisedPattern.MatchString(*t.known) {
+			c.text = m.raiseText(raisedPattern.FindStringSubmatch(*t.known)[1], c.right)
+			return nil
+		}
+	}
+	return m.write(c)
+}
+
+// raiseTwoRows is an expression of SQLite that fails as the subquery of the number n does, which gives
+// more than one row.
+func (m *JoinModel) raiseTwoRows(n int) string {
+	for _, c := range Leaves(slices.Concat(m.q.Where, m.q.Join.On)) {
+		for _, t := range []stmt.Term{c.Tested, c.Value} {
+			if t.Subquery == n {
+				return m.raiseText(fmt.Sprintf("%v (at offset %v)", JoinTwoRows, t.Span.Start), false)
+			}
+		}
+	}
+	panic(fmt.Sprintf("stmttest: no condition has the subquery %v", n))
+}
+
+// outerSelect is the select of the outer table by which [ChosenAccess] chooses, with the conditions
+// where. That of a join has no ORDER BY, because the loops deliver one only by the primary key.
+func (m *JoinModel) outerSelect(where []stmt.Condition) *stmt.Select {
+	s := &stmt.Select{Where: where}
+	if !m.one {
+		return s
+	}
+	plain := func(position int) stmt.Name {
+		name := m.tables[0].Columns[position].Name
+		return stmt.Name{Raw: Quote(name), Value: name}
+	}
+	if m.limit >= 0 {
+		s.Limit = LiteralTerm(m.limit)
+	}
+	for _, g := range m.q.GroupBy {
+		if g.Kind != stmt.ExprColumn {
+			s.GroupBy = nil
+			return s
+		}
+		_, position, _ := m.resolve(g.Column)
+		s.GroupBy = append(s.GroupBy, stmt.Expression{Kind: stmt.ExprColumn, Column: plain(position)})
+	}
+	for _, o := range m.q.OrderBy {
+		if o.Group > 0 {
+			_, position, _ := m.resolve(m.q.GroupBy[o.Group-1].Column)
+			s.OrderBy = append(s.OrderBy, stmt.OrderColumn{Name: plain(position), Descending: o.Descending, Group: o.Group})
+			continue
+		}
+		_, position, ok, err := m.orderColumn(o)
+		if m.aggregated() || err != nil || !ok {
+			s.OrderBy = nil
+			return s
+		}
+		s.OrderBy = append(s.OrderBy, stmt.OrderColumn{Name: plain(position), Descending: o.Descending})
+	}
+	return s
+}
+
+// placed reports whether a scan of one table by the key of the outer access, which a test forces, gives
+// the rows in the order of ORDER BY, and whether it gives them backward: the columns that the conditions
+// terms pin count in neither.
+func (m *JoinModel) placed(terms []stmt.Condition) (delivered, backward bool) {
+	columns := m.tables[0].Columns
+	key, _ := AccessKey(columns, m.tables[0].Indexes, m.Outer)
+	s := m.outerSelect(terms)
+	if len(s.GroupBy) > 0 {
+		var positions []int
+		var descending []bool
+		for _, k := range key {
+			positions, descending = append(positions, k.Position), append(descending, k.Descending)
+		}
+		return deliversGroups(columns, s, positions, descending), false
+	}
+	if s.OrderBy == nil {
+		return false, false
+	}
+	pinned := func(position int) bool {
+		_, ok := pinOf(columns, accessTerms(columns, terms, nil), position, true)
+		return ok
+	}
+	key = slices.DeleteFunc(slices.Clone(key), func(k IndexKeyColumn) bool { return pinned(k.Position) })
+	i := 0
+	for _, o := range s.OrderBy {
+		position := ColumnOf(columns, o.Name)
+		if pinned(position) {
+			continue
+		}
+		if i == len(key) || key[i].Position != position || i > 0 && backward != (o.Descending != key[i].Descending) {
+			return false, false
+		}
+		backward = o.Descending != key[i].Descending
+		i++
+	}
+	return true, backward
+}
+
+// sortedFirst gives the terms of ORDER BY of a select of one table whose columns the storage sorts the
+// rows of the access by, before any condition reads one: an error then comes in the place of its row.
+// It is nil for a select that sorts its results, or whose access delivers the order.
+func (m *JoinModel) sortedFirst() []string {
+	if !m.one || m.Order != "sorted" || m.aggregated() {
+		return nil
+	}
+	var by []string
+	for _, o := range m.q.OrderBy {
+		_, position, ok, err := m.orderColumn(o)
+		if err != nil || !ok {
+			return nil
+		}
+		by = append(by, Quote(m.tables[0].Columns[position].Name)+map[bool]string{true: " desc"}[o.Descending])
+	}
+	return by
+}
+
+// descends reports whether the key that delivers the groups of one table holds the term g of GROUP BY
+// descending, so that a forward read gives them so.
+func (m *JoinModel) descends(g stmt.Expression) bool {
+	if !m.one || !m.Outer.Delivered || g.Kind != stmt.ExprColumn {
+		return false
+	}
+	_, position, _ := m.resolve(g.Column)
+	key, _ := AccessKey(m.tables[0].Columns, m.tables[0].Indexes, m.Outer)
+	return slices.ContainsFunc(key, func(k IndexKeyColumn) bool { return k.Position == position && k.Descending })
+}
+
+// OuterAccess gives the kind of the access to the outer table and the index that it reads, as the event
+// of a statement names them.
+func (m *JoinModel) OuterAccess() (kind, index string) {
+	if kind = m.Outer.kind(); kind == "index" {
+		index = m.Outer.Index
+	}
+	return kind, index
+}
+
+// ors reports whether the select has an OR.
+func (m *JoinModel) ors() bool { return HasOr(m.q) }
+
+// orKinds counts what the select with an OR, which SQLite answered with the outcome o, reached, where the
+// outer loop ran in the direction drawn.
+func (m *JoinModel) orKinds(o JoinOutcome, drawn [2]bool, count func(string)) error {
+	from := "one table"
+	if !m.one {
+		from = map[bool]string{true: "a left join", false: "an inner join"}[m.matches()]
+	}
+	count("or in a select of " + from)
+	if slices.ContainsFunc(m.q.Having, func(e stmt.Expression) bool { return e.Kind == stmt.ExprOr }) {
+		count("or in HAVING")
+	}
+	if slices.ContainsFunc(m.q.Subqueries, func(q stmt.Select) bool { return HasOr(&q) }) {
+		count("or in a subquery")
+	}
+	var ors []*joinCondition
+	for c := range m.each() {
+		if c.sides != nil {
+			ors = append(ors, c)
+			m.shapes(c, count)
+		}
+	}
+	if o.Err != "" {
+		failure, _, _ := strings.Cut(o.Err, " in ")
+		failure, _, _ = strings.Cut(failure, " (at ")
+		count("or beside an error: " + failure)
+		if len(o.Rows) > 0 {
+			count("rows before the error of a select with or")
+		}
+		return nil
+	}
+	if len(ors) == 0 {
+		return nil
+	}
+	count("or beside the access " + m.Outer.kind())
+	switch {
+	case m.aggregated():
+		count("or below an aggregate or GROUP BY")
+	case m.Order != "" && len(o.Rows) > 1:
+		count("or in " + m.Order + " order")
+	case len(o.Rows) > 1:
+		count("or read " + map[bool]string{true: "backward", false: "forward"}[drawn[0]])
+	}
+	if m.limit > 0 && int64(len(o.Rows)) == m.limit {
+		count("or with a LIMIT that ends it")
+	}
+	if m.Empty || m.limit >= 0 {
+		// The questions below read rows that the statement does not.
+		return nil
+	}
+	on, where := m.texts((*joinCondition).inOn), m.texts((*joinCondition).inWhere)
+	// passes reports whether a pair, or a row of one table, passes all conditions and test.
+	passes := func(c *joinCondition, test string) (bool, error) {
+		// SQLite would test a condition on the outer table alone before it reads the inner one.
+		last := m.column(0, m.key(0))
+		if !m.one {
+			last = m.column(1, m.key(1))
+		}
+		test = "case when typeof(" + last + ") = '' then 0 else " + test + " end"
+		if m.matches() && c.on {
+			n, err := m.number("count("+m.column(1, m.key(1))+")", append(slices.Clone(on), test), m.read())
+			return n > 0, err
+		}
+		n, err := m.number("count(*)", on, append(slices.Clone(where), test))
+		return n > 0, err
+	}
+	for _, c := range ors {
+		if !c.left && !c.right {
+			continue
+		}
+		var texts []string
+		for _, side := range c.sides {
+			var inside []string
+			for _, o := range side {
+				inside = append(inside, o.text)
+			}
+			texts = append(texts, chain(inside))
+		}
+		for _, q := range []struct{ kind, test string }{
+			{"row that the first side lets through", texts[0]},
+			{"row that a later side alone lets through", "coalesce(" + texts[0] + ", 0) = 0"},
+			{"row that a later side lets through beside a NULL of the first", "(" + texts[0] + ") is null"},
+		} {
+			ok, err := passes(c, q.test)
+			if err != nil {
+				return err
+			}
+			if ok {
+				count(q.kind)
+			}
+		}
+		for _, text := range texts[1:] {
+			if ok, err := passes(c, "coalesce("+text+", 1) in (0, 1)"); err != nil && !ok {
+				count("error of a later side that a true one hides")
+			}
+		}
+		if m.rejects(c) {
+			count("row that no side lets through, in " + m.place(c))
+		}
+	}
+	return nil
+}
+
+// place names where the condition c is.
+func (m *JoinModel) place(c *joinCondition) string {
+	switch {
+	case !c.on:
+		return "WHERE"
+	case m.matches():
+		return "ON of a left join"
+	}
+	return "ON of an inner join"
+}
+
+// rejects reports whether a pair, or a row of one table, passes the conditions without the OR c alone.
+func (m *JoinModel) rejects(c *joinCondition) bool {
+	texts := func(on, with bool) []string {
+		return m.texts(func(o *joinCondition) bool { return o.on == on && (with || o != c) })
+	}
+	what, read := "count(*)", func(with bool) []string { return texts(false, with) }
+	if m.matches() && c.on {
+		what, read = "count("+m.column(1, m.key(1))+")", func(bool) []string { return m.read() }
+	}
+	all, err := m.number(what, texts(true, false), read(false))
+	if err != nil {
+		// The OR guards an error of another condition.
+		return false
+	}
+	some, err := m.number(what, texts(true, true), read(true))
+	return err == nil && all > some
+}
+
+// shapes counts how the OR c is written.
+func (m *JoinModel) shapes(c *joinCondition, count func(string)) {
+	count("or in " + m.place(c))
+	switch {
+	case c.left && c.right:
+		count("or over both tables")
+	case !c.left && !c.right:
+		count("or between values that is " + map[bool]string{true: "true", false: "not true"}[c.outcome == "true"])
+	}
+	for _, side := range c.Sides {
+		if len(side) > 1 {
+			count("and in an or")
+		}
+		if slices.ContainsFunc(side, func(o stmt.Condition) bool { return o.Sides != nil }) {
+			count("or in an and in an or")
+		}
+	}
+	for _, leaf := range Leaves([]stmt.Condition{c.Condition}) {
+		switch {
+		case leaf.Operator == stmt.OpExists:
+			count("side with EXISTS")
+		case leaf.Tested.Subquery > 0 || leaf.Value.Subquery > 0:
+			count("side with a scalar subquery")
+		case isIn(leaf):
+			count("side with " + leaf.Operator.String())
+		case leaf.Operator == stmt.OpIsNull || leaf.Operator == stmt.OpIsNotNull:
+			count("side with " + leaf.Operator.String())
+		case leaf.TestsValue():
+			count("side between values")
+		case leaf.Expression.Present() || computed(leaf.Value.Expression):
+			count("side that computes a value")
+		}
+	}
+}

@@ -185,6 +185,9 @@ type Profile struct {
 	// Joins makes every call one of [joinSequence]: a join of two tables, or a write to them. The
 	// area of the joins is off without it.
 	Joins bool
+	// Ors makes every call one of [orSequence]: a statement with an OR, or a write to its tables. The
+	// area of OR is off without it.
+	Ors bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one at
@@ -349,6 +352,12 @@ var (
 	// the loops deliver and others, with and without LIMIT; aggregates and groups; and the forms that
 	// s4ql refuses with advice, each followed by the statement that the advice leads to.
 	Joins = &Profile{Name: "joins", Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Joins: true}
+	// Or writes OR in WHERE of a select, an update, and a delete, in ON of an inner and of a left join, in
+	// HAVING, and in WHERE of a subquery, with sides of every kind of condition, joined by AND and nested,
+	// beside conditions that serve each access; sides that fail, before and after one that guards them;
+	// and the forms that s4ql refuses with advice, each followed by the statement that the advice leads
+	// to. Its tables are those of Joins.
+	Or = &Profile{Name: "or", Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Ors: true}
 )
 
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
@@ -357,7 +366,7 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 // Profiles, each at the slot of its place in the list. A profile is added at the end, and none is
 // taken out or moved, since the seeds of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Or}
 	if len(ps) > Slots {
 		panic("stmttest: more profiles than slots")
 	}
@@ -449,6 +458,8 @@ const (
 	areaAggregates = "aggregates"
 	// areaJoins draws the calls of [joinSequence].
 	areaJoins = "joins"
+	// areaOrs draws the tables and the calls of [orSequence].
+	areaOrs = "ors"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -499,6 +510,8 @@ func (p *Profile) on(area string) bool {
 		return p.Aggregates > 0
 	case areaJoins:
 		return p.Joins
+	case areaOrs:
+		return p.Ors
 	}
 	return true
 }

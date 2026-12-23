@@ -1388,9 +1388,13 @@ func joinOutcome(got answer, event map[string]string) stmttest.JoinOutcome {
 	return o
 }
 
-// joinTable gives the columns and the indexes of the table n of o.
+// joinTable gives the columns and the indexes of the table n of o, or none for the inner table of a
+// select of one.
 func (o *oracle) joinTable(t testing.TB, n stmt.Name) stmttest.JoinTable {
 	t.Helper()
+	if n.Raw == "" {
+		return stmttest.JoinTable{}
+	}
 	table, columns := o.columns(t, n.Value)
 	_, indexes := o.tableIndexes(t, table, columns)
 	return stmttest.JoinTable{Columns: columns, Indexes: indexes}
@@ -1520,7 +1524,11 @@ func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 				return fmt.Sprintf("%q with %#v: the join logs no event", c.Src, c.Args)
 			}
 		}
-		count := func(kind string) { p.count("joins: " + kind) }
+		what := "joins: "
+		if stmttest.HasOr(s) {
+			what = "or: "
+		}
+		count := func(kind string) { p.count(what + kind) }
 		if n == 0 {
 			p.last = got
 			p.y.add(c.Src, got)
@@ -1536,7 +1544,11 @@ func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 		if p.wrote {
 			where += " after a change of rows"
 		}
-		p.count("joins: join in " + where)
+		if stmttest.HasOr(s) {
+			p.count("or: select in " + where)
+		} else {
+			p.count("joins: join in " + where)
+		}
 	}
 	p.y.compared()
 	p.prev, _ = p.o.changes(t)

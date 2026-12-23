@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -11,6 +12,8 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
 // orSetUp has a table with a column of each type beside the key, NULL in every column that takes it, an
@@ -554,4 +557,233 @@ func TestEngine_orWrites(t *testing.T) {
 			}
 		}
 	}
+}
+
+// checkOr runs the call c of the statement s, which has an OR, on both instances of the pair and compares
+// each with SQLite: a select as [pair.checkJoinModel] does, and an update or a delete as
+// [pair.checkOrWrite] does. A statement of no profile that [stmttest.JoinModel] does not hold is compared
+// with SQLite's rows alone.
+func (p *pair) checkOr(c stmttest.Call, s stmt.Statement) string {
+	t := p.t
+	t.Helper()
+	if !p.ors {
+		if failure := p.checkValues(c, s); failure != "" {
+			return failure
+		}
+		sel, ok := s.(*stmt.Select)
+		if !ok {
+			return ""
+		}
+		if !p.modelled(c, sel) {
+			return p.unmodelled(c, p.last, stmttest.TotalJoinOrder(sel, p.o.joinTable(t, sel.Table), p.o.joinTable(t, sel.Join.Table)))
+		}
+		return p.checkJoinModel(c, sel)
+	}
+	if sel, ok := s.(*stmt.Select); ok {
+		return p.checkJoinModel(c, sel)
+	}
+	return p.checkOrWrite(c, s)
+}
+
+// orWrite is an update or a delete with an OR: what [stmttest.JoinModel] says of the select of the keys
+// of the rows with its condition.
+type orWrite struct {
+	model *stmttest.JoinModel
+	// keyed is the text of the write that has the keys of its rows in place of its condition, and args its
+	// arguments.
+	keyed string
+	args  []any
+	// errs are the errors that the write can fail with, by the direction in which it reads its rows, or
+	// "" twice.
+	errs [2]string
+	keys []string
+}
+
+// orWriteOf the write s of the text src with the arguments args, on the database of o, whose outer
+// access is forced.
+func orWriteOf(t testing.TB, o *oracle, src string, args []any, s stmt.Statement, forced *stmttest.Access) (*orWrite, error) {
+	t.Helper()
+	sel := &stmt.Select{}
+	switch s := s.(type) {
+	case *stmt.Update:
+		sel.Table, sel.Where, sel.Subqueries = s.Table, s.Where, s.Subqueries
+	case *stmt.Delete:
+		sel.Table, sel.Where, sel.Subqueries = s.Table, s.Where, s.Subqueries
+	}
+	table := o.joinTable(t, sel.Table)
+	key := table.Columns[slices.IndexFunc(table.Columns, func(c stmttest.TableColumn) bool { return c.PrimaryKey })].Name
+	sel.Columns = []stmt.Name{{Raw: stmttest.Quote(key), Value: key}}
+	m, err := stmttest.PlanJoin(sel, args, table, stmttest.JoinTable{}, forced, o.joinRows(t))
+	if err != nil {
+		return nil, err
+	}
+	w := &orWrite{model: m}
+	for i := range w.errs {
+		got, err := m.Outcome([2]bool{i == 1})
+		if err != nil {
+			return nil, err
+		}
+		w.errs[i], w.keys = got.Err, got.Rows
+	}
+	where := strings.Index(src, " where ")
+	if where < 0 {
+		return nil, errors.New("a write without its WHERE")
+	}
+	w.args = args[:strings.Count(src[:where], "?")]
+	w.keyed = src[:where] + " where " + stmttest.Quote(key) + " in (" + strings.Join(w.keys, ", ") + ")"
+	if len(w.keys) == 0 {
+		w.keyed = src[:where] + " where 1 = 0"
+	}
+	if at := strings.Index(src, " returning "); at >= 0 {
+		w.keyed += src[at:]
+	}
+	return w, nil
+}
+
+// judge the answer got of the engine to the write before SQLite runs it, and the event of the write,
+// or nil. It gives what differs, or "".
+func (w *orWrite) judge(got answer, event map[string]string) string {
+	if o := joinOutcome(got, nil); w.errs[0] != "" || o.Err != "" || o.Refused != "" {
+		if o.Refused != "" || !slices.Contains(w.errs[:], o.Err) {
+			return fmt.Sprintf("the engine gives %v, and the rows of the condition, read forward and backward, the errors %q", got, w.errs)
+		}
+		return ""
+	}
+	if event != nil && !w.model.Unsure {
+		access, index := w.model.OuterAccess()
+		if event["statement.access"] != access || event["statement.index"] != index {
+			return fmt.Sprintf("the write reads its rows by the access %v %q, and the model by %v %q", event["statement.access"], event["statement.index"], access, index)
+		}
+	}
+	return ""
+}
+
+// orWriteKinds counts with count what the write s of the answer got reached.
+func orWriteKinds(s stmt.Statement, w *orWrite, got answer, count func(string)) {
+	kind := "update"
+	returning := false
+	switch s := s.(type) {
+	case *stmt.Update:
+		returning = s.Returning.Present()
+	case *stmt.Delete:
+		kind, returning = "delete", s.Returning.Present()
+	}
+	kind += " with or"
+	switch {
+	case w.errs[0] != "":
+		count(kind + " that fails")
+	case len(w.keys) == 0:
+		count(kind + " that changes no row")
+	default:
+		count(kind)
+		if returning {
+			count(kind + " and RETURNING")
+		}
+	}
+}
+
+// checkOrWrite runs the update or the delete s of the call c, which has an OR, on both instances of the
+// pair, and compares each with SQLite: a write fails where the select of its rows by
+// [stmttest.JoinModel] does, and changes nothing then; else its answer, its count, and the tables are
+// SQLite's. SQLite can fail where s4ql does not, because it tests a subquery last, or first where it
+// serves an index: it then changes the rows of the model by their keys.
+func (p *pair) checkOrWrite(c stmttest.Call, s stmt.Statement) string {
+	t, o := p.t, p.o
+	t.Helper()
+	fail := func(format string, args ...any) string {
+		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
+	}
+	args := oracleArgs(c.Args)
+	// A write that SQLite does not prepare, as one of a table that a rollback took, has no rows.
+	prepared := o.prepare(t, c.Src) == nil
+	var answers []answer
+	for n, i := range []*instance{p.i, p.other} {
+		var forced *stmttest.Access
+		if n == 1 {
+			i.e.SetPath(engine.Path{Full: true})
+		}
+		if i.e.ScansAll() {
+			forced = &stmttest.Access{Full: true}
+		}
+		var w *orWrite
+		if !p.readOnly && prepared {
+			var err error
+			w, err = orWriteOf(t, o, c.Src, args, s, forced)
+			if n == 1 && err == nil && w.errs[0] != "" && answers[0].err == "" {
+				// A scan reads a row that fails and that the access of the rules leaves out. The tables of the
+				// two must stay the same.
+				i.e.SetPath(engine.Path{})
+				if i.e.ScansAll() {
+					return fail("both instances scan the table, and the model finds an error for one")
+				}
+				w, err = orWriteOf(t, o, c.Src, args, s, nil)
+			}
+			if err != nil {
+				return fail("the model of joins does not hold the write: %v", err)
+			}
+		}
+		if i.events != nil {
+			i.events.keep(true)
+		}
+		var got answer
+		if c.Query {
+			got = i.queryValues(c.Src, values(c.Args))
+		} else {
+			got = i.execValues(c.Src, values(c.Args))
+		}
+		var event map[string]string
+		if i.events != nil {
+			if event = i.events.keep(false); event == nil {
+				return fail("the write logs no event")
+			}
+		}
+		if n == 0 {
+			p.last = got
+			p.y.add(c.Src, got)
+		}
+		answers = append(answers, got)
+		if w == nil {
+			continue
+		}
+		if failure := w.judge(got, event); failure != "" {
+			return fail("%v", failure)
+		}
+		if n == 0 {
+			orWriteKinds(s, w, got, func(kind string) { p.count("or: " + kind) })
+		}
+	}
+	if answers[0].err != "" && !p.readOnly && prepared {
+		o.setChanges(t, p.i.changes)
+		p.prev = p.i.changes
+		p.y.compared()
+		return ""
+	}
+	// The rows of the model, before SQLite changes them.
+	var w *orWrite
+	if !p.readOnly && prepared {
+		var err error
+		if w, err = orWriteOf(t, o, c.Src, args, s, nil); err != nil {
+			return fail("the model of joins does not hold the write: %v", err)
+		}
+	}
+	want := o.run(t, c.Src, args...)
+	if want.err != "" && w != nil {
+		p.count("or: write that SQLite fails in its own order")
+		want = o.run(t, w.keyed, w.args...)
+	}
+	if !c.Query {
+		want.columns, want.rows = "", nil
+	}
+	for _, got := range answers {
+		if got.String() != want.String() {
+			return fail("the engine gives %v, and SQLite %v", got, want)
+		}
+	}
+	changes, _ := o.changes(t)
+	p.prev = changes
+	if changes != p.i.changes || changes != p.other.changes {
+		return fail("the engine counts %v and %v changes, and SQLite %v", p.i.changes, p.other.changes, changes)
+	}
+	p.y.compared()
+	return ""
 }
