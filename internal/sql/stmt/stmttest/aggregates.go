@@ -7,6 +7,7 @@ import (
 	"math"
 	"math/big"
 	"slices"
+	"strconv"
 	"strings"
 
 	"maragu.dev/s4ql/internal/expr"
@@ -60,7 +61,7 @@ var AggregateRefused = []string{
 	"insert into %[1]v (%[2]v) values (count(*))",                                         // function call
 	"delete from %[1]v returning count(*)",                                                // result column other than a column or *
 	"create table %[1]v (%[2]v int primary key default (count(*))) strict, without rowid", // function call
-	"create table %[1]v (%[2]v int primary key default (min(1))) strict, without rowid",   // function other than lower, hex, strftime, or randomblob
+	"create table %[1]v (%[2]v int primary key default (min(1))) strict, without rowid",   // function other than lower, hex, strftime, randomblob, coalesce, ifnull, nullif, or iif
 	"select (count(*)) from %[1]v",                                                        // parentheses
 	"select min((%[2]v)) from %[1]v",                                                      // parentheses
 	"select min(randomblob(4)), min(randomblob(4)) from %[1]v",                            // duplicate aggregate with randomblob
@@ -1382,6 +1383,19 @@ func AggregateInput(from, passing, read string) string {
 // Separate queries keep an overflow from masking an earlier infinity.
 func AggregateFailure(results []stmt.ResultColumn, args []any, input string, bound []any, query func(string, []any) ([]string, error)) (*Failure, error) {
 	calls, _, _, _, _ := AggregateCalls(results)
+	if terms := AggregateTerms(results); slices.ContainsFunc(terms, hasChoice) {
+		rw := NewRowWalk(1_000_000_000)
+		code, params := rw.Values(terms, args)
+		codes, err := query("select code from (select "+code+" as code"+input+") where code is not null limit 1", slices.Concat(params, bound))
+		if err != nil {
+			return nil, err
+		}
+		if len(codes) > 0 {
+			n, err := strconv.Atoi(codes[0])
+			f := rw.Failure(n)
+			return &f, err
+		}
+	}
 	for _, c := range calls {
 		if c.Aggregate != stmt.AggSum && c.Aggregate != stmt.AggAvg {
 			continue

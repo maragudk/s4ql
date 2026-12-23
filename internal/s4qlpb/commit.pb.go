@@ -60,27 +60,92 @@ const (
 	Operator_OPERATOR_DIVIDE Operator = 5
 	// The concatenation `x || y` of two operands, each text. It gives text.
 	Operator_OPERATOR_CONCATENATE Operator = 6
+	// The condition `x = y` of two operands, of one type: NULL where either is
+	// NULL, as for the five after it.
+	Operator_OPERATOR_EQUAL Operator = 7
+	// The condition `x <> y`.
+	Operator_OPERATOR_NOT_EQUAL Operator = 8
+	// The condition `x < y`.
+	Operator_OPERATOR_LESS Operator = 9
+	// The condition `x <= y`.
+	Operator_OPERATOR_LESS_OR_EQUAL Operator = 10
+	// The condition `x > y`.
+	Operator_OPERATOR_GREATER Operator = 11
+	// The condition `x >= y`.
+	Operator_OPERATOR_GREATER_OR_EQUAL Operator = 12
+	// The condition `x is null` of one operand, of any type. It is never NULL.
+	Operator_OPERATOR_IS_NULL Operator = 13
+	// The condition `x is not null` of one operand, of any type. It is never
+	// NULL.
+	Operator_OPERATOR_IS_NOT_NULL Operator = 14
+	// The condition `x in (y, ...)` of two or more operands, of one type: true
+	// where the first equals one of the others, or else NULL where any operand
+	// is NULL, or else false. Every operand is computed.
+	Operator_OPERATOR_IN Operator = 15
+	// The condition `x not in (y, ...)`: false where OPERATOR_IN is true, true
+	// where it is false, and NULL where it is NULL.
+	Operator_OPERATOR_NOT_IN Operator = 16
+	// `c and d ...` of two or more conditions: true where all are. The
+	// operands are computed in their order up to the first that is not true.
+	Operator_OPERATOR_AND Operator = 17
+	// `case when c then x ... else y end` of two or more operands: a condition
+	// and a choice for each WHEN, in the order of the text, and then the
+	// choice of ELSE, if their number is odd. It gives the choice after the
+	// first condition that is true, or else that of ELSE, or NULL without one.
+	// Nothing is computed but the conditions up to that one, and the choice.
+	Operator_OPERATOR_CASE Operator = 18
+	// `case v when w then x ... else y end` of three or more operands: v, and
+	// then those of OPERATOR_CASE with a value w in place of each condition,
+	// which stands for `v = w`. Each w has the type of v. v is computed once,
+	// and each w up to the first that is equal.
+	Operator_OPERATOR_CASE_OF Operator = 19
 )
 
 // Enum value maps for Operator.
 var (
 	Operator_name = map[int32]string{
-		0: "OPERATOR_UNSPECIFIED",
-		1: "OPERATOR_NEGATE",
-		2: "OPERATOR_ADD",
-		3: "OPERATOR_SUBTRACT",
-		4: "OPERATOR_MULTIPLY",
-		5: "OPERATOR_DIVIDE",
-		6: "OPERATOR_CONCATENATE",
+		0:  "OPERATOR_UNSPECIFIED",
+		1:  "OPERATOR_NEGATE",
+		2:  "OPERATOR_ADD",
+		3:  "OPERATOR_SUBTRACT",
+		4:  "OPERATOR_MULTIPLY",
+		5:  "OPERATOR_DIVIDE",
+		6:  "OPERATOR_CONCATENATE",
+		7:  "OPERATOR_EQUAL",
+		8:  "OPERATOR_NOT_EQUAL",
+		9:  "OPERATOR_LESS",
+		10: "OPERATOR_LESS_OR_EQUAL",
+		11: "OPERATOR_GREATER",
+		12: "OPERATOR_GREATER_OR_EQUAL",
+		13: "OPERATOR_IS_NULL",
+		14: "OPERATOR_IS_NOT_NULL",
+		15: "OPERATOR_IN",
+		16: "OPERATOR_NOT_IN",
+		17: "OPERATOR_AND",
+		18: "OPERATOR_CASE",
+		19: "OPERATOR_CASE_OF",
 	}
 	Operator_value = map[string]int32{
-		"OPERATOR_UNSPECIFIED": 0,
-		"OPERATOR_NEGATE":      1,
-		"OPERATOR_ADD":         2,
-		"OPERATOR_SUBTRACT":    3,
-		"OPERATOR_MULTIPLY":    4,
-		"OPERATOR_DIVIDE":      5,
-		"OPERATOR_CONCATENATE": 6,
+		"OPERATOR_UNSPECIFIED":      0,
+		"OPERATOR_NEGATE":           1,
+		"OPERATOR_ADD":              2,
+		"OPERATOR_SUBTRACT":         3,
+		"OPERATOR_MULTIPLY":         4,
+		"OPERATOR_DIVIDE":           5,
+		"OPERATOR_CONCATENATE":      6,
+		"OPERATOR_EQUAL":            7,
+		"OPERATOR_NOT_EQUAL":        8,
+		"OPERATOR_LESS":             9,
+		"OPERATOR_LESS_OR_EQUAL":    10,
+		"OPERATOR_GREATER":          11,
+		"OPERATOR_GREATER_OR_EQUAL": 12,
+		"OPERATOR_IS_NULL":          13,
+		"OPERATOR_IS_NOT_NULL":      14,
+		"OPERATOR_IN":               15,
+		"OPERATOR_NOT_IN":           16,
+		"OPERATOR_AND":              17,
+		"OPERATOR_CASE":             18,
+		"OPERATOR_CASE_OF":          19,
 	}
 )
 
@@ -156,6 +221,19 @@ const (
 	// 1, where SQLite gives one byte, and SQLite's own `string or blob too
 	// big` for n above the length limit; neither draws.
 	Function_FUNCTION_RANDOMBLOB Function = 4
+	// `coalesce(x, y, ...)` of two or more arguments, all choices: the first
+	// that is not NULL, or NULL. The arguments after it are not computed.
+	Function_FUNCTION_COALESCE Function = 5
+	// `ifnull(x, y)`: FUNCTION_COALESCE of two arguments.
+	Function_FUNCTION_IFNULL Function = 6
+	// `nullif(x, y)` of two arguments, of one type, the first the choice: NULL
+	// where they are equal, and x otherwise, also where either is NULL. Both
+	// are computed.
+	Function_FUNCTION_NULLIF Function = 7
+	// `iif(c, x, ...)`: OPERATOR_CASE of the same operands.
+	Function_FUNCTION_IIF Function = 8
+	// `if(c, x, ...)`: FUNCTION_IIF by its other name.
+	Function_FUNCTION_IF Function = 9
 )
 
 // Enum value maps for Function.
@@ -166,6 +244,11 @@ var (
 		2: "FUNCTION_HEX",
 		3: "FUNCTION_STRFTIME",
 		4: "FUNCTION_RANDOMBLOB",
+		5: "FUNCTION_COALESCE",
+		6: "FUNCTION_IFNULL",
+		7: "FUNCTION_NULLIF",
+		8: "FUNCTION_IIF",
+		9: "FUNCTION_IF",
 	}
 	Function_value = map[string]int32{
 		"FUNCTION_UNSPECIFIED": 0,
@@ -173,6 +256,11 @@ var (
 		"FUNCTION_HEX":         2,
 		"FUNCTION_STRFTIME":    3,
 		"FUNCTION_RANDOMBLOB":  4,
+		"FUNCTION_COALESCE":    5,
+		"FUNCTION_IFNULL":      6,
+		"FUNCTION_NULLIF":      7,
+		"FUNCTION_IIF":         8,
+		"FUNCTION_IF":          9,
 	}
 )
 
@@ -1249,12 +1337,27 @@ func (b0 Column_builder) Build() *Column {
 // this.
 //
 // A type here is that of the values other than NULL. A call of
-// FUNCTION_STRFTIME is text, and may give NULL when it is computed; no
-// other node gives NULL of itself. An operator or a function that gets NULL
-// gives what SQLite 3.54.1 gives for it: OPERATOR_CONCATENATE,
-// FUNCTION_LOWER, and FUNCTION_STRFTIME give NULL, and FUNCTION_HEX the
-// empty text. A default that gives NULL stores NULL, which a column that
-// does not take NULL refuses, as it refuses NULL from anywhere else.
+// FUNCTION_STRFTIME is text, and may give NULL when it is computed.
+// OPERATOR_CASE, OPERATOR_CASE_OF, and the functions from
+// FUNCTION_COALESCE to FUNCTION_IF give the value of one of their operands,
+// which their comments call the choices, or NULL. Their type is that of all
+// their choices. Where the choices are integers and reals, it is both, which
+// arithmetic takes and gives; where they are of other types, FUNCTION_HEX
+// takes both text and blobs, and nothing else takes several types, nor does
+// a column. A node whose choices are all NULL has no type, and stands
+// wherever a type is asked for; arithmetic of it has the type of the other
+// operand, or is an integer. No other node gives NULL of itself. An
+// operator or a function that gets NULL gives what SQLite 3.54.1 gives for
+// it: the arithmetic operators, OPERATOR_CONCATENATE, FUNCTION_LOWER, and
+// FUNCTION_STRFTIME give NULL, and FUNCTION_HEX the empty text.
+//
+// The operators from OPERATOR_EQUAL to OPERATOR_AND are conditions, which
+// give the integer 1 for true, 0 for false, or NULL, and stand only as a
+// condition of OPERATOR_CASE, FUNCTION_IIF, or FUNCTION_IF, or as an operand
+// of OPERATOR_AND. Where values are compared, all have one type, or none.
+// Text is compared by its bytes. A default that gives NULL stores NULL, which
+// a column that does not take NULL refuses, as it refuses NULL from anywhere
+// else.
 type Expression struct {
 	state           protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Kind isExpression_Kind      `protobuf_oneof:"kind"`
@@ -1420,9 +1523,10 @@ type Expression_builder struct {
 	// Fields of oneof xxx_hidden_Kind:
 	// A literal. As the whole default of a column, it is what the comment
 	// of that field says. As an operand or an argument, it is an integer, a
-	// real, text, or a blob, and never NULL; a real is never NaN and never
-	// infinite, and may be -0.0, and text is valid UTF-8 without the
-	// character NUL.
+	// real, text, or a blob, and NULL only as a choice, as an operand of
+	// OPERATOR_CASE_OF, or as an argument of FUNCTION_NULLIF; a real is
+	// never NaN and never infinite, and may be -0.0, and text is valid UTF-8
+	// without the character NUL.
 	Literal *Value
 	// An operator applied to its operands.
 	Operation *Operation
@@ -1464,9 +1568,10 @@ type isExpression_Kind interface {
 type expression_Literal struct {
 	// A literal. As the whole default of a column, it is what the comment
 	// of that field says. As an operand or an argument, it is an integer, a
-	// real, text, or a blob, and never NULL; a real is never NaN and never
-	// infinite, and may be -0.0, and text is valid UTF-8 without the
-	// character NUL.
+	// real, text, or a blob, and NULL only as a choice, as an operand of
+	// OPERATOR_CASE_OF, or as an argument of FUNCTION_NULLIF; a real is
+	// never NaN and never infinite, and may be -0.0, and text is valid UTF-8
+	// without the character NUL.
 	Literal *Value `protobuf:"bytes,1,opt,name=literal,oneof"`
 }
 
@@ -3096,7 +3201,7 @@ const file_s4ql_v1_commit_proto_rawDesc = "" +
 	"\x04kind\"/\n" +
 	"\tStatement\x12\x10\n" +
 	"\x03sql\x18\x01 \x01(\tR\x03sqlJ\x04\b\x02\x10\x03R\n" +
-	"parameters*\xa8\x01\n" +
+	"parameters*\xc9\x03\n" +
 	"\bOperator\x12\x18\n" +
 	"\x14OPERATOR_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fOPERATOR_NEGATE\x10\x01\x12\x10\n" +
@@ -3104,13 +3209,32 @@ const file_s4ql_v1_commit_proto_rawDesc = "" +
 	"\x11OPERATOR_SUBTRACT\x10\x03\x12\x15\n" +
 	"\x11OPERATOR_MULTIPLY\x10\x04\x12\x13\n" +
 	"\x0fOPERATOR_DIVIDE\x10\x05\x12\x18\n" +
-	"\x14OPERATOR_CONCATENATE\x10\x06*z\n" +
+	"\x14OPERATOR_CONCATENATE\x10\x06\x12\x12\n" +
+	"\x0eOPERATOR_EQUAL\x10\a\x12\x16\n" +
+	"\x12OPERATOR_NOT_EQUAL\x10\b\x12\x11\n" +
+	"\rOPERATOR_LESS\x10\t\x12\x1a\n" +
+	"\x16OPERATOR_LESS_OR_EQUAL\x10\n" +
+	"\x12\x14\n" +
+	"\x10OPERATOR_GREATER\x10\v\x12\x1d\n" +
+	"\x19OPERATOR_GREATER_OR_EQUAL\x10\f\x12\x14\n" +
+	"\x10OPERATOR_IS_NULL\x10\r\x12\x18\n" +
+	"\x14OPERATOR_IS_NOT_NULL\x10\x0e\x12\x0f\n" +
+	"\vOPERATOR_IN\x10\x0f\x12\x13\n" +
+	"\x0fOPERATOR_NOT_IN\x10\x10\x12\x10\n" +
+	"\fOPERATOR_AND\x10\x11\x12\x11\n" +
+	"\rOPERATOR_CASE\x10\x12\x12\x14\n" +
+	"\x10OPERATOR_CASE_OF\x10\x13*\xde\x01\n" +
 	"\bFunction\x12\x18\n" +
 	"\x14FUNCTION_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eFUNCTION_LOWER\x10\x01\x12\x10\n" +
 	"\fFUNCTION_HEX\x10\x02\x12\x15\n" +
 	"\x11FUNCTION_STRFTIME\x10\x03\x12\x17\n" +
-	"\x13FUNCTION_RANDOMBLOB\x10\x04*i\n" +
+	"\x13FUNCTION_RANDOMBLOB\x10\x04\x12\x15\n" +
+	"\x11FUNCTION_COALESCE\x10\x05\x12\x13\n" +
+	"\x0fFUNCTION_IFNULL\x10\x06\x12\x13\n" +
+	"\x0fFUNCTION_NULLIF\x10\a\x12\x10\n" +
+	"\fFUNCTION_IIF\x10\b\x12\x0f\n" +
+	"\vFUNCTION_IF\x10\t*i\n" +
 	"\x04Type\x12\x14\n" +
 	"\x10TYPE_UNSPECIFIED\x10\x00\x12\f\n" +
 	"\bTYPE_INT\x10\x01\x12\x10\n" +

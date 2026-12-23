@@ -153,20 +153,36 @@ message Column {
 // this.
 //
 // A type here is that of the values other than NULL. A call of
-// FUNCTION_STRFTIME is text, and may give NULL when it is computed; no
-// other node gives NULL of itself. An operator or a function that gets NULL
-// gives what SQLite 3.54.1 gives for it: OPERATOR_CONCATENATE,
-// FUNCTION_LOWER, and FUNCTION_STRFTIME give NULL, and FUNCTION_HEX the
-// empty text. A default that gives NULL stores NULL, which a column that
-// does not take NULL refuses, as it refuses NULL from anywhere else.
+// FUNCTION_STRFTIME is text, and may give NULL when it is computed.
+// OPERATOR_CASE, OPERATOR_CASE_OF, and the functions from
+// FUNCTION_COALESCE to FUNCTION_IF give the value of one of their operands,
+// which their comments call the choices, or NULL. Their type is that of all
+// their choices. Where the choices are integers and reals, it is both, which
+// arithmetic takes and gives; where they are of other types, FUNCTION_HEX
+// takes both text and blobs, and nothing else takes several types, nor does
+// a column. A node whose choices are all NULL has no type, and stands
+// wherever a type is asked for; arithmetic of it has the type of the other
+// operand, or is an integer. No other node gives NULL of itself. An
+// operator or a function that gets NULL gives what SQLite 3.54.1 gives for
+// it: the arithmetic operators, OPERATOR_CONCATENATE, FUNCTION_LOWER, and
+// FUNCTION_STRFTIME give NULL, and FUNCTION_HEX the empty text.
+//
+// The operators from OPERATOR_EQUAL to OPERATOR_AND are conditions, which
+// give the integer 1 for true, 0 for false, or NULL, and stand only as a
+// condition of OPERATOR_CASE, FUNCTION_IIF, or FUNCTION_IF, or as an operand
+// of OPERATOR_AND. Where values are compared, all have one type, or none.
+// Text is compared by its bytes. A default that gives NULL stores NULL, which
+// a column that does not take NULL refuses, as it refuses NULL from anywhere
+// else.
 message Expression {
   // What the node is.
   oneof kind {
     // A literal. As the whole default of a column, it is what the comment
     // of that field says. As an operand or an argument, it is an integer, a
-    // real, text, or a blob, and never NULL; a real is never NaN and never
-    // infinite, and may be -0.0, and text is valid UTF-8 without the
-    // character NUL.
+    // real, text, or a blob, and NULL only as a choice, as an operand of
+    // OPERATOR_CASE_OF, or as an argument of FUNCTION_NULLIF; a real is
+    // never NaN and never infinite, and may be -0.0, and text is valid UTF-8
+    // without the character NUL.
     Value literal = 1;
     // An operator applied to its operands.
     Operation operation = 2;
@@ -221,6 +237,45 @@ enum Operator {
   OPERATOR_DIVIDE = 5;
   // The concatenation `x || y` of two operands, each text. It gives text.
   OPERATOR_CONCATENATE = 6;
+  // The condition `x = y` of two operands, of one type: NULL where either is
+  // NULL, as for the five after it.
+  OPERATOR_EQUAL = 7;
+  // The condition `x <> y`.
+  OPERATOR_NOT_EQUAL = 8;
+  // The condition `x < y`.
+  OPERATOR_LESS = 9;
+  // The condition `x <= y`.
+  OPERATOR_LESS_OR_EQUAL = 10;
+  // The condition `x > y`.
+  OPERATOR_GREATER = 11;
+  // The condition `x >= y`.
+  OPERATOR_GREATER_OR_EQUAL = 12;
+  // The condition `x is null` of one operand, of any type. It is never NULL.
+  OPERATOR_IS_NULL = 13;
+  // The condition `x is not null` of one operand, of any type. It is never
+  // NULL.
+  OPERATOR_IS_NOT_NULL = 14;
+  // The condition `x in (y, ...)` of two or more operands, of one type: true
+  // where the first equals one of the others, or else NULL where any operand
+  // is NULL, or else false. Every operand is computed.
+  OPERATOR_IN = 15;
+  // The condition `x not in (y, ...)`: false where OPERATOR_IN is true, true
+  // where it is false, and NULL where it is NULL.
+  OPERATOR_NOT_IN = 16;
+  // `c and d ...` of two or more conditions: true where all are. The
+  // operands are computed in their order up to the first that is not true.
+  OPERATOR_AND = 17;
+  // `case when c then x ... else y end` of two or more operands: a condition
+  // and a choice for each WHEN, in the order of the text, and then the
+  // choice of ELSE, if their number is odd. It gives the choice after the
+  // first condition that is true, or else that of ELSE, or NULL without one.
+  // Nothing is computed but the conditions up to that one, and the choice.
+  OPERATOR_CASE = 18;
+  // `case v when w then x ... else y end` of three or more operands: v, and
+  // then those of OPERATOR_CASE with a value w in place of each condition,
+  // which stands for `v = w`. Each w has the type of v. v is computed once,
+  // and each w up to the first that is equal.
+  OPERATOR_CASE_OF = 19;
 }
 
 // A function of an Expression. Each value means what SQLite 3.54.1 gives for
@@ -271,6 +326,19 @@ enum Function {
   // 1, where SQLite gives one byte, and SQLite's own `string or blob too
   // big` for n above the length limit; neither draws.
   FUNCTION_RANDOMBLOB = 4;
+  // `coalesce(x, y, ...)` of two or more arguments, all choices: the first
+  // that is not NULL, or NULL. The arguments after it are not computed.
+  FUNCTION_COALESCE = 5;
+  // `ifnull(x, y)`: FUNCTION_COALESCE of two arguments.
+  FUNCTION_IFNULL = 6;
+  // `nullif(x, y)` of two arguments, of one type, the first the choice: NULL
+  // where they are equal, and x otherwise, also where either is NULL. Both
+  // are computed.
+  FUNCTION_NULLIF = 7;
+  // `iif(c, x, ...)`: OPERATOR_CASE of the same operands.
+  FUNCTION_IIF = 8;
+  // `if(c, x, ...)`: FUNCTION_IIF by its other name.
+  FUNCTION_IF = 9;
 }
 
 // The declared type of a column, as the column was declared: INT and

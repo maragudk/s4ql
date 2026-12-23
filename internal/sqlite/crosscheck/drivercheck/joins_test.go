@@ -28,7 +28,7 @@ func (p *pair) judgeAdvice(got outcome) string {
 		// An index may serve the join by now.
 		return ""
 	}
-	return p.join.JudgeAdvice(refused, p.joinReached)
+	return p.join.JudgeAdvice(refused, func(kind string) { p.y.reached(p.advice + kind) })
 }
 
 func (p *pair) joinReached(kind string) { p.y.reached("joins: " + kind) }

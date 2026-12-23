@@ -193,7 +193,8 @@ func limitCount(e Expr, v *s4qlpb.Value) (int64, error) {
 	return 0, fmt.Errorf("%w: argument %v, which is %v, for LIMIT, which takes an integer from 0", stmt.ErrNotSupported, p.Number, which)
 }
 
-// kindName of the kind of the value v, in a sentence: "an integer", "a real", "text", or "a blob".
+// kindName of the kind of the value v, in a sentence: "an integer", "a real", "text",
+// "a blob", or "NULL".
 func kindName(v *s4qlpb.Value) string {
 	switch v.WhichKind() {
 	case s4qlpb.Value_Integer_case:
@@ -204,6 +205,8 @@ func kindName(v *s4qlpb.Value) string {
 		return "text"
 	case s4qlpb.Value_Blob_case:
 		return "a blob"
+	case s4qlpb.Value_Null_case:
+		return "NULL"
 	}
 	return fmt.Sprint("a value of kind ", v.WhichKind())
 }

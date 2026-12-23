@@ -501,7 +501,7 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	var nothing bool
 	var ev severalEvent
 	var event map[string]string
-	if h.r.q.Profile() == stmttest.Joins {
+	if h.r.q.Profile().DrawsJoins() {
 		event = map[string]string{}
 	}
 	rec.Attrs(func(a slog.Attr) bool {
@@ -1444,7 +1444,7 @@ func (r *run) transactionOf(ctx context.Context, n *node, c *engine.Conn, gen in
 	for range 2 + rnd.IntN(5) {
 		_ = n.inst.Sleep(ctx, time.Duration(rnd.IntN(500))*time.Millisecond)
 		sctx, cancel := timeout()
-		a := r.statement(sctx, n, c, gen, r.q.Next(), tx)
+		a := r.statement(sctx, n, c, gen, r.q.NextOfColumns(), tx)
 		cancel()
 		if a.reason == "no lease" || a.reason == "stopped" {
 			reason = a.reason
@@ -1472,7 +1472,7 @@ func (r *run) transactionOf(ctx context.Context, n *node, c *engine.Conn, gen in
 		}
 		_ = n.inst.Sleep(ctx, time.Duration(rnd.IntN(int(r.w.idle/time.Millisecond)))*time.Millisecond)
 		sctx, cancel := timeout()
-		if a := r.statement(sctx, n, c, gen, r.q.Next(), tx); a.reason == "no lease" || a.reason == "stopped" {
+		if a := r.statement(sctx, n, c, gen, r.q.NextOfColumns(), tx); a.reason == "no lease" || a.reason == "stopped" {
 			reason = a.reason
 		}
 		cancel()
@@ -1657,7 +1657,7 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 					reason = r.transaction(ctx, n, conn, gen, rnd)
 				} else {
 					sctx, cancel := inst.WithTimeout(ctx, time.Duration(1+rnd.IntN(int(r.w.timeout/time.Millisecond)))*time.Millisecond)
-					reason = r.statement(sctx, n, conn, gen, r.q.Next(), nil).reason
+					reason = r.statement(sctx, n, conn, gen, r.q.NextOfColumns(), nil).reason
 					cancel()
 				}
 				if reason == "no lease" && !r.waitServing(ctx, n) {
@@ -2164,7 +2164,7 @@ func (r *run) turn(ctx context.Context, n *node, c *engine.Conn, i int, t *relay
 			}
 		}
 		if j < calls {
-			call(r.q.Next())
+			call(r.q.NextOfColumns())
 		}
 	}
 	// A later local DDL can flush the schema of any table. Warm both
@@ -3182,7 +3182,7 @@ func (r *run) verify(ctx context.Context) {
 	for _, a := range r.order {
 		if s, _ := stmt.Check(a.src); s == nil && (a.state == skipped || a.state == succeeded || a.state == sqliteFailed) {
 			// [run.join] judges the advice of a join that the pass supports.
-			if failure := judgeAdvice(a.call, a.answer, func(kind string) { r.event("joins: " + kind) }); failure != "" {
+			if failure := judgeAdvice(a.call, a.answer, func(kind string) { r.event(r.q.Profile().AdviceKind() + kind) }); failure != "" {
 				r.violate(ctx, "the statement %v, %q: %v", a.id, a.src, failure)
 			}
 		}
@@ -4151,10 +4151,10 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 	return false
 }
 
-// joined reports whether s is a join of the profile of joins, which [run.join] judges.
+// joined reports whether s is a join of a profile whose joins have a model, which [run.join] judges.
 func (r *run) joined(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && sel.Join.On != nil && r.q.Profile() == stmttest.Joins
+	return ok && sel.Join.On != nil && r.q.Profile().DrawsJoins()
 }
 
 // join checks the attempt a of the join s against SQLite on the database of o, the state that it saw,
@@ -4654,6 +4654,13 @@ func tallyOf(s simulation) map[string]int {
 			counts["refused for the type"]++
 		}
 		s, _ := stmt.Check(a.src)
+		if advice := r.q.Profile().AdviceKind(); s != nil && r.q.Profile() == stmttest.Conditional && (a.state == succeeded || a.answer.eval != nil) {
+			at := -1
+			if a.answer.eval != nil {
+				at = a.answer.eval.Span.Start
+			}
+			stmttest.CountChoices(s, at, func(kind string) { counts[advice+kind]++ })
+		}
 		var kind string
 		switch s.(type) {
 		case *stmt.CreateIndex:
@@ -5089,11 +5096,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Conditional, 30}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Conditional, 30}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}}, 0.25},
 }
 
@@ -5403,6 +5410,14 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// moved is of groups in the order of an aggregate, which other rows change.
 	const moved = "left join with aggregates with its rows in another order: the engine gives"
 	left, both := []string{"left"}, []string{"left", "inner"}
+	// chosen are of a wrong value of a CASE or a function that gives one of its arguments: the rows of a
+	// select, the rows that a write leaves, its count of changes, an error that the wrong value causes or
+	// hides, and what a join gives and says of its rows.
+	chosen := append(joinFinds(both, "without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error", "with its rows in another order"),
+		"the event of the join has statement.join.", "the event of the join has statement.access",
+		", and in SQLite columns", "after the statements of the commit", "rows in SQLite, and its caller was told", "by the rules of order", "gives the rows of RETURNING",
+		"justifies it for no row", "compute no default that fails", "by the rules the default of the column")
+	chosen = append([]string{"and the rules, in their order"}, chosen...)
 	const unmatched = `the event of the join has statement.join.unmatched "`
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
@@ -6054,6 +6069,25 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"joinLimitFirst", hammerWorkload, "hammer", stmttest.Joins, []string{"left join in sorted order with other rows: the engine gives", "inner join in sorted order with other rows: the engine gives",
 			"left join in sorted order with another error: the engine gives", "inner join in sorted order with another error: the engine gives", unmatched}},
 		{"joinUncharged", hammerWorkload, "hammer", stmttest.Joins, []string{"two spools of a grouped left join exceeded", "two spools of a grouped join exceeded"}},
+		// The bugs of CASE and the functions that give one of their arguments. An operand that no choice takes
+		// changes nothing but an error, which comes where none is due, or before another.
+		{"choiceEager", defaultWorkload, "default", stmttest.Conditional, append([]string{"by the rules of order"}, append(joinFinds(both, "with another error", "with other rows before its error"),
+			"justifies it for no row", "compute no default that fails", "by the rules the default of the column")...)},
+		{"coalesceLast", defaultWorkload, "default", stmttest.Conditional, chosen},
+		{"ifnullTurned", defaultWorkload, "default", stmttest.Conditional, chosen},
+		{"nullifSecond", defaultWorkload, "default", stmttest.Conditional, chosen},
+		{"caseLastTrue", defaultWorkload, "default", stmttest.Conditional, chosen},
+		{"caseNullTrue", defaultWorkload, "default", stmttest.Conditional, chosen},
+		{"caseElseZero", defaultWorkload, "default", stmttest.Conditional, chosen},
+		{"caseNullsEqual", defaultWorkload, "default", stmttest.Conditional, chosen},
+		{"caseFirstType", defaultWorkload, "default", stmttest.Conditional, chosen},
+	}
+	// forms match the text of a violation that names what a bug of the profile conditional can affect: its
+	// form in the statement, or a table that the profile writes with one.
+	const anyCase = `\bcase\b|\bi?if\(`
+	forms := map[string]string{
+		"choiceEager": anyCase + `|coalesce\(|ifnull\(|nullif\(`, "coalesceLast": `coalesce\(|ifnull\(`, "ifnullTurned": `ifnull\(`, "nullifSecond": `nullif\(`,
+		"caseLastTrue": `\bcase\b`, "caseNullTrue": anyCase, "caseElseZero": anyCase, "caseNullsEqual": `\bcase\b`, "caseFirstType": anyCase + `|coalesce\(|ifnull\(`,
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
@@ -6087,6 +6121,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			w := *b.w
 			w.bugs = []string{bug}
 			scope := must[bug]
+			form := regexp.MustCompile(forms[bug])
+			if b.profile == stmttest.Conditional {
+				form = regexp.MustCompile(forms[bug] + `|of the (table|column) (filled|goods|parts)\b`)
+			}
 			grouped := strings.HasPrefix(bug, "group") || strings.HasPrefix(bug, "spool")
 			// The probes of the spools that start in Go name no aggregate.
 			uncharged := strings.HasSuffix(bug, "Uncharged")
@@ -6103,7 +6141,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 				if bug == "groupRankZero" && !strings.Contains(v, " order by count(*)") {
 					return false
 				}
-				return strings.Contains(v, scope) && (!grouped || strings.Contains(v, " group by ")) &&
+				return strings.Contains(v, scope) && form.MatchString(v) && (!grouped || strings.Contains(v, " group by ")) &&
 					(bug != "groupLimitRejected" || strings.Contains(v, " limit "))
 			}
 			// own is the number of seeds that find the bug by its own violation.

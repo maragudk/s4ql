@@ -236,6 +236,15 @@ An independent review of the pull request found no wrong answer, no broken rule,
 - **The old default in field 4 is refused "as newer"**, and **the count of arguments comes before "not constant"**: no action, as the review says.
 - **The cache's encoding** stays: the tree in the table's own `create table`.
 
+## `case` and the functions that give one of their arguments, in a default
+
+Built on 2026-12-23, with the rest of [the step](expressions.md#case-coalesce-ifnull-nullif-and-iif). A default may hold `case`, `coalesce`, `ifnull`, `nullif`, `iif`, and `if`, with conditions inside them.
+
+- **NULL is stored where one of them may give it,** and as a side of a comparison or of `in`. A literal NULL anywhere else stays refused, and so does a default whose every value is NULL.
+- **The types are judged when the table is created.** A default that may give a value of another type than its column is refused, also where the values that it gives today would do: `default (iif(1 = 1, 1, 'a'))` on an `int` column. A comparison that may meet two types is refused with advice of its own, since a default has no argument that decides it.
+- **A default may give NULL for a column that takes none,** as `default (nullif(1, 1))` on a `not null` column. The insert then fails with SQLite's `NOT NULL constraint failed`, as for `strftime`.
+- **The vectors** have a third section of 3,463 trees for them, with each operand that is not taken and would fail.
+
 ## The review of #326 (`strftime` and `randomblob`), and the round after it
 
 An independent review on 2026-12-04 found no wrong answer, no broken rule, and no hole in the format, and three gaps in the tests and six minor points. What was done with each:

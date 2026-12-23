@@ -1412,3 +1412,98 @@
 10	reached: joins: rows before the error of a join
 95	reached: joins: sorted order
 24	reached: joins: sorted order with LIMIT
+
+# CASE and the functions that give one of their arguments, of the profile conditional: a third of what it reaches.
+6	reached: case: advice followed: a condition as a value
+2	reached: case: advice followed: a condition beside the operand of CASE
+4	reached: case: advice followed: a condition without a comparison
+3	reached: case: advice followed: a subquery in a function
+4	reached: case: advice followed: BETWEEN in CASE
+5	reached: case: advice followed: NOT in CASE
+4	reached: case: advice followed: OR in CASE
+5	reached: case: advice followed: several types in GROUP BY
+4	reached: case: advice followed: several types in max
+5	reached: case: advice followed: several types in ORDER BY
+4	reached: case: advice followed: several types in SET
+4	reached: case: advice followed: several types in WHERE
+8	reached: case: an operand that would fail, and that no choice takes
+85	reached: case: CASE in an aggregate
+84	reached: case: CASE in DEFAULT
+29	reached: case: CASE in DO UPDATE
+24	reached: case: CASE in GROUP BY
+10	reached: case: CASE in HAVING
+40	reached: case: CASE in ON
+65	reached: case: CASE in ORDER BY
+37	reached: case: CASE in SET
+391	reached: case: CASE in the select list
+167	reached: case: CASE in WHERE
+17	reached: case: CASE of a value in an aggregate
+44	reached: case: CASE of a value in DEFAULT
+10	reached: case: CASE of a value in DO UPDATE
+15	reached: case: CASE of a value in GROUP BY
+22	reached: case: CASE of a value in ON
+39	reached: case: CASE of a value in ORDER BY
+19	reached: case: CASE of a value in SET
+184	reached: case: CASE of a value in the select list
+83	reached: case: CASE of a value in WHERE
+71	reached: case: coalesce in an aggregate
+57	reached: case: coalesce in DEFAULT
+23	reached: case: coalesce in DO UPDATE
+40	reached: case: coalesce in GROUP BY
+6	reached: case: coalesce in HAVING
+31	reached: case: coalesce in ON
+53	reached: case: coalesce in ORDER BY
+37	reached: case: coalesce in SET
+321	reached: case: coalesce in the select list
+127	reached: case: coalesce in WHERE
+11	reached: case: error in an operand that is taken
+7	reached: case: if in an aggregate
+17	reached: case: if in DEFAULT
+4	reached: case: if in DO UPDATE
+5	reached: case: if in GROUP BY
+9	reached: case: if in ON
+15	reached: case: if in ORDER BY
+8	reached: case: if in SET
+96	reached: case: if in the select list
+41	reached: case: if in WHERE
+13	reached: case: ifnull in an aggregate
+30	reached: case: ifnull in DEFAULT
+6	reached: case: ifnull in DO UPDATE
+7	reached: case: ifnull in GROUP BY
+19	reached: case: ifnull in ON
+20	reached: case: ifnull in ORDER BY
+16	reached: case: ifnull in SET
+124	reached: case: ifnull in the select list
+66	reached: case: ifnull in WHERE
+56	reached: case: iif in an aggregate
+39	reached: case: iif in DEFAULT
+5	reached: case: iif in DO UPDATE
+10	reached: case: iif in GROUP BY
+5	reached: case: iif in HAVING
+16	reached: case: iif in ON
+34	reached: case: iif in ORDER BY
+18	reached: case: iif in SET
+202	reached: case: iif in the select list
+76	reached: case: iif in WHERE
+44	reached: case: nullif in an aggregate
+31	reached: case: nullif in DEFAULT
+5	reached: case: nullif in DO UPDATE
+10	reached: case: nullif in GROUP BY
+4	reached: case: nullif in HAVING
+13	reached: case: nullif in ON
+25	reached: case: nullif in ORDER BY
+25	reached: case: nullif in SET
+144	reached: case: nullif in the select list
+73	reached: case: nullif in WHERE
+6	reached: case: refused: a condition as a value
+2	reached: case: refused: a condition beside the operand of CASE
+5	reached: case: refused: a condition without a comparison
+3	reached: case: refused: a subquery in a function
+4	reached: case: refused: BETWEEN in CASE
+5	reached: case: refused: NOT in CASE
+4	reached: case: refused: OR in CASE
+5	reached: case: refused: several types in GROUP BY
+4	reached: case: refused: several types in max
+5	reached: case: refused: several types in ORDER BY
+4	reached: case: refused: several types in SET
+4	reached: case: refused: several types in WHERE

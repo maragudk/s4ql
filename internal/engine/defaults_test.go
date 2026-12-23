@@ -720,7 +720,7 @@ func TestEngine_defaultExpressions(t *testing.T) {
 			{"create table t (k int primary key, v blob default ('a' || 'b')) strict, without rowid", "DEFAULT of another type than its column (at offset 50)"},
 			{"create table t (k int primary key, v blob default (hex(x'00'))) strict, without rowid", "DEFAULT of another type than its column (at offset 50)"},
 			{"create table t (k int primary key, v int default (lower('1'))) strict, without rowid", "DEFAULT of another type than its column (at offset 49)"},
-			{"create table t (k int primary key, v text default (upper('a'))) strict, without rowid", "function other than lower, hex, strftime, or randomblob (at offset 51)"},
+			{"create table t (k int primary key, v text default (upper('a'))) strict, without rowid", "function other than lower, hex, strftime, randomblob, coalesce, ifnull, nullif, or iif (at offset 51)"},
 			{"create table t (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid", "modifier of strftime (at offset 73)"},
 			{"create table t (k int primary key, v text default (strftime('%Y', '2026-12-04'))) strict, without rowid", "time value other than 'now' (at offset 66)"},
 			{"create table t (k int primary key, v blob default (strftime('%Y'))) strict, without rowid", "DEFAULT of another type than its column (at offset 50)"},
@@ -1605,12 +1605,15 @@ type vectorSection struct {
 var vectorSections = []vectorSection{
 	{name: "OPERATOR_NEGATE to OPERATOR_CONCATENATE (1 to 6), FUNCTION_LOWER and FUNCTION_HEX (1 and 2)", vectors: vectorsOfLowerAndHex},
 	{name: "FUNCTION_STRFTIME and FUNCTION_RANDOMBLOB (3 and 4)", vectors: vectorsOfStrftimeAndRandomblob},
+	{name: "OPERATOR_EQUAL to OPERATOR_CASE_OF (7 to 19) and FUNCTION_COALESCE to FUNCTION_IF (5 to 9)", vectors: vectorsOfChoices},
 }
 
 // The trees of the vectors, written from the numbers of the enumerations.
 func vLiteral(v any) *s4qlpb.Expression {
 	var value *s4qlpb.Value
 	switch v := v.(type) {
+	case nil:
+		value = s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
 	case int64:
 		value = s4qlpb.Value_builder{Integer: new(v)}.Build()
 	case float64:
@@ -1629,8 +1632,8 @@ func vOperation(number int32, operands ...*s4qlpb.Expression) *s4qlpb.Expression
 	return s4qlpb.Expression_builder{Operation: s4qlpb.Operation_builder{Operator: new(s4qlpb.Operator(number)), Operands: operands}.Build()}.Build()
 }
 
-func vCall(number int32, argument *s4qlpb.Expression) *s4qlpb.Expression {
-	return s4qlpb.Expression_builder{Call: s4qlpb.Call_builder{Function: new(s4qlpb.Function(number)), Arguments: []*s4qlpb.Expression{argument}}.Build()}.Build()
+func vCall(number int32, arguments ...*s4qlpb.Expression) *s4qlpb.Expression {
+	return s4qlpb.Expression_builder{Call: s4qlpb.Call_builder{Function: new(s4qlpb.Function(number)), Arguments: arguments}.Build()}.Build()
 }
 
 const (
@@ -1640,10 +1643,28 @@ const (
 	vMultiply    = 4
 	vDivide      = 5
 	vConcatenate = 6
+	vEqual       = 7
+	vNotEqual    = 8
+	vLess        = 9
+	vLessEqual   = 10
+	vGreater     = 11
+	vGreaterEq   = 12
+	vIsNull      = 13
+	vIsNotNull   = 14
+	vIn          = 15
+	vNotIn       = 16
+	vAnd         = 17
+	vCase        = 18
+	vCaseOf      = 19
 	vLower       = 1
 	vHex         = 2
 	vStrftime    = 3
 	vRandomblob  = 4
+	vCoalesce    = 5
+	vIfnull      = 6
+	vNullif      = 7
+	vIif         = 8
+	vIf          = 9
 	// vDefaultLimit is SQLite's default length limit, which s4ql takes too.
 	vDefaultLimit = 1_000_000_000
 )
@@ -2087,6 +2108,160 @@ func vectorsOfStrftimeAndRandomblob() []vector {
 	return vs
 }
 
+// vectorsOfChoices of the third section: every comparison, test for NULL, and list of the edges of each
+// type and NULL, AND of every pair of truths, each function that gives one of its arguments and both
+// forms of CASE, with an operand that fails where it is computed and where it is not; and random trees
+// of every operator and function but the two that read the host.
+func vectorsOfChoices() []vector {
+	var vs []vector
+	add := func(typ string, tree *s4qlpb.Expression) {
+		vs = append(vs, vector{limit: vDefaultLimit, typ: typ, tree: tree})
+	}
+	null := vLiteral(nil)
+	text := func(s string) *s4qlpb.Expression { return vLiteral(s) }
+	integer := func(n int64) *s4qlpb.Expression { return vLiteral(n) }
+	truth := func(condition *s4qlpb.Expression) *s4qlpb.Expression {
+		return vOperation(vCase, condition, text("true"), text("not true"))
+	}
+	values := map[string][]any{
+		"integer": {int64(math.MinInt64), int64(-1), int64(0), int64(1), int64(math.MaxInt64), nil},
+		"real":    {-1e308, -0.5, 0.0, math.SmallestNonzeroFloat64, 0.1, 1e308, nil},
+		"text":    {"", "a", "A", "ab", "é", "\x7f", nil},
+		"blob":    {[]byte{}, []byte{0}, []byte{0, 1}, []byte{255}, nil},
+	}
+	for _, typ := range []string{"integer", "real", "text", "blob"} {
+		for _, a := range values[typ] {
+			for _, b := range values[typ] {
+				for o := int32(vEqual); o <= vGreaterEq; o++ {
+					add("text", truth(vOperation(o, vLiteral(a), vLiteral(b))))
+				}
+				for o := int32(vIn); o <= vNotIn; o++ {
+					add("text", truth(vOperation(o, vLiteral(a), vLiteral(b), null)))
+					add("text", truth(vOperation(o, vLiteral(a), vLiteral(values[typ][1]), vLiteral(b))))
+				}
+				if a == nil && b == nil {
+					continue
+				}
+				for _, f := range []int32{vCoalesce, vIfnull, vNullif} {
+					if f != vNullif || a != nil {
+						add(typ, vCall(f, vLiteral(a), vLiteral(b)))
+					}
+				}
+			}
+			for o := int32(vIsNull); o <= vIsNotNull; o++ {
+				add("text", truth(vOperation(o, vCall(vCoalesce, vLiteral(a), null))))
+			}
+		}
+	}
+	yes, no, unknown := vOperation(vEqual, integer(1), integer(1)), vOperation(vEqual, integer(1), integer(2)), vOperation(vEqual, integer(1), null)
+	fails := vOperation(vDivide, integer(1), integer(0))
+	conditions := []*s4qlpb.Expression{yes, no, unknown, vOperation(vLess, fails, integer(1))}
+	for _, a := range conditions {
+		for _, b := range conditions {
+			add("text", truth(vOperation(vAnd, a, b)))
+			add("text", truth(vOperation(vAnd, a, yes, b)))
+			for _, f := range []int32{vIif, vIf} {
+				add("integer", vCall(f, a, integer(1), b, integer(2)))
+				add("integer", vCall(f, a, integer(1), b, integer(2), integer(3)))
+				add("integer", vCall(f, a, fails, b, integer(2), fails))
+			}
+			add("integer", vOperation(vCase, a, integer(1), b, integer(2)))
+			add("integer", vOperation(vCase, a, integer(1), b, null, integer(3)))
+			add("integer", vOperation(vCase, a, fails, b, integer(2), fails))
+		}
+	}
+	operands := []*s4qlpb.Expression{integer(1), integer(2), null, fails}
+	for _, a := range operands {
+		for _, b := range operands {
+			for _, c := range operands {
+				if a != null || b != null || c != null {
+					add("integer", vCall(vCoalesce, a, b, c))
+				}
+				add("text", vOperation(vCaseOf, a, b, text("first"), c, text("second"), text("neither")))
+				add("text", vOperation(vCaseOf, a, b, text("first"), c, text("second")))
+			}
+			if a != null {
+				add("integer", vCall(vNullif, a, b))
+			}
+		}
+	}
+
+	// Random trees that the format takes.
+	r := rand.New(rand.NewPCG(3, 3))
+	leaves := map[string][]any{"integer": {int64(math.MinInt64), int64(-1), int64(0), int64(1), int64(2), int64(3037000500), int64(math.MaxInt64)},
+		"real": {-1.5, 0.0, 0.5, 1.0, 1e308}, "text": {"", "a", "b", "AbC", "é"}, "blob": {[]byte{}, []byte{1}, []byte{1, 255}}}
+	var tree, condition func(typ string, depth int) *s4qlpb.Expression
+	chosen := func(typ string, depth int) *s4qlpb.Expression {
+		if r.IntN(6) == 0 {
+			return null
+		}
+		return tree(typ, depth)
+	}
+	condition = func(_ string, depth int) *s4qlpb.Expression {
+		typ := []string{"integer", "integer", "real", "text", "blob"}[r.IntN(5)]
+		switch r.IntN(7) {
+		case 0:
+			return vOperation(vAnd, vOperation(vEqual, tree(typ, depth-1), chosen(typ, depth-1)), vOperation(vNotEqual, tree(typ, depth-1), tree(typ, depth-1)))
+		case 1:
+			return vOperation([]int32{vIsNull, vIsNotNull}[r.IntN(2)], vCall(vCoalesce, chosen(typ, depth-1), tree(typ, depth-1)))
+		case 2:
+			return vOperation([]int32{vIn, vNotIn}[r.IntN(2)], tree(typ, depth-1), chosen(typ, depth-1), tree(typ, 1))
+		}
+		return vOperation(vEqual+int32(r.IntN(6)), chosen(typ, depth-1), tree(typ, depth-1))
+	}
+	tree = func(typ string, depth int) *s4qlpb.Expression {
+		if depth <= 1 || r.IntN(6) == 0 {
+			return vLiteral(leaves[typ][r.IntN(len(leaves[typ]))])
+		}
+		switch r.IntN(8) {
+		case 0:
+			return vCall(vCoalesce, chosen(typ, depth-1), chosen(typ, depth-1), tree(typ, depth-1))
+		case 1:
+			return vCall(vIfnull, chosen(typ, depth-1), tree(typ, depth-1))
+		case 2:
+			return vCall(vNullif, tree(typ, depth-1), chosen(typ, depth-1))
+		case 3:
+			return vCall([]int32{vIif, vIf}[r.IntN(2)], condition("", depth-1), tree(typ, depth-1), chosen(typ, depth-1))
+		case 4:
+			return vOperation(vCase, condition("", depth-1), chosen(typ, depth-1), condition("", depth-1), tree(typ, depth-1))
+		case 5:
+			of := []string{"integer", "text"}[r.IntN(2)]
+			return vOperation(vCaseOf, tree(of, depth-1), chosen(of, depth-1), tree(typ, depth-1), tree(of, depth-1), chosen(typ, depth-1), tree(typ, depth-1))
+		}
+		switch typ {
+		case "text":
+			if r.IntN(3) == 0 {
+				return vCall([]int32{vLower, vHex}[r.IntN(2)], tree("text", depth-1))
+			}
+			return vOperation(vConcatenate, tree("text", depth-1), tree("text", depth-1))
+		case "blob":
+			return vLiteral(leaves["blob"][r.IntN(3)])
+		}
+		if r.IntN(5) == 0 {
+			return vOperation(vNegate, tree(typ, depth-1))
+		}
+		return vOperation([]int32{vAdd, vSubtract, vMultiply, vDivide}[r.IntN(4)], tree(typ, depth-1), tree(typ, depth-1))
+	}
+	for added := 0; added < 1000; {
+		typ := []string{"integer", "integer", "real", "text", "blob"}[r.IntN(5)]
+		t := tree(typ, 3+r.IntN(3))
+		if !vectorChooses(t) {
+			continue
+		}
+		b, err := format.MarshalExpression(t)
+		if err != nil {
+			panic(err)
+		}
+		// An expression that is NULL in each of its choices is of no type.
+		if _, err := format.UnmarshalDefault(vectorTypes[typ], b); err != nil {
+			continue
+		}
+		add(typ, t)
+		added++
+	}
+	return vs
+}
+
 // vectorReads of the tree: what it reads of the host, as the field of a line of [vectorsFile]
 // writes it, at the instant now, or "" for a tree that reads nothing.
 func vectorReads(tree *s4qlpb.Expression, now int64) string {
@@ -2108,6 +2283,15 @@ func vectorCalls(tree *s4qlpb.Expression, number int32) bool {
 	return slices.ContainsFunc(slices.Concat(tree.GetOperation().GetOperands(), tree.GetCall().GetArguments()), func(o *s4qlpb.Expression) bool {
 		return vectorCalls(o, number)
 	})
+}
+
+// vectorChooses reports whether the tree has a CASE or a function that gives one of its arguments.
+func vectorChooses(tree *s4qlpb.Expression) bool {
+	if o := tree.GetOperation().GetOperator(); o == vCase || o == vCaseOf {
+		return true
+	}
+	return slices.ContainsFunc([]int32{vCoalesce, vIfnull, vNullif, vIif, vIf}, func(f int32) bool { return vectorCalls(tree, f) }) ||
+		slices.ContainsFunc(slices.Concat(tree.GetOperation().GetOperands(), tree.GetCall().GetArguments()), vectorChooses)
 }
 
 // vectorLine of the vector, with what the engine computes for it.
@@ -2177,8 +2361,14 @@ var (
 	vectorOperators = map[s4qlpb.Operator]stmt.ExpressionKind{
 		vNegate: stmt.ExprNegate, vAdd: stmt.ExprAdd, vSubtract: stmt.ExprSubtract, vMultiply: stmt.ExprMultiply, vDivide: stmt.ExprDivide,
 		vConcatenate: stmt.ExprConcat,
+		vEqual:       stmt.ExprCompare, vNotEqual: stmt.ExprCompare, vLess: stmt.ExprCompare, vLessEqual: stmt.ExprCompare, vGreater: stmt.ExprCompare, vGreaterEq: stmt.ExprCompare,
+		vIsNull: stmt.ExprIsNull, vIsNotNull: stmt.ExprIsNull, vIn: stmt.ExprIn, vNotIn: stmt.ExprIn, vAnd: stmt.ExprAnd, vCase: stmt.ExprCase, vCaseOf: stmt.ExprMatch,
 	}
-	vectorFunctions = map[s4qlpb.Function]stmt.Function{vLower: stmt.FuncLower, vHex: stmt.FuncHex, vStrftime: stmt.FuncStrftime, vRandomblob: stmt.FuncRandomblob}
+	// vectorComparisons are the operators of the nodes that have one beside their kind.
+	vectorComparisons = map[s4qlpb.Operator]stmt.Operator{vEqual: stmt.OpEqual, vNotEqual: stmt.OpNotEqual, vLess: stmt.OpLess, vLessEqual: stmt.OpLessOrEqual,
+		vGreater: stmt.OpGreater, vGreaterEq: stmt.OpGreaterOrEqual, vIsNull: stmt.OpIsNull, vIsNotNull: stmt.OpIsNotNull, vIn: stmt.OpIn, vNotIn: stmt.OpNotIn}
+	vectorFunctions = map[s4qlpb.Function]stmt.Function{vLower: stmt.FuncLower, vHex: stmt.FuncHex, vStrftime: stmt.FuncStrftime, vRandomblob: stmt.FuncRandomblob,
+		vCoalesce: stmt.FuncCoalesce, vIfnull: stmt.FuncIfnull, vNullif: stmt.FuncNullif, vIif: stmt.FuncIif, vIf: stmt.FuncIf}
 )
 
 // vectorExpression of the tree, by [vectorOperators] and [vectorFunctions].
@@ -2198,6 +2388,8 @@ func vectorExpression(t *testing.T, tree *s4qlpb.Expression) stmt.Expression {
 			v = stmt.Text(l.GetText())
 		case s4qlpb.Value_Blob_case:
 			v = stmt.Blob(l.GetBlob())
+		case s4qlpb.Value_Null_case:
+			v = stmt.Null{}
 		}
 		return stmt.Expression{Kind: stmt.ExprValue, Value: v}
 	case tree.HasOperation():
@@ -2215,7 +2407,7 @@ func vectorExpression(t *testing.T, tree *s4qlpb.Expression) stmt.Expression {
 	}
 	kind, ok := vectorOperators[tree.GetOperation().GetOperator()]
 	is.True(t, ok, fmt.Sprint("no meaning for the operator ", tree.GetOperation().GetOperator()))
-	return stmt.Expression{Kind: kind, Operands: operands}
+	return stmt.Expression{Kind: kind, Operator: vectorComparisons[tree.GetOperation().GetOperator()], Operands: operands}
 }
 
 // vectorOfSQLite checks the result that the engine gives for the vector v, as [vectorResult]
@@ -2263,8 +2455,8 @@ func vectorOfSQLite(t *testing.T, v vector, result string, o *oracle, walk func(
 		switch f := failure(v.limit); {
 		case a.err != "" || value != result:
 			return fmt.Sprintf("SQLite gives %v%v", a.err, value)
-		case result == "null" && !vectorCalls(v.tree, vStrftime):
-			return "a tree without strftime gives NULL"
+		case result == "null" && !vectorCalls(v.tree, vStrftime) && !vectorChooses(v.tree):
+			return "a tree without strftime and without a choice gives NULL"
 		case result != "null" && !strings.HasPrefix(result, v.typ+" "):
 			return "the value is not of the type of the tree"
 		case f != nil:
@@ -2309,6 +2501,9 @@ func vectorOfSQLite(t *testing.T, v vector, result string, o *oracle, walk func(
 		return ""
 	}
 	switch {
+	case vectorChooses(v.tree):
+		// An operator that fails may be compared, so SQLite's value of the whole tree is any.
+		return ""
 	case v.typ == "text" || v.typ == "blob":
 		// The arithmetic of a tree of text or a blob is in the length of a randomblob, which turns the
 		// quirk that the walk shows into a blob of one byte, for NULL or a length below 1, or of the

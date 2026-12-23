@@ -1,8 +1,9 @@
 // Package expr evaluates a [stmt.Expression] over the values of a row and the arguments of a
 // statement: the arithmetic +, -, *, and / on integers and reals, and - before an operand; the
-// concatenation || of text; the functions lower, hex, strftime, and randomblob; and, as the whole
-// expression, a comparison, a test for NULL, and IN and NOT IN of a list, which give the integer 1
-// or 0, or NULL. For every expression it gives the
+// concatenation || of text; the functions lower, hex, strftime, and randomblob; CASE and the functions
+// coalesce, ifnull, nullif, iif, and if, which give the value of one of their operands; and, as the
+// whole expression or as a condition of CASE or iif, a comparison, a test for NULL, and IN and NOT IN of
+// a list, which give the integer 1 or 0, or NULL. For every expression it gives the
 // value that SQLite gives, bit for bit and of the same type, or an error, and never another value;
 // for randomblob, a blob of the length that SQLite gives, of bytes from the [Env] of the statement.
 //
@@ -10,7 +11,8 @@
 // refuses one of a type that its place does not take: text or a blob in arithmetic, a number or a
 // blob in a concatenation or as the argument of lower, a number as the argument of hex, and
 // anything but an integer as the length of randomblob; and
-// operands of two types in a comparison, by the rule of exact types. Once the arguments of the
+// operands of two types in a comparison, by the rule of exact types. A value that CASE or a function
+// may give stands where the whole of it stands, and is held to the same rule. Once the arguments of the
 // statement are known, [Program.Bind] refuses an argument of such a type in the same way, and gives
 // the type of the result. [Bound.Eval] then computes the value for a row, or gives an
 // [*Error]: for an integer overflow, a division by zero, or a real result that is not finite, where
@@ -50,9 +52,16 @@ const (
 	// TypeBlob is an expression whose every value is a blob or NULL: a column of type BLOB alone, or
 	// a call of randomblob.
 	TypeBlob
+	// TypeNumber is an expression whose values are integers and reals, or NULL: a CASE or a function
+	// that gives one of several values, of which some are of [TypeInteger] and some of [TypeReal], and
+	// arithmetic of it.
+	TypeNumber
+	// TypeMixed is an expression whose values are of several types, or NULL, not only numbers.
+	TypeMixed
 )
 
-// String of the type: "integer", "real", "null", "text", or "blob", or "" for no type.
+// String of the type: "integer", "real", "null", "text", "blob", "number", or "mixed", or "" for no
+// type.
 func (t Type) String() string {
 	switch t {
 	case TypeInteger:
@@ -65,6 +74,10 @@ func (t Type) String() string {
 		return "text"
 	case TypeBlob:
 		return "blob"
+	case TypeNumber:
+		return "number"
+	case TypeMixed:
+		return "mixed"
 	}
 	return ""
 }
@@ -77,7 +90,7 @@ type Column struct {
 }
 
 // Slot of an aggregate result in the row passed to [Bound.Eval]: its position in the row, from 0,
-// and its type ([TypeInteger], [TypeReal], [TypeText], [TypeBlob], or [TypeNull]). For a compound
+// and its type, that of a sum of integers and reals being [TypeNumber]. For a compound
 // expression bound as a [Bound], [Bound.Slot] preserves the sort of a [TypeNull] result so that a
 // comparison against it keeps the rule of exact types.
 type Slot struct {
@@ -92,8 +105,10 @@ type Slot struct {
 type Program struct {
 	// nodes of the expression, each operator after its operands, so that the last is the root.
 	nodes []node
-	// typ is the type of the expression, or 0 if it has a parameter.
-	typ Type
+	// typ is the type of the expression, or 0 if it has a parameter, and sort the sort of its values
+	// then.
+	typ  Type
+	sort sort
 }
 
 // place of a node: what the node above it takes.
@@ -117,6 +132,9 @@ const (
 	// placeCompare is an operand of a comparison or of a test for NULL, which takes every type, and a
 	// literal NULL.
 	placeCompare
+	// placeCondition is a condition of CASE or iif, or of AND in one, which takes a comparison, a test
+	// for NULL, IN, or AND.
+	placeCondition
 )
 
 // String of the place, as a refusal or an internal error names it: "in arithmetic".
@@ -134,6 +152,8 @@ func (p place) String() string {
 		return "as the length of randomblob"
 	case placeCompare:
 		return "in a comparison"
+	case placeCondition:
+		return "as a condition"
 	case placeRoot:
 		return "at the root"
 	}
@@ -151,12 +171,15 @@ func (p place) takes(t Type) bool {
 		return t == TypeInteger
 	case placeRoot, placeCompare:
 		return true
+	case placeCondition:
+		return false
 	}
-	return t == TypeInteger || t == TypeReal
+	return t == TypeInteger || t == TypeReal || t == TypeNumber
 }
 
 // placeOf the operands of a node of the kind k and the function f, which [Program.add] has checked
-// to be lower, hex, strftime, or randomblob for a call.
+// to be lower, hex, strftime, or randomblob for a call. [Program.addChoice] has those of a node that
+// gives the value of one of its operands.
 func placeOf(k stmt.ExpressionKind, f stmt.Function) place {
 	switch {
 	case k == stmt.ExprConcat:
@@ -196,8 +219,11 @@ type node struct {
 	// left one only, and nothing reads them for another node. IN has the operand before it as its
 	// left one, and its elements in list.
 	left, right int32
-	// list of the elements of IN, as indexes in the nodes, in the order of the text.
+	// list of the elements of IN, or of all operands of AND, of CASE, or of a function that gives one of
+	// them, as indexes in the nodes, in the order of the text.
 	list []int32
+	// choices are the operands in list whose value the node may give, as [stmt.Expression.Choices] says.
+	choices []int
 	// span of the node in the text of the statement.
 	span stmt.Span
 }
@@ -225,11 +251,10 @@ func Check(e stmt.Expression, resolve func(stmt.Name) (Column, error)) (*Program
 		return nil, err
 	}
 	if !x.hasParameter() {
-		typ, err := x.typeOf(nil)
-		if err != nil {
+		var err error
+		if x.typ, x.sort, err = x.typeOf(nil); err != nil {
 			return nil, err
 		}
-		x.typ = typ
 	}
 	return x, nil
 }
@@ -255,11 +280,10 @@ func CheckGrouped(e stmt.Expression, columns map[string]Column, slot func(stmt.E
 		return nil, err
 	}
 	if !x.hasParameter() {
-		typ, err := x.typeOf(nil)
-		if err != nil {
+		var err error
+		if x.typ, x.sort, err = x.typeOf(nil); err != nil {
 			return nil, err
 		}
-		x.typ = typ
 	}
 	return x, nil
 }
@@ -301,7 +325,13 @@ func typeOfColumn(t s4qlpb.Type) Type {
 // [Check] resolved by their folded names (or slot for [CheckAggregate]), and give the index of e in
 // the nodes.
 func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slot func(stmt.Expression) (Slot, error)) (int32, error) {
-	if p == placeRoot && (e.Kind == stmt.ExprValue || e.Kind == stmt.ExprParameter) {
+	return x.addNode(e, p, false, columns, slot)
+}
+
+// addNode is [Program.add] for a node that is chosen, a value that a CASE or a function in the place p
+// may give, or not: a chosen one may be the literal NULL in every place.
+func (x *Program) addNode(e stmt.Expression, p place, chosen bool, columns map[string]Column, slot func(stmt.Expression) (Slot, error)) (int32, error) {
+	if p == placeRoot && !chosen && (e.Kind == stmt.ExprValue || e.Kind == stmt.ExprParameter) {
 		// A literal or a parameter alone is no expression of the pass, and is held to the rules of
 		// arithmetic.
 		p = placeArithmetic
@@ -310,6 +340,12 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slo
 	// subtree in a pushed-down HAVING still evaluates on the input row.
 	if slot != nil && e.Group != 0 {
 		e.Kind = stmt.ExprAggregate
+	}
+	if e.Chooses() || e.Kind == stmt.ExprAnd {
+		return x.addChoice(e, p, columns, slot)
+	}
+	if p == placeCondition && e.Kind != stmt.ExprCompare && e.Kind != stmt.ExprIsNull && e.Kind != stmt.ExprIn {
+		return 0, internalError("%v %v", nodeName(e.Kind, e.Function), p)
 	}
 	n := node{kind: e.Kind, place: p, span: e.Span}
 	operands := 0
@@ -324,6 +360,9 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slo
 			n.value = textValue(string(v))
 		case stmt.Blob:
 			n.value = blobValue(string(v))
+		}
+		if _, null := e.Value.(stmt.Null); null && chosen {
+			break
 		}
 		// An integer literal below 1 as the length of randomblob is computed to [ErrRandomLength], as
 		// any other length below 1 is.
@@ -360,7 +399,7 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slo
 			return 0, err
 		}
 		switch {
-		case s.Type < TypeInteger || s.Type > TypeBlob:
+		case s.Type < TypeInteger || s.Type > TypeNumber:
 			return 0, internalError("an aggregate slot of type %v", int(s.Type))
 		case s.Type != TypeNull && !p.takes(s.Type):
 			what := fmt.Sprintf("aggregate of type %v %v", s.Type, p)
@@ -382,8 +421,9 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slo
 		n.function = e.Function
 		operands = 1
 	case stmt.ExprCompare, stmt.ExprIsNull:
-		// The pass gives a comparison and a test for NULL as the whole value of a result column only.
-		if p != placeRoot || e.Kind == stmt.ExprCompare && (e.Operator < stmt.OpEqual || e.Operator > stmt.OpGreaterOrEqual) ||
+		// The pass gives a comparison and a test for NULL as the whole value of a result column or as a
+		// condition only.
+		if p != placeRoot && p != placeCondition || chosen || e.Kind == stmt.ExprCompare && (e.Operator < stmt.OpEqual || e.Operator > stmt.OpGreaterOrEqual) ||
 			e.Kind == stmt.ExprIsNull && e.Operator != stmt.OpIsNull && e.Operator != stmt.OpIsNotNull {
 			return 0, internalError("%v of the operator %v %v", e.Kind, int(e.Operator), p)
 		}
@@ -393,8 +433,9 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slo
 			operands = 1
 		}
 	case stmt.ExprIn:
-		// The pass gives IN as the whole value of a result column only, with one element or more.
-		if p != placeRoot || e.Operator != stmt.OpIn && e.Operator != stmt.OpNotIn || len(e.Operands) < 2 {
+		// The pass gives IN as the whole value of a result column or as a condition only, with one element
+		// or more.
+		if p != placeRoot && p != placeCondition || chosen || e.Operator != stmt.OpIn && e.Operator != stmt.OpNotIn || len(e.Operands) < 2 {
 			return 0, internalError("%v of the operator %v with %v operands %v", e.Kind, int(e.Operator), len(e.Operands), p)
 		}
 		n.op = e.Operator
@@ -412,7 +453,7 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slo
 		text := !blob && (e.Kind == stmt.ExprConcat || e.Kind == stmt.ExprCall)
 		number := p == placeArithmetic || p == placeLength
 		if text && number || blob && !p.takes(TypeBlob) ||
-			!text && !blob && !number && p != placeRoot && p != placeCompare {
+			!text && !blob && !number && p != placeRoot && p != placeCompare && p != placeCondition {
 			return 0, internalError("%v %v", nodeName(e.Kind, e.Function), p)
 		}
 	}
@@ -436,6 +477,46 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slo
 		if n.right, err = x.add(e.Operands[1], operandPlace, columns, slot); err != nil {
 			return 0, err
 		}
+	}
+	x.nodes = append(x.nodes, n)
+	return int32(len(x.nodes) - 1), nil
+}
+
+// addChoice adds the node e, in the place p, that gives the value of one of its operands, or AND, and
+// its operands to x, as [Program.add] does. Each value that e may give stands in p; each condition in
+// [placeCondition]; and the operand of CASE, the values that it is compared with, and the second
+// argument of nullif in [placeCompare].
+func (x *Program) addChoice(e stmt.Expression, p place, columns map[string]Column, slot func(stmt.Expression) (Slot, error)) (int32, error) {
+	n := node{kind: e.Kind, function: e.Function, place: p, span: e.Span}
+	least, other := 2, placeCondition
+	switch {
+	case e.Kind == stmt.ExprMatch:
+		least, other = 3, placeCompare
+	case e.Function == stmt.FuncNullif:
+		other = placeCompare
+	}
+	two := e.Function == stmt.FuncIfnull || e.Function == stmt.FuncNullif
+	if len(e.Operands) < least || two && len(e.Operands) != 2 {
+		return 0, internalError("%v with %v operands", nodeName(e.Kind, e.Function), len(e.Operands))
+	}
+	if (e.Kind == stmt.ExprAnd) != (p == placeCondition) {
+		return 0, internalError("%v %v", nodeName(e.Kind, e.Function), p)
+	}
+	if e.Kind != stmt.ExprAnd {
+		n.choices = e.Choices()
+	}
+	next := n.choices
+	for i, o := range e.Operands {
+		at, chosen := other, len(next) > 0 && next[0] == i
+		if chosen {
+			at, next = p, next[1:]
+		}
+		// A literal and a parameter that a value is compared with are held to nothing of their own.
+		j, err := x.addNode(o, at, chosen, columns, slot)
+		if err != nil {
+			return 0, err
+		}
+		n.list = append(n.list, j)
 	}
 	x.nodes = append(x.nodes, n)
 	return int32(len(x.nodes) - 1), nil
@@ -480,7 +561,7 @@ func (x *Program) Type() (Type, bool) {
 	return x.typ, x.typ != 0
 }
 
-// typeOf x with the arguments args: the type of a literal, a column, or an argument is that of its
+// typeOf x with the arguments args, and the sort of its values: the type of a literal, a column, or an argument is that of its
 // value; that of a negation that of its operand; that of an operator of arithmetic [TypeNull] if an
 // operand is NULL, which only an argument is for every row, or else [TypeReal] if an operand is a
 // real, and [TypeInteger] otherwise; that of a concatenation, of lower, and of strftime [TypeNull]
@@ -488,13 +569,17 @@ func (x *Program) Type() (Type, bool) {
 // the empty text; that of randomblob [TypeBlob], since it is never NULL; and that of a comparison
 // [TypeNull] if an operand is NULL, and [TypeInteger] otherwise, and that of a test for NULL
 // [TypeInteger]; and that of IN [TypeNull] if the operand before it is NULL or every element is,
-// and [TypeInteger] otherwise. The error is a refusal for the first parameter, in the order of the text, whose
+// and [TypeInteger] otherwise; and that of a CASE or a function that gives one of several values the
+// type of all of them that are not [TypeNull], or [TypeNumber] or [TypeMixed] where they differ. The
+// error is a refusal for the first parameter, in the order of the text, whose
 // argument is of a type that its place does not take, or else for a length of randomblob of
 // arithmetic of a real, at the length, as "real as the length of randomblob", or else for a
 // comparison of operands of two sorts that do not meet, as [sort.meets] says: "text compared with
 // an integer", at the comparison, or for the first element of IN, in the order of the text, whose
-// sort does not meet that of the operand before IN, at IN, as for a comparison of the two.
-func (x *Program) typeOf(args []*s4qlpb.Value) (Type, error) {
+// sort does not meet that of the operand before IN, at IN, as for a comparison of the two, or for the
+// first value that does not meet the operand of its CASE, at the value, or for the two arguments of
+// nullif, at the call.
+func (x *Program) typeOf(args []*s4qlpb.Value) (Type, sort, error) {
 	types := make([]Type, len(x.nodes))
 	for i, n := range x.nodes {
 		switch n.kind {
@@ -504,7 +589,7 @@ func (x *Program) typeOf(args []*s4qlpb.Value) (Type, error) {
 			types[i] = n.typ
 		case stmt.ExprParameter:
 			if n.index >= len(args) {
-				return 0, internalError("parameter %v of %v arguments", n.index+1, len(args))
+				return 0, 0, internalError("parameter %v of %v arguments", n.index+1, len(args))
 			}
 			var name string
 			switch a := args[n.index]; a.WhichKind() {
@@ -519,10 +604,10 @@ func (x *Program) typeOf(args []*s4qlpb.Value) (Type, error) {
 			case s4qlpb.Value_Null_case:
 				types[i] = TypeNull
 			default:
-				return 0, internalError("argument %v of no kind", n.index+1)
+				return 0, 0, internalError("argument %v of no kind", n.index+1)
 			}
 			if p := n.place; types[i] != TypeNull && !p.takes(types[i]) {
-				return 0, &stmt.NotSupportedError{What: fmt.Sprintf("argument %v %v, which is %v", n.index+1, p, name), Offset: n.span.Start}
+				return 0, 0, &stmt.NotSupportedError{What: fmt.Sprintf("argument %v %v, which is %v", n.index+1, p, name), Offset: n.span.Start}
 			}
 		case stmt.ExprNegate:
 			types[i] = types[n.left]
@@ -534,22 +619,34 @@ func (x *Program) typeOf(args []*s4qlpb.Value) (Type, error) {
 		case stmt.ExprCall:
 			types[i] = TypeText
 			switch {
-			case n.function == stmt.FuncRandomblob && types[n.left] == TypeReal:
+			case n.function.Chooses():
+				t, err := x.typeOfChoice(&x.nodes[i], types)
+				if err != nil {
+					return 0, 0, err
+				}
+				types[i] = t
+			case n.function == stmt.FuncRandomblob && (types[n.left] == TypeReal || types[n.left] == TypeNumber):
 				// SQLite takes the integer part of a real as the length.
-				return 0, &stmt.NotSupportedError{What: "real as the length of randomblob", Offset: x.nodes[n.left].span.Start}
+				return 0, 0, &stmt.NotSupportedError{What: "real as the length of randomblob", Offset: x.nodes[n.left].span.Start}
 			case n.function == stmt.FuncRandomblob:
 				types[i] = TypeBlob
 			case n.function != stmt.FuncHex && types[n.left] == TypeNull:
 				types[i] = TypeNull
 			}
-		case stmt.ExprIsNull:
+		case stmt.ExprCase, stmt.ExprMatch:
+			t, err := x.typeOfChoice(&x.nodes[i], types)
+			if err != nil {
+				return 0, 0, err
+			}
+			types[i] = t
+		case stmt.ExprIsNull, stmt.ExprAnd:
 			types[i] = TypeInteger
 		case stmt.ExprIn:
 			l := x.sortOf(n.left, types)
 			null := true
 			for _, j := range n.list {
 				if r := x.sortOf(j, types); !l.meets(r) {
-					return 0, &stmt.NotSupportedError{What: fmt.Sprintf("%v compared with %v", l, r), Offset: n.span.Start}
+					return 0, 0, unmet(l, r, n.span.Start)
 				}
 				null = null && types[j] == TypeNull
 			}
@@ -560,7 +657,7 @@ func (x *Program) typeOf(args []*s4qlpb.Value) (Type, error) {
 		case stmt.ExprCompare:
 			l, r := x.sortOf(n.left, types), x.sortOf(n.right, types)
 			if !l.meets(r) {
-				return 0, &stmt.NotSupportedError{What: fmt.Sprintf("%v compared with %v", l, r), Offset: n.span.Start}
+				return 0, 0, unmet(l, r, n.span.Start)
 			}
 			types[i] = TypeInteger
 			if types[n.left] == TypeNull || types[n.right] == TypeNull {
@@ -572,18 +669,71 @@ func (x *Program) typeOf(args []*s4qlpb.Value) (Type, error) {
 				types[i] = TypeNull
 			case l == TypeReal || r == TypeReal:
 				types[i] = TypeReal
+			case l == TypeNumber || r == TypeNumber:
+				types[i] = TypeNumber
 			default:
 				types[i] = TypeInteger
 			}
 		}
 	}
-	return types[len(types)-1], nil
+	root := len(types) - 1
+	return types[root], x.sortOf(int32(root), types), nil
+}
+
+// typeOfChoice is the type of the node n that gives the value of one of its operands, whose types are
+// in types, as [Program.typeOf] says, or the refusal of what it compares.
+func (x *Program) typeOfChoice(n *node, types []Type) (Type, error) {
+	switch {
+	case n.function == stmt.FuncNullif:
+		if l, r := x.sortOf(n.list[0], types), x.sortOf(n.list[1], types); !l.meets(r) {
+			return 0, unmet(l, r, n.span.Start)
+		}
+	case n.kind == stmt.ExprMatch:
+		l := x.sortOf(n.list[0], types)
+		for i := 1; i+1 < len(n.list); i += 2 {
+			if r := x.sortOf(n.list[i], types); !l.meets(r) {
+				return 0, unmet(l, r, x.nodes[n.list[i]].span.Start)
+			}
+		}
+	}
+	typ := TypeNull
+	for _, c := range n.choices {
+		typ = typ.join(types[n.list[c]])
+	}
+	return typ, nil
+}
+
+// join of the types t and o: the type of an expression whose values are of either.
+func (t Type) join(o Type) Type {
+	number := func(t Type) bool { return t == TypeInteger || t == TypeReal || t == TypeNumber }
+	switch {
+	case t == o || o == TypeNull:
+		return t
+	case t == TypeNull:
+		return o
+	case number(t) && number(o):
+		return TypeNumber
+	}
+	return TypeMixed
+}
+
+// OneType is what a refusal of values of several types says to write.
+const OneType = "; write every value that CASE or the function gives with one type, such as 0.0 instead of 0 beside a real"
+
+// unmet is the refusal of a comparison of the sorts l and r at the offset.
+func unmet(l, r sort, offset int) error {
+	what := fmt.Sprintf("%v compared with %v", l, r)
+	if l.several() || r.several() {
+		what += OneType
+	}
+	return &stmt.NotSupportedError{What: what, Offset: offset}
 }
 
 // sort of the values of an operand of a comparison, for the rule of exact types: the type of its
 // values, and for an operand whose every value is NULL what it is. A literal NULL and an argument
 // that is NULL meet every sort, arithmetic whose every value is NULL every number, and text whose
-// every value is NULL text only.
+// every value is NULL text only. Values of several types, which only a CASE or a function that gives one
+// of them has, meet nothing, not even NULL.
 type sort uint8
 
 const (
@@ -593,6 +743,9 @@ const (
 	sortText
 	sortBlob
 	sortNumber
+	// sortNumbers is integers and reals, and sortMixed values of several types that are not all numbers.
+	sortNumbers
+	sortMixed
 )
 
 // String of the sort s, as a refusal names it: "an integer", "a real", "text", "a blob", "arithmetic
@@ -609,20 +762,61 @@ func (s sort) String() string {
 		return "a blob"
 	case sortNumber:
 		return "arithmetic of NULL"
+	case sortNumbers:
+		return "integers and reals"
+	case sortMixed:
+		return "values of several types"
 	}
 	return "NULL"
+}
+
+// several reports whether the values of the sort s are of several types.
+func (s sort) several() bool {
+	return s == sortNumbers || s == sortMixed
+}
+
+// number reports whether s is a sort of numbers of one type, or arithmetic of NULL.
+func (s sort) number() bool {
+	return s == sortInteger || s == sortReal || s == sortNumber
+}
+
+// join of the sorts s and o: the sort of an expression whose values are of either.
+func (s sort) join(o sort) sort {
+	switch {
+	case s == o || o == sortAny:
+		return s
+	case s == sortAny:
+		return o
+	case s == sortNumber && o.number():
+		return o
+	case o == sortNumber && s.number():
+		return s
+	case (s.number() || s == sortNumbers) && (o.number() || o == sortNumbers):
+		return sortNumbers
+	}
+	return sortMixed
 }
 
 // meets reports whether values of the sorts s and o may be compared: where they are the same, or
 // either is NULL, or one is arithmetic of NULL and the other a number. So an integer never meets a
 // real, and a number never meets text or a blob.
 func (s sort) meets(o sort) bool {
-	number := func(s sort) bool { return s == sortInteger || s == sortReal || s == sortNumber }
-	return s == o || s == sortAny || o == sortAny || s == sortNumber && number(o) || o == sortNumber && number(s)
+	if s.several() || o.several() {
+		return false
+	}
+	return s == o || s == sortAny || o == sortAny || s == sortNumber && o.number() || o == sortNumber && s.number()
 }
 
-// sortOf the node at the index i of x, whose type is in types.
+// sortOf the node at the index i of x, whose type is in types. That of a CASE or a function that gives
+// one of several values is that of all of them, also of those that are NULL for these arguments.
 func (x *Program) sortOf(i int32, types []Type) sort {
+	if n := &x.nodes[i]; n.choices != nil {
+		s := sortAny
+		for _, c := range n.choices {
+			s = s.join(x.sortOf(n.list[c], types))
+		}
+		return s
+	}
 	switch types[i] {
 	case TypeInteger:
 		return sortInteger
@@ -632,6 +826,8 @@ func (x *Program) sortOf(i int32, types []Type) sort {
 		return sortText
 	case TypeBlob:
 		return sortBlob
+	case TypeNumber:
+		return sortNumbers
 	}
 	switch x.nodes[i].kind {
 	case stmt.ExprValue, stmt.ExprParameter:
@@ -652,6 +848,8 @@ type Env struct {
 	// Random fills p with random bytes, at each call of randomblob, for each row. It keeps no
 	// reference to p after it returns, since the blob of the call is p.
 	Random func(p []byte)
+	// Fault is what a test plants in the evaluation, and 0 outside tests.
+	Fault Fault
 }
 
 // Bound is a [Program] with the arguments of its statement, the length limit, and the [Env], from
@@ -660,11 +858,14 @@ type Bound struct {
 	x     *Program
 	args  []*s4qlpb.Value
 	typ   Type
+	sort  sort
 	limit int
 	// now is the time of the statement, as a Julian day number times 86,400,000.
 	now int64
 	// random fills the bytes of a call of randomblob.
 	random func(p []byte)
+	// fault of the [Env].
+	fault Fault
 }
 
 // Bind the arguments args of the statement to x, by the numbers of its parameters, which count from
@@ -701,10 +902,10 @@ func (x *Program) Bind(args []*s4qlpb.Value, limit int, env Env) (Bound, error) 
 		return Bound{}, internalError("a length limit of %v", limit)
 	}
 	limit = min(max(limit, 30), 1_000_000_000)
-	typ := x.typ
+	typ, of := x.typ, x.sort
 	if typ == 0 {
 		var err error
-		if typ, err = x.typeOf(args); err != nil {
+		if typ, of, err = x.typeOf(args); err != nil {
 			return Bound{}, err
 		}
 	}
@@ -713,7 +914,7 @@ func (x *Program) Bind(args []*s4qlpb.Value, limit int, env Env) (Bound, error) 
 			return Bound{}, &Error{Kind: ErrTooLong, Op: n.kind, Span: n.span}
 		}
 	}
-	b := Bound{x: x, args: args, typ: typ, limit: limit, random: env.Random}
+	b := Bound{x: x, args: args, typ: typ, sort: of, limit: limit, random: env.Random, fault: env.Fault}
 	if x.calls(stmt.FuncRandomblob) && env.Random == nil {
 		return Bound{}, internalError("a call of randomblob without random bytes")
 	}
@@ -726,19 +927,56 @@ func (x *Program) Bind(args []*s4qlpb.Value, limit int, env Env) (Bound, error) 
 	return b, nil
 }
 
-// Type of the values of b: [TypeInteger], [TypeReal], [TypeText], [TypeBlob], or [TypeNull].
+// Type of the values of b: any but 0.
 func (b Bound) Type() Type {
 	return b.typ
+}
+
+// Values of b, for the rule of exact types, which holds also for a value that is NULL for these arguments:
+// the type of its values, [TypeNull] only for an expression that may stand beside every type, or, where
+// arithmetic is set, for arithmetic of NULL, which may stand beside numbers only. Text of NULL is
+// [TypeText]. A CASE or a function that gives one of several values has the type of all of them.
+func (b Bound) Values() (typ Type, arithmetic bool) {
+	return b.sort.typ()
+}
+
+// Values of s, as [Bound.Values] gives them.
+func (s Slot) Values() (typ Type, arithmetic bool) {
+	if s.Type != TypeNull {
+		return s.Type, false
+	}
+	return s.nullSort.typ()
+}
+
+// typ of the values of the sort s, as [Bound.Values] gives it.
+func (s sort) typ() (typ Type, arithmetic bool) {
+	switch s {
+	case sortInteger:
+		return TypeInteger, false
+	case sortReal:
+		return TypeReal, false
+	case sortText:
+		return TypeText, false
+	case sortBlob:
+		return TypeBlob, false
+	case sortNumbers:
+		return TypeNumber, false
+	case sortMixed:
+		return TypeMixed, false
+	}
+	return TypeNull, s == sortNumber
 }
 
 // Slot of the values of b at position, for use as an aggregate slot in [CheckAggregate].
 func (b Bound) Slot(position int) Slot {
 	s := Slot{Position: position, Type: b.typ}
 	if b.typ == TypeNull && b.x != nil && len(b.x.nodes) > 0 {
-		switch b.x.nodes[len(b.x.nodes)-1].kind {
-		case stmt.ExprValue, stmt.ExprParameter:
+		switch root := &b.x.nodes[len(b.x.nodes)-1]; {
+		case root.choices != nil:
+			s.nullSort = b.sort
+		case root.kind == stmt.ExprValue || root.kind == stmt.ExprParameter:
 			s.nullSort = sortAny
-		case stmt.ExprConcat, stmt.ExprCall:
+		case root.kind == stmt.ExprConcat || root.kind == stmt.ExprCall:
 			s.nullSort = sortText
 		default:
 			s.nullSort = sortNumber
@@ -750,7 +988,14 @@ func (b Bound) Slot(position int) Slot {
 // Eval b on the row, which holds the values of the columns of the table at their positions: its
 // value, which has the [Bound.Type] of b or is NULL, or an [*Error].
 //
-// Each operator computes its left operand, then its right one, then itself, and the first error
+// A CASE and the functions coalesce, ifnull, iif, and if compute only what decides their value: the
+// conditions in the order of the text up to the first that is true, or the values that the operand of
+// CASE is compared with up to the first that is equal, and then the value after it, or the arguments of
+// coalesce and ifnull up to the first that is not NULL. The operand of CASE is computed once, and
+// matches nothing where it or the value is NULL. AND computes its conditions up to the first that is
+// false or NULL. nullif computes both arguments.
+//
+// Every other operator computes its left operand, then its right one, then itself, and the first error
 // ends the evaluation. An operator with a NULL operand is NULL, and an error of its other operand
 // still comes, so that whether an operator fails depends on its own operands only.
 //
@@ -813,8 +1058,14 @@ func (b Bound) evalNode(i int32, row []*s4qlpb.Value) (Value, error) {
 			return v, err
 		}
 		return arithmetic(stmt.ExprSubtract, integerValue(0), v, n)
+	case stmt.ExprCase, stmt.ExprMatch:
+		return b.choice(n, row)
+	case stmt.ExprAnd:
+		return b.and(n, row)
 	case stmt.ExprCall:
 		switch n.function {
+		case stmt.FuncCoalesce, stmt.FuncIfnull, stmt.FuncNullif, stmt.FuncIif, stmt.FuncIf:
+			return b.choice(n, row)
 		case stmt.FuncHex:
 			return b.hex(n, row)
 		case stmt.FuncStrftime:
@@ -865,6 +1116,121 @@ func (b Bound) evalNode(i int32, row []*s4qlpb.Value) (Value, error) {
 		return textValue(l.text + r.text), nil
 	}
 	return arithmetic(n.kind, l, r, n)
+}
+
+// choice gives the value of the node n, a CASE or a call of a function that gives one of its arguments, on
+// the row, with the fault of b, if a test planted one.
+func (b Bound) choice(n *node, row []*s4qlpb.Value) (Value, error) {
+	if b.fault != 0 {
+		if v, ok, err := b.faulty(n, row); ok {
+			return v, err
+		}
+	}
+	return b.chosen(n, row)
+}
+
+// chosen gives the value of [Bound.choice] without a fault.
+func (b Bound) chosen(n *node, row []*s4qlpb.Value) (Value, error) {
+	switch {
+	case n.kind == stmt.ExprMatch:
+		return b.match(n, row)
+	case n.function == stmt.FuncCoalesce || n.function == stmt.FuncIfnull:
+		return b.coalesce(n, row)
+	case n.function == stmt.FuncNullif:
+		return b.nullif(n, row)
+	}
+	return b.cases(n, row)
+}
+
+// cases gives the value of the CASE without an operand n, or of the call of iif, on the row: that after
+// the first condition that is true, or else that of ELSE, or NULL without one.
+func (b Bound) cases(n *node, row []*s4qlpb.Value) (Value, error) {
+	i := 0
+	for ; i+1 < len(n.list); i += 2 {
+		c, err := b.evalNode(n.list[i], row)
+		switch {
+		case err != nil:
+			return Value{}, err
+		case c.isTrue():
+			return b.evalNode(n.list[i+1], row)
+		}
+	}
+	if i < len(n.list) {
+		return b.evalNode(n.list[i], row)
+	}
+	return Value{}, nil
+}
+
+// match gives the value of the CASE n with an operand on the row: that after the first value equal to
+// the operand, or else that of ELSE, or NULL without one.
+func (b Bound) match(n *node, row []*s4qlpb.Value) (Value, error) {
+	x, err := b.evalNode(n.list[0], row)
+	if err != nil {
+		return Value{}, err
+	}
+	i := 1
+	for ; i+1 < len(n.list); i += 2 {
+		v, err := b.evalNode(n.list[i], row)
+		if err != nil {
+			return Value{}, err
+		}
+		if x.Null() || v.Null() {
+			continue
+		}
+		found, err := equal(x, v)
+		switch {
+		case err != nil:
+			return Value{}, err
+		case found:
+			return b.evalNode(n.list[i+1], row)
+		}
+	}
+	if i < len(n.list) {
+		return b.evalNode(n.list[i], row)
+	}
+	return Value{}, nil
+}
+
+// and gives AND of the conditions of n on the row: the first that is false or NULL, or else 1. The
+// condition of a CASE or of iif, the only place of n, takes NULL as it takes 0.
+func (b Bound) and(n *node, row []*s4qlpb.Value) (Value, error) {
+	for _, j := range n.list {
+		if c, err := b.evalNode(j, row); err != nil || !c.isTrue() {
+			return c, err
+		}
+	}
+	return truth(true), nil
+}
+
+// coalesce gives the first operand of n that is not NULL on the row, or NULL.
+func (b Bound) coalesce(n *node, row []*s4qlpb.Value) (Value, error) {
+	for _, j := range n.list {
+		if v, err := b.evalNode(j, row); err != nil || !v.Null() {
+			return v, err
+		}
+	}
+	return Value{}, nil
+}
+
+// nullif gives the first operand of n on the row, or NULL where the two are equal.
+func (b Bound) nullif(n *node, row []*s4qlpb.Value) (Value, error) {
+	x, err := b.evalNode(n.list[0], row)
+	if err != nil {
+		return Value{}, err
+	}
+	y, err := b.evalNode(n.list[1], row)
+	if err != nil || x.Null() || y.Null() {
+		return x, err
+	}
+	if same, err := equal(x, y); err != nil || same {
+		return Value{}, err
+	}
+	return x, nil
+}
+
+// isTrue reports whether v, which a condition gives, is 1.
+func (v Value) isTrue() bool {
+	return v.kind == kindInteger && v.bits == 1
 }
 
 // leaf of the parameter or the column n: its value in the arguments or the row, which is not

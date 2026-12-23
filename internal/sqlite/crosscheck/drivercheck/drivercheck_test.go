@@ -793,6 +793,16 @@ func statementKind(src string) string {
 func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	tb := p.tb
 	tb.Helper()
+	if p.advice == stmttest.Conditional.AdviceKind() {
+		// The models of what a statement reaches do not know a CASE.
+		if s, _ := stmt.Check(src); p.y != nil && s != nil && got.failed == "" {
+			stmttest.CountChoices(s, -1, func(kind string) { p.y.reached(p.advice + kind) })
+			if p.join.Follows != "" {
+				p.y.reached(p.advice + "advice followed: " + p.join.Follows)
+			}
+		}
+		return
+	}
 	if s, _ := stmt.Check(src); p.y == nil || joined(s) {
 		return
 	}
@@ -1708,6 +1718,8 @@ type pair struct {
 	supports []bool
 	// join is the generated call that runs, whose refusal and advice [pair.judgeAdvice] checks.
 	join stmttest.Call
+	// advice is the start of the kinds of that advice, as [stmttest.Profile.AdviceKind] gives it.
+	advice string
 	// created are the names of the tables that a text created, as their values, so that the
 	// comparison of the tables also asks for those that SQLite no longer has.
 	created map[string]bool
@@ -4076,7 +4088,7 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 				}
 				at, kinds = true, []error{e.Kind}
 			}
-			if !conflict && n.PerRow() {
+			if !conflict && !stmttest.Once(site.Root, n) {
 				continue
 			}
 			for _, kind := range kinds {
@@ -7900,7 +7912,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	begins := 5 * q.Profile().Transactions / 2
 	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {
-		next := q.Next()
+		next := q.NextOfColumns()
 		c := pick(r, next.Query, p.tx != nil, p.tx != nil && p.tx.sRows != nil, begins)
 		if next.Statements > 0 && (c == callPrepareExec || c == callPrepareExecRuns || c == callStmtExec) && r.IntN(3) != 0 {
 			// A text of several statements runs through Exec, as glue's migrations do, two times in three of
@@ -7930,7 +7942,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		}
 		log = append(log, fmt.Sprintf("%v: %v -- with %#v", c, src, runs))
 		if src == next.Src {
-			p.join = next
+			p.join, p.advice = next, q.Profile().AdviceKind()
 		}
 		_, failure := p.stepRuns(src, c, supported, runs)
 		p.supports, p.join = nil, stmttest.Call{}
@@ -8147,6 +8159,9 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Joins:
 		// Include each error of a join, and each advice that is followed.
 		return 200
+	case stmttest.Conditional:
+		// Include each advice that is followed, and an upsert that chooses.
+		return 100
 	}
 	return 13
 }

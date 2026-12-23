@@ -168,6 +168,8 @@ type Sequence struct {
 	pools [][]string
 	// joins draws every call of a profile of joins, or is nil.
 	joins *joinSequence
+	// conditional draws the calls of [Profile.Conditional], or is nil.
+	conditional *conditionalSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
 	// since then no drop table, whether SQLite took the statement or not. The texts of [Others] are
 	// not followed, of which one creates a table and one drops one.
@@ -220,6 +222,9 @@ func (q *Sequence) IndexNames() []string {
 	}
 	if q.joins != nil {
 		names = append(names, q.joins.indexes...)
+	}
+	if q.conditional != nil {
+		names = append(names, "goods_g", "parts_g")
 	}
 	return names
 }
@@ -439,6 +444,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaJoins) {
 		q.joins = newJoinSequence(q.entity(areaJoins, "tables"))
+	}
+	if p.on(areaConditional) {
+		q.conditional = newConditionalSequence(q.entity(areaConditional, "tables"))
 	}
 	return q, nil
 }
@@ -2529,6 +2537,9 @@ func (q *Sequence) OpeningLen() int {
 	if q.joins != nil {
 		return len(q.joins.queue)
 	}
+	if q.conditional != nil {
+		return len(q.conditional.queue)
+	}
 	return len(q.aggregateCalls)
 }
 
@@ -2542,6 +2553,32 @@ func (q *Sequence) Next() Call {
 		c.Args = q.around(c.Args)
 	}
 	return c
+}
+
+// NextOfColumns is [Sequence.Next] without a statement of one table that has a condition on a value
+// without a column, as [stmt.Condition.TestsValue] says, which only [Conditional] draws: s4ql settles such
+// a condition before it reads a row, and the rules of an access of this package do not know it.
+func (q *Sequence) NextOfColumns() Call {
+	for {
+		c := q.Next()
+		s, _ := stmt.Check(c.Src)
+		where, subs := whereOf(s)
+		switch s := s.(type) {
+		case *stmt.Select:
+			if s.Join.On != nil {
+				return c
+			}
+		case *stmt.Insert:
+			where = s.Conflict.Where
+		}
+		tests := slices.ContainsFunc(where, stmt.Condition.TestsValue)
+		for _, sub := range subs {
+			tests = tests || slices.ContainsFunc(sub.Where, stmt.Condition.TestsValue)
+		}
+		if !tests {
+			return c
+		}
+	}
 }
 
 // aim gives the generator its pools of names for the statement of the kind k, and the kind of the
@@ -2697,6 +2734,9 @@ func returns(s stmt.Statement) bool {
 func (q *Sequence) next() Call {
 	if q.joins != nil {
 		return q.joins.next(q.stream(areaJoins))
+	}
+	if q.conditional != nil {
+		return q.conditional.next(q.stream(areaConditional))
 	}
 	if len(q.aggregateCalls) > 0 {
 		c := q.aggregateCalls[0]
@@ -3557,7 +3597,7 @@ var ArithmeticRefused = []string{
 	"update %[1]v set %[2]v = +%[2]v",                                // + sign
 	"select * from %[1]v where %[2]v = ~1 + %[2]v",                   // ~ operator
 	"delete from %[1]v where %[2]v = %[2]v %% 2",                     // binary operator
-	"update %[1]v set %[2]v = abs(%[2]v) + 1",                        // function other than lower, hex, strftime, or randomblob
+	"update %[1]v set %[2]v = abs(%[2]v) + 1",                        // function other than lower, hex, strftime, randomblob, coalesce, ifnull, nullif, or iif
 	"select * from %[1]v where %[2]v = (1) + %[2]v",                  // parentheses
 	"select * from %[1]v where %[2]v = " + deepParentheses + "%[2]v", // parentheses deeper than 100
 	"delete from %[1]v returning %[2]v + 1",                          // result column other than a column or *

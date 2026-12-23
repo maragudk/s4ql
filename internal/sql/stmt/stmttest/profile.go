@@ -185,6 +185,9 @@ type Profile struct {
 	// Joins makes every call one of [joinSequence]: a join of two tables, or a write to them. The
 	// area of the joins is off without it.
 	Joins bool
+	// Conditional makes every call one of [conditionalSequence]: a statement with CASE or a function that
+	// gives one of its arguments, or a write to its tables. The area of these is off without it.
+	Conditional bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one at
@@ -349,15 +352,32 @@ var (
 	// the loops deliver and others, with and without LIMIT; aggregates and groups; and the forms that
 	// s4ql refuses with advice, each followed by the statement that the advice leads to.
 	Joins = &Profile{Name: "joins", Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Joins: true}
+	// Conditional writes CASE, coalesce, ifnull, nullif, and iif on two tables of its own and on a join of
+	// two others: in the select list, WHERE, ON, GROUP BY, HAVING, ORDER BY, the arguments of aggregates, SET, an
+	// upsert, and a default; with operators that fail in a branch that is taken for some rows; and the
+	// forms that s4ql refuses with advice, each followed by the statement that the advice leads to.
+	Conditional = &Profile{Name: "conditional", Weights: weights(2, 5, 16, 1, 4, 1, 0, 0), Transactions: 4, Parameters: 1, Conditional: true}
 )
 
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
+// DrawsJoins reports whether p draws joins that [JoinModel] judges.
+func (p *Profile) DrawsJoins() bool { return p.Joins || p.Conditional }
+
+// AdviceKind is the start of the kinds of what the advice of the refusals of p reaches, as
+// [Call.JudgeAdvice] counts them.
+func (p *Profile) AdviceKind() string {
+	if p.Conditional {
+		return "case: "
+	}
+	return "joins: "
+}
+
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates}
 
 // Profiles, each at the slot of its place in the list. A profile is added at the end, and none is
 // taken out or moved, since the seeds of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Conditional}
 	if len(ps) > Slots {
 		panic("stmttest: more profiles than slots")
 	}
@@ -449,6 +469,8 @@ const (
 	areaAggregates = "aggregates"
 	// areaJoins draws the calls of [joinSequence].
 	areaJoins = "joins"
+	// areaConditional draws the calls of [conditionalSequence].
+	areaConditional = "conditional"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -499,6 +521,8 @@ func (p *Profile) on(area string) bool {
 		return p.Aggregates > 0
 	case areaJoins:
 		return p.Joins
+	case areaConditional:
+		return p.Conditional
 	}
 	return true
 }

@@ -2003,7 +2003,7 @@ func TestDefaults(t *testing.T) {
 		for src, want := range map[string]string{
 			"create table d (k int primary key, v real default 1) strict, without rowid":                              "DEFAULT of another type than its column (at offset 50)",
 			"create table d (k int primary key, v real default (1 + 1)) strict, without rowid":                        "DEFAULT of another type than its column (at offset 50)",
-			"create table d (k int primary key, v int default (abs(1))) strict, without rowid":                        "function other than lower, hex, strftime, or randomblob (at offset 50)",
+			"create table d (k int primary key, v int default (abs(1))) strict, without rowid":                        "function other than lower, hex, strftime, randomblob, coalesce, ifnull, nullif, or iif (at offset 50)",
 			"create table d (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid": "modifier of strftime (at offset 73)",
 			"create table d (k int primary key, v int default (random())) strict, without rowid":                      "random other than randomblob (at offset 50)",
 			"create table d (k int primary key, v int default (1 = 1)) strict, without rowid":                         "comparison in a DEFAULT (at offset 50)",
@@ -5854,7 +5854,7 @@ func TestCountStar(t *testing.T) {
 			{"select count(*) as n from users where n > 0", "alias in WHERE (at offset 38)"},
 			{"insert into empty values (1, count(*))", "function call (at offset 29)"},
 			{"delete from empty returning count(*)", "result column other than a column or * (at offset 28)"},
-			{"create table w (k int primary key, v int default (count(*))) strict, without rowid", "function other than lower, hex, strftime, or randomblob (at offset 50)"},
+			{"create table w (k int primary key, v int default (count(*))) strict, without rowid", "function other than lower, hex, strftime, randomblob, coalesce, ifnull, nullif, or iif (at offset 50)"},
 		} {
 			_, err := db.ExecContext(t.Context(), c.src)
 			is.Equal(t, c.want, notSupported(t, err), c.src)

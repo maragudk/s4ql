@@ -597,6 +597,9 @@ func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[
 		if err != nil {
 			return err
 		}
+		if expressionClass(key, bound).several() {
+			return severalIn("GROUP BY", key.Span.Start)
+		}
 		g.bound = append(g.bound, bound)
 		if key.Kind == stmt.ExprColumn {
 			g.restore[of[key.Column.Fold()]] = i

@@ -635,6 +635,50 @@ func TestCommitReader(t *testing.T) {
 			why: "columns[3].default is an expression of type blob, which a column of type TYPE_TEXT does not hold"},
 		{name: "should refuse a call of strftime as the default of a column of type BLOB", b: changeRecord(withExpression(everyType(), 4, call(strftime, literal(text("%Y"))))),
 			why: "columns[4].default is an expression of type text, which a column of type TYPE_BLOB does not hold"},
+		{name: "should refuse a comparison as a default", b: changeRecord(withExpression(everyType(), 0, operation(equal, literal(integer(1)), literal(integer(1))))),
+			why: "columns[0].default is an expression of type condition, which a column of type TYPE_INT does not hold"},
+		{name: "should refuse a comparison of one operand", b: changeRecord(withExpression(everyType(), 0, operation(caseWhen, operation(equal, literal(integer(1))), literal(integer(1))))),
+			why: "columns[0].default.operation.operands[0].operation has 1 operands, and OPERATOR_EQUAL takes 2"},
+		{name: "should refuse a comparison of two types", b: changeRecord(withExpression(everyType(), 0, operation(caseWhen, operation(less, literal(integer(1)), literal(realValue(1.5))), literal(integer(1))))),
+			why: "columns[0].default.operation.operands[0].operation.operands[1] is of type real, which OPERATOR_LESS does not take"},
+		{name: "should refuse a test for NULL of two operands", b: changeRecord(withExpression(everyType(), 0, operation(caseWhen, operation(isNull, literal(integer(1)), literal(integer(1))), literal(integer(1))))),
+			why: "columns[0].default.operation.operands[0].operation has 2 operands, and OPERATOR_IS_NULL takes 1"},
+		{name: "should refuse IN of one operand", b: changeRecord(withExpression(everyType(), 0, operation(caseWhen, operation(in, literal(integer(1))), literal(integer(1))))),
+			why: "columns[0].default.operation.operands[0].operation has 1 operands, and OPERATOR_IN takes 2 or more"},
+		{name: "should refuse IN of a list of another type", b: changeRecord(withExpression(everyType(), 0, operation(caseWhen, operation(notIn, literal(integer(1)), literal(integer(1)), literal(text("a"))), literal(integer(1))))),
+			why: "columns[0].default.operation.operands[0].operation.operands[2] is of type text, which OPERATOR_NOT_IN does not take"},
+		{name: "should refuse AND of one condition", b: changeRecord(withExpression(everyType(), 0, operation(caseWhen, operation(and, operation(equal, literal(integer(1)), literal(integer(1)))), literal(integer(1))))),
+			why: "columns[0].default.operation.operands[0].operation has 1 operands, and OPERATOR_AND takes 2 or more"},
+		{name: "should refuse AND of a value", b: changeRecord(withExpression(everyType(), 0, operation(caseWhen, operation(and, operation(equal, literal(integer(1)), literal(integer(1))), literal(integer(1))), literal(integer(1))))),
+			why: "columns[0].default.operation.operands[0].operation.operands[1] is of type integer, which OPERATOR_AND does not take"},
+		{name: "should refuse a CASE of one operand", b: changeRecord(withExpression(everyType(), 0, operation(caseWhen, operation(equal, literal(integer(1)), literal(integer(1)))))),
+			why: "columns[0].default.operation has 1 operands, and OPERATOR_CASE takes 2 or more"},
+		{name: "should refuse a CASE whose condition is a value", b: changeRecord(withExpression(everyType(), 0, operation(caseWhen, literal(integer(1)), literal(integer(1))))),
+			why: "columns[0].default.operation.operands[0] is of type integer, which OPERATOR_CASE does not take there"},
+		{name: "should refuse a CASE whose value is a condition", b: changeRecord(withExpression(everyType(), 0, operation(caseWhen, operation(equal, literal(integer(1)), literal(integer(1))), operation(equal, literal(integer(1)), literal(integer(1)))))),
+			why: "columns[0].default.operation.operands[1] is of type condition, which OPERATOR_CASE does not take there"},
+		{name: "should refuse a CASE whose condition is NULL", b: changeRecord(withExpression(everyType(), 0, operation(caseWhen, literal(null()), literal(integer(1))))),
+			why: "columns[0].default.operation.operands[0].literal is NULL, which no operator and no function takes"},
+		{name: "should refuse a CASE of two operands with an operand", b: changeRecord(withExpression(everyType(), 0, operation(caseOf, literal(integer(1)), literal(integer(1))))),
+			why: "columns[0].default.operation has 2 operands, and OPERATOR_CASE_OF takes 3 or more"},
+		{name: "should refuse a CASE whose operand is compared with another type", b: changeRecord(withExpression(everyType(), 0, operation(caseOf, literal(integer(1)), literal(text("a")), literal(integer(1))))),
+			why: "columns[0].default.operation.operands[1] is of type text, which OPERATOR_CASE_OF does not take there"},
+		{name: "should refuse a CASE of values of several types", b: changeRecord(withExpression(everyType(), 0, operation(caseOf, literal(text("a")), literal(text("a")), literal(integer(1)), literal(realValue(1.5))))),
+			why: "columns[0].default is an expression of type integer or real, which a column of type TYPE_INT does not hold"},
+		{name: "should refuse a CASE of values of a number and a text in arithmetic", b: changeRecord(withExpression(everyType(), 0, operation(negate, operation(caseOf, literal(text("a")), literal(text("a")), literal(integer(1)), literal(text("a")))))),
+			why: "columns[0].default.operation.operands[0] is of type several, which OPERATOR_NEGATE does not take"},
+		{name: "should refuse coalesce of one argument", b: changeRecord(withExpression(everyType(), 0, call(coalesce, literal(integer(1))))),
+			why: "columns[0].default.call has 1 arguments, and FUNCTION_COALESCE takes 2 or more"},
+		{name: "should refuse ifnull of three arguments", b: changeRecord(withExpression(everyType(), 0, call(ifnull, literal(integer(1)), literal(integer(1)), literal(integer(1))))),
+			why: "columns[0].default.call has 3 arguments, and FUNCTION_IFNULL takes 2"},
+		{name: "should refuse coalesce of a condition", b: changeRecord(withExpression(everyType(), 0, call(coalesce, literal(integer(1)), operation(equal, literal(integer(1)), literal(integer(1)))))),
+			why: "columns[0].default.call.arguments[1] is of type condition, which FUNCTION_COALESCE does not take there"},
+		{name: "should refuse nullif of two types", b: changeRecord(withExpression(everyType(), 0, call(nullif, literal(integer(1)), literal(realValue(1.5))))),
+			why: "columns[0].default.call.arguments[1] is of type real, which FUNCTION_NULLIF does not take there"},
+		{name: "should refuse iif without a condition", b: changeRecord(withExpression(everyType(), 0, call(iif, literal(integer(1)), literal(integer(1)), literal(integer(1))))),
+			why: "columns[0].default.call.arguments[0] is of type integer, which FUNCTION_IIF does not take there"},
+		{name: "should refuse coalesce of an integer and a real as the length of randomblob", b: changeRecord(withExpression(everyType(), 4, call(randomblob, call(coalesce, literal(integer(1)), literal(realValue(1.5)))))),
+			why: "columns[4].default.call.arguments[0] is of type integer or real, which FUNCTION_RANDOMBLOB does not take"},
 		{name: "should refuse NULL as an operand", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(add, literal(null()), literal(integer(1))))),
 			why: "columns[1].default.operation.operands[0].literal is NULL, which no operator and no function takes"},
 		{name: "should refuse NULL as an argument", b: changeRecord(withExpression(everyType(), 3, call(hexOf, literal(null())))),
@@ -990,6 +1034,25 @@ const (
 	hexOf       = s4qlpb.Function_FUNCTION_HEX
 	strftime    = s4qlpb.Function_FUNCTION_STRFTIME
 	randomblob  = s4qlpb.Function_FUNCTION_RANDOMBLOB
+
+	equal          = s4qlpb.Operator_OPERATOR_EQUAL
+	notEqual       = s4qlpb.Operator_OPERATOR_NOT_EQUAL
+	less           = s4qlpb.Operator_OPERATOR_LESS
+	lessOrEqual    = s4qlpb.Operator_OPERATOR_LESS_OR_EQUAL
+	greater        = s4qlpb.Operator_OPERATOR_GREATER
+	greaterOrEqual = s4qlpb.Operator_OPERATOR_GREATER_OR_EQUAL
+	isNull         = s4qlpb.Operator_OPERATOR_IS_NULL
+	isNotNull      = s4qlpb.Operator_OPERATOR_IS_NOT_NULL
+	in             = s4qlpb.Operator_OPERATOR_IN
+	notIn          = s4qlpb.Operator_OPERATOR_NOT_IN
+	and            = s4qlpb.Operator_OPERATOR_AND
+	caseWhen       = s4qlpb.Operator_OPERATOR_CASE
+	caseOf         = s4qlpb.Operator_OPERATOR_CASE_OF
+	coalesce       = s4qlpb.Function_FUNCTION_COALESCE
+	ifnull         = s4qlpb.Function_FUNCTION_IFNULL
+	nullif         = s4qlpb.Function_FUNCTION_NULLIF
+	iif            = s4qlpb.Function_FUNCTION_IIF
+	ifThen         = s4qlpb.Function_FUNCTION_IF
 )
 
 // chain is a tree of the given depth, from 1: the integer 1 alone, or the sum of a chain one less
@@ -1218,6 +1281,7 @@ func commitSamples() []commitSample {
 					w.CreateTable(everyDefault().GetCreateTable()),
 					w.CreateTable(everyExpression().GetCreateTable()),
 					w.CreateTable(goqiteTable().GetCreateTable()),
+					w.CreateTable(everyChoice().GetCreateTable()),
 					w.UpsertRow("every", []uint32{0, 1, 2, 3, 4}, []*s4qlpb.Value{integer(math.MinInt64), integer(math.MaxInt64), realValue(-math.MaxFloat64), text("é😀"), blob([]byte{})}),
 					w.UpsertRow("every", []uint32{0, 1, 2, 3, 4}, []*s4qlpb.Value{integer(0), integer(-1), realValue(0), text(""), blob([]byte{0})}),
 					w.DeleteRow("every", []*s4qlpb.Value{integer(1)}),
@@ -1240,6 +1304,7 @@ func commitSamples() []commitSample {
 				{change: everyDefault()},
 				{change: everyExpression()},
 				{change: goqiteTable()},
+				{change: everyChoice()},
 				{change: upsertRows("every", []uint32{0, 1, 2, 3, 4},
 					[]*s4qlpb.Value{integer(math.MinInt64), integer(math.MaxInt64), realValue(-math.MaxFloat64), text("é😀"), blob([]byte{})},
 					[]*s4qlpb.Value{integer(0), integer(-1), realValue(0), text(""), blob([]byte{0})})},
@@ -1259,8 +1324,8 @@ func everyDefault() *s4qlpb.Change {
 	return withDefault(withDefault(withDefault(withDefault(withDefault(everyType(), 0, integer(-1)), 1, integer(0)), 2, realValue(0.5)), 3, text("it's")), 4, null())
 }
 
-// everyExpression is the create table of a table whose defaults are trees that hold, together,
-// every kind of node, every operator, and every function: goqite's id on its key, arithmetic of
+// everyExpression is the create table of a table whose defaults are trees that hold, together, every
+// kind of node, and every operator and function that computes a number or text: goqite's id on its key, arithmetic of
 // integers, arithmetic with a real and an operand that is -0.0, and a concatenation of a call.
 func everyExpression() *s4qlpb.Change {
 	c := createTypedTable("computed", []string{"id", "n", "r", "s"},
@@ -1269,6 +1334,22 @@ func everyExpression() *s4qlpb.Change {
 	withExpression(c, 1, operation(add, operation(negate, literal(integer(1))), operation(multiply, literal(integer(2)), operation(subtract, literal(integer(7)), literal(integer(4))))))
 	withExpression(c, 2, operation(divide, operation(add, literal(realValue(math.Copysign(0, -1))), literal(integer(3))), literal(realValue(2))))
 	return nullable(withExpression(c, 3, operation(concatenate, call(hexOf, literal(text("é"))), literal(text("")))), 3)
+}
+
+// everyChoice is the create table of a table whose defaults hold each operator and function that chooses
+// one of its operands, and each operator of a condition, with NULL where one may stand.
+func everyChoice() *s4qlpb.Change {
+	one, two, a := literal(integer(1)), literal(integer(2)), literal(text("a"))
+	c := createTypedTable("chosen", []string{"id", "n", "r", "s"},
+		[]s4qlpb.Type{s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_TEXT}, []uint32{0})
+	withExpression(c, 0, call(coalesce, literal(null()), call(ifnull, literal(null()), a), a))
+	withExpression(c, 1, operation(caseWhen,
+		operation(and, operation(equal, one, two), operation(notEqual, a, literal(null())), operation(isNull, call(nullif, one, two))), one,
+		operation(and, operation(less, one, two), operation(lessOrEqual, one, two), operation(isNotNull, a)), two,
+		operation(add, one, two)))
+	withExpression(c, 2, operation(caseOf, a, a, literal(realValue(1.5)), literal(text("b")), literal(null())))
+	return withExpression(c, 3, call(iif, operation(greater, one, two), a, operation(greaterOrEqual, one, two), a,
+		call(ifThen, operation(in, one, one, two), a, operation(notIn, one, two), literal(null()))))
 }
 
 // goqiteTable is the create table of goqite's table with its defaults, as trees: the id of

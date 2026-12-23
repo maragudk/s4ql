@@ -72,6 +72,9 @@ func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select,
 // of every row before an error. QueryRow stops at its first result.
 func (p *pair) grouped(src string, c call, q *stmt.Select, args, raw []any, r outcome, o runner) string {
 	p.tb.Helper()
+	if stmttest.HasExpression(&stmt.Select{Table: q.Table, Where: q.Where}) {
+		return p.groupedAfterComputed(src, r, raw, o)
+	}
 	cols, ix := p.tableOf(q.Table.Value, o)
 	plan, err := stmttest.PlanGroups(q, args, cols, ix, nil, false)
 	is.NotError(p.tb, err)
@@ -108,6 +111,30 @@ func (p *pair) grouped(src string, c call, q *stmt.Select, args, raw []any, r ou
 	}
 	if _, at := stages(c); at == "rows" {
 		plan.GroupKinds(q, result, back, p.groupWrote(o), p.y.reached)
+	}
+	return ""
+}
+
+// groupedAfterComputed judges the outcome r of a grouped query whose WHERE computes a value, which the plan
+// of the groups does not hold: each of its rows must be one of SQLite's, with its values of their Go types.
+// [TestDifferential] of the engine judges their order, their number, and the errors.
+func (p *pair) groupedAfterComputed(src string, r outcome, raw []any, o runner) string {
+	p.tb.Helper()
+	if r.failed != "" || len(r.rows) == 0 {
+		return ""
+	}
+	want := run(p.tb, o, callQuery, src, [][]any{raw}, mattnText)
+	if want.failed != "" {
+		return fmt.Sprintf("SQLite gives %v", want)
+	}
+	got, rows := r.rows, want.rows
+	if len(r.scans) == len(r.rows) {
+		got, rows = r.pairs(), want.pairs()
+	}
+	for _, row := range got {
+		if !slices.Contains(rows, row) {
+			return fmt.Sprintf("the row %v is none of SQLite's %v", row, rows)
+		}
 	}
 	return ""
 }

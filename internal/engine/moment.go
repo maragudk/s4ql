@@ -17,6 +17,8 @@ type moment struct {
 	host host.Host
 	at   time.Time
 	read bool
+	// fault planted in the expressions, for the tests of this package: see [bugs.fault].
+	fault expr.Fault
 }
 
 // newMoment of a statement that starts, which calls [Options.started], if it is set.
@@ -24,13 +26,13 @@ func (e *Engine) newMoment() moment {
 	if e.started != nil {
 		(*e.started)()
 	}
-	return moment{host: e.host}
+	return moment{host: e.host, fault: e.bugs.fault()}
 }
 
 // env of the statement for its expressions: [moment.now] for its time, and the host's random bytes,
 // which every call of randomblob draws anew.
 func (m *moment) env() expr.Env {
-	return expr.Env{Now: m.now, Random: m.host.Random}
+	return expr.Env{Now: m.now, Random: m.host.Random, Fault: m.fault}
 }
 
 // now gives the time of the statement, which it reads from the host at its first call.

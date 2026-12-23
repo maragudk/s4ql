@@ -411,6 +411,10 @@ func TestEngine_report(t *testing.T) {
 			{src: "select * from t where w = 20 and k != 2", want: "statement.access:index statement.index:i statement.rows_read:2 statement.rows:1 outcome:ok"},
 			{src: "select * from t where k > 2 and w = 20", want: "statement.access:index statement.index:i statement.rows_read:1 statement.rows:1 outcome:ok"},
 			{src: "select * from t where w > 10 and w < 30", want: "statement.access:index statement.index:i statement.rows_read:2 statement.rows:2 outcome:ok"},
+			// CASE and coalesce serve no access, so that the event shows a column inside one as a full scan.
+			{src: "select * from t where coalesce(w, 0) = 20", want: "statement.access:full_scan statement.rows_read:4 statement.rows:2 outcome:ok"},
+			{src: "select k, case when w > 20 then 1 / (w - 30) end from t where k = 3", want: "statement.access:primary_key statement.rows_read:1 statement.rows:0 outcome:evaluation_error"},
+			{src: "select k, case when w > 20 then 1 / (w - 30) end from t where k = 2", want: "statement.access:primary_key statement.rows_read:1 statement.rows:1 outcome:ok"},
 			{src: "select * from t where k is null", want: "statement.access:none statement.rows_read:0 statement.rows:0 outcome:ok"},
 			{src: "select * from t where w = null", want: "statement.access:none statement.rows_read:0 statement.rows:0 outcome:ok"},
 			// An update reads the rows of its access, and then the row of each key that it changes.
