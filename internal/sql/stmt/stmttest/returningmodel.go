@@ -28,8 +28,8 @@ type ReturningWrite struct {
 	// "": an expression of SET or of WHERE without a column, and a part of the RETURNING without a column
 	// and without a call, unless SQLite computes what it is inside of whole, with the first row.
 	Early string
-	// Stricter is set where Early is the error of SET or of WHERE, whose constants with a call s4ql computes
-	// before the first row too, and SQLite with it.
+	// Stricter is set where Early is the error of a value of SET, or of a constant with a call of WHERE, which
+	// SQLite computes only with the first row.
 	Stricter bool
 
 	s       stmt.Statement
@@ -63,9 +63,11 @@ func ReturningOf(s stmt.Statement) stmt.Returning {
 }
 
 // HoldsReturning reports whether [PlanReturning] holds s: its subqueries give one value whatever the order
-// of their rows, DO UPDATE and the ORs of WHERE compute nothing without a column, which can fail before the
-// first row, and no expression is so deep that its text, which repeats an operand for each test of its
-// operator, is too long.
+// of their rows; no expression is so deep that its text, which repeats an operand for each test of its
+// operator, is too long; and nothing without a column that can fail is where s4ql and SQLite compute it at
+// different times: in DO UPDATE, in an OR of WHERE, inside an expression with a column of SET or of WHERE,
+// and in an IN of the RETURNING whose list has a computed element: SQLite can compute the list before what is
+// left of it, and stops at an equal element.
 func HoldsReturning(s stmt.Statement) bool {
 	var all []stmt.Term
 	for _, r := range ReturningOf(s).Results {
@@ -81,23 +83,33 @@ func HoldsReturning(s stmt.Statement) bool {
 			all = append(all, append([]stmt.Term{c.Tested, c.Value, {Expression: c.Expression}}, c.List...)...)
 		}
 		for _, t := range all[len(insert.Returning.Results):] {
-			if constantPart(t.Expression) {
+			if hasPart(t.Expression, func(e stmt.Expression) bool { return !e.HasColumn() }) {
 				return false
 			}
 		}
 	}
 	if update, ok := s.(*stmt.Update); ok {
 		for _, a := range update.Set {
+			if e := a.Value.Expression; e.PerRow() && hasPart(e, factored) {
+				return false
+			}
 			all = append(all, a.Value)
 		}
 	}
-	for _, c := range where {
-		if c.Sides == nil {
-			continue
+	for _, r := range ReturningOf(s).Results {
+		e := r.Value.Expression
+		if e.Kind == stmt.ExprIn && slices.ContainsFunc(e.Operands[1:], func(o stmt.Expression) bool { return len(o.Operands) > 0 }) && slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool {
+			return hasPart(o, func(e stmt.Expression) bool { return !e.PerRow() })
+		}) {
+			return false
 		}
+	}
+	for _, c := range where {
 		for _, leaf := range Leaves([]stmt.Condition{c}) {
-			if slices.ContainsFunc(append([]stmt.Term{leaf.Tested, leaf.Value}, leaf.List...), func(t stmt.Term) bool { return constantPart(t.Expression) }) {
-				return false
+			for _, t := range append([]stmt.Term{leaf.Tested, leaf.Value, {Expression: leaf.Expression}}, leaf.List...) {
+				if e := t.Expression; (c.Sides != nil || e.PerRow()) && hasPart(e, factored) {
+					return false
+				}
 			}
 		}
 	}
@@ -139,9 +151,14 @@ func ReturningDraws(s stmt.Statement, rows int) int {
 	return draws * rows
 }
 
-// constantPart reports whether e, or an operand inside it, computes a value without a column.
-func constantPart(e stmt.Expression) bool {
-	return len(e.Operands) > 0 && (!e.HasColumn() || slices.ContainsFunc(e.Operands, constantPart))
+// hasPart reports whether is holds for e or for an expression inside it that computes a value.
+func hasPart(e stmt.Expression, is func(stmt.Expression) bool) bool {
+	return len(e.Operands) > 0 && (is(e) || slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return hasPart(o, is) }))
+}
+
+// factored reports whether SQLite computes e before the first row where it computes it by itself.
+func factored(e stmt.Expression) bool {
+	return !e.PerRow() && !e.Calls()
 }
 
 // ConditionsCompute reports whether the WHERE of the update or the delete s computes a value, which can
@@ -205,14 +222,15 @@ func (w *ReturningWrite) early(query JoinQuery) error {
 			constants = append(constants, a.Value)
 		}
 	}
+	set := len(constants)
 	for _, c := range where {
 		// One inside an OR is computed where a row reaches it.
 		constants = append(constants, append([]stmt.Term{c.Tested, c.Value}, c.List...)...)
 	}
-	for _, t := range constants {
+	for i, t := range constants {
 		if e := t.Expression; len(e.Operands) > 0 && !e.PerRow() {
 			if _, err := query("select "+w.expression(e)+" as v", nil); err != nil {
-				w.Early, w.Stricter = ReturningError(err.Error()), true
+				w.Early, w.Stricter = ReturningError(err.Error()), i < set || e.Calls()
 				return nil
 			}
 		}
@@ -227,7 +245,7 @@ func (w *ReturningWrite) early(query JoinQuery) error {
 			return err
 		}
 		operands := e.Operands
-		if e.Kind == stmt.ExprIn {
+		if e.Kind == stmt.ExprIn && (len(e.Operands) > 2 || e.Operands[1].PerRow()) {
 			// SQLite computes what is left of IN with the row, and with the first row each element of a
 			// list of more than two constants, whose own operands it can compute before.
 			operands = nil

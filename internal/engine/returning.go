@@ -21,7 +21,7 @@ import (
 // SQLite runs RETURNING as a trigger after each row. So the expressions of a row are computed in the
 // order of the text once the row is written and before the next one is, and an error of one comes
 // before any error of a later row. It fails the statement, of which nothing stays then, and no row is
-// given. The parts of [returning.earlyParts] are computed before the statement writes a row.
+// given. The parts of [returning.eachEarly] are computed before the statement writes a row.
 type returning struct {
 	// table whose rows the statement changes, for the columns of the rows that it gives. Where a
 	// column of RETURNING names its table, its columns have the names of [build.scope].
@@ -180,50 +180,53 @@ func (r *returning) bind(b build) error {
 		if it.arithmetic == nil {
 			continue
 		}
-		for _, e := range r.earlyParts(it.arithmetic.Expression) {
+		if err := r.eachEarly(it.arithmetic.Expression, func(e stmt.Expression) error {
 			bound, err := bindExpression(r.table, e, b.args, b.limit, b.env)
-			if err != nil {
-				return err
-			}
 			r.first = append(r.first, bound)
+			return err
+		}); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-// earlyParts gives the parts of e that SQLite computes before the first row, in the order of the text: the
-// largest operators without a column and without a call. It computes a constant with a call whole, when it
-// reaches the first row, and what is inside it too. The same holds for what is left of an IN with a column,
-// and for the elements of its list where they are more than two and none has a column or a call of
-// randomblob: SQLite puts those in a table with the first row, once it has the parts inside them.
-func (r *returning) earlyParts(e stmt.Expression) []stmt.Expression {
+// eachEarly calls bind for the parts of e that SQLite computes before the first row, in the order of the
+// text, until it fails: the largest operators without a column and without a call. SQLite computes a constant
+// with a call whole, when it reaches the first row, and what is inside it too. The same holds for what is
+// left of an IN with a column, unless its list is one constant, which SQLite reads as an equality, and for
+// the elements of its list where they are more than two and none has a column or a call of randomblob: SQLite
+// puts those in a table with the first row, once it has the parts inside them.
+func (r *returning) eachEarly(e stmt.Expression, bind func(stmt.Expression) error) error {
 	if !e.PerRow() && !(e.Calls() && r.planted.returningPartEarly) {
 		if len(e.Operands) == 0 || e.Calls() {
 			return nil
 		}
-		return []stmt.Expression{e}
+		return bind(e)
 	}
-	operands := e.Operands
-	if e.Kind == stmt.ExprIn && e.PerRow() {
+	operands, table := e.Operands, false
+	if e.Kind == stmt.ExprIn && (len(operands) > 2 || operands[1].PerRow()) {
 		operands = operands[1:]
-		if len(operands) > 2 && !slices.ContainsFunc(operands, stmt.Expression.PerRow) {
-			var inside []stmt.Expression
-			for _, element := range operands {
-				if element.Kind != stmt.ExprCall {
-					inside = append(inside, element.Operands...)
-				}
+		table = len(operands) > 2 && !slices.ContainsFunc(operands, stmt.Expression.PerRow)
+	}
+	for _, o := range operands {
+		inside := []stmt.Expression{o}
+		switch {
+		case table && o.Kind == stmt.ExprCall:
+			continue
+		case table:
+			inside = o.Operands
+		}
+		for _, o := range inside {
+			if err := r.eachEarly(o, bind); err != nil {
+				return err
 			}
-			operands = inside
 		}
 	}
-	var parts []stmt.Expression
-	for _, o := range operands {
-		parts = append(parts, r.earlyParts(o)...)
-	}
-	return parts
+	return nil
 }
 
-// before computes the parts of [returning.earlyParts], once, before the statement writes its first row and
+// before computes the parts of [returning.eachEarly], once, before the statement writes its first row and
 // whether it finds one or not. It comes after the defaults of the first row of an insert, the parts of DO
 // UPDATE, and the constants of SET and of WHERE. The first error fails the statement. It does nothing on a
 // nil returning.

@@ -295,11 +295,30 @@ func TestEngine_returningExpressions(t *testing.T) {
 				// SQLite puts a list of more than two constants in a table with the first row, and computes what
 				// is left of IN where the row needs it.
 				"s in ('a', ? || ?)", "s in ('a', 'b', ? || ?)", "s not in ('a', 'b', lower('c'), ? || ?)", "s in ('a', s, ? || ?)", "s in ('a', 'b', 'c' || (? || ?))",
-				"s in ('a', 'b', lower('c') || (? || ?))", "s in ('a', 'b', lower(? || ?))", "(? || ?) in (s, 'b')", "s || (? || ?) in ('a', 'b')", "(? || ?) in ('a', 'b', 'c')", "k in (1, 2, k)"} {
+				"s in ('a', 'b', lower('c') || (? || ?))", "s in ('a', 'b', lower(? || ?))", "(? || ?) in (s, 'b')", "s || (? || ?) in ('a', 'b')", "(? || ?) in ('a', 'b', 'c')", "k in (1, 2, k)",
+				// One constant in the list makes the IN an equality.
+				"s || (? || ?) in ('a')", "s || (? || ?) not in (lower('a'))", "lower(s || (? || ?)) in ('a' || 'b')", "s in (? || ?)", "s in (lower(? || ?))", "(? || ?) in (s)"} {
 				src := write + " returning " + list
 				is.Equal(t, "", p.step(stmttest.Call{Src: src, Args: args[:strings.Count(src, "?")], Query: true, Supported: true}), src)
 				is.Equal(t, p.o.state(t), i.state(), src)
 			}
+		}
+	})
+
+	t.Run("should hand a statement whose errors come at other times in SQLite to the comparison with SQLite", func(t *testing.T) {
+		for _, src := range []string{
+			"delete from t where (k = 1 or s || ('a' || 'b') = 'a') and k = 1 returning k + 1",
+			"delete from t where k = 99 and s || ('a' || 'b') = 'a' returning k + 1",
+			"update t set s = s || ('a' || 'b') where k = 99 returning k + 1",
+			"insert into t (k, s) values (1, 'a') on conflict (k) do update set s = 'b' where s || ('a' || 'b') = 'a' returning k + 1",
+			"delete from t returning s || ('a' || 'b') in (lower(s), 'b')",
+			"delete from t returning s in ('a', 'b', s || lower('a' || 'b'))",
+			"delete from t returning s in ('a', lower('a' || 'b'))",
+			"delete from t returning k / 2 in (1, 2, 1 / 2)",
+		} {
+			s, err := stmt.Check(src)
+			is.NotError(t, err)
+			is.True(t, !stmttest.HoldsReturning(s), src)
 		}
 	})
 
@@ -343,6 +362,10 @@ func TestEngine_returningExpressions(t *testing.T) {
 		o := newOracle(t)
 		for _, src := range []string{"create table n (k int primary key, i int) strict, without rowid", "insert into n (k, i) values (null, 'a') returning 1 + 1", "insert into n (k, i) values (null, 'a') on conflict (k) do nothing returning 1 + 1", "insert into n (k, i) values (null, 'a') returning k + 1"} {
 			is.Equal(t, o.run(t, src).err, i.query(src).err, src)
+		}
+		p := newPairWith(t, newInstance(t, engine.Options{}), nil, engine.Options{})
+		for _, src := range []string{"create table n (k int primary key, i int) strict, without rowid", "insert into n (k, i) values (null, 'a') returning 1 / (1 - 1)", "insert into n (k, i) values (null, 'a') returning 1 + 1"} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true, Supported: true}), src)
 		}
 	})
 
@@ -1072,6 +1095,8 @@ func judgeReturning(w *returningWrite, got answer, event map[string]string, quer
 		return fmt.Sprintf("the engine refuses it with %q", got.message)
 	case own != w.want.err:
 		return fmt.Sprintf("the engine gives the error %q with the rows %q, and SQLite %q with %q", own, got.rows, w.want.err, w.want.rows)
+	case w.plan == nil && got.offset != w.want.offset:
+		return fmt.Sprintf("the engine gives the offset %v with the error %q, and SQLite %v", got.offset, own, w.want.offset)
 	case own != "" && len(got.before) > 0:
 		return fmt.Sprintf("the engine gives the rows %q before its error", got.before)
 	case event != nil && w.plan != nil && event["statement.insert.failed_row"] != map[bool]string{true: fmt.Sprint(w.failed)}[w.failed > 0]:
@@ -1179,6 +1204,11 @@ func (p *pair) checkReturning(c stmttest.Call, s stmt.Statement) string {
 			return failure
 		}
 	}
+	if insert, ok := s.(*stmt.Insert); ok && !p.readOnly {
+		if rule := refusedBeforeEarly(t, o, c.Src, insert, args); rule != "" {
+			return fail("the engine gives %q, and the rules refuse it with %q before any part of RETURNING", got.err, rule)
+		}
+	}
 	w, err := returningWriteOf(t, o, c.Src, args, s, p.readOnly)
 	if err != nil {
 		return fail("the model does not hold the statement: %v", err)
@@ -1186,9 +1216,6 @@ func (p *pair) checkReturning(c stmttest.Call, s stmt.Statement) string {
 	for n, got := range answers {
 		if failure := judgeReturning(w, got, events[n], c.Query); failure != "" {
 			return fail("%v", failure)
-		}
-		if w.plan == nil && got.offset != w.want.offset {
-			return fail("the engine gives the offset %v with the error %q, and SQLite %v", got.offset, got.err, w.want.offset)
 		}
 		// The bytes of a draw are a function of their number, so only the count of the draws tells whether
 		// two rows share one.
@@ -1235,8 +1262,28 @@ func returningRefusals(t testing.TB, o *oracle, src string, s stmt.Statement, ar
 	refusals := append(arithmeticRefusals(t, o, s, args, readOnly), stmttest.ReturningRefusals(columns, s, args)...)
 	if insert, ok := s.(*stmt.Insert); ok {
 		refusals = append(refusals, stmttest.UpsertRefusals(table, columns, insert, args, readOnly)...)
+		if rule := refusedBeforeEarly(t, o, src, insert, args); rule != "" && !readOnly {
+			refusals = append(refusals, rule)
+		}
 	}
 	return append(refusals, typeRule(t, o, src, args))
+}
+
+// refusedBeforeEarly is the refusal of a value of the insert s for its type where a part of its RETURNING
+// fails before the first row, or "": then no NOT NULL comes before the refusal.
+func refusedBeforeEarly(t testing.TB, o *oracle, src string, s *stmt.Insert, args []any) string {
+	t.Helper()
+	all := *s
+	all.Conflict.Action = stmt.DoUpdate
+	table, columns := o.columns(t, s.Table.Value)
+	rule := stmttest.UpsertRowRule(table, columns, &all, args)
+	if rule == "" || o.prepare(t, src) != nil || !stmttest.HoldsReturning(s) {
+		return ""
+	}
+	if plan, err := stmttest.PlanReturning(src, s, args, o.joinRows(t)); err != nil || plan.Early == "" {
+		return ""
+	}
+	return rule
 }
 
 // columnsOf the statement src that SQLite prepares, as an [answer] has them.

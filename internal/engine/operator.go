@@ -1233,8 +1233,9 @@ type insert struct {
 // checks. An upsert with DO UPDATE checks the types before, when it is built, as [build.doUpdate]
 // says, so that they come before anything is computed.
 //
-// SQLite computes the parts of a RETURNING that [returning.before] has before it checks a row, so an error
-// of one comes before all of this, but for a type that is refused.
+// With a RETURNING that has such parts, the defaults of the first row and then the parts of
+// [returning.before] are computed before the NOT NULL too, as SQLite does it. A refusal of a type wins over
+// an error of one of them, and no default is computed for an insert that is refused.
 //
 // Every other insert checks the types of all its rows first, so that every refusal comes before a
 // value is computed and a row is written, and then computes the defaults of its first row, as
@@ -1248,23 +1249,24 @@ func (i *insert) check(ctx context.Context) error {
 	if len(i.src.data) != len(i.exprs) {
 		return internalError("an insert of %v rows from %v rows of expressions", len(i.src.data), len(i.exprs))
 	}
-	if i.ret.early() {
+	refused, notNullFirst := i.checkTypes(), len(i.src.data) == 1 && !i.computes()
+	if i.ret.early() && (refused == nil || notNullFirst) {
 		err := i.computeFirst()
 		if err == nil {
 			err = i.ret.before()
 		}
 		if err != nil {
-			return cmp.Or(i.checkTypes(), err)
+			return cmp.Or(refused, err)
 		}
 	}
-	if len(i.src.data) == 1 && !i.computes() {
+	if notNullFirst {
 		if err := i.checkNotNull(0, i.src.data[0]); err != nil {
 			i.failed = 1
 			return err
 		}
 	}
-	if err := i.checkTypes(); err != nil {
-		return err
+	if refused != nil {
+		return refused
 	}
 	if i.uniqueFirst && i.computes() && i.exprs[0][i.key] != nil && !i.src.data[0][i.key].HasNull() {
 		// The planted bug: the key is looked for before the defaults are computed.
@@ -3791,13 +3793,13 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 // the table does not have, the first in the order of the text, with the value of its name and
 // nothing about quotes, as SQLite's update itself gives it; for a column of the WHERE, as
 // [build.conditions] says; for a name of the RETURNING returning, as [buildReturning] says; and for
-// a value of the SET and then of the WHERE that is longer than
-// the limit, as SQLite gives it when it binds an argument, the first in the order of the text, which
-// is the order of the parameters too, and of the RETURNING. Then it fails with "not supported" for a value of the SET of
-// another type than its column, in a write transaction, as [update.checkTypes] says, and for a value
-// of the WHERE of another type than its column, as a select does, and for one of the RETURNING, as
-// [returning.bind] says, before it computes anything or reads a row; and then it gives the scan its access, as [build.bind] says. A table without a WHERE is
-// read as the reading says too.
+// a value of the SET, then of the WHERE, and then of the RETURNING that is longer than the limit, as
+// SQLite gives it when it binds an argument, the first in the order of the text, which is the order of the
+// parameters too. Then it fails with "not supported" for a value of the SET of another type than its
+// column, in a write transaction, as [update.checkTypes] says, for a value of the WHERE of another type
+// than its column, as a select does, and for one of the RETURNING, as [returning.bind] says, before it
+// computes anything or reads a row; and then it gives the scan its access, as [build.bind] says. A table
+// without a WHERE is read as the reading says too.
 //
 // A scalar subquery of the WHERE looks its table and its names up where the walk over the WHERE
 // reaches it, as [build.walk] says, and fails a subquery of `*` of more than one column after the
