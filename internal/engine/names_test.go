@@ -261,6 +261,9 @@ func TestGroupByName(t *testing.T) {
 			"select count(*) as n, randomblob(4) as m from a group by n, m", "select count(*) as n, g from a group by g, g, n", "select count(*) as n, g from a group by g, g, 1",
 			"select count(*) as n, g from a group by g, g, 7",
 			"select k from a where exists (select * from b order by no, 1)",
+			"select k from a where k = (select sum(g) from b group by 1) order by no", "select k from a where k = (select sum(g) as n from b group by n) order by no",
+			"select k from a where k = (select sum(g) + sum(h) from b group by 1) order by no",
+			"select k from a where k = (select * from one order by m, 1 limit 1) and no = 1", "select k from a where k = (select distinct * from one order by m, 1 limit 1) order by no",
 			"select k from a where g = (select max(h) as z from b group by z)", "select k from a where g = (select max(h) from b group by 1)",
 		)
 	})
@@ -288,8 +291,11 @@ func TestNameRefusals(t *testing.T) {
 				"select exists (select k from b) as e, g + 1 as h, count(*) from a group by h order by h", ""},
 			{"select k, g from a order by 0x2, k", fmt.Sprintf(disguised, "ORDER"), "0x2", "select k, g from a order by 2, k", ""},
 			{"select g, count(*) from a group by (1) order by g", fmt.Sprintf(disguised, "GROUP"), "(1)", "select g, count(*) from a group by 1 order by g", ""},
-			{"select g, count(*) from a where k = 1 group by 1 + 0", "value in GROUP BY; put each column in an aggregate, such as min, leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING", "1 + 0",
-				"select min(g), count(*) from a where k = 1 having count(*) > 0", ""},
+			{"select g, count(*) from a where k = 1 group by 1 + 0", "value in GROUP BY; read the rows of the group in a statement of their own, and compute it in the application", "1 + 0",
+				"select g, 1 from a where k = 1", ""},
+			{"select g, min(v) from a where k = 1 group by 1 + 0", "value in GROUP BY; read the rows of the group in a statement of their own, and compute it in the application", "1 + 0",
+				"select g, v from a where k = 1", ""},
+			{"select a.g + 1 as n, count(*) from a join b on b.k = a.k group by n, n", "column named twice in GROUP BY; leave out the later one", "n", "select a.g + 1 as n, count(*) from a join b on b.k = a.k group by n", ""},
 			{"select 1, count(*) from a group by 1 order by 1 limit 2", "value in GROUP BY; leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING", "1 order",
 				"select 1, count(*) from a having count(*) > 0", ""},
 			{"select k from a where k = (select count(*) from b group by 1 + 0 order by count(*) limit 1)", "value in GROUP BY; leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING", "1 + 0",
@@ -322,7 +328,7 @@ func TestNameRefusals(t *testing.T) {
 			{"select k from a order by (k) desc", "parentheses in ORDER BY; leave them out", "(k)", "select k from a order by k desc", ""},
 			{"select k from a where exists (select h from b order by h + 1) order by k", "expression in ORDER BY; leave out the term, which decides nothing in EXISTS", "h + 1",
 				"select k from a where exists (select h from b) order by k", ""},
-			{"select k from a order by (select max(h) from b), k", "subquery in ORDER BY; leave out the term, which is the same for every row unless the subquery reads a column of the statement", "(select", "select k from a order by k", ""},
+			{"select k from a order by (select max(h) from b), k", "subquery in ORDER BY; leave out the term, or order the rows in the application if the subquery reads a column of the statement", "(select", "select k from a order by k", ""},
 		} {
 			got := d.i.query(test.src)
 			is.Equal(t, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", test.what, strings.LastIndex(test.src, test.at)), got.message, test.src)
@@ -355,12 +361,19 @@ func TestGroupByName_refused(t *testing.T) {
 	})
 }
 
+func TestGroupByName_twiceInJoin(t *testing.T) {
+	t.Run("should refuse the first term of a join for what it is, and not the second for naming it again", func(t *testing.T) {
+		const src = "select randomblob(4) as n, count(*) from a join b on b.k = a.k group by n, n"
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: randomblob in GROUP BY; group the rows in the application (at offset %v)", strings.Index(src, "n, n")), named(t).i.query(src).message)
+	})
+}
+
 func TestNames_limits(t *testing.T) {
 	t.Run("should give SQLite's too many terms in GROUP BY clause above 2,000 terms, after the names and before a position out of range", func(t *testing.T) {
 		d := named(t)
 		const by = "select count(*) from a group by "
 		terms := strings.Repeat("9, ", 1999)
-		checkNamed(t, d, true, by+terms+"9", by+terms+"9, 9", by+terms+"9, no", by+terms+"g, count(*)", by+terms+"9, 0")
+		checkNamed(t, d, true, by+terms+"9", by+terms+"9, 9", by+terms+"9, no", by+terms+"g, count(*)", by+terms+"9, 0", by+strings.Repeat("g, ", 2000)+"g", by+strings.Repeat("g, ", 2000)+"no")
 	})
 
 	t.Run("should stop at SQLite's largest number of result columns where every * has as many", func(t *testing.T) {
@@ -373,7 +386,7 @@ func TestPositions_parameters(t *testing.T) {
 	t.Run("should count the parameter of an expression once that a position names again", func(t *testing.T) {
 		d := named(t)
 		for _, src := range []string{"select g + ?, count(*) from a group by 1 order by 1", "select g + ? as n, count(*) from a group by n order by n",
-			"select ? + g, count(*) from a where k > 0 group by 1 having count(*) > 0 order by 2, 1", "select k + ? as n from a order by 1 desc"} {
+			"select count(*) from a group by (g + ?) order by count(*)", "select ? + g, count(*) from a where k > 0 group by 1 having count(*) > 0 order by 2, 1", "select k + ? as n from a order by 1 desc"} {
 			want, got := d.o.runAsWritten(t, src, int64(3)), d.i.queryValues(src, values([]any{int64(3)}))
 			is.Equal(t, "", want.err, src)
 			is.Equal(t, "", got.err, src+": "+got.message)

@@ -548,7 +548,19 @@ func (m *JoinModel) repeats() error {
 		terms = append(terms, term)
 	}
 	if m.aggregated() {
-		// The statement pass says which terms repeat another there.
+		// The statement pass says which terms repeat another there, unless GROUP BY names an alias.
+		groups := map[int]bool{}
+		for _, o := range m.q.OrderBy {
+			if o.Group > 0 && groups[o.Group] {
+				at := o.Name.Offset
+				if o.Expression.Present() {
+					at = o.Expression.Span.Start
+				}
+				m.twice = fmt.Sprintf("column named twice in ORDER BY; leave out the later one (at offset %v)", at)
+				return nil
+			}
+			groups[o.Group] = true
+		}
 		return nil
 	}
 	seen := map[[2]int]bool{}
@@ -576,7 +588,7 @@ func (m *JoinModel) repeats() error {
 // SQLite resolves, leaves no two rows without an order: it names both primary keys or, of groups, every
 // term of GROUP BY. It needs no model that holds q.
 func TotalJoinOrder(q *stmt.Select, outer, inner JoinTable) bool {
-	m := newJoinModel(q, outer, inner)
+	m := newJoinModel(Named(q, outer.Columns, inner.Columns), outer, inner)
 	if m.aggregated() {
 		return !m.omits()
 	}

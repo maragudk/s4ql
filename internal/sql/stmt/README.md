@@ -580,7 +580,7 @@ Not supported as a column of ORDER BY, each at the first token of its term but t
   - SQLite takes an integer for a position only if it fits 32 bits, so `2147483648` and `-2147483648` are values. It takes a position in hex, after a `+`, in parentheses, and with a `_` between its digits too, which the pass refuses as `position in ORDER BY other than a decimal number; write the number alone`.
   - A string in single quotes is a value too, and never a name, as it is in CREATE INDEX. So `order by 'v'` is not `single-quoted name`.
 - In a non-aggregate query, any other expression, such as `v + 1`, `-v`, `abs(v)`, and `cast(v as int)`, as `expression in ORDER BY; ...` with what to write in its place. An alias or a position orders by the same expression in the select list. A grouped query also takes [grouping expressions and aggregate sort keys](#aggregates).
-- A subquery, as `subquery in ORDER BY; leave out the term, which is the same for every row unless the subquery reads a column of the statement`.
+- A subquery, as `subquery in ORDER BY; leave out the term, or order the rows in the application if the subquery reads a column of the statement`.
 - Parentheses around a column, `(v)`, as `parentheses in ORDER BY; leave them out`.
 - A three-part name such as `main.t.v` gives `column with the name of a table`.
 - COLLATE after a column, `v collate nocase`, as `COLLATE`, at the column.
@@ -866,7 +866,7 @@ Not supported in the select of a subquery, each at its first token unless the li
 - A result expression without grouping or an aggregate, such as `(select 1)`, `(select k + 1 from u)`, or `(select lower(s) from u)`, gives `result column other than a column or *`.
 - A subquery as the value of a condition of the subquery, on either side of its column, as `subquery in a subquery`, at the parenthesis of the inner subquery: `(select k from u where x = (select x from w))` and `(select k from u where (select x from w) < x)`. After a `-` and after IS, the inner subquery has the names that a subquery has there in the WHERE of a statement, `subquery after a sign` and `IS with a value other than NULL`.
 - A compound select, with UNION, UNION ALL, EXCEPT, or INTERSECT, as `compound SELECT`, at its operator.
-- A subquery in the FROM of the subquery, as `subquery in FROM`, in its ORDER BY, as `subquery in ORDER BY; leave out the term, which is the same for every row unless the subquery reads a column of the statement`, and in its LIMIT, as `LIMIT of an expression`.
+- A subquery in the FROM of the subquery, as `subquery in FROM`, in its ORDER BY, as `subquery in ORDER BY; leave out the term, or order the rows in the application if the subquery reads a column of the statement`, and in its LIMIT, as `LIMIT of an expression`.
 - Everything else that a select refuses, by the name that it has there: WITH is `WITH clause; ...`, an alias on a bare column without grouping is `alias`, a table with a schema is `schema name`, a second table is `join in a subquery`, at the comma or join operator, OFFSET is `OFFSET`, a column with the name of its table is `column with the name of a table`, a numbered parameter is `numbered parameter`, and VALUES in place of the select is `VALUES`. A select without FROM, `(select k)`, is `SELECT without FROM`, at the closing parenthesis.
 
 Not supported around a subquery in a WHERE, each at its first token unless the list says otherwise:
@@ -885,7 +885,7 @@ A subquery anywhere but in a comparison of a WHERE is not supported, by the name
 - In FROM, as `subquery in FROM`.
 - In the select list, as `subquery`, and in RETURNING, as `result column other than a column or *`.
 - In SET and in VALUES, as `subquery`.
-- In ORDER BY, as `subquery in ORDER BY; leave out the term, which is the same for every row unless the subquery reads a column of the statement`.
+- In ORDER BY, as `subquery in ORDER BY; leave out the term, or order the rows in the application if the subquery reads a column of the statement`.
 - In LIMIT, as `LIMIT of an expression`.
 - In a DEFAULT, as an operand, `default (1 + (select v from u))`, as `subquery`. A subquery alone in the parentheses of a DEFAULT, `default ((select v from u where w = ?))`, is supported by the pass: SQLite gives `default value of column [v] is not constant` for it while it parses, so the default is `Default.NotConstant`; see [CREATE TABLE](#create-table). What a subquery refuses in itself stays refused there, as `default ((select 1))` is `result column other than a column or *`.
 
@@ -916,7 +916,7 @@ Not supported, each at its first token unless the list says otherwise:
 - A subquery or EXISTS in the subquery of EXISTS, and EXISTS in a scalar subquery, as `subquery in a subquery`, at the parenthesis of the inner subquery or at its EXISTS.
 - A subquery without FROM, as `SELECT without FROM`, at its closing parenthesis: `exists (select 1)`.
 - EXISTS of the select list whose height and that of its select are together more than SQLite's limit of 1,000, as `expression deeper than SQLite's limit`, at EXISTS. The select list of EXISTS counts in the height of its select, as SQLite counts it, and SQLite gives `Expression tree is too large (maximum depth 1000)` when it resolves the names, once it has found the tables. `select exists (select 1 + 1 + ... from u)` takes 499 ones, and not 500. In a WHERE, EXISTS counts the same way, as `WHERE deeper than SQLite's limit`. The subtest "should count the select list of EXISTS in the height of its select, as SQLite does" of `TestCheck` checks each edge against SQLite.
-- EXISTS in RETURNING, as `result column other than a column or *`; in SET and in VALUES, as `EXISTS`; in the WHERE of DO UPDATE, as `EXISTS`; and in ORDER BY, as `subquery in ORDER BY; leave out the term, which is the same for every row unless the subquery reads a column of the statement`.
+- EXISTS in RETURNING, as `result column other than a column or *`; in SET and in VALUES, as `EXISTS`; in the WHERE of DO UPDATE, as `EXISTS`; and in ORDER BY, as `subquery in ORDER BY; leave out the term, or order the rows in the application if the subquery reads a column of the statement`.
 
 The first token that is not supported decides the name, so a text whose first such token is inside a subquery has the name for that token. `select * from t where v = (select 1)` is `result column other than a column or *`, at the `1`. Before slice 15 it was `subquery`, at the parenthesis.
 
@@ -1574,7 +1574,7 @@ A test checks that every name the pass gives in any test is in these tables.
 | `position in ORDER BY other than a decimal number; write the number alone` | A term of ORDER BY is an integer that SQLite reads as a position, in hex, after a `+`, in parentheses, or with a `_` between its digits, such as `0x2`, `+2`, `(2)`, or `0_2`. |
 | `position in GROUP BY other than a decimal number; write the number alone` | The same in GROUP BY. |
 | `parentheses in ORDER BY; leave them out` | A non-aggregate query orders by a column in parentheses, as in `order by (v)`. |
-| `subquery in ORDER BY; leave out the term, which is the same for every row unless the subquery reads a column of the statement` | A non-aggregate query orders by a scalar subquery or EXISTS. In every subquery that s4ql takes, no column of the statement is read, so its value is the same for every row. In SQLite one can read a column of each row, and then the term orders the rows. |
+| `subquery in ORDER BY; leave out the term, or order the rows in the application if the subquery reads a column of the statement` | A non-aggregate query orders by a scalar subquery or EXISTS. In every subquery that s4ql takes, no column of the statement is read, so its value is the same for every row. In SQLite one can read a column of each row, and then the term orders the rows. |
 | `expression in ORDER BY; add it to the select list with an alias that is no column, and order by the alias` | A non-aggregate query orders by an expression of columns, such as `-a` or `a + 1`. |
 | `expression in ORDER BY; add it, with the expression in place of each alias that is no column, to the select list with an alias that is no column, and order by the alias` | The same where the expression names an alias, such as `n + 1` in `select a as n from t order by n + 1`. A result column cannot read the alias of another. |
 | `expression in ORDER BY; leave out the term, which decides nothing in EXISTS` | The same in the subquery of EXISTS. |
@@ -1652,8 +1652,8 @@ A test checks that every name the pass gives in any test is in these tables.
 | `column beside an aggregate` | A bare column outside every aggregate and an aggregate are in the same select list, as in `select count(*), v from t`, `select v, count(*) from t`, or `select min(a) + b from t`. The offset is that of the later of the two. |
 | `randomblob in GROUP BY; group the rows in the application` | A grouping term calls `randomblob`, also by the alias or the position of a result column. |
 | `value in GROUP BY; leave out the term, which groups nothing` | A grouping term beside others is the same for every row: a literal other than a position, a parameter, or an expression of them, also by the alias or the position of a result column. |
-| `value in GROUP BY; leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING` | The only grouping term is such a value, in a select with an aggregate in its list. There is one group of all rows, and none of no rows. |
-| `value in GROUP BY; put each column in an aggregate, such as min, leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING` | The same with a column outside every aggregate in the list, which SQLite reads from one of the rows. |
+| `value in GROUP BY; leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING` | The only grouping term is such a value, in a select with an aggregate in its list. There is one group of all rows, and none of no rows. With `limit 0` the statement gives no row, and needs no other form. |
+| `value in GROUP BY; read the rows of the group in a statement of their own, and compute it in the application` | The same with a column outside every aggregate in the list, which SQLite reads from one of the rows, that of a `min` or a `max` if the select has one. |
 | `value in GROUP BY; add count(*) to the select list, leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING` | The same without an aggregate in the list. |
 | `value in GROUP BY; read the value in a statement of its own, and bind it` | The same in a subquery used as a value. |
 | `EXISTS in a sort key` | An EXISTS subquery in GROUP BY or in the ORDER BY of an aggregate query. |

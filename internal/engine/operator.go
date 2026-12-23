@@ -2243,7 +2243,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 				return nil, err
 			}
 		}
-		if err := failedGroups(b.agg.GroupBy, len(b.list.results)); err != nil {
+		if err := failedGroups(b.agg.GroupBy, columnPositions(s.table), len(b.list.results)); err != nil {
 			return nil, err
 		}
 	}
@@ -2281,8 +2281,10 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			return nil, err
 		}
 	}
-	if err := checkResolvedKeys(s.table, b.agg); err != nil {
-		return nil, err
+	if b.agg != nil && b.agg.Refused == nil {
+		if err := checkResolvedKeys(s.table, b.agg); err != nil {
+			return nil, err
+		}
 	}
 	if b.list.spooling() && len(b.list.keys)+len(b.order.columns)-b.order.explicit > core.MaxSpoolKeys {
 		return nil, &stmt.NotSupportedError{What: "more than 999 sort keys including group tie-breakers", Offset: b.agg.GroupOffsets[0]}

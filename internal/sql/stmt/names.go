@@ -308,7 +308,8 @@ func (r *recognizer) groupValueRefusal(results []ResultColumn, terms int) string
 	case terms > 1:
 		return what + "leave out the term, which groups nothing"
 	case slices.ContainsFunc(results, func(rc ResultColumn) bool { _, refusal := forbiddenBesideAggregate(rc, 0); return refusal != "" }):
-		return what + "put each column in an aggregate, such as min, " + one
+		// A min or a max of any clause decides which row SQLite takes the column from.
+		return what + "read the rows of the group in a statement of their own, and compute it in the application"
 	case hasAggregate(results):
 		return what + one
 	case r.inner.Present():
@@ -317,10 +318,10 @@ func (r *recognizer) groupValueRefusal(results []ResultColumn, terms int) string
 	return what + "add count(*) to the select list, " + one
 }
 
-// failsGroups reports whether SQLite gives an error for a grouping term whatever the table holds: a
-// position that no result column has, or an aggregate.
+// failsGroups reports whether SQLite gives an error for the grouping terms keys whatever the table holds: for
+// too many of them, a position that no result column has, or an aggregate.
 func failsGroups(keys []Expression) bool {
-	return slices.ContainsFunc(keys, func(e Expression) bool { return e.Kind == ExprValue || e.HasAggregate() })
+	return len(keys) > 2000 || slices.ContainsFunc(keys, func(e Expression) bool { return e.Kind == ExprValue || e.HasAggregate() })
 }
 
 // checkGroups matches the ORDER BY and the select list of s with its grouping terms, and refuses what

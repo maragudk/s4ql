@@ -970,6 +970,9 @@ type Select struct {
 	// GroupOffsets are the offsets of the terms of GroupBy in the text, where the span of a term that
 	// stands for a result column is that of the result column.
 	GroupOffsets []int
+	// GroupResults are the numbers, from 1, of the result columns whose positions the terms of GroupBy
+	// are, each 0 for a term that is no position.
+	GroupResults []int
 	// aliased says how to finish a select whose GROUP BY names an alias of its select list, or is nil.
 	aliased *aliasedGroups
 	// GroupExtremum selects the representative input for expressions
@@ -1442,8 +1445,8 @@ func (s *Select) Parameters() int {
 		}
 	}
 	for i, e := range s.GroupBy {
-		if s.GroupOffsets != nil && e.Span.Start != s.GroupOffsets[i] {
-			// The term is a position, and its expression stands in the select list.
+		if s.GroupOffsets != nil && e.Span.Start < s.GroupOffsets[i] {
+			// The term is a position or an alias, and its expression stands in the select list.
 			continue
 		}
 		n += e.parameters()

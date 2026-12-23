@@ -10,8 +10,8 @@ import (
 )
 
 // What a name or a position in ORDER BY and GROUP BY stands for depends on the tables of a select where
-// the select list has a * or GROUP BY names an alias. The functions here say it by SQLite's rules, and do
-// not use what package stmt has resolved.
+// the select list has a * or GROUP BY names an alias. The functions here say it by SQLite's rules, and take
+// from package stmt the result columns of the positions before a * alone.
 
 // resultName is a column of the rows of a select: its name, folded, if it has an alias or a * gives it,
 // and either the column of the * or the number, from 1, of its result column.
@@ -78,7 +78,8 @@ func Named(q *stmt.Select, outer, inner []TableColumn) *stmt.Select {
 		for i, o := range q.OrderBy {
 			at := o.Position - 1
 			if o.Position == 0 {
-				if o.Expression.Present() || o.Name.Qualifier != "" || o.Result > 0 && !starBefore(q.Results, o.Result) {
+				if o.Expression.Present() || o.Name.Qualifier != "" || o.Result > 0 && o.Name.Raw[0] >= '0' && o.Name.Raw[0] <= '9' {
+					// The position of a result column before the first *.
 					continue
 				}
 				at = slices.IndexFunc(names, func(n resultName) bool { return n.name == o.Name.Fold() })
@@ -126,11 +127,6 @@ func Named(q *stmt.Select, outer, inner []TableColumn) *stmt.Select {
 		}
 	}
 	return &named
-}
-
-// starBefore reports whether a * comes before the result column of the number k, from 1, of results.
-func starBefore(results []stmt.ResultColumn, k int) bool {
-	return slices.ContainsFunc(results[:k-1], func(r stmt.ResultColumn) bool { return r.Star })
 }
 
 // resultValue gives the value of the result column r as an expression, or none for a literal and a
@@ -324,7 +320,7 @@ func aliasedGroupRefusal(q *stmt.Select, name stmt.Name) []string {
 	case slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool {
 		return r.Star || r.Column.Raw != "" || single(r.Value.Expression)
 	}):
-		what += "put each column in an aggregate, such as min, " + one
+		what += "read the rows of the group in a statement of their own, and compute it in the application"
 	case slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Value.Expression.HasAggregate() }):
 		what += one
 	default:

@@ -224,8 +224,8 @@ func misplacedGroup(e stmt.Expression, i, width int) error {
 
 // failedGroups gives SQLite's error for the grouping terms keys that comes after every name of them: for more
 // terms than [maxResultColumns], for the first position after the end of the list of width result
-// columns, or else for an aggregate.
-func failedGroups(keys []stmt.Expression, width int) error {
+// columns, or else for an aggregate of the select, whose table has the columns of.
+func failedGroups(keys []stmt.Expression, of map[string]int, width int) error {
 	if len(keys) > maxResultColumns {
 		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "too many terms in GROUP BY clause", Offset: -1}
 	}
@@ -234,7 +234,7 @@ func failedGroups(keys []stmt.Expression, width int) error {
 			return outOfRange(i, "GROUP", width, -1)
 		}
 	}
-	if slices.ContainsFunc(keys, stmt.Expression.HasAggregate) {
+	if slices.ContainsFunc(keys, func(e stmt.Expression) bool { return aliasScope(e, of, nil).agg }) {
 		return aggregateInGroupBy()
 	}
 	return nil

@@ -244,6 +244,8 @@ type Aggregate struct {
 	GroupBy    []stmt.Expression
 	// GroupOffsets are those of the terms of GroupBy, as [stmt.Select.GroupOffsets] says.
 	GroupOffsets []int
+	// GroupResults are the result columns of the terms of GroupBy, as [stmt.Select.GroupResults] says.
+	GroupResults []int
 	Extremum     int // one-based aggregate selecting the representative row
 	Having       []stmt.Expression
 	// InvalidHaving records HAVING on a non-aggregate query for name resolution.
@@ -573,7 +575,7 @@ func rootOf(s *stmt.Select) Node {
 	if s.HasAggregate() || s.GroupBy != nil || s.Having != nil {
 		terms := collectAggregates(s.Results, s.Having, s.OrderBy)
 		extremum := aggregateTermIndex(terms, aggregateTermOf(s.GroupExtremum)) + 1
-		source = &Aggregate{Source: source, Aggregates: terms, Extremum: extremum, GroupBy: s.GroupBy, GroupOffsets: s.GroupOffsets, Having: s.Having, InvalidHaving: s.GroupBy == nil && !s.HasAggregate()}
+		source = &Aggregate{Source: source, Aggregates: terms, Extremum: extremum, GroupBy: s.GroupBy, GroupOffsets: s.GroupOffsets, GroupResults: s.GroupResults, Having: s.Having, InvalidHaving: s.GroupBy == nil && !s.HasAggregate()}
 	}
 	if s.OrderBy != nil {
 		o := &Order{Source: source}

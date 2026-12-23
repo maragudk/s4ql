@@ -1120,7 +1120,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	var aliases map[int]int
 	if grouped {
 		var depth int
-		s.GroupBy, s.GroupOffsets, aliases, depth = r.groupBy(core.GroupBy, results)
+		aliases, depth = r.groupBy(core.GroupBy, s, results)
 		height = max(height, depth)
 	}
 	if h := core.Having; h != nil && !exists && (!r.inner.Present() || aggregate) && results != nil {
@@ -1166,17 +1166,17 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 }
 
 // groupBy takes deterministic expressions over the input columns, and the position or the alias of a
-// result column of results, whose value a position then is. It gives their offsets, and the number of the result column of
-// each term that is an alias too, by the index of the term, as [aliasedTerms] does, which is checked
-// once the table is known.
-func (r *recognizer) groupBy(g *ast.GroupBy, results []ResultColumn) ([]Expression, []int, map[int]int, int) {
+// result column of results, whose value a position then is, as the grouping terms of s. It gives the number
+// of the result column of each term that is an alias, by the index of the term, as [aliasedTerms] does,
+// which is checked once the table is known, and the depth of the terms.
+func (r *recognizer) groupBy(g *ast.GroupBy, s *Select, results []ResultColumn) (map[int]int, int) {
 	r.accept(g)
 	r.take(g.Group)
 	r.take(g.By)
 	r.inGroupBy = true
 	defer func() { r.inGroupBy = false }()
 	var keys []Expression
-	var offsets []int
+	var offsets, positions []int
 	var depth int
 	for i, x := range g.Exprs {
 		if i > 0 {
@@ -1186,6 +1186,7 @@ func (r *recognizer) groupBy(g *ast.GroupBy, results []ResultColumn) ([]Expressi
 		offsets = append(offsets, at)
 		if p, at, ok := r.position(x); ok {
 			keys = append(keys, groupPosition(p, at, results))
+			positions = append(positions, p)
 			continue
 		}
 		if positionInDisguise(x) {
@@ -1196,13 +1197,15 @@ func (r *recognizer) groupBy(g *ast.GroupBy, results []ResultColumn) ([]Expressi
 		}
 		e, h := r.sortExpression(x)
 		keys = append(keys, e)
+		positions = append(positions, 0)
 		depth = max(depth, h)
 	}
 	aliases := aliasedTerms(g, keys, results)
 	if len(aliases) == 0 && !failsGroups(keys) {
 		r.checkGroupTerms(keys, results, offsets)
 	}
-	return keys, offsets, aliases, depth
+	s.GroupBy, s.GroupOffsets, s.GroupResults = keys, offsets, positions
+	return aliases, depth
 }
 
 func (r *recognizer) sortExpression(x ast.Expr) (Expression, int) {
@@ -1658,7 +1661,7 @@ func (r *recognizer) orderColumn(o *ast.OrderingTerm, seen map[string]bool, s *S
 		case *ast.ColumnRef:
 			r.reject("parentheses in ORDER BY; leave them out")
 		case *ast.Subquery, *ast.Exists:
-			r.reject("subquery in ORDER BY; leave out the term, which is the same for every row unless the subquery reads a column of the statement")
+			r.reject("subquery in ORDER BY; leave out the term, or order the rows in the application if the subquery reads a column of the statement")
 		}
 		if advice == listedAdvice && namesAlias(s.Results, o.X) {
 			advice = "add it, with the expression in place of each alias that is no column, to the select list with an alias that is no column, and order by the alias"

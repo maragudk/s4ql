@@ -49,7 +49,7 @@ import (
 // [build.compute] says, and given in every row.
 
 // maxResultColumns is SQLite's limit on the number of result columns in a select list and the
-// number of terms in an ORDER BY clause.
+// number of terms in an ORDER BY or a GROUP BY clause.
 const maxResultColumns = 2000
 
 // tooManyOrderTerms is SQLite's `too many terms in ORDER BY clause`, for an ORDER BY of more than
@@ -724,13 +724,18 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			columns[e.Column.Fold()] = expr.Column{Position: len(agg.Aggregates) + i, Type: t.GetColumns()[pos].GetType()}
 		}
 	}
-	// SQLite copies the first key into the last matching result.
-	// Other occurrences use the row selected by the last min/max.
+	// SQLite copies the first key into the last matching result, or into the
+	// one at the position that is the term. Other occurrences use the row selected by the last min/max.
 	last := make(map[int]int)
 	if r.inputs != nil {
 		for i, it := range r.items {
 			if it.arithmetic != nil {
 				last[it.arithmetic.Expression.Group] = i
+			}
+		}
+		for i, n := range agg.GroupResults {
+			if n > 0 {
+				last[i+1] = n - 1
 			}
 		}
 		if err := r.inputs.bind(b, t, agg, of, r); err != nil {

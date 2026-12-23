@@ -100,7 +100,7 @@ func TestCheck_positions(t *testing.T) {
 			{"select g, count(*) from t group by +1", "position in GROUP BY other than a decimal number; write the number alone (at offset 35)"},
 			{"select g, count(*) from t group by (1)", "position in GROUP BY other than a decimal number; write the number alone (at offset 35)"},
 			{"select g, count(*) from t group by 0x1", "position in GROUP BY other than a decimal number; write the number alone (at offset 35)"},
-			{"select g, count(*) from t group by 1 + 0", "value in GROUP BY; put each column in an aggregate, such as min, leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING (at offset 35)"},
+			{"select g, count(*) from t group by 1 + 0", "value in GROUP BY; read the rows of the group in a statement of their own, and compute it in the application (at offset 35)"},
 			{"select g, count(*) from t group by g, ?", "value in GROUP BY; leave out the term, which groups nothing (at offset 38)"},
 			{"select 5, count(*) from t group by 1", "value in GROUP BY; leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING (at offset 35)"},
 			{"select 5 from t group by 1", "value in GROUP BY; add count(*) to the select list, leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING (at offset 25)"},

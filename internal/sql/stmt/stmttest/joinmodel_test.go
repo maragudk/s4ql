@@ -37,7 +37,7 @@ func planJoin(t *testing.T, src string, forced *stmttest.Access, query stmttest.
 	if sel.Join.Table.Raw != "" {
 		inner = table("b_g")
 	}
-	m, err := stmttest.PlanJoin(sel, args, table("a_g"), inner, forced, query)
+	m, err := stmttest.PlanJoin(stmttest.Named(sel, table("a_g").Columns, inner.Columns), args, table("a_g"), inner, forced, query)
 	is.NotError(t, err)
 	return m
 }
@@ -101,12 +101,28 @@ func TestJoinModel_Outcome(t *testing.T) {
 	})
 }
 
+func TestTotalJoinOrder(t *testing.T) {
+	t.Run("should find both primary keys at the positions of a *", func(t *testing.T) {
+		table := stmttest.JoinTable{Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "g", Type: "INT"}}}
+		for src, want := range map[string]bool{
+			"select * from a join b on b.k = a.k order by 1, 3": true,
+			"select * from a join b on b.g = a.g order by 1, 3": true,
+			"select * from a join b on b.g = a.g order by 1, 2": false,
+		} {
+			s, err := stmt.Check(src)
+			is.NotError(t, err)
+			is.Equal(t, want, stmttest.TotalJoinOrder(s.(*stmt.Select), table, table), src)
+		}
+	})
+}
+
 func TestJoinModel_Refusal(t *testing.T) {
 	tests := []struct{ name, src, want string }{
 		{"should ask an inner join for a lookup", "select a.k from a join b on b.h = a.k", "join without a lookup on b; "},
 		{"should take a lookup of WHERE for an inner join", "select a.k from a join b on b.h = a.k where b.k = a.g", ""},
 		{"should not take a lookup of WHERE for a left join", "select a.k from a left join b on b.h = a.k where b.k = a.g", "left join without a lookup on b; "},
 		{"should ask a LIMIT for both keys", "select a.k from a join b on b.k = a.k order by a.k limit 1", "LIMIT on a join without ORDER BY on both primary keys; include "},
+		{"should refuse a term of ORDER BY that repeats a grouping term named by its alias", "select a.g + 1 as n, count(*) from a join b on b.k = a.k group by n order by n, a.g + 1", "column named twice in ORDER BY; leave out the later one (at offset 80)"},
 		{"should name the LIMIT before the lookup", "select a.k from a join b on b.h = a.k limit 1", "LIMIT on a join without ORDER BY on both primary keys; include "},
 		{"should ask a LIMIT on groups for the terms of GROUP BY", "select a.k from a join b on b.k = a.k group by a.k limit 1", "LIMIT without ORDER BY on every GROUP BY column"},
 		{"should take a LIMIT with both keys", "select a.k from a join b on b.k = a.k order by b.k, a.k limit 1", ""},

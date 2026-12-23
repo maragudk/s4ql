@@ -93,7 +93,7 @@ type inner struct {
 	// its LIMIT and its count.
 	conditions []condition
 	by         orderBy
-	// outside refuses the ORDER BY of a DISTINCT, or is nil.
+	// outside refuses the ORDER BY, of a DISTINCT or of a column twice, or is nil.
 	outside *stmt.NotSupportedError
 	count   *s4qlpb.Value
 	n       int64
@@ -463,7 +463,11 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 		}
 		in.by.columns = columns
 		if !in.exists {
-			if err := orderedTwice(t, in.order, nil); err != nil {
+			err := orderedTwice(t, in.order, nil)
+			if e, ok := err.(*stmt.NotSupportedError); ok {
+				in.outside, err = e, nil
+			}
+			if err != nil {
 				return err
 			}
 		}

@@ -141,7 +141,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 			return err
 		}
 	}
-	if err := failedGroups(a.GroupBy, len(list.results)); err != nil {
+	if err := failedGroups(a.GroupBy, of, len(list.results)); err != nil {
 		return err
 	}
 	if a.Refused != nil {

@@ -3118,6 +3118,12 @@ func TestEngine_groupExpressionExtremum(t *testing.T) {
 		"select (v*0.0)*2,min(k+1.00),max(k) from t group by v*0.0 having min(k+1.0)>0.0",
 		"select (v*0.0)*2,min(k+1.0),max(k) from t group by v*0.0 having min(k+1.0)>0.0",
 		"select v*0.0,v*0.0,max(k) from t group by v*0.0",
+		"select v*0.0,v*0.0,max(k) from t group by 1",
+		"select v*0.0,v*0.0,v*0.0,max(k) from t group by 2",
+		"select v*0.0,v*0.0 as z,v*0.0,max(k) from t group by z",
+		"select v*0.0,v*0.0,max(k) from t group by k/9,1",
+		"select v*0.0,v*0.0,max(k) from t group by 1 order by 2",
+		"select v*0.0,v*0.0,max(k) from t group by 1 order by max(k), 2",
 		"select v*0.0,max(k) from t group by v*0.0 order by max(k),v*0.0",
 		"select (v*0.0)*2,max(null) from t group by v*0.0",
 	} {
