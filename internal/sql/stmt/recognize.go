@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -75,8 +76,11 @@ type recognizer struct {
 	// whereAggSeen whether an outermost aggregate has already been seen there, and inAgg whether
 	// it is inside the argument of an aggregate.
 	inAggWhere, whereAggSeen, inAgg bool
-	// inSum reports whether that aggregate is sum, in a select list.
+	// inSum reports whether that aggregate is sum in a select list, of a condition or a negated value.
 	inSum bool
+	// perValue says what to write in place of a condition in the value of an assignment, which the
+	// recognizer reads, or is "".
+	perValue string
 	// keys of the GROUP BY of the select whose HAVING the recognizer reads.
 	keys []Expression
 }
@@ -857,45 +861,66 @@ func (r *recognizer) unaryRefusal(op ast.Token, x ast.Expr) string {
 	if op.Kind != token.Not {
 		return unaryName(op)
 	}
+	const name = "NOT operator"
 	inner := withoutParentheses(x)
+	_, column := inner.(*ast.ColumnRef)
+	_, parameter := inner.(*ast.Variable)
+	bare := column || parameter
 	if r.inResult {
 		// NOT NOT of conditions has the value of the conditions, which has no form of its own either.
 		negated := inner
 		for u, ok := negated.(*ast.Unary); ok && u.Op.Kind == token.Not; u, ok = negated.(*ast.Unary) {
 			negated = withoutParentheses(u.X)
 		}
-		switch b, _ := negated.(*ast.Binary); {
-		case r.inAgg || r.inHaving && isCondition(inner) || b != nil && (b.Op.Kind == token.And || b.Op.Kind == token.Or):
-			return "NOT operator" + r.insteadOfValue()
+		b, _ := negated.(*ast.Binary)
+		switch {
+		case r.inAgg && !bare, r.inHaving && isCondition(inner), r.inSort && !r.inGroupBy,
+			b != nil && (b.Op.Kind == token.And || b.Op.Kind == token.Or):
+			return name + r.insteadOfValue()
+		case r.inAgg, r.inHaving:
 		case isExists(inner):
-			return "NOT operator; select EXISTS (...), which is 0 where NOT EXISTS is 1"
-		}
-		if !r.inHaving {
+			return name + "; select EXISTS (...), which is 0 where NOT EXISTS is 1"
+		default:
 			return notRefusal(x)
 		}
 	}
-	switch inner.(type) {
-	case *ast.ColumnRef, *ast.Variable:
-		if !r.inDefault {
-			return "NOT operator; write 1 - v for a value v of 0 or 1"
+	constant := true
+	ast.Walk(inner, func(n ast.Node) bool {
+		switch n.(type) {
+		case *ast.ColumnRef, *ast.FuncCall, *ast.Subquery, *ast.Exists:
+			constant = false
 		}
+		return constant
+	})
+	switch {
+	case bare && !r.inDefault:
+		return name + "; write 1 - v for a value v of 0 or 1"
+	case constant || r.inDefault:
+		return name + "; write the value that it gives, 0, 1, or NULL"
+	case r.perValue != "":
+		return name + r.perValue
+	case isCondition(inner):
+		return name + asCondition
 	}
-	return "NOT operator; write the value that it gives, 0, 1, or NULL"
+	return name + "; compare the value with 0 in a condition of its own"
 }
+
+// asCondition is what to write in place of the value of a condition that is an operand.
+const asCondition = "; write it as a condition of its own, or its opposite where the comparison needs it false"
 
 // insteadOfValue says what to write in place of the value of a condition that has none.
 func (r *recognizer) insteadOfValue() string {
 	switch {
 	case r.inSum:
-		return "; count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row"
+		return "; in a statement of its own, count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row"
 	case r.inAgg:
-		return "; select each condition as a result column of its own, without the aggregate"
+		return "; select each condition as a result column of its own, and group and aggregate the rows outside the statement"
 	case r.inHaving:
-		return "; write it as a condition of its own, or its opposite where the comparison needs it false"
+		return asCondition
 	case r.inGroupBy:
 		return "; group by each condition as a key of its own, and combine the groups"
 	case r.inSort:
-		return "; select each condition as a result column of its own, and sort by them outside the statement"
+		return "; select each condition as a result column of its own, and sort by the whole value outside the statement, without LIMIT"
 	}
 	return "; select each condition as a result column of its own"
 }
@@ -1125,7 +1150,7 @@ func (r *recognizer) groupBy(g *ast.GroupBy) ([]Expression, int) {
 
 func (r *recognizer) sortExpression(x ast.Expr) (Expression, int) {
 	exists := x
-	if u, ok := x.(*ast.Unary); ok && u.Op.Kind == token.Not {
+	for u, ok := exists.(*ast.Unary); ok && u.Op.Kind == token.Not; u, ok = exists.(*ast.Unary) {
 		exists = withoutParentheses(u.X)
 	}
 	if isExists(exists) {
@@ -1148,22 +1173,38 @@ func (r *recognizer) matchGroup(keys []Expression, e Expression) int {
 	return 0
 }
 
-// having, after the keys of GROUP BY, reuses the select list's typed conditions, joined by AND and OR, and gives the ones that AND
-// joins at the top, and their height as SQLite counts it.
+// having reads the conditions of e, those of the select list joined by AND and OR. The keys are those of
+// GROUP BY, to name the NOT of one. It gives the conditions that AND joins at the top, and their height
+// as SQLite counts it.
 func (r *recognizer) having(e ast.Expr, keys []Expression) ([]Expression, int) {
 	r.inResult, r.inHaving, r.keys = true, true, keys
 	defer func() { r.inResult, r.inHaving = false, false }()
 	return r.havingConditions(e)
 }
 
-// isKey reports whether the text at s is that of a key of GROUP BY.
-func (r *recognizer) isKey(s Span) bool {
-	for _, k := range r.keys {
-		if strings.EqualFold(r.src[k.Span.Start:k.Span.End], r.src[s.Start:s.End]) {
-			return true
+// negatesKey reports whether e, or a condition that AND or OR joins in it, is a key of GROUP BY.
+func (r *recognizer) negatesKey(e ast.Expr) bool {
+	e = withoutParentheses(e)
+	if b, ok := e.(*ast.Binary); ok && (b.Op.Kind == token.And || b.Op.Kind == token.Or) {
+		return r.negatesKey(b.X) || r.negatesKey(b.Y)
+	}
+	text := r.tokensOf(spanOf(e))
+	return slices.ContainsFunc(r.keys, func(k Expression) bool { return slices.Equal(text, r.tokensOf(k.Span)) })
+}
+
+// tokensOf gives the tokens at s, a name and a keyword in lower case and without quotes.
+func (r *recognizer) tokensOf(s Span) []string {
+	var texts []string
+	for _, t := range r.tokens {
+		switch {
+		case t.Offset < s.Start || t.End() > s.End:
+		case t.Kind == token.String:
+			texts = append(texts, t.Text)
+		default:
+			texts = append(texts, asciiLower(dequote(t)))
 		}
 	}
-	return false
+	return texts
 }
 
 // havingConditions of e as [recognizer.conditions] reads those of a WHERE: the conditions that AND
@@ -1196,9 +1237,12 @@ func (r *recognizer) havingConditions(e ast.Expr) ([]Expression, int) {
 			return height
 		}
 		if u, ok := e.(*ast.Unary); ok && u.Op.Kind == token.Not {
-			if x := spanOf(withoutParentheses(u.X)); isCondition(u.X) && r.isKey(x) {
+			switch {
+			case isExists(withoutParentheses(u.X)):
+				r.reject("NOT operator; select EXISTS (...) in a statement of its own first")
+			case isCondition(u.X) && r.negatesKey(u.X):
 				// The opposite of a key is no key.
-				r.reject("NOT operator; write the opposite condition in WHERE")
+				r.reject(notRefusal(u.X) + "; add the opposite of a key to GROUP BY")
 			}
 			r.reject(notRefusal(u.X))
 		}
@@ -1805,6 +1849,12 @@ func isCondition(e ast.Expr) bool {
 	return true
 }
 
+// truth reports whether e is an OR or a NOT, whose value is 1, 0, or NULL.
+func truth(e ast.Expr) bool {
+	u, ok := e.(*ast.Unary)
+	return isBinary(e, token.Or) || ok && u.Op.Kind == token.Not
+}
+
 // notRefusal names NOT of the condition or the value x, and what to write in its place: a condition
 // that is true, false, and NULL where NOT of x is.
 func notRefusal(x ast.Expr) string {
@@ -2095,18 +2145,19 @@ func spanOf(e ast.Expr) Span {
 // value of SET on its own.
 func (r *recognizer) setValue(e ast.Expr) Term {
 	// An UPDATE for each value would test the condition on what the one before it set.
-	perValue := "; select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction"
+	r.perValue = "; select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction"
 	if r.doUpdate {
-		perValue = "; compute it from a SELECT of the row of that key, in the same transaction, and write the value, 0, 1, or NULL"
+		r.perValue = "; compute it from a SELECT of the row of that key, in the same transaction, and write the value, 0, 1, or NULL"
 	}
+	defer func() { r.perValue = "" }()
 	switch x := withoutParentheses(e).(type) {
 	case *ast.Binary:
 		if x.Op.Kind == token.Or {
-			r.reject("OR in SET" + perValue)
+			r.reject("OR in SET" + r.perValue)
 		}
 	case *ast.Unary:
 		if x.Op.Kind == token.Not && isCondition(x.X) {
-			r.reject("NOT operator" + perValue)
+			r.reject("NOT operator" + r.perValue)
 		}
 	}
 	if plainValue(e) {
@@ -2263,8 +2314,10 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 			r.reject("AND in a DEFAULT")
 		case r.inDefault && x.Op.Kind == token.Or:
 			r.reject("OR in a DEFAULT; write the value that it gives, 0, 1, or NULL")
+		case x.Op.Kind == token.Or && r.perValue != "":
+			r.reject("OR in SET" + r.perValue)
 		case x.Op.Kind == token.Or:
-			r.reject("OR as an operand; write it as a condition of its own, or its opposite where the comparison needs it false")
+			r.reject("OR as an operand" + asCondition)
 		case kind == 0:
 			r.unexpected()
 		}
@@ -2579,7 +2632,7 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 		r.reject("parentheses")
 	}
 	inAgg, inSum := r.inAgg, r.inSum
-	r.inAgg, r.inSum = true, lower == "sum" && !r.inHaving
+	r.inAgg, r.inSum = true, lower == "sum" && !r.inHaving && !r.inSort && truth(c.Args[0])
 	arg, height := r.expression(c.Args[0], deep, anywhere)
 	r.inAgg, r.inSum = inAgg, inSum
 	if len(c.Args) > 1 {

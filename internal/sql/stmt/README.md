@@ -1443,15 +1443,18 @@ A test checks that every name the pass gives in any test is in these tables.
 | `NOT operator; compare the value with 0, as in v <> 0` | NOT stands before the NOT of a value, as in `where not not v`. |
 | `NOT operator; select each condition as a result column of its own` | A result column is NOT of conditions joined by AND or OR. |
 | `NOT operator; group by each condition as a key of its own, and combine the groups` | A term of GROUP BY is NOT of conditions joined by AND or OR. |
-| `NOT operator; count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row` | The argument of SUM in a select list is a NOT, as in `sum(not v = 1)`. |
-| `NOT operator; select each condition as a result column of its own, without the aggregate` | The argument of another aggregate is a NOT, as in `count(not v = 1)`, which counts the rows where it is not NULL. |
-| `NOT operator; select each condition as a result column of its own, and sort by them outside the statement` | A term of ORDER BY beside aggregates is NOT of conditions joined by AND or OR. |
-| `NOT operator; write the opposite condition in WHERE` | HAVING negates a condition that is a key of GROUP BY, as in `group by v is null having not v is null`. The opposite is no key. |
-| `NOT operator; write it as a condition of its own, or its opposite where the comparison needs it false` | An operand of a condition of HAVING is a NOT, as in `having (not (v = 1 or v = 2)) = 1`. |
+| `NOT operator; in a statement of its own, count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row` | The argument of SUM in a select list is a NOT, as in `sum(not v = 1)`. |
+| `NOT operator; select each condition as a result column of its own, and group and aggregate the rows outside the statement` | The argument of another aggregate is a NOT, as in `count(not v = 1)`, which counts the rows where it is not NULL. |
+| `NOT operator; select each condition as a result column of its own, and sort by the whole value outside the statement, without LIMIT` | A term of ORDER BY beside aggregates is a NOT. |
+| `NOT operator; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites; add the opposite of a key to GROUP BY` | HAVING negates a condition that is a key of GROUP BY, as in `group by v is null having not v is null`. The opposite is a key only where GROUP BY has it too. |
+| `NOT operator; write the opposite of each condition, with OR for AND and AND for OR; add the opposite of a key to GROUP BY` | HAVING negates conditions joined by AND or OR of which one is a key of GROUP BY. |
+| `NOT operator; select EXISTS (...) in a statement of its own first` | HAVING has NOT EXISTS. |
+| `NOT operator; compare the value with 0 in a condition of its own` | An operand of a condition is NOT of a value that is neither a column nor a constant, as in `having (not count(*)) = 0`. |
+| `NOT operator; write it as a condition of its own, or its opposite where the comparison needs it false` | An operand of a condition is NOT of a condition, as in `having (not (v = 1 or v = 2)) = 1`. |
 | `NOT operator; select EXISTS (...), which is 0 where NOT EXISTS is 1` | A result column is NOT EXISTS. |
 | `NOT operator; write 1 - v for a value v of 0 or 1` | A value or an operand is NOT of a column or a parameter, as in `set v = not v`. |
-| `NOT operator; write the value that it gives, 0, 1, or NULL` | A value, an operand, or a DEFAULT is NOT of anything else, as in `values (not 1)`. |
-| `NOT operator; select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction` | The value of an assignment is NOT of a condition. |
+| `NOT operator; write the value that it gives, 0, 1, or NULL` | A value, an operand, or a DEFAULT is NOT of a constant, as in `values (not 1)`. |
+| `NOT operator; select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction` | The value of an assignment is NOT of a condition, or an operand in it is NOT of a condition or of a value that is no constant, as in `set v = not (w + 1)`. |
 | `NOT operator; compute it from a SELECT of the row of that key, in the same transaction, and write the value, 0, 1, or NULL` | The value of an assignment of DO UPDATE is NOT of a condition. |
 | `second sign` | The value has a `+` or `-` after its `-`, as in `- -5 = v` and `- -v`. The offset is that of the second sign. |
 | `hex literal` | The value or the count of LIMIT is a hex literal. |
@@ -1488,9 +1491,9 @@ A test checks that every name the pass gives in any test is in these tables.
 | `AND as a value` | A result column of the select list has AND, as in `select v = 1 and w = 2 from t`. The offset is that of the result column, or of the operand that has the AND. |
 | `OR as a value; select each condition as a result column of its own` | A result column of the select list has OR, as in `select v = 1 or w = 2 from t`. The offset is that of the result column, or of the operand that has the OR. |
 | `OR as a value; group by each condition as a key of its own, and combine the groups` | A term of GROUP BY has OR, as in `group by v = 1 or w = 2`. |
-| `OR as a value; count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row` | The argument of SUM in a select list has OR, as in `sum(v = 1 or w = 2)`. |
-| `OR as a value; select each condition as a result column of its own, without the aggregate` | The argument of another aggregate has OR, as in `count(v = 1 or w = 2)`, which counts the rows where it is not NULL. |
-| `OR as a value; select each condition as a result column of its own, and sort by them outside the statement` | A term of ORDER BY beside aggregates has OR. |
+| `OR as a value; in a statement of its own, count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row` | The argument of SUM in a select list has OR, as in `sum(v = 1 or w = 2)`. |
+| `OR as a value; select each condition as a result column of its own, and group and aggregate the rows outside the statement` | The argument of another aggregate has OR, as in `count(v = 1 or w = 2)`, which counts the rows where it is not NULL. |
+| `OR as a value; select each condition as a result column of its own, and sort by the whole value outside the statement, without LIMIT` | A term of ORDER BY beside aggregates has OR. |
 | `OR as a value; write it as a condition of its own, or its opposite where the comparison needs it false` | An operand of a condition of HAVING has OR. |
 | `alias in a subquery` | A result column of the select list of the subquery of EXISTS has an alias, as in `exists (select k as n from u)`. The offset is that of the AS. |
 | `SELECT without FROM` | The select of a subquery has no FROM, as in `(select k)`. The offset is that of the closing parenthesis. |
@@ -1502,8 +1505,8 @@ A test checks that every name the pass gives in any test is in these tables.
 | `IN as an operand` | IN or NOT IN, of a list, a subquery, or a table, is an operand of an operator, of a call, of a comparison, or of IS, in the select list, in WHERE, or in SET, as in `select k in (1) + 1 from t`, `where k in (1) = 1`, `where k in (1) is null`, `where (k in (1, 2)) + 1 = 3`, or `set v = (k in (1)) + 1`. In parentheses in the select list it is `parentheses`, as for a comparison. The offset is that of the IN's operand. |
 | `value before IS` | IS has a literal on the left, or a value after a sign, as in `null is null`, `-? is not null`, or `5 is v`. A `?` or a subquery there is supported before NULL and NOT NULL. |
 | `column with the name of a table` | A column has a schema and table name, as in `main.t.v`, or a table qualifier outside a top-level SELECT with FROM, as in `set v = u.v`. In DO UPDATE, `excluded.v` is a column of the row of the insert, and not this, but for an upsert into a table named `excluded`, where SQLite reads it as the column of the table, and with a schema, as in `main.excluded.v`. SQLite gives `the "." operator prohibited in index expressions` for it in CREATE INDEX. |
-| `OR as an operand; write it as a condition of its own, or its opposite where the comparison needs it false` | An operand in WHERE or SET has OR, as in `(v = 1 or w = 2) = 1`. The offset is that of the operand. |
-| `OR in SET; select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction` | The value of an assignment is an OR, as in `set v = w = 1 or x = 2`. The keys come first, because an UPDATE for one value can change what the condition of the next reads. |
+| `OR as an operand; write it as a condition of its own, or its opposite where the comparison needs it false` | An operand in WHERE has OR, as in `(v = 1 or w = 2) = 1`. The offset is that of the operand. |
+| `OR in SET; select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction` | The value of an assignment is or has an OR, as in `set v = w = 1 or x = 2`. The keys come first, because an UPDATE for one value can change what the condition of the next reads. |
 | `OR in SET; compute it from a SELECT of the row of that key, in the same transaction, and write the value, 0, 1, or NULL` | The value of an assignment of DO UPDATE is an OR. NOT of a condition has the same advice. |
 | `OR in DO UPDATE; write DO NOTHING and, if it inserts no row, an UPDATE of the row of that key with the condition and with the values for excluded, in one transaction` | The WHERE of DO UPDATE has OR. The offset is that of the first OR, after the conditions before it. |
 | `IS DISTINCT FROM` | A condition of WHERE or a result column of the select list is IS DISTINCT FROM or IS NOT DISTINCT FROM. The offset is that of DISTINCT. |

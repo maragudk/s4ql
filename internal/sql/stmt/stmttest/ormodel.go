@@ -571,10 +571,13 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 		w.keys = append(w.keys, literalSQL(key))
 	}
 	w.Err = got.Err
-	if up, ok := s.(*stmt.Update); ok && set != nil {
+	if up, ok := s.(*stmt.Update); ok && (set != nil || forced != nil && w.Err != "") {
 		// An update in one pass computes SET for each row before it reads the next, and another does so for
 		// the rows that it read, in the order of the key.
 		changing := &stmt.Select{Table: sel.Table, Where: sel.Where, Subqueries: sel.Subqueries, Results: set}
+		if set == nil {
+			changing.Columns = sel.Columns
+		}
 		rules := w.model
 		if forced != nil {
 			// The access of the rules decides, whatever access is forced.
@@ -598,7 +601,11 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 			if got, err = values.Outcome([2]bool{}); err != nil {
 				return nil, err
 			}
-			w.Err = got.Err
+			if w.Err = got.Err; w.Err != "" && forced != nil && changing.Where != nil {
+				if w.Err, err = values.firstError(rules); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
 	w.computes = set != nil
@@ -615,6 +622,24 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 		w.Keyed += src[at:]
 	}
 	return w, nil
+}
+
+// firstError gives the error of the first row of m that fails, in the order in which rules reads the table.
+func (m *JoinModel) firstError(rules *JoinModel) (string, error) {
+	_, _, order, _ := AccessText(m.tables[0].Columns, m.tables[0].Indexes, rules.Outer, false)
+	id := m.column(0, m.key(0))
+	keys, err := m.query("select "+id+" from "+Quote(m.q.Table.Value)+" as a"+order, nil)
+	if err != nil {
+		return "", err
+	}
+	for _, key := range keys {
+		row := *m
+		row.only = id + " = " + literalSQL(key)
+		if got, err := row.Outcome([2]bool{}); err != nil || got.Err != "" {
+			return got.Err, err
+		}
+	}
+	return "", errors.New("SQLite fails for a row, and for none of them alone")
 }
 
 // onePass reports whether the update s, whose rows m reads, changes each row before it reads the next: it

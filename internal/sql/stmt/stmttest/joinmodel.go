@@ -74,9 +74,10 @@ type JoinModel struct {
 	none bool
 	// one reports whether the select reads one table, which is the outer one.
 	one bool
-	// only is a condition that a row must meet before those of WHERE are tested, or "", and keep are more
-	// conditions of WHERE.
+	// only is a condition that a row must meet, or "", before those of WHERE are tested, or after them if
+	// late, and keep are more conditions of WHERE.
 	only string
+	late bool
 	keep []string
 }
 
@@ -226,6 +227,14 @@ func (m *JoinModel) holds() error {
 	}
 	for _, sub := range m.q.Subqueries {
 		failed = errors.Join(failed, holdsSubquery(sub))
+	}
+	if m.one && m.grouped() && m.limit >= 0 && slices.ContainsFunc(m.q.OrderBy, func(o stmt.OrderColumn) bool { return o.Group == 0 }) &&
+		slices.ContainsFunc(m.q.Results, func(r stmt.ResultColumn) bool {
+			e := r.Value.Expression
+			return computed(e) && (e.Kind != stmt.ExprAggregate || e.Aggregate == stmt.AggSum || computed(e.Operands[0]))
+		}) {
+		// The engine computes the results of a group only where it is among the first of those so far.
+		failed = errors.Join(failed, errors.New("LIMIT on groups that an aggregate orders, with a result that can fail"))
 	}
 	return failed
 }
@@ -1206,7 +1215,10 @@ func (m *JoinModel) wheres() []string {
 	if m.Empty {
 		where = []string{"0"}
 	}
-	if m.only != "" {
+	switch {
+	case m.only != "" && m.late:
+		where = []string{chain(append(shield(where), m.only))}
+	case m.only != "":
 		where = []string{"case when " + m.only + " then " + chain(append(shield(where), "1")) + " else 0 end"}
 	}
 	return where
@@ -1389,24 +1401,28 @@ func (m *JoinModel) groupsBefore(drawn [2]bool) (JoinOutcome, error) {
 		}
 		q.Having = append(q.Having, h)
 	}
-	group, by := m.groups(drawn[0])
+	// The engine computes the terms in the order of GROUP BY.
+	ordered := *m
+	ordered.q = &stmt.Select{GroupBy: m.q.GroupBy}
+	terms, _ := ordered.groups(false)
 	var texts []string
-	for _, term := range group {
+	for _, term := range terms {
 		texts = append(texts, valueSQL(term+" is ")+" || quote("+term+")")
 	}
 	key, where := strings.Join(texts, " || ' and ' || "), []string(nil)
 	if slices.ContainsFunc(m.q.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn }) {
-		where = first.wheres()
+		where, first.late = first.wheres(), true
 		from, args := m.loops([2]bool{}, nil, where)
 		if _, err := m.query("select "+key+from, args); err != nil {
 			return JoinOutcome{Err: joinError(err)}, nil
 		}
 	}
+	group, by := m.groups(drawn[0])
 	sorted := len(by) > len(group)
 	if sorted {
-		ordered := *m
-		ordered.q = &stmt.Select{GroupBy: m.q.GroupBy}
-		group, by = ordered.groups(drawn[0])
+		// The groups come in the order of the terms that ORDER BY names, whatever is drawn.
+		ordered.q.OrderBy = slices.DeleteFunc(slices.Clone(m.q.OrderBy), func(o stmt.OrderColumn) bool { return o.Group == 0 })
+		group, by = ordered.groups(false)
 	}
 	from, args := m.loops(m.directions(drawn), nil, where)
 	keys, err := m.query("select "+key+from+" group by "+strings.Join(group, ", ")+" order by "+strings.Join(by, ", "), args)
@@ -1430,7 +1446,8 @@ func (m *JoinModel) groupsBefore(drawn [2]bool) (JoinOutcome, error) {
 		}
 		rows = append(rows, alone.Rows...)
 	}
-	return JoinOutcome{}, fmt.Errorf("SQLite fails for the groups %v, and for none of them alone", keys)
+	// The group that fails in SQLite is one that a condition on the terms leaves out.
+	return m.limited(rows, ""), nil
 }
 
 // limited gives the outcome of a statement that would give the rows and then the error err, up to its LIMIT.

@@ -637,11 +637,14 @@ func TestEngine_orRewrites(t *testing.T) {
 		{"select k from t where not not (a = 10)", "NOT operator; leave out both NOTs", "select k from t where a = 10"},
 		{"select k from t where not not a or n = 0", "NOT operator; compare the value with 0, as in v <> 0", "select k from t where a <> 0 or n = 0"},
 		{"select k, not not n from t", "NOT operator; compare the value with 0, as in v <> 0", "select k, n <> 0 from t"},
-		{"select sum(a = 10 or n = 2) from t", "OR as a value; count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row", "select count(*) from t where a = 10 or n = 2"},
-		{"select sum(not a = 10) from t", "NOT operator; count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row", "select count(*) from t where a <> 10"},
+		{"select sum(a = 10 or n = 2) from t", "OR as a value; in a statement of its own, count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row", "select count(*) from t where a = 10 or n = 2"},
+		{"select sum(not a = 10) from t", "NOT operator; in a statement of its own, count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row", "select count(*) from t where a <> 10"},
 		{"select n from t group by n having (not (n = 1 or n = 2)) = 1", "NOT operator; write it as a condition of its own, or its opposite where the comparison needs it false", "select n from t group by n having n <> 1 and n <> 2"},
 		{"select n from t group by n having (not (n = 1 or n = 2)) = 0", "NOT operator; write it as a condition of its own, or its opposite where the comparison needs it false", "select n from t group by n having n = 1 or n = 2"},
-		{"select n is null, count(*) from t group by n is null having not n is null", "NOT operator; write the opposite condition in WHERE", "select n is null, count(*) from t where n is not null group by n is null"},
+		{"select n is null, count(*) from t group by n is null having not n is null", opposite + "; add the opposite of a key to GROUP BY", "select n is null, count(*) from t group by n is null, n is not null having n is not null"},
+		{"select n is null, count(*) from t group by n is null having not n is null or count(*) > 1", opposite + "; add the opposite of a key to GROUP BY", "select n is null, count(*) from t group by n is null, n is not null having n is not null or count(*) > 1"},
+		{"select n = 1, count(*) from t group by n = 1 having not (n = 1 or count(*) > 4)", "NOT operator; write the opposite of each condition, with OR for AND and AND for OR; add the opposite of a key to GROUP BY", "select n = 1, count(*) from t group by n = 1, n <> 1 having n <> 1 and count(*) <= 4"},
+		{"select n from t group by n having (not count(*)) = 0", "NOT operator; compare the value with 0 in a condition of its own", "select n from t group by n having count(*) <> 0"},
 		{"select k from t where not n", "NOT operator; compare the value with 0, as in v = 0", "select k from t where n = 0"},
 		{"select k, not (a = 10 or n = 2) from t", "NOT operator; select each condition as a result column of its own", "select k, a = 10, n = 2 from t"},
 		{"select k, not exists (select * from u) from t", "NOT operator; select EXISTS (...), which is 0 where NOT EXISTS is 1", "select k, exists (select * from u) from t"},
@@ -830,10 +833,13 @@ func TestPair_checkOr(t *testing.T) {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src}))
 		}
 		const where = " where (select count(*) from u) > 0 or s || ? = 'x'"
-		c := stmttest.Call{Src: "select k from t" + where, Args: []any{strings.Repeat("y", 1000)}, Query: true}
-		is.Equal(t, tooBig, p.o.run(t, c.Src, c.Args...).err)
-		is.Equal(t, "", p.step(c))
-		is.Equal(t, 2, len(p.last.rows))
+		// The model does not hold a real.
+		for _, list := range []string{"k", "k, 1.5"} {
+			c := stmttest.Call{Src: "select " + list + " from t" + where, Args: []any{strings.Repeat("y", 1000)}, Query: true}
+			is.Equal(t, tooBig, p.o.run(t, c.Src, c.Args...).err)
+			is.Equal(t, "", p.step(c))
+			is.Equal(t, 2, len(p.last.rows))
+		}
 	})
 }
 

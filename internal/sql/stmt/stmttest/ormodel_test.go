@@ -57,6 +57,29 @@ func TestJoinModel_Judge_groups(t *testing.T) {
 	}
 }
 
+func TestJoinModel_Judge_groupErrors(t *testing.T) {
+	// fails is the operand of the division that fails, or "", with the rows before it.
+	for _, test := range []struct {
+		name, src, fails string
+		rows             []string
+	}{
+		{"should compute no key of a row that WHERE leaves out", "select 6 / h, count(*) from a where k = 1 or k = 3 group by 6 / h having 6 / (max(k) - 1) > 0", "6 / (max", []string{"3,1"}},
+		{"should compute the keys in the order of GROUP BY", "select count(*) from a where k = 2 or k = 4 group by 6 / h, 7 / h order by 7 / h, 6 / h", "6 / h, 7", nil},
+		{"should read the groups that an aggregate orders in the order of their keys", "select k + 0, count(*) from a group by k + 0 having 6 / (max(k) - 1) > 9 or 7 / (max(k) - 4) > 9 order by count(*), k + 0 desc", "7 / (max", nil},
+		{"should give every group where a condition on the key leaves out the one that fails", "select g, max(5 / h) from a where k > 0 or h = 7 group by g having g = 1 or 1 = 2 order by g", "", []string{"1,5"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got := stmttest.JoinOutcome{Rows: test.rows}
+			if test.fails != "" {
+				got.Err = fmt.Sprintf("%v in / (at offset %v)", stmttest.JoinDivision, strings.Index(test.src, test.fails))
+			}
+			failure, err := planJoin(t, test.src, nil, joinQuery(t)).Judge(got, nil)
+			is.NotError(t, err)
+			is.Equal(t, "", failure)
+		})
+	}
+}
+
 func TestOrWrite_Judge(t *testing.T) {
 	// In the order of the key, the first row of a overflows in the condition, or divides by zero in SET, and
 	// the last divides by zero in the condition.
@@ -112,6 +135,20 @@ func TestPlanOrWrite(t *testing.T) {
 			w, err := plan(src, forced)
 			is.NotError(t, err)
 			is.Equal(t, fmt.Sprintf("%v in / (at offset %v)", stmttest.JoinDivision, strings.LastIndex(src, "6 /")), w.Err)
+		}
+	})
+
+	t.Run("should take the error of the first row in the order of the index of the rules, also where another access is forced", func(t *testing.T) {
+		// The rows of a are 1, 4, and 2 in the order of the index, and 3 has no g.
+		for _, test := range []struct{ src, fails string }{
+			{"update a set h = 6 / (k - 2) + 7 / (k - 4) where g >= 1 and (k = 2 or k = 4)", "7 /"},
+			{"update a set h = 1 where g >= 1 and (6 / (k - 2) > 9 or 7 / (k - 4) > 9)", "7 /"},
+		} {
+			for _, forced := range []*stmttest.Access{nil, {Full: true}} {
+				w, err := plan(test.src, forced)
+				is.NotError(t, err)
+				is.Equal(t, fmt.Sprintf("%v in / (at offset %v)", stmttest.JoinDivision, strings.Index(test.src, test.fails)), w.Err)
+			}
 		}
 	})
 
