@@ -1,6 +1,7 @@
 package stmttest_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -51,5 +52,42 @@ func TestSequence_ctes(t *testing.T) {
 		is.Equal(t, 12, len(refused))
 		// Nothing follows the advice to run each part of a compound alone.
 		is.Equal(t, 11, len(followed))
+	})
+	t.Run("should name each value of a parameter in the ORDER BY of a DISTINCT with a LIMIT", func(t *testing.T) {
+		var parameter func(e stmt.Expression) bool
+		parameter = func(e stmt.Expression) bool {
+			return e.Kind == stmt.ExprParameter || slices.ContainsFunc(e.Operands, parameter)
+		}
+		twice := 0
+		for k := range uint64(300) {
+			q, err := stmttest.NewSequence(stmttest.CTE.Seed(k))
+			is.NotError(t, err)
+			for range 200 {
+				c := q.Next()
+				s, _ := stmt.Check(c.Src)
+				sel, _ := s.(*stmt.Select)
+				if c.Refusal != "" || sel == nil {
+					continue
+				}
+				for ; sel != nil; sel = sel.Body.Select {
+					if sel.Distinct && sel.Limited() && sel.OrderBy != nil {
+						values := 0
+						for i, r := range sel.Results {
+							if parameter(r.Value.Expression) {
+								values++
+								is.True(t, slices.ContainsFunc(sel.OrderBy, func(o stmt.OrderColumn) bool { return o.Result == i+1 }), c.Src)
+							}
+						}
+						if values > 1 {
+							twice++
+						}
+					}
+					if sel.Body == nil {
+						break
+					}
+				}
+			}
+		}
+		is.True(t, twice > 0)
 	})
 }

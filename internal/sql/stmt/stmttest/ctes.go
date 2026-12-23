@@ -452,8 +452,8 @@ func (d *cteDraw) level(from cteFrom, inner bool) (joinTerm, cteFrom) {
 					}
 					return strings.TrimPrefix(text, from.qualifier+".")
 				}
-				if slices.ContainsFunc(l.list[:i], func(t joinTerm) bool { return value(t) == value(l.list[i]) }) {
-					// It is the value of a column before it.
+				if len(l.list[i].args) == 0 && slices.ContainsFunc(l.list[:i], func(t joinTerm) bool { return value(t) == value(l.list[i]) }) {
+					// It is the value of a column before it. Two parameters are two values.
 					continue
 				}
 				if l.aliases[i] == "" {
