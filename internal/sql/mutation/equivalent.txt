@@ -638,7 +638,7 @@ stmt/recognize.go recognizer.conditionColumn remove statement: r.accept(ref) =>
 	A column reference without a table name has one token, its column, which is the next one: name rejects it at once or takes it, so describe never looks inside the node, and names it the same whether it was accepted or not.
 
 # The WHERE of slice 7 in the engine, internal/engine.
-internal/engine/operator.go filter.holds condition: err != nil => false
+internal/engine/or.go all condition: err != nil => false
 	condition.holds gives false with every error, so !ok gives the error back as well.
 
 # The UPDATE and DELETE of slice 8 in the engine, internal/engine.
@@ -1304,7 +1304,7 @@ stmt/recognize.go recognizer.expression constant: return Expression{}, 0 => retu
 	r.unexpected panics, so the return after it is never reached.
 stmt/recognize.go recognizer.unary condition: u.Op.Kind == token.Minus => true
 	A sign other than - before a literal then goes to recognizer.literal, whose sign refuses it by the same name, at the same token, as the switch after it does.
-stmt/recognize.go recognizer.unary remove statement: r.reject(unaryName(x.Op)) =>
+stmt/recognize.go recognizer.unary remove statement: r.reject(r.unaryRefusal(x.Op, x.X)) =>
 	The operand, a ~ or NOT, then goes to recognizer.unary itself, which refuses it by the same name at the same token, the next one.
 stmt/stmt.go ExprValue constant: iota + 1 => iota + 2
 	The kinds are named, never counted: they need only differ from each other and from 0, which is no expression.

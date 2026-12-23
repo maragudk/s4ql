@@ -61,7 +61,9 @@ func (b build) orTypes(fc Condition, s *scan, c *condition) error {
 		}
 		for j := range c.sides[i] {
 			inside := &c.sides[i][j]
-			inside.atStart = textsAtStart(side[j:j+1], c.sides[i][j:j+1])
+			if s.join == nil || !s.join.leftJoin || !fc.On {
+				inside.atStart = textsAtStart(side[j:j+1], c.sides[i][j:j+1])
+			}
 			exists := inside.op == stmt.OpExists
 			c.once = c.once && (inside.once || exists)
 			c.inLoop = c.inLoop || inside.inLoop || exists
@@ -180,7 +182,8 @@ func (b build) sideLater(ctx context.Context, s *scan, fcs []Condition, side []c
 // textsAtStart of the conditions, whose plans are fcs, and of those of their sides: the expressions
 // that SQLite computes when a statement starts, whatever a row reaches and also where the table has no
 // row. Those are the sides of a comparison and the elements of IN that are a concatenation of literals
-// and arguments alone. One with a call SQLite computes where a row reaches it.
+// and arguments alone. One with a call SQLite computes where a row reaches it, and so it does every
+// expression in ON of a left join, but for those in a subquery there.
 func textsAtStart(fcs []Condition, conditions []condition) []*expr.Bound {
 	var texts []*expr.Bound
 	add := func(e Expr, bound *expr.Bound) {

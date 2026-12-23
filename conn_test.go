@@ -217,7 +217,7 @@ func TestExec(t *testing.T) {
 				}
 
 				// A text that s4ql does not support gets the "not supported" that it gets without arguments.
-				for _, src := range []string{"select * from t1 where v1 = ? or v1 = 2", "select * from t1 group by v1", "insert into t1 (v1) values (?1)", "insert into t1 (v1) values (?), (?)", "begin", "", " ; -- nothing"} {
+				for _, src := range []string{"select * from t1 where v1 between ? and 2", "select * from t1 group by v1", "insert into t1 (v1) values (?1)", "insert into t1 (v1) values (?), (?)", "begin", "", " ; -- nothing"} {
 					err := call(src, args...)
 					is.Equal(t, notSupported(t, call(src)), notSupported(t, err), name, src)
 				}
@@ -420,8 +420,8 @@ func TestPrepare(t *testing.T) {
 		sqlite, ok := errors.AsType[*s4ql.Error](failed(t, err))
 		is.True(t, ok, err.Error())
 		is.Equal(t, s4ql.Error{Code: 1, ExtendedCode: 1, Message: `near "selec": syntax error`}, *sqlite)
-		_, err = db.PrepareContext(t.Context(), "select * from t1 where v1 = 1 or v1 = 2")
-		is.Equal(t, "OR (at offset 30)", notSupported(t, err))
+		_, err = db.PrepareContext(t.Context(), "select * from t1 where v1 between 1 and 2")
+		is.Equal(t, "BETWEEN (at offset 23)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "select * from t1 where v1 = 1 group by v1")
 		is.Equal(t, "GROUP BY clause (at offset 30)", notSupported(t, err))
 		// A select with WHERE, ORDER BY, and LIMIT that s4ql supports prepares without the instance, and

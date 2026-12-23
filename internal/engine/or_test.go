@@ -3,6 +3,7 @@ package engine_test
 import (
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -430,6 +431,89 @@ func TestEngine_orJoin(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("should compute a text of literals alone in an OR of a left join's ON where a pair reaches it, and in WHERE and an inner join before any row", func(t *testing.T) {
+		d := newDuo(t, 1000,
+			"create table a (k int primary key) strict, without rowid",
+			"create table b (k int primary key, g int, p text) strict, without rowid",
+			"create index bg on b (g)",
+			"insert into a values (1)",
+			"insert into b values (1, 5, 'x')",
+		)
+		y := strings.Repeat("y", 600)
+		long := "'" + y + "' || '" + y + "'"
+		for _, c := range []struct {
+			q   string
+			err bool
+		}{
+			{"select a.k, b.k from a left join b on b.g = 5 and (a.k = 1 or " + long + " = 'x')", false},
+			{"select a.k, b.k from a left join b on b.g = 5 and (a.k = 1 or b.p in (" + long + ", 'a'))", false},
+			{"select a.k, b.k from a left join b on b.g = 2 and (a.k = 2 or " + long + " = 'x')", false},
+			{"select a.k, b.k from a left join b on b.g = 5 and (a.k = 2 or " + long + " = 'x')", true},
+			{"select a.k, b.k from a left join b on b.g = 5 and (a.k = 1 or a.k = (select k from b where p = " + long + "))", true},
+			{"select a.k, b.k from a left join b on b.g = 5 where a.k = 1 or " + long + " = 'x'", true},
+			{"select a.k, b.k from a join b on b.g = 5 and (a.k = 1 or " + long + " = 'x')", true},
+		} {
+			got := d.run(c.q)
+			is.Equal(t, c.err, got.got.err != "", strings.ReplaceAll(c.q, y, "y…"))
+		}
+	})
+}
+
+// TestEngine_orAdvice follows the advice of a join whose rows only an OR could find, and requires SQLite's
+// rows of the refused statement then.
+func TestEngine_orAdvice(t *testing.T) {
+	d := joined(t)
+	refused := func(q, want string) {
+		t.Helper()
+		got := d.i.query(q)
+		is.Equal(t, "not supported", got.err, q)
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", want, strings.Index(q, "join b ")+len("join ")), got.message)
+	}
+	// each gives the rows of the joins of the sides, a pair that two of them give once.
+	each := func(sides ...string) []string {
+		t.Helper()
+		pairs := map[string]bool{}
+		for _, side := range sides {
+			got := d.i.query("select a.k, b.k from a join b on " + side)
+			is.Equal(t, "", got.err, side+": "+got.message)
+			for _, row := range got.rows {
+				pairs[row] = true
+			}
+		}
+		return slices.Collect(maps.Keys(pairs))
+	}
+	rows := func(q string) []string { return slices.Sorted(slices.Values(d.o.run(t, q).rows)) }
+	sorted := func(rows []string) []string { slices.Sort(rows); return rows }
+
+	const inner = "join without a lookup on b; an OR does not find rows; write one join for each side of the OR, and take a pair that two of them give once"
+	for _, q := range []string{"on b.k = a.k or b.g = a.g", "on 1 = 1 where b.k = a.k or b.g = a.g"} {
+		q = "select a.k, b.k from a join b " + q
+		refused(q, inner)
+		is.EqualSlice(t, rows(q), sorted(each("b.k = a.k", "b.g = a.g")), q)
+	}
+	q := "select a.k, b.k from a join b on b.k = a.k and b.x > 3 or a.v = '3' and b.k = 2 or b.g = a.g"
+	refused(q, inner)
+	is.EqualSlice(t, rows(q), sorted(each("b.k = a.k and b.x > 3", "a.v = '3' and b.k = 2", "b.g = a.g")), q)
+
+	q = "select a.k, b.k from a left join b on b.k = a.k or b.g = a.g"
+	refused(q, "left join without a lookup on b; an OR does not find rows of the right table; write one JOIN for each side of the OR, take a pair that two of them give once, and select the left rows that no pair has on their own")
+	pairs := each("b.k = a.k", "b.g = a.g")
+	for _, k := range d.i.query("select k from a").rows {
+		if !slices.ContainsFunc(pairs, func(pair string) bool { return strings.HasPrefix(pair, k+",") }) {
+			pairs = append(pairs, k+",null")
+		}
+	}
+	is.EqualSlice(t, rows(q), sorted(pairs), q)
+
+	// A side that finds no rows needs a lookup beside the OR, or in the side.
+	const pin = "join without a lookup on b; pin the first column of a key or index by equality with a column of the outer table or a constant"
+	for _, on := range []string{"b.k = a.k or b.x = a.k", "b.k > a.k or b.k = 1", "a.k = 1 or a.k = 2"} {
+		refused("select a.k, b.k from a join b on "+on, pin)
+		q := "select a.k, b.k from a join b on (" + on + ") and b.g = a.g order by a.k, b.k"
+		checkJoin(t, d, q, q)
+	}
+	refused("select a.k, b.k from a left join b on b.k > a.k where b.k = a.k or b.g = a.g", "left "+strings.Replace(strings.Replace(pin, "equality", "equality in ON", 1), "outer", "left", 1))
 }
 
 func TestEngine_orWrites(t *testing.T) {

@@ -334,7 +334,24 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 			return refuse(fmt.Sprintf("an expression of the %[1]s row cannot supply the key; compare %[2]s with a column of the %[1]s table alone or a constant", outerName, name(c.position)))
 		}
 	}
+	for i, c := range cs {
+		if c.sides == nil || j.leftJoin && !j.matches(i, len(cs)) || slices.ContainsFunc(c.sides, func(side []condition) bool { return !j.finds(side, indexes) }) {
+			continue
+		}
+		if j.leftJoin {
+			return refuse("an OR does not find rows of the right table; write one JOIN for each side of the OR, take a pair that two of them give once, and select the left rows that no pair has on their own")
+		}
+		return refuse("an OR does not find rows; write one join for each side of the OR, and take a pair that two of them give once")
+	}
 	return refuse(fmt.Sprintf("pin the first column of a key or index by equality%s with a column of the %s table or a constant", in, outerName))
+}
+
+// finds reports whether the conditions of a side of an OR would give a join of their own its lookup.
+func (j *nestedLoop) finds(side []condition, indexes []*s4qlpb.CreateIndex) bool {
+	return slices.ContainsFunc(side, func(c condition) bool {
+		by, _, ok := j.lookupBy(c)
+		return ok && by.op == stmt.OpEqual && leadsKey(j.inner.table, indexes, by.position)
+	})
 }
 
 // identifier gives the name of a table or a column as a statement can write it: in quotes where the
