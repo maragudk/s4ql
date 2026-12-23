@@ -68,6 +68,7 @@ func TestJoinModel_Outcome(t *testing.T) {
 		{name: "should give rows of NULLs under a false constant of ON", src: "select a.k, b.k from a left join b on b.g = a.g and 1 = 0", rows: "1,null 2,null 3,null 4,null"},
 		{name: "should give no row under a false constant of WHERE", src: "select a.k, b.k from a left join b on b.g = a.g where 1 = 0"},
 		{name: "should keep the order of the loops under the alias of a value", src: "select a.k, 7 as n from a join b on b.g = a.g order by n", backward: [2]bool{true, false}, rows: "4,7 4,7 1,7 1,7"},
+		{name: "should order the rows of one table that tie on the alias of an expression by the primary key, also beside a scan by an index", src: "select k, g * 0 as n from a where g > 0 order by n", backward: [2]bool{true, false}, rows: "4,0 2,0 1,0"},
 		{name: "should compute the select list of every pair before a sort gives a row", src: "select a.k, 6 / b.h from a join b on b.g = a.g" + sorted, err: stmttest.JoinDivision},
 	}
 	for _, test := range tests {

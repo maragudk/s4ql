@@ -20,9 +20,9 @@ import (
 type eventLog struct{}
 
 // eventContext gives a context whose statement puts the attributes of its event into event, if src has
-// a GROUP BY, a DISTINCT, a join, or an OR, whose drawn directions the event names.
+// a GROUP BY, a DISTINCT, a join, an OR, or an ORDER BY, whose drawn directions the event names.
 func eventContext(ctx context.Context, src string, event *map[string]string) context.Context {
-	if text := strings.ToLower(src); !strings.Contains(text, "group") && !strings.Contains(text, "join") && !strings.Contains(text, "distinct") && !strings.Contains(text, " or ") {
+	if text := strings.ToLower(src); !strings.Contains(text, "group") && !strings.Contains(text, "join") && !strings.Contains(text, "distinct") && !strings.Contains(text, " or ") && !strings.Contains(text, " order ") {
 		return ctx
 	}
 	*event = map[string]string{}
@@ -46,6 +46,7 @@ func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select,
 	p.tb.Helper()
 	q = stmttest.ScalarGroups(src, q)
 	cols, ix := p.tableOf(q.Table.Value, o)
+	q = *stmttest.Named(&q, cols, nil)
 	plan, err := stmttest.PlanGroups(&q, args, cols, ix, nil, false)
 	is.NotError(p.tb, err)
 	result, err := plan.Groups(src, &q, args, cols, false, 2, p.walkQuery(o))
@@ -73,6 +74,7 @@ func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select,
 func (p *pair) grouped(src string, c call, q *stmt.Select, args, raw []any, r outcome, o runner) string {
 	p.tb.Helper()
 	cols, ix := p.tableOf(q.Table.Value, o)
+	q = stmttest.Named(q, cols, nil)
 	plan, err := stmttest.PlanGroups(q, args, cols, ix, nil, false)
 	is.NotError(p.tb, err)
 	maxRows := math.MaxInt

@@ -1002,6 +1002,8 @@ func canonicalOrder(s *stmt.Select) string {
 		}
 		if c.Expression.Present() {
 			b.WriteString(canonicalExpression(c.Expression))
+		} else if isPosition(c) {
+			b.WriteString(c.Name.Raw)
 		} else {
 			b.WriteString(quoteColumn(c.Name))
 		}
@@ -1043,6 +1045,12 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 		return d
 	}
 	checkPositions(t, src, s)
+	s, ok := withGroups(s)
+	if !ok {
+		// Only a table with a column of the name of the alias makes the statement a supported one, which
+		// the tests of the engine check.
+		return
+	}
 
 	// The canonical text of s is supported and gives the same statement.
 	c, err := stmt.Check(canonical(s))
@@ -1060,7 +1068,7 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 		is.Equal(t, sel.Parameters(), c.Parameters(), src)
 		return
 	}
-	if testsValue(s) {
+	if testsValue(s) || needsTable(s) {
 		checkValues(t, open, src, s)
 		return
 	}
@@ -1120,6 +1128,90 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 	case *stmt.DropIndex:
 		checkDropIndex(t, open, src, s)
 	}
+}
+
+// withGroups gives the statement s with each alias in a GROUP BY of it resolved as on a table whose columns
+// are those that the rest of the statement names, or false if that is not supported, or
+// an aggregate, for SQLite's error.
+func withGroups(s stmt.Statement) (stmt.Statement, bool) {
+	var selects []*stmt.Select
+	switch c := s.(type) {
+	case *stmt.Select:
+		if !c.AliasedGroups() && !slices.ContainsFunc(c.Subqueries, func(q stmt.Select) bool { return q.AliasedGroups() }) {
+			return s, true
+		}
+		clone := *c
+		clone.Subqueries = slices.Clone(c.Subqueries)
+		selects, s = append(selects, &clone), &clone
+		for i := range clone.Subqueries {
+			selects = append(selects, &clone.Subqueries[i])
+		}
+	case *stmt.Update:
+		clone := *c
+		clone.Subqueries = slices.Clone(c.Subqueries)
+		s = &clone
+		for i := range clone.Subqueries {
+			selects = append(selects, &clone.Subqueries[i])
+		}
+	case *stmt.Delete:
+		clone := *c
+		clone.Subqueries = slices.Clone(c.Subqueries)
+		s = &clone
+		for i := range clone.Subqueries {
+			selects = append(selects, &clone.Subqueries[i])
+		}
+	}
+	named := map[string]bool{}
+	for _, q := range selects {
+		rest := *q
+		if q.AliasedGroups() {
+			rest.GroupBy = slices.DeleteFunc(slices.Clone(q.GroupBy), func(e stmt.Expression) bool {
+				return e.Kind == stmt.ExprColumn && slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Alias.Fold() == e.Column.Fold() })
+			})
+		}
+		for _, n := range subqueryNames(rest) {
+			if !slices.ContainsFunc(q.OrderBy, func(c stmt.OrderColumn) bool { return c.Result > 0 && c.Name == n }) {
+				named[n.Fold()] = true
+			}
+		}
+	}
+	for _, q := range selects {
+		resolved, err := q.ResolveGroups(func(n stmt.Name) int {
+			if named[n.Fold()] {
+				return 1
+			}
+			return 0
+		})
+		if err != nil || q.AliasedGroups() && slices.ContainsFunc(resolved.GroupBy, stmt.Expression.HasAggregate) {
+			return nil, false
+		}
+		*q = *resolved
+	}
+	return s, true
+}
+
+// isPosition reports whether the term c of ORDER BY is a position that no name replaces. No name starts
+// with a digit.
+func isPosition(c stmt.OrderColumn) bool {
+	return c.Name.Raw != "" && strings.ContainsRune("-0123456789", rune(c.Name.Raw[0]))
+}
+
+// needsTable reports whether only the table tells what a position of the select s, or of a subquery of the
+// statement, stands for, or whether it stands for nothing.
+func needsTable(s stmt.Statement) bool {
+	var selects []stmt.Select
+	switch s := s.(type) {
+	case *stmt.Select:
+		selects = append(slices.Clone(s.Subqueries), *s)
+	case *stmt.Update:
+		selects = s.Subqueries
+	case *stmt.Delete:
+		selects = s.Subqueries
+	}
+	return slices.ContainsFunc(selects, func(q stmt.Select) bool {
+		return slices.ContainsFunc(q.OrderBy, func(c stmt.OrderColumn) bool { return c.Position != 0 }) ||
+			slices.ContainsFunc(q.GroupBy, func(e stmt.Expression) bool { return e.Kind == stmt.ExprValue || e.HasAggregate() })
+	})
 }
 
 // testsValue reports whether the select, the update, the delete, or the upsert s has a condition that
@@ -2879,7 +2971,21 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 		if c.Expression.Present() {
 			by = parenthesized(c.Expression)
 		}
-		if c.Result > 0 {
+		after := slices.ContainsFunc(s.Results[:max(c.Result-1, 0)], func(r stmt.ResultColumn) bool { return r.Star })
+		if at, column := a.index[c.Name.Fold()]; column && after {
+			// A column of the * before the alias.
+			for _, r := range s.Results {
+				if r.Star {
+					break
+				}
+				at++
+			}
+			by = fmt.Sprint(at + 1)
+		} else if r := s.Results[max(c.Result-1, 0)]; isPosition(c) && r.Column.Raw != "" {
+			by = quote(a.name) + "." + quote(r.Column.Value)
+		} else if isPosition(c) && r.Value.Expression.Present() && r.Value.Expression.Kind != stmt.ExprExists && !r.Value.Expression.Random() && r.Value.Expression.PerRow() {
+			by = parenthesized(r.Value.Expression)
+		} else if c.Result > 0 {
 			ordinal := 1
 			for j := range c.Result - 1 {
 				if s.Results[j].Star {
@@ -2952,7 +3058,7 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 		for _, o := range s.OrderBy {
 			if o.Expression.Present() {
 				extra = append(extra, expressionColumns(o.Expression)...)
-			} else if o.Result == 0 {
+			} else if o.Result == 0 && !isPosition(o) {
 				extra = append(extra, o.Name)
 			}
 		}
@@ -4586,6 +4692,12 @@ func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 	}
 	end := conditionsEnd(s.Table.Offset+len(s.Table.Raw), s.Where)
 	for _, key := range s.GroupBy {
+		if key.Kind == stmt.ExprValue || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool {
+			return r.Column.Offset == key.Span.Start || r.Value.Expression.Span == key.Span
+		}) {
+			// A position holds the result column that it stands for, or no result column.
+			continue
+		}
 		names = append(names, checkExpression(t, src, b, &end, parameters, key)...)
 	}
 	for _, e := range s.Having {
@@ -4598,6 +4710,29 @@ func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 	for _, c := range s.OrderBy {
 		if c.Expression.Present() {
 			names = append(names, checkExpression(t, src, b, &end, parameters, c.Expression)...)
+			continue
+		}
+		if at := c.Name.Offset; at >= end && src[at] >= '0' && src[at] <= '9' {
+			digits := src[at:]
+			if i := strings.IndexFunc(digits, func(r rune) bool { return r < '0' || r > '9' }); i >= 0 {
+				digits = digits[:i]
+			}
+			p, err := strconv.Atoi(digits)
+			is.NotError(t, err, src)
+			want := stmt.OrderColumn{Name: c.Name, Descending: c.Descending, Group: c.Group}
+			star := slices.IndexFunc(s.Results, func(r stmt.ResultColumn) bool { return r.Star })
+			switch {
+			case p == 0 || strings.HasSuffix(strings.TrimRight(src[:at], " \t\n\r\f"), "-"):
+				want.Position = -1
+			case p > max(len(s.Columns), len(s.Results)) || star >= 0 && star < p:
+				want.Position = p
+			case s.Columns != nil:
+				is.Equal(t, s.Columns[p-1].Fold(), c.Name.Fold(), src)
+			default:
+				want.Result = p
+			}
+			is.Equal(t, fmt.Sprint(want), fmt.Sprint(c), src)
+			end = at + len(digits)
 			continue
 		}
 		if c.Name.Offset < end {
@@ -4620,11 +4755,6 @@ func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 		if c.Result > 0 {
 			if s.Results[c.Result-1].Star {
 				t.Fatalf("%q: ORDER BY %q points to *", src, c.Name.Raw)
-			}
-			for _, r := range s.Results[:c.Result-1] {
-				if r.Star {
-					t.Fatalf("%q: ORDER BY %q has Result %v after *", src, c.Name.Raw, c.Result)
-				}
 			}
 		}
 		columns = append(columns, c.Name)
@@ -5874,7 +6004,7 @@ func orderNames(columns []stmt.OrderColumn) []stmt.Name {
 	for _, c := range columns {
 		if c.Expression.Present() {
 			names = append(names, expressionColumns(c.Expression)...)
-		} else {
+		} else if !isPosition(c) {
 			names = append(names, c.Name)
 		}
 	}

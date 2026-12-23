@@ -1,0 +1,380 @@
+package engine_test
+
+import (
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"testing"
+
+	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
+)
+
+// named is a database for the names of a statement: b shares k with a, and g is a column of a alone.
+func named(t *testing.T) *duo {
+	t.Helper()
+	return newDuo(t, 0,
+		"create table a (k int primary key, g int, v text, r real) strict, without rowid",
+		"create table b (k int primary key, h int, x int) strict, without rowid",
+		"create table e (k int primary key, h int) strict, without rowid",
+		"create table one (m int primary key) strict, without rowid",
+		"create index ag on a (g)",
+		"insert into a values (1, 2, 'b', 1.5)", "insert into a values (2, 1, 'c', 0.5)",
+		"insert into a values (3, 2, 'a', 2.5)", "insert into a values (4, null, 'a', -2.5)",
+		"insert into b values (1, 2, 7)", "insert into b values (2, 1, 5)", "insert into b values (3, 1, 4)",
+		"insert into one values (1)")
+}
+
+// checkNamed requires of each statement SQLite's rows in SQLite's order, its columns, and its error
+// with its offset. fails is whether SQLite must give an error.
+func checkNamed(t *testing.T, d *duo, fails bool, statements ...string) {
+	t.Helper()
+	for _, src := range statements {
+		want := d.o.runAsWritten(t, src)
+		is.Equal(t, fails, want.err != "", src+": "+want.err)
+		got := d.i.queryValues(src, nil)
+		is.Equal(t, fmt.Sprint(want.err, " at ", want.offset), fmt.Sprint(got.err, " at ", got.offset), src+": "+got.message)
+		is.Equal(t, want.columns, got.columns, src)
+		is.EqualSlice(t, want.rows, got.rows, src)
+	}
+}
+
+func TestNameOrder(t *testing.T) {
+	t.Run("should give the error of the clause that SQLite resolves first: the select list, HAVING, WHERE, ON, ORDER BY, GROUP BY", func(t *testing.T) {
+		checkNamed(t, named(t), true,
+			"select no1 from a join b on b.k = a.k and no3 = 1 where no2 = 1 order by no4",
+			"select a.k from a join b on b.k = a.k and no3 = 1 where no2 = 1 order by no4",
+			"select a.k from a left join b on b.k = a.k and no3 = 1 where no2 = 1 order by no4",
+			"select a.k from a join b on b.k = a.k and no3 = 1 order by no4",
+			"select a.k from a left join b on b.k = a.k and no3 = 1 order by no4",
+			"select count(*) from a join b on b.k = a.k and no3 = 1 where no2 = 1 group by no5 having count(no1) = 1 order by count(no4)",
+			"select count(*) from a join b on b.k = a.k and no3 = 1 where no2 = 1 group by no5 order by count(no4)",
+			"select count(*) from a join b on b.k = a.k and no3 = 1 group by no5 order by count(no4)",
+			"select count(*) from a join b on b.k = a.k group by no5 order by count(no4)",
+			"select count(*) from a join b on b.k = a.k group by no5 order by count(*)",
+		)
+	})
+
+	t.Run("should stop at the operator that joins the conditions of ON, or conditions in parentheses, after a missing name in a test for NULL", func(t *testing.T) {
+		checkNamed(t, named(t), true,
+			"select x.k from a x join b y on exists (select no2 from one) and y.k = x.k where y.no1 is null",
+			"select x.k from a x join b y on exists (select no2 from one) where y.no1 is null",
+			"select x.k from a x left join b y on y.no2 is null and y.k = x.k where y.no1 is null",
+			"select x.k from a x join b y on y.no2 is null where y.no1 is null",
+			"select x.k from a x join b y on y.no3 is null and y.no4 is null where no1 is null and no2 is null",
+			"select x.k from a x join b y on y.k = x.k where y.no1 is null and (no2 is null and no3 is null)",
+			"select k from a where no1 is null and (no2 is null and no3 is null)",
+			"select k from a where no1 is null and ((no2 is null) and no3 is null)",
+			"select k from a where no1 is null and ((no2 is null))",
+			"select k from a where (no1 is null and no2 is null) and no3 is null",
+			"select k from a where no1 is null or (no2 is null or no3 is null)",
+			"select k from a where no1 is null or no2 is null or no3 is null",
+			"select k from a where k = 1 or (no2 is null or (no3 is null or no4 is null))",
+			"select k from a where (no1 is null and no2 is null) or (no3 is null or no4 is null)",
+			"select k from a where k = 1 and (no2 is null and (no3 is null and no4 is null))",
+		)
+	})
+
+	t.Run("should look the tables of the subqueries of WHERE up before those of ON", func(t *testing.T) {
+		checkNamed(t, named(t), true,
+			"select x.k from a x join b y on exists (select m from t2) where exists (select m from t1) and y.k = x.k",
+			"select x.k from a x join b y on y.k = x.k and x.k = (select m from t2) where x.k = (select m from t1)",
+			"select x.k from a x left join b y on y.k = x.k and x.k = (select m from t2) where x.k = (select m from t1)",
+			"select x.k, exists (select m from t3) from a x join b y on exists (select m from t2) where exists (select m from t1) and y.k = x.k",
+			"select x.k from a x join b y on exists (select m from t2) and y.k = x.k",
+		)
+	})
+
+	t.Run("should take a bare name that one table of a join has, and give SQLite's error for one that both have", func(t *testing.T) {
+		d := named(t)
+		checkNamed(t, d, false,
+			"select g, h from a join b on b.k = a.k order by a.k",
+			"select a.k from a join b on b.k = a.k and h > 1 where g > 1 order by g, a.k",
+			"select g, count(*) from a join b on b.k = a.k group by g order by g",
+			"select * from a join b on b.k = a.k order by k",
+		)
+		checkNamed(t, d, true,
+			"select k from a join b on b.k = a.k",
+			"select a.k from a join b on b.k = a.k where k = 1",
+			"select a.k from a join b on b.k = a.k and k = 1",
+			"select a.k from a join b on b.k = a.k order by k",
+			"select count(*) from a join b on b.k = a.k group by k",
+			"select a.k as k, count(*) from a join b on b.k = a.k group by k",
+			"select a.k as k, count(*) from a join b on b.k = a.k group by k order by k",
+		)
+	})
+}
+
+func TestOrderByPosition(t *testing.T) {
+	t.Run("should order by the result column at the position, over every kind of select list", func(t *testing.T) {
+		checkNamed(t, named(t), false,
+			"select v, k from a order by 1, 2",
+			"select v, k from a order by 1 desc, 2",
+			"select v, k from a order by 2 desc",
+			"select v as k, k as v from a order by 1, 2",
+			"select g + 1, k from a order by 1 desc, 2",
+			"select g + 1 as n, k from a order by n, 2",
+			"select 5, k from a order by 1, 2 desc",
+			"select k is null, k from a order by 1, 2 desc",
+			"select exists (select m from one), k from a order by 1, 2 desc",
+			"select * from a order by 3, 1",
+			"select * from a order by 2 desc, 1 desc",
+			"select *, 0 - k as n from a order by 5",
+			"select *, 0 - k from a where k > 1 order by 5 desc",
+			"select 0 - k, * from a order by 1",
+			"select 0 - k, * from a order by 4, 2",
+			"select *, * from a order by 7, 5",
+			"select k from a order by 1 limit 2",
+			"select * from a order by 1 desc limit 2",
+			"select k, g + 1 from a order by 2 desc, 1 limit 2",
+			"select a.*, b.* from a join b on b.k = a.k order by 6, 1",
+			"select b.*, a.* from a join b on b.k = a.k order by 5, 4",
+			"select b.*, 0 - a.k, a.* from a join b on b.k = a.k order by 4",
+			"select a.k, h from a join b on b.k = a.k order by 2, 1",
+			"select a.* from a order by 3, 1",
+			"select x.v, x.k from a x order by 1, 2",
+			"select distinct g from a order by 1",
+			"select distinct g from a order by 1 desc limit 2",
+			"select distinct v, g from a order by 2, 1",
+			"select distinct g + 1, v from a order by 1, 2",
+			"select distinct * from b order by 3",
+			"select k from a where k = (select k from b order by 1 limit 1)",
+			"select k from a where k = (select k from b order by 1 desc limit 1)",
+			"select k from a where k = (select * from one order by 1 limit 1)",
+			"select k from a where exists (select h, 5 from b order by 1, 2) order by 1",
+			"select k from a where exists (select *, k from b order by 4, 2) order by 1",
+		)
+	})
+
+	t.Run("should order by an alias after a *, and by a column of the * of its name before it", func(t *testing.T) {
+		checkNamed(t, named(t), false,
+			"select *, 0 - k as n from a order by n",
+			"select *, 0 - k as k from a order by k",
+			"select *, 0 - k as g from a order by g, k",
+			"select *, g as w from a order by w, k",
+			"select *, 0 - k as n, k as n from a order by n",
+			"select 0 - k as k, * from a order by k",
+			"select 0 - k as n, *, k as n from a order by n",
+			"select b.*, 0 - a.k as g, a.* from a join b on b.k = a.k order by g",
+			"select b.*, 0 - a.k as k from a join b on b.k = a.k order by k",
+			"select a.*, 0 - a.k as h, b.* from a join b on b.k = a.k order by h",
+			"select distinct *, 0 - k as n from b order by n",
+			"select *, k as i from a order by i desc limit 2",
+		)
+	})
+
+	t.Run("should give SQLite's error for a position out of range, after the names of the clause for one above the list", func(t *testing.T) {
+		checkNamed(t, named(t), true,
+			"select k, v from a order by 0", "select k, v from a order by -1", "select k, v from a order by - 2",
+			"select k, v from a order by 3", "select k, v from a order by k, 3", "select k, v from a order by 65535",
+			"select k, v from a order by 65536", "select k, v from a order by 2147483647", "select k, v from a order by -2147483647",
+			"select k, v from a order by 3, no", "select k, v from a order by 0, no", "select k, v from a order by no, 0",
+			"select k, v from a order by 65535, no", "select k, v from a order by 65536, no",
+			"select k, v from a order by 3, 0", "select k, v from a order by 3, 4",
+			"select no from a order by 3", "select k from a where no = 1 order by 3",
+			"select * from a order by 5", "select * from a order by 0", "select *, k from a order by 6",
+			"select k + 1 from a order by 2", "select k + 1 as n from a order by n, 2", "select 1 from a order by 1, 2, 3",
+			"select a.*, b.* from a join b on b.k = a.k order by 8", "select a.k from a join b on b.k = a.k order by 2",
+			"select distinct g from a order by 2", "select distinct * from a order by 5", "select distinct g + 1 from a order by 0",
+			"select k from a order by 2 limit 1",
+			"select k from a where k = (select k from b order by 2 limit 1)", "select k from a where k = (select k from b order by 2)",
+			"select k from a where k = (select k from b order by 0)", "select k from a where k = (select * from one order by 2)",
+			"select k from a where exists (select k from b order by 2)", "select k from a where exists (select * from b order by 4)",
+			"select exists (select 1 from b order by 2) from a", "select exists (select no from b order by 2) from a",
+			"select count(*) from a order by 2", "select count(*) from a order by 0",
+			"select g, count(*) from a group by g order by 3", "select g, count(*) from a group by g order by 0",
+			"select g, count(*) from a group by g order by 3, count(no)",
+			"select k from a order by k, 11", "select k, v from a order by v, k, 3",
+		)
+	})
+}
+
+func TestGroupByName(t *testing.T) {
+	t.Run("should group by the result column at the position", func(t *testing.T) {
+		checkNamed(t, named(t), false,
+			"select g, count(*) from a group by 1 order by 1",
+			"select count(*), g from a group by 2 order by 1 desc, 2",
+			"select g + 1, count(*) from a group by 1 order by 1",
+			"select g + 1 as n, count(*) as c from a group by 1 order by 2 desc, 1",
+			"select g + 1 as n, v, sum(r) from a group by 1, 2 order by n, v",
+			"select g + 1 as n, v, sum(r) from a group by 2, 1 order by 2, 1 desc",
+			"select g + 1, g + 1, count(*) from a group by 1 order by 1",
+			"select v as g, count(*) from a group by 1 order by 1",
+			"select g, count(*) from a group by 1 having count(*) > 1 order by 1",
+			"select g, count(*) from a group by 1 having g > 1 order by 1",
+			"select g + 1, count(*) from a group by 1 having g + 1 > 1 order by 1",
+			"select g, count(*) from a group by 1 order by 2 desc, 1 limit 2",
+			"select a.k as k, h, count(*) from a join b on b.k = a.k group by 1, 2 order by 2, 1",
+			"select k from a where g = (select h from b group by 1 order by count(*) desc, 1 limit 1)",
+			"select k from a where g = (select h + 0 from b group by 1 order by 1 limit 1)",
+			"select g from a group by 1 order by 1",
+		)
+	})
+
+	t.Run("should group by an alias, and by a column of the table of its name before it", func(t *testing.T) {
+		checkNamed(t, named(t), false,
+			"select g + 1 as n, count(*) from a group by n order by 1",
+			"select g + 1 as n, count(*) from a group by N order by n desc",
+			`select g + 1 as n, count(*) from a group by "n" order by "n"`,
+			"select g as n, count(*) from a group by n order by n",
+			"select lower(v) as n, g + 1 as m, count(*) from a group by m, n order by n, m",
+			"select g + 1 as n, g + 1 as n, count(*) from a group by n order by n",
+			"select g as n, g + 1 as n, count(*) from a group by n, g + 1 order by 1, 2",
+			"select g + 1 as n, count(*) from a group by n having g + 1 > 1 order by n",
+			"select g + 1 as n, count(*) + (g + 1) from a group by n order by n",
+			"select g + 1 as n, count(*) as c from a group by n order by c desc, n limit 2",
+			// The column wins in GROUP BY, and the alias in ORDER BY.
+			"select lower(v) as v, count(*) from a group by v order by count(*), min(k)",
+			"select g as v, v as g, count(*) from a group by v, g order by v, g",
+			"select 0 - g as g, count(*) from a group by g order by count(*), min(k)",
+			"select a.g as g, count(*) from a join b on b.k = a.k group by g order by g",
+			"select a.g as g, h, count(*) from a join b on b.k = a.k group by g, h order by h, g",
+			"select a.k as n, count(*) from a join b on b.k = a.k group by n order by n",
+			"select x.g + y.h as n, count(*) from a x join b y on y.k = x.k group by n order by n",
+			"select k from a where g = (select h as z from b group by z order by count(*) desc, z limit 1)",
+			"select k from a where g = (select h + 0 as z from b group by z order by z limit 1)",
+			"select k from a where g = (select h as x from b group by h order by x limit 1)",
+			"select g + 1 as n, count(*) from a group by n, k order by k, n",
+		)
+	})
+
+	t.Run("should give SQLite's error for a position out of range, a missing name, and an aggregate", func(t *testing.T) {
+		checkNamed(t, named(t), true,
+			"select count(*), g from a group by 3", "select count(*), g from a group by 0", "select count(*), g from a group by -1",
+			"select count(*), g from a group by 2, 3", "select count(*), g from a group by 3, 2", "select count(*), g from a group by 65536, no",
+			"select count(*), g from a group by no, 0", "select count(*), g from a group by 0, no", "select count(*), g from a group by 3, no",
+			"select count(*), g from a group by 3 order by 4", "select count(*), g from a group by 3 order by count(no)",
+			"select count(*), g from a group by 1", "select count(*), g from a group by 1, 3", "select count(*), g from a group by 1, no",
+			"select count(*) as n from a group by n", "select count(*) as n from a group by n, no", "select count(*) + 1 as n from a group by n",
+			"select count(*) from a group by count(*)", "select count(*) from a group by count(no)", "select count(*) from a group by max(k) + 1",
+			"select no as n, count(*) from a group by n", "select g as n, count(*) from a where no = 1 group by n",
+			"select k from a where g = (select h from b group by 2 order by 1 limit 1)",
+			"select k from a where g = (select max(h) as z from b group by z)", "select k from a where g = (select max(h) from b group by 1)",
+		)
+	})
+}
+
+func TestNameRefusals(t *testing.T) {
+	t.Run("should refuse a term with what to write instead, which runs and gives SQLite's answer to the statement", func(t *testing.T) {
+		const (
+			disguised = "position in %v BY other than a decimal number; write the number alone"
+			twice     = "column named twice in %v BY; leave out the later one"
+			nested    = "alias in an expression of %v BY; write the expression that it names in its place"
+		)
+		d := named(t)
+		for _, test := range []struct {
+			src, what, at string
+			// follows is the statement that the message asks for, and answers the one of SQLite that has its
+			// answer, or "" for src.
+			follows, answers string
+		}{
+			{"select k, g from a order by (2), 1", fmt.Sprintf(disguised, "ORDER"), "(2)", "select k, g from a order by 2, 1", ""},
+			{"select k, g from a order by +2, k", fmt.Sprintf(disguised, "ORDER"), "+2", "select k, g from a order by 2, k", ""},
+			{"select k, g from a order by 0x2, k", fmt.Sprintf(disguised, "ORDER"), "0x2", "select k, g from a order by 2, k", ""},
+			{"select g, count(*) from a group by (1) order by g", fmt.Sprintf(disguised, "GROUP"), "(1)", "select g, count(*) from a group by 1 order by g", ""},
+			{"select k, g from a order by 1 + 0, k", "value in ORDER BY; leave out the term, which orders nothing", "1 + 0", "select k, g from a order by k", ""},
+			{"select k from a order by 'k', k", "value in ORDER BY; leave out the term, which orders nothing", "'k'", "select k from a order by k", ""},
+			{"select g, count(*) from a group by g, 1 + 0 order by g", "value in GROUP BY; leave out the term, which groups nothing", "1 + 0", "select g, count(*) from a group by g order by g", ""},
+			{"select 1 as n, g, count(*) from a group by n, g order by g", "value in GROUP BY; leave out the term, which groups nothing", "n, g order", "select 1 as n, g, count(*) from a group by g order by g", ""},
+			{"select 5 as n, sum(k) from a where k > 9 group by n", "value in GROUP BY; leave out GROUP BY, and add count(*) > 0 to HAVING", "n", "select 5 as n, sum(k) from a where k > 9 having count(*) > 0", ""},
+			{"select 5 as n, sum(k) from a group by 1", "value in GROUP BY; leave out GROUP BY, and add count(*) > 0 to HAVING", "1", "select 5 as n, sum(k) from a having count(*) > 0", ""},
+			{"select 5 as n from a group by n", "value in GROUP BY; add count(*) to the select list, leave out GROUP BY, and add count(*) > 0 to HAVING", "n",
+				"select 5 as n, count(*) from a having count(*) > 0", "select 5 as n, count(*) from a group by n"},
+			{"select k from a where g = (select 2 as n from b group by n) order by k", "value in GROUP BY; read the value in a statement of its own, and bind it", "n)",
+				"select k from a where g = 2 order by k", ""},
+			{"select a.k, k from a order by a.k, k", fmt.Sprintf(twice, "ORDER"), "k", "select a.k, k from a order by a.k", ""},
+			{"select *, g as n from a order by 2, n, k", fmt.Sprintf(twice, "ORDER"), "n, k", "select *, g as n from a order by 2, k", ""},
+			{"select k, g from a order by g, 2, k", fmt.Sprintf(twice, "ORDER"), "2, k", "select k, g from a order by g, k", ""},
+			{"select g as n, count(*) from a group by g, n order by g", fmt.Sprintf(twice, "GROUP"), "n order", "select g as n, count(*) from a group by g order by g", ""},
+			{"select a.g, count(*) from a join b on b.k = a.k group by g, 1 order by g", "column named twice in GROUP BY; write it once, in one spelling throughout the statement", "1 order", "select a.g, count(*) from a join b on b.k = a.k group by a.g order by a.g", ""},
+			{"select g + 1 as n, count(*) from a group by g + 1, n * 2 order by n", fmt.Sprintf(nested, "GROUP"), "n * 2",
+				"select g + 1 as n, count(*) from a group by g + 1, (g + 1) * 2 order by n", ""},
+			{"select g + 1 as n, count(*) from a group by g + 1 order by max(n), n", fmt.Sprintf(nested, "ORDER"), "n), n",
+				"select g + 1 as n, count(*) from a group by g + 1 order by max(g + 1), n", ""},
+			{"select k from a order by k * -1", "expression in ORDER BY; add it to the select list with an alias that is no column, and order by the alias", "k * -1",
+				"select k, k * -1 as n from a order by n", "select k, k * -1 as n from a order by k * -1"},
+			{"select k from a order by (k) desc", "parentheses in ORDER BY; leave them out", "(k)", "select k from a order by k desc", ""},
+			{"select k from a where exists (select h from b order by h + 1) order by k", "expression in ORDER BY; leave out the term, which decides nothing in EXISTS", "h + 1",
+				"select k from a where exists (select h from b) order by k", ""},
+			{"select k from a order by (select max(h) from b), k", "subquery in ORDER BY; leave out the term, which is the same for every row", "(select", "select k from a order by k", ""},
+		} {
+			got := d.i.query(test.src)
+			is.Equal(t, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", test.what, strings.LastIndex(test.src, test.at)), got.message, test.src)
+			checkNamed(t, d, false, test.follows)
+			answers := test.answers
+			if answers == "" {
+				answers = test.src
+			}
+			want := d.o.runAsWritten(t, answers)
+			is.Equal(t, "", want.err, answers)
+			is.EqualSlice(t, want.rows, d.i.query(test.follows).rows, test.src)
+		}
+	})
+}
+
+func TestGroupByName_refused(t *testing.T) {
+	t.Run("should refuse what is not supported of the groups also where a column wins over the alias", func(t *testing.T) {
+		d := named(t)
+		for _, test := range []struct{ src, plain string }{
+			{"select hex(k), sum(k) as v from a group by v", "select hex(k), sum(k) as w from a group by v"},
+			{"select k, sum(k) as v from a group by v order by sum(k)", "select k, sum(k) as w from a group by v order by sum(k)"},
+			{"select x.k, x.g as v, count(*) from a as x group by v", "select x.k, x.g as w, count(*) from a as x group by v"},
+			{"select k from b where h = (select max(g) as v from a group by v order by r limit 1)", "select k from b where h = (select max(g) as w from a group by v order by r limit 1)"},
+		} {
+			is.Equal(t, "", d.o.runAsWritten(t, test.src).err)
+			want, got := d.i.queryValues(test.plain, nil), d.i.queryValues(test.src, nil)
+			is.Equal(t, "not supported", want.err, test.plain)
+			is.Equal(t, want.message, got.message, test.src)
+		}
+	})
+}
+
+func TestNameEvent(t *testing.T) {
+	t.Run("should log how the rows come for a position and an alias as for the column or the expression", func(t *testing.T) {
+		h := &events{}
+		i := newInstance(t, engine.Options{Logger: slog.New(h)})
+		for _, src := range []string{"create table t (k int primary key, g int, v text) strict, without rowid", "create index tg on t (g)",
+			"insert into t values (1, 2, 'a')", "insert into t values (2, 1, 'b')", "insert into t values (3, 2, 'c')"} {
+			is.Equal(t, "", i.exec(src).err)
+		}
+		for _, test := range []struct{ named, plain, order, spooled string }{
+			{"select k, g from t order by 2, 1", "select k, g from t order by g, k", "delivered", ""},
+			{"select * from t order by 3, 1", "select * from t order by v, k", "sorted", ""},
+			{"select *, g as n from t order by n, k", "select *, g as n from t order by g, k", "delivered", ""},
+			{"select g, count(*) from t group by 1 order by 1", "select g, count(*) from t group by g order by g", "delivered", ""},
+			{"select g + 1 as n, count(*) from t group by n order by n", "select g + 1 as n, count(*) from t group by g + 1 order by g + 1", "", "3"},
+		} {
+			event := func(src string) map[string]string {
+				// Both draw the same directions.
+				i.e.SetSeed(6)
+				is.Equal(t, "", i.query(src).err, src)
+				ev, _ := h.last(t)
+				for _, key := range []string{"duration.total", "statement.sql"} {
+					delete(ev, key)
+				}
+				return ev
+			}
+			got := event(test.named)
+			is.Equal(t, fmt.Sprint(event(test.plain)), fmt.Sprint(got), test.named)
+			is.Equal(t, test.order, got["statement.order"], test.named)
+			is.Equal(t, test.spooled, got["statement.spool_rows"], test.named)
+		}
+	})
+}
+
+// named gives the select q with its terms resolved in the tables of o, as [stmttest.Named] says.
+func (o *oracle) named(t testing.TB, q *stmt.Select) *stmt.Select {
+	t.Helper()
+	return stmttest.Named(q, o.joinTable(t, q.Table).Columns, o.joinTable(t, q.Join.Table).Columns)
+}
+
+// ordersStar reports whether s is a select of one table with a * and an ORDER BY, of which only the table
+// tells what a term stands for.
+func ordersStar(s stmt.Statement) bool {
+	q, ok := s.(*stmt.Select)
+	return ok && !joins(s) && q.OrderBy != nil && q.Columns == nil && (q.Results == nil || slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Star }))
+}

@@ -1460,18 +1460,30 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	// the model as a multiset, where both give rows, so that the model cannot drift from the text.
 	args := oracleArgs(c.Args)
 	text := o.run(t, c.Src, args...)
-	if strings.Contains(text.err, "no such ") {
+	if se := o.prepare(t, c.Src); se != nil {
 		if got.err != text.err {
 			return fail("the engine gives %v, and SQLite %v", got, text)
+		}
+		if c.Names && count != nil {
+			if kind := stmttest.NameErrorKind(c.Src, se.Message, se.Offset); kind != "" {
+				count("names: " + kind)
+			}
 		}
 		return ""
 	}
 	outer := o.joinTable(t, s.Table)
+	inner := o.joinTable(t, s.Join.Table)
+	if c.Names && count != nil && got.err == "" {
+		for _, kind := range stmttest.NameKinds(c.Src, s, outer.Columns, inner.Columns) {
+			count("names: " + kind)
+		}
+	}
+	s = stmttest.Named(s, outer.Columns, inner.Columns)
 	if forced != nil && forced.Index != "" && !slices.ContainsFunc(outer.Indexes, func(ix stmttest.TableIndex) bool { return ix.Name == forced.Index }) {
 		// A path by the name of an index that the table does not have leaves the rules in place.
 		forced = nil
 	}
-	m, err := stmttest.PlanJoin(s, args, outer, o.joinTable(t, s.Join.Table), forced, o.joinRows(t))
+	m, err := stmttest.PlanJoin(s, args, outer, inner, forced, o.joinRows(t))
 	if err != nil {
 		return fail("the model of joins does not hold the statement: %v", err)
 	}

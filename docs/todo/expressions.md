@@ -78,5 +78,5 @@ select id, unixepoch() from posts where created <= current_timestamp;
   - a time value other than `'now'`, such as `date(created)`, which grouping by day needs;
   - modifiers, such as `'utc'` and `'+1 day'`;
   - `timediff`;
-  - `order by` a time, as `ordering term other than a column`, and an index on one, as `index on an expression`;
+  - `order by` a time, as `value in ORDER BY` or `expression in ORDER BY` with its rewrite, and an index on one, as `index on an expression`;
   - `current_date is null` in a `where`, as `value before IS`, although it works in a select list.

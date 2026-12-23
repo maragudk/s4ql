@@ -41,6 +41,8 @@ type distinct struct {
 	explicit int
 	// items of the select list, whose values make up a row, or nil for the one column of a subquery.
 	items []resultItem
+	// starts are the indexes in items of the first item of each result column.
+	starts []int
 	// labels name the items of the select list that are expressions in an ORDER BY, and texts are what
 	// the list has for them. aliases holds the first item of each alias, by its fold.
 	labels, texts map[int]string
@@ -73,7 +75,7 @@ type distinctKey struct {
 // newDistinct of the select list for the DISTINCT at offset, of the scan of from, before its ORDER BY is
 // known. A value without a column is the same in every row, so it is no key.
 func newDistinct(offset int, from *Scan, t *s4qlpb.CreateTable, list *resultList) *distinct {
-	d := &distinct{offset: offset, table: t, items: list.items, labels: map[int]string{}, texts: map[int]string{}, aliases: map[string]int{}, starred: len(list.items), from: from.Table.Value}
+	d := &distinct{offset: offset, table: t, items: list.items, starts: list.starts, labels: map[int]string{}, texts: map[int]string{}, aliases: map[string]int{}, starred: len(list.items), from: from.Table.Value}
 	if from.Alias != (stmt.Name{}) {
 		d.from = from.Alias.Value
 	}
@@ -323,11 +325,11 @@ func (d *distinct) repeats(of map[string]int) bool {
 func (d *distinct) names(c OrderColumn, k distinctKey, of map[string]int) bool {
 	position, e := -1, c.Expression
 	if !e.Present() {
-		if at, ok := d.aliases[c.Column.Fold()]; !ok {
+		if c.Result == 0 {
 			if at, ok := of[c.Column.Fold()]; ok {
 				position = at
 			}
-		} else if it := d.items[at]; it.arithmetic != nil {
+		} else if it := d.items[d.starts[c.Result-1]]; it.arithmetic != nil {
 			e = it.arithmetic.Expression
 		} else {
 			position = it.position

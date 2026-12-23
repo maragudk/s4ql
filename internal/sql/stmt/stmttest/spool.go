@@ -147,7 +147,9 @@ func (r *GroupResult) spoolOrder(src string, q *stmt.Select, sql string, headLen
 			}
 		}
 	}
-	probe := "select " + strings.Join(names, ", ") + " from (select " + strings.Join(ranks, ", ") + ", " + body + ")"
+	// The ranks come after the select list, so that a term that is a position keeps its result column.
+	from := strings.LastIndex(strings.ToLower(src[q.Span.Start:q.Table.Offset]), "from") - len("select")
+	probe := "select " + strings.Join(names, ", ") + " from (select " + body[:from] + ", " + strings.Join(ranks, ", ") + " " + body[from:] + ")"
 	meta, err := query(probe, nil)
 	if err != nil {
 		return fmt.Errorf("%s: %w", probe, err)
@@ -411,7 +413,7 @@ func spoolSequence(r Rand, last int) []Call {
 	add("select " + zero + ", " + zero + ", max(k), sum(r) from batches where k <= 6 group by " + zero)
 	add("select " + arithmetic + ", sum(i) from batches group by " + arithmetic + " having " + arithmetic + " is null" + choose("", " and count(*) > 0"))
 	for _, ref := range groupRefusals {
-		calls = append(calls, Call{Src: ref.sql, Query: true, Supported: ref.kind == "alias"})
+		calls = append(calls, Call{Src: ref.sql, Query: true, Supported: strings.HasPrefix(ref.kind, "alias")})
 	}
 	// Draw the scalar calls before shuffling the independent queries.
 	n := len(calls)
@@ -446,11 +448,13 @@ func spoolSequence(r Rand, last int) []Call {
 }
 
 var groupRefusals = []struct{ sql, kind string }{
-	{"select g, count(*) from batches group by 1", "position"},
+	{"select g, count(*) from batches group by (1)", "position"},
 	{"select count(*) from batches group by randomblob(k)", "randomblob"},
 	{"select count(*) from batches group by 2 + 3", "constant"},
 	{"select g from batches group by g + 1", "bare column"},
 	{"select 1 as n, count(*) from batches group by n", "alias"},
+	{"select 1, count(*) from batches group by 1", "position of a value"},
+	{"select g + 1 as n, count(*) from batches group by g + 1, n + 1", "alias in an expression"},
 }
 
 // GroupRefusal counts an actual refusal of one of the grouping forms.

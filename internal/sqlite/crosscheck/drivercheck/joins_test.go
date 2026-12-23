@@ -22,12 +22,19 @@ func joined(s stmt.Statement) bool {
 	return ok && (sel.Join.On != nil || stmttest.HasOr(sel))
 }
 
+// ordersStar reports whether s is a select of one table with a * and an ORDER BY that the profile of joins
+// drew for its names, which [pair.joinOutcome] judges.
+func (p *pair) ordersStar(s stmt.Statement) bool {
+	q, ok := s.(*stmt.Select)
+	return ok && p.join.Names && q.Join.On == nil && q.OrderBy != nil && q.Table.Fold() == "posts" && q.Columns == nil && (q.Results == nil || slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Star }))
+}
+
 // valued reports whether s is a select of the profile of the time with a condition between values or with
 // GROUP BY, whose WHERE [stmttest.PlanGroups] does not hold, which [pair.timeJoinOutcome] judges as it
-// does a join.
+// does a join, or one that [pair.ordersStar] knows.
 func (p *pair) valued(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && p.timed && (len(sel.GroupBy) > 0 || slices.ContainsFunc(sel.Where, stmt.Condition.TestsValue))
+	return ok && p.timed && (len(sel.GroupBy) > 0 || slices.ContainsFunc(sel.Where, stmt.Condition.TestsValue)) || p.ordersStar(s)
 }
 
 // modelled reports whether s is a join or a SELECT DISTINCT, whose model [pair.joinOutcome] judges it by.
@@ -275,7 +282,13 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		}
 		m, early = d, d.Early()
 	} else {
-		j, err := stmttest.PlanJoin(s, args, side(s.Table), side(s.Join.Table), nil, p.joinQuery(o))
+		outer, inner := side(s.Table), side(s.Join.Table)
+		if p.join.Names && p.join.Src == src && r.failed == "" {
+			for _, kind := range stmttest.NameKinds(src, s, outer.Columns, inner.Columns) {
+				p.y.reached("joins: names: " + kind)
+			}
+		}
+		j, err := stmttest.PlanJoin(stmttest.Named(s, outer.Columns, inner.Columns), args, outer, inner, nil, p.joinQuery(o))
 		if err != nil {
 			return fmt.Sprintf("the model of joins does not hold it: %v", err)
 		}

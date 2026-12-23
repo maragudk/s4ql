@@ -128,6 +128,7 @@ func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, ot
 		return p.unmodelled(c, a, len(ordered) == len(q.GroupBy))
 	}
 	path := p.i.e.ForcedPath()
+	q = p.o.named(t, q)
 	plan, cols := p.groupPlan(q, args, path)
 	if c.Query && a.access == nil {
 		return "grouped query reported no access"
@@ -212,6 +213,7 @@ func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select,
 	if computedWhere(&q) {
 		return nil, nil, "", false
 	}
+	q = *p.o.named(p.t, &q)
 	plan, cols := p.groupPlan(&q, args, e.ForcedPath())
 	result, err := plan.Groups(src, &q, args, cols, false, 2, p.walkQuery(nil))
 	is.NotError(p.t, err)

@@ -4343,7 +4343,7 @@ func TestEngine_currentTime(t *testing.T) {
 			"select k from t where s = unixepoch()":       "an expression of type integer compared with the column t.s of type TEXT",
 			"select unixepoch() = julianday()":            "an integer compared with a real",
 			"select sum(current_date) from t":             "text in sum",
-			"select k from t order by current_timestamp":  "ordering term other than a column",
+			"select k from t order by current_timestamp":  "value in ORDER BY; leave out the term, which orders nothing",
 			"select current_date + 1":                     "text in arithmetic",
 			"create index t_now on t (current_timestamp)": "index on an expression",
 		} {

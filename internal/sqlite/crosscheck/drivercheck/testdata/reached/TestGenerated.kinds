@@ -1302,3 +1302,27 @@
 10	reached: or: update with or that computes a value
 16	reached: or: update with or that fails
 30	reached: or: write in a read-only transaction
+# Names and positions of ORDER BY and GROUP BY, of the profiles aggregates and joins: a third of what
+# they reach.
+1	reached: names: GROUP BY a column before an alias
+1	reached: names: GROUP BY a position
+1	reached: names: GROUP BY a position of an expression
+1	reached: names: GROUP BY an alias
+1	reached: names: ORDER BY a position
+1	reached: names: ORDER BY a position after *
+1	reached: names: ORDER BY a position of a column of *
+1	reached: names: ORDER BY a position of an expression
+1	reached: names: ORDER BY an alias after *
+1	reached: names: ORDER BY an alias before a column
+1	reached: joins: names: GROUP BY a column before an alias
+1	reached: joins: names: GROUP BY a position
+1	reached: joins: names: GROUP BY a position of an expression
+1	reached: joins: names: GROUP BY an alias
+1	reached: joins: names: ORDER BY a column of * before an alias
+1	reached: joins: names: ORDER BY a position
+1	reached: joins: names: ORDER BY a position after *
+1	reached: joins: names: ORDER BY a position of a column of *
+1	reached: joins: names: ORDER BY a position of an expression
+1	reached: joins: names: ORDER BY an alias after *
+1	reached: joins: names: ORDER BY an alias before a column
+1	reached: names: an error of SQLite

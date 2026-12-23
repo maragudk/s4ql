@@ -2506,6 +2506,9 @@ type Call struct {
 	// [InsertRefused], and Advice is a part of its message, or both are "". A join that the indexes of
 	// the moment serve is not refused.
 	Refusal, Advice string
+	// Names reports whether the generator wrote the call for the names or the positions of its terms, so
+	// that a test counts what [NameKinds] and [NameErrorKind] say of it.
+	Names bool
 	// Follows names the advice of a refusal that the statement of the call follows, or is "".
 	Follows string
 	// At is the time at which the call runs, or the zero time for a call that runs at any time.
@@ -3614,7 +3617,7 @@ var ArithmeticRefused = []string{
 	"select * from %[1]v where %[2]v = (1) + %[2]v",                  // parentheses
 	"select * from %[1]v where %[2]v = " + deepParentheses + "%[2]v", // parentheses deeper than 100
 	"delete from %[1]v returning %[2]v + 1",                          // result column other than a column or *
-	"select * from %[1]v order by %[2]v * 2",                         // ordering term other than a column
+	"select * from %[1]v order by %[2]v * 2",                         // expression in ORDER BY
 	"select * from %[1]v where %[2]v + 1 is null",                    // binary operator before IS
 	"select * from %[1]v where 1 + 1 is null",                        // binary operator
 }

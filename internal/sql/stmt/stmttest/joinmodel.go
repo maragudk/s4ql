@@ -60,6 +60,8 @@ type JoinModel struct {
 	Lookup bool
 	// Keyed is false for a LIMIT on joined rows whose ORDER BY lacks one of the two primary keys.
 	Keyed bool
+	// twice refuses a term of ORDER BY or GROUP BY that an earlier one of the clause is too, or is "".
+	twice string
 	// Outer and Inner are the accesses. The values that Inner pins are placeholders.
 	Outer, Inner Access
 	// Unsure is set where a subquery decides whether the outer table is read at all.
@@ -152,7 +154,7 @@ func PlanJoin(q *stmt.Select, args []any, outer, inner JoinTable, forced *Access
 	if err := m.order(); err != nil {
 		return nil, err
 	}
-	if !m.Lookup || !m.Keyed {
+	if !m.Lookup || !m.Keyed || m.twice != "" {
 		return m, nil
 	}
 	if err := m.compute(); err != nil || m.Failed != "" {
@@ -506,6 +508,9 @@ func placeholder(c TableColumn) any {
 
 // order says how the rows come in the order of ORDER BY, and whether a LIMIT has both keys.
 func (m *JoinModel) order() error {
+	if err := m.repeats(); err != nil {
+		return err
+	}
 	if m.aggregated() {
 		m.Keyed = m.limit < 0 || !m.omits()
 		return nil
@@ -524,6 +529,38 @@ func (m *JoinModel) order() error {
 		}
 	}
 	m.Keyed = m.limit < 0 || named[0] && (named[1] || m.one)
+	return nil
+}
+
+// repeats finds the first term of GROUP BY, or else of ORDER BY, that is what an earlier one is.
+func (m *JoinModel) repeats() error {
+	var terms []stmt.Expression
+	for i, e := range m.q.GroupBy {
+		term := located(m.q, e, m.tables[0].Columns, m.tables[1].Columns)
+		if slices.ContainsFunc(terms, term.Equal) {
+			m.twice = fmt.Sprintf("column named twice in GROUP BY; write it once, in one spelling throughout the statement (at offset %v)", m.q.GroupOffsets[i])
+			return nil
+		}
+		terms = append(terms, term)
+	}
+	seen := map[[2]int]bool{}
+	for _, o := range m.q.OrderBy {
+		side, position, ok, err := m.orderColumn(o)
+		of := [2]int{side, position}
+		switch {
+		case err != nil:
+			return err
+		case !ok && o.Result == 0:
+			continue
+		case !ok:
+			of = [2]int{-1, o.Result}
+		}
+		if seen[of] {
+			m.twice = fmt.Sprintf("column named twice in ORDER BY; leave out the later one (at offset %v)", o.Name.Offset)
+			return nil
+		}
+		seen[of] = true
+	}
 	return nil
 }
 
@@ -1111,10 +1148,15 @@ func (m *JoinModel) loops(backward [2]bool, on, where []string) (string, []any) 
 	return NestedLoops("select * from "+Quote(m.q.Table.Value)+read+outer, "select * from "+Quote(m.q.Join.Table.Value)+inner, shield(guard), where), args
 }
 
-// arrival gives the terms by which the loops in the directions of backward order their pairs.
+// arrival gives the terms by which the loops in the directions of backward order their pairs. A select of
+// one table that sorts by an expression keeps the rows that tie in the order of the primary key, whatever
+// the access.
 func (m *JoinModel) arrival(backward [2]bool) []string {
+	if m.one {
+		return []string{"+" + m.column(0, m.key(0)) + map[bool]string{true: " desc"}[backward[0]]}
+	}
 	var terms []string
-	for side, a := range []Access{m.Outer, m.Inner}[:map[bool]int{true: 1, false: 2}[m.one]] {
+	for side, a := range []Access{m.Outer, m.Inner} {
 		key, _ := AccessKey(m.tables[side].Columns, m.tables[side].Indexes, a)
 		for _, k := range key {
 			terms = append(terms, "+"+m.column(side, k.Position)+map[bool]string{true: " desc"}[k.Descending != backward[side]])
@@ -1320,6 +1362,8 @@ const (
 // Refusal is the start of the message with which s4ql refuses the statement, or "".
 func (m *JoinModel) Refusal() string {
 	switch {
+	case m.twice != "":
+		return m.twice
 	case !m.Keyed && m.aggregated():
 		return refusedGroupLimit
 	case !m.Keyed && m.one && m.q.OrderBy == nil:
@@ -1340,7 +1384,7 @@ func (m *JoinModel) Refusal() string {
 // [JoinModel.Refusal] can give for a join, and not that of another rule or of a subquery.
 func JoinRefusal(message string) bool {
 	refusal, ok := strings.CutPrefix(message, "s4ql: not supported: ")
-	return ok && slices.ContainsFunc([]string{refusedGroupLimit, refusedLimit, "left " + refusedLookup, refusedLookup}, func(prefix string) bool { return strings.HasPrefix(refusal, prefix) })
+	return ok && slices.ContainsFunc([]string{"column named twice in ORDER BY; ", "column named twice in GROUP BY; ", refusedGroupLimit, refusedLimit, "left " + refusedLookup, refusedLookup}, func(prefix string) bool { return strings.HasPrefix(refusal, prefix) })
 }
 
 // Judge compares the outcome got of the engine with that of SQLite in the directions that the event of
@@ -1355,6 +1399,7 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 			return fmt.Sprintf("the engine refuses the join after the rows %v, and the rules before any", got.Rows), nil
 		case count != nil:
 			kind, _, _ := strings.Cut(want, " on ")
+			kind, _, _ = strings.Cut(kind, " (at ")
 			count("refused by the rules: " + kind)
 		}
 		return "", nil
@@ -1397,6 +1442,9 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 	}
 	if m.ors() {
 		return "", m.orKinds(want, drawn, count)
+	}
+	if m.one {
+		return "", nil
 	}
 	return "", m.kinds(want, drawn, got.Event != nil, count)
 }
@@ -1567,6 +1615,10 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 	}
 	if m.one {
 		want["statement.join.kind"], want["statement.join.access"] = "", ""
+		if m.Order == "sorted" && !m.aggregated() && m.sortedFirst() == nil {
+			// The spool of the results sorts, and not the storage.
+			want["statement.order"] = ""
+		}
 	}
 	if !m.Inner.Get {
 		want["statement.join.index"] = m.Inner.Index

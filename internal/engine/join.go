@@ -105,7 +105,7 @@ func ambiguity(text string, offset int) error {
 // expandStars writes the columns of each star into the select list. They also act as aliases in ORDER
 // BY. missing is SQLite's error for the last star of a table that the statement does not have. SQLite
 // goes on after it, so the count of the columns and the table of [build.firstSubqueryTable] come first.
-func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (_ *Project, _ *Order, missing error) {
+func expandStars(p *Project, t *s4qlpb.CreateTable) (_ *Project, missing error) {
 	results := p.Results
 	if p.Star {
 		results = []ResultColumn{{Star: true}}
@@ -117,12 +117,11 @@ func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (_ *Project, _ *Or
 		for _, name := range p.Columns {
 			project.Results = append(project.Results, ResultColumn{Column: name})
 		}
-		return &project, o, nil
+		return &project, nil
 	}
 	if !slices.ContainsFunc(results, func(c ResultColumn) bool { return c.Star }) {
-		return p, o, nil
+		return p, nil
 	}
-	names := map[string]stmt.Name{}
 	stars := p.Stars
 	project := *p
 	project.Star = false
@@ -143,9 +142,6 @@ func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (_ *Project, _ *Or
 				continue
 			}
 			ref := stmt.Name{Qualifier: table, Value: name, Raw: name, Offset: offset}
-			if _, ok := names[fold(name)]; !ok {
-				names[fold(name)] = ref
-			}
 			project.Results = append(project.Results, ResultColumn{Column: ref, FromStar: true})
 		}
 		if len(project.Results) == start {
@@ -156,18 +152,7 @@ func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (_ *Project, _ *Or
 			break
 		}
 	}
-	if o != nil {
-		order := *o
-		order.Columns = slices.Clone(o.Columns)
-		for i, c := range order.Columns {
-			if n, ok := names[c.Column.Fold()]; ok && c.Result == 0 {
-				n.Offset = c.Column.Offset
-				order.Columns[i].Column = n
-			}
-		}
-		o = &order
-	}
-	return &project, o, missing
+	return &project, missing
 }
 
 // nestedLoop keeps one outer row while the inner cursor yields every
@@ -730,26 +715,19 @@ func resolvedExpression(e stmt.Expression, of map[string]int) stmt.Expression {
 // checkResolvedKeys repeats the statement pass's duplicate checks when
 // both qualified and bare names can describe one column. SQLite shares
 // one accumulator for identical aggregate calls, including random draws.
-func checkResolvedKeys(t *s4qlpb.CreateTable, a *Aggregate, o *Order, order []core.KeyColumn) error {
+func checkResolvedKeys(t *s4qlpb.CreateTable, a *Aggregate) error {
 	if len(t.GetColumns()) == 0 || !strings.ContainsRune(t.GetColumns()[0].GetName(), 0) {
 		return nil
-	}
-	seen := map[int]bool{}
-	for i, c := range order {
-		if seen[c.Position] {
-			return &stmt.NotSupportedError{What: "column named twice", Offset: o.Columns[i].Column.Offset}
-		}
-		seen[c.Position] = true
 	}
 	if a == nil {
 		return nil
 	}
 	of := columnPositions(t)
 	var groups []stmt.Expression
-	for _, e := range a.GroupBy {
+	for i, e := range a.GroupBy {
 		key := resolvedExpression(e, of)
 		if slices.ContainsFunc(groups, key.Equal) {
-			return &stmt.NotSupportedError{What: "column named twice", Offset: e.Span.Start}
+			return &stmt.NotSupportedError{What: "column named twice in GROUP BY; write it once, in one spelling throughout the statement", Offset: a.GroupOffsets[i]}
 		}
 		groups = append(groups, key)
 	}

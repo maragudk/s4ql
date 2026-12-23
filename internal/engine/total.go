@@ -7,7 +7,6 @@ import (
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/s4qlpb"
-	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
@@ -111,8 +110,11 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	}
 	of := columnPositions(t)
 	var aggregateAlias, outerAggregateAlias bool
-	for _, e := range a.GroupBy {
-		names := resolver{lookup: func(n stmt.Name, _ bool) error {
+	for i, e := range a.GroupBy {
+		if err := misplacedGroup(e, i, len(list.results)); err != nil {
+			return err
+		}
+		names := resolver{allowAgg: true, lookup: func(n stmt.Name, _ bool) error {
 			if _, ok := of[n.Fold()]; ok {
 				return nil
 			}
@@ -121,7 +123,9 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 			}
 			if alias, ok := list.aliases[n.Fold()]; ok {
 				aggregateAlias = aggregateAlias || alias.agg
-				list.refuseAlias(n, "GROUP BY")
+				if a.Refused == nil {
+					list.refuseAlias(n, "GROUP BY")
+				}
 				return nil
 			}
 			if alias, found := b.subs.lookupOuter(outer, n); found {
@@ -133,6 +137,12 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 		if err := names.all(e); err != nil {
 			return err
 		}
+	}
+	if err := failedGroups(a.GroupBy, len(list.results)); err != nil {
+		return err
+	}
+	if a.Refused != nil {
+		list.refuse(a.Refused)
 	}
 	o.grouped = true
 	// SQLite counts ORDER BY fields in both sorter records even in
@@ -148,7 +158,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	}
 	if b.joined || slices.ContainsFunc(a.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn }) {
 		if len(a.GroupBy) > core.MaxSpoolKeys {
-			return &stmt.NotSupportedError{What: "more than 999 grouping keys", Offset: a.GroupBy[core.MaxSpoolKeys].Span.Start}
+			return &stmt.NotSupportedError{What: "more than 999 grouping keys", Offset: a.GroupOffsets[core.MaxSpoolKeys]}
 		}
 		list.inputs = &groupInputs{keys: a.GroupBy, width: len(t.GetColumns()), sortKeys: keys, extremum: a.Extremum}
 		// Computed keys occupy slots after the table columns. Only the
@@ -178,7 +188,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	if len(list.keys) == 0 && (separate || list.inputs == nil && len(keys) > 1) {
 		list.record = &groupResultRecord{
 			keys: keys, limited: o.limited || outer != nil, limit: b.limit,
-			optional: !separate, offset: a.GroupBy[0].Span.Start,
+			optional: !separate, offset: a.GroupOffsets[0],
 		}
 	}
 	o.explicit = len(o.columns)
@@ -195,7 +205,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	// SQLite rejects an aggregate in GROUP BY after resolving every
 	// grouping term, before returning to the outer name walk.
 	if outerAggregateAlias {
-		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "aggregate functions are not allowed in the GROUP BY clause", Offset: -1}
+		return aggregateInGroupBy()
 	}
 	if aggregateAlias {
 		return b.refusedNames()

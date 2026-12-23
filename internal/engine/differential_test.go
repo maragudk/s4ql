@@ -1555,7 +1555,7 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	if s, err := stmt.Check(src); err == nil && stmttest.HasOr(s) && !distincts(s) {
 		return p.checkOr(c, s)
 	}
-	if s, err := stmt.Check(src); err == nil && p.joins && joins(s) {
+	if s, err := stmt.Check(src); err == nil && p.joins && (joins(s) || !p.ors && ordersStar(s)) {
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	}
 	if s, err := stmt.Check(src); err == nil && distincts(s) {
@@ -5958,6 +5958,19 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		// An element of IN that fails after an equal one.
 		"select x.k from ts x left join ts y on y.k = x.k where y.k in (y.k, 1 / (y.k - y.k))",
 		"select x.k, y.k not in (y.k, 1 / (y.k - y.k)) from ts x join ts y on y.k = x.k",
+		// Names and positions of ORDER BY and GROUP BY, and wrong names in several clauses.
+		"select s as k, k as s from ts order by k desc, 2",
+		"select lower(s), count(*) from ts group by 1 order by 2 desc, 1 limit 1",
+		"select *, k + 1 as n, 0 - k as s from ts order by s, 3, 1",
+		"select count(*) as s, s as k from ts group by s order by s, k",
+		"select * from ts order by 0, 9",
+		"select lower(s) as n, max(k) from ts group by n, 9 having n > 1 order by 1 + 0",
+		"select count(*) as n from ts group by n order by 70000",
+		"select x.k, y.s as k from ts x left join ts y on y.k = x.k order by k, 1",
+		"select * from ts x join ts y on y.k = x.k order by 4 desc, 1",
+		"select x.k from ts x join ts y on nope is null and y.k = x.k where s is null and (gone is null and k = 1)",
+		"select k from ts where k = (select max(k) as s from ts group by s order by 1 desc limit 1)",
+		"select x.s as n, count(*) from ts x join ts y on y.k = x.k group by n, 1 order by n",
 	} {
 		// The models of joins and of DISTINCT judge rows, which Query alone gives.
 		add(src, i%2 == 1 && !strings.Contains(src, " join ") && !strings.Contains(src, "distinct"))

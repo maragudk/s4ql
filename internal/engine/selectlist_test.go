@@ -319,6 +319,11 @@ func (p *pair) listedAsSQLite(c stmttest.Call, args []any, got, all answer) stri
 			return fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%v), and SQLite %v", c.Src, args, a, a.message, want)
 		}
 	}
+	if se := o.prepare(t, c.Src); se != nil && c.Names {
+		if kind := stmttest.NameErrorKind(c.Src, se.Message, se.Offset); kind != "" {
+			p.count("names: " + kind)
+		}
+	}
 	changes, _ := o.changes(t)
 	p.prev = changes
 	if changes != p.i.changes {
@@ -447,6 +452,15 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 		}
 		p.count("listed: an expression without a column failed first")
 		return ""
+	}
+	if q, ok := s.(*stmt.Select); ok {
+		if c.Names && !other && a.err == "" {
+			_, columns := o.columns(t, q.Table.Value)
+			for _, kind := range stmttest.NameKinds(c.Src, q, columns, nil) {
+				p.count("names: " + kind)
+			}
+		}
+		s = o.named(t, q)
 	}
 	subs := subqueriesIn(s)
 	if computesNone(s, args) {

@@ -151,20 +151,10 @@ func (b build) firstSubqueryTable(ctx context.Context, conditions []Condition) e
 	if b.subs.count() == 0 {
 		return nil
 	}
-	on := map[int]bool{}
-	for _, c := range leaves(conditions) {
-		for _, e := range append([]Expr{c.Tested, c.Value}, c.List...) {
-			switch e := e.(type) {
-			case *Subquery:
-				on[e.Number] = c.On
-			case *Exists:
-				on[e.Number] = c.On
-			}
-		}
-	}
+	b.subs.placeOn(conditions)
 	first := 0
 	for i := range b.subs.list {
-		if !on[i+1] {
+		if !b.subs.list[i].on {
 			first = i
 			break
 		}
@@ -214,6 +204,8 @@ type resultList struct {
 	keys    []groupKey
 	keyed   []bool
 	results []ResultColumn
+	// starts are the indexes in items of the first item of each result column.
+	starts []int
 	// items give the columns of each row, one for each column of the query: `*` has one for each
 	// column of the table.
 	items   []resultItem
@@ -331,6 +323,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 	for _, c := range p.Results {
 		name := c.Alias.Value
 		var scope expressionScope
+		r.starts = append(r.starts, len(r.items))
 		switch {
 		case c.Star:
 			if b.agg != nil && !b.agg.InvalidHaving {
@@ -462,19 +455,12 @@ func (r *resultList) existsItems() []*resultItem {
 	return items
 }
 
-// item of the result column of the number k, from 1, which is not `*` and has no `*` before it: the
-// index of its item, which is k-1. The statement pass refuses an ORDER BY of an alias after `*`, so
-// the result column that an ORDER BY names has none.
+// item of the result column of the number k, from 1, which is not `*`: the index of its item.
 func (r *resultList) item(k int) (int, error) {
-	if k < 1 || k > len(r.results) {
+	if k < 1 || k > len(r.results) || r.results[k-1].Star {
 		return 0, internalError("an ORDER BY of the result column %v of %v", k, len(r.results))
 	}
-	for _, c := range r.results[:k] {
-		if c.Star {
-			return 0, internalError("an ORDER BY of the result column %v, at or after *", k)
-		}
-	}
-	return k - 1, nil
+	return r.starts[k-1], nil
 }
 
 // lookup the name of a condition of the WHERE or the ON of the statement in the table whose columns are of:
@@ -485,6 +471,10 @@ func (r *resultList) item(k int) (int, error) {
 func (r *resultList) lookup(of map[string]int, name stmt.Name, allowAgg bool) (int, error) {
 	if position, ok := of[name.Fold()]; ok {
 		return position, nil
+	}
+	if r.bugs.nameAmbiguous && ambiguousColumn(of, name) {
+		// The planted bug.
+		return firstOf(of, name), nil
 	}
 	alias, ok := r.aliases[name.Fold()]
 	if !ok || ambiguousColumn(of, name) {
@@ -503,8 +493,18 @@ func (r *resultList) lookup(of map[string]int, name stmt.Name, allowAgg bool) (i
 }
 
 func (r *resultList) refuseAlias(name stmt.Name, clause string) {
-	if r.aliasRefusal == nil || name.Offset < r.aliasRefusal.Offset {
-		r.aliasRefusal = &stmt.NotSupportedError{What: "alias in " + clause, Offset: name.Offset}
+	what := "alias in " + clause
+	if clause == "GROUP BY" || clause == "ORDER BY" {
+		// Alone, an alias is a term there.
+		what = "alias in an expression of " + clause + "; write the expression that it names in its place"
+	}
+	r.refuse(&stmt.NotSupportedError{What: what, Offset: name.Offset})
+}
+
+// refuse records the refusal of a name if it is the first in the text so far.
+func (r *resultList) refuse(refusal *stmt.NotSupportedError) {
+	if r.aliasRefusal == nil || refusal.Offset < r.aliasRefusal.Offset {
+		r.aliasRefusal = refusal
 	}
 }
 
@@ -522,7 +522,13 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 	// computed is the position in a row of a sort of the value of the next expression, after the
 	// columns of the table.
 	computed := len(t.GetColumns())
-	for _, c := range o.Columns {
+	for i, c := range o.Columns {
+		if c.Position != 0 {
+			if err := o.misplaced(i); err != nil {
+				return nil, nil, nil, err
+			}
+			continue
+		}
 		var position int
 		var item *resultItem
 		switch c.Result {
@@ -553,6 +559,9 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 	}
 	if len(o.Columns) > maxResultColumns {
 		return nil, nil, nil, tooManyOrderTerms()
+	}
+	if err := o.beyond(); err != nil {
+		return nil, nil, nil, err
 	}
 	if computed == len(t.GetColumns()) {
 		if len(total) == 0 {

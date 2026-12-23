@@ -418,12 +418,6 @@ func TestEngine_distinctAdvice_generated(t *testing.T) {
 			}
 		}
 		tail := pick("", " limit 2", " limit 3")
-		// starred is whether the statement orders by an alias after a *, which the plain select refuses too.
-		star := slices.IndexFunc(list, func(item string) bool { return strings.HasSuffix(item, "*") })
-		starred := star >= 0 && slices.ContainsFunc(list[max(star, 0):], func(item string) bool {
-			_, alias, ok := strings.Cut(item, " as ")
-			return ok && slices.ContainsFunc(by, func(term string) bool { return strings.TrimSuffix(term, " desc") == alias })
-		})
 		grouped, moved, dropped, front, listed := false, false, 0, 0, len(list)
 		write := func() string {
 			src := "select distinct " + strings.Join(list, ", ") + " from " + from
@@ -475,8 +469,8 @@ func TestEngine_distinctAdvice_generated(t *testing.T) {
 				}
 				break
 			}
-			if !strings.Contains(message, "SELECT DISTINCT") && step == 0 || message == "alias after * in ORDER BY" && starred {
-				// A form that the plain select has refused too, such as an alias after a *.
+			if !strings.Contains(message, "SELECT DISTINCT") && step == 0 {
+				// A form that the plain select has refused too.
 				steps["other refusals"]++
 				break
 			}
@@ -815,7 +809,7 @@ func (p *pair) checkDistinct(c stmttest.Call, s *stmt.Select) string {
 	args := oracleArgs(c.Args)
 	kind, failure := checkArguments(c, a)
 	_, tableColumns := p.o.columns(t, s.Table.Value)
-	if kind == "" && c.Query && (a.err != "not supported" || stmttest.DistinctRefusal(a.message) || stmttest.JoinRefusal(a.message) || columnsAlone(s) && !strings.Contains(a.message, "over the length limit") && !strings.Contains(a.message, "more than 999 columns") && a.message != stmttest.TwiceRule(tableColumns, s)) {
+	if kind == "" && c.Query && (a.err != "not supported" || stmttest.DistinctRefusal(a.message) || stmttest.JoinRefusal(a.message) && !strings.Contains(a.message, ": column named twice in ") || columnsAlone(s) && !strings.Contains(a.message, "over the length limit") && !strings.Contains(a.message, "more than 999 columns") && a.message != stmttest.TwiceRule(tableColumns, s)) {
 		// The model has no refusal of a type, which a statement of columns alone does not get either.
 		if want := p.o.run(t, c.Src, args...); want.err == "" || a.err != want.err {
 			var inner *stmttest.JoinTable

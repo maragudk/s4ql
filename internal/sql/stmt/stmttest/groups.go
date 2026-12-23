@@ -221,6 +221,7 @@ func groupSequence(r Rand) []Call {
 	}
 	calls = append(calls, queries...)
 	calls = append(calls, batch)
+	calls = append(calls, namedGroups(r)...)
 	return append(calls, spoolSequence(r, len(rows))...)
 }
 

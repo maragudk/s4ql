@@ -90,6 +90,9 @@ func columnLookup(found func(stmt.Name) bool) func(stmt.Name, bool) error {
 // resolve the names of the expression e: the error that ends the walk, or nil where the walk goes
 // on, perhaps with a pending error.
 func (n *resolver) resolve(e stmt.Expression) error {
+	if e.Grouped && n.pending != nil {
+		return n.pending
+	}
 	switch e.Kind {
 	case stmt.ExprColumn:
 		return n.placed(n.lookup(e.Column, n.allowAgg))

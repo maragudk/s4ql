@@ -99,6 +99,8 @@ type inner struct {
 	n       int64
 	// named is set once its names are looked up.
 	named bool
+	// on is set for a subquery of the ON of a join, whose table SQLite finds after those of WHERE.
+	on bool
 	// exists is set for the subquery of EXISTS, which an [*Exists] names, and whose select list is not
 	// computed.
 	exists bool
@@ -145,18 +147,44 @@ func newSubqueries(qs []*Query) *subqueries {
 	return s
 }
 
+// placeOn marks the subqueries that the conditions of ON hold, among the conditions of a select.
+func (s *subqueries) placeOn(conditions []Condition) {
+	if s == nil {
+		return
+	}
+	for _, c := range leaves(conditions) {
+		for _, e := range append([]Expr{c.Tested, c.Value}, c.List...) {
+			var number int
+			switch e := e.(type) {
+			case *Subquery:
+				number = e.Number
+			case *Exists:
+				number = e.Number
+			}
+			if number > 0 && number <= len(s.list) {
+				s.list[number-1].on = c.On
+			}
+		}
+	}
+}
+
 // tables of the subqueries of a select, whose table is outer: each subquery looks its table up, in
-// the order of the text, and fails with SQLite's `no such table` for one that does not exist, or with
-// its `too many columns in result set` for a select list of more than 2,000 columns, as
-// [inner.find] says. Each then has its width.
+// the order of the text but for those of ON, which come last, and fails with SQLite's `no such table`
+// for one that does not exist, or with its `too many columns in result set` for a select list of more
+// than 2,000 columns, as [inner.find] says. Each then has its width.
 func (s *subqueries) tables(ctx context.Context, r reader, outer *s4qlpb.CreateTable) error {
 	if s == nil {
 		return nil
 	}
 	s.outer = outer
-	for _, in := range s.list {
-		if err := in.find(ctx, r); err != nil {
-			return err
+	for _, late := range []bool{false, true} {
+		for _, in := range s.list {
+			if in.on != late {
+				continue
+			}
+			if err := in.find(ctx, r); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -357,6 +385,7 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 	}
 	t := in.s.table
 	of := columnPositions(t)
+	in.order = resolvedOrder(in.project, in.order, t, false, b.how.bugs.nameBugs)
 	// Resolve the inner SELECT and WHERE with their own aliases and aggregate
 	// scope. Only an unresolved name can refer to the outer query.
 	outerBuild := b
@@ -421,14 +450,14 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 			if in.by.limited {
 				in.by.columns = columns
 				if len(in.list.keys) > core.MaxSpoolKeys {
-					return &stmt.NotSupportedError{What: "more than 999 sort keys including group tie-breakers", Offset: in.agg.GroupBy[0].Span.Start}
+					return &stmt.NotSupportedError{What: "more than 999 sort keys including group tie-breakers", Offset: in.agg.GroupOffsets[0]}
 				}
 			}
 		}
 		return in.by.group(t, in.agg, in.list, s.outer, outerBuild)
 	}
 	if in.order != nil {
-		columns, err := orderColumns(t, s.outer, in.order, s)
+		columns, err := orderColumns(t, s.outer, in.order, s, in.project.Results)
 		if err != nil {
 			return err
 		}
