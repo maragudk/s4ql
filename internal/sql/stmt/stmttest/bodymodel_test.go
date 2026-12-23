@@ -160,6 +160,14 @@ func TestBodyModel_Judge(t *testing.T) {
 		is.Equal(t, "", got)
 	})
 
+	t.Run("should know the rows of a body under groups of which the first is read and the next fails", func(t *testing.T) {
+		const src = "select v from (select sum(6 / h) as v from (select k, h from a order by k limit 2) as x group by k order by k limit 2) as y"
+		e := map[string]string{"statement.access": "full_scan", "statement.bodies": "streamed,streamed", "statement.bodies.rows": "2"}
+		got, err := planBody(t, src).Judge(stmttest.JoinOutcome{Rows: []string{"6"}, First: true, Event: e}, nil)
+		is.NotError(t, err)
+		is.Equal(t, `the event of the select over a body has statement.bodies.rows "2", and the model "3"`, got)
+	})
+
 	t.Run("should count what a statement reached", func(t *testing.T) {
 		counts := map[string]int{}
 		got, err := planBody(t, src).Judge(stmttest.JoinOutcome{Rows: rows, Event: event()}, func(kind string) { counts[kind]++ })

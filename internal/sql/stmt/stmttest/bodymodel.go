@@ -843,7 +843,7 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 	}
 	fail := func(failure string, ended bool) error {
 		out.err, out.ended = failure, ended
-		return nil
+		return b.gave(out)
 	}
 	if !m.grouped() {
 		if stop != "" {
