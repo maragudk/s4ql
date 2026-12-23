@@ -90,7 +90,7 @@ func missingColumn(of map[string]int, n stmt.Name) error {
 		text = n.Qualifier + "." + text
 	}
 	if ambiguousColumn(of, n) {
-		return ambiguity(text)
+		return ambiguity(text, n.Offset)
 	}
 	if n.Qualifier != "" {
 		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "no such column: " + text, Offset: n.Offset}
@@ -98,13 +98,14 @@ func missingColumn(of map[string]int, n stmt.Name) error {
 	return noSuchResultColumn(n)
 }
 
-func ambiguity(text string) error {
-	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "ambiguous column name: " + text, Offset: -1}
+func ambiguity(text string, offset int) error {
+	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "ambiguous column name: " + text, Offset: offset}
 }
 
-// expandStars resolves a qualified star before SQLite walks individual
-// names. The columns of a star also act as aliases in ORDER BY.
-func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (*Project, *Order, error) {
+// expandStars writes the columns of each star into the select list. They also act as aliases in ORDER
+// BY. missing is SQLite's error for the last star of a table that the statement does not have. SQLite
+// goes on after it, so the count of the columns and the table of the first subquery come first.
+func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (_ *Project, _ *Order, missing error) {
 	results := p.Results
 	if p.Star {
 		results = []ResultColumn{{Star: true}}
@@ -121,17 +122,19 @@ func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (*Project, *Order,
 	if !slices.ContainsFunc(results, func(c ResultColumn) bool { return c.Star }) {
 		return p, o, nil
 	}
-	of := scopedPositions(t)
 	names := map[string]stmt.Name{}
+	stars := p.Stars
 	project := *p
 	project.Star = false
 	project.Results = nil
-	// SQLite expands every star, keeps the last error, counts the columns, and resolves them last.
-	var missing, ambiguous error
 	for _, c := range results {
 		if !c.Star {
 			project.Results = append(project.Results, c)
 			continue
+		}
+		offset := -1
+		if len(stars) > 0 {
+			offset, stars = stars[0], stars[1:]
 		}
 		start := len(project.Results)
 		for _, col := range t.GetColumns() {
@@ -139,29 +142,19 @@ func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (*Project, *Order,
 			if c.StarTable.Raw != "" && c.StarTable.Fold() != fold(table) {
 				continue
 			}
-			ref := stmt.Name{Qualifier: table, Value: name, Raw: name}
-			if _, ok := of[ref.Fold()]; !ok && ambiguous == nil {
-				ambiguous = ambiguity("main." + table + "." + name)
-			}
+			ref := stmt.Name{Qualifier: table, Value: name, Raw: name, Offset: offset}
 			if _, ok := names[fold(name)]; !ok {
 				names[fold(name)] = ref
 			}
-			project.Results = append(project.Results, ResultColumn{Column: ref})
-			if len(project.Results) > maxResultColumns {
-				return nil, nil, tooManyResults(&project, 0)
-			}
+			project.Results = append(project.Results, ResultColumn{Column: ref, FromStar: true})
 		}
 		if len(project.Results) == start {
 			missing = noSuchTable(c.StarTable.Value)
 		}
-	}
-	switch {
-	case missing != nil && len(project.Results) > maxResultColumns:
-		return nil, nil, tooManyResults(&project, 0)
-	case missing != nil:
-		return nil, nil, missing
-	case ambiguous != nil:
-		return nil, nil, ambiguous
+		if len(project.Results) > maxResultColumns {
+			// The caller counts them, and needs no more of them.
+			break
+		}
 	}
 	if o != nil {
 		order := *o
@@ -173,7 +166,7 @@ func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (*Project, *Order,
 		}
 		o = &order
 	}
-	return &project, o, nil
+	return &project, o, missing
 }
 
 // nestedLoop keeps one outer row while the inner cursor yields every

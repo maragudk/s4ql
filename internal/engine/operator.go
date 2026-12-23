@@ -1964,15 +1964,18 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		if err != nil {
 			return nil, err
 		}
+		var missing error
 		if table.Inner != nil || table.Qualified {
-			var err error
-			n, o, err = expandStars(n, o, src.(*scan).table)
-			if err != nil {
-				return nil, err
-			}
+			n, o, missing = expandStars(n, o, src.(*scan).table)
 		}
 		if err := tooManyResults(n, len(src.columns())); err != nil {
 			return nil, err
+		}
+		if missing != nil {
+			if err := b.firstSubqueryTable(ctx); err != nil {
+				return nil, err
+			}
+			return nil, missing
 		}
 		if err := b.subs.tables(ctx, b.r, src.(*scan).table); err != nil {
 			return nil, err
@@ -2333,6 +2336,7 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 		aggRefusal: b.aggRefusal,
 	}
 	for i, c := range where {
+		n.on = c.On
 		if b.list != nil {
 			b.list.inOn = c.On
 		}
@@ -2343,6 +2347,7 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 		var colErr error
 		if !c.Expression.Present() && c.Tested == nil && c.Operator != stmt.OpExists {
 			position, colErr = lookup(c.Column, n.allowAgg)
+			colErr = n.placed(colErr)
 		}
 		if c.Tested != nil {
 			if err := b.testedNames(ctx, n, c, outer); err != nil {
@@ -2401,7 +2406,7 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 					// the comparison, and none (-1) for the subquery on the left.
 					offset := c.Column.Offset
 					switch {
-					case c.ValueFirst:
+					case c.ValueFirst || c.On:
 						offset = -1
 					case c.Expression.Present():
 						offset = leftmostOffset(c.Expression)

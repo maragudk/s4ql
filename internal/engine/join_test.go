@@ -419,7 +419,7 @@ func TestJoinResolvedNames(t *testing.T) {
 	is.True(t, !strings.ContainsRune(got.message, 0), got.message)
 }
 
-func TestJoinMissingStars(t *testing.T) {
+func TestJoinResultErrors(t *testing.T) {
 	const maxColumns = 2000
 	d := joined(t)
 	for _, tc := range []struct{ name, q, want string }{
@@ -427,12 +427,32 @@ func TestJoinMissingStars(t *testing.T) {
 		{"should name it for a join too", "select x.*,b.*,y.*,a.* from a join b on b.k=a.k", "no such table: y"},
 		{"should name it before a star that is ambiguous", "select *,y.* from a join a on a.k=a.k", "no such table: y"},
 		{"should name it before a column that is missing", "select missing,x.* from a", "no such table: x"},
+		{"should name the table of a subquery before it", "select x.*,exists (select * from y) from a", "no such table: y"},
+		{"should name the table of a subquery of WHERE before it", "select x.* from a where 1=(select k from y)", "no such table: y"},
+		{"should name it before the table of a later subquery", "select x.*,exists (select * from b) from a where 1=(select k from y)", "no such table: x"},
+		{"should name the table of a subquery before a star that is ambiguous", "select * from a join a on a.k=a.k where 1=(select k from y)", "no such table: y"},
 		{"should count the columns of the other stars first", "select " + strings.Repeat("a.*,", maxColumns) + "x.* from a", "too many columns in result set"},
 		{"should count the columns before a star that is ambiguous", "select " + strings.Repeat("*,", maxColumns) + "a.k from a join a on a.k=a.k", "too many columns in result set"},
+		{"should count the columns after a star that is ambiguous", "select *" + strings.Repeat(",a.k", maxColumns-5) + " from a join a on a.k=a.k", "too many columns in result set"},
+		{"should count the values after a star of an ambiguous left join", "select *" + strings.Repeat(",1", maxColumns-5) + " from a left join a on a.k=a.k", "too many columns in result set"},
+		{"should name an ambiguous star of the most columns", "select *" + strings.Repeat(",a.k", maxColumns-6) + " from a join a on a.k=a.k", "ambiguous column name: main.a.k"},
+		{"should name a missing column before a later star that is ambiguous", "select missing,* from a join a on a.k=a.k", "no such column: missing"},
+		{"should name a star that is ambiguous before a later missing column", "select 1,*,missing from a join a on a.k=a.k", "ambiguous column name: main.a.k"},
+		{"should name an ambiguous column before a later star", "select k+1,a.* from a join a on a.k=a.k", "ambiguous column name: k"},
+		{"should name a star alone that is ambiguous", "select  * from a join a on a.k=a.k", "ambiguous column name: main.a.k"},
+		{"should name a qualified star that is ambiguous", "select 1, x . * from a x join b x on x.k=x.k", "ambiguous column name: main.x.k"},
+		{"should name an ambiguous column of WHERE", "select a.k from a join b on b.k=a.k where g=1", "ambiguous column name: g"},
+		{"should name an ambiguous column of ON", "select a.k from a join b on b.k=a.k and g=1", "ambiguous column name: g"},
+		{"should name a missing column of ON", "select a.k from a join b on b.k=a.k and lower(b.nope)=a.v", "no such column: b.nope"},
+		{"should name a misused aggregate of ON", "select a.k from a join b on b.k=a.k and count(*)=1", "misuse of aggregate function count()"},
+		{"should name a missing column of a subquery of ON at its place", "select a.k from a join b on b.k=a.k and b.x=(select nope from b)", "no such column: nope"},
+		{"should name an ambiguous column of ORDER BY", "select a.v from a join b on b.k=a.k order by a.k, g", "ambiguous column name: g"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := d.run(tc.q)
-			is.True(t, strings.HasSuffix(got.got.err, tc.want), got.got.err)
+			got, want := d.i.query(tc.q), d.o.runAsWritten(t, tc.q)
+			is.Equal(t, "1/1: "+tc.want, want.err)
+			is.Equal(t, want.err, got.err)
+			is.Equal(t, want.offset, got.offset, "the offset")
 		})
 	}
 }

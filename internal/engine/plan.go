@@ -313,15 +313,19 @@ type Project struct {
 	Star    bool
 	Columns []stmt.Name
 	Results []ResultColumn
+	// Stars holds the offsets of the stars of a join, as [stmt.Join] has them.
+	Stars []int
 }
 
 // ResultColumn of a [Project]: `*`, if Star; the column of the name Column, if Value is nil; or else
 // Value, a literal, a [*Parameter], an [*Exists], or an [*Arithmetic]. Alias is the name after AS, or
 // the zero Name for a result column without one, and Text is the name that SQLite gives an
-// unaliased Value, as [stmt.ResultColumn] has it.
+// unaliased Value, as [stmt.ResultColumn] has it. FromStar reports whether [expandStars] wrote the
+// Column for a `*`.
 type ResultColumn struct {
 	StarTable stmt.Name
 	Star      bool
+	FromStar  bool
 	Column    stmt.Name
 	Value     Expr
 	Alias     stmt.Name
@@ -511,7 +515,7 @@ func queryOf(s *stmt.Select) *Query {
 		source = &Limit{Source: source, Count: term(s.Limit), Offset: s.Limit.Span.Start}
 	}
 	if s.Results != nil {
-		p := &Project{Source: source}
+		p := &Project{Source: source, Stars: s.Join.Stars}
 		for _, r := range s.Results {
 			c := ResultColumn{Star: r.Star, StarTable: r.StarTable, Column: r.Column, Alias: r.Alias, Text: r.Text}
 			if !r.Star && r.Column == (stmt.Name{}) {
@@ -521,7 +525,7 @@ func queryOf(s *stmt.Select) *Query {
 		}
 		return &Query{Root: p}
 	}
-	return &Query{Root: &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns}}
+	return &Query{Root: &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns, Stars: s.Join.Stars}}
 }
 
 // aggregate of the query, or nil for a plain select, and the number

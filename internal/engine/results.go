@@ -107,15 +107,8 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 		star = star || c.Star
 	}
 	if star {
-		if b.subs != nil && len(b.subs.list) > 0 {
-			name := b.subs.list[0].table.Table.Value
-			t, err := b.r.table(ctx, name)
-			if err != nil {
-				return nil, err
-			}
-			if t == nil {
-				return nil, noSuchTable(name)
-			}
+		if err := b.firstSubqueryTable(ctx); err != nil {
+			return nil, err
 		}
 		return nil, noTablesSpecified()
 	}
@@ -149,6 +142,23 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 		}
 	}
 	return &resultRows{src: oneRow{twice: b.how.bugs.noFromTwice}, list: list}, nil
+}
+
+// firstSubqueryTable gives SQLite's `no such table` for the table of the first subquery. After an error of
+// a `*`, SQLite looks at no other subquery, and at nothing else of this one.
+func (b build) firstSubqueryTable(ctx context.Context) error {
+	if b.subs.count() == 0 {
+		return nil
+	}
+	name := b.subs.list[0].table.Table.Value
+	t, err := b.r.table(ctx, name)
+	if err != nil {
+		return err
+	}
+	if t == nil {
+		return noSuchTable(name)
+	}
+	return nil
 }
 
 // oneRow gives one row of no values, the row of a select without FROM, unless the context has ended.
@@ -315,6 +325,10 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 				return nil, internalError("a column in an aggregate projection")
 			}
 			position, ok := b.subs.lookup(of, outer, c.Column)
+			if !ok && c.FromStar {
+				// SQLite writes the columns of a star of a join with the name of the schema.
+				return nil, ambiguity("main."+c.Column.Qualifier+"."+c.Column.Value, c.Column.Offset)
+			}
 			if !ok {
 				return nil, missingScopedColumn(of, outer, c.Column)
 			}

@@ -14,6 +14,9 @@ type Join struct {
 	Left         bool
 	Table, Alias Name
 	On           []Condition
+	// Stars holds the offset of the * of each star in the select list, in the order of the text. Only a
+	// star of a join can give a column whose name is ambiguous, and SQLite places the error there.
+	Stars []int
 }
 
 func (r *recognizer) fromTable(item *ast.FromItem) (Name, Name) {
