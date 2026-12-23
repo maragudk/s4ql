@@ -1969,6 +1969,9 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			return nil, err
 		}
 		var missing error
+		if j := src.(*scan).join; j != nil {
+			j.star = n.Star || slices.ContainsFunc(n.Results, func(c ResultColumn) bool { return c.Star && c.StarTable.Raw == "" })
+		}
 		if table.Inner != nil || table.Qualified {
 			n, o, missing = expandStars(n, o, src.(*scan).table)
 		}

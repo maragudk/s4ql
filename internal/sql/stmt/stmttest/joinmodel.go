@@ -402,8 +402,8 @@ func (m *JoinModel) later() *joinCondition {
 	return nil
 }
 
-// matches reports whether the conditions of ON of a join of two tables decide a match, as they do in a left join, and do not
-// filter.
+// matches reports whether the conditions of ON of a join of two tables decide a match, as they do in a
+// left join, and do not filter.
 func (m *JoinModel) matches() bool { return m.loops[0].Left }
 
 func (m *JoinModel) aggregated() bool { return m.q.HasAggregate() || m.grouped() }

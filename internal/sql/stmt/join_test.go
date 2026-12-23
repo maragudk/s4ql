@@ -72,18 +72,19 @@ func chain(n int) string {
 }
 
 func TestJoinRefusals(t *testing.T) {
-	const alone = "; run the subquery first as a SELECT of its own, and write a parameter for its value, or ? = 1 for EXISTS"
+	const alone = "; run the subquery first as a SELECT of its own in the same transaction, and write a parameter for the value of its only row, NULL without a row, or ? = 1 for EXISTS"
 	const nestedJoin = "join in parentheses; write the tables one after another without them, and the ON that follows them after their first table"
-	const nestedLeft = "LEFT JOIN of a join in parentheses; read the tables in parentheses in a second SELECT by the keys that this one gives"
-	const outside = " that names a table outside it; read the keys of the outer rows first by a SELECT that joins the tables, with LEFT JOIN where a row without a match counts, and write them as parameters"
-	const rightAfter = "RIGHT join after another join; read its table in a SELECT of its own, and the others in a second SELECT by the keys that this one gives"
+	const nestedFirst = "join in parentheses; write the tables one after another without them"
+	const nestedLeft = "LEFT JOIN of a join in parentheses; read the tables in parentheses in a second SELECT of the same transaction, by the keys that this one gives"
+	const outside = " that names a table outside it; read the keys of the outer rows first by a SELECT of the same transaction that joins the tables, with LEFT JOIN where a row without a match counts, and write them as parameters"
+	const rightAfter = "RIGHT join after another join; read its table in a SELECT of its own, and the others in a second SELECT of the same transaction, by the keys that this one gives"
 	for _, tc := range []struct{ sql, what string }{
 		{"select * from (a left join (b join c on b.k=c.k) on a.k=b.k)", nestedLeft},
 		{"select * from (a join b on a.k=b.k) left join (c join d on c.k=d.k) on c.k=b.k", nestedLeft},
 		{"select * from a join (b left join (c join d on c.k=d.k) on c.k=b.k) on a.k=b.k", nestedLeft},
-		{"select * from a where k=(select k from (b))", nestedJoin},
+		{"select * from a where k=(select k from (b))", nestedFirst},
 		// The left join in the subquery is none of the FROM around it.
-		{"select * from (a) join b on b.k=a.k and exists (select * from c left join (d join e on e.k=d.k) on d.k=c.k)", nestedJoin},
+		{"select * from (a) join b on b.k=a.k and exists (select * from c left join (d join e on e.k=d.k) on d.k=c.k)", nestedFirst},
 		{"select * from a join (b right join c on c.k=b.k) on b.k=a.k", "RIGHT join; swap the tables and write LEFT JOIN"},
 		{"select * from (a) right join b on b.k=a.k", "RIGHT join; swap the tables and write LEFT JOIN"},
 		{"select * from (a join b on b.k=a.k) right join c on c.k=b.k", rightAfter},
@@ -116,16 +117,16 @@ func TestJoinRefusals(t *testing.T) {
 		{"select * from a left natural join b", "NATURAL join"},
 		{"select * from a left join b using(k)", "USING clause"},
 		{"select * from a left join b", "join without ON"},
-		{chain(9), "join of more than 8 tables; join the first 8, and read the others in a second SELECT by the keys that this one gives"},
-		{"select * from a join b on a.k=b.k right join c on b.k=c.k", "RIGHT join after another join; read its table in a SELECT of its own, and the others in a second SELECT by the keys that this one gives"},
+		{chain(9), "join of more than 8 tables; join the first 8, and read the others in a second SELECT of the same transaction, by the keys that this one gives"},
+		{"select * from a join b on a.k=b.k right join c on b.k=c.k", "RIGHT join after another join; read its table in a SELECT of its own, and the others in a second SELECT of the same transaction, by the keys that this one gives"},
 		{"select * from a join b on a.k=b.k full join c on b.k=c.k", "FULL join"},
 		{"select * from a join b on a.k=b.k natural join c", "NATURAL join"},
 		{"select * from a join b on a.k=b.k join c using(k)", "USING clause"},
 		{"select * from a join b on a.k=b.k join c", "join without ON"},
 		{"select * from a join b join c on b.k=a.k", "join without ON"},
 		{"select * from a join b on a.k=b.k, c", "comma join"},
-		{"select * from (a join b on a.k=b.k) join c on b.k=c.k", nestedJoin},
-		{"select * from (a join b on a.k=b.k) left join c on b.k=c.k", nestedJoin},
+		{"select * from (a join b on a.k=b.k) join c on b.k=c.k", nestedFirst},
+		{"select * from (a join b on a.k=b.k) left join c on b.k=c.k", nestedFirst},
 		{"select * from a join (b join c on b.k=c.k) on a.k=b.k", nestedJoin},
 		{"select * from a join (b left join c on b.k=c.k) on a.k=b.k", nestedJoin},
 		{"select * from a left join (b) on a.k=b.k", nestedJoin},

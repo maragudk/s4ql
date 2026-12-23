@@ -71,7 +71,7 @@ func (r *recognizer) join(from *ast.From, item *ast.FromItem, n int) (Join, int)
 	// SQLite takes 64 tables. A join of that many is more likely a mistake than a question.
 	const most = 8
 	if n > most {
-		r.reject(fmt.Sprintf("join of more than %v tables; join the first %[1]v, and read the others in a second SELECT by the keys that this one gives", most))
+		r.reject(fmt.Sprintf("join of more than %v tables; join the first %[1]v, and read the others in a second SELECT of the same transaction, by the keys that this one gives", most))
 	}
 	r.accept(op)
 	// SQLite takes the words in any order, and LEFT with RIGHT as FULL.
@@ -89,7 +89,7 @@ func (r *recognizer) join(from *ast.From, item *ast.FromItem, n int) (Join, int)
 				r.reject("FULL join")
 			case !left:
 				if n > 2 {
-					r.reject("RIGHT join after another join; read its table in a SELECT of its own, and the others in a second SELECT by the keys that this one gives")
+					r.reject("RIGHT join after another join; read its table in a SELECT of its own, and the others in a second SELECT of the same transaction, by the keys that this one gives")
 				}
 				r.reject("RIGHT join; swap the tables and write LEFT JOIN")
 			}
@@ -155,9 +155,9 @@ func (r *recognizer) rejectJoinIn(core *ast.SimpleSelect) {
 	if r.inDefault {
 		what = "join in DEFAULT"
 	} else if namesOutside(core, nil) {
-		what += by + " that names a table outside it; read the keys of the outer rows first by a SELECT that joins the tables, with LEFT JOIN where a row without a match counts, and write them as parameters"
+		what += by + " that names a table outside it; read the keys of the outer rows first by a SELECT of the same transaction that joins the tables, with LEFT JOIN where a row without a match counts, and write them as parameters"
 	} else {
-		what += "; run the subquery first as a SELECT of its own, and write a parameter for its value, or ? = 1 for EXISTS"
+		what += "; run the subquery first as a SELECT of its own in the same transaction, and write a parameter for the value of its only row, NULL without a row, or ? = 1 for EXISTS"
 	}
 	panic(stop{&NotSupportedError{What: what, Offset: at}})
 }
@@ -233,13 +233,17 @@ func (r *recognizer) rejectNested(items []*ast.FromItem) {
 	case full:
 		r.reject("FULL join")
 	case rightAfter:
-		r.reject("RIGHT join after another join; read its table in a SELECT of its own, and the others in a second SELECT by the keys that this one gives")
+		r.reject("RIGHT join after another join; read its table in a SELECT of its own, and the others in a second SELECT of the same transaction, by the keys that this one gives")
 	case right:
 		r.reject("RIGHT join; swap the tables and write LEFT JOIN")
 	case leftOf:
-		r.reject("LEFT JOIN of a join in parentheses; read the tables in parentheses in a second SELECT by the keys that this one gives")
+		r.reject("LEFT JOIN of a join in parentheses; read the tables in parentheses in a second SELECT of the same transaction, by the keys that this one gives")
 	}
-	r.reject("join in parentheses; write the tables one after another without them, and the ON that follows them after their first table")
+	const advice = "join in parentheses; write the tables one after another without them"
+	if _, first := items[0].Source.(*ast.NestedFrom); first {
+		r.reject(advice)
+	}
+	r.reject(advice + ", and the ON that follows them after their first table")
 }
 
 func (r *recognizer) reference(x *ast.ColumnRef) Name {
