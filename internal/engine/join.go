@@ -299,7 +299,8 @@ func (j *nestedLoop) checkOn(ctx context.Context, together *s4qlpb.CreateTable, 
 // adviceOn says what to write instead of an ON of the join at that names the table of the later join last.
 // It prefers a rewrite after which the keys and indexes find the rows of both tables, then one that also needs
 // an index, which it names. An ON of a left join decides something else once a condition has left it, so that
-// comes last. Where no equality anywhere pins the later table, the advice to move a condition asks for one too.
+// comes last. Where no equality finds the rows of the later table, the advice to move a condition asks for one too,
+// unless the next refusal names one that its left join does not use.
 //
 // WHERE takes a condition of an inner ON for the same rows, so an inner join can keep its place. Otherwise
 // the later table comes first. The tables between the two lose nothing by that, because each has at least the
@@ -362,16 +363,26 @@ func (j *nestedLoop) adviceOn(ctx context.Context, together *s4qlpb.CreateTable,
 	// stays is that the ON keeps a condition, and needs that the ON of the later table names one that it would
 	// pass. alone is that one of the two ONs has a condition on the later table and not on the other.
 	var stays, needs, alone bool
-	pinned := foundLast
 	for i, c := range cs {
 		fc := fcs[i]
-		if _, pins := later.pins(fc, of, c, func(position int) bool { return position < later.width() }); pins {
-			pinned = true
-		}
 		own, others := fc.On && fc.Join == at, fc.On && fc.Join == last
 		stays = stays || own && j.lastTable(fc, of, c) <= at
 		needs = needs || others && uses(fc, of, c, func(position int) bool { return position >= l.width() && position < later.width() })
 		alone = alone || (own || others) && uses(fc, of, c, inTable(later)) && !uses(fc, of, c, inTable(l))
+	}
+
+	// named is that [nestedLoop.withoutLookup] names an equality that the left join of the later table does not use.
+	named := false
+	if !foundLast && later.leftJoin {
+		indexes, err := later.inner.r.indexes(ctx, later.inner.table.GetTable())
+		if err != nil {
+			return "", err
+		}
+		for i, c := range cs {
+			fc := fcs[i]
+			position, pins := later.pins(fc, of, c, func(position int) bool { return position < later.width() })
+			named = named || pins && c.op == stmt.OpEqual && leadsKey(later.inner.table, indexes, position) && (!fc.On || !loops[fc.Join-1].leftJoin)
+		}
 	}
 
 	type rewrite struct {
@@ -391,10 +402,9 @@ func (j *nestedLoop) adviceOn(ctx context.Context, together *s4qlpb.CreateTable,
 	find := func(name, in string) string {
 		return fmt.Sprintf("find the rows of %s by an equality%s of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", name, in)
 	}
-	// An equality that a left join does not use is left to the next refusal, which names it.
-	rest := func(pinnedRest string) string {
-		if pinned {
-			return pinnedRest
+	rest := func(found string) string {
+		if foundLast || named {
+			return found
 		}
 		return ", and " + find(laterName, " in its ON")
 	}
