@@ -6510,12 +6510,15 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"rowsBlind", defaultWorkload, "default", stmttest.Inserts, []string{" updated rows, and by its rows it is ", ", and its row ", " changes, and its rows "}},
 		{"rowsReturnedOnce", hammerWorkload, "hammer", stmttest.Inserts, []string{"], and its rows in the order of the text "}},
 		// The event names no row, since the statement fails before its rows, also with the error of the row.
-		{"rowsNotNullFirst", defaultWorkload, "default", stmttest.Inserts, []string{`its event has the row "" as the one that failed, and by its rows it is `, ", and its row "}},
-		// The storage core refuses the value where the row is written, and another row can fail first.
-		{"rowsTypeOfFirst", defaultWorkload, "default", stmttest.Inserts, []string{"the storage core refused a call that the engine had checked: invalid: a value of kind ", "and the rules refuse it first with one of ", "and the rule for the type of a value", "and the rule of an insert that computes a default refuses it first with "}},
+		// Where DO UPDATE fails on an earlier row by the rules, the later row's NOT NULL comes in its place.
+		{"rowsNotNullFirst", defaultWorkload, "default", stmttest.Inserts, []string{`its event has the row "" as the one that failed, and by its rows it is `, ", and its row ", ", and by the rules an operator of DO UPDATE fails on the row "}},
+		// The storage core refuses the value where the row is written, and another row can fail first, or a
+		// default that the refusal of a later row's type comes before.
+		{"rowsTypeOfFirst", defaultWorkload, "default", stmttest.Inserts, []string{"the storage core refused a call that the engine had checked: invalid: a value of kind ", "and the rules refuse it first with one of ", "and the rule for the type of a value", "and the rule of an insert that computes a default refuses it first with ", "and the rules compute no default that fails"}},
 		{"rowsAllCounted", defaultWorkload, "default", stmttest.Inserts, []string{" changes, and its rows ", "is not in the log"}},
-		// Of an insert whose outcome its caller never learns, only a later statement shows the rows.
-		{"rowsNothingStops", defaultWorkload, "default", stmttest.Inserts, []string{" changes, and its rows ", ", and its row ", ", and in SQLite"}},
+		// Of an insert whose outcome its caller never learns, only a later statement or the replay shows
+		// the rows.
+		{"rowsNothingStops", defaultWorkload, "default", stmttest.Inserts, []string{" changes, and its rows ", ", and its row ", ", and in SQLite", "the replay of the log holds"}},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
