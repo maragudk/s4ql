@@ -6420,23 +6420,27 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"distinctNulls", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, anyOrder, "with rows too many", "with other rows", "without some rows", "with other rows before its error"), spooled)},
 		{"distinctTiesForward", defaultWorkload, "default", stmttest.Distinct, distinctFinds(anywhere, inSort, "with its rows in another order", "with other rows")},
 		// The bugs of the time of a statement, by what [shiftOf] says of the values.
-		{"timePerExpression", defaultWorkload, "default", stmttest.Time, timed(shifts("insert", "a moment later", "less than a second", "a moment earlier", "another time")...)},
+		// A later reading of the last millisecond of the range is outside it.
+		{"timePerExpression", defaultWorkload, "default", stmttest.Time, timed(append(shifts("insert", "a moment later", "less than a second", "a moment earlier", "another time"), outside)...)},
 		{"timePerRow", defaultWorkload, "default", stmttest.Time, timed(append(shifts("update", "a moment later", "less than a second", "a moment earlier", "another time", "the next day"), outside)...)},
 		// Its values are the numbers that a condition compares, so only what a subquery gives tells it apart.
-		// In seed 8917 the later second takes the overflow from the subquery.
+		// The later second can take the overflow from the subquery.
 		{"timePerSubquery", defaultWorkload, "default", stmttest.Time, append([]string{"for subquery 1, and the rules ["}, timed(outside, "for subquery 1, and by the rules it fails, s4ql: integer overflow in -")...)},
-		{"timeKept", defaultWorkload, "default", stmttest.Time, timed(shifts("insert", "another time", "a moment earlier", "a moment later")...)},
-		{"timeOfTx", defaultWorkload, "default", stmttest.Time, timed(shifts("select", "another time", "a moment earlier", "a moment later")...)},
-		{"timeLocal", defaultWorkload, "default", stmttest.Time, timed(shifts("insert", "two hours", "the next day", "another time")...)},
+		// Two statements can be two hours apart. A row of latest whose key is the kept time meets the row that
+		// has it, and DO NOTHING leaves it out.
+		{"timeKept", defaultWorkload, "default", stmttest.Time, timed(append(shifts("insert", "another time", "a moment earlier", "a moment later", "two hours"), "changes no row, is in no commit, and changes 1 rows in SQLite")...)},
+		{"timeOfTx", defaultWorkload, "default", stmttest.Time, timed(shifts("select", "another time", "a moment earlier", "a moment later", "two hours")...)},
+		// `(unixepoch() - 1) / 3600` can give 1 for 0, which reads as a second more.
+		{"timeLocal", defaultWorkload, "default", stmttest.Time, timed(shifts("insert", "two hours", "the next day", "another time", "a moment later")...)},
 		{"timeRounded", defaultWorkload, "default", stmttest.Time, timed(shifts("insert", "a moment later", "less than a second", "the next day", "a moment earlier")...)},
 		{"timeWholeSeconds", defaultWorkload, "default", stmttest.Time, timed(append(shifts("insert", "less than a second", "a moment earlier"), outside)...)},
-		// In seed 7509 `datetime('now') = current_time` gives 1 for 0, which reads as a second more.
+		// `datetime('now') = current_time` can give 1 for 0, which reads as a second more.
 		{"timeWithDate", defaultWorkload, "default", stmttest.Time, timed(shifts("insert", "a date with a time", "another value", "a moment later")...)},
 		// The range of an index shows the text of its bound.
 		{"timeYearUnsigned", hammerWorkload, "hammer", stmttest.Time, timed(append(shifts("insert", "a year of three digits", "another value"), `"-005-`)...)},
 		// A frozen default is a literal, which the schema of a cache and of a replayed log holds.
 		{"timeDefaultFrozen", defaultWorkload, "default", stmttest.Time, timed(append([]string{"at TEXT DEFAULT \"", "the replay of the log holds"}, shifts("insert", "another time", "a moment earlier")...)...)},
-		{"timePerDefault", defaultWorkload, "default", stmttest.Time, timed(shifts("insert", "a moment later", "less than a second", "a moment earlier")...)},
+		{"timePerDefault", defaultWorkload, "default", stmttest.Time, timed(append(shifts("insert", "a moment later", "less than a second", "a moment earlier"), outside)...)},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
