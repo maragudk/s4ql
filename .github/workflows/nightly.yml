@@ -166,9 +166,22 @@ jobs:
   # of CI's run, whose sequences and seeds are among these. A sequence that fails prints its seed,
   # which the flag -seed (-defaultseed) replays, and a seed of the simulation the command that
   # replays it.
+  #
+  # TestDifferential and TestSimulation run in shards by profile: internal/testshard gives each
+  # profile to one shard by its place in stmttest.Profiles, so a new profile falls into a shard by
+  # itself, and TestProfileShare fails if one falls into none. A shard checks the least numbers of its
+  # own profiles, and CI's job sql those of all profiles together. With -v, each shard logs the time
+  # of each profile. On 2026-12-23, before the profile joins, all profiles together took 23 minutes in
+  # the differential test and 7 in the simulation. The longest of four shards should take about 11
+  # and 2 minutes with joins, and about 14 and 3 with the six profiles after it: see docs/todo/ci.md.
+  # The defaults have no profile, take 2 minutes, and run in the shard with the least other work.
   generated-engine:
     runs-on: ubuntu-latest
-    timeout-minutes: 110
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
 
     steps:
       - uses: actions/checkout@v7
@@ -180,17 +193,20 @@ jobs:
           cache: sql
 
       - name: Run the differential test of the engine on many sequences of each profile
-        run: go test -count=1 -run '^TestDifferential$' -timeout 40m ./internal/engine/ -sequences 400
+        env:
+          S4QL_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: go test -count=1 -run '^TestDifferential$' -timeout 40m -v ./internal/engine/ -sequences 400
 
       - name: Run the differential test of the defaults of the engine on many seeds
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.shard == 2 }}
         run: go test -count=1 -run '^TestDifferential_defaults$' -timeout 20m ./internal/engine/ -defaultseeds 4000
 
       - name: Run the simulation of the engine on many seeds of each cell
         if: ${{ !cancelled() }}
         env:
           S4QL_ENGINE_SIM_SEEDS: "100"
-        run: go test -count=1 -run '^TestSimulation$' -timeout 40m ./internal/engine/
+          S4QL_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: go test -count=1 -run '^TestSimulation$' -timeout 20m -v ./internal/engine/
 
   # The site's Bombadil specification, as CI's job bombadil runs it for 30 seconds a run: eight runs,
   # from each of the site's two pages at each of four sizes, of BOMBADILTIME each. A run that fails
