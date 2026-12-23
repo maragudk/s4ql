@@ -186,6 +186,16 @@ func TestLike(t *testing.T) {
 		is.NotError(t, err)
 		is.Equal(t, zero, v)
 	})
+
+	t.Run("should take the characters of the _ after a % once", func(t *testing.T) {
+		// 10^10 steps, were they taken again for every place of the %.
+		v, err := like(text(strings.Repeat("a", 500_000)), text("%"+strings.Repeat("_", 49_990)+"b"), nil)
+		is.NotError(t, err)
+		is.Equal(t, zero, v)
+		v, err = like(text(strings.Repeat("a", 500_000)), text("%"+strings.Repeat("_", 49_999)), nil)
+		is.NotError(t, err)
+		is.Equal(t, one, v)
+	})
 }
 
 func like(x, pattern, escape *s4qlpb.Value) (expr.Value, error) {

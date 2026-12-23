@@ -38,145 +38,151 @@ var likeSetUp = []string{
 	"create table empty (k int primary key, s text) strict, without rowid",
 }
 
-// likeConditions hold for the table t of [likeSetUp].
-var likeConditions = []struct {
-	where string
-	args  []any
-}{
-	// The wildcards, and the two cases of ASCII letters.
-	{"s like 'abc'", nil},
-	{"s LIKE 'AbC'", nil},
-	{"s like 'a%'", nil},
-	{"s like '%C'", nil},
-	{"s like '%b%'", nil},
-	{"s like 'a_c'", nil},
-	{"s like '___'", nil},
-	{"s like '%'", nil},
-	{"s like ''", nil},
-	{"s like '%%_'", nil},
-	{"s like '_%_'", nil},
-	{"s like 'a%b%c%'", nil},
-	{"s not like 'a%'", nil},
-	{"s not like '%'", nil},
-	{"s not like ''", nil},
-	// Letters that are not ASCII keep their case, and _ takes a whole character.
-	{"s like 'æ%'", nil},
-	{"s like 'Æ%'", nil},
-	{"s like '_ble'", nil},
-	{"s like '__ble'", nil},
-	{"s like '_本_'", nil},
-	{"s like ?", []any{"K"}},
-	{"s like ?", []any{"\u212a"}},
-	{"b like ?", []any{"K"}},
-	// The escape character.
-	{"s like '10!%%' escape '!'", nil},
-	{"s like '10%' escape '%'", nil},
-	{"s like 'a\\_c' escape '\\'", nil},
-	{"s like 'a!_c' escape '!'", nil},
-	{"s like 'axbc' escape 'x'", nil},
-	{"s like 'aXbc' escape 'x'", nil},
-	{"s like 'abc!' escape '!'", nil},
-	{"s like 'æÆble' escape 'æ'", nil},
-	{"s like '__c' escape '_'", nil},
-	{"s not like '10!%%' escape '!'", nil},
-	{"s like p escape e", nil},
-	{"s not like p escape e", nil},
-	{"s like p escape '!'", nil},
-	{"s like ? escape ?", []any{"10_%%", "_"}},
-	// NULL in each place.
-	{"s like null", nil},
-	{"s not like null", nil},
-	{"null like s", nil},
-	{"s like 'a%' escape null", nil},
-	{"s not like 'a%' escape null", nil},
-	{"s like ?", []any{nil}},
-	{"? not like s", []any{nil}},
-	// Columns, literals, parameters, and expressions on either side.
-	{"s like p", nil},
-	{"p like s", nil},
-	{"s like s", nil},
-	{"s not like p", nil},
-	{"'abc' like p", nil},
-	{"'abc' not like p", nil},
-	{"? like p", []any{"ABC"}},
-	{"lower(s) like p", nil},
-	{"lower(s) like lower(p)", nil},
-	{"s like p || '%'", nil},
-	{"s like '%' || ? || '%'", []any{"b"}},
-	{"s || 'x' like '%cx'", nil},
-	{"s || p like '%a%'", nil},
-	{"s like ? || ?", []any{"a", "%"}},
-	{"s like '10' || ? || '%' escape ?", []any{"!%", "!"}},
-	// Numbers and blobs, as their text.
-	{"a like '1%'", nil},
-	{"a like 10", nil},
-	{"a like 10.0", nil},
-	{"a like '-10'", nil},
-	{"a like '%807'", nil},
-	{"a not like '1%'", nil},
-	{"r like '%.0'", nil},
-	{"r like '1.5'", nil},
-	{"r like 1.5", nil},
-	{"r like '0.0'", nil},
-	{"r like '-0.0'", nil},
-	{"r like '%e%'", nil},
-	{"r like '1.0e+100'", nil},
-	{"r like '3.0e-07'", nil},
-	{"a - 1 like '9%'", nil},
-	{"100 like a", nil},
-	{"b like 'ab%'", nil},
-	{"b like ?", []any{[]byte("A%")}},
-	{"s like b", nil},
-	{"b like b", nil},
-	{"b like '_'", nil},
-	{"b like ?", []any{[]byte{0xff, 'A'}}},
-	{"b like ?", []any{"\ufffd"}},
-	{"? like s", []any{int64(10)}},
-	{"? like '1_'", []any{int64(10)}},
-	{"? like '1.5'", []any{1.5}},
-	{"s like ? escape ?", []any{"a1_c", int64(1)}},
-	{"s like ? escape ?", []any{"a!_c", []byte("!")}},
-	// NUL ends either text.
-	{"s like ?", []any{[]byte("abc\x00d")}},
-	{"? like 'a%c'", []any{[]byte("abc\x00d")}},
-	{"b like ?", []any{[]byte("\x00")}},
-	{"b like ?", []any{[]byte("a%\x00z")}},
-	// Between values, which hold for every row or for none.
-	{"'a' like 'A'", nil},
-	{"'a' like 'b'", nil},
-	{"'a' not like 'b'", nil},
-	{"null like 'b'", nil},
-	{"? like ? and n = 1", []any{"abc", "a%"}},
-	{"? like ? and n = 1", []any{"abc", "b%"}},
-	{"(? is null or s like ?) and k < 6", []any{nil, "a%"}},
-	{"(? is null or s like ?) and k < 6", []any{"a%", "a%"}},
-	// With AND, OR, parentheses, and conditions that serve an access.
-	{"s like 'a%' and s not like '%c'", nil},
-	{"s like 'a%' or s like '%e'", nil},
-	{"s like 'a%' or n = 2 and p like '%'", nil},
-	{"(s like 'a%' or a like '1%') and n = 1", nil},
-	{"((s like 'a%'))", nil},
-	{"n = 1 and s like 'a%'", nil},
-	{"s like 'a%' and k > 1", nil},
-	{"s = 'abc' and s like 'A%'", nil},
-	{"s >= 'a' and s < 'b' and s like 'a%'", nil},
-	{"k = 5 and s not like 'a%'", nil},
-	{"exists (select * from u where s like 'A%') and s like 'a%'", nil},
-	{"k = (select max(k) from u where s like '%') and s like '%'", nil},
-	{"k = (select max(k) from u where s not like '%z%' or p like 'a%')", nil},
+// ordered runs src with args on both, as [duo.run] does, and fails the test unless both succeed and give the
+// rows in the same order.
+func (d *duo) ordered(src string, args ...any) {
+	d.t.Helper()
+	got := d.run(src, args...)
+	got.ok()
+	is.EqualSlice(d.t, d.o.run(d.t, src, oracleArgs(args)...).rows, got.got.rows, src)
 }
 
-const likeEscape = "1/1: ESCAPE expression must be a single character"
-
 func TestEngine_like(t *testing.T) {
+	// conditions hold for the table t.
+	conditions := []struct {
+		where string
+		args  []any
+	}{
+		// The wildcards, and the two cases of ASCII letters.
+		{"s like 'abc'", nil},
+		{"s LIKE 'AbC'", nil},
+		{"s like 'a%'", nil},
+		{"s like '%C'", nil},
+		{"s like '%b%'", nil},
+		{"s like 'a_c'", nil},
+		{"s like '___'", nil},
+		{"s like '%'", nil},
+		{"s like ''", nil},
+		{"s like '%%_'", nil},
+		{"s like '_%_'", nil},
+		{"s like 'a%b%c%'", nil},
+		{"s not like 'a%'", nil},
+		{"s not like '%'", nil},
+		{"s not like ''", nil},
+		// Letters that are not ASCII keep their case, and _ takes a whole character.
+		{"s like 'æ%'", nil},
+		{"s like 'Æ%'", nil},
+		{"s like '_ble'", nil},
+		{"s like '__ble'", nil},
+		{"s like '_本_'", nil},
+		{"s like ?", []any{"K"}},
+		{"s like ?", []any{"\u212a"}},
+		{"b like ?", []any{"K"}},
+		// The escape character.
+		{"s like '10!%%' escape '!'", nil},
+		{"s like '10%' escape '%'", nil},
+		{"s like 'a\\_c' escape '\\'", nil},
+		{"s like 'a!_c' escape '!'", nil},
+		{"s like 'axbc' escape 'x'", nil},
+		{"s like 'aXbc' escape 'x'", nil},
+		{"s like 'abc!' escape '!'", nil},
+		{"s like 'æÆble' escape 'æ'", nil},
+		{"s like '__c' escape '_'", nil},
+		{"s not like '10!%%' escape '!'", nil},
+		{"s like p escape e", nil},
+		{"s not like p escape e", nil},
+		{"s like p escape '!'", nil},
+		{"s like ? escape ?", []any{"10_%%", "_"}},
+		// NULL in each place.
+		{"s like null", nil},
+		{"s not like null", nil},
+		{"null like s", nil},
+		{"s like 'a%' escape null", nil},
+		{"s not like 'a%' escape null", nil},
+		{"s like ?", []any{nil}},
+		{"? not like s", []any{nil}},
+		// Columns, literals, parameters, and expressions on either side.
+		{"s like p", nil},
+		{"p like s", nil},
+		{"s like s", nil},
+		{"s not like p", nil},
+		{"'abc' like p", nil},
+		{"'abc' not like p", nil},
+		{"? like p", []any{"ABC"}},
+		{"lower(s) like p", nil},
+		{"lower(s) like lower(p)", nil},
+		{"s like p || '%'", nil},
+		{"s like '%' || ? || '%'", []any{"b"}},
+		{"s || 'x' like '%cx'", nil},
+		{"s || p like '%a%'", nil},
+		{"s like ? || ?", []any{"a", "%"}},
+		{"s like '10' || ? || '%' escape ?", []any{"!%", "!"}},
+		// Numbers and blobs, as their text.
+		{"a like '1%'", nil},
+		{"a like 10", nil},
+		{"a like 10.0", nil},
+		{"a like '-10'", nil},
+		{"a like '%807'", nil},
+		{"a not like '1%'", nil},
+		{"r like '%.0'", nil},
+		{"r like '1.5'", nil},
+		{"r like 1.5", nil},
+		{"r like '0.0'", nil},
+		{"r like '-0.0'", nil},
+		{"r like '%e%'", nil},
+		{"r like '1.0e+100'", nil},
+		{"r like '3.0e-07'", nil},
+		{"a - 1 like '9%'", nil},
+		{"100 like a", nil},
+		{"b like 'ab%'", nil},
+		{"b like ?", []any{[]byte("A%")}},
+		{"s like b", nil},
+		{"b like b", nil},
+		{"b like '_'", nil},
+		{"b like ?", []any{[]byte{0xff, 'A'}}},
+		{"b like ?", []any{"\ufffd"}},
+		{"? like s", []any{int64(10)}},
+		{"? like '1_'", []any{int64(10)}},
+		{"? like '1.5'", []any{1.5}},
+		{"s like ? escape ?", []any{"a1_c", int64(1)}},
+		{"s like ? escape ?", []any{"a!_c", []byte("!")}},
+		// NUL ends either text.
+		{"s like ?", []any{[]byte("abc\x00d")}},
+		{"? like 'a%c'", []any{[]byte("abc\x00d")}},
+		{"b like ?", []any{[]byte("\x00")}},
+		{"b like ?", []any{[]byte("a%\x00z")}},
+		// Between values, which hold for every row or for none.
+		{"'a' like 'A'", nil},
+		{"'a' like 'b'", nil},
+		{"'a' not like 'b'", nil},
+		{"null like 'b'", nil},
+		{"? like ? and n = 1", []any{"abc", "a%"}},
+		{"? like ? and n = 1", []any{"abc", "b%"}},
+		{"(? is null or s like ?) and k < 6", []any{nil, "a%"}},
+		{"(? is null or s like ?) and k < 6", []any{"a%", "a%"}},
+		// With AND, OR, parentheses, and conditions that serve an access.
+		{"s like 'a%' and s not like '%c'", nil},
+		{"s like 'a%' or s like '%e'", nil},
+		{"s like 'a%' or n = 2 and p like '%'", nil},
+		{"(s like 'a%' or a like '1%') and n = 1", nil},
+		{"((s like 'a%'))", nil},
+		{"n = 1 and s like 'a%'", nil},
+		{"s like 'a%' and k > 1", nil},
+		{"s = 'abc' and s like 'A%'", nil},
+		{"s >= 'a' and s < 'b' and s like 'a%'", nil},
+		{"k = 5 and s not like 'a%'", nil},
+		{"exists (select * from u where s like 'A%') and s like 'a%'", nil},
+		{"k = (select max(k) from u where s like '%') and s like '%'", nil},
+		{"k = (select max(k) from u where s not like '%z%' or p like 'a%')", nil},
+	}
 	t.Run("should give SQLite's rows for LIKE and NOT LIKE with every kind of operand", func(t *testing.T) {
 		d := newDuo(t, 0, likeSetUp...)
-		for _, c := range likeConditions {
+		for _, c := range conditions {
 			for _, rest := range []string{" order by k", " order by a desc, k limit 2", " order by k desc limit 1"} {
-				d.run("select k, s from t where "+c.where+rest, c.args...).ok()
+				d.ordered("select k, s from t where "+c.where+rest, c.args...)
 			}
 			d.run("select count(*), max(a), min(s) from t where "+c.where, c.args...).ok()
-			d.run("select n, count(*) from t where "+c.where+" group by n order by n", c.args...).ok()
+			d.ordered("select n, count(*) from t where "+c.where+" group by n order by n", c.args...)
 		}
 	})
 
@@ -193,14 +199,22 @@ func TestEngine_like(t *testing.T) {
 			"select t.k, u.k, t.s like u.p from t left join u on u.k = t.k order by t.k, u.k",
 			"select 'abc' like 'A%', 'abc' not like 'A%', 'a%' like 'a!%' escape '!'",
 		} {
-			d.run(src).ok()
+			d.ordered(src)
+		}
+	})
+
+	t.Run("should keep the row of the aggregate that SQLite reads last, which is that of the operand before LIKE", func(t *testing.T) {
+		// The two rows of the one group have zeros of the two signs.
+		d := newDuo(t, 0, "create table t (k int primary key, v int not null) strict, without rowid", "insert into t values (1, -1), (2, 1), (3, 1)")
+		for _, value := range []string{"min(k) like max(k)", "max(k) like min(k)", "min(k) not like max(k)", "count(*) like min(k) escape max(k)", "min(k) like count(*) escape max(k)"} {
+			d.run("select v * 0.0, v * 0.0, " + value + " from t group by v * 0.0").ok()
 		}
 	})
 
 	t.Run("should test the groups of HAVING", func(t *testing.T) {
 		d := newDuo(t, 0, likeSetUp...)
 		for _, having := range []string{"max(s) like '%c'", "max(s) not like '%c'", "min(s) like max(p)", "count(*) like '3'", "count(*) > 2 and min(s) like '%'", "min(s) like 'a%' or n = 2", "n like '1' or n not like '%'", "'a' like 'A'", "'a' like 'b'", "sum(a) like '1%' or avg(r) like '%.%'"} {
-			d.run("select n, count(*) from t where k <> 5 group by n having " + having + " order by n").ok()
+			d.ordered("select n, count(*) from t where k <> 5 group by n having " + having + " order by n")
 		}
 	})
 
@@ -235,7 +249,7 @@ func TestEngine_like(t *testing.T) {
 		for _, on := range []string{"t.s like u.p", "u.s like 'a%'", "t.s not like 'a%'", "u.s not like t.p", "'a' like 'A'", "'a' like 'b'", "(t.s like u.p or u.s like 'z')"} {
 			for _, where := range []string{"", " where t.s like '%b%'", " where u.p like '%'", " where u.p like '%' or u.k is null", " where t.p not like u.s"} {
 				for _, op := range []string{"join", "left join"} {
-					d.run("select t.k, u.k from t " + op + " u on u.k = t.k and " + on + where + " order by t.k, u.k").ok()
+					d.ordered("select t.k, u.k from t " + op + " u on u.k = t.k and " + on + where + " order by t.k, u.k")
 					d.run("select count(*), count(u.k) from t " + op + " u on " + on + " and u.k = t.k" + where).ok()
 				}
 			}
@@ -280,6 +294,7 @@ func TestEngine_like(t *testing.T) {
 }
 
 func TestEngine_likeErrors(t *testing.T) {
+	const likeEscape = "1/1: ESCAPE expression must be a single character"
 	t.Run("should give SQLite's error of the escape character and of the pattern where a row reaches the LIKE, with the rows before it", func(t *testing.T) {
 		d := newDuo(t, 0, likeSetUp...)
 		long, longest := "%"+strings.Repeat("a", 50000), strings.Repeat("a", 50000)
@@ -309,33 +324,72 @@ func TestEngine_likeErrors(t *testing.T) {
 			{"select max(s) like 'a' escape 'ab' from t", nil, likeEscape},
 			{"select n from t group by n having max(s) like 'a' escape 'ab' order by n", nil, likeEscape},
 			{"select 'a' like 'a' escape 'ab'", nil, likeEscape},
-			// No row reaches it.
-			{"select k from t where k > 100 and s like 'a' escape 'ab' order by k", nil, ""},
+			// No row reaches it, and its pattern or its escape is that of a row, or it is a side of an OR.
+			{"select k from t where k > 100 and s like 'a' escape p order by k", nil, ""},
+			{"select k from empty where s like 'a' escape s order by k", nil, ""},
 			{"select k from t where k > 0 or s like 'a' escape 'ab' order by k", nil, ""},
-			{"select k from empty where s like 'a' escape 'ab' order by k", nil, ""},
-			{"select k from t where s like 'a' escape 'ab' order by k limit 0", nil, ""},
-			// Between values it is tested before the rows, after those before it in the text.
 			{"select k from t where 'a' like 'a' escape 'ab' order by k", nil, likeEscape},
 			{"select k from empty where 'a' like 'a' escape 'ab' order by k", nil, likeEscape},
-			{"select k from t where 'a' like 'a' escape 'ab' order by k limit 0", nil, ""},
-			{"select k from t where 'a' like 'b' and 'a' like 'a' escape 'ab' order by k", nil, ""},
 			{"select k from t where 'a' like 'a' escape 'ab' and 'a' like 'b' order by k", nil, likeEscape},
-			// In ON of a left join a pair reaches it, and in an inner join it is as in WHERE.
 			{"select t.k, u.k from t left join u on u.k = t.k and 'a' like 'a' escape 'ab' order by t.k, u.k", nil, likeEscape},
-			{"select t.k, u.k from t left join u on u.k = t.k + 0 and 'a' like 'a' escape 'ab' where t.k > 100 order by t.k, u.k", nil, "not supported"},
-			{"select t.k, u.k from t left join u on u.k = t.a and u.a > 50 and 'a' like 'a' escape 'ab' order by t.k, u.k", nil, ""},
-			{"select t.k, u.k from t join u on u.k = t.a and 'a' like 'a' escape 'ab' where 'a' like 'b' order by t.k, u.k", nil, ""},
 			{"select t.k, u.k from t join u on u.k = t.a and 'a' like 'a' escape 'ab' order by t.k, u.k", nil, likeEscape},
 			// A write that fails changes nothing.
 			{"update t set a = 1 where k < 5 or s like 'a' escape 'ab'", nil, likeEscape},
 			{"delete from t where k < 5 or s like 'a' escape 'ab'", nil, likeEscape},
-			{"update t set a = 1 where k > 100 and s like 'a' escape 'ab'", nil, ""},
+			// SQLite puts the value of an equality in the place of its column, and then computes LIKE before any row.
+			{"select k from t where s = 'zzz' and s like 'a' escape 'ab'", nil, likeEscape},
+			{"select k from empty where s = 'zzz' and lower(s) like 'a' escape 'ab'", nil, likeEscape},
+			{"select k from t where k = (select max(k) from u where s = 'zz' and s like 'a' escape 'ab')", nil, likeEscape},
 		} {
 			d.run(c.src, c.args...).is(c.want)
 		}
 		d.same()
 		got := d.i.query("select k, s from t where k < 7 or s like 'a' escape 'ab' order by k")
-		is.Equal(t, 6, len(got.before))
+		want := d.o.run(t, "select k, s from t where k < 7 order by k")
+		is.EqualSlice(t, want.rows, got.before)
+	})
+
+	t.Run("should give the error of an escape character and of a pattern without a column before any row, as that of every constant, also where SQLite gives none", func(t *testing.T) {
+		d := newDuo(t, 0, likeSetUp...)
+		long := []byte(strings.Repeat("a", 50001))
+		for _, c := range []struct {
+			src    string
+			args   []any
+			strict bool
+		}{
+			{"select k from t where s like 'a' escape 'ab'", nil, false},
+			{"select k from t where k > 100 and s like 'a' escape 'ab'", nil, true},
+			{"select k from empty where s like 'a' escape 'ab'", nil, true},
+			{"select k from empty where s like s escape lower('AB')", nil, true},
+			{"select k from empty where s like ?", []any{long}, true},
+			{"select k from t where s like 'a' escape 'ab' order by k limit 0", nil, true},
+			{"select k from t where a = null and s like 'a' escape 'ab'", nil, true},
+			{"select k from t where 'a' like 'b' and 'a' like 'a' escape 'ab'", nil, true},
+			{"select t.k from t left join u on u.k = t.a and u.a > 50 and t.s like 'a' escape 'ab'", nil, true},
+			{"select t.k from t join u on u.k = t.k and 'a' like 'a' escape 'ab' where 'a' like 'b'", nil, true},
+			{"select k from t where k = (select max(k) from empty where s like 'a' escape '')", nil, true},
+			{"update t set a = 1 where k > 100 and s like 'a' escape 'ab'", nil, true},
+			{"delete from empty where s like 'a' escape 'ab'", nil, true},
+			{"insert into empty values (1, 'a') on conflict (k) do update set s = 'b' where excluded.s like 'a' escape 'ab'", nil, true},
+			// Not where a row has to reach it, or where nothing is wrong.
+			{"select k from empty where s like 'a' escape null", nil, false},
+			{"select k from empty where s like s escape '\\'", nil, false},
+		} {
+			want := d.o.run(t, c.src, oracleArgs(c.args)...)
+			if c.strict {
+				is.Equal(t, "", want.err, c.src)
+				want.err = likeEscape
+				if c.args != nil {
+					want.err = "1/1: LIKE or GLOB pattern too complex"
+				}
+			}
+			got := d.i.queryValues
+			if !strings.HasPrefix(c.src, "select") {
+				got = d.i.execValues
+			}
+			is.Equal(t, want.err, got(c.src, values(c.args)).err, c.src)
+		}
+		is.EqualSlice(t, nil, d.i.query("select * from empty").rows)
 	})
 
 	t.Run("should give string or blob too big for an operand that is too long, before its own errors", func(t *testing.T) {
@@ -460,9 +514,10 @@ func TestEngine_likeAdvice(t *testing.T) {
 		// outside is the part of the application, or nil.
 		outside func(rows []string) []string
 	}{
-		{"select k, s from t where s glob 'a*'", "GLOB; write LIKE with % for * and _ for ?" + cases + ", or, for a prefix, write its range, as in v >= 'ab' AND v < 'ac'", "select k, s from t where s like 'a%'", starts},
+		{"select k, s from t where s glob 'a*'", "GLOB; write LIKE with % for *, and _ for ? and for a class such as [a-z]" + cases + ", or, for a prefix, write its range, as in v >= 'ab' AND v < 'ac'", "select k, s from t where s like 'a%'", starts},
 		{"select k, s from t where s glob 'a*'", "GLOB; ", "select k, s from t where s >= 'a' and s < 'b'", nil},
 		{"select k, s from t where glob('a?c', s)", "GLOB; ", "select k, s from t where s like 'a_c'", starts},
+		{"select k, s from t where s glob '[a-b]*'", "GLOB; ", "select k, s from t where s like '_%'", having(func(s string) bool { return s != "" && (s[0] == 'a' || s[0] == 'b') })},
 		{"select k, s from t where s not glob 'a*'", "NOT GLOB" + all + ", or, for a prefix, write the texts outside its range, as in v < 'ab' OR v >= 'ac'", "select k, s from t", startsNot},
 		{"select k, s from t where s not glob 'a*'", "NOT GLOB; ", "select k, s from t where s < 'a' or s >= 'b'", nil},
 		{"select k, s from t where like('a%', s)", "function like; write the operator, as in v LIKE p for like(p, v)", "select k, s from t where s like 'a%'", nil},
@@ -471,6 +526,8 @@ func TestEngine_likeAdvice(t *testing.T) {
 		{"select k, s from t where s collate nocase like 'æ%'", "COLLATE beside LIKE; ", "select k, s from t where s like 'æ%'", nil},
 		{"select k from t where (s like 'a%') = 1", "LIKE as an operand" + alone, "select k from t where s like 'a%'", nil},
 		{"select k from t where (s like 'a%') = 0", "LIKE as an operand" + alone, "select k from t where s not like 'a%'", nil},
+		{"select k from t where s like p is null", "LIKE tested for NULL; test its operands, as in v IS NULL OR p IS NULL, or v IS NOT NULL AND p IS NOT NULL", "select k from t where s is null or p is null", nil},
+		{"select k from t where s not like p is not null", "LIKE tested for NULL; ", "select k from t where s is not null and p is not null", nil},
 		{"select k, (s like 'a%') + (p like 'a%') from t", "LIKE as an operand; select each condition as a result column of its own", "select k, s like 'a%', p like 'a%' from t",
 			each(func(v []string) string {
 				if v[1] == "null" || v[2] == "null" {

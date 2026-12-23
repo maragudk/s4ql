@@ -444,7 +444,7 @@ func (d *likeDraw) refused() Call {
 		{"write NOT LIKE", "; write NOT LIKE for LIKE, and LIKE for NOT LIKE", "not s like 'a%'", "s not like 'a%'"},
 		{"write LIKE as a condition of its own", "; write it as a condition of its own, or its opposite where the comparison needs it false", "(s like 'a%') = 1", "s like 'a%'"},
 		{"write the operator for the function", "; write the operator, as in v LIKE p for like(p, v)", `like('a\%%', s, '\')`, `s like 'a\%%' escape '\'`},
-		{"write LIKE for GLOB", "; write LIKE with % for * and _ for ?", "s glob '?*b'", "s like '_%b'"},
+		{"write LIKE for GLOB", "; write LIKE with % for *, and _ for ? and for a class such as [a-z]", "s glob '?*b'", "s like '_%b'"},
 		{"write the range of a prefix", ", or, for a prefix, write its range, as in v >= 'ab' AND v < 'ac'", "s glob 'ap*'", "s >= 'ap' and s < 'aq'"},
 		{"leave COLLATE out", "; leave it out, since LIKE compares the same with every collation", "s like 'A%' collate nocase", "s like 'A%'"},
 		{"give the value of a subquery as an argument", "; run it as a statement of its own first, and give its value as an argument", "s like (select max(p) from marks)", "s like ?"},

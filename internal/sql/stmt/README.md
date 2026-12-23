@@ -956,7 +956,7 @@ select_list_value += operand [NOT] LIKE operand [ ESCAPE operand ]
 - **The parameters** have their numbers in the order of the text. SQLite reads `x like p escape e` as the call `like(p, x, e)`, so it looks the names of p up before those of x, and so does an engine that gives its error.
 - **The height** is one more than that of the deepest operand, and one more for NOT LIKE, which SQLite reads as NOT of LIKE.
 
-Not supported, each by a name that says what to write instead, listed in [the names of the checks](#names-of-the-checks): GLOB, REGEXP, and MATCH, also after NOT; the functions `like` and `glob`; a subquery and COLLATE as an operand; and LIKE as an operand, in SET, in VALUES, and in a DEFAULT. In RETURNING it is `result column other than a column or *`, and in ORDER BY without an aggregate `ordering term other than a column`, as every expression is. The engine's tests follow each advice.
+Not supported, each by a name that says what to write instead, listed in [the names of the checks](#names-of-the-checks): GLOB, REGEXP, and MATCH, also after NOT; the functions `like` and `glob`; a subquery and COLLATE as an operand; and LIKE as an operand, before IS NULL, in SET, in VALUES, and in a DEFAULT. In RETURNING it is `result column other than a column or *`, and in ORDER BY without an aggregate `ordering term other than a column`, as every expression is. The engine's tests follow each advice.
 
 ### OR and parentheses
 
@@ -1499,7 +1499,7 @@ A test checks that every name the pass gives in any test is in these tables.
 | `VALUES as a statement; write SELECT with the values of one row, without FROM, once for each row` | The statement is VALUES. In a subquery it is `VALUES`. |
 | `+ sign` | The value has a `+` sign, but before NULL, or the count of LIMIT has one, whatever follows it. In arithmetic an operand has one, as in `v + +1` or `+v`. |
 | `~ operator` | The value has a `~`, also after its `-`. In arithmetic an operand has one, as in `~v` or `~1 < v`. |
-| `NOT operator` | NOT stands before a condition that has no supported form without it, such as LIKE. |
+| `NOT operator` | NOT stands before a condition that has no supported form without it, such as BETWEEN. |
 | `NOT operator; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites` | NOT stands before a comparison, a test for NULL, or IN, as a condition or a result column. The opposite is NULL where NOT is. |
 | `NOT operator; write NOT LIKE for LIKE, and LIKE for NOT LIKE` | NOT stands before a LIKE, as in `not v like 'a'`, wherever it stands. |
 | `NOT operator; write the opposite of each condition, with OR for AND and AND for OR` | NOT stands before conditions joined by AND or OR, as in `not (a = 1 or b = 2)`, which is `a <> 1 and b <> 2`. |
@@ -1569,6 +1569,7 @@ A test checks that every name the pass gives in any test is in these tables.
 | `subquery in an IN list` | An element of the list of IN or NOT IN is a subquery, also after a sign, as in `k in ((select x from u), 1)`. SQLite reads a list of one subquery as IN of that subquery, whose rows it all takes. The offset is that of the element. |
 | `IN as an operand` | IN or NOT IN, of a list, a subquery, or a table, is an operand of an operator, of a call, of a comparison, or of IS, in the select list, in WHERE, or in SET, as in `select k in (1) + 1 from t`, `where k in (1) = 1`, `where k in (1) is null`, `where (k in (1, 2)) + 1 = 3`, or `set v = (k in (1)) + 1`. In parentheses in the select list it is `parentheses`, as for a comparison. The offset is that of the IN's operand. |
 | `LIKE as an operand; write it as a condition of its own, or its opposite where the comparison needs it false` | LIKE or NOT LIKE is an operand in WHERE or HAVING, as in `(v like 'a') = 1`. The offset is that of its first operand, as in the rows below. |
+| `LIKE tested for NULL; test its operands, as in v IS NULL OR p IS NULL, or v IS NOT NULL AND p IS NOT NULL` | IS NULL or IS NOT NULL in WHERE or ON tests LIKE or NOT LIKE, as in `v like p is null`. |
 | `LIKE as an operand; select each condition as a result column of its own` | It is an operand in the select list, as in `select (v like 'a') + 1 from t`. |
 | `LIKE as an operand; in a statement of its own, count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row` | It is the argument of `sum`. |
 | `LIKE as an operand; select each condition as a result column of its own, and group and aggregate the rows outside the statement` | It is the argument of another aggregate, or an operand in one. |
@@ -1581,7 +1582,7 @@ A test checks that every name the pass gives in any test is in these tables.
 | `subquery beside LIKE; run it as a statement of its own first, and give its value as an argument` | An operand of LIKE or NOT LIKE, or the escape character, is a subquery. The offset is that of its parenthesis. |
 | `COLLATE beside LIKE; leave it out, since LIKE compares the same with every collation` | An operand has a COLLATE, as in `v like 'a' collate nocase`. The offset is that of the operand. |
 | `function like; write the operator, as in v LIKE p for like(p, v)` | An expression calls `like`, whose first argument is the pattern. The offset is that of the name. |
-| `GLOB; write LIKE with % for * and _ for ?, which takes the two cases of an ASCII letter as one, and test the rest in the application, or, for a prefix, write its range, as in v >= 'ab' AND v < 'ac'` | A condition or a value is a GLOB, or an expression calls `glob`. |
+| `GLOB; write LIKE with % for *, and _ for ? and for a class such as [a-z], which takes the two cases of an ASCII letter as one, and test the rest in the application, or, for a prefix, write its range, as in v >= 'ab' AND v < 'ac'` | A condition or a value is a GLOB, or an expression calls `glob`. |
 | `NOT GLOB; read the rows without the condition, and test it in the application, or, for a prefix, write the texts outside its range, as in v < 'ab' OR v >= 'ac'` | It is NOT GLOB. NOT LIKE would leave out the rows that differ in the case of a letter. |
 | `REGEXP, for which SQLite has no function; write LIKE with % and _, which takes the two cases of an ASCII letter as one, and test the rest in the application` | It is a REGEXP, for which SQLite gives `no such function: REGEXP`. |
 | `NOT REGEXP, for which SQLite has no function; read the rows without the condition, and test it in the application` | It is NOT REGEXP. |

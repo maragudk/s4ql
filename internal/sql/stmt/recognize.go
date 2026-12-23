@@ -1360,6 +1360,15 @@ func (r *recognizer) checkGroupColumns(s *Select) {
 		if e.Kind == ExprColumn {
 			panic(stop{&NotSupportedError{What: "column outside GROUP BY", Offset: e.Column.Offset}})
 		}
+		if e.Kind == ExprLike {
+			// SQLite analyzes the pattern before the operand that LIKE tests.
+			walk(&e.Operands[1])
+			walk(&e.Operands[0])
+			for i := range e.Operands[2:] {
+				walk(&e.Operands[2+i])
+			}
+			return
+		}
 		for i := range e.Operands {
 			walk(&e.Operands[i])
 		}
@@ -2197,7 +2206,7 @@ func likeRefusal(name string, negated bool) string {
 	case name == "glob" && negated:
 		return "NOT GLOB" + without + ", or, for a prefix, write the texts outside its range, as in v < 'ab' OR v >= 'ac'"
 	case name == "glob":
-		return "GLOB; write LIKE with % for * and _ for ?" + inApplication + ", or, for a prefix, write its range, as in v >= 'ab' AND v < 'ac'"
+		return "GLOB; write LIKE with % for *, and _ for ? and for a class such as [a-z]" + inApplication + ", or, for a prefix, write its range, as in v >= 'ab' AND v < 'ac'"
 	case name == "regexp" && negated:
 		return "NOT REGEXP, for which SQLite has no function" + without
 	case name == "regexp":
@@ -3230,10 +3239,18 @@ func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 			r.reject("WHERE deeper than SQLite's limit")
 		}
 	} else {
-		switch e.X.(type) {
+		switch x := e.X.(type) {
 		case *ast.InList, *ast.InSelect, *ast.InTable:
 			// IN as the operand of IS, as of any other operator.
 			r.reject("IN as an operand")
+		case *ast.Like:
+			if name := asciiLower(x.Op.Text); name != "like" {
+				r.reject(likeRefusal(name, x.Not.Present()))
+			}
+			if !isNull(e.Y) {
+				r.reject("LIKE as an operand" + asCondition)
+			}
+			r.reject("LIKE tested for NULL; test its operands, as in v IS NULL OR p IS NULL, or v IS NOT NULL AND p IS NOT NULL")
 		}
 		c.Column = r.conditionColumn(e.X, "value before IS")
 	}

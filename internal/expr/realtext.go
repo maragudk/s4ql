@@ -11,7 +11,7 @@ import (
 // zeros at their end, or fewer where those are the nearest to f and round to it, as in 49.47. The
 // digits are not always the shortest that give f, nor always the nearest 17, so this follows SQLite's
 // own arithmetic step for step (vdbeMemRenderNum, sqlite3FpDecode, and what they call in sqlite3.c of
-// the pinned version) and does not use [strconv].
+// the pinned version). [strconv] rounds in another way.
 func realText(f float64) string {
 	digits, point := realDigits(math.Abs(f))
 	b := make([]byte, 0, 24)

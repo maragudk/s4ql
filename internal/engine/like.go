@@ -40,6 +40,23 @@ func (c condition) like(row []*s4qlpb.Value) (bool, error) {
 	return ok && (matches != 0) == (c.op == stmt.OpLike), nil
 }
 
+// likeConstants gives the error of LIKE for its pattern or its escape character where that is one value for
+// the statement, whatever the rows: one that is computed for each row counts as NULL, which has none.
+func (c condition) likeConstants() error {
+	var after [2]expr.Value
+	for i, e := range c.list {
+		if e.per != nil {
+			continue
+		}
+		var err error
+		if after[i], err = expr.ValueOf(e.value); err != nil {
+			return fromExpr(err)
+		}
+	}
+	_, err := c.matcher(expr.Value{}, after[0], after[1], len(c.list) > 1)
+	return fromExpr(err)
+}
+
 // operand of LIKE: per computes it for each row, or it is value if it is fixed, or the column at
 // position.
 type operand struct {

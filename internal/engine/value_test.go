@@ -784,6 +784,24 @@ func (p *pair) checkValues(c stmttest.Call, s stmt.Statement) string {
 	return failure
 }
 
+// likeFailed reports whether err is one of the two errors of LIKE itself.
+func likeFailed(err string) bool {
+	return err == "1/1: ESCAPE expression must be a single character" || err == "1/1: LIKE or GLOB pattern too complex"
+}
+
+// failsAlways gives the error of the first LIKE of the statement s whose pattern or escape character fails
+// for every row, as SQLite gives it on o, or "".
+func failsAlways(t testing.TB, o *oracle, s stmt.Statement, args []any) string {
+	t.Helper()
+	texts, bound := stmttest.LikeConstants(s, args)
+	for i, text := range texts {
+		if got := o.run(t, "select "+text, bound[i]...); got.err != "" {
+			return got.err
+		}
+	}
+	return ""
+}
+
 // judgeValues compares the answer got of the instance i to the call c of the statement s, whose
 // scalar subqueries had the values computed, or nil where it computed none, with SQLite's on o,
 // which it leaves in the state of the instance. It gives the kind of the excuse of an answer that
@@ -845,6 +863,9 @@ func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.S
 			return excusedValueError, ""
 		case got.err == tooBig:
 			return excusedValueError, ""
+		case failsAlways(t, o, s, args) == got.err:
+			// s4ql checks a pattern and an escape character without a column before any row.
+			return "an error of a LIKE that no row of SQLite reaches", ""
 		case computed == nil && subqueries && evaluated(got.err) && evaluated(want.err) && (!strict || subqueryFails(t, o, src, args, s, got.err)):
 			// s4ql gives the error of the first subquery in the text that fails. SQLite computes the
 			// constants of a later one before it runs that, and tests the conditions before it first.
@@ -854,7 +875,7 @@ func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.S
 	}
 	if want.err != "" && computed == nil && subqueries {
 		counted()
-		if _, ok := s.(*stmt.Select); ok && stmttest.HasFilter(s) && evaluated(want.err) {
+		if _, ok := s.(*stmt.Select); ok && stmttest.HasOr(s) && evaluated(want.err) {
 			// SQLite tests a side with a subquery after the others. [stmttest.JoinModel] judges the order of
 			// the sides for each select that it holds, before this one.
 			return "SQLite's error of a side of an OR that s4ql does not reach", ""

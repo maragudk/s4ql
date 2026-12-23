@@ -741,8 +741,8 @@ type condition struct {
 }
 
 // perRow reports whether the condition has a side that is computed for each row, or compares two
-// columns of the row, or is IN or NOT IN a value without a column, or is an OR, which serves
-// no access.
+// columns of the row, or is IN, NOT IN, LIKE, or NOT LIKE, or tests a value without a column, or is an
+// OR, which serves no access.
 func (c condition) perRow() bool {
 	// With the planted bug constantsServeNothing, unserved is set for a constant.
 	return c.fixed || c.test != nil || c.per != nil || c.paired || c.unserved || c.list != nil || c.sides != nil
@@ -990,9 +990,9 @@ func (c condition) testedOf(row []*s4qlpb.Value) (scalar, error) {
 // settle tests each of the conditions that is one between values and has a subquery, once the values of
 // the subqueries are computed, so that it has its outcome before any row is read. [build.constants] has
 // tested those without a subquery. In a [readOnly] transaction it tests none, as nothing is computed
-// there. An OR or a LIKE between values is not tested, and so gives no error, where the statement reads
-// nothing, or where another condition leaves no row that SQLite tests before it: one before it in the
-// text, or one without a subquery, for an OR with one that is not in ON of a left join.
+// there. An OR between values is not tested, and so computes nothing, where the statement reads nothing,
+// or where another condition leaves no row that SQLite tests before it: one before it in the text, or
+// one without a subquery, for an OR with one that is not in ON of a left join.
 func (b build) settle(conditions []condition) error {
 	return b.test(conditions, true)
 }
@@ -1035,12 +1035,7 @@ func (b build) test(conditions []condition, inLoop bool) error {
 		case c.op == stmt.OpIsNotNull:
 			c.outcome = !c.tested.HasNull()
 		case isLike(c.op):
-			switch {
-			case b.none:
-				c.outcome = true
-			case reached(i):
-				c.outcome, err = c.like(nil)
-			}
+			c.outcome, err = c.like(nil)
 		case c.list != nil:
 			c.outcome, err = c.in(nil, b.limit)
 		default:
@@ -2940,7 +2935,8 @@ func (b build) computeAndReach(ctx context.Context, f *Filter, s *scan, conditio
 // longer than the length limit gives SQLite's `string or blob too big` here, whatever the rows. For
 // an IN or NOT IN condition, each constant text or blob element (literal, parameter, or constant
 // expression) is also checked against SQLite's 1-column ephemeral index record length limit via
-// [checkInRecordLength]. The sink of a write that is built only to look its names up, in a
+// [checkInRecordLength]. For LIKE and NOT LIKE it checks a pattern and an escape character that are
+// constant, as [condition.likeConstants] says. The sink of a write that is built only to look its names up, in a
 // [readOnly] transaction, computes and checks none, and each computed value is NULL.
 //
 // Last it tests the conditions between values without a subquery, as [build.settle] tests the others.
@@ -2985,6 +2981,11 @@ func (b build) constants(conditions []condition) error {
 					if err := checkInRecordLength(elem.value, b.limit); err != nil {
 						return err
 					}
+				}
+			}
+			if isLike(c.op) && !lookups {
+				if err := c.likeConstants(); err != nil {
+					return err
 				}
 			}
 			continue
@@ -3214,10 +3215,6 @@ func (b build) fixedTypes(fc Condition, t *s4qlpb.CreateTable, c *condition) err
 		if err := meet(e, &c.list[i]); err != nil {
 			return err
 		}
-	}
-	if isLike(c.op) && c.match {
-		// SQLite tests it, and gives its error, only where a pair of rows reaches it.
-		c.once = false
 	}
 	if fc.Value == nil {
 		return nil

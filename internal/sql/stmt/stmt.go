@@ -553,11 +553,11 @@ func parametersOf(t Term, subqueries []Select) int {
 // negation is never an [ExprConcat] or an [ExprCall], which give text, and an operand of || or the
 // argument of a function is never a number, an operator of arithmetic, or a negation.
 //
-// A comparison, [ExprCompare], a test for NULL, [ExprIsNull], IN or NOT IN of a list, [ExprIn], LIKE or NOT LIKE, [ExprLike], and
-// [ExprExists] give the integer 1 or 0, or NULL, and stand only as the whole value of a
-// [ResultColumn]: never as an operand, so that no operator computes with the value of a condition. An
-// operand of a comparison, of a test for NULL, or of IN is any other expression, and may be the
-// literal NULL, which is no operand elsewhere.
+// A comparison, [ExprCompare], a test for NULL, [ExprIsNull], IN or NOT IN of a list, [ExprIn], LIKE or
+// NOT LIKE, [ExprLike], and [ExprExists] give the integer 1 or 0, or NULL, and are never an operand of
+// arithmetic, text, or another such condition, so that no operator computes with the value of a
+// condition. An operand of a comparison, of a test for NULL, of IN, or of LIKE is any other expression,
+// and may be the literal NULL, which is no operand elsewhere.
 //
 // A - directly before a number is part of the literal, as SQLite codes it, so `-5` is the value -5
 // and never the negation of 5, and `-9223372036854775808` is the smallest integer of 64 bits. Every

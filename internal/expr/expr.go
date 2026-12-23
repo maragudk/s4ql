@@ -742,7 +742,7 @@ type Env struct {
 	// Random fills p with random bytes, at each call of randomblob, for each row. It keeps no
 	// reference to p after it returns, since the blob of the call is p.
 	Random func(p []byte)
-	// Like gives LIKE, or is nil for [Like], which every caller wants but a test that plants a bug.
+	// Like gives LIKE in place of [Like], or is nil for that.
 	Like LikeFunc
 }
 

@@ -11,10 +11,6 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// notOneCharacter is the error of LIKE for an escape that is not one character, as the SQLite of these
-// tests writes it. It names no operator.
-const notOneCharacter = "sqlite: ESCAPE expression must be a single character (code 1)"
-
 func TestHasLike(t *testing.T) {
 	for _, test := range []struct {
 		src        string
@@ -46,15 +42,51 @@ func TestHasLike(t *testing.T) {
 	}
 }
 
+func TestLikeConstants(t *testing.T) {
+	for _, test := range []struct {
+		src  string
+		want []string
+		rows bool
+	}{
+		{"select k from a where g like '1' escape 'a'", []string{"null like ? escape ?"}, false},
+		{"select k from a where g like h escape 'a' and k = 1", []string{"null like null escape ?"}, true},
+		{"select k from a where g like '1' or k = 1", nil, true},
+		{"select a.k from a join b on b.k = a.k and b.g like lower('A') where a.g not like ?", []string{"null like ?", "null like lower(?)"}, false},
+		{"select k from a where k = (select k from b where g like '1')", []string{"null like ?"}, false},
+		{"select k, g like '1' from a", nil, true},
+		{"select g, count(*) from a group by g having g like '1'", nil, true},
+		{"update a set g = 1 where g like '1'", []string{"null like ?"}, false},
+		{"delete from a where g like h", []string{"null like null"}, true},
+		{"insert into a values (1, 2, 3) on conflict (k) do update set g = 1 where g like '1'", []string{"null like ?"}, false},
+		{"select k from a", nil, false},
+	} {
+		t.Run("should give the patterns and escapes that are the same for every row: "+test.src, func(t *testing.T) {
+			s, err := stmt.Check(test.src)
+			is.NotError(t, err)
+			texts, bound := stmttest.LikeConstants(s, []any{"1"})
+			is.EqualSlice(t, test.want, texts)
+			is.Equal(t, len(texts), len(bound))
+			is.Equal(t, test.rows, stmttest.LikeOfRows(s))
+		})
+	}
+}
+
 func TestJoinModel_Judge_like(t *testing.T) {
 	// The rows of a are (1, 1, 1), (2, 7, 0), (3, null, 2), (4, 1, 3), and those of b (1, 1, 0), (2, 1, 5),
 	// (3, null, 6), (4, 3, 7).
 	const (
+		// The error of LIKE for an escape that is not one character names no operator.
+		notOneCharacter = "sqlite: ESCAPE expression must be a single character (code 1)"
+
 		filter = "select k from a where g like '%1' order by k"
 		not    = "select k from a where g not like '7' order by k"
-		escape = "select k from a where k > 1 and g like 1 escape case_h order by k"
+		escape = "select k from a where k > 1 and g like 1 escape h + 10 order by k"
 		pairs  = "select a.k, b.k from a left join b on b.g = a.g and b.h like '5' order by a.k"
 		fails  = "select a.k, b.k from a left join b on b.k = a.h and 'x' like 'x' escape '' order by a.k"
+		empty  = "select k from a where k > 100 and g like '1' escape 'ab'"
+		either = "select k from a where k > 100 or g like '1' escape 'ab'"
+		inside = "select k from a where k = (select k from b where k > 100 and g like '1' escape 'ab')"
+		ties   = "select k, h not like '9' as m from a where g >= 1 order by m"
 		listed = "select k, g not like '1' from a order by k"
 		groups = "select g, count(*) from a group by g having g like '_' order by g"
 	)
@@ -71,13 +103,19 @@ func TestJoinModel_Judge_like(t *testing.T) {
 		{"should report NULL let through by NOT LIKE", not, "", []string{"1", "3", "4"}, false},
 		{"should take the pairs that LIKE in ON lets match", pairs, "", []string{"1,2", "2,null", "3,null", "4,2"}, true},
 		{"should report a row that LIKE in ON leaves out as WHERE does", pairs, "", []string{"1,2", "4,2"}, false},
-		{"should take the error of a LIKE between values in ON where the first pair reaches it", fails, notOneCharacter, nil, true},
+		{"should take the error of a LIKE between values in ON", fails, notOneCharacter, nil, true},
+		{"should take the error of an escape that no row reaches", empty, notOneCharacter, nil, true},
+		{"should report no error of an escape that no row reaches", empty, "", nil, false},
+		{"should take the error of an escape in an OR where a row reaches it", either, notOneCharacter, nil, true},
+		{"should take the error of an escape in a subquery that no row reaches", inside, notOneCharacter, nil, true},
+		{"should break the ties of a LIKE by the primary key on a scan of an index", ties, "", []string{"1,1", "2,1", "4,1"}, true},
+		{"should report the ties of a LIKE in the order of the index", ties, "", []string{"1,1", "4,1", "2,1"}, false},
 		{"should report the rows of a statement whose LIKE fails", fails, "", []string{"1,null", "2,null", "3,null", "4,null"}, false},
 		{"should take the value of a LIKE in the select list", listed, "", []string{"1,0", "2,1", "3,null", "4,0"}, true},
 		{"should report another value in the select list", listed, "", []string{"1,0", "2,1", "3,1", "4,0"}, false},
 		{"should take the groups that LIKE in HAVING lets through", groups, "", []string{"1,2", "7,1"}, true},
 		{"should report the group of NULL let through", groups, "", []string{"null,1", "1,2", "7,1"}, false},
-		{"should take the error of a row that reaches the escape", strings.Replace(escape, "case_h", "h || h", 1), notOneCharacter, nil, true},
+		{"should take the error of a row that reaches the escape", escape, notOneCharacter, nil, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			failure, err := planJoin(t, test.src, nil, joinQuery(t)).Judge(stmttest.JoinOutcome{Rows: test.rows, Err: test.err}, nil)
@@ -85,6 +123,14 @@ func TestJoinModel_Judge_like(t *testing.T) {
 			is.Equal(t, test.ok, failure == "", failure)
 		})
 	}
+
+	t.Run("should take the second row of a subquery before the error of its third", func(t *testing.T) {
+		query := joinQuery(t, "update b set h = 10 where k = 3")
+		m := planJoin(t, "select k from a where k = (select k from b where h like '%' escape h)", nil, query)
+		failure, err := m.Judge(stmttest.JoinOutcome{Err: stmttest.JoinTwoRows + " (at offset 26)"}, nil)
+		is.NotError(t, err)
+		is.Equal(t, "", failure)
+	})
 
 	t.Run("should count what the LIKEs of a statement reach", func(t *testing.T) {
 		var kinds []string

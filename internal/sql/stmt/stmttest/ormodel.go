@@ -1,6 +1,7 @@
 package stmttest
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"regexp"
@@ -110,7 +111,7 @@ func concatenates(e stmt.Expression) bool {
 	return false
 }
 
-// reaches reports whether the OR or the LIKE c between values is tested: LIMIT is not 0, and no condition between
+// reaches reports whether the OR c between values is tested: LIMIT is not 0, and no condition between
 // values before it leaves out every row. One with a subquery comes after those without, but for those of ON
 // of a left join, which come in the order of the text.
 func (m *JoinModel) reaches(c *joinCondition) bool {
@@ -123,7 +124,7 @@ func (m *JoinModel) reaches(c *joinCondition) bool {
 			before = false
 			continue
 		}
-		if o.left || o.right || !o.settled || isLike(o.Operator) && m.matches() && o.on || o.Operator == stmt.OpExists && (!m.matches() || !c.on) || o.outcome == "true" || m.matches() && o.on && !c.on {
+		if o.left || o.right || !o.settled || o.Operator == stmt.OpExists && (!m.matches() || !c.on) || o.outcome == "true" || m.matches() && o.on && !c.on {
 			continue
 		}
 		if before && (c.subquery || !o.subquery) || c.subquery && !o.subquery && (!m.matches() || !c.on) {
@@ -185,7 +186,7 @@ func (m *JoinModel) writeInside(c *joinCondition) error {
 	if failed != nil {
 		return failed
 	}
-	if raised != "" {
+	if raised = cmp.Or(raised, m.likeConstants(c.Condition)); raised != "" {
 		c.text = m.raiseText(raised, c.right)
 		return nil
 	}

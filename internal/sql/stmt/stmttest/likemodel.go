@@ -107,8 +107,7 @@ func (m *JoinModel) holdsLike() error {
 	}
 	for _, o := range m.q.OrderBy {
 		names(o.Expression)
-		if _, position, ok, err := m.orderColumn(o); ok && err == nil {
-			side, _, _, _ := m.orderColumn(o)
+		if side, position, ok, err := m.orderColumn(o); ok && err == nil {
 			see(stmt.Name{Qualifier: m.names[side], Raw: "o", Value: m.tables[side].Columns[position].Name})
 		}
 	}
@@ -138,20 +137,92 @@ func likeText(left string, op stmt.Operator, list []string, computed bool) strin
 	return "(case when " + first + " is null then null else " + text + " end)"
 }
 
-// settleOn settles the LIKE c between values in ON of a left join, which s4ql tests for each pair that
-// reaches it, so that its error comes with a pair alone.
-func (m *JoinModel) settleOn(c *joinCondition) error {
-	truth, err := m.evaluate("case when " + c.text + " then 'true' when " + c.text + " is null then 'NULL' else 'false' end")
-	switch {
-	case m.Failed != "":
-		c.outcome, m.Failed = "an error", ""
-	case err != nil:
-		return err
-	default:
-		c.outcome = strings.Trim(*truth, "'")
+// likeConstants gives the error of the pattern or of the escape character of c, "" for none and for a
+// condition that is no LIKE: s4ql checks one that is the same for every row before it reads any.
+func (m *JoinModel) likeConstants(c stmt.Condition) string {
+	if !isLike(c.Operator) {
+		return ""
 	}
-	c.text = "(" + m.column(0, m.key(0)) + " is null or " + c.text + ")"
-	return nil
+	text, bound := likeConstants(c, m.args)
+	if _, err := m.query("select "+text+" as v", bound); err != nil {
+		return joinError(err)
+	}
+	return ""
+}
+
+// likeConstants of the LIKE c with the arguments args of its statement: an expression of SQLite, and its
+// arguments, that fails where the pattern or the escape character fails for every row. An operand that is
+// computed for each row is NULL in it.
+func likeConstants(c stmt.Condition, args []any) (string, []any) {
+	text, bound := "null", []any(nil)
+	for i, t := range c.List {
+		operand, operandArgs := "null", []any(nil)
+		if !t.Expression.PerRow() {
+			operand, operandArgs = TermText(t, nil, args)
+		}
+		text += []string{" like ", " escape "}[i] + operand
+		bound = append(bound, operandArgs...)
+	}
+	return text, bound
+}
+
+// LikeConstants gives for each LIKE and NOT LIKE of s outside of an OR in a WHERE, an ON, or the WHERE of a
+// subquery a condition of SQLite, and its arguments, that fails where its pattern or its escape character
+// fails for every row, whatever the rows are, with the arguments args of s.
+func LikeConstants(s stmt.Statement, args []any) (texts []string, bound [][]any) {
+	add := func(cs []stmt.Condition) {
+		for _, c := range cs {
+			if isLike(c.Operator) {
+				text, operands := likeConstants(c, args)
+				texts, bound = append(texts, text), append(bound, operands)
+			}
+		}
+	}
+	var subqueries []stmt.Select
+	switch s := s.(type) {
+	case *stmt.Select:
+		add(s.Where)
+		add(s.Join.On)
+		subqueries = s.Subqueries
+	case *stmt.Update:
+		add(s.Where)
+		subqueries = s.Subqueries
+	case *stmt.Delete:
+		add(s.Where)
+		subqueries = s.Subqueries
+	case *stmt.Insert:
+		add(s.Conflict.Where)
+	}
+	for _, q := range subqueries {
+		add(q.Where)
+	}
+	return texts, bound
+}
+
+// LikeOfRows reports whether a LIKE of s can fail for some rows alone: one whose pattern or escape
+// character is computed for each row, one in an OR, and one in the select list, GROUP BY, or HAVING.
+func LikeOfRows(s stmt.Statement) bool {
+	ofRow := func(t stmt.Term) bool { return t.Expression.PerRow() }
+	var in func(cs []stmt.Condition, or bool) bool
+	in = func(cs []stmt.Condition, or bool) bool {
+		return slices.ContainsFunc(cs, func(c stmt.Condition) bool {
+			return isLike(c.Operator) && (or || slices.ContainsFunc(c.List, ofRow)) ||
+				slices.ContainsFunc(c.Sides, func(side []stmt.Condition) bool { return in(side, true) })
+		})
+	}
+	switch s := s.(type) {
+	case *stmt.Select:
+		return in(s.Where, false) || in(s.Join.On, false) || slices.ContainsFunc(slices.Concat(s.Having, s.GroupBy), hasLike) ||
+			slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return hasLike(r.Value.Expression) }) ||
+			slices.ContainsFunc(s.Subqueries, func(q stmt.Select) bool { return LikeOfRows(&q) })
+	case *stmt.Update:
+		return in(s.Where, false) || slices.ContainsFunc(s.Subqueries, func(q stmt.Select) bool { return LikeOfRows(&q) })
+	case *stmt.Delete:
+		return in(s.Where, false) || slices.ContainsFunc(s.Subqueries, func(q stmt.Select) bool { return LikeOfRows(&q) })
+	case *stmt.Insert:
+		return in(s.Conflict.Where, false)
+	}
+	return false
 }
 
 // likeKinds counts what the LIKEs of the select, whose rows are known, reached.

@@ -1,6 +1,7 @@
 package stmttest
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"iter"
@@ -632,13 +633,16 @@ func (m *JoinModel) compute() error {
 				return err
 			}
 		}
+		if m.Failed == "" {
+			m.Failed = m.likeConstants(c.Condition)
+		}
 		return nil
 	})
 	if err != nil || m.Failed != "" {
 		return err
 	}
 	values := make([]*string, len(m.q.Subqueries))
-	// An OR and a LIKE between values can fail, and those that have no subquery do so before any subquery.
+	// An OR between values can fail, and those that have no subquery do so before any subquery.
 	if err := all(func(c *joinCondition) error {
 		if c.left || c.right || c.subquery {
 			return nil
@@ -669,11 +673,18 @@ func (m *JoinModel) compute() error {
 			continue
 		}
 		text, bound := subqueryText(sub, m.args)
-		src := "select * from " + text
+		// The engine computes its constants first, and stops at the second row.
+		src, failure := "select * from "+text+" limit 2", ""
+		for _, c := range sub.Where {
+			failure = cmp.Or(failure, m.likeConstants(c))
+		}
 		if exists[i] {
 			src = "select exists " + text
 		}
 		rows, err := m.query(src, bound)
+		if failure != "" {
+			err = errors.New(failure)
+		}
 		if err != nil {
 			if later[i] {
 				return fmt.Errorf("a subquery in an OR that fails: %w", err)
@@ -724,7 +735,7 @@ func (m *JoinModel) compute() error {
 }
 
 // settle the condition c, whose subqueries have the values: its text and, of one between values, its
-// outcome, which can set m.Failed for an OR and a LIKE.
+// outcome, which can set m.Failed for an OR.
 func (m *JoinModel) settle(c *joinCondition, values []*string) error {
 	if c.settled {
 		return nil
@@ -737,20 +748,16 @@ func (m *JoinModel) settle(c *joinCondition, values []*string) error {
 	if c.left || c.right {
 		return nil
 	}
-	tests := c.sides != nil || isLike(c.Operator)
-	if tests && !m.reaches(c) {
+	if c.sides != nil && !m.reaches(c) {
 		c.outcome, c.text = "true", "1"
 		return nil
-	}
-	if isLike(c.Operator) && m.matches() && c.on {
-		return m.settleOn(c)
 	}
 	from := ""
 	if c.sides != nil {
 		from = m.constantRow()
 	}
 	truth, err := m.evaluate("case when "+c.text+" then 'true' when "+c.text+" is null then 'NULL' else 'false' end", from)
-	if tests && m.Failed != "" {
+	if c.sides != nil && m.Failed != "" {
 		return nil
 	}
 	if err != nil || truth == nil {
@@ -1280,7 +1287,12 @@ func (m *JoinModel) Query(drawn [2]bool) (string, []any, error) {
 				by = append(by, m.expression(o.Expression)+down[o.Descending])
 			}
 		}
-		src += " order by " + strings.Join(append(by, m.arrival(backward)...), ", ")
+		ties := m.arrival(backward)
+		if m.one && m.sortsValue() {
+			// The spool breaks them by the primary key, whatever index the scan reads.
+			ties = []string{"+" + m.column(0, m.key(0)) + down[backward[0]]}
+		}
+		src += " order by " + strings.Join(append(by, ties...), ", ")
 	}
 	if m.limit >= 0 {
 		src += fmt.Sprint(" limit ", m.limit)

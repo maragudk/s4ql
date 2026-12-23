@@ -1135,6 +1135,9 @@ func (p *pair) checkFilterWrite(c stmttest.Call, s stmt.Statement) string {
 	}
 	want := o.run(t, c.Src, args...)
 	if want.err != "" && w != nil {
+		if likeFailed(want.err) && !stmttest.LikeOfRows(s) {
+			return fail("the engine gives %v, and SQLite the error %v of a pattern or an escape character that every row has", answers[0], want)
+		}
 		p.count(p.filters + ": write that SQLite fails in its own order")
 		want = o.run(t, w.Keyed, w.Args...)
 	}

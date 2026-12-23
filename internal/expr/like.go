@@ -8,11 +8,6 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// maxLikePattern is the longest pattern of LIKE in bytes, SQLITE_MAX_LIKE_PATTERN_LENGTH, which the
-// binding in internal/sqlite keeps at its default. It bounds the work of a match, which is at most the
-// product of the lengths of the pattern and the text.
-const maxLikePattern = 50_000
-
 // LikeFunc gives x LIKE pattern, or x LIKE pattern ESCAPE escape if escapes, as [Like] does.
 type LikeFunc func(x, pattern, escape Value, escapes bool) (Value, error)
 
@@ -34,7 +29,8 @@ type LikeFunc func(x, pattern, escape Value, escapes bool) (Value, error)
 // escape that is not one character, unless it is NULL, both also where another operand is NULL.
 func Like(x, pattern, escape Value, escapes bool) (Value, error) {
 	p := pattern.likeText()
-	if len(p) > maxLikePattern {
+	// SQLite's default. A match takes at most the product of the lengths of the pattern and the text.
+	if len(p) > 50_000 {
 		return Value{}, ErrLikePattern
 	}
 	// No character that [readCharacter] reads is 0, but at the end of a text.
@@ -98,8 +94,20 @@ func matches(s, p string, escape uint32) bool {
 				}
 				c, next = readCharacter(p, next)
 			case c == '%':
-				after, from = next, i
-				j = next
+				// Each _ after it takes its character once, for every place where the rest is tried.
+				for j = next; j < len(p) && (p[j] == '%' || p[j] == '_') && uint32(p[j]) != escape; j++ {
+					if p[j] == '%' {
+						continue
+					}
+					if i == len(s) {
+						return false
+					}
+					_, i = readCharacter(s, i)
+				}
+				if j == len(p) {
+					return true
+				}
+				after, from = j, i
 				continue
 			case c == '_':
 				if i == len(s) {
@@ -119,7 +127,7 @@ func matches(s, p string, escape uint32) bool {
 			i, j = end, next
 		}
 		switch {
-		case j == len(p) && (i == len(s) || after == len(p)):
+		case j == len(p) && i == len(s):
 			return true
 		case after < 0:
 			return false

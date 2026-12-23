@@ -406,9 +406,9 @@ var (
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
-// Profiles, each at the slot of its place in the list, or at the one that it names, which pieces of work
-// that are built side by side reserve. A profile is added at the end, and none is taken out or moved, since
-// the seeds of each profile are those of its slot: see [Profile.Seed].
+// Profiles, each at the slot of its place in the list, or at the one that it names. A profile is added at
+// the end, and none is taken out or moved, since the seeds of each profile are those of its slot: see
+// [Profile.Seed].
 var Profiles = func() []*Profile {
 	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Like}
 	if len(ps) > Slots {
