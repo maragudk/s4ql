@@ -2328,6 +2328,7 @@ func TestJoinChainDifferences(t *testing.T) {
 	for _, tc := range []struct{ name, q, rows string }{
 		{"should test every row of the first table where SQLite stops for an empty table at the end", "select a.k from a join b on b.v=a.v join empty e on e.k=b.k where hex(a.v)<>'x'", ""},
 		{"should run a left join in the middle that SQLite leaves out", "select a.k,c.k from a left join b on b.k=a.k and hex(b.v)<>'x' left join a c on c.k=a.k order by a.k,c.k", "1,1 2,2"},
+		{"should test every row of the first table where SQLite finds its row by a constant of a later one", "select a.k,c.k from a join b on b.k=1 and b.k=a.k left join a c on c.k=b.k where hex(a.v)<>'x'", "1,1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			is.Equal(t, "18/18: string or blob too big", d.i.query(tc.q).err)
@@ -2336,4 +2337,5 @@ func TestJoinChainDifferences(t *testing.T) {
 			is.Equal(t, tc.rows, strings.Join(got.rows, " "))
 		})
 	}
+	d.run("select a.k,c.k from a join b on b.k=1 and b.k=a.k left join a c on c.k=b.k where hex(a.v)<>'x' and a.k=1").ok()
 }

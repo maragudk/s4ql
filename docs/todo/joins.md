@@ -88,10 +88,11 @@ A top-level `select` joins up to eight tables, inner and left in any mix, with e
 
 ### Known differences from SQLite
 
-None is new in kind, and in each the rows are SQLite's where both give rows. The first two reach further than with two tables. `TestJoinChainDifferences` pins them.
+No kind needs three tables, and in each the rows are SQLite's where both give rows. The first two reach further than with two tables. `TestJoinChainDifferences` pins them.
 
 - **An empty table anywhere ends SQLite's inner joins.** SQLite stops at the first outer row when any table joined with `join` is empty, also the last of three. In `select a.k from a join b on b.v = a.v join empty e on e.k = b.k where hex(a.v) <> 'x'`, with a later `a.v` that is too long for `hex`, s4ql gives the error and SQLite no row.
 - **SQLite leaves out a left join in the middle** if nothing reads its columns and it matches at most one row. In `select a.k, c.k from a left join b on b.k = a.k and hex(b.v) <> 'x' left join a c on c.k = a.k`, with a `b.v` that is too long, s4ql gives the error and SQLite the rows.
+- **SQLite carries a constant from one table to another.** From `b.k = 1 and b.k = a.k` it also has `a.k = 1`, and then reads one row of `a`. s4ql reads every row of `a`, since no condition on `a` alone finds its rows. In `select a.k, c.k from a join b on b.k = 1 and b.k = a.k left join a c on c.k = b.k where hex(a.v) <> 'x'`, with another `a.v` that is too long, s4ql gives the error and SQLite the row. This holds for two tables too. Writing `a.k = 1` as well gives the row in both.
 - **Unchanged with more tables:** the error beside an index of the right table ([step 3](#step-3-left-joins)) and the long row in delivered order ([step 2](#step-2-fixes-from-the-review)).
 
 ### Fixed: a bare name that three tables have
