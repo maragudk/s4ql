@@ -5118,6 +5118,11 @@ var simEnvironments = []simEnvironment{
 // runs a tenth of its seeds, one at least, the first seed of three cells of each environment runs
 // twice, and the test checks no count. With the flag -replay, it replays that one seed instead: see
 // [replaySeed].
+//
+// With S4QL_TEST_SHARD, each environment runs only its cells of the profiles of that shard, as
+// [profileShare] gives them, on the same seeds, and the test checks the least numbers of those
+// cells, and what is required of a whole environment only where the shard holds all its cells. See
+// [testshard].
 func TestSimulation(t *testing.T) {
 	if *replay != "" {
 		replaySeed(t)
@@ -5130,8 +5135,14 @@ func TestSimulation(t *testing.T) {
 			t.Fatalf("no environment runs the profile %v", p.Name)
 		}
 	}
+	share := profileShare(testshard.Get(t))
+	sharded := len(share) < len(stmttest.Profiles)
+	holds := func(c simCell) bool { return slices.Contains(share, c.profile) }
 	runs := map[string]map[string]int{}
 	var names []string
+	// checked are the runs whose least numbers a run in shards checks: an environment whose cells
+	// the shard all holds, with them, or else the cells that it holds.
+	var checked []string
 	// A filtered run checks the environments it ran at their usual sample or more.
 	var ran []string
 	more := true
@@ -5142,10 +5153,24 @@ func TestSimulation(t *testing.T) {
 			name := c.name + "/" + cell.profile.Name
 			runs[name], names = map[string]int{}, append(names, name)
 		}
+		if !slices.ContainsFunc(c.cells, holds) {
+			continue
+		}
+		whole := !slices.ContainsFunc(c.cells, func(cell simCell) bool { return !holds(cell) })
 		t.Run(c.name, func(t *testing.T) {
 			ran = append(ran, c.name)
+			if whole {
+				checked = append(checked, c.name)
+			}
 			seeds := 0
 			for i, cell := range c.cells {
+				if !holds(cell) {
+					continue
+				}
+				start := time.Now()
+				if !whole {
+					checked = append(checked, c.name+"/"+cell.profile.Name)
+				}
 				of := runs[c.name+"/"+cell.profile.Name]
 				n := simSeeds(t, cell.seeds)
 				if slow() {
@@ -5173,9 +5198,10 @@ func TestSimulation(t *testing.T) {
 						is.True(t, slices.Equal(s.lines, again.lines), fmt.Sprint("seed ", seed, " gives two traces; replay it with: ", replayCommand(seed, "-workload", c.name)))
 					}
 				}
+				t.Logf("%v: %v seeds in %v", cell.profile.Name, n, time.Since(start).Round(time.Millisecond))
 			}
 			t.Logf("%v seeds: %v", seeds, counts)
-			if slow() {
+			if slow() || !whole {
 				return
 			}
 			if share := float64(counts["failed: no lease"]) / float64(counts["statements"]); share > c.noLease {
@@ -5208,6 +5234,9 @@ func TestSimulation(t *testing.T) {
 	case slow() || len(ran) == 0 || !more:
 		t.Logf("NOT CHECKED: what the seeds reach, in a run of a part of the seeds")
 		noRecount(t)
+		return
+	case sharded:
+		checkShare(t, reached, checked, runs)
 		return
 	case len(ran) < len(simEnvironments):
 		noRecount(t)

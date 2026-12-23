@@ -1854,7 +1854,8 @@ A seed that fails in `TestSimulation` or `TestSimulation_plantedBugs` prints the
 The environment variables:
 
 - `S4QL_ENGINE_SIM_SEEDS` sets the sample size of each cell of `TestSimulation` to a number of at least 1. Hammer doubles the sample for `aggregates` after any reduction for a slow run. With a sample size of at least 100, a full run includes every default seed and checks the least numbers alone (`Reached.Least`). With fewer, a full run omits those checks. A filtered run needs only the sample sizes of the environments it runs. For `TestSimulation_plantedBugs` it sets the limit of the seeds of the profile of each bug, 100 by default, and makes the test run every seed up to it, to count how many find each bug. For `tiesForward` the limit is at least 200.
-- `S4QL_RECOUNT=1` makes `TestDifferential`, `TestConn_differential`, and `TestSimulation` write their files of counts in `testdata/reached` from a full run, where they check the run against the files otherwise. A recount that finds a required kind in no run three times fails, and writes nothing. So does one in a run that cannot count: under `-short`, the race detector, or the address sanitizer, with `-seed`, with another number for `-sequences` or `-length`, with `S4QL_ENGINE_SIM_SEEDS`, or with a `-run` filter on a subtest of `TestSimulation`. Run it after a change of the generator, and read the diff of the files.
+- `S4QL_TEST_SHARD=i/n` makes `TestDifferential` and `TestSimulation` run only the profiles of the i-th of n shards, which `internal/testshard` gives out by the place of the profile in `stmttest.Profiles` (`profileShare`), on the same sequences and seeds as without it. `TestProfileShare` checks that each profile is in exactly one shard, and logs them with `-v`. Such a run checks the least numbers of its own profiles, and for the simulation those of an environment only where the shard holds all its cells. It checks no total over all profiles and no exact count. With as many shards as profiles, a shard is one profile. The variable also shards `TestSimulation_plantedBugs`, by bug.
+- `S4QL_RECOUNT=1` makes `TestDifferential`, `TestConn_differential`, and `TestSimulation` write their files of counts in `testdata/reached` from a full run, where they check the run against the files otherwise. A recount that finds a required kind in no run three times fails, and writes nothing. So does one in a run that cannot count: under `-short`, the race detector, or the address sanitizer, with `-seed`, with another number for `-sequences` or `-length`, with `S4QL_ENGINE_SIM_SEEDS`, in a shard of more than one, or with a `-run` filter on a subtest of `TestSimulation`. Run it after a change of the generator, and read the diff of the files.
 
 Examples of larger runs:
 
@@ -1869,7 +1870,7 @@ S4QL_RECOUNT=1 go test ./internal/engine/ -run '^(TestDifferential|TestConn_diff
 go test -run '^TestSimulation$' -v ./internal/engine/ -replay 33 -bug skipUnique
 ```
 
-The job `generated-engine` of the nightly workflow runs the first of these and the simulation with 200 seeds of `hammer/aggregates` and 100 of every other cell. Seed 33 is the second seed of the profile `tables`, on which `skipUnique` runs.
+The job `generated-engine` of the nightly workflow runs the first of these and the simulation with 200 seeds of `hammer/aggregates` and 100 of every other cell, both in shards by profile. Seed 33 is the second seed of the profile `tables`, on which `skipUnique` runs.
 
 ## Results
 
