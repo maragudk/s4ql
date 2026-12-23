@@ -5124,7 +5124,7 @@ func TestSelectList(t *testing.T) {
 			{"select n + 1 as 'm' from items", "single-quoted name (at offset 16)"},
 			{"select total(n) from items", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
 			{"select distinct n from items order by k", "ORDER BY k outside the list of SELECT DISTINCT; add k to the list, and drop the duplicates in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(k) (at offset 38)"},
-			{"delete from items returning (select k from items)", "subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed (at offset 28)"},
+			{"delete from items returning (select k from items)", "subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed, and return each column of the changed row that it names, to pass the value as a ? (at offset 28)"},
 		} {
 			_, err := db.QueryContext(t.Context(), c.src)
 			is.Equal(t, c.want, notSupported(t, err), c.src)

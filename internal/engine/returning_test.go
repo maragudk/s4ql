@@ -291,9 +291,13 @@ func TestEngine_returningExpressions(t *testing.T) {
 		// comparison with one, only with the first row.
 		args := []any{long, long}
 		for _, write := range []string{"delete from t where k = 99", "update t set k = 9 where k = 99", "insert into t (k) values (1) on conflict (k) do nothing", "insert into t (k) values (1)", "delete from t where k = 1"} {
-			for _, list := range []string{"? || ?", "s || (? || ?)", "s = ? || ?", "k, lower(s) || lower('a') || (? || ?)", "lower(? || ?)", "'x' || lower(? || ?)", "lower('x') = ? || ?", "hex(x'00') || (? || ?)", "strftime(? || ?)", "s || lower(? || ?)", "k, lower(s) = lower(? || ?)", "lower('x') in ('y', ? || ?)"} {
+			for _, list := range []string{"? || ?", "s || (? || ?)", "s = ? || ?", "k, lower(s) || lower('a') || (? || ?)", "lower(? || ?)", "'x' || lower(? || ?)", "lower('x') = ? || ?", "hex(x'00') || (? || ?)", "strftime(? || ?)", "s || lower(? || ?)", "k, lower(s) = lower(? || ?)", "lower('x') in ('y', ? || ?)",
+				// SQLite puts a list of more than two constants in a table with the first row, and computes what
+				// is left of IN where the row needs it.
+				"s in ('a', ? || ?)", "s in ('a', 'b', ? || ?)", "s not in ('a', 'b', lower('c'), ? || ?)", "s in ('a', s, ? || ?)", "s in ('a', 'b', 'c' || (? || ?))",
+				"s in ('a', 'b', lower('c') || (? || ?))", "s in ('a', 'b', lower(? || ?))", "(? || ?) in (s, 'b')", "s || (? || ?) in ('a', 'b')", "(? || ?) in ('a', 'b', 'c')", "k in (1, 2, k)"} {
 				src := write + " returning " + list
-				is.Equal(t, "", p.step(stmttest.Call{Src: src, Args: args, Query: true, Supported: true}), src)
+				is.Equal(t, "", p.step(stmttest.Call{Src: src, Args: args[:strings.Count(src, "?")], Query: true, Supported: true}), src)
 				is.Equal(t, p.o.state(t), i.state(), src)
 			}
 		}
@@ -334,6 +338,11 @@ func TestEngine_returningExpressions(t *testing.T) {
 			is.Equal(t, "s4ql: division by zero in / in the DEFAULT of the column t.i", i.query(src).message, src)
 			src = "insert into t (k) values ('a')" + conflict + " returning 1 / (1 - 1)"
 			is.Equal(t, "not supported", i.query(src).err, src)
+		}
+		// Where nothing fails before the row, NOT NULL comes first, as without the RETURNING.
+		o := newOracle(t)
+		for _, src := range []string{"create table n (k int primary key, i int) strict, without rowid", "insert into n (k, i) values (null, 'a') returning 1 + 1", "insert into n (k, i) values (null, 'a') on conflict (k) do nothing returning 1 + 1", "insert into n (k, i) values (null, 'a') returning k + 1"} {
+			is.Equal(t, o.run(t, src).err, i.query(src).err, src)
 		}
 	})
 
@@ -1000,7 +1009,7 @@ func returningWriteOf(t testing.TB, o *oracle, src string, args []any, s stmt.St
 	own := o.run(t, src, args...)
 	back()
 	w.want.err = plan.Early
-	if plan.Early != "" && !strings.HasPrefix(plan.Early, "s4ql: ") && own.err != plan.Early {
+	if plan.Early != "" && !plan.Stricter && !strings.HasPrefix(plan.Early, "s4ql: ") && own.err != plan.Early {
 		return nil, fmt.Errorf("SQLite gives %v, and the model the error %q before any row", own, plan.Early)
 	}
 	if plan.Early == "" {
@@ -1016,7 +1025,7 @@ func returningWriteOf(t testing.TB, o *oracle, src string, args []any, s stmt.St
 	}
 	w.changes, _ = o.changes(t)
 	if w.want.err == "" {
-		if w.want.columns = own.columns; !w.tooBig && !slices.Equal(own.rows, w.want.rows) {
+		if w.want.columns = own.columns; !w.tooBig && (own.err != "" || !slices.Equal(own.rows, w.want.rows)) {
 			return nil, fmt.Errorf("SQLite gives %v, and for the text of the model %v", own, w.want)
 		}
 		if w.tooBig {
@@ -1063,8 +1072,6 @@ func judgeReturning(w *returningWrite, got answer, event map[string]string, quer
 		return fmt.Sprintf("the engine refuses it with %q", got.message)
 	case own != w.want.err:
 		return fmt.Sprintf("the engine gives the error %q with the rows %q, and SQLite %q with %q", own, got.rows, w.want.err, w.want.rows)
-	case w.plan == nil && got.offset != w.want.offset:
-		return fmt.Sprintf("the engine gives the offset %v with the error %q, and SQLite %v", got.offset, own, w.want.offset)
 	case own != "" && len(got.before) > 0:
 		return fmt.Sprintf("the engine gives the rows %q before its error", got.before)
 	case event != nil && w.plan != nil && event["statement.insert.failed_row"] != map[bool]string{true: fmt.Sprint(w.failed)}[w.failed > 0]:
@@ -1180,6 +1187,9 @@ func (p *pair) checkReturning(c stmttest.Call, s stmt.Statement) string {
 		if failure := judgeReturning(w, got, events[n], c.Query); failure != "" {
 			return fail("%v", failure)
 		}
+		if w.plan == nil && got.offset != w.want.offset {
+			return fail("the engine gives the offset %v with the error %q, and SQLite %v", got.offset, got.err, w.want.offset)
+		}
 		// The bytes of a draw are a function of their number, so only the count of the draws tells whether
 		// two rows share one.
 		if want := stmttest.ReturningDraws(s, len(w.want.rows)); p.returnings && w.want.err == "" && draws[n] != want {
@@ -1261,7 +1271,7 @@ func TestCheck_returning(t *testing.T) {
 		}
 		err := engine.Check("delete from t returning (select v from t)", 0)
 		is.Error(t, stmt.ErrNotSupported, err)
-		is.Equal(t, "s4ql: not supported: subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed (at offset 24)", err.Error())
+		is.Equal(t, "s4ql: not supported: subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed, and return each column of the changed row that it names, to pass the value as a ? (at offset 24)", err.Error())
 	})
 }
 

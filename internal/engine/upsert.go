@@ -146,7 +146,7 @@ func conflictNames(ctx context.Context, t *s4qlpb.CreateTable, key int, c *Confl
 // order of the text, that is longer than the limit of b, as an update gives it; and then, in a write
 // transaction, with "not supported" for the values of another type than what they meet, as an update
 // does, SET before WHERE, and then with "not supported" for a value of the proposed row of another type
-// than its column, as row checks it, so that every refusal comes before anything is computed; and then
+// than its column and of the RETURNING, as row checks them, so that every refusal comes before anything is computed; and then
 // with the evaluation error of each part without a column, as
 // [build.parts] computes them before the insert, in the order of the text, where the table has a row
 // of the key or not, also SQLite's `string or blob too big` for a text that is too long. A part

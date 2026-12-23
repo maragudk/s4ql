@@ -1233,6 +1233,9 @@ type insert struct {
 // checks. An upsert with DO UPDATE checks the types before, when it is built, as [build.doUpdate]
 // says, so that they come before anything is computed.
 //
+// SQLite computes the parts of a RETURNING that [returning.before] has before it checks a row, so an error
+// of one comes before all of this, but for a type that is refused.
+//
 // Every other insert checks the types of all its rows first, so that every refusal comes before a
 // value is computed and a row is written, and then computes the defaults of its first row, as
 // [insert.computeFirst] says. The NOT NULL of a row comes when the insert writes it, as
@@ -1246,15 +1249,12 @@ func (i *insert) check(ctx context.Context) error {
 		return internalError("an insert of %v rows from %v rows of expressions", len(i.src.data), len(i.exprs))
 	}
 	if i.ret.early() {
-		// SQLite computes the parts of RETURNING without a column before it checks a row.
-		if err := i.checkTypes(); err != nil {
-			return err
+		err := i.computeFirst()
+		if err == nil {
+			err = i.ret.before()
 		}
-		if err := i.computeFirst(); err != nil {
-			return err
-		}
-		if err := i.ret.before(); err != nil {
-			return err
+		if err != nil {
+			return cmp.Or(i.checkTypes(), err)
 		}
 	}
 	if len(i.src.data) == 1 && !i.computes() {
@@ -3793,10 +3793,10 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 // [build.conditions] says; for a name of the RETURNING returning, as [buildReturning] says; and for
 // a value of the SET and then of the WHERE that is longer than
 // the limit, as SQLite gives it when it binds an argument, the first in the order of the text, which
-// is the order of the parameters too. Then it fails with "not supported" for a value of the SET of
+// is the order of the parameters too, and of the RETURNING. Then it fails with "not supported" for a value of the SET of
 // another type than its column, in a write transaction, as [update.checkTypes] says, and for a value
-// of the WHERE of another type than its column, as a select does, before it computes anything or
-// reads a row; and then it gives the scan its access, as [build.bind] says. A table without a WHERE is
+// of the WHERE of another type than its column, as a select does, and for one of the RETURNING, as
+// [returning.bind] says, before it computes anything or reads a row; and then it gives the scan its access, as [build.bind] says. A table without a WHERE is
 // read as the reading says too.
 //
 // A scalar subquery of the WHERE looks its table and its names up where the walk over the WHERE

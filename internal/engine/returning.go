@@ -21,9 +21,7 @@ import (
 // SQLite runs RETURNING as a trigger after each row. So the expressions of a row are computed in the
 // order of the text once the row is written and before the next one is, and an error of one comes
 // before any error of a later row. It fails the statement, of which nothing stays then, and no row is
-// given. A part without a column and without a call is computed before the statement writes a row, unless
-// it is inside a constant with a call, as SQLite computes it once at the start of a statement: see
-// [returning.before].
+// given. The parts of [returning.earlyParts] are computed before the statement writes a row.
 type returning struct {
 	// table whose rows the statement changes, for the columns of the rows that it gives. Where a
 	// column of RETURNING names its table, its columns have the names of [build.scope].
@@ -178,41 +176,57 @@ func (r *returning) bind(b build) error {
 	if err := r.list.bind(b, r.table); err != nil {
 		return err
 	}
-	// The largest operators without a column and without a call, also inside an expression with a column
-	// or a call of randomblob, but not inside another constant, which SQLite computes whole.
-	var add func(e stmt.Expression) error
-	add = func(e stmt.Expression) error {
-		switch {
-		case e.PerRow() || e.Calls() && r.planted.returningPartEarly:
-		case len(e.Operands) == 0 || e.Calls():
-			return nil
-		default:
-			bound, err := bindExpression(r.table, e, b.args, b.limit, b.env)
-			r.first = append(r.first, bound)
-			return err
-		}
-		for _, o := range e.Operands {
-			if err := add(o); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
 	for _, it := range r.list.items {
 		if it.arithmetic == nil {
 			continue
 		}
-		if err := add(it.arithmetic.Expression); err != nil {
-			return err
+		for _, e := range r.earlyParts(it.arithmetic.Expression) {
+			bound, err := bindExpression(r.table, e, b.args, b.limit, b.env)
+			if err != nil {
+				return err
+			}
+			r.first = append(r.first, bound)
 		}
 	}
 	return nil
 }
 
-// before the statement writes its first row, and after the rest that it computes then, compute the parts of the list without a column and
-// without a call, once, in the order of the text, whether the statement finds a row or not. The first
-// error fails the statement. A constant with a call, such as `lower(? || ?)`, is computed whole with each row,
-// since SQLite computes it when it reaches the first. It does nothing on a nil returning.
+// earlyParts gives the parts of e that SQLite computes before the first row, in the order of the text: the
+// largest operators without a column and without a call. It computes a constant with a call whole, when it
+// reaches the first row, and what is inside it too. The same holds for what is left of an IN with a column,
+// and for the elements of its list where they are more than two and none has a column or a call of
+// randomblob: SQLite puts those in a table with the first row, once it has the parts inside them.
+func (r *returning) earlyParts(e stmt.Expression) []stmt.Expression {
+	if !e.PerRow() && !(e.Calls() && r.planted.returningPartEarly) {
+		if len(e.Operands) == 0 || e.Calls() {
+			return nil
+		}
+		return []stmt.Expression{e}
+	}
+	operands := e.Operands
+	if e.Kind == stmt.ExprIn && e.PerRow() {
+		operands = operands[1:]
+		if len(operands) > 2 && !slices.ContainsFunc(operands, stmt.Expression.PerRow) {
+			var inside []stmt.Expression
+			for _, element := range operands {
+				if element.Kind != stmt.ExprCall {
+					inside = append(inside, element.Operands...)
+				}
+			}
+			operands = inside
+		}
+	}
+	var parts []stmt.Expression
+	for _, o := range operands {
+		parts = append(parts, r.earlyParts(o)...)
+	}
+	return parts
+}
+
+// before computes the parts of [returning.earlyParts], once, before the statement writes its first row and
+// whether it finds one or not. It comes after the defaults of the first row of an insert, the parts of DO
+// UPDATE, and the constants of SET and of WHERE. The first error fails the statement. It does nothing on a
+// nil returning.
 func (r *returning) before() error {
 	if r == nil || r.planted.returningConstantLate {
 		return nil

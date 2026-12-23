@@ -26,8 +26,11 @@ type ReturningWrite struct {
 	Lengths string
 	// Early is the error of a value that is computed before the first row, whether there is one or not, or
 	// "": an expression of SET or of WHERE without a column, and a part of the RETURNING without a column
-	// and without a call that is not inside a constant with a call.
+	// and without a call, unless SQLite computes what it is inside of whole, with the first row.
 	Early string
+	// Stricter is set where Early is the error of SET or of WHERE, whose constants with a call s4ql computes
+	// before the first row too, and SQLite with it.
+	Stricter bool
 
 	s       stmt.Statement
 	results []stmt.ResultColumn
@@ -60,8 +63,9 @@ func ReturningOf(s stmt.Statement) stmt.Returning {
 }
 
 // HoldsReturning reports whether [PlanReturning] holds s: its subqueries give one value whatever the order
-// of their rows, DO UPDATE computes nothing without a column, which can fail before the first row, and no
-// expression is so deep that its text, which repeats an operand for each test of its operator, is too long.
+// of their rows, DO UPDATE and the ORs of WHERE compute nothing without a column, which can fail before the
+// first row, and no expression is so deep that its text, which repeats an operand for each test of its
+// operator, is too long.
 func HoldsReturning(s stmt.Statement) bool {
 	var all []stmt.Term
 	for _, r := range ReturningOf(s).Results {
@@ -74,7 +78,7 @@ func HoldsReturning(s stmt.Statement) bool {
 			all = append(all, a.Value)
 		}
 		for _, c := range Leaves(where) {
-			all = append(all, append([]stmt.Term{c.Tested, c.Value}, c.List...)...)
+			all = append(all, append([]stmt.Term{c.Tested, c.Value, {Expression: c.Expression}}, c.List...)...)
 		}
 		for _, t := range all[len(insert.Returning.Results):] {
 			if constantPart(t.Expression) {
@@ -85,6 +89,16 @@ func HoldsReturning(s stmt.Statement) bool {
 	if update, ok := s.(*stmt.Update); ok {
 		for _, a := range update.Set {
 			all = append(all, a.Value)
+		}
+	}
+	for _, c := range where {
+		if c.Sides == nil {
+			continue
+		}
+		for _, leaf := range Leaves([]stmt.Condition{c}) {
+			if slices.ContainsFunc(append([]stmt.Term{leaf.Tested, leaf.Value}, leaf.List...), func(t stmt.Term) bool { return constantPart(t.Expression) }) {
+				return false
+			}
 		}
 	}
 	for _, c := range Leaves(where) {
@@ -127,12 +141,7 @@ func ReturningDraws(s stmt.Statement, rows int) int {
 
 // constantPart reports whether e, or an operand inside it, computes a value without a column.
 func constantPart(e stmt.Expression) bool {
-	return len(e.Operands) > 0 && (!e.HasColumn() && !excludes(e) || slices.ContainsFunc(e.Operands, constantPart))
-}
-
-// excludes reports whether e names a column of the row of the insert.
-func excludes(e stmt.Expression) bool {
-	return e.Kind == stmt.ExprExcluded || slices.ContainsFunc(e.Operands, excludes)
+	return len(e.Operands) > 0 && (!e.HasColumn() || slices.ContainsFunc(e.Operands, constantPart))
 }
 
 // ConditionsCompute reports whether the WHERE of the update or the delete s computes a value, which can
@@ -203,7 +212,7 @@ func (w *ReturningWrite) early(query JoinQuery) error {
 	for _, t := range constants {
 		if e := t.Expression; len(e.Operands) > 0 && !e.PerRow() {
 			if _, err := query("select "+w.expression(e)+" as v", nil); err != nil {
-				w.Early = ReturningError(err.Error())
+				w.Early, w.Stricter = ReturningError(err.Error()), true
 				return nil
 			}
 		}
@@ -217,7 +226,22 @@ func (w *ReturningWrite) early(query JoinQuery) error {
 			_, err := query("select "+w.expression(e)+" as v", nil)
 			return err
 		}
-		for _, o := range e.Operands {
+		operands := e.Operands
+		if e.Kind == stmt.ExprIn {
+			// SQLite computes what is left of IN with the row, and with the first row each element of a
+			// list of more than two constants, whose own operands it can compute before.
+			operands = nil
+			table := len(e.Operands) > 3 && !slices.ContainsFunc(e.Operands[1:], stmt.Expression.PerRow)
+			for _, element := range e.Operands[1:] {
+				switch {
+				case !table:
+					operands = append(operands, element)
+				case element.Kind != stmt.ExprCall:
+					operands = append(operands, element.Operands...)
+				}
+			}
+		}
+		for _, o := range operands {
 			if err := compute(o); err != nil {
 				return err
 			}
