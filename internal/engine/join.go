@@ -297,8 +297,9 @@ func (j *nestedLoop) checkOn(ctx context.Context, together *s4qlpb.CreateTable, 
 }
 
 // adviceOn says what to write instead of an ON of the join at that names the table of the later join last.
-// It names a rewrite only where the keys and indexes find the rows of both tables after it, or where they
-// do with an index that it names too, and prefers one that needs none.
+// It prefers a rewrite after which the keys and indexes find the rows of both tables, then one that also needs
+// an index, which it names. An ON of a left join decides something else once a condition has left it, so that
+// comes last.
 //
 // WHERE takes a condition of an inner ON for the same rows, so an inner join can keep its place. Otherwise
 // the later table comes first. The tables between the two lose nothing by that, because each has at least the
@@ -315,15 +316,15 @@ func (j *nestedLoop) adviceOn(ctx context.Context, together *s4qlpb.CreateTable,
 	before := func(position int) bool { return position < l.width() }
 	beforeOrLater := func(position int) bool { return before(position) || inTable(later)(position) }
 	// finds gives the index that a lookup of the table by an equality with a column of others lacks, or "", and
-	// whether there is such an equality.
-	finds := func(l *nestedLoop, others func(int) bool) (index string, ok bool, err error) {
+	// whether there is such an equality. The conditions in the ON of the join moved count for the table too.
+	finds := func(l *nestedLoop, others func(int) bool, moved int) (index string, ok bool, err error) {
 		indexes, err := l.inner.r.indexes(ctx, l.inner.table.GetTable())
 		if err != nil {
 			return "", false, err
 		}
 		for i, c := range cs {
 			fc := fcs[i]
-			if own := fc.On && fc.Join == l.number; !own && (l.leftJoin || fc.On && loops[fc.Join-1].leftJoin) {
+			if own := fc.On && (fc.Join == l.number || fc.Join == moved); !own && (l.leftJoin || fc.On && loops[fc.Join-1].leftJoin) {
 				continue
 			}
 			position, pins := l.pins(fc, of, c, others)
@@ -337,15 +338,23 @@ func (j *nestedLoop) adviceOn(ctx context.Context, together *s4qlpb.CreateTable,
 		}
 		return index, ok, nil
 	}
-	inPlace, foundInPlace, err := finds(l, before)
+	inPlace, foundInPlace, err := finds(l, before, 0)
 	if err != nil {
 		return "", err
 	}
-	after, foundAfter, err := finds(l, beforeOrLater)
+	after, foundAfter, err := finds(l, beforeOrLater, 0)
 	if err != nil {
 		return "", err
 	}
-	first, foundFirst, err := finds(later, before)
+	first, foundFirst, err := finds(later, before, 0)
+	if err != nil {
+		return "", err
+	}
+	moved := 0
+	if l.leftJoin {
+		moved = at
+	}
+	inLast, foundLast, err := finds(later, func(position int) bool { return position < later.width() }, moved)
 	if err != nil {
 		return "", err
 	}
@@ -364,33 +373,42 @@ func (j *nestedLoop) adviceOn(ctx context.Context, together *s4qlpb.CreateTable,
 	type rewrite struct {
 		advice  string
 		indexes []string
+		// rank of the rewrite: 0 for one that runs, 1 for one that needs an index, and then those that come last.
+		rank int
 	}
 	var rewrites []rewrite
-	add := func(ok bool, advice string, indexes ...string) {
-		if ok {
-			rewrites = append(rewrites, rewrite{advice, slices.DeleteFunc(indexes, func(ix string) bool { return ix == "" })})
+	add := func(ok bool, rank int, advice string, indexes ...string) {
+		if !ok {
+			return
 		}
+		indexes = slices.DeleteFunc(slices.Compact(indexes), func(ix string) bool { return ix == "" })
+		rewrites = append(rewrites, rewrite{advice, indexes, max(rank, min(len(indexes), 1))})
+	}
+	// Where nothing finds the rows of the later table, every rewrite leaves that to the next refusal.
+	rank := 0
+	if !foundLast {
+		rank = 2
 	}
 	// An equality that is repeated stays where it is as well, since it can be all that another ON has.
 	repeat := func(name string) string {
 		return fmt.Sprintf("repeat the equality that finds the rows of %s in its ON", name)
 	}
-	ordered := fmt.Sprintf("join %s before %s", laterName, name)
-	add(!l.leftJoin && foundInPlace && stays, "move the condition into WHERE for the same rows", inPlace)
-	add(!l.leftJoin && foundInPlace && !stays, "move the condition into WHERE, and "+repeat(name)+", for the same rows", inPlace)
-	add(foundFirst && foundAfter && !needs, ordered+j.unstarred(), first, after)
-	add(l.leftJoin && foundInPlace && stays, fmt.Sprintf("move the condition into the ON of %s", laterName), inPlace)
-	sorted := ordered + j.unstarred()
+	ordered := fmt.Sprintf("join %s before %s%s", laterName, name, j.unstarred(together))
+	add(!l.leftJoin && foundInPlace && stays, rank, "move the condition into WHERE for the same rows", inPlace, inLast)
+	add(!l.leftJoin && foundInPlace && !stays, rank, "move the condition into WHERE, and "+repeat(name)+", for the same rows", inPlace, inLast)
+	add(foundFirst && foundAfter && !needs, 0, ordered, first, after)
+	sorted := ordered
 	if !alone {
 		sorted += "; " + repeat(laterName)
 	}
 	sorted += fmt.Sprintf("; of the conditions in their two ONs, write each that names %[2]s in the ON of %[2]s, each other that names %[1]s in the ON of %[1]s, and the rest in WHERE", laterName, name)
-	add(foundFirst && foundAfter && last == at+1 && !l.leftJoin && !later.leftJoin, sorted, first, after)
+	add(foundFirst && foundAfter && last == at+1 && !l.leftJoin && !later.leftJoin, 0, sorted, first, after)
+	add(l.leftJoin && foundInPlace && stays, 2, fmt.Sprintf("move the condition into the ON of %s, where it decides which rows of %[1]s match", laterName), inPlace, inLast)
 
 	if len(rewrites) == 0 {
 		return fmt.Sprintf("find the rows of %s by an equality of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", name), nil
 	}
-	best := slices.MinFunc(rewrites, func(a, b rewrite) int { return min(len(a.indexes), 1) - min(len(b.indexes), 1) })
+	best := slices.MinFunc(rewrites, func(a, b rewrite) int { return a.rank - b.rank })
 	if len(best.indexes) == 0 {
 		return best.advice, nil
 	}
@@ -398,11 +416,16 @@ func (j *nestedLoop) adviceOn(ctx context.Context, together *s4qlpb.CreateTable,
 }
 
 // unstarred says how a statement with a * gives the same columns with its tables in another order.
-func (j *nestedLoop) unstarred() string {
+func (j *nestedLoop) unstarred(together *s4qlpb.CreateTable) string {
 	if !j.star {
 		return ""
 	}
-	return ", with the columns named in place of *"
+	first, _, _ := strings.Cut(together.GetColumns()[0].GetName(), "\x00")
+	stars := []string{identifier(first) + ".*"}
+	for _, l := range j.loops() {
+		stars = append(stars, l.name(together)+".*")
+	}
+	return ", and write " + strings.Join(stars, ", ") + " in place of *"
 }
 
 // pins gives the column of the inner table that the condition compares by an equality with a constant or a
@@ -760,9 +783,16 @@ func (j *nestedLoop) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 				yield(nil, err)
 				return
 			}
-			survives := j.bugs.chainNullsSurvive && j.nullsBefore(outer)
-			if inner.access.none && (!j.leftJoin && !survives || j.leftJoin && j.bugs.joinNullKeySkips) {
+			skips := !j.leftJoin
+			switch {
+			case j.bugs.joinNullKeySkips:
 				// The planted bug skips the outer row of a left join too.
+				skips = true
+			case j.bugs.chainNullsSurvive && j.nullsBefore(outer):
+				// The planted bug gives an outer row of NULLs of an inner join a row of NULLs below.
+				skips = false
+			}
+			if inner.access.none && skips {
 				continue
 			}
 			if !inner.access.none {

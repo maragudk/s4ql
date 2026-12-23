@@ -214,7 +214,8 @@ func (r *recognizer) rejectNested(items []*ast.FromItem) {
 		nested, _ := item.Source.(*ast.NestedFrom)
 		return len(unwrap(nested)) > 1
 	}
-	var full, right, rightAfter, leftOf bool
+	// after is that an ON follows tables in parentheses that have one of their own.
+	var full, right, rightAfter, leftOf, after bool
 	// A RIGHT JOIN within the parentheses of a LEFT JOIN waits until they are a SELECT of their own.
 	var walk func(items []*ast.FromItem, within bool)
 	walk = func(items []*ast.FromItem, within bool) {
@@ -224,6 +225,7 @@ func (r *recognizer) rejectNested(items []*ast.FromItem) {
 			right = right || toRight && !within
 			rightAfter = rightAfter || toRight && !within && (i > 1 || several(items[0]))
 			leftOf = leftOf || toLeft && several(item)
+			after = after || i > 0 && several(item)
 			nested, _ := item.Source.(*ast.NestedFrom)
 			walk(unwrap(nested), within || toLeft)
 		}
@@ -240,10 +242,10 @@ func (r *recognizer) rejectNested(items []*ast.FromItem) {
 		r.reject("LEFT JOIN of a join in parentheses; read the tables in parentheses in a second SELECT of the same transaction, by the keys that this one gives")
 	}
 	const advice = "join in parentheses; write the tables one after another without them"
-	if _, first := items[0].Source.(*ast.NestedFrom); first {
-		r.reject(advice)
+	if after {
+		r.reject(advice + ", and the ON that follows them after their first table")
 	}
-	r.reject(advice + ", and the ON that follows them after their first table")
+	r.reject(advice)
 }
 
 func (r *recognizer) reference(x *ast.ColumnRef) Name {
