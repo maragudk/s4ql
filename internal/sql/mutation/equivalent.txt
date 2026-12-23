@@ -1744,9 +1744,27 @@ internal/engine/operator.go buildSink condition: b.defaultKept => false
 internal/engine/operator.go buildSink condition: src.data[0][position].HasNull() => true
 	The planted bug nullTakesDefault then computes the default of a column whose default is an expression in place of every value that the statement gives, not only of NULL, another wrong answer, which its tests find.
 # Work that changes no answer.
-internal/engine/operator.go condition.in condition: limit > 0 && (v.class == classText || v.class == classBlob) => true
-	The length limit is at least 1,000 in every engine, as core.Options requires, and an element that is a number or NULL has no text, so its record of 2 bytes passes no limit.
 internal/engine/operator.go update.bind remove statement: continue => #2
 	A column alone in SET is then bound as an expression too, which cannot fail for a column that the table has. checkTypes and newRow look at copied before computed, and evalConstants passes over an expression with a column, so nothing reads the bound expression.
 internal/engine/results.go newResultList condition: outer != nil || c.Alias != (stmt.Name{}) => true
 	The scope of an expression without an alias then enters the scope of the list of a statement or of a subquery without an outer table. Only subqueries reads the scope of a list, for a name or an aggregate of the outer table, and such a list has none.
+
+# The survivors of the sample of 2026-12-23 in the engine, internal/engine.
+#
+# The planted bugs of groups and aggregates, in aggregate.rows and spooledGroups.put, and
+# uniqueFirst, in insert.check and buildSink. TestSimulation_plantedBugs still finds each.
+internal/engine/operator.go aggregate.rows remove statement: skip = false =>
+	The planted bug groupDropFirst then drops every completed group and not only the first, another wrong answer.
+internal/engine/operator.go aggregate.rows operator: n > 0 => n >= 0
+	The planted bug countDropLast then also gives -1 in place of 0 where no row matches, another wrong answer.
+internal/engine/operator.go aggregate.rows constant: n > 0 => n > 1
+	The planted bug countDropLast then spares a count of one row; the counts of more rows find it.
+internal/engine/operator.go insert.check operator: old != nil => old == nil
+	The planted bug uniqueFirst then fails with UNIQUE where the table has no row of the key, and computes the defaults where it has one, another wrong answer.
+internal/engine/operator.go buildSink condition: p.Conflict == nil => true
+	The planted bug uniqueFirst then also acts on an insert with ON CONFLICT DO NOTHING, which fails with UNIQUE where it does nothing, another wrong answer. One with DO UPDATE has computed its defaults before insert.check, which then looks for no key.
+internal/engine/spool.go spooledGroups.put condition: i < g.explicit => true
+	The planted bug groupRankNull then also takes the largest real for a NULL in the keys of GROUP BY that break ties, another wrong order.
+# An argument order that changes nothing.
+internal/engine/operator.go build.types swap arguments: comparable(valueClass(c.value), tested) => comparable(tested, valueClass(c.value))
+	comparable is symmetric.
