@@ -107,7 +107,7 @@ func (r *recognizer) distinctOrder(o *ast.OrderBy, results []ResultColumn) ([]Or
 		at := r.at()
 		r.accept(term)
 		if aggregateResult(term.X) {
-			r.reject("ORDER BY an aggregate with DISTINCT, which gives one row; write GROUP BY in place of DISTINCT for a row of each value")
+			r.reject("ORDER BY an aggregate with DISTINCT; write GROUP BY in place of DISTINCT")
 		}
 		e, h := r.sortExpression(term.X)
 		height = max(height, h)

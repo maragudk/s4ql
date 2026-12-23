@@ -241,7 +241,8 @@ func TestEngine_distinctAdvice(t *testing.T) {
 		{"select distinct a + 1, s from p order by k", "ORDER BY k outside the list of SELECT DISTINCT; add k to the list, or write GROUP BY in place of DISTINCT and ORDER BY min(k)", "k", "select a + 1, s from p group by a + 1, s order by min(k)", nil},
 		{"select distinct p.* from p order by p.a + 1", "ORDER BY outside the list of SELECT DISTINCT; add the term to the list, or write GROUP BY in place of DISTINCT and ORDER BY min() of the term", "p.a + 1", "", nil},
 		{"select distinct a from p order by a + 1", "ORDER BY outside the list of SELECT DISTINCT; add the term to the list, or write GROUP BY in place of DISTINCT and ORDER BY min() of the term", "a + 1", "select a from p group by a order by min(a + 1)", nil},
-		{"select distinct *, a + 1 from p order by a + 1, k", "ORDER BY an expression after * in the list of SELECT DISTINCT; write the expression before the *", "a + 1, k", "", nil},
+		{"select distinct *, a + 1 from p order by a + 1, k", "ORDER BY an expression after * in the list of SELECT DISTINCT; write the expression before the *", "a + 1, k", "select distinct a + 1, * from p order by a + 1, k", lastFirst},
+		{"select distinct a from p order by min(k)", "ORDER BY an aggregate with DISTINCT; write GROUP BY in place of DISTINCT", "min(k)", "select a from p group by a order by min(k)", nil},
 		{"select distinct a, s from p limit 2", "LIMIT on SELECT DISTINCT without ORDER BY; add ORDER BY a, s", "2", "select distinct a, s from p order by a, s limit 2", nil},
 		{"select distinct a, s from p order by s limit 2", "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add a to the ORDER BY", "2", "select distinct a, s from p order by s, a limit 2", nil},
 		{"select distinct * from p order by a limit 2", "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add k to the ORDER BY", "2", "select distinct * from p order by a, k limit 2", nil},
@@ -264,7 +265,8 @@ func TestEngine_distinctAdvice(t *testing.T) {
 			got := d.i.query(tc.refused)
 			is.Equal(t, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", tc.what, strings.LastIndex(tc.refused, tc.at)), got.message)
 			want := d.o.runAsWritten(t, tc.refused)
-			is.Equal(t, "", want.err)
+			misused := strings.Contains(tc.refused, "order by min(")
+			is.Equal(t, map[bool]string{true: "1/1: misuse of aggregate: min()"}[misused], want.err)
 			if tc.rewrite == "" {
 				return
 			}
@@ -272,6 +274,10 @@ func TestEngine_distinctAdvice(t *testing.T) {
 				rewritten := d.i.query(tc.rewrite)
 				is.Equal(t, "", rewritten.err, rewritten.message)
 				is.Equal(t, d.o.runAsWritten(t, tc.rewrite).String(), rewritten.String())
+				if misused {
+					// SQLite gives no rows to compare with.
+					continue
+				}
 				rows := rewritten.rows
 				if tc.apply != nil {
 					rows = tc.apply(rows)
@@ -284,6 +290,16 @@ func TestEngine_distinctAdvice(t *testing.T) {
 			}
 		})
 	}
+}
+
+// lastFirst moves the first column of each row to its end.
+func lastFirst(rows []string) []string {
+	var moved []string
+	for _, row := range rows {
+		first, rest, _ := strings.Cut(row, ",")
+		moved = append(moved, rest+","+first)
+	}
+	return moved
 }
 
 func dropDuplicates(rows []string) []string {

@@ -129,7 +129,6 @@ type distinctDraw struct {
 	where      []joinTerm
 	by         []string
 	limit      string
-	args       []any
 }
 
 // distinctResult is a column of the select list. order is how an ORDER BY names it, or "" for one that

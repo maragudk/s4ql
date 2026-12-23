@@ -84,7 +84,7 @@ func TestSelect_Distinct_refusals(t *testing.T) {
 		{"select distinct a, randomblob(4) from t", "DISTINCT with randomblob; leave randomblob out of the select list, and make the random bytes in the application", 7},
 		{"select distinct hex(randomblob(4))", "DISTINCT with randomblob; leave randomblob out of the select list, and make the random bytes in the application", 7},
 		{"select distinct a from t order by a+1", "ORDER BY outside the list of SELECT DISTINCT; add the term to the list, or write GROUP BY in place of DISTINCT and ORDER BY min() of the term", 34},
-		{"select distinct a from t order by count(*)", "ORDER BY an aggregate with DISTINCT, which gives one row; write GROUP BY in place of DISTINCT for a row of each value", 34},
+		{"select distinct a from t order by count(*)", "ORDER BY an aggregate with DISTINCT; write GROUP BY in place of DISTINCT", 34},
 		{"select distinct a from t order by 1", "ordering term other than a column", 34},
 		{"select distinct a from t order by ?", "ordering term other than a column", 34},
 		{"select distinct a from t order by (a)", "parentheses", 34},
