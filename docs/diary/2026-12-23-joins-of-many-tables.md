@@ -260,3 +260,48 @@ Advice that leads in a circle: two tables that each find their rows only by the 
 ### Future work
 
 A `left join` of left joins in parentheses has a form without them that the message does not offer. It is in `/docs/todo/joins.md`.
+
+## Step 5: the runs on the final code
+
+**Author:** joins3 builder
+
+### Prompt Context
+
+**Verbatim prompt:** The brief of step 1.
+**Interpretation:** Run everything that the brief names on the code as it is handed over, at the nightly's sizes, and record what each run gave.
+**Inferred intent:** The nightly must not fail the first night on sequences and seeds that nobody ran.
+
+### What I did
+
+- The packages with `-short`, the module of the cross-checks, `TestDifferential` with 400 sequences, `TestSimulation` with 100 seeds, `FuzzSQL` for ten minutes, the new tests with `-race -count=50`, `make check-browser`, and `make lint` all pass.
+- The eleven new planted bugs at 1,000 seeds: 266, 658, 639, 363, 47, 486, 516, 229, 125, 558, and 98 seeds find them, in the order of `/internal/engine/README.md`. The fifteen of two tables have the counts that they had, all of them. Both runs were on the commit before the last three, which changed the advice of refusals and one key of a counter.
+- Three faults by overlay on the final code, an engine that refuses a third table, a SQLite that fails for two joins, and a model that reads later tables forward: `TestDifferential`, `TestConn_differential`, `TestSimulation`, and `TestGenerated` each report all three.
+- The search again, on seeds that it had not run: 30,000 statements in 85,299 runs, no difference.
+
+### Why
+
+The advice changed four times after the first full round, and only a run on the final code says anything about it.
+
+### What worked
+
+Overlays also for the search: `go test -overlay` adds a test file to the package without writing it in the tree, so other runs can compile at the same time.
+
+### What didn't work
+
+`TestDifferential` with 400 sequences failed once with `panic: test timed out after 1h0m0s`. The machine had a load of 30 to 85 on 12 cores, and the test got half a core. With `-timeout 150m` it passed after 4,333 s, of which 1,761 s of CPU. The nightly gave it 23 minutes of its 40 on 2026-12-23, before `joins3`.
+
+### What I learned
+
+Wall times on a shared machine say nothing. The CPU times are what can be compared.
+
+### What was tricky
+
+Nothing in this step.
+
+### What warrants review
+
+`chainOrderCrossed` is the weakest, with 47 of 1,000 seeds: only a delivered order that names three tables with two directions can show it.
+
+### Future work
+
+None.
