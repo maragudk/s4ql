@@ -551,6 +551,10 @@ func TestEngine_orJoin(t *testing.T) {
 			got := d.run(c.q)
 			is.Equal(t, c.err, got.got.err != "", strings.ReplaceAll(c.q, y, "y…"))
 		}
+		// SQLite runs a left join whose WHERE rejects the row of NULLs as an inner join, and then fails first.
+		q := "select a.k, b.k from a left join b on b.g = 5 and (a.k = 1 or " + long + " = 'x') where b.k > 0"
+		is.Equal(t, tooBig, d.o.run(t, q).err)
+		is.EqualSlice(t, []string{"1,1"}, d.i.query(q).rows)
 	})
 }
 

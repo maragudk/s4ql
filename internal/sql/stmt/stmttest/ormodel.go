@@ -126,7 +126,7 @@ func (m *JoinModel) reaches(c *joinCondition) bool {
 		if o.left || o.right || !o.settled || o.Operator == stmt.OpExists || o.outcome == "true" || m.matches() && o.on && !c.on {
 			continue
 		}
-		if before && (c.subquery || !o.subquery) || c.subquery && !o.subquery && !(m.matches() && c.on) {
+		if before && (c.subquery || !o.subquery) || c.subquery && !o.subquery && (!m.matches() || !c.on) {
 			return false
 		}
 	}
