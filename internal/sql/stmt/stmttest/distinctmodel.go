@@ -60,7 +60,8 @@ func (c distinctColumn) varies() bool { return c.side >= 0 || c.expression.PerRo
 func PlanDistinct(q *stmt.Select, args []any, outer JoinTable, inner *JoinTable, forced *Access, query JoinQuery) (*DistinctModel, error) {
 	plain := *q
 	plain.Distinct, plain.OrderBy, plain.Limit = false, nil, stmt.Term{}
-	d := &DistinctModel{q: q, args: args, joined: inner != nil, limit: -1}
+	joined := inner != nil
+	d := &DistinctModel{q: q, args: args, joined: joined, limit: -1}
 	if inner == nil {
 		inner = &JoinTable{}
 	}
@@ -68,6 +69,8 @@ func PlanDistinct(q *stmt.Select, args []any, outer JoinTable, inner *JoinTable,
 	d.visits, m.args, m.query, m.forced = m, args, query, forced != nil && forced.Full
 	m.reals = true
 	switch {
+	case outer.Columns == nil || joined && inner.Columns == nil:
+		return nil, errors.New("a table that SQLite does not have")
 	case !q.Distinct:
 		return nil, errors.New("a select without DISTINCT")
 	case q.HasAggregate() || q.GroupBy != nil:

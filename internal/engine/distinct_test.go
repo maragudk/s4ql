@@ -451,3 +451,64 @@ func (p *pair) checkDistinctModel(c stmttest.Call, s *stmt.Select) string {
 		return judgeDistinct(p.t, p.o, c, s, got, event, forced, count)
 	})
 }
+
+// checkDistinct runs the call c of the SELECT DISTINCT s, which no profile wrote for the model. The model
+// judges it if it holds it. Otherwise its rows are compared with SQLite's as a multiset, and an error that
+// s4ql has alone with what the text can fail by.
+func (p *pair) checkDistinct(c stmttest.Call, s *stmt.Select) string {
+	t := p.t
+	t.Helper()
+	fail := func(format string, args ...any) string {
+		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
+	}
+	got := p.i.execValues
+	if c.Query {
+		got = p.i.queryValues
+	}
+	a := got(c.Src, values(c.Args))
+	p.last = a
+	args := oracleArgs(c.Args)
+	kind, failure := checkArguments(c, a)
+	if kind == "" && c.Query && (a.err != "not supported" || stmttest.DistinctRefusal(a.message) || stmttest.JoinRefusal(a.message)) {
+		if want := p.o.run(t, c.Src, args...); want.err == "" || a.err != want.err {
+			var inner *stmttest.JoinTable
+			if joins(s) {
+				inner = new(p.o.joinTable(t, s.Join.Table))
+			}
+			if _, err := stmttest.PlanDistinct(s, args, p.o.joinTable(t, s.Table), inner, nil, p.o.joinRows(t)); err == nil {
+				return p.checkDistinctModel(c, s)
+			}
+		}
+	}
+	p.y.add(c.Src, a)
+	if kind != "" {
+		if failure == "" {
+			p.y.excused(kind)
+		}
+		return failure
+	}
+	p.y.compared()
+	want := p.o.run(t, c.Src, args...)
+	p.prev, _ = p.o.changes(t)
+	evaluated := func(err string) bool { return err == tooBig || err == "1/1: integer overflow" }
+	switch {
+	case a.err == "not supported":
+		p.y.excused("a refusal of a DISTINCT that the model does not hold")
+	case a.err == want.err && a.err != "":
+	case a.err == tooBig:
+		p.y.excused("a DISTINCT over the length limit")
+	case a.err == evaluationError, a.err == "1/1: integer overflow" && (want.err == "" || evaluated(want.err)):
+		return p.unmodelled(c, a, false)
+	case a.err != "" || want.err != "" && !evaluated(want.err):
+		return fail("the engine gives %v (%v), and SQLite %v", a, a.message, want)
+	case want.err != "":
+		// SQLite tests the conditions in another order.
+		if conditionsOf(s) < 2 {
+			return fail("the engine gives %v, and SQLite %v", a, want)
+		}
+		p.y.excused("SQLite's error in a DISTINCT with several conditions")
+	case c.Query && unsigned(a) != unsigned(want):
+		return fail("the engine gives %v, and SQLite %v", a, want)
+	}
+	return ""
+}

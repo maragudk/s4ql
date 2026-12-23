@@ -98,7 +98,14 @@ func (s *distinctSequence) write(r Rand) Call {
 	text := []any{"a", "a", "b", nil}[r.IntN(4)]
 	key := int64(1 + r.IntN(15))
 	c := Call{Supported: true}
-	switch r.IntN(5) {
+	switch r.IntN(6) {
+	case 5:
+		// Several rows have the value, so that only DISTINCT leaves one.
+		if r.IntN(2) == 0 {
+			c.Src = "delete from items where k > 8 and h = (select distinct h from items where h = 2)"
+		} else {
+			c.Src, c.Args = "update items set g = ? where h = (select distinct h from items where h > 0 order by h desc limit 1)", []any{number(true)}
+		}
 	case 0, 1:
 		c.Src, c.Args = "insert into items values (?, ?, ?, ?) on conflict (k) do nothing", []any{key, number(true), number(false), text}
 	case 2:

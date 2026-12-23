@@ -3974,7 +3974,7 @@ func (p *pair) subqueryRows(q stmt.Select, args []any, o runner) ([]string, bool
 	if !stmttest.HasExpression(&stmt.Select{Where: q.Where}) && stmttest.WhereRule("t", inner, q.Where, args) != "" {
 		return nil, false
 	}
-	text, bound := stmttest.SelectText(&stmt.Select{Table: q.Table, Columns: q.Columns, Where: q.Where}, args, orderByClause(q.OrderBy))
+	text, bound := stmttest.SelectText(&stmt.Select{Distinct: q.Distinct, Table: q.Table, Columns: q.Columns, Where: q.Where}, args, orderByClause(q.OrderBy))
 	rows := run(tb, o, callQuery, text, [][]any{bound}, mattnText)
 	if rows.failed != "" {
 		return nil, false

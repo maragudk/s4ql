@@ -692,7 +692,7 @@ func (p *pair) scalarOf(q stmt.Select, args []any, o runner) (stmt.Term, bool, b
 	case len(rows) == 0:
 		return stmt.Term{Value: stmt.Null{}}, false, true
 	}
-	text, bound := stmttest.SelectText(&stmt.Select{Table: q.Table, Columns: q.Columns, Where: q.Where}, args, orderByClause(q.OrderBy))
+	text, bound := stmttest.SelectText(&stmt.Select{Distinct: q.Distinct, Table: q.Table, Columns: q.Columns, Where: q.Where}, args, orderByClause(q.OrderBy))
 	var v any
 	is.NotError(tb, o.QueryRowContext(tb.Context(), text, bound...).Scan(&v))
 	return stmttest.LiteralTerm(v), false, true

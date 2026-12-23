@@ -1459,7 +1459,7 @@ func subqueryFound(t testing.TB, o *oracle, src string, q stmt.Select, args []an
 			orderBy += " desc"
 		}
 	}
-	text, bound := stmttest.SelectText(&stmt.Select{Table: q.Table, Columns: list, Where: q.Where}, args, orderBy)
+	text, bound := stmttest.SelectText(&stmt.Select{Distinct: q.Distinct, Table: q.Table, Columns: list, Where: q.Where}, args, orderBy)
 	rows := run(t, text, bound...)
 	if rows.err == tooBig {
 		// A literal of the subquery that is longer than the length limit, which SQLite turns into NULL
