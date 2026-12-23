@@ -7903,8 +7903,8 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	// One call in begins outside a transaction is a begin: one in ten for the odds of most profiles,
 	// [stmttest.Profile.Transactions] 4, and one in five for 2.
 	begins := 5 * q.Profile().Transactions / 2
-	// Keep the later grouped scalars, including those after a write.
 	p.countDistinct = q.Profile() == stmttest.CountDistinct
+	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {
 		next := q.Next()
 		c := pick(r, next.Query, p.tx != nil, p.tx != nil && p.tx.sRows != nil, begins)

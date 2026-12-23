@@ -69,6 +69,14 @@ After the last insert into the database, `ReadSpool.Next` walks the table's only
 
 Each row counts its encoded bytes and eight bytes for its insertion number against the [statement's limit](#temporary-space-per-statement). Each key term adds one byte for presence and the length of the text or blob, or eight bytes for a number or NULL. SQLite's page overhead can make the file larger. Closing a spool leaves its rows and bytes in the totals, even when a scalar subquery finishes before the outer query starts.
 
+## A set of values
+
+`DB.NewValueSet` makes a `ValueSet`, which tells whether a value is new. `Add` takes a value and the number of the term that it belongs to, and keeps it if the term has no equal one. Two values are equal as SQLite compares them without a collation: both signs of zero are one value, and so are an integer and a real of the same exact value. Text and blobs compare byte for byte and never equal each other. NULL is no value, and the caller leaves it out.
+
+The set starts as a map in Go. The value that passes the limit opens the temporary database of a keyless read spool with the key `(term, value)`, and moves every value there in a fixed order. Each value counts the bytes of that key against the statement's budget from the start, so a set in Go and one in a database are refused at the same value. A value that is there already costs nothing. `Reset` empties the set and gives the bytes back, such as for the next group. `SpoolUsage` counts the most that the set held at once.
+
+`TestValueSet_Add` in `valueset_test.go` pins which values are equal. `TestValueSet_random` gives the same values to sets with different limits, and requires the answers of a map and equal counts.
+
 ## Temporary space per statement
 
 `Options.SpoolLimit` defaults to 1 GiB. Each application statement gets one `SpoolUsage`. The engine passes it to `DB.NewReadSpool` and carries it in the context of scans and writes, including subqueries. The cache connection and the spool connections share one [`sqlite.TempBudget`](../sqlite/README.md#temporary-files-of-a-statement). Concurrent statements have separate budgets.

@@ -9,8 +9,7 @@ import (
 // countDistinctSequence draws the calls of [Profile.CountDistinct]: count(distinct x) over the tables
 // sales and shops, writes to the two, and their setup again now and then. The columns of sales hold few
 // values and NULL, so that most groups repeat a value, side by side and apart, and h holds numbers of both
-// signs, so that a product with zero has either sign. h and k hold more values than some limits of
-// what a sort keeps in Go.
+// signs, so that a product with zero has either sign.
 type countDistinctSequence struct {
 	setup []string
 	// indexes are the names of the indexes of the setup.
@@ -140,9 +139,14 @@ func newCountDistinctDraw(r Rand) *countDistinctDraw {
 		d.list = append(d.list, d.value())
 	}
 	// One of the list, of HAVING, or of ORDER BY has the count(distinct x).
-	place := 0
-	if d.group != nil {
-		place = max(0, r.IntN(6)-3)
+	place := max(0, r.IntN(6)-3)
+	if d.group == nil {
+		// The one row takes HAVING too, and computes no term of ORDER BY.
+		place = max(0, r.IntN(12)-9)
+		if r.IntN(12) == 0 {
+			d.having = append(d.having, joinTerm{text: d.pick("count(*) > 2", "1 = 0", "min("+d.i+"h) < 2")})
+		}
+	} else {
 		if r.IntN(3) == 0 {
 			key := d.group[0]
 			if !strings.Contains(key, ">") {
@@ -159,6 +163,10 @@ func newCountDistinctDraw(r Rand) *countDistinctDraw {
 		shuffle(r, d.having)
 	case 0, 2:
 		c := d.count()
+		if place == 2 && c.args != nil {
+			// The parameter would come after those of the select list.
+			c = joinTerm{text: "count(distinct " + d.i + "s)"}
+		}
 		switch r.IntN(8) {
 		case 0:
 			c.text += d.pick(" + 1", " * 2", " - count(*)", " + min("+d.i+"h) * 0")
@@ -169,10 +177,18 @@ func newCountDistinctDraw(r Rand) *countDistinctDraw {
 		if place == 0 {
 			d.list = slices.Insert(d.list, r.IntN(len(d.list)+1), c)
 		} else {
-			d.by = append(d.by, d.count().text)
+			d.by = append(d.by, c.text)
+			switch r.IntN(8) {
+			case 0:
+				// It is the term of ORDER BY too, or fails beside it.
+				d.list = append(d.list, c)
+			case 1:
+				d.list = append(d.list, joinTerm{text: "6 / (count(*) - 2)"})
+			}
 		}
 	}
-	if place == 0 && r.IntN(3) == 0 {
+	if place == 0 && r.IntN(3) == 0 || d.group == nil && !slices.ContainsFunc(d.list, func(t joinTerm) bool { return strings.Contains(t.text, "(") }) {
+		// Without GROUP BY the list has an aggregate, which HAVING and ORDER BY need.
 		d.list = append(d.list, d.count())
 	}
 	d.order()
@@ -261,17 +277,13 @@ func (d *countDistinctDraw) condition() joinTerm {
 
 // order draws the ORDER BY and, where it is total, a LIMIT.
 func (d *countDistinctDraw) order() {
-	if d.group == nil {
-		return
-	}
 	r := d.r
 	ranked := d.by != nil
 	for i := range d.by {
 		d.by[i] += d.pick("", " desc")
 	}
-	if strings.Contains(strings.Join(d.by, ""), "?") {
-		// The parameter would come after those of the select list.
-		d.by[0] = "count(distinct " + d.i + "s)"
+	if d.group == nil {
+		return
 	}
 	terms := slices.Clone(d.group)
 	shuffle(r, terms)

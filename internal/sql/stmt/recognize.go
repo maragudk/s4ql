@@ -2331,7 +2331,7 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 		r.reject("aggregate other than count, min, max, sum, or avg")
 	}
 	distinct := lower == "count" && c.Distinct.Kind == token.Distinct && len(c.Args) > 0
-	plain := (!c.Distinct.Present() || distinct) && c.OrderBy == nil && c.Filter == nil && c.Over == nil && (lower == "count" && c.Star.Present() || len(c.Args) == 1)
+	plain := (!c.Distinct.Present() || distinct) && c.OrderBy == nil && c.Filter == nil && c.Over == nil && (lower == "count" && c.Star.Present() || len(c.Args) == 1 || distinct)
 	if plain {
 		if r.inner.Present() && !r.scalarAggregate {
 			r.reject("aggregate in a subquery")
@@ -2388,10 +2388,20 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 	inAgg := r.inAgg
 	r.inAgg = true
 	arg, height := r.expression(c.Args[0], deep, anywhere)
-	r.inAgg = inAgg
-	if len(c.Args) > 1 {
-		r.reject("wrong number of arguments")
+	operands := []Expression{arg}
+	for i, x := range c.Args[1:] {
+		if !distinct {
+			r.reject("wrong number of arguments")
+		}
+		// SQLite looks the names up before it counts the arguments.
+		r.take(c.Commas[i])
+		if _, ok := x.(*ast.Paren); ok {
+			r.reject("parentheses")
+		}
+		operand, h := r.expression(x, deep, anywhere)
+		operands, height = append(operands, operand), max(height, h)
 	}
+	r.inAgg = inAgg
 	r.parentheses--
 	r.take(c.RParen)
 	if c.Filter != nil || c.Over != nil {
@@ -2419,7 +2429,7 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 			panic(stop{&NotSupportedError{What: what, Offset: c.Name.Offset}})
 		}
 	}
-	return Expression{Kind: ExprAggregate, Aggregate: agg, Name: name, Operands: []Expression{arg}, Span: Span{Start: c.Name.Offset, End: c.RParen.End()}}, height + 1
+	return Expression{Kind: ExprAggregate, Aggregate: agg, Name: name, Operands: operands, Span: Span{Start: c.Name.Offset, End: c.RParen.End()}}, height + 1
 }
 
 // aggregatePlaceRefusal gives the refusal name when min(arg) or max(arg) stands at the place p, or

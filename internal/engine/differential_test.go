@@ -5820,6 +5820,8 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select count(distinct s || ?) from ts",
 		"select sum(distinct k) from ts",
 		"select count(distinct *) from ts",
+		"select count(distinct s, nosuch), count(distinct s, k) from ts",
+		"select count(distinct s, k) from ts",
 		"select distinct v1 from t1 group by v1",
 		// Names with the table or the alias of a select of one table.
 		"select x.k from ts x where x.k = (select k from ts)",

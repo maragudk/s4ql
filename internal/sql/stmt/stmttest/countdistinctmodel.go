@@ -196,6 +196,10 @@ func (d *CountDistinctModel) keyOf(e stmt.Expression) int {
 
 // order gives the terms by which the groups come.
 func (d *CountDistinctModel) order() error {
+	if len(d.q.GroupBy) == 0 {
+		// The one row has no order, and s4ql computes no term of it.
+		return nil
+	}
 	for _, o := range d.q.OrderBy {
 		t := countDistinctTerm{group: o.Group - 1, expression: o.Expression, descending: o.Descending}
 		switch {
@@ -251,7 +255,7 @@ func (d *CountDistinctModel) choose(forced *Access) error {
 	}
 	if len(d.q.GroupBy) == 0 {
 		scan.OrderBy = nil
-		if d.q.Where == nil {
+		if d.q.Where == nil && d.q.OrderBy == nil {
 			// It has no use for an access, and reads every row whatever is forced.
 			forced = nil
 		}
@@ -329,9 +333,10 @@ func (d *CountDistinctModel) rows(backward bool) ([]visited, error) {
 	}
 	order := termsSQL(t.Columns, d.plan.Key, len(d.plan.Key))
 	if len(d.q.GroupBy) > 0 && !d.plan.Computed {
-		// The terms of GROUP BY come first, of which the draw turns those that the ORDER BY omits.
+		// The terms of GROUP BY come first, of which the draw turns those that the ORDER BY omits, unless a
+		// sort by an aggregate follows, which reads the groups forward.
 		rev := len(d.plan.By)
-		if backward {
+		if backward && !d.ranked {
 			rev = d.plan.Explicit
 		}
 		order = termsSQL(t.Columns, d.plan.By, rev) + ", " + order
@@ -406,12 +411,16 @@ func (d *CountDistinctModel) evaluate(e stmt.Expression, row []any, aggregates f
 	case stmt.ExprIsNull:
 		return truth((x == nil) == (e.Operator == stmt.OpIsNull)), nil
 	case stmt.ExprCall:
-		switch text, blob := x.(string); {
+		text, isText := x.(string)
+		bytes, isBlob := x.([]byte)
+		switch {
+		case e.Function == stmt.FuncHex && isBlob:
+			return fmt.Sprintf("%X", bytes), nil
 		case e.Function == stmt.FuncHex && x == nil:
 			return "", nil
 		case x == nil:
 			return nil, nil
-		case !blob:
+		case !isText:
 			return nil, fmt.Errorf("%v of %T", e.Function, x)
 		case e.Function == stmt.FuncHex:
 			return fmt.Sprintf("%X", text), nil
@@ -438,11 +447,11 @@ func (d *CountDistinctModel) evaluate(e stmt.Expression, row []any, aggregates f
 		return nil, fmt.Errorf("%v of %T", e.Kind, x)
 	}
 	y := operands[1]
-	if e.Kind == stmt.ExprDivide && (y == any(int64(0)) || y == any(0.0)) {
-		return nil, fail(JoinDivision)
-	}
 	if x == nil || y == nil {
 		return nil, nil
+	}
+	if e.Kind == stmt.ExprDivide && (y == any(int64(0)) || y == any(0.0)) {
+		return nil, fail(JoinDivision)
 	}
 	switch e.Kind {
 	case stmt.ExprConcat:
@@ -577,8 +586,11 @@ func (d *CountDistinctModel) outcome(backward bool) (countDistinctOutcome, error
 	if err != nil {
 		return o, err
 	}
-	// failed ends the statement with an error of s4ql.
+	// failed ends the statement with an error of s4ql, which comes before every row where they are sorted.
 	failed := func(err error) (countDistinctOutcome, error) {
+		if d.ranked {
+			o.rows = nil
+		}
 		if f, ok := err.(modelFailure); ok {
 			o.err = string(f)
 			return o, nil
@@ -586,10 +598,11 @@ func (d *CountDistinctModel) outcome(backward bool) (countDistinctOutcome, error
 		return o, err
 	}
 	calls := aggregatesOf(d.q, func(stmt.Aggregate) bool { return true })
+	grouped := len(d.q.GroupBy) > 0
 	var early, late []stmt.Expression
 	for _, h := range d.q.Having {
 		switch {
-		case h.HasAggregate():
+		case h.HasAggregate() || !grouped:
 			late = append(late, h)
 		case h.HasColumn():
 			early = append(early, h)
@@ -604,7 +617,6 @@ func (d *CountDistinctModel) outcome(backward bool) (countDistinctOutcome, error
 			}
 		}
 	}
-	grouped := len(d.q.GroupBy) > 0
 	keysOf := func(row []any) ([]any, error) {
 		var keys []any
 		for _, g := range d.q.GroupBy {
@@ -646,39 +658,51 @@ func (d *CountDistinctModel) outcome(backward bool) (countDistinctOutcome, error
 			return true, err
 		}
 		o.kept++
-		var rank []any
-		if d.ranked {
-			for _, t := range d.by {
+		rank, out := make([]any, len(d.by)), make([]any, len(d.q.Results))
+		order := func() error {
+			for i, t := range d.by {
 				if t.group >= 0 {
-					rank = append(rank, g.keys[t.group])
+					rank[i] = g.keys[t.group]
+				} else if rank[i], err = d.evaluate(t.expression, first, aggregates); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		// results computes those that a term of ORDER BY repeats, or the others.
+		results := func(repeated bool) error {
+			for i, r := range d.q.Results {
+				e := r.Value.Expression
+				if repeated != (e.Present() && slices.ContainsFunc(d.by, func(t countDistinctTerm) bool { return t.group < 0 && t.expression.Equal(e) })) {
 					continue
 				}
-				v, err := d.evaluate(t.expression, first, aggregates)
-				if err != nil {
-					return false, err
-				}
-				rank = append(rank, v)
-			}
-		}
-		var out []any
-		for _, r := range d.q.Results {
-			var v any
-			switch {
-			case r.Column.Raw != "":
-				v = g.keys[d.keyOf(stmt.Expression{Kind: stmt.ExprColumn, Column: r.Column})]
-			case !r.Value.Expression.Present():
-				v = BoundValue(r.Value, d.args)
-			case d.keyOf(r.Value.Expression) >= 0:
-				v = g.keys[d.keyOf(r.Value.Expression)]
-			default:
-				if v, err = d.evaluate(r.Value.Expression, first, aggregates); err != nil {
-					if d.ranked && d.limit > 0 {
-						return false, errors.New("a result that fails for a group that the LIMIT may leave out")
+				switch {
+				case r.Column.Raw != "":
+					out[i] = g.keys[d.keyOf(stmt.Expression{Kind: stmt.ExprColumn, Column: r.Column})]
+				case !e.Present():
+					out[i] = BoundValue(r.Value, d.args)
+				case d.keyOf(e) >= 0:
+					out[i] = g.keys[d.keyOf(e)]
+				default:
+					if out[i], err = d.evaluate(e, first, aggregates); err != nil {
+						if d.ranked && d.limit > 0 {
+							return errors.New("a result that fails for a group that the LIMIT may leave out")
+						}
+						return err
 					}
-					return false, err
 				}
 			}
-			out = append(out, v)
+			return nil
+		}
+		// The terms of a sort come after the results that they do not repeat, and under a LIMIT first.
+		steps := []func() error{func() error { return results(false) }}
+		if d.ranked {
+			steps = slices.Insert(steps, map[bool]int{false: 1}[d.limit > 0], order)
+		}
+		for _, step := range append(steps, func() error { return results(true) }) {
+			if err := step(); err != nil {
+				return false, err
+			}
 		}
 		o.rows, ranks = append(o.rows, out), append(ranks, rank)
 		return d.ranked || d.limit < 0 || int64(len(o.rows)) < d.limit, nil
@@ -789,23 +813,14 @@ func (d *CountDistinctModel) outcome(backward bool) (countDistinctOutcome, error
 			g = open(keys)
 		}
 		if err := take(g, v.values); err != nil {
-			if d.ranked {
-				o.rows = nil
-			}
 			return failed(err)
 		}
 	}
 	if n := len(visits); n > 0 && visits[n-1].err != "" {
-		if d.ranked {
-			o.rows = nil
-		}
 		return failed(modelFailure(visits[n-1].err))
 	}
 	if g != nil {
 		if _, err := finish(g); err != nil {
-			if d.ranked {
-				o.rows = nil
-			}
 			return failed(err)
 		}
 	}
@@ -1138,7 +1153,7 @@ func (d *CountDistinctModel) kinds(o countDistinctOutcome, count func(string)) {
 					first("duplicate with a zero of the other sign")
 				}
 				if different > 5 {
-					first("duplicate after more values than a small buffer holds")
+					first("duplicate after more than five values")
 				}
 			}
 			if n > 0 && different != 0 {

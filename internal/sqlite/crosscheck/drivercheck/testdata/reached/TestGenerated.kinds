@@ -1112,45 +1112,45 @@
 4	reached: distinct: ties forward
 
 # count(distinct x), of the profile countdistinct: a third of what it reaches.
-12	reached: countdistinct: LIMIT 0
-84	reached: countdistinct: NULL that does not count
+10	reached: countdistinct: LIMIT 0
+85	reached: countdistinct: NULL that does not count
 4	reached: countdistinct: advice followed: leave out DISTINCT before a count
-4	reached: countdistinct: advice followed: leave out DISTINCT before a count of groups
+3	reached: countdistinct: advice followed: leave out DISTINCT before a count of groups
 4	reached: countdistinct: advice followed: leave out DISTINCT in min and max
-38	reached: countdistinct: count(distinct x) in HAVING
-79	reached: countdistinct: count(distinct x) in a scalar subquery
-209	reached: countdistinct: count(distinct x) of duplicates beside another aggregate
-22	reached: countdistinct: count(distinct x) over a left join
-13	reached: countdistinct: count(distinct x) over a left join: duplicate dropped
-122	reached: countdistinct: count(distinct x) over a table
+50	reached: countdistinct: count(distinct x) in HAVING
+78	reached: countdistinct: count(distinct x) in a scalar subquery
+203	reached: countdistinct: count(distinct x) of duplicates beside another aggregate
+21	reached: countdistinct: count(distinct x) over a left join
+10	reached: countdistinct: count(distinct x) over a left join: duplicate dropped
+121	reached: countdistinct: count(distinct x) over a table
 81	reached: countdistinct: count(distinct x) over a table: duplicate dropped
-18	reached: countdistinct: count(distinct x) over an inner join
+17	reached: countdistinct: count(distinct x) over an inner join
 9	reached: countdistinct: count(distinct x) over an inner join: duplicate dropped
 30	reached: countdistinct: count(distinct x) over groups of a left join
 15	reached: countdistinct: count(distinct x) over groups of a left join: duplicate dropped
 190	reached: countdistinct: count(distinct x) over groups of a table
-95	reached: countdistinct: count(distinct x) over groups of a table: duplicate dropped
+90	reached: countdistinct: count(distinct x) over groups of a table: duplicate dropped
 21	reached: countdistinct: count(distinct x) over groups of an inner join
 9	reached: countdistinct: count(distinct x) over groups of an inner join: duplicate dropped
-20	reached: countdistinct: count(distinct x) that fails: s4ql: division by zero
-6	reached: countdistinct: count(distinct x) that fails: s4ql: integer overflow
-23	reached: countdistinct: duplicate after more values than a small buffer holds
+26	reached: countdistinct: count(distinct x) that fails: s4ql: division by zero
+7	reached: countdistinct: count(distinct x) that fails: s4ql: integer overflow
+27	reached: countdistinct: duplicate after more than five values
 104	reached: countdistinct: duplicate apart from its like
-31	reached: countdistinct: duplicate with a zero of the other sign
-92	reached: countdistinct: first row of a count(distinct x)
-42	reached: countdistinct: groups in delivered order
-56	reached: countdistinct: groups in sorted order
-40	reached: countdistinct: groups in the order of an aggregate
-66	reached: countdistinct: groups with LIMIT
-88	reached: countdistinct: groups with different counts
+27	reached: countdistinct: duplicate with a zero of the other sign
+93	reached: countdistinct: first row of a count(distinct x)
+44	reached: countdistinct: groups in delivered order
+54	reached: countdistinct: groups in sorted order
+37	reached: countdistinct: groups in the order of an aggregate
+64	reached: countdistinct: groups with LIMIT
+87	reached: countdistinct: groups with different counts
 6	reached: countdistinct: refused: add the values
 2	reached: countdistinct: refused: add the values of total
-2	reached: countdistinct: refused: average the values of a group
+3	reached: countdistinct: refused: average the values of a group
 3	reached: countdistinct: refused: join the values
 3	reached: countdistinct: refused: leave out DISTINCT before a count
-4	reached: countdistinct: refused: leave out DISTINCT before a count of groups
+5	reached: countdistinct: refused: leave out DISTINCT before a count of groups
 5	reached: countdistinct: refused: leave out DISTINCT in min and max
 4	reached: countdistinct: rows before the error of a count(distinct x)
-84	reached: countdistinct: several count(distinct x)
-18	reached: countdistinct: value of another count(distinct x)
-96	reached: countdistinct: value of the group before
+72	reached: countdistinct: several count(distinct x)
+20	reached: countdistinct: value of another count(distinct x)
+91	reached: countdistinct: value of the group before

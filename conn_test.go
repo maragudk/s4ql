@@ -6697,8 +6697,8 @@ func TestJoinSpoolLimit(t *testing.T) {
 func TestCountDistinct(t *testing.T) {
 	w := newWorld(t)
 	o := w.options("a")
-	// Three values of a number take 26 bytes each.
-	o.SpoolLimit = 3 * 26
+	// Three numbers fit, and the 20 of the table do not.
+	o.SpoolLimit = 100
 	db, err := s4ql.OpenStore(t.Context(), w.host, w.client(), o, coreOptions())
 	is.NotError(t, err)
 	defer func() { is.NotError(t, db.Close()) }()

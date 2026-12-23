@@ -11,8 +11,8 @@ import (
 	"maragu.dev/s4ql/internal/s4qlpb"
 )
 
-// ValueSet tells the different values of the terms of a statement, such as the arguments of its
-// count(distinct x), apart from those that it has seen. The values are in Go while they are few, and in
+// ValueSet tells the values that it has not seen from those that it has, for each of several terms, which
+// the owner numbers. The values are in Go while they are few, and in
 // a temporary database after that, as those of [DB.NewBufferedReadSpool]. All of them count
 // against the budget of the statement, until [ValueSet.Reset] or [ValueSet.Close]. The owner must
 // close it.
@@ -98,7 +98,7 @@ func (s *ValueSet) Add(ctx context.Context, term int, v *s4qlpb.Value) (bool, er
 	if err := s.spool.d.Err(); err != nil {
 		return false, err
 	}
-	if term < 0 || v.HasNull() {
+	if term < 0 || !v.HasKind() || v.HasNull() {
 		return false, invalidf("invalid value of a set")
 	}
 	k := setValueOf(term, v)
@@ -180,8 +180,7 @@ func (s *ValueSet) move(ctx context.Context) error {
 	return nil
 }
 
-// Reset the set to one without values, such as for the next group, and give their bytes back to the
-// budget of the statement.
+// Reset the set to one without values, and give their bytes back to the budget of the statement.
 func (s *ValueSet) Reset(ctx context.Context) error {
 	if d := s.spool.d; !d.bugs.valueSetKept && !d.bugs.valueSetUncharged {
 		// The planted bugs keep the charge, or never made one.

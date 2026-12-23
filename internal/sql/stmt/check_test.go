@@ -1409,7 +1409,14 @@ var checkCases = []checkCase{
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 54}, Table: name("t", "t", 53), Results: []stmt.ResultColumn{
 			{Value: ex(eagg(stmt.AggCountDistinct, name("count", "count", 7), 7, 24, ec("a", 22)), 7, 24), Text: "count(distinct a)"},
 			{Value: ex(eagg(stmt.AggCountDistinct, name("COUNT", "COUNT", 26), 26, 47, eop(stmt.ExprAdd, 42, 45, ec("a", 42), ev(stmt.Integer(1), 44, 45))), 26, 47), Text: "COUNT( DISTINCT a+1 )"}}}},
-	{name: "count with DISTINCT and two arguments", src: "select count(distinct a, b) from t", err: "s4ql: not supported: wrong number of arguments (at offset 23)"},
+	{name: "count with DISTINCT and two arguments", src: "select count(distinct a, 1+b) from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 36}, Table: name("t", "t", 35), Results: []stmt.ResultColumn{
+			{Value: ex(func() stmt.Expression {
+				e := eagg(stmt.AggCountDistinct, name("count", "count", 7), 7, 29, ec("a", 22))
+				e.Operands = append(e.Operands, eop(stmt.ExprAdd, 25, 28, ev(stmt.Integer(1), 25, 26), ec("b", 27)))
+				return e
+			}(), 7, 29), Text: "count(distinct a, 1+b)"}}}},
+	{name: "count with DISTINCT and a parenthesized second argument", src: "select count(distinct a, (b)) from t", err: "s4ql: not supported: parentheses (at offset 25)"},
 	{name: "count with DISTINCT and none", src: "select count(distinct) from t", err: "s4ql: not supported: count without * (at offset 13)"},
 	{name: "count with DISTINCT and *", src: "select count(distinct *) from t", err: `near "*": syntax error`},
 	{name: "count with DISTINCT and FILTER", src: "select count(distinct a) filter (where a > 0) from t", err: "s4ql: not supported: FILTER clause (at offset 25)"},

@@ -15,8 +15,9 @@ import (
 // fails on a duplicate too.
 //
 // The rows come in the order that the rest of the statement needs, and the values that are counted stay
-// in a [core.ValueSet] until the group ends. All count(distinct x) of the statement share the set, each
-// with its values apart, so that they share the limit of what is in Go, and one database at the most.
+// in a [core.ValueSet] until the group ends. All count(distinct x) of one select share the set, each
+// with its values apart, so that they share the limit of what is in Go, and one database at the most. A
+// subquery has a set of its own, and shares the budget alone.
 // Each value takes its room in the budget of the statement once, however many rows have it, and gives
 // it back when the group ends.
 
@@ -67,7 +68,7 @@ func (s *seenValues) add(ctx context.Context, i int, term aggInput, v *s4qlpb.Va
 	}
 	if sorterLength([]*s4qlpb.Value{v}, nil, nil, false, 0) > int64(s.limit) {
 		// SQLite makes a record of the value to compare it, but not where a key leaves one row.
-		return false, &stmt.NotSupportedError{What: "count(DISTINCT) of a value over the length limit; leave the value out with WHERE", Offset: term.span.Start}
+		return false, &stmt.NotSupportedError{What: "count(DISTINCT) of a value over the length limit; leave the value out with WHERE, and count it in the application", Offset: term.span.Start}
 	}
 	switch {
 	case s.bugs.countDistinctIgnored:

@@ -725,7 +725,7 @@ func canonicalExpression(e stmt.Expression) string {
 		if e.Aggregate == stmt.AggCountStar {
 			return quote(e.Name.Value) + "(*)"
 		}
-		return quote(e.Name.Value) + "(" + distinctArg(e) + canonicalExpression(e.Operands[0]) + ")"
+		return quote(e.Name.Value) + "(" + aggregateArguments(e, canonicalExpression) + ")"
 	case stmt.ExprCompare:
 		// The operands of a comparison bind more tightly than it, and are no comparison.
 		return canonicalExpression(e.Operands[0]) + " " + e.Operator.String() + " " + canonicalExpression(e.Operands[1])
@@ -772,7 +772,7 @@ func parenthesized(e stmt.Expression) string {
 		if e.Aggregate == stmt.AggCountStar {
 			return quote(e.Name.Value) + "(*)"
 		}
-		return quote(e.Name.Value) + "(" + distinctArg(e) + parenthesized(e.Operands[0]) + ")"
+		return quote(e.Name.Value) + "(" + aggregateArguments(e, parenthesized) + ")"
 	case stmt.ExprNegate:
 		return "(-" + parenthesized(e.Operands[0]) + ")"
 	case stmt.ExprCall:
@@ -908,12 +908,16 @@ func groupText(s *stmt.Select, expression func(stmt.Expression) string) string {
 	return text
 }
 
-// distinctArg is what comes before the argument of the aggregate e: "distinct ", or "" without it.
-func distinctArg(e stmt.Expression) string {
-	if e.Aggregate == stmt.AggCountDistinct {
-		return "distinct "
+// aggregateArguments is what stands in the parentheses of the aggregate e, with each argument as text writes it.
+func aggregateArguments(e stmt.Expression, text func(stmt.Expression) string) string {
+	var args []string
+	for _, o := range e.Operands {
+		args = append(args, text(o))
 	}
-	return ""
+	if e.Aggregate == stmt.AggCountDistinct {
+		return "distinct " + strings.Join(args, ", ")
+	}
+	return strings.Join(args, ", ")
 }
 
 // distinctText of the select s: "distinct ", or "" without it.
@@ -2700,7 +2704,8 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 // checkMisusedAggregate checks a statement whose WHERE or SET holds an [stmt.ExprAggregate], or
 // whose select list holds a nested [stmt.ExprAggregate], which SQLite refuses when it prepares the
 // statement with `misuse of aggregate function <name>()` or `misuse of aggregate: <name>()` once it
-// has found the table and every column. It returns false for a statement without such an aggregate.
+// has found the table and every column. A count(distinct x, y) anywhere is refused in the same way, for the
+// number of its arguments. It returns false for a statement without such an aggregate.
 func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, s stmt.Statement) bool {
 	t.Helper()
 	var table stmt.Name
@@ -2816,7 +2821,14 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 			}
 		}
 	}
-	if !hasAgg && !hasNestedAgg && !innerMisuse {
+	miscounts := miscountsArguments(set, where, results, nil, nil)
+	if sel, ok := s.(*stmt.Select); ok {
+		miscounts = miscounts || miscountsArguments(nil, nil, nil, sel.Having, sel.OrderBy)
+	}
+	for _, q := range subqueries {
+		miscounts = miscounts || miscountsArguments(nil, q.Where, q.Results, q.Having, q.OrderBy)
+	}
+	if !hasAgg && !hasNestedAgg && !innerMisuse && !miscounts {
 		return false
 	}
 	_, _, err := open(t).run(src, nil)
@@ -2888,6 +2900,13 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 	var se, ce *sqlite.Error
 	if !errors.As(gotErr, &se) || !errors.As(canonErr, &ce) || se.Code != 1 || ce.Code != 1 || se.Message != ce.Message {
 		t.Fatalf("%q: SQLite gives %v, canonical %q gives %v", src, gotErr, canonical(s), canonErr)
+	}
+	if miscounts {
+		// Every column is there, so the error is that of a call, and mostly of the number of its arguments.
+		if m := se.Message; m != `wrong number of arguments to function count()` && !strings.HasPrefix(m, "misuse of ") {
+			t.Fatalf("%q: SQLite gives %q for the wrong number of arguments", src, m)
+		}
+		return true
 	}
 	if innerMisuse {
 		// The two queries have separate aggregate scopes. Compare the exact
@@ -3084,6 +3103,27 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 		t.Fatalf("%q: SQLite gives %q, want %q", src, se.Message, wantExact)
 	}
 	return true
+}
+
+// miscountsArguments reports whether one of the expressions has a count(distinct x, y), of more arguments
+// than SQLite's count takes.
+func miscountsArguments(set []stmt.Assignment, where []stmt.Condition, results []stmt.ResultColumn, having []stmt.Expression, order []stmt.OrderColumn) bool {
+	all := slices.Clone(having)
+	for _, a := range set {
+		all = append(all, a.Value.Expression)
+	}
+	for _, c := range where {
+		all = append(all, conditionExpressions(c)...)
+	}
+	for _, r := range results {
+		all = append(all, r.Value.Expression)
+	}
+	for _, o := range order {
+		all = append(all, o.Expression)
+	}
+	return slices.ContainsFunc(all, func(e stmt.Expression) bool {
+		return slices.ContainsFunc(nodesOf(e), func(n stmt.Expression) bool { return n.Kind == stmt.ExprAggregate && len(n.Operands) > 1 })
+	})
 }
 
 // hasNestedAggregate reports whether e has an [stmt.ExprAggregate] inside another [stmt.ExprAggregate].
@@ -5121,7 +5161,7 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 			}
 			names = append(names, e.Name)
 		} else {
-			if !strings.EqualFold(e.Name.Value, e.Aggregate.String()) || len(e.Operands) != 1 {
+			if !strings.EqualFold(e.Name.Value, e.Aggregate.String()) || len(e.Operands) != 1 && (e.Aggregate != stmt.AggCountDistinct || len(e.Operands) < 2) {
 				t.Fatalf("%q: the aggregate %+v", src, e)
 			}
 			x := e.Operands[0]
@@ -5135,11 +5175,21 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 			if e.Aggregate == stmt.AggCountDistinct {
 				want = append(want, token.Distinct)
 			}
-			if !slices.Equal(before, want) || !oneToken(src[x.Span.End:sp.End], token.RP) {
+			last := x
+			for _, y := range e.Operands[1:] {
+				if !oneToken(src[last.Span.End:y.Span.Start], token.Comma) {
+					t.Fatalf("%q: the aggregate %v at %v of the arguments at %v and %v", src, e.Aggregate, sp, last.Span, y.Span)
+				}
+				last = y
+			}
+			if !slices.Equal(before, want) || !oneToken(src[last.Span.End:sp.End], token.RP) {
 				t.Fatalf("%q: the aggregate %v at %v of the argument at %v", src, e.Aggregate, sp, x.Span)
 			}
 			*end = sp.Start + len(e.Name.Raw)
-			names = append([]stmt.Name{e.Name}, operand(x)...)
+			names = []stmt.Name{e.Name}
+			for _, o := range e.Operands {
+				names = append(names, operand(o)...)
+			}
 		}
 	case stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat:
 		if len(e.Operands) != 2 || e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) || e.Function != 0 {

@@ -166,7 +166,7 @@ func TestEngine_countDistinct(t *testing.T) {
 				continue
 			}
 			is.Equal(t, "18/18: string or blob too big", want.err, fmt.Sprint(n))
-			is.Equal(t, "s4ql: not supported: count(DISTINCT) of a value over the length limit; leave the value out with WHERE (at offset 7)", got.message, fmt.Sprint(n))
+			is.Equal(t, "s4ql: not supported: count(DISTINCT) of a value over the length limit; leave the value out with WHERE, and count it in the application (at offset 7)", got.message, fmt.Sprint(n))
 		}
 		// A key that leaves one row spares SQLite the record.
 		long := strings.Repeat("a", 2000)
@@ -263,8 +263,32 @@ func TestEngine_countDistinctAdvice(t *testing.T) {
 	t.Run("should refuse what SQLite refuses", func(t *testing.T) {
 		is.Equal(t, `near "*": syntax error`, d.i.query("select count(distinct *) from p").message)
 		is.Equal(t, `1/1: near "*": syntax error`, d.o.runAsWritten(t, "select count(distinct *) from p").err)
-		is.Equal(t, "s4ql: not supported: wrong number of arguments (at offset 23)", d.i.query("select count(distinct a, s) from p").message)
-		is.Equal(t, "1/1: wrong number of arguments to function count()", d.o.runAsWritten(t, "select count(distinct a, s) from p").err)
+		for _, q := range []string{
+			"select count(distinct a, s) from p",
+			"select 1 + COUNT(distinct a, s, a) from p group by s",
+			"select count(distinct a, s), count(nosuch) from p",
+			"select count(nosuch), count(distinct a, s) from p",
+			"select count(distinct nosuch, s) from p",
+			"select count(distinct a, nosuch) from p",
+			"select count(distinct lower(nosuch), nosuch2) from p",
+			"select count(distinct count(distinct a, s)) from p",
+			"select count(distinct count(*), s) from p",
+			"select count(distinct a, s) from nosuch",
+			"select count(distinct a, s) from p where nosuch = 1",
+			"select a from p group by a having count(distinct a, s) > 1 and count(nosuch) = 1",
+			"select a from p group by a order by count(distinct a, s)",
+			"select k from p where count(distinct a, s) = 1",
+			"select k from p where nosuch = 1 and count(distinct a, s) = 1",
+			"select k from p where k = (select count(distinct a, s) from p)",
+			"update p set a = 1 where k = count(distinct a, s)",
+			"delete from p where count(distinct a, s) = 1",
+			"select count(distinct x.a, x.s) from p as x join p as y on y.k = x.a",
+		} {
+			got, want := d.i.query(q), d.o.runAsWritten(t, q)
+			is.True(t, want.err != "", q)
+			is.Equal(t, want.err, got.err, q+" "+got.message)
+			is.Equal(t, want.offset, got.offset, q)
+		}
 	})
 }
 
@@ -318,6 +342,15 @@ func TestEngine_countDistinctSpool(t *testing.T) {
 			is.Equal(t, "delivered", ev["statement.order"])
 			is.Equal(t, "30", ev["statement.spool_rows"])
 			is.Equal(t, "780", ev["statement.spool_bytes"])
+		}
+	})
+	t.Run("should give the bytes of a group back before the statement sorts its row", func(t *testing.T) {
+		for _, buffer := range sortBuffers {
+			i.e.SetSortBuffer(buffer)
+			// The values take 987 bytes, and the row of the group fits only without them.
+			got := i.query("select count(distinct k), count(distinct a), count(distinct s) from t where g = 1 group by g order by count(distinct k), g")
+			is.Equal(t, "", got.err, got.message)
+			is.EqualSlice(t, []string{"30,5,2"}, got.rows)
 		}
 	})
 }
