@@ -50,7 +50,8 @@ type distinct struct {
 	// from is the name by which the statement can qualify the columns of its one table.
 	from string
 	// ungrouped is whether GROUP BY does not take the list as it stands: it has a *, a value without a
-	// column, a parameter, a column that an alias hides, or one in two spellings.
+	// column, a parameter, a column that an alias hides, a column in two spellings, or an expression
+	// twice.
 	ungrouped bool
 	// limited is whether a LIMIT counts the rows, and scalar whether they are those of a scalar subquery.
 	limited, scalar bool
@@ -82,6 +83,10 @@ func newDistinct(offset int, from *Scan, t *s4qlpb.CreateTable, list *resultList
 		case it.position >= 0:
 			d.add(distinctKey{position: it.position, item: i})
 		case it.arithmetic != nil && it.arithmetic.Expression.PerRow():
+			// GROUP BY takes two spellings of an expression neither for one term nor for two.
+			d.ungrouped = d.ungrouped || slices.ContainsFunc(d.keys, func(k distinctKey) bool {
+				return k.position < 0 && resolvedExpression(d.items[k.item].arithmetic.Expression, of).Equal(resolvedExpression(it.arithmetic.Expression, of))
+			})
 			if d.computed(it.arithmetic.Expression) < 0 {
 				d.keys = append(d.keys, distinctKey{position: -1, item: i})
 			}
@@ -245,7 +250,7 @@ func (d *distinct) advice(o *Order, position int) string {
 		return what + "leave out ORDER BY, which decides nothing in a subquery without LIMIT"
 	case d.scalar:
 	case d.limited:
-		what += "add " + name + " to the list, leave out LIMIT, and drop the duplicates in the application"
+		what += "add " + name + " to the list, leave out LIMIT, and drop the duplicates and limit the rows in the application"
 	default:
 		what += "add " + name + " to the list, and drop the duplicates in the application"
 	}
@@ -279,7 +284,7 @@ func (d *distinct) advice(o *Order, position int) string {
 		at := slices.IndexFunc(d.keys, func(k distinctKey) bool { return d.names(c, k, of) })
 		var text string
 		if at >= 0 && ordered[at] {
-			// Two aliases can name one expression.
+			// Two aliases can name one column.
 			continue
 		}
 		if at >= 0 {

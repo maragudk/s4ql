@@ -252,7 +252,7 @@ func TestEngine_distinctAdvice(t *testing.T) {
 		{"select distinct a, s from p order by k", "ORDER BY k outside the list of SELECT DISTINCT; add k to the list, and drop the duplicates in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(k)", "k", "select a, s from p group by a, s order by min(k)", nil},
 		{"select distinct 7, 8 from p order by k", "ORDER BY k outside the list of SELECT DISTINCT; leave out ORDER BY, which decides nothing for one row", "k", "select distinct 7, 8 from p", nil},
 		{"select distinct lower(s) as s, s from p where s is not null order by k", "ORDER BY k outside the list of SELECT DISTINCT; add k to the list, and drop the duplicates in the application", "k", "select distinct lower(s) as s, s, k from p where s is not null order by k", withoutLast},
-		{"select distinct a, 7 from p order by k limit 9", "ORDER BY k outside the list of SELECT DISTINCT; add k to the list, leave out LIMIT, and drop the duplicates in the application", "k limit", "select distinct a, 7, k from p order by k", withoutLast},
+		{"select distinct a, 7 from p order by k limit 9", "ORDER BY k outside the list of SELECT DISTINCT; add k to the list, leave out LIMIT, and drop the duplicates and limit the rows in the application", "k limit", "select distinct a, 7, k from p order by k", withoutLast},
 		{"select k from p where a = (select distinct a from p order by a + 1 limit 1) order by k", "ORDER BY outside the list of SELECT DISTINCT; write GROUP BY in place of DISTINCT and ORDER BY min() of the term and then the column of the list", "a + 1", "select k from p where a = (select a from p group by a order by min(a + 1), a limit 1) order by k", nil},
 		{"select distinct p.a from p join c on c.p = p.k order by c.k", "ORDER BY c.k outside the list of SELECT DISTINCT; add c.k to the list, and drop the duplicates in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(c.k)", "c.k", "select p.a from p join c on c.p = p.k group by p.a order by min(c.k)", nil},
 		{"select distinct a + 1, s from p order by k", "ORDER BY k outside the list of SELECT DISTINCT; add k to the list, and drop the duplicates in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(k)", "k", "select a + 1, s from p group by a + 1, s order by min(k)", nil},
@@ -277,16 +277,18 @@ func TestEngine_distinctAdvice(t *testing.T) {
 		{"select distinct 7 as x, a from p order by x limit 9", "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add a to the ORDER BY", "9", "select distinct 7 as x, a from p order by x, a limit 9", nil},
 		{"select distinct a as k, k from p order by k limit 9", "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add p.k to the ORDER BY", "9", "select distinct a as k, k from p order by k, p.k limit 9", nil},
 		{"select distinct a + 1 as x, a * 2 as x from p limit 9", "LIMIT on SELECT DISTINCT without ORDER BY; add ORDER BY x, a new alias of result column 2", "9", "select distinct a + 1 as x, a * 2 as y from p order by x, y limit 9", nil},
-		{"select distinct a from p order by s, a limit 9", "ORDER BY s outside the list of SELECT DISTINCT; add s to the list, leave out LIMIT, and drop the duplicates in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(s), a", "s, a limit", "select a from p group by a order by min(s), a limit 9", nil},
-		{"select distinct k, a from p order by s, a desc limit 9", "ORDER BY s outside the list of SELECT DISTINCT; add s to the list, leave out LIMIT, and drop the duplicates in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(s), a desc, k", "s, a desc", "select k, a from p group by k, a order by min(s), a desc, k limit 9", nil},
-		{"select distinct a from p order by s, k desc limit 9", "ORDER BY s outside the list of SELECT DISTINCT; add s to the list, leave out LIMIT, and drop the duplicates in the application", "s, k desc", "select distinct a, s, k from p order by s, k desc", dropOutside},
-		{"select distinct a + 1 as x, a + 1 as y from p order by x, y, k limit 9", "ORDER BY k outside the list of SELECT DISTINCT; add k to the list, leave out LIMIT, and drop the duplicates in the application, or write GROUP BY in place of DISTINCT and ORDER BY x, min(k)", "k limit", "select a + 1 as x, a + 1 as y from p group by a + 1 order by x, min(k) limit 9", nil},
+		{"select distinct a from p order by s, a limit 9", "ORDER BY s outside the list of SELECT DISTINCT; add s to the list, leave out LIMIT, and drop the duplicates and limit the rows in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(s), a", "s, a limit", "select a from p group by a order by min(s), a limit 9", nil},
+		{"select distinct k, a from p order by s, a desc limit 9", "ORDER BY s outside the list of SELECT DISTINCT; add s to the list, leave out LIMIT, and drop the duplicates and limit the rows in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(s), a desc, k", "s, a desc", "select k, a from p group by k, a order by min(s), a desc, k limit 9", nil},
+		{"select distinct a from p order by s, k desc limit 9", "ORDER BY s outside the list of SELECT DISTINCT; add s to the list, leave out LIMIT, and drop the duplicates and limit the rows in the application", "s, k desc", "select distinct a, s, k from p order by s, k desc", dropOutside},
+		{"select distinct a + 1 as x, a + 1 as y from p order by x, y, k limit 9", "ORDER BY k outside the list of SELECT DISTINCT; add k to the list, leave out LIMIT, and drop the duplicates and limit the rows in the application", "k limit", "select a + 1 as x, a + 1 as y, k from p order by x, y, k", withoutLast},
 		{"select distinct a as x from p order by x + 1", "ORDER BY outside the list of SELECT DISTINCT; add the term, with the expression in place of each alias that is no column, to the list, before any *, with an alias to order by, and drop the duplicates in the application", "x + 1", "select distinct a + 1 as n, a as x from p order by n", withoutFirst},
 		{"select distinct a, p.a from p where a is not null order by k", "ORDER BY p.k outside the list of SELECT DISTINCT; add p.k to the list, and drop the duplicates in the application", "k", "select distinct a, p.a, p.k from p where a is not null order by p.k", withoutLast},
-		{"select distinct a from p order by p.k limit 9", "ORDER BY p.k outside the list of SELECT DISTINCT; add p.k to the list, leave out LIMIT, and drop the duplicates in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(p.k), a", "p.k limit", "select a from p group by a order by min(p.k), a limit 9", nil},
-		{"select distinct a from p order by s limit 9", "ORDER BY s outside the list of SELECT DISTINCT; add s to the list, leave out LIMIT, and drop the duplicates in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(s), a", "s limit", "select a from p group by a order by min(s), a limit 9", nil},
+		{"select distinct a from p order by p.k limit 9", "ORDER BY p.k outside the list of SELECT DISTINCT; add p.k to the list, leave out LIMIT, and drop the duplicates and limit the rows in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(p.k), a", "p.k limit", "select a from p group by a order by min(p.k), a limit 9", nil},
+		{"select distinct a from p order by s limit 9", "ORDER BY s outside the list of SELECT DISTINCT; add s to the list, leave out LIMIT, and drop the duplicates and limit the rows in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(s), a", "s limit", "select a from p group by a order by min(s), a limit 9", nil},
 		{"select k from p where a = (select distinct a from p where k < 3 order by s)", "ORDER BY s outside the list of SELECT DISTINCT; leave out ORDER BY, which decides nothing in a subquery without LIMIT", "s)", "select k from p where a = (select distinct a from p where k < 3)", nil},
-		{"select k from p where a = (select distinct p from c order by v, s limit 1) order by k", "ORDER BY v outside the list of SELECT DISTINCT; read the value in a statement of its own, and bind it", "v, s", "", nil},
+		{"select distinct a + 1, p.a + 1 from p order by k", "ORDER BY p.k outside the list of SELECT DISTINCT; add p.k to the list, and drop the duplicates in the application", "k", "select distinct a + 1, p.a + 1, p.k from p order by p.k", withoutLast},
+		{"select k from p where a = (select distinct p from c order by v, s limit 1) order by k", "correlated subquery", "s limit", "", nil},
+		{"select k from p where a = (select distinct a from p group by a, s order by count(*) desc, a, s limit 1) order by k", "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT and write LIMIT 1, since the value is that of the first row", "distinct", "select k from p where a = (select a from p group by a, s order by count(*) desc, a, s limit 1) order by k", nil},
 		{"select k from p where a = (select distinct a from p order by s, r limit 1) order by k", "ORDER BY s outside the list of SELECT DISTINCT; read the value in a statement of its own, and bind it", "s, r", "", nil},
 		{"select k from p where a = (select distinct a from p order by s desc limit 1) order by k", "ORDER BY s outside the list of SELECT DISTINCT; write GROUP BY in place of DISTINCT and ORDER BY min(s) desc, a", "s desc", "select k from p where a = (select a from p group by a order by min(s) desc, a limit 1) order by k", nil},
 		{"select distinct c.*, p.a + 1 as x from p join c on c.p = p.k limit 9", "LIMIT on SELECT DISTINCT without ORDER BY; write result column 4 before the *, and add ORDER BY c.k, x", "9", "select distinct p.a + 1 as x, c.* from p join c on c.p = p.k order by c.k, x limit 9", lastFirst},
@@ -519,7 +521,7 @@ func TestEngine_distinctAdvice_generated(t *testing.T) {
 					} else {
 						list = append(list, column)
 					}
-					if strings.HasSuffix(advice, "drop the duplicates in the application") {
+					if strings.Contains(advice, "drop the duplicates") {
 						steps["drop the duplicates"]++
 						dropped++
 					}
@@ -762,6 +764,15 @@ func columnsAlone(s *stmt.Select) bool {
 	return !joins(s) && s.Where == nil && !s.Limited() && !slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return !r.Star && r.Column.Raw == "" }) && !slices.ContainsFunc(s.OrderBy, func(o stmt.OrderColumn) bool { return o.Expression.Present() })
 }
 
+// orderedTwice reports whether two terms of the ORDER BY of s have one name.
+func orderedTwice(s *stmt.Select) bool {
+	names := map[string]bool{}
+	for _, o := range s.OrderBy {
+		names[o.Name.Fold()] = true
+	}
+	return len(names) < len(s.OrderBy)
+}
+
 // checkDistinct runs the call c of the SELECT DISTINCT s, which no profile wrote for the model. The model
 // judges it if it holds it. Otherwise its rows are compared with SQLite's as a multiset, and an error that
 // s4ql has alone with what the text can fail by.
@@ -779,7 +790,7 @@ func (p *pair) checkDistinct(c stmttest.Call, s *stmt.Select) string {
 	p.last = a
 	args := oracleArgs(c.Args)
 	kind, failure := checkArguments(c, a)
-	if kind == "" && c.Query && (a.err != "not supported" || stmttest.DistinctRefusal(a.message) || stmttest.JoinRefusal(a.message) || columnsAlone(s) && !strings.Contains(a.message, "over the length limit") && !strings.Contains(a.message, "more than 999 columns") && !strings.Contains(a.message, "column named twice")) {
+	if kind == "" && c.Query && (a.err != "not supported" || stmttest.DistinctRefusal(a.message) || stmttest.JoinRefusal(a.message) || columnsAlone(s) && !strings.Contains(a.message, "over the length limit") && !strings.Contains(a.message, "more than 999 columns") && (!strings.Contains(a.message, "column named twice") || !orderedTwice(s))) {
 		// The model has no refusal of a type, which a statement of columns alone does not get either.
 		if want := p.o.run(t, c.Src, args...); want.err == "" || a.err != want.err {
 			var inner *stmttest.JoinTable

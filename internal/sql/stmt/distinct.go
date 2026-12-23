@@ -28,7 +28,7 @@ func (r *recognizer) distinct(core *ast.SimpleSelect, exists bool) (bool, int) {
 			}
 			if callsRandomblob(c.Expr) {
 				if core.Limit != nil {
-					refuse("DISTINCT with randomblob; leave out DISTINCT and LIMIT, and drop the duplicates in the application")
+					refuse("DISTINCT with randomblob; leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application")
 				}
 				refuse("DISTINCT with randomblob; leave out DISTINCT, and drop the duplicates in the application")
 			}
@@ -75,8 +75,11 @@ func (r *recognizer) distinctGroups(s *Select, limited bool) {
 		switch {
 		case !s.HasAggregate() && s.Having == nil && !slices.ContainsFunc(s.OrderBy, func(c OrderColumn) bool { return c.Expression.HasAggregate() }):
 			what = "DISTINCT with GROUP BY; leave out GROUP BY"
+		case r.inner.Present():
+			// A second row is an error there, also one with the value of the first.
+			what = "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT and write LIMIT 1, since the value is that of the first row"
 		case limited:
-			what = "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT and LIMIT, and drop the duplicates in the application"
+			what = "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application"
 		default:
 			what = "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT, and drop the duplicates in the application"
 		}
@@ -156,7 +159,7 @@ func (r *recognizer) distinctAdvice(s *Select, e Expression, alone, limited bool
 		add = "add the term, with the expression in place of each alias that is no column, to the list, before any *, with an alias to order by"
 	}
 	if limited {
-		return add + ", leave out LIMIT, and drop the duplicates in the application"
+		return add + ", leave out LIMIT, and drop the duplicates and limit the rows in the application"
 	}
 	return add + ", and drop the duplicates in the application"
 }

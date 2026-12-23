@@ -2329,7 +2329,8 @@ func (b build) walk(ctx context.Context, f *Filter, t, outer *s4qlpb.CreateTable
 }
 
 // refusedNames refuses the first unsupported alias or correlated name
-// in text order, once SQLite has resolved the names of the statement.
+// in text order, once SQLite has resolved the names of the statement. A correlated name comes before
+// the ORDER BY of a DISTINCT in a subquery, whose rewrite takes the subquery out of the statement.
 func (b build) refusedNames() error {
 	var first *stmt.NotSupportedError
 	if b.list != nil {
@@ -2339,7 +2340,7 @@ func (b build) refusedNames() error {
 		if in.list != nil && in.list.aliasRefusal != nil && (first == nil || in.list.aliasRefusal.Offset < first.Offset) {
 			first = in.list.aliasRefusal
 		}
-		if in.outside != nil && (first == nil || in.outside.Offset < first.Offset) {
+		if in.outside != nil && b.subs.correlated == nil && (first == nil || in.outside.Offset < first.Offset) {
 			first = in.outside
 		}
 	}
