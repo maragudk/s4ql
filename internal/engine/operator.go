@@ -715,13 +715,23 @@ type condition struct {
 	// computes it for each row. The side that the condition tests is its own, position or test, which
 	// it computes once for each row. Nil for every other operator.
 	list []condition
+	// sides of [stmt.OpOr], each the conditions that AND joins, in the order of the text; nil for every
+	// other operator. position is -1 then, and the condition has nothing else but once, outcome, and
+	// inLoop.
+	sides [][]condition
+	// first computes what a condition inside an OR computes once, for the first row that reaches it, as
+	// [build.later] says; nil once it has, and for every other condition.
+	first func() error
+	// atStart holds the [textsAtStart] of a condition inside an OR.
+	atStart []*expr.Bound
 }
 
 // perRow reports whether the condition has a side that is computed for each row, or compares two
-// columns of the row, or is IN or NOT IN, or tests a value without a column, which serves no access.
+// columns of the row, or is IN or NOT IN, or tests a value without a column, or is an OR, which serves
+// no access.
 func (c condition) perRow() bool {
 	// With the planted bug constantsServeNothing, unserved is set for a constant.
-	return c.fixed || c.test != nil || c.per != nil || c.paired || c.unserved || c.list != nil
+	return c.fixed || c.test != nil || c.per != nil || c.paired || c.unserved || c.list != nil || c.sides != nil
 }
 
 // bounds of the conditions: those that may serve the access, which are those that compare a column
@@ -769,13 +779,7 @@ func (f *filter) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 
 // holds reports whether every condition is true of the row.
 func (f *filter) holds(row []*s4qlpb.Value) (bool, error) {
-	for _, c := range f.conditions {
-		ok, err := c.holds(row, f.limit)
-		if err != nil || !ok {
-			return false, err
-		}
-	}
-	return true, nil
+	return all(f.conditions, row, f.limit)
 }
 
 // holds reports whether the condition is true of the row. A comparison with NULL on either side is
@@ -784,6 +788,9 @@ func (f *filter) holds(row []*s4qlpb.Value) (bool, error) {
 func (c condition) holds(row []*s4qlpb.Value, limit int) (bool, error) {
 	if c.once {
 		return c.outcome, nil
+	}
+	if c.sides != nil {
+		return c.either(row, limit)
 	}
 	if c.op == stmt.OpExists {
 		// The value of EXISTS, 1 or 0, which the statement computes once.
@@ -963,20 +970,37 @@ func (c condition) testedOf(row []*s4qlpb.Value) (scalar, error) {
 	return protoScalar(row[c.position])
 }
 
-// settle tests each of the conditions that is one between values, once its values and those of the
-// subqueries are computed, so that it has its outcome before any row is read. In a [readOnly]
-// transaction it tests none, as nothing is computed there.
+// settle tests each of the conditions that is one between values and has a subquery, once the values of
+// the subqueries are computed, so that it has its outcome before any row is read. [build.constants] has
+// tested those without a subquery. In a [readOnly] transaction it tests none, as nothing is computed
+// there. An OR between values is not tested, and so computes nothing, where the statement reads nothing,
+// or where another condition leaves no row that SQLite tests before it: one before it in the text, or
+// one without a subquery, for an OR with one.
 func (b build) settle(conditions []condition) error {
+	return b.test(conditions, true)
+}
+
+// test each of the conditions between values that has a subquery, if inLoop, or that has none, for its
+// outcome.
+func (b build) test(conditions []condition, inLoop bool) error {
 	if _, lookups := b.r.(readOnly); lookups {
 		return nil
 	}
+	empty := slices.ContainsFunc(conditions, func(c condition) bool { return inLoop && c.once && !c.inLoop && !c.outcome })
 	for i := range conditions {
 		c := &conditions[i]
-		if !c.once {
+		if !c.once || c.inLoop != inLoop {
 			continue
 		}
 		var err error
 		switch {
+		case c.sides != nil:
+			switch {
+			case b.none:
+				c.outcome = true
+			case !empty:
+				c.outcome, err = c.either(nil, b.limit)
+			}
 		case c.op == stmt.OpIsNull:
 			c.outcome = c.tested.HasNull()
 		case c.op == stmt.OpIsNotNull:
@@ -989,6 +1013,7 @@ func (b build) settle(conditions []condition) error {
 		if err != nil {
 			return err
 		}
+		empty = empty || !c.outcome
 	}
 	return nil
 }
@@ -1001,12 +1026,19 @@ func emptied(conditions []condition) bool {
 	computes := false
 	for _, c := range conditions {
 		if !c.once {
-			computes = computes || c.test != nil || c.per != nil || c.list != nil
+			computes = computes || c.computes()
 		} else if !c.outcome && (!c.inLoop || !computes) {
 			return true
 		}
 	}
 	return false
+}
+
+// computes reports whether the condition may fail for a row, because it computes a value for it, or one
+// for the first row that reaches it.
+func (c condition) computes() bool {
+	return c.test != nil || c.per != nil || c.list != nil || c.first != nil ||
+		slices.ContainsFunc(c.sides, func(side []condition) bool { return slices.ContainsFunc(side, condition.computes) })
 }
 
 // element of IN or NOT IN, the condition e of [condition.list], for the row: the column at its pair,
@@ -1691,7 +1723,7 @@ func draws(set []Assignment, f *Filter) bool {
 	if f == nil {
 		return false
 	}
-	for _, c := range f.Conditions {
+	for _, c := range leaves(f.Conditions) {
 		if c.Expression.Random() || random(c.Value) || slices.ContainsFunc(c.List, random) {
 			return true
 		}
@@ -1888,6 +1920,8 @@ type build struct {
 	// aggRefusal, when non-nil, aborts WHERE name resolution at the first aggregate expression, as
 	// [resolver] says.
 	aggRefusal error
+	// none reports whether the statement reads nothing whatever its conditions, as with LIMIT 0.
+	none bool
 }
 
 // node: the source of the rows of the node n of a query.
@@ -2324,7 +2358,6 @@ func (b build) refusedNames() error {
 // expressions in [stmt.OpIsNull] and [stmt.OpIsNotNull] (such as `excluded.c` in DO UPDATE) as
 // well as subqueries, scalar or of EXISTS, when outer or [build.subs] is present.
 func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4qlpb.CreateTable, lookup func(stmt.Name, bool) (int, error)) ([]condition, error) {
-	conditions := make([]condition, len(where))
 	// n.pending is the error that the walk goes on with, of a test for NULL, of the argument of a
 	// call, or of a misused aggregate, as [resolver] says, or nil.
 	n := &resolver{
@@ -2335,6 +2368,20 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 		allowAgg:   b.agg != nil,
 		aggRefusal: b.aggRefusal,
 	}
+	conditions, err := b.walkSide(ctx, n, where, outer, lookup)
+	if err != nil {
+		return nil, err
+	}
+	if n.pending != nil {
+		return nil, n.pending
+	}
+	return conditions, nil
+}
+
+// walkSide goes on with the walk n of [build.walkConditions] over the conditions where, which AND joins:
+// those of a statement, or those of a side of an OR.
+func (b build) walkSide(ctx context.Context, n *resolver, where []Condition, outer *s4qlpb.CreateTable, lookup func(stmt.Name, bool) (int, error)) ([]condition, error) {
+	conditions := make([]condition, len(where))
 	for i, c := range where {
 		n.on = c.On
 		if b.list != nil {
@@ -2345,7 +2392,7 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 		// subquery.
 		position := -1
 		var colErr error
-		if !c.Expression.Present() && c.Tested == nil && c.Operator != stmt.OpExists {
+		if !c.Expression.Present() && c.Tested == nil && c.Operator != stmt.OpExists && c.Operator != stmt.OpOr {
 			position, colErr = lookup(c.Column, n.allowAgg)
 			colErr = n.placed(colErr)
 		}
@@ -2355,6 +2402,24 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 			}
 		}
 		switch c.Operator {
+		case stmt.OpOr:
+			if len(c.Sides) < 2 || c.Value != nil || c.Tested != nil || c.Expression.Present() {
+				return nil, internalError("an OR of %v sides", len(c.Sides))
+			}
+			or := condition{position: -1, op: c.Operator}
+			for _, side := range c.Sides {
+				// OR and AND are nodes that end the walk with a pending error.
+				if n.pending != nil && (or.sides == nil || len(side) > 1) {
+					return nil, n.pending
+				}
+				inside, err := b.walkSide(ctx, n, side, outer, lookup)
+				if err != nil {
+					return nil, err
+				}
+				or.sides = append(or.sides, inside)
+			}
+			conditions[i] = or
+			continue
 		case stmt.OpExists:
 			e, ok := c.Value.(*Exists)
 			if !ok || c.Expression.Present() || c.Column != (stmt.Name{}) {
@@ -2502,9 +2567,6 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 		}
 		conditions[i] = condition{position: position, op: c.Operator, fixed: c.Tested != nil, valueFirst: c.ValueFirst}
 	}
-	if n.pending != nil {
-		return nil, n.pending
-	}
 	return conditions, nil
 }
 
@@ -2580,7 +2642,7 @@ func aggregateInFilter(f *Filter) error {
 			walk(a.Expression)
 		}
 	}
-	for _, c := range f.Conditions {
+	for _, c := range leaves(f.Conditions) {
 		if c.ValueFirst {
 			walkExpr(c.Value)
 			if c.Expression.Present() {
@@ -2686,10 +2748,20 @@ func (b build) computeAndReach(ctx context.Context, f *Filter, s *scan, conditio
 // expression) is also checked against SQLite's 1-column ephemeral index record length limit via
 // [checkInRecordLength]. The sink of a write that is built only to look its names up, in a
 // [readOnly] transaction, computes and checks none, and each computed value is NULL.
+//
+// Last it tests the conditions between values without a subquery, as [build.settle] tests the others.
+// What a condition inside an OR computes is left for the first row that reaches it, as [build.later]
+// says, but for an OR between values, whose test here computes what it reaches.
 func (b build) constants(conditions []condition) error {
 	_, lookups := b.r.(readOnly)
 	for i := range conditions {
 		c := &conditions[i]
+		if c.sides != nil && !lookups {
+			if err := b.later(c); err != nil {
+				return err
+			}
+			continue
+		}
 		if c.testedConstant != nil {
 			if lookups {
 				c.tested = null()
@@ -2736,7 +2808,7 @@ func (b build) constants(conditions []condition) error {
 		}
 		c.value = v.Proto()
 	}
-	return nil
+	return b.test(conditions, false)
 }
 
 // values of the conditions of the filter f, which it evaluates and puts in conditions: SQLite's error
@@ -2746,6 +2818,11 @@ func (b build) constants(conditions []condition) error {
 // parameters are checked here, on either side of the condition, as [argumentLengths] says.
 func (b build) values(f *Filter, conditions []condition) error {
 	for i, c := range f.Conditions {
+		for j, side := range c.Sides {
+			if err := b.values(&Filter{Conditions: side}, conditions[i].sides[j]); err != nil {
+				return err
+			}
+		}
 		if c.Tested != nil {
 			v, err := b.plainValue(c.Tested)
 			if err != nil {
@@ -2821,6 +2898,12 @@ func (b build) plainValue(e Expr) (*s4qlpb.Value, error) {
 func (b build) types(f *Filter, s *scan, conditions []condition) error {
 	for i := range conditions {
 		c, fc := &conditions[i], f.Conditions[i]
+		if fc.Sides != nil {
+			if err := b.orTypes(fc, s, c); err != nil {
+				return err
+			}
+			continue
+		}
 		if c.fixed {
 			if err := b.fixedTypes(fc, s.table, c); err != nil {
 				return err

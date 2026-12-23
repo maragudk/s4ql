@@ -391,8 +391,15 @@ func (j *nestedLoop) keepBounds() {
 	j.constraints, j.probes = j.constraints[:n], j.probes[:n]
 }
 
-// usesInner walks the expression operands too, including IN elements.
+// usesInner walks the expression operands too, including IN elements, and the sides of an OR.
 func usesInner(fc Condition, of map[string]int, width int, c condition) bool {
+	for i, side := range fc.Sides {
+		for j, inside := range side {
+			if usesInner(inside, of, width, c.sides[i][j]) {
+				return true
+			}
+		}
+	}
 	if c.position >= width || c.paired && c.pair >= width {
 		return true
 	}
