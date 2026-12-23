@@ -305,3 +305,65 @@ Nothing in this step.
 ### Future work
 
 None.
+
+## Step 6: a second builder checks and reviews the work
+
+**Author:** joins3-finish builder
+
+### Prompt Context
+
+**Verbatim prompt:** Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-joins3-finish/brief.md and carry it out.
+
+The brief, in short: the lead closed the first builder's tab before it had written its report. Establish what is built and run. Search against SQLite with a generator of your own. Run the review panel over the whole branch, with its Claude reviewer on Opus, and again on every change of engine code that follows from it. Run everything of the first brief on the final code. Write the records and the report.
+**Interpretation:** Trust nothing of the first builder's that a check can show, and finish.
+**Inferred intent:** The branch must be as safe to merge as if one builder had finished it.
+
+### What I did
+
+All parts of the first brief were built and committed, and four rounds of review were recorded in step 4. Two of the first builder's runs were not finished on its last commit: the planted bugs at 1,000 seeds, which ran three commits earlier, and the third shard under the race detector, which was stopped.
+
+The search has a generator and a second evaluator of its own: nested loops in Go, written from the rules in `/docs/roadmap.md` without the first builder's model. It compares the engine with that evaluator, with SQLite on the statement as written, and with SQLite in the order of the loops. In 40,000 statements on 1,000 databases (93,405 runs over the drawn directions), all twelve mixes of `join` and `left join` for three and four tables, it found no difference in the rows, their order, the errors, or the rows before an error. Of the 40,000, 37,912 with one wrong name gave SQLite's error at SQLite's offset. To see that the search can find a fault, I ran it with fourteen planted bugs, and it reported each.
+
+One difference in an error was real and not recorded: SQLite carries a constant from one joined table to another, as from `a.k = 1 and b.k = a.k` to `b.k = 1`, and then does not compute a condition that fails. It is in `TestJoinChainDifferences` and in `/docs/todo/joins.md` now.
+
+The panel ran over the whole branch and then on each of the five changes that followed. No reviewer of any round found a statement that runs and gives other rows. All that they found is in the advice of refusals:
+
+- The advice for an `on` that names a later table named an order after which a table had no lookup (OpenAI, Gemini). `nestedLoop.adviceOn` now checks both tables for every rewrite and names the indexes that it lacks, once each. It asks for an equality of the later table where nothing finds its rows.
+- The advice emptied the `on` of a later join (OpenAI, Gemini), and preferred moving a condition out of the `on` of a left join, which asks another question, to an order that needs an index (Claude).
+- A statement with a `*` got its columns in another order from the advised order (OpenAI). The message has the qualified stars now.
+- The advice for parentheses spoke of an `on` where there was none, or left it out where it was needed (all three).
+- Rewrites that take two statements did not say that they need one transaction (OpenAI).
+- The key of a table for a `limit` was written without the quotes that it needs (Claude), for one table too.
+- The planted bug `chainNullsSurvive` skipped the outer rows with a NULL key (OpenAI).
+
+A throwaway search then followed the advice literally: of 57,342 random joins with an `on` that names a later table, 11,376 ran in the end, and the 7,962 that SQLite takes as written gave its rows. No advice left an `on` empty or led in a circle.
+
+### Why
+
+The first builder's search used its own model as the judge, and a fault that the generator, the model, and the engine share would pass. A second reading of the rules does not share it.
+
+### What worked
+
+Planting the bugs under the search. Without that, "no difference in 93,405 runs" says little.
+
+### What didn't work
+
+- Two of my evaluator's first "differences" were its own: it lacked the recorded rule that `= NULL` on the first table's key reads no row.
+- Quoting the key of one table for a `limit` in the engine alone failed `TestDifferential`: `the engine gives not supported ("... such as its primary key \"RIGHT\" (at offset 155)"), and the rule "... such as its primary key RIGHT (at offset 155)"`. The rule of `stmttest.OrderRule` had to learn it too.
+- I started a round of the panel after a loop that waited with `pgrep -f 'engine.test -test'`. The pattern matched the loop's own command line, so it never ended, and codex and agy failed for want of the prompt. The round ran again.
+
+### What I learned
+
+Advice has no natural end. Each round found a rarer statement whose advice takes a step too many. I stopped where the advised statement either runs with the promised rows or is refused again, and recorded the rest.
+
+### What was tricky
+
+An advised rewrite of a left join. Every rewrite but the order of the tables changes what its condition decides, and SQLite gives no answer to compare with, because it refuses the original.
+
+### What warrants review
+
+`nestedLoop.adviceOn` in `/internal/engine/join.go`, with `TestJoinChainRefusals`. It is long for what it does. The question is whether the project wants advice of this precision, or one sentence that states the rule.
+
+### Future work
+
+The open items on advice in `/docs/todo/joins.md`.

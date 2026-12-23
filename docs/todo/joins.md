@@ -103,6 +103,8 @@ The engine resolved a bare name that three tables have to the third, where SQLit
 ### Checks
 
 - **A search against SQLite,** not committed: 90,000 statements in 1,500 databases, in 255,894 runs over the drawn directions, found no difference. Another 30,000 on the final code, in 85,299 runs, found none either. An earlier search of 64,490 statements found eight, all faults of the search or of the model.
+- **A second search by a second builder,** not committed either, with its own generator and its own evaluator of the rules in Go: 40,000 statements of three and four tables in 1,000 databases, in 93,405 runs, without a difference. It reported each of fourteen planted bugs that it ran with.
+- **A search that follows the advice** for an `on` that names a later table, not committed: of 57,342 such joins, 11,376 ran in the end, and the 7,962 that SQLite takes as written gave its rows.
 - **The profile `joins3`** writes joins of three to five tables among writes to them, and the refusals, whose advice the next calls follow. The four generated checks of [step 4](#step-4-generated-checks-and-planted-bugs) run it with floors, and `FuzzSQL` has eleven seeds of such joins. The [generator's README](../../internal/sql/stmt/stmttest/README.md#joins-of-three-tables-or-more) has the details.
 - **One model for every join.** `stmttest.JoinModel` holds any number of tables, and also compares `statement.join.table_lookups`.
 - **The budget of the spools.** `checkChainSpools` in the simulation probes the sorts and groups of three tables under a small limit.
