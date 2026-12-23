@@ -5081,7 +5081,7 @@ func TestSelectList(t *testing.T) {
 			{"select n + 1 m from items", "alias without AS (at offset 13)"},
 			{"select n + 1 as 'm' from items", "single-quoted name (at offset 16)"},
 			{"select total(n) from items", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
-			{"select distinct n from items order by id", "ORDER BY id outside the list of SELECT DISTINCT; add id to the list, or write GROUP BY in place of DISTINCT and ORDER BY min(id) (at offset 38)"},
+			{"select distinct n from items order by k", "ORDER BY k outside the list of SELECT DISTINCT; add k to the list, and drop the duplicates in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(k) (at offset 38)"},
 			{"delete from items returning k + 1", "result column other than a column or * (at offset 28)"},
 		} {
 			_, err := db.QueryContext(t.Context(), c.src)

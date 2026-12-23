@@ -260,7 +260,7 @@ func (d *distinct) advice(o *Order, position int) string {
 	switch {
 	case d.scalar && outside > 1:
 		return what + "read the value in a statement of its own, and bind it"
-	case d.ungrouped || d.respelled(of) || outside > 1:
+	case d.ungrouped || d.repeats(of) || outside > 1:
 		// The least values of two terms can be of two rows.
 		return what
 	case !d.scalar:
@@ -302,15 +302,15 @@ func (d *distinct) advice(o *Order, position int) string {
 	return what + "write GROUP BY in place of DISTINCT and ORDER BY " + strings.Join(by, ", ")
 }
 
-// respelled reports whether two keys are one expression in two spellings, `a + 1` and `p.a + 1`, of the
-// table whose columns are of: GROUP BY takes them neither for one term nor for two.
-func (d *distinct) respelled(of map[string]int) bool {
+// repeats reports whether two items are one expression of the table whose columns are of. GROUP BY takes
+// two spellings of one, such as `a + 1.0` and `p.a + 1.00`, neither for one term nor for two.
+func (d *distinct) repeats(of map[string]int) bool {
 	var seen []stmt.Expression
-	for _, k := range d.keys {
-		if k.position >= 0 {
+	for _, it := range d.items {
+		if it.arithmetic == nil {
 			continue
 		}
-		e := resolvedExpression(d.items[k.item].arithmetic.Expression, of)
+		e := resolvedExpression(it.arithmetic.Expression, of)
 		if slices.ContainsFunc(seen, e.Equal) {
 			return true
 		}
@@ -353,21 +353,21 @@ func (d *distinct) name(position int) string {
 }
 
 // orderedAsListed reports whether the terms of the ORDER BY are the items of the select list, in its
-// order.
+// order. It takes any two values for equal, so that it never misses a list that SQLite finds equal.
 func (d *distinct) orderedAsListed() bool {
 	if len(d.terms) != len(d.items) {
 		return false
 	}
+	of := columnPositions(d.table)
 	for i, term := range d.terms {
 		it, by := d.items[i], resultItem{position: term.position}
 		if term.position < 0 {
 			by = d.items[term.item]
 		}
-		// An item with neither a column nor an expression is a value, which has an alias here.
-		switch {
-		case it.position != by.position:
+		if it.position != by.position || (it.arithmetic == nil) != (by.arithmetic == nil) {
 			return false
-		case it.position < 0 && term.item != i && (it.arithmetic == nil || by.arithmetic == nil || !it.arithmetic.Expression.Equal(by.arithmetic.Expression)):
+		}
+		if it.arithmetic != nil && !resolvedExpression(it.arithmetic.Expression, of).Equal(resolvedExpression(by.arithmetic.Expression, of)) {
 			return false
 		}
 	}

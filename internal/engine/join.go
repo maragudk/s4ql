@@ -161,6 +161,7 @@ func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (_ *Project, _ *Or
 		order.Columns = slices.Clone(o.Columns)
 		for i, c := range order.Columns {
 			if n, ok := names[c.Column.Fold()]; ok && c.Result == 0 {
+				n.Offset = c.Column.Offset
 				order.Columns[i].Column = n
 			}
 		}
