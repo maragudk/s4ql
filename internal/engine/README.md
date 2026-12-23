@@ -2172,18 +2172,18 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `distinctOutsideTaken` | 450 of 1,000, each by its own violation, `the engine refuses the DISTINCT with "", and the rules with "ORDER BY` | none, a bug of DISTINCT | 0 |
 | `distinctNulls` | 683 of 1,000, 572 of them by its own violation, "DISTINCT over a table in sorted order with rows too many" | none, a bug of DISTINCT | 0 |
 | `distinctTiesForward` | 710 of 1,000, 667 of them by its own violation, "DISTINCT over a table in sorted order with its rows in another order" | none, a bug of DISTINCT | 0 |
-| `timePerExpression` | 946 of 1,000, 897 of them by its own violation, "insert: a moment later" | none, a bug of the time | 0 |
-| `timePerRow` | 775 of 1,000, 548 of them by its own violation, "update: a moment later" | none, a bug of the time | 0 |
-| `timePerSubquery` | 767 of 1,000, 750 of them by its own violation, "for subquery 1, and the rules [" | none, a bug of the time | 0 |
-| `timeKept` | 989 of 1,000, 898 of them by its own violation, "insert: another time" | none, a bug of the time | 0 |
-| `timeOfTx` | 968 of 1,000, 734 of them by its own violation, "select: another time" | none, a bug of the time | 0 |
-| `timeLocal` | 998 of 1,000, 917 of them by its own violation, "insert: two hours" | none, a bug of the time | 0 |
-| `timeRounded` | 998 of 1,000, 922 of them by its own violation, "insert: a moment later" | none, a bug of the time | 0 |
-| `timeWholeSeconds` | 987 of 1,000, 882 of them by its own violation, "insert: less than a second" | none, a bug of the time | 0 |
-| `timeWithDate` | 933 of 1,000, 832 of them by its own violation, "insert: a date with a time" | none, a bug of the time | 0 |
-| `timeYearUnsigned` | 497 of 1,000, 353 of them by its own violation, "insert: a year of three digits" | none, a bug of the time | 0 |
-| `timeDefaultFrozen` | 986 of 1,000, 914 of them by its own violation, `at TEXT DEFAULT "` | none, a bug of the time | 0 |
-| `timePerDefault` | 919 of 1,000, 892 of them by its own violation, "insert: a moment later" | none, a bug of the time | 0 |
+| `timePerExpression` | 939 of 1,000, 871 of them by its own violation, "insert: a moment later" | none, a bug of the time | 0 |
+| `timePerRow` | 766 of 1,000, 542 of them by its own violation, "update: a moment later" | none, a bug of the time | 0 |
+| `timePerSubquery` | 763 of 1,000, 753 of them by its own violation, "for subquery 1, and the rules [" | none, a bug of the time | 0 |
+| `timeKept` | 991 of 1,000, 871 of them by its own violation, "insert: another time" | none, a bug of the time | 0 |
+| `timeOfTx` | 954 of 1,000, 739 of them by its own violation, "select: another time" | none, a bug of the time | 0 |
+| `timeLocal` | 998 of 1,000, 893 of them by its own violation, "insert: two hours" | none, a bug of the time | 0 |
+| `timeRounded` | 997 of 1,000, 903 of them by its own violation, "insert: a moment later" | none, a bug of the time | 0 |
+| `timeWholeSeconds` | 979 of 1,000, 849 of them by its own violation, "insert: less than a second" | none, a bug of the time | 0 |
+| `timeWithDate` | 910 of 1,000, 800 of them by its own violation, "insert: a date with a time" | none, a bug of the time | 0 |
+| `timeYearUnsigned` | 519 of 1,000, 389 of them by its own violation, "insert: a year of three digits" | none, a bug of the time | 0 |
+| `timeDefaultFrozen` | 975 of 1,000, 932 of them by its own violation, `at TEXT DEFAULT "` | none, a bug of the time | 0 |
+| `timePerDefault` | 893 of 1,000, 864 of them by its own violation, "insert: a moment later" | none, a bug of the time | 0 |
 | `defaultKept` | 933 of 1,000, 931 by a wrong row of `relay` and two by stale defaults on generated tables | none, a bug of lease transfers | 0 |
 | `leaseKept` | 995 of 1,000, 988 by a successful read on the spare and seven by a missing table | none, a bug of lease transfers | 0 |
 | `positionKept` | 1,000 of 1,000, each by a read that reports a different cache file after catch-up | none, a bug of lease transfers | 0 |
