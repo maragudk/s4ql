@@ -5973,6 +5973,23 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		// The models of joins and of DISTINCT judge rows, which Query alone gives.
 		add(src, i%2 == 1 && !strings.Contains(src, " join ") && !strings.Contains(src, "distinct"))
 	}
+	// Expressions in RETURNING, which the pair judges by [pair.checkReturning].
+	for i, src := range []string{
+		"insert into ts (k, s) values (7, 'A'), (8, null) returning k + 1 as n, lower(s) || '!', s is null, *",
+		"insert into ts (k, s) values (1, 'b'), (9, 'c') on conflict (k) do update set s = s || excluded.s returning s || k, ts.s",
+		"insert into ts (k, s) values (1, 'b'), (9, 'c') on conflict (k) do nothing returning hex(s), k in (1, ?)",
+		"insert into d1 (k) values (77) returning k * 2, r / 2.0, hex(randomblob(k)), current_timestamp = datetime()",
+		"update ts set k = k + 10, s = 'x' where k > 0 returning k - 10, -k, s = 'x', ?",
+		"update ts set s = 'x' where k = (select max(k) from ts) or s is null returning 6 / (k - 2)",
+		"update t1 set v1 = v1 + 1 returning 9223372036854775806 + v1, 1 / (1 - 1)",
+		"delete from ts where exists (select * from t1) returning s || s, k not in (k, null)",
+		"delete from ts returning randomblob(k - 2)",
+		"delete from ts returning k, max(k) + 1, nosuch",
+		"delete from ts returning ts.*, (select max(k) from ts)",
+		`delete from "foo BAR" returning "bar""X" + 1 as "a b", "bar""X" || 'x'`,
+	} {
+		add(src, i%4 == 3)
+	}
 	// Defaults that are expressions: a create table with one, with one that is not constant, and with
 	// one that s4ql refuses, and inserts and upserts that leave out, give, and give NULL to the columns
 	// of the tables d1 and d2 of the set-up, which the pair judges by [pair.checkDefault].

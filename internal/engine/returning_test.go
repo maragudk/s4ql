@@ -1031,7 +1031,8 @@ func judgeReturning(w *returningWrite, got answer, event map[string]string, quer
 // checkReturning runs the call c of the statement s, which [returnsMore] reports, on both instances of the
 // pair, and compares each with SQLite, as [judgeReturning] does, with their counts of changes. It judges a
 // statement that s4ql refuses, or that [stmttest.PlanReturning] does not hold, as [pair.checkValues] does,
-// unless the profile of the sequence is that of the expressions in RETURNING.
+// unless the profile of the sequence is that of the expressions in RETURNING. The statement of a text of
+// several runs on the instance alone, as [pair.several] says.
 func (p *pair) checkReturning(c stmttest.Call, s stmt.Statement) string {
 	t, o := p.t, p.o
 	t.Helper()
@@ -1049,7 +1050,12 @@ func (p *pair) checkReturning(c stmttest.Call, s stmt.Statement) string {
 	var answers []answer
 	var events []map[string]string
 	var draws []int
-	for n, i := range []*instance{p.i, p.other} {
+	instances := []*instance{p.i, p.other}
+	if p.walking {
+		// The other instance runs the text of several statements in one call.
+		instances = instances[:1]
+	}
+	for n, i := range instances {
 		if n == 1 {
 			i.e.SetPath(engine.Path{Full: !stmttest.ConditionsCompute(s)})
 		}
@@ -1082,12 +1088,12 @@ func (p *pair) checkReturning(c stmttest.Call, s stmt.Statement) string {
 		}
 		return failure
 	}
-	if got.err == "not supported" && answers[1].message == got.message && !p.returnings {
+	if got.err == "not supported" && answers[len(answers)-1].message == got.message && !p.returnings {
 		// The caller names the refusal.
 		if refusals := returningRefusals(t, o, c.Src, s, args, p.readOnly); !slices.Contains(refusals, got.message) {
 			return fail("the engine refuses it with %q, and the rules have %q", got.message, refusals)
 		}
-		p.y.excused(excusedListedRefusal)
+		p.count("returning: refused for its types")
 		return ""
 	}
 	if insert, ok := s.(*stmt.Insert); ok && got.dflt != nil {
@@ -1124,7 +1130,7 @@ func (p *pair) checkReturning(c stmttest.Call, s stmt.Statement) string {
 		// An error of evaluation leaves the count of changes, and SQLite's own error sets it to 0.
 		o.setChanges(t, before)
 		p.prev = before
-		if p.i.changes != before || p.other.changes != other {
+		if p.i.changes != before || !p.walking && p.other.changes != other {
 			return fail("the instances count %v and %v changes after the error, and %v and %v before it", p.i.changes, p.other.changes, before, other)
 		}
 		return ""
@@ -1134,7 +1140,7 @@ func (p *pair) checkReturning(c stmttest.Call, s stmt.Statement) string {
 		w.changes = 0
 	}
 	p.prev = w.changes
-	if p.i.changes != w.changes || p.other.changes != w.changes {
+	if p.i.changes != w.changes || !p.walking && p.other.changes != w.changes {
 		return fail("the instances count %v and %v changes, and SQLite %v", p.i.changes, p.other.changes, w.changes)
 	}
 	return ""

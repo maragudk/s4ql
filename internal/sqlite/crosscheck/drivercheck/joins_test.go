@@ -51,6 +51,8 @@ func (p *pair) judgeAdvice(got outcome) string {
 		reached = p.timeReached
 	case p.distinct:
 		reached = func(kind string) { p.y.reached(prefixOf(true) + kind) }
+	case p.returnings:
+		reached = p.returningReached
 	case !p.ors:
 		reached = func(kind string) { p.y.reached(p.join.AdviceKind(prefixOf(false), kind)) }
 	}
