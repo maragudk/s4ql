@@ -2,12 +2,59 @@
 
 What is agreed and not built about the statements that write, and what is open. The short statement is in [the roadmap](../roadmap.md#writing). The options behind the decisions are in [the feature map](../research/feature-map.md), core gap 4.
 
-- **Agreed with Markus on 2026-11-24, built (generated checks open): upserts.** Markus chose option (b) of the feature map, `on conflict ... do update` and `do nothing` only: "b sounds like the least surprising right choice here."
+- **Agreed with Markus on 2026-11-24, built: upserts.** Markus chose option (b) of the feature map, `on conflict ... do update` and `do nothing` only: "b sounds like the least surprising right choice here."
   - An `insert` without a conflict clause fails on a key that exists and changes nothing, as it does today. That is SQLite's `abort`.
   - `insert ... on conflict (key) do nothing` and `insert ... on conflict (key) do update set ...` are built in the statement pass, the engine, and the driver.
   - `replace into` and the spellings `insert or abort`, `insert or fail`, `insert or rollback`, `insert or ignore`, and `insert or replace` stay rejected. A `replace` deletes the old row and inserts a new one, so a column that the statement does not name falls back to its default. A `do update` changes only the columns that its `set` names.
   - For the builder: the storage core already has an upsert, which inserts a row or replaces the row of its key, and `update` uses it (`conn.upsert` in `internal/core/cache.go`, `Tx.Upsert`).
   - glue's session store, scs, writes with `REPLACE INTO`. That is a known conflict of the milestone, listed in [the roadmap](../roadmap.md#milestones).
-  - The piece of work has a file of its own, [upserts.md](upserts.md), with the decisions of each step. The statement pass, the engine, and the driver run both forms since 2026-11-26; the generated checks and mutation testing remain open.
-- **Decided by the lead on 2026-11-24: several rows per `insert`, and `insert ... select`, are details,** built when they are next. Today an insert writes exactly one row, and the operators refuse a plan of an insert of several rows or of none with an internal error ([the engine's README](../../internal/engine/README.md#the-operators)).
+  - The piece of work has a file of its own, [upserts.md](upserts.md), with the decisions of each step. The statement pass, the engine, and the driver run both forms since 2026-11-26, with generated checks since 2026-12-03; mutation testing remains open.
+- **Not built: `insert ... select`.** Markus said on 2026-12-23 that he is not sure that `insert ... select` is needed, and that bulk inserts are. So it stays refused, and [several rows per `insert`](#several-rows-per-insert-2026-12-23) are built.
 - **Open since 2026-11-26: the order of a one-pass update where SQLite's planner chooses another access than the rules.** An update changes its rows in SQLite's order since 2026-11-26, which decides its error where its rows fail with different errors, but where SQLite's estimate of costs picks another access than the engine's rules, as for an update without WHERE on a table with an index, the orders differ. The rules, the decisions, and the question are in [update-order.md](update-order.md), the file of the piece of work.
+
+## Several rows per insert, 2026-12-23
+
+`insert into t (k, n) values (1, 10), (2, 20)` runs with everything that an `insert` of one row has: a list of columns or none, parameters, defaults and computed defaults, `on conflict (key) do nothing` and `do update`, and `returning`, in a transaction and outside one. The rule, which gives the order of the rows and of the errors, is in [the roadmap](../roadmap.md#order-of-rows-and-expressions). How the engine does it, and how it is checked, is in [the engine's README](../../internal/engine/README.md#inserts-of-several-rows). The commit format, the manifest, and the cache did not change.
+
+### Decisions
+
+- **s4ql refuses a value of another type in any row before it writes a row,** although an earlier row may break a constraint first: `insert into t (k, n) values (1, 4), (5, 'a')` is "not supported" also where the table has the key 1. Every refusal comes before anything is computed or written ([refusals.md](refusals.md)).
+- **The rows of `returning` come in the order of the text or in its reverse,** drawn for each statement. That follows from [the spec](../spec.md)'s rule for rows without an `order by`, so there was no question for Markus.
+- **The statement's event has the number of rows, how many `do update` changed, and the row that failed.** SQLite's error of a constraint names no row, and in a batch that is what an operator looks for. [The table of attributes](../../internal/engine/README.md#events) has the three.
+
+### Refusals that name a rewrite
+
+`insert or ignore`, `insert or replace`, `replace`, `insert or abort`, `insert or fail`, `insert or rollback`, `insert ... select`, `insert ... default values`, `values` as a statement, and `with` stay refused, and each message says what to write instead. The messages are in [the README of the statement pass](../../internal/sql/stmt/README.md#names-of-the-checks). `TestInsertAdvice` follows each and compares the outcome with what SQLite gives for the refused statement. Two rewrites do not always do the same, and their messages say so. With `t (k int primary key, n int not null default 7, s text default 'z')`, which holds `(1, 10, 'a')`:
+
+- **`on conflict (k) do nothing` for `insert or ignore`** skips a row for its key only. `insert or ignore into t values (3, null, 'c'), (4, 40, 'd')` skips the first row and inserts the second in SQLite. The rewrite fails with `NOT NULL constraint failed: t.n`.
+- **`on conflict (k) do update set ...` for `insert or replace` and `replace`** keeps the old value of a column that `set` does not name. `replace into t (k, n) values (1, 11)` gives `s` its default, `'z'`, and so does the rewrite with `set n = excluded.n, s = excluded.s`; without `s = excluded.s` it keeps `'a'`. A NULL for a `not null` column with a default differs even with every column set: `replace into t values (1, null, 'b')` stores the default 7 in SQLite, and the rewrite fails with `NOT NULL constraint failed: t.n`. In a table of the key alone, the rewrite is `do nothing`, which leaves the same rows but neither counts nor returns a row that was there. Beside an `on conflict` of its own, `or ignore`, `or replace`, and `replace` still decide for that NULL in SQLite, and the messages say so too.
+
+### Cost and limits
+
+- **Write a bulk insert with parameters.** Measured on 2026-12-23 on an M-series Mac under load, with the store in memory and rows of an integer key and a text of 100 bytes. The `insert` with parameters had from 1,000 to 16,000 rows. Every cost grows linearly with the number of rows.
+
+  | Form | Bytes of commit for each row | Time for each row |
+  | --- | --- | --- |
+  | One `insert` with parameters | 119 | About 10 µs |
+  | One `insert` with literals | 222 | Not recorded |
+  | An `insert` for each row, in one transaction | 144 | About 20 µs |
+  | An `insert` for each row, each a commit of its own | 224 | About 1 ms |
+
+  Literals cost more because the annotation of the commit holds the text of the statement.
+- **Rows and parameters.** s4ql sets no limit on the number of rows, as SQLite sets none. A statement takes at most 32,766 parameters, as in SQLite, so rows of two parameters end at 16,383.
+- **Memory.** The rows of `returning` count against the statement's budget, `Options.SpoolLimit`. Above it the statement fails with `ErrSpoolLimit` and writes nothing. Without `returning`, an insert buffers no rows in a spool.
+- **The commit object.** It may have 5 GiB, or less on a store that takes less. A larger batch fails with `ErrTooLarge` and writes nothing; split it over several transactions. `TestEngine_insertRows_limits` pins this limit and that of the budget.
+
+### Known differences from SQLite
+
+The first three need a value or a record near the length limit, 1,000,000,000 bytes, which the tests lower to 1,000.
+
+- **A blob literal that is too long, in a row that meets a conflict.** With the key 1 in the table and more than 1,000 bytes in the blob, `insert into t values (2, x'00'), (1, x'...') on conflict (k) do nothing` gives `string or blob too big` in s4ql when the second row comes. SQLite skips that row and inserts the first, since it measures a blob literal only in the record of a row, and this row gets none. A string literal fails in both.
+- **A record a little too long, in a row after the first.** SQLite measures the record of a row only where the buffer of an earlier record is too small for it, so it can store a later row that is a few bytes over the limit. s4ql always gives `string or blob too big`. The cause is that of the update of many rows in [sql-front-end.md](sql-front-end.md).
+- **A row of `returning` that is too long.** SQLite measures the record of each row of `returning` and refuses the statement; s4ql measures none and gives the rows. This holds for an `insert` of one row too; [slice-14.md](slice-14.md) has the cause and the decision.
+- **A syntax error after rows of different numbers of values.** `insert into t values (1, 2), (3), (4, 5) foo` gives `all VALUES must have the same number of terms` in SQLite, which counts the values as it parses, and `near "foo": syntax error` in s4ql. It is an instance of [the known gap](../../internal/sql/stmt/README.md#known-gaps) of an error before a syntax error.
+
+### Open
+
+- Mutation testing of the new code, in the workflow in CI.
+- `insert ... select`, if it proves needed.
