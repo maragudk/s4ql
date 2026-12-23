@@ -654,25 +654,25 @@ var plantable = map[string]func(b *bugs){
 
 // The names of the event and of its attributes, for the tests of the telemetry.
 const (
-	EventStatement      = eventStatement
-	AttrKind            = attrKind
-	AttrTable           = attrTable
-	AttrSQL             = attrSQL
-	AttrRows            = attrRows
-	AttrFailedRow = attrInsertFailedRow
-	AttrAccess          = attrAccess
-	AttrIndex           = attrIndex
-	AttrDirection       = attrDirection
-	AttrOrder           = attrOrder
-	AttrRowsRead        = attrRowsRead
-	AttrPosition        = attrPosition
-	AttrParent          = attrParent
-	AttrOutcome         = attrOutcome
-	AttrError           = attrError
-	AttrCode            = attrCode
-	AttrExtendedCode    = attrExtendedCode
-	AttrDuration        = attrDuration
-	AttrNothing         = attrNothing
+	EventStatement   = eventStatement
+	AttrKind         = attrKind
+	AttrTable        = attrTable
+	AttrSQL          = attrSQL
+	AttrRows         = attrRows
+	AttrFailedRow    = attrInsertFailedRow
+	AttrAccess       = attrAccess
+	AttrIndex        = attrIndex
+	AttrDirection    = attrDirection
+	AttrOrder        = attrOrder
+	AttrRowsRead     = attrRowsRead
+	AttrPosition     = attrPosition
+	AttrParent       = attrParent
+	AttrOutcome      = attrOutcome
+	AttrError        = attrError
+	AttrCode         = attrCode
+	AttrExtendedCode = attrExtendedCode
+	AttrDuration     = attrDuration
+	AttrNothing      = attrNothing
 )
 
 // FromCore is [fromCore].
