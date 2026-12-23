@@ -816,9 +816,15 @@ func (l *level) total(by []core.KeyColumn, limit *Limit) error {
 // its body, or of one that the body does not show, for which k is -1, as its alias, which an ORDER BY
 // takes first.
 func (l *level) hides(name string, k int) bool {
-	return slices.ContainsFunc(l.query.Select.Results, func(r stmt.ResultColumn) bool {
-		return r.Alias.Raw != "" && fold(r.Alias.Value) == fold(name) && (r.Column == (stmt.Name{}) || l.at(r.Column) != k)
-	})
+	starred := false
+	for _, r := range l.query.Select.Results {
+		starred = starred || r.Star
+		// An alias after a * serves no ORDER BY, also where it names the same column.
+		if r.Alias.Raw != "" && fold(r.Alias.Value) == fold(name) && (starred || r.Column == (stmt.Name{}) || l.at(r.Column) != k) {
+			return true
+		}
+	}
+	return false
 }
 
 // lazy is the source of the rows of a body, which it builds when the first of them is asked for, so

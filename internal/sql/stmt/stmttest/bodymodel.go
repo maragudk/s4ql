@@ -778,7 +778,7 @@ func (g *bodySegment) ordering(m *JoinModel, backward bool) (keys, by []string) 
 	return keys, by
 }
 
-// sort runs the segment, whose rows a spool sorts: the conditions and the keys of every row are computed
+// sort runs the segment, whose rows are sorted once all are there: the conditions and the keys of every row are computed
 // before the first row is given, and the other values of a row of a table when it is given.
 func (b *BodyModel) sort(g *bodySegment, m *JoinModel, list, from string, args []any, before *bodyRows, backward bool, out *bodyRows) error {
 	keys, by := g.ordering(m, backward)
@@ -966,7 +966,7 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 			return b.gave(out)
 		}
 	} else if !streams {
-		// The spool sorts the rows, and those of a group stay in the order in which they came.
+		// The rows are sorted, and those of a group stay in the order in which they came.
 		var each []string
 		for _, gr := range groups {
 			each = append(each, gr.rows[0])
@@ -1254,7 +1254,7 @@ func forcedAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, f
 	return a, true
 }
 
-// Outcome of the statement, whose segments the event of the engine says which directions it drew for. It
+// Outcome of the statement, with the directions that the event says were drawn for its segments. It
 // gives what each segment gives, the innermost first.
 func (b *BodyModel) Outcome(event map[string]string) (JoinOutcome, []*bodyRows, error) {
 	drawn := make([]string, len(b.segments))
@@ -1273,7 +1273,7 @@ func (b *BodyModel) Outcome(event map[string]string) (JoinOutcome, []*bodyRows, 
 }
 
 // Result is the outcome of the statement, as [BodyModel.Outcome] gives it for event, and whether its error
-// comes before the engine reads a row: as soon as the statement runs.
+// comes before a row is read: as soon as the statement runs.
 func (b *BodyModel) Result(event map[string]string) (JoinOutcome, bool, error) {
 	want, ran, err := b.Outcome(event)
 	if err != nil {
@@ -1283,7 +1283,7 @@ func (b *BodyModel) Result(event map[string]string) (JoinOutcome, bool, error) {
 	return want, last.none && last.err != "", nil
 }
 
-// Judge compares the outcome got of the engine and its event with the model, as [JoinModel.Judge]
+// Judge compares the outcome got and its event with the model, as [JoinModel.Judge]
 // does, and counts what the statement reached.
 func (b *BodyModel) Judge(got JoinOutcome, count func(kind string)) (string, error) {
 	if count == nil {
