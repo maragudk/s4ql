@@ -228,7 +228,7 @@ func TestEngine_report(t *testing.T) {
 		f.annotateFails = errors.New("annotate fails")
 		_, err = conn.Exec(t.Context(), "insert into t1 (v1) values (3)")
 		is.Equal(t, "annotate fails", err.Error())
-		is.Equal(t, fmt.Sprintf("map[commit.parent:%[1]v error:annotate fails msg:statement outcome:core_error statement.kind:insert statement.position:%[1]v statement.rows:0 statement.table:t1]", empty), h.last())
+		is.Equal(t, fmt.Sprintf("map[commit.parent:%[1]v error:annotate fails msg:statement outcome:core_error statement.insert.rows:1 statement.kind:insert statement.position:%[1]v statement.rows:0 statement.table:t1]", empty), h.last())
 		f.annotateFails = nil
 
 		f.readFails = core.ErrNoLease

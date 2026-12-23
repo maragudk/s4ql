@@ -131,7 +131,7 @@ func TestExec(t *testing.T) {
 
 		_, err := db.ExecContext(t.Context(), "select * from t1 group by v1")
 		is.Equal(t, "GROUP BY clause (at offset 17)", notSupported(t, err))
-		_, err = db.QueryContext(t.Context(), "insert into t1 (v1) values (1), (2)")
+		_, err = db.QueryContext(t.Context(), "insert into t1 (v1) select 1")
 		is.True(t, notSupported(t, err) != "")
 		_, err = db.QueryContext(t.Context(), insert1+"; "+insert1)
 		is.Equal(t, "second statement (at offset 32)", notSupported(t, err))
@@ -217,7 +217,7 @@ func TestExec(t *testing.T) {
 				}
 
 				// A text that s4ql does not support gets the "not supported" that it gets without arguments.
-				for _, src := range []string{"select * from t1 where v1 between ? and 2", "select * from t1 group by v1", "insert into t1 (v1) values (?1)", "insert into t1 (v1) values (?), (?)", "begin", "", " ; -- nothing"} {
+				for _, src := range []string{"select * from t1 where v1 between ? and 2", "select * from t1 group by v1", "insert into t1 (v1) values (?1)", "insert into t1 (v1) select ?", "begin", "", " ; -- nothing"} {
 					err := call(src, args...)
 					is.Equal(t, notSupported(t, call(src)), notSupported(t, err), name, src)
 				}
@@ -2003,13 +2003,13 @@ func TestDefaults(t *testing.T) {
 		for src, want := range map[string]string{
 			"create table d (k int primary key, v real default 1) strict, without rowid":                              "DEFAULT of another type than its column (at offset 50)",
 			"create table d (k int primary key, v real default (1 + 1)) strict, without rowid":                        "DEFAULT of another type than its column (at offset 50)",
-			"create table d (k int primary key, v int default (abs(1))) strict, without rowid":                        "function other than lower, hex, strftime, or randomblob (at offset 50)",
-			"create table d (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid": "modifier of strftime (at offset 73)",
+			"create table d (k int primary key, v int default (abs(1))) strict, without rowid":                        "function other than lower, hex, randomblob, and those of date and time (at offset 50)",
+			"create table d (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid": "modifier of a date and time function; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT (at offset 73)",
 			"create table d (k int primary key, v int default (random())) strict, without rowid":                      "random other than randomblob (at offset 50)",
 			"create table d (k int primary key, v int default (1 = 1)) strict, without rowid":                         "comparison in a DEFAULT (at offset 50)",
-			"create table d (k int primary key, v text default current_time) strict, without rowid":                   "current date or time (at offset 50)",
-			"create table d (k int primary key, v text default (current_timestamp)) strict, without rowid":            "current date or time (at offset 51)",
-			"insert into d default values": "DEFAULT VALUES (at offset 14)",
+			"create table d (k int primary key, v int default current_time) strict, without rowid":                    "DEFAULT of another type than its column (at offset 49)",
+			"create table d (k int primary key, v text default (date('now', '+1 day'))) strict, without rowid":        "modifier of a date and time function; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT (at offset 63)",
+			"insert into d default values": "DEFAULT VALUES; name one column and give its default in VALUES, or an argument that you compute if the default is an expression, and leave the others out (at offset 14)",
 		} {
 			_, err := db.PrepareContext(t.Context(), src)
 			is.Equal(t, want, notSupported(t, err), src)
@@ -4955,6 +4955,48 @@ func TestUpsert(t *testing.T) {
 	})
 }
 
+func TestInsertRows(t *testing.T) {
+	const table = "create table sites (id int primary key, url text not null, up int not null default 1) strict, without rowid"
+
+	t.Run("should insert several rows through Exec, Query, Prepare, a transaction, and several statements in one Exec, and replay into an empty cache", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, table)
+		res, err := db.ExecContext(t.Context(), "insert into sites (id, url) values (?, ?), (?, ?), (3, 'c')", 1, "a", 2, "b")
+		is.Equal(t, int64(3), affected(t, res, err))
+		is.Equal(t, "id INT, up INT: 4 1; 5 0", rowsText(t, db, "insert into sites (url, id, up) values ('d', 4, 1), ('e', ?, 0) returning id, up", 5))
+
+		p, err := db.PrepareContext(t.Context(), "insert into sites (id, url) values (?, ?), (?, ?) on conflict (id) do update set url = excluded.url, up = up + 1")
+		is.NotError(t, err)
+		res, err = p.ExecContext(t.Context(), 6, "f", 6, "g")
+		is.Equal(t, int64(2), affected(t, res, err))
+
+		// A row that fails takes back its statement and not its transaction.
+		tx := begin(t, db, nil)
+		res, err = tx.StmtContext(t.Context(), p).ExecContext(t.Context(), 7, "h", 8, "i")
+		is.Equal(t, int64(2), affected(t, res, err))
+		_, err = tx.ExecContext(t.Context(), "insert into sites (id, url) values (9, 'j'), (1, 'k')")
+		sqliteError(t, 19, 1555, "UNIQUE constraint failed: sites.id", err)
+		_, err = tx.ExecContext(t.Context(), "insert into sites (id, url) values (9, 'j'), (10, ?)", nil)
+		sqliteError(t, 19, 1299, "NOT NULL constraint failed: sites.url", err)
+		is.NotError(t, tx.Commit())
+		is.NotError(t, p.Close())
+
+		res, err = db.ExecContext(t.Context(), "insert into sites (id, url) values (11, 'l'); insert into sites (id, url) values (11, 'm'), (12, 'n') on conflict (id) do nothing")
+		is.Equal(t, int64(1), affected(t, res, err))
+
+		_, err = db.ExecContext(t.Context(), "insert into sites (id, url) values (13, 'o'), (14)")
+		sqliteError(t, 1, 1, "all VALUES must have the same number of terms", err)
+		_, err = db.ExecContext(t.Context(), "insert into sites (id, url) values (13, 'o'), (14, 5)")
+		is.Error(t, s4ql.ErrNotSupported, err)
+
+		want := "id INT, url TEXT, up INT: 1 a 1; 11 l 1; 12 n 1; 2 b 1; 3 c 1; 4 d 1; 5 e 0; 6 g 2; 7 h 1; 8 i 1"
+		is.Equal(t, want, rowsText(t, db, "select * from sites"))
+		is.NotError(t, db.Close())
+		is.Equal(t, want, rowsText(t, w.serve(t, "b"), "select * from sites"))
+	})
+}
+
 // orderedText of the rows of the query src on db with args, which must succeed: each row as its
 // values, in the order that the query gives them.
 func orderedText(t *testing.T, db querier, src string, args ...any) string {
@@ -5417,6 +5459,37 @@ func TestStrftime(t *testing.T) {
 		is.Equal(t, want, rowsText(t, open(t, w, h, "b"), "select * from goqite"))
 	})
 
+	t.Run("should give one time to every current_timestamp, current_date, current_time, date, time, datetime, unixepoch, and julianday of a statement, a DEFAULT among them, and keep it in the log", func(t *testing.T) {
+		w := newWorld(t)
+		h := &clockHost{Free: w.host}
+		h.set(start)
+		db := open(t, w, h, "a")
+		exec(t, db, "create table d (k int primary key, at text not null default current_timestamp, day text default (date('now')), sec int default (unixepoch()), jd real default (julianday())) strict, without rowid")
+		// The time of the insert is another than that of the create table. The clock of the host stands for
+		// the lease too, so another instance runs the insert.
+		is.NotError(t, db.Close())
+		h.set(start.Add(25 * time.Hour))
+		db = open(t, w, h, "b")
+		exec(t, db, "insert into d (k) values (1)")
+		is.Equal(t, "at TEXT, day TEXT, sec INT, jd REAL: 2026-12-04 13:00:00 2026-12-04 1796389200 2.4613790416666665e+06", rowsText(t, db, "select at, day, sec, jd from d"))
+		is.Equal(t, "k INT: 1", rowsText(t, db, "select k from d where at = current_timestamp and day = current_date and sec = unixepoch() and jd = julianday()"))
+
+		tx := begin(t, db, nil)
+		for i, want := range []string{"13:00:01", "13:00:02"} {
+			h.set(start.Add(25*time.Hour + time.Duration(i+1)*time.Second))
+			var got string
+			is.NotError(t, tx.QueryRowContext(t.Context(), "update d set at = datetime('now'), day = current_time returning day").Scan(&got))
+			is.Equal(t, want, got, "each statement of a transaction reads the clock again")
+		}
+		is.NotError(t, tx.Commit())
+		want := "k INT, at TEXT, day TEXT, sec INT, jd REAL: 1 2026-12-04 13:00:02 13:00:02 1796389200 2.4613790416666665e+06"
+		is.Equal(t, want, rowsText(t, db, "select * from d"))
+
+		is.NotError(t, db.Close())
+		h.set(start.Add(-time.Hour))
+		is.Equal(t, want, rowsText(t, open(t, w, h, "c"), "select * from d"))
+	})
+
 	t.Run("should fail with ErrEvaluation for a time before the date and time functions of SQLite, and refuse each other form with ErrNotSupported", func(t *testing.T) {
 		w := newWorld(t)
 		h := &clockHost{Free: w.host}
@@ -5434,13 +5507,12 @@ func TestStrftime(t *testing.T) {
 		is.Equal(t, "updated TEXT: ", rowsText(t, db, "select updated from goqite"))
 
 		for src, want := range map[string]string{
-			"select strftime('%Y', 'now', 'localtime')":     "modifier of strftime (at offset 29)",
-			"select strftime('%Y', '2026-12-03 12:00:00')":  "time value other than 'now' (at offset 22)",
-			"select strftime('%Y', 'now ')":                 "time value other than 'now' (at offset 22)",
-			"select datetime('now')":                        "date and time function other than strftime (at offset 7)",
-			"select timediff('now', 'now')":                 "date and time function other than strftime (at offset 7)",
-			"update goqite set created = current_timestamp": "current date or time (at offset 28)",
-			"select strftime(received) from goqite":         "column of type INT in a call of strftime (at offset 16)",
+			"select strftime('%Y', 'now', 'localtime')":      "modifier of a date and time function; compute the value in the application and pass it as a ? (at offset 29)",
+			"select strftime('%Y', '2026-12-03 12:00:00')":   "time value other than 'now'; compute the value in the application and pass it as a ? (at offset 22)",
+			"select strftime('%Y', 'now ')":                  "time value other than 'now'; compute the value in the application and pass it as a ? (at offset 22)",
+			"select timediff('now', 'now')":                  "timediff; compute the difference in the application (at offset 7)",
+			"update goqite set received = current_timestamp": "an expression of type text for the column goqite.received of type INT",
+			"select strftime(received) from goqite":          "column of type INT in a call of strftime (at offset 16)",
 		} {
 			_, err := db.ExecContext(t.Context(), src)
 			is.Equal(t, want, notSupported(t, err), src)
@@ -5853,7 +5925,7 @@ func TestCountStar(t *testing.T) {
 			{"select count(*) as n from users where n > 0", "alias in WHERE (at offset 38)"},
 			{"insert into empty values (1, count(*))", "function call (at offset 29)"},
 			{"delete from empty returning count(*)", "result column other than a column or * (at offset 28)"},
-			{"create table w (k int primary key, v int default (count(*))) strict, without rowid", "function other than lower, hex, strftime, or randomblob (at offset 50)"},
+			{"create table w (k int primary key, v int default (count(*))) strict, without rowid", "function other than lower, hex, randomblob, and those of date and time (at offset 50)"},
 		} {
 			_, err := db.ExecContext(t.Context(), c.src)
 			is.Equal(t, c.want, notSupported(t, err), c.src)

@@ -428,6 +428,11 @@ var functions = map[s4qlpb.Function]signature{
 	s4qlpb.Function_FUNCTION_HEX:        {arguments: [][]valueType{{typeText, typeBlob}}, result: typeText},
 	s4qlpb.Function_FUNCTION_STRFTIME:   {arguments: [][]valueType{{typeText}}, result: typeText},
 	s4qlpb.Function_FUNCTION_RANDOMBLOB: {arguments: [][]valueType{{typeInteger}}, result: typeBlob},
+	s4qlpb.Function_FUNCTION_DATE:       {result: typeText},
+	s4qlpb.Function_FUNCTION_TIME:       {result: typeText},
+	s4qlpb.Function_FUNCTION_DATETIME:   {result: typeText},
+	s4qlpb.Function_FUNCTION_UNIXEPOCH:  {result: typeInteger},
+	s4qlpb.Function_FUNCTION_JULIANDAY:  {result: typeReal},
 }
 
 // checkDefault of a column of the type typ, which is one of two things. A literal alone is a value

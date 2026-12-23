@@ -176,7 +176,7 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 		}
 		return ""
 	}
-	if modelled(s) {
+	if modelled(s) || p.valued(s) {
 		return p.joinOutcome(src, c, s.(*stmt.Select), bound, args, r, o)
 	}
 	if orChange(s) {
@@ -717,7 +717,8 @@ func (p *pair) listedAccess(s *stmt.Select, args []any, o runner) (stmttest.Acce
 		chosen.Limit = stmttest.LiteralTerm(stmttest.BoundValue(s.Limit, args))
 	}
 	for _, c := range s.Where {
-		if c.Expression.Present() || c.Value.Expression.PerRow() {
+		if c.Expression.Present() || c.Value.Expression.PerRow() || c.List != nil {
+			// A list of IN serves no access.
 			continue
 		}
 		switch {

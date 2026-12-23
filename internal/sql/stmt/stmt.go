@@ -39,6 +39,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 )
@@ -222,8 +223,9 @@ const MaxDefaultDepth = maxDepth
 // TypeOf the values of the expression e, by what its text shows, or 0 where the text does not show
 // it: [TypeInteger], [TypeReal], [TypeText], or [TypeBlob] for a literal; that of its operand for a
 // negation; [TypeReal] for +, -, *, and / with an operand that is real, and [TypeInteger] with two
-// integers; [TypeText] for || and for a call of lower, hex, or strftime; and [TypeBlob] for a call of
-// randomblob. Count gives [TypeInteger], avg gives [TypeReal], min and max take their argument's
+// integers; [TypeText] for || and for a call of lower, hex, strftime, date, time, or datetime;
+// [TypeInteger] for a call of unixepoch, and [TypeReal] for one of julianday; and [TypeBlob] for a call
+// of randomblob. Count gives [TypeInteger], avg gives [TypeReal], min and max take their argument's
 // type, and sum takes its argument's numeric type. The type is that of the values that are not
 // NULL: strftime gives NULL for some formats,
 // which ||, lower, and strftime pass on. A parameter, a column, a comparison, and an expression with
@@ -255,8 +257,12 @@ func TypeOf(e Expression) Type {
 		return TypeText
 	case ExprCall:
 		switch e.Function {
-		case FuncLower, FuncHex, FuncStrftime:
+		case FuncLower, FuncHex, FuncStrftime, FuncDate, FuncTime, FuncDatetime:
 			return TypeText
+		case FuncUnixepoch:
+			return TypeInteger
+		case FuncJulianday:
+			return TypeReal
 		case FuncRandomblob:
 			return TypeBlob
 		}
@@ -389,22 +395,26 @@ func (Text) isValue()    {}
 func (Blob) isValue()    {}
 func (Null) isValue()    {}
 
-// Insert of one row. Without a list of columns, the values are for the columns of the table, in the
-// order of the table.
+// Insert of one or more rows, which [Insert.Rows] gives. Without a list of columns, the values are for
+// the columns of the table, in the order of the table.
 type Insert struct {
 	Span  Span
 	Table Name
 	// Columns of the list of columns, in the order of the text, or nil if the statement has none. No
 	// two of them have one name, as [Name.Fold] compares names.
 	Columns []Name
-	// Values of the row, in the order of the text. Their number may differ from that of the columns,
-	// which SQLite refuses once it has found the table.
+	// Values of the first row, in the order of the text. Their number may differ from that of the
+	// columns, which SQLite refuses once it has found the table.
 	Values []Term
+	// More holds the values of each row after the first, in the order of the text, or nil for an
+	// insert of one row. A row may have another number of values than the first, which SQLite refuses
+	// before it looks the table up.
+	More [][]Term
 	// Conflict of the ON CONFLICT clause, after the values, which says what the statement does in
-	// place of the insert when the row has the key of a row of the table, or the zero Conflict if the
+	// place of the insert of a row that has the key of a row of the table, or the zero Conflict if the
 	// statement has none; see [Conflict.Present].
 	Conflict Conflict
-	// Returning of the RETURNING clause, which gives the row that the statement inserts, with its
+	// Returning of the RETURNING clause, which gives each row that the statement inserts, with its
 	// values as the table stores them, or the row that its DO UPDATE changes, with the values after
 	// the change, or the zero Returning if the statement has none.
 	Returning Returning
@@ -592,7 +602,7 @@ type Expression struct {
 	// [ExprDivide], [ExprConcat], and [ExprCompare], the one argument for [ExprCall] and for
 	// [ExprAggregate] of one argument, and for [ExprIn] the operand before IN
 	// and then the elements of its list, one or more. Nil for a literal, a parameter, a column,
-	// excluded.c, [ExprExists], and [AggCountStar].
+	// excluded.c, [ExprExists], [AggCountStar], and a call of a function of [Function.Current].
 	Operands []Expression
 	// Span of the node in the text, from its first token to the end of its last, without parentheses
 	// around the node itself and with those around its operands. That of a literal holds its sign.
@@ -622,7 +632,8 @@ const (
 	ExprDivide
 	// ExprConcat is ||, the concatenation of text.
 	ExprConcat
-	// ExprCall is a call of its Function with its one argument.
+	// ExprCall is a call of its Function with its one argument, or with none for a function of
+	// [Function.Current].
 	ExprCall
 	// ExprExcluded is excluded.c, the value of the column c of the row that an insert proposes, in
 	// the DO UPDATE of its [Conflict].
@@ -712,7 +723,29 @@ const (
 	// row. Its argument, the length, is arithmetic, a column, or a parameter, never text, a blob,
 	// NULL, a real, or an integer below 1 where the text shows it, as for a literal.
 	FuncRandomblob
+	// FuncDate is the date of the time of the statement in UTC as text, such as 2026-12-23, which SQL
+	// writes date(), date('now'), and CURRENT_DATE. It has no argument here.
+	FuncDate
+	// FuncTime is the time of day of the statement in UTC as text, such as 13:14:15, which SQL writes
+	// time(), time('now'), and CURRENT_TIME. It has no argument here.
+	FuncTime
+	// FuncDatetime is the date and the time of day of the statement in UTC as text, such as
+	// 2026-12-23 13:14:15, which SQL writes datetime(), datetime('now'), and CURRENT_TIMESTAMP. It has
+	// no argument here.
+	FuncDatetime
+	// FuncUnixepoch is the time of the statement as an integer, the whole seconds since 1970-01-01
+	// 00:00:00 UTC, which SQL writes unixepoch() and unixepoch('now'). It has no argument here.
+	FuncUnixepoch
+	// FuncJulianday is the time of the statement as a real, its Julian day number, which SQL writes
+	// julianday() and julianday('now'). It has no argument here.
+	FuncJulianday
 )
+
+// Current reports whether f gives the time of the statement and takes no argument: date, time,
+// datetime, unixepoch, and julianday. strftime gives it too, by its format.
+func (f Function) Current() bool {
+	return f >= FuncDate && f <= FuncJulianday
+}
 
 // String of the function: its name as SQL writes it, such as lower, or "" for no function.
 func (f Function) String() string {
@@ -725,6 +758,16 @@ func (f Function) String() string {
 		return "strftime"
 	case FuncRandomblob:
 		return "randomblob"
+	case FuncDate:
+		return "date"
+	case FuncTime:
+		return "time"
+	case FuncDatetime:
+		return "datetime"
+	case FuncUnixepoch:
+		return "unixepoch"
+	case FuncJulianday:
+		return "julianday"
 	}
 	return ""
 }
@@ -1312,13 +1355,49 @@ func (s *CreateTable) Parameters() int {
 	return n
 }
 
+// Rows of the insert, one or more, each with its values in the order of the text.
+func (s *Insert) Rows() [][]Term {
+	return append([][]Term{s.Values}, s.More...)
+}
+
+// RowsError of the statement: that of the numbers of values of its rows, as [RowsError] gives it.
+func (s *Insert) RowsError() *sqlerr.Error {
+	widths := make([]int, 0, 1+len(s.More))
+	for _, row := range s.Rows() {
+		widths = append(widths, len(row))
+	}
+	return RowsError(widths)
+}
+
+// RowsError of an insert whose rows have the numbers of values of widths: the error that SQLite gives
+// for them before it looks for the table, or nil. For an insert of several rows, SQLite refuses a
+// first row of more than 2,000 values with `too many columns in result set`, and then a row of another
+// number of values than the first with `all VALUES must have the same number of terms`, both at the
+// offset -1. For an insert of one row it gives neither.
+func RowsError(widths []int) *sqlerr.Error {
+	message := ""
+	switch {
+	case len(widths) < 2:
+	case widths[0] > maxColumns:
+		message = "too many columns in result set"
+	case slices.ContainsFunc(widths, func(n int) bool { return n != widths[0] }):
+		message = "all VALUES must have the same number of terms"
+	}
+	if message == "" {
+		return nil
+	}
+	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: message, Offset: -1}
+}
+
 // Parameters of the statement: the number of its values that are a parameter, and of the parameters
 // of the assignments and the conditions of its ON CONFLICT, which come after them in the text.
 func (s *Insert) Parameters() int {
 	n := 0
-	for _, v := range s.Values {
-		if v.Parameter > 0 {
-			n++
+	for _, row := range s.Rows() {
+		for _, v := range row {
+			if v.Parameter > 0 {
+				n++
+			}
 		}
 	}
 	for _, a := range s.Conflict.Set {

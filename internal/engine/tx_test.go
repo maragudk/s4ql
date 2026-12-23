@@ -492,7 +492,8 @@ func TestConn_differential(t *testing.T) {
 	// so does the profile of arithmetic, whose evaluation errors leave a transaction usable and must
 	// take back the rows that the statement changed before the row that failed, which about one
 	// sequence in a hundred reaches, and so does the profile of several statements in one Exec, for a
-	// text that fails in a transaction that is then committed or rolled back.
+	// text that fails in a transaction that is then committed or rolled back, and so does the profile
+	// of inserts of several rows, for one that fails after it has written rows.
 	n := uint64(20)
 	if slow() {
 		n = 1
@@ -507,7 +508,7 @@ func TestConn_differential(t *testing.T) {
 		switch p {
 		case stmttest.Mixed, stmttest.Exists, stmttest.Defaults, stmttest.ValueFirst:
 			times = 2
-		case stmttest.Returning, stmttest.Arithmetic, stmttest.Several:
+		case stmttest.Returning, stmttest.Arithmetic, stmttest.Several, stmttest.Inserts:
 			times = 4
 		case stmttest.Aggregates:
 			// Include ungrouped maxima which ignore NULL inputs.
@@ -517,6 +518,9 @@ func TestConn_differential(t *testing.T) {
 			times = 6
 		case stmttest.Distinct:
 			// Include each error.
+			times = 4
+		case stmttest.Time:
+			// Include each form in each place in both kinds of transactions.
 			times = 4
 		}
 		for k := range n * times {
@@ -568,6 +572,8 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	// returned whether a statement with RETURNING of the transaction gave rows through Query.
 	// evaluated reports whether a statement of the write transaction failed with an evaluation error.
 	open, changed, indexed, returned, evaluated := "", false, false, false, false
+	// read is the time that the last statement of the transaction with a form of the time read.
+	var read time.Time
 	end := func() {
 		t.Helper()
 		commit := r.IntN(3) > 0
@@ -592,6 +598,7 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 			fail("after the end of the transaction, %v", failure)
 		}
 		open, changed, indexed, returned, evaluated, p.wrote, p.severalFailed = "", false, false, false, false, false, false
+		read = time.Time{}
 		want := p.o.state(t)
 		if got := i.state(); got != want {
 			fail("after the end of the transaction the engine holds\n%v\nand SQLite\n%v", got, want)
@@ -615,8 +622,9 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 			end()
 		}
 		c := q.Next()
-		log = append(log, fmt.Sprintf("%v -- with %#v", c.Src, c.Args))
-		if failure := p.step(c); failure != "" {
+		log = append(log, fmt.Sprintf("%v -- with %#v%v", c.Src, c.Args, atTime(c)))
+		reads := p.i.clock.count()
+		if failure := p.stepAt(c); failure != "" {
 			fail("%v", failure)
 		}
 		if s, _ := stmt.Check(c.Src); open == "write" && p.last.err == "" && i.changes > 0 && changesRows(c.Src) {
@@ -627,6 +635,14 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 		switch s, _ := stmt.Check(c.Src); s.(type) {
 		case *stmt.CreateIndex, *stmt.DropIndex:
 			indexed = indexed || open == "write" && p.last.err == ""
+		}
+		if open != "" && p.last.err == "" {
+			if p.i.clock.count() > reads {
+				if !read.IsZero() && !read.Equal(c.At) {
+					p.count("time: statement of a " + open + " transaction that reads another time than an earlier one")
+				}
+				read = c.At
+			}
 		}
 		returned = returned || open == "write" && p.last.err == "" && p.last.backward != nil && len(p.last.rows) > 0
 		evaluated = evaluated || open == "write" && p.last.eval != nil

@@ -20,8 +20,8 @@ import (
 // column out reads the tree back as the expression of the pass, as [defaultExpression] gives it, and
 // computes it with the evaluator that computes every other expression of a statement, for each row
 // that it builds, as [insert.compute] says. So a second instance, which has only the tree, computes
-// it as the first does: the same value, or for strftime and randomblob the value of its own clock and
-// its own random bytes.
+// it as the first does: the same value, or for randomblob and the functions of date and time the value
+// of its own random bytes and its own clock.
 //
 // A stored operator or function never changes its meaning: what a value of [s4qlpb.Operator] or of
 // [s4qlpb.Function] gives for its operands, and where it gives an error, is fixed for every tree that
@@ -44,13 +44,18 @@ var storedOperators = map[stmt.ExpressionKind]s4qlpb.Operator{
 // storedFunctions are the functions of an expression of a default as a commit object has them, by
 // the function of the statement pass. A function that the pass takes in a default, as
 // [stmt.Function.InDefault] says, is here. What each computes never changes; see above. strftime
-// reads the time of the statement that computes the default, and randomblob draws new bytes at each
-// computation, from the [expr.Env] of the statement.
+// and the functions of [stmt.Function.Current] read the time of the statement that computes the
+// default, and randomblob draws new bytes at each computation, from the [expr.Env] of the statement.
 var storedFunctions = map[stmt.Function]s4qlpb.Function{
 	stmt.FuncLower:      s4qlpb.Function_FUNCTION_LOWER,
 	stmt.FuncHex:        s4qlpb.Function_FUNCTION_HEX,
 	stmt.FuncStrftime:   s4qlpb.Function_FUNCTION_STRFTIME,
 	stmt.FuncRandomblob: s4qlpb.Function_FUNCTION_RANDOMBLOB,
+	stmt.FuncDate:       s4qlpb.Function_FUNCTION_DATE,
+	stmt.FuncTime:       s4qlpb.Function_FUNCTION_TIME,
+	stmt.FuncDatetime:   s4qlpb.Function_FUNCTION_DATETIME,
+	stmt.FuncUnixepoch:  s4qlpb.Function_FUNCTION_UNIXEPOCH,
+	stmt.FuncJulianday:  s4qlpb.Function_FUNCTION_JULIANDAY,
 }
 
 // passOperators and passFunctions are [storedOperators] and [storedFunctions] the other way around.
@@ -167,8 +172,12 @@ func defaultExpression(e *s4qlpb.Expression) (stmt.Expression, error) {
 		if err != nil {
 			return stmt.Expression{}, err
 		}
-		if len(of) != 1 {
-			return stmt.Expression{}, internalError("a default with %v arguments of the function %v", len(of), e.GetCall().GetFunction())
+		want := 1
+		if f.Current() {
+			want, of = 0, nil
+		}
+		if len(e.GetCall().GetArguments()) != want {
+			return stmt.Expression{}, internalError("a default with %v arguments of the function %v", len(e.GetCall().GetArguments()), e.GetCall().GetFunction())
 		}
 		return stmt.Expression{Kind: stmt.ExprCall, Function: f, Operands: of}, nil
 	}
@@ -203,91 +212,110 @@ func (e *DefaultError) Unwrap() error {
 // subqueries in [Engine.kept].
 type defaultTable string
 
-// computes reports whether the insert has a default to compute: a column that its statement leaves
-// out and whose default is an expression, before [insert.compute] has computed it.
-func (i *insert) computes() bool {
-	for _, d := range i.defaults {
-		if d != nil {
-			return !i.computed
-		}
-	}
-	return false
+// boundDefault is the default of a column, bound for the evaluator once a row has needed it.
+type boundDefault struct {
+	*expr.Bound
+	// nullable reports whether the default may give NULL, as one that calls strftime may.
+	nullable bool
 }
 
-// compute the default of each column that the statement leaves out and whose default is an
-// expression, for each row of the source, in the order of the table, when the row is built: once for
-// each row, and never for a column that the statement gives a value, NULL among them. The expression
-// is computed as every other expression of a statement is, by [bindExpression] and the evaluator,
-// under the length limit of the database and with the [expr.Env] of the statement, so it fails with
-// what the same expression gives in a statement: SQLite's `string or blob too big` for a text or a
-// blob that is too long, as [fromExpr] says, and an evaluation error, as a [*DefaultError], for an
-// overflow, a division by zero, a real that is not finite, a time outside the range of strftime, or
-// a length of randomblob below 1. strftime sees the time of the statement, the same in every row and
-// in every other expression of the statement, and randomblob draws anew at each computation, for
-// each column and each row. A value has the type of its column, or is NULL where the expression calls
-// strftime, which gives NULL for a format that SQLite gives NULL for, and which the NOT NULL of the row
-// then judges; one of another type, and NULL of an expression without strftime, is an internal error.
-//
-// It runs after every refusal of the statement and before the NOT NULL of the row, as SQLite computes
-// the values of a row before it checks them; see [insert.check].
-func (i *insert) compute() error {
-	if i.computed {
+// computes reports whether the insert has a default to compute: a column that its statement leaves
+// out and whose default is an expression.
+func (i *insert) computes() bool {
+	return slices.ContainsFunc(i.defaults, func(d *s4qlpb.Expression) bool { return d != nil })
+}
+
+// computeFirst computes the defaults of the first row and keeps the row for [insert.complete]. It runs
+// before the insert writes a row. Every row leaves out the same columns, so a default that fails
+// whatever its row fails here, and only one that depends on its random bytes can fail for a later row.
+func (i *insert) computeFirst() error {
+	if i.first != nil || !i.computes() {
 		return nil
 	}
-	columns := i.table.GetColumns()
-	bound := make([]*expr.Bound, len(i.defaults))
-	nullable := make([]bool, len(i.defaults))
-	for _, row := range i.src.data {
-		if len(row) != len(columns) || len(i.defaults) != len(columns) {
-			return internalError("an insert of %v values with %v defaults into %v columns", len(row), len(i.defaults), len(columns))
-		}
-		for position, d := range i.defaults {
-			if d == nil {
-				continue
-			}
-			if row[position] != nil {
-				return internalError("an insert with a value and a default to compute for the column %v", columns[position].GetName())
-			}
-			if bound[position] == nil {
-				if i.keepDefaults != nil {
-					// The planted bug clears defaults only on local CREATE or DROP.
-					key := defaultTable(stmt.Name{Value: i.table.GetTable()}.Fold())
-					table, _ := i.keepDefaults.kept.LoadOrStore(key, new(sync.Map))
-					name := stmt.Name{Value: columns[position].GetName()}.Fold()
-					tree, _ := table.(*sync.Map).LoadOrStore(name, d)
-					d = tree.(*s4qlpb.Expression)
-				}
-				e, err := defaultExpression(d)
-				if err != nil {
-					return err
-				}
-				if i.operandsReversed {
-					// The planted bug.
-					e = reversedOperands(e)
-				}
-				if bound[position], err = bindExpression(i.table, e, nil, i.limit, i.env); err != nil {
-					return i.defaultError(position, err)
-				}
-				nullable[position] = callsStrftime(e)
-			}
-			v, err := bound[position].Eval(nil)
-			if err != nil && i.defaultErrorNull && errors.Is(err, expr.ErrEvaluation) && !errors.Is(err, expr.ErrTooLong) {
-				// The planted bug: NULL in place of the evaluation error.
-				row[position] = null()
-				continue
-			}
-			if err != nil {
-				return i.defaultError(position, fromExpr(err))
-			}
-			value := v.Proto()
-			if value.HasNull() && !nullable[position] || !value.HasNull() && columnClass(columns[position].GetType()) != valueClass(value) {
-				return internalError("the default of the column %v, of the type %v, gives a value of the kind %v", columns[position].GetName(), columns[position].GetType(), value.WhichKind())
-			}
-			row[position] = value
-		}
+	first, err := i.compute(i.src.data[0])
+	if err != nil {
+		return err
 	}
-	i.computed = true
+	i.first = first
 	return nil
+}
+
+// compute gives the row with the default of each column that has no value yet, one that the statement
+// leaves out and whose default is an expression, in the order of the table, or the row itself if there
+// is none. It runs when the row is built: once for each row, and never for a column that the statement
+// gives a value, NULL among them. The expression is computed as every other expression of a statement
+// is, by [bindExpression] and the evaluator, under the length limit of the database and with the
+// [expr.Env] of the statement, so it fails with what the same expression gives in a statement:
+// SQLite's `string or blob too big` for a text or a blob that is too long, as [fromExpr] says, and an
+// evaluation error, as a [*DefaultError], for an overflow, a division by zero, a real that is not
+// finite, a time outside the range of the functions of date and time, or a length of randomblob below
+// 1. Those functions see the time of the statement, the same in every row and in every other
+// expression of the statement, and randomblob draws anew at each computation, for each column and
+// each row. A value has the type of its column, or is NULL where the expression calls strftime, which gives NULL for a format that
+// SQLite gives NULL for, and which the NOT NULL of the row then judges; one of another type, and NULL
+// of an expression without strftime, is an internal error.
+//
+// It runs after every refusal of the statement and before the NOT NULL of the row, as SQLite computes
+// the values of a row before it checks them; see [insert.check]. The row of the source stays as it
+// is, so the values computed for a row are dropped once the row is written.
+func (i *insert) compute(row []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+	if !i.computes() {
+		return row, nil
+	}
+	columns := i.table.GetColumns()
+	if len(row) != len(columns) || len(i.defaults) != len(columns) {
+		return nil, internalError("an insert of %v values with %v defaults into %v columns", len(row), len(i.defaults), len(columns))
+	}
+	if i.bound == nil {
+		i.bound = make([]boundDefault, len(columns))
+	}
+	row = slices.Clone(row)
+	for position, d := range i.defaults {
+		if d == nil || row[position] != nil {
+			continue
+		}
+		bound := &i.bound[position]
+		if bound.Bound == nil {
+			if i.keepDefaults != nil {
+				// The planted bug clears defaults only on local CREATE or DROP.
+				key := defaultTable(stmt.Name{Value: i.table.GetTable()}.Fold())
+				table, _ := i.keepDefaults.kept.LoadOrStore(key, new(sync.Map))
+				name := stmt.Name{Value: columns[position].GetName()}.Fold()
+				tree, _ := table.(*sync.Map).LoadOrStore(name, d)
+				d = tree.(*s4qlpb.Expression)
+			}
+			e, err := defaultExpression(d)
+			if err != nil {
+				return nil, err
+			}
+			if i.operandsReversed {
+				// The planted bug.
+				e = reversedOperands(e)
+			}
+			if i.plantedForms != nil {
+				e = i.plantedForms(e)
+			}
+			if bound.Bound, err = bindExpression(i.table, e, nil, i.limit, i.env); err != nil {
+				return nil, i.defaultError(position, err)
+			}
+			bound.nullable = callsStrftime(e)
+		}
+		v, err := bound.Eval(nil)
+		if err != nil && i.defaultErrorNull && errors.Is(err, expr.ErrEvaluation) && !errors.Is(err, expr.ErrTooLong) {
+			// The planted bug: NULL in place of the evaluation error.
+			row[position] = null()
+			continue
+		}
+		if err != nil {
+			return nil, i.defaultError(position, fromExpr(err))
+		}
+		value := v.Proto()
+		if value.HasNull() && !bound.nullable || !value.HasNull() && columnClass(columns[position].GetType()) != valueClass(value) {
+			return nil, internalError("the default of the column %v, of the type %v, gives a value of the kind %v", columns[position].GetName(), columns[position].GetType(), value.WhichKind())
+		}
+		row[position] = value
+	}
+	return row, nil
 }
 
 // callsStrftime reports whether e or an operand below it is a call of strftime, the one function

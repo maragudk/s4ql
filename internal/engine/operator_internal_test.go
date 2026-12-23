@@ -1065,9 +1065,18 @@ func TestInsert(t *testing.T) {
 		return v
 	}
 
+	// leftOut are the expressions of the rows of src as those of a statement that gives none of them.
+	leftOut := func(src *values) [][]Expr {
+		exprs := make([][]Expr, len(src.data))
+		for n, row := range src.data {
+			exprs[n] = make([]Expr, len(row))
+		}
+		return exprs
+	}
+
 	t.Run("should insert each row only if its key is new, with one call of the storage for each, and count the rows", func(t *testing.T) {
 		f := newFake().with("T1", []string{"v"})
-		i := &insert{w: fakeTx{f}, table: f.tables["t1"].ct, src: ints(2, 1)}
+		i := &insert{w: fakeTx{f}, table: f.tables["t1"].ct, src: ints(2, 1), exprs: leftOut(ints(2, 1))}
 		n, err := i.run(t.Context())
 		is.NotError(t, err)
 		is.Equal(t, int64(2), n)
@@ -1076,14 +1085,14 @@ func TestInsert(t *testing.T) {
 
 	t.Run("should fail with SQLite's error for a key that the table has, also from an earlier row, with the stored names", func(t *testing.T) {
 		f := newFake().with("Tb", []string{"Vb"}, []int64{1})
-		i := &insert{w: fakeTx{f}, table: f.tables["tb"].ct, src: ints(1)}
+		i := &insert{w: fakeTx{f}, table: f.tables["tb"].ct, src: ints(1), exprs: leftOut(ints(1))}
 		_, err := i.run(t.Context())
 		var se *sqlerr.Error
 		is.True(t, errors.As(err, &se))
 		is.Equal(t, sqlerr.Error{Code: 19, ExtendedCode: 1555, Message: "UNIQUE constraint failed: Tb.Vb", Offset: -1}, *se)
 
 		f = newFake().with("t", []string{"v"})
-		i = &insert{w: fakeTx{f}, table: f.tables["t"].ct, src: ints(5, 5)}
+		i = &insert{w: fakeTx{f}, table: f.tables["t"].ct, src: ints(5, 5), exprs: leftOut(ints(5, 5))}
 		n, err := i.run(t.Context())
 		is.Equal(t, "UNIQUE constraint failed: t.v", err.Error())
 		is.Equal(t, int64(1), n)
@@ -1092,13 +1101,13 @@ func TestInsert(t *testing.T) {
 	t.Run("should pass on an error of the storage, and of the source", func(t *testing.T) {
 		f := newFake().with("t", []string{"v"})
 		f.insertFails = errors.New("insert fails")
-		n, err := (&insert{w: fakeTx{f}, table: f.tables["t"].ct, src: ints(1)}).run(t.Context())
+		n, err := (&insert{w: fakeTx{f}, table: f.tables["t"].ct, src: ints(1), exprs: leftOut(ints(1))}).run(t.Context())
 		is.Equal(t, "insert fails", err.Error())
 		is.Equal(t, int64(0), n)
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		f.insertFails = nil
-		_, err = (&insert{w: fakeTx{f}, table: f.tables["t"].ct, src: ints(1)}).run(ctx)
+		_, err = (&insert{w: fakeTx{f}, table: f.tables["t"].ct, src: ints(1), exprs: leftOut(ints(1))}).run(ctx)
 		is.True(t, errors.Is(err, context.Canceled))
 		is.Equal(t, "[insert t 1]", fmt.Sprint(f.calls))
 	})
@@ -1134,18 +1143,18 @@ func TestInsert(t *testing.T) {
 
 	t.Run("should ask the storage to insert a row whose key the table has, so that it measures the row, and pass on its error", func(t *testing.T) {
 		f := newFake().with("t", []string{"v"}, []int64{1})
-		_, err := (&insert{w: fakeTx{f}, table: f.tables["t"].ct, src: ints(1)}).run(t.Context())
+		_, err := (&insert{w: fakeTx{f}, table: f.tables["t"].ct, src: ints(1), exprs: leftOut(ints(1))}).run(t.Context())
 		is.Equal(t, "UNIQUE constraint failed: t.v", err.Error())
 		is.Equal(t, "[insert t 1]", fmt.Sprint(f.calls))
 		f.insertFails = errors.New("string or blob too big")
-		_, err = (&insert{w: fakeTx{f}, table: f.tables["t"].ct, src: ints(1)}).run(t.Context())
+		_, err = (&insert{w: fakeTx{f}, table: f.tables["t"].ct, src: ints(1), exprs: leftOut(ints(1))}).run(t.Context())
 		is.Equal(t, "string or blob too big", err.Error())
 	})
 
 	t.Run("should write without the check with the planted bug, so that the row replaces the row with its key", func(t *testing.T) {
 		f := newFake().with("t", []string{"v", "w"}, []int64{1, 1})
 		row := &values{data: [][]*s4qlpb.Value{{integer(1), integer(2)}}}
-		n, err := (&insert{w: fakeTx{f}, table: f.tables["t"].ct, src: row, skipUnique: true}).run(t.Context())
+		n, err := (&insert{w: fakeTx{f}, table: f.tables["t"].ct, src: row, exprs: leftOut(row), skipUnique: true}).run(t.Context())
 		is.NotError(t, err)
 		is.Equal(t, int64(1), n)
 		is.Equal(t, "[upsert t 1,2]", fmt.Sprint(f.calls))
@@ -1806,8 +1815,7 @@ func TestBuild(t *testing.T) {
 			{name: "a projection of VALUES of no row", plan: &Query{Root: &Project{Source: &Values{}, Results: []ResultColumn{{Value: &Integer{Value: 1}}}}}, err: "a projection of values other than one row of none"},
 			{name: "a projection of no columns of VALUES", plan: &Query{Root: &Project{Source: &Values{Rows: [][]Expr{{}}}}}, err: "a projection of no columns"},
 			{name: "an insert from a table", plan: &Insert{Table: stmt.Name{Value: "t"}, Columns: v, Source: &Scan{Table: stmt.Name{Value: "u"}}}, err: "an insert from a node of type *engine.Scan"},
-			{name: "an insert of two rows", plan: &Insert{Table: stmt.Name{Value: "t"}, Columns: v, Source: &Values{Rows: [][]Expr{{&Integer{Value: 1}}, {&Integer{Value: 2}}}}}, err: "an insert of 2 rows"},
-			{name: "an insert of no rows", plan: &Insert{Table: stmt.Name{Value: "t"}, Columns: v, Source: &Values{}}, err: "an insert of 0 rows"},
+			{name: "an insert of no rows", plan: &Insert{Table: stmt.Name{Value: "t"}, Columns: v, Source: &Values{}}, err: "an insert of no rows"},
 			{name: "an insert into a table without a key", plan: &Insert{Table: stmt.Name{Value: "nokey"}, Columns: v, Source: &Values{Rows: one}}, err: "an insert into a table of 1 columns with the key []"},
 			{name: "an insert into a table with a key of two columns", plan: &Insert{Table: stmt.Name{Value: "ab"}, Columns: []stmt.Name{{Value: "a"}}, Source: &Values{Rows: one}}, err: "an insert into a table of 2 columns with the key [0 1]"},
 			{name: "an insert into a table with a key outside its columns", plan: &Insert{Table: stmt.Name{Value: "far"}, Columns: v, Source: &Values{Rows: one}}, err: "an insert into a table of 1 columns with the key [1]"},

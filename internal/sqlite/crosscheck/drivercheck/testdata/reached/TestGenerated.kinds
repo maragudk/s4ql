@@ -1112,71 +1112,193 @@
 42	reached: distinct: sorted order with LIMIT
 3	reached: distinct: ties backward
 4	reached: distinct: ties forward
+#
+# The kinds of the profile of the time of a statement, of 2026-12-23, at a third of their totals
+# that day.
+2	reached: time: advice followed: leave the column out of an insert
+11	reached: time: advice followed: leave the modifier out
+5	reached: time: advice followed: select the column
+15	reached: time: advice followed: select the time in a statement of its own
+8	reached: time: advice followed: subtract seconds
+5	reached: time: advice followed: write strftime for datetime
+8	reached: time: advice followed: write strftime for time
+6	reached: time: advice followed: write the time in place of a subquery
+16	reached: time: date in a list of IN
+16	reached: time: date in a subquery
+60	reached: time: date in DEFAULT
+20	reached: time: date in DO UPDATE SET
+5	reached: time: date in HAVING
+20	reached: time: date in ON
+25	reached: time: date in SET
+44	reached: time: date in the select list
+13	reached: time: date in the WHERE of DO UPDATE
+39	reached: time: date in WHERE
+21	reached: time: datetime in a subquery
+70	reached: time: datetime in DEFAULT
+25	reached: time: datetime in DO UPDATE SET
+5	reached: time: datetime in HAVING
+28	reached: time: datetime in SET
+23	reached: time: datetime in the argument of an aggregate
+60	reached: time: datetime in the select list
+8	reached: time: datetime in the WHERE of DO UPDATE
+42	reached: time: datetime in WHERE
+231	reached: time: default computed by an insert
+54	reached: time: julianday in DEFAULT
+20	reached: time: julianday in DO UPDATE SET
+29	reached: time: julianday in SET
+23	reached: time: julianday in the argument of an aggregate
+49	reached: time: julianday in the select list
+19	reached: time: julianday in WHERE
+7	reached: time: refused: leave the column out of an insert
+10	reached: time: refused: leave the modifier out
+8	reached: time: refused: pass the value of a modifier
+7	reached: time: refused: pass the value of another time
+5	reached: time: refused: select the column
+7	reached: time: refused: select the time in a statement of its own
+9	reached: time: refused: subtract seconds
+6	reached: time: refused: write strftime for datetime
+9	reached: time: refused: write strftime for time
+8	reached: time: refused: write the time in place of a subquery
+335	reached: time: statement that reads the time more than once
+59	reached: time: time in DEFAULT
+19	reached: time: time in DO UPDATE SET
+28	reached: time: time in SET
+16	reached: time: time in the select list
+31	reached: time: time in WHERE
+16	reached: time: unixepoch in a subquery
+57	reached: time: unixepoch in DEFAULT
+22	reached: time: unixepoch in DO UPDATE SET
+4	reached: time: unixepoch in HAVING
+31	reached: time: unixepoch in SET
+73	reached: time: unixepoch in the argument of an aggregate
+62	reached: time: unixepoch in the select list
+27	reached: time: unixepoch in the WHERE of DO UPDATE
+96	reached: time: unixepoch in WHERE
+# Inserts of several rows, of the profile inserts, and the forms beside them that s4ql refuses: a
+# third of what it reaches.
+7	reached: rows: do nothing whose row meets an earlier one
+5	reached: rows: do nothing with RETURNING whose row meets an earlier one
+14	reached: rows: do nothing with RETURNING: fails
+12	reached: rows: do nothing with RETURNING: ok
+42	reached: rows: do nothing: fails
+19	reached: rows: do nothing: ok
+13	reached: rows: do update whose row meets an earlier one
+8	reached: rows: do update with RETURNING whose row meets an earlier one
+25	reached: rows: do update with RETURNING: fails
+17	reached: rows: do update with RETURNING: ok
+78	reached: rows: do update: fails
+31	reached: rows: do update: ok
+17	reached: rows: fails on a later row: NOT NULL constraint failed
+56	reached: rows: fails on a later row: UNIQUE constraint failed
+8	reached: rows: fails on the first row: NOT NULL constraint failed
+66	reached: rows: insert with RETURNING: fails
+12	reached: rows: insert with RETURNING: ok
+4	reached: rows: insert:  values for 
+35	reached: rows: insert: NOT NULL constraint failed
+66	reached: rows: insert: UNIQUE constraint failed
+43	reached: rows: insert: all VALUES must have the same number of terms
+59	reached: rows: insert: attempt to write a readonly database
+162	reached: rows: insert: fails
+13	reached: rows: insert: has no column named
+6	reached: rows: insert: no such column
+73	reached: rows: insert: no such table
+62	reached: rows: insert: not supported
+142	reached: rows: insert: ok
+7	reached: rows: insert: s4ql: division by zero
+5	reached: rows: insert: s4ql: integer overflow
+7	reached: rows: insert: values were supplied
+4	reached: rows: refused: DEFAULT VALUES
+7	reached: rows: refused: INSERT OR ABORT
+7	reached: rows: refused: INSERT OR FAIL
+3	reached: rows: refused: INSERT OR IGNORE
+5	reached: rows: refused: INSERT OR REPLACE
+4	reached: rows: refused: INSERT OR ROLLBACK
+4	reached: rows: refused: INSERT with SELECT
+3	reached: rows: refused: REPLACE
+5	reached: rows: refused: VALUES
+7	reached: rows: refused: WITH
+123	reached: rows: through exec: fails
+40	reached: rows: through exec: ok
+12	reached: rows: through prepare outside, exec in the transaction: fails
+3	reached: rows: through prepare outside, query in the transaction: fails
+79	reached: rows: through prepare, exec several times: fails
+15	reached: rows: through prepare, exec several times: ok
+53	reached: rows: through prepare, exec: fails
+16	reached: rows: through prepare, exec: ok
+22	reached: rows: through prepare, query: fails
+9	reached: rows: through prepare, query: ok
+6	reached: rows: through query beside the transaction: fails
+21	reached: rows: through query row: fails
+7	reached: rows: through query row: ok
+22	reached: rows: through query, rows left open: fails
+7	reached: rows: through query, rows left open: ok
+42	reached: rows: through query: fails
+17	reached: rows: through query: ok
 # Conditions with OR, of the profile or: a third of what it reaches.
-8	reached: or: advice followed: count the rows of NOT EXISTS
-8	reached: or: advice followed: write OR as a condition of its own
-18	reached: or: advice followed: write one join for each side of the OR
+12	reached: or: advice followed: count the rows of NOT EXISTS
+9	reached: or: advice followed: write OR as a condition of its own
+15	reached: or: advice followed: write one join for each side of the OR
 9	reached: or: advice followed: write the opposite operator
-620	reached: or: and in an or
-17	reached: or: delete with or
-5	reached: or: delete with or and RETURNING
-62	reached: or: delete with or that changes no row
-6	reached: or: delete with or that fails
-15	reached: or: error before any row: s4ql: division by zero
+551	reached: or: and in an or
+16	reached: or: delete with or
+6	reached: or: delete with or and RETURNING
+58	reached: or: delete with or that changes no row
+5	reached: or: delete with or that fails
+19	reached: or: error before any row: s4ql: division by zero
 35	reached: or: error of a later side that a true one hides
-167	reached: or: first row of a join
-15	reached: or: inner join
-15	reached: or: inner join: lookup by the primary key
-136	reached: or: or below an aggregate or GROUP BY
-14	reached: or: or beside an error: s4ql: division by zero
+160	reached: or: first row of a join
+13	reached: or: inner join
+13	reached: or: inner join: lookup by the primary key
+116	reached: or: or below an aggregate or GROUP BY
+17	reached: or: or beside an error: s4ql: division by zero
 5	reached: or: or beside an error: s4ql: integer overflow
-7	reached: or: or beside an error: s4ql: subquery used as a value gave more than one row
-273	reached: or: or beside the access full_scan
-191	reached: or: or beside the access index
-36	reached: or: or beside the access none
-125	reached: or: or beside the access primary_key
-55	reached: or: or between values that is not true
-50	reached: or: or between values that is true
-75	reached: or: or in HAVING
-75	reached: or: or in ON of a left join
-73	reached: or: or in ON of an inner join
-678	reached: or: or in WHERE
-106	reached: or: or in a select of a left join
-90	reached: or: or in a select of an inner join
-493	reached: or: or in a select of one table
-141	reached: or: or in a subquery
-263	reached: or: or in an and in an or
-41	reached: or: or in delivered order
-49	reached: or: or in sorted order
-153	reached: or: or over both tables
-47	reached: or: or read backward
-45	reached: or: or read forward
-25	reached: or: or with a LIMIT that ends it
-29	reached: or: refused by the rules: join without a lookup
-23	reached: or: refused by the rules: left join without a lookup
-7	reached: or: refused: count the rows of NOT EXISTS
-8	reached: or: refused: write OR as a condition of its own
-10	reached: or: refused: write one join for each side of the OR
+10	reached: or: or beside an error: s4ql: subquery used as a value gave more than one row
+292	reached: or: or beside the access full_scan
+175	reached: or: or beside the access index
+28	reached: or: or beside the access none
+117	reached: or: or beside the access primary_key
+50	reached: or: or between values that is not true
+52	reached: or: or between values that is true
+79	reached: or: or in HAVING
+88	reached: or: or in ON of a left join
+59	reached: or: or in ON of an inner join
+673	reached: or: or in WHERE
+112	reached: or: or in a select of a left join
+80	reached: or: or in a select of an inner join
+495	reached: or: or in a select of one table
+137	reached: or: or in a subquery
+226	reached: or: or in an and in an or
+43	reached: or: or in delivered order
+54	reached: or: or in sorted order
+148	reached: or: or over both tables
+44	reached: or: or read backward
+42	reached: or: or read forward
+24	reached: or: or with a LIMIT that ends it
+26	reached: or: refused by the rules: join without a lookup
+20	reached: or: refused by the rules: left join without a lookup
+16	reached: or: refused: count the rows of NOT EXISTS
+10	reached: or: refused: write OR as a condition of its own
+6	reached: or: refused: write one join for each side of the OR
 13	reached: or: refused: write the opposite of each condition
-9	reached: or: refused: write the opposite operator
-169	reached: or: row that a later side alone lets through
-36	reached: or: row that a later side lets through beside a NULL of the first
-18	reached: or: row that no side lets through, in ON of a left join
-16	reached: or: row that no side lets through, in ON of an inner join
-223	reached: or: row that no side lets through, in WHERE
-199	reached: or: row that the first side lets through
-3	reached: or: rows before the error of a select with or
-366	reached: or: side between values
-456	reached: or: side that computes a value
-210	reached: or: side with EXISTS
-280	reached: or: side with IN
-58	reached: or: side with IS NOT NULL
-112	reached: or: side with IS NULL
-85	reached: or: side with NOT IN
-306	reached: or: side with a scalar subquery
-69	reached: or: update with or
-21	reached: or: update with or and RETURNING
-76	reached: or: update with or that changes no row
-14	reached: or: update with or that computes a value
-18	reached: or: update with or that fails
-32	reached: or: write in a read-only transaction
+10	reached: or: refused: write the opposite operator
+163	reached: or: row that a later side alone lets through
+41	reached: or: row that a later side lets through beside a NULL of the first
+26	reached: or: row that no side lets through, in ON of a left join
+11	reached: or: row that no side lets through, in ON of an inner join
+225	reached: or: row that no side lets through, in WHERE
+190	reached: or: row that the first side lets through
+8	reached: or: rows before the error of a select with or
+351	reached: or: side between values
+452	reached: or: side that computes a value
+211	reached: or: side with EXISTS
+260	reached: or: side with IN
+57	reached: or: side with IS NOT NULL
+106	reached: or: side with IS NULL
+78	reached: or: side with NOT IN
+278	reached: or: side with a scalar subquery
+68	reached: or: update with or
+22	reached: or: update with or and RETURNING
+75	reached: or: update with or that changes no row
+10	reached: or: update with or that computes a value
+16	reached: or: update with or that fails
+30	reached: or: write in a read-only transaction
