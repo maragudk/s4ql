@@ -228,3 +228,51 @@ The shard of `S4QL_TEST_SHARD` goes by the place in the list, so my runs of "my 
 ### Future work
 
 When slots 23 to 26 are taken, `CountDistinct` stands at its own place, and the line that sets its slot can go.
+
+## Step 5: The second review, and the checks on the merged code
+
+**Author:** count-distinct builder
+
+### Prompt Context
+
+**Verbatim prompt:** as in step 1.
+
+**Interpretation:** the engine changed after the first panel, so the panel runs again, and every check runs on the final code.
+
+**Inferred intent:** as in step 1.
+
+### What I did
+
+The three families reviewed the merge, cc1c683f. None found a wrong result, error, or charge. Fixed: the plan's text of `count(distinct a, b)` panicked in `engine.Format`; a blob was copied for each lookup; `count(distinct …)` of more than 1,000 arguments, where SQLite gives `too many arguments on function count`, got the error of the wrong number; the test of `total(distinct x)` took an integer for a real; the model deferred every result equal to a term of ORDER BY, where the engine defers the one that the term names, and it took an infinite product; and `TestSimulation` did not judge the SELECT DISTINCT that the advice leads to.
+
+Then ran the counts again. Of the other profiles, only rows of `distinct` moved.
+
+### Why
+
+`distinct` writes `count(distinct x)` as a refused text, which now runs, so it has fewer refusals, and what runs draws directions.
+
+### What worked
+
+60,000 statements of my own search on the merged code, with HAVING and ORDER BY without GROUP BY and with several arguments, gave no difference. Neither did 4,000 sequences and 1,200 seeds of the profile, nor 2,000 sequences through `database/sql`.
+
+### What didn't work
+
+`TestGenerated` failed with `s4ql gives query, rows left open: rows failed with 1/1: integer overflow, and the model fails: sum that overflows`. The driver's test writes the largest integers through its arguments, and the model did not know the error of a sum. `make lint` failed with `QF1001: could apply De Morgan's law` in the model.
+
+A recount writes only the kinds that the `.kinds` file has, so a new kind goes there first. I had it the other way round once, and lost a recount.
+
+### What I learned
+
+One reviewer's serious finding, that `count(distinct v)` and `count(distinct t.v)` are charged twice, is true and holds for the text of every aggregate here. It costs bytes and gives no wrong answer, so it is written down in `/docs/todo/distinct.md`.
+
+### What was tricky
+
+Keeping the rows of the other profiles as `main` has them while a recount writes them all. A script puts back each row whose floor still holds.
+
+### What warrants review
+
+The rows of `distinct` in `testdata/reached`.
+
+### Future work
+
+None.

@@ -73,7 +73,7 @@ Each row counts its encoded bytes and eight bytes for its insertion number again
 
 `DB.NewValueSet` makes a `ValueSet`, which tells whether a value is new. `Add` takes a value and the number of the term that it belongs to, and keeps it if the term has no equal one. Two values are equal as SQLite compares them without a collation: both signs of zero are one value, and so are an integer and a real of the same exact value. Text and blobs compare byte for byte and never equal each other. NULL is no value, and the caller leaves it out.
 
-The set starts as a map in Go. The value that passes the limit opens the temporary database of a keyless read spool with the key `(term, value)`, and moves every value there in a fixed order. Each value counts the bytes of that key against the statement's budget from the start, so a set in Go and one in a database are refused at the same value. A value that is there already costs nothing. `Reset` empties the set and gives the bytes back, such as for the next group. `SpoolUsage` counts the most that the set held at once.
+The set starts as a map in Go. The value that passes the limit opens the temporary database of a keyless read spool with the key `(term, value)`, and moves every value there in a fixed order. Each value counts the bytes of that key against the statement's budget from the start, so a set in Go and one in a database are refused at the same value. A value that is there already costs nothing. `Reset` empties the set and gives the bytes back. `SpoolUsage` counts the most that the set held at once.
 
 `TestValueSet_Add` in `valueset_test.go` pins which values are equal. `TestValueSet_random` gives the same values to sets with different limits, and requires the answers of a map and equal counts.
 

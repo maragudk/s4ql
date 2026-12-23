@@ -4263,11 +4263,13 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 }
 
 // modelled reports whether s is a join of the profile of joins, a SELECT DISTINCT of that of DISTINCT, a
-// count(distinct x) of its own, or a join or a select with a condition between values of that of the time, which [run.model] judges.
+// count(distinct x) of its own or a SELECT DISTINCT beside those, or a join or a select with a
+// condition between values of that of the time, which [run.model] judges.
 func (r *run) modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
 	if r.q.Profile() == stmttest.CountDistinct {
-		return countsDistinct(s)
+		// Its advice leads to a SELECT DISTINCT.
+		return countsDistinct(s) || distincts(s)
 	}
 	if ok && r.q.Profile() == stmttest.Time {
 		return joins(s) || testsValue(s)
@@ -4294,9 +4296,9 @@ func (r *run) modelNames() modelNames {
 
 // model checks the attempt a of s, a join, a SELECT DISTINCT, or a count(distinct x), against SQLite on the
 // database of o, the state that it saw, as [judgeJoin], [judgeDistinct], and [judgeCountDistinct] say, by
-// the path that its engine is forced to. A
-// select of the profile of the time, whose functions and types the model of joins does not hold, is compared
-// with SQLite's answer to its text, as [judgeValues] and [pair.unmodelled] say. It gives what is wrong, or "".
+// the path that its engine is forced to. A select of the profile of the time, whose functions and types the
+// model of joins does not hold, is compared with SQLite's answer to its text, as [judgeValues] and
+// [pair.unmodelled] say. It gives what is wrong, or "".
 func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	r.t.Helper()
 	if r.q.Profile() == stmttest.Time {
@@ -4323,14 +4325,14 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	if event == nil {
 		return "the statement logs no event"
 	}
-	judge := judgeJoin
-	if s.Distinct {
-		judge = judgeDistinct
-	}
-	if r.q.Profile() == stmttest.CountDistinct {
+	judge, prefix := judgeJoin, r.modelNames().prefix
+	switch {
+	case s.Distinct:
+		judge, prefix = judgeDistinct, "distinct: "
+	case r.q.Profile() == stmttest.CountDistinct:
 		judge = judgeCountDistinct
 	}
-	return judge(r.t, o, call, s, a.answer, event, forced, func(kind string) { r.event(r.modelNames().prefix + kind) })
+	return judge(r.t, o, call, s, a.answer, event, forced, func(kind string) { r.event(prefix + kind) })
 }
 
 // listedExec reports whether the attempt a is a select of the select list, as [listedStatement] says,

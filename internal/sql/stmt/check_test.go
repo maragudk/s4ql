@@ -1411,6 +1411,7 @@ var checkCases = []checkCase{
 				e.Operands = append(e.Operands, eop(stmt.ExprAdd, 25, 28, ev(stmt.Integer(1), 25, 26), ec("b", 27)))
 				return e
 			}(), 7, 29), Text: "count(distinct a, 1+b)"}}}},
+	{name: "count with DISTINCT and more arguments than SQLite takes", src: "select count(distinct a" + strings.Repeat(",1", 1000) + ") from t", err: "s4ql: not supported: wrong number of arguments (at offset 2021)"},
 	{name: "count with DISTINCT and a parenthesized second argument", src: "select count(distinct a, (b)) from t", err: "s4ql: not supported: parentheses (at offset 25)"},
 	{name: "count with DISTINCT and none", src: "select count(distinct) from t", err: "s4ql: not supported: count without * (at offset 13)"},
 	{name: "count with DISTINCT and *", src: "select count(distinct *) from t", err: `near "*": syntax error`},
@@ -3563,6 +3564,17 @@ func TestCheck(t *testing.T) {
 			verify(t, c.src)
 		})
 	}
+
+	t.Run("should take a count with DISTINCT and two arguments in every place, and name it as the text does", func(t *testing.T) {
+		for _, src := range []string{
+			"select COUNT(distinct a, b) from t", "select 1 from t having Count(distinct a, b) > 0", "select a from t group by a having count(distinct a, b) > 0",
+			"select a from t group by a order by count(distinct a, b)", "select a from t where a = (select count(distinct a, b, a) from u)",
+			"select count(distinct a" + strings.Repeat(",1", 999) + ") from t", "select a from t where count(distinct a, b) = 1", "update t set a = count(distinct a, b)", "insert into t (a, b) values (1, 2) on conflict (a) do update set b = count(distinct a, b)",
+		} {
+			o, _ := verify(t, src)
+			is.Equal(t, supported, o, src)
+		}
+	})
 
 	t.Run("should take a table with IF NOT EXISTS and two integer columns with DEFAULT 0, as goqite's queue has", func(t *testing.T) {
 		src := "create table if not exists goqite (\n  id text primary key,\n  queue text not null,\n  body blob not null,\n" +

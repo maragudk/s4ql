@@ -275,7 +275,7 @@ To add a form, add it to `timeDraw.form` under the class of its value. `TimeKind
 
 A test runs each profile on the seeds `p.Seed(0)`, `p.Seed(1)`, and so on, and keeps a tally for each profile. So a new profile runs on seeds that no other profile has. The other profiles write the same sequences as before, and their tallies do not move.
 
-A profile is only added at the end of `Profiles`. No profile is removed or moved. The slot of a profile is its place in the list, but for `countdistinct`, and the seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. `Slots` is more than the number of profiles, so a new profile takes a slot that is free.
+A profile is only added at the end of `Profiles`, and one of the reserved slots 23 to 26 before `CountDistinct`, in the order of the slots. While a slot below its own is free, it sets its slot, as `CountDistinct` does. No profile is removed or moved. The slot of a profile is its place in the list, but for `countdistinct`, and the seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. `Slots` is more than the number of profiles, so a new profile takes a slot that is free.
 
 A seed whose slot is free writes a sequence of `mixed`. When a profile takes the slot, the seed writes a sequence of that profile. The tests that pin numbers take their seeds from `Profile.Seed`, so they run no such seed.
 
@@ -488,7 +488,7 @@ A `Generator` writes the clause where `Generator.OrderBy` is set, or where the h
    2. Add a field to `Profile` for the odds of the area. Slice 13 added two, `Order` and `Limit`.
    3. Add a case to `Profile.on`: the area is on if a field of it is not 0. Without a case, the area is on in every profile, and its stream never panics.
    4. If the statements of the area have faults, add the area to `allFaults`.
-   5. Add the new profile at the end of `Profiles`. It takes the next free slot. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, and `time` took slots 17 to 22, and `countdistinct` slot 27. Slots 23 to 26 are reserved, so the next is 28. No seed of another profile changes.
+   5. Add the new profile at the end of `Profiles`, or before `CountDistinct` if its slot is reserved. It takes the slot of its place, or sets the reserved one. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, and `time` took slots 17 to 22, and `countdistinct` slot 27. Slots 23 to 26 are reserved, so the next after them is 28. No seed of another profile changes.
    6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins`, `distinct`, `time`, and `countdistinct` do, stays off in `Mixed`.
 2. **Add the stream and the hook in `sequence.go`.**
    1. Give `Sequence` a stream for the area, as `rOrder` is one. Set it in `newSequence`, as `q.stream(areaOrder)` sets that one.

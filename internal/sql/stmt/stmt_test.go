@@ -2908,9 +2908,10 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 		t.Fatalf("%q: SQLite gives %v, canonical %q gives %v", src, gotErr, canonical(s), canonErr)
 	}
 	if miscounts {
-		// Every column is there, so the error is that of a call, and mostly of the number of its arguments.
-		if m := se.Message; m != `wrong number of arguments to function count()` && !strings.HasPrefix(m, "misuse of ") {
-			t.Fatalf("%q: SQLite gives %q for the wrong number of arguments", src, m)
+		// The error is that of the number of arguments, or one of the statement that SQLite finds first.
+		// Every table and every column is there.
+		if strings.HasPrefix(se.Message, "no such ") {
+			t.Fatalf("%q: SQLite gives %q for the wrong number of arguments", src, se.Message)
 		}
 		return true
 	}

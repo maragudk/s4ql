@@ -1574,3 +1574,7 @@
 87	reached: countdistinct: several count(distinct x)
 24	reached: countdistinct: value of another count(distinct x)
 128	reached: countdistinct: value of the group before
+4	reached: distinct: advice followed: add the values
+5	reached: distinct: advice followed: add the values of total
+2	reached: distinct: advice followed: average the values of a group
+2	reached: distinct: advice followed: join the values

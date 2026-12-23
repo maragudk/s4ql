@@ -27,7 +27,8 @@ type ValueSet struct {
 }
 
 // setValue is a value of a term, so that two are the same if SQLite takes them for equal: a real with
-// the value of an integer is that integer, and so are both signs of zero.
+// the value of an integer is that integer, and so are both signs of zero. One of a blob needs its data
+// for that, which [setValueOf] leaves out.
 type setValue struct {
 	term int
 	kind setKind
@@ -54,7 +55,7 @@ func (d *DB) NewValueSet(usage *SpoolUsage, limit int64) (*ValueSet, error) {
 	return &ValueSet{limit: limit, values: map[setValue]struct{}{}, spool: spool}, nil
 }
 
-// setValueOf the value v of the term, whose text can share the storage of v.
+// setValueOf the value v of the term. A text shares the storage of v, and the data of a blob are left out.
 func setValueOf(term int, v *s4qlpb.Value) setValue {
 	k := setValue{term: term}
 	switch v.WhichKind() {
@@ -70,13 +71,13 @@ func setValueOf(term int, v *s4qlpb.Value) setValue {
 	case s4qlpb.Value_Text_case:
 		k.kind, k.data = setText, v.GetText()
 	case s4qlpb.Value_Blob_case:
-		k.kind, k.data = setBlob, string(v.GetBlob())
+		k.kind = setBlob
 	}
 	return k
 }
 
-// key of the value in the database of the spool.
-func (k setValue) key() []*s4qlpb.Value {
+// key of the value in the database of the spool, with the data blob if it is a blob.
+func (k setValue) key(blob []byte) []*s4qlpb.Value {
 	b := s4qlpb.Value_builder{}
 	switch k.kind {
 	case setInteger:
@@ -86,7 +87,7 @@ func (k setValue) key() []*s4qlpb.Value {
 	case setText:
 		b.Text = &k.data
 	case setBlob:
-		b.Blob = []byte(k.data)
+		b.Blob = blob
 	}
 	return []*s4qlpb.Value{s4qlpb.Value_builder{Integer: new(int64(k.term))}.Build(), b.Build()}
 }
@@ -102,11 +103,11 @@ func (s *ValueSet) Add(ctx context.Context, term int, v *s4qlpb.Value) (bool, er
 		return false, invalidf("invalid value of a set")
 	}
 	k := setValueOf(term, v)
-	held, err := s.held(ctx, k)
+	held, err := s.held(ctx, k, v.GetBlob())
 	if err != nil || held {
 		return false, err
 	}
-	key := k.key()
+	key := k.key(v.GetBlob())
 	n := rowSize(key, nil)
 	charge := n
 	if s.spool.d.bugs.valueSetUncharged {
@@ -122,7 +123,11 @@ func (s *ValueSet) Add(ctx context.Context, term int, v *s4qlpb.Value) (bool, er
 	switch {
 	case err != nil:
 	case s.values != nil:
-		k.data = strings.Clone(k.data)
+		if k.kind == setBlob {
+			k.data = string(v.GetBlob())
+		} else {
+			k.data = strings.Clone(k.data)
+		}
 		s.values[k] = struct{}{}
 	default:
 		err = s.spool.insert(ctx, key, nil)
@@ -137,9 +142,15 @@ func (s *ValueSet) Add(ctx context.Context, term int, v *s4qlpb.Value) (bool, er
 	return true, nil
 }
 
-func (s *ValueSet) held(ctx context.Context, k setValue) (bool, error) {
+// held reports whether the set has the value k, with the data blob if it is a blob.
+func (s *ValueSet) held(ctx context.Context, k setValue, blob []byte) (bool, error) {
 	if s.values == nil {
-		return s.spool.Held(ctx, k.key())
+		return s.spool.Held(ctx, k.key(blob))
+	}
+	if k.kind == setBlob {
+		// A conversion in the index of a map copies nothing.
+		_, ok := s.values[setValue{term: k.term, kind: setBlob, data: string(blob)}]
+		return ok, nil
 	}
 	_, ok := s.values[k]
 	return ok, nil
@@ -173,7 +184,11 @@ func (s *ValueSet) move(ctx context.Context) error {
 		values = nil
 	}
 	for _, k := range values {
-		if err := s.spool.insert(ctx, k.key(), nil); err != nil {
+		var blob []byte
+		if k.kind == setBlob {
+			blob = []byte(k.data)
+		}
+		if err := s.spool.insert(ctx, k.key(blob), nil); err != nil {
 			return err
 		}
 	}

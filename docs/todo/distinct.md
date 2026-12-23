@@ -71,8 +71,8 @@ The engine gives the messages that need the table: the one that names `k` outsid
 - **The set is in Go up to 1 MiB and in a temporary database after that,** as the spools are. Every `count(distinct x)` of a query shares it, each with its values apart, so they share the 1 MiB and one database.
 - **A value costs its bytes and 18 more,** which is 26 for a number. A repeated value costs nothing. The bytes come back when the group ends, before its row takes room in a sort. A statement over the limit fails with `ErrSpoolLimit`.
 - **What it costs in time.** Over 200,000 rows on a busy Mac Mini, `count(x)` takes 0.16 seconds, `count(distinct x)` of ten values 0.27, and of 200,000 different integers, which no longer fit in Go, 0.72. That is 5.2 MB of the limit.
-- **A distinct count in both the list and `order by` is computed once,** as every repeated aggregate is.
-- **The event needs no attribute of its own.** `statement.spool_rows` and `statement.spool_bytes` say how many values and bytes the statement held at the most, also when none of them left Go. With `statement.rows_read` they tell an operator what they need: whether a count is slow for its rows or for its values, and how near it is to the limit.
+- **A distinct count in both the list and `order by` is computed once,** as every repeated aggregate is. As for those, that goes by the text: `count(distinct a)` and `count(distinct p.a)` are two aggregates, and each takes its bytes.
+- **The event needs no attribute of its own.** `statement.spool_rows` and `statement.spool_bytes` say how many values and bytes the statement held at the most, also when none of them left Go. With `statement.rows_read` they tell an operator what they need: whether a count is slow for its rows or for its values, and roughly how near it is to the limit. As for spools, what each set and each spool held at the most is added, also where the statement did not hold them at once, so the sum can be over the limit.
 
 ### Refusals of `distinct` in an aggregate
 
@@ -85,13 +85,13 @@ The engine gives the messages that need the table: the one that names `k` outsid
 | `select group_concat(distinct s) from p`, and `string_agg` | `DISTINCT in group_concat or string_agg; select the values with SELECT DISTINCT, beside any GROUP BY terms, and join those that are not NULL in the application` | `select distinct s from p` |
 | `select min(distinct a) from p`, and in `max`, `lower`, and `hex` | `DISTINCT in a call; leave out DISTINCT` | `select min(a) from p` |
 | `select distinct count(distinct a) from p` | `DISTINCT with an aggregate; leave out DISTINCT` | `select count(distinct a) from p` |
-| `select count(distinct a, s) from p` | SQLite's `wrong number of arguments to function count()`, after the errors of names | |
+| `select count(distinct a, s) from p` | SQLite's `wrong number of arguments to function count()`, after the errors of names. With more than 1,000 arguments, s4ql's `wrong number of arguments`, where SQLite's parser gives `too many arguments on function count` | |
 | `select count(distinct *) from p` | SQLite's `near "*": syntax error` | |
 | `count(distinct x)` of a value over the length limit | `count(DISTINCT) of a value over the length limit; leave the value out with WHERE, and count it in the application` | A `where` without the value, and one more in the application |
 
 ### Known differences of `count(distinct x)` from SQLite
 
-- **A value near the length limit.** SQLite makes a record of the value to compare it, unless its plan reads one row by a key. With a text whose record is over the limit, `select count(distinct s) from p` gives `string or blob too big` in SQLite, and `select count(distinct s) from p where k = 1` gives 1. s4ql gives its own refusal for both. The limit is a billion bytes unless `sqlite3_limit` lowers it.
+- **A value near the length limit.** SQLite makes a record of the value to compare it, unless its plan reads one row by a key. A value of a column is in the record of its row, which is longer, so only a computed one can be too long. Where the record of `s || 'x'` is over the limit, `select count(distinct s || 'x') from p` gives `string or blob too big` in SQLite, and with `where k = 1` it gives 1. s4ql gives its own refusal for both. The limit is a billion bytes unless `sqlite3_limit` lowers it.
 
 Everything else that differs does so for every aggregate, such as the refusals of a [column beside an aggregate](aggregates.md) and of a `limit` without `group by`.
 

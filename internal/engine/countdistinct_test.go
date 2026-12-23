@@ -210,6 +210,8 @@ func TestEngine_countDistinctAdvice(t *testing.T) {
 		}
 		return sumOf(rows)
 	}
+	// total is a real, also of no value.
+	total := func(rows []string) []string { return []string{"real " + sumOf(given(rows))[0]} }
 	for _, tc := range []struct {
 		refused, what, at, rewrite string
 		apply                      func(rows []string) []string
@@ -220,9 +222,10 @@ func TestEngine_countDistinctAdvice(t *testing.T) {
 			var n int
 			_, err := fmt.Sscan(sum(rows)[0], &n)
 			is.NotError(t, err)
-			return []string{fmt.Sprintf("%g", float64(n)/float64(len(given(rows))))}
+			return []string{fmt.Sprintf("real %g", float64(n)/float64(len(given(rows))))}
 		}},
-		{"select total(distinct a) from p", "DISTINCT in total; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add those that are not NULL in the application", "total", "select distinct a from p", sum},
+		{"select total(distinct a) from p", "DISTINCT in total; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add those that are not NULL in the application", "total", "select distinct a from p", total},
+		{"select total(distinct a) from e", "DISTINCT in total; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add those that are not NULL in the application", "total", "select distinct a from e", total},
 		{"select p, group_concat(distinct v) from c group by p", "DISTINCT in group_concat or string_agg; select the values with SELECT DISTINCT, beside any GROUP BY terms, and join those that are not NULL in the application", "group_concat", "select distinct p, v from c", perGroup(func(rows []string) []string {
 			if rows = given(rows); len(rows) == 0 {
 				return []string{"null"}
@@ -250,15 +253,7 @@ func TestEngine_countDistinctAdvice(t *testing.T) {
 			if tc.apply != nil {
 				rows = tc.apply(rows)
 			}
-			// SQLite writes the real of total and of avg.
-			reals := func(rows []string) []string {
-				var out []string
-				for _, row := range rows {
-					out = append(out, strings.TrimPrefix(row, "real "))
-				}
-				return slices.Sorted(slices.Values(out))
-			}
-			is.EqualSlice(t, reals(want.rows), reals(rows))
+			is.EqualSlice(t, slices.Sorted(slices.Values(want.rows)), slices.Sorted(slices.Values(rows)))
 		})
 	}
 
@@ -284,6 +279,7 @@ func TestEngine_countDistinctAdvice(t *testing.T) {
 			"select k from p where k = (select count(distinct a, s) from p)",
 			"update p set a = 1 where k = count(distinct a, s)",
 			"delete from p where count(distinct a, s) = 1",
+			"select 1 from p having COUNT(distinct a, s) > 0",
 			"select count(distinct x.a, x.s) from p as x join p as y on y.k = x.a",
 		} {
 			got, want := d.i.query(q), d.o.runAsWritten(t, q)
@@ -344,6 +340,22 @@ func TestEngine_countDistinctSpool(t *testing.T) {
 			is.Equal(t, "delivered", ev["statement.order"])
 			is.Equal(t, "30", ev["statement.spool_rows"])
 			is.Equal(t, "780", ev["statement.spool_bytes"])
+		}
+	})
+	t.Run("should log no values where the statement ends before it reads a row", func(t *testing.T) {
+		i.e.SetSortBuffer(sortBuffers[0])
+		for _, tc := range []struct{ q, rows string }{
+			{"select g, count(distinct k) from t group by g having 1 = 0", ""},
+			{"select a, count(distinct k) from t group by a having 1 = 0 order by a", ""},
+			{"select g, count(distinct k) from t group by g having 1 = 0 order by count(distinct k), g", "0"},
+			{"select count(distinct a) from t having 1 = 0", "5"},
+			{"select a, count(distinct k) from t group by a order by a limit 0", ""},
+		} {
+			got := i.query(tc.q)
+			is.Equal(t, "", got.err, tc.q+got.message)
+			is.Equal(t, 0, len(got.rows))
+			ev, _ := h.last(t)
+			is.Equal(t, tc.rows, ev["statement.spool_rows"], tc.q)
 		}
 	})
 	t.Run("should give the bytes of a group back before the statement sorts its row", func(t *testing.T) {

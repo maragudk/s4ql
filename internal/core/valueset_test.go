@@ -39,7 +39,7 @@ func TestValueSet_Add(t *testing.T) {
 				}
 			}
 			is.Equal(t, limit != math.MaxInt64, s.Opened())
-			// Every value goes with the group, and none comes back.
+			// Reset takes every value of every term, and none comes back.
 			is.NotError(t, s.Reset(t.Context()))
 			is.True(t, !s.Opened())
 			for i, v := range values {

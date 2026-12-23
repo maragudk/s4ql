@@ -6380,10 +6380,10 @@ countdistinct	7	2	reached: countdistinct: refused: join the values
 countdistinct	10	3	reached: countdistinct: refused: leave out DISTINCT before a count
 countdistinct	14	4	reached: countdistinct: refused: leave out DISTINCT before a count of groups
 countdistinct	11	3	reached: countdistinct: refused: leave out DISTINCT in min and max
-countdistinct	20	6	reached: countdistinct: rows before the error of a count(distinct x)
+countdistinct	18	6	reached: countdistinct: rows before the error of a count(distinct x)
 countdistinct	196	65	reached: countdistinct: several count(distinct x)
 countdistinct	46	15	reached: countdistinct: value of another count(distinct x)
-countdistinct	281	93	reached: countdistinct: value of the group before
+countdistinct	282	94	reached: countdistinct: value of the group before
 countdistinct	8	2	reached: create index if not exists attempt to write a readonly database
 countdistinct	200	66	reached: create index if not exists did its work
 countdistinct	24	8	reached: create index if not exists no such table
@@ -6396,6 +6396,10 @@ countdistinct	7	2	reached: delete with a subquery through exec ok
 countdistinct	9	3	reached: delete with a subquery through prepare, exec several times ok
 countdistinct	43	14	reached: distinct: DISTINCT over a table
 countdistinct	33	11	reached: distinct: DISTINCT over a table: duplicates dropped
+countdistinct	10	3	reached: distinct: advice followed: add the values
+countdistinct	15	5	reached: distinct: advice followed: add the values of total
+countdistinct	6	2	reached: distinct: advice followed: average the values of a group
+countdistinct	10	3	reached: distinct: advice followed: join the values
 countdistinct	9	3	reached: distinct: delivered backward
 countdistinct	13	4	reached: distinct: delivered forward
 countdistinct	23	7	reached: distinct: delivered order

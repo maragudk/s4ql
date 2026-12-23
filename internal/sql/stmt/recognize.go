@@ -2599,7 +2599,8 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 	arg, height := r.expression(c.Args[0], deep, anywhere)
 	operands := []Expression{arg}
 	for i, x := range c.Args[1:] {
-		if !distinct {
+		// SQLite refuses more than 1,000 when it parses the call.
+		if !distinct || len(operands) == 1000 {
 			r.reject("wrong number of arguments")
 		}
 		// SQLite looks the names up before it counts the arguments.

@@ -41,6 +41,8 @@ type countDistinctTerm struct {
 	group      int // from 0, or -1
 	expression stmt.Expression
 	descending bool
+	// result is the number of the result column that the term gives too, from 1, or 0.
+	result int
 }
 
 // CountsDistinct reports whether the select q has a count(distinct x) of its own, and not one of a
@@ -202,7 +204,7 @@ func (d *CountDistinctModel) order() error {
 		return nil
 	}
 	for _, o := range d.q.OrderBy {
-		t := countDistinctTerm{group: o.Group - 1, expression: o.Expression, descending: o.Descending}
+		t := countDistinctTerm{group: o.Group - 1, expression: o.Expression, descending: o.Descending, result: o.Result}
 		switch {
 		case t.group >= 0:
 		case o.Result > 0:
@@ -487,7 +489,11 @@ func (d *CountDistinctModel) evaluate(e stmt.Expression, row []any, aggregates f
 	if !isInt && !isReal || !isInt2 && !isReal2 {
 		return nil, fmt.Errorf("%T %v %T", x, e.Kind, y)
 	}
-	return map[stmt.ExpressionKind]float64{stmt.ExprAdd: f + g, stmt.ExprSubtract: f - g, stmt.ExprMultiply: f * g, stmt.ExprDivide: f / g}[e.Kind], nil
+	n := map[stmt.ExpressionKind]float64{stmt.ExprAdd: f + g, stmt.ExprSubtract: f - g, stmt.ExprMultiply: f * g, stmt.ExprDivide: f / g}[e.Kind]
+	if math.IsInf(n, 0) || math.IsNaN(n) {
+		return nil, fail("s4ql: real result that is not finite")
+	}
+	return n, nil
 }
 
 // integerOf gives x op y, or false if it does not fit an int64. y is not 0 for a division.
@@ -572,6 +578,8 @@ type countDistinctOutcome struct {
 	sorted int
 	// kept is the number of groups that HAVING took.
 	kept int
+	// unread is set where a constant of HAVING lets the statement end before it reads a row.
+	unread bool
 }
 
 // outcome of the statement, where the engine drew backward.
@@ -615,6 +623,7 @@ func (d *CountDistinctModel) outcome(backward bool) (countDistinctOutcome, error
 				return failed(err)
 			}
 			if v != any(int64(1)) {
+				o.unread = true
 				return o, nil
 			}
 		}
@@ -671,11 +680,11 @@ func (d *CountDistinctModel) outcome(backward bool) (countDistinctOutcome, error
 			}
 			return nil
 		}
-		// results computes those that a term of ORDER BY repeats, or the others.
+		// results computes those that a term of ORDER BY gives too, or the others.
 		results := func(repeated bool) error {
 			for i, r := range d.q.Results {
 				e := r.Value.Expression
-				if repeated != (e.Present() && slices.ContainsFunc(d.by, func(t countDistinctTerm) bool { return t.group < 0 && t.expression.Equal(e) })) {
+				if repeated != slices.ContainsFunc(d.by, func(t countDistinctTerm) bool { return t.group < 0 && t.result == i+1 }) {
 					continue
 				}
 				switch {
@@ -1059,7 +1068,13 @@ func (d *CountDistinctModel) judgeEvent(got JoinOutcome, o countDistinctOutcome)
 	}
 	want := d.Event()
 	other := slices.ContainsFunc(d.q.Subqueries, func(s stmt.Select) bool { return CountsDistinct(&s) })
-	if got.Err == "" && !got.First && !other && d.limit != 0 {
+	if o.unread && !other && !got.First {
+		// It holds nothing, and opens at the most what would sort its groups.
+		want["statement.spool_rows"] = ""
+		if d.ranked {
+			want["statement.spool_rows"] = "0"
+		}
+	} else if got.Err == "" && !got.First && !other && d.limit != 0 {
 		n := d.held(o) + o.sorted
 		if d.ranked {
 			n += len(o.rows)

@@ -593,7 +593,8 @@ func collectAggregates(results []stmt.ResultColumn, having []stmt.Expression, or
 // aggregateTermOf an [stmt.ExprAggregate] expression e.
 func aggregateTermOf(e stmt.Expression) AggregateTerm {
 	t := AggregateTerm{Aggregate: e.Aggregate, Span: e.Span}
-	if len(e.Operands) == 1 {
+	if len(e.Operands) > 0 {
+		// A count(distinct x, y) fails before its plan runs.
 		t.Argument = e.Operands[0]
 	}
 	return t
@@ -1069,7 +1070,11 @@ func formatArithmetic(e stmt.Expression) string {
 			return e.Name.Raw + "(*)"
 		}
 		if e.Aggregate == stmt.AggCountDistinct {
-			return fmt.Sprint(e.Name.Raw, "(distinct ", formatArithmetic(e.Operands[0]), ")")
+			var args []string
+			for _, o := range e.Operands {
+				args = append(args, formatArithmetic(o))
+			}
+			return fmt.Sprint(e.Name.Raw, "(distinct ", strings.Join(args, ", "), ")")
 		}
 		return fmt.Sprint(e.Name.Raw, "(", formatArithmetic(e.Operands[0]), ")")
 	case stmt.ExprCompare:

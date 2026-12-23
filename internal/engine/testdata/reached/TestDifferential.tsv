@@ -7614,6 +7614,10 @@ countdistinct	8	2	reached: delete with WHERE ok, no row found
 countdistinct	50	16	reached: delete with WHERE ok, rows changed
 countdistinct	42	14	reached: distinct: DISTINCT over a table
 countdistinct	28	9	reached: distinct: DISTINCT over a table: duplicates dropped
+countdistinct	13	4	reached: distinct: advice followed: add the values
+countdistinct	15	5	reached: distinct: advice followed: add the values of total
+countdistinct	7	2	reached: distinct: advice followed: average the values of a group
+countdistinct	7	2	reached: distinct: advice followed: join the values
 countdistinct	7	2	reached: distinct: delivered backward
 countdistinct	10	3	reached: distinct: delivered forward
 countdistinct	19	6	reached: distinct: delivered order

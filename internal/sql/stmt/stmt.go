@@ -595,10 +595,10 @@ type Expression struct {
 	// Operands of an operator or a call, in the order of the text: one for [ExprNegate] and
 	// [ExprIsNull], two, the left and the right, for [ExprAdd], [ExprSubtract], [ExprMultiply],
 	// [ExprDivide], [ExprConcat], and [ExprCompare], the one argument for [ExprCall] and for
-	// [ExprAggregate] of one argument, two or more for a count(distinct x, y), whose number of
-	// arguments is an error once the names are looked up, and for [ExprIn] the operand before IN
-	// and then the elements of its list, one or more. Nil for a literal, a parameter, a column,
-	// excluded.c, [ExprExists], [AggCountStar], and a call of a function of [Function.Current].
+	// [ExprAggregate] of one argument, two or more for a count(distinct x, y), which SQLite refuses only
+	// after a name that it does not find, and for [ExprIn] the operand before IN and then the elements of
+	// its list, one or more. Nil for a literal, a parameter, a column, excluded.c, [ExprExists],
+	// [AggCountStar], and a call of a function of [Function.Current].
 	Operands []Expression
 	// Span of the node in the text, from its first token to the end of its last, without parentheses
 	// around the node itself and with those around its operands. That of a literal holds its sign.

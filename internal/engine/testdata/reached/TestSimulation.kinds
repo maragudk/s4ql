@@ -849,3 +849,7 @@
 232	countdistinct: several count(distinct x)
 45	countdistinct: value of another count(distinct x)
 217	countdistinct: value of the group before
+10	distinct: advice followed: add the values
+11	distinct: advice followed: add the values of total
+10	distinct: advice followed: average the values of a group
+8	distinct: advice followed: join the values

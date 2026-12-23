@@ -227,8 +227,8 @@ default	41	13	distinct: DISTINCT in EXISTS
 default	199	66	distinct: DISTINCT in a scalar subquery
 default	115	38	distinct: DISTINCT over a left join
 default	77	25	distinct: DISTINCT over a left join: duplicates dropped
-default	917	305	distinct: DISTINCT over a table
-default	433	144	distinct: DISTINCT over a table: duplicates dropped
+default	953	317	distinct: DISTINCT over a table
+default	455	151	distinct: DISTINCT over a table: duplicates dropped
 default	64	21	distinct: DISTINCT over an inner join
 default	29	9	distinct: DISTINCT over an inner join: duplicates dropped
 default	40	13	distinct: DISTINCT that fails after a duplicate
@@ -238,16 +238,20 @@ default	34	11	distinct: LIMIT 0
 default	13	4	distinct: advice followed: add the key to the order
 default	24	8	distinct: advice followed: add the rest to the order
 default	10	3	distinct: advice followed: add the term to the list
+default	10	3	distinct: advice followed: add the values
+default	13	4	distinct: advice followed: add the values of total
+default	7	2	distinct: advice followed: average the values of a group
+default	6	2	distinct: advice followed: join the values
 default	12	4	distinct: advice followed: order by the whole list
-default	10	3	distinct: delivered backward
-default	12	4	distinct: delivered forward
-default	93	31	distinct: delivered order
+default	12	4	distinct: delivered backward
+default	13	4	distinct: delivered forward
+default	98	32	distinct: delivered order
 default	10	3	distinct: delivered order with LIMIT
-default	252	84	distinct: duplicate apart from its first row
+default	268	89	distinct: duplicate apart from its first row
 default	78	26	distinct: duplicate in sorted order after as many rows as the LIMIT
-default	516	172	distinct: duplicate next to its first row
-default	158	52	distinct: duplicate with a NULL
-default	78	26	distinct: duplicate with a NULL beside a value
+default	531	177	distinct: duplicate next to its first row
+default	166	55	distinct: duplicate with a NULL
+default	81	27	distinct: duplicate with a NULL beside a value
 default	63	21	distinct: duplicate with a zero of the other sign
 default	54	18	distinct: error before any row: s4ql: subquery used as a value gave more than one row
 default	53	17	distinct: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
@@ -265,9 +269,9 @@ default	31	10	distinct: refused: leave out DISTINCT beside randomblob
 default	15	5	distinct: refused: order by the whole list
 default	18	6	distinct: row of a left join without a match equal to one with a match
 default	9	3	distinct: rows before the error of a DISTINCT
-default	173	57	distinct: rows that differ in the last column alone
+default	185	61	distinct: rows that differ in the last column alone
 default	82	27	distinct: scalar subquery with one row by its DISTINCT alone
-default	284	94	distinct: sorted order
+default	301	100	distinct: sorted order
 default	112	37	distinct: sorted order with LIMIT
 default	5	1	distinct: ties backward
 default	6	2	distinct: ties forward
@@ -486,16 +490,16 @@ default	19	6	selects with LIMIT and without ORDER BY with SQLite's error
 default	1379	459	selects with LIMIT that succeeded
 default	1098	366	selects with ORDER BY that gave rows
 default	1456	485	selects with ORDER BY with SQLite's error
-default	3006	1002	selects with WHERE in a transaction compared with SQLite
-default	474	158	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
-default	700	233	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
-default	151	50	selects with WHERE in a transaction compared with SQLite, read by an index
-default	728	242	selects with WHERE in a transaction that give rows, compared with SQLite
-default	1112	370	selects with WHERE of their own compared with SQLite
-default	170	56	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
-default	268	89	selects with WHERE of their own compared with SQLite, on an engine that reads every row
+default	2987	995	selects with WHERE in a transaction compared with SQLite
+default	469	156	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
+default	696	232	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
+default	147	49	selects with WHERE in a transaction compared with SQLite, read by an index
+default	715	238	selects with WHERE in a transaction that give rows, compared with SQLite
+default	1101	367	selects with WHERE of their own compared with SQLite
+default	168	56	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
+default	262	87	selects with WHERE of their own compared with SQLite, on an engine that reads every row
 default	41	13	selects with WHERE of their own compared with SQLite, read by an index
-default	241	80	selects with WHERE of their own that give rows, compared with SQLite
+default	232	77	selects with WHERE of their own that give rows, compared with SQLite
 default	793	264	selects with arithmetic that succeeded in a transaction
 default	410	136	selects with arithmetic that succeeded of their own
 default	65	21	selects with subqueries that failed with ErrSubqueryRows
@@ -3249,6 +3253,19 @@ default/countdistinct	41	13	create index: 1/1: no such table: …
 default/countdistinct	7	2	create index: 8/8: attempt to write a readonly database
 default/countdistinct	226	75	create index: ok
 default/countdistinct	4	1	deletes read by an index
+default/countdistinct	36	12	distinct: DISTINCT over a table
+default/countdistinct	22	7	distinct: DISTINCT over a table: duplicates dropped
+default/countdistinct	10	3	distinct: advice followed: add the values
+default/countdistinct	13	4	distinct: advice followed: add the values of total
+default/countdistinct	7	2	distinct: advice followed: average the values of a group
+default/countdistinct	6	2	distinct: advice followed: join the values
+default/countdistinct	5	1	distinct: delivered order
+default/countdistinct	16	5	distinct: duplicate apart from its first row
+default/countdistinct	15	5	distinct: duplicate next to its first row
+default/countdistinct	8	2	distinct: duplicate with a NULL
+default/countdistinct	3	1	distinct: duplicate with a NULL beside a value
+default/countdistinct	12	4	distinct: rows that differ in the last column alone
+default/countdistinct	17	5	distinct: sorted order
 default/countdistinct	4	1	drop index: 1/1: no such index: …
 default/countdistinct	61	20	drop index: ok
 default/countdistinct	146	48	failed: no lease
@@ -3279,14 +3296,6 @@ default/countdistinct	213	71	selects read by an index
 default/countdistinct	259	86	selects with LIMIT that succeeded
 default/countdistinct	203	67	selects with ORDER BY that gave rows
 default/countdistinct	188	62	selects with ORDER BY with SQLite's error
-default/countdistinct	19	6	selects with WHERE in a transaction compared with SQLite
-default/countdistinct	5	1	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
-default/countdistinct	4	1	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
-default/countdistinct	4	1	selects with WHERE in a transaction compared with SQLite, read by an index
-default/countdistinct	13	4	selects with WHERE in a transaction that give rows, compared with SQLite
-default/countdistinct	11	3	selects with WHERE of their own compared with SQLite
-default/countdistinct	6	2	selects with WHERE of their own compared with SQLite, on an engine that reads every row
-default/countdistinct	9	3	selects with WHERE of their own that give rows, compared with SQLite
 default/countdistinct	33	11	selects with arithmetic that succeeded in a transaction
 default/countdistinct	21	7	selects with arithmetic that succeeded of their own
 default/countdistinct	273	91	skipped
@@ -3981,8 +3990,8 @@ hammer	129	43	distinct: DISTINCT in EXISTS
 hammer	424	141	distinct: DISTINCT in a scalar subquery
 hammer	276	92	distinct: DISTINCT over a left join
 hammer	141	47	distinct: DISTINCT over a left join: duplicates dropped
-hammer	1999	666	distinct: DISTINCT over a table
-hammer	706	235	distinct: DISTINCT over a table: duplicates dropped
+hammer	2083	694	distinct: DISTINCT over a table
+hammer	741	247	distinct: DISTINCT over a table: duplicates dropped
 hammer	164	54	distinct: DISTINCT over an inner join
 hammer	67	22	distinct: DISTINCT over an inner join: duplicates dropped
 hammer	55	18	distinct: DISTINCT that fails after a duplicate
@@ -3992,16 +4001,20 @@ hammer	87	29	distinct: LIMIT 0
 hammer	32	10	distinct: advice followed: add the key to the order
 hammer	28	9	distinct: advice followed: add the rest to the order
 hammer	32	10	distinct: advice followed: add the term to the list
+hammer	20	6	distinct: advice followed: add the values
+hammer	21	7	distinct: advice followed: add the values of total
+hammer	23	7	distinct: advice followed: average the values of a group
+hammer	20	6	distinct: advice followed: join the values
 hammer	30	10	distinct: advice followed: order by the whole list
-hammer	16	5	distinct: delivered backward
-hammer	6	2	distinct: delivered forward
-hammer	140	46	distinct: delivered order
+hammer	20	6	distinct: delivered backward
+hammer	11	3	distinct: delivered forward
+hammer	151	50	distinct: delivered order
 hammer	25	8	distinct: delivered order with LIMIT
-hammer	472	157	distinct: duplicate apart from its first row
+hammer	494	164	distinct: duplicate apart from its first row
 hammer	119	39	distinct: duplicate in sorted order after as many rows as the LIMIT
-hammer	857	285	distinct: duplicate next to its first row
-hammer	259	86	distinct: duplicate with a NULL
-hammer	125	41	distinct: duplicate with a NULL beside a value
+hammer	880	293	distinct: duplicate next to its first row
+hammer	273	91	distinct: duplicate with a NULL
+hammer	135	45	distinct: duplicate with a NULL beside a value
 hammer	128	42	distinct: duplicate with a zero of the other sign
 hammer	93	31	distinct: error before any row: s4ql: subquery used as a value gave more than one row
 hammer	96	32	distinct: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
@@ -4019,9 +4032,9 @@ hammer	41	13	distinct: refused: leave out DISTINCT beside randomblob
 hammer	42	14	distinct: refused: order by the whole list
 hammer	34	11	distinct: row of a left join without a match equal to one with a match
 hammer	13	4	distinct: rows before the error of a DISTINCT
-hammer	333	111	distinct: rows that differ in the last column alone
+hammer	363	121	distinct: rows that differ in the last column alone
 hammer	115	38	distinct: scalar subquery with one row by its DISTINCT alone
-hammer	516	172	distinct: sorted order
+hammer	540	180	distinct: sorted order
 hammer	178	59	distinct: sorted order with LIMIT
 hammer	21	7	distinct: ties backward
 hammer	9	3	distinct: ties forward
@@ -4243,12 +4256,12 @@ hammer	91	30	selects with LIMIT and without ORDER BY with SQLite's error
 hammer	3320	1106	selects with LIMIT that succeeded
 hammer	2081	693	selects with ORDER BY that gave rows
 hammer	4218	1406	selects with ORDER BY with SQLite's error
-hammer	9497	3165	selects with WHERE in a transaction compared with SQLite
-hammer	368	122	selects with WHERE in a transaction compared with SQLite, read by an index
-hammer	1839	613	selects with WHERE in a transaction that give rows, compared with SQLite
-hammer	4302	1434	selects with WHERE of their own compared with SQLite
-hammer	143	47	selects with WHERE of their own compared with SQLite, read by an index
-hammer	797	265	selects with WHERE of their own that give rows, compared with SQLite
+hammer	9461	3153	selects with WHERE in a transaction compared with SQLite
+hammer	362	120	selects with WHERE in a transaction compared with SQLite, read by an index
+hammer	1822	607	selects with WHERE in a transaction that give rows, compared with SQLite
+hammer	4257	1419	selects with WHERE of their own compared with SQLite
+hammer	133	44	selects with WHERE of their own compared with SQLite, read by an index
+hammer	775	258	selects with WHERE of their own that give rows, compared with SQLite
 hammer	2030	676	selects with arithmetic that succeeded in a transaction
 hammer	1186	395	selects with arithmetic that succeeded of their own
 hammer	151	50	selects with subqueries that failed with ErrSubqueryRows
@@ -7010,6 +7023,21 @@ hammer/countdistinct	423	141	countdistinct: value of the group before
 hammer/countdistinct	64	21	create index: 1/1: no such table: …
 hammer/countdistinct	23	7	create index: 8/8: attempt to write a readonly database
 hammer/countdistinct	429	143	create index: ok
+hammer/countdistinct	84	28	distinct: DISTINCT over a table
+hammer/countdistinct	35	11	distinct: DISTINCT over a table: duplicates dropped
+hammer/countdistinct	20	6	distinct: advice followed: add the values
+hammer/countdistinct	21	7	distinct: advice followed: add the values of total
+hammer/countdistinct	23	7	distinct: advice followed: average the values of a group
+hammer/countdistinct	20	6	distinct: advice followed: join the values
+hammer/countdistinct	4	1	distinct: delivered backward
+hammer/countdistinct	5	1	distinct: delivered forward
+hammer/countdistinct	11	3	distinct: delivered order
+hammer/countdistinct	22	7	distinct: duplicate apart from its first row
+hammer/countdistinct	23	7	distinct: duplicate next to its first row
+hammer/countdistinct	14	4	distinct: duplicate with a NULL
+hammer/countdistinct	10	3	distinct: duplicate with a NULL beside a value
+hammer/countdistinct	30	10	distinct: rows that differ in the last column alone
+hammer/countdistinct	24	8	distinct: sorted order
 hammer/countdistinct	28	9	drop index: 1/1: no such index: …
 hammer/countdistinct	105	35	drop index: ok
 hammer/countdistinct	130	43	failed: no lease
@@ -7035,12 +7063,6 @@ hammer/countdistinct	445	148	selects read by an index
 hammer/countdistinct	586	195	selects with LIMIT that succeeded
 hammer/countdistinct	378	126	selects with ORDER BY that gave rows
 hammer/countdistinct	676	225	selects with ORDER BY with SQLite's error
-hammer/countdistinct	36	12	selects with WHERE in a transaction compared with SQLite
-hammer/countdistinct	6	2	selects with WHERE in a transaction compared with SQLite, read by an index
-hammer/countdistinct	17	5	selects with WHERE in a transaction that give rows, compared with SQLite
-hammer/countdistinct	45	15	selects with WHERE of their own compared with SQLite
-hammer/countdistinct	10	3	selects with WHERE of their own compared with SQLite, read by an index
-hammer/countdistinct	22	7	selects with WHERE of their own that give rows, compared with SQLite
 hammer/countdistinct	53	17	selects with arithmetic that succeeded in a transaction
 hammer/countdistinct	48	16	selects with arithmetic that succeeded of their own
 hammer/countdistinct	670	223	skipped
