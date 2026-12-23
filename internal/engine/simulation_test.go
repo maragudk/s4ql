@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -163,6 +165,8 @@ type attempt struct {
 	// args are the arguments that the caller gave, as values of the engine.
 	args  []*s4qlpb.Value
 	query bool
+	// reads is the number of times that the statement read the clock, by [attemptClock].
+	reads int
 	// write is true for a statement that changes the database if it succeeds.
 	write bool
 	// unchanged is set for an update or a delete that succeeded and found no row, and for an upsert that
@@ -423,6 +427,63 @@ type run struct {
 	// transaction because it lost its lease, by the node and the generation of its engine, as the
 	// event of the storage core says: see [run.verifyOverlaps].
 	endedForLease map[string][]uint64
+	// timed holds the attempt that runs in each goroutine, by its ID, in a run of [stmttest.Time]: see
+	// [attemptClock].
+	timed map[uint64]*attempt
+}
+
+// attemptClock is the host of an engine of a run of [stmttest.Time], whose wall clock gives the statement
+// that reads it the time of its call, [stmttest.Call.At], and a millisecond more at each later read of
+// the statement, so that a statement that reads the clock twice gets two times where SQLite's clock, which
+// stands at the time of the call, gives one. Callers run at once on one engine, and a statement waits
+// between its start and its read, so the goroutine of a read tells whose it is: the scheduler lets no
+// task run in another goroutine than its own.
+type attemptClock struct {
+	clocked
+	r *run
+}
+
+func (h attemptClock) Wall() time.Time {
+	h.r.mu.Lock()
+	defer h.r.mu.Unlock()
+	a := h.r.timed[goroutine()]
+	if a == nil || a.call.At.IsZero() {
+		return standing
+	}
+	a.reads++
+	return a.call.At.Add(time.Duration(a.reads-1) * time.Millisecond)
+}
+
+// goroutine is the ID of the calling goroutine, from the first line of its stack trace, "goroutine 123
+// [running]:".
+func goroutine() uint64 {
+	var buf [64]byte
+	id, _, _ := strings.Cut(strings.TrimPrefix(string(buf[:runtime.Stack(buf[:], false)]), "goroutine "), " ")
+	n, err := strconv.ParseUint(id, 10, 64)
+	if err != nil {
+		panic("no goroutine ID in the stack trace: " + err.Error())
+	}
+	return n
+}
+
+// timing the attempt a, which runs in the calling goroutine from now on, by [attemptClock], and
+// give the function that ends that. The caller holds r.mu.
+func (r *run) timing(a *attempt) func() {
+	id := goroutine()
+	before := r.timed[id]
+	r.timed[id] = a
+	return func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.timed[id] = before
+	}
+}
+
+// at sets the clock of o to the time at which the attempt a ran, if its call has one, before o judges it.
+func (o *oracle) at(a *attempt) {
+	if a != nil && !a.call.At.IsZero() {
+		o.setClock(a.call.At)
+	}
 }
 
 // coreHandler of the events of the storage core of one engine, of the node and the generation that
@@ -626,7 +687,12 @@ func (r *run) open(ctx context.Context, n *node) error {
 	// SQLite computes what the engine computed when it runs a statement of the log again. The engine
 	// reads every moment of its own from that clock, a span's start too; the core and the scheduler
 	// keep the instance's clock and stream, so no draw of the scheduler moves with a call of randomblob.
-	e := engine.New(d, clocked{Host: n.inst, c: &clock{at: standing}, r: &randomness{}}, options)
+	inst := clocked{Host: n.inst, c: &clock{at: standing}, r: &randomness{}}
+	var h host.Host = inst
+	if r.q.Profile() == stmttest.Time {
+		h = attemptClock{clocked: inst, r: r}
+	}
+	e := engine.New(d, h, options)
 	e.SetSortBuffer(engine.SortBufferOf(draw >> 32))
 	e.SetReturningMemory(engine.ReturningMemoryOf(draw >> 32))
 	r.mu.Lock()
@@ -703,6 +769,9 @@ func (r *run) statement(ctx context.Context, n *node, c *engine.Conn, gen int, c
 	a := r.newAttempt(n, gen, call.Src, values(call.Args), query, tx)
 	call.Src = a.src
 	a.call = call
+	if !call.At.IsZero() {
+		defer r.timing(a)()
+	}
 	r.mu.Unlock()
 	ctx = context.WithValue(ctx, idKey{}, a.id)
 	n.running.Add(1)
@@ -2395,7 +2464,7 @@ func (r *run) checkLost(ctx context.Context, n *node, c *engine.Conn, tx *txReco
 
 // do the workload, and check what happened: see [run.verify].
 func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir string, t testing.TB) *run {
-	r := &run{t: t, w: w, world: world, seed: seed, dir: dir, attempts: map[uint64]*attempt{}, events: map[string]int{}, endedForLease: map[string][]uint64{}, ways: map[string]string{}, engines: map[string]*engine.Engine{},
+	r := &run{t: t, w: w, world: world, seed: seed, dir: dir, attempts: map[uint64]*attempt{}, events: map[string]int{}, endedForLease: map[string][]uint64{}, timed: map[uint64]*attempt{}, ways: map[string]string{}, engines: map[string]*engine.Engine{},
 		store: simstore.New(world, simstore.Options{Latency: 50 * time.Millisecond, Faults: w.faults}), q: newSequence(t, seed)}
 	switch r.q.Profile() {
 	case stmttest.Aggregates:
@@ -3180,9 +3249,12 @@ func (r *run) verify(ctx context.Context) {
 	empty := newOracle(r.t)
 	defer empty.close()
 	for _, a := range r.order {
+		if !a.call.At.IsZero() && (a.state == succeeded || a.answer.eval != nil) {
+			timeReached(a.call, a.answer, func(kind string) { r.event("time: " + kind) })
+		}
 		if s, _ := stmt.Check(a.src); s == nil && (a.state == skipped || a.state == succeeded || a.state == sqliteFailed) {
 			// [run.join] judges the advice of a join that the pass supports.
-			if failure := judgeAdvice(a.call, a.answer, func(kind string) { r.event("joins: " + kind) }); failure != "" {
+			if failure := judgeAdvice(a.call, a.answer, func(kind string) { r.event(adviceOf(a.call) + kind) }); failure != "" {
 				r.violate(ctx, "the statement %v, %q: %v", a.id, a.src, failure)
 			}
 		}
@@ -3235,6 +3307,7 @@ func (r *run) verify(ctx context.Context) {
 	defs := map[string]*s4qlpb.CreateTable{}
 	for k := 0; k <= len(log); k++ {
 		for _, a := range seen[k] {
+			o.at(a)
 			s, _ := stmt.Check(a.src)
 			if r.joined(s) {
 				if failure := r.join(o, a, s.(*stmt.Select)); failure != "" {
@@ -3319,6 +3392,7 @@ func (r *run) verify(ctx context.Context) {
 			r.countWhere(a, "of their own")
 		}
 		for _, a := range refused[k] {
+			o.at(a)
 			if s, _ := stmt.Check(a.src); r.joined(s) {
 				if failure := r.join(o, a, s.(*stmt.Select)); failure != "" {
 					r.violate(ctx, "the join %v at commit %v: %v", a.id, k, failure)
@@ -3373,6 +3447,7 @@ func (r *run) verify(ctx context.Context) {
 		if k < len(log) {
 			for _, note := range log[k].notes {
 				of, given := r.noteOf(note)
+				o.at(of)
 				// The value of an insert of the log has the type of its column, which SQLite would
 				// convert or refuse otherwise.
 				if want := typeRule(r.t, o, note, oracleValues(given)); want != "" {
@@ -3585,6 +3660,7 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 			for _, note := range c.notes {
 				// [run.verify] checks the values of the subqueries of the log on the same states.
 				of, given := r.noteOf(note)
+				o.at(of)
 				src, args := note, oracleValues(given)
 				if s, _ := stmt.Check(note); s != nil && hasAggregateSubquery(s) {
 					src, args = r.aggregateWrite(of, s, src, args)
@@ -3599,6 +3675,7 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 		}
 		before, beforeState := o.tables(r.t), o.state(r.t)
 		for _, a := range tx.stmts {
+			o.at(a)
 			s, _ := stmt.Check(a.src)
 			if r.joined(s) {
 				if a.position == "" || a.partial || a.state != succeeded && a.state != sqliteFailed && !a.typeRefused && a.answer.err != evaluationError {
@@ -4151,16 +4228,33 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 	return false
 }
 
-// joined reports whether s is a join of the profile of joins, which [run.join] judges.
+// joined reports whether s is a join of the profile of joins, or a join or a select with a condition
+// between values of the profile of the time, which [run.join] judges.
 func (r *run) joined(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
+	if ok && r.q.Profile() == stmttest.Time {
+		return joins(s) || testsValue(s)
+	}
 	return ok && sel.Join.On != nil && r.q.Profile() == stmttest.Joins
 }
 
 // join checks the attempt a of the join s against SQLite on the database of o, the state that it saw,
-// as [judgeJoin] says, by the path that its engine is forced to. It gives what is wrong, or "".
+// as [judgeJoin] says, by the path that its engine is forced to. A select of the profile of the time, whose
+// functions and types the model of joins does not hold, is compared with SQLite's answer to its text, as
+// [judgeValues] and [pair.unmodelled] say. It gives what is wrong, or "".
 func (r *run) join(o *oracle, a *attempt, s *stmt.Select) string {
 	r.t.Helper()
+	if r.q.Profile() == stmttest.Time {
+		if a.answer.err == "not supported" {
+			return fmt.Sprintf("%q: the engine refuses it: %v", a.src, a.answer.message)
+		}
+		changes, _ := o.changes(r.t)
+		p := &pair{t: r.t, i: &instance{changes: changes}, o: o}
+		if _, failure := judgeValues(r.t, p.i, o, a.call, s, a.answer, r.computed(a), false); failure != "" {
+			return failure
+		}
+		return p.unmodelled(a.call, a.answer, false)
+	}
 	var forced *stmttest.Access
 	switch way := r.way(a); {
 	case way == "every row":
@@ -5089,11 +5183,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Time, 20}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Time, 20}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}}, 0.25},
 }
 
@@ -5358,6 +5452,156 @@ func TestCleanRuns_distinctFailures(t *testing.T) {
 // workload without any bug and must find nothing. With S4QL_ENGINE_SIM_SEEDS, it runs that many
 // seeds of each bug's profile and logs how many find it. With S4QL_TEST_SHARD, it runs only the
 // bugs of that shard. See [testshard].
+// shiftOf names what is wrong with the time in the violation v of a run of [stmttest.Time]: the kind of
+// the statement that gave it, or "row" for a row of a commit, and how the engine's values differ from
+// those of SQLite, such as "update: a moment later". It reads each date, time, number, and hex of a
+// text on both sides, and gives "" where v does not hold two sides, or holds another difference.
+func shiftOf(v string) string {
+	kind := "row"
+	if m := regexp.MustCompile(`"(select|insert|update|delete)\b`).FindStringSubmatch(v); m != nil {
+		kind = m[1]
+	} else if strings.Contains(v, "insert computing a default") {
+		kind = "insert"
+	}
+	got, want := "", ""
+	after := func(s, mark string) string {
+		_, rest, ok := strings.Cut(s, mark)
+		if !ok {
+			return ""
+		}
+		return rest
+	}
+	if a, b, ok := strings.Cut(v, " in SQLite, and its caller read "); ok {
+		want, got = after(after(a, "the rows of RETURNING "), "rows ["), after(b, "rows [")
+	} else if a, b, ok := strings.Cut(v, ", and SQLite holds "); ok {
+		got, want = after(a, "it upserts the row "), after(b, "rows [")
+	} else if a, b, ok := strings.Cut(v, ", and the rules, in their order, "); ok {
+		got, want = after(a, "and the engine gives the rows "), b
+	} else if a, b, ok := strings.Cut(v, ", and in SQLite columns "); ok {
+		got, want = after(a[strings.LastIndex(a, " gives columns ")+1:], "rows ["), after(b, "rows [")
+	} else if a, b, ok := strings.Cut(v, "\nand SQLite\n"); ok {
+		got, want = after(a, "rows ["), after(b, "rows [")
+	}
+	if got == "" || want == "" {
+		return ""
+	}
+	tokens := func(s string) []string {
+		s = regexp.MustCompile(`\b(3[0-9A]|2[0D]|54)([2-5][0-9A-F]){7,}\b`).ReplaceAllStringFunc(s, func(h string) string {
+			if b, err := hex.DecodeString(h); err == nil {
+				return string(b)
+			}
+			return h
+		})
+		return regexp.MustCompile(`-?[0-9]{3,4}-[0-9]{2}-[0-9]{2}( [0-9:]{8}(\.[0-9]{3})?)?|[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{3})?|real [^,"\] ]+|-?[0-9]+(\.[0-9]{3})?`).FindAllString(s, -1)
+	}
+	// at gives the milliseconds of a token, and its layout, but not for a year before 0 that has three
+	// digits, whose layout is its own.
+	at := func(s string) (float64, string) {
+		if n, ok := strings.CutPrefix(s, "real "); ok {
+			f, _ := strconv.ParseFloat(n, 64)
+			return f, "real"
+		}
+		if regexp.MustCompile(`^-[0-9]{3}-`).MatchString(s) {
+			return 0, "three digits"
+		}
+		sign, digits := 1, s
+		if strings.HasPrefix(s, "-") && strings.Contains(s[1:], "-") {
+			sign, digits = -1, s[1:]
+		}
+		for _, layout := range []string{"2006-01-02 15:04:05.000", time.DateTime, time.DateOnly, "15:04:05.000", time.TimeOnly} {
+			if p, err := time.Parse(layout, digits); err == nil && len(layout) == len(digits) {
+				p = time.Date(sign*p.Year(), p.Month(), p.Day(), p.Hour(), p.Minute(), p.Second(), p.Nanosecond(), time.UTC)
+				return float64(p.UnixMilli()), strings.TrimSuffix(layout, ".000")
+			}
+		}
+		f, _ := strconv.ParseFloat(s, 64)
+		return f * 1000, "number"
+	}
+	g, w := tokens(got), tokens(want)
+	if len(g) != len(w) {
+		if strings.HasPrefix(got, `"-`) && regexp.MustCompile(`^"-[0-9]{3}-`).MatchString(got) {
+			return kind + ": a year of three digits"
+		}
+		return kind + ": other rows"
+	}
+	const day = 86_400_000
+	shifts := map[string]bool{}
+	for i := range g {
+		if g[i] == w[i] {
+			continue
+		}
+		x, a := at(g[i])
+		y, b := at(w[i])
+		d := math.Round(x - y)
+		if a == "real" {
+			// A Julian day number, or, more than two hours apart, a number of seconds.
+			if d = math.Round((x - y) * 86_400_000); math.Abs(d) > 7_200_000 {
+				d = math.Round((x - y) * 1000)
+			}
+		}
+		if a == time.TimeOnly && b == a {
+			// A time of day wraps at midnight.
+			d = math.Mod(d+1.5*day, day) - day/2
+		}
+		switch {
+		case a == "three digits" && b == time.DateOnly:
+			shifts["a year of three digits"] = true
+		case a == time.DateTime && b == time.TimeOnly:
+			shifts["a date with a time"] = true
+		case a != b:
+			shifts["another value"] = true
+		case a == time.DateOnly && d == day:
+			shifts["the next day"] = true
+		case math.Abs(d) == 7_200_000:
+			shifts["two hours"] = true
+		case math.Abs(d) < 1000:
+			shifts["less than a second"] = true
+		case d > 0 && d < 60_000:
+			shifts["a moment later"] = true
+		case d < 0 && d > -60_000:
+			shifts["a moment earlier"] = true
+		default:
+			shifts["another time"] = true
+		}
+	}
+	// The date can be the next one, and the Julian day number less than a second away, beside any other
+	// shift, which says more.
+	for _, less := range []string{"the next day", "less than a second"} {
+		if len(shifts) > 1 {
+			delete(shifts, less)
+		}
+	}
+	if len(shifts) == 0 {
+		return ""
+	}
+	return kind + ": " + strings.Join(slices.Sorted(maps.Keys(shifts)), ", ")
+}
+
+func TestShiftOf(t *testing.T) {
+	const returned = `commit 5, "update t set at = datetime() returning at", gives the rows of RETURNING columns "a", rows [%v] in SQLite, and its caller read columns "a", rows [%v]`
+	for _, c := range []struct{ got, want, shift string }{
+		{`"2026-12-04 00:00:00"`, `"2026-12-03 23:59:59"`, "update: a moment later"},
+		{`"2026-12-03 23:59:59"`, `"2026-12-04 00:00:00"`, "update: a moment earlier"},
+		{`"00:00:00"`, `"23:59:59"`, "update: a moment later"},
+		{`"01:59:59"`, `"23:59:59"`, "update: two hours"},
+		{`"2026-12-04 01:59:59,2026-12-04"`, `"2026-12-03 23:59:59,2026-12-03"`, "update: two hours"},
+		{`"2026-12-04"`, `"2026-12-03"`, "update: the next day"},
+		{`"2026-12-05 00:00:00"`, `"2026-12-03 23:59:59"`, "update: another time"},
+		{`"2026-12-05 00:00:00"`, `"00:00:00"`, "update: a date with a time"},
+		{`"-005-12-05"`, `"-0005-12-05"`, "update: a year of three digits"},
+		{`"4,1796301359,real 1.5000000347222222"`, `"4,1796301359,real 1.5"`, "update: less than a second"},
+		{`"real 1.5833333333333333"`, `"real 1.5"`, "update: two hours"},
+		{`"1796301360"`, `"1796301359"`, "update: a moment later"},
+		{`"323032362D31322D30342030303A30303A3030"`, `"323032362D31322D30332032333A35393A3539"`, "update: a moment later"},
+		{`"1" "2"`, `"1"`, "update: other rows"},
+		{`"1"`, `"1"`, ""},
+	} {
+		is.Equal(t, c.shift, shiftOf(fmt.Sprintf(returned, c.want, c.got)), c.got)
+	}
+	is.Equal(t, "insert: another time", shiftOf(`commit 4: insert computing a default: it upserts the row 9,"1900-03-04 00:00:59" of the table events, and SQLite holds columns "k INT, at TEXT", rows ["9,\"1900-03-06 01:59:59\""] for its key after the statements of the commit`))
+	is.Equal(t, "", shiftOf("the replay of the log holds"))
+}
+
 func TestSimulation_plantedBugs(t *testing.T) {
 	limit := simSeeds(t, 100)
 	// sortedFinds are the violations of a bug of the sort by an alias, and existsFinds those of a bug of
@@ -5400,6 +5644,18 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"join in delivered order with another error: the engine gives", "join in delivered order with other rows: the engine gives",
 		"join in sorted order with its rows in another order: the engine gives", "join in sorted order with another error: the engine gives",
 	}
+	// shifts are the differences of [shiftOf] with a shift, of a statement of the kind first, and then of
+	// every other kind.
+	shifts := func(kind string, of ...string) []string {
+		var finds []string
+		for _, k := range []string{kind, "insert", "update", "select", "row"} {
+			for _, shift := range of {
+				finds = append(finds, "\n"+k+": "+shift)
+			}
+		}
+		return finds
+	}
+	const keyed = `of the table latest, and SQLite holds columns "at TEXT, n INT", rows []`
 	// moved is of groups in the order of an aggregate, which other rows change.
 	const moved = "left join with aggregates with its rows in another order: the engine gives"
 	left, both := []string{"left"}, []string{"left", "inner"}
@@ -6054,6 +6310,22 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"joinLimitFirst", hammerWorkload, "hammer", stmttest.Joins, []string{"left join in sorted order with other rows: the engine gives", "inner join in sorted order with other rows: the engine gives",
 			"left join in sorted order with another error: the engine gives", "inner join in sorted order with another error: the engine gives", unmatched}},
 		{"joinUncharged", hammerWorkload, "hammer", stmttest.Joins, []string{"two spools of a grouped left join exceeded", "two spools of a grouped join exceeded"}},
+		// The bugs of the time of a statement, by what [shiftOf] says of the values.
+		// A frozen default is a literal, which the schema of a cache holds, and a default of the key of the
+		// table latest, keyed, gives a row that SQLite does not have.
+		{"timePerExpression", defaultWorkload, "default", stmttest.Time, shifts("insert", "a moment later", "less than a second")},
+		{"timePerRow", defaultWorkload, "default", stmttest.Time, shifts("update", "a moment later", "less than a second")},
+		// Its values are the numbers that a condition compares, so only what a subquery gives tells it apart.
+		{"timePerSubquery", defaultWorkload, "default", stmttest.Time, []string{"for subquery 1, and the rules [", "(select "}},
+		{"timeKept", defaultWorkload, "default", stmttest.Time, append(shifts("insert", "another time"), keyed)},
+		{"timeOfTx", defaultWorkload, "default", stmttest.Time, append(shifts("select", "another time", "two hours", "a moment", "the next day", "less than a second"), keyed)},
+		{"timeLocal", defaultWorkload, "default", stmttest.Time, append(shifts("insert", "two hours", "the next day"), keyed)},
+		{"timeRounded", defaultWorkload, "default", stmttest.Time, append(shifts("insert", "a moment later", "less than a second"), keyed)},
+		{"timeWholeSeconds", defaultWorkload, "default", stmttest.Time, shifts("insert", "less than a second")},
+		{"timeWithDate", defaultWorkload, "default", stmttest.Time, append(shifts("insert", "a date with a time"), keyed)},
+		{"timeYearUnsigned", hammerWorkload, "hammer", stmttest.Time, append(shifts("insert", "a year of three digits"), keyed)},
+		{"timeDefaultFrozen", defaultWorkload, "default", stmttest.Time, append([]string{"at TEXT DEFAULT \"", "at TEXT DEFAULT '"}, append(shifts("insert", "another time", "a moment earlier"), keyed)...)},
+		{"timePerDefault", defaultWorkload, "default", stmttest.Time, append(shifts("insert", "a moment later", "less than a second"), keyed)},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
@@ -6113,6 +6385,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 				seed := b.profile.Seed(k)
 				seeds++
 				if v := simulate(t, seed, w).violations(); len(v) > 0 {
+					if b.profile == stmttest.Time {
+						for i := range v {
+							v[i] += "\n" + shiftOf(v[i])
+						}
+					}
 					if v := clean.violations(t, seed, b.w); len(v) > 0 {
 						t.Fatalf("seed %v finds something without the bug: %v\nreplay it with: %v", seed, v, replayCommand(seed, "-workload", b.replay))
 					}

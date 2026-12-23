@@ -587,6 +587,10 @@ func (in *inner) lengths(b build) error {
 // has no SQLite affinity. The class counts even when no row passes
 // and the result will be NULL.
 func (s *subqueries) bind(b build, sub *Subquery) (class, string, error) {
+	if b.how.bugs.timePerSubquery {
+		// The planted bug.
+		b.env.Now = b.how.e.host.Wall
+	}
 	in, err := s.at(sub, nil)
 	if err != nil {
 		return 0, "", err
@@ -646,6 +650,10 @@ func (s *subqueries) types(b build, sub *Subquery, t *s4qlpb.CreateTable, positi
 // but s4ql refuses what it would refuse anywhere, before any value is computed. The length of a
 // literal of the select list is not checked there, as SQLite computes none.
 func (s *subqueries) existsTypes(b build, in *inner) error {
+	if b.how.bugs.timePerSubquery {
+		// The planted bug.
+		b.env.Now = b.how.e.host.Wall
+	}
 	// Without a filter, there are no conditions, and types checks none.
 	if err := b.types(in.filter, in.s, in.conditions); err != nil {
 		return err

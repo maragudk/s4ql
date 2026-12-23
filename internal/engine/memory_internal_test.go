@@ -564,9 +564,14 @@ func TreeText(e *s4qlpb.Expression, text func(*s4qlpb.Value) string) string {
 			s4qlpb.Function_FUNCTION_HEX:        "hex",
 			s4qlpb.Function_FUNCTION_STRFTIME:   "strftime",
 			s4qlpb.Function_FUNCTION_RANDOMBLOB: "randomblob",
+			s4qlpb.Function_FUNCTION_DATE:       "date",
+			s4qlpb.Function_FUNCTION_TIME:       "time",
+			s4qlpb.Function_FUNCTION_DATETIME:   "datetime",
+			s4qlpb.Function_FUNCTION_UNIXEPOCH:  "unixepoch",
+			s4qlpb.Function_FUNCTION_JULIANDAY:  "julianday",
 		}[e.GetCall().GetFunction()]
-		if ok && len(arguments) == 1 {
-			return function + "(" + arguments[0] + ")"
+		if ok && len(arguments) <= 1 {
+			return function + "(" + strings.Join(arguments, "") + ")"
 		}
 		return fmt.Sprintf("the function %v of %v", e.GetCall().GetFunction(), arguments)
 	}

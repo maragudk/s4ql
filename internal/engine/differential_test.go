@@ -552,6 +552,9 @@ func expressionTree(t testing.TB, e stmt.Expression) string {
 	case stmt.ExprNegate:
 		return "-(" + expressionTree(t, e.Operands[0]) + ")"
 	case stmt.ExprCall:
+		if e.Function.Current() {
+			return e.Function.String() + "()"
+		}
 		return e.Function.String() + "(" + expressionTree(t, e.Operands[0]) + ")"
 	case stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat:
 		return "(" + expressionTree(t, e.Operands[0]) + " " + e.Kind.String() + " " + expressionTree(t, e.Operands[1]) + ")"
@@ -1279,8 +1282,8 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 			}
 		}
 		c := q.Next()
-		log = append(log, fmt.Sprintf("%v -- with %#v", c.Src, c.Args))
-		if failure := p.step(c); failure != "" {
+		log = append(log, fmt.Sprintf("%v -- with %#v%v", c.Src, c.Args, atTime(c)))
+		if failure := p.stepAt(c); failure != "" {
 			return fail("%v", failure)
 		}
 	}
@@ -1443,6 +1446,74 @@ func (p *pair) runTxCommand(src string) bool {
 	}
 }
 
+// atTime is the time at which the call c runs, for the log of its statements.
+func atTime(c stmttest.Call) string {
+	if c.At.IsZero() {
+		return ""
+	}
+	return " at " + c.At.Format(time.RFC3339Nano)
+}
+
+// stepAt is [pair.step] at the time of the call c, if it has one: SQLite's clock stands at it, and that of
+// each instance gives it at its first read by a statement and a later time at every other read, as
+// [clock] says. It counts what the call reached of the time.
+func (p *pair) stepAt(c stmttest.Call) string {
+	p.t.Helper()
+	if c.At.IsZero() {
+		return p.step(c)
+	}
+	for _, i := range []*instance{p.i, p.other} {
+		i.clock.set(c.At)
+		i.clock.moveWithin()
+	}
+	p.o.setClock(c.At)
+	failure := p.step(c)
+	if failure != "" {
+		return failure
+	}
+	timeReached(c, p.last, func(kind string) { p.count("time: " + kind) })
+	return ""
+}
+
+// timeReached counts with count what the call c of the profile of the time reached, whose answer is a:
+// each form that reads the time in its place, the edge of the calendar at which the statement ran, a
+// default that an insert computed, the errors of an expression with the time, and the advice followed.
+func timeReached(c stmttest.Call, a answer, count func(kind string)) {
+	s, _ := stmt.Check(c.Src)
+	if s == nil {
+		return
+	}
+	kinds := stmttest.TimeKinds(s)
+	switch {
+	case a.err == "":
+		for _, kind := range kinds {
+			count(kind)
+		}
+		insert, ok := s.(*stmt.Insert)
+		if ok {
+			// Each column of the two tables that holds the time has a default that reads it, and no insert
+			// gives all of them a value.
+			count("default computed by an insert into " + insert.Table.Value)
+		}
+		if edge := stmttest.InstantKind(c.At); edge != "" && (ok || len(kinds) > 0) {
+			count("statement at " + edge)
+		}
+		if c.Follows != "" {
+			count("advice followed: " + c.Follows)
+		}
+	case a.eval != nil && len(kinds) > 0:
+		count("evaluation error: " + a.eval.Kind.Error())
+	}
+}
+
+// adviceOf names the kind of a refusal with advice of the call c by its profile.
+func adviceOf(c stmttest.Call) string {
+	if c.At.IsZero() {
+		return "joins: "
+	}
+	return "time: "
+}
+
 // step runs the call c on the engine, through Query if c.Query and through Exec otherwise, with the
 // values of its arguments, and on SQLite, and compares what each gives, the count of changes, and the
 // last insert rowid. A text that the engine does not support is not run in SQLite: it must not be a
@@ -1492,7 +1563,7 @@ func (p *pair) step(c stmttest.Call) string {
 	p.last = got
 	p.y.add(src, got)
 	p.reach(c, got)
-	if failure := judgeAdvice(c, got, func(kind string) { p.count("joins: " + kind) }); failure != "" {
+	if failure := judgeAdvice(c, got, func(kind string) { p.count(adviceOf(c) + kind) }); failure != "" {
 		return fmt.Sprintf("%q: %v", src, failure)
 	}
 	if failure := p.sub.check(t, "the engine", p.computed, p.count); failure != "" {
@@ -2177,6 +2248,10 @@ func treeOf(e stmt.Expression) *s4qlpb.Expression {
 		return call(s4qlpb.Function_FUNCTION_STRFTIME)
 	case e.Kind == stmt.ExprCall && e.Function == stmt.FuncRandomblob:
 		return call(s4qlpb.Function_FUNCTION_RANDOMBLOB)
+	case e.Kind == stmt.ExprCall && e.Function.Current():
+		return call(map[stmt.Function]s4qlpb.Function{stmt.FuncDate: s4qlpb.Function_FUNCTION_DATE, stmt.FuncTime: s4qlpb.Function_FUNCTION_TIME,
+			stmt.FuncDatetime: s4qlpb.Function_FUNCTION_DATETIME, stmt.FuncUnixepoch: s4qlpb.Function_FUNCTION_UNIXEPOCH,
+			stmt.FuncJulianday: s4qlpb.Function_FUNCTION_JULIANDAY}[e.Function])
 	}
 	panic(fmt.Sprintf("a default with a node of kind %v", int(e.Kind)))
 }
@@ -4745,6 +4820,9 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Joins:
 		// Include each error of a join, and a lookup by two columns.
 		n *= 3
+	case stmttest.Time:
+		// Include each form in each place.
+		n *= 2
 	}
 	return uint64(n)
 }
@@ -5515,8 +5593,8 @@ func FuzzDifferential_core(f *testing.F) {
 
 // fuzzSetUp is the database that [FuzzSQL] runs each text on: tables with names in different cases
 // and in quotes, some with rows, a table whose defaults are expressions, with a row, one whose
-// defaults are expressions that s4ql cannot compute, and one whose defaults call strftime and
-// randomblob, with a row.
+// defaults are expressions that s4ql cannot compute, one whose defaults call strftime and
+// randomblob, with a row, and one whose defaults are the current time, with a row.
 var fuzzSetUp = []string{
 	"create table t1 (v1 int primary key) strict, without rowid",
 	"insert into t1 (v1) values (1)",
@@ -5534,6 +5612,8 @@ var fuzzSetUp = []string{
 	"create table ts (k int primary key, s text) strict, without rowid",
 	"insert into ts (k, s) values (1, '56.789')",
 	"insert into ts (k, s) values (2, '%f')",
+	"create table d4 (k int primary key, at text not null default current_timestamp, day text default (date('now')), hms text default current_time, sec int default (unixepoch()), jd real default (julianday('now'))) strict, without rowid",
+	"insert into d4 (k) values (1)",
 }
 
 // shardedAdd gives a function that adds a seed of f, as f.Add does, if the shard of the test holds
@@ -5566,8 +5646,8 @@ func FuzzSQL_core(f *testing.F) {
 
 // fuzzSQL is [FuzzSQL] on the instances of newInstance. Its seeds are statements of a sequence of
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
-// and texts with arithmetic, with text, of upserts, of strftime, and of randomblob. The clock of the instance moves
-// within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
+// and texts with arithmetic, with text, of upserts, of strftime, of the current time, and of randomblob. The clock of the
+// instance moves within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 	add := shardedAdd(f)
@@ -5841,6 +5921,31 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"delete from ts where 1 = '1' or 1 = 1",
 		"delete from ts where 1.5 = 1",
 		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = 'y' where 1 = 1 returning s",
+	} {
+		add(src, false)
+		add(src, true)
+	}
+	// The current time of a statement, at every place and of every type, and its refusals.
+	for _, src := range []string{
+		"select current_timestamp, current_date || ' ' || current_time, datetime('now') = current_timestamp, unixepoch() * 1000, julianday('NOW') - 2440587.5",
+		"select \"DATE\" ( ), [time]('now'), Current_Time, -unixepoch(), hex(date()) from t1",
+		"select k, sec - unixepoch(), jd - julianday() as n from d4 where at <= current_timestamp order by n, k limit 1",
+		"select count(*), max(datetime()), sum(unixepoch() - sec), day from d4 group by day having max(sec) <= unixepoch()",
+		"select k from d4 where day in (current_date, date() || 'x') and exists (select k from d4 where hms = current_time)",
+		"select a.k, current_timestamp from d4 a left join d4 b on b.k = a.k and b.at = current_timestamp where a.sec = unixepoch()",
+		"select k from d4 where sec = (select max(unixepoch()) from d4) and unixepoch() - sec = (select min(unixepoch() - sec) from d4)",
+		"insert into d4 (k) values (2) returning *",
+		"insert into d4 (k) values (1) on conflict (k) do update set at = excluded.at || time(), sec = unixepoch() - 1, jd = julianday() / 2 where excluded.sec = unixepoch() returning *",
+		"update d4 set at = datetime(), day = current_timestamp, hms = hex(current_time), sec = unixepoch() / 60, jd = julianday() where at <= datetime('now') returning at, sec",
+		"delete from d4 where jd <= julianday() and day = date() returning k",
+		"create table d (k int primary key, at text default current_timestamp, n int default (-unixepoch()), r real default (julianday() - 0.5)) strict, without rowid",
+		"create table d (k int primary key, at int default current_date) strict, without rowid",
+		"create table d (k text primary key default current_date(), v text) strict, without rowid",
+		"insert into d4 (k, at) values (2, current_timestamp)",
+		"delete from d4 where k = 1 returning current_date",
+		"select date('now', '+1 day'), unixepoch(at), time('12:00') from d4",
+		"select k from d4 where at <= (select current_timestamp)",
+		"select unixepoch() || 'x', current_date + 1, julianday() = 'x' from d4",
 	} {
 		add(src, false)
 		add(src, true)

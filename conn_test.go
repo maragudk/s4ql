@@ -2004,11 +2004,11 @@ func TestDefaults(t *testing.T) {
 			"create table d (k int primary key, v real default 1) strict, without rowid":                              "DEFAULT of another type than its column (at offset 50)",
 			"create table d (k int primary key, v real default (1 + 1)) strict, without rowid":                        "DEFAULT of another type than its column (at offset 50)",
 			"create table d (k int primary key, v int default (abs(1))) strict, without rowid":                        "function other than lower, hex, strftime, or randomblob (at offset 50)",
-			"create table d (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid": "modifier of strftime (at offset 73)",
+			"create table d (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid": "modifier of a date and time function; compute the value in the application and pass it as a ? (at offset 73)",
 			"create table d (k int primary key, v int default (random())) strict, without rowid":                      "random other than randomblob (at offset 50)",
 			"create table d (k int primary key, v int default (1 = 1)) strict, without rowid":                         "comparison in a DEFAULT (at offset 50)",
-			"create table d (k int primary key, v text default current_time) strict, without rowid":                   "current date or time (at offset 50)",
-			"create table d (k int primary key, v text default (current_timestamp)) strict, without rowid":            "current date or time (at offset 51)",
+			"create table d (k int primary key, v int default current_time) strict, without rowid":                    "DEFAULT of another type than its column (at offset 49)",
+			"create table d (k int primary key, v text default (date('now', '+1 day'))) strict, without rowid":        "modifier of a date and time function; compute the value in the application and pass it as a ? (at offset 63)",
 			"insert into d default values": "DEFAULT VALUES (at offset 14)",
 		} {
 			_, err := db.PrepareContext(t.Context(), src)
@@ -5418,6 +5418,37 @@ func TestStrftime(t *testing.T) {
 		is.Equal(t, want, rowsText(t, open(t, w, h, "b"), "select * from goqite"))
 	})
 
+	t.Run("should give one time to every current_timestamp, current_date, current_time, date, time, datetime, unixepoch, and julianday of a statement, a DEFAULT among them, and keep it in the log", func(t *testing.T) {
+		w := newWorld(t)
+		h := &clockHost{Free: w.host}
+		h.set(start)
+		db := open(t, w, h, "a")
+		exec(t, db, "create table d (k int primary key, at text not null default current_timestamp, day text default (date('now')), sec int default (unixepoch()), jd real default (julianday())) strict, without rowid")
+		// The time of the insert is another than that of the create table. The clock of the host stands for
+		// the lease too, so another instance runs the insert.
+		is.NotError(t, db.Close())
+		h.set(start.Add(25 * time.Hour))
+		db = open(t, w, h, "b")
+		exec(t, db, "insert into d (k) values (1)")
+		is.Equal(t, "at TEXT, day TEXT, sec INT, jd REAL: 2026-12-04 13:00:00 2026-12-04 1796389200 2.4613790416666665e+06", rowsText(t, db, "select at, day, sec, jd from d"))
+		is.Equal(t, "k INT: 1", rowsText(t, db, "select k from d where at = current_timestamp and day = current_date and sec = unixepoch() and jd = julianday()"))
+
+		tx := begin(t, db, nil)
+		for i, want := range []string{"13:00:01", "13:00:02"} {
+			h.set(start.Add(25*time.Hour + time.Duration(i+1)*time.Second))
+			var got string
+			is.NotError(t, tx.QueryRowContext(t.Context(), "update d set at = datetime('now'), day = current_time returning day").Scan(&got))
+			is.Equal(t, want, got, "each statement of a transaction reads the clock again")
+		}
+		is.NotError(t, tx.Commit())
+		want := "k INT, at TEXT, day TEXT, sec INT, jd REAL: 1 2026-12-04 13:00:02 13:00:02 1796389200 2.4613790416666665e+06"
+		is.Equal(t, want, rowsText(t, db, "select * from d"))
+
+		is.NotError(t, db.Close())
+		h.set(start.Add(-time.Hour))
+		is.Equal(t, want, rowsText(t, open(t, w, h, "c"), "select * from d"))
+	})
+
 	t.Run("should fail with ErrEvaluation for a time before the date and time functions of SQLite, and refuse each other form with ErrNotSupported", func(t *testing.T) {
 		w := newWorld(t)
 		h := &clockHost{Free: w.host}
@@ -5435,13 +5466,12 @@ func TestStrftime(t *testing.T) {
 		is.Equal(t, "updated TEXT: ", rowsText(t, db, "select updated from goqite"))
 
 		for src, want := range map[string]string{
-			"select strftime('%Y', 'now', 'localtime')":     "modifier of strftime (at offset 29)",
-			"select strftime('%Y', '2026-12-03 12:00:00')":  "time value other than 'now' (at offset 22)",
-			"select strftime('%Y', 'now ')":                 "time value other than 'now' (at offset 22)",
-			"select datetime('now')":                        "date and time function other than strftime (at offset 7)",
-			"select timediff('now', 'now')":                 "date and time function other than strftime (at offset 7)",
-			"update goqite set created = current_timestamp": "current date or time (at offset 28)",
-			"select strftime(received) from goqite":         "column of type INT in a call of strftime (at offset 16)",
+			"select strftime('%Y', 'now', 'localtime')":      "modifier of a date and time function; compute the value in the application and pass it as a ? (at offset 29)",
+			"select strftime('%Y', '2026-12-03 12:00:00')":   "time value other than 'now'; compute the value in the application and pass it as a ? (at offset 22)",
+			"select strftime('%Y', 'now ')":                  "time value other than 'now'; compute the value in the application and pass it as a ? (at offset 22)",
+			"select timediff('now', 'now')":                  "timediff; compute the difference in the application (at offset 7)",
+			"update goqite set received = current_timestamp": "an expression of type text for the column goqite.received of type INT",
+			"select strftime(received) from goqite":          "column of type INT in a call of strftime (at offset 16)",
 		} {
 			_, err := db.ExecContext(t.Context(), src)
 			is.Equal(t, want, notSupported(t, err), src)

@@ -10,6 +10,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/expr"
@@ -1149,6 +1150,8 @@ type insert struct {
 	uniqueFirst, defaultErrorNull, operandsReversed bool
 	// keepDefaults is the engine of the planted bug defaultKept.
 	keepDefaults *Engine
+	// plantedForms changes a default for the planted bugs of [bugs.timeForms], or is nil.
+	plantedForms func(stmt.Expression) stmt.Expression
 }
 
 // check each row as SQLite's constraint checks do: first the NOT NULL of each column, in the order
@@ -1396,8 +1399,11 @@ type update struct {
 	draws bool
 	// ret holds the rows of its RETURNING, or is nil for an update without one.
 	ret *returning
-	// bugs planted in the update, for the tests of this package.
-	bugs bugs
+	// bugs planted in the update, for the tests of this package, and the clock and the binding of the
+	// expression of SET at an index for each row, for timePerRow.
+	bugs   bugs
+	wall   func() time.Time
+	rebind func(i int) error
 }
 
 // check the values that the update sets as SQLite's constraint checks do: the NOT NULL of each column
@@ -1498,6 +1504,12 @@ func (u *update) newRow(old []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 				row[position] = old[position]
 			}
 		case u.computed[i] != nil:
+			if u.bugs.timePerRow {
+				// The planted bug.
+				if err := u.rebind(i); err != nil {
+					return nil, err
+				}
+			}
 			v, err := u.computed[i].Eval(old)
 			if err != nil {
 				return nil, fromExpr(err)
@@ -3273,7 +3285,14 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			case *Arithmetic:
 				// The expression of the DEFAULT, which the pass gives only of the type of its column,
 				// as the tree that the commit format holds for it.
-				tree, err := storedDefault(d.Expression)
+				e := d.Expression
+				if b.timeDefaultFrozen {
+					// The planted bug.
+					if e, err = frozenTime(e, limit, env); err != nil {
+						return nil, err
+					}
+				}
+				tree, err := storedDefault(e)
 				if err != nil {
 					return nil, err
 				}
@@ -3440,6 +3459,13 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			uniqueFirst: b.uniqueFirst && p.Conflict == nil, defaultErrorNull: b.defaultErrorNull, operandsReversed: b.operandsReversed}
 		if b.defaultKept {
 			i.keepDefaults = how.e
+		}
+		if b.timeWithDate || b.timeYearUnsigned {
+			i.plantedForms = b.timeForms
+		}
+		if b.timePerDefault {
+			// The planted bug.
+			i.env.Now = how.e.host.Wall
 		}
 		if p.Conflict == nil {
 			return &i, nil
@@ -3624,6 +3650,9 @@ func checkSetNames(t *s4qlpb.CreateTable, of map[string]int, set []Assignment) (
 func (b build) newUpdate(w writer, t *s4qlpb.CreateTable, key int, positions []int, set []Assignment, ret *returning) (*update, error) {
 	u := &update{w: w, table: t, key: key, positions: positions, values: make([]*s4qlpb.Value, len(set)), exprs: make([]Expr, len(set)),
 		computed: make([]*expr.Bound, len(set)), copied: make([]int, len(set)), ret: ret, bugs: b.bugs}
+	if b.bugs.timePerRow {
+		u.wall = b.how.e.host.Wall
+	}
 	for i, a := range set {
 		u.exprs[i], u.copied[i] = a.Value, -1
 		if arithmetic, ok := a.Value.(*Arithmetic); ok {
@@ -3660,7 +3689,8 @@ func (u *update) evalConstants() error {
 			continue
 		}
 		// With the planted bug randomOnce, a call of randomblob without a column is computed here too.
-		if e := u.exprs[i].(*Arithmetic).Expression; e.HasColumn() || e.Random() && !u.bugs.randomOnce {
+		if e := u.exprs[i].(*Arithmetic).Expression; e.HasColumn() || e.Random() && !u.bugs.randomOnce || u.bugs.timePerRow {
+			// Also every expression with the planted bug timePerRow.
 			continue
 		}
 		v, err := bound.Eval(nil)
@@ -3695,6 +3725,13 @@ func (u *update) bind(of map[string]int, set []Assignment, args []*s4qlpb.Value,
 			return err
 		}
 		u.computed[i] = bound
+	}
+	if u.bugs.timePerRow {
+		u.rebind = func(i int) (err error) {
+			env.Now = u.wall
+			u.computed[i], err = bindExpression(u.table, u.exprs[i].(*Arithmetic).Expression, args, limit, env)
+			return err
+		}
 	}
 	return nil
 }

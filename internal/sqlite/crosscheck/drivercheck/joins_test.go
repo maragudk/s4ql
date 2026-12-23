@@ -3,6 +3,7 @@ package drivercheck_test
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -19,6 +20,14 @@ func joined(s stmt.Statement) bool {
 	return ok && sel.Join.On != nil
 }
 
+// valued reports whether s is a select of the profile of the time with a condition between values or with
+// GROUP BY, whose WHERE [stmttest.PlanGroups] does not hold, which [pair.timeJoinOutcome] judges as it
+// does a join.
+func (p *pair) valued(s stmt.Statement) bool {
+	sel, ok := s.(*stmt.Select)
+	return ok && p.timed && (len(sel.GroupBy) > 0 || slices.ContainsFunc(sel.Where, stmt.Condition.TestsValue))
+}
+
 // judgeAdvice of the outcome got of the generated join that runs, as [stmttest.Call.JudgeAdvice] says.
 func (p *pair) judgeAdvice(got outcome) string {
 	refused := ""
@@ -28,7 +37,70 @@ func (p *pair) judgeAdvice(got outcome) string {
 		// An index may serve the join by now.
 		return ""
 	}
+	if p.timed {
+		return p.join.JudgeAdvice(refused, p.timeReached)
+	}
 	return p.join.JudgeAdvice(refused, p.joinReached)
+}
+
+func (p *pair) timeReached(kind string) { p.y.reached("time: " + kind) }
+
+// reachTime counts what the call of src of the profile of the time, with the outcome got, reached.
+func (p *pair) reachTime(src string, got outcome) {
+	s, _ := stmt.Check(src)
+	if !p.timed || s == nil || got.failed != "" {
+		return
+	}
+	for _, kind := range stmttest.TimeKinds(s) {
+		p.timeReached(kind)
+	}
+	if _, ok := s.(*stmt.Insert); ok {
+		p.timeReached("default computed by an insert")
+	}
+	if p.join.Src == src && p.join.Follows != "" {
+		p.timeReached("advice followed: " + p.join.Follows)
+	}
+}
+
+// timeJoinOutcome judges the run r of the call c of src, a join or a condition between values of the profile of the time, whose functions
+// and types [stmttest.JoinModel] does not hold, against SQLite's rows as a multiset: a QueryRow gives one of
+// them. s4ql's own error is excused where the text has an operator that can fail so.
+func (p *pair) timeJoinOutcome(src string, c call, args, raw []any, r outcome, o runner) string {
+	tb := p.tb
+	tb.Helper()
+	if strings.HasPrefix(r.err, "s4ql: integer overflow") && strings.ContainsAny(src, "+-*") || strings.HasPrefix(r.err, "s4ql: division by zero") && strings.Contains(src, "/") {
+		p.y.excused(excusedEvaluation)
+		return ""
+	}
+	want, err := p.joinQuery(o)(firstStatement(src), args)
+	if err != nil {
+		if r.err != err.Error() {
+			return fmt.Sprintf("SQLite fails with %v", err)
+		}
+		return ""
+	}
+	if c == callQueryRow && r.err == "no rows" && len(want) == 0 {
+		return ""
+	}
+	if r.failed != "" {
+		return fmt.Sprintf("SQLite gives the rows %q", want)
+	}
+	got := joinTexts(tb, r.rows)
+	if c == callQueryRow {
+		if len(got) != 1 || !slices.Contains(want, got[0]) {
+			return fmt.Sprintf("the row is none of SQLite's %q", want)
+		}
+		return ""
+	}
+	if r.columns == "" && r.types == "" && r.affected != "" {
+		return ""
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		return fmt.Sprintf("SQLite gives the rows %q", want)
+	}
+	return p.listedColumns(src, c, args, raw, r, o)
 }
 
 func (p *pair) joinReached(kind string) { p.y.reached("joins: " + kind) }
@@ -39,6 +111,9 @@ func (p *pair) joinReached(kind string) { p.y.reached("joins: " + kind) }
 func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
+	if p.timed {
+		return p.timeJoinOutcome(src, c, args, raw, r, o)
+	}
 	side := func(n stmt.Name) stmttest.JoinTable {
 		columns, indexes := p.tableOf(n.Value, o)
 		return stmttest.JoinTable{Columns: columns, Indexes: indexes}

@@ -3,6 +3,7 @@ package expr_test
 import (
 	"errors"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"strings"
 	"testing"
@@ -678,6 +679,118 @@ func TestBound_Eval_strftime(t *testing.T) {
 		is.NotError(t, err)
 		x, err := expr.Check(e, resolve)
 		is.NotError(t, err)
+		_, err = x.Bind(nil, 1000, expr.Env{})
+		is.True(t, errors.Is(err, expr.ErrInternal), fmt.Sprint(err))
+	})
+}
+
+// currentForms are the forms of the functions of date and time that read the current time.
+var currentForms = []string{
+	"current_timestamp", "current_date", "current_time", "datetime('now')", "date()", "date('now')", "time()", "time('now')",
+	"unixepoch()", "unixepoch('now')", "julianday()", "julianday('now')", "date() || 'T' || time()", "unixepoch() - 86400", "-julianday()",
+}
+
+func TestBound_Eval_current(t *testing.T) {
+	const last = 464269060799999
+
+	// valueAt gives what s4ql gives for the form of the program x at the time at, as SQLite prints it, or
+	// the message of its error.
+	valueAt := func(t *testing.T, x *expr.Program, at time.Time) string {
+		t.Helper()
+		b, err := x.Bind(nil, 1_000_000_000, expr.Env{Now: clockAt(at)})
+		is.NotError(t, err)
+		v, err := b.Eval(nil)
+		if err != nil {
+			return err.Error()
+		}
+		p := v.Proto()
+		switch p.WhichKind() {
+		case s4qlpb.Value_Integer_case:
+			return fmt.Sprint("integer ", p.GetInteger())
+		case s4qlpb.Value_Real_case:
+			return fmt.Sprintf("real %x", math.Float64bits(p.GetReal()))
+		}
+		return "text " + p.GetText()
+	}
+	program := func(t *testing.T, src string) *expr.Program {
+		t.Helper()
+		e, _, err := parse(src)
+		is.NotError(t, err)
+		x, err := expr.Check(e, resolve)
+		is.NotError(t, err)
+		return x
+	}
+
+	t.Run("should give SQLite's value and type at the edges of the range, of the years, and of the days, and at instants drawn over the whole range", func(t *testing.T) {
+		o := newClockOracle(t)
+		instants := []int64{1, 2, 499, 500, 501, 86_400_000 / 2, last - 1, last}
+		for year := -4712; year <= 9999; year += 7 {
+			instants = append(instants, julian(time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC)), julian(time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC))-1)
+		}
+		for ms := range int64(3000) {
+			instants = append(instants, julian(time.Date(2026, 12, 23, 23, 59, 58, 0, time.UTC))+ms, julian(time.Unix(-1, 0))+ms)
+		}
+		r := rand.New(rand.NewPCG(3, 4))
+		for range 20_000 {
+			instants = append(instants, 1+r.Int64N(last))
+		}
+		for _, src := range currentForms {
+			x := program(t, src)
+			ps, err := o.conn.Prepare("select " + src)
+			is.NotError(t, err)
+			for _, jd := range instants {
+				o.vfs.Set(instant(jd))
+				ok, err := ps.Step()
+				is.NotError(t, err)
+				is.True(t, ok)
+				var want string
+				switch ps.ColumnType(0) {
+				case sqlite.TypeInteger:
+					want = fmt.Sprint("integer ", ps.ColumnInt64(0))
+				case sqlite.TypeFloat:
+					want = fmt.Sprintf("real %x", math.Float64bits(ps.ColumnDouble(0)))
+				default:
+					want = "text " + ps.ColumnText(0)
+				}
+				is.NotError(t, ps.Reset())
+				if got := valueAt(t, x, instant(jd)); got != want {
+					t.Fatalf("%v at %v: s4ql gives %v, and SQLite %v", src, instant(jd), got, want)
+				}
+			}
+			is.NotError(t, ps.Finalize())
+		}
+	})
+
+	t.Run("should cut the time to the millisecond, as SQLite's clock does, before it cuts it to the second", func(t *testing.T) {
+		at := time.Date(1969, 12, 31, 23, 59, 59, 999_999_999, time.UTC)
+		is.Equal(t, "integer -1", valueAt(t, program(t, "unixepoch()"), at))
+		is.Equal(t, "text 1969-12-31 23:59:59", valueAt(t, program(t, "current_timestamp"), at))
+	})
+
+	t.Run("should fail with the error of the range outside the instants that SQLite takes, where SQLite gives NULL for 'now'", func(t *testing.T) {
+		for _, src := range []string{"date()", "time()", "datetime()", "unixepoch()", "julianday()"} {
+			x := program(t, src)
+			for _, at := range []time.Time{instant(0), instant(-1), instant(last + 1), time.Date(584_556_020, 1, 1, 0, 0, 0, 0, time.UTC)} {
+				is.Equal(t, "s4ql: time outside the range of the date and time functions in "+strings.TrimSuffix(src, "()")+" (at offset 17)", valueAt(t, x, at), fmt.Sprint(src, " ", at))
+			}
+		}
+	})
+
+	t.Run("should read the clock once in Bind for an expression with several forms", func(t *testing.T) {
+		x := program(t, "current_timestamp || date() || strftime('%f') || time('now') || hex(current_date)")
+		reads := 0
+		b, err := x.Bind(nil, 1000, expr.Env{Now: func() time.Time {
+			reads++
+			return time.Date(2026, 12, 23, 0, 0, reads, 0, time.UTC)
+		}})
+		is.NotError(t, err)
+		for range 3 {
+			v, err := b.Eval(nil)
+			is.NotError(t, err)
+			got, _ := v.Text()
+			is.Equal(t, "2026-12-23 00:00:012026-12-2301.00000:00:01323032362D31322D3233", got)
+		}
+		is.Equal(t, 1, reads)
 		_, err = x.Bind(nil, 1000, expr.Env{})
 		is.True(t, errors.Is(err, expr.ErrInternal), fmt.Sprint(err))
 	})

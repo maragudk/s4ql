@@ -1052,6 +1052,9 @@ func formatArithmetic(e stmt.Expression) string {
 	case stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat:
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Kind, " ", formatArithmetic(e.Operands[1]), ")")
 	case stmt.ExprCall:
+		if e.Function.Current() {
+			return fmt.Sprint(e.Function, "()")
+		}
 		return fmt.Sprint(e.Function, "(", formatArithmetic(e.Operands[0]), ")")
 	case stmt.ExprAggregate:
 		if e.Aggregate == stmt.AggCountStar {

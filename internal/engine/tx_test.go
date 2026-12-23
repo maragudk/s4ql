@@ -515,6 +515,9 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Joins:
 			// Include a bound from the outer row, and each error of a join.
 			times = 6
+		case stmttest.Time:
+			// Include each form in each place in both kinds of transactions.
+			times = 4
 		}
 		for k := range n * times {
 			// Other seeds of each profile than those of [TestDifferential].
@@ -564,6 +567,8 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	// returned whether a statement with RETURNING of the transaction gave rows through Query.
 	// evaluated reports whether a statement of the write transaction failed with an evaluation error.
 	open, changed, indexed, returned, evaluated := "", false, false, false, false
+	// read is the time that the last statement of the transaction with a form of the time read.
+	var read time.Time
 	end := func() {
 		t.Helper()
 		commit := r.IntN(3) > 0
@@ -588,6 +593,7 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 			fail("after the end of the transaction, %v", failure)
 		}
 		open, changed, indexed, returned, evaluated, p.wrote, p.severalFailed = "", false, false, false, false, false, false
+		read = time.Time{}
 		want := p.o.state(t)
 		if got := i.state(); got != want {
 			fail("after the end of the transaction the engine holds\n%v\nand SQLite\n%v", got, want)
@@ -611,8 +617,8 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 			end()
 		}
 		c := q.Next()
-		log = append(log, fmt.Sprintf("%v -- with %#v", c.Src, c.Args))
-		if failure := p.step(c); failure != "" {
+		log = append(log, fmt.Sprintf("%v -- with %#v%v", c.Src, c.Args, atTime(c)))
+		if failure := p.stepAt(c); failure != "" {
 			fail("%v", failure)
 		}
 		if s, _ := stmt.Check(c.Src); open == "write" && p.last.err == "" && i.changes > 0 && changesRows(c.Src) {
@@ -623,6 +629,14 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 		switch s, _ := stmt.Check(c.Src); s.(type) {
 		case *stmt.CreateIndex, *stmt.DropIndex:
 			indexed = indexed || open == "write" && p.last.err == ""
+		}
+		if open != "" && !c.At.IsZero() && p.last.err == "" {
+			if s, _ := stmt.Check(c.Src); s != nil && len(stmttest.TimeKinds(s)) > 0 {
+				if !read.IsZero() && !read.Equal(c.At) {
+					p.count("time: statement of a " + open + " transaction that reads another time than an earlier one")
+				}
+				read = c.At
+			}
 		}
 		returned = returned || open == "write" && p.last.err == "" && p.last.backward != nil && len(p.last.rows) > 0
 		evaluated = evaluated || open == "write" && p.last.eval != nil

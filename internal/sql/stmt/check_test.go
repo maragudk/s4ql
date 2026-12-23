@@ -674,7 +674,7 @@ var checkCases = []checkCase{
 	{name: "null", src: "insert into t (v) values (null)",
 		want: &stmt.Insert{Span: stmt.Span{Start: 0, End: 31}, Table: name("t", "t", 12), Columns: []stmt.Name{name("v", "v", 15)}, Values: []stmt.Term{lit(stmt.Null{}, 26, 30)}}},
 	{name: "a negative null", src: "insert into t (v) values (-null)", err: "s4ql: not supported: NULL after a sign (at offset 27)"},
-	{name: "current_time", src: "insert into t (v) values (current_time)", err: "s4ql: not supported: current date or time (at offset 26)"},
+	{name: "current_time", src: "insert into t (v) values (current_time)", err: "s4ql: not supported: date or time in VALUES; leave the column out and declare it with a DEFAULT, such as DEFAULT current_timestamp, or pass the value as a ? (at offset 26)"},
 	{name: "parentheses", src: "insert into t (v) values ((1))", err: "s4ql: not supported: parentheses (at offset 26)"},
 	{name: "a sign before parentheses", src: "insert into t (v) values (-(1))", err: "s4ql: not supported: parentheses (at offset 27)"},
 	{name: "a numbered parameter", src: "insert into t (v) values (?1)", err: "s4ql: not supported: numbered parameter (at offset 26)"},
@@ -911,8 +911,6 @@ var checkCases = []checkCase{
 	{name: "a default with a + sign in parentheses", src: "create table t (k int primary key, v int default (+1)) strict, without rowid", err: "s4ql: not supported: + sign (at offset 50)"},
 	{name: "a default of a hex literal in parentheses", src: "create table t (k int primary key, v int default (0x10)) strict, without rowid", err: "s4ql: not supported: hex literal (at offset 50)"},
 	{name: "a default that divides by the literal zero", src: "create table t (k int primary key, v int default (1/0)) strict, without rowid", err: "s4ql: not supported: division by zero (at offset 52)"},
-	{name: "a default of current_time in parentheses", src: "create table t (k int primary key, v text default (current_time)) strict, without rowid", err: "s4ql: not supported: current date or time (at offset 51)"},
-	{name: "a default that concatenates current_timestamp", src: "create table t (k int primary key, v text default (current_timestamp || 'a')) strict, without rowid", err: "s4ql: not supported: current date or time (at offset 51)"},
 	{name: "a default of TRUE in parentheses", src: "create table t (k int primary key, v int default (true)) strict, without rowid", err: "s4ql: not supported: TRUE or FALSE (at offset 50)"},
 	{name: "a default of a numbered parameter", src: "create table t (k int primary key, v int default (?1)) strict, without rowid", err: "s4ql: not supported: numbered parameter (at offset 50)"},
 	{name: "a default of a named parameter", src: "create table t (k int primary key, v int default (:a)) strict, without rowid", err: "s4ql: not supported: named parameter (at offset 50)"},
@@ -927,14 +925,13 @@ var checkCases = []checkCase{
 	{name: "a default of strftime of a column", src: "create table t (k text primary key, v text default (strftime(k))) strict, without rowid",
 		want: &stmt.CreateTable{Span: stmt.Span{Start: 0, End: 87}, Table: name("t", "t", 13), Columns: []stmt.Column{column("k", "k", 16, stmt.TypeText, true, false),
 			{Name: name("v", "v", 36), Type: stmt.TypeText, Default: dnot(0, 52, 63)}}}},
-	{name: "a default of strftime with a modifier", src: "create table t (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid", err: "s4ql: not supported: modifier of strftime (at offset 73)"},
-	{name: "a default of strftime of a date", src: "create table t (k int primary key, v text default (strftime('%Y', '2026-01-01'))) strict, without rowid", err: "s4ql: not supported: time value other than 'now' (at offset 66)"},
+	{name: "a default of strftime with a modifier", src: "create table t (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid", err: "s4ql: not supported: modifier of a date and time function; compute the value in the application and pass it as a ? (at offset 73)"},
+	{name: "a default of strftime of a date", src: "create table t (k int primary key, v text default (strftime('%Y', '2026-01-01'))) strict, without rowid", err: "s4ql: not supported: time value other than 'now'; compute the value in the application and pass it as a ? (at offset 66)"},
 	{name: "a default of strftime without a format", src: "create table t (k int primary key, v text default (strftime())) strict, without rowid", err: "s4ql: not supported: strftime without a format (at offset 60)"},
 	{name: "a default of strftime of a number", src: "create table t (k int primary key, v text default (strftime(1))) strict, without rowid", err: "s4ql: not supported: number as an argument (at offset 60)"},
 	{name: "a default of strftime of randomblob", src: "create table t (k int primary key, v text default (strftime(randomblob(4)))) strict, without rowid", err: "s4ql: not supported: blob as an argument (at offset 60)"},
 	{name: "a default of strftime for a BLOB column", src: "create table t (k int primary key, v blob default (strftime('%Y'))) strict, without rowid", err: "s4ql: not supported: DEFAULT of another type than its column (at offset 50)"},
 	{name: "a default of strftime in arithmetic", src: "create table t (k int primary key, v int default (strftime('%s') + 1)) strict, without rowid", err: "s4ql: not supported: text in arithmetic (at offset 50)"},
-	{name: "a default of date", src: "create table t (k int primary key, v text default (date('now'))) strict, without rowid", err: "s4ql: not supported: date and time function other than strftime (at offset 51)"},
 	{name: "a default of randomblob for a TEXT column", src: "create table t (k int primary key, v text default (randomblob(4))) strict, without rowid", err: "s4ql: not supported: DEFAULT of another type than its column (at offset 50)"},
 	{name: "a default of randomblob of zero", src: "create table t (k int primary key, v blob default (randomblob(0))) strict, without rowid", err: "s4ql: not supported: length of randomblob below 1 (at offset 62)"},
 	{name: "a default of randomblob of a negative length", src: "create table t (k int primary key, v blob default (randomblob(-16))) strict, without rowid", err: "s4ql: not supported: length of randomblob below 1 (at offset 62)"},
@@ -964,9 +961,7 @@ var checkCases = []checkCase{
 	{name: "a default of an operator without its right operand", src: "create table t (k int primary key, v int default (1 +)) strict, without rowid", err: `near ")": syntax error`},
 	{name: "a default of two expressions", src: "create table t (k int primary key, v int default (1, 2)) strict, without rowid", err: `near ",": syntax error`},
 	{name: "a default of a column before a syntax error", src: "create table t (k int primary key, v int default (k), ) strict, without rowid", err: `near ")": syntax error`},
-	{name: "a default of current_timestamp", src: "create table t (k int primary key, v text default current_timestamp) strict, without rowid", err: "s4ql: not supported: current date or time (at offset 50)"},
-	{name: "a default of current_date", src: "create table t (k int primary key, v text default CURRENT_DATE) strict, without rowid", err: "s4ql: not supported: current date or time (at offset 50)"},
-	{name: "a default of current_time after a sign", src: "create table t (k int primary key, v text default -current_time) strict, without rowid", err: "s4ql: not supported: current date or time (at offset 51)"},
+	{name: "a default of current_time after a sign", src: "create table t (k int primary key, v text default -current_time) strict, without rowid", err: "s4ql: not supported: text in arithmetic (at offset 51)"},
 	{name: "a second default", src: "create table t (k int primary key, v int default 1 default 2) strict, without rowid", err: "s4ql: not supported: second DEFAULT (at offset 51)"},
 	{name: "a second default of the same value", src: "create table t (k int primary key, v int default 1 not null default 1) strict, without rowid", err: "s4ql: not supported: second DEFAULT (at offset 60)"},
 	{name: "a second default after NULL", src: "create table t (k int primary key, v text default null default 'a') strict, without rowid", err: "s4ql: not supported: second DEFAULT (at offset 55)"},
@@ -1777,7 +1772,6 @@ var checkCases = []checkCase{
 	{name: "null after a plus in where", src: "select * from t where v = +null", err: "s4ql: not supported: NULL after a sign (at offset 26)"},
 	{name: "a bitwise not in where", src: "select * from t where v = ~1", err: "s4ql: not supported: ~ operator (at offset 26)"},
 	{name: "not as a value in where", src: "select * from t where v = not 1", err: "s4ql: not supported: NOT operator (at offset 26)"},
-	{name: "the current time in where", src: "select * from t where v = current_time", err: "s4ql: not supported: current date or time (at offset 26)"},
 	{name: "two comparisons in a row", src: "select * from t where v = 1 = 1", err: "s4ql: not supported: binary operator (at offset 22)"},
 	{name: "is null and a comparison", src: "select * from t where v is null = 1", err: "s4ql: not supported: IS (at offset 22)"},
 	{name: "a comparison and is not null", src: "select * from t where v = 1 is not null", err: "s4ql: not supported: binary operator (at offset 22)"},
@@ -1873,7 +1867,6 @@ var checkCases = []checkCase{
 	{name: "true in set", src: "update t set v = true", err: "s4ql: not supported: TRUE or FALSE (at offset 17)"},
 	{name: "a hex literal in set", src: "update t set v = 0x10", err: "s4ql: not supported: hex literal (at offset 17)"},
 	{name: "an infinite real in set", src: "update t set v = -1e999", err: "s4ql: not supported: infinite real number (at offset 18)"},
-	{name: "the current time in set", src: "update t set v = current_time", err: "s4ql: not supported: current date or time (at offset 17)"},
 	{name: "null after a sign in set", src: "update t set v = -null", err: "s4ql: not supported: NULL after a sign (at offset 18)"},
 	{name: "update from", src: "update t set v = 1 from u", err: "s4ql: not supported: FROM clause (at offset 19)"},
 	{name: "update from with a column of the other table", src: "update t set v = u.v from u where t.w = u.w", err: "s4ql: not supported: column with the name of a table (at offset 17)"},
@@ -2244,7 +2237,6 @@ var checkCases = []checkCase{
 	{name: "a string after a sign on the left", src: "select * from t where -'x' = v", err: "s4ql: not supported: string after a sign (at offset 23)"},
 	{name: "a blob after a sign on the left", src: "select * from t where - x'00' = v", err: "s4ql: not supported: blob after a sign (at offset 24)"},
 	{name: "a number with a digit separator on the left", src: "select * from t where 1_000 = v", err: "s4ql: not supported: number with a digit separator (at offset 22)"},
-	{name: "the current time on the left", src: "select * from t where current_time = v", err: "s4ql: not supported: current date or time (at offset 22)"},
 	{name: "an infinite real on the left", src: "select * from t where 1e999 = v", err: "s4ql: not supported: infinite real number (at offset 22)"},
 	{name: "an integer outside 64 bits on the left", src: "select * from t where 9223372036854775808 > v", err: "s4ql: not supported: integer outside 64 bits (at offset 22)"},
 	{name: "a numbered parameter on the left", src: "select * from t where ?1 = v", err: "s4ql: not supported: numbered parameter (at offset 22)"},
@@ -2412,7 +2404,7 @@ var checkCases = []checkCase{
 	{name: "a hex limit with a capital X", src: "select * from t limit 0X5", err: "s4ql: not supported: hex literal (at offset 22)"},
 	{name: "a limit outside 64 bits", src: "select * from t limit 9223372036854775808", err: "s4ql: not supported: integer outside 64 bits (at offset 22)"},
 	{name: "a limit with a digit separator", src: "select * from t limit 1_0", err: "s4ql: not supported: number with a digit separator (at offset 22)"},
-	{name: "the current time in limit", src: "select * from t limit current_time", err: "s4ql: not supported: current date or time (at offset 22)"},
+	{name: "the current time in limit", src: "select * from t limit current_time", err: "s4ql: not supported: LIMIT other than an integer (at offset 22)"},
 	{name: "true in limit", src: "select * from t limit true", err: "s4ql: not supported: TRUE or FALSE (at offset 22)"},
 	{name: "a column in limit", src: "select * from t limit v", err: "s4ql: not supported: LIMIT of an expression (at offset 22)"},
 	{name: "a column in double quotes in limit", src: `select * from t limit "v"`, err: "s4ql: not supported: LIMIT of an expression (at offset 22)"},
@@ -2798,7 +2790,7 @@ var checkCases = []checkCase{
 	{name: "a cast in set", src: "update t set v = cast(v as int)", err: "s4ql: not supported: CAST (at offset 17)"},
 	{name: "a case in set", src: "update t set v = case when v then 1 end", err: "s4ql: not supported: CASE (at offset 17)"},
 	{name: "a collate in arithmetic", src: "update t set v = v + 1 collate nocase", err: "s4ql: not supported: COLLATE (at offset 21)"},
-	{name: "the current date in arithmetic", src: "update t set v = current_date + 1", err: "s4ql: not supported: current date or time (at offset 17)"},
+	{name: "the current date in arithmetic", src: "update t set v = current_date + 1", err: "s4ql: not supported: text in arithmetic (at offset 17)"},
 	{name: "an expression without a column compared with a value", src: "select * from t where 1 + 1 = 2",
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 31}, Table: name("t", "t", 14), Where: []stmt.Condition{{Tested: ex(eop(stmt.ExprAdd, 22, 27, ev(stmt.Integer(1), 22, 23), ev(stmt.Integer(1), 26, 27)), 22, 27), Operator: stmt.OpEqual, Value: lit(stmt.Integer(2), 30, 31)}}}},
 	{name: "a value compared with an expression without a column", src: "select * from t where 1 = 2 * 3",
@@ -2902,37 +2894,118 @@ var checkCases = []checkCase{
 	{name: "randomblob in an index", src: "create index i on t (randomblob(4))", err: "s4ql: not supported: index on an expression (at offset 21)"},
 	{name: "strftime without a format", src: "select strftime()", err: "s4ql: not supported: strftime without a format (at offset 16)"},
 	{name: "strftime with a space and no format", src: "update t set v = strftime( )", err: "s4ql: not supported: strftime without a format (at offset 27)"},
-	{name: "strftime with the modifier utc", src: "select strftime('%Y', 'now', 'utc')", err: "s4ql: not supported: modifier of strftime (at offset 29)"},
-	{name: "strftime with two modifiers", src: "update t set v = strftime('%Y', 'now', '+1 day', 'localtime')", err: "s4ql: not supported: modifier of strftime (at offset 39)"},
-	{name: "strftime with the modifier subsec", src: "select * from t where v = strftime('%f', 'now', 'subsec')", err: "s4ql: not supported: modifier of strftime (at offset 48)"},
-	{name: "strftime of a date", src: "select strftime('%Y', '2024-01-01')", err: "s4ql: not supported: time value other than 'now' (at offset 22)"},
-	{name: "strftime of a parameter as the time value", src: "select strftime('%Y', ?)", err: "s4ql: not supported: time value other than 'now' (at offset 22)"},
-	{name: "strftime of a column as the time value", src: "update t set v = strftime('%s', w)", err: "s4ql: not supported: time value other than 'now' (at offset 32)"},
-	{name: "strftime of a number as the time value", src: "select strftime('%Y', 1700000000)", err: "s4ql: not supported: time value other than 'now' (at offset 22)"},
-	{name: "strftime of now after a space", src: "select strftime('%Y', ' now')", err: "s4ql: not supported: time value other than 'now' (at offset 22)"},
-	{name: "strftime of now before a space", src: "select strftime('%Y', 'now ')", err: "s4ql: not supported: time value other than 'now' (at offset 22)"},
-	{name: "strftime of now in parentheses", src: "select strftime('%Y', ('now'))", err: "s4ql: not supported: time value other than 'now' (at offset 22)"},
-	{name: "strftime of now in double quotes", src: `select strftime('%Y', "now")`, err: "s4ql: not supported: time value other than 'now' (at offset 22)"},
-	{name: "strftime of subsec as the time value", src: "select strftime('%f', 'subsec')", err: "s4ql: not supported: time value other than 'now' (at offset 22)"},
-	{name: "strftime of a time value and a modifier", src: "select strftime('%Y', 'now()', 'utc')", err: "s4ql: not supported: time value other than 'now' (at offset 22)"},
+	{name: "strftime with the modifier utc", src: "select strftime('%Y', 'now', 'utc')", err: "s4ql: not supported: modifier of a date and time function; compute the value in the application and pass it as a ? (at offset 29)"},
+	{name: "strftime with two modifiers", src: "update t set v = strftime('%Y', 'now', '+1 day', 'localtime')", err: "s4ql: not supported: modifier of a date and time function; compute the value in the application and pass it as a ? (at offset 39)"},
+	{name: "strftime with the modifier subsec", src: "select * from t where v = strftime('%f', 'now', 'subsec')", err: "s4ql: not supported: modifier of a date and time function; compute the value in the application and pass it as a ? (at offset 48)"},
+	{name: "strftime of a date", src: "select strftime('%Y', '2024-01-01')", err: "s4ql: not supported: time value other than 'now'; compute the value in the application and pass it as a ? (at offset 22)"},
+	{name: "strftime of a parameter as the time value", src: "select strftime('%Y', ?)", err: "s4ql: not supported: time value other than 'now'; compute the value in the application and pass it as a ? (at offset 22)"},
+	{name: "strftime of a column as the time value", src: "update t set v = strftime('%s', w)", err: "s4ql: not supported: time value other than 'now'; select the column and compute the value in the application (at offset 32)"},
+	{name: "strftime of a number as the time value", src: "select strftime('%Y', 1700000000)", err: "s4ql: not supported: time value other than 'now'; compute the value in the application and pass it as a ? (at offset 22)"},
+	{name: "strftime of now after a space", src: "select strftime('%Y', ' now')", err: "s4ql: not supported: time value other than 'now'; compute the value in the application and pass it as a ? (at offset 22)"},
+	{name: "strftime of now before a space", src: "select strftime('%Y', 'now ')", err: "s4ql: not supported: time value other than 'now'; compute the value in the application and pass it as a ? (at offset 22)"},
+	{name: "strftime of now in parentheses", src: "select strftime('%Y', ('now'))", err: "s4ql: not supported: time value other than 'now'; compute the value in the application and pass it as a ? (at offset 22)"},
+	{name: "strftime of now in double quotes", src: `select strftime('%Y', "now")`, err: "s4ql: not supported: time value other than 'now'; select the column and compute the value in the application (at offset 22)"},
+	{name: "strftime of subsec as the time value", src: "select strftime('%f', 'subsec')", err: "s4ql: not supported: time value other than 'now'; compute the value in the application and pass it as a ? (at offset 22)"},
+	{name: "strftime of a time value and a modifier", src: "select strftime('%Y', 'now()', 'utc')", err: "s4ql: not supported: time value other than 'now'; compute the value in the application and pass it as a ? (at offset 22)"},
 	{name: "strftime of a number as the format", src: "select strftime(1)", err: "s4ql: not supported: number as an argument (at offset 16)"},
 	{name: "strftime of NULL as the format", src: "update t set v = strftime(null, 'now')", err: "s4ql: not supported: NULL as an argument (at offset 26)"},
 	{name: "strftime of a blob as the format", src: "select strftime(x'2559')", err: "s4ql: not supported: blob as an argument (at offset 16)"},
 	{name: "strftime of a format in parentheses", src: "select strftime(('%Y'))", err: "s4ql: not supported: parentheses (at offset 16)"},
 	{name: "strftime with DISTINCT", src: "select strftime(distinct '%Y')", err: "s4ql: not supported: DISTINCT or ALL (at offset 16)"},
 	{name: "strftime in arithmetic", src: "update t set v = strftime('%s') + 1", err: "s4ql: not supported: text in arithmetic (at offset 17)"},
-	{name: "date", src: "select date('now')", err: "s4ql: not supported: date and time function other than strftime (at offset 7)"},
-	{name: "time without an argument", src: "update t set v = time()", err: "s4ql: not supported: date and time function other than strftime (at offset 17)"},
-	{name: "datetime", src: "select * from t where v < datetime('now', 'utc')", err: "s4ql: not supported: date and time function other than strftime (at offset 26)"},
-	{name: "julianday", src: "select julianday('now')", err: "s4ql: not supported: date and time function other than strftime (at offset 7)"},
-	{name: "unixepoch in upper case", src: "select UNIXEPOCH()", err: "s4ql: not supported: date and time function other than strftime (at offset 7)"},
-	{name: "timediff", src: "select timediff('now', '2024-01-01')", err: "s4ql: not supported: date and time function other than strftime (at offset 7)"},
-	{name: "current_timestamp in set", src: "update t set v = current_timestamp", err: "s4ql: not supported: current date or time (at offset 17)"},
-	{name: "current_date compared", src: "select * from t where v = current_date", err: "s4ql: not supported: current date or time (at offset 26)"},
-	{name: "current_time without FROM", src: "select current_time", err: "s4ql: not supported: current date or time (at offset 7)"},
+	{name: "datetime with a modifier", src: "select * from t where v < datetime('now', 'utc')", err: "s4ql: not supported: modifier of a date and time function; compute the value in the application and pass it as a ? (at offset 42)"},
+	{name: "timediff", src: "select timediff('now', '2024-01-01')", err: "s4ql: not supported: timediff; compute the difference in the application (at offset 7)"},
+	// The date and time functions of the current time and its keywords, in each place that takes an
+	// expression, and their refusals.
+	{name: "current_timestamp without FROM", src: "select current_timestamp",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 24}, Results: []stmt.ResultColumn{{Value: ex(ecurrent(stmt.FuncDatetime, 7, 24), 7, 24), Text: "current_timestamp"}}}},
+	{name: "CURRENT_DATE in upper case without FROM", src: "select CURRENT_DATE",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 19}, Results: []stmt.ResultColumn{{Value: ex(ecurrent(stmt.FuncDate, 7, 19), 7, 19), Text: "CURRENT_DATE"}}}},
+	{name: "current_time in mixed case without FROM", src: "select Current_Time",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 19}, Results: []stmt.ResultColumn{{Value: ex(ecurrent(stmt.FuncTime, 7, 19), 7, 19), Text: "Current_Time"}}}},
+	{name: "date without an argument without FROM", src: "select date()",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 13}, Results: []stmt.ResultColumn{{Value: ex(ecurrent(stmt.FuncDate, 7, 13), 7, 13), Text: "date()"}}}},
+	{name: "date of now without FROM", src: "select date('now')",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 18}, Results: []stmt.ResultColumn{{Value: ex(ecurrent(stmt.FuncDate, 7, 18), 7, 18), Text: "date('now')"}}}},
+	{name: "time without an argument without FROM", src: "select time()",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 13}, Results: []stmt.ResultColumn{{Value: ex(ecurrent(stmt.FuncTime, 7, 13), 7, 13), Text: "time()"}}}},
+	{name: "time of now in upper case without FROM", src: "select time('NOW')",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 18}, Results: []stmt.ResultColumn{{Value: ex(ecurrent(stmt.FuncTime, 7, 18), 7, 18), Text: "time('NOW')"}}}},
+	{name: "datetime of now with spaces and a comment without FROM", src: "select datetime ( /* now */ 'now' )",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 35}, Results: []stmt.ResultColumn{{Value: ex(ecurrent(stmt.FuncDatetime, 7, 35), 7, 35), Text: "datetime ( /* now */ 'now' )"}}}},
+	{name: "unixepoch in upper case without an argument without FROM", src: "select UNIXEPOCH()",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 18}, Results: []stmt.ResultColumn{{Value: ex(ecurrent(stmt.FuncUnixepoch, 7, 18), 7, 18), Text: "UNIXEPOCH()"}}}},
+	{name: "unixepoch of now without FROM", src: "select unixepoch('now')",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 23}, Results: []stmt.ResultColumn{{Value: ex(ecurrent(stmt.FuncUnixepoch, 7, 23), 7, 23), Text: "unixepoch('now')"}}}},
+	{name: "julianday in double quotes without FROM", src: `select "julianday"('nOw')`,
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 25}, Results: []stmt.ResultColumn{{Value: ex(ecurrent(stmt.FuncJulianday, 7, 25), 7, 25), Text: `"julianday"('nOw')`}}}},
+	{name: "julianday without an argument without FROM", src: "select julianday()",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 18}, Results: []stmt.ResultColumn{{Value: ex(ecurrent(stmt.FuncJulianday, 7, 18), 7, 18), Text: "julianday()"}}}},
+	{name: "current_timestamp in set", src: "update t set v = current_timestamp", want: &stmt.Update{Span: stmt.Span{Start: 0, End: 34}, Table: name("t", "t", 7),
+		Set: []stmt.Assignment{set(name("v", "v", 13), ex(ecurrent(stmt.FuncDatetime, 17, 34), 17, 34))}}},
+	{name: "current_time in a concatenation", src: "update t set v = w || current_time", want: &stmt.Update{Span: stmt.Span{Start: 0, End: 34}, Table: name("t", "t", 7),
+		Set: []stmt.Assignment{set(name("v", "v", 13), ex(eop(stmt.ExprConcat, 17, 34, ec("w", 17), ecurrent(stmt.FuncTime, 22, 34)), 17, 34))}}},
+	{name: "unixepoch in arithmetic", src: "update t set v = unixepoch() - 86400", want: &stmt.Update{Span: stmt.Span{Start: 0, End: 36}, Table: name("t", "t", 7),
+		Set: []stmt.Assignment{set(name("v", "v", 13), ex(eop(stmt.ExprSubtract, 17, 36, ecurrent(stmt.FuncUnixepoch, 17, 28), ev(stmt.Integer(86400), 31, 36)), 17, 36))}}},
+	{name: "a negated julianday", src: "update t set v = -julianday('now')", want: &stmt.Update{Span: stmt.Span{Start: 0, End: 34}, Table: name("t", "t", 7),
+		Set: []stmt.Assignment{set(name("v", "v", 13), ex(eneg(17, 34, ecurrent(stmt.FuncJulianday, 18, 34)), 17, 34))}}},
+	{name: "current_date in hex", src: "update t set v = hex(current_date)", want: &stmt.Update{Span: stmt.Span{Start: 0, End: 34}, Table: name("t", "t", 7),
+		Set: []stmt.Assignment{set(name("v", "v", 13), ex(ecall(stmt.FuncHex, 17, 34, ecurrent(stmt.FuncDate, 21, 33)), 17, 34))}}},
+	{name: "unixepoch as the length of randomblob", src: "update t set v = randomblob(unixepoch())", want: &stmt.Update{Span: stmt.Span{Start: 0, End: 40}, Table: name("t", "t", 7),
+		Set: []stmt.Assignment{set(name("v", "v", 13), ex(ecall(stmt.FuncRandomblob, 17, 40, ecurrent(stmt.FuncUnixepoch, 28, 39)), 17, 40))}}},
+	{name: "current_timestamp on the left and date on the right in where", src: "select * from t where current_timestamp >= v and w = date('now')", want: &stmt.Select{Span: stmt.Span{Start: 0, End: 64}, Table: name("t", "t", 14),
+		Where: []stmt.Condition{condFirst(name("v", "v", 43), stmt.OpLessOrEqual, ex(ecurrent(stmt.FuncDatetime, 22, 39), 22, 39)), cond(name("w", "w", 49), stmt.OpEqual, ex(ecurrent(stmt.FuncDate, 53, 64), 53, 64))}}},
+	{name: "a default of current_timestamp", src: "create table t (k int primary key, v text default current_timestamp) strict, without rowid",
+		want: defaulted(90, stmt.TypeText, dexpr(ecurrent(stmt.FuncDatetime, 50, 67), 50, 67))},
+	{name: "a default of current_date in upper case", src: "create table t (k int primary key, v text default CURRENT_DATE) strict, without rowid",
+		want: defaulted(85, stmt.TypeText, dexpr(ecurrent(stmt.FuncDate, 50, 62), 50, 62))},
+	{name: "a default of current_time in parentheses", src: "create table t (k int primary key, v text default (current_time)) strict, without rowid",
+		want: defaulted(87, stmt.TypeText, dexpr(ecurrent(stmt.FuncTime, 51, 63), 51, 63))},
+	{name: "a default of datetime", src: "create table t (k int primary key, v text default (datetime('now'))) strict, without rowid",
+		want: defaulted(90, stmt.TypeText, dexpr(ecurrent(stmt.FuncDatetime, 51, 66), 51, 66))},
+	{name: "a default of unixepoch", src: "create table t (k int primary key, v integer default (unixepoch())) strict, without rowid",
+		want: defaulted(89, stmt.TypeInteger, dexpr(ecurrent(stmt.FuncUnixepoch, 54, 65), 54, 65))},
+	{name: "a default of unixepoch of an INT column", src: "create table t (k int primary key, v int default (unixepoch('now'))) strict, without rowid",
+		want: defaulted(90, stmt.TypeInt, dexpr(ecurrent(stmt.FuncUnixepoch, 50, 66), 50, 66))},
+	{name: "a default of julianday", src: "create table t (k int primary key, v real default (julianday('now'))) strict, without rowid",
+		want: defaulted(91, stmt.TypeReal, dexpr(ecurrent(stmt.FuncJulianday, 51, 67), 51, 67))},
+	{name: "a default that concatenates current_timestamp", src: "create table t (k int primary key, v text default (current_timestamp || 'a')) strict, without rowid",
+		want: defaulted(99, stmt.TypeText, dexpr(eop(stmt.ExprConcat, 51, 75, ecurrent(stmt.FuncDatetime, 51, 68), ev(stmt.Text("a"), 72, 75)), 51, 75))},
+	{name: "a default of current_timestamp for an INT column", src: "create table t (k int primary key, v int default current_timestamp) strict, without rowid", err: "s4ql: not supported: DEFAULT of another type than its column (at offset 49)"},
+	{name: "a default of unixepoch for a TEXT column", src: "create table t (k int primary key, v text default (unixepoch())) strict, without rowid", err: "s4ql: not supported: DEFAULT of another type than its column (at offset 50)"},
+	{name: "a default of current_date after a + sign", src: "create table t (k int primary key, v text default +current_date) strict, without rowid", err: "s4ql: not supported: + sign (at offset 50)"},
+	{name: "date with the modifier subsec", src: "select date('now', 'subsec')", err: "s4ql: not supported: modifier of a date and time function; leave it out, which gives the same value (at offset 19)"},
+	{name: "julianday with the modifier SUBSECOND", src: "select julianday('now', 'SUBSECOND')", err: "s4ql: not supported: modifier of a date and time function; leave it out, which gives the same value (at offset 24)"},
+	{name: "time with the modifier subsec", src: "select time('now', 'subsec')", err: "s4ql: not supported: modifier of a date and time function; write strftime('%H:%M:%f') (at offset 19)"},
+	{name: "datetime with the modifier subsecond", src: "select datetime('now', 'subsecond')", err: "s4ql: not supported: modifier of a date and time function; write strftime('%Y-%m-%d %H:%M:%f') (at offset 23)"},
+	{name: "datetime with subsec and another modifier", src: "select datetime('now', 'subsec', '+1 day')", err: "s4ql: not supported: modifier of a date and time function; compute the value in the application and pass it as a ? (at offset 23)"},
+	{name: "unixepoch with the modifier subsec", src: "select unixepoch('now', 'subsec')", err: "s4ql: not supported: modifier of a date and time function; compute the value in the application and pass it as a ? (at offset 24)"},
+	{name: "unixepoch with a modifier", src: "select unixepoch('now', '-1 day')", err: "s4ql: not supported: modifier of a date and time function; add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or compute the value in the application and pass it as a ? (at offset 24)"},
+	{name: "date with a parameter as a modifier", src: "select date('now', ?)", err: "s4ql: not supported: modifier of a date and time function; compute the value in the application and pass it as a ? (at offset 19)"},
+	{name: "date of a date", src: "select date('2026-12-23')", err: "s4ql: not supported: time value other than 'now'; compute the value in the application and pass it as a ? (at offset 12)"},
+	{name: "datetime of a column", src: "select datetime(v) from t", err: "s4ql: not supported: time value other than 'now'; select the column and compute the value in the application (at offset 16)"},
+	{name: "date with DISTINCT", src: "select date(distinct 'now')", err: "s4ql: not supported: DISTINCT or ALL (at offset 12)"},
+	{name: "date of a star", src: "select date(*)", err: "s4ql: not supported: * as an argument (at offset 12)"},
+	{name: "time with FILTER", src: "select time() filter (where 1)", err: "s4ql: not supported: FILTER clause (at offset 14)"},
+	{name: "date in brackets", src: "select [date]()", err: "s4ql: not supported: name in brackets (at offset 7)"},
+	{name: "current_timestamp in parentheses", src: "update t set v = (current_timestamp)", err: "s4ql: not supported: parentheses (at offset 17)"},
+	{name: "current_timestamp in arithmetic", src: "update t set v = 1 + current_timestamp", err: "s4ql: not supported: text in arithmetic (at offset 21)"},
+	{name: "a negated current_timestamp", src: "update t set v = -current_timestamp", err: "s4ql: not supported: text in arithmetic (at offset 18)"},
+	{name: "datetime in arithmetic", src: "update t set v = datetime() * 2", err: "s4ql: not supported: text in arithmetic (at offset 17)"},
+	{name: "unixepoch in a concatenation", src: "update t set v = 'a' || unixepoch()", err: "s4ql: not supported: number in a concatenation (at offset 24)"},
+	{name: "julianday as an argument", src: "update t set v = lower(julianday())", err: "s4ql: not supported: number as an argument (at offset 23)"},
+	{name: "julianday as the length of randomblob", src: "update t set v = randomblob(julianday())", err: "s4ql: not supported: real as the length of randomblob (at offset 28)"},
+	{name: "current_date as the length of randomblob", src: "update t set v = randomblob(current_date)", err: "s4ql: not supported: text as the length of randomblob (at offset 28)"},
+	{name: "current_date before is null in where", src: "select * from t where current_date is null", err: "s4ql: not supported: value before IS (at offset 22)"},
+	{name: "unixepoch in values", src: "insert into t values (1, unixepoch())", err: "s4ql: not supported: date or time in VALUES; leave the column out and declare it with a DEFAULT, such as DEFAULT current_timestamp, or pass the value as a ? (at offset 25)"},
+	{name: "current_timestamp in returning", src: "update t set v = 1 returning k, current_timestamp", err: "s4ql: not supported: date or time in RETURNING; store the value in a column with SET or a DEFAULT, and return the column (at offset 32)"},
+	{name: "current_timestamp in the select list of a subquery", src: "select * from t where v = (select current_timestamp)", err: "s4ql: not supported: date or time in the select list of a subquery; write it in place of the subquery, or max() of it where the subquery has a FROM (at offset 34)"},
+	{name: "date in the select list of a subquery with a table", src: "delete from t where v = (select date() from u where k = 1)", err: "s4ql: not supported: date or time in the select list of a subquery; write it in place of the subquery, or max() of it where the subquery has a FROM (at offset 32)"},
+	{name: "current_date in group by", src: "select count(*) from t group by current_date", err: "s4ql: not supported: GROUP BY other than a deterministic expression of columns (at offset 32)"},
+	{name: "current_time with parentheses", src: "select current_time()", err: `near "(": syntax error`},
 	{name: "strftime in an index", src: "create index i on t (strftime('%Y', 'now'))", err: "s4ql: not supported: index on an expression (at offset 21)"},
-	{name: "strftime in values", src: "insert into t values (strftime('%Y'))", err: "s4ql: not supported: function call (at offset 22)"},
-	{name: "strftime in returning", src: "update t set v = 1 returning strftime('%Y')", err: "s4ql: not supported: result column other than a column or * (at offset 29)"},
+	{name: "strftime in values", src: "insert into t values (strftime('%Y'))", err: "s4ql: not supported: date or time in VALUES; leave the column out and declare it with a DEFAULT, such as DEFAULT current_timestamp, or pass the value as a ? (at offset 22)"},
+	{name: "strftime in returning", src: "update t set v = 1 returning strftime('%Y')", err: "s4ql: not supported: date or time in RETURNING; store the value in a column with SET or a DEFAULT, and return the column (at offset 29)"},
 	{name: "strftime without its closing parenthesis", src: "select strftime('%Y', 'now'", err: "incomplete input"},
 	{name: "strftime with a comma after now", src: "update t set v = strftime('%Y', 'now',)", err: `near ")": syntax error`},
 
@@ -2994,7 +3067,6 @@ var checkCases = []checkCase{
 	{name: "a concatenation with COLLATE", src: "update t set v = w || 'a' collate nocase", err: "s4ql: not supported: COLLATE (at offset 22)"},
 	{name: "a call with COLLATE", src: "update t set v = lower(w) collate nocase", err: "s4ql: not supported: COLLATE (at offset 17)"},
 	{name: "a subquery in a concatenation", src: "update t set v = w || (select k from u)", err: "s4ql: not supported: subquery (at offset 22)"},
-	{name: "the current time in a concatenation", src: "update t set v = w || current_time", err: "s4ql: not supported: current date or time (at offset 22)"},
 	{name: "TRUE as the argument of lower", src: "update t set v = lower(true)", err: "s4ql: not supported: TRUE or FALSE (at offset 23)"},
 	{name: "a column with the name of a table in a call", src: "update t set v = hex(t.w)", err: "s4ql: not supported: column with the name of a table (at offset 21)"},
 	{name: "a numbered parameter in a concatenation", src: "update t set v = w || ?1", err: "s4ql: not supported: numbered parameter (at offset 22)"},
@@ -3264,6 +3336,11 @@ func ecall(f stmt.Function, start, end int, x stmt.Expression) stmt.Expression {
 	return stmt.Expression{Kind: stmt.ExprCall, Function: f, Operands: []stmt.Expression{x}, Span: stmt.Span{Start: start, End: end}}
 }
 
+// ecurrent is the call of the function f of the current time, which has no argument, at [start, end).
+func ecurrent(f stmt.Function, start, end int) stmt.Expression {
+	return stmt.Expression{Kind: stmt.ExprCall, Function: f, Span: stmt.Span{Start: start, End: end}}
+}
+
 // eneg is the negation of x, at [start, end).
 func eneg(start, end int, x stmt.Expression) stmt.Expression {
 	return stmt.Expression{Kind: stmt.ExprNegate, Operands: []stmt.Expression{x}, Span: stmt.Span{Start: start, End: end}}
@@ -3381,16 +3458,23 @@ func keywordNames(t testing.TB, shared *db, form string, message func(string) st
 			names = append(names, kw)
 		}
 		o, _ := verify(t, src)
-		// NULL is no name, but a value that a condition compares with a value.
+		// NULL is no name, but a value that a condition compares with a value, and so are the keywords
+		// of the current time, which a condition compares with every value.
 		_, condition, _ := strings.Cut(form, " where ")
 		null := strings.EqualFold(kw, "null") && (condition == "%v = 1" || strings.HasPrefix(condition, "1 ") || strings.HasPrefix(condition, "? "))
-		is.Equal(t, match || null, o == supported, src)
+		current := currentKeyword(kw) && condition != "" && !strings.Contains(condition, " is ") && !strings.Contains(condition, "order by") && !strings.Contains(condition, "returning")
+		is.Equal(t, match || null || current, o == supported, src)
 		if pool != nil {
 			is.Equal(t, match, slices.Contains(pool, kw), src)
 		}
 	}
 	slices.Sort(names)
 	return names
+}
+
+// currentKeyword reports whether kw is CURRENT_DATE, CURRENT_TIME, or CURRENT_TIMESTAMP, in any case.
+func currentKeyword(kw string) bool {
+	return slices.Contains([]string{"current_date", "current_time", "current_timestamp"}, strings.ToLower(kw))
 }
 
 // TestCheck pins what [stmt.Check] gives on texts that define slice 1, and checks each against SQLite.
@@ -3598,10 +3682,10 @@ func TestCheck(t *testing.T) {
 		is.True(t, withoutFromReads.Load() > before, "no select without FROM gave its row")
 	})
 
-	t.Run("should take every keyword of SQLite that SQLite reads as the name of a column in the select list, and NULL, and no other", func(t *testing.T) {
+	t.Run("should take every keyword of SQLite that SQLite reads as the name of a column in the select list, NULL, and the current time, and no other", func(t *testing.T) {
 		// SQLite reads a keyword as the name of a column if it gives `no such column` for it on a table
-		// without a column of that name. It reads others as a value, such as NULL and CURRENT_TIME, of
-		// which the select list takes NULL, as a literal.
+		// without a column of that name. It reads others as a value, of which the select list takes NULL,
+		// as a literal, and CURRENT_DATE, CURRENT_TIME, and CURRENT_TIMESTAMP.
 		d := open(t)
 		d.must("create table t (x int primary key) strict, without rowid")
 		var names []string
@@ -3616,7 +3700,7 @@ func TestCheck(t *testing.T) {
 				names = append(names, kw)
 			}
 			o, s := verify(t, src)
-			is.Equal(t, column || strings.EqualFold(kw, "null"), o == supported, src)
+			is.Equal(t, column || strings.EqualFold(kw, "null") || currentKeyword(kw), o == supported, src)
 			if sel, ok := s.(*stmt.Select); ok && !column {
 				is.Equal(t, kw, sel.Results[0].Text, src)
 			}
