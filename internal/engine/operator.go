@@ -2918,10 +2918,6 @@ func (b build) fixedTypes(fc Condition, t *s4qlpb.CreateTable, c *condition) err
 			return err
 		}
 		if !comparable(tested, class) {
-			if what == "" {
-				// NULL, which only values of several types do not meet.
-				what = "NULL"
-			}
 			return unmet(fmt.Sprintf("%v compared with %v", what, strings.TrimSuffix(name, ",")), tested, class)
 		}
 		if _, ok := e.(*Subquery); ok {
@@ -2969,13 +2965,8 @@ func (b build) side(e Expr, t *s4qlpb.CreateTable, c *condition, constant **expr
 	case *Subquery:
 		return b.subs.bind(b, e)
 	}
-	class := valueClass(c.value)
-	if class == classAny {
-		// NULL meets every class, so no message names it.
-		return class, "", nil
-	}
 	name, err := valueName(e, c.value)
-	return class, name, err
+	return valueClass(c.value), name, err
 }
 
 // arithmetic of the condition fc of the table t, whose value is the expression value or not an

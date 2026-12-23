@@ -7102,186 +7102,189 @@ joins	86	28	reached: update with WHERE ok, no row found
 joins	142	47	reached: update with WHERE ok, rows changed
 joins	1732	577	reached: upsert do nothing on a conflict ok
 joins	1708	569	reached: upsert do nothing without a conflict ok
-conditional	1	=	excused: a condition between values that the rule of exact types refuses
-conditional	34	=	excused: a create table whose statement in the cache is longer than the length limit, checked against the length of that statement
-conditional	147	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
-conditional	3	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
-conditional	46	=	excused: arithmetic refused by the rule of exact types
-conditional	11	=	excused: evaluation error that SQLite's result of its operator justifies
-conditional	12	=	excused: insert that computes a default, checked against s4ql's rule
-conditional	58	19	reached: LIMIT that cuts
-conditional	80	26	reached: LIMIT under an ORDER BY that holds the key ok
-conditional	85	28	reached: NULL given for a column with a default, which takes NULL ok
-conditional	85	28	reached: NULL literal into a column that takes NULL ok
-conditional	142	47	reached: ORDER BY ascending ok
-conditional	36	12	reached: ORDER BY descending ok
+conditional	28	=	excused: a create table whose statement in the cache is longer than the length limit, checked against the length of that statement
+conditional	132	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+conditional	48	=	excused: arithmetic refused by the rule of exact types
+conditional	13	=	excused: evaluation error that SQLite's result of its operator justifies
+conditional	14	=	excused: insert that computes a default, checked against s4ql's rule
+conditional	60	20	reached: LIMIT that cuts
+conditional	83	27	reached: LIMIT under an ORDER BY that holds the key ok
+conditional	84	28	reached: NULL given for a column with a default, which takes NULL ok
+conditional	84	28	reached: NULL literal into a column that takes NULL ok
+conditional	151	50	reached: ORDER BY ascending ok
+conditional	35	11	reached: ORDER BY descending ok
 conditional	159	53	reached: ORDER BY of 1 columns ok
-conditional	35	11	reached: ORDER BY of 2 columns ok
-conditional	229	76	reached: ORDER BY of a column of type INT ok
-conditional	35	11	reached: ORDER BY of a column that takes NULL ok
-conditional	16	5	reached: ORDER BY of mixed directions ok
+conditional	46	15	reached: ORDER BY of 2 columns ok
+conditional	251	83	reached: ORDER BY of a column of type INT ok
+conditional	46	15	reached: ORDER BY of a column that takes NULL ok
+conditional	19	6	reached: ORDER BY of mixed directions ok
 conditional	3	1	reached: ORDER BY of the key of an index with a gap, over rows that the gap orders
-conditional	23	7	reached: ORDER BY over rows with NULL in its columns
+conditional	37	12	reached: ORDER BY over rows with NULL in its columns
 conditional	87	29	reached: ORDER BY run by every path
-conditional	194	64	reached: ORDER BY without WHERE ok
+conditional	205	68	reached: ORDER BY without WHERE ok
 conditional	3	1	reached: aggregates: avg all NULL
-conditional	16	5	reached: aggregates: avg by full table scan
-conditional	7	2	reached: aggregates: avg integer
-conditional	5	1	reached: aggregates: avg no rows
-conditional	3	1	reached: aggregates: avg real
-conditional	3	1	reached: aggregates: avg with NULL left out
-conditional	8	2	reached: aggregates: count(x) all NULL
-conditional	18	6	reached: aggregates: count(x) integer
-conditional	16	5	reached: aggregates: count(x) no rows
-conditional	6	2	reached: aggregates: count(x) text
-conditional	21	7	reached: aggregates: count(x) with NULL left out
-conditional	52	17	reached: aggregates: expression over results
-conditional	26	8	reached: aggregates: expression over sum
+conditional	18	6	reached: aggregates: avg by full table scan
+conditional	4	1	reached: aggregates: avg integer
+conditional	4	1	reached: aggregates: avg no rows
+conditional	9	3	reached: aggregates: avg real
+conditional	4	1	reached: aggregates: avg with NULL left out
+conditional	9	3	reached: aggregates: count(x) all NULL
+conditional	11	3	reached: aggregates: count(x) integer
+conditional	6	2	reached: aggregates: count(x) no rows
+conditional	11	3	reached: aggregates: count(x) with NULL left out
+conditional	60	20	reached: aggregates: expression over results
+conditional	38	12	reached: aggregates: expression over sum
 conditional	3	1	reached: aggregates: max(x) all NULL
-conditional	17	5	reached: aggregates: max(x) integer
-conditional	12	4	reached: aggregates: max(x) no rows
-conditional	12	4	reached: aggregates: max(x) real
-conditional	12	4	reached: aggregates: max(x) with NULL left out
-conditional	11	3	reached: aggregates: min(x) integer
-conditional	4	1	reached: aggregates: min(x) no rows
-conditional	4	1	reached: aggregates: min(x) text
-conditional	9	3	reached: aggregates: min(x) with NULL left out
-conditional	25	8	reached: aggregates: min/max tie at winner
-conditional	12	4	reached: aggregates: min/max winner in the middle
-conditional	5	1	reached: aggregates: min/max winner last
-conditional	74	24	reached: aggregates: sum by full table scan
-conditional	14	4	reached: aggregates: sum by primary key range
-conditional	63	21	reached: aggregates: sum integer
-conditional	28	9	reached: aggregates: sum no rows
-conditional	7	2	reached: aggregates: sum real
-conditional	12	4	reached: aggregates: sum with NULL left out
-conditional	114	38	reached: arithmetic of a select whose due errors the model's access decides
-conditional	3	1	reached: arithmetic with a column in SET of a update, NOT NULL constraint failed
+conditional	18	6	reached: aggregates: max(x) integer
+conditional	7	2	reached: aggregates: max(x) no rows
+conditional	9	3	reached: aggregates: max(x) real
+conditional	10	3	reached: aggregates: max(x) with NULL left out
+conditional	9	3	reached: aggregates: min(x) integer
+conditional	6	2	reached: aggregates: min(x) with NULL left out
+conditional	24	8	reached: aggregates: min/max tie at winner
+conditional	14	4	reached: aggregates: min/max winner in the middle
+conditional	7	2	reached: aggregates: repeated aggregate
+conditional	77	25	reached: aggregates: sum by full table scan
+conditional	7	2	reached: aggregates: sum by primary key range
+conditional	64	21	reached: aggregates: sum integer
+conditional	18	6	reached: aggregates: sum no rows
+conditional	16	5	reached: aggregates: sum real
+conditional	11	3	reached: aggregates: sum with NULL left out
+conditional	124	41	reached: arithmetic of a select whose due errors the model's access decides
+conditional	7	2	reached: arithmetic with a column in SET of a update, NOT NULL constraint failed
 conditional	4	1	reached: arithmetic with a column in SET of a update, not supported
-conditional	69	23	reached: arithmetic with a column in SET of a update, ok
-conditional	4	1	reached: arithmetic with a column in WHERE of a delete, not supported
-conditional	30	10	reached: arithmetic with a column in WHERE of a delete, ok
-conditional	4	1	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: division by zero
-conditional	5	1	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: integer overflow
-conditional	12	4	reached: arithmetic with a column in WHERE of a select, not supported
+conditional	64	21	reached: arithmetic with a column in SET of a update, ok
+conditional	34	11	reached: arithmetic with a column in WHERE of a delete, ok
+conditional	5	1	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: division by zero
+conditional	7	2	reached: arithmetic with a column in WHERE of a select, not supported
 conditional	168	56	reached: arithmetic with a column in WHERE of a select, ok
-conditional	24	8	reached: arithmetic with a column in WHERE of a update, ok
-conditional	201	67	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
-conditional	198	66	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
-conditional	327	109	reached: arithmetic: expression compared with a plain value, ok
-conditional	15	5	reached: arithmetic: s4ql: division by zero in WHERE
-conditional	15	5	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
-conditional	8	2	reached: arithmetic: s4ql: integer overflow in WHERE
-conditional	8	2	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
-conditional	5	1	reached: arithmetic: select with LIMIT that failed on a row
-conditional	20	6	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
-conditional	122	40	reached: arithmetic: update that sets a column from itself that changed rows
-conditional	9	3	reached: arithmetic: update whose SET reads a column that it sets before that changed rows
-conditional	254	84	reached: case: CASE in DEFAULT
-conditional	89	29	reached: case: CASE in DO UPDATE
-conditional	72	24	reached: case: CASE in GROUP BY
-conditional	31	10	reached: case: CASE in HAVING
-conditional	122	40	reached: case: CASE in ON
-conditional	197	65	reached: case: CASE in ORDER BY
-conditional	112	37	reached: case: CASE in SET
-conditional	502	167	reached: case: CASE in WHERE
-conditional	255	85	reached: case: CASE in an aggregate
-conditional	1174	391	reached: case: CASE in the select list
-conditional	133	44	reached: case: CASE of a value in DEFAULT
-conditional	32	10	reached: case: CASE of a value in DO UPDATE
-conditional	46	15	reached: case: CASE of a value in GROUP BY
-conditional	67	22	reached: case: CASE of a value in ON
-conditional	119	39	reached: case: CASE of a value in ORDER BY
-conditional	57	19	reached: case: CASE of a value in SET
-conditional	249	83	reached: case: CASE of a value in WHERE
-conditional	51	17	reached: case: CASE of a value in an aggregate
-conditional	554	184	reached: case: CASE of a value in the select list
-conditional	14	4	reached: case: advice followed: BETWEEN in CASE
-conditional	15	5	reached: case: advice followed: NOT in CASE
+conditional	3	1	reached: arithmetic with a column in WHERE of a update, not supported
+conditional	19	6	reached: arithmetic with a column in WHERE of a update, ok
+conditional	202	67	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+conditional	205	68	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+conditional	329	109	reached: arithmetic: expression compared with a plain value, ok
+conditional	8	2	reached: arithmetic: s4ql: division by zero in WHERE
+conditional	8	2	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
+conditional	5	1	reached: arithmetic: s4ql: integer overflow in WHERE
+conditional	5	1	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
+conditional	4	1	reached: arithmetic: select with LIMIT that failed on a row
+conditional	22	7	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
+conditional	127	42	reached: arithmetic: update that sets a column from itself that changed rows
+conditional	8	2	reached: arithmetic: update whose SET reads a column that it sets before that changed rows
+conditional	449	149	reached: case: - before a choice
+conditional	253	84	reached: case: CASE in DEFAULT
+conditional	93	31	reached: case: CASE in DO UPDATE
+conditional	38	12	reached: case: CASE in GROUP BY
+conditional	52	17	reached: case: CASE in HAVING
+conditional	132	44	reached: case: CASE in ON
+conditional	185	61	reached: case: CASE in ORDER BY
+conditional	127	42	reached: case: CASE in SET
+conditional	481	160	reached: case: CASE in WHERE
+conditional	267	89	reached: case: CASE in an aggregate
+conditional	1067	355	reached: case: CASE in the select list
+conditional	126	42	reached: case: CASE of a value in DEFAULT
+conditional	14	4	reached: case: CASE of a value in DO UPDATE
+conditional	33	11	reached: case: CASE of a value in GROUP BY
+conditional	58	19	reached: case: CASE of a value in ON
+conditional	112	37	reached: case: CASE of a value in ORDER BY
+conditional	47	15	reached: case: CASE of a value in SET
+conditional	231	77	reached: case: CASE of a value in WHERE
+conditional	52	17	reached: case: CASE of a value in an aggregate
+conditional	517	172	reached: case: CASE of a value in the select list
+conditional	56	18	reached: case: a term of GROUP BY in a choice
+conditional	8	2	reached: case: advice followed: BETWEEN in CASE
+conditional	13	4	reached: case: advice followed: NOT BETWEEN in CASE
+conditional	10	3	reached: case: advice followed: NOT in CASE
 conditional	14	4	reached: case: advice followed: OR in CASE
-conditional	19	6	reached: case: advice followed: a condition as a value
-conditional	8	2	reached: case: advice followed: a condition beside the operand of CASE
-conditional	13	4	reached: case: advice followed: a condition without a comparison
-conditional	11	3	reached: case: advice followed: a subquery in a function
-conditional	16	5	reached: case: advice followed: several types in GROUP BY
-conditional	17	5	reached: case: advice followed: several types in ORDER BY
-conditional	12	4	reached: case: advice followed: several types in SET
-conditional	12	4	reached: case: advice followed: several types in WHERE
-conditional	13	4	reached: case: advice followed: several types in max
-conditional	26	8	reached: case: an operand that would fail, and that no choice takes
-conditional	173	57	reached: case: coalesce in DEFAULT
-conditional	69	23	reached: case: coalesce in DO UPDATE
-conditional	121	40	reached: case: coalesce in GROUP BY
-conditional	19	6	reached: case: coalesce in HAVING
-conditional	95	31	reached: case: coalesce in ON
-conditional	159	53	reached: case: coalesce in ORDER BY
-conditional	111	37	reached: case: coalesce in SET
-conditional	383	127	reached: case: coalesce in WHERE
-conditional	215	71	reached: case: coalesce in an aggregate
-conditional	965	321	reached: case: coalesce in the select list
-conditional	33	11	reached: case: error in an operand that is taken
-conditional	51	17	reached: case: if in DEFAULT
-conditional	13	4	reached: case: if in DO UPDATE
-conditional	17	5	reached: case: if in GROUP BY
-conditional	29	9	reached: case: if in ON
-conditional	46	15	reached: case: if in ORDER BY
-conditional	26	8	reached: case: if in SET
-conditional	125	41	reached: case: if in WHERE
-conditional	23	7	reached: case: if in an aggregate
-conditional	289	96	reached: case: if in the select list
-conditional	91	30	reached: case: ifnull in DEFAULT
-conditional	18	6	reached: case: ifnull in DO UPDATE
-conditional	21	7	reached: case: ifnull in GROUP BY
-conditional	57	19	reached: case: ifnull in ON
-conditional	60	20	reached: case: ifnull in ORDER BY
-conditional	48	16	reached: case: ifnull in SET
-conditional	198	66	reached: case: ifnull in WHERE
-conditional	40	13	reached: case: ifnull in an aggregate
-conditional	373	124	reached: case: ifnull in the select list
-conditional	119	39	reached: case: iif in DEFAULT
-conditional	16	5	reached: case: iif in DO UPDATE
-conditional	30	10	reached: case: iif in GROUP BY
-conditional	15	5	reached: case: iif in HAVING
-conditional	49	16	reached: case: iif in ON
-conditional	103	34	reached: case: iif in ORDER BY
-conditional	55	18	reached: case: iif in SET
-conditional	229	76	reached: case: iif in WHERE
-conditional	168	56	reached: case: iif in an aggregate
-conditional	606	202	reached: case: iif in the select list
-conditional	95	31	reached: case: nullif in DEFAULT
-conditional	15	5	reached: case: nullif in DO UPDATE
-conditional	30	10	reached: case: nullif in GROUP BY
-conditional	14	4	reached: case: nullif in HAVING
-conditional	39	13	reached: case: nullif in ON
-conditional	76	25	reached: case: nullif in ORDER BY
-conditional	76	25	reached: case: nullif in SET
-conditional	219	73	reached: case: nullif in WHERE
-conditional	133	44	reached: case: nullif in an aggregate
-conditional	434	144	reached: case: nullif in the select list
-conditional	14	4	reached: case: refused: BETWEEN in CASE
-conditional	15	5	reached: case: refused: NOT in CASE
+conditional	17	5	reached: case: advice followed: a condition as a value
+conditional	6	2	reached: case: advice followed: a condition beside the operand of CASE
+conditional	7	2	reached: case: advice followed: a condition without a comparison
+conditional	11	3	reached: case: advice followed: a literal before IS in CASE
+conditional	14	4	reached: case: advice followed: a subquery in a function
+conditional	8	2	reached: case: advice followed: several types beside NULL
+conditional	12	4	reached: case: advice followed: several types in GROUP BY
+conditional	11	3	reached: case: advice followed: several types in ORDER BY
+conditional	10	3	reached: case: advice followed: several types in SET
+conditional	14	4	reached: case: advice followed: several types in WHERE
+conditional	9	3	reached: case: advice followed: several types in max
+conditional	21	7	reached: case: an operand that would fail, and that no choice takes
+conditional	172	57	reached: case: coalesce in DEFAULT
+conditional	65	21	reached: case: coalesce in DO UPDATE
+conditional	111	37	reached: case: coalesce in GROUP BY
+conditional	26	8	reached: case: coalesce in HAVING
+conditional	94	31	reached: case: coalesce in ON
+conditional	193	64	reached: case: coalesce in ORDER BY
+conditional	89	29	reached: case: coalesce in SET
+conditional	389	129	reached: case: coalesce in WHERE
+conditional	283	94	reached: case: coalesce in an aggregate
+conditional	1004	334	reached: case: coalesce in the select list
+conditional	35	11	reached: case: error in an operand that is taken
+conditional	58	19	reached: case: if in DEFAULT
+conditional	12	4	reached: case: if in DO UPDATE
+conditional	9	3	reached: case: if in GROUP BY
+conditional	35	11	reached: case: if in ON
+conditional	51	17	reached: case: if in ORDER BY
+conditional	28	9	reached: case: if in SET
+conditional	126	42	reached: case: if in WHERE
+conditional	28	9	reached: case: if in an aggregate
+conditional	261	87	reached: case: if in the select list
+conditional	100	33	reached: case: ifnull in DEFAULT
+conditional	16	5	reached: case: ifnull in DO UPDATE
+conditional	19	6	reached: case: ifnull in GROUP BY
+conditional	50	16	reached: case: ifnull in ON
+conditional	64	21	reached: case: ifnull in ORDER BY
+conditional	41	13	reached: case: ifnull in SET
+conditional	191	63	reached: case: ifnull in WHERE
+conditional	32	10	reached: case: ifnull in an aggregate
+conditional	395	131	reached: case: ifnull in the select list
+conditional	99	33	reached: case: iif in DEFAULT
+conditional	33	11	reached: case: iif in DO UPDATE
+conditional	35	11	reached: case: iif in GROUP BY
+conditional	12	4	reached: case: iif in HAVING
+conditional	46	15	reached: case: iif in ON
+conditional	104	34	reached: case: iif in ORDER BY
+conditional	68	22	reached: case: iif in SET
+conditional	243	81	reached: case: iif in WHERE
+conditional	150	50	reached: case: iif in an aggregate
+conditional	591	197	reached: case: iif in the select list
+conditional	83	27	reached: case: nullif in DEFAULT
+conditional	18	6	reached: case: nullif in DO UPDATE
+conditional	11	3	reached: case: nullif in GROUP BY
+conditional	11	3	reached: case: nullif in HAVING
+conditional	46	15	reached: case: nullif in ON
+conditional	66	22	reached: case: nullif in ORDER BY
+conditional	71	23	reached: case: nullif in SET
+conditional	191	63	reached: case: nullif in WHERE
+conditional	95	31	reached: case: nullif in an aggregate
+conditional	405	135	reached: case: nullif in the select list
+conditional	8	2	reached: case: refused: BETWEEN in CASE
+conditional	13	4	reached: case: refused: NOT BETWEEN in CASE
+conditional	10	3	reached: case: refused: NOT in CASE
 conditional	14	4	reached: case: refused: OR in CASE
-conditional	19	6	reached: case: refused: a condition as a value
-conditional	8	2	reached: case: refused: a condition beside the operand of CASE
-conditional	15	5	reached: case: refused: a condition without a comparison
-conditional	11	3	reached: case: refused: a subquery in a function
-conditional	16	5	reached: case: refused: several types in GROUP BY
-conditional	17	5	reached: case: refused: several types in ORDER BY
-conditional	12	4	reached: case: refused: several types in SET
-conditional	12	4	reached: case: refused: several types in WHERE
-conditional	14	4	reached: case: refused: several types in max
-conditional	285	95	reached: changed both ways
-conditional	32	10	reached: chosen every row, delivered backward
-conditional	130	43	reached: chosen every row, delivered forward
-conditional	36	12	reached: chosen every row, sorted
-conditional	113	37	reached: count(*): by full table scan
-conditional	17	5	reached: count(*): by primary key range
-conditional	120	40	reached: count(*): ok with alias
-conditional	120	40	reached: count(*): ok with multiple count(*) columns
-conditional	133	44	reached: count(*): ok without alias
-conditional	8	2	reached: count(*): ok, 0 rows with WHERE filtering all rows
-conditional	17	5	reached: count(*): ok, all rows without WHERE
-conditional	4	1	reached: count(*): ok, some rows
+conditional	17	5	reached: case: refused: a condition as a value
+conditional	6	2	reached: case: refused: a condition beside the operand of CASE
+conditional	7	2	reached: case: refused: a condition without a comparison
+conditional	13	4	reached: case: refused: a literal before IS in CASE
+conditional	14	4	reached: case: refused: a subquery in a function
+conditional	8	2	reached: case: refused: several types beside NULL
+conditional	12	4	reached: case: refused: several types in GROUP BY
+conditional	11	3	reached: case: refused: several types in ORDER BY
+conditional	10	3	reached: case: refused: several types in SET
+conditional	14	4	reached: case: refused: several types in WHERE
+conditional	10	3	reached: case: refused: several types in max
+conditional	271	90	reached: changed both ways
+conditional	4	1	reached: chosen an index with 0 pinned, delivered forward
+conditional	33	11	reached: chosen every row, delivered backward
+conditional	128	42	reached: chosen every row, delivered forward
+conditional	46	15	reached: chosen every row, sorted
+conditional	107	35	reached: count(*): by full table scan
+conditional	9	3	reached: count(*): by primary key range
+conditional	108	36	reached: count(*): ok with alias
+conditional	108	36	reached: count(*): ok with multiple count(*) columns
+conditional	117	39	reached: count(*): ok without alias
+conditional	4	1	reached: count(*): ok, 0 rows with WHERE filtering all rows
+conditional	10	3	reached: count(*): ok, all rows without WHERE
+conditional	9	3	reached: count(*): ok, some rows
 conditional	169	56	reached: create index if not exists did its work
 conditional	83	27	reached: create index if not exists did nothing: an index of the name exists
 conditional	149	49	reached: create index of 1 columns ok
@@ -7296,77 +7299,82 @@ conditional	455	151	reached: create table of mixed types ok
 conditional	95	31	reached: create table of which every column outside the key takes NULL ok
 conditional	360	120	reached: create table of which some columns outside the key take NULL ok
 conditional	285	95	reached: create table with a default expression on a column that takes NULL
-conditional	48	16	reached: create table with a default expression that calls lower
+conditional	45	15	reached: create table with a default expression that calls lower
 conditional	455	151	reached: create table with the key at 0 ok
 conditional	455	151	reached: create table with two columns of a type ok
 conditional	80	26	reached: drop table if exists did its work
 conditional	33	11	reached: drop table if exists did nothing: no table of the name exists
-conditional	272	90	reached: exact write errors: an update or a delete judged by the rules of order
-conditional	12	4	reached: exact write errors: the first failure by the rules of order, due and given
-conditional	3	1	reached: groups: HAVING keeps all
-conditional	3	1	reached: groups: HAVING keeps some
+conditional	274	91	reached: exact write errors: an update or a delete judged by the rules of order
+conditional	15	5	reached: exact write errors: the first failure by the rules of order, due and given
+conditional	5	1	reached: groups: HAVING keeps some
 conditional	3	1	reached: groups: NULL aggregate HAVING rejects a group
-conditional	29	9	reached: groups: NULL expression key
-conditional	15	5	reached: groups: NULL key
-conditional	10	3	reached: groups: aggregate HAVING on expression groups
-conditional	11	3	reached: groups: aggregate HAVING rejects a group
-conditional	6	2	reached: groups: aggregate and key order
-conditional	10	3	reached: groups: aggregate ascending
-conditional	12	4	reached: groups: aggregate order without LIMIT
-conditional	10	3	reached: groups: expression ordered by aggregate
-conditional	28	9	reached: groups: expression total order
+conditional	18	6	reached: groups: NULL expression key
+conditional	14	4	reached: groups: NULL key
+conditional	9	3	reached: groups: aggregate HAVING on expression groups
+conditional	4	1	reached: groups: aggregate HAVING on ranked column groups
+conditional	13	4	reached: groups: aggregate HAVING rejects a group
+conditional	9	3	reached: groups: aggregate and key order
+conditional	7	2	reached: groups: aggregate ascending
+conditional	11	3	reached: groups: aggregate descending
+conditional	18	6	reached: groups: aggregate order without LIMIT
+conditional	10	3	reached: groups: expression HAVING
+conditional	7	2	reached: groups: expression ordered by aggregate
+conditional	15	5	reached: groups: expression total order
 conditional	35	11	reached: groups: expression unordered
-conditional	20	6	reached: groups: key arithmetic
-conditional	77	25	reached: groups: one expression
-conditional	12	4	reached: groups: order by aggregate alias
-conditional	23	7	reached: groups: order by expression key
-conditional	22	7	reached: groups: result alias
-conditional	22	7	reached: groups: several results
-conditional	7	2	reached: groups: shared NULL key
-conditional	10	3	reached: groups: sort backward
-conditional	3	1	reached: groups: sort forward
-conditional	8	2	reached: groups: text keys differing only in case
-conditional	172	57	reached: insert into INT ok
-conditional	172	57	reached: insert that computes a default expression: ok
-conditional	172	57	reached: insert that leaves out a column with a default of integer ok
-conditional	172	57	reached: insert that leaves out a column with a default of real ok
-conditional	87	29	reached: insert that leaves out a column with a default of text ok
-conditional	172	57	reached: insert with a list in the order of the table ok
-conditional	4	1	reached: joins: condition of ON on the left table alone that decides a match
-conditional	134	44	reached: joins: inner join
+conditional	7	2	reached: groups: key IN
+conditional	11	3	reached: groups: key arithmetic
+conditional	9	3	reached: groups: key comparison
+conditional	64	21	reached: groups: one expression
+conditional	18	6	reached: groups: order by aggregate alias
+conditional	11	3	reached: groups: order by expression key
+conditional	25	8	reached: groups: result alias
+conditional	25	8	reached: groups: several results
+conditional	10	3	reached: groups: shared NULL key
+conditional	5	1	reached: groups: sort backward
+conditional	5	1	reached: groups: sort forward
+conditional	9	3	reached: groups: text keys differing only in case
+conditional	170	56	reached: insert into INT ok
+conditional	4	1	reached: insert that computes a default expression: evaluation error: integer overflow
+conditional	170	56	reached: insert that computes a default expression: ok
+conditional	170	56	reached: insert that leaves out a column with a default of integer ok
+conditional	170	56	reached: insert that leaves out a column with a default of real ok
+conditional	86	28	reached: insert that leaves out a column with a default of text ok
+conditional	170	56	reached: insert with a list in the order of the table ok
+conditional	8	2	reached: joins: condition of ON on the left table alone that decides a match
+conditional	133	44	reached: joins: inner join
 conditional	24	8	reached: joins: inner join with GROUP BY
-conditional	34	11	reached: joins: inner join with an aggregate
-conditional	60	20	reached: joins: inner join: a NULL that supplies the lookup
+conditional	37	12	reached: joins: inner join with an aggregate
+conditional	58	19	reached: joins: inner join: a NULL that supplies the lookup
 conditional	44	14	reached: joins: inner join: lookup by an index
-conditional	90	30	reached: joins: inner join: lookup by the primary key
-conditional	12	4	reached: joins: inner join: several matches of one row
+conditional	89	29	reached: joins: inner join: lookup by the primary key
+conditional	11	3	reached: joins: inner join: several matches of one row
 conditional	251	83	reached: joins: left join
-conditional	7	2	reached: joins: left join that fails: s4ql: division by zero
+conditional	3	1	reached: joins: left join emptied by a condition
+conditional	6	2	reached: joins: left join that fails: s4ql: division by zero
 conditional	8	2	reached: joins: left join that fails: s4ql: integer overflow
-conditional	41	13	reached: joins: left join with GROUP BY
-conditional	40	13	reached: joins: left join with an aggregate
-conditional	119	39	reached: joins: left join: a NULL that supplies the lookup
+conditional	39	13	reached: joins: left join with GROUP BY
+conditional	46	15	reached: joins: left join with an aggregate
+conditional	116	38	reached: joins: left join: a NULL that supplies the lookup
 conditional	89	29	reached: joins: left join: lookup by an index
 conditional	162	54	reached: joins: left join: lookup by the primary key
-conditional	41	13	reached: joins: left join: several matches of one row
-conditional	167	55	reached: joins: left row with a match
-conditional	189	63	reached: joins: left row without a match
-conditional	24	8	reached: joins: loops backward and backward
-conditional	32	10	reached: joins: loops backward and forward
-conditional	26	8	reached: joins: loops forward and backward
-conditional	18	6	reached: joins: loops forward and forward
-conditional	13	4	reached: joins: row of NULLs that WHERE keeps
-conditional	51	17	reached: joins: row of NULLs that WHERE rejects
-conditional	5	1	reached: joins: rows before the error of a join
-conditional	27	9	reached: joins: sorted order
-conditional	26	8	reached: joins: sorted order with LIMIT
-conditional	24	8	reached: listed: a failure at a later row
-conditional	68	22	reached: listed: a failure at the first row
-conditional	8	2	reached: listed: a key of the sort failed
-conditional	170	56	reached: listed: a select sorted by an alias of an expression
-conditional	66	22	reached: listed: a select without FROM
-conditional	266	88	reached: listed: no row
-conditional	1242	414	reached: listed: rows
+conditional	38	12	reached: joins: left join: several matches of one row
+conditional	156	52	reached: joins: left row with a match
+conditional	188	62	reached: joins: left row without a match
+conditional	18	6	reached: joins: loops backward and backward
+conditional	20	6	reached: joins: loops backward and forward
+conditional	34	11	reached: joins: loops forward and backward
+conditional	22	7	reached: joins: loops forward and forward
+conditional	12	4	reached: joins: row of NULLs that WHERE keeps
+conditional	52	17	reached: joins: row of NULLs that WHERE rejects
+conditional	31	10	reached: joins: sorted order
+conditional	20	6	reached: joins: sorted order with LIMIT
+conditional	26	8	reached: listed: a failure at a later row
+conditional	58	19	reached: listed: a failure at the first row
+conditional	6	2	reached: listed: a key of the sort failed
+conditional	174	58	reached: listed: a select sorted by an alias of an expression
+conditional	64	21	reached: listed: a select without FROM
+conditional	240	80	reached: listed: no row
+conditional	1234	411	reached: listed: rows
 conditional	260	86	reached: literal integer
 conditional	127	42	reached: literal null
 conditional	87	29	reached: path backward
@@ -7375,43 +7383,39 @@ conditional	261	87	reached: path of every row
 conditional	87	29	reached: path that delivers the order
 conditional	174	58	reached: path that sorts
 conditional	87	29	reached: plan of the cache checked
-conditional	167	55	reached: read both ways
+conditional	186	62	reached: read both ways
 conditional	151	50	reached: replay of indexes into an empty cache
 conditional	124	41	reached: restart with indexes in the cache
-conditional	243	81	reached: select * with NULL ok
-conditional	1055	351	reached: select read by the access that the model chooses
-conditional	776	258	reached: select with arithmetic read by the access that the model chooses
-conditional	12	4	reached: select without ORDER BY whose rows came in the order of the key of its access
-conditional	13	4	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
-conditional	8	2	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+conditional	255	85	reached: select * with NULL ok
+conditional	1067	355	reached: select read by the access that the model chooses
+conditional	730	243	reached: select with arithmetic read by the access that the model chooses
+conditional	10	3	reached: select without ORDER BY whose rows came in the order of the key of its access
+conditional	18	6	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+conditional	5	1	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 conditional	1145	381	reached: several statements: a statement that ran on a table that an earlier statement of the text created
-conditional	55	18	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
-conditional	4	1	reached: several statements: one commit of a text outside a transaction
+conditional	29	9	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
 conditional	5	1	reached: text with a column in SET of a update, NOT NULL constraint failed
-conditional	20	6	reached: text with a column in SET of a update, not supported
-conditional	135	45	reached: text with a column in SET of a update, ok
-conditional	40	13	reached: text with a column in WHERE of a delete, ok
-conditional	20	6	reached: text with a column in WHERE of a select, not supported
-conditional	255	85	reached: text with a column in WHERE of a select, ok
-conditional	3	1	reached: text with a column in WHERE of a update, not supported
-conditional	21	7	reached: text with a column in WHERE of a update, ok
-conditional	8	2	reached: text without a column in SET of a update, ok
-conditional	14	4	reached: text without a column in WHERE of a select, ok
-conditional	62	20	reached: text: NULL as an argument in a text, ok
-conditional	8	2	reached: text: constant text that makes the access read no row
-conditional	112	37	reached: text: text beside arithmetic in one statement, ok
-conditional	93	31	reached: text: the empty text in a text, ok
-conditional	24	8	reached: text: the key compared with a text, ok
-conditional	1215	405	reached: upsert do nothing on a conflict ok
-conditional	2186	728	reached: upsert do nothing without a conflict ok
-conditional	73	24	reached: upsert do update on a conflict ok
-conditional	11	3	reached: upsert do update on a conflict whose WHERE is false
-conditional	33	11	reached: upsert do update with WHERE on a conflict ok
-conditional	9	3	reached: upsert do update with WHERE without a conflict ok
-conditional	19	6	reached: upsert do update without a conflict ok
-conditional	3	1	reached: upsert on a conflict refused for DO UPDATE
-conditional	17	5	reached: upsert with a parameter in DO UPDATE ok
-conditional	30	10	reached: upsert with arithmetic in DO UPDATE ok
-conditional	96	32	reached: upsert with excluded.c in DO UPDATE ok
-conditional	72	24	reached: upsert with text in DO UPDATE ok
-conditional	3	1	reached: upsert with text in DO UPDATE refused for DO UPDATE
+conditional	12	4	reached: text with a column in SET of a update, not supported
+conditional	137	45	reached: text with a column in SET of a update, ok
+conditional	38	12	reached: text with a column in WHERE of a delete, ok
+conditional	29	9	reached: text with a column in WHERE of a select, not supported
+conditional	253	84	reached: text with a column in WHERE of a select, ok
+conditional	20	6	reached: text with a column in WHERE of a update, ok
+conditional	4	1	reached: text without a column in SET of a update, ok
+conditional	7	2	reached: text without a column in WHERE of a select, ok
+conditional	68	22	reached: text: NULL as an argument in a text, ok
+conditional	116	38	reached: text: text beside arithmetic in one statement, ok
+conditional	100	33	reached: text: the empty text in a text, ok
+conditional	19	6	reached: text: the key compared with a text, ok
+conditional	1238	412	reached: upsert do nothing on a conflict ok
+conditional	2163	721	reached: upsert do nothing without a conflict ok
+conditional	76	25	reached: upsert do update on a conflict ok
+conditional	16	5	reached: upsert do update on a conflict whose WHERE is false
+conditional	36	12	reached: upsert do update with WHERE on a conflict ok
+conditional	6	2	reached: upsert do update with WHERE without a conflict ok
+conditional	14	4	reached: upsert do update without a conflict ok
+conditional	5	1	reached: upsert on a conflict evaluation error: division by zero
+conditional	19	6	reached: upsert with a parameter in DO UPDATE ok
+conditional	39	13	reached: upsert with arithmetic in DO UPDATE ok
+conditional	105	35	reached: upsert with excluded.c in DO UPDATE ok
+conditional	84	28	reached: upsert with text in DO UPDATE ok

@@ -5412,11 +5412,14 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	left, both := []string{"left"}, []string{"left", "inner"}
 	// chosen are of a wrong value of a CASE or a function that gives one of its arguments: the rows of a
 	// select, the rows that a write leaves, its count of changes, an error that the wrong value causes or
-	// hides, and what a join gives and says of its rows.
+	// hides, and what a join gives and says of its rows. All of them find each such bug by the same way: a
+	// wrong value in a WHERE is a row too few or too many, and so a write that is in no commit, an error
+	// that the rules place elsewhere, or a group of another count.
 	chosen := append(joinFinds(both, "without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error", "with its rows in another order"),
 		"the event of the join has statement.join.", "the event of the join has statement.access",
-		", and in SQLite columns", "after the statements of the commit", "rows in SQLite, and its caller was told", "by the rules of order", "gives the rows of RETURNING",
-		"justifies it for no row", "compute no default that fails", "by the rules the default of the column")
+		", and in SQLite columns", ", and SQLite gives columns", "after the statements of the commit", "rows in SQLite, and its caller was told", "by the rules of order", "gives the rows of RETURNING",
+		"justifies it for no row", "justifies for no value that the rule evaluates", "compute no default that fails", "by the rules the default of the column",
+		"before its failure, and the rules", "changes no row, is in no commit, and changes")
 	chosen = append([]string{"and the rules, in their order"}, chosen...)
 	const unmatched = `the event of the join has statement.join.unmatched "`
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
@@ -6072,7 +6075,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The bugs of CASE and the functions that give one of their arguments. An operand that no choice takes
 		// changes nothing but an error, which comes where none is due, or before another.
 		{"choiceEager", defaultWorkload, "default", stmttest.Conditional, append([]string{"by the rules of order"}, append(joinFinds(both, "with another error", "with other rows before its error"),
-			"justifies it for no row", "compute no default that fails", "by the rules the default of the column")...)},
+			"justifies it for no row", "justifies for no value that the rule evaluates", "compute no default that fails", "by the rules the default of the column", "before its failure, and the rules")...)},
 		{"coalesceLast", defaultWorkload, "default", stmttest.Conditional, chosen},
 		{"ifnullTurned", defaultWorkload, "default", stmttest.Conditional, chosen},
 		{"nullifSecond", defaultWorkload, "default", stmttest.Conditional, chosen},
@@ -6123,7 +6126,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			scope := must[bug]
 			form := regexp.MustCompile(forms[bug])
 			if b.profile == stmttest.Conditional {
-				form = regexp.MustCompile(forms[bug] + `|of the (table|column) (filled|goods|parts)\b`)
+				// A wrong default or a wrong write shows in a later read, or in the rows after a commit, whose
+				// violation names the table and not the form.
+				form = regexp.MustCompile(forms[bug] + `|of the (table|column) (filled|goods|parts)\b|from filled\b`)
 			}
 			grouped := strings.HasPrefix(bug, "group") || strings.HasPrefix(bug, "spool")
 			// The probes of the spools that start in Go name no aggregate.

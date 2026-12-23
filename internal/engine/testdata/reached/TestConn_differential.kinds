@@ -518,96 +518,104 @@
 22	reached: joins: sorted order with LIMIT
 
 # CASE and the functions that give one of their arguments, of the profile conditional: a third of what it reaches.
-5	reached: case: advice followed: a condition as a value
-7	reached: case: advice followed: a condition beside the operand of CASE
+205	reached: case: - before a choice
+32	reached: case: a term of GROUP BY in a choice
+3	reached: case: advice followed: a condition as a value
+5	reached: case: advice followed: a condition beside the operand of CASE
 4	reached: case: advice followed: a condition without a comparison
-6	reached: case: advice followed: a subquery in a function
-6	reached: case: advice followed: BETWEEN in CASE
-4	reached: case: advice followed: NOT in CASE
-9	reached: case: advice followed: OR in CASE
-5	reached: case: advice followed: several types in GROUP BY
-5	reached: case: advice followed: several types in max
-5	reached: case: advice followed: several types in ORDER BY
+4	reached: case: advice followed: a literal before IS in CASE
+5	reached: case: advice followed: a subquery in a function
+4	reached: case: advice followed: BETWEEN in CASE
+5	reached: case: advice followed: NOT BETWEEN in CASE
+5	reached: case: advice followed: NOT in CASE
+7	reached: case: advice followed: OR in CASE
+7	reached: case: advice followed: several types beside NULL
+4	reached: case: advice followed: several types in GROUP BY
+3	reached: case: advice followed: several types in max
+3	reached: case: advice followed: several types in ORDER BY
 2	reached: case: advice followed: several types in SET
-6	reached: case: advice followed: several types in WHERE
-8	reached: case: an operand that would fail, and that no choice takes
-130	reached: case: CASE in an aggregate
-151	reached: case: CASE in DEFAULT
+2	reached: case: advice followed: several types in WHERE
+7	reached: case: an operand that would fail, and that no choice takes
+117	reached: case: CASE in an aggregate
+154	reached: case: CASE in DEFAULT
 30	reached: case: CASE in DO UPDATE
-43	reached: case: CASE in GROUP BY
-16	reached: case: CASE in HAVING
-49	reached: case: CASE in ON
-91	reached: case: CASE in ORDER BY
-45	reached: case: CASE in SET
-549	reached: case: CASE in the select list
-215	reached: case: CASE in WHERE
-27	reached: case: CASE of a value in an aggregate
-73	reached: case: CASE of a value in DEFAULT
-11	reached: case: CASE of a value in DO UPDATE
-16	reached: case: CASE of a value in GROUP BY
-22	reached: case: CASE of a value in ON
-45	reached: case: CASE of a value in ORDER BY
-20	reached: case: CASE of a value in SET
-247	reached: case: CASE of a value in the select list
-111	reached: case: CASE of a value in WHERE
-105	reached: case: coalesce in an aggregate
-119	reached: case: coalesce in DEFAULT
-25	reached: case: coalesce in DO UPDATE
-58	reached: case: coalesce in GROUP BY
+39	reached: case: CASE in GROUP BY
+23	reached: case: CASE in HAVING
+47	reached: case: CASE in ON
+74	reached: case: CASE in ORDER BY
+37	reached: case: CASE in SET
+544	reached: case: CASE in the select list
+198	reached: case: CASE in WHERE
+23	reached: case: CASE of a value in an aggregate
+82	reached: case: CASE of a value in DEFAULT
+9	reached: case: CASE of a value in DO UPDATE
+15	reached: case: CASE of a value in GROUP BY
+19	reached: case: CASE of a value in ON
+36	reached: case: CASE of a value in ORDER BY
+18	reached: case: CASE of a value in SET
+252	reached: case: CASE of a value in the select list
+104	reached: case: CASE of a value in WHERE
+114	reached: case: coalesce in an aggregate
+116	reached: case: coalesce in DEFAULT
+19	reached: case: coalesce in DO UPDATE
+51	reached: case: coalesce in GROUP BY
 11	reached: case: coalesce in HAVING
-42	reached: case: coalesce in ON
-83	reached: case: coalesce in ORDER BY
-39	reached: case: coalesce in SET
-453	reached: case: coalesce in the select list
-166	reached: case: coalesce in WHERE
+44	reached: case: coalesce in ON
+74	reached: case: coalesce in ORDER BY
+35	reached: case: coalesce in SET
+457	reached: case: coalesce in the select list
+161	reached: case: coalesce in WHERE
 14	reached: case: error in an operand that is taken
-13	reached: case: if in an aggregate
+9	reached: case: if in an aggregate
 44	reached: case: if in DEFAULT
-4	reached: case: if in DO UPDATE
-14	reached: case: if in GROUP BY
+3	reached: case: if in DO UPDATE
+9	reached: case: if in GROUP BY
 9	reached: case: if in ON
-25	reached: case: if in ORDER BY
-11	reached: case: if in SET
-130	reached: case: if in the select list
-53	reached: case: if in WHERE
-21	reached: case: ifnull in an aggregate
-58	reached: case: ifnull in DEFAULT
-5	reached: case: ifnull in DO UPDATE
-9	reached: case: ifnull in GROUP BY
-21	reached: case: ifnull in ON
-28	reached: case: ifnull in ORDER BY
-19	reached: case: ifnull in SET
-183	reached: case: ifnull in the select list
-90	reached: case: ifnull in WHERE
-73	reached: case: iif in an aggregate
-76	reached: case: iif in DEFAULT
-6	reached: case: iif in DO UPDATE
-18	reached: case: iif in GROUP BY
-5	reached: case: iif in HAVING
-26	reached: case: iif in ON
-40	reached: case: iif in ORDER BY
-25	reached: case: iif in SET
-275	reached: case: iif in the select list
-119	reached: case: iif in WHERE
-62	reached: case: nullif in an aggregate
-46	reached: case: nullif in DEFAULT
-5	reached: case: nullif in DO UPDATE
-16	reached: case: nullif in GROUP BY
-9	reached: case: nullif in HAVING
-21	reached: case: nullif in ON
-34	reached: case: nullif in ORDER BY
-27	reached: case: nullif in SET
-199	reached: case: nullif in the select list
-89	reached: case: nullif in WHERE
-5	reached: case: refused: a condition as a value
-7	reached: case: refused: a condition beside the operand of CASE
+17	reached: case: if in ORDER BY
+9	reached: case: if in SET
+126	reached: case: if in the select list
+43	reached: case: if in WHERE
+13	reached: case: ifnull in an aggregate
+56	reached: case: ifnull in DEFAULT
+4	reached: case: ifnull in DO UPDATE
+10	reached: case: ifnull in GROUP BY
+20	reached: case: ifnull in ON
+25	reached: case: ifnull in ORDER BY
+18	reached: case: ifnull in SET
+161	reached: case: ifnull in the select list
+88	reached: case: ifnull in WHERE
+64	reached: case: iif in an aggregate
+79	reached: case: iif in DEFAULT
+7	reached: case: iif in DO UPDATE
+17	reached: case: iif in GROUP BY
+9	reached: case: iif in HAVING
+30	reached: case: iif in ON
+37	reached: case: iif in ORDER BY
+22	reached: case: iif in SET
+260	reached: case: iif in the select list
+118	reached: case: iif in WHERE
+58	reached: case: nullif in an aggregate
+65	reached: case: nullif in DEFAULT
+4	reached: case: nullif in DO UPDATE
+8	reached: case: nullif in GROUP BY
+6	reached: case: nullif in HAVING
+22	reached: case: nullif in ON
+28	reached: case: nullif in ORDER BY
+26	reached: case: nullif in SET
+194	reached: case: nullif in the select list
+81	reached: case: nullif in WHERE
+3	reached: case: refused: a condition as a value
+6	reached: case: refused: a condition beside the operand of CASE
 5	reached: case: refused: a condition without a comparison
-6	reached: case: refused: a subquery in a function
-6	reached: case: refused: BETWEEN in CASE
+4	reached: case: refused: a literal before IS in CASE
+5	reached: case: refused: a subquery in a function
+4	reached: case: refused: BETWEEN in CASE
+5	reached: case: refused: NOT BETWEEN in CASE
 5	reached: case: refused: NOT in CASE
-9	reached: case: refused: OR in CASE
-5	reached: case: refused: several types in GROUP BY
-6	reached: case: refused: several types in max
-6	reached: case: refused: several types in ORDER BY
+7	reached: case: refused: OR in CASE
+7	reached: case: refused: several types beside NULL
+4	reached: case: refused: several types in GROUP BY
+3	reached: case: refused: several types in max
+4	reached: case: refused: several types in ORDER BY
 2	reached: case: refused: several types in SET
-6	reached: case: refused: several types in WHERE
+3	reached: case: refused: several types in WHERE

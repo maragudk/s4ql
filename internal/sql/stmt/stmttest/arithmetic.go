@@ -1325,7 +1325,8 @@ func (w *walk) constants(set []stmt.Assignment, where []stmt.Condition, args []a
 }
 
 // computedOnce is [walk.constants], and, if parts, also takes each largest operator or call without a
-// column of an expression with one, in the order in which it is computed, as DO UPDATE computes them.
+// column of an expression with one, in the order in which it is computed, as DO UPDATE computes them. Of
+// conditions joined by AND, which are no part of their own, that is the first alone.
 func (w *walk) computedOnce(set []stmt.Assignment, where []stmt.Condition, parts bool, args []any, query func(string, []any) ([]string, error)) (*Failure, error) {
 	var text strings.Builder
 	var bound []any
@@ -1333,7 +1334,7 @@ func (w *walk) computedOnce(set []stmt.Assignment, where []stmt.Condition, parts
 	add = func(e stmt.Expression) {
 		switch {
 		case !e.Present():
-		case !e.PerRow():
+		case !e.PerRow() && e.Kind != stmt.ExprAnd:
 			w.operators(e, args, &text, &bound, true)
 		case parts:
 			for _, o := range e.Operands[:e.Always()] {

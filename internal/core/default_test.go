@@ -318,7 +318,7 @@ func TestTx_CreateTable_defaults(t *testing.T) {
 			"text as an operand of a sum":  {s4qlpb.Type_TYPE_INT, operation(add, constant(1), constant("1")), "is of type text, which OPERATOR_ADD does not take"},
 			"an integer as an argument":    {s4qlpb.Type_TYPE_TEXT, call(hexOf, constant(1)), "is of type integer, which FUNCTION_HEX does not take"},
 			"three operands":               {s4qlpb.Type_TYPE_INT, operation(add, constant(1), constant(2), constant(3)), "has 3 operands, and OPERATOR_ADD takes 2"},
-			"NULL as an operand":           {s4qlpb.Type_TYPE_INT, operation(add, constant(1), constant(nil)), "is NULL, which no operator and no function takes"},
+			"NULL as an operand":           {s4qlpb.Type_TYPE_INT, operation(add, constant(1), constant(nil)), "is NULL, which only a comparison, a test for NULL, and a choice take"},
 			"NaN as an operand":            {s4qlpb.Type_TYPE_REAL, operation(add, constant(1.5), constant(math.NaN())), "is a real that is NaN"},
 			"text with NUL as an argument": {s4qlpb.Type_TYPE_TEXT, call(hexOf, constant("a\x00")), "is text that holds the character NUL"},
 		} {

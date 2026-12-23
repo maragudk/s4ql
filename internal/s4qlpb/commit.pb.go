@@ -1524,8 +1524,9 @@ type Expression_builder struct {
 	// A literal. As the whole default of a column, it is what the comment
 	// of that field says. As an operand or an argument, it is an integer, a
 	// real, text, or a blob, and NULL only as a choice, as an operand of
-	// OPERATOR_CASE_OF, or as an argument of FUNCTION_NULLIF; a real is
-	// never NaN and never infinite, and may be -0.0, and text is valid UTF-8
+	// OPERATOR_CASE_OF or of an operator from OPERATOR_EQUAL to
+	// OPERATOR_NOT_IN, or as an argument of FUNCTION_NULLIF; a real is never
+	// NaN and never infinite, and may be -0.0, and text is valid UTF-8
 	// without the character NUL.
 	Literal *Value
 	// An operator applied to its operands.
@@ -1569,8 +1570,9 @@ type expression_Literal struct {
 	// A literal. As the whole default of a column, it is what the comment
 	// of that field says. As an operand or an argument, it is an integer, a
 	// real, text, or a blob, and NULL only as a choice, as an operand of
-	// OPERATOR_CASE_OF, or as an argument of FUNCTION_NULLIF; a real is
-	// never NaN and never infinite, and may be -0.0, and text is valid UTF-8
+	// OPERATOR_CASE_OF or of an operator from OPERATOR_EQUAL to
+	// OPERATOR_NOT_IN, or as an argument of FUNCTION_NULLIF; a real is never
+	// NaN and never infinite, and may be -0.0, and text is valid UTF-8
 	// without the character NUL.
 	Literal *Value `protobuf:"bytes,1,opt,name=literal,oneof"`
 }

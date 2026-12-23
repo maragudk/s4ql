@@ -96,7 +96,9 @@ type Column struct {
 type Slot struct {
 	Position int
 	Type     Type
-	nullSort sort
+	// valueSort of the values of a slot of [TypeNull], and of one that gives the value of one of several
+	// operands, some of which may be NULL for the arguments of the statement.
+	valueSort sort
 }
 
 // Program of a checked expression, with its columns resolved to their positions in a row, in the
@@ -167,12 +169,10 @@ func (p place) takes(t Type) bool {
 		return t == TypeText
 	case placeHex:
 		return t == TypeText || t == TypeBlob
-	case placeLength:
+	case placeLength, placeCondition:
 		return t == TypeInteger
 	case placeRoot, placeCompare:
 		return true
-	case placeCondition:
-		return false
 	}
 	return t == TypeInteger || t == TypeReal || t == TypeNumber
 }
@@ -332,10 +332,11 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slo
 // may give, or not: a chosen one may be the literal NULL in every place.
 func (x *Program) addNode(e stmt.Expression, p place, chosen bool, columns map[string]Column, slot func(stmt.Expression) (Slot, error)) (int32, error) {
 	if p == placeRoot && !chosen && (e.Kind == stmt.ExprValue || e.Kind == stmt.ExprParameter) {
-		// A literal or a parameter alone is no expression of the pass, and is held to the rules of
+		// A literal or a parameter alone is no operator and no call, and is held to the rules of
 		// arithmetic.
 		p = placeArithmetic
 	}
+	test := e.Kind == stmt.ExprCompare || e.Kind == stmt.ExprIsNull || e.Kind == stmt.ExprIn
 	// A finished group supplies the matching key as a slot. The same
 	// subtree in a pushed-down HAVING still evaluates on the input row.
 	if slot != nil && e.Group != 0 {
@@ -344,7 +345,7 @@ func (x *Program) addNode(e stmt.Expression, p place, chosen bool, columns map[s
 	if e.Chooses() || e.Kind == stmt.ExprAnd {
 		return x.addChoice(e, p, columns, slot)
 	}
-	if p == placeCondition && e.Kind != stmt.ExprCompare && e.Kind != stmt.ExprIsNull && e.Kind != stmt.ExprIn {
+	if p == placeCondition && !test {
 		return 0, internalError("%v %v", nodeName(e.Kind, e.Function), p)
 	}
 	n := node{kind: e.Kind, place: p, span: e.Span}
@@ -408,7 +409,7 @@ func (x *Program) addNode(e stmt.Expression, p place, chosen bool, columns map[s
 			return 0, internalError("an aggregate slot at position %v", s.Position)
 		}
 		n.typ = s.Type
-		n.nullSort = s.nullSort
+		n.nullSort = s.valueSort
 		n.index = s.Position
 	case stmt.ExprNegate:
 		operands = 1
@@ -942,10 +943,10 @@ func (b Bound) Values() (typ Type, arithmetic bool) {
 
 // Values of s, as [Bound.Values] gives them.
 func (s Slot) Values() (typ Type, arithmetic bool) {
-	if s.Type != TypeNull {
+	if s.Type != TypeNull && !s.valueSort.several() {
 		return s.Type, false
 	}
-	return s.nullSort.typ()
+	return s.valueSort.typ()
 }
 
 // typ of the values of the sort s, as [Bound.Values] gives it.
@@ -970,16 +971,17 @@ func (s sort) typ() (typ Type, arithmetic bool) {
 // Slot of the values of b at position, for use as an aggregate slot in [CheckAggregate].
 func (b Bound) Slot(position int) Slot {
 	s := Slot{Position: position, Type: b.typ}
-	if b.typ == TypeNull && b.x != nil && len(b.x.nodes) > 0 {
+	if b.x != nil && len(b.x.nodes) > 0 {
 		switch root := &b.x.nodes[len(b.x.nodes)-1]; {
 		case root.choices != nil:
-			s.nullSort = b.sort
+			s.valueSort = b.sort
+		case b.typ != TypeNull:
 		case root.kind == stmt.ExprValue || root.kind == stmt.ExprParameter:
-			s.nullSort = sortAny
+			s.valueSort = sortAny
 		case root.kind == stmt.ExprConcat || root.kind == stmt.ExprCall:
-			s.nullSort = sortText
+			s.valueSort = sortText
 		default:
-			s.nullSort = sortNumber
+			s.valueSort = sortNumber
 		}
 	}
 	return s

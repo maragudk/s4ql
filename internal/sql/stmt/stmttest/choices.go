@@ -38,9 +38,6 @@ func choiceSites(s stmt.Statement) []choiceSite {
 			for _, side := range sidesOf(c) {
 				add(place, side)
 			}
-			for _, e := range c.List {
-				add(place, e.Expression)
-			}
 		}
 	}
 	set := func(place string, set []stmt.Assignment) {
@@ -85,8 +82,8 @@ func choiceSites(s stmt.Statement) []choiceSite {
 }
 
 // CountChoices of the statement s, which ran without an error where at is -1, or failed with an error of
-// the evaluator at the offset at: each form of a choice in each place, of the first, and of the second
-// whether an operand failed that a choice took.
+// the evaluator at the offset at: each form of a choice in each place, each - before one, and each term of
+// GROUP BY in one, of the first, and of the second whether an operand failed that a choice took.
 func CountChoices(s stmt.Statement, at int, count func(kind string)) {
 	sites := choiceSites(s)
 	if at >= 0 {
@@ -113,7 +110,13 @@ func CountChoices(s stmt.Statement, at int, count func(kind string)) {
 		case e.Chooses():
 			count(e.Function.String() + " in " + place)
 		}
+		if e.Kind == stmt.ExprNegate && e.Operands[0].Chooses() {
+			count("- before a choice")
+		}
 		for _, o := range e.Operands {
+			if o.Group != 0 && (e.Chooses() || e.Kind == stmt.ExprAnd) {
+				count("a term of GROUP BY in a choice")
+			}
 			forms(place, o)
 		}
 	}
@@ -194,6 +197,9 @@ func typesOf(class string) typeSet {
 
 // class of the set, as a message that names an expression has it, and "null" for no value but NULL.
 func (s typeSet) class() string {
+	if s&typeArithmetic != 0 && s&(typeText|typeBlob) != 0 {
+		return severalKinds
+	}
 	switch s &^ typeArithmetic {
 	case 0:
 		return "null"
@@ -440,7 +446,7 @@ func Once(root, n stmt.Expression) bool {
 	if n.PerRow() {
 		return false
 	}
-	for root.PerRow() {
+	for root.PerRow() || root.Kind == stmt.ExprAnd {
 		i := slices.IndexFunc(root.Operands, func(o stmt.Expression) bool { return within(o, n) })
 		if i < 0 || i >= root.Always() {
 			return false

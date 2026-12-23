@@ -73,7 +73,7 @@ func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select,
 func (p *pair) grouped(src string, c call, q *stmt.Select, args, raw []any, r outcome, o runner) string {
 	p.tb.Helper()
 	if stmttest.HasExpression(&stmt.Select{Table: q.Table, Where: q.Where}) {
-		return p.groupedAfterComputed(src, r, raw, o)
+		return p.groupedAfterComputed(src, c, r, raw, o)
 	}
 	cols, ix := p.tableOf(q.Table.Value, o)
 	plan, err := stmttest.PlanGroups(q, args, cols, ix, nil, false)
@@ -116,11 +116,14 @@ func (p *pair) grouped(src string, c call, q *stmt.Select, args, raw []any, r ou
 }
 
 // groupedAfterComputed judges the outcome r of a grouped query whose WHERE computes a value, which the plan
-// of the groups does not hold: each of its rows must be one of SQLite's, with its values of their Go types.
-// [TestDifferential] of the engine judges their order, their number, and the errors.
-func (p *pair) groupedAfterComputed(src string, r outcome, raw []any, o runner) string {
+// of the groups does not hold: its rows must be SQLite's, with its values of their Go types, in any order,
+// and one of them for a query row. An error is not judged, but for an internal one.
+func (p *pair) groupedAfterComputed(src string, c call, r outcome, raw []any, o runner) string {
 	p.tb.Helper()
-	if r.failed != "" || len(r.rows) == 0 {
+	if strings.Contains(r.err, "internal error") {
+		return r.err
+	}
+	if r.failed != "" {
 		return ""
 	}
 	want := run(p.tb, o, callQuery, src, [][]any{raw}, mattnText)
@@ -131,10 +134,19 @@ func (p *pair) groupedAfterComputed(src string, r outcome, raw []any, o runner) 
 	if len(r.scans) == len(r.rows) {
 		got, rows = r.pairs(), want.pairs()
 	}
+	left := slices.Clone(rows)
 	for _, row := range got {
-		if !slices.Contains(rows, row) {
-			return fmt.Sprintf("the row %v is none of SQLite's %v", row, rows)
+		i := slices.Index(left, row)
+		if i < 0 {
+			return fmt.Sprintf("the row %v is none of SQLite's %v, or one too many", row, rows)
 		}
+		left = slices.Delete(left, i, i+1)
+	}
+	if c == callQueryRow && len(got) == 1 {
+		return ""
+	}
+	if len(left) > 0 {
+		return fmt.Sprintf("SQLite's rows %v are missing from %v", left, got)
 	}
 	return ""
 }

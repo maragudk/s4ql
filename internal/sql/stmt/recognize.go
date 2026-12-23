@@ -56,8 +56,8 @@ type recognizer struct {
 	scalarAggregate bool
 	// parentheses of an expression that the recognizer reads, which are open at the next token.
 	parentheses int
-	// choosing is how many conditions of CASE or iif the recognizer reads, where a subquery is not
-	// supported.
+	// choosing is how many CASEs and functions that give one of their arguments the recognizer reads, in
+	// which a subquery is not supported.
 	choosing int
 	// doUpdate reports whether the recognizer reads the DO UPDATE of an ON CONFLICT clause, where a
 	// subquery is not supported, and excluded whether excluded.c names a column of the row that the
@@ -346,7 +346,8 @@ func (f Function) InDefault() bool {
 //     [CreateTable.ColumnsError] gives.
 //
 // A comparison, IS, AND, OR, and NOT, which SQLite takes in a DEFAULT, are no value of an assignment
-// either, and are not supported, each by the name that it has there.
+// either, and are not supported, each by the name that it has there, but for those that a condition of a
+// CASE or of iif takes.
 func (r *recognizer) defaultExpression(d *ast.DefaultConstraint, typ Type) Default {
 	start := r.at()
 	if r.parentheses == maxParentheses {
@@ -395,6 +396,8 @@ func (r *recognizer) defaultExpression(d *ast.DefaultConstraint, typ Type) Defau
 		defaultTypes(def.Expression)
 	}
 	switch {
+	case def.Expression.Present() && !def.Expression.types().one():
+		panic(stop{&NotSupportedError{What: "DEFAULT of values of several types; write them with one type, such as 0.0 instead of 0 beside a real", Offset: start}})
 	case def.Value != nil && !takes(typ, def.Value), def.Expression.Present() && !holds(typ, TypeOf(def.Expression)):
 		panic(stop{&NotSupportedError{What: "DEFAULT of another type than its column", Offset: start}})
 	case def.Expression.Present() && def.Expression.nodes() > MaxDefaultNodes:
@@ -1939,8 +1942,8 @@ func (r *recognizer) setValue(e ast.Expr) Term {
 
 // plainValue reports whether e is read as a plain value, a literal or a parameter, by
 // [recognizer.term], or refused by it with the names that it gives: a literal, a ?, or a unary
-// operator other than a - before a parameter, a name, parentheses, or a call, each of which is an
-// expression. A binary operator is never the operand of a -, which binds more tightly than every
+// operator other than a - before a parameter, a name, parentheses, a call, or a CASE, each of which is
+// an expression. A binary operator is never the operand of a -, which binds more tightly than every
 // binary operator.
 func plainValue(e ast.Expr) bool {
 	switch e := e.(type) {
@@ -1951,7 +1954,7 @@ func plainValue(e ast.Expr) bool {
 			return true
 		}
 		switch e.X.(type) {
-		case *ast.Variable, *ast.ColumnRef, *ast.Paren, *ast.FuncCall:
+		case *ast.Variable, *ast.ColumnRef, *ast.Paren, *ast.FuncCall, *ast.Case:
 			return false
 		}
 		return true
@@ -2050,7 +2053,7 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 		r.reject("IN as an operand")
 	case *ast.Subquery:
 		if r.choosing > 0 {
-			r.reject(subqueryInChoice)
+			r.noSubquery()
 		}
 	case *ast.Paren:
 		return r.parenthesized(x, deep, p)
@@ -2253,8 +2256,16 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 		f, argument = FuncStrftime, inLower
 	case "randomblob":
 		f, argument = FuncRandomblob, inLength
-	case "coalesce", "ifnull", "nullif", "iif", "if":
-		return r.choice(c, choosers[name], deep, p)
+	case "coalesce":
+		return r.choice(c, FuncCoalesce, deep, p)
+	case "ifnull":
+		return r.choice(c, FuncIfnull, deep, p)
+	case "nullif":
+		return r.choice(c, FuncNullif, deep, p)
+	case "iif":
+		return r.choice(c, FuncIif, deep, p)
+	case "if":
+		return r.choice(c, FuncIf, deep, p)
 	case "date", "time", "datetime", "julianday", "unixepoch", "timediff":
 		r.reject("date and time function other than strftime")
 	case "random":
@@ -2318,22 +2329,14 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 	return Expression{Kind: ExprCall, Function: f, Operands: []Expression{x}, Span: Span{Start: c.Name.Offset, End: c.RParen.End()}}, height + 1
 }
 
-// choosers are the functions that give one of their arguments, by their names in ASCII lower case.
-var choosers = map[string]Function{
-	"coalesce": FuncCoalesce, "ifnull": FuncIfnull, "nullif": FuncNullif, "iif": FuncIif, "if": FuncIf,
-}
-
-// maxArguments of a function in SQLite, SQLITE_MAX_FUNCTION_ARG, which the binding in internal/sqlite
-// keeps at its default.
-const maxArguments = 1000
-
 // choice is a call c of the function f, which gives one of its arguments, at the place p: coalesce, iif,
 // and if, of two arguments or more, and ifnull and nullif of two, in parentheses that count to
 // [maxParentheses]. Each argument that the call may give stands at p, as [recognizer.chosen] reads it,
 // each condition of iif is one of a WHERE, as [recognizer.when] reads it, and the second argument of
 // nullif is an operand of a comparison. The call is one deeper than its deepest argument. SQLite gives
 // `wrong number of arguments to function coalesce()` for another number once it has found the tables,
-// and `too many arguments on function coalesce` for more than [maxArguments] while it parses.
+// and `too many arguments on function coalesce` for more than 1,000, its
+// SQLITE_MAX_FUNCTION_ARG, while it parses.
 func (r *recognizer) choice(c *ast.FuncCall, f Function, deep string, p place) (Expression, int) {
 	if r.inDefault && !defaultFunctions[f] {
 		r.reject("function that a DEFAULT does not take")
@@ -2345,11 +2348,13 @@ func (r *recognizer) choice(c *ast.FuncCall, f Function, deep string, p place) (
 	}
 	r.take(c.LParen)
 	r.parentheses++
+	r.choosing++
+	defer func() { r.choosing-- }()
 	if c.Distinct.Present() || c.Star.Present() {
 		r.unexpected()
 	}
 	two := f == FuncIfnull || f == FuncNullif
-	if len(c.Args) < 2 || two && len(c.Args) > 2 || len(c.Args) > maxArguments {
+	if len(c.Args) < 2 || two && len(c.Args) > 2 || len(c.Args) > 1000 {
 		r.reject("wrong number of arguments")
 	}
 	e := Expression{Kind: ExprCall, Function: f}
@@ -2395,6 +2400,8 @@ func (r *recognizer) caseOf(c *ast.Case, deep string, p place) (Expression, int)
 	}
 	r.take(c.Case)
 	r.parentheses++
+	r.choosing++
+	defer func() { r.choosing-- }()
 	e := Expression{Kind: ExprCase, Span: spanOf(c)}
 	height := 0
 	add := func(x Expression, h int) {
@@ -2403,13 +2410,13 @@ func (r *recognizer) caseOf(c *ast.Case, deep string, p place) (Expression, int)
 	}
 	if c.Operand != nil {
 		e.Kind = ExprMatch
-		add(r.matched(c.Operand, deep))
+		add(r.chosen(c.Operand, deep, anywhere))
 	}
 	for _, w := range c.Whens {
 		r.accept(w)
 		r.take(w.When)
 		if c.Operand != nil {
-			add(r.matched(w.Condition, deep))
+			add(r.chosen(w.Condition, deep, anywhere))
 		} else {
 			add(r.when(w.Condition, deep))
 		}
@@ -2428,9 +2435,9 @@ func (r *recognizer) caseOf(c *ast.Case, deep string, p place) (Expression, int)
 	return e, height + 1
 }
 
-// chosen is a value e that a CASE or a function at the place p may give, and its height: the literal
-// NULL, which every place takes there, since the others may be chosen, or an expression at p. A
-// condition and a subquery, which SQLite takes there, are not supported, and the names say what to
+// chosen is a value e that a CASE or a function at the place p may give, or that one compares, and its
+// height: the literal NULL, which every place takes there, since the others may be chosen, or an
+// expression at p. A condition and a subquery, which SQLite takes there, are not supported, and the names say what to
 // write.
 func (r *recognizer) chosen(e ast.Expr, deep string, p place) (Expression, int) {
 	switch x := e.(type) {
@@ -2439,8 +2446,12 @@ func (r *recognizer) chosen(e ast.Expr, deep string, p place) (Expression, int) 
 			v, span := r.value(x, false, r.at())
 			return Expression{Kind: ExprValue, Value: v, Span: span}, 1
 		}
-	case *ast.Subquery:
-		r.reject(subqueryInChoice)
+	case *ast.Exists, *ast.InSelect, *ast.InTable:
+		r.noSubquery()
+	case *ast.Unary:
+		if _, ok := x.X.(*ast.Exists); ok {
+			r.noSubquery()
+		}
 	}
 	if isTest(e) {
 		r.reject("condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END")
@@ -2448,21 +2459,20 @@ func (r *recognizer) chosen(e ast.Expr, deep string, p place) (Expression, int) 
 	return r.expression(e, deep, p)
 }
 
-// matched is the operand e of a CASE that has one, or a value that it is compared with, and its height.
-func (r *recognizer) matched(e ast.Expr, deep string) (Expression, int) {
-	if isTest(e) {
-		r.reject("condition beside the operand of CASE; write CASE WHEN and the condition, without an operand")
+// noSubquery refuses a subquery in a CASE or in a function that gives one of its arguments. A DEFAULT, in
+// which SQLite refuses it too, takes neither an argument nor a join in its place.
+func (r *recognizer) noSubquery() {
+	if r.inDefault {
+		r.reject("subquery in a DEFAULT")
 	}
-	return r.chosen(e, deep, anywhere)
+	r.reject("subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN")
 }
 
-// subqueryInChoice is the name of a subquery in a CASE or in a function that chooses.
-const subqueryInChoice = "subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN"
-
-// isTest reports whether e is a condition, whose value SQLite takes for a number.
+// isTest reports whether e is a condition of a kind that CASE takes after WHEN, or refuses there with
+// what to write, whose value SQLite takes for a number.
 func isTest(e ast.Expr) bool {
 	switch x := e.(type) {
-	case *ast.Is, *ast.NullTest, *ast.Exists, *ast.InList, *ast.InSelect, *ast.InTable, *ast.Between, *ast.Like:
+	case *ast.Is, *ast.InList, *ast.Between:
 		return true
 	case *ast.Unary:
 		return x.Op.Kind == token.Not
@@ -2518,30 +2528,42 @@ func (r *recognizer) when(e ast.Expr, deep string) (Expression, int) {
 // whenTest is one condition e of those that [recognizer.when] reads.
 func (r *recognizer) whenTest(e ast.Expr, deep string) (Expression, int) {
 	switch x := e.(type) {
-	case *ast.Exists, *ast.InSelect, *ast.Subquery:
-		r.reject(subqueryInChoice)
+	case *ast.Exists, *ast.InSelect, *ast.InTable:
+		r.noSubquery()
+	case *ast.Subquery:
+		return r.expression(e, deep, anywhere)
+	case *ast.Like, *ast.NullTest:
+		return r.expression(e, deep, anywhere)
 	case *ast.Paren:
 		r.reject("parentheses")
 	case *ast.Unary:
 		if x.Op.Kind == token.Not {
 			if _, ok := x.X.(*ast.Exists); ok {
-				r.reject(subqueryInChoice)
+				r.noSubquery()
 			}
 			r.reject("NOT in a condition of CASE or iif; write the opposite condition, such as <> for =")
 		}
 	case *ast.Between:
+		if x.Not.Present() {
+			r.reject("NOT BETWEEN in a condition of CASE or iif; write a WHEN with < and a WHEN with >, with the same THEN")
+		}
 		r.reject("BETWEEN in a condition of CASE or iif; write >= and <= with AND")
 	case *ast.Is:
-		if isValue(x.X) && !testedForNull(x.X) {
-			r.reject("literal before IS in a condition of CASE or iif; leave the condition out")
+		tested := x.X
+		if u, ok := tested.(*ast.Unary); ok && u.Op.Kind == token.Minus {
+			tested = u.X
+		}
+		if _, ok := tested.(*ast.Literal); ok && isNull(x.Y) && !x.Distinct.Present() {
+			r.reject("literal before IS in a condition of CASE or iif; write 1 = 1 if it is true, or 1 = 0 if it is false")
 		}
 	}
-	r.choosing++
-	defer func() { r.choosing-- }()
 	c, height, ok := r.conditionValue(e)
 	if !ok {
 		if isTest(e) {
 			r.unexpected()
+		}
+		if ref, ok := e.(*ast.ColumnRef); ok && isTrueOrFalse(ref) {
+			r.reject("TRUE or FALSE as a condition of CASE or iif; write 1 = 1 or 1 = 0")
 		}
 		r.reject("condition of CASE or iif without a comparison; write <> 0 after an integer, or <> 0.0 after a real")
 	}

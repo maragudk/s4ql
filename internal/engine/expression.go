@@ -435,6 +435,8 @@ func valueName(e Expr, v *s4qlpb.Value) (string, error) {
 	switch e := e.(type) {
 	case *Parameter:
 		return fmt.Sprintf("argument %v, which is %v,", e.Number, kindName(v)), nil
+	case *Null:
+		return "NULL", nil
 	case *Integer:
 		return "an integer literal", nil
 	case *Real:

@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/engine"
 )
 
 // caseSetUp has NULL in every column that takes it, 0 and 1 in g, and both signs of r.
@@ -140,6 +142,19 @@ func TestEngine_case(t *testing.T) {
 			{"select a.k, sum(case when b.k is null then 0 else 1 end), coalesce(sum(b.n), 0) from t as a left join u as b on b.t = a.k group by a.k order by a.k", nil},
 			{"select k from t where h = (select coalesce(max(n), 0) * 10 - 40 from u)", nil},
 			{"select k from t where exists (select * from u where coalesce(n, 0) = 0) order by k", nil},
+			// A sum of integers and reals inside another expression.
+			{"select sum(coalesce(r, 0)) + 1, -sum(coalesce(r, g)), coalesce(sum(coalesce(r, 0)), 0), sum(coalesce(r, 0)) is null, nullif(1, 2) from t", nil},
+			{"select g, count(*) from t group by g having sum(coalesce(r, 0)) is not null order by g", nil},
+			{"select case when sum(coalesce(r, 0)) is null then 'none' else 'some' end from t where k > 100", nil},
+			// A condition that is grouped by, again inside a CASE.
+			{"select case when g is null then 'none' else 'some' end, count(*) from t group by g is null order by g is null", nil},
+			{"select g > 0, iif(g > 0 and count(*) > 1, 1, 0), count(*) from t group by g > 0 having case when g > 0 then 1 else 0 end = 1", nil},
+			{"select case when g in (0, 1) and h >= 0 then 1 when g not in (0, 1) then 2 else 3 end, h >= 0, count(*) from t group by g in (0, 1), g not in (0, 1), h >= 0 order by g in (0, 1)", nil},
+			// The negation of a CASE, in each place that takes a value.
+			{"select k, -case when g = 1 then 2 else 3 end, 5 - -case g when 1 then 2 end, -iif(g = 1, 1, 2) from t order by k", nil},
+			{"select k from t where -case when g = 1 then 2 end = -2 order by k", nil},
+			{"select k from t where g = -case when k < 4 then -1 end order by k", nil},
+			{"select k from t where k in (-case when 1 = 1 then -6 end, 2) order by k", nil},
 		} {
 			d.run(c.src, c.args...).ok()
 		}
@@ -165,6 +180,11 @@ func TestEngine_case(t *testing.T) {
 			{"insert into t values (2, 3, 500, null, null, null) on conflict (k) do update set g = coalesce(excluded.g, g), h = iif(excluded.h > h, excluded.h, h) where coalesce(g, 0) <> 3", nil},
 			{"insert into t values (2, 4, 1, null, null, null) on conflict (k) do update set g = nullif(excluded.g, 4) where coalesce(g, 0) = 3", nil},
 			{"insert into t values (99, 4, 1, null, null, null) on conflict (k) do update set g = 1 / (1 - coalesce(excluded.g, 1))", nil},
+			// A condition of several without a column, beside operands with one.
+			{"insert into t values (2, 5, 1, null, null, null) on conflict (k) do update set g = case when 1 = 1 and ? = 2 then excluded.g else g end", []any{int64(2)}},
+			{"insert into t values (2, 6, 1, null, null, null) on conflict (k) do update set g = excluded.g where iif(1 = 1 and 2 = 2, 1, g) = 1", nil},
+			{"insert into t values (2, 7, 1, null, null, null) on conflict (k) do update set g = iif(1 = 2 and 1 / (1 - 1) = 2, excluded.g, -g)", nil},
+			{"update t set h = -case when g = 1 then -2 else -3 end where k = 1", nil},
 			{"delete from t where case when g is null then 1 else 0 end = 1 and k > 3", nil},
 			{"delete from t where coalesce(g, 0) = 100", nil},
 		} {
@@ -180,15 +200,19 @@ func TestEngine_case(t *testing.T) {
 		d.same()
 	})
 
-	t.Run("should give a column that an insert leaves out SQLite's value of a default that chooses, also after a restart of the cache", func(t *testing.T) {
+	t.Run("should give a column that an insert leaves out SQLite's value of a default that chooses, also after a restart with an empty cache", func(t *testing.T) {
 		d := newDuo(t, 0,
 			"create table d (k int primary key, a int default (coalesce(null, 7)), b text default (case when 1 < 2 then 'x' || 'y' else 'z' end), c real default (nullif(1.5, 1.5)), "+
-				"e int not null default (iif(2 in (1, 2) and nullif(1, 2) = 1, 3, 4)), f blob default (case 'a' when null then x'01' when 'a' then x'02' end), g int default (ifnull(nullif(1, 1), 9)), h int default (if(1 = 2, 1 / (1 - 1), 5))) strict, without rowid",
+				"e int not null default (iif(2 in (1, 2) and nullif(1, 2) = 1, 3, 4)), f blob default (case 'a' when null then x'01' when 'a' then x'02' end), g int default (ifnull(nullif(1, 1), 9)), h int default (if(1 = 2, 1 / (1 - 1), 5)), i int default (-case when 1 = 1 then 6 end)) strict, without rowid",
 			"insert into d (k) values (1)",
 			"insert into d (k, a, h) values (2, null, 0)",
 			"insert into d (k, b) values (1, 'other') on conflict (k) do update set a = excluded.a + 1, b = coalesce(excluded.b, b)",
 		)
-		is.Equal(t, `1,8,"other",null,3,x'02',9,5 2,null,"xy",null,3,x'02',9,0`, strings.Join(d.run("select * from d order by k").got.rows, " "))
+		want := `1,8,"other",null,3,x'02',9,5,-6 2,null,"xy",null,3,x'02',9,0,-6`
+		is.Equal(t, want, strings.Join(d.run("select * from d order by k").got.rows, " "))
+		d.i.restart(true, engine.Options{})
+		is.Equal(t, want, strings.Join(d.run("select * from d order by k").got.rows, " "))
+		d.run("insert into d (k) values (3)").ok()
 		d.same()
 	})
 
@@ -245,24 +269,51 @@ func TestEngine_caseAdvice(t *testing.T) {
 		{src: "select k, iif(g between 1 and 2, 'y', 'n') from t order by k",
 			message: "BETWEEN in a condition of CASE or iif; write >= and <= with AND (at offset 14)",
 			follows: "select k, iif(g >= 1 and g <= 2, 'y', 'n') from t order by k"},
+		{src: "select k, iif(g not between null and 0, 'y', 'n') from t order by k",
+			message: "NOT BETWEEN in a condition of CASE or iif; write a WHEN with < and a WHEN with >, with the same THEN (at offset 14)",
+			follows: "select k, case when g < null then 'y' when g > 0 then 'y' else 'n' end from t order by k"},
 		{src: "select k, case when g then 'y' else 'n' end from t order by k",
 			message: "condition of CASE or iif without a comparison; write <> 0 after an integer, or <> 0.0 after a real (at offset 20)",
 			follows: "select k, case when g <> 0 then 'y' else 'n' end from t order by k"},
+		{src: "select k, case when g = 1 and true then 'y' when false then 'x' else 'n' end from t order by k",
+			message: "TRUE or FALSE as a condition of CASE or iif; write 1 = 1 or 1 = 0 (at offset 30)",
+			follows: "select k, case when g = 1 and 1 = 1 then 'y' when 1 = 0 then 'x' else 'n' end from t order by k"},
 		{src: "select k, case when r then 'y' else 'n' end from t order by k",
 			message: "condition of CASE or iif without a comparison; write <> 0 after an integer, or <> 0.0 after a real (at offset 20)",
 			follows: "select k, case when r <> 0.0 then 'y' else 'n' end from t order by k"},
 		{src: "select k, case when 1 is null then 'y' when g = 1 then 'z' end from t order by k",
-			message: "literal before IS in a condition of CASE or iif; leave the condition out (at offset 20)",
-			follows: "select k, case when g = 1 then 'z' end from t order by k"},
-		{src: "select k, case 1 when g > 0 then 'y' else 'n' end from t order by k",
-			message: "condition beside the operand of CASE; write CASE WHEN and the condition, without an operand (at offset 22)",
-			follows: "select k, case when g > 0 then 'y' else 'n' end from t order by k"},
+			message: "literal before IS in a condition of CASE or iif; write 1 = 1 if it is true, or 1 = 0 if it is false (at offset 20)",
+			follows: "select k, case when 1 = 0 then 'y' when g = 1 then 'z' end from t order by k"},
+		{src: "select k, iif(-1 is not null and g = 1, 'y', 'n') from t order by k",
+			message: "literal before IS in a condition of CASE or iif; write 1 = 1 if it is true, or 1 = 0 if it is false (at offset 14)",
+			follows: "select k, iif(1 = 1 and g = 1, 'y', 'n') from t order by k"},
+		{src: "select k, case g when g > 1 then 'y' else 'n' end from t order by k",
+			message: "condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END (at offset 22)",
+			follows: "select k, case g when case when g > 1 then 1 when g <= 1 then 0 end then 'y' else 'n' end from t order by k"},
+		{src: "select k, case g > 0 when 0 then 'n' when 1 then 'y' end from t order by k",
+			message: "condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END (at offset 15)",
+			follows: "select k, case case when g > 0 then 1 when g <= 0 then 0 end when 0 then 'n' when 1 then 'y' end from t order by k"},
 		{src: "select k, coalesce(g, (select max(n) from u)) from t order by k",
 			message: "subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN (at offset 22)",
 			follows: "select k, coalesce(g, ?) from t order by k", args: []any{int64(7)}},
 		{src: "select k from t where coalesce(r, 0) = 0.0 order by k",
 			message: "a real literal compared with an expression of type integer or real" + oneType,
 			follows: "select k from t where coalesce(r, 0.0) = 0.0 order by k"},
+		{src: "select k from t where coalesce(r, 0) = null",
+			message: "NULL compared with an expression of type integer or real" + oneType,
+			follows: "select k from t where coalesce(r, 0.0) = null"},
+		{src: "select k from t where coalesce(r, 0) not in (0.5, null)",
+			message: "a real literal compared with an expression of type integer or real" + oneType,
+			follows: "select k from t where coalesce(r, 0.0) not in (0.5, null)"},
+		{src: "select k from t where null <> coalesce(s, h)",
+			message: "NULL compared with an expression of type one of several" + oneType,
+			follows: "select k from t where null <> coalesce(s, 'none')"},
+		{src: "select k from t where null in (coalesce(1.5, 1), 2)",
+			message: "an expression of type integer or real compared with NULL" + oneType,
+			follows: "select k from t where null in (coalesce(1.5, 1.0), 2.0)"},
+		{src: "delete from t where coalesce(r, 0) = null",
+			message: "NULL compared with an expression of type integer or real" + oneType,
+			follows: "delete from t where coalesce(r, 0.0) = null"},
 		{src: "select k, coalesce(r, 0) as n from t order by n, k",
 			message: "values of several types in ORDER BY" + oneType + " (at offset 10)",
 			follows: "select k, coalesce(r, 0.0) as n from t order by n, k"},
@@ -291,9 +342,18 @@ func TestEngine_caseAdvice(t *testing.T) {
 			is.Equal(t, fmt.Sprint(d.o.run(t, c.src).rows), fmt.Sprint(follow.got.rows), c.src)
 		}
 	}
+	is.Equal(t, "s4ql: not supported: an expression of type integer or real compared with argument 1, which is NULL"+oneType,
+		d.i.execOrQuery("select k from t where ? = coalesce(1, 1.5)", []any{nil}).message)
+	// A value of text that is NULL for its argument is text beside the others.
+	for src, what := range map[string]string{"max(coalesce(lower(?), h))": "max", "min(ifnull(g + ?, 'a'))": "min", "sum(coalesce(lower(?), g))": "sum"} {
+		a := d.i.execOrQuery("select "+src+" from t", []any{nil})
+		is.Equal(t, "s4ql: not supported: values of several types in "+what+oneType+" (at offset 7)", a.message, src)
+	}
 	d.run("create table d (k int primary key, r real default (case when 1 = 1.0 then 1.0 else 2.0 end)) strict, without rowid").is("not supported")
 	is.Equal(t, "s4ql: not supported: comparison of values of several types in a DEFAULT; write them with one type, such as 0.0 instead of 0 beside a real (at offset 61)",
 		d.i.exec("create table d (k int primary key, r real default (case when 1 = 1.0 then 1.0 else 2.0 end)) strict, without rowid").message)
+	is.Equal(t, "s4ql: not supported: DEFAULT of values of several types; write them with one type, such as 0.0 instead of 0 beside a real (at offset 50)",
+		d.i.exec("create table d (k int primary key, r real default (case when 1.0 = 1.0 then 1.0 else 2 end)) strict, without rowid").message)
 	d.run("create table d (k int primary key, r real default (case when 1.0 = 1.0 then 1.0 else 2.0 end)) strict, without rowid").ok()
 	d.run("insert into d (k) values (1)").ok()
 	d.same()

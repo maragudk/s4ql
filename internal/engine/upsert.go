@@ -228,7 +228,8 @@ func (b build) doUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, c 
 // expression with a column, bound in the combined table both. A part with a call of randomblob is
 // computed for each row, as SQLite computes it, so it is no part here, but the largest parts without
 // one inside it are. A part of a CASE or a function that gives one of its arguments is one only where it
-// is computed for every row, as [stmt.Expression.Always] says. The first error fails the statement,
+// is computed for every row, as [stmt.Expression.Always] says, and of conditions joined by AND the first
+// alone is one, since they are no expression of their own. The first error fails the statement,
 // also SQLite's `string or blob too big` for a text longer than the length limit. A literal or a
 // parameter alone is no part: its length is checked when it is bound, and it computes nothing.
 func (b build) parts(both *s4qlpb.CreateTable, set []Assignment, f *Filter) error {
@@ -237,7 +238,7 @@ func (b build) parts(both *s4qlpb.CreateTable, set []Assignment, f *Filter) erro
 	add = func(e stmt.Expression) {
 		switch {
 		case len(e.Operands) == 0:
-		case !e.PerRow():
+		case !e.PerRow() && e.Kind != stmt.ExprAnd:
 			parts = append(parts, e)
 		default:
 			for _, o := range e.Operands[:e.Always()] {

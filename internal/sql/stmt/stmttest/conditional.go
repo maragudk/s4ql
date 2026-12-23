@@ -109,7 +109,7 @@ func (d *conditionalDraw) value(typ string, depth int) string {
 	}
 	if d.r.IntN(5) < 3 {
 		defer func() { d.infix = false }()
-		return d.choice(typ, depth)
+		return d.signed(typ, d.choice(typ, depth))
 	}
 	if typ == "text" && d.r.IntN(2) == 0 {
 		defer func() { d.infix = false }()
@@ -226,6 +226,14 @@ func (d *conditionalDraw) choice(typ string, depth int) string {
 	return text + " end"
 }
 
+// signed is the choice text of the type, now and then with a - before it where it gives numbers.
+func (d *conditionalDraw) signed(typ, text string) string {
+	if typ != "text" && d.r.IntN(12) == 0 {
+		return "-" + text
+	}
+	return text
+}
+
 // until is [conditionalDraw.choice], drawn again until it is one that holds.
 func (d *conditionalDraw) until(typ string, depth int, holds func(stmt.Expression) bool) string {
 	for {
@@ -306,10 +314,12 @@ func (d *conditionalDraw) where(often int) string {
 	if d.r.IntN(3) == 0 {
 		terms = append(terms, d.pick("k > 2", "g = 1", "g is not null", "h >= 1", "k <= 5"))
 	}
-	left := d.choice(typ, 2)
-	switch d.r.IntN(6) {
-	case 0:
+	left := d.signed(typ, d.choice(typ, 2))
+	switch d.r.IntN(12) {
+	case 0, 1:
 		terms = append(terms, left+d.pick(" in (", " not in (")+d.leaf(typ)+", "+d.leaf(typ)+")")
+	case 2:
+		terms = append(terms, d.pick(left+" = null", "null <> "+left, left+" in (null, "+d.leaf(typ)+")"))
 	default:
 		terms = append(terms, left+d.pick(" = ", " <> ", " < ", " >= ")+d.leaf(typ))
 	}
@@ -331,7 +341,7 @@ func (d *conditionalDraw) query() Call {
 		return d.call("select "+d.pick("*", "k", "k, g")+" from goods"+d.where(4)+d.pick("", "", " order by k", " order by g, k", " order by k desc limit 3"), true)
 	}
 	typ := d.typ()
-	value := d.choice(typ, 3)
+	value := d.signed(typ, d.choice(typ, 3))
 	if d.r.IntN(8) == 0 {
 		// Values of several types.
 		other := d.typ()
@@ -375,6 +385,7 @@ func (d *conditionalDraw) groups() Call {
 			"coalesce("+d.pick("sum", "max", "min")+"(g), 0)",
 			"case when count(*) > 1 then "+d.pick("sum(h)", "max(g)")+" else 0 end",
 			"sum(coalesce(g, r))",
+			d.pick("sum(coalesce(r, 0)) + 1", "-sum(coalesce(g, r))", "coalesce(sum(coalesce(g, r)), 0)", "case when sum(coalesce(g, r)) is null then 1 else 0 end"),
 		)
 	}
 	d.fallible = false
@@ -382,14 +393,28 @@ func (d *conditionalDraw) groups() Call {
 	if d.fallible = fallible && where == ""; d.r.IntN(3) == 0 {
 		return d.call("select "+aggregate()+", "+aggregate()+" as n from goods"+where, true)
 	}
+	if d.r.IntN(5) == 0 {
+		// A condition that is a grouping term, again inside a choice.
+		d.fallible = false
+		key := d.pick("g is null", "s is not null", "g > 0", "h = 2", "g in (0, 1)")
+		given := d.pick("case when "+key+" then 1 else 0 end", "iif("+key+" and count(*) > 1, 'some', 'few')", "case when count(*) > 9 then 0 when "+key+" then max(h) end")
+		return d.call("select "+given+", "+aggregate()+" as n from goods"+where+" group by "+key+d.pick("", " having case when "+key+" then 1 else 2 end = "+d.pick("1", "2")), true)
+	}
 	key := d.pick("g", "s", d.until(d.typ(), 2, stmt.Expression.HasColumn), d.until(d.typ(), 2, stmt.Expression.HasColumn), "coalesce(g, 0)")
-	// The model of groups by computed terms, or in the order of an aggregate, takes no argument that fails.
-	// Those of a join have it.
+	// The model of groups by computed terms, or in the order of an aggregate, takes no argument that fails,
+	// and no sum that may overflow. Those of a join have it.
 	order := d.pick("", " order by "+key+d.down(), " order by n"+d.down()+", "+key)
-	d.fallible = d.fallible && len(key) == 1 && !strings.HasPrefix(order, " order by n")
-	src := "select " + key + ", " + aggregate() + " as n from goods" + where + " group by " + key
-	if d.r.IntN(3) == 0 {
-		src += " having " + d.pick("coalesce(sum(g), 0) > 0", "case when count(*) > 1 then 1 else 0 end = 1", "nullif(count(*), 1) > 0", "iif(max(h) > 1, max(g), 0) >= 0")
+	ordered := strings.HasPrefix(order, " order by n")
+	d.fallible = d.fallible && len(key) == 1 && !ordered
+	n := aggregate()
+	for ordered && strings.Contains(n, "sum(") && !(strings.HasSuffix(n, " then 1 else 0 end)") && strings.Count(n, " then ") == 1) {
+		n = aggregate()
+	}
+	src := "select " + key + ", " + n + " as n from goods" + where + " group by " + key
+	if d.r.IntN(3) == 0 && ordered {
+		src += " having " + d.pick("coalesce(max(g), 0) > 0", "case when count(*) > 1 then 1 else 0 end = 1", "nullif(count(*), 1) > 0", "iif(max(h) > 1, max(g), 0) >= 0")
+	} else if d.r.IntN(3) == 0 {
+		src += " having " + d.pick("coalesce(sum(g), 0) > 0", "sum(coalesce(r, g)) is not null", "case when count(*) > 1 then 1 else 0 end = 1", "nullif(count(*), 1) > 0", "iif(max(h) > 1, max(g), 0) >= 0")
 	}
 	return d.call(src+order, true)
 }
@@ -405,7 +430,8 @@ func (d *conditionalDraw) write() Call {
 					d.columns[typ] = append(d.columns[typ], "excluded."+c)
 				}
 			}
-			return d.pick("g = coalesce(excluded.g, g)", "h = case when excluded.h > h then excluded.h else h end", "g = "+d.choice("integer", 2), "s = "+d.choice("text", 2), "r = "+d.choice("real", 2))
+			return d.pick("g = coalesce(excluded.g, g)", "h = case when excluded.h > h then excluded.h else h end",
+				"g = "+d.pick("case when 1 = 1 and 2 = 2 then excluded.g else g end", "iif("+d.pick("1", "2")+" = 2 and 6 / (1 - 1) = 1, excluded.g, k)"), "g = "+d.choice("integer", 2), "s = "+d.choice("text", 2), "r = "+d.choice("real", 2))
 		}
 		return d.pick("g = "+d.choice("integer", 2), "g = "+d.choice("integer", 2), "h = "+d.choice("integer", 2), "s = "+d.choice("text", 2), "r = "+d.choice("real", 2), "g = nullif(g, 1)")
 	}
@@ -441,7 +467,7 @@ func (d *conditionalDraw) defaults() Call {
 		for {
 			text := d.choice(typ, depth)
 			_, err := stmt.Check("create table t (k int primary key, v " + map[string]string{"integer": "int"}[typ] + map[string]string{"real": "real", "text": "text"}[typ] + " default (" + text + ")) strict, without rowid")
-			if err == nil || !strings.Contains(err.Error(), "several types in a DEFAULT") && !strings.Contains(err.Error(), "DEFAULT of another type") {
+			if err == nil || !strings.Contains(err.Error(), "several types") && !strings.Contains(err.Error(), "DEFAULT of another type") {
 				return text
 			}
 		}
@@ -488,35 +514,38 @@ func (d *conditionalDraw) join() Call {
 
 // refused draws a statement that s4ql refuses, whose advice the next call follows.
 func (d *conditionalDraw) refused() Call {
-	c := conditionalRefusals[d.r.IntN(len(conditionalRefusals))]
+	const oneType = "write every value that CASE or the function gives with one type, such as 0.0 instead of 0 beside a real"
+	// Statements that s4ql refuses with an advice, each with one that follows it.
+	refusals := []struct {
+		why, src, advice, follows string
+		// supported is the [Call.Supported] of src: set where [stmt.Check] takes it, and the types of its
+		// columns are why it is refused.
+		supported bool
+	}{
+		{"a condition as a value", "select k, coalesce(g = 1, 0) from goods", "write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END",
+			"select k, coalesce(case when g = 1 then 1 when g <> 1 then 0 end, 0) from goods", false},
+		{"OR in CASE", "select k, case when g = 1 or h = 2 then 'y' else 'n' end from goods", "write a WHEN for each side, with the same THEN",
+			"select k, case when g = 1 then 'y' when h = 2 then 'y' else 'n' end from goods", false},
+		{"NOT in CASE", "select k, iif(not h = 2, 1, 0) from goods", "write the opposite condition, such as <> for =", "select k, iif(h <> 2, 1, 0) from goods", false},
+		{"BETWEEN in CASE", "select k, iif(h between 1 and 2, 1, 0) from goods", "write >= and <= with AND", "select k, iif(h >= 1 and h <= 2, 1, 0) from goods", false},
+		{"NOT BETWEEN in CASE", "select k, iif(h not between 1 and 2, 1, 0) from goods", "write a WHEN with < and a WHEN with >, with the same THEN",
+			"select k, case when h < 1 then 1 when h > 2 then 1 else 0 end from goods", false},
+		{"a literal before IS in CASE", "select k, iif(1 is not null and g = 1, 1, 0) from goods", "write 1 = 1 if it is true, or 1 = 0 if it is false",
+			"select k, iif(1 = 1 and g = 1, 1, 0) from goods", false},
+		{"a condition without a comparison", "select k, iif(g, 1, 0) from goods", "write <> 0 after an integer", "select k, iif(g <> 0, 1, 0) from goods", false},
+		{"a condition beside the operand of CASE", "select k, case g when g > 1 then 1 else 0 end from goods", "write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END",
+			"select k, case g when case when g > 1 then 1 when g <= 1 then 0 end then 1 else 0 end from goods", false},
+		{"a subquery in a function", "select k, coalesce(g, (select count(*) from goods where k = 0)) from goods", "run it on its own and pass its value as an argument",
+			"select k, coalesce(g, 0) from goods", false},
+		{"several types in ORDER BY", "select k, coalesce(r, 0) as n from goods order by n, k", oneType, "select k, coalesce(r, 0.0) as n from goods order by n, k", true},
+		{"several types in GROUP BY", "select count(*) from goods group by coalesce(r, 0)", oneType, "select count(*) from goods group by coalesce(r, 0.0)", true},
+		{"several types in WHERE", "select k from goods where coalesce(r, 0) > 0.0", oneType, "select k from goods where coalesce(r, 0.0) > 0.0", true},
+		{"several types beside NULL", "select k from goods where coalesce(r, 0) = null", oneType, "select k from goods where coalesce(r, 0.0) = null", true},
+		{"several types in max", "select max(coalesce(r, 0)) from goods", oneType, "select max(coalesce(r, 0.0)) from goods", true},
+		{"several types in SET", "update goods set r = coalesce(r, 0) where k = 2", oneType, "update goods set r = coalesce(r, 0.0) where k = 2", true},
+	}
+	c := refusals[d.r.IntN(len(refusals))]
 	query := strings.HasPrefix(c.src, "select")
 	d.s.queue = append(d.s.queue, Call{Src: c.follows, Query: query, Supported: true, Follows: c.why})
 	return Call{Src: c.src, Query: query, Supported: c.supported, Refusal: c.why, Advice: c.advice}
-}
-
-// oneTypeAdvice is what the refusal of values of several types says to write.
-const oneTypeAdvice = "write every value that CASE or the function gives with one type, such as 0.0 instead of 0 beside a real"
-
-// conditionalRefusals are statements that s4ql refuses with an advice, each with one that follows it.
-var conditionalRefusals = []struct {
-	why, src, advice, follows string
-	// supported is set for a statement that the pass takes and the engine refuses.
-	supported bool
-}{
-	{"a condition as a value", "select k, coalesce(g = 1, 0) from goods", "write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END",
-		"select k, coalesce(case when g = 1 then 1 when g <> 1 then 0 end, 0) from goods", false},
-	{"OR in CASE", "select k, case when g = 1 or h = 2 then 'y' else 'n' end from goods", "write a WHEN for each side, with the same THEN",
-		"select k, case when g = 1 then 'y' when h = 2 then 'y' else 'n' end from goods", false},
-	{"NOT in CASE", "select k, iif(not h = 2, 1, 0) from goods", "write the opposite condition, such as <> for =", "select k, iif(h <> 2, 1, 0) from goods", false},
-	{"BETWEEN in CASE", "select k, iif(h between 1 and 2, 1, 0) from goods", "write >= and <= with AND", "select k, iif(h >= 1 and h <= 2, 1, 0) from goods", false},
-	{"a condition without a comparison", "select k, iif(g, 1, 0) from goods", "write <> 0 after an integer", "select k, iif(g <> 0, 1, 0) from goods", false},
-	{"a condition beside the operand of CASE", "select k, case g when g > 1 then 1 else 0 end from goods", "write CASE WHEN and the condition, without an operand",
-		"select k, case when g > 1 then 1 else 0 end from goods", false},
-	{"a subquery in a function", "select k, coalesce(g, (select max(h) from goods)) from goods", "run it on its own and pass its value as an argument",
-		"select k, coalesce(g, 3) from goods", false},
-	{"several types in ORDER BY", "select k, coalesce(r, 0) as n from goods order by n, k", oneTypeAdvice, "select k, coalesce(r, 0.0) as n from goods order by n, k", true},
-	{"several types in GROUP BY", "select count(*) from goods group by coalesce(r, 0)", oneTypeAdvice, "select count(*) from goods group by coalesce(r, 0.0)", true},
-	{"several types in WHERE", "select k from goods where coalesce(r, 0) > 0.0", oneTypeAdvice, "select k from goods where coalesce(r, 0.0) > 0.0", true},
-	{"several types in max", "select max(coalesce(r, 0)) from goods", oneTypeAdvice, "select max(coalesce(r, 0.0)) from goods", true},
-	{"several types in SET", "update goods set r = coalesce(r, 0) where k = 2", oneTypeAdvice, "update goods set r = coalesce(r, 0.0) where k = 2", true},
 }

@@ -67,7 +67,8 @@ func valueOf(v *s4qlpb.Value, typ Type) (Value, error) {
 	default:
 		return Value{}, internalError("a value of kind %v", v.WhichKind())
 	}
-	if typ != 0 && w.Type() != typ {
+	number := typ == TypeNumber && (w.kind == kindInteger || w.kind == kindReal)
+	if typ != 0 && w.Type() != typ && !number {
 		return Value{}, internalError("a value of type %v in a column of type %v", w.Type(), typ)
 	}
 	return w, nil

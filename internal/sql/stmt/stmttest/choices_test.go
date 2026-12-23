@@ -29,6 +29,8 @@ func TestCountChoices(t *testing.T) {
 		{"should count SET", "update t set a = coalesce(a, 1)", "", []string{"coalesce in SET"}},
 		{"should count DO UPDATE", "insert into t values (1) on conflict (k) do update set a = coalesce(a, 1)", "", []string{"coalesce in DO UPDATE"}},
 		{"should count a default", "create table t (k int primary key, a int default (coalesce(null, 1))) strict, without rowid", "", []string{"coalesce in DEFAULT"}},
+		{"should count a - before a choice", "select -coalesce(a, 1) from t", "", []string{"coalesce in the select list", "- before a choice"}},
+		{"should count a term of GROUP BY in a choice", "select iif(a = 1 and count(*) > 1, 1, 2), a = 1 from t group by a = 1", "", []string{"iif in the select list", "a term of GROUP BY in a choice"}},
 		{"should count nothing without a choice", "select a + 1 from t", "", nil},
 		{"should count an error in an operand that is taken", "select coalesce(a, 1 / b) from t", "1 / b", []string{"error in an operand that is taken"}},
 		{"should not count an error in an operand that is always computed", "select coalesce(1 / b, a) from t", "1 / b", nil},

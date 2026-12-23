@@ -5745,296 +5745,312 @@ joins	184	61	write transaction: rows left open
 joins	108	36	write transaction: select ok with rows after a write of the transaction
 joins	76	25	write transaction: select while rows are open
 conditional	278	92	begin ok
-conditional	4	1	beside a write transaction: select ok with rows
-conditional	200	66	call begin
-conditional	11	3	call begin in a transaction
+conditional	7	2	beside a write transaction: select ok with rows
+conditional	208	69	call begin
+conditional	13	4	call begin in a transaction
 conditional	5	1	call begin read-only in a transaction
 conditional	1659	553	call exec
-conditional	104	34	call exec with arguments
+conditional	116	38	call exec with arguments
 conditional	688	229	call prepare, exec
 conditional	376	125	call prepare, exec several times
-conditional	16	5	call prepare, exec several times with arguments
-conditional	40	13	call prepare, exec with arguments
-conditional	287	95	call prepare, query
-conditional	60	20	call prepare, query with arguments
+conditional	17	5	call prepare, exec several times with arguments
+conditional	33	11	call prepare, exec with arguments
+conditional	289	96	call prepare, query
+conditional	59	19	call prepare, query with arguments
 conditional	524	174	call query
-conditional	271	90	call query row
-conditional	50	16	call query row with arguments
+conditional	286	95	call query row
+conditional	63	21	call query row with arguments
 conditional	108	36	call query with arguments
 conditional	6	2	createindex attempt to write a readonly database
 conditional	9	3	createindex no such table
 conditional	147	49	createindex ok
-conditional	472	157	createtable ok
-conditional	83	27	droptable ok
-conditional	100	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
-conditional	13	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
-conditional	6	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-conditional	71	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-conditional	103	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
-conditional	4	1	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
+conditional	471	157	createtable ok
+conditional	91	30	droptable ok
+conditional	91	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+conditional	17	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+conditional	8	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+conditional	68	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+conditional	96	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+conditional	8	2	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
 conditional	14	=	excused: an insert that computes a default, checked against s4ql's rule
-conditional	33	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
-conditional	1	=	excused: an upsert refused by the rules of its types, checked against s4ql's rules
+conditional	42	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 conditional	30	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
-conditional	43	14	insert UNIQUE constraint failed
-conditional	215	71	insert no such table
-conditional	1871	623	insert ok
-conditional	6	2	insert with a parameter no such table
-conditional	97	32	insert with a parameter ok
-conditional	73	24	other not supported
-conditional	11	3	reached: aggregates: avg by full table scan
-conditional	5	1	reached: aggregates: avg integer
-conditional	3	1	reached: aggregates: avg real
-conditional	6	2	reached: aggregates: count(x) all NULL
-conditional	10	3	reached: aggregates: count(x) integer
-conditional	6	2	reached: aggregates: count(x) no rows
-conditional	5	1	reached: aggregates: count(x) text
-conditional	12	4	reached: aggregates: count(x) with NULL left out
-conditional	34	11	reached: aggregates: expression over results
-conditional	16	5	reached: aggregates: expression over sum
+conditional	48	16	insert UNIQUE constraint failed
+conditional	204	68	insert no such table
+conditional	1863	621	insert ok
+conditional	9	3	insert with a parameter no such table
+conditional	112	37	insert with a parameter ok
+conditional	74	24	other not supported
+conditional	10	3	reached: aggregates: avg by full table scan
+conditional	4	1	reached: aggregates: avg no rows
+conditional	4	1	reached: aggregates: avg real
+conditional	7	2	reached: aggregates: count(x) all NULL
+conditional	5	1	reached: aggregates: count(x) integer
+conditional	5	1	reached: aggregates: count(x) no rows
+conditional	3	1	reached: aggregates: count(x) text
+conditional	6	2	reached: aggregates: count(x) with NULL left out
+conditional	51	17	reached: aggregates: expression over results
+conditional	32	10	reached: aggregates: expression over sum
 conditional	3	1	reached: aggregates: max(x) all NULL
-conditional	10	3	reached: aggregates: max(x) integer
-conditional	7	2	reached: aggregates: max(x) no rows
-conditional	12	4	reached: aggregates: max(x) real
-conditional	8	2	reached: aggregates: max(x) with NULL left out
-conditional	10	3	reached: aggregates: min(x) integer
-conditional	4	1	reached: aggregates: min(x) no rows
-conditional	3	1	reached: aggregates: min(x) text
-conditional	8	2	reached: aggregates: min(x) with NULL left out
-conditional	19	6	reached: aggregates: min/max tie at winner
-conditional	12	4	reached: aggregates: min/max winner in the middle
-conditional	6	2	reached: aggregates: ok in a write transaction after its own writes
-conditional	3	1	reached: aggregates: sum after own writes
-conditional	44	14	reached: aggregates: sum by full table scan
-conditional	8	2	reached: aggregates: sum by primary key range
-conditional	39	13	reached: aggregates: sum integer
-conditional	15	5	reached: aggregates: sum no rows
-conditional	4	1	reached: aggregates: sum real
-conditional	6	2	reached: aggregates: sum with NULL left out
-conditional	256	85	reached: case: CASE in DEFAULT
-conditional	43	14	reached: case: CASE in DO UPDATE
-conditional	46	15	reached: case: CASE in GROUP BY
-conditional	19	6	reached: case: CASE in HAVING
-conditional	76	25	reached: case: CASE in ON
-conditional	130	43	reached: case: CASE in ORDER BY
-conditional	59	19	reached: case: CASE in SET
-conditional	291	97	reached: case: CASE in WHERE
-conditional	157	52	reached: case: CASE in an aggregate
-conditional	769	256	reached: case: CASE in the select list
-conditional	136	45	reached: case: CASE of a value in DEFAULT
-conditional	16	5	reached: case: CASE of a value in DO UPDATE
-conditional	25	8	reached: case: CASE of a value in GROUP BY
-conditional	47	15	reached: case: CASE of a value in ON
-conditional	73	24	reached: case: CASE of a value in ORDER BY
-conditional	28	9	reached: case: CASE of a value in SET
-conditional	138	46	reached: case: CASE of a value in WHERE
-conditional	28	9	reached: case: CASE of a value in an aggregate
-conditional	364	121	reached: case: CASE of a value in the select list
-conditional	8	2	reached: case: advice followed: BETWEEN in CASE
-conditional	11	3	reached: case: advice followed: NOT in CASE
-conditional	5	1	reached: case: advice followed: OR in CASE
-conditional	15	5	reached: case: advice followed: a condition as a value
-conditional	6	2	reached: case: advice followed: a condition beside the operand of CASE
-conditional	8	2	reached: case: advice followed: a condition without a comparison
-conditional	7	2	reached: case: advice followed: a subquery in a function
-conditional	13	4	reached: case: advice followed: several types in GROUP BY
-conditional	11	3	reached: case: advice followed: several types in ORDER BY
+conditional	15	5	reached: aggregates: max(x) integer
+conditional	6	2	reached: aggregates: max(x) no rows
+conditional	6	2	reached: aggregates: max(x) real
+conditional	5	1	reached: aggregates: max(x) with NULL left out
+conditional	8	2	reached: aggregates: min(x) integer
+conditional	5	1	reached: aggregates: min(x) with NULL left out
+conditional	20	6	reached: aggregates: min/max tie at winner
+conditional	7	2	reached: aggregates: min/max winner in the middle
+conditional	8	2	reached: aggregates: ok in a write transaction after its own writes
+conditional	4	1	reached: aggregates: repeated aggregate
+conditional	7	2	reached: aggregates: sum after own writes
+conditional	61	20	reached: aggregates: sum by full table scan
+conditional	5	1	reached: aggregates: sum by primary key range
+conditional	43	14	reached: aggregates: sum integer
+conditional	21	7	reached: aggregates: sum no rows
+conditional	12	4	reached: aggregates: sum real
+conditional	10	3	reached: aggregates: sum with NULL left out
+conditional	317	105	reached: case: - before a choice
+conditional	254	84	reached: case: CASE in DEFAULT
+conditional	53	17	reached: case: CASE in DO UPDATE
+conditional	25	8	reached: case: CASE in GROUP BY
+conditional	30	10	reached: case: CASE in HAVING
+conditional	65	21	reached: case: CASE in ON
+conditional	98	32	reached: case: CASE in ORDER BY
+conditional	84	28	reached: case: CASE in SET
+conditional	294	98	reached: case: CASE in WHERE
+conditional	154	51	reached: case: CASE in an aggregate
+conditional	687	229	reached: case: CASE in the select list
+conditional	143	47	reached: case: CASE of a value in DEFAULT
+conditional	7	2	reached: case: CASE of a value in DO UPDATE
+conditional	22	7	reached: case: CASE of a value in GROUP BY
+conditional	27	9	reached: case: CASE of a value in ON
+conditional	60	20	reached: case: CASE of a value in ORDER BY
+conditional	22	7	reached: case: CASE of a value in SET
+conditional	137	45	reached: case: CASE of a value in WHERE
+conditional	34	11	reached: case: CASE of a value in an aggregate
+conditional	305	101	reached: case: CASE of a value in the select list
+conditional	37	12	reached: case: a term of GROUP BY in a choice
+conditional	6	2	reached: case: advice followed: BETWEEN in CASE
+conditional	6	2	reached: case: advice followed: NOT BETWEEN in CASE
+conditional	6	2	reached: case: advice followed: NOT in CASE
+conditional	9	3	reached: case: advice followed: OR in CASE
+conditional	11	3	reached: case: advice followed: a condition as a value
+conditional	3	1	reached: case: advice followed: a condition beside the operand of CASE
+conditional	5	1	reached: case: advice followed: a condition without a comparison
+conditional	7	2	reached: case: advice followed: a literal before IS in CASE
+conditional	9	3	reached: case: advice followed: a subquery in a function
+conditional	6	2	reached: case: advice followed: several types beside NULL
+conditional	10	3	reached: case: advice followed: several types in GROUP BY
+conditional	8	2	reached: case: advice followed: several types in ORDER BY
 conditional	6	2	reached: case: advice followed: several types in SET
-conditional	7	2	reached: case: advice followed: several types in WHERE
-conditional	11	3	reached: case: advice followed: several types in max
-conditional	183	61	reached: case: coalesce in DEFAULT
-conditional	43	14	reached: case: coalesce in DO UPDATE
-conditional	82	27	reached: case: coalesce in GROUP BY
-conditional	13	4	reached: case: coalesce in HAVING
-conditional	54	18	reached: case: coalesce in ON
-conditional	93	31	reached: case: coalesce in ORDER BY
-conditional	58	19	reached: case: coalesce in SET
-conditional	225	75	reached: case: coalesce in WHERE
-conditional	127	42	reached: case: coalesce in an aggregate
-conditional	618	206	reached: case: coalesce in the select list
-conditional	56	18	reached: case: if in DEFAULT
-conditional	5	1	reached: case: if in DO UPDATE
-conditional	10	3	reached: case: if in GROUP BY
+conditional	9	3	reached: case: advice followed: several types in WHERE
+conditional	6	2	reached: case: advice followed: several types in max
+conditional	174	58	reached: case: coalesce in DEFAULT
+conditional	38	12	reached: case: coalesce in DO UPDATE
+conditional	63	21	reached: case: coalesce in GROUP BY
+conditional	16	5	reached: case: coalesce in HAVING
+conditional	37	12	reached: case: coalesce in ON
+conditional	111	37	reached: case: coalesce in ORDER BY
+conditional	55	18	reached: case: coalesce in SET
+conditional	227	75	reached: case: coalesce in WHERE
+conditional	183	61	reached: case: coalesce in an aggregate
+conditional	622	207	reached: case: coalesce in the select list
+conditional	58	19	reached: case: if in DEFAULT
+conditional	7	2	reached: case: if in DO UPDATE
+conditional	5	1	reached: case: if in GROUP BY
 conditional	15	5	reached: case: if in ON
-conditional	30	10	reached: case: if in ORDER BY
-conditional	19	6	reached: case: if in SET
-conditional	77	25	reached: case: if in WHERE
-conditional	18	6	reached: case: if in an aggregate
-conditional	192	64	reached: case: if in the select list
-conditional	95	31	reached: case: ifnull in DEFAULT
-conditional	13	4	reached: case: ifnull in DO UPDATE
-conditional	13	4	reached: case: ifnull in GROUP BY
-conditional	34	11	reached: case: ifnull in ON
-conditional	39	13	reached: case: ifnull in ORDER BY
-conditional	30	10	reached: case: ifnull in SET
-conditional	106	35	reached: case: ifnull in WHERE
-conditional	30	10	reached: case: ifnull in an aggregate
-conditional	222	74	reached: case: ifnull in the select list
-conditional	124	41	reached: case: iif in DEFAULT
-conditional	11	3	reached: case: iif in DO UPDATE
+conditional	31	10	reached: case: if in ORDER BY
+conditional	17	5	reached: case: if in SET
+conditional	80	26	reached: case: if in WHERE
+conditional	17	5	reached: case: if in an aggregate
+conditional	159	53	reached: case: if in the select list
+conditional	108	36	reached: case: ifnull in DEFAULT
+conditional	11	3	reached: case: ifnull in DO UPDATE
+conditional	8	2	reached: case: ifnull in GROUP BY
+conditional	22	7	reached: case: ifnull in ON
+conditional	40	13	reached: case: ifnull in ORDER BY
+conditional	24	8	reached: case: ifnull in SET
+conditional	121	40	reached: case: ifnull in WHERE
+conditional	25	8	reached: case: ifnull in an aggregate
+conditional	248	82	reached: case: ifnull in the select list
+conditional	119	39	reached: case: iif in DEFAULT
+conditional	22	7	reached: case: iif in DO UPDATE
 conditional	20	6	reached: case: iif in GROUP BY
-conditional	12	4	reached: case: iif in HAVING
-conditional	34	11	reached: case: iif in ON
-conditional	67	22	reached: case: iif in ORDER BY
-conditional	37	12	reached: case: iif in SET
-conditional	139	46	reached: case: iif in WHERE
-conditional	104	34	reached: case: iif in an aggregate
-conditional	388	129	reached: case: iif in the select list
-conditional	96	32	reached: case: nullif in DEFAULT
-conditional	7	2	reached: case: nullif in DO UPDATE
-conditional	17	5	reached: case: nullif in GROUP BY
-conditional	7	2	reached: case: nullif in HAVING
-conditional	23	7	reached: case: nullif in ON
-conditional	49	16	reached: case: nullif in ORDER BY
-conditional	52	17	reached: case: nullif in SET
-conditional	119	39	reached: case: nullif in WHERE
-conditional	88	29	reached: case: nullif in an aggregate
-conditional	286	95	reached: case: nullif in the select list
-conditional	10	3	reached: case: refused: BETWEEN in CASE
-conditional	11	3	reached: case: refused: NOT in CASE
-conditional	9	3	reached: case: refused: OR in CASE
-conditional	16	5	reached: case: refused: a condition as a value
-conditional	6	2	reached: case: refused: a condition beside the operand of CASE
-conditional	10	3	reached: case: refused: a condition without a comparison
-conditional	9	3	reached: case: refused: a subquery in a function
-conditional	11	3	reached: case: refused: several types in GROUP BY
-conditional	10	3	reached: case: refused: several types in ORDER BY
-conditional	7	2	reached: case: refused: several types in SET
-conditional	5	1	reached: case: refused: several types in WHERE
-conditional	11	3	reached: case: refused: several types in max
-conditional	73	24	reached: count(*): by full table scan
-conditional	10	3	reached: count(*): by primary key range
-conditional	10	3	reached: count(*): ok in a read-only transaction
-conditional	6	2	reached: count(*): ok in a write transaction after its own writes
-conditional	5	1	reached: count(*): ok in a write transaction before writes
-conditional	71	23	reached: count(*): ok through Query
-conditional	14	4	reached: count(*): ok through QueryRow
-conditional	73	24	reached: count(*): ok with alias
-conditional	73	24	reached: count(*): ok with multiple count(*) columns
-conditional	85	28	reached: count(*): ok without alias
+conditional	5	1	reached: case: iif in HAVING
+conditional	26	8	reached: case: iif in ON
+conditional	55	18	reached: case: iif in ORDER BY
+conditional	43	14	reached: case: iif in SET
+conditional	153	51	reached: case: iif in WHERE
+conditional	91	30	reached: case: iif in an aggregate
+conditional	370	123	reached: case: iif in the select list
+conditional	87	29	reached: case: nullif in DEFAULT
+conditional	10	3	reached: case: nullif in DO UPDATE
+conditional	7	2	reached: case: nullif in GROUP BY
+conditional	8	2	reached: case: nullif in HAVING
+conditional	26	8	reached: case: nullif in ON
+conditional	45	15	reached: case: nullif in ORDER BY
+conditional	48	16	reached: case: nullif in SET
+conditional	113	37	reached: case: nullif in WHERE
+conditional	55	18	reached: case: nullif in an aggregate
+conditional	271	90	reached: case: nullif in the select list
+conditional	7	2	reached: case: refused: BETWEEN in CASE
+conditional	8	2	reached: case: refused: NOT BETWEEN in CASE
+conditional	4	1	reached: case: refused: NOT in CASE
+conditional	12	4	reached: case: refused: OR in CASE
+conditional	14	4	reached: case: refused: a condition as a value
+conditional	4	1	reached: case: refused: a condition beside the operand of CASE
+conditional	4	1	reached: case: refused: a condition without a comparison
+conditional	9	3	reached: case: refused: a literal before IS in CASE
+conditional	11	3	reached: case: refused: a subquery in a function
+conditional	6	2	reached: case: refused: several types beside NULL
+conditional	7	2	reached: case: refused: several types in GROUP BY
+conditional	6	2	reached: case: refused: several types in ORDER BY
+conditional	5	1	reached: case: refused: several types in SET
+conditional	8	2	reached: case: refused: several types in WHERE
+conditional	8	2	reached: case: refused: several types in max
+conditional	82	27	reached: count(*): by full table scan
+conditional	7	2	reached: count(*): by primary key range
+conditional	9	3	reached: count(*): ok in a read-only transaction
+conditional	8	2	reached: count(*): ok in a write transaction after its own writes
+conditional	12	4	reached: count(*): ok in a write transaction before writes
+conditional	70	23	reached: count(*): ok through Query
+conditional	19	6	reached: count(*): ok through QueryRow
+conditional	83	27	reached: count(*): ok with alias
+conditional	83	27	reached: count(*): ok with multiple count(*) columns
+conditional	89	29	reached: count(*): ok without alias
 conditional	4	1	reached: count(*): ok, 0 rows with WHERE filtering all rows
-conditional	10	3	reached: count(*): ok, all rows without WHERE
-conditional	5	1	reached: evaluation error justified by SQLite's result of its operator: s4ql: division by zero
-conditional	3	1	reached: groups: HAVING keeps all
-conditional	14	4	reached: groups: NULL expression key
-conditional	10	3	reached: groups: NULL key
-conditional	4	1	reached: groups: after own writes
-conditional	8	2	reached: groups: aggregate HAVING on expression groups
+conditional	3	1	reached: count(*): ok, all rows with WHERE
+conditional	8	2	reached: count(*): ok, all rows without WHERE
+conditional	5	1	reached: count(*): ok, some rows
+conditional	8	2	reached: evaluation error justified by SQLite's result of its operator: s4ql: division by zero
+conditional	5	1	reached: groups: HAVING keeps some
+conditional	12	4	reached: groups: NULL expression key
+conditional	6	2	reached: groups: NULL key
+conditional	3	1	reached: groups: after own writes
+conditional	5	1	reached: groups: aggregate HAVING on expression groups
+conditional	3	1	reached: groups: aggregate HAVING on ranked column groups
 conditional	8	2	reached: groups: aggregate HAVING rejects a group
 conditional	3	1	reached: groups: aggregate and key order
-conditional	3	1	reached: groups: aggregate order without LIMIT
-conditional	3	1	reached: groups: expression ordered by aggregate
-conditional	14	4	reached: groups: expression total order
-conditional	19	6	reached: groups: expression unordered
+conditional	8	2	reached: groups: aggregate descending
+conditional	10	3	reached: groups: aggregate order without LIMIT
+conditional	8	2	reached: groups: expression HAVING
+conditional	4	1	reached: groups: expression ordered by aggregate
+conditional	7	2	reached: groups: expression total order
+conditional	21	7	reached: groups: expression unordered
+conditional	5	1	reached: groups: key IN
+conditional	3	1	reached: groups: key NULL test
 conditional	10	3	reached: groups: key arithmetic
-conditional	48	16	reached: groups: one expression
-conditional	3	1	reached: groups: order by aggregate alias
-conditional	14	4	reached: groups: order by expression key
+conditional	4	1	reached: groups: key comparison
+conditional	41	13	reached: groups: one expression
+conditional	10	3	reached: groups: order by aggregate alias
+conditional	4	1	reached: groups: order by expression key
 conditional	15	5	reached: groups: result alias
 conditional	15	5	reached: groups: several results
-conditional	5	1	reached: groups: shared NULL key
-conditional	6	2	reached: groups: sort forward
-conditional	6	2	reached: groups: text keys differing only in case
-conditional	44	14	reached: joins: first row of a join
-conditional	63	21	reached: joins: inner join
+conditional	4	1	reached: groups: shared NULL key
+conditional	4	1	reached: groups: sort backward
+conditional	3	1	reached: groups: sort forward
+conditional	4	1	reached: groups: text keys differing only in case
+conditional	3	1	reached: joins: condition of ON on the left table alone that decides a match
+conditional	47	15	reached: joins: first row of a join
+conditional	61	20	reached: joins: inner join
 conditional	12	4	reached: joins: inner join with GROUP BY
 conditional	18	6	reached: joins: inner join with an aggregate
-conditional	19	6	reached: joins: inner join: a NULL that supplies the lookup
-conditional	16	5	reached: joins: inner join: lookup by an index
-conditional	47	15	reached: joins: inner join: lookup by the primary key
-conditional	140	46	reached: joins: left join
+conditional	16	5	reached: joins: inner join: a NULL that supplies the lookup
+conditional	17	5	reached: joins: inner join: lookup by an index
+conditional	44	14	reached: joins: inner join: lookup by the primary key
+conditional	135	45	reached: joins: left join
+conditional	3	1	reached: joins: left join emptied by a condition
 conditional	3	1	reached: joins: left join that fails: s4ql: division by zero
-conditional	5	1	reached: joins: left join that fails: s4ql: integer overflow
-conditional	27	9	reached: joins: left join with GROUP BY
-conditional	18	6	reached: joins: left join with an aggregate
-conditional	49	16	reached: joins: left join: a NULL that supplies the lookup
-conditional	43	14	reached: joins: left join: lookup by an index
-conditional	97	32	reached: joins: left join: lookup by the primary key
-conditional	12	4	reached: joins: left join: several matches of one row
-conditional	71	23	reached: joins: left row with a match
-conditional	105	35	reached: joins: left row without a match
+conditional	4	1	reached: joins: left join that fails: s4ql: integer overflow
+conditional	18	6	reached: joins: left join with GROUP BY
+conditional	23	7	reached: joins: left join with an aggregate
+conditional	51	17	reached: joins: left join: a NULL that supplies the lookup
+conditional	48	16	reached: joins: left join: lookup by an index
+conditional	87	29	reached: joins: left join: lookup by the primary key
+conditional	13	4	reached: joins: left join: several matches of one row
+conditional	62	20	reached: joins: left row with a match
+conditional	96	32	reached: joins: left row without a match
 conditional	7	2	reached: joins: loops backward and backward
-conditional	22	7	reached: joins: loops backward and forward
-conditional	8	2	reached: joins: loops forward and backward
-conditional	8	2	reached: joins: loops forward and forward
+conditional	11	3	reached: joins: loops backward and forward
+conditional	10	3	reached: joins: loops forward and backward
+conditional	16	5	reached: joins: loops forward and forward
 conditional	4	1	reached: joins: refused by the rules: join without a lookup
-conditional	4	1	reached: joins: row of NULLs that WHERE keeps
-conditional	29	9	reached: joins: row of NULLs that WHERE rejects
-conditional	9	3	reached: joins: sorted order
-conditional	10	3	reached: joins: sorted order with LIMIT
-conditional	81	27	reached: listed: SQLite's error when it prepares the text
+conditional	3	1	reached: joins: refused by the rules: left join without a lookup
+conditional	6	2	reached: joins: row of NULLs that WHERE keeps
+conditional	20	6	reached: joins: row of NULLs that WHERE rejects
+conditional	15	5	reached: joins: sorted order
+conditional	9	3	reached: joins: sorted order with LIMIT
+conditional	79	26	reached: listed: SQLite's error when it prepares the text
 conditional	7	2	reached: listed: a failure at a later row
-conditional	20	6	reached: listed: a failure at the first row
-conditional	3	1	reached: listed: a key of the sort failed
-conditional	67	22	reached: listed: a select sorted by an alias of an expression
-conditional	25	8	reached: listed: a select without FROM
-conditional	125	41	reached: listed: in a read-only transaction
-conditional	219	73	reached: listed: in a write transaction
-conditional	107	35	reached: listed: no row
-conditional	97	32	reached: listed: refused by the rules
-conditional	448	149	reached: listed: rows
-conditional	5	1	reached: several statements: 5 statements failed
+conditional	22	7	reached: listed: a failure at the first row
+conditional	57	19	reached: listed: a select sorted by an alias of an expression
+conditional	23	7	reached: listed: a select without FROM
+conditional	96	32	reached: listed: in a read-only transaction
+conditional	205	68	reached: listed: in a write transaction
+conditional	87	29	reached: listed: no row
+conditional	89	29	reached: listed: refused by the rules
+conditional	453	151	reached: listed: rows
+conditional	3	1	reached: several statements: 5 statements failed
 conditional	37	12	reached: several statements: 5 statements ok
-conditional	51	17	reached: several statements: createindex that ran
-conditional	123	41	reached: several statements: createtable that ran
-conditional	5	1	reached: several statements: failed
-conditional	4	1	reached: several statements: failed after a statement ran: attempt to write a readonly database
-conditional	641	213	reached: several statements: insert that ran
+conditional	49	16	reached: several statements: createindex that ran
+conditional	117	39	reached: several statements: createtable that ran
+conditional	3	1	reached: several statements: failed
+conditional	636	212	reached: several statements: insert that ran
 conditional	37	12	reached: several statements: ok
-conditional	42	14	reached: several statements: statements that depend on each other first
-conditional	213	71	reached: table read back after an update or a delete
-conditional	95	31	read-only transaction begin ok
-conditional	32	10	read-only transaction commit ok on a pinned connection
-conditional	32	10	read-only transaction commit ok through the pool
-conditional	11	3	read-only transaction rollback ok on a pinned connection
-conditional	20	6	read-only transaction rollback ok through the pool
-conditional	37	12	read-only transaction: call prepare outside, exec in the transaction
-conditional	22	7	read-only transaction: call prepare outside, query in the transaction
-conditional	18	6	read-only transaction: createtable attempt to write a readonly database
-conditional	6	2	read-only transaction: droptable attempt to write a readonly database
-conditional	202	67	read-only transaction: insert attempt to write a readonly database
-conditional	45	15	read-only transaction: insert no such table
-conditional	20	6	read-only transaction: insert with a parameter attempt to write a readonly database
-conditional	5	1	read-only transaction: reached: several statements: failed
-conditional	41	13	read-only transaction: rows left open
-conditional	69	23	read-only transaction: select ok with rows
-conditional	34	11	select no rows
-conditional	87	29	select no such table
-conditional	845	281	select ok
-conditional	517	172	select ok with rows
-conditional	183	61	write transaction begin ok
-conditional	20	6	write transaction commit ok after a create table
-conditional	9	3	write transaction commit ok after a drop table
-conditional	47	15	write transaction commit ok after a failed call
-conditional	61	20	write transaction commit ok after an insert
-conditional	64	21	write transaction commit ok on a pinned connection
-conditional	67	22	write transaction commit ok through the pool
-conditional	15	5	write transaction commit ok while rows are open
-conditional	10	3	write transaction rollback ok after a create table
+conditional	40	13	reached: several statements: statements that depend on each other first
+conditional	3	1	reached: table read back after an evaluation error of an update or a delete, outside a transaction
+conditional	214	71	reached: table read back after an update or a delete
+conditional	94	31	read-only transaction begin ok
+conditional	29	9	read-only transaction commit ok on a pinned connection
+conditional	33	11	read-only transaction commit ok through the pool
+conditional	14	4	read-only transaction rollback ok on a pinned connection
+conditional	18	6	read-only transaction rollback ok through the pool
+conditional	33	11	read-only transaction: call prepare outside, exec in the transaction
+conditional	16	5	read-only transaction: call prepare outside, query in the transaction
+conditional	14	4	read-only transaction: createtable attempt to write a readonly database
+conditional	8	2	read-only transaction: droptable attempt to write a readonly database
+conditional	197	65	read-only transaction: insert attempt to write a readonly database
+conditional	35	11	read-only transaction: insert no such table
+conditional	14	4	read-only transaction: insert with a parameter attempt to write a readonly database
+conditional	3	1	read-only transaction: reached: several statements: failed
+conditional	29	9	read-only transaction: rows left open
+conditional	47	15	read-only transaction: select ok with rows
+conditional	47	15	select no rows
+conditional	82	27	select no such table
+conditional	829	276	select ok
+conditional	526	175	select ok with rows
+conditional	184	61	write transaction begin ok
+conditional	21	7	write transaction commit ok after a create table
+conditional	8	2	write transaction commit ok after a drop table
+conditional	50	16	write transaction commit ok after a failed call
+conditional	63	21	write transaction commit ok after an insert
+conditional	65	21	write transaction commit ok on a pinned connection
+conditional	70	23	write transaction commit ok through the pool
+conditional	9	3	write transaction commit ok while rows are open
+conditional	8	2	write transaction rollback ok after a create table
 conditional	5	1	write transaction rollback ok after a drop table
-conditional	17	5	write transaction rollback ok after a failed call
-conditional	28	9	write transaction rollback ok after an insert
-conditional	24	8	write transaction rollback ok on a pinned connection
-conditional	28	9	write transaction rollback ok through the pool
-conditional	6	2	write transaction rollback ok while rows are open
-conditional	25	8	write transaction: call exec with arguments
-conditional	5	1	write transaction: call prepare outside, exec in the transaction with arguments
-conditional	12	4	write transaction: call prepare outside, query in the transaction with arguments
-conditional	3	1	write transaction: call prepare, exec several times with arguments
-conditional	12	4	write transaction: call prepare, exec with arguments
-conditional	7	2	write transaction: call prepare, query with arguments
-conditional	20	6	write transaction: call query beside the transaction
-conditional	5	1	write transaction: call query row with arguments
-conditional	9	3	write transaction: call query with arguments
-conditional	147	49	write transaction: call query, rows left open
-conditional	30	10	write transaction: createtable ok
-conditional	15	5	write transaction: droptable ok
-conditional	17	5	write transaction: insert UNIQUE constraint failed
-conditional	35	11	write transaction: insert no such table
-conditional	335	111	write transaction: insert ok
-conditional	5	1	write transaction: insert while rows are open
-conditional	23	7	write transaction: insert with a parameter ok
-conditional	7	2	write transaction: reached: several statements: ok
-conditional	73	24	write transaction: rows left open
-conditional	59	19	write transaction: select ok with rows after a write of the transaction
-conditional	16	5	write transaction: select while rows are open
+conditional	10	3	write transaction rollback ok after a failed call
+conditional	23	7	write transaction rollback ok after an insert
+conditional	25	8	write transaction rollback ok on a pinned connection
+conditional	24	8	write transaction rollback ok through the pool
+conditional	16	5	write transaction rollback ok while rows are open
+conditional	23	7	write transaction: call exec with arguments
+conditional	4	1	write transaction: call prepare outside, exec in the transaction with arguments
+conditional	8	2	write transaction: call prepare outside, query in the transaction with arguments
+conditional	9	3	write transaction: call prepare, exec with arguments
+conditional	6	2	write transaction: call prepare, query with arguments
+conditional	17	5	write transaction: call query beside the transaction
+conditional	6	2	write transaction: call query row with arguments
+conditional	10	3	write transaction: call query with arguments
+conditional	159	53	write transaction: call query, rows left open
+conditional	26	8	write transaction: createtable ok
+conditional	13	4	write transaction: droptable ok
+conditional	10	3	write transaction: insert UNIQUE constraint failed
+conditional	28	9	write transaction: insert no such table
+conditional	320	106	write transaction: insert ok
+conditional	3	1	write transaction: insert while rows are open
+conditional	17	5	write transaction: insert with a parameter ok
+conditional	9	3	write transaction: reached: several statements: ok
+conditional	80	26	write transaction: rows left open
+conditional	51	17	write transaction: select ok with rows after a write of the transaction
+conditional	23	7	write transaction: select while rows are open
