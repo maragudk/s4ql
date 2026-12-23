@@ -2896,6 +2896,9 @@ func (r *recognizer) choice(c *ast.FuncCall, f Function, deep string, p place) (
 	r.parentheses++
 	r.choosing++
 	defer func() { r.choosing-- }()
+	if c.Distinct.Present() && r.isNext(c.Distinct) {
+		r.reject(distinctInCall(c.Distinct, ""))
+	}
 	if c.Distinct.Present() || c.Star.Present() {
 		r.unexpected()
 	}
