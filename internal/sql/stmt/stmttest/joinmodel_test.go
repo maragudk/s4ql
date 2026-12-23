@@ -14,12 +14,12 @@ import (
 )
 
 // joinQuery runs a query on the tables a and b, each with a key, a column that can be NULL, one that
-// cannot, and an index of g.
-func joinQuery(t *testing.T) stmttest.JoinQuery {
+// cannot, and an index of g, after the statements more.
+func joinQuery(t *testing.T, more ...string) stmttest.JoinQuery {
 	t.Helper()
 	const columns = " (k int primary key, g int, h int not null) strict, without rowid"
-	return walkQuery(t, "create table a"+columns, "create table b"+columns, "create index a_g on a (g)", "create index b_g on b (g)",
-		"insert into a values (1, 1, 1), (2, 7, 0), (3, null, 2), (4, 1, 3)", "insert into b values (1, 1, 0), (2, 1, 5), (3, null, 6), (4, 3, 7)")
+	return walkQuery(t, append([]string{"create table a" + columns, "create table b" + columns, "create index a_g on a (g)", "create index b_g on b (g)",
+		"insert into a values (1, 1, 1), (2, 7, 0), (3, null, 2), (4, 1, 3)", "insert into b values (1, 1, 0), (2, 1, 5), (3, null, 6), (4, 3, 7)"}, more...)...)
 }
 
 // planJoin of the text src on the tables of [joinQuery].
@@ -140,6 +140,37 @@ func TestPlanJoin(t *testing.T) {
 			outcome, err := m.Outcome([2]bool{})
 			is.NotError(t, err)
 			is.Equal(t, test.err, kindOfError(outcome.Err))
+		})
+	}
+}
+
+func TestPlanJoin_holds(t *testing.T) {
+	tests := []struct {
+		name, src string
+		holds     bool
+	}{
+		{"should hold a subquery of one row", "a.k = (select max(k) from b where g > 0 and h is not null)", true},
+		{"should hold a subquery with a LIMIT", "a.k = (select k from b order by k limit 1)", true},
+		{"should hold an EXISTS", "exists (select * from b where k in (1, 99))", true},
+		{"should not hold a subquery of groups", "a.k = (select count(*) from b group by k)", false},
+		{"should not hold a subquery with HAVING", "a.k = (select count(*) from b having count(*) > 9)", false},
+		{"should not hold a subquery that can overflow", "a.k = (select sum(k) from b)", false},
+		{"should not hold a subquery that computes a result", "a.k = (select max(k) + 1 from b)", false},
+		{"should not hold a subquery that computes the argument of an aggregate", "a.k = (select max(6 / h) from b)", false},
+		{"should not hold a subquery that computes a condition", "a.k = (select k from b where 6 / h = 1)", false},
+		{"should not hold a subquery that computes a value of a condition", "a.k = (select k from b where k = h + 1)", false},
+		{"should not hold a subquery that computes an element of a list", "exists (select * from b where k in (h + 1))", false},
+		{"should not hold a subquery of a real", "(select r from c) is null", false},
+		{"should not hold a subquery of a blob", "(select b from c) is null", false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			s, err := stmt.Check("select a.k from a join b on b.k = a.k where " + test.src)
+			is.NotError(t, err)
+			table := stmttest.JoinTable{Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "g", Type: "INT", Nullable: true}, {Name: "h", Type: "INT"}}}
+			query := joinQuery(t, "create table c (k int primary key, r real, b blob) strict, without rowid", "insert into c values (1, 0.5, x'01')")
+			_, err = stmttest.PlanJoin(s.(*stmt.Select), nil, table, table, nil, query)
+			is.Equal(t, test.holds, err == nil, fmt.Sprint(err))
 		})
 	}
 }

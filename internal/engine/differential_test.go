@@ -5631,6 +5631,14 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"delete from t1 where strftime('%s') < ''",
 		"select strftime('%Y', '2026-12-03'), strftime('%Y', 'now', 'utc')",
 		"select date('now'), current_timestamp from t1",
+		"seleCt 0 from ts where 0=(seleCt k from ts where strftime('')=s)And strftime(k)=0",
+		// Subqueries that the model of joins does not hold: their groups, their own refusal, and a blob.
+		"select x.k from ts x join ts y on y.k = x.k where x.k = (select count(*) from ts group by k)",
+		"select x.k from ts x join ts y on y.k = x.k where x.k = (select k from ts limit 1)",
+		"select a.v1 from t1 a join t1 b on b.v1 = a.v1 where (select b from d3) is null",
+		"select x.k from ts x join ts y on y.k = x.k where x.k = (select sum(k) + 9223372036854775807 from ts)",
+		"select x.k from ts x join ts y on y.k = x.k where exists (select * from ts where 1 / (k - k) = 1)",
+		"select x.k from ts x join ts y on y.k = x.k where x.k = (select k from ts order by k desc limit 1)",
 	} {
 		// The model of joins judges the rows of a join, which Query alone gives.
 		add(src, i%2 == 1 && !strings.Contains(src, " join "))

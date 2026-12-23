@@ -456,8 +456,10 @@ func walkQuery(t *testing.T, rows ...string) func(src string, args []any) ([]str
 					values = append(values, fmt.Sprint(s.ColumnInt64(i)))
 				case sqlite.TypeText:
 					values = append(values, s.ColumnText(i))
+				case sqlite.TypeFloat:
+					values = append(values, fmt.Sprint(s.ColumnDouble(i)))
 				default:
-					t.Fatalf("a value of type %v in %q", s.ColumnType(i), src)
+					values = append(values, fmt.Sprintf("x'%x'", s.ColumnBlob(i)))
 				}
 			}
 			got = append(got, strings.Join(values, ","))

@@ -31,7 +31,8 @@ type JoinTable struct {
 }
 
 // JoinQuery runs a query on SQLite with the arguments of its parameters. It gives each row as its
-// values joined by commas, an integer in digits, a text as [strconv.Quote] writes it, and NULL as null.
+// values joined by commas, an integer in digits, a text as [strconv.Quote] writes it, NULL as null, and
+// a value of another type in any other way.
 // With an error it gives the rows before it.
 type JoinQuery func(src string, args []any) ([]string, error)
 
@@ -203,7 +204,38 @@ func (m *JoinModel) holds() error {
 	for _, o := range m.q.OrderBy {
 		failed = errors.Join(failed, expression(o.Expression))
 	}
+	for _, sub := range m.q.Subqueries {
+		failed = errors.Join(failed, holdsSubquery(sub))
+	}
 	return failed
+}
+
+// holdsSubquery gives an error for a subquery that SQLite can answer in another way than s4ql, whose own
+// errors the model does not raise in it, or that [subqueryText] does not write whole.
+func holdsSubquery(sub stmt.Select) error {
+	if sub.GroupBy != nil || sub.Having != nil {
+		return errors.New("a subquery with GROUP BY or HAVING")
+	}
+	for _, r := range sub.Results {
+		e := r.Value.Expression
+		if e.Kind == stmt.ExprAggregate && e.Aggregate != stmt.AggSum && (len(e.Operands) == 0 || e.Operands[0].Kind == stmt.ExprColumn) {
+			continue
+		}
+		if e.Present() {
+			return errors.New("a subquery that computes a result")
+		}
+	}
+	for _, c := range sub.Where {
+		if c.Expression.Present() || slices.ContainsFunc(append([]stmt.Term{c.Tested, c.Value}, c.List...), func(t stmt.Term) bool { return t.Expression.Present() }) {
+			return errors.New("a subquery that computes a condition")
+		}
+	}
+	for _, o := range sub.OrderBy {
+		if o.Name.Raw == "" {
+			return errors.New("a subquery that computes a term of ORDER BY")
+		}
+	}
+	return nil
 }
 
 func asciiFold(s string) string { return (stmt.Name{Value: s}).Fold() }
@@ -503,6 +535,9 @@ func (m *JoinModel) compute() error {
 			values[i] = new("null")
 		case 1:
 			values[i] = new(literalSQL(rows[0]))
+			if _, err := parseLiteral(*values[i]); err != nil {
+				return fmt.Errorf("a subquery that gives %v", rows[0])
+			}
 		default:
 			for c := range m.each() {
 				for _, t := range []stmt.Term{c.Tested, c.Value} {
@@ -1070,19 +1105,33 @@ func (m *JoinModel) Outcome(drawn [2]bool) (JoinOutcome, error) {
 	return JoinOutcome{Rows: rows}, nil
 }
 
+// The starts of the messages of [JoinModel.Refusal].
+const (
+	refusedGroupLimit = "LIMIT without ORDER BY on every GROUP BY column"
+	refusedLimit      = "LIMIT on a join without ORDER BY on both primary keys; include "
+	refusedLookup     = "join without a lookup on "
+)
+
 // Refusal is the start of the message with which s4ql refuses the statement, or "".
 func (m *JoinModel) Refusal() string {
 	switch {
 	case !m.Keyed && m.aggregated():
-		return "LIMIT without ORDER BY on every GROUP BY column"
+		return refusedGroupLimit
 	case !m.Keyed:
-		return "LIMIT on a join without ORDER BY on both primary keys; include "
+		return refusedLimit
 	case !m.Lookup && m.matches():
-		return "left join without a lookup on " + m.q.Join.Table.Value + "; "
+		return "left " + refusedLookup + m.q.Join.Table.Value + "; "
 	case !m.Lookup:
-		return "join without a lookup on " + m.q.Join.Table.Value + "; "
+		return refusedLookup + m.q.Join.Table.Value + "; "
 	}
 	return ""
+}
+
+// JoinRefusal reports whether message, of an error of s4ql, is that of a refusal that
+// [JoinModel.Refusal] can give, and not that of another rule or of a subquery.
+func JoinRefusal(message string) bool {
+	refusal, ok := strings.CutPrefix(message, "s4ql: not supported: ")
+	return ok && slices.ContainsFunc([]string{refusedGroupLimit, refusedLimit, "left " + refusedLookup, refusedLookup}, func(prefix string) bool { return strings.HasPrefix(refusal, prefix) })
 }
 
 // Judge compares the outcome got of the engine with that of SQLite in the directions that the event of

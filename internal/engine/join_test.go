@@ -1355,7 +1355,7 @@ func (o *oracle) joinRows(t testing.TB) stmttest.JoinQuery {
 				case sqlite.TypeNull:
 					values[i] = "null"
 				default:
-					t.Fatalf("%q: SQLite gives a blob", src)
+					values[i] = fmt.Sprintf("x'%x'", s.ColumnBlob(i))
 				}
 			}
 			rows = append(rows, strings.Join(values, ","))
@@ -1391,10 +1391,10 @@ func (o *oracle) joinTable(t testing.TB, n stmt.Name) stmttest.JoinTable {
 
 // modelled reports whether [stmttest.JoinModel] can judge the last answer of the pair, to the call c of
 // the join s that no profile drew: it holds the statement, which ran through Query, and the engine did
-// not refuse it for a type or an argument.
+// not refuse it for a type, an argument, or a subquery.
 func (p *pair) modelled(c stmttest.Call, s *stmt.Select) bool {
 	p.t.Helper()
-	if kind, _ := checkArguments(c, p.last); !c.Query || kind != "" || p.last.err == "not supported" && !strings.Contains(p.last.message, " without a lookup on ") && !strings.Contains(p.last.message, ": LIMIT ") {
+	if kind, _ := checkArguments(c, p.last); !c.Query || kind != "" || p.last.err == "not supported" && !stmttest.JoinRefusal(p.last.message) {
 		return false
 	}
 	args := oracleArgs(c.Args)
