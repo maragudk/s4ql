@@ -50,8 +50,7 @@ type distinct struct {
 	// from is the name by which the statement can qualify the columns of its one table.
 	from string
 	// ungrouped is whether GROUP BY does not take the list as it stands: it has a *, a value without a
-	// column, a parameter, a column that an alias hides, or a column or an expression in two
-	// spellings.
+	// column, a parameter, a column that an alias hides, or one in two spellings.
 	ungrouped bool
 	// limited is whether a LIMIT counts the rows, and scalar whether they are those of a scalar subquery.
 	limited, scalar bool
@@ -85,10 +84,6 @@ func newDistinct(offset int, from *Scan, t *s4qlpb.CreateTable, list *resultList
 			d.add(distinctKey{position: it.position, item: i})
 		case it.arithmetic != nil && it.arithmetic.Expression.PerRow():
 			if d.computed(it.arithmetic.Expression) < 0 {
-				// GROUP BY takes two spellings of an expression neither for one term nor for two.
-				d.ungrouped = d.ungrouped || slices.ContainsFunc(d.keys, func(k distinctKey) bool {
-					return k.position < 0 && resolvedExpression(d.items[k.item].arithmetic.Expression, of).Equal(resolvedExpression(it.arithmetic.Expression, of))
-				})
 				d.keys = append(d.keys, distinctKey{position: -1, item: i})
 			}
 			for _, position := range expressionPositions(it.arithmetic.Expression, of) {
@@ -265,7 +260,7 @@ func (d *distinct) advice(o *Order, position int) string {
 	switch {
 	case d.scalar && outside > 1:
 		return what + "read the value in a statement of its own, and bind it"
-	case d.ungrouped || outside > 1:
+	case d.ungrouped || d.respelled(of) || outside > 1:
 		// The least values of two terms can be of two rows.
 		return what
 	case !d.scalar:
@@ -305,6 +300,23 @@ func (d *distinct) advice(o *Order, position int) string {
 		}
 	}
 	return what + "write GROUP BY in place of DISTINCT and ORDER BY " + strings.Join(by, ", ")
+}
+
+// respelled reports whether two keys are one expression in two spellings, `a + 1` and `p.a + 1`, of the
+// table whose columns are of: GROUP BY takes them neither for one term nor for two.
+func (d *distinct) respelled(of map[string]int) bool {
+	var seen []stmt.Expression
+	for _, k := range d.keys {
+		if k.position >= 0 {
+			continue
+		}
+		e := resolvedExpression(d.items[k.item].arithmetic.Expression, of)
+		if slices.ContainsFunc(seen, e.Equal) {
+			return true
+		}
+		seen = append(seen, e)
+	}
+	return false
 }
 
 // names reports whether the term c of an ORDER BY orders by the key k of the table whose columns are of.

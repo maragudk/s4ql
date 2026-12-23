@@ -1531,9 +1531,10 @@ A test checks that every name the pass gives in any test is in these tables.
 | `ORDER BY other than a GROUP BY column` | A grouped query orders by a term without an aggregate that fails to match a grouping expression or repeats one already ordered. An alias counts as the expression it names. |
 | `ORDER BY an aggregate in a scalar subquery without grouped LIMIT` | A scalar subquery orders by an aggregate or its alias and lacks GROUP BY or LIMIT. |
 | `HAVING other than a condition` | A value, EXISTS, or a disjunction in HAVING. |
-| `DISTINCT with an aggregate; leave out DISTINCT` | A select with DISTINCT and without GROUP BY has an aggregate in its select list, so it gives one row. The offset of this name and of the next seven is that of DISTINCT. |
+| `DISTINCT with an aggregate; leave out DISTINCT` | A select with DISTINCT and without GROUP BY has an aggregate in its select list, so it gives one row. The offset of this name and of the next eight is that of DISTINCT. |
 | `DISTINCT with randomblob; leave out DISTINCT, and drop the duplicates in the application` | A select with DISTINCT calls `randomblob` in its select list. The list of EXISTS takes it, since it is not computed. |
 | `DISTINCT with randomblob; leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application` | The same with a LIMIT. |
+| `DISTINCT with randomblob; read the value in a statement of its own, and bind it` | The same in a subquery used as a value. |
 | `DISTINCT with GROUP BY; leave out DISTINCT` | A select with DISTINCT and GROUP BY repeats every grouping term in its select list, so no two of its rows are equal. |
 | `DISTINCT with GROUP BY; leave out GROUP BY` | A select with DISTINCT, GROUP BY, and neither an aggregate nor HAVING leaves a grouping term out of its select list. |
 | `DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT, and drop the duplicates in the application` | The same with an aggregate or HAVING. No single statement that the pass supports gives those rows. |

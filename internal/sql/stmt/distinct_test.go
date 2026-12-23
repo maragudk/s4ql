@@ -80,6 +80,7 @@ func TestSelect_Distinct_refusals(t *testing.T) {
 		{"select distinct a from t group by a, b", "DISTINCT with GROUP BY; leave out GROUP BY", 7},
 		{"select distinct count(*) from t group by a", "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT, and drop the duplicates in the application", 7},
 		{"select distinct a from t group by a, b having count(*) > 1", "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT, and drop the duplicates in the application", 7},
+		{"select * from t where a=(select distinct randomblob(1) from u limit 1)", "DISTINCT with randomblob; read the value in a statement of its own, and bind it", 32},
 		{"select distinct count(*) from t group by a order by a limit 2", "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application", 7},
 		{"select distinct a, randomblob(4) from t", "DISTINCT with randomblob; leave out DISTINCT, and drop the duplicates in the application", 7},
 		{"select distinct hex(randomblob(4))", "DISTINCT with randomblob; leave out DISTINCT, and drop the duplicates in the application", 7},

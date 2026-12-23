@@ -27,6 +27,9 @@ func (r *recognizer) distinct(core *ast.SimpleSelect, exists bool) (bool, int) {
 				refuse("DISTINCT with an aggregate; leave out DISTINCT")
 			}
 			if callsRandomblob(c.Expr) {
+				if r.inner.Present() {
+					refuse("DISTINCT with randomblob; read the value in a statement of its own, and bind it")
+				}
 				if core.Limit != nil {
 					refuse("DISTINCT with randomblob; leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application")
 				}

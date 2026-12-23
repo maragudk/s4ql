@@ -765,15 +765,6 @@ func columnsAlone(s *stmt.Select) bool {
 	return !joins(s) && s.Where == nil && !s.Limited() && !slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return !r.Star && r.Column.Raw == "" }) && !slices.ContainsFunc(s.OrderBy, func(o stmt.OrderColumn) bool { return o.Expression.Present() })
 }
 
-// orderedTwice reports whether two terms of the ORDER BY of s, of one table, have one name, with or without the table.
-func orderedTwice(s *stmt.Select) bool {
-	names := map[string]bool{}
-	for _, o := range s.OrderBy {
-		names[stmt.Name{Value: o.Name.Value}.Fold()] = true
-	}
-	return len(names) < len(s.OrderBy)
-}
-
 // checkDistinct runs the call c of the SELECT DISTINCT s, which no profile wrote for the model. The model
 // judges it if it holds it. Otherwise its rows are compared with SQLite's as a multiset, and an error that
 // s4ql has alone with what the text can fail by.
@@ -791,7 +782,8 @@ func (p *pair) checkDistinct(c stmttest.Call, s *stmt.Select) string {
 	p.last = a
 	args := oracleArgs(c.Args)
 	kind, failure := checkArguments(c, a)
-	if kind == "" && c.Query && (a.err != "not supported" || stmttest.DistinctRefusal(a.message) || stmttest.JoinRefusal(a.message) || columnsAlone(s) && !strings.Contains(a.message, "over the length limit") && !strings.Contains(a.message, "more than 999 columns") && (!strings.Contains(a.message, "column named twice") || !orderedTwice(s))) {
+	_, tableColumns := p.o.columns(t, s.Table.Value)
+	if kind == "" && c.Query && (a.err != "not supported" || stmttest.DistinctRefusal(a.message) || stmttest.JoinRefusal(a.message) || columnsAlone(s) && !strings.Contains(a.message, "over the length limit") && !strings.Contains(a.message, "more than 999 columns") && a.message != stmttest.TwiceRule(tableColumns, s)) {
 		// The model has no refusal of a type, which a statement of columns alone does not get either.
 		if want := p.o.run(t, c.Src, args...); want.err == "" || a.err != want.err {
 			var inner *stmttest.JoinTable
@@ -834,4 +826,17 @@ func (p *pair) checkDistinct(c stmttest.Call, s *stmt.Select) string {
 		return fail("the engine gives %v, and SQLite %v", a, want)
 	}
 	return ""
+}
+
+func TestPair_checkDistinct(t *testing.T) {
+	t.Run("should excuse a column that an ORDER BY names twice, and hold the order of two columns to the model", func(t *testing.T) {
+		y := tally{}
+		p := newPair(t, newInstance(t, engine.Options{}), y)
+		is.Equal(t, "", p.step(stmttest.Call{Src: "create table w (k integer primary key, a integer, s text) strict, without rowid"}))
+		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into w values (1, 2, 'a'), (2, 2, 'b')"}))
+		for _, src := range []string{"select distinct a from w order by a, w.a", "select distinct a as x from w order by x, w.a", "select distinct a, s from w order by a, s"} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true}), src)
+		}
+		t.Log(y)
+	})
 }
