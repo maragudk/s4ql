@@ -352,11 +352,18 @@ func difference(a, b stmt.Statement) string {
 		names(a.Columns, b.Columns, "column")
 		conflict(a.Conflict, b.Conflict)
 		returning(a.Returning, b.Returning)
-		if len(a.Values) != len(b.Values) {
+		if len(a.More) != len(b.More) {
+			diffs = append(diffs, "number of rows")
+			break
+		}
+		for i, row := range a.Rows() {
+			if other := b.Rows()[i]; len(row) == len(other) {
+				values(row, other)
+				continue
+			}
 			diffs = append(diffs, "number of values")
 			break
 		}
-		values(a.Values, b.Values)
 	case *stmt.Select:
 		b := b.(*stmt.Select)
 		if a.Table.Value != b.Table.Value {
@@ -848,8 +855,8 @@ var nearMisses = map[string][]string{
 		"insert into %[1]v (%[2]v, %[2]v) values (%[3]v, %[3]v)",
 		"insert into %[1]v (%[2]v, w, %[2]v) values (%[3]v, 1, %[3]v)",
 		"insert into %[1]v (w, %[2]v, W) values (1, %[3]v, 2)",
-		"insert into %[1]v (%[2]v) values (%[3]v), (%[3]v)",
-		"insert into %[1]v values (%[3]v), (%[3]v)",
+		"insert into %[1]v (%[2]v) values (%[3]v), (%[3]v) union values (%[3]v)",
+		"insert into %[1]v values (%[3]v), (%[3]v) union values (%[3]v)",
 		"insert into %[1]v values (%[3]v, - null)",
 		"insert into %[1]v values (%[3]v, nullif(1, 1))",
 		"insert into %[1]v values (%[3]v, 1 + 1)",
@@ -890,7 +897,7 @@ var nearMisses = map[string][]string{
 		"insert into %[1]v (%[2]v) values (%[3]v) returning",
 		"insert into %[1]v (%[2]v) values (%[3]v) returning %[2]v,",
 		"insert into %[1]v (%[2]v) values (%[3]v) returning %[2]v returning %[2]v",
-		"insert into %[1]v (%[2]v) values (%[3]v), (%[3]v) returning *",
+		"insert into %[1]v (%[2]v) values (%[3]v), (%[3]v) union values (%[3]v) returning *",
 		"insert into %[1]v (%[2]v) values (%[3]v) on conflict do nothing returning *",
 		"insert into %[1]v default values returning *",
 		"insert into %[1]v (%[2]v) values (%[3]v) returning *; select 1",

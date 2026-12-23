@@ -39,6 +39,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 )
@@ -394,22 +395,26 @@ func (Text) isValue()    {}
 func (Blob) isValue()    {}
 func (Null) isValue()    {}
 
-// Insert of one row. Without a list of columns, the values are for the columns of the table, in the
-// order of the table.
+// Insert of one or more rows, which [Insert.Rows] gives. Without a list of columns, the values are for
+// the columns of the table, in the order of the table.
 type Insert struct {
 	Span  Span
 	Table Name
 	// Columns of the list of columns, in the order of the text, or nil if the statement has none. No
 	// two of them have one name, as [Name.Fold] compares names.
 	Columns []Name
-	// Values of the row, in the order of the text. Their number may differ from that of the columns,
-	// which SQLite refuses once it has found the table.
+	// Values of the first row, in the order of the text. Their number may differ from that of the
+	// columns, which SQLite refuses once it has found the table.
 	Values []Term
+	// More holds the values of each row after the first, in the order of the text, or nil for an
+	// insert of one row. A row may have another number of values than the first, which SQLite refuses
+	// before it looks the table up.
+	More [][]Term
 	// Conflict of the ON CONFLICT clause, after the values, which says what the statement does in
-	// place of the insert when the row has the key of a row of the table, or the zero Conflict if the
+	// place of the insert of a row that has the key of a row of the table, or the zero Conflict if the
 	// statement has none; see [Conflict.Present].
 	Conflict Conflict
-	// Returning of the RETURNING clause, which gives the row that the statement inserts, with its
+	// Returning of the RETURNING clause, which gives each row that the statement inserts, with its
 	// values as the table stores them, or the row that its DO UPDATE changes, with the values after
 	// the change, or the zero Returning if the statement has none.
 	Returning Returning
@@ -1329,13 +1334,49 @@ func (s *CreateTable) Parameters() int {
 	return n
 }
 
+// Rows of the insert, one or more, each with its values in the order of the text.
+func (s *Insert) Rows() [][]Term {
+	return append([][]Term{s.Values}, s.More...)
+}
+
+// RowsError of the statement: that of the numbers of values of its rows, as [RowsError] gives it.
+func (s *Insert) RowsError() *sqlerr.Error {
+	widths := make([]int, 0, 1+len(s.More))
+	for _, row := range s.Rows() {
+		widths = append(widths, len(row))
+	}
+	return RowsError(widths)
+}
+
+// RowsError of an insert whose rows have the numbers of values of widths: the error that SQLite gives
+// for them before it looks for the table, or nil. For an insert of several rows, SQLite refuses a
+// first row of more than 2,000 values with `too many columns in result set`, and then a row of another
+// number of values than the first with `all VALUES must have the same number of terms`, both at the
+// offset -1. For an insert of one row it gives neither.
+func RowsError(widths []int) *sqlerr.Error {
+	message := ""
+	switch {
+	case len(widths) < 2:
+	case widths[0] > maxColumns:
+		message = "too many columns in result set"
+	case slices.ContainsFunc(widths, func(n int) bool { return n != widths[0] }):
+		message = "all VALUES must have the same number of terms"
+	}
+	if message == "" {
+		return nil
+	}
+	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: message, Offset: -1}
+}
+
 // Parameters of the statement: the number of its values that are a parameter, and of the parameters
 // of the assignments and the conditions of its ON CONFLICT, which come after them in the text.
 func (s *Insert) Parameters() int {
 	n := 0
-	for _, v := range s.Values {
-		if v.Parameter > 0 {
-			n++
+	for _, row := range s.Rows() {
+		for _, v := range row {
+			if v.Parameter > 0 {
+				n++
+			}
 		}
 	}
 	for _, a := range s.Conflict.Set {

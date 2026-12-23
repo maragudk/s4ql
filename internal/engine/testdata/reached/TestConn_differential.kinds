@@ -643,3 +643,80 @@
 110	reached: time: unixepoch in the select list
 38	reached: time: unixepoch in the WHERE of DO UPDATE
 163	reached: time: unixepoch in WHERE
+# Inserts of several rows, of the profile inserts, and the forms beside them that s4ql refuses: a
+# third of what it reaches.
+21	reached: rows: RETURNING in the order of the text
+20	reached: rows: RETURNING in the reverse of the order of the text
+20	reached: rows: do nothing that writes some of its rows
+14	reached: rows: do nothing whose row meets an earlier one
+11	reached: rows: do nothing with RETURNING that writes some of its rows
+7	reached: rows: do nothing with RETURNING whose row meets an earlier one
+10	reached: rows: do nothing with RETURNING with parameters
+2	reached: rows: do nothing with RETURNING: fails on a later row
+12	reached: rows: do nothing with RETURNING: ok
+25	reached: rows: do nothing with parameters
+5	reached: rows: do nothing: fails on a later row
+7	reached: rows: do nothing: fails on a later row: NOT NULL constraint failed
+27	reached: rows: do nothing: ok
+24	reached: rows: do update that changes a row
+8	reached: rows: do update that writes some of its rows
+23	reached: rows: do update whose row meets an earlier one
+11	reached: rows: do update with RETURNING that changes a row
+5	reached: rows: do update with RETURNING that writes some of its rows
+12	reached: rows: do update with RETURNING whose row meets an earlier one
+23	reached: rows: do update with RETURNING with parameters
+7	reached: rows: do update with RETURNING: fails on a later row
+24	reached: rows: do update with RETURNING: ok
+44	reached: rows: do update with parameters
+13	reached: rows: do update: fails on a later row
+19	reached: rows: do update: fails on a later row: NOT NULL constraint failed
+6	reached: rows: do update: fails on the first row: NOT NULL constraint failed
+48	reached: rows: do update: ok
+12	reached: rows: fails before its rows:  values for 
+4	reached: rows: fails before its rows: 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+73	reached: rows: fails before its rows: 1/1: all VALUES must have the same number of terms
+155	reached: rows: fails before its rows: attempt to write a readonly database
+17	reached: rows: fails before its rows: evaluation error
+8	reached: rows: fails before its rows: has no column named
+6	reached: rows: fails before its rows: no such column
+135	reached: rows: fails before its rows: no such table
+112	reached: rows: fails before its rows: not supported
+8	reached: rows: fails before its rows: values were supplied
+4	reached: rows: insert in a read-only transaction:  values for 
+24	reached: rows: insert in a read-only transaction: 1/1: all VALUES must have the same number of terms
+155	reached: rows: insert in a read-only transaction: attempt to write a readonly database
+58	reached: rows: insert in a read-only transaction: no such table
+28	reached: rows: insert in a write transaction: 1/1: all VALUES must have the same number of terms
+37	reached: rows: insert in a write transaction: NOT NULL constraint failed
+55	reached: rows: insert in a write transaction: UNIQUE constraint failed
+10	reached: rows: insert in a write transaction: evaluation error
+4	reached: rows: insert in a write transaction: has no column named
+3	reached: rows: insert in a write transaction: no such column
+36	reached: rows: insert in a write transaction: no such table
+67	reached: rows: insert in a write transaction: not supported
+104	reached: rows: insert in a write transaction: ok
+4	reached: rows: insert in a write transaction: values were supplied
+16	reached: rows: insert with RETURNING with parameters
+39	reached: rows: insert with RETURNING: fails on a later row
+5	reached: rows: insert with RETURNING: fails on the first row
+19	reached: rows: insert with RETURNING: ok
+31	reached: rows: insert with parameters
+69	reached: rows: insert: fails on a later row
+13	reached: rows: insert: fails on a later row: NOT NULL constraint failed
+95	reached: rows: insert: fails on a later row: UNIQUE constraint failed
+10	reached: rows: insert: fails on the first row
+14	reached: rows: insert: fails on the first row: NOT NULL constraint failed
+2	reached: rows: insert: fails on the first row: UNIQUE constraint failed
+34	reached: rows: insert: ok
+10	reached: rows: refused: DEFAULT VALUES
+9	reached: rows: refused: INSERT OR ABORT
+9	reached: rows: refused: INSERT OR FAIL
+11	reached: rows: refused: INSERT OR IGNORE
+9	reached: rows: refused: INSERT OR REPLACE
+10	reached: rows: refused: INSERT OR ROLLBACK
+10	reached: rows: refused: INSERT with SELECT
+9	reached: rows: refused: REPLACE
+10	reached: rows: refused: VALUES
+7	reached: rows: refused: WITH
+22	reached: rows: table read back in a write transaction after a later row failed: NOT NULL constraint failed
+54	reached: rows: table read back in a write transaction after a later row failed: UNIQUE constraint failed

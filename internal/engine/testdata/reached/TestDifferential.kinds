@@ -1533,3 +1533,71 @@
 83	reached: time: unixepoch in the select list
 46	reached: time: unixepoch in the WHERE of DO UPDATE
 137	reached: time: unixepoch in WHERE
+# Inserts of several rows, of the profile inserts, and the forms beside them that s4ql refuses: a
+# third of what it reaches.
+29	reached: rows: RETURNING in the order of the text
+24	reached: rows: RETURNING in the reverse of the order of the text
+5	reached: rows: a default with randomblob for each row
+19	reached: rows: do nothing that writes some of its rows
+15	reached: rows: do nothing whose row meets an earlier one
+11	reached: rows: do nothing with RETURNING that writes some of its rows
+8	reached: rows: do nothing with RETURNING whose row meets an earlier one
+15	reached: rows: do nothing with RETURNING with parameters
+2	reached: rows: do nothing with RETURNING: fails on a later row
+17	reached: rows: do nothing with RETURNING: ok
+27	reached: rows: do nothing with parameters
+6	reached: rows: do nothing: fails on a later row
+8	reached: rows: do nothing: fails on a later row: NOT NULL constraint failed
+3	reached: rows: do nothing: fails on the first row
+2	reached: rows: do nothing: fails on the first row: NOT NULL constraint failed
+31	reached: rows: do nothing: ok
+25	reached: rows: do update that changes a row
+13	reached: rows: do update that writes some of its rows
+28	reached: rows: do update whose row meets an earlier one
+15	reached: rows: do update with RETURNING that changes a row
+9	reached: rows: do update with RETURNING that writes some of its rows
+15	reached: rows: do update with RETURNING whose row meets an earlier one
+31	reached: rows: do update with RETURNING with parameters
+4	reached: rows: do update with RETURNING: fails on a later row
+2	reached: rows: do update with RETURNING: fails on the first row
+32	reached: rows: do update with RETURNING: ok
+54	reached: rows: do update with parameters
+10	reached: rows: do update: fails on a later row
+10	reached: rows: do update: fails on a later row: NOT NULL constraint failed
+7	reached: rows: do update: fails on the first row
+8	reached: rows: do update: fails on the first row: NOT NULL constraint failed
+58	reached: rows: do update: ok
+7	reached: rows: fails before its rows:  values for 
+1	reached: rows: fails before its rows: 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+62	reached: rows: fails before its rows: 1/1: all VALUES must have the same number of terms
+20	reached: rows: fails before its rows: evaluation error
+17	reached: rows: fails before its rows: has no column named
+8	reached: rows: fails before its rows: no such column
+33	reached: rows: fails before its rows: no such table
+142	reached: rows: fails before its rows: not supported
+10	reached: rows: fails before its rows: string or blob too big
+11	reached: rows: fails before its rows: values were supplied
+19	reached: rows: insert with RETURNING with parameters
+45	reached: rows: insert with RETURNING: fails on a later row
+6	reached: rows: insert with RETURNING: fails on the first row
+22	reached: rows: insert with RETURNING: ok
+43	reached: rows: insert with parameters
+76	reached: rows: insert: fails on a later row
+15	reached: rows: insert: fails on a later row: NOT NULL constraint failed
+105	reached: rows: insert: fails on a later row: UNIQUE constraint failed
+1	reached: rows: insert: fails on a later row: string or blob too big
+11	reached: rows: insert: fails on the first row
+11	reached: rows: insert: fails on the first row: NOT NULL constraint failed
+2	reached: rows: insert: fails on the first row: UNIQUE constraint failed
+4	reached: rows: insert: fails on the first row: string or blob too big
+49	reached: rows: insert: ok
+7	reached: rows: refused: DEFAULT VALUES
+8	reached: rows: refused: INSERT OR ABORT
+12	reached: rows: refused: INSERT OR FAIL
+6	reached: rows: refused: INSERT OR IGNORE
+8	reached: rows: refused: INSERT OR REPLACE
+6	reached: rows: refused: INSERT OR ROLLBACK
+8	reached: rows: refused: INSERT with SELECT
+5	reached: rows: refused: REPLACE
+8	reached: rows: refused: VALUES
+9	reached: rows: refused: WITH

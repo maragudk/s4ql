@@ -492,7 +492,8 @@ func TestConn_differential(t *testing.T) {
 	// so does the profile of arithmetic, whose evaluation errors leave a transaction usable and must
 	// take back the rows that the statement changed before the row that failed, which about one
 	// sequence in a hundred reaches, and so does the profile of several statements in one Exec, for a
-	// text that fails in a transaction that is then committed or rolled back.
+	// text that fails in a transaction that is then committed or rolled back, and so does the profile
+	// of inserts of several rows, for one that fails after it has written rows.
 	n := uint64(20)
 	if slow() {
 		n = 1
@@ -507,7 +508,7 @@ func TestConn_differential(t *testing.T) {
 		switch p {
 		case stmttest.Mixed, stmttest.Exists, stmttest.Defaults, stmttest.ValueFirst:
 			times = 2
-		case stmttest.Returning, stmttest.Arithmetic, stmttest.Several:
+		case stmttest.Returning, stmttest.Arithmetic, stmttest.Several, stmttest.Inserts:
 			times = 4
 		case stmttest.Aggregates:
 			// Include ungrouped maxima which ignore NULL inputs.

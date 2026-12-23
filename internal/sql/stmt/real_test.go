@@ -4,6 +4,7 @@ import (
 	"math"
 	"math/big"
 	"math/rand/v2"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -166,7 +167,7 @@ func FuzzLiteral(f *testing.F) {
 	for _, c := range checkCases {
 		switch s := c.want.(type) {
 		case *stmt.Insert:
-			for _, v := range s.Values {
+			for _, v := range slices.Concat(s.Rows()...) {
 				if v.Parameter == 0 {
 					f.Add(c.src[v.Span.Start:v.Span.End])
 				}

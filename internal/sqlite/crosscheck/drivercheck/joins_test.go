@@ -47,7 +47,7 @@ func (p *pair) judgeAdvice(got outcome) string {
 	if p.timed {
 		return p.join.JudgeAdvice(refused, p.timeReached)
 	}
-	return p.join.JudgeAdvice(refused, p.joinReached)
+	return p.join.JudgeAdvice(refused, func(kind string) { p.y.reached(p.join.AdviceKind(prefixOf(p.distinct), kind)) })
 }
 
 func (p *pair) timeReached(kind string) { p.y.reached("time: " + kind) }
@@ -200,10 +200,6 @@ func outside(src, clause string) int {
 		}
 	}
 	return len(src)
-}
-
-func (p *pair) joinReached(kind string) {
-	p.y.reached(prefixOf(p.distinct) + kind)
 }
 
 // prefixOf the kinds that a SELECT DISTINCT, or a join, reaches.

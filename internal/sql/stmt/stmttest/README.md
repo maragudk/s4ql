@@ -23,7 +23,7 @@ So one number replays a run. The flags `-seed` and `-replay` of the engine's tes
 
 ### The profiles by slot
 
-`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, and `time` profiles generate aggregate queries, and only `joins`, `distinct`, and `time` generate joins.
+`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, and `time` profiles generate aggregate queries, only `joins`, `distinct`, and `time` generate joins, and only `inserts` generates inserts of several rows.
 
 Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `text`. The table gives the other areas that each profile has on. `Profile.on` decides it from the fields of the profile.
 
@@ -51,6 +51,7 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | 20 | `joins` | [Joins](#joins) of two tables of its own, and of each with itself: inner and left, with lookups by the primary key and by an index, conditions in ON and in WHERE on either table, on both, and between values, ORDER BY with and without LIMIT, aggregates, GROUP BY, and HAVING. Also the joins that s4ql refuses with advice, each followed by the statement that the advice leads to, and writes to the two tables. | `selects`, `changes`, `arguments`, `joins` |
 | 21 | `distinct` | [`select distinct`](#distinct) of two tables of its own, over one of them and over their joins, whose lists repeat rows, side by side in a key and apart, with NULL and with zeros of both signs. With ORDER BY of terms of the list, with and without LIMIT, and with a DISTINCT in a scalar subquery and in EXISTS. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to, and writes to the two tables. | `selects`, `changes`, `arguments`, `distinct` |
 | 22 | `time` | [The current time](#the-current-time): `current_timestamp`, `current_date`, `current_time`, `date`, `time`, `datetime`, `unixepoch`, and `julianday` in every place that takes an expression, on two tables of its own whose defaults read the time. Also the forms that s4ql refuses with advice, most of them followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `time` |
+| 23 | `inserts` | [Inserts of several rows](#inserts-of-several-rows), with a list and without, with literals and parameters, with defaults that each row computes, and with RETURNING and both actions of ON CONFLICT, in and out of transactions. A row has a new key, that of an earlier row of its statement, or that of a row of the table. Its faults are those of a row after the first. Also the forms beside them that s4ql refuses with advice. | `selects`, `changes`, `indexes`, `defaults`, `arguments`, `returning`, `upserts`, `rows` |
 
 ### The fields of a profile
 
@@ -99,6 +100,7 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | `Joins` | With `true`, every call of the sequence comes from `joinSequence`, as [Joins](#joins) says, and the sequence draws from the area `joins` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 in the profile `joins` because the driver check runs a text again through `Sequence.Like`, which draws from `arguments`. |
 | `Distinct` | With `true`, every call of the sequence comes from `distinctSequence`, as [DISTINCT](#distinct) says, and the sequence draws from the area `distinct` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 for the same reason as in `joins`. |
 | `Time` | With `true`, every call of the sequence comes from `timeSequence`, as [The current time](#the-current-time) says, and the sequence draws from the area `time` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
+| `Rows` | One insert in `Rows` has several rows, as [Inserts of several rows](#inserts-of-several-rows) says, and one call in `16*Rows` is a text of `InsertRefused`, which the statement pass refuses. The area `rows` is off with 0, as it is in every profile but `inserts`, `mixed` among them. |
 
 `Aim` and `Faults` are what make a focused profile work. Without them, many statements of a sequence meet a table that is not there, or fail for a fault. Focus alone then does not make a rare kind of outcome more frequent. To aim, the sequence keeps a model of its own statements: the tables that are live (`live`), the indexes that it keeps (`indexed`), and the values that it gave each column (`stored`). The model follows the statements as the sequence wrote them, whether SQLite takes them or not.
 
@@ -236,6 +238,26 @@ A sequence of `time` does not go through the `Generator` either. `timeSequence` 
 
 To add a form, add it to `timeDraw.form` under the class of its value. `TimeKinds` names each function in its place, and `InstantKind` the edge of the calendar at which a call ran.
 
+### Inserts of several rows
+
+An insert of the profile `inserts` goes through the `Generator`, as an insert of every profile does. The hook `Generator.MoreRows`, which is `Sequence.moreRows`, gives the rows after the first, all from the stream of the area `rows`.
+
+- **How many.** One insert in `Profile.Rows` has from one to five more rows, and one of those in 16 has 30 more, whose RETURNING is longer. `Rows` is 1 in the profile `inserts`, so every insert there has several rows.
+- **The key of a row.** In 16 draws, eight are a key that no row has, three the key of an earlier row of the statement, three a key that an insert gave the table, and two any value of the type. So rows meet each other and the table.
+- **The other values.** NULL one time in five where the column takes it, the value of the row before one time in five, and otherwise a value of the type of the column.
+- **The faults,** each in a row after the first: NULL in any column and a value of any type, each one time in 16; and a value more or less, and a text or a blob longer than `LengthLimit`, each one time in 40.
+- **The forms that s4ql refuses.** One call in `16*Rows` is a text of `InsertRefused`: the forms of `insert or`, REPLACE, INSERT with SELECT, DEFAULT VALUES, VALUES as a statement, and WITH. The call has its `Refusal` and `Advice`, and `Call.JudgeAdvice` requires the advice in the message, as for a join. No call follows it: `TestInsertAdvice` in `internal/engine` follows the advice.
+
+### The model of an insert of several rows
+
+By [the rule](../../../../docs/roadmap.md#order-of-rows-and-expressions), an insert of several rows does what inserts of its rows do, one after another. `insertrows.go` has SQLite run exactly those.
+
+- **`InsertRows` writes the insert of each row alone,** with the list, the ON CONFLICT, and the RETURNING of the statement, and with the arguments of the row and of what stands behind the values. `InsertRow.Shift` moves an offset behind the values from the one text to the other.
+- **`WalkInsert` runs them in a savepoint, which it rolls back.** It gives an `InsertWalk`: the rows of RETURNING in the order of the text, the count of changes, how many rows DO UPDATE changed, the row that failed and its error, and how many rows met an earlier one of the statement. Where s4ql fails on a row and SQLite does not, as for a division by zero in DO UPDATE, the caller's `stop` ends the walk at that row.
+- **It holds no error that comes before the first row,** such as a refusal or a default that fails. The rules of an insert of one row judge those, and `TypeRule` reads every row.
+
+The tests of the engine judge every insert of several rows by the walk (`pair.judgeWalk` in `internal/engine/insertrows_test.go`). The driver check compares the whole statement with SQLite, and uses the walk to count what it reaches and to find the row at which an operator of DO UPDATE fails.
+
 ### Each profile runs on seeds of its own
 
 A test runs each profile on the seeds `p.Seed(0)`, `p.Seed(1)`, and so on, and keeps a tally for each profile. So a new profile runs on seeds that no other profile has. The other profiles write the same sequences as before, and their tallies do not move.
@@ -272,6 +294,7 @@ Each area draws its random numbers from a stream of its own. The areas are const
 | `joins` | Every call of a profile of [joins](#joins): the rows and the indexes of its two tables, and each join, write, and refusal. |
 | `distinct` | Every call of a profile of [DISTINCT](#distinct): the rows and the indexes of its two tables, and each select, write, and refusal. |
 | `time` | Every call of a profile of [the current time](#the-current-time): its time, the defaults and the indexes of its two tables, and each statement and refusal. |
+| `rows` | Whether an insert has several rows, and the rows after the first with their faults. Also the texts of `InsertRefused`. |
 | `several` | Whether a call is a text of several statements, how many, which, and what stands before, between, and after them. |
 | `others` | The texts of `Others`. |
 | `text` | How a statement is written: its gaps, the case of its keywords, the spelling of its literals and operators, and its semicolons. |
@@ -435,6 +458,7 @@ Never draw from the stream of another area. Such a draw moves the numbers of tha
 - **Joins** are counted by [the model](#the-model-of-joins) in every check, in `JoinModel.kinds` and `Call.JudgeAdvice`, under `joins: ` in the tally.
 - **DISTINCT** is counted by [its model](#the-model-of-distinct) in the same way, in `DistinctModel.kinds` and `Call.JudgeAdvice`, under `distinct: ` in the tally.
 - **The current time** is counted in every check from `TimeKinds`, `InstantKind`, and `Call.JudgeAdvice`, under `time: ` in the tally: in `timeReached` of the engine's tests and in `pair.reachTime` of the driver check, which counts no instants.
+- **Inserts of several rows** are counted by `pair.judgeWalk` in the tests of the engine, and by `pair.reachRows` in the driver check, under `rows: ` in the tally.
 
 To see what a run reaches, run the test with `-v`. Each test logs the tally of each run.
 
@@ -449,8 +473,8 @@ A `Generator` writes the clause where `Generator.OrderBy` is set, or where the h
    2. Add a field to `Profile` for the odds of the area. Slice 13 added two, `Order` and `Limit`.
    3. Add a case to `Profile.on`: the area is on if a field of it is not 0. Without a case, the area is on in every profile, and its stream never panics.
    4. If the statements of the area have faults, add the area to `allFaults`.
-   5. Add the new profile at the end of `Profiles`. It takes the next free slot. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, and `time` took slots 17 to 22, so the next is 23. No seed of another profile changes.
-   6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins`, `distinct`, and `time` do, stays off in `Mixed`.
+   5. Add the new profile at the end of `Profiles`. It takes the next free slot. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, `time`, and `inserts` took slots 17 to 23, so the next is 24. No seed of another profile changes.
+   6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins`, `distinct`, and `time` do, stays off in `Mixed`. The area `rows` is off there too, so that no digest of `mixed` moved.
 2. **Add the stream and the hook in `sequence.go`.**
    1. Give `Sequence` a stream for the area, as `rOrder` is one. Set it in `newSequence`, as `q.stream(areaOrder)` sets that one.
    2. Write the hook. It draws from that stream only, and gives what the hook of the `Generator` asks for. `Sequence.order` gives `Generator.Order` the columns of the ORDER BY, and the LIMIT.

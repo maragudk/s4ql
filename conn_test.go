@@ -131,7 +131,7 @@ func TestExec(t *testing.T) {
 
 		_, err := db.ExecContext(t.Context(), "select * from t1 group by v1")
 		is.Equal(t, "GROUP BY clause (at offset 17)", notSupported(t, err))
-		_, err = db.QueryContext(t.Context(), "insert into t1 (v1) values (1), (2)")
+		_, err = db.QueryContext(t.Context(), "insert into t1 (v1) select 1")
 		is.True(t, notSupported(t, err) != "")
 		_, err = db.QueryContext(t.Context(), insert1+"; "+insert1)
 		is.Equal(t, "second statement (at offset 32)", notSupported(t, err))
@@ -217,7 +217,7 @@ func TestExec(t *testing.T) {
 				}
 
 				// A text that s4ql does not support gets the "not supported" that it gets without arguments.
-				for _, src := range []string{"select * from t1 where v1 = ? or v1 = 2", "select * from t1 group by v1", "insert into t1 (v1) values (?1)", "insert into t1 (v1) values (?), (?)", "begin", "", " ; -- nothing"} {
+				for _, src := range []string{"select * from t1 where v1 = ? or v1 = 2", "select * from t1 group by v1", "insert into t1 (v1) values (?1)", "insert into t1 (v1) select ?", "begin", "", " ; -- nothing"} {
 					err := call(src, args...)
 					is.Equal(t, notSupported(t, call(src)), notSupported(t, err), name, src)
 				}
@@ -2009,7 +2009,7 @@ func TestDefaults(t *testing.T) {
 			"create table d (k int primary key, v int default (1 = 1)) strict, without rowid":                         "comparison in a DEFAULT (at offset 50)",
 			"create table d (k int primary key, v int default current_time) strict, without rowid":                    "DEFAULT of another type than its column (at offset 49)",
 			"create table d (k int primary key, v text default (date('now', '+1 day'))) strict, without rowid":        "modifier of a date and time function; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT (at offset 63)",
-			"insert into d default values": "DEFAULT VALUES (at offset 14)",
+			"insert into d default values": "DEFAULT VALUES; name one column and give its default in VALUES, or an argument that you compute if the default is an expression, and leave the others out (at offset 14)",
 		} {
 			_, err := db.PrepareContext(t.Context(), src)
 			is.Equal(t, want, notSupported(t, err), src)
@@ -4952,6 +4952,48 @@ func TestUpsert(t *testing.T) {
 		_, err = db.ExecContext(t.Context(), "insert into settings (key, value) values ('theme', 'x') on conflict (key) do update set value = excluded.version || value")
 		is.Equal(t, "s4ql: not supported: column of type INT in a concatenation (at offset 96)", fmt.Sprint(err))
 		is.Equal(t, "key TEXT, value TEXT, version INT: theme dark 1", rowsText(t, db, "select * from settings"))
+	})
+}
+
+func TestInsertRows(t *testing.T) {
+	const table = "create table sites (id int primary key, url text not null, up int not null default 1) strict, without rowid"
+
+	t.Run("should insert several rows through Exec, Query, Prepare, a transaction, and several statements in one Exec, and replay into an empty cache", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, table)
+		res, err := db.ExecContext(t.Context(), "insert into sites (id, url) values (?, ?), (?, ?), (3, 'c')", 1, "a", 2, "b")
+		is.Equal(t, int64(3), affected(t, res, err))
+		is.Equal(t, "id INT, up INT: 4 1; 5 0", rowsText(t, db, "insert into sites (url, id, up) values ('d', 4, 1), ('e', ?, 0) returning id, up", 5))
+
+		p, err := db.PrepareContext(t.Context(), "insert into sites (id, url) values (?, ?), (?, ?) on conflict (id) do update set url = excluded.url, up = up + 1")
+		is.NotError(t, err)
+		res, err = p.ExecContext(t.Context(), 6, "f", 6, "g")
+		is.Equal(t, int64(2), affected(t, res, err))
+
+		// A row that fails takes back its statement and not its transaction.
+		tx := begin(t, db, nil)
+		res, err = tx.StmtContext(t.Context(), p).ExecContext(t.Context(), 7, "h", 8, "i")
+		is.Equal(t, int64(2), affected(t, res, err))
+		_, err = tx.ExecContext(t.Context(), "insert into sites (id, url) values (9, 'j'), (1, 'k')")
+		sqliteError(t, 19, 1555, "UNIQUE constraint failed: sites.id", err)
+		_, err = tx.ExecContext(t.Context(), "insert into sites (id, url) values (9, 'j'), (10, ?)", nil)
+		sqliteError(t, 19, 1299, "NOT NULL constraint failed: sites.url", err)
+		is.NotError(t, tx.Commit())
+		is.NotError(t, p.Close())
+
+		res, err = db.ExecContext(t.Context(), "insert into sites (id, url) values (11, 'l'); insert into sites (id, url) values (11, 'm'), (12, 'n') on conflict (id) do nothing")
+		is.Equal(t, int64(1), affected(t, res, err))
+
+		_, err = db.ExecContext(t.Context(), "insert into sites (id, url) values (13, 'o'), (14)")
+		sqliteError(t, 1, 1, "all VALUES must have the same number of terms", err)
+		_, err = db.ExecContext(t.Context(), "insert into sites (id, url) values (13, 'o'), (14, 5)")
+		is.Error(t, s4ql.ErrNotSupported, err)
+
+		want := "id INT, url TEXT, up INT: 1 a 1; 11 l 1; 12 n 1; 2 b 1; 3 c 1; 4 d 1; 5 e 0; 6 g 2; 7 h 1; 8 i 1"
+		is.Equal(t, want, rowsText(t, db, "select * from sites"))
+		is.NotError(t, db.Close())
+		is.Equal(t, want, rowsText(t, w.serve(t, "b"), "select * from sites"))
 	})
 }
 

@@ -1174,3 +1174,63 @@
 62	reached: time: unixepoch in the select list
 27	reached: time: unixepoch in the WHERE of DO UPDATE
 96	reached: time: unixepoch in WHERE
+# Inserts of several rows, of the profile inserts, and the forms beside them that s4ql refuses: a
+# third of what it reaches.
+7	reached: rows: do nothing whose row meets an earlier one
+5	reached: rows: do nothing with RETURNING whose row meets an earlier one
+14	reached: rows: do nothing with RETURNING: fails
+12	reached: rows: do nothing with RETURNING: ok
+42	reached: rows: do nothing: fails
+19	reached: rows: do nothing: ok
+13	reached: rows: do update whose row meets an earlier one
+8	reached: rows: do update with RETURNING whose row meets an earlier one
+25	reached: rows: do update with RETURNING: fails
+17	reached: rows: do update with RETURNING: ok
+78	reached: rows: do update: fails
+31	reached: rows: do update: ok
+17	reached: rows: fails on a later row: NOT NULL constraint failed
+56	reached: rows: fails on a later row: UNIQUE constraint failed
+8	reached: rows: fails on the first row: NOT NULL constraint failed
+66	reached: rows: insert with RETURNING: fails
+12	reached: rows: insert with RETURNING: ok
+4	reached: rows: insert:  values for 
+35	reached: rows: insert: NOT NULL constraint failed
+66	reached: rows: insert: UNIQUE constraint failed
+43	reached: rows: insert: all VALUES must have the same number of terms
+59	reached: rows: insert: attempt to write a readonly database
+162	reached: rows: insert: fails
+13	reached: rows: insert: has no column named
+6	reached: rows: insert: no such column
+73	reached: rows: insert: no such table
+62	reached: rows: insert: not supported
+142	reached: rows: insert: ok
+7	reached: rows: insert: s4ql: division by zero
+5	reached: rows: insert: s4ql: integer overflow
+7	reached: rows: insert: values were supplied
+4	reached: rows: refused: DEFAULT VALUES
+7	reached: rows: refused: INSERT OR ABORT
+7	reached: rows: refused: INSERT OR FAIL
+3	reached: rows: refused: INSERT OR IGNORE
+5	reached: rows: refused: INSERT OR REPLACE
+4	reached: rows: refused: INSERT OR ROLLBACK
+4	reached: rows: refused: INSERT with SELECT
+3	reached: rows: refused: REPLACE
+5	reached: rows: refused: VALUES
+7	reached: rows: refused: WITH
+123	reached: rows: through exec: fails
+40	reached: rows: through exec: ok
+12	reached: rows: through prepare outside, exec in the transaction: fails
+3	reached: rows: through prepare outside, query in the transaction: fails
+79	reached: rows: through prepare, exec several times: fails
+15	reached: rows: through prepare, exec several times: ok
+53	reached: rows: through prepare, exec: fails
+16	reached: rows: through prepare, exec: ok
+22	reached: rows: through prepare, query: fails
+9	reached: rows: through prepare, query: ok
+6	reached: rows: through query beside the transaction: fails
+21	reached: rows: through query row: fails
+7	reached: rows: through query row: ok
+22	reached: rows: through query, rows left open: fails
+7	reached: rows: through query, rows left open: ok
+42	reached: rows: through query: fails
+17	reached: rows: through query: ok

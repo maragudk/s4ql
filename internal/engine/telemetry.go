@@ -63,11 +63,11 @@ const (
 	// attrDirection is the direction that the engine drew for a query, forward or backward, as
 	// [Engine.reading] draws it, so that a run whose rows depend on it can be told from its event: the
 	// direction of the scan of a query without ORDER BY, of the rows that tie of a query whose rows are
-	// sorted, and of the rows of an update or a delete with RETURNING through [Conn.Query], as
-	// [Engine.order] draws it. Through [Conn.Exec], which gives no rows, the draw is made and the
+	// sorted, and of the rows of an update, a delete, or an insert of several rows with RETURNING
+	// through [Conn.Query], as [Engine.order] draws it. Through [Conn.Exec], which gives no rows, the draw is made and the
 	// statement has none. A statement that draws none, an update or a delete without RETURNING, or a
-	// statement whose path the tests force, has none, and so has a statement without the attribute
-	// [attrAccess], such as an insert with RETURNING. A query whose access
+	// statement whose path the tests force, has none, and so has any other statement without the
+	// attribute [attrAccess], such as an insert of one row with RETURNING. A query whose access
 	// delivers its order omits the draw except with GROUP BY, where even
 	// a delivered key can turn the unspecified grouping terms.
 	attrDirection = "statement.direction"
@@ -140,6 +140,18 @@ const (
 	// attrRows is the number of rows that the statement returned or changed: for an insert, an update,
 	// or a delete with RETURNING, both, which are the same number.
 	attrRows = "statement.rows"
+	// attrInsertRows is the number of rows that the VALUES of an insert has.
+	attrInsertRows = "statement.insert.rows"
+	// attrInsertUpdated is the number of times that the DO UPDATE of an insert changed a row. Of an
+	// insert that succeeded, the rest of [attrRows] are rows that it inserted, and the rest of
+	// [attrInsertRows] rows that met a row of their key and changed nothing. It is 0 for an insert that failed, as [attrRows] is. Only an
+	// insert with ON CONFLICT has it.
+	attrInsertUpdated = "statement.insert.updated"
+	// attrInsertFailedRow is the number, from 1, of the row of VALUES that an insert was checking or
+	// writing when it failed, which no error of a constraint names. An insert that failed before its
+	// first row, as for a name, for the type of a value, or for what it computes or measures before
+	// it writes, has none.
+	attrInsertFailedRow = "statement.insert.failed_row"
 	// attrPosition is the last commit object of the state that the statement saw: the position of its
 	// read transaction, or the parent of its write transaction.
 	attrPosition = "statement.position"
@@ -247,6 +259,11 @@ type report struct {
 	// tx is the kind of the transaction that spans statements in which the statement runs, or empty.
 	tx   string
 	rows int64
+	// given is the number of rows of the VALUES of an insert, or 0 for another statement, upserts
+	// whether it has ON CONFLICT, and insert what its sink counted, once that has ended.
+	given   int
+	upserts bool
+	insert  insertCounts
 	// index is the name of the index that a create index or a drop index names, or of the access.
 	index string
 	// access is how the statement reads the rows of its table, once that is chosen, and reader is the
@@ -293,7 +310,7 @@ func (r *report) of(s stmt.Statement) {
 	case *stmt.DropIndex:
 		r.kind, r.index, r.clause = "drop_index", s.Index.Value, s.IfExists
 	case *stmt.Insert:
-		r.kind, r.table = "insert", s.Table.Value
+		r.kind, r.table, r.given, r.upserts = "insert", s.Table.Value, 1+len(s.More), s.Conflict.Present()
 	case *stmt.Update:
 		r.kind, r.table, r.subqueries = "update", s.Table.Value, len(s.Subqueries)
 	case *stmt.Delete:
@@ -361,6 +378,16 @@ func (r *report) drew(how reading) {
 		r.direction = "backward"
 	default:
 		r.direction = "forward"
+	}
+}
+
+// inserted records what the sink s counted, if it is that of an insert.
+func (r *report) inserted(s sink) {
+	switch s := s.(type) {
+	case *insert:
+		r.insert = s.insertCounts
+	case *upsert:
+		r.insert = s.insertCounts
 	}
 }
 
@@ -505,7 +532,7 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	if r.index != "" {
 		attrs = append(attrs, slog.String(attrIndex, r.index))
 	}
-	if r.access != "" && r.direction != "" && (r.grouped || r.order != "delivered" || r.drawn) && (r.distinct == nil || r.drawn) {
+	if (r.access != "" || r.given > 1) && r.direction != "" && (r.grouped || r.order != "delivered" || r.drawn) && (r.distinct == nil || r.drawn) {
 		attrs = append(attrs, slog.String(attrDirection, r.direction))
 	}
 	if r.access != "" && r.order != "" {
@@ -522,6 +549,20 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	}
 	if r.access != "" && r.read != nil {
 		attrs = append(attrs, r.subqueryAttrs()...)
+	}
+	if r.given > 0 {
+		attrs = append(attrs, slog.Int(attrInsertRows, r.given))
+	}
+	if r.upserts {
+		updated := r.insert.updated
+		if err != nil {
+			// As [attrRows], which counts no row of an insert that failed.
+			updated = 0
+		}
+		attrs = append(attrs, slog.Int64(attrInsertUpdated, updated))
+	}
+	if r.insert.failed > 0 {
+		attrs = append(attrs, slog.Int(attrInsertFailedRow, r.insert.failed))
 	}
 	if r.looked {
 		attrs = append(attrs, slog.Bool(attrNothing, r.nothing))

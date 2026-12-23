@@ -347,7 +347,7 @@ Not supported as a DEFAULT, with what SQLite does where it bears on the decision
 - A second DEFAULT of a column, as `second DEFAULT`, at the later DEFAULT, also when both have one value, and also with NOT NULL between the two. SQLite keeps the last: `default 1 default 2` has the `dflt_value` `2`.
 - Another constraint after the literal, by its own name: `default 'a' collate binary` is `COLLATE`, `default null null` is `NULL constraint`, `default 1 unique` is `UNIQUE`, and `default 1 check (v > 0)` is `CHECK`.
 
-What SQLite converts, stores, or keeps for the forms of this list was measured with SQLite's shell only, and the tests of the pass do not check it. `insert ... default values` stays not supported, as `DEFAULT VALUES`; see [INSERT](#insert).
+What SQLite converts, stores, or keeps for the forms of this list was measured with SQLite's shell only, and the tests of the pass do not check it. `insert ... default values` stays not supported, as `DEFAULT VALUES; ...`; see [INSERT](#insert).
 
 Not supported, with what SQLite does where it bears on the decision:
 
@@ -368,11 +368,20 @@ Not supported, with what SQLite does where it bears on the decision:
 ### INSERT
 
 ```
-INSERT INTO table VALUES ( value [, value]... ) [upsert] [RETURNING returning-list]
-INSERT INTO table ( column [, column]... ) VALUES ( value [, value]... ) [upsert] [RETURNING returning-list]
+INSERT INTO table VALUES row [, row]... [upsert] [RETURNING returning-list]
+INSERT INTO table ( column [, column]... ) VALUES row [, row]... [upsert] [RETURNING returning-list]
+
+row: ( value [, value]... )
 ```
 
 Without a list of columns, the values are for the columns of the table, in the order of the table. With a list, the columns can be in any order. The `upsert`, an ON CONFLICT clause, which is the piece of work upserts, comes after the values, and [Upserts](#upserts) defines it. RETURNING, which is slice 14, comes last, and [RETURNING](#returning) defines it and its `returning-list`.
+
+An insert has one or more rows. `Insert.Values` holds the values of the first, `Insert.More` those of each row after it, and `Insert.Rows()` gives them all. SQLite has no limit on their number: `SQLITE_MAX_COMPOUND_SELECT` does not count them. What limits an insert is `SQLITE_MAX_VARIABLE_NUMBER`, 32,766 parameters in all its rows, and the length of the text. A row may have another number of values than the first, and the first more than 2,000. The pass takes both, because SQLite's errors for them are no syntax errors, and the engine gives them:
+
+- `too many columns in result set`, when an insert of several rows has a first row of more than 2,000 values.
+- `all VALUES must have the same number of terms`, when a row has another number of values than the first.
+
+SQLite gives both before it looks the table up, the first before the second. It can give them before it has read the whole text, so a syntax error later in the statement is of the [known gap](#known-gaps): SQLite gives the error of the rows, and the pass the syntax error. `Insert.RowsError()` gives the error, as `CreateTable.ColumnsError()` gives that of a table.
 
 Each value is a literal or a parameter. A literal is one of five kinds:
 
@@ -399,7 +408,7 @@ A value can also be a parameter, a plain `?`, which is slice 2. SQLite gives a `
 
 A column that the list names twice, as `Name.Fold` compares names, is not supported, as `column named twice`. SQLite accepts such a statement and uses the first value for the column: `insert into t (a, b, a) values (3, 'z', 4)` stores 3 in `a`.
 
-Not supported: REPLACE, INSERT OR, WITH, an alias, DEFAULT VALUES, a second row, SELECT, and a compound. Each stays not supported before an ON CONFLICT and before a RETURNING, by the same name and at the same token; see [Upserts](#upserts) and [RETURNING](#returning).
+Not supported: REPLACE, INSERT OR, WITH, an alias, DEFAULT VALUES, SELECT, and a compound. Each stays not supported before an ON CONFLICT and before a RETURNING, by the same name and at the same token; see [Upserts](#upserts) and [RETURNING](#returning).
 
 Not supported as the value:
 
@@ -666,7 +675,7 @@ Not supported:
 - A 2,001st assignment, as `SET beyond SQLite's limit`.
 - `update ... from`, as `FROM clause`, at the FROM.
 - An alias of the table, as `alias`, INDEXED BY, as `INDEXED BY`, and NOT INDEXED, as `NOT INDEXED`.
-- WITH before the statement, as `WITH clause`, EXPLAIN, as `EXPLAIN`, and EXPLAIN QUERY PLAN, as `EXPLAIN QUERY PLAN`.
+- WITH before the statement, as `WITH clause; ...`, EXPLAIN, as `EXPLAIN`, and EXPLAIN QUERY PLAN, as `EXPLAIN QUERY PLAN`.
 - A table with a schema, `main.t` or `temp.t`, as `schema name`, as in INSERT and SELECT. SQLite takes `main.t`, and gives `no such table: temp.t` for `temp.t`.
 - A column in brackets, in backticks, or in single quotes, and the empty name, as [Names](#names) says for every name. SQLite takes `update t set 'v' = 1`.
 
@@ -702,7 +711,7 @@ These facts of SQLite are for the engine, and `checkChange` in the tests checks 
 Not supported:
 
 - An alias of the table, as `alias`, INDEXED BY, as `INDEXED BY`, and NOT INDEXED, as `NOT INDEXED`. `delete from t as u where u.v = 1` is `alias`, at the AS.
-- WITH before the statement, as `WITH clause`, EXPLAIN, as `EXPLAIN`, and EXPLAIN QUERY PLAN, as `EXPLAIN QUERY PLAN`.
+- WITH before the statement, as `WITH clause; ...`, EXPLAIN, as `EXPLAIN`, and EXPLAIN QUERY PLAN, as `EXPLAIN QUERY PLAN`.
 - A table with a schema, `main.t` or `temp.t`, as `schema name`.
 - In the WHERE, everything that is not supported in the WHERE of a select, by the same names: `delete from t where 1 is null` is `value before IS`, and `delete from t where t.v = 1` is `column with the name of a table`.
 
@@ -751,7 +760,7 @@ Not supported in RETURNING, each at the first token of its column but the alias,
 - The bare word TRUE or FALSE, as `TRUE or FALSE`. SQLite reads `true` as 1.
 - A name in brackets or in backticks, and the empty name, as [Names](#names) says for every name.
 
-What the pass refuses before a RETURNING stays as it was, by the same name and at the same token. `insert into t (v) values (1) on conflict do nothing returning *` is `ON CONFLICT without a target`, at the DO. `insert into t default values returning *` is `DEFAULT VALUES`, a second row before RETURNING is `second row`, and an insert with SELECT is `INSERT with SELECT`. `update or replace t set v = 1 returning *` is `UPDATE OR`, and `update t set v = 1 from u returning *` is `FROM clause`. WITH and EXPLAIN before the statement are `WITH clause` and `EXPLAIN`. A statement after the RETURNING is `second statement`.
+What the pass refuses before a RETURNING stays as it was, by the same name and at the same token. `insert into t (v) values (1) on conflict do nothing returning *` is `ON CONFLICT without a target`, at the DO. `insert into t default values returning *` is `DEFAULT VALUES; ...`, and an insert with SELECT is `INSERT with SELECT; ...`. `update or replace t set v = 1 returning *` is `UPDATE OR`, and `update t set v = 1 from u returning *` is `FROM clause`. WITH and EXPLAIN before the statement are `WITH clause; ...` and `EXPLAIN`. A statement after the RETURNING is `second statement`.
 
 Syntax errors of RETURNING, which the pass gives as SQLite gives them:
 
@@ -804,7 +813,7 @@ Not supported:
 - `excluded` with a schema, `main.excluded.v`, as `column with the name of a table`, for which SQLite gives `no such column: main.excluded.v`; and in single quotes, in brackets, or in backticks, which SQLite takes, as `single-quoted name`, `name in brackets`, and `name in backticks`.
 - A column of excluded outside DO UPDATE: in VALUES, which SQLite refuses with `no such column: excluded.k`, as `column reference`; in RETURNING, which SQLite refuses with `no such column: excluded.v`, as `result column other than a column or *`; and in an update, as `column with the name of a table`.
 - Everything that an update refuses in SET and in WHERE, by the same names: `column named twice`, `SET of a list of columns`, `OR`, `NOT operator`, `value before IS`, `IS with a value other than NULL`, `IS DISTINCT FROM`, `NULL test`, and the names of arithmetic and of text, such as `string in arithmetic` for `excluded.v + 'a'`.
-- What an insert refuses before the clause keeps its name: REPLACE, INSERT OR, WITH, an alias, a second row, and SELECT.
+- What an insert refuses before the clause keeps its name: REPLACE, INSERT OR, WITH, an alias, and SELECT.
 
 Syntax errors, which the pass gives as SQLite gives them: `excluded.*`, `near "*"`; an assignment to `excluded.v`, `near "."`; ON CONFLICT after an update, after DEFAULT VALUES, and after a clause without a target, `near "on"`; and DO UPDATE without SET, `incomplete input`.
 
@@ -854,7 +863,7 @@ Not supported in the select of a subquery, each at its first token unless the li
 - A subquery as the value of a condition of the subquery, on either side of its column, as `subquery in a subquery`, at the parenthesis of the inner subquery: `(select k from u where x = (select x from w))` and `(select k from u where (select x from w) < x)`. After a `-` and after IS, the inner subquery has the names that a subquery has there in the WHERE of a statement, `subquery after a sign` and `IS with a value other than NULL`.
 - A compound select, with UNION, UNION ALL, EXCEPT, or INTERSECT, as `compound SELECT`, at its operator.
 - A subquery in the FROM of the subquery, as `subquery in FROM`, in its ORDER BY, as `ordering term other than a column`, and in its LIMIT, as `LIMIT of an expression`.
-- Everything else that a select refuses, by the name that it has there: WITH is `WITH clause`, an alias on a bare column without grouping is `alias`, a table with a schema is `schema name`, a second table is `join in a subquery`, at the comma or join operator, OFFSET is `OFFSET`, OR is `OR`, a column with the name of its table is `column with the name of a table`, a numbered parameter is `numbered parameter`, and VALUES in place of the select is `VALUES`. A select without FROM, `(select k)`, is `SELECT without FROM`, at the closing parenthesis.
+- Everything else that a select refuses, by the name that it has there: WITH is `WITH clause; ...`, an alias on a bare column without grouping is `alias`, a table with a schema is `schema name`, a second table is `join in a subquery`, at the comma or join operator, OFFSET is `OFFSET`, OR is `OR`, a column with the name of its table is `column with the name of a table`, a numbered parameter is `numbered parameter`, and VALUES in place of the select is `VALUES`. A select without FROM, `(select k)`, is `SELECT without FROM`, at the closing parenthesis.
 
 Not supported around a subquery in a WHERE, each at its first token unless the list says otherwise:
 
@@ -1434,10 +1443,20 @@ A test checks that every name the pass gives in any test is in these tables.
 | `table without STRICT and WITHOUT ROWID` | CREATE TABLE has no options. |
 | `table without STRICT` | CREATE TABLE has WITHOUT ROWID only. |
 | `table without WITHOUT ROWID` | CREATE TABLE has STRICT only. |
-| `REPLACE` | The statement is REPLACE INTO. |
+| `REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL` | The statement is REPLACE INTO. The offset is that of the REPLACE. |
+| `INSERT OR REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL` | The statement is INSERT OR REPLACE. `excluded.c` is the default of a column that the list leaves out, so the rewrite gives the row that REPLACE gives, but for a NULL that the statement gives to a NOT NULL column with a default, which REPLACE replaces by the default. The offset, as for every OR, is that of the OR. |
+| `REPLACE with ON CONFLICT; write INSERT, since ON CONFLICT decides for a key that the table has, while REPLACE also gives a NOT NULL column its default in place of NULL` | The statement is REPLACE and has ON CONFLICT, which SQLite takes before REPLACE. |
+| `INSERT OR REPLACE with ON CONFLICT; leave OR REPLACE out, since ON CONFLICT decides for a key that the table has, while OR REPLACE also gives a NOT NULL column its default in place of NULL` | INSERT has both. SQLite takes ON CONFLICT first. |
+| `INSERT OR IGNORE with ON CONFLICT; leave OR IGNORE out, since ON CONFLICT decides for a key that the table has, while OR IGNORE also skips a row that has NULL in a NOT NULL column` | INSERT has both. SQLite takes ON CONFLICT first. |
+| `INSERT OR IGNORE; write ON CONFLICT (key) DO NOTHING, which skips a row for its key only, while OR IGNORE also skips a row that has NULL in a NOT NULL column` | The statement is INSERT OR IGNORE. |
+| `INSERT OR ABORT; leave OR ABORT out, which is what INSERT does` | The statement is INSERT OR ABORT. |
+| `INSERT OR FAIL; insert each row in a statement of its own and stop at the first error, which keeps the rows before it` | The statement is INSERT OR FAIL. |
+| `INSERT OR ROLLBACK; leave OR ROLLBACK out and roll the transaction back when INSERT fails` | The statement is INSERT OR ROLLBACK. |
+| `DEFAULT VALUES; name one column and give its default in VALUES, or an argument that you compute if the default is an expression, and leave the others out` | INSERT has DEFAULT VALUES. |
 | `column named twice` | A column repeats in an INSERT list, the SET of UPDATE or DO UPDATE, a CREATE INDEX, the target of ON CONFLICT, or an ORDER BY. A repeated grouping expression also gives this refusal. In ORDER BY, the alias of a column alone orders by that column, and the alias of a value by its result column, so `select v as n from t order by n, v` names `v` twice, and so does `order by n, n` for any alias `n`. SQLite takes the first value of INSERT for it, the last of SET, makes an index of the column twice, matches no index with the target, and orders by the first of ORDER BY. The offset is that of the later name. A name in brackets or backticks is `name in brackets` or `name in backticks` there, whatever the names before it: SQLite reads `[v]` as `v`, and `"[v]"` as `[v]`. |
 | `SET beyond SQLite's limit` | The SET of UPDATE has more than 2,000 assignments, `SQLITE_MAX_COLUMN`. SQLite gives `too many columns in set list`. The offset is that of the 2,001st assignment. |
-| `INSERT with SELECT` | INSERT has a SELECT in place of VALUES. |
+| `INSERT with SELECT; read the rows with SELECT and insert them with one INSERT of several rows` | INSERT has a SELECT in place of VALUES. |
+| `VALUES as a statement; write SELECT with the values of one row, without FROM, once for each row` | The statement is VALUES. In a subquery it is `VALUES`. |
 | `+ sign` | The value has a `+` sign, but before NULL, or the count of LIMIT has one, whatever follows it. In arithmetic an operand has one, as in `v + +1` or `+v`. |
 | `~ operator` | The value has a `~`, also after its `-`. In arithmetic an operand has one, as in `~v` or `~1 < v`. |
 | `NOT operator` | The value has a NOT, also after its `-`, or a condition of WHERE starts with NOT. In arithmetic an operand has one. |
@@ -1609,12 +1628,9 @@ These are the tokens of a node that the recognizer accepted, in a field that no 
 | `name after DEFAULT` | `DefaultConstraint.Name`, for a name after DEFAULT, bare or in quotes, which SQLite reads as a string |
 | `UNIQUE INDEX` | `CreateIndex.Unique` |
 | `NULLS FIRST or NULLS LAST` | `OrderingTerm.Nulls`, in a column of CREATE INDEX or of ORDER BY |
-| `INSERT OR` | `Insert.Or` |
 | `UPDATE OR` | `Update.Or` |
 | `SET of a list of columns` | `Assignment.LParen`, for `set (v, w) = ...` |
-| `DEFAULT VALUES` | `Insert.Default` |
 | `alias` | `TargetTable.As`, `FromItem.As`, `FromItem.Alias`, `ResultColumn.As` and `ResultColumn.Alias` (in RETURNING and scalar subqueries) |
-| `second row` | `Values.Commas` |
 | `DISTINCT or ALL` | `SimpleSelect.Distinct`, `FuncCall.Distinct` |
 | `* as an argument` | `FuncCall.Star` |
 
@@ -1669,7 +1685,7 @@ Any other field of an accepted node has the name of the node's type.
 | `ORDER BY clause` | `OrderBy` |
 | `ordering term` | `OrderingTerm` |
 | `LIMIT clause` | `Limit` |
-| `WITH clause` | `With` |
+| `WITH clause; run its SELECT as a statement of its own and give what it reads as arguments` | `With` |
 | `common table expression` | `CTE` |
 | `column list` | `ColumnNames`, `IDList` |
 | `column name` | `ColumnName` |
@@ -1918,15 +1934,17 @@ On the code as it is now, with the default flags:
 
 | Layer | Texts | Rejected before parsing | Syntax error | Syntax error where SQLite does not say | Not supported | Not supported where SQLite does not say | No statement | Supported |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Corpus, and the parts before a byte rejected before parsing | 183,694 | 44,460 | 52,938 | 62 | 58,877 | 237 | 6,437 | 20,683 |
-| One mutant of each corpus entry, and the parts before such a byte | 168,292 | 29,535 | 120,774 | 78 | 11,083 | 178 | 5,995 | 649 |
+| Corpus, and the parts before a byte rejected before parsing | 183,694 | 44,460 | 52,938 | 62 | 54,953 | 232 | 6,437 | 24,612 |
+| One mutant of each corpus entry, and the parts before such a byte | 168,292 | 29,535 | 120,774 | 78 | 10,365 | 178 | 5,995 | 1,367 |
 | 20,000 sentences of the grammar and a mutant of each | 40,000 | 0 | 12,996 | 2,356 | 20,175 | 1,479 | 2,895 | 99 |
 | Five mutants of each of 20,000 statements of the generator | 100,000 | 0 | 82,701 | 34 | 6,361 | 165 | 0 | 10,739 |
 | Near misses of 2,000 statements of the generator | 155,080 | 0 | 25,006 | 0 | 127,799 | 2,275 | 0 | 0 |
 
 The two columns "where SQLite does not say" are the texts that the oracle excuses from the comparison with SQLite: SQLite stopped before the end of the statement for a reason that is not the grammar, so nothing holds the pass's answer to SQLite's there. With the default flags and all the texts, the tests require the numbers of both columns exactly, each on its own (`excused` in `check_test.go`). A change of the oracle or of the pass that excuses more texts, or that moves a text from one column to the other, fails them, and the numbers may be changed only on purpose, with the reason.
 
-The 20,683 supported texts of the corpus are 5 CREATE TABLE, 283 DROP TABLE, 12,720 INSERT, 4,993 SELECT, 814 UPDATE, 546 DELETE, 1,231 CREATE INDEX, and 91 DROP INDEX, each checked in SQLite, as counted after the piece of work upserts, which added 39 INSERT with ON CONFLICT. The counts of the table and of SELECT, UPDATE, and DELETE had not been updated for the piece of work text functions before that, so the difference from the numbers before upserts is not all of upserts. Before the piece of work arithmetic they were 20,356, with 4,929 SELECT, 595 UPDATE, and 541 DELETE: arithmetic added 13 SELECT, 191 UPDATE, and 1 DELETE with an expression. Before slice 15 they were 20,350, with 4,923 SELECT: slice 15 added 6 SELECT with a subquery. Before slice 14 they were 20,328, with 12,667 INSERT, 591 UPDATE, and 537 DELETE: slice 14 added 14 INSERT, 4 UPDATE, and 4 DELETE with RETURNING. Before slice 13 they were 17,248, with 1,843 SELECT: slice 13 added 3,080 SELECT with ORDER BY or LIMIT. Before slice 12 they were 17,231: slice 12 added 13 SELECT, 1 UPDATE, and 3 DELETE with a value on the left. Before slice 10 they were 17,118: slice 10 added 92 DROP TABLE and 19 DROP INDEX with IF EXISTS, and 1 CREATE TABLE and 1 CREATE INDEX with IF NOT EXISTS. Before slice 9 they were 15,816: slice 9 added the 1,302 CREATE INDEX and DROP INDEX. Before slice 8 they were 14,692: slice 8 added the 1,124 UPDATE and DELETE. Before slice 7 they were 13,454, with 592 SELECT: slice 7 added 1,238 SELECT with WHERE. Before slice 6 they were 12,736, with 3 CREATE TABLE and 11,950 INSERT: slice 6 added 717 INSERT with NULL as a value and 1 CREATE TABLE with a column that takes NULL. Before slice 5 they were 1,198, with 654 INSERT and 350 SELECT. Most of the 11,296 INSERT that slice 5 added have no list of columns or several values, and the 242 SELECT that it added name columns. The 471 INSERT more than before slice 4 have a real, a string, or a blob as their value. The two that were supported before the empty name was rejected are `DROP TABLE ""` and `INSERT INTO ""("") VALUES(1)`.
+The corpus has 24,612 supported texts since inserts of several rows, of 2026-12-23. Of these, 13,697 are INSERT and 7,839 are SELECT. The count before, 20,683, was older than joins and grouped queries, which had added SELECT statements since, so not all of the difference is of inserts. Five of the inserts have rows of different numbers of values, which SQLite refuses before the end of the statement. They used to count as not supported where SQLite does not say. They are now supported, with the error of `Insert.RowsError()`, and that number fell from 237 to 232.
+
+Before that, the 20,683 supported texts of the corpus were 5 CREATE TABLE, 283 DROP TABLE, 12,720 INSERT, 4,993 SELECT, 814 UPDATE, 546 DELETE, 1,231 CREATE INDEX, and 91 DROP INDEX, each checked in SQLite, as counted after the piece of work upserts, which added 39 INSERT with ON CONFLICT. The counts of the table and of SELECT, UPDATE, and DELETE had not been updated for the piece of work text functions before that, so the difference from the numbers before upserts is not all of upserts. Before the piece of work arithmetic they were 20,356, with 4,929 SELECT, 595 UPDATE, and 541 DELETE: arithmetic added 13 SELECT, 191 UPDATE, and 1 DELETE with an expression. Before slice 15 they were 20,350, with 4,923 SELECT: slice 15 added 6 SELECT with a subquery. Before slice 14 they were 20,328, with 12,667 INSERT, 591 UPDATE, and 537 DELETE: slice 14 added 14 INSERT, 4 UPDATE, and 4 DELETE with RETURNING. Before slice 13 they were 17,248, with 1,843 SELECT: slice 13 added 3,080 SELECT with ORDER BY or LIMIT. Before slice 12 they were 17,231: slice 12 added 13 SELECT, 1 UPDATE, and 3 DELETE with a value on the left. Before slice 10 they were 17,118: slice 10 added 92 DROP TABLE and 19 DROP INDEX with IF EXISTS, and 1 CREATE TABLE and 1 CREATE INDEX with IF NOT EXISTS. Before slice 9 they were 15,816: slice 9 added the 1,302 CREATE INDEX and DROP INDEX. Before slice 8 they were 14,692: slice 8 added the 1,124 UPDATE and DELETE. Before slice 7 they were 13,454, with 592 SELECT: slice 7 added 1,238 SELECT with WHERE. Before slice 6 they were 12,736, with 3 CREATE TABLE and 11,950 INSERT: slice 6 added 717 INSERT with NULL as a value and 1 CREATE TABLE with a column that takes NULL. Before slice 5 they were 1,198, with 654 INSERT and 350 SELECT. Most of the 11,296 INSERT that slice 5 added have no list of columns or several values, and the 242 SELECT that it added name columns. The 471 INSERT more than before slice 4 have a real, a string, or a blob as their value. The two that were supported before the empty name was rejected are `DROP TABLE ""` and `INSERT INTO ""("") VALUES(1)`.
 
 The supported mutants of the generator are the same statement with a semicolon or a comment changed, or the same kind of statement with one of these differences:
 

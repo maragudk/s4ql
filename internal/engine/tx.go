@@ -463,6 +463,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	planted.operandsReversed, planted.excludedNoDefault, planted.randomOnce = c.e.bugs.operandsReversed, c.e.bugs.excludedNoDefault, c.e.bugs.randomOnce
 	planted.timePerRow, planted.timeDefaultFrozen, planted.timePerDefault = c.e.bugs.timePerRow, c.e.bugs.timeDefaultFrozen, c.e.bugs.timePerDefault
 	planted.timeWithDate, planted.timeYearUnsigned = c.e.bugs.timeWithDate, c.e.bugs.timeYearUnsigned
+	planted.rowBugs = c.e.bugs.rowBugs
 	order := c.e.order(p)
 	how := c.e.reading(false)
 	how.usage = &r.spool
@@ -493,6 +494,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 		return built(p, err), nil, err
 	}
 	r.reads(w, s)
+	defer func() { r.inserted(s) }()
 	if returns {
 		r.drew(order)
 		if ret := returnsOf(s); ret != nil {

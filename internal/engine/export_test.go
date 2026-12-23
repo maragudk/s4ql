@@ -618,6 +618,16 @@ var plantable = map[string]func(b *bugs){
 	"timeYearUnsigned":      func(b *bugs) { b.timeYearUnsigned = true },
 	"timeDefaultFrozen":     func(b *bugs) { b.timeDefaultFrozen = true },
 	"timePerDefault":        func(b *bugs) { b.timePerDefault = true },
+	"rowsDefaultOnce":       func(b *bugs) { b.rowsDefaultOnce = true },
+	"rowsKeptOnError":       func(b *bugs) { b.rowsKeptOnError = true },
+	"rowsLastLost":          func(b *bugs) { b.rowsLastLost = true },
+	"rowsReversed":          func(b *bugs) { b.rowsReversed = true },
+	"rowsBlind":             func(b *bugs) { b.rowsBlind = true },
+	"rowsReturnedOnce":      func(b *bugs) { b.rowsReturnedOnce = true },
+	"rowsNotNullFirst":      func(b *bugs) { b.rowsNotNullFirst = true },
+	"rowsTypeOfFirst":       func(b *bugs) { b.rowsTypeOfFirst = true },
+	"rowsAllCounted":        func(b *bugs) { b.rowsAllCounted = true },
+	"rowsNothingStops":      func(b *bugs) { b.rowsNothingStops = true },
 }
 
 // The names of the event and of its attributes, for the tests of the telemetry.
