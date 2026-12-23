@@ -2272,19 +2272,52 @@ var timeFunctions = map[string]Function{
 }
 
 // timeResult refuses e, the date or the time of [isDateOrTime] at its first token, as the result column
-// of a RETURNING or of a scalar subquery, with what to write instead. In a subquery, max() gives the
-// value of the first row only where every row has the same, so there a call with a column, which may
-// give each row another, has no such advice and is left to the caller.
+// of a RETURNING or of a scalar subquery, with what to write instead: the same value elsewhere where e
+// [isPlainTime], and what the application computes where not.
 func (r *recognizer) timeResult(e ast.Expr) {
-	switch {
-	case r.inner.Present() && !hasColumn(e):
-		r.reject("date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM")
-	case r.inner.Present():
-	case hasColumn(e):
-		r.reject("date or time in RETURNING; return the column and compute the value in the application")
-	default:
-		r.reject("date or time in RETURNING; select it in a statement of its own, or return a column that the statement stores it in")
+	what, instead := "date or time in RETURNING; ", "compute the value in the application"
+	if r.inner.Present() {
+		what = "date or time in the select list of a subquery; "
+		instead += ", and pass it as a ? in place of the subquery, or as max(?) in it where it has a FROM"
 	}
+	switch {
+	case isPlainTime(e) && r.inner.Present():
+		instead = "write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM"
+	case isPlainTime(e):
+		instead = "select it in a statement of its own, or return a column that the statement stores it in"
+	case hasColumn(e) && r.inner.Present():
+		// The rows of the subquery may differ in the value, so max() need not be that of the first.
+		instead = "select the column in a statement of its own, compute the value in the application, and pass it as a ? in place of the subquery"
+	case hasColumn(e):
+		instead = "return the column and compute the value in the application"
+	}
+	r.reject(what + instead)
+}
+
+// isPlainTime reports whether e, a date or a time of [isDateOrTime], is one that [recognizer.call]
+// takes and that is the same for every row: a keyword, or a call with no argument but 'now' and, for
+// strftime, a format that is a literal or a parameter.
+func isPlainTime(e ast.Expr) bool {
+	c, ok := e.(*ast.FuncCall)
+	if !ok {
+		return true
+	}
+	if c.Distinct.Present() || c.Star.Present() || c.OrderBy != nil || c.Filter != nil || c.Over != nil {
+		return false
+	}
+	times := c.Args
+	if asciiLower(dequote(c.Name)) == "strftime" {
+		if len(times) == 0 {
+			return false
+		}
+		switch times[0].(type) {
+		case *ast.Literal, *ast.Variable:
+		default:
+			return false
+		}
+		times = times[1:]
+	}
+	return len(times) == 0 || len(times) == 1 && isNow(times[0])
 }
 
 // hasColumn reports whether e is or has a column.
@@ -2396,7 +2429,7 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 		f = timeFunctions[name]
 	case "timediff":
 		if r.inDefault {
-			r.reject("timediff; leave the DEFAULT out, compute the difference in the application, and pass it as a ? in each INSERT")
+			r.reject("timediff; " + r.inApplication(c))
 		}
 		r.reject("timediff; compute the difference in the application")
 	case "random":

@@ -57,7 +57,8 @@ var (
 	// "s4ql: length of randomblob that is NULL or below 1 in randomblob (at offset 7)". Its message
 	// names the kind and its offset in the text, that of the operator of arithmetic, such as "s4ql:
 	// integer overflow in + (at offset 42)", that of the opening parenthesis of the subquery, or that
-	// of the function, and no value. The statement changed nothing, and a transaction that it ran in
+	// of the function, and no value; for the DEFAULT of a column it names the column in place of the
+	// offset. The statement changed nothing, and a transaction that it ran in
 	// stays open, as after SQLite's error of a constraint.
 	ErrEvaluation = errors.New("s4ql: evaluation error")
 

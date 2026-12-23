@@ -4255,11 +4255,16 @@ func TestEngine_currentTime(t *testing.T) {
 				[]string{"select k from t where s < (select max(date()) from t where k > 1)"}, nil},
 			{"select k from t where s < (select strftime('%Y', 'now') from t limit 1)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
 				[]string{"select k from t where s < (select max(strftime('%Y', 'now')) from t)"}, nil},
-			{"select k from t where s < (select date('now', '+1 day') from t where k = 1)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
+			{"select k from t where s < (select date('now', '+1 day') from t where k = 1)", "date or time in the select list of a subquery; compute the value in the application, and pass it as a ? in place of the subquery, or as max(?) in it where it has a FROM",
 				[]string{"select k from t where s < (select max(?) from t where k = 1)"}, app(standing.AddDate(0, 0, 1).Format(time.DateOnly))},
-			{"select k from t where s < (select date('now', '+1 day') from t where k = 100)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
+			{"select k from t where s < (select date('now', '+1 day') from t where k = 100)", "date or time in the select list of a subquery; compute the value in the application, and pass it as a ? in place of the subquery, or as max(?) in it where it has a FROM",
 				[]string{"select k from t where s < (select max(?) from t where k = 100)"}, app(standing.AddDate(0, 0, 1).Format(time.DateOnly))},
-			{"delete from t where k = 1 returning unixepoch('now', '-1 day')", "date or time in RETURNING; select it in a statement of its own, or return a column that the statement stores it in", []string{"delete from t where k = 1", "select unixepoch() - 86400"}, nil},
+			{"delete from t where k = 1 returning unixepoch('now', '-1 day')", "date or time in RETURNING; compute the value in the application", []string{"delete from t where k = 1", "select ?"}, app(standing.AddDate(0, 0, -1).Unix())},
+			{"delete from t where k = 1 returning strftime()", "date or time in RETURNING; compute the value in the application", []string{"delete from t where k = 1", "select ?"}, []any{nil}},
+			{"select k from t where s < (select date('2026-12-23'))", "date or time in the select list of a subquery; compute the value in the application, and pass it as a ? in place of the subquery, or as max(?) in it where it has a FROM",
+				[]string{"select k from t where s < ?"}, app("2026-12-23")},
+			{"select k from t where s < (select date(s, '+1 day') from t where k = 1)", "date or time in the select list of a subquery; select the column in a statement of its own, compute the value in the application, and pass it as a ? in place of the subquery",
+				[]string{"select s from t where k = 1", "select k from t where s < ?"}, app(time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC).Format(time.DateOnly))},
 			{"delete from t where k = 1 returning current_date", "date or time in RETURNING; select it in a statement of its own, or return a column that the statement stores it in", []string{"delete from t where k = 1", "select current_date"}, nil},
 			{"delete from t where k = 1 returning date(s)", "date or time in RETURNING; return the column and compute the value in the application", []string{"delete from t where k = 1 returning s", "select ?"}, app("2026-12-03")},
 			{"select k from t where s < (select date() from t where k = 100)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
@@ -4306,7 +4311,7 @@ func TestEngine_currentTime(t *testing.T) {
 			{"int default (unixepoch('now', 'start of day'))", "modifier of a date and time function; add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or " + without, "int",
 				time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC).Unix()},
 			{"text default (time('now', 'subsec'))", "modifier of a date and time function; write strftime('%H:%M:%f')", "text default (strftime('%H:%M:%f'))", nil},
-			{"text default (timediff('now', '2026-12-02 12:34:56.789'))", "timediff; leave the DEFAULT out, compute the difference in the application, and pass it as a ? in each INSERT", "text", "+0000-00-01 00:00:00.000"},
+			{"text default (timediff('now', '2026-12-02 12:34:56.789'))", "timediff; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT", "text", "+0000-00-01 00:00:00.000"},
 		} {
 			d := newDuo(t, 0)
 			table := func(column string) string {

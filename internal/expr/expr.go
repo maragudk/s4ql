@@ -156,8 +156,8 @@ func (p place) takes(t Type) bool {
 	return t == TypeInteger || t == TypeReal
 }
 
-// placeOf an operand of a node of the kind k, a call of the function f, which takes an operand, for a
-// call.
+// placeOf an operand of a node of the kind k. The function f is that of a call, and one that takes an
+// operand.
 func placeOf(k stmt.ExpressionKind, f stmt.Function) place {
 	switch {
 	case k == stmt.ExprConcat:
