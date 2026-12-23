@@ -131,7 +131,7 @@ func TestExec(t *testing.T) {
 
 		_, err := db.ExecContext(t.Context(), "select * from t1 group by v1")
 		is.Equal(t, "GROUP BY clause (at offset 17)", notSupported(t, err))
-		_, err = db.QueryContext(t.Context(), "insert into t1 (v1) values (1), (2)")
+		_, err = db.QueryContext(t.Context(), "insert into t1 (v1) select 1")
 		is.True(t, notSupported(t, err) != "")
 		_, err = db.QueryContext(t.Context(), insert1+"; "+insert1)
 		is.Equal(t, "second statement (at offset 32)", notSupported(t, err))
@@ -217,7 +217,7 @@ func TestExec(t *testing.T) {
 				}
 
 				// A text that s4ql does not support gets the "not supported" that it gets without arguments.
-				for _, src := range []string{"select * from t1 where v1 = ? or v1 = 2", "select * from t1 group by v1", "insert into t1 (v1) values (?1)", "insert into t1 (v1) values (?), (?)", "begin", "", " ; -- nothing"} {
+				for _, src := range []string{"select * from t1 where v1 = ? or v1 = 2", "select * from t1 group by v1", "insert into t1 (v1) values (?1)", "insert into t1 (v1) select ?", "begin", "", " ; -- nothing"} {
 					err := call(src, args...)
 					is.Equal(t, notSupported(t, call(src)), notSupported(t, err), name, src)
 				}
@@ -2009,7 +2009,7 @@ func TestDefaults(t *testing.T) {
 			"create table d (k int primary key, v int default (1 = 1)) strict, without rowid":                         "comparison in a DEFAULT (at offset 50)",
 			"create table d (k int primary key, v text default current_time) strict, without rowid":                   "current date or time (at offset 50)",
 			"create table d (k int primary key, v text default (current_timestamp)) strict, without rowid":            "current date or time (at offset 51)",
-			"insert into d default values": "DEFAULT VALUES (at offset 14)",
+			"insert into d default values": "DEFAULT VALUES; name one column and give its default in VALUES, or an argument that you compute if the default is an expression, and leave the others out (at offset 14)",
 		} {
 			_, err := db.PrepareContext(t.Context(), src)
 			is.Equal(t, want, notSupported(t, err), src)
