@@ -5312,7 +5312,7 @@ func TestSelectList(t *testing.T) {
 			args []any
 			want string
 		}{
-			{"select not exists (select * from items)", nil, "NOT operator (at offset 7)"},
+			{"select not exists (select * from items)", nil, "NOT operator; select EXISTS (...), which is 0 where NOT EXISTS is 1 (at offset 7)"},
 			{"select n = 1 and s = 'a' from items", nil, "AND as a value (at offset 7)"},
 			{"select k in (select k from items) from items", nil, "IN of a subquery (at offset 7)"},
 			{"select n = 'a' from items", nil, "an integer compared with text (at offset 7)"},
