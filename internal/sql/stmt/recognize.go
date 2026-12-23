@@ -887,9 +887,10 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	exists := r.exists
 	r.exists = false
 	if r.inner.Present() {
-		r.rejectJoinIn(core)
-	}
-	if r.inner.Present() {
+		// A subquery of several columns has a refusal of its own.
+		if exists || len(core.Columns) == 1 {
+			r.rejectJoinIn(core)
+		}
 		// An inner SELECT has its own aggregate scope, but shares the statement's
 		// counts of parameters and aggregate calls.
 		outerWhere, outerSeen := r.inAggWhere, r.whereAggSeen

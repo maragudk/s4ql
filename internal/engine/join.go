@@ -292,65 +292,75 @@ func (j *nestedLoop) checkOn(ctx context.Context, together *s4qlpb.CreateTable, 
 }
 
 // adviceOn says what to write instead of an ON of the join at that names the table of the later join last.
-// An inner join keeps its place where the rest of its conditions finds its rows. Otherwise the later table
-// comes first, unless its own ON needs the tables that it would pass.
+// WHERE takes a condition of an inner ON for the same rows, so an inner join keeps its place where an equality
+// finds its rows without the later table. Otherwise the later table comes first, if it finds its rows there.
 func (j *nestedLoop) adviceOn(ctx context.Context, together *s4qlpb.CreateTable, of map[string]int, fcs []Condition, cs []condition, at, last int) (string, error) {
 	loops := j.loops()
 	l, later := loops[at-1], loops[last-1]
-	if !l.leftJoin {
-		indexes, err := l.inner.r.indexes(ctx, l.inner.table.GetTable())
-		if err != nil {
-			return "", err
-		}
-		stays, found := false, false
-		for i, c := range cs {
-			if j.lastTable(fcs[i], of, c) > at {
-				continue
-			}
-			stays = stays || fcs[i].On && fcs[i].Join == at
-			if fcs[i].On && loops[fcs[i].Join-1].leftJoin {
-				continue
-			}
-			found = found || l.pins(fcs[i], of, c, indexes)
-		}
-		if stays && found {
-			return "move the condition into WHERE for the same rows", nil
-		}
+	indexes, err := l.inner.r.indexes(ctx, l.inner.table.GetTable())
+	if err != nil {
+		return "", err
 	}
-	first := fmt.Sprintf("join %s before %s", later.name(together), l.name(together))
 	between := func(position int) bool { return position >= l.width() && position < later.width() }
-	needs, own := false, false
+	passed := func(position int) bool {
+		return position >= l.width() && position < l.width()+len(l.inner.table.GetColumns())
+	}
+	// stays is that the ON keeps a condition, and found that an equality finds the rows of its table. needs is
+	// that the ON of the later table names one that it would pass, and first and moved that an equality finds
+	// its rows before them, the second one in either ON. names is that either ON names the table of the join at.
+	var stays, found, needs, first, moved, names bool
 	for i, c := range cs {
-		names := uses(fcs[i], of, c, between)
-		needs = needs || names && fcs[i].On && fcs[i].Join == last
-		own = own || !names && fcs[i].On && j.lastTable(fcs[i], of, c) == last
+		fc := fcs[i]
+		own, others := fc.On && fc.Join == at, fc.On && fc.Join == last
+		stays = stays || own && j.lastTable(fc, of, c) <= at
+		needs = needs || others && uses(fc, of, c, between)
+		names = names || (own || others) && uses(fc, of, c, passed)
+		filters := !fc.On || !loops[fc.Join-1].leftJoin
+		if filters && !l.leftJoin {
+			found = found || l.pins(fc, of, c, l.width(), func(position int) bool { return leadsKey(l.inner.table, indexes, position) })
+		}
+		if filters && !later.leftJoin || others {
+			equal := later.pins(fc, of, c, l.width(), func(int) bool { return true })
+			first, moved = first || equal, moved || equal && (own || others)
+		}
 	}
+	name, laterName := l.name(together), later.name(together)
 	switch {
-	case !needs:
-		return first, nil
-	case own && !slices.ContainsFunc(loops[at-1:last], func(l *nestedLoop) bool { return l.leftJoin }):
-		return first + ", and write each condition in the ON of the last table that it names", nil
+	case found && stays:
+		return "move the condition into WHERE for the same rows", nil
+	case found:
+		return fmt.Sprintf("move the condition into WHERE, and the equality that finds the rows of %s into its ON, for the same rows", name), nil
+	case first && !needs:
+		return fmt.Sprintf("join %s before %s", laterName, name), nil
+	case l.leftJoin && stays:
+		return fmt.Sprintf("move the condition into the ON of %s", laterName), nil
+	case moved && names && last == at+1 && !l.leftJoin && !later.leftJoin:
+		return fmt.Sprintf("join %s before %s, and write each condition of their two ONs in the ON of the last table that it names", laterName, name), nil
 	}
-	// No order of the two has a lookup for both.
-	return fmt.Sprintf("find the rows of %s by an equality of the first column of a key or index with a column of an earlier table or a constant", l.name(together)), nil
+	return fmt.Sprintf("find the rows of %s by an equality of the first column of a key or index with a column of an earlier table or a constant", name), nil
 }
 
-// pins reports whether the condition is one that pins the first column of a key of the inner table, to a column
-// of a table before it or to a constant. It asks before the types are checked, which [nestedLoop.lookupBy] needs.
-func (j *nestedLoop) pins(fc Condition, of map[string]int, c condition, indexes []*s4qlpb.CreateIndex) bool {
+// pins reports whether the condition is an equality of a column of the inner table that leads accepts with a
+// constant or a column before width. It asks before the types are checked, which [nestedLoop.lookupBy] needs.
+func (j *nestedLoop) pins(fc Condition, of map[string]int, c condition, width int, leads func(position int) bool) bool {
 	if c.op != stmt.OpEqual && c.op != stmt.OpIsNull || c.fixed || fc.List != nil || fc.Expression.Present() {
 		return false
 	}
-	leads := func(position int) bool { return leadsKey(j.inner.table, indexes, position-j.width()) }
+	columns := j.inner.table.GetColumns()
+	inner := func(position int) bool {
+		position -= j.width()
+		return position >= 0 && position < len(columns) && leads(position)
+	}
 	value, computed := fc.Value.(*Arithmetic)
-	switch {
-	case computed && value.Expression.Kind == stmt.ExprColumn:
-		pair := of[value.Expression.Column.Fold()]
-		return leads(max(c.position, pair)) && min(c.position, pair) < j.width()
-	case computed && mentions(value.Expression, of, func(int) bool { return true }):
+	if computed && value.Expression.Kind == stmt.ExprColumn {
+		// An alias of the select list is no column, and is refused later.
+		pair, ok := of[value.Expression.Column.Fold()]
+		return ok && c.position >= 0 && (inner(c.position) && pair < width || inner(pair) && c.position < width)
+	}
+	if computed && value.Expression.PerRow() || !inner(c.position) {
 		return false
 	}
-	return leads(c.position) && (c.op == stmt.OpEqual || j.inner.table.GetColumns()[c.position-j.width()].GetNullable())
+	return c.op == stmt.OpEqual || columns[c.position-j.width()].GetNullable()
 }
 
 // name of the inner table as the statement can write it.

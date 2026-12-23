@@ -497,9 +497,10 @@ order by p.k, c.k desc
 - **Access.** `nestedLoop.planLookup` chooses the access of each table in turn, for a left join from its own ON alone. A `probe` takes a value of the key from a column of any earlier table, so one lookup can use columns of several.
 - **Order.** The loops deliver ORDER BY on the primary key of the first table, followed by those of the next tables in the order of the text, up to any of them (`nestedLoop.delivers`). Each key can run in either direction. The first table must be read by its primary key, and each other table that ORDER BY names in the order of its own. The tables that it leaves out keep their drawn directions. The example delivers `p.k, c.k desc` if the index on `child` is on `(parent, k)`, and draws a direction for `note`. ORDER BY `p.k, n.k` is sorted.
 - **Refusals.** `nestedLoop.checkOn` refuses an ON that names a later table, and `nestedLoop.adviceOn` chooses what to write instead:
-  - Move the condition into WHERE, for an inner join that the rest of the conditions gives a lookup.
-  - Join the later table first, where its own ON needs none of the tables that it passes.
-  - Join it first and write each condition in the ON of the last table that it names, where its ON needs one of them, another condition on it needs none, and no join from the one to the other is a left join.
+  - Move the condition into WHERE, for an inner join whose rows an equality finds without the later table (`nestedLoop.pins`). An equality in WHERE or in the ON of a later inner join counts too, and moves into the ON if nothing else stays there.
+  - Join the later table first, where an equality finds its rows there and its ON names none of the tables that it passes.
+  - Move the condition into the ON of the later table, for a left join that keeps another condition.
+  - Join the later table first and write each condition of the two ONs in the ON of the last table that it names, for two inner joins next to each other.
   - Otherwise, find the rows of the table by an equality with an earlier table or a constant.
 
   `nestedLoop.withoutLookup` refuses the first table without a lookup. It suggests another order only for the first two tables, and it says when the equality stands in the ON of a later join, which finds no row of a left table.

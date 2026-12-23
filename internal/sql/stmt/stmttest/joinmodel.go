@@ -1899,7 +1899,7 @@ func (m *JoinModel) chainKinds(o JoinOutcome, drawn []bool, known bool, count fu
 		// The rows of the tables before this one, by their keys: with a match each, they are as many as the pairs.
 		var keys []string
 		for before := range side {
-			keys = append(keys, "coalesce("+m.keyColumn(before)+", 'null')")
+			keys = append(keys, "quote("+m.keyColumn(before)+")")
 		}
 		several, err := m.before(taken, side+1, "count(*) - count(distinct "+strings.Join(keys, " || ',' || ")+")", right+" is not null", m.keyColumn(side-1)+" is not null")
 		if err != nil {

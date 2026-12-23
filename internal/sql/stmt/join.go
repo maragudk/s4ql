@@ -32,7 +32,7 @@ func (r *recognizer) fromTable(from *ast.From, item *ast.FromItem) (Name, Name) 
 	source, ok := item.Source.(*ast.TableSource)
 	if !ok {
 		if nested, ok := item.Source.(*ast.NestedFrom); ok && r.isNext(nested.LParen) {
-			r.rejectNested(from)
+			r.rejectNested(from.Items)
 		}
 		r.unexpected()
 	}
@@ -135,8 +135,7 @@ func (r *recognizer) rejectJoinIn(core *ast.SimpleSelect) {
 	if core.From == nil {
 		return
 	}
-	first := core.From.Items[0]
-	nested, _ := first.Source.(*ast.NestedFrom)
+	nested, _ := core.From.Items[0].Source.(*ast.NestedFrom)
 	var at int
 	switch {
 	case len(core.From.Items) > 1:
@@ -146,43 +145,51 @@ func (r *recognizer) rejectJoinIn(core *ast.SimpleSelect) {
 	default:
 		return
 	}
-	var own []string
-	ast.Walk(core, func(n ast.Node) bool {
-		item, ok := n.(*ast.FromItem)
-		if !ok {
-			return true
-		}
-		if source, ok := item.Source.(*ast.TableSource); item.Alias.Present() {
-			own = append(own, asciiLower(dequote(item.Alias)))
-		} else if ok {
-			own = append(own, asciiLower(dequote(source.Name.Name)))
+	what, by := "join in a subquery", ""
+	switch r.tree.Cmd.(type) {
+	case *ast.Update:
+		what, by = "join in UPDATE", " by a subquery"
+	case *ast.Delete:
+		what, by = "join in DELETE", " by a subquery"
+	}
+	if r.inDefault {
+		what = "join in DEFAULT"
+	} else if namesOutside(core, nil) {
+		what += by + " that names a table outside it; read the keys of the outer rows first by a SELECT that joins the tables, with LEFT JOIN where a row without a match counts, and write them as parameters"
+	} else {
+		what += "; run the subquery first as a SELECT of its own, and write a parameter for its value, or ? = 1 for EXISTS"
+	}
+	panic(stop{&NotSupportedError{What: what, Offset: at}})
+}
+
+// namesOutside reports whether a column of the select has a table that is neither in its FROM nor among the
+// tables around it that names holds.
+func namesOutside(sel ast.Node, names []string) bool {
+	names = slices.Clip(names)
+	var columns []string
+	var inner []ast.Node
+	ast.Walk(sel, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.Select:
+			if n != sel {
+				inner = append(inner, n)
+				return false
+			}
+		case *ast.ColumnRef:
+			if n.Table.Present() {
+				columns = append(columns, asciiLower(dequote(n.Table)))
+			}
+		case *ast.FromItem:
+			if source, ok := n.Source.(*ast.TableSource); n.Alias.Present() {
+				names = append(names, asciiLower(dequote(n.Alias)))
+			} else if ok {
+				names = append(names, asciiLower(dequote(source.Name.Name)))
+			}
 		}
 		return true
 	})
-	outside := false
-	ast.Walk(core, func(n ast.Node) bool {
-		ref, ok := n.(*ast.ColumnRef)
-		outside = outside || ok && ref.Table.Present() && !slices.Contains(own, asciiLower(dequote(ref.Table)))
-		return !outside
-	})
-	what, advice := "join in a subquery", "; run the subquery first as a SELECT of its own, and write a parameter for its value, or ? = 1 for EXISTS"
-	if outside {
-		advice = " that names a table outside it; join the tables of the subquery in the outer SELECT, with GROUP BY for one row of each key"
-	}
-	write := ""
-	switch r.tree.Cmd.(type) {
-	case *ast.Update:
-		write = "join in UPDATE"
-	case *ast.Delete:
-		write = "join in DELETE"
-	}
-	if write != "" {
-		what = write
-		if outside {
-			advice = " by a subquery that names a table outside it; read the keys of the rows first by a SELECT that joins the tables, and write them as parameters"
-		}
-	}
-	panic(stop{&NotSupportedError{What: what + advice, Offset: at}})
+	return slices.ContainsFunc(columns, func(table string) bool { return !slices.Contains(names, table) }) ||
+		slices.ContainsFunc(inner, func(n ast.Node) bool { return namesOutside(n, names) })
 }
 
 // unwrap gives the items in the parentheses of nested, without further parentheses around all of them.
@@ -198,19 +205,37 @@ func unwrap(nested *ast.NestedFrom) []*ast.FromItem {
 	return nested.Items
 }
 
-// rejectNested refuses the parentheses in from. A LEFT JOIN of several tables in parentheses gives a row of
-// NULLs for all of them together, which the same joins without the parentheses do not give, unless all of them
-// are left joins that no row of NULLs matches.
-func (r *recognizer) rejectNested(from *ast.From) {
-	left := false
-	ast.Walk(from, func(n ast.Node) bool {
-		if item, ok := n.(*ast.FromItem); ok && hasWord(item.Join, "left") {
+// rejectNested refuses the parentheses in the items of a FROM. A LEFT JOIN of several tables in parentheses
+// gives a row of NULLs for all of them together, which the same joins without the parentheses do not give,
+// unless all of them are left joins that no row of NULLs matches. A RIGHT or FULL JOIN in parentheses keeps
+// the rows of its own tables, and without them those of every table before it too.
+func (r *recognizer) rejectNested(items []*ast.FromItem) {
+	several := func(item *ast.FromItem) bool {
+		nested, _ := item.Source.(*ast.NestedFrom)
+		return len(unwrap(nested)) > 1
+	}
+	var full, right, rightAfter, leftOf bool
+	var walk func(items []*ast.FromItem)
+	walk = func(items []*ast.FromItem) {
+		for i, item := range items {
+			toLeft, toRight := hasWord(item.Join, "left"), hasWord(item.Join, "right")
+			full = full || hasWord(item.Join, "full") || toLeft && toRight
+			right = right || toRight
+			rightAfter = rightAfter || toRight && (i > 1 || several(items[0]))
+			leftOf = leftOf || toLeft && several(item)
 			nested, _ := item.Source.(*ast.NestedFrom)
-			left = left || len(unwrap(nested)) > 1
+			walk(unwrap(nested))
 		}
-		return !left
-	})
-	if left {
+	}
+	walk(items)
+	switch {
+	case full:
+		r.reject("FULL join")
+	case rightAfter:
+		r.reject("RIGHT join after another join; read its table in a SELECT of its own, and the others in a second SELECT by the keys that this one gives")
+	case right:
+		r.reject("RIGHT join; swap the tables and write LEFT JOIN")
+	case leftOf:
 		r.reject("LEFT JOIN of a join in parentheses; read the tables in parentheses in a second SELECT by the keys that this one gives")
 	}
 	r.reject("join in parentheses; write the tables one after another without them, and the ON that follows them after their first table")

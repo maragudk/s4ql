@@ -75,20 +75,34 @@ func TestJoinRefusals(t *testing.T) {
 	const alone = "; run the subquery first as a SELECT of its own, and write a parameter for its value, or ? = 1 for EXISTS"
 	const nestedJoin = "join in parentheses; write the tables one after another without them, and the ON that follows them after their first table"
 	const nestedLeft = "LEFT JOIN of a join in parentheses; read the tables in parentheses in a second SELECT by the keys that this one gives"
-	const outside = "join in a subquery that names a table outside it; join the tables of the subquery in the outer SELECT, with GROUP BY for one row of each key"
-	const keys = " by a subquery that names a table outside it; read the keys of the rows first by a SELECT that joins the tables, and write them as parameters"
+	const outside = " that names a table outside it; read the keys of the outer rows first by a SELECT that joins the tables, with LEFT JOIN where a row without a match counts, and write them as parameters"
+	const rightAfter = "RIGHT join after another join; read its table in a SELECT of its own, and the others in a second SELECT by the keys that this one gives"
 	for _, tc := range []struct{ sql, what string }{
 		{"select * from (a left join (b join c on b.k=c.k) on a.k=b.k)", nestedLeft},
 		{"select * from (a join b on a.k=b.k) left join (c join d on c.k=d.k) on c.k=b.k", nestedLeft},
 		{"select * from a join (b left join (c join d on c.k=d.k) on c.k=b.k) on a.k=b.k", nestedLeft},
 		{"select * from a where k=(select k from (b))", nestedJoin},
+		// The left join in the subquery is none of the FROM around it.
+		{"select * from (a) join b on b.k=a.k and exists (select * from c left join (d join e on e.k=d.k) on d.k=c.k)", nestedJoin},
+		{"select * from a join (b right join c on c.k=b.k) on b.k=a.k", "RIGHT join; swap the tables and write LEFT JOIN"},
+		{"select * from (a) right join b on b.k=a.k", "RIGHT join; swap the tables and write LEFT JOIN"},
+		{"select * from (a join b on b.k=a.k) right join c on c.k=b.k", rightAfter},
+		{"select * from a join (b join c on c.k=b.k right join d on d.k=c.k) on b.k=a.k", rightAfter},
+		{"select * from a join (b full join c on c.k=b.k) on b.k=a.k", "FULL join"},
+		{"select * from a join (b left outer right join c on c.k=b.k) on b.k=a.k", "FULL join"},
+		// The table of the innermost subquery is not one of the join.
+		{"select * from a where exists (select b.k from b join c on c.k=b.k where b.k=a.k and b.k=(select k from a))", "join in a subquery" + outside},
+		{"select * from a where exists (select b.k from b join c on c.k=b.k where b.k=(select b.k from a as x where x.k=c.k))", "join in a subquery" + alone},
+		{"select * from a where k=(select b.k, c.k from b join c on c.k=b.k)", "result column other than a column or *"},
+		{"select * from a where k=(select k, g from b join c on c.k=b.k)", "subquery of more than one column"},
+		{"create table t (k int primary key, v int default ((select k from b join c on c.k=b.k))) strict, without rowid", "join in DEFAULT"},
 		{"select * from a where k=(select b.k from b join c on b.k=c.k)", "join in a subquery" + alone},
 		{"select * from a where k=(select B.k from b join c as \"X y\" on b.k=\"x Y\".k)", "join in a subquery" + alone},
-		{"select * from a where exists (select b.k from b join c on b.k=c.k where b.g=a.g)", outside},
-		{"select * from a where exists (select * from (b join c on b.k=c.k and c.g=a.g))", outside},
-		{"select * from a where k=(select a.k from a as x join c on x.k=c.k)", outside},
-		{"delete from a where exists (select * from b join c on b.k=c.k where b.k=a.k)", "join in DELETE" + keys},
-		{"update a set v=1 where k=(select b.k from b join c on b.k=c.k where b.g=a.g)", "join in UPDATE" + keys},
+		{"select * from a where exists (select b.k from b join c on b.k=c.k where b.g=a.g)", "join in a subquery" + outside},
+		{"select * from a where exists (select * from (b join c on b.k=c.k and c.g=a.g))", "join in a subquery" + outside},
+		{"select * from a where k=(select a.k from a as x join c on x.k=c.k)", "join in a subquery" + outside},
+		{"delete from a where exists (select * from b join c on b.k=c.k where b.k=a.k)", "join in DELETE by a subquery" + outside},
+		{"update a set v=1 where k=(select b.k from b join c on b.k=c.k where b.g=a.g)", "join in UPDATE by a subquery" + outside},
 		{"select * from a right join b on a.k=b.k", "RIGHT join; swap the tables and write LEFT JOIN"},
 		{"select * from a right outer join b on a.k=b.k", "RIGHT join; swap the tables and write LEFT JOIN"},
 		{"select * from a outer right join b on a.k=b.k", "RIGHT join; swap the tables and write LEFT JOIN"},

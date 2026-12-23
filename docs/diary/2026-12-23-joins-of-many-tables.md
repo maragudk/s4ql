@@ -145,3 +145,110 @@ SQLite ends the whole join at the first row for which any inner-joined table is 
 ### Future work
 
 None beyond the open items in `/docs/todo/joins.md`.
+
+## Step 3: the generated checks and the planted bugs
+
+**Author:** joins3 builder
+
+### Prompt Context
+
+**Verbatim prompt:** The brief of step 1.
+**Interpretation:** Draw chains in a profile of their own, `joins3`, in the four generated checks, with floors, and plant bugs that only a chain can show. No other profile may move.
+**Inferred intent:** The checks must find the bugs that chains of outer joins are known for, and must be shown to find them.
+
+### What I did
+
+- `/internal/sql/stmt/stmttest/chains.go` draws joins of three to five tables, and thirteen refusals whose advice the next calls follow. `joins3` takes slot 21.
+- Eleven bugs whose names start with `chain` are planted in `/internal/engine/join.go` and `/internal/engine/operator.go`, behind the `bugs` struct. `TestSimulation_plantedBugs` names what may find each.
+- The counts of `joins3` were added to the four files under `testdata/reached`. A script keeps every row of `main` and takes only the rows of `joins3` from the recount. The one exception is the sums of the environments default and hammer in `TestSimulation.tsv`, which each profile moves.
+- The oracle was checked with four overlays of one file each (`go test -overlay`), so nothing was written in the tree.
+
+### Why
+
+A recount moves rows of other profiles by a few, because each engine draws its directions anew. With only the rows of `joins3` taken, a reader of the diff sees what this work did.
+
+### What worked
+
+Counting each bug's violations at 100 seeds first, with no list of accepted ones, and writing the lists from what a bug can cause and not from what was seen.
+
+### What didn't work
+
+- `chainNullsSurvive` was found by 5 of 1,000 seeds, because the planted bug still tested `where` and the inner `on` on its row of NULLs, which removed it again. It keeps the row now.
+- `chainOnMatches` failed its first run with `the bug is found by "chain of joins in the drawn order with rows too many: the engine gives" too rarely`. The event differs first there, in `statement.join.unmatched`, so that is now its own violation.
+- The driver's `TestGenerated` failed with `SQLite gives "1/1: ON clause references tables to its right" when it prepares the text`: its comparison of what SQLite refuses at prepare did not know the advice of s4ql. The model judges it now.
+- The first model fault that I tried, rows of NULLs that survive an inner join, passed `TestDifferential` and `TestGenerated`. Too few chains reach it there. A fault in the direction of the third table is reported by all of them.
+- Eight kinds for the eight combinations of three directions were reached about ten times each, and the directions are drawn anew in every run, so a floor of a third would have failed now and then. There is now a kind for each table and direction instead.
+
+### What I learned
+
+A counter `unmatched` that a planted bug also bumps makes the event the first thing to differ, and hides whether the rows would be found wrong. It counts only left joins now, with the bug too.
+
+### What was tricky
+
+The lists of accepted violations. "With other rows" is what an unknown fault would cause as well, so it is accepted only where the bug explains it.
+
+### What warrants review
+
+The table in `TestSimulation_plantedBugs`, and the last block of each `.kinds` file.
+
+### Future work
+
+None.
+
+## Step 4: the review
+
+**Author:** joins3 builder
+
+### Prompt Context
+
+**Verbatim prompt:** Lead here. A change for your review, from the product owner, to spare Fable usage: when you run the code-review panel, run its Claude reviewer on Opus (a sub-agent with model opus), not Fable. The codex and agy reviewers stay as they are. Any other reviewer sub-agent you start is on Opus too. No reply needed; carry on.
+**Interpretation:** Run the panel of `fabrik:code-review` with its three families, the Claude one on Opus, and fix what is right.
+**Inferred intent:** An independent read of the engine and of the advice before the lead's review, without spending Fable.
+
+### What I did
+
+No reviewer found a statement that gives other rows than SQLite. What they found, and what was done, with a failing test first where a message or a counter changed:
+
+- **An `on` that names a later table** was always told to move the condition into `where`, which leaves `join b` without an `on` or a lookup where that condition is its only one (Claude, OpenAI). `nestedLoop.adviceOn` now chooses between four pieces of advice, and `TestJoinChainRefusals` follows each.
+- **A join in a correlated subquery** was told to run the subquery alone, which cannot work (Claude, OpenAI). It has advice of its own. A scalar subquery that qualifies its result column, as most joins do, never reached the advice at all, and does now.
+- **A `left join` of a join, inside parentheses around the whole `from`,** was told to leave out the parentheses, which gives other rows (OpenAI alone; confirmed in SQLite). It gets the advice of the `left join`.
+- **Each joined row was built twice** in production for the sake of `chainEarlierRow`, also in joins of two tables (all three). It is built once.
+- **Two counters of the model** counted rows that a filter had removed, and several matches where there was one (Gemini and OpenAI). `TestJoinModel_chains` pins both.
+- A single table in parentheses in a subquery was called a join (Gemini). The comment on the limit of eight spoke of the engine and the checks (all three).
+
+A second round of the three, on the change that fixed the first, again found no wrong rows of a statement that runs, and more advice that led nowhere or to other rows:
+
+- `nestedLoop.adviceOn` counted conditions of a later left join, a range, and an equality with `randomblob` as what finds the rows of a table, and missed an equality in `where` or in a later `on` (all three). It now asks one question of each table, whether an equality finds its rows without the other, and has five pieces of advice.
+- The advice for a correlated subquery, to join its tables in the outer `select`, multiplied what an outer `count(*)` counts and lost rows without a match (Claude, OpenAI). It now reads the keys first, for a `select` as for an `update`.
+- A table named only in an inner subquery hid that the one around it is correlated (all three), a `left join` in a subquery of an `on` was taken for one of the `from` around it (OpenAI, Gemini), and a `right join` in parentheses was told to leave them out, which gives other rows (Claude).
+- The key of a distinct row in the model's counter joined values with a comma (OpenAI). It quotes them now.
+
+### Why
+
+A refusal is part of the interface here, and an agent that follows a wrong one ends in a second refusal, or with other rows.
+
+### What worked
+
+Making the tests follow every message literally. Each wrong piece of advice came from a test that had chosen an easy case.
+
+### What didn't work
+
+- The first `adviceOn` asked `nestedLoop.lookupBy` whether the rest finds the rows. It runs before the types are checked, when no condition is paired yet, so `on a.k = b.k and ...` was told to join the later table first, while `on b.k = a.k and ...` was right. The generated checks found it within minutes: `the engine refuses the join with "... join z before y", and the advice is "... move the condition into WHERE for the same rows"`. `nestedLoop.pins` reads the text instead.
+- The first round's fix was itself wrong in the ways above, because its tests held one case for each piece of advice. A throwaway test then wrote 60,000 random joins of three tables whose first `on` names the third, did what the message said, and compared the rows with SQLite's. For two inner joins every rewrite ran and gave the same rows wherever one of the two orders could run at all, but for 711 joins that got the last advice although one order runs.
+- A run of the planted bugs at 1,000 seeds was thrown away, because the generator changed after it started.
+
+### What I learned
+
+For an inner join, "write each condition in the `on` of the last table that it names" is always right, and for a left join it never is. The advice needs to know which kinds stand between the two tables.
+
+### What was tricky
+
+Advice that leads in a circle: two tables that each find their rows only by the other. Such a join is told to find its rows by an earlier table, which is no rewrite with the same rows, because none exists.
+
+### What warrants review
+
+`nestedLoop.adviceOn` and `recognizer.rejectJoinIn`. A column of the outer statement without its table is not seen as correlated, since the pass knows no tables.
+
+### Future work
+
+A `left join` of left joins in parentheses has a form without them that the message does not offer. It is in `/docs/todo/joins.md`.
