@@ -212,8 +212,8 @@ func (p *project) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 }
 
 // aggInput is one bound aggregate term computed by an [aggregate] operator: count(*), count(x),
-// count(distinct x), min(x), max(x), sum(x), or avg(x). For the 1-argument forms, exactly one of col (>= 0), bound, or val supplies
-// the argument value for each row.
+// count(distinct x), min(x), max(x), sum(x), or avg(x). For the 1-argument forms, exactly one of
+// col (>= 0), bound, or val supplies the argument value for each row.
 type aggInput struct {
 	agg   stmt.Aggregate
 	span  stmt.Span
