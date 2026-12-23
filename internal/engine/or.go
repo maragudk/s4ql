@@ -61,7 +61,7 @@ func (b build) orTypes(fc Condition, s *scan, c *condition) error {
 		}
 		for j := range c.sides[i] {
 			inside := &c.sides[i][j]
-			if s.join == nil || !s.join.leftJoin || !fc.On {
+			if !inside.match {
 				inside.atStart = textsAtStart(side[j:j+1], c.sides[i][j:j+1])
 			}
 			exists := inside.op == stmt.OpExists

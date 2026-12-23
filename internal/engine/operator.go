@@ -708,6 +708,8 @@ type condition struct {
 	// [build.settle] has tested it, before the access is chosen. inLoop reports whether it has a subquery,
 	// so that SQLite tests it on each row, after the conditions before it in the text.
 	once, outcome, inLoop bool
+	// match reports whether the condition is one of ON of a left join, which leaves out no row.
+	match bool
 	// bugs planted in the conditions of arithmetic, for the tests of this package: see [bugs].
 	nullCompares, errorSkipsRow, unserved bool
 	// list of IN and NOT IN: for each element, in the order of the text, the condition `x = element`
@@ -986,7 +988,17 @@ func (b build) test(conditions []condition, inLoop bool) error {
 	if _, lookups := b.r.(readOnly); lookups {
 		return nil
 	}
-	empty := slices.ContainsFunc(conditions, func(c condition) bool { return inLoop && c.once && !c.inLoop && !c.outcome })
+	// reached reports whether the conditions that SQLite tests before the one at i leave it a row, which
+	// one of ON of a left join always does for one of WHERE.
+	reached := func(i int) bool {
+		for j, o := range conditions {
+			before := j < i && o.inLoop == inLoop || inLoop && !o.inLoop
+			if before && o.once && !o.outcome && (conditions[i].match || !o.match) {
+				return false
+			}
+		}
+		return true
+	}
 	for i := range conditions {
 		c := &conditions[i]
 		if !c.once || c.inLoop != inLoop {
@@ -998,7 +1010,7 @@ func (b build) test(conditions []condition, inLoop bool) error {
 			switch {
 			case b.none:
 				c.outcome = true
-			case !empty:
+			case reached(i):
 				c.outcome, err = c.either(nil, b.limit)
 			}
 		case c.op == stmt.OpIsNull:
@@ -1013,7 +1025,6 @@ func (b build) test(conditions []condition, inLoop bool) error {
 		if err != nil {
 			return err
 		}
-		empty = empty || !c.outcome
 	}
 	return nil
 }
@@ -2898,6 +2909,7 @@ func (b build) plainValue(e Expr) (*s4qlpb.Value, error) {
 func (b build) types(f *Filter, s *scan, conditions []condition) error {
 	for i := range conditions {
 		c, fc := &conditions[i], f.Conditions[i]
+		c.match = fc.On && s.join != nil && s.join.leftJoin
 		if fc.Sides != nil {
 			if err := b.orTypes(fc, s, c); err != nil {
 				return err

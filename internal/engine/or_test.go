@@ -432,6 +432,17 @@ func TestEngine_orJoin(t *testing.T) {
 		}
 	})
 
+	t.Run("should test an OR between values in WHERE of a left join also where a condition between values in ON matches no row", func(t *testing.T) {
+		d := leftJoined(t)
+		for _, on := range []string{"1 = 2", "(select max(k) from b) = 0", "(1 = 2 or null = 1)", "(1 = 2 or (select max(k) from b) = 0)"} {
+			for _, where := range []string{"1 = 1 or 1 = 2", "(select max(k) from b) > 0 or 1 = 2", "exists (select * from b) or 1 = 2", "1 = 2 or null = (select max(k) from b)"} {
+				d.run("select a.k, b.k from a left join b on b.g = a.g and " + on + " where " + where)
+				d.run("select a.k, b.k from a join b on b.g = a.g and " + on + " where " + where)
+			}
+		}
+		is.Equal(t, `1,null`, d.i.query("select a.k, b.k from a left join b on b.g = a.g and 1 = 2 where (exists (select * from b) or 1 = 2) order by a.k, b.k limit 1").rows[0])
+	})
+
 	t.Run("should compute a text of literals alone in an OR of a left join's ON where a pair reaches it, and in WHERE and an inner join before any row", func(t *testing.T) {
 		d := newDuo(t, 1000,
 			"create table a (k int primary key) strict, without rowid",
