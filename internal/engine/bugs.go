@@ -613,7 +613,7 @@ func plantBodies(segments []*level, bugs bugs) {
 		for _, c := range around.Where {
 			var e stmt.Expression
 			if c.Column != (stmt.Name{}) && c.Value.Subquery == 0 && !c.Value.Expression.Present() {
-				e = results[of[c.Column.Fold()]].Value.Expression
+				e = results[of[fold(c.Column.Value)]].Value.Expression
 			}
 			if (e.Aggregate == stmt.AggMin || e.Aggregate == stmt.AggMax || e.Aggregate == stmt.AggSum) && e.Operands[0].Kind == stmt.ExprColumn {
 				c.Column = e.Operands[0].Column
