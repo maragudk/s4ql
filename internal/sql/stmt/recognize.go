@@ -887,6 +887,9 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	exists := r.exists
 	r.exists = false
 	if r.inner.Present() {
+		r.rejectJoinIn(core)
+	}
+	if r.inner.Present() {
 		// An inner SELECT has its own aggregate scope, but shares the statement's
 		// counts of parameters and aggregate calls.
 		outerWhere, outerSeen := r.inAggWhere, r.whereAggSeen
@@ -923,10 +926,10 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	}
 	r.accept(core.From)
 	r.take(core.From.From)
-	table, alias := r.fromTable(core.From.Items[0])
+	table, alias := r.fromTable(core.From, core.From.Items[0])
 	s := &Select{Table: table, Alias: alias, Columns: columns, Results: results}
 	var onDepths []int
-	s.Joins, onDepths = r.joins(core.From.Items)
+	s.Joins, onDepths = r.joins(core.From)
 	if s.Joins != nil {
 		for _, rc := range core.Columns {
 			if rc.Star.Present() {

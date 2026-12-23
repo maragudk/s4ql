@@ -1316,9 +1316,11 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 		}
 		return "", nil
 	}
-	drawn := []bool{got.Event["statement.direction"] == "backward"}
-	for _, d := range strings.Split(got.Event["statement.join.direction"], ",") {
-		drawn = append(drawn, d == "backward")
+	drawn := make([]bool, len(m.tables))
+	for i, d := range append([]string{got.Event["statement.direction"]}, strings.Split(got.Event["statement.join.direction"], ",")...) {
+		if i < len(drawn) {
+			drawn[i] = d == "backward"
+		}
 	}
 	want, err := m.Outcome(drawn)
 	if err != nil {
@@ -1814,7 +1816,10 @@ func (m *JoinModel) chainKinds(o JoinOutcome, drawn []bool, known bool, count fu
 		count("chain with an aggregate")
 	case m.Order == "":
 		if known && len(o.Rows) > 1 && len(m.tables) == 3 {
-			count("chain: loops " + direction[drawn[0]] + ", " + direction[drawn[1]] + ", and " + direction[drawn[2]])
+			for i, table := range []string{"first", "second", "third"} {
+				count("chain: " + table + " table " + direction[drawn[i]])
+			}
+			count("chain: later tables in " + map[bool]string{true: "one direction", false: "two directions"}[drawn[1] == drawn[2]])
 		}
 	default:
 		order := m.Order + " order"
@@ -1836,7 +1841,7 @@ func (m *JoinModel) chainKinds(o JoinOutcome, drawn []bool, known bool, count fu
 		side := i + 1
 		right := m.keyColumn(side)
 		if l.Left && side < len(m.loops) {
-			n, err := m.unmatched(side)
+			n, err := m.before(side+1, side+1, "count(*)", right+" is null")
 			if err != nil {
 				return err
 			}
@@ -1891,8 +1896,12 @@ func (m *JoinModel) chainKinds(o JoinOutcome, drawn []bool, known bool, count fu
 				count("chain: a row of NULLs that inner join removes")
 			}
 		}
-		// Each row that both joins have several matches for is there several times.
-		several, err := m.before(taken, side+1, "count(*) - count(distinct "+m.keyColumn(side-1)+")", right+" is not null", m.keyColumn(side-1)+" is not null")
+		// The rows of the tables before this one, by their keys: with a match each, they are as many as the pairs.
+		var keys []string
+		for before := range side {
+			keys = append(keys, "coalesce("+m.keyColumn(before)+", 'null')")
+		}
+		several, err := m.before(taken, side+1, "count(*) - count(distinct "+strings.Join(keys, " || ',' || ")+")", right+" is not null", m.keyColumn(side-1)+" is not null")
 		if err != nil {
 			return err
 		}

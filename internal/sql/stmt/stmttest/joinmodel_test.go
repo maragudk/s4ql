@@ -364,6 +364,30 @@ func TestJoinModel_chains(t *testing.T) {
 		is.True(t, strings.HasPrefix(failure, "chain of joins in the drawn order without some rows: "), failure)
 	})
 
+	t.Run("should count what the rows of a chain reach, and not what a filter hides", func(t *testing.T) {
+		const met, several = "chain: a row of NULLs that a later join meets", "chain: several matches of one row of a table in the middle"
+		for _, tc := range []struct {
+			src, kind string
+			want      bool
+		}{
+			{"select a.k from a left join b on b.k = a.k and b.h > 99 join a c on c.k = a.k", met, true},
+			{"select a.k from a left join b on b.k = a.k and b.h > 99 join a c on c.k = a.k where b.k is not null", met, false},
+			{"select a.k from a left join b on b.k = a.k and b.h > 99 join a c on c.k = a.k and b.k is not null", met, false},
+			{"select a.k from a join b on b.k = a.k join a c on c.g = b.g", several, true},
+			// Each row of a finds the one row of b, which finds one row.
+			{"select a.k from a join b on b.k = 1 join a c on c.k = b.k", several, false},
+		} {
+			m := planJoin(t, tc.src, nil, joinQuery(t))
+			got, err := m.Outcome([]bool{})
+			is.NotError(t, err)
+			counted := false
+			failure, err := m.Judge(got, func(kind string) { counted = counted || kind == tc.kind })
+			is.NotError(t, err)
+			is.Equal(t, "", failure)
+			is.Equal(t, tc.want, counted, tc.src)
+		}
+	})
+
 	t.Run("should refuse an ON that names a later table", func(t *testing.T) {
 		for src, want := range map[string]string{
 			"select a.k from a join b on b.g = a.g and b.h = c.h join a c on c.k = a.k":      "ON that names c",

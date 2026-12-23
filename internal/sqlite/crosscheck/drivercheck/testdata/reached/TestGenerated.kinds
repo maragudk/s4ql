@@ -1062,7 +1062,8 @@
 # Joins of three tables or more, of the profile joins3: a third of what it reaches.
 5	reached: joins: advice followed: chain: compare the key with a column alone
 7	reached: joins: advice followed: chain: join the first tables alone
-5	reached: joins: advice followed: chain: join the later table first
+2	reached: joins: advice followed: chain: join the later table first
+2	reached: joins: advice followed: chain: join the later table of an inner ON first
 5	reached: joins: advice followed: chain: move the condition into WHERE
 12	reached: joins: advice followed: chain: move the equality into its own ON
 4	reached: joins: advice followed: chain: order by every key
@@ -1075,7 +1076,7 @@
 55	reached: joins: chain of 4 tables
 29	reached: joins: chain of five or more tables
 1	reached: joins: chain that fails: 1/1: integer overflow
-4	reached: joins: chain that fails: s4ql: division by zero
+5	reached: joins: chain that fails: s4ql: division by zero
 7	reached: joins: chain that fails: s4ql: integer overflow
 33	reached: joins: chain with GROUP BY
 170	reached: joins: chain with a table more than once
@@ -1084,9 +1085,9 @@
 75	reached: joins: chain: ON of inner join with a condition on the tables before it alone
 66	reached: joins: chain: ON of left join with a condition on the tables before it alone
 80	reached: joins: chain: WHERE on a table in the middle
-118	reached: joins: chain: a row of NULLs that a later join meets
-19	reached: joins: chain: a row of NULLs that inner join gives a match
-37	reached: joins: chain: a row of NULLs that inner join removes
+100	reached: joins: chain: a row of NULLs that a later join meets
+18	reached: joins: chain: a row of NULLs that inner join gives a match
+38	reached: joins: chain: a row of NULLs that inner join removes
 58	reached: joins: chain: a row of NULLs that left join gives NULLs again
 12	reached: joins: chain: a row of NULLs that left join gives a match
 2	reached: joins: chain: condition between values in a later ON that is NULL
@@ -1097,40 +1098,41 @@
 11	reached: joins: chain: delivered order of every key
 6	reached: joins: chain: delivered order of every key with LIMIT
 3	reached: joins: chain: delivered order of some keys
-113	reached: joins: chain: inner join after inner join
+14	reached: joins: chain: first table backward
+12	reached: joins: chain: first table forward
+116	reached: joins: chain: inner join after inner join
 103	reached: joins: chain: inner join after left join
-90	reached: joins: chain: inner join after the first with a match
+93	reached: joins: chain: inner join after the first with a match
 140	reached: joins: chain: inner join with a lookup by an index
-230	reached: joins: chain: inner join with a lookup by the primary key
-102	reached: joins: chain: left join after inner join
-111	reached: joins: chain: left join after left join
-82	reached: joins: chain: left join after the first with a match
-99	reached: joins: chain: left join after the first without a match
+232	reached: joins: chain: inner join with a lookup by the primary key
+15	reached: joins: chain: later tables in one direction
+12	reached: joins: chain: later tables in two directions
+101	reached: joins: chain: left join after inner join
+110	reached: joins: chain: left join after left join
+80	reached: joins: chain: left join after the first with a match
+98	reached: joins: chain: left join after the first without a match
 156	reached: joins: chain: left join with a lookup by an index
-202	reached: joins: chain: left join with a lookup by the primary key
-163	reached: joins: chain: lookup by a column of a table before the last one
+200	reached: joins: chain: left join with a lookup by the primary key
+161	reached: joins: chain: lookup by a column of a table before the last one
 16	reached: joins: chain: lookup by a condition outside its own ON
 71	reached: joins: chain: lookup by a constant after the first join
 7	reached: joins: chain: lookup by columns of two tables
-2	reached: joins: chain: loops backward, backward, and backward
-3	reached: joins: chain: loops backward, backward, and forward
-4	reached: joins: chain: loops backward, forward, and backward
-2	reached: joins: chain: loops backward, forward, and forward
-4	reached: joins: chain: loops forward, backward, and backward
-4	reached: joins: chain: loops forward, backward, and forward
-5	reached: joins: chain: loops forward, forward, and backward
-1	reached: joins: chain: loops forward, forward, and forward
 2	reached: joins: chain: rows before its error
-71	reached: joins: chain: several matches of one row of a table in the middle
-27	reached: joins: chain: sorted order
+13	reached: joins: chain: second table backward
+14	reached: joins: chain: second table forward
+20	reached: joins: chain: several matches of one row of a table in the middle
+26	reached: joins: chain: sorted order
 8	reached: joins: chain: sorted order with LIMIT
-6	reached: joins: refused by the rules: ON
-5	reached: joins: refused by the rules: ON of a left join
+15	reached: joins: chain: third table backward
+12	reached: joins: chain: third table forward
+8	reached: joins: refused by the rules: ON
+2	reached: joins: refused by the rules: ON of a left join
 7	reached: joins: refused: chain: RIGHT join
 6	reached: joins: refused: chain: compare the key with a column alone
 5	reached: joins: refused: chain: create an index
 7	reached: joins: refused: chain: join the first tables alone
-5	reached: joins: refused: chain: join the later table first
+2	reached: joins: refused: chain: join the later table first
+2	reached: joins: refused: chain: join the later table of an inner ON first
 6	reached: joins: refused: chain: move the condition into WHERE
 6	reached: joins: refused: chain: move the equality of WHERE into ON, or write JOIN
 6	reached: joins: refused: chain: move the equality of a later ON into its own, or write JOIN

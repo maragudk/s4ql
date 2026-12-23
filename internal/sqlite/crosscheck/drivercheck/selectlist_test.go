@@ -145,7 +145,7 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 	bound := boundArgs(args)
 	// SQLite refuses the ON of a left join that names a later table once the names are right, and s4ql refuses
 	// it with advice, which the model of joins judges.
-	if want, refusals := p.listedPrepare(src, s, bound, o); want != "" && !(joined(s) && want == "1/1: ON clause references tables to its right") {
+	if want, refusals := p.listedPrepare(src, s, bound, o); want != "" && (!joined(s) || want != "1/1: ON clause references tables to its right") {
 		sel, isSelect := s.(*stmt.Select)
 		agg := isSelect && sel.HasAggregate()
 		if len(refusals) > 0 {

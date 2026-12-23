@@ -67,9 +67,47 @@ The profile `joins` of the generator writes inner and left joins of two tables o
 
 - **A column named twice.** The rules of the generator did not know the refusal of `group by g, a.g` and `order by g, a.g`. `TwiceRule` has it.
 
+## Step 6: joins of three tables or more
+
+A top-level `select` joins up to eight tables, inner and left in any mix, with everything that a join of two tables has. The [rules of 2026-12-22](#decided-with-markus) hold for each table after the first. The [roadmap](../roadmap.md#order-of-rows-and-expressions) has the rule of evaluation, and the [engine's README](../../internal/engine/README.md#three-tables-or-more) how the loops carry it out.
+
+### Decisions
+
+- **At most eight tables.** SQLite takes 64. A join of more than eight is more likely a mistake than a question. Nothing in the design costs more with the number, so the limit can be raised.
+- **One loop, repeated.** The rows of each loop are the outer rows of the next. Two tables run the same code as eight, so the checks of steps 1 to 5 test it too.
+- **An `on` that names a later table is refused.** SQLite takes it for an inner join as a condition of `where`, and fails for a left one. The message gives one of four pieces of advice:
+  - Move the condition into `where`, where the rest of the inner `on` finds the rows.
+  - Join the later table first.
+  - Join it first, and write each condition in the `on` of the last table that it names.
+  - Give the table a lookup by an earlier table or a constant, where neither order has one.
+- **The other order of the tables** is advised only for the first two. A later table cannot always move, because the tables between may find their rows by the one before them.
+- **Refusals that name a rewrite.** The [vocabulary of the statement pass](../../internal/sql/stmt/README.md#names-of-the-checks) has the messages for more than eight tables, a `right join` after another join, tables in parentheses, a `left join` of several tables in parentheses, and a join in a subquery. The last has one text for a subquery that stands alone and another for one that names a table outside it. `TestJoinChainRefusals` and `TestJoinChainAdvice` follow each advice.
+- **A `limit` needs the primary key of every table** in `order by`.
+- **One set of attributes in telemetry.** Each `statement.join.*` text holds the words of all joins, joined by commas, as `statement.subqueries.*` does, and the counts are sums. `statement.join.table_lookups` is new. It gives the lookups of each join, which tells which join multiplies the rows.
+
+### Known differences from SQLite
+
+None is new in kind, and in each the rows are SQLite's where both give rows. The first two reach further than with two tables. `TestJoinChainDifferences` pins them.
+
+- **An empty table anywhere ends SQLite's inner joins.** SQLite stops at the first outer row when any table joined with `join` is empty, also the last of three. In `select a.k from a join b on b.v = a.v join empty e on e.k = b.k where hex(a.v) <> 'x'`, with a later `a.v` that is too long for `hex`, s4ql gives the error and SQLite no row.
+- **SQLite leaves out a left join in the middle** if nothing reads its columns and it matches at most one row. In `select a.k, c.k from a left join b on b.k = a.k and hex(b.v) <> 'x' left join a c on c.k = a.k`, with a `b.v` that is too long, s4ql gives the error and SQLite the rows.
+- **Unchanged with more tables:** the error beside an index of the right table ([step 3](#step-3-left-joins)) and the long row in delivered order ([step 2](#step-2-fixes-from-the-review)).
+
+### Fixed: a bare name that three tables have
+
+The engine resolved a bare name that three tables have to the third, where SQLite says `ambiguous column name`. The fault was in the code for two tables, which could not show it. `TestJoinChainNames` pins the fix.
+
+### Checks
+
+- **A search against SQLite,** not committed: 90,000 statements in 1,500 databases, in 255,894 runs over the drawn directions, found no difference. An earlier search of 64,490 statements found eight, all faults of the search or of the model.
+- **The profile `joins3`** writes joins of three to five tables among writes to them, and the refusals, whose advice the next calls follow. The four generated checks of [step 4](#step-4-generated-checks-and-planted-bugs) run it with floors, and `FuzzSQL` has eleven seeds of such joins. The [generator's README](../../internal/sql/stmt/stmttest/README.md#joins-of-three-tables-or-more) has the details.
+- **One model for every join.** `stmttest.JoinModel` holds any number of tables, and also compares `statement.join.table_lookups`.
+- **The budget of the spools.** `checkChainSpools` in the simulation probes the sorts and groups of three tables under a small limit.
+- **Eleven planted bugs,** whose names start with `chain`. The [engine's README](../../internal/engine/README.md#how-it-is-tested) lists them, and [its results](../../internal/engine/README.md#results) say how many of 1,000 seeds find each.
+- **The oracle itself,** checked by three faults that were put in and taken out again: an engine that refuses a third table, a SQLite that fails for every statement with two joins, and a model that reads every table after the second forward. Each of the four generated checks reported all three.
+
 ## Next and open
 
-- **Agreed, not built: joins of three or more tables.** Markus agreed on 2026-12-23, to be built after the rewrites in the refusal messages and `count(distinct x)`. The [three rules of 2026-12-22](#decided-with-markus) on inner joins carry over unchanged: the written order is the loop order, each table after the first is found by a key or an index or the statement is refused with advice, and without `order by` each table has its own drawn direction. Open for the builder: the order of evaluation across three loops, how a left join's row of NULLs meets a third table, and a search against SQLite and planted bugs of its own, since published outer-join bugs cluster in chains of joins.
 - **Later.** Add `using`. A join with `using` must also decide which columns a star shows.
 - **Open.** Should an expression of the outer row, such as `a.k + 1`, supply the key of a lookup? The [roadmap](../roadmap.md#order-of-rows-and-expressions) says no today. The values would be exact. The rule would need to say when an error in the expression comes, since it would be computed once per outer row, before any pair and also where no row matches.
 - **Open.** Two errors of a wrong statement differ from SQLite's, for inner and left joins alike. A missing table in a subquery of `on` is named before one in `where`, where SQLite names the one in `where`. Of two aggregates in `on`, or one in `on` and one in `where`, the engine names the first in its order and SQLite the last.
@@ -78,5 +116,7 @@ The profile `joins` of the generator writes inner and left joins of two tables o
 - **Open.** An `exists` in `where` that finds nothing leaves no row to read (`never`), wherever it stands, as [the select list](select-list.md#step-3-comparisons-and-exists-as-values) has it, for one table and for a join. A scalar subquery between values counts at its place in the text. So `where hex(a.v) <> 'x' and exists (select * from e)` gives no row for a text that is too long for `hex`, where SQLite fails for a left join and for a `delete`, and gives no row for a `select` that it turns into a join with `e`. In the `on` of a left join an `exists` counts at its place.
 - **Open.** The profile `joins` writes every column with its table or alias. It draws no bare name that only one table has and no ambiguous name. Its tables have integer and text columns only, no real or blob.
 - **Open.** Where no model holds a join of `FuzzSQL`, an evaluation error is excused if the text has an operator that can fail, whether or not a row makes it fail, and so is a `string or blob too big`. The profile draws no such join.
-- **Open.** The model does not compare `statement.join.lookups` and `statement.spool_bytes`, and no `statement.spool_rows` of a grouped join.
+- **Open.** The model does not compare `statement.join.lookups` and `statement.spool_bytes`, and no `statement.spool_rows` of a grouped join. For three tables or more it compares the lookups of each join, in `statement.join.table_lookups`, but not their sum.
+- **Open.** Joins in subqueries and in parentheses stay refused. A `left join` of left joins in parentheses has a form without the parentheses when no `on` inside is true of a row of NULLs. The message does not offer it yet.
+- **Open.** The engine never changes the order of the loops. The caller chooses it by the order of the text.
 - **Open.** How should the engine handle an inner table without an index for the lookup? One option is a spool with a seek by key. When to work further on joins in subqueries is open.

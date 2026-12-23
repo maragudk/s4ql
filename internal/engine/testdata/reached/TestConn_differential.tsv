@@ -1149,7 +1149,8 @@ joins3	3	1	reached: drop index if exists did nothing: no index of the name exist
 joins3	417	139	reached: exact write errors: an update or a delete judged by the rules of order
 joins3	17	5	reached: joins: advice followed: chain: compare the key with a column alone
 joins3	29	9	reached: joins: advice followed: chain: join the first tables alone
-joins3	18	6	reached: joins: advice followed: chain: join the later table first
+joins3	7	2	reached: joins: advice followed: chain: join the later table first
+joins3	11	3	reached: joins: advice followed: chain: join the later table of an inner ON first
 joins3	21	7	reached: joins: advice followed: chain: move the condition into WHERE
 joins3	33	11	reached: joins: advice followed: chain: move the equality into its own ON
 joins3	18	6	reached: joins: advice followed: chain: order by every key
@@ -1172,11 +1173,11 @@ joins3	16	5	reached: joins: chain: LIMIT 0
 joins3	316	105	reached: joins: chain: ON of inner join with a condition on the tables before it alone
 joins3	270	90	reached: joins: chain: ON of left join with a condition on the tables before it alone
 joins3	380	126	reached: joins: chain: WHERE on a table in the middle
-joins3	456	152	reached: joins: chain: a row of NULLs that a later join meets
-joins3	63	21	reached: joins: chain: a row of NULLs that inner join gives a match
-joins3	166	55	reached: joins: chain: a row of NULLs that inner join removes
-joins3	201	67	reached: joins: chain: a row of NULLs that left join gives NULLs again
-joins3	66	22	reached: joins: chain: a row of NULLs that left join gives a match
+joins3	377	125	reached: joins: chain: a row of NULLs that a later join meets
+joins3	60	20	reached: joins: chain: a row of NULLs that inner join gives a match
+joins3	169	56	reached: joins: chain: a row of NULLs that inner join removes
+joins3	195	65	reached: joins: chain: a row of NULLs that left join gives NULLs again
+joins3	63	21	reached: joins: chain: a row of NULLs that left join gives a match
 joins3	14	4	reached: joins: chain: condition between values in a later ON that is NULL
 joins3	26	8	reached: joins: chain: condition between values in a later ON that is false
 joins3	42	14	reached: joins: chain: condition between values in a later ON that is true
@@ -1185,48 +1186,49 @@ joins3	33	11	reached: joins: chain: delivered order
 joins3	43	14	reached: joins: chain: delivered order of every key
 joins3	22	7	reached: joins: chain: delivered order of every key with LIMIT
 joins3	18	6	reached: joins: chain: delivered order of some keys
-joins3	498	166	reached: joins: chain: inner join after inner join
-joins3	459	153	reached: joins: chain: inner join after left join
-joins3	358	119	reached: joins: chain: inner join after the first with a match
+joins3	57	19	reached: joins: chain: first table backward
+joins3	58	19	reached: joins: chain: first table forward
+joins3	502	167	reached: joins: chain: inner join after inner join
+joins3	466	155	reached: joins: chain: inner join after left join
+joins3	366	122	reached: joins: chain: inner join after the first with a match
 joins3	661	220	reached: joins: chain: inner join with a lookup by an index
-joins3	998	332	reached: joins: chain: inner join with a lookup by the primary key
+joins3	1009	336	reached: joins: chain: inner join with a lookup by the primary key
+joins3	67	22	reached: joins: chain: later tables in one direction
+joins3	48	16	reached: joins: chain: later tables in two directions
 joins3	503	167	reached: joins: chain: left join after inner join
-joins3	438	146	reached: joins: chain: left join after left join
-joins3	362	120	reached: joins: chain: left join after the first with a match
-joins3	395	131	reached: joins: chain: left join after the first without a match
+joins3	427	142	reached: joins: chain: left join after left join
+joins3	355	118	reached: joins: chain: left join after the first with a match
+joins3	383	127	reached: joins: chain: left join after the first without a match
 joins3	674	224	reached: joins: chain: left join with a lookup by an index
-joins3	870	290	reached: joins: chain: left join with a lookup by the primary key
-joins3	707	235	reached: joins: chain: lookup by a column of a table before the last one
+joins3	859	286	reached: joins: chain: left join with a lookup by the primary key
+joins3	696	232	reached: joins: chain: lookup by a column of a table before the last one
 joins3	98	32	reached: joins: chain: lookup by a condition outside its own ON
 joins3	292	97	reached: joins: chain: lookup by a constant after the first join
 joins3	18	6	reached: joins: chain: lookup by columns of two tables
-joins3	12	4	reached: joins: chain: loops backward, backward, and backward
-joins3	15	5	reached: joins: chain: loops backward, backward, and forward
-joins3	12	4	reached: joins: chain: loops backward, forward, and backward
-joins3	18	6	reached: joins: chain: loops backward, forward, and forward
-joins3	20	6	reached: joins: chain: loops forward, backward, and backward
-joins3	13	4	reached: joins: chain: loops forward, backward, and forward
-joins3	8	2	reached: joins: chain: loops forward, forward, and backward
-joins3	17	5	reached: joins: chain: loops forward, forward, and forward
 joins3	16	5	reached: joins: chain: rows before its error
-joins3	310	103	reached: joins: chain: several matches of one row of a table in the middle
+joins3	60	20	reached: joins: chain: second table backward
+joins3	55	18	reached: joins: chain: second table forward
+joins3	96	32	reached: joins: chain: several matches of one row of a table in the middle
 joins3	116	38	reached: joins: chain: sorted order
 joins3	30	10	reached: joins: chain: sorted order with LIMIT
+joins3	52	17	reached: joins: chain: third table backward
+joins3	63	21	reached: joins: chain: third table forward
 joins3	15	5	reached: joins: error before any row: s4ql: division by zero
 joins3	8	2	reached: joins: error before any row: s4ql: subquery used as a value gave more than one row
 joins3	253	84	reached: joins: join in a read-only transaction
 joins3	325	108	reached: joins: join in a write transaction
 joins3	247	82	reached: joins: join in a write transaction after a change of rows
 joins3	18	6	reached: joins: refused by the rules: LIMIT
-joins3	21	7	reached: joins: refused by the rules: ON
-joins3	21	7	reached: joins: refused by the rules: ON of a left join
+joins3	32	10	reached: joins: refused by the rules: ON
+joins3	10	3	reached: joins: refused by the rules: ON of a left join
 joins3	171	57	reached: joins: refused by the rules: join without a lookup
 joins3	204	68	reached: joins: refused by the rules: left join without a lookup
 joins3	21	7	reached: joins: refused: chain: RIGHT join
 joins3	18	6	reached: joins: refused: chain: compare the key with a column alone
 joins3	22	7	reached: joins: refused: chain: create an index
 joins3	30	10	reached: joins: refused: chain: join the first tables alone
-joins3	21	7	reached: joins: refused: chain: join the later table first
+joins3	10	3	reached: joins: refused: chain: join the later table first
+joins3	11	3	reached: joins: refused: chain: join the later table of an inner ON first
 joins3	21	7	reached: joins: refused: chain: move the condition into WHERE
 joins3	20	6	reached: joins: refused: chain: move the equality of WHERE into ON, or write JOIN
 joins3	14	4	reached: joins: refused: chain: move the equality of a later ON into its own, or write JOIN

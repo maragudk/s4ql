@@ -74,7 +74,21 @@ func chain(n int) string {
 func TestJoinRefusals(t *testing.T) {
 	const alone = "; run the subquery first as a SELECT of its own, and write a parameter for its value, or ? = 1 for EXISTS"
 	const nestedJoin = "join in parentheses; write the tables one after another without them, and the ON that follows them after their first table"
+	const nestedLeft = "LEFT JOIN of a join in parentheses; read the tables in parentheses in a second SELECT by the keys that this one gives"
+	const outside = "join in a subquery that names a table outside it; join the tables of the subquery in the outer SELECT, with GROUP BY for one row of each key"
+	const keys = " by a subquery that names a table outside it; read the keys of the rows first by a SELECT that joins the tables, and write them as parameters"
 	for _, tc := range []struct{ sql, what string }{
+		{"select * from (a left join (b join c on b.k=c.k) on a.k=b.k)", nestedLeft},
+		{"select * from (a join b on a.k=b.k) left join (c join d on c.k=d.k) on c.k=b.k", nestedLeft},
+		{"select * from a join (b left join (c join d on c.k=d.k) on c.k=b.k) on a.k=b.k", nestedLeft},
+		{"select * from a where k=(select k from (b))", nestedJoin},
+		{"select * from a where k=(select b.k from b join c on b.k=c.k)", "join in a subquery" + alone},
+		{"select * from a where k=(select B.k from b join c as \"X y\" on b.k=\"x Y\".k)", "join in a subquery" + alone},
+		{"select * from a where exists (select b.k from b join c on b.k=c.k where b.g=a.g)", outside},
+		{"select * from a where exists (select * from (b join c on b.k=c.k and c.g=a.g))", outside},
+		{"select * from a where k=(select a.k from a as x join c on x.k=c.k)", outside},
+		{"delete from a where exists (select * from b join c on b.k=c.k where b.k=a.k)", "join in DELETE" + keys},
+		{"update a set v=1 where k=(select b.k from b join c on b.k=c.k where b.g=a.g)", "join in UPDATE" + keys},
 		{"select * from a right join b on a.k=b.k", "RIGHT join; swap the tables and write LEFT JOIN"},
 		{"select * from a right outer join b on a.k=b.k", "RIGHT join; swap the tables and write LEFT JOIN"},
 		{"select * from a outer right join b on a.k=b.k", "RIGHT join; swap the tables and write LEFT JOIN"},
@@ -99,8 +113,8 @@ func TestJoinRefusals(t *testing.T) {
 		{"select * from a join (b join c on b.k=c.k) on a.k=b.k", nestedJoin},
 		{"select * from a join (b left join c on b.k=c.k) on a.k=b.k", nestedJoin},
 		{"select * from a left join (b) on a.k=b.k", nestedJoin},
-		{"select * from a left join (b join c on b.k=c.k) on a.k=b.k", "LEFT JOIN of a join in parentheses; read the tables in parentheses in a second SELECT by the keys that this one gives"},
-		{"select * from a outer left join ((b join c on b.k=c.k)) on a.k=b.k", "LEFT JOIN of a join in parentheses; read the tables in parentheses in a second SELECT by the keys that this one gives"},
+		{"select * from a left join (b join c on b.k=c.k) on a.k=b.k", nestedLeft},
+		{"select * from a outer left join ((b join c on b.k=c.k)) on a.k=b.k", nestedLeft},
 		{"select * from a where k=(select k from (b join c on b.k=c.k))", "join in a subquery" + alone},
 		{"select * from a where k=(select k from b left join c on b.k=c.k)", "join in a subquery" + alone},
 		{"select * from a natural join b", "NATURAL join"},

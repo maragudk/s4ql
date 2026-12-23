@@ -312,6 +312,14 @@ func (d *chainDraw) refused() Call {
 	case 3:
 		const why = "chain: join the later table first"
 		third := d.tables[2]
+		if d.r.IntN(2) == 0 {
+			// The table finds its rows by the later one alone.
+			d.ops[1], d.on[1] = inner(), []joinTerm{term(of.equal(second.column("k"), third.column(d.pick("k", "g", "h"))))}
+			other := copied()
+			swap(other, 1, 2)
+			then("chain: join the later table of an inner ON first", other)
+			return refuse(d.call(false), "chain: join the later table of an inner ON first", "ON that names "+third.ref+", a table after its join; join "+third.ref+" before "+second.ref)
+		}
 		d.ops[1] = "left join"
 		d.on[1] = append(slices.Clip(d.on[1]), term(second.column("h")+d.pick(" <= ", " <> ", " >= ")+third.column("h")))
 		other := copied()

@@ -269,8 +269,8 @@ func (j *nestedLoop) lastTable(fc Condition, of map[string]int, c condition) int
 }
 
 // checkOn refuses an ON that names a table after its join. SQLite gives an error for one of a left join,
-// unless it runs the join as an inner one, and takes one of an inner join for a condition of WHERE.
-func (j *nestedLoop) checkOn(together *s4qlpb.CreateTable, fcs []Condition, cs []condition) error {
+// and takes one of an inner join for a condition of WHERE.
+func (j *nestedLoop) checkOn(ctx context.Context, together *s4qlpb.CreateTable, fcs []Condition, cs []condition) error {
 	of := columnPositions(together)
 	loops := j.loops()
 	for i, c := range cs {
@@ -278,18 +278,85 @@ func (j *nestedLoop) checkOn(together *s4qlpb.CreateTable, fcs []Condition, cs [
 		if !fcs[i].On || last <= fcs[i].Join {
 			continue
 		}
-		name := func(l *nestedLoop) string {
-			table, _, _ := strings.Cut(together.GetColumns()[l.width()].GetName(), "\x00")
-			return identifier(table)
+		advice, err := j.adviceOn(ctx, together, of, fcs, cs, fcs[i].Join, last)
+		if err != nil {
+			return err
 		}
-		at, later := loops[fcs[i].Join-1], name(loops[last-1])
-		what := fmt.Sprintf("ON that names %s, a table after its join; move the condition into WHERE for the same rows", later)
+		kind, at := "ON", loops[fcs[i].Join-1]
 		if at.leftJoin {
-			what = fmt.Sprintf("ON of a left join that names %s, a table after its join; join %[1]s before %[2]s", later, name(at))
+			kind = "ON of a left join"
 		}
-		return &stmt.NotSupportedError{What: what, Offset: at.offset}
+		return &stmt.NotSupportedError{What: fmt.Sprintf("%s that names %s, a table after its join; %s", kind, loops[last-1].name(together), advice), Offset: at.offset}
 	}
 	return nil
+}
+
+// adviceOn says what to write instead of an ON of the join at that names the table of the later join last.
+// An inner join keeps its place where the rest of its conditions finds its rows. Otherwise the later table
+// comes first, unless its own ON needs the tables that it would pass.
+func (j *nestedLoop) adviceOn(ctx context.Context, together *s4qlpb.CreateTable, of map[string]int, fcs []Condition, cs []condition, at, last int) (string, error) {
+	loops := j.loops()
+	l, later := loops[at-1], loops[last-1]
+	if !l.leftJoin {
+		indexes, err := l.inner.r.indexes(ctx, l.inner.table.GetTable())
+		if err != nil {
+			return "", err
+		}
+		stays, found := false, false
+		for i, c := range cs {
+			if j.lastTable(fcs[i], of, c) > at {
+				continue
+			}
+			stays = stays || fcs[i].On && fcs[i].Join == at
+			if fcs[i].On && loops[fcs[i].Join-1].leftJoin {
+				continue
+			}
+			found = found || l.pins(fcs[i], of, c, indexes)
+		}
+		if stays && found {
+			return "move the condition into WHERE for the same rows", nil
+		}
+	}
+	first := fmt.Sprintf("join %s before %s", later.name(together), l.name(together))
+	between := func(position int) bool { return position >= l.width() && position < later.width() }
+	needs, own := false, false
+	for i, c := range cs {
+		names := uses(fcs[i], of, c, between)
+		needs = needs || names && fcs[i].On && fcs[i].Join == last
+		own = own || !names && fcs[i].On && j.lastTable(fcs[i], of, c) == last
+	}
+	switch {
+	case !needs:
+		return first, nil
+	case own && !slices.ContainsFunc(loops[at-1:last], func(l *nestedLoop) bool { return l.leftJoin }):
+		return first + ", and write each condition in the ON of the last table that it names", nil
+	}
+	// No order of the two has a lookup for both.
+	return fmt.Sprintf("find the rows of %s by an equality of the first column of a key or index with a column of an earlier table or a constant", l.name(together)), nil
+}
+
+// pins reports whether the condition is one that pins the first column of a key of the inner table, to a column
+// of a table before it or to a constant. It asks before the types are checked, which [nestedLoop.lookupBy] needs.
+func (j *nestedLoop) pins(fc Condition, of map[string]int, c condition, indexes []*s4qlpb.CreateIndex) bool {
+	if c.op != stmt.OpEqual && c.op != stmt.OpIsNull || c.fixed || fc.List != nil || fc.Expression.Present() {
+		return false
+	}
+	leads := func(position int) bool { return leadsKey(j.inner.table, indexes, position-j.width()) }
+	value, computed := fc.Value.(*Arithmetic)
+	switch {
+	case computed && value.Expression.Kind == stmt.ExprColumn:
+		pair := of[value.Expression.Column.Fold()]
+		return leads(max(c.position, pair)) && min(c.position, pair) < j.width()
+	case computed && mentions(value.Expression, of, func(int) bool { return true }):
+		return false
+	}
+	return leads(c.position) && (c.op == stmt.OpEqual || j.inner.table.GetColumns()[c.position-j.width()].GetNullable())
+}
+
+// name of the inner table as the statement can write it.
+func (j *nestedLoop) name(together *s4qlpb.CreateTable) string {
+	table, _, _ := strings.Cut(together.GetColumns()[j.width()].GetName(), "\x00")
+	return identifier(table)
 }
 
 // plan gives each condition its place and each loop its lookup, in the order of the tables, and refuses
@@ -452,7 +519,7 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 	for i, c := range cs {
 		value, ok := fcs[i].Value.(*Arithmetic)
 		// A column of the outer table gives a negative position, which leads no key.
-		if !ok || c.op != stmt.OpEqual || c.position >= width+len(t.GetColumns()) || !leadsKey(t, indexes, c.position-width) || places[i] != (place{loop: j.number, match: j.leftJoin}) {
+		if !ok || c.op != stmt.OpEqual || !leadsKey(t, indexes, c.position-width) || places[i] != (place{loop: j.number, match: j.leftJoin}) {
 			continue
 		}
 		outer := func(position int) bool { return position < width }
@@ -520,12 +587,16 @@ func (j *nestedLoop) keepBounds() {
 
 // usesInner walks the expression operands too, including IN elements.
 func usesInner(fc Condition, of map[string]int, width int, c condition) bool {
-	if c.position >= width || c.paired && c.pair >= width {
+	return uses(fc, of, c, func(position int) bool { return position >= width })
+}
+
+// uses reports whether the condition has a column at a position that in accepts.
+func uses(fc Condition, of map[string]int, c condition, in func(int) bool) bool {
+	if in(c.position) || c.paired && in(c.pair) {
 		return true
 	}
-	inner := func(position int) bool { return position >= width }
-	uses := func(v Expr) bool { a, ok := v.(*Arithmetic); return ok && mentions(a.Expression, of, inner) }
-	return mentions(fc.Expression, of, inner) || uses(fc.Value) || slices.ContainsFunc(fc.List, uses)
+	uses := func(v Expr) bool { a, ok := v.(*Arithmetic); return ok && mentions(a.Expression, of, in) }
+	return mentions(fc.Expression, of, in) || uses(fc.Value) || slices.ContainsFunc(fc.List, uses)
 }
 
 // mentions reports whether e has a column at a position that in accepts.
@@ -661,7 +732,10 @@ func (j *nestedLoop) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 					continue
 				}
 				matched = true
-				row = append(slices.Clip(outer), right...)
+				if j.bugs.chainEarlierRow {
+					// The planted bug tests the conditions on another row than the one it gives.
+					row = append(slices.Clip(outer), right...)
+				}
 				if pairs++; pairs == 2 && j.bugs.joinSecondMatch {
 					continue
 				}

@@ -2091,7 +2091,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	}
 	b.order.turnMixed, b.order.ascendLast, b.order.skipGap = b.how.bugs.turnMixed, b.how.bugs.ascendLast, b.how.bugs.skipGap
 	if s.join != nil {
-		if err := s.join.checkOn(s.table, f.Conditions, conditions); err != nil {
+		if err := s.join.checkOn(ctx, s.table, f.Conditions, conditions); err != nil {
 			return nil, err
 		}
 	}
