@@ -5417,7 +5417,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// that the rules place elsewhere, or a group of another count.
 	chosen := append(joinFinds(both, "without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error", "with its rows in another order"),
 		"the event of the join has statement.join.", "the event of the join has statement.access",
-		", and in SQLite columns", ", and SQLite gives columns", "after the statements of the commit", "rows in SQLite, and its caller was told", "by the rules of order", "gives the rows of RETURNING",
+		", and in SQLite ", ", and SQLite gives columns", "after the statements of the commit", "rows in SQLite, and its caller was told", "by the rules of order", "gives the rows of RETURNING",
 		"justifies it for no row", "justifies for no value that the rule evaluates", "compute no default that fails", "by the rules the default of the column",
 		"before its failure, and the rules", "changes no row, is in no commit, and changes")
 	chosen = append([]string{"and the rules, in their order"}, chosen...)
@@ -6090,7 +6090,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	const anyCase = `\bcase\b|\bi?if\(`
 	forms := map[string]string{
 		"choiceEager": anyCase + `|coalesce\(|ifnull\(|nullif\(`, "coalesceLast": `coalesce\(|ifnull\(`, "ifnullTurned": `ifnull\(`, "nullifSecond": `nullif\(`,
-		"caseLastTrue": `\bcase\b`, "caseNullTrue": anyCase, "caseElseZero": anyCase, "caseNullsEqual": `\bcase\b`, "caseFirstType": anyCase + `|coalesce\(|ifnull\(`,
+		"caseLastTrue": anyCase, "caseNullTrue": anyCase, "caseElseZero": anyCase, "caseNullsEqual": `\bcase\b`, "caseFirstType": anyCase + `|coalesce\(|ifnull\(`,
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
@@ -6127,8 +6127,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			form := regexp.MustCompile(forms[bug])
 			if b.profile == stmttest.Conditional {
 				// A wrong default or a wrong write shows in a later read, or in the rows after a commit, whose
-				// violation names the table and not the form.
-				form = regexp.MustCompile(forms[bug] + `|of the (table|column) (filled|goods|parts)\b|from filled\b`)
+				// violation names the table and not the form. A wrong write that is not committed yet shows only
+				// in a later read of its transaction.
+				form = regexp.MustCompile(forms[bug] + `|of the (table|column) (filled|goods|parts)\b|from filled\b|from (goods|parts)\b.*, of the transaction \d+ \(write\)`)
 			}
 			grouped := strings.HasPrefix(bug, "group") || strings.HasPrefix(bug, "spool")
 			// The probes of the spools that start in Go name no aggregate.

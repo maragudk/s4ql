@@ -66,7 +66,9 @@ An expression before `is null` in a `where` stays refused, and the refusal names
 
 ### What I did
 
-The first round found faults that 1,500 generated sequences had not. I reproduced each against SQLite, wrote the statements into `/internal/engine/case_test.go` and `/internal/sql/stmt/check_test.go`, saw them fail, and fixed them. Then I taught the profile `conditional` to draw what it had missed: a `-` before a form, a sum of integers and reals inside another expression, a term of `group by` inside a `case`, a comparison with NULL, `and` without a column in `do update`, and three more refusals. The two rounds after that looked at the fixes.
+The first round found faults that 1,500 generated sequences had not. I reproduced each against SQLite, wrote the statements into `/internal/engine/case_test.go` and `/internal/sql/stmt/check_test.go`, saw them fail, and fixed them. Then I taught the profile `conditional` to draw what it had missed: a `-` before a form, a sum of integers and reals inside another expression, a term of `group by` inside a `case`, a comparison with NULL, `and` without a column in `do update`, and three more refusals. The two rounds after that looked at the fixes. The third found two refusals whose advice was wrong for some tables: `1 = 1` in place of `true` where a column has that name, and `0.0` in place of `0` in the default of an INTEGER column. It also found that the profile could still draw a sum that overflows, so I took the large values out of what it stores.
+
+During the third round the lead asked me to move the profile to slot 26, since other branches take the slots 21 to 25. I moved it, counted what it reaches again, and ran the search and the planted bugs again.
 
 ### Why
 
@@ -87,7 +89,7 @@ These statements gave an internal error on the first commit:
 
 `-case when ... end` was refused as `CASE`, and `max(coalesce(lower(?), h))` with NULL gave an answer that the rule of exact types refuses. The oracle had the same fault in `do update` as the engine: it computed the second side of a constant `and` before the insert.
 
-At 1,000 seeds the planted bugs failed at first, since a seed found the bug by a symptom that was not in its list, such as `changes no row, is in no commit, and changes 1 rows in SQLite`. I added those that a wrong value in a `where` causes. One seed of the longer search failed in the oracle: SQLite gave `integer overflow` for `sum(h)` in the order of the groups, which that model does not take. The profile no longer orders by a sum that can overflow.
+At 1,000 seeds the planted bugs failed at first, since a seed found the bug by a symptom that was not in its list, such as `changes no row, is in no commit, and changes 1 rows in SQLite`. I added those that a wrong value in a `where` causes. After the move to slot 26 two more seeds did it. In seed 10458 `caseLastTrue` broke an `if` of five arguments, and the pattern looked for `case` only. In seed 9658 `nullifSecond` broke `update goods set g = nullif(g, 1)`, and a later select of the same transaction read the value. I traced the statements of that seed before I accepted reads inside a write transaction. One seed of the longer search failed in the oracle: SQLite gave `integer overflow` for `sum(h)` in the order of the groups, which that model does not take. The profile now stores no value that a sum can overflow by.
 
 ### What I learned
 
@@ -103,4 +105,6 @@ The condition of a `case` that is also a term of `group by` is a slot of the fin
 
 ### Future work
 
-`select distinct` came to `main` after this branch was cut. It compares values, so it must refuse values of several types as `order by` does, and both branches took the profile slot 21.
+`select distinct` came to `main` after this branch was cut. It compares values, so it must refuse values of several types as `order by` does.
+
+The advice for a subquery inside a `case` is to pass its result as an argument. Where the same `case` is also a term of `group by`, the two arguments are two parameters, and s4ql refuses the column as one outside `group by`.

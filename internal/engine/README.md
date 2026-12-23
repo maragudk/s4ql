@@ -2128,6 +2128,15 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `joinWhereFirst` | 287 of 1,000, 129 of them by its own violation, "left join in the drawn order with another error" | none, a bug of joins | 0 |
 | `joinLimitFirst` | 488 of 1,000, 329 of them by its own violation, "left join in sorted order with other rows" | none, a bug of joins | 0 |
 | `joinUncharged` | 275 of 1,000, each by its own violation, "two spools of a grouped left join exceeded" | none, a bug of joins | 0 |
+| `choiceEager` | 348 of 1,000, 216 of them by its own violation, "by the rules of order" | none, a bug of `case` and its functions | 0 |
+| `coalesceLast` | 923 of 1,000, 746 of them by its own violation, "and the rules, in their order" | none, a bug of `case` and its functions | 0 |
+| `ifnullTurned` | 817 of 1,000, 558 of them by its own violation, "and the rules, in their order" | none, a bug of `case` and its functions | 0 |
+| `nullifSecond` | 758 of 1,000, 496 of them by its own violation, "and the rules, in their order" | none, a bug of `case` and its functions | 0 |
+| `caseLastTrue` | 672 of 1,000, 423 of them by its own violation, "and the rules, in their order" | none, a bug of `case` and its functions | 0 |
+| `caseNullTrue` | 860 of 1,000, 705 of them by its own violation, "and the rules, in their order" | none, a bug of `case` and its functions | 0 |
+| `caseElseZero` | 869 of 1,000, 649 of them by its own violation, "and the rules, in their order" | none, a bug of `case` and its functions | 0 |
+| `caseNullsEqual` | 411 of 1,000, 303 of them by its own violation, "and the rules, in their order" | none, a bug of `case` and its functions | 0 |
+| `caseFirstType` | 202 of 1,000, 194 of them by its own violation, "and the rules, in their order" | none, a bug of `case` and its functions | 0 |
 | `defaultKept` | 933 of 1,000, 931 by a wrong row of `relay` and two by stale defaults on generated tables | none, a bug of lease transfers | 0 |
 | `leaseKept` | 995 of 1,000, 988 by a successful read on the spare and seven by a missing table | none, a bug of lease transfers | 0 |
 | `positionKept` | 1,000 of 1,000, each by a read that reports a different cache file after catch-up | none, a bug of lease transfers | 0 |

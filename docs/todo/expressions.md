@@ -88,4 +88,5 @@ Each is SQLite's answer or an error.
 
 - **An expression before `is null` in a `where`** is refused as it was, as `function call` and `CASE`: `where nullif(g, 1) is null`. It has no advice yet. `where case when nullif(g, 1) is null then 1 else 0 end = 1` runs. It is a rule of every expression there, and SQLite's reason for it, that it replaces such a test while it parses, holds for literals alone.
 - **A subquery inside a `case` or a function,** as `coalesce((select max(n) from t), 0)`. Its rewrite is two statements. When it is built, SQLite's rule is that it is computed only when it is taken, and [the rule of the subqueries](../roadmap.md#order-of-rows-and-expressions) is that each is computed once before the rows.
+- **The advice for a subquery does not reach a term of `group by`.** `select coalesce(g, (select max(n) from u)), count(*) from t group by coalesce(g, (select max(n) from u))` is refused with the advice to pass the value as an argument. The two arguments are then two parameters, so s4ql refuses `g` as a column outside `group by`. The value written as a literal in both places runs.
 - **`or` in a condition** follows the piece of work on `or`.
