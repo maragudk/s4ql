@@ -4955,6 +4955,48 @@ func TestUpsert(t *testing.T) {
 	})
 }
 
+func TestInsertRows(t *testing.T) {
+	const table = "create table sites (id int primary key, url text not null, up int not null default 1) strict, without rowid"
+
+	t.Run("should insert several rows through Exec, Query, Prepare, a transaction, and several statements in one Exec, and replay into an empty cache", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, table)
+		res, err := db.ExecContext(t.Context(), "insert into sites (id, url) values (?, ?), (?, ?), (3, 'c')", 1, "a", 2, "b")
+		is.Equal(t, int64(3), affected(t, res, err))
+		is.Equal(t, "id INT, up INT: 4 1; 5 0", rowsText(t, db, "insert into sites (url, id, up) values ('d', 4, 1), ('e', ?, 0) returning id, up", 5))
+
+		p, err := db.PrepareContext(t.Context(), "insert into sites (id, url) values (?, ?), (?, ?) on conflict (id) do update set url = excluded.url, up = up + 1")
+		is.NotError(t, err)
+		res, err = p.ExecContext(t.Context(), 6, "f", 6, "g")
+		is.Equal(t, int64(2), affected(t, res, err))
+
+		// A row that fails takes back its statement and not its transaction.
+		tx := begin(t, db, nil)
+		res, err = tx.StmtContext(t.Context(), p).ExecContext(t.Context(), 7, "h", 8, "i")
+		is.Equal(t, int64(2), affected(t, res, err))
+		_, err = tx.ExecContext(t.Context(), "insert into sites (id, url) values (9, 'j'), (1, 'k')")
+		sqliteError(t, 19, 1555, "UNIQUE constraint failed: sites.id", err)
+		_, err = tx.ExecContext(t.Context(), "insert into sites (id, url) values (9, 'j'), (10, ?)", nil)
+		sqliteError(t, 19, 1299, "NOT NULL constraint failed: sites.url", err)
+		is.NotError(t, tx.Commit())
+		is.NotError(t, p.Close())
+
+		res, err = db.ExecContext(t.Context(), "insert into sites (id, url) values (11, 'l'); insert into sites (id, url) values (11, 'm'), (12, 'n') on conflict (id) do nothing")
+		is.Equal(t, int64(1), affected(t, res, err))
+
+		_, err = db.ExecContext(t.Context(), "insert into sites (id, url) values (13, 'o'), (14)")
+		sqliteError(t, 1, 1, "all VALUES must have the same number of terms", err)
+		_, err = db.ExecContext(t.Context(), "insert into sites (id, url) values (13, 'o'), (14, 5)")
+		is.Error(t, s4ql.ErrNotSupported, err)
+
+		want := "id INT, url TEXT, up INT: 1 a 1; 11 l 1; 12 n 1; 2 b 1; 3 c 1; 4 d 1; 5 e 0; 6 g 2; 7 h 1; 8 i 1"
+		is.Equal(t, want, rowsText(t, db, "select * from sites"))
+		is.NotError(t, db.Close())
+		is.Equal(t, want, rowsText(t, w.serve(t, "b"), "select * from sites"))
+	})
+}
+
 // orderedText of the rows of the query src on db with args, which must succeed: each row as its
 // values, in the order that the query gives them.
 func orderedText(t *testing.T, db querier, src string, args ...any) string {

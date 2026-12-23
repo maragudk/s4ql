@@ -7,12 +7,18 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	"maragu.dev/is"
 
+	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/expr"
+	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sim"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
+	"maragu.dev/s4ql/internal/store/simstore"
 )
 
 // rowsStep is a step of [checkRowsSteps]: a statement of [runUpserts], and what it gives.
@@ -225,6 +231,7 @@ func TestEngine_insertRows(t *testing.T) {
 		is.True(t, err != nil)
 		is.True(t, strings.Contains(err.Error(), "limit"), err.Error())
 	})
+
 	t.Run("should log the number of rows of the text, those that DO UPDATE changed, and the row that failed", func(t *testing.T) {
 		h := &events{}
 		options := forward()
@@ -267,6 +274,195 @@ func TestEngine_insertRows(t *testing.T) {
 				is.Equal(t, c.given, got[0], c.src)
 				is.NotError(t, i.c.Rollback(t.Context()))
 			}
+		}
+	})
+}
+
+// TestInsertAdvice follows the advice of each refusal of a form of an insert, and requires of what s4ql
+// then does that it leaves what the refused form leaves in SQLite, and where the message names a
+// difference, that both show it.
+func TestInsertAdvice(t *testing.T) {
+	const ignore = "INSERT OR IGNORE; write ON CONFLICT (key) DO NOTHING, which skips a row for its key only, while OR IGNORE also skips a row that has NULL in a NOT NULL column"
+	const replace = "write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, since REPLACE deletes the row and inserts a new one"
+	const notNull = "19/1299: NOT NULL constraint failed: t.n"
+	const unique = "19/1555: UNIQUE constraint failed: t.k"
+	message := func(a answer) string {
+		text, _, _ := strings.Cut(a.message, " (at offset ")
+		return text
+	}
+	for _, c := range []struct {
+		name string
+		// src is the refused text, message what refuses it, and fails its error in SQLite.
+		src, message, fails string
+		// instead are the statements of the advice, and last the error of the last of them.
+		instead []string
+		last    string
+		// differs reports whether the rows that the two leave differ.
+		differs bool
+	}{
+		{"or ignore", "insert or ignore into t values (1, 11, 'b'), (3, 30, 'c'), (3, 31, 'd')", ignore, "",
+			[]string{"insert into t values (1, 11, 'b'), (3, 30, 'c'), (3, 31, 'd') on conflict (k) do nothing"}, "", false},
+		{"or ignore of a row with NULL in a NOT NULL column", "insert or ignore into t values (3, null, 'c'), (4, 40, 'd')", ignore, "",
+			[]string{"insert into t values (3, null, 'c'), (4, 40, 'd') on conflict (k) do nothing"}, notNull, true},
+		{"or replace", "insert or replace into t values (1, 11, 'b'), (3, 30, 'c'), (3, 31, null)", "INSERT OR REPLACE; " + replace, "",
+			[]string{"insert into t values (1, 11, 'b'), (3, 30, 'c'), (3, 31, null) on conflict (k) do update set n = excluded.n, s = excluded.s"}, "", false},
+		{"replace of a row without a column, set to its default", "replace into t (k, n) values (1, 11)", "REPLACE; " + replace, "",
+			[]string{"insert into t (k, n) values (1, 11) on conflict (k) do update set n = excluded.n, s = excluded.s"}, "", false},
+		{"replace without every column set", "replace into t (k, n) values (1, 11)", "REPLACE; " + replace, "",
+			[]string{"insert into t (k, n) values (1, 11) on conflict (k) do update set n = excluded.n"}, "", true},
+		{"replace of a NULL in a NOT NULL column, which takes its default in SQLite", "replace into t values (1, null, 'b')", "REPLACE; " + replace, "",
+			[]string{"insert into t values (1, null, 'b') on conflict (k) do update set n = excluded.n, s = excluded.s"}, notNull, true},
+		{"or abort", "insert or abort into t values (3, 30, 'c'), (1, 11, 'b')", "INSERT OR ABORT; leave OR ABORT out, which is what INSERT does", unique,
+			[]string{"insert into t values (3, 30, 'c'), (1, 11, 'b')"}, unique, false},
+		{"or fail", "insert or fail into t values (3, 30, 'c'), (1, 11, 'b'), (4, 40, 'd')",
+			"INSERT OR FAIL; insert each row in a statement of its own and stop at the first error, which keeps the rows before it", unique,
+			[]string{"insert into t values (3, 30, 'c')", "insert into t values (1, 11, 'b')"}, unique, false},
+		{"or rollback", "insert or rollback into t values (3, 30, 'c'), (1, 11, 'b')",
+			"INSERT OR ROLLBACK; leave OR ROLLBACK out and roll the transaction back when INSERT fails", unique,
+			[]string{"insert into t values (3, 30, 'c'), (1, 11, 'b')"}, unique, false},
+		{"select", "insert into t select k + 10, n, s from t where n > 5 order by k", "INSERT with SELECT; read the rows with SELECT and insert them with one INSERT of several rows", "",
+			[]string{"insert into t values (11, 10, 'a'), (12, 20, null)"}, "", false},
+		{"default values", "insert into d default values", "DEFAULT VALUES; name one column and give its default in VALUES, and leave the others out", "",
+			[]string{"insert into d (k) values (5)"}, "", false},
+	} {
+		t.Run("should follow the advice for "+c.name, func(t *testing.T) {
+			i, o := newInstance(t, engine.Options{}), newOracle(t)
+			for _, src := range []string{
+				"create table t (k int primary key, n int not null default 7, s text default 'z') strict, without rowid",
+				"create table d (k int primary key default 5, v text default 'v') strict, without rowid",
+				"insert into t values (1, 10, 'a'), (2, 20, null)",
+			} {
+				is.Equal(t, "", i.exec(src).err, src)
+				is.Equal(t, "", o.run(t, src).err, src)
+			}
+			before := i.state()
+			a := i.exec(c.src)
+			is.Equal(t, "s4ql: not supported: "+c.message, message(a))
+			is.Equal(t, before, i.state())
+			is.Equal(t, c.fails, o.run(t, c.src).err)
+			for n, src := range c.instead {
+				want := ""
+				if n == len(c.instead)-1 {
+					want = c.last
+				}
+				is.Equal(t, want, i.exec(src).err, src)
+			}
+			is.Equal(t, !c.differs, o.state(t) == i.state(), "SQLite has\n"+o.state(t)+"and s4ql\n"+i.state())
+		})
+	}
+
+	t.Run("should follow the advice for a select with the rows that it reads", func(t *testing.T) {
+		d := newDuo(t, 0, "create table a (k int primary key, s text) strict, without rowid", "create table b (k int primary key, s text) strict, without rowid",
+			"insert into a values (1, 'x'), (2, null), (3, 'z')", "insert into b values (9, 'old')")
+		is.Equal(t, "", d.o.run(t, "insert into b select k, s from a where k > 1").err)
+		is.NotError(t, d.i.c.Begin(t.Context()))
+		rows, err := d.i.c.Query(t.Context(), "select k, s from a where k > 1")
+		is.NotError(t, err)
+		var places []string
+		var args []*s4qlpb.Value
+		for row, err := range rows.All() {
+			is.NotError(t, err)
+			places = append(places, "(?, ?)")
+			for _, v := range row {
+				args = append(args, proto.CloneOf(v))
+			}
+		}
+		_, err = d.i.c.Exec(t.Context(), "insert into b values "+strings.Join(places, ", "), args...)
+		is.NotError(t, err)
+		is.NotError(t, d.i.c.Commit(t.Context()))
+		is.Equal(t, d.o.state(t), d.i.state())
+	})
+
+	t.Run("should follow the advice for VALUES and WITH as a statement", func(t *testing.T) {
+		d := newDuo(t, 0, "create table a (k int primary key) strict, without rowid", "insert into a values (1), (2), (3)")
+		is.Equal(t, "s4ql: not supported: VALUES as a statement; write SELECT with the values of one row, without FROM, once for each row", message(d.i.query("values (1, 'a'), (2, 'b')")))
+		var rows []string
+		for _, src := range []string{"select 1, 'a'", "select 2, 'b'"} {
+			rows = append(rows, d.i.query(src).rows...)
+		}
+		is.EqualSlice(t, d.o.run(t, "values (1, 'a'), (2, 'b')").rows, rows)
+
+		const with = "with m as (select max(k) as n from a) select k from a where k = (select n from m)"
+		is.Equal(t, "s4ql: not supported: WITH clause; run its SELECT as a statement of its own and give what it reads as arguments", message(d.i.query(with)))
+		is.EqualSlice(t, []string{"3"}, d.i.query("select max(k) as n from a").rows)
+		is.EqualSlice(t, d.o.run(t, with).rows, d.i.query("select k from a where k = ?", int64(3)).rows)
+	})
+}
+
+// TestEngine_insertRows_limits checks what limits a batch: the statement's budget of buffered rows,
+// for its RETURNING alone, the largest commit object of the store, and the length of a row.
+func TestEngine_insertRows_limits(t *testing.T) {
+	const table = "create table t (k int primary key, v text) strict, without rowid"
+	batch := func(n, from, length int) (string, []*s4qlpb.Value) {
+		var args []*s4qlpb.Value
+		for row := range n {
+			args = append(args, s4qlpb.Value_builder{Integer: new(int64(from + row))}.Build(), s4qlpb.Value_builder{Text: new(strings.Repeat("x", length))}.Build())
+		}
+		return "insert into t values " + strings.TrimSuffix(strings.Repeat("(?, ?), ", n), ", "), args
+	}
+
+	t.Run("should keep the rows of RETURNING in the budget of the statement, fail with ErrSpoolLimit above it, and write nothing then", func(t *testing.T) {
+		i := &instance{t: t, host: sim.NewFree(sim.Buggify{}), dir: t.TempDir(), spoolLimit: 100_000}
+		i.store = simstore.New(i.host, simstore.Options{})
+		i.open(true, engine.Options{})
+		is.Equal(t, "", i.exec(table).err)
+		src, args := batch(90, 0, 1000)
+		_, err := i.c.Exec(t.Context(), src+" returning *", args...)
+		is.NotError(t, err)
+		src, args = batch(110, 1000, 1000)
+		for _, tx := range []bool{false, true} {
+			if tx {
+				is.NotError(t, i.c.Begin(t.Context()))
+			}
+			for _, tail := range []string{" returning *", " returning v", " on conflict (k) do nothing returning *"} {
+				_, err = i.c.Query(t.Context(), src+tail, args...)
+				is.Error(t, core.ErrSpoolLimit, err)
+				is.EqualSlice(t, []string{"90"}, i.query("select count(*) from t").rows)
+			}
+			// Without RETURNING, and with its keys alone, the batch buffers less.
+			if tx {
+				is.NotError(t, i.c.Rollback(t.Context()))
+			}
+		}
+		_, err = i.c.Exec(t.Context(), src, args...)
+		is.NotError(t, err)
+		src, args = batch(110, 2000, 1000)
+		rows, err := i.c.Query(t.Context(), src+" returning k", args...)
+		is.NotError(t, err)
+		is.NotError(t, rows.Close())
+		is.EqualSlice(t, []string{"310"}, i.query("select count(*) from t").rows)
+	})
+
+	t.Run("should fail with ErrTooLarge where the store does not take the commit object of the batch, write nothing, and take the batch in parts", func(t *testing.T) {
+		i := newInstanceOn(t, simstore.Options{MaxSize: 64 << 10})
+		is.Equal(t, "", i.exec(table).err)
+		src, args := batch(100, 0, 1000)
+		res, err := i.c.Exec(t.Context(), src, args...)
+		is.Error(t, engine.ErrTooLarge, err)
+		is.Equal(t, engine.Result{SetsChanges: true}, res)
+		is.EqualSlice(t, []string{"0"}, i.query("select count(*) from t").rows)
+		for part := range 4 {
+			src, args := batch(25, 25*part, 1000)
+			_, err := i.c.Exec(t.Context(), src, args...)
+			is.NotError(t, err)
+		}
+		is.EqualSlice(t, []string{"100"}, i.query("select count(*) from t").rows)
+	})
+
+	t.Run("should measure a literal and a record that are too long when their row comes, and with RETURNING before the first row", func(t *testing.T) {
+		long, half := strings.Repeat("l", 1001), strings.Repeat("h", 600)
+		setup := []string{"create table t (k int primary key, v text, w text) strict, without rowid", "insert into t values (1, 'a', 'b')"}
+		for _, c := range []struct{ src, want string }{
+			{"insert into t values (2, 'a', null), (3, '" + long + "', null)", tooBig},
+			{"insert into t values (1, 'a', null), (3, '" + long + "', null)", "19/1555: UNIQUE constraint failed: t.k"},
+			{"insert into t values (1, 'a', null), (3, '" + long + "', null) returning k", tooBig},
+			{"insert into t values (2, '" + half + "', '" + half + "'), (3, 'a', 'a')", tooBig},
+		} {
+			d := newDuo(t, 1000, setup...)
+			before := d.i.state()
+			d.run(c.src).is(c.want)
+			is.Equal(t, before, d.i.state())
+			is.Equal(t, d.o.state(t), d.i.state())
 		}
 	})
 }

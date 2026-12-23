@@ -12,14 +12,6 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// severalRows gives s, if it is an insert of several rows, or nil.
-func severalRows(s stmt.Statement) *stmt.Insert {
-	if i, ok := s.(*stmt.Insert); ok && i.More != nil {
-		return i
-	}
-	return nil
-}
-
 // reachRows counts what the insert s of several rows through the call of got, with the arguments of
 // each run, reaches: its outcome, and whether it runs by its shape and by its call, and for the first run, before which o
 // has the tables, which row fails, and whether one meets a row that an earlier one wrote.
