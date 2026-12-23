@@ -1128,189 +1128,307 @@ joins	1017	339	reached: upsert on a conflict ok
 joins	1481	493	reached: upsert without a conflict ok
 joins	32	10	update attempt to write a readonly database
 joins	79	26	update with a parameter attempt to write a readonly database
-time	24	8	delete attempt to write a readonly database
-time	1	=	excused: an error of s4ql's own of a statement with a condition between values
-time	1	=	excused: evaluation error that SQLite's result of its operator justifies
-time	12	4	reached: LIMIT by an argument ok
-time	9	3	reached: LIMIT that cuts
-time	21	7	reached: NULL given for a column with a default, which takes NULL ok in a write transaction
-time	4	1	reached: ORDER BY that gives rows in a write transaction after a change of rows
-time	30	10	reached: WHERE run by every path on a table with an index
-time	17	5	reached: aggregates: avg after own writes
-time	31	10	reached: aggregates: avg by full table scan
-time	4	1	reached: aggregates: avg by index equality
-time	8	2	reached: aggregates: avg by index range
-time	4	1	reached: aggregates: avg by no-row access
-time	27	9	reached: aggregates: avg by primary key range
-time	33	11	reached: aggregates: avg no rows
-time	41	13	reached: aggregates: avg real
+distinct	9	3	delete attempt to write a readonly database
+distinct	142	47	reached: WHERE run by every path on a table with an index
+distinct	85	28	reached: arithmetic: table read back after an evaluation error in a write transaction
+distinct	180	60	reached: changed both ways
+distinct	44	14	reached: changed both ways in a read-only transaction
+distinct	26	8	reached: commit of a transaction whose update or delete changed rows
+distinct	27	9	reached: commit of a transaction with a create index or a drop index
+distinct	37	12	reached: commit of a transaction with an evaluation error
+distinct	14	4	reached: count(*): by full table scan
+distinct	5	1	reached: count(*): by index equality
+distinct	4	1	reached: count(*): by index range
+distinct	6	2	reached: count(*): ok in a read-only transaction
+distinct	7	2	reached: count(*): ok in a write transaction before writes
+distinct	7	2	reached: count(*): ok, all rows without WHERE
+distinct	15	5	reached: count(*): ok, some rows
+distinct	29	9	reached: create index attempt to write a readonly database
+distinct	29	9	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+distinct	103	34	reached: create index if not exists did its work in a write transaction
+distinct	69	23	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
+distinct	103	34	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+distinct	13	4	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+distinct	51	17	reached: create table if not exists did its work in a write transaction
+distinct	58	19	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+distinct	94	31	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+distinct	9	3	reached: delete with a subquery attempt to write a readonly database in a read-only transaction
+distinct	9	3	reached: delete with a subquery ok in a write transaction
+distinct	106	35	reached: distinct: DISTINCT in EXISTS
+distinct	472	157	reached: distinct: DISTINCT in a read-only transaction
+distinct	368	122	reached: distinct: DISTINCT in a scalar subquery
+distinct	493	164	reached: distinct: DISTINCT in a write transaction
+distinct	344	114	reached: distinct: DISTINCT in a write transaction after a change of rows
+distinct	263	87	reached: distinct: DISTINCT over a left join
+distinct	166	55	reached: distinct: DISTINCT over a left join: duplicates dropped
+distinct	1646	548	reached: distinct: DISTINCT over a table
+distinct	828	276	reached: distinct: DISTINCT over a table: duplicates dropped
+distinct	188	62	reached: distinct: DISTINCT over an inner join
+distinct	109	36	reached: distinct: DISTINCT over an inner join: duplicates dropped
+distinct	69	23	reached: distinct: DISTINCT that fails after a duplicate
+distinct	98	32	reached: distinct: DISTINCT that fails: s4ql: division by zero
+distinct	32	10	reached: distinct: DISTINCT that fails: s4ql: integer overflow
+distinct	83	27	reached: distinct: LIMIT 0
+distinct	18	6	reached: distinct: advice followed: add the key to the order
+distinct	19	6	reached: distinct: advice followed: add the rest to the order
+distinct	29	9	reached: distinct: advice followed: add the term to the list
+distinct	31	10	reached: distinct: advice followed: count the rows of a DISTINCT
+distinct	27	9	reached: distinct: advice followed: order by the whole list
+distinct	53	17	reached: distinct: delivered backward
+distinct	47	15	reached: distinct: delivered forward
+distinct	271	90	reached: distinct: delivered order
+distinct	50	16	reached: distinct: delivered order with LIMIT
+distinct	478	159	reached: distinct: duplicate apart from its first row
+distinct	121	40	reached: distinct: duplicate in sorted order after as many rows as the LIMIT
+distinct	1048	349	reached: distinct: duplicate next to its first row
+distinct	308	102	reached: distinct: duplicate with a NULL
+distinct	169	56	reached: distinct: duplicate with a NULL beside a value
+distinct	147	49	reached: distinct: duplicate with a zero of the other sign
+distinct	79	26	reached: distinct: error before any row: s4ql: subquery used as a value gave more than one row
+distinct	41	13	reached: distinct: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
+distinct	28	9	reached: distinct: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY
+distinct	55	18	reached: distinct: refused by the rules: ORDER BY outside the list
+distinct	5	1	reached: distinct: refused by the rules: left join without a lookup
+distinct	18	6	reached: distinct: refused: add the key to the order
+distinct	19	6	reached: distinct: refused: add the rest to the order
+distinct	31	10	reached: distinct: refused: add the term to the list
+distinct	31	10	reached: distinct: refused: count the rows of a DISTINCT
+distinct	24	8	reached: distinct: refused: group and order by min
+distinct	34	11	reached: distinct: refused: leave out DISTINCT beside GROUP BY
+distinct	25	8	reached: distinct: refused: leave out DISTINCT beside an aggregate
+distinct	27	9	reached: distinct: refused: leave out DISTINCT beside randomblob
+distinct	28	9	reached: distinct: refused: order by the whole list
+distinct	31	10	reached: distinct: row of a left join without a match equal to one with a match
+distinct	24	8	reached: distinct: rows before the error of a DISTINCT
+distinct	357	119	reached: distinct: rows that differ in the last column alone
+distinct	163	54	reached: distinct: scalar subquery with one row by its DISTINCT alone
+distinct	545	181	reached: distinct: sorted order
+distinct	168	56	reached: distinct: sorted order with LIMIT
+distinct	13	4	reached: distinct: ties backward
+distinct	21	7	reached: distinct: ties forward
+distinct	8	2	reached: groups: NULL key
+distinct	16	5	reached: groups: WHERE rejects an input
+distinct	8	2	reached: groups: after own writes
+distinct	16	5	reached: groups: aggregate ascending
+distinct	16	5	reached: groups: aggregate order without LIMIT
+distinct	10	3	reached: groups: aggregate tie backward
+distinct	5	1	reached: groups: aggregate tie forward
+distinct	3	1	reached: groups: ascending index backward
+distinct	4	1	reached: groups: composite index backward
+distinct	5	1	reached: groups: composite index forward
+distinct	4	1	reached: groups: one result
+distinct	16	5	reached: groups: order by aggregate
+distinct	27	9	reached: groups: several results
+distinct	5	1	reached: groups: shared NULL key
+distinct	5	1	reached: groups: sort backward
+distinct	9	3	reached: groups: sort forward
+distinct	7	2	reached: groups: sort inside a group
+distinct	15	5	reached: roll back of a transaction whose update or delete changed rows
+distinct	11	3	reached: roll back of a transaction with a create index or a drop index
+distinct	20	6	reached: roll back of a transaction with an evaluation error
+distinct	46	15	reached: select read by the access that the model chooses
+distinct	18	6	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+distinct	1400	466	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+distinct	424	141	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+distinct	31	10	reached: several statements: a text in a read-only transaction
+distinct	53	17	reached: several statements: a text in a write transaction
+distinct	19	6	reached: several statements: commit of a read-only transaction in which a text failed
+distinct	4	1	reached: several statements: one commit of a text outside a transaction
+distinct	5	1	reached: several statements: roll back of a read-only transaction in which a text failed
+distinct	29	9	reached: several statements: stopped after a statement ran, in a read-only transaction
+distinct	29	9	reached: several statements: stopped at a middle statement: SQLite's error
+distinct	40	13	reached: subquery whose value was that of its one row
+distinct	38	12	reached: text with aggregate that s4ql does not support
+distinct	9	3	reached: update with a subquery attempt to write a readonly database in a read-only transaction
+distinct	13	4	reached: update with a subquery ok in a write transaction
+distinct	317	105	reached: upsert in a read-only transaction attempt to write a readonly database
+distinct	1116	372	reached: upsert on a conflict ok
+distinct	1253	417	reached: upsert without a conflict ok
+distinct	21	7	update with a parameter attempt to write a readonly database
+time	32	10	delete attempt to write a readonly database
+time	3	=	excused: an error of s4ql's own of a statement with a condition between values
+time	4	=	excused: evaluation error that SQLite's result of its operator justifies
+time	15	5	reached: LIMIT by an argument ok
+time	15	5	reached: LIMIT that cuts
+time	18	6	reached: NULL given for a column with a default, which takes NULL ok in a write transaction
+time	8	2	reached: ORDER BY that gives rows in a write transaction after a change of rows
+time	27	9	reached: WHERE run by every path on a table with an index
+time	34	11	reached: aggregates: avg after own writes
+time	52	17	reached: aggregates: avg by full table scan
+time	13	4	reached: aggregates: avg by index equality
+time	13	4	reached: aggregates: avg by index range
+time	9	3	reached: aggregates: avg by no-row access
+time	16	5	reached: aggregates: avg by primary key range
+time	51	17	reached: aggregates: avg no rows
+time	52	17	reached: aggregates: avg real
 time	8	2	reached: aggregates: evaluation error in argument
-time	33	11	reached: aggregates: max(x) no rows
-time	41	13	reached: aggregates: max(x) text
-time	33	11	reached: aggregates: min(x) no rows
-time	41	13	reached: aggregates: min(x) text
-time	26	8	reached: aggregates: min/max tie at winner
-time	5	1	reached: aggregates: min/max winner in the middle
-time	8	2	reached: aggregates: min/max winner last
-time	17	5	reached: aggregates: ok in a write transaction after its own writes
-time	193	64	reached: aggregates: subquery in SELECT
-time	74	24	reached: aggregates: subquery in UPDATE
-time	79	26	reached: aggregates: subquery in a write transaction after its own writes
-time	20	6	reached: aggregates: subquery with empty inner result
-time	41	13	reached: aggregates: subquery with index used by outer access
-time	17	5	reached: aggregates: sum after own writes
-time	31	10	reached: aggregates: sum by full table scan
-time	4	1	reached: aggregates: sum by index equality
-time	8	2	reached: aggregates: sum by index range
-time	4	1	reached: aggregates: sum by no-row access
-time	27	9	reached: aggregates: sum by primary key range
-time	41	13	reached: aggregates: sum integer
-time	3	1	reached: aggregates: sum integer overflow
-time	33	11	reached: aggregates: sum no rows
-time	37	12	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
-time	37	12	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
-time	25	8	reached: arithmetic: constant expression that serves a bound of an index
-time	12	4	reached: arithmetic: evaluation error in a write transaction
-time	91	30	reached: arithmetic: expression compared with a plain value, ok
-time	220	73	reached: arithmetic: expression compared with a subquery, ok
-time	13	4	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
-time	21	7	reached: arithmetic: table read back after an evaluation error in a write transaction
-time	363	121	reached: changed both ways
-time	97	32	reached: changed both ways in a read-only transaction
-time	7	2	reached: chosen every row, sorted
-time	93	31	reached: commit of a transaction whose statement with RETURNING gave rows
-time	56	18	reached: commit of a transaction whose update or delete changed rows
-time	59	19	reached: commit of a transaction with a create index or a drop index
-time	7	2	reached: commit of a transaction with an evaluation error
-time	31	10	reached: count(*): by full table scan
-time	4	1	reached: count(*): by index equality
-time	8	2	reached: count(*): by index range
-time	4	1	reached: count(*): by no-row access
-time	27	9	reached: count(*): by primary key range
-time	17	5	reached: count(*): ok in a read-only transaction
-time	17	5	reached: count(*): ok in a write transaction after its own writes
-time	5	1	reached: count(*): ok in a write transaction before writes
-time	8	2	reached: count(*): ok, 0 rows on an empty table
-time	25	8	reached: count(*): ok, 0 rows with WHERE filtering all rows
-time	7	2	reached: count(*): ok, all rows with WHERE
-time	11	3	reached: count(*): ok, all rows without WHERE
-time	23	7	reached: count(*): ok, some rows
-time	51	17	reached: create index attempt to write a readonly database
-time	51	17	reached: create index if not exists attempt to write a readonly database in a read-only transaction
-time	122	40	reached: create index if not exists did its work in a write transaction
+time	51	17	reached: aggregates: max(x) no rows
+time	52	17	reached: aggregates: max(x) text
+time	51	17	reached: aggregates: min(x) no rows
+time	52	17	reached: aggregates: min(x) text
+time	39	13	reached: aggregates: min/max tie at winner
+time	14	4	reached: aggregates: min/max winner in the middle
+time	7	2	reached: aggregates: min/max winner last
+time	34	11	reached: aggregates: ok in a write transaction after its own writes
+time	241	80	reached: aggregates: subquery in SELECT
+time	90	30	reached: aggregates: subquery in UPDATE
+time	87	29	reached: aggregates: subquery in a write transaction after its own writes
+time	32	10	reached: aggregates: subquery with empty inner result
+time	56	18	reached: aggregates: subquery with index used by outer access
+time	34	11	reached: aggregates: sum after own writes
+time	52	17	reached: aggregates: sum by full table scan
+time	13	4	reached: aggregates: sum by index equality
+time	13	4	reached: aggregates: sum by index range
+time	9	3	reached: aggregates: sum by no-row access
+time	16	5	reached: aggregates: sum by primary key range
+time	52	17	reached: aggregates: sum integer
+time	51	17	reached: aggregates: sum no rows
+time	35	11	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+time	54	18	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+time	40	13	reached: arithmetic: constant expression that serves a bound of an index
+time	7	2	reached: arithmetic: constant expression that serves the pins of an index
+time	9	3	reached: arithmetic: evaluation error in a write transaction
+time	96	32	reached: arithmetic: expression compared with a plain value, ok
+time	258	86	reached: arithmetic: expression compared with a subquery, ok
+time	4	1	reached: arithmetic: s4ql: integer overflow in WHERE
+time	4	1	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
+time	9	3	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
+time	17	5	reached: arithmetic: table read back after an evaluation error in a write transaction
+time	349	116	reached: changed both ways
+time	89	29	reached: changed both ways in a read-only transaction
+time	5	1	reached: chosen every row, sorted
+time	94	31	reached: commit of a transaction whose statement with RETURNING gave rows
+time	61	20	reached: commit of a transaction whose update or delete changed rows
+time	51	17	reached: commit of a transaction with a create index or a drop index
+time	11	3	reached: commit of a transaction with an evaluation error
+time	52	17	reached: count(*): by full table scan
+time	13	4	reached: count(*): by index equality
+time	13	4	reached: count(*): by index range
+time	9	3	reached: count(*): by no-row access
+time	16	5	reached: count(*): by primary key range
+time	24	8	reached: count(*): ok in a read-only transaction
+time	34	11	reached: count(*): ok in a write transaction after its own writes
+time	10	3	reached: count(*): ok in a write transaction before writes
+time	6	2	reached: count(*): ok, 0 rows on an empty table
+time	45	15	reached: count(*): ok, 0 rows with WHERE filtering all rows
+time	9	3	reached: count(*): ok, all rows with WHERE
+time	21	7	reached: count(*): ok, all rows without WHERE
+time	22	7	reached: count(*): ok, some rows
+time	53	17	reached: create index attempt to write a readonly database
+time	53	17	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+time	100	33	reached: create index if not exists did its work in a write transaction
 time	30	10	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
-time	37	12	reached: create index if not exists did nothing: an index of the name exists in a write transaction
-time	20	6	reached: create table if not exists attempt to write a readonly database in a read-only transaction
-time	47	15	reached: create table if not exists did its work in a write transaction
-time	41	13	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
-time	62	20	reached: create table if not exists did nothing: a table of the name exists in a write transaction
-time	7	2	reached: delete with RETURNING whose rows came in the order of the key
-time	494	164	reached: exact write errors: an update or a delete judged by the rules of order
-time	6	2	reached: groups: HAVING keeps all
-time	16	5	reached: groups: HAVING keeps none
-time	8	2	reached: groups: HAVING keeps some
+time	34	11	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+time	29	9	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+time	23	7	reached: create table if not exists did its work in a write transaction
+time	42	14	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+time	87	29	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+time	3	1	reached: delete with RETURNING whose rows came in the order of the key
+time	502	167	reached: exact write errors: an update or a delete judged by the rules of order
+time	12	4	reached: groups: HAVING keeps all
+time	9	3	reached: groups: HAVING keeps none
+time	4	1	reached: groups: HAVING keeps some
 time	7	2	reached: groups: after own writes
-time	22	7	reached: groups: no result
-time	6	2	reached: groups: one result
-time	8	2	reached: groups: several results
-time	276	92	reached: insert that computes a default expression in a read-only transaction: fails with attempt to write a readonly database
-time	468	156	reached: insert that computes a default expression in a write transaction: ok
-time	80	26	reached: insert that leaves out a column with a default of integer attempt to write a readonly database in a read-only transaction
-time	88	29	reached: insert that leaves out a column with a default of integer ok in a write transaction
-time	172	57	reached: insert that leaves out a column with a default that an index holds ok
-time	4	1	reached: insert that leaves out the key with a default UNIQUE constraint failed in a write transaction
-time	40	13	reached: insert that leaves out the key with a default ok in a write transaction
-time	44	14	reached: insert with RETURNING * that gives a row of a table with a column without a default after one with a default
-time	81	27	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
-time	97	32	reached: insert with RETURNING through Query ok in a write transaction
-time	3	1	reached: path that delivers the order
-time	105	35	reached: path that sorts
-time	337	112	reached: read both ways
-time	96	32	reached: read both ways in a read-only transaction
-time	45	15	reached: roll back of a transaction whose statement with RETURNING gave rows
-time	29	9	reached: roll back of a transaction whose update or delete changed rows
-time	21	7	reached: roll back of a transaction with a create index or a drop index
-time	8	2	reached: roll back of a transaction with an evaluation error
-time	611	203	reached: select read by the access that the model chooses
-time	916	305	reached: select with arithmetic read by the access that the model chooses
-time	98	32	reached: select without ORDER BY whose rows came in the order of the key of its access
-time	120	40	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
-time	11	3	reached: statement that succeeded in a write transaction after an evaluation error in it
-time	18	6	reached: time: advice followed: leave the column out of an insert
-time	32	10	reached: time: advice followed: leave the modifier out
-time	32	10	reached: time: advice followed: select the column
-time	60	20	reached: time: advice followed: select the time in a statement of its own
-time	19	6	reached: time: advice followed: subtract seconds
-time	27	9	reached: time: advice followed: write strftime for datetime
+time	16	5	reached: groups: no result
+time	12	4	reached: groups: one result
+time	4	1	reached: groups: several results
+time	353	117	reached: insert that computes a default expression in a read-only transaction: fails with attempt to write a readonly database
+time	398	132	reached: insert that computes a default expression in a write transaction: ok
+time	88	29	reached: insert that leaves out a column with a default of integer attempt to write a readonly database in a read-only transaction
+time	82	27	reached: insert that leaves out a column with a default of integer ok in a write transaction
+time	171	57	reached: insert that leaves out a column with a default that an index holds ok
+time	35	11	reached: insert that leaves out the key with a default ok in a write transaction
+time	49	16	reached: insert with RETURNING * that gives a row of a table with a column without a default after one with a default
+time	90	30	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
+time	86	28	reached: insert with RETURNING through Query ok in a write transaction
+time	5	1	reached: path that delivers the order
+time	97	32	reached: path that sorts
+time	363	121	reached: read both ways
+time	97	32	reached: read both ways in a read-only transaction
+time	41	13	reached: roll back of a transaction whose statement with RETURNING gave rows
+time	28	9	reached: roll back of a transaction whose update or delete changed rows
+time	25	8	reached: roll back of a transaction with a create index or a drop index
+time	3	1	reached: roll back of a transaction with an evaluation error
+time	645	215	reached: select read by the access that the model chooses
+time	1020	340	reached: select with arithmetic read by the access that the model chooses
+time	113	37	reached: select without ORDER BY whose rows came in the order of the key of its access
+time	114	38	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+time	6	2	reached: statement that succeeded in a write transaction after an evaluation error in it
+time	23	7	reached: time: advice followed: leave the column out of an insert
+time	33	11	reached: time: advice followed: leave the modifier out
+time	26	8	reached: time: advice followed: select the column
+time	62	20	reached: time: advice followed: select the time in a statement of its own
+time	42	14	reached: time: advice followed: subtract seconds
+time	34	11	reached: time: advice followed: write strftime for datetime
 time	33	11	reached: time: advice followed: write strftime for time
 time	23	7	reached: time: advice followed: write the time in place of a subquery
-time	218	72	reached: time: date in DEFAULT
-time	83	27	reached: time: date in DO UPDATE SET
-time	47	15	reached: time: date in HAVING
-time	113	37	reached: time: date in ON
-time	119	39	reached: time: date in SET
-time	190	63	reached: time: date in WHERE
-time	110	36	reached: time: date in a list of IN
-time	91	30	reached: time: date in a subquery
-time	44	14	reached: time: date in the WHERE of DO UPDATE
-time	234	78	reached: time: date in the select list
-time	230	76	reached: time: datetime in DEFAULT
-time	103	34	reached: time: datetime in DO UPDATE SET
-time	34	11	reached: time: datetime in HAVING
-time	121	40	reached: time: datetime in SET
-time	267	89	reached: time: datetime in WHERE
-time	74	24	reached: time: datetime in a subquery
-time	49	16	reached: time: datetime in the WHERE of DO UPDATE
-time	81	27	reached: time: datetime in the argument of an aggregate
+time	254	84	reached: time: date in DEFAULT
+time	67	22	reached: time: date in DO UPDATE SET
+time	27	9	reached: time: date in HAVING
+time	124	41	reached: time: date in ON
+time	117	39	reached: time: date in SET
+time	204	68	reached: time: date in WHERE
+time	93	31	reached: time: date in a list of IN
+time	112	37	reached: time: date in a subquery
+time	39	13	reached: time: date in the WHERE of DO UPDATE
+time	213	71	reached: time: date in the select list
+time	222	74	reached: time: datetime in DEFAULT
+time	91	30	reached: time: datetime in DO UPDATE SET
+time	25	8	reached: time: datetime in HAVING
+time	144	48	reached: time: datetime in SET
+time	237	79	reached: time: datetime in WHERE
+time	112	37	reached: time: datetime in a subquery
+time	37	12	reached: time: datetime in the WHERE of DO UPDATE
+time	109	36	reached: time: datetime in the argument of an aggregate
 time	313	104	reached: time: datetime in the select list
-time	688	229	reached: time: default computed by an insert into events
-time	177	59	reached: time: default computed by an insert into latest
-time	15	5	reached: time: evaluation error: s4ql: division by zero
-time	21	7	reached: time: evaluation error: s4ql: integer overflow
-time	187	62	reached: time: julianday in DEFAULT
-time	75	25	reached: time: julianday in DO UPDATE SET
-time	122	40	reached: time: julianday in SET
-time	111	37	reached: time: julianday in WHERE
-time	81	27	reached: time: julianday in the argument of an aggregate
-time	230	76	reached: time: julianday in the select list
-time	34	11	reached: time: refused: leave the column out of an insert
-time	33	11	reached: time: refused: leave the modifier out
-time	25	8	reached: time: refused: pass the value of a modifier
-time	32	10	reached: time: refused: pass the value of another time
-time	36	12	reached: time: refused: select the column
-time	38	12	reached: time: refused: select the time in a statement of its own
-time	24	8	reached: time: refused: subtract seconds
-time	28	9	reached: time: refused: write strftime for datetime
-time	34	11	reached: time: refused: write strftime for time
-time	30	10	reached: time: refused: write the time in place of a subquery
-time	445	148	reached: time: statement at a year before 0
-time	548	182	reached: time: statement at the last millisecond of a day
-time	251	83	reached: time: statement at the last millisecond of a minute
-time	702	234	reached: time: statement at the last millisecond of a second
-time	113	37	reached: time: statement at the last millisecond of a year
-time	216	72	reached: time: statement at the last millisecond of an hour
-time	203	67	reached: time: statement of a read only transaction that reads another time than an earlier one
-time	829	276	reached: time: statement of a write transaction that reads another time than an earlier one
-time	1539	513	reached: time: statement that reads the time more than once
-time	189	63	reached: time: time in DEFAULT
-time	90	30	reached: time: time in DO UPDATE SET
-time	123	41	reached: time: time in SET
-time	164	54	reached: time: time in WHERE
-time	91	30	reached: time: time in the select list
-time	192	64	reached: time: unixepoch in DEFAULT
-time	85	28	reached: time: unixepoch in DO UPDATE SET
-time	34	11	reached: time: unixepoch in HAVING
-time	121	40	reached: time: unixepoch in SET
-time	489	163	reached: time: unixepoch in WHERE
-time	91	30	reached: time: unixepoch in a subquery
-time	116	38	reached: time: unixepoch in the WHERE of DO UPDATE
-time	326	108	reached: time: unixepoch in the argument of an aggregate
-time	332	110	reached: time: unixepoch in the select list
-time	39	13	reached: update with RETURNING whose rows came in the order of the key
-time	41	13	reached: update with RETURNING whose rows came in the reverse of the order of the key
-time	56	18	reached: upsert do update on a conflict in a write transaction ok
-time	151	50	reached: upsert in a read-only transaction attempt to write a readonly database
-time	108	36	reached: upsert on a conflict ok
-time	474	158	reached: upsert without a conflict ok
-time	83	27	update attempt to write a readonly database
-time	36	12	update with a parameter attempt to write a readonly database
+time	649	216	reached: time: default computed by an insert into events
+time	127	42	reached: time: default computed by an insert into latest
+time	11	3	reached: time: evaluation error: s4ql: division by zero
+time	24	8	reached: time: evaluation error: s4ql: integer overflow
+time	213	71	reached: time: julianday in DEFAULT
+time	54	18	reached: time: julianday in DO UPDATE SET
+time	133	44	reached: time: julianday in SET
+time	127	42	reached: time: julianday in WHERE
+time	109	36	reached: time: julianday in the argument of an aggregate
+time	214	71	reached: time: julianday in the select list
+time	46	15	reached: time: refused: leave the column out of an insert
+time	34	11	reached: time: refused: leave the modifier out
+time	33	11	reached: time: refused: pass the value of a modifier
+time	34	11	reached: time: refused: pass the value of another time
+time	31	10	reached: time: refused: select the column
+time	37	12	reached: time: refused: select the time in a statement of its own
+time	46	15	reached: time: refused: subtract seconds
+time	34	11	reached: time: refused: write strftime for datetime
+time	33	11	reached: time: refused: write strftime for time
+time	26	8	reached: time: refused: write the time in place of a subquery
+time	507	169	reached: time: statement at a year before 0
+time	493	164	reached: time: statement at the last millisecond of a day
+time	240	80	reached: time: statement at the last millisecond of a minute
+time	721	240	reached: time: statement at the last millisecond of a second
+time	105	35	reached: time: statement at the last millisecond of a year
+time	193	64	reached: time: statement at the last millisecond of an hour
+time	249	83	reached: time: statement of a read only transaction that reads another time than an earlier one
+time	755	251	reached: time: statement of a write transaction that reads another time than an earlier one
+time	1565	521	reached: time: statement that reads the time more than once
+time	212	70	reached: time: time in DEFAULT
+time	56	18	reached: time: time in DO UPDATE SET
+time	107	35	reached: time: time in SET
+time	188	62	reached: time: time in WHERE
+time	92	30	reached: time: time in the select list
+time	214	71	reached: time: unixepoch in DEFAULT
+time	63	21	reached: time: unixepoch in DO UPDATE SET
+time	55	18	reached: time: unixepoch in HAVING
+time	128	42	reached: time: unixepoch in SET
+time	547	182	reached: time: unixepoch in WHERE
+time	112	37	reached: time: unixepoch in a subquery
+time	109	36	reached: time: unixepoch in the WHERE of DO UPDATE
+time	393	131	reached: time: unixepoch in the argument of an aggregate
+time	298	99	reached: time: unixepoch in the select list
+time	35	11	reached: update with RETURNING whose rows came in the order of the key
+time	59	19	reached: update with RETURNING whose rows came in the reverse of the order of the key
+time	47	15	reached: upsert do update on a conflict in a write transaction ok
+time	222	74	reached: upsert in a read-only transaction attempt to write a readonly database
+time	98	32	reached: upsert on a conflict ok
+time	395	131	reached: upsert without a conflict ok
+time	74	24	update attempt to write a readonly database
+time	45	15	update with a parameter attempt to write a readonly database

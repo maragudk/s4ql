@@ -505,7 +505,7 @@ Not supported as a result column:
 - In a scalar subquery, more than one result column. A grouped query or an aggregate expression can have an alias. See [Subqueries](#subqueries).
 - A comparison, a test for NULL, and EXISTS as anything but the whole value of a result column, and AND, OR, and NOT between them; see [EXISTS and comparisons as values](#exists-and-comparisons-as-values).
 
-The pass refuses DISTINCT or ALL, a subquery without FROM, INDEXED BY or NOT INDEXED, a table in parentheses, a subquery in FROM, a table-valued function, WINDOW, a compound, WITH, and VALUES. A join requires ON, even for CROSS JOIN. The pass refuses comma joins, RIGHT, FULL, NATURAL, USING, a third table, and joins inside subqueries. UPDATE with FROM gives `FROM clause`. SQLite rejects a JOIN after the target of DELETE as a syntax error.
+DISTINCT is supported, and ALL means the same as nothing; see [DISTINCT](#distinct). The pass refuses a subquery without FROM, INDEXED BY or NOT INDEXED, a table in parentheses, a subquery in FROM, a table-valued function, WINDOW, a compound, WITH, and VALUES. A join requires ON, even for CROSS JOIN. The pass refuses comma joins, RIGHT, FULL, NATURAL, USING, a third table, and joins inside subqueries. UPDATE with FROM gives `FROM clause`. SQLite rejects a JOIN after the target of DELETE as a syntax error.
 
 Not supported in WHERE:
 
@@ -611,6 +611,14 @@ Syntax errors of ORDER BY and LIMIT, which the pass gives as SQLite gives them:
 - OFFSET without LIMIT, `select * from t offset 2`, which is `near "2": syntax error`. SQLite reads `offset` there as an alias of the table.
 
 ORDER BY and LIMIT in an update and in a delete stay syntax errors; see [UPDATE](#update) and [DELETE](#delete).
+
+### DISTINCT
+
+`select distinct` sets `Select.Distinct`, with the offset of the word in `Select.DistinctAt`, and leaves the rest of the statement as it is without it. `select all` is the plain select. The pass takes DISTINCT wherever it takes a select: over a table, a join, or no table, in a scalar subquery, and in EXISTS, whose list is not computed.
+
+ORDER BY takes the names that a select without DISTINCT takes, and also an expression that a result column repeats, for which `OrderColumn.Result` names that column: `select distinct lower(a) from t order by lower(a)`. The pass refuses any other expression, since which of the equal rows it is read from depends on SQLite's plan. It does not know the columns of a `*`, so the engine refuses a column outside the list.
+
+The pass refuses DISTINCT beside an aggregate, with GROUP BY, with `randomblob` in the list, and in a call. [Not supported](#not-supported) has the names, each of which says what to write instead.
 
 ### UPDATE
 
@@ -846,7 +854,7 @@ Not supported in the select of a subquery, each at its first token unless the li
 - A subquery as the value of a condition of the subquery, on either side of its column, as `subquery in a subquery`, at the parenthesis of the inner subquery: `(select k from u where x = (select x from w))` and `(select k from u where (select x from w) < x)`. After a `-` and after IS, the inner subquery has the names that a subquery has there in the WHERE of a statement, `subquery after a sign` and `IS with a value other than NULL`.
 - A compound select, with UNION, UNION ALL, EXCEPT, or INTERSECT, as `compound SELECT`, at its operator.
 - A subquery in the FROM of the subquery, as `subquery in FROM`, in its ORDER BY, as `ordering term other than a column`, and in its LIMIT, as `LIMIT of an expression`.
-- Everything else that a select refuses, by the name that it has there: WITH is `WITH clause`, DISTINCT is `DISTINCT or ALL`, an alias on a bare column without grouping is `alias`, a table with a schema is `schema name`, a second table is `join in a subquery`, at the comma or join operator, OFFSET is `OFFSET`, OR is `OR`, a column with the name of its table is `column with the name of a table`, a numbered parameter is `numbered parameter`, and VALUES in place of the select is `VALUES`. A select without FROM, `(select k)`, is `SELECT without FROM`, at the closing parenthesis.
+- Everything else that a select refuses, by the name that it has there: WITH is `WITH clause`, an alias on a bare column without grouping is `alias`, a table with a schema is `schema name`, a second table is `join in a subquery`, at the comma or join operator, OFFSET is `OFFSET`, OR is `OR`, a column with the name of its table is `column with the name of a table`, a numbered parameter is `numbered parameter`, and VALUES in place of the select is `VALUES`. A select without FROM, `(select k)`, is `SELECT without FROM`, at the closing parenthesis.
 
 Not supported around a subquery in a WHERE, each at its first token unless the list says otherwise:
 
@@ -954,7 +962,7 @@ Not supported, each at its first token unless the list says otherwise:
 
 - A grouped select list with `*`, a grouping position such as `group by 1`, or a grouping term without a column, with an aggregate, with `randomblob`, or with a subquery. The pass also refuses bare columns, even beside a single `min` or `max`. Without grouping, `min(a) + b` gives `column beside an aggregate`.
 - `count()` as `count without *`. The pass gives `wrong number of arguments` for `count(a, b)` and for `sum` or `avg` with `*`, no arguments, or several arguments. With anything other than one argument, `min` and `max` stay `function other than lower, hex, randomblob, and those of date and time`.
-- `DISTINCT` or `ALL` as `DISTINCT or ALL`, `ORDER BY` inside a call as `ORDER BY clause`, `FILTER` as `FILTER clause`, `OVER` as `OVER clause`, and parentheses around the argument as `parentheses`.
+- `DISTINCT` as `DISTINCT in count; ...`, `DISTINCT in sum or avg; ...`, and for `min` and `max` `DISTINCT in a call; leave out DISTINCT`, `ALL` as `ALL in a call; leave out ALL`, `ORDER BY` inside a call as `ORDER BY clause`, `FILTER` as `FILTER clause`, `OVER` as `OVER clause`, and parentheses around the argument as `parentheses`.
 - `total`, `group_concat`, and `string_agg` as `aggregate other than count, min, max, sum, or avg`.
 - Two identical aggregates in one query across its select list, HAVING, and ORDER BY whose argument calls `randomblob`, as `duplicate aggregate with randomblob`, at the second aggregate: SQLite deduplicates identical aggregates by its own token comparison (`analyzeAggregate`), which differs from parsed equality on literals such as `x'0a'` vs `x'0A'`.
 - More than 1,000 aggregates in one statement, counted as they stand in the text, as `more than 1000 aggregates`, at the 1,001st aggregate: this stays well below SQLite's limit of 2,000 distinct aggregate terms (where SQLite compares blobs, floats, and large integers by raw token text rather than parsed value) and bounds duplicate checks before any search among them.
@@ -1073,7 +1081,7 @@ Not supported, each at the token that the list names, by the rule of [Not suppor
 
 - A function that s4ql does not have, but `timediff` and `random`, which have refusals of their own, as `function other than lower, hex, randomblob, and those of date and time`, at its name: `abs(v)` and `upper(v)`. The name was `function other than lower, hex, or strftime` before `randomblob`, `function other than lower or hex` before `strftime`, and `function call` before the piece of work text functions. It is the name in SET, in a comparison, and in the select list. In VALUES and after IS the old name `function call` stays. The other functions of date and time have a name of their own; see [strftime](#strftime).
 - Another number of arguments, as `wrong number of arguments`, at the closing parenthesis of `lower()`, or at the comma after the first argument of `lower(v, w)`. SQLite gives `wrong number of arguments to function lower()` once it has found the tables, and `no such table` first on a database without the table, so the pass cannot give SQLite's error and refuses the text. `hex(*)` is `* as an argument`, at the `*`, for the same reason.
-- `DISTINCT` and `ALL` in a call, as `DISTINCT or ALL`, at the keyword: `lower(distinct v)` and `hex(all v)`. SQLite takes both, and they change nothing.
+- `DISTINCT` and `ALL` in a call, as `DISTINCT in a call; leave out DISTINCT` and `ALL in a call; leave out ALL`, at the keyword: `lower(distinct v)` and `hex(all v)`. SQLite takes both, and they change nothing.
 - `lower(v order by v)`, `lower(v) filter (where 1)`, and `hex(v) over ()`, as `ORDER BY clause`, `FILTER clause`, and `OVER clause`, at the keyword. SQLite gives `ORDER BY may not be used with non-aggregate lower()`, `FILTER may not be used with non-aggregate lower()`, and `hex() may not be used as a window function` once it has found the tables.
 - A name of a function in brackets or in backticks, `[lower](v)` and `` `hex`(v) ``, as `name in brackets` and `name in backticks`, at the name. SQLite takes both.
 - Text in arithmetic: a concatenation or a call as an operand of `+`, `-`, `*`, `/`, or a negation, as `text in arithmetic`, at the first token of the operand, inside its parentheses: `v * lower(w)`, `-hex(w)`, `(w || 'a') * 2`, and `v + 1 || 'a'`. SQLite reads the text as a number.
@@ -1561,6 +1569,29 @@ A test checks that every name the pass gives in any test is in these tables.
 | `ORDER BY other than a GROUP BY column` | A grouped query orders by a term without an aggregate that fails to match a grouping expression or repeats one already ordered. An alias counts as the expression it names. |
 | `ORDER BY an aggregate in a scalar subquery without grouped LIMIT` | A scalar subquery orders by an aggregate or its alias and lacks GROUP BY or LIMIT. |
 | `HAVING other than a condition` | A value, EXISTS, or a disjunction in HAVING. |
+| `DISTINCT with an aggregate; leave out DISTINCT` | A select with DISTINCT and without GROUP BY has an aggregate in its select list, so it gives one row. The offset of this name and of the next eight is that of DISTINCT. |
+| `DISTINCT with randomblob; leave out DISTINCT, and drop the duplicates in the application` | A select with DISTINCT calls `randomblob` in its select list. The list of EXISTS takes it, since it is not computed. |
+| `DISTINCT with randomblob; leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application` | The same with a LIMIT. |
+| `DISTINCT with randomblob; read the value in a statement of its own, and bind it` | The same in a subquery used as a value. |
+| `DISTINCT with GROUP BY; leave out DISTINCT` | A select with DISTINCT and GROUP BY repeats every grouping term in its select list, so no two of its rows are equal. |
+| `DISTINCT with GROUP BY; leave out GROUP BY` | A select with DISTINCT, GROUP BY, and neither an aggregate nor HAVING leaves a grouping term out of its select list. |
+| `DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT, and drop the duplicates in the application` | The same with an aggregate or HAVING. No single statement that the pass supports gives those rows. |
+| `DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application` | The same with a LIMIT, which counts the rows that are left. |
+| `DISTINCT with GROUP BY that the select list does not repeat; read the value in a statement of its own, and bind it` | The same in a subquery used as a value, where a second row is an error. |
+| `ORDER BY outside the list of SELECT DISTINCT; add the term to the list, before any *, with an alias to order by, and drop the duplicates in the application` | The ORDER BY of a select with DISTINCT has an expression that no result column repeats. The engine refuses a column outside the list with a message of its own, since a `*` may hold it. The offset of this name and of the next nine is that of the term. |
+| `ORDER BY outside the list of SELECT DISTINCT; add the term to the list, before any *, with an alias to order by, leave out LIMIT, and drop the duplicates and limit the rows in the application` | The same with a LIMIT. |
+| `ORDER BY outside the list of SELECT DISTINCT; add the term, with the expression in place of each alias that is no column, to the list, before any *, with an alias to order by, and drop the duplicates in the application` | The term has the name of an alias, as in `select distinct a as x from t order by x + 1`. A result column cannot read an alias. |
+| `ORDER BY outside the list of SELECT DISTINCT; add the term, with the expression in place of each alias that is no column, to the list, before any *, with an alias to order by, leave out LIMIT, and drop the duplicates and limit the rows in the application` | The same with a LIMIT. |
+| `ORDER BY outside the list of SELECT DISTINCT; leave out ORDER BY, which decides nothing for one row` | The same where the list has values without a column alone. |
+| `ORDER BY outside the list of SELECT DISTINCT; leave out ORDER BY, which decides nothing in a subquery without LIMIT` | The same in a scalar subquery without a LIMIT, which must find one value. |
+| `ORDER BY outside the list of SELECT DISTINCT; write GROUP BY in place of DISTINCT and ORDER BY min() of the term and then the column of the list` | The same in a scalar subquery with a LIMIT. |
+| `ORDER BY outside the list of SELECT DISTINCT; read the value in a statement of its own, and bind it` | The same where the scalar subquery has a `*`, which GROUP BY does not take, where the ORDER BY has another term, or where the term is a comparison, a test for NULL, or an IN, which `min` does not take, or has no column. |
+| `ORDER BY an aggregate with DISTINCT; write GROUP BY in place of DISTINCT` | The ORDER BY of a select with DISTINCT has an aggregate. |
+| `ORDER BY an expression after * in the list of SELECT DISTINCT; write the expression before the *` | The ORDER BY of a select with DISTINCT repeats an expression that stands after a `*` in the select list, as `alias after * in ORDER BY` for an alias. |
+| `DISTINCT in count; select the values with SELECT DISTINCT where they are not NULL, and count the rows` | `count(distinct x)`. The offset of this name and of the next three is that of DISTINCT or ALL. |
+| `DISTINCT in sum or avg; select the values with SELECT DISTINCT, and add or average them in the application` | `sum(distinct x)` and `avg(distinct x)`. |
+| `DISTINCT in a call; leave out DISTINCT` | DISTINCT in `min`, `max`, or a function that is no aggregate, where it changes nothing. |
+| `ALL in a call; leave out ALL` | ALL in any call, where it changes nothing. |
 
 ### Names of fields
 

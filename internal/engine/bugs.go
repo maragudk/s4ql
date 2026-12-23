@@ -496,6 +496,30 @@ type bugs struct {
 	joinLimitFirst bool
 	// joinUncharged charges the rows of the spool of a join to no budget of the statement.
 	joinUncharged bool
+	// distinctLimitFirst applies the LIMIT of a DISTINCT to the rows before their duplicates go.
+	distinctLimitFirst bool
+	// distinctUnsorted compares each row of a DISTINCT with the row before it alone, without the sort.
+	distinctUnsorted bool
+	// distinctLastLeftOut leaves the last column out of the comparison of the rows of a DISTINCT.
+	distinctLastLeftOut bool
+	// distinctShowsLast reads the rows that a DISTINCT sorts backward, so that the last one of a group shows.
+	distinctShowsLast bool
+	// distinctKeyDropsJoin drops the DISTINCT of a join whose select list holds the primary key of one of its tables.
+	distinctKeyDropsJoin bool
+	// distinctIndexUnique drops the DISTINCT whose select list holds every column of an index, which is not unique.
+	distinctIndexUnique bool
+	// distinctEvicts keeps the duplicates in the spool of a DISTINCT with a LIMIT, where they take the places of other rows.
+	distinctEvicts bool
+	// distinctEveryRow keeps every row in the spool of a DISTINCT.
+	distinctEveryRow bool
+	// distinctSubquery ignores the DISTINCT of a scalar subquery.
+	distinctSubquery bool
+	// distinctOutsideTaken takes an ORDER BY of a DISTINCT outside its select list, and orders nothing by it.
+	distinctOutsideTaken bool
+	// distinctNulls has no two rows of a DISTINCT equal that hold a NULL.
+	distinctNulls bool
+	// distinctTiesForward orders the rows of a DISTINCT that tie forward whatever the draw.
+	distinctTiesForward bool
 }
 
 // ofText reports whether a bug is planted that needs the text of several statements that

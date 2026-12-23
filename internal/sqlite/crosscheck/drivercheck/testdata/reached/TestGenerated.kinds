@@ -1059,6 +1059,59 @@
 4	reached: joins: rows before the error of a join
 88	reached: joins: sorted order
 21	reached: joins: sorted order with LIMIT
+
+# SELECT DISTINCT, of the profile distinct: a third of what it reaches.
+23	reached: distinct: DISTINCT in EXISTS
+76	reached: distinct: DISTINCT in a scalar subquery
+56	reached: distinct: DISTINCT over a left join
+33	reached: distinct: DISTINCT over a left join: duplicates dropped
+358	reached: distinct: DISTINCT over a table
+198	reached: distinct: DISTINCT over a table: duplicates dropped
+40	reached: distinct: DISTINCT over an inner join
+19	reached: distinct: DISTINCT over an inner join: duplicates dropped
+10	reached: distinct: DISTINCT that fails after a duplicate
+21	reached: distinct: DISTINCT that fails: s4ql: division by zero
+2	reached: distinct: DISTINCT that fails: s4ql: integer overflow
+14	reached: distinct: LIMIT 0
+8	reached: distinct: advice followed: add the key to the order
+5	reached: distinct: advice followed: add the rest to the order
+8	reached: distinct: advice followed: add the term to the list
+3	reached: distinct: advice followed: count the rows of a DISTINCT
+5	reached: distinct: advice followed: order by the whole list
+11	reached: distinct: delivered backward
+12	reached: distinct: delivered forward
+66	reached: distinct: delivered order
+10	reached: distinct: delivered order with LIMIT
+115	reached: distinct: duplicate apart from its first row
+31	reached: distinct: duplicate in sorted order after as many rows as the LIMIT
+230	reached: distinct: duplicate next to its first row
+69	reached: distinct: duplicate with a NULL
+39	reached: distinct: duplicate with a NULL beside a value
+31	reached: distinct: duplicate with a zero of the other sign
+15	reached: distinct: error before any row: s4ql: subquery used as a value gave more than one row
+97	reached: distinct: first row of a DISTINCT
+12	reached: distinct: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
+4	reached: distinct: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY
+16	reached: distinct: refused by the rules: ORDER BY outside the list
+1	reached: distinct: refused by the rules: join without a lookup
+1	reached: distinct: refused by the rules: left join without a lookup
+7	reached: distinct: refused: add the key to the order
+5	reached: distinct: refused: add the rest to the order
+8	reached: distinct: refused: add the term to the list
+5	reached: distinct: refused: count the rows of a DISTINCT
+7	reached: distinct: refused: group and order by min
+5	reached: distinct: refused: leave out DISTINCT beside GROUP BY
+8	reached: distinct: refused: leave out DISTINCT beside an aggregate
+7	reached: distinct: refused: leave out DISTINCT beside randomblob
+4	reached: distinct: refused: order by the whole list
+7	reached: distinct: row of a left join without a match equal to one with a match
+4	reached: distinct: rows before the error of a DISTINCT
+89	reached: distinct: rows that differ in the last column alone
+39	reached: distinct: scalar subquery with one row by its DISTINCT alone
+122	reached: distinct: sorted order
+42	reached: distinct: sorted order with LIMIT
+3	reached: distinct: ties backward
+4	reached: distinct: ties forward
 #
 # The kinds of the profile of the time of a statement, of 2026-12-23, at a third of their totals
 # that day.

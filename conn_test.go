@@ -5081,7 +5081,7 @@ func TestSelectList(t *testing.T) {
 			{"select n + 1 m from items", "alias without AS (at offset 13)"},
 			{"select n + 1 as 'm' from items", "single-quoted name (at offset 16)"},
 			{"select total(n) from items", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
-			{"select distinct n from items", "DISTINCT or ALL (at offset 7)"},
+			{"select distinct n from items order by k", "ORDER BY k outside the list of SELECT DISTINCT; add k to the list, and drop the duplicates in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(k) (at offset 38)"},
 			{"delete from items returning k + 1", "result column other than a column or * (at offset 28)"},
 		} {
 			_, err := db.QueryContext(t.Context(), c.src)
@@ -5195,7 +5195,6 @@ func TestSelectList(t *testing.T) {
 			{"select 1 limit ?", "LIMIT without FROM (at offset 9)"},
 			{"select count(*)", "aggregate without FROM (at offset 15)"},
 			{"select 1 n", "alias without AS (at offset 9)"},
-			{"select distinct 1", "DISTINCT or ALL (at offset 7)"},
 			{"select (1 = 1)", "parentheses (at offset 7)"},
 			{"select exists (select 1)", "SELECT without FROM (at offset 23)"},
 			{"select * from items where k = (select k)", "SELECT without FROM (at offset 39)"},
@@ -5870,7 +5869,7 @@ func TestCountStar(t *testing.T) {
 			{"select count(*), * from users", "* beside an aggregate (at offset 17)"},
 			{"select count() from users", "count without * (at offset 13)"},
 			{"select count(id, grp) from users", "wrong number of arguments (at offset 15)"},
-			{"select count(distinct id) from users", "DISTINCT or ALL (at offset 13)"},
+			{"select count(distinct id) from users", "DISTINCT in count; select the values with SELECT DISTINCT where they are not NULL, and count the rows (at offset 13)"},
 			{"select count(*) filter (where id > 0) from users", "FILTER clause (at offset 16)"},
 			{"select count(*) over () from users", "OVER clause (at offset 16)"},
 			{"select total(id) from users", "aggregate other than count, min, max, sum, or avg (at offset 7)"},

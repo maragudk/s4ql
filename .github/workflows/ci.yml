@@ -263,7 +263,8 @@ jobs:
 
   # Most tests of the SQL front end compare with SQLite on a tenth of the corpus and of the generated
   # texts under the race detector, which the job test uses, and under the address sanitizer, and
-  # leave out the checks that need all of them. This job runs them without either.
+  # leave out the checks that need all of them. This job runs them without either. It leaves out the
+  # planted bugs of the engine, which test-engine runs in shards on the same seeds.
   sql:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}

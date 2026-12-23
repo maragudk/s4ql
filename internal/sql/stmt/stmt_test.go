@@ -566,6 +566,9 @@ func canonical(s stmt.Statement) string {
 		if s.Results != nil {
 			list = resultList(s.Results, func(v stmt.Term) string { return resultTerm(v, s.Subqueries, canonicalExpression) }, true)
 		}
+		if s.Distinct {
+			list = "distinct " + list
+		}
 		if !s.HasTable() {
 			return "select " + list
 		}
@@ -909,6 +912,14 @@ func groupText(s *stmt.Select, expression func(stmt.Expression) string) string {
 		text += " having " + strings.Join(conditions, " and ")
 	}
 	return text
+}
+
+// distinctText of the select s: "distinct ", or "" without it.
+func distinctText(s *stmt.Select) string {
+	if s.Distinct {
+		return "distinct "
+	}
+	return ""
 }
 
 func groupNames(s *stmt.Select) []stmt.Name {
@@ -2657,7 +2668,7 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 		}
 		order = append(order, by)
 	}
-	ref := fmt.Sprintf("select %v from %v%v", resultList(s.Results, term, false), quote(s.Table.Value), whereText(s.Where, s.Subqueries, parenthesized))
+	ref := fmt.Sprintf("select %v%v from %v%v", distinctText(s), resultList(s.Results, term, false), quote(s.Table.Value), whereText(s.Where, s.Subqueries, parenthesized))
 	ref += groupText(s, parenthesized)
 	if order != nil {
 		ref += " order by " + strings.Join(order, ", ")
@@ -3259,7 +3270,7 @@ func checkWithoutFrom(t testing.TB, open func(testing.TB) *db, src string, s *st
 	term := func(v stmt.Term) string {
 		return resultTerm(v, s.Subqueries, parenthesized)
 	}
-	ref := "select " + resultList(results, term, false)
+	ref := "select " + distinctText(s) + resultList(results, term, false)
 	_, want, refErr := runWith(ref)
 	is.Equal(t, fmt.Sprint(refErr), fmt.Sprint(err), src+"\n"+ref)
 	is.Equal(t, showRows(want), showRows(got), src+"\n"+ref)
@@ -3317,6 +3328,10 @@ func limitArg(src string) stmt.Value {
 // select list. read reads the rows of a text with the arguments of its parameters.
 func checkOrder(t testing.TB, src string, s *stmt.Select, a anyTable, args []stmt.Value, got [][]stmt.Value, read func(string, []stmt.Value) ([][]stmt.Value, error)) {
 	t.Helper()
+	if s.Distinct {
+		checkDistinctOrder(t, src, s, args, got, read)
+		return
+	}
 	star := *s
 	star.Columns = nil
 	all, starErr := read(canonical(&star), args)
@@ -3391,6 +3406,63 @@ func checkOrder(t testing.TB, src string, s *stmt.Select, a anyTable, args []stm
 		if showRows([][]stmt.Value{want}) != showRows(got[i:i+1]) {
 			t.Fatalf("%q: the row %v is %v, with * %v", src, i, showRows(got[i:i+1]), showRows(all[i:i+1]))
 		}
+	}
+}
+
+// checkDistinctOrder is [checkOrder] of a select with DISTINCT and a list of columns, or of *, which
+// has no wider list to compare with: no two rows of got are equal, they come in the order of the
+// columns of ORDER BY that the list holds, up to the first that it does not, and as many as LIMIT says
+// of those that the text without LIMIT reads.
+func checkDistinctOrder(t testing.TB, src string, s *stmt.Select, args []stmt.Value, got [][]stmt.Value, read func(string, []stmt.Value) ([][]stmt.Value, error)) {
+	t.Helper()
+	compareRows := func(a, b []stmt.Value) int {
+		for i := range a {
+			if c := compareValues(a[i], b[i]); c != 0 {
+				return c
+			}
+		}
+		return 0
+	}
+	sorted := slices.SortedFunc(slices.Values(got), compareRows)
+	for i := 1; i < len(sorted); i++ {
+		if compareRows(sorted[i-1], sorted[i]) == 0 {
+			t.Fatalf("%q: two equal rows: %v", src, showRows(sorted[i-1:i+1]))
+		}
+	}
+	for i := 1; i < len(got); i++ {
+		for _, c := range s.OrderBy {
+			at := slices.IndexFunc(s.Columns, func(n stmt.Name) bool { return n.Fold() == c.Name.Fold() })
+			if at < 0 {
+				break
+			}
+			cmp := compareValues(got[i-1][at], got[i][at])
+			if c.Descending {
+				cmp = -cmp
+			}
+			if cmp < 0 {
+				break
+			}
+			if cmp > 0 {
+				t.Fatalf("%q: the rows are not in the order of ORDER BY at row %v:\n%v", src, i, showRows(got))
+			}
+		}
+	}
+	if !s.Limited() {
+		return
+	}
+	limit := s.Limit.Value
+	if s.Limit.Parameter > 0 {
+		limit = args[s.Limit.Parameter-1]
+	}
+	unlimited := *s
+	unlimited.Limit = stmt.Term{}
+	every, err := read(canonical(&unlimited), args[:unlimited.Parameters()])
+	if errors.Is(err, errBudgetExceeded) {
+		return
+	}
+	is.NotError(t, err, src)
+	if n := min(int64(len(every)), int64(limit.(stmt.Integer))); int64(len(got)) != n {
+		t.Fatalf("%q: %v rows with LIMIT %v, of %v without it", src, len(got), show(limit), len(every))
 	}
 }
 
@@ -4257,6 +4329,9 @@ func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 	}
 	if subs == nil && (!exists && (len(s.Columns) > 1 || s.Results != nil && (len(s.Results) != 1 || !s.HasAggregate() && s.GroupBy == nil)) || s.Subqueries != nil) {
 		t.Fatalf("%q: a subquery of %v columns, %v result columns, and %v subqueries", src, len(s.Columns), len(s.Results), len(s.Subqueries))
+	}
+	if s.Distinct && (s.DistinctAt < b.Start || !strings.EqualFold(src[s.DistinctAt:s.DistinctAt+len("distinct")], "distinct")) {
+		t.Fatalf("%q: DISTINCT at %v", src, s.DistinctAt)
 	}
 	names = append(names, checkResultPositions(t, src, b, s, parameters, subs)...)
 	if s.Alias.Raw != "" {
