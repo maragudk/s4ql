@@ -257,3 +257,55 @@ The slice of the conditions of `on` in `joinRows`: they come after those of `whe
 ### Future work
 
 `FuzzSQL` has one more false alarm that is no join and older than this branch: the refusal "column of type INT in a call of strftime" in a statement with a subquery is not among those that `ArithmeticRefusal` knows.
+
+## Step 5: The fixes of the second review
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** "Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-join-checks-fix/brief.md and carry it out."
+**Interpretation:** Fix the seven findings of the second review of the branch: a wrong error of the engine, two kinds of false alarm in `FuzzSQL`, and four details of the checks. Each fix comes with a test that failed first.
+**Inferred intent:** A check that cries wolf, or that accepts a symptom its bug cannot cause, is no evidence.
+
+### What I did
+
+The engine: `expandStars` in `/internal/engine/join.go` now expands every star and leaves the order of the errors to its caller, which counts the columns, looks at the table of one subquery, and then names the missing table. The names of the select list fail in the order of the text, and an ambiguous star among them at its place. Errors carry SQLite's offsets, which are -1 in `on`. `TestJoinResultErrors` holds the cases.
+
+The checks: `JoinModel` refuses a subquery and an expression that it cannot write, and `pair.unmodelled` judges what the direct comparison leaves open. `ArithmeticRefusal` knows `strftime`. `PlanGroups` reads names with their table. `TestPair_joins` counts the second runs that fail. `joinInnerBackward` and `joinOuterDirection` accept only what a direction causes.
+
+### Why
+
+The model must not judge what it cannot hold, and what it leaves out must not go unjudged.
+
+### What worked
+
+Searches beside the tests. The first one, of 2,640 statements, showed 241 other errors and 372 other offsets than SQLite's, far more than the review's 44 and 49. The same search with more kinds of FROM, 5,280 statements, now shows none. The reviewer's own 1,000 statements all agree.
+
+Showing the red of the narrowed symptoms by an overlay with a second fault beside the planted bug, one that replaces a row: the old lists took it for the bug in 36 and 37 of 60 seeds, and the new ones fail at once.
+
+### What didn't work
+
+I first put the offsets of the stars on `stmt.Select`. That failed 112 subtests of `TestCheck` and many of the generator, which compare whole statements. They are on `stmt.Join` now, set for joins only.
+
+The first run of `FuzzSQL` failed after 66 seconds with `panic: runtime error: index out of range [-1]` in `subqueryRule`, for `seleCt X.k from ts X where X.k=(seleCt k from ts)`: `ColumnOf` did not find a name written with its table. It ignores the table now, and the rules name the alias as the engine does.
+
+The reviewer then found what I had broken: with `x.*` missing, I named the table of the first subquery of the text, where SQLite takes one of `where` before one of `on`. My search had no statement with a subquery in both. It also found that a join which the model no longer holds was hardly judged at all: reversed rows and an invented division by zero passed.
+
+The generator's `TestDifferential` with 200 sequences ran into Go's default timeout of ten minutes, and `go test` without `-v` hid the output of a run that passed, so I measured the largest expression of the profile only on the third try.
+
+### What I learned
+
+SQLite keeps no offset for anything in `on`, except inside a subquery there. SQLite stops an `in` at the first equal element, and the engine computes every one.
+
+### What was tricky
+
+The model's size limit counts the values it writes, not the operators: each operand of `+` appears three times and each of `/` four. Twelve `+ 1` took 2.06 s and take 0.2 ms, since the model leaves them to SQLite. The largest expression that the profile drew in 300 sequences has 8 values, and the limit is 1,000.
+
+### What warrants review
+
+`build.firstSubqueryTable` in `/internal/engine/results.go`, and `pair.unmodelled` in `/internal/engine/join_test.go`: an error of evaluation there needs only an operator in the text that can fail.
+
+### Future work
+
+Judge an evaluation error of a join that no model holds by the rows that give it. `docs/todo/joins.md` has it.
