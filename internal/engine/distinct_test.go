@@ -218,6 +218,7 @@ func TestEngine_distinct(t *testing.T) {
 		d.run("insert into c values (8, 8, ?)", longer).ok()
 		d.run("select distinct p.s = c.v from p join c on c.p = p.k").ok()
 		d.run("select distinct p.s = c.v, p.k from p join c on c.p = p.k order by p.k").ok()
+		d.run("select distinct p.a as x, p.s = c.v as y from p join c on c.p = p.k order by y, x").ok()
 		for _, tc := range []string{"p.a as x, p.s = c.v as y", "7 as x, p.s = c.v as y"} {
 			src := "select distinct " + tc + " from p join c on c.p = p.k order by x, y"
 			is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, src).err, src)
@@ -280,7 +281,7 @@ func TestEngine_distinctAdvice(t *testing.T) {
 		{"select distinct a from p order by s, a limit 9", "ORDER BY s outside the list of SELECT DISTINCT; add s to the list, leave out LIMIT, and drop the duplicates and limit the rows in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(s), a", "s, a limit", "select a from p group by a order by min(s), a limit 9", nil},
 		{"select distinct k, a from p order by s, a desc limit 9", "ORDER BY s outside the list of SELECT DISTINCT; add s to the list, leave out LIMIT, and drop the duplicates and limit the rows in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(s), a desc, k", "s, a desc", "select k, a from p group by k, a order by min(s), a desc, k limit 9", nil},
 		{"select distinct a from p order by s, k desc limit 9", "ORDER BY s outside the list of SELECT DISTINCT; add s to the list, leave out LIMIT, and drop the duplicates and limit the rows in the application", "s, k desc", "select distinct a, s, k from p order by s, k desc", dropOutside},
-		{"select distinct a + 1 as x, a + 1 as y from p order by x, y, k limit 9", "ORDER BY k outside the list of SELECT DISTINCT; add k to the list, leave out LIMIT, and drop the duplicates and limit the rows in the application", "k limit", "select a + 1 as x, a + 1 as y, k from p order by x, y, k", withoutLast},
+		{"select distinct a + 1 as x, a + 1 as y from p order by x, y, k limit 9", "ORDER BY k outside the list of SELECT DISTINCT; add k to the list, leave out LIMIT, and drop the duplicates and limit the rows in the application, or write GROUP BY in place of DISTINCT and ORDER BY x, min(k)", "k limit", "select a + 1 as x, a + 1 as y from p group by a + 1 order by x, min(k) limit 9", nil},
 		{"select distinct a as x from p order by x + 1", "ORDER BY outside the list of SELECT DISTINCT; add the term, with the expression in place of each alias that is no column, to the list, before any *, with an alias to order by, and drop the duplicates in the application", "x + 1", "select distinct a + 1 as n, a as x from p order by n", withoutFirst},
 		{"select distinct a, p.a from p where a is not null order by k", "ORDER BY p.k outside the list of SELECT DISTINCT; add p.k to the list, and drop the duplicates in the application", "k", "select distinct a, p.a, p.k from p where a is not null order by p.k", withoutLast},
 		{"select distinct a from p order by p.k limit 9", "ORDER BY p.k outside the list of SELECT DISTINCT; add p.k to the list, leave out LIMIT, and drop the duplicates and limit the rows in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(p.k), a", "p.k limit", "select a from p group by a order by min(p.k), a limit 9", nil},
@@ -288,7 +289,7 @@ func TestEngine_distinctAdvice(t *testing.T) {
 		{"select k from p where a = (select distinct a from p where k < 3 order by s)", "ORDER BY s outside the list of SELECT DISTINCT; leave out ORDER BY, which decides nothing in a subquery without LIMIT", "s)", "select k from p where a = (select distinct a from p where k < 3)", nil},
 		{"select distinct a + 1, p.a + 1 from p order by k", "ORDER BY p.k outside the list of SELECT DISTINCT; add p.k to the list, and drop the duplicates in the application", "k", "select distinct a + 1, p.a + 1, p.k from p order by p.k", withoutLast},
 		{"select k from p where a = (select distinct p from c order by v, s limit 1) order by k", "correlated subquery", "s limit", "", nil},
-		{"select k from p where a = (select distinct a from p group by a, s order by count(*) desc, a, s limit 1) order by k", "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT and write LIMIT 1, since the value is that of the first row", "distinct", "select k from p where a = (select a from p group by a, s order by count(*) desc, a, s limit 1) order by k", nil},
+		{"select k from p where a = (select distinct a from p group by a, s order by count(*) desc, a, s limit 1) order by k", "DISTINCT with GROUP BY that the select list does not repeat; read the value in a statement of its own, and bind it", "distinct", "", nil},
 		{"select k from p where a = (select distinct a from p order by s, r limit 1) order by k", "ORDER BY s outside the list of SELECT DISTINCT; read the value in a statement of its own, and bind it", "s, r", "", nil},
 		{"select k from p where a = (select distinct a from p order by s desc limit 1) order by k", "ORDER BY s outside the list of SELECT DISTINCT; write GROUP BY in place of DISTINCT and ORDER BY min(s) desc, a", "s desc", "select k from p where a = (select a from p group by a order by min(s) desc, a limit 1) order by k", nil},
 		{"select distinct c.*, p.a + 1 as x from p join c on c.p = p.k limit 9", "LIMIT on SELECT DISTINCT without ORDER BY; write result column 4 before the *, and add ORDER BY c.k, x", "9", "select distinct p.a + 1 as x, c.* from p join c on c.p = p.k order by c.k, x limit 9", lastFirst},
@@ -764,11 +765,11 @@ func columnsAlone(s *stmt.Select) bool {
 	return !joins(s) && s.Where == nil && !s.Limited() && !slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return !r.Star && r.Column.Raw == "" }) && !slices.ContainsFunc(s.OrderBy, func(o stmt.OrderColumn) bool { return o.Expression.Present() })
 }
 
-// orderedTwice reports whether two terms of the ORDER BY of s have one name.
+// orderedTwice reports whether two terms of the ORDER BY of s, of one table, have one name, with or without the table.
 func orderedTwice(s *stmt.Select) bool {
 	names := map[string]bool{}
 	for _, o := range s.OrderBy {
-		names[o.Name.Fold()] = true
+		names[stmt.Name{Value: o.Name.Value}.Fold()] = true
 	}
 	return len(names) < len(s.OrderBy)
 }

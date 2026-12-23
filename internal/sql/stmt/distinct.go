@@ -76,8 +76,8 @@ func (r *recognizer) distinctGroups(s *Select, limited bool) {
 		case !s.HasAggregate() && s.Having == nil && !slices.ContainsFunc(s.OrderBy, func(c OrderColumn) bool { return c.Expression.HasAggregate() }):
 			what = "DISTINCT with GROUP BY; leave out GROUP BY"
 		case r.inner.Present():
-			// A second row is an error there, also one with the value of the first.
-			what = "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT and write LIMIT 1, since the value is that of the first row"
+			// A second row is an error there, also one with the value of the first, so DISTINCT cannot go.
+			what = "DISTINCT with GROUP BY that the select list does not repeat; read the value in a statement of its own, and bind it"
 		case limited:
 			what = "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application"
 		default:
