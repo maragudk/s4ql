@@ -1108,8 +1108,6 @@ func (l *limit) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 
 // insertCounts are what an insert counts for the event of its statement.
 type insertCounts struct {
-	// upserts reports whether the insert is that of an [upsert].
-	upserts bool
 	// updated is how often its DO UPDATE changed a row, also before a row that fails.
 	updated int64
 	// failed is the number, from 1, of the row that failed, or 0.
@@ -3555,7 +3553,6 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		if p.Conflict == nil {
 			return &i, nil
 		}
-		i.upserts = true
 		u := &upsert{insert: i, nothing: p.Conflict.Action == stmt.DoNothing, bugs: b}
 		if !u.nothing {
 			// The rows that the upsert proposes: their types, and then the defaults of the first,

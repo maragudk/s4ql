@@ -141,12 +141,12 @@ const (
 	// attrInsertUpdated is the number of times that the DO UPDATE of an insert changed a row. The rest
 	// of [attrRows] are rows that it inserted, and the rest of [attrInsertRows] rows that met a row
 	// of their key and changed nothing. It is 0 for an insert that failed, as [attrRows] is. Only an
-	// insert with ON CONFLICT that got as far as its rows has it.
+	// insert with ON CONFLICT has it.
 	attrInsertUpdated = "statement.insert.updated"
-	// attrInsertFailedRow is the number, from 1, of the row of VALUES whose constraint, length, or
-	// evaluation failed the insert, which no error of a constraint names. An insert that failed for
-	// another reason, such as a name or the type of a value, has none, and so has one that failed for
-	// what it computes or measures before it writes the first row.
+	// attrInsertFailedRow is the number, from 1, of the row of VALUES that an insert was checking or
+	// writing when it failed, which no error of a constraint names. An insert that failed before its
+	// first row, as for a name, for the type of a value, or for what it computes or measures before
+	// it writes, has none.
 	attrInsertFailedRow = "statement.insert.failed_row"
 	// attrPosition is the last commit object of the state that the statement saw: the position of its
 	// read transaction, or the parent of its write transaction.
@@ -250,10 +250,11 @@ type report struct {
 	// tx is the kind of the transaction that spans statements in which the statement runs, or empty.
 	tx   string
 	rows int64
-	// given is the number of rows of the VALUES of an insert, or 0 for another statement, and insert
-	// what its sink counted, once that has ended.
-	given  int
-	insert insertCounts
+	// given is the number of rows of the VALUES of an insert, or 0 for another statement, upserts
+	// whether it has ON CONFLICT, and insert what its sink counted, once that has ended.
+	given   int
+	upserts bool
+	insert  insertCounts
 	// index is the name of the index that a create index or a drop index names, or of the access.
 	index string
 	// access is how the statement reads the rows of its table, once that is chosen, and reader is the
@@ -300,7 +301,7 @@ func (r *report) of(s stmt.Statement) {
 	case *stmt.DropIndex:
 		r.kind, r.index, r.clause = "drop_index", s.Index.Value, s.IfExists
 	case *stmt.Insert:
-		r.kind, r.table, r.given = "insert", s.Table.Value, 1+len(s.More)
+		r.kind, r.table, r.given, r.upserts = "insert", s.Table.Value, 1+len(s.More), s.Conflict.Present()
 	case *stmt.Update:
 		r.kind, r.table, r.subqueries = "update", s.Table.Value, len(s.Subqueries)
 	case *stmt.Delete:
@@ -540,10 +541,10 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	if r.given > 0 {
 		attrs = append(attrs, slog.Int(attrInsertRows, r.given))
 	}
-	if r.insert.upserts {
+	if r.upserts {
 		updated := r.insert.updated
 		if err != nil {
-			// Nothing of the statement stays.
+			// As [attrRows], which counts no row of an insert that failed.
 			updated = 0
 		}
 		attrs = append(attrs, slog.Int64(attrInsertUpdated, updated))

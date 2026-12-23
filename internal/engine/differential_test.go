@@ -4160,7 +4160,7 @@ func (p *pair) checkLength(c stmttest.Call, got answer) (excuse, failure string)
 		// Of an insert of several rows, a literal of a later row fails when its row is reached. SQLite
 		// gives the same error but for a blob, whose length it checks only in the record of a row, which
 		// a row that meets one of its key does not make. [pair.checkWalk] checks that the row is reached.
-		if p.i.limit > 0 && got.err == tooBig && p.o.prepare(t, c.Src) == nil && typeRule(t, p.o, c.Src, oracleArgs(c.Args)) == "" && slices.ContainsFunc(slices.Concat(s.More...), func(v stmt.Term) bool {
+		if p.i.limit > 0 && !p.readOnly && got.err == tooBig && p.o.prepare(t, c.Src) == nil && !p.insertRefused(s, c.Src, oracleArgs(c.Args)) && slices.ContainsFunc(slices.Concat(s.More...), func(v stmt.Term) bool {
 			_, blob := v.Value.(stmt.Blob)
 			return blob && byteLength(v.Value) > p.i.limit
 		}) {

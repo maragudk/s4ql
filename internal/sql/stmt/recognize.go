@@ -496,11 +496,18 @@ func (r *recognizer) insert(c *ast.Insert) *Insert {
 	// leaves out, so setting every column from excluded gives the row that REPLACE gives.
 	const replace = "REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL"
 	if r.isNext(c.Insert) && c.Insert.Kind == token.Replace {
+		if c.Upserts != nil {
+			r.reject("REPLACE with ON CONFLICT; write INSERT, since ON CONFLICT says what a row of a key that the table has does")
+		}
 		r.reject(replace)
 	}
 	r.take(c.Insert)
 	if r.isNext(c.Or) {
-		switch word := strings.ToUpper(c.Resolution.Text); word {
+		word := strings.ToUpper(c.Resolution.Text)
+		if c.Upserts != nil && (word == "IGNORE" || word == "REPLACE") {
+			r.reject("INSERT OR " + word + " with ON CONFLICT; leave OR " + word + " out, since ON CONFLICT says what a row of a key that the table has does")
+		}
+		switch word {
 		case "ABORT":
 			r.reject("INSERT OR ABORT; leave OR ABORT out, which is what INSERT does")
 		case "FAIL":
@@ -509,9 +516,10 @@ func (r *recognizer) insert(c *ast.Insert) *Insert {
 			r.reject("INSERT OR IGNORE; write ON CONFLICT (key) DO NOTHING, which skips a row for its key only, while OR IGNORE also skips a row that has NULL in a NOT NULL column")
 		case "ROLLBACK":
 			r.reject("INSERT OR ROLLBACK; leave OR ROLLBACK out and roll the transaction back when INSERT fails")
-		default:
+		case "REPLACE":
 			r.reject("INSERT OR " + replace)
 		}
+		r.reject("INSERT OR " + word)
 	}
 	r.take(c.Into)
 	r.accept(c.Table)

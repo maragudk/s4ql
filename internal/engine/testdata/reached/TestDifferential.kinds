@@ -1412,3 +1412,73 @@
 10	reached: joins: rows before the error of a join
 95	reached: joins: sorted order
 24	reached: joins: sorted order with LIMIT
+# Inserts of several rows, of the profile inserts, and the forms beside them that s4ql refuses: a
+# third of what it reaches.
+27	reached: rows: RETURNING in the order of the text
+24	reached: rows: RETURNING in the reverse of the order of the text
+8	reached: rows: a default with randomblob for each row
+27	reached: rows: do nothing that writes some of its rows
+18	reached: rows: do nothing whose row meets an earlier one
+12	reached: rows: do nothing with RETURNING that writes some of its rows
+8	reached: rows: do nothing with RETURNING whose row meets an earlier one
+15	reached: rows: do nothing with RETURNING with parameters
+4	reached: rows: do nothing with RETURNING: fails on a later row
+2	reached: rows: do nothing with RETURNING: fails on the first row
+18	reached: rows: do nothing with RETURNING: ok
+31	reached: rows: do nothing with parameters
+8	reached: rows: do nothing: fails on a later row
+10	reached: rows: do nothing: fails on a later row: NOT NULL constraint failed
+2	reached: rows: do nothing: fails on a later row: string or blob too big
+5	reached: rows: do nothing: fails on the first row
+6	reached: rows: do nothing: fails on the first row: NOT NULL constraint failed
+34	reached: rows: do nothing: ok
+22	reached: rows: do update that changes a row
+14	reached: rows: do update that writes some of its rows
+21	reached: rows: do update whose row meets an earlier one
+14	reached: rows: do update with RETURNING that changes a row
+7	reached: rows: do update with RETURNING that writes some of its rows
+15	reached: rows: do update with RETURNING whose row meets an earlier one
+30	reached: rows: do update with RETURNING with parameters
+7	reached: rows: do update with RETURNING: fails on a later row
+2	reached: rows: do update with RETURNING: fails on the first row
+33	reached: rows: do update with RETURNING: ok
+49	reached: rows: do update with parameters
+12	reached: rows: do update: fails on a later row
+17	reached: rows: do update: fails on a later row: NOT NULL constraint failed
+6	reached: rows: do update: fails on the first row
+8	reached: rows: do update: fails on the first row: NOT NULL constraint failed
+57	reached: rows: do update: ok
+9	reached: rows: fails before its rows:  values for 
+3	reached: rows: fails before its rows: 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+59	reached: rows: fails before its rows: 1/1: all VALUES must have the same number of terms
+23	reached: rows: fails before its rows: evaluation error
+16	reached: rows: fails before its rows: has no column named
+4	reached: rows: fails before its rows: no such column
+38	reached: rows: fails before its rows: no such table
+112	reached: rows: fails before its rows: not supported
+11	reached: rows: fails before its rows: string or blob too big
+11	reached: rows: fails before its rows: values were supplied
+16	reached: rows: insert with RETURNING with parameters
+39	reached: rows: insert with RETURNING: fails on a later row
+6	reached: rows: insert with RETURNING: fails on the first row
+18	reached: rows: insert with RETURNING: ok
+42	reached: rows: insert with parameters
+88	reached: rows: insert: fails on a later row
+20	reached: rows: insert: fails on a later row: NOT NULL constraint failed
+102	reached: rows: insert: fails on a later row: UNIQUE constraint failed
+3	reached: rows: insert: fails on a later row: string or blob too big
+14	reached: rows: insert: fails on the first row
+16	reached: rows: insert: fails on the first row: NOT NULL constraint failed
+2	reached: rows: insert: fails on the first row: UNIQUE constraint failed
+2	reached: rows: insert: fails on the first row: string or blob too big
+47	reached: rows: insert: ok
+13	reached: rows: refused: DEFAULT VALUES
+6	reached: rows: refused: INSERT OR ABORT
+9	reached: rows: refused: INSERT OR FAIL
+7	reached: rows: refused: INSERT OR IGNORE
+8	reached: rows: refused: INSERT OR REPLACE
+8	reached: rows: refused: INSERT OR ROLLBACK
+6	reached: rows: refused: INSERT with SELECT
+11	reached: rows: refused: REPLACE
+8	reached: rows: refused: VALUES
+6	reached: rows: refused: WITH
