@@ -15,10 +15,11 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// joined reports whether s is a select from two tables.
+// joined reports whether s is a select from two tables, or one with an OR, which [pair.joinOutcome]
+// judges.
 func joined(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && sel.Join.On != nil
+	return ok && (sel.Join.On != nil || stmttest.HasOr(sel))
 }
 
 // valued reports whether s is a select of the profile of the time with a condition between values or with
@@ -51,10 +52,32 @@ func (p *pair) judgeAdvice(got outcome) string {
 		// An index may serve the join by now.
 		return ""
 	}
-	if p.timed {
-		return p.join.JudgeAdvice(refused, p.timeReached)
+	reached := p.joinReached(p.join.Src)
+	switch {
+	case p.timed:
+		reached = p.timeReached
+	case p.countDistinct:
+		reached = func(kind string) { p.y.reached("countdistinct: " + kind) }
+	case p.distinct:
+		reached = func(kind string) { p.y.reached(prefixOf(true) + kind) }
+	case !p.ors:
+		reached = func(kind string) { p.y.reached(p.join.AdviceKind(prefixOf(false), kind)) }
 	}
-	return p.join.JudgeAdvice(refused, p.joinReached)
+	return p.join.JudgeAdvice(refused, reached)
+}
+
+// joinReached counts what the text src reached, of a DISTINCT or of an OR where it has one or stands for one, and
+// else of a count(distinct x) in the profile of those.
+func (p *pair) joinReached(src string) func(string) {
+	s, _ := stmt.Check(src)
+	sel, _ := s.(*stmt.Select)
+	what := prefixOf(sel != nil && sel.Distinct || s == nil && p.distinct)
+	if (sel == nil || !sel.Distinct) && (p.ors || s != nil && stmttest.HasOr(s)) {
+		what = "or: "
+	} else if p.countDistinct && (sel == nil || !sel.Distinct) {
+		what = "countdistinct: "
+	}
+	return func(kind string) { p.y.reached(what + kind) }
 }
 
 func (p *pair) timeReached(kind string) { p.y.reached("time: " + kind) }
@@ -209,14 +232,6 @@ func outside(src, clause string) int {
 	return len(src)
 }
 
-func (p *pair) joinReached(kind string) {
-	if p.countDistinct {
-		p.y.reached("countdistinct: " + kind)
-		return
-	}
-	p.y.reached(prefixOf(p.distinct) + kind)
-}
-
 // prefixOf the kinds that a SELECT DISTINCT, or a join, reaches.
 func prefixOf(distinct bool) string {
 	if distinct {
@@ -236,6 +251,9 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		return p.timeJoinOutcome(src, c, s, args, raw, r, o)
 	}
 	side := func(n stmt.Name) stmttest.JoinTable {
+		if n.Raw == "" {
+			return stmttest.JoinTable{}
+		}
 		columns, indexes := p.tableOf(n.Value, o)
 		return stmttest.JoinTable{Columns: columns, Indexes: indexes}
 	}
@@ -299,10 +317,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		}
 		m, early = j, j.Failed != ""
 	}
-	reached := func(kind string) { p.y.reached(prefixOf(s.Distinct) + kind) }
-	if p.countDistinct && !s.Distinct {
-		reached = p.joinReached
-	}
+	reached := p.joinReached(src)
 	got := stmttest.JoinOutcome{Event: r.event, First: c == callQueryRow}
 	before, at := stages(c)
 	want := at

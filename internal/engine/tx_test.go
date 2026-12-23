@@ -492,7 +492,8 @@ func TestConn_differential(t *testing.T) {
 	// so does the profile of arithmetic, whose evaluation errors leave a transaction usable and must
 	// take back the rows that the statement changed before the row that failed, which about one
 	// sequence in a hundred reaches, and so does the profile of several statements in one Exec, for a
-	// text that fails in a transaction that is then committed or rolled back.
+	// text that fails in a transaction that is then committed or rolled back, and so does the profile
+	// of inserts of several rows, for one that fails after it has written rows.
 	n := uint64(20)
 	if slow() {
 		n = 1
@@ -507,12 +508,12 @@ func TestConn_differential(t *testing.T) {
 		switch p {
 		case stmttest.Mixed, stmttest.Exists, stmttest.Defaults, stmttest.ValueFirst:
 			times = 2
-		case stmttest.Returning, stmttest.Arithmetic, stmttest.Several:
+		case stmttest.Returning, stmttest.Arithmetic, stmttest.Several, stmttest.Inserts:
 			times = 4
 		case stmttest.Aggregates:
 			// Include ungrouped maxima which ignore NULL inputs.
 			times = 23
-		case stmttest.Joins:
+		case stmttest.Joins, stmttest.Or:
 			// Include a bound from the outer row, and each error of a join.
 			times = 6
 		case stmttest.Distinct, stmttest.CountDistinct:
@@ -557,7 +558,8 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	r := q.Stream("transactions")
 	p := newPair(t, i, y)
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
-	p.joins, p.distinct, p.countDistinct = q.Profile() == stmttest.Joins, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CountDistinct
+	p.joins, p.ors = q.Profile() == stmttest.Joins || q.Profile() == stmttest.Or, q.Profile() == stmttest.Or
+	p.distinct, p.countDistinct = q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CountDistinct
 	defer p.other.close()
 	var log []string
 	fail := func(format string, args ...any) {

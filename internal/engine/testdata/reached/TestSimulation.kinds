@@ -853,3 +853,144 @@
 11	distinct: advice followed: add the values of total
 10	distinct: advice followed: average the values of a group
 8	distinct: advice followed: join the values
+# Inserts of several rows, of the profile inserts, and the forms beside them that s4ql refuses: a
+# third of what it reaches.
+21	rows: RETURNING in the order of the text
+16	rows: RETURNING in the reverse of the order of the text
+5	rows: a default with randomblob for each row
+20	rows: do nothing that writes some of its rows
+17	rows: do nothing whose row meets an earlier one
+10	rows: do nothing with RETURNING that writes some of its rows
+6	rows: do nothing with RETURNING whose row meets an earlier one
+16	rows: do nothing with RETURNING with parameters
+18	rows: do nothing with RETURNING: ok
+27	rows: do nothing with parameters
+6	rows: do nothing: fails on a later row
+9	rows: do nothing: fails on a later row: NOT NULL constraint failed
+1	rows: do nothing: fails on the first row: NOT NULL constraint failed
+30	rows: do nothing: ok
+25	rows: do update that changes a row
+11	rows: do update that writes some of its rows
+22	rows: do update whose row meets an earlier one
+12	rows: do update with RETURNING that changes a row
+4	rows: do update with RETURNING that writes some of its rows
+12	rows: do update with RETURNING whose row meets an earlier one
+23	rows: do update with RETURNING with parameters
+7	rows: do update with RETURNING: fails on a later row
+26	rows: do update with RETURNING: ok
+55	rows: do update with parameters
+8	rows: do update: fails on a later row
+15	rows: do update: fails on a later row: NOT NULL constraint failed
+4	rows: do update: fails on the first row
+6	rows: do update: fails on the first row: NOT NULL constraint failed
+60	rows: do update: ok
+11	rows: fails before its rows:  values for 
+89	rows: fails before its rows: 1/1: all VALUES must have the same number of terms
+129	rows: fails before its rows: attempt to write a readonly database
+13	rows: fails before its rows: evaluation error
+12	rows: fails before its rows: has no column named
+8	rows: fails before its rows: no such column
+278	rows: fails before its rows: no such table
+134	rows: fails before its rows: not supported
+9	rows: fails before its rows: values were supplied
+18	rows: insert in a read-only transaction: 1/1: all VALUES must have the same number of terms
+129	rows: insert in a read-only transaction: attempt to write a readonly database
+54	rows: insert in a read-only transaction: no such table
+5	rows: insert in a write transaction:  values for 
+47	rows: insert in a write transaction: 1/1: all VALUES must have the same number of terms
+34	rows: insert in a write transaction: NOT NULL constraint failed
+59	rows: insert in a write transaction: UNIQUE constraint failed
+8	rows: insert in a write transaction: evaluation error
+5	rows: insert in a write transaction: has no column named
+4	rows: insert in a write transaction: no such column
+138	rows: insert in a write transaction: no such table
+76	rows: insert in a write transaction: not supported
+133	rows: insert in a write transaction: ok
+5	rows: insert in a write transaction: values were supplied
+17	rows: insert with RETURNING with parameters
+34	rows: insert with RETURNING: fails on a later row
+5	rows: insert with RETURNING: fails on the first row
+20	rows: insert with RETURNING: ok
+36	rows: insert with parameters
+78	rows: insert: fails on a later row
+14	rows: insert: fails on a later row: NOT NULL constraint failed
+98	rows: insert: fails on a later row: UNIQUE constraint failed
+9	rows: insert: fails on the first row
+11	rows: insert: fails on the first row: NOT NULL constraint failed
+41	rows: insert: ok
+11	rows: refused: DEFAULT VALUES
+12	rows: refused: INSERT OR ABORT
+10	rows: refused: INSERT OR FAIL
+10	rows: refused: INSERT OR IGNORE
+11	rows: refused: INSERT OR REPLACE
+9	rows: refused: INSERT OR ROLLBACK
+13	rows: refused: INSERT with SELECT
+12	rows: refused: REPLACE
+14	rows: refused: VALUES
+13	rows: refused: WITH
+# Conditions with OR, of the profile or: a third of what it reaches.
+8	or: advice followed: count the rows of NOT EXISTS
+9	or: advice followed: write OR as a condition of its own
+10	or: advice followed: write the opposite operator
+666	or: and in an or
+90	or: delete with or
+28	or: delete with or and RETURNING
+143	or: delete with or that changes no row
+28	or: error before any row: s4ql: division by zero
+42	or: error of a later side that a true one hides
+150	or: or below an aggregate or GROUP BY
+20	or: or beside an error: s4ql: division by zero
+6	or: or beside an error: s4ql: integer overflow
+9	or: or beside an error: s4ql: subquery used as a value gave more than one row
+456	or: or beside the access full_scan
+102	or: or beside the access index
+40	or: or beside the access none
+136	or: or beside the access primary_key
+72	or: or between values that is not true
+64	or: or between values that is true
+98	or: or in HAVING
+91	or: or in ON of a left join
+57	or: or in ON of an inner join
+819	or: or in WHERE
+113	or: or in a select of a left join
+85	or: or in a select of an inner join
+620	or: or in a select of one table
+165	or: or in a subquery
+289	or: or in an and in an or
+43	or: or in delivered order
+51	or: or in sorted order
+152	or: or over both tables
+41	or: or read backward
+46	or: or read forward
+19	or: or with a LIMIT that ends it
+57	or: refused by the rules: join without a lookup
+52	or: refused by the rules: left join without a lookup
+20	or: refused: count the rows of NOT EXISTS
+20	or: refused: write OR as a condition of its own
+15	or: refused: write one join for each side of the OR
+21	or: refused: write the opposite of each condition
+24	or: refused: write the opposite operator
+167	or: row that a later side alone lets through
+36	or: row that a later side lets through beside a NULL of the first
+21	or: row that no side lets through, in ON of a left join
+14	or: row that no side lets through, in ON of an inner join
+243	or: row that no side lets through, in WHERE
+200	or: row that the first side lets through
+452	or: side between values
+513	or: side that computes a value
+243	or: side with EXISTS
+321	or: side with IN
+66	or: side with IS NOT NULL
+120	or: side with IS NULL
+108	or: side with NOT IN
+337	or: side with a scalar subquery
+497	or: update with or
+149	or: update with or and RETURNING
+139	or: update with or that changes no row
+58	or: update with or that computes a value
+21	or: update with or that fails
+142	or: write in a write transaction
+72	or: write of its own that changes nothing
+9	or: write of its own that fails
+87	or: write of the log
+584	or: write of the log before a transaction

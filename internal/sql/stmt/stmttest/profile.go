@@ -194,6 +194,13 @@ type Profile struct {
 	// Time makes every call one of [timeSequence]: a statement that reads the time of the statement, at
 	// the time [Call.At]. The area of the time is off without it.
 	Time bool
+	// Rows, if not 0, makes one insert in Rows have several rows, as [Sequence.moreRows] draws those
+	// after the first, and one call in 16*Rows a text of [InsertRefused]; the area of several rows is
+	// off with 0.
+	Rows int
+	// Ors makes every call one of [orSequence]: a statement with an OR, or a write to its tables. The
+	// area of OR is off without it.
+	Ors bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one at
@@ -378,17 +385,31 @@ var (
 	// minute, an hour, a day, or a year, and in years before 0 too. Every ORDER BY gives the rows one
 	// order alone.
 	Time = &Profile{Name: "time", Weights: weights(1, 6, 10, 0, 5, 1, 0, 0), Transactions: 4, Parameters: 1, Time: true}
+	// Inserts weighs the inserts of several rows: of two to six rows and now and then of 31, with a list
+	// and without, with literals and parameters, with defaults that each row computes, and with
+	// RETURNING and both actions of ON CONFLICT, in and out of transactions. A row has a new key, that
+	// of an earlier row of its statement, or that of a row of the table, so that rows meet each other
+	// and the table. The faults are those of a row after the first: NULL where the column does not take
+	// it, a value of another type, a text that is too long, and another number of values.
+	Inserts = &Profile{Name: "inserts", Faults: []string{areaRows}, Aim: 3, Weights: weights(3, 22, 4, 1, 2, 2, 2, 1), Where: 1, Indexes: 1, Columns: 2,
+		Defaults: 1, DefaultExpressions: 3, Parameters: 3, Transactions: 3, Keys: 1, Returning: 3, KeyLeftOut: 8, Upserts: 2, Rows: 1}
+	// Or writes OR in WHERE of a select, an update, and a delete, in ON of an inner and of a left join, in
+	// HAVING, and in WHERE of a subquery, with sides of every kind of condition, joined by AND and nested,
+	// beside conditions that serve each access; sides that fail, before and after one that guards them;
+	// and the forms that s4ql refuses with advice, each followed by the statement that the advice leads
+	// to. Its tables are those of Joins.
+	Or = &Profile{Name: "or", Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Ors: true}
 )
 
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
-var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates}
+var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
-// Profiles, each at the slot of its place in the list, but for [CountDistinct] at slot 27: slots 23 to 26
+// Profiles, each at the slot of its place in the list, but for [CountDistinct] at slot 27: slots 25 and 26
 // are reserved, for profiles that come before it. Another is added at the end. While a slot below that of
 // a profile is free, it sets its slot, as [CountDistinct] does. None is taken out or moved, since the
 // seeds of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, CountDistinct}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, CountDistinct}
 	if len(ps) > Slots {
 		panic("stmttest: more profiles than slots")
 	}
@@ -489,6 +510,10 @@ const (
 	areaCountDistinct = "countdistinct"
 	// areaTime draws the calls of [timeSequence].
 	areaTime = "time"
+	// areaRows draws the rows after the first of an insert, and the texts of [InsertRefused].
+	areaRows = "rows"
+	// areaOrs draws the tables and the calls of [orSequence].
+	areaOrs = "ors"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -545,6 +570,10 @@ func (p *Profile) on(area string) bool {
 		return p.CountDistinct
 	case areaTime:
 		return p.Time
+	case areaRows:
+		return p.Rows > 0
+	case areaOrs:
+		return p.Ors
 	}
 	return true
 }

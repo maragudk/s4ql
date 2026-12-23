@@ -2,8 +2,8 @@
 // statement: the arithmetic +, -, *, and / on integers and reals, and - before an operand; the
 // concatenation || of text; the functions lower, hex, strftime, and randomblob, and date, time,
 // datetime, unixepoch, and julianday of the current time; and, as the whole
-// expression, a comparison, a test for NULL, and IN and NOT IN of a list, which give the integer 1
-// or 0, or NULL. For every expression it gives the
+// expression, a comparison, a test for NULL, and IN and NOT IN of a list, and OR and AND of those,
+// which give the integer 1 or 0, or NULL. For every expression it gives the
 // value that SQLite gives, bit for bit and of the same type, or an error, and never another value;
 // for randomblob, a blob of the length that SQLite gives, of bytes from the [Env] of the statement.
 //
@@ -118,6 +118,9 @@ const (
 	// placeCompare is an operand of a comparison or of a test for NULL, which takes every type, and a
 	// literal NULL.
 	placeCompare
+	// placeCondition is an operand of OR and AND, which is a condition: a comparison, a test for NULL,
+	// IN, or an OR or AND of its own.
+	placeCondition
 )
 
 // String of the place, as a refusal or an internal error names it: "in arithmetic".
@@ -135,6 +138,8 @@ func (p place) String() string {
 		return "as the length of randomblob"
 	case placeCompare:
 		return "in a comparison"
+	case placeCondition:
+		return "as a condition"
 	case placeRoot:
 		return "at the root"
 	}
@@ -172,6 +177,8 @@ func placeOf(k stmt.ExpressionKind, f stmt.Function) place {
 		return placeHex
 	case k == stmt.ExprCompare || k == stmt.ExprIsNull || k == stmt.ExprIn:
 		return placeCompare
+	case k == stmt.ExprOr || k == stmt.ExprAnd:
+		return placeCondition
 	}
 	return placeArithmetic
 }
@@ -195,9 +202,10 @@ type node struct {
 	typ Type
 	// left and right operands of an operator, as indexes in the nodes. A negation and a call have a
 	// left one only, and nothing reads them for another node. IN has the operand before it as its
-	// left one, and its elements in list.
+	// left one, and its elements in list. OR and AND have neither.
 	left, right int32
-	// list of the elements of IN, as indexes in the nodes, in the order of the text.
+	// list of the elements of IN, or of the operands of OR and AND, as indexes in the nodes, in the
+	// order of the text.
 	list []int32
 	// span of the node in the text of the statement.
 	span stmt.Span
@@ -307,8 +315,17 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slo
 		// arithmetic.
 		p = placeArithmetic
 	}
-	// A finished group supplies the matching key as a slot. The same
-	// subtree in a pushed-down HAVING still evaluates on the input row.
+	// condition reports whether a comparison, a test for NULL, IN, OR, or AND may stand there.
+	condition := p == placeRoot || p == placeCondition
+	if p == placeCondition {
+		switch e.Kind {
+		case stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn, stmt.ExprOr, stmt.ExprAnd:
+		default:
+			return 0, internalError("%v %v", nodeName(e.Kind, e.Function), p)
+		}
+	}
+	// A slot holds the value of a key of GROUP BY, and takes the place of any kind of node, so
+	// the kind of a condition is checked before.
 	if slot != nil && e.Group != 0 {
 		e.Kind = stmt.ExprAggregate
 	}
@@ -389,8 +406,9 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slo
 		}
 		n.function = e.Function
 	case stmt.ExprCompare, stmt.ExprIsNull:
-		// The pass gives a comparison and a test for NULL as the whole value of a result column only.
-		if p != placeRoot || e.Kind == stmt.ExprCompare && (e.Operator < stmt.OpEqual || e.Operator > stmt.OpGreaterOrEqual) ||
+		// The pass gives a comparison and a test for NULL as the whole value of a result column, or as a
+		// condition, only.
+		if !condition || e.Kind == stmt.ExprCompare && (e.Operator < stmt.OpEqual || e.Operator > stmt.OpGreaterOrEqual) ||
 			e.Kind == stmt.ExprIsNull && e.Operator != stmt.OpIsNull && e.Operator != stmt.OpIsNotNull {
 			return 0, internalError("%v of the operator %v %v", e.Kind, int(e.Operator), p)
 		}
@@ -400,12 +418,26 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slo
 			operands = 1
 		}
 	case stmt.ExprIn:
-		// The pass gives IN as the whole value of a result column only, with one element or more.
-		if p != placeRoot || e.Operator != stmt.OpIn && e.Operator != stmt.OpNotIn || len(e.Operands) < 2 {
+		// The pass gives IN as the whole value of a result column, or as a condition, only, with one
+		// element or more.
+		if !condition || e.Operator != stmt.OpIn && e.Operator != stmt.OpNotIn || len(e.Operands) < 2 {
 			return 0, internalError("%v of the operator %v with %v operands %v", e.Kind, int(e.Operator), len(e.Operands), p)
 		}
 		n.op = e.Operator
 		operands = len(e.Operands)
+	case stmt.ExprOr, stmt.ExprAnd:
+		if !condition || len(e.Operands) < 2 {
+			return 0, internalError("%v with %v operands %v", e.Kind, len(e.Operands), p)
+		}
+		for _, o := range e.Operands {
+			i, err := x.add(o, placeCondition, columns, slot)
+			if err != nil {
+				return 0, err
+			}
+			n.list = append(n.list, i)
+		}
+		x.nodes = append(x.nodes, n)
+		return int32(len(x.nodes) - 1), nil
 	default:
 		return 0, internalError("an expression of kind %v", int(e.Kind))
 	}
@@ -419,7 +451,7 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slo
 		text := !blob && (e.Kind == stmt.ExprConcat || e.Kind == stmt.ExprCall)
 		number := p == placeArithmetic || p == placeLength
 		if text && number || blob && !p.takes(TypeBlob) ||
-			!text && !blob && !number && p != placeRoot && p != placeCompare {
+			!text && !blob && !number && !condition && p != placeCompare {
 			return 0, internalError("%v %v", nodeName(e.Kind, e.Function), p)
 		}
 	}
@@ -467,6 +499,10 @@ func nodeName(k stmt.ExpressionKind, f stmt.Function) string {
 		return f.String()
 	case stmt.ExprValue:
 		return "a literal"
+	case stmt.ExprParameter:
+		return "a parameter"
+	case stmt.ExprColumn:
+		return "a column"
 	}
 	return k.String()
 }
@@ -516,7 +552,8 @@ func (x *Program) Type() (Type, bool) {
 // the empty text; that of randomblob [TypeBlob], and that of a function of the current time
 // [TypeText], [TypeInteger], or [TypeReal], since they are never NULL; and that of a comparison
 // [TypeNull] if an operand is NULL, and [TypeInteger] otherwise, and that of a test for NULL
-// [TypeInteger]; and that of IN [TypeNull] if the operand before it is NULL or every element is,
+// [TypeInteger]; that of OR and AND [TypeNull] if every operand is NULL, and [TypeInteger] otherwise;
+// and that of IN [TypeNull] if the operand before it is NULL or every element is,
 // and [TypeInteger] otherwise. The error is a refusal for the first parameter, in the order of the text, whose
 // argument is of a type that its place does not take, or else for a length of randomblob of
 // arithmetic of a real, at the length, as "real as the length of randomblob", or else for a
@@ -575,6 +612,13 @@ func (x *Program) typeOf(args []*s4qlpb.Value) (Type, error) {
 			}
 		case stmt.ExprIsNull:
 			types[i] = TypeInteger
+		case stmt.ExprOr, stmt.ExprAnd:
+			types[i] = TypeNull
+			for _, j := range n.list {
+				if types[j] != TypeNull {
+					types[i] = TypeInteger
+				}
+			}
 		case stmt.ExprIn:
 			l := x.sortOf(n.left, types)
 			null := true
@@ -797,6 +841,12 @@ func (b Bound) Slot(position int) Slot {
 // [ErrTooLong]. It is 1 if the operand equals an element, as = compares them, and else NULL if the
 // operand or an element is NULL, and else 0. NOT IN is 0 for 1, 1 for 0, and NULL for NULL.
 //
+// OR and AND are conditions, of which only whether they are true counts, so they compute no more than
+// that takes, as SQLite does for a row that a condition keeps or leaves out. OR computes its operands
+// from the left up to the first that is true, and is 1 then, and else NULL if one is NULL, and else 0.
+// AND computes them up to the first that is not true, and is that one, 0 or NULL, and else 1. So the
+// error of an operand after that one does not come.
+//
 // || joins the bytes of its operands; lower changes the ASCII letters A to Z to a to z and leaves
 // every other byte as it is, as SQLite does without ICU; and hex writes each byte of a blob, or of
 // the UTF-8 of a text, as two upper-case hexadecimal digits, and is the empty text for NULL. Each
@@ -876,6 +926,8 @@ func (b Bound) evalNode(i int32, row []*s4qlpb.Value) (Value, error) {
 		return truth(v.Null() == (n.op == stmt.OpIsNull)), nil
 	case stmt.ExprIn:
 		return b.in(n, row)
+	case stmt.ExprOr, stmt.ExprAnd:
+		return b.connective(n, row)
 	}
 	l, err := b.evalNode(n.left, row)
 	if err != nil {
@@ -1077,6 +1129,28 @@ func (b Bound) in(n *node, row []*s4qlpb.Value) (Value, error) {
 		return Value{}, nil
 	}
 	return truth(n.op == stmt.OpNotIn), nil
+}
+
+// connective gives OR or AND of the node n on the row, as [Bound.Eval] says.
+func (b Bound) connective(n *node, row []*s4qlpb.Value) (Value, error) {
+	null := false
+	for _, j := range n.list {
+		v, err := b.evalNode(j, row)
+		switch {
+		case err != nil:
+			return Value{}, err
+		case v.Null() && n.kind == stmt.ExprAnd:
+			return Value{}, nil
+		case v.Null():
+			null = true
+		case (v.bits == 1) == (n.kind == stmt.ExprOr):
+			return v, nil
+		}
+	}
+	if null {
+		return Value{}, nil
+	}
+	return truth(n.kind == stmt.ExprAnd), nil
 }
 
 // equal reports whether the values l and r, neither NULL and of the same type, are equal, as

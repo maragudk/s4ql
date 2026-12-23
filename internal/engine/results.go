@@ -152,7 +152,7 @@ func (b build) firstSubqueryTable(ctx context.Context, conditions []Condition) e
 		return nil
 	}
 	on := map[int]bool{}
-	for _, c := range conditions {
+	for _, c := range leaves(conditions) {
 		for _, e := range append([]Expr{c.Tested, c.Value}, c.List...) {
 			switch e := e.(type) {
 			case *Subquery:

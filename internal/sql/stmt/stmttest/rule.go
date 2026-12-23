@@ -30,13 +30,14 @@ type TableColumn struct {
 // the position of the column of each value, by its name in the list of the insert, folded as SQLite
 // compares names, or in the order of the table without a list. It is nil, and false, if a name of
 // the list is no column of the table, or if the number of values is not that of the list, or of the
-// columns without a list, which SQLite refuses when it prepares the insert.
+// columns without a list, which SQLite refuses when it prepares the insert, as it does rows of
+// different numbers of values. The values are those of each row.
 func Positions(columns []TableColumn, insert *stmt.Insert) ([]int, bool) {
 	want := len(insert.Columns)
 	if insert.Columns == nil {
 		want = len(columns)
 	}
-	if len(insert.Values) != want {
+	if len(insert.Values) != want || insert.RowsError() != nil {
 		return nil, false
 	}
 	var positions []int
@@ -78,6 +79,10 @@ func ColumnOf(columns []TableColumn, name stmt.Name) int {
 // or none, in a column that does not take it, which gets SQLite's `NOT NULL constraint failed`
 // before SQLite looks at a type. A column that the list leaves out gets its default, which is of the
 // type of its column.
+//
+// Of an insert of several rows, the rule is that of the first row that has a value of another type,
+// also where a row gives NULL to a column that does not take it, since every refusal comes before a
+// row is written.
 func TypeRule(table string, columns []TableColumn, insert *stmt.Insert, args []any) string {
 	return typeRule(table, columns, insert, args, true)
 }
@@ -224,17 +229,19 @@ func typeRule(table string, columns []TableColumn, insert *stmt.Insert, args []a
 	}
 	values := valuesOf(columns, positions)
 	for position, i := range values {
-		if c := columns[position]; notNullFirst && !takesNull(c) && (i < 0 && defaultIsNull(c) || i >= 0 && isNull(insert.Values[i], args)) {
+		if c := columns[position]; notNullFirst && insert.More == nil && !takesNull(c) && (i < 0 && defaultIsNull(c) || i >= 0 && isNull(insert.Values[i], args)) {
 			return ""
 		}
 	}
-	for position, i := range values {
-		if i < 0 {
-			continue
-		}
-		kind, what := ValueKind(insert.Values[i], args)
-		if c := columns[position]; kind != "null" && columnHolds[c.Type] != kind {
-			return fmt.Sprintf("s4ql: not supported: %v for the column %v.%v of type %v", what, table, c.Name, c.Type)
+	for _, row := range insert.Rows() {
+		for position, i := range values {
+			if i < 0 {
+				continue
+			}
+			kind, what := ValueKind(row[i], args)
+			if c := columns[position]; kind != "null" && columnHolds[c.Type] != kind {
+				return fmt.Sprintf("s4ql: not supported: %v for the column %v.%v of type %v", what, table, c.Name, c.Type)
+			}
 		}
 	}
 	return ""
@@ -667,13 +674,25 @@ func whereText(where []stmt.Condition, subs []stmt.Select, args []any) (string, 
 	var conditions []string
 	var bound []any
 	for _, c := range where {
+		if c.Operator == stmt.OpOr {
+			var sides []string
+			for _, side := range c.Sides {
+				text, textArgs := whereText(side, subs, args)
+				sides, bound = append(sides, strings.TrimPrefix(text, " where ")), append(bound, textArgs...)
+			}
+			conditions = append(conditions, "("+strings.Join(sides, " or ")+")")
+			continue
+		}
 		if c.Operator == stmt.OpExists {
 			text, textArgs := subqueryText(subs[c.Value.Subquery-1], args)
 			conditions, bound = append(conditions, "exists "+text), append(bound, textArgs...)
 			continue
 		}
 		tested, testedArgs := Quote(c.Column.Value), []any(nil)
-		if c.Expression.Present() {
+		switch {
+		case c.TestsValue():
+			tested, testedArgs = TermText(c.Tested, subs, args)
+		case c.Expression.Present():
 			tested, testedArgs = ExpressionText(c.Expression, args)
 		}
 		if c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull {

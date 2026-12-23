@@ -1136,6 +1136,8 @@ const (
 	// known difference of
 	// docs/todo/sql-front-end.md. See [pair.recordSlips]. Its count depends on the platform, so no test pins it.
 	excusedRecordSlip = "an update of rows of which SQLite does not measure every record, checked by an update of each row alone"
+	// excusedRowsSlip is the same of an insert of several rows. See [pair.rowsSlip].
+	excusedRowsSlip = "an insert of rows of which SQLite does not measure every record, checked by an insert of each row alone"
 	// excusedLongCondition is a select with a literal in a condition that is longer than the length
 	// limit, which s4ql refuses with SQLite's `string or blob too big`, and for which SQLite gives
 	// rows: no rows for a blob literal, which it turns into NULL, and for a string literal on the
@@ -1257,7 +1259,8 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	r := q.Stream("restarts")
 	p := newPairWith(t, i, y, options)
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
-	p.joins, p.distinct, p.countDistinct = q.Profile() == stmttest.Joins, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CountDistinct
+	p.joins, p.ors = q.Profile() == stmttest.Joins || q.Profile() == stmttest.Or, q.Profile() == stmttest.Or
+	p.distinct, p.countDistinct = q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CountDistinct
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
 	defer p.other.close()
 	var log []string
@@ -1369,7 +1372,8 @@ type pair struct {
 	// lastText is the text of the last call with text of ||, lower, or hex, for [pair.reachOfText].
 	lastText string
 	// joins is set for a sequence of [stmttest.Joins], whose joins [pair.checkJoinModel] judges.
-	joins bool
+	// ors is set for one of [stmttest.Or], whose statements with an OR [pair.checkOr] judges by the model.
+	joins, ors bool
 	// distinct is set for a sequence of [stmttest.Distinct], as joins is, for [pair.checkDistinctModel].
 	distinct bool
 	// countDistinct is set for a sequence of [stmttest.CountDistinct], for [pair.checkCountDistinctModel].
@@ -1519,6 +1523,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "countdistinct: "
 	case !c.At.IsZero():
 		return "time: "
+	case p.ors:
+		return "or: "
 	}
 	return "joins: "
 }
@@ -1530,13 +1536,29 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 // database without a syntax error. A call that the engine refuses for its arguments is not run in
 // SQLite either, and must be refused as s4ql's rule says, which [checkArguments] checks. A text of
 // several statements through Exec runs as [pair.several] says. step gives what differs, or "".
+//
+// An insert of several rows must also do what the inserts of its rows do, as [pair.checkWalk] says.
 func (p *pair) step(c stmttest.Call) string {
+	p.t.Helper()
+	walk := p.walkInsert(c)
+	failure := p.stepAlone(c)
+	if failure == "" && walk != nil {
+		failure = p.checkWalk(c, walk)
+	}
+	return failure
+}
+
+// stepAlone is [pair.step] but for the walk of an insert of several rows.
+func (p *pair) stepAlone(c stmttest.Call) string {
 	t, i, o := p.t, p.i, p.o
 	t.Helper()
 	if c.Statements > 0 && !c.Query {
 		return p.several(c)
 	}
 	src := c.Src
+	if s, err := stmt.Check(src); err == nil && stmttest.HasOr(s) && !distincts(s) {
+		return p.checkOr(c, s)
+	}
 	if s, err := stmt.Check(src); err == nil && p.joins && joins(s) {
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	}
@@ -1581,8 +1603,11 @@ func (p *pair) step(c stmttest.Call) string {
 	p.last = got
 	p.y.add(src, got)
 	p.reach(c, got)
-	if failure := judgeAdvice(c, got, func(kind string) { p.count(p.adviceOf(c) + kind) }); failure != "" {
+	if failure := judgeAdvice(c, got, func(kind string) { p.count(c.AdviceKind(p.adviceOf(c), kind)) }); failure != "" {
 		return fmt.Sprintf("%q: %v", src, failure)
+	}
+	if p.ors && c.Follows != "" && got.err == "" {
+		p.count("or: advice followed: " + c.Follows)
 	}
 	if failure := p.sub.check(t, "the engine", p.computed, p.count); failure != "" {
 		return failure
@@ -1687,12 +1712,13 @@ func (p *pair) step(c stmttest.Call) string {
 		// [pair.subqueriesOf] has checked, and every comparison below reads that statement.
 		src, args = p.sub.flatten(p.computed)
 	}
-	// An update that the engine refuses for a record that is too long runs in SQLite in a savepoint,
-	// which is rolled back, since SQLite does not measure every record of a statement that changes
-	// many rows: see [pair.recordSlips].
+	// An update or an insert of several rows that the engine refuses for a record that is too long runs
+	// in SQLite in a savepoint, which is rolled back, since SQLite does not measure every record of a
+	// statement that writes many rows: see [pair.recordSlips] and [pair.rowsSlip].
 	u, _ := stmt.Check(src)
 	update, mayslip := u.(*stmt.Update)
-	mayslip = mayslip && got.err == tooBig && p.i.limit > 0
+	rows, ok := u.(*stmt.Insert)
+	mayslip = (mayslip || ok && rows.More != nil) && got.err == tooBig && p.i.limit > 0
 	if mayslip {
 		is.Equal(t, "", o.run(t, "savepoint s4ql_record").err)
 	}
@@ -1712,7 +1738,13 @@ func (p *pair) step(c stmttest.Call) string {
 	if mayslip {
 		is.Equal(t, "", o.run(t, "rollback to s4ql_record").err)
 		is.Equal(t, "", o.run(t, "release s4ql_record").err)
-		if (want.err == "" || strings.Contains(want.err, "UNIQUE constraint failed")) && p.recordSlips(update, args, p.computed != nil) {
+		if rows != nil && want.err != tooBig && p.rowsSlip(rows, src, args) {
+			o.setChanges(t, i.changes)
+			p.prev = i.changes
+			p.y.excused(excusedRowsSlip)
+			return ""
+		}
+		if update != nil && (want.err == "" || strings.Contains(want.err, "UNIQUE constraint failed")) && p.recordSlips(update, args, p.computed != nil) {
 			p.y.excused(excusedRecordSlip)
 			return ""
 		}
@@ -3994,6 +4026,10 @@ func reachReturning(t testing.TB, o *oracle, s stmt.Statement, c stmttest.Call, 
 // reaches on the database of o, as [reach] says.
 func reachInsert(t testing.TB, o *oracle, s *stmt.Insert, c stmttest.Call, outcome string, count func(string)) {
 	t.Helper()
+	if s.More != nil {
+		// [pair.checkWalk] counts what an insert of several rows reaches.
+		return
+	}
 	if s.Parameters() > 0 {
 		for _, a := range c.Args {
 			count("argument " + stmttest.ArgumentKind(a))
@@ -4224,9 +4260,29 @@ func (p *pair) checkLength(c stmttest.Call, got answer) (excuse, failure string)
 	var where []stmt.Condition
 	switch s := s.(type) {
 	case *stmt.Insert:
+		// Of an insert of several rows, a literal of a later row fails when its row is reached. SQLite
+		// gives the same error but for a blob, whose length it checks only in the record of a row, which
+		// a row that meets one of its key does not make. [pair.checkWalk] checks that the row is reached.
+		// Nothing that fails before a row is written comes first.
+		excused := p.i.limit > 0 && !p.readOnly && got.err == tooBig && slices.ContainsFunc(slices.Concat(s.More...), func(v stmt.Term) bool {
+			_, blob := v.Value.(stmt.Blob)
+			return blob && byteLength(v.Value) > p.i.limit
+		})
+		if excused = excused && p.o.prepare(t, c.Src) == nil; excused {
+			unknown := false
+			_, early := p.insertEarly(s, c.Src, oracleArgs(c.Args), p.walkQuery(&unknown))
+			excused = !early
+		}
+		if excused {
+			if got.result.SetsChanges {
+				p.o.setChanges(t, got.result.Changes)
+				p.prev = got.result.Changes
+			}
+			return excuse, ""
+		}
 		// An upsert measures the values of DO UPDATE after those of its row, as an update measures
 		// them.
-		terms, where = s.Values, s.Conflict.Where
+		terms, where = slices.Clone(s.Values), s.Conflict.Where
 		for _, a := range s.Conflict.Set {
 			terms = append(terms, a.Value)
 		}
@@ -4820,7 +4876,7 @@ func variantOf(seed uint64) (restarts bool, limit int) {
 // sequencesOf the profile p in a test that runs n sequences of each profile: n, twice as many of
 // the profiles of the updates and deletes, the indexes, the clauses of slice 10, the values on the
 // left, the ORDER BY, the RETURNING, the subqueries, the arithmetic, the several statements in one
-// Exec, the upserts, the select list, and the computed values, whose kinds of outcome are the most and the rarest, and five
+// Exec, the upserts, the select list, the computed values, and the inserts of several rows, whose kinds of outcome are the most and the rarest, and five
 // times as many of the mixed profile. The mixed profile is the only one in which every area meets
 // the others, such as a default with an index or a clause of slice 10 with a value on the left, and no tally of a focused profile
 // counts what only such a meeting reaches. With the default n, it runs 200 sequences, two thirds of
@@ -4830,12 +4886,12 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Mixed:
 		n *= 5
 	case stmttest.Changes, stmttest.Indexes, stmttest.Exists, stmttest.ValueFirst, stmttest.Order, stmttest.Returning, stmttest.Subquery, stmttest.Arithmetic, stmttest.Several, stmttest.TextFunctions,
-		stmttest.Upserts, stmttest.SelectList, stmttest.Computed:
+		stmttest.Upserts, stmttest.SelectList, stmttest.Computed, stmttest.Inserts:
 		n *= 2
 	case stmttest.Aggregates:
 		// Include ungrouped counts for which every row passes WHERE.
 		n *= 8
-	case stmttest.Joins:
+	case stmttest.Joins, stmttest.Or:
 		// Include each error of a join, and a lookup by two columns.
 		n *= 3
 	case stmttest.Distinct, stmttest.CountDistinct:
@@ -4916,14 +4972,15 @@ func checkShare(t *testing.T, reached stmttest.Reached, names []string, runs map
 // says, for the kinds of the file of the test with the ending .kinds there. With least, it checks
 // the least numbers alone, as [stmttest.Reached.Least] does, for runs of more sequences than those
 // of the file. The kinds whose name begins with "excused: " are pinned exactly, since they tell how
-// much of a test escapes the comparison with SQLite, but for [excusedRecordSlip], whose count
-// depends on the allocator of the platform and which is left out.
+// much of a test escapes the comparison with SQLite, but for [excusedRecordSlip] and
+// [excusedRowsSlip], whose counts depend on the allocator of the platform and which are left out.
 func checkReached(t *testing.T, doc string, names []string, runs map[string]tally, least bool) {
 	t.Helper()
 	counts := map[string]map[string]int{}
 	for name, y := range runs {
 		counts[name] = maps.Clone(y)
 		delete(counts[name], "excused: "+excusedRecordSlip)
+		delete(counts[name], "excused: "+excusedRowsSlip)
 	}
 	path := filepath.Join("testdata", "reached", t.Name())
 	reached := stmttest.Reached{Kinds: path + ".kinds", Counts: path + ".tsv", Doc: doc, Exact: func(kind string) bool { return strings.HasPrefix(kind, "excused: ") }}
@@ -5180,6 +5237,10 @@ func TestDifferential_plantedBugs(t *testing.T) {
 		// it too, by pair.checkAccess, in 7 of the 12 of 30 sequences that found it on 2026-12-08, and the
 		// others by that error.
 		{"randomServes", stmttest.Computed, 2, []string{"and the model chooses", "which SQLite's result of its operator justifies it for no row", "by the rules of order the statement fails nowhere"}, 0},
+		// A default computed once for the statement gives every row what it should have, since the bytes
+		// of randomblob are the same in every draw and the clock stands. Only the count of the draws
+		// tells it, which the statements of an engine of the simulation share.
+		{"rowsDefaultOnce", stmttest.Inserts, 1, []string{"it draws random bytes "}, 0},
 	} {
 		t.Run(b.name, func(t *testing.T) {
 			// own is the number of the sequences that find the bug by its own failure.
@@ -5745,8 +5806,9 @@ func FuzzSQL_core(f *testing.F) {
 
 // fuzzSQL is [FuzzSQL] on the instances of newInstance. Its seeds are statements of a sequence of
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
-// and texts with arithmetic, with text, of upserts, of strftime, of the current time, and of randomblob. The clock of the
-// instance moves within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
+// and texts with arithmetic, with text, of upserts, of inserts of several rows, of strftime, of the
+// current time, and of randomblob. The clock of the instance moves
+// within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 	add := shardedAdd(f)
@@ -5792,6 +5854,17 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.s, max(y.k) as n from ts as x left join ts as y on y.k = x.k and x.k > 1 group by x.s having count(y.k) = 0 order by n",
 		"select * from ts as x join ts as y on y.k = x.k",
 		"select x.k from ts as x right join ts as y on y.k = x.k",
+		// OR, which the pair judges by the rules of or_test.go.
+		"select * from ts where k = 1 or s = 'a'",
+		"select k from ts where k > 1 and (s = 'a' or s is null and k <> 2 or 6 / (k - 2) < 0) order by k desc limit 2",
+		"select k from ts where (1 = 2 or null = 1) or k in (1, 2) and not k = 1",
+		"select k from ts where k = (select max(k) from ts) or exists (select * from t1 where v1 = 1 or v1 = 2)",
+		"select s, count(*) from ts where k = ? or ? is null group by s having count(*) > 1 or s is null order by s",
+		"select x.k, y.k from ts as x left join ts as y on y.k = x.k and (x.s = 'a' or y.s is null) where x.k > 0 or y.k is null order by x.k, y.k",
+		"select x.k from ts as x join ts as y on y.k = x.k or y.s = x.s",
+		"update ts set s = 'b' where s = 'a' or k = 2 returning *",
+		"delete from ts where 1 = '1' or 1 = 1",
+		"delete from ts where (k = 1 or (s = 'a' and k + 9223372036854775807 > 0))",
 		"select 0 from t1 a order by a.v1 limit 0",
 		"select a.* from t1 a limit 0",
 		"select count(*) from t1 a group by a.v1",
@@ -5959,6 +6032,23 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"insert into d3 (k, n) values (2, 'x') returning n, f",
 		"insert into d3 (k) values (1) on conflict (k) do update set c = excluded.c || strftime('%f'), b = excluded.b, n = excluded.f returning *",
 		"insert into d3 (k, id) values (1, 'x') on conflict (k) do nothing returning id",
+		// Inserts of several rows, which [pair.checkWalk] compares with the inserts of their rows.
+		"insert into t1 values (2), (3), (?) returning *",
+		"insert into t1 values (2), (1), (2)",
+		"insert into t1 values (2), (null), (1), ('a')",
+		"insert into t1 values (2), (3, 4), (5)",
+		"insert into t1 values (2), (2), (3) on conflict (v1) do nothing returning v1",
+		"insert into t1 values (5), (5) on conflict (v1) do update set v1 = excluded.v1 + 1 returning *",
+		"insert into t1 values (2), (0) on conflict (v1) do update set v1 = 6 / (excluded.v1 - excluded.v1)",
+		"insert into d1 (k, c) values (2, 'a'), (1, ?), (2, 'b') on conflict (k) do update set c = excluded.c || c, n = n + 1 where excluded.k > ? returning *",
+		"insert into d2 (k, o) values (1, 2), (2, 3)",
+		"insert into d3 (k) values (2), (3), (4) returning *",
+		"insert into d3 (k, n) values (2, 'x'), (1, null), (3, 4)",
+		"insert or ignore into t1 values (1), (2)",
+		"insert or replace into t1 values (1), (2)",
+		"insert into t1 select v1 + 5 from t1",
+		"insert into d1 default values",
+		"values (1), (2)",
 		"create table d (k int primary key, v text not null default (strftime('%Q'))) strict, without rowid",
 		"create table d (k int primary key, v blob default (randomblob(1 - 2)), w text default (hex(randomblob(9223372036854775807 + 1)))) strict, without rowid",
 		"create table d (k int primary key, v text default (strftime('%Y', 'now', 'localtime'))) strict, without rowid",

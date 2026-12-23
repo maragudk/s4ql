@@ -76,8 +76,8 @@ type Sequence struct {
 	step uint64
 	// The streams of the areas that start anew at each statement, as [stepStream] says. The stream
 	// of an area that is off in the profile panics at a draw.
-	rPlan, rTables, rInserts, rSelects, rChanges, rIndexes, rDefaults, rArguments, rOthers, rOrder, rReturning, rSubquery, rArithmetic, rSeveral, rTextFunctions, rUpserts, rSelectList, rRandom, rAggregates Rand
-	g                                                                                                                                                                                                         *Generator
+	rPlan, rTables, rInserts, rSelects, rChanges, rIndexes, rDefaults, rArguments, rOthers, rOrder, rReturning, rSubquery, rArithmetic, rSeveral, rTextFunctions, rUpserts, rSelectList, rRandom, rAggregates, rRows Rand
+	g                                                                                                                                                                                                                *Generator
 	// upserting is set by [Sequence.upsertKey] for an insert that is an upsert, and
 	// [Sequence.conflict] clears it when it gives the clause.
 	upserting bool
@@ -175,6 +175,8 @@ type Sequence struct {
 	countDistinct *countDistinctSequence
 	// times draws every call of a sequence of [Profile.Time], or is nil.
 	times *timeSequence
+	// ors draws every call of a profile of conditions with OR, on the tables of joins, or is nil.
+	ors *orSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
 	// since then no drop table, whether SQLite took the statement or not. The texts of [Others] are
 	// not followed, of which one creates a table and one drops one.
@@ -369,7 +371,7 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	q.rIndexes, q.rDefaults, q.rArguments, q.rOthers = q.stream(areaIndexes), q.stream(areaDefaults), q.stream(areaArguments), q.stream(areaOthers)
 	q.rOrder, q.rReturning, q.rSubquery, q.rArithmetic = q.stream(areaOrder), q.stream(areaReturning), q.stream(areaSubquery), q.stream(areaArithmetic)
 	q.rSeveral, q.rTextFunctions, q.rUpserts, q.rSelectList = q.stream(areaSeveral), q.stream(areaTextFunctions), q.stream(areaUpserts), q.stream(areaSelectList)
-	q.rRandom, q.rAggregates = q.stream(areaRandom), q.stream(areaAggregates)
+	q.rRandom, q.rAggregates, q.rRows = q.stream(areaRandom), q.stream(areaAggregates), q.stream(areaRows)
 	r := q.entity(areaNames, "")
 	tableNames, columnNames := common[0], common[1]
 	for range max(1+r.IntN(2), p.TableNames) {
@@ -437,6 +439,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaUpserts) {
 		q.g.Conflict = q.conflict
 	}
+	if p.on(areaRows) {
+		q.g.MoreRows = q.moreRows
+	}
 	if p.on(areaSelectList) {
 		// After the other hooks, whose conditions the conditions of EXISTS join.
 		q.g.Results = q.results
@@ -461,6 +466,10 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaTime) {
 		q.times = newTimeSequence(q.entity(areaTime, "tables"))
+	}
+	if p.on(areaOrs) {
+		q.ors = newOrSequence(q.entity(areaOrs, "tables"))
+		q.joins = q.ors.tables
 	}
 	return q, nil
 }
@@ -2501,8 +2510,9 @@ type Call struct {
 	// the generator wrote that length. A call that runs an earlier text again, with other arguments,
 	// has none.
 	TextEdges []TextEdge
-	// Refusal names why s4ql refuses the statement of the call, and Advice is a part of its message, or
-	// both are "". A join that the indexes of the moment serve is not refused.
+	// Refusal names why s4ql refuses the statement of the call, or the form of a text of
+	// [InsertRefused], and Advice is a part of its message, or both are "". A join that the indexes of
+	// the moment serve is not refused.
 	Refusal, Advice string
 	// Follows names the advice of a refusal that the statement of the call follows, or is "".
 	Follows string
@@ -2725,6 +2735,9 @@ func returns(s stmt.Statement) bool {
 // next call of the sequence, with an argument for each parameter of a statement of the
 // slices that a sequence writes, and for each ? of a text that is not.
 func (q *Sequence) next() Call {
+	if q.ors != nil {
+		return q.ors.next(q.stream(areaOrs))
+	}
 	if q.joins != nil {
 		return q.joins.next(q.stream(areaJoins))
 	}
@@ -2820,6 +2833,21 @@ func (q *Sequence) next() Call {
 		// Sprintf would add the arguments that a form without a verb does not use to its text.
 		if strings.Contains(form, "%") {
 			c.Src = fmt.Sprintf(form, table, column)
+		}
+		c.Query = r.IntN(2) == 0
+		return c
+	}
+	if p.on(areaRows) && q.rRows.IntN(16*p.Rows) == 0 {
+		// A text that the statement pass refuses for its form of an insert, or of its rows.
+		r := q.rRows
+		form := InsertRefused[r.IntN(len(InsertRefused))]
+		c := Call{Src: form.Src, Refusal: form.Form, Advice: form.Advice}
+		table, column := q.tables[r.IntN(len(q.tables))], q.columns[r.IntN(len(q.columns))]
+		// Sprintf would add the arguments that a form does not use to its text.
+		if strings.Contains(c.Src, "%[2]v") {
+			c.Src = fmt.Sprintf(c.Src, table, column)
+		} else if strings.Contains(c.Src, "%[1]v") {
+			c.Src = strings.ReplaceAll(c.Src, "%[1]v", table)
 		}
 		c.Query = r.IntN(2) == 0
 		return c

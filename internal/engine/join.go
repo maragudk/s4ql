@@ -335,7 +335,24 @@ func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateT
 			return refuse(fmt.Sprintf("an expression of the %[1]s row cannot supply the key; compare %[2]s with a column of the %[1]s table alone or a constant", outerName, name(c.position)))
 		}
 	}
+	for i, c := range cs {
+		if c.sides == nil || j.leftJoin && !j.matches(i, len(cs)) || slices.ContainsFunc(c.sides, func(side []condition) bool { return !j.finds(side, indexes) }) {
+			continue
+		}
+		if j.leftJoin {
+			return refuse("an OR does not find rows of the right table; write one JOIN for each side of the OR, take a pair that two of them give once, and select the left rows that no pair has on their own")
+		}
+		return refuse("an OR does not find rows; write one join for each side of the OR, and take a pair that two of them give once")
+	}
 	return refuse(fmt.Sprintf("pin the first column of a key or index by equality%s with a column of the %s table or a constant", in, outerName))
+}
+
+// finds reports whether the conditions of a side of an OR would give a join of their own its lookup.
+func (j *nestedLoop) finds(side []condition, indexes []*s4qlpb.CreateIndex) bool {
+	return slices.ContainsFunc(side, func(c condition) bool {
+		by, _, ok := j.lookupBy(c)
+		return ok && (by.op == stmt.OpEqual || by.op == stmt.OpIsNull) && leadsKey(j.inner.table, indexes, by.position)
+	})
 }
 
 // identifier gives the name of a table or a column as a statement can write it: in quotes where the
@@ -392,8 +409,19 @@ func (j *nestedLoop) keepBounds() {
 	j.constraints, j.probes = j.constraints[:n], j.probes[:n]
 }
 
-// usesInner walks the expression operands too, including IN elements.
+// usesInner walks the expression operands too, including IN elements, and the sides of an OR.
 func usesInner(fc Condition, of map[string]int, width int, c condition) bool {
+	for i, side := range fc.Sides {
+		if i > 0 && c.bugs != nil && c.bugs.orOuterLoop {
+			// The planted bug.
+			break
+		}
+		for j, inside := range side {
+			if usesInner(inside, of, width, c.sides[i][j]) {
+				return true
+			}
+		}
+	}
 	if c.position >= width || c.paired && c.pair >= width {
 		return true
 	}
@@ -448,7 +476,15 @@ func (j *nestedLoop) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 				yield(nil, err)
 				return
 			}
-			ok, err := j.left.holds(outer)
+			tested := outer
+			if j.bugs.orOuterLoop {
+				// The planted bug reads the columns of the inner table as NULL.
+				tested = slices.Clip(outer)
+				for range j.inner.table.GetColumns() {
+					tested = append(tested, null())
+				}
+			}
+			ok, err := j.left.holds(tested)
 			if err != nil {
 				yield(nil, err)
 				return
@@ -556,7 +592,8 @@ func (b build) joinRows(ctx context.Context, s *scan, cs []condition, keys []sor
 		switch {
 		case j.outerOnly[i]:
 			at = &j.left
-		case j.matches(i, len(cs)):
+		case j.matches(i, len(cs)) && (!j.bugs.orOnWhere || c.sides == nil):
+			// The planted bug orOnWhere leaves an OR of ON to the conditions of WHERE.
 			at = &j.match
 		}
 		at.conditions = append(at.conditions, c)

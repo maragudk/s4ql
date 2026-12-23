@@ -691,3 +691,146 @@
 6	reached: distinct: advice followed: add the values of total
 3	reached: distinct: advice followed: average the values of a group
 2	reached: distinct: advice followed: join the values
+# Inserts of several rows, of the profile inserts, and the forms beside them that s4ql refuses: a
+# third of what it reaches.
+21	reached: rows: RETURNING in the order of the text
+20	reached: rows: RETURNING in the reverse of the order of the text
+20	reached: rows: do nothing that writes some of its rows
+14	reached: rows: do nothing whose row meets an earlier one
+11	reached: rows: do nothing with RETURNING that writes some of its rows
+7	reached: rows: do nothing with RETURNING whose row meets an earlier one
+10	reached: rows: do nothing with RETURNING with parameters
+2	reached: rows: do nothing with RETURNING: fails on a later row
+12	reached: rows: do nothing with RETURNING: ok
+25	reached: rows: do nothing with parameters
+5	reached: rows: do nothing: fails on a later row
+7	reached: rows: do nothing: fails on a later row: NOT NULL constraint failed
+27	reached: rows: do nothing: ok
+24	reached: rows: do update that changes a row
+8	reached: rows: do update that writes some of its rows
+23	reached: rows: do update whose row meets an earlier one
+11	reached: rows: do update with RETURNING that changes a row
+5	reached: rows: do update with RETURNING that writes some of its rows
+12	reached: rows: do update with RETURNING whose row meets an earlier one
+23	reached: rows: do update with RETURNING with parameters
+7	reached: rows: do update with RETURNING: fails on a later row
+24	reached: rows: do update with RETURNING: ok
+44	reached: rows: do update with parameters
+13	reached: rows: do update: fails on a later row
+19	reached: rows: do update: fails on a later row: NOT NULL constraint failed
+6	reached: rows: do update: fails on the first row: NOT NULL constraint failed
+48	reached: rows: do update: ok
+12	reached: rows: fails before its rows:  values for 
+4	reached: rows: fails before its rows: 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+73	reached: rows: fails before its rows: 1/1: all VALUES must have the same number of terms
+155	reached: rows: fails before its rows: attempt to write a readonly database
+17	reached: rows: fails before its rows: evaluation error
+8	reached: rows: fails before its rows: has no column named
+6	reached: rows: fails before its rows: no such column
+135	reached: rows: fails before its rows: no such table
+112	reached: rows: fails before its rows: not supported
+8	reached: rows: fails before its rows: values were supplied
+4	reached: rows: insert in a read-only transaction:  values for 
+24	reached: rows: insert in a read-only transaction: 1/1: all VALUES must have the same number of terms
+155	reached: rows: insert in a read-only transaction: attempt to write a readonly database
+58	reached: rows: insert in a read-only transaction: no such table
+28	reached: rows: insert in a write transaction: 1/1: all VALUES must have the same number of terms
+37	reached: rows: insert in a write transaction: NOT NULL constraint failed
+55	reached: rows: insert in a write transaction: UNIQUE constraint failed
+10	reached: rows: insert in a write transaction: evaluation error
+4	reached: rows: insert in a write transaction: has no column named
+3	reached: rows: insert in a write transaction: no such column
+36	reached: rows: insert in a write transaction: no such table
+67	reached: rows: insert in a write transaction: not supported
+104	reached: rows: insert in a write transaction: ok
+4	reached: rows: insert in a write transaction: values were supplied
+16	reached: rows: insert with RETURNING with parameters
+39	reached: rows: insert with RETURNING: fails on a later row
+5	reached: rows: insert with RETURNING: fails on the first row
+19	reached: rows: insert with RETURNING: ok
+31	reached: rows: insert with parameters
+69	reached: rows: insert: fails on a later row
+13	reached: rows: insert: fails on a later row: NOT NULL constraint failed
+95	reached: rows: insert: fails on a later row: UNIQUE constraint failed
+10	reached: rows: insert: fails on the first row
+14	reached: rows: insert: fails on the first row: NOT NULL constraint failed
+2	reached: rows: insert: fails on the first row: UNIQUE constraint failed
+34	reached: rows: insert: ok
+10	reached: rows: refused: DEFAULT VALUES
+9	reached: rows: refused: INSERT OR ABORT
+9	reached: rows: refused: INSERT OR FAIL
+11	reached: rows: refused: INSERT OR IGNORE
+9	reached: rows: refused: INSERT OR REPLACE
+10	reached: rows: refused: INSERT OR ROLLBACK
+10	reached: rows: refused: INSERT with SELECT
+9	reached: rows: refused: REPLACE
+10	reached: rows: refused: VALUES
+7	reached: rows: refused: WITH
+22	reached: rows: table read back in a write transaction after a later row failed: NOT NULL constraint failed
+54	reached: rows: table read back in a write transaction after a later row failed: UNIQUE constraint failed
+# Conditions with OR, of the profile or: a third of what it reaches.
+10	reached: or: advice followed: count the rows of NOT EXISTS
+10	reached: or: advice followed: write OR as a condition of its own
+8	reached: or: advice followed: write the opposite of each condition
+10	reached: or: advice followed: write the opposite operator
+667	reached: or: and in an or
+11	reached: or: delete with or
+3	reached: or: delete with or and RETURNING
+38	reached: or: delete with or that changes no row
+23	reached: or: error before any row: s4ql: division by zero
+35	reached: or: error of a later side that a true one hides
+143	reached: or: or below an aggregate or GROUP BY
+19	reached: or: or beside an error: s4ql: division by zero
+4	reached: or: or beside an error: s4ql: integer overflow
+8	reached: or: or beside an error: s4ql: subquery used as a value gave more than one row
+334	reached: or: or beside the access full_scan
+211	reached: or: or beside the access index
+42	reached: or: or beside the access none
+121	reached: or: or beside the access primary_key
+63	reached: or: or between values that is not true
+62	reached: or: or between values that is true
+88	reached: or: or in HAVING
+93	reached: or: or in ON of a left join
+75	reached: or: or in ON of an inner join
+768	reached: or: or in WHERE
+123	reached: or: or in a select of a left join
+102	reached: or: or in a select of an inner join
+560	reached: or: or in a select of one table
+157	reached: or: or in a subquery
+271	reached: or: or in an and in an or
+44	reached: or: or in delivered order
+57	reached: or: or in sorted order
+171	reached: or: or over both tables
+48	reached: or: or read backward
+56	reached: or: or read forward
+25	reached: or: or with a LIMIT that ends it
+24	reached: or: refused by the rules: join without a lookup
+18	reached: or: refused by the rules: left join without a lookup
+12	reached: or: refused: count the rows of NOT EXISTS
+12	reached: or: refused: write OR as a condition of its own
+9	reached: or: refused: write one join for each side of the OR
+12	reached: or: refused: write the opposite of each condition
+11	reached: or: refused: write the opposite operator
+179	reached: or: row that a later side alone lets through
+40	reached: or: row that a later side lets through beside a NULL of the first
+26	reached: or: row that no side lets through, in ON of a left join
+18	reached: or: row that no side lets through, in ON of an inner join
+247	reached: or: row that no side lets through, in WHERE
+202	reached: or: row that the first side lets through
+7	reached: or: rows before the error of a select with or
+201	reached: or: select in a read-only transaction
+158	reached: or: select in a write transaction
+152	reached: or: select in a write transaction after a change of rows
+435	reached: or: side between values
+526	reached: or: side that computes a value
+248	reached: or: side with EXISTS
+297	reached: or: side with IN
+58	reached: or: side with IS NOT NULL
+117	reached: or: side with IS NULL
+103	reached: or: side with NOT IN
+302	reached: or: side with a scalar subquery
+51	reached: or: update with or
+18	reached: or: update with or and RETURNING
+51	reached: or: update with or that changes no row
+10	reached: or: update with or that computes a value
+15	reached: or: update with or that fails

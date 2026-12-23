@@ -533,7 +533,7 @@ func TestEngine_selectList(t *testing.T) {
 		w.same(true, "select distinct 1, 1")
 		w.refused("parentheses", "(1 = 1)", "select (1 = 1) + 1")
 		w.refused("comparison as an operand", "1 = 1 =", "select 1 = 1 = 1")
-		w.refused("NOT operator", "not", "select not null is null")
+		w.refused("NOT operator; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites", "not", "select not null is null")
 		w.refused("parentheses", "(1)", "select (1)")
 		w.refused("SELECT without FROM", ")", "select exists (select 1)")
 		w.refused("GROUP BY clause", "group", "select 1 group by 1")

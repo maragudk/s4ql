@@ -636,6 +636,7 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 		return built(p, err), nil, err
 	}
 	r.reads(tx, s)
+	defer func() { r.inserted(s) }()
 	if returns {
 		r.drew(order)
 		if ret := returnsOf(s); ret != nil {
@@ -886,7 +887,10 @@ func (c *Conn) checkOutside(ctx context.Context, r *report, p Plan, args []*s4ql
 		return internalError("the checks outside of a sink of type %T", s)
 	}
 	name, key := i.table.GetTable(), i.key
-	for _, row := range i.src.data {
+	for n, row := range i.src.data {
+		if row, err = i.complete(n, row); err != nil {
+			return err
+		}
 		existing, err := rt.get(ctx, name, []*s4qlpb.Value{row[key]})
 		if err != nil {
 			return err

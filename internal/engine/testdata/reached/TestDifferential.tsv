@@ -5,24 +5,24 @@
 # Do not edit a number by hand.
 mixed	13	4	createtable duplicate column name
 mixed	2	=	excused: a literal longer than the length limit, checked against s4ql's rule
-mixed	224	=	excused: a value of another type than its column, checked against s4ql's rule
+mixed	228	=	excused: a value of another type than its column, checked against s4ql's rule
 mixed	17	=	excused: already exists after the start of a table, accepted
 mixed	217	=	excused: an argument that no column holds, checked against s4ql's rule
 mixed	6	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
 mixed	22	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
 mixed	156	=	excused: arithmetic refused by the rule of exact types
 mixed	16	=	excused: evaluation error that SQLite's result of its operator justifies
-mixed	20	=	excused: insert that computes a default, checked against s4ql's rule
+mixed	21	=	excused: insert that computes a default, checked against s4ql's rule
 mixed	3	=	excused: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
 mixed	2	=	excused: subquery that found a second row, which s4ql fails
 mixed	1	=	excused: text without a column, too long, which the engine computes before any row and SQLite only when a row reaches it
 mixed	546	=	excused: the wrong number of arguments, checked against s4ql's rule
 mixed	27	9	insert  values for 
-mixed	93	31	insert NOT NULL constraint failed
+mixed	96	32	insert NOT NULL constraint failed
 mixed	28	9	insert values were supplied
 mixed	70	23	insert with a parameter UNIQUE constraint failed
-mixed	136	45	insert with a parameter not supported
-mixed	270	90	insert with a parameter ok
+mixed	139	46	insert with a parameter not supported
+mixed	271	90	insert with a parameter ok
 mixed	112	37	insert with a parameter wrong number of arguments
 mixed	61	20	insert wrong number of arguments
 mixed	4	1	reached: != on another column ok
@@ -358,7 +358,7 @@ mixed	3	1	reached: insert of NULL beside a value of another type a value of anot
 mixed	14	4	reached: insert that computes a default expression that calls randomblob: evaluation error: length of randomblob that is NULL or below 1
 mixed	8	2	reached: insert that computes a default expression that calls randomblob: ok
 mixed	5	1	reached: insert that computes a default expression that calls strftime: ok
-mixed	4	1	reached: insert that computes a default expression: a value of another type
+mixed	5	1	reached: insert that computes a default expression: a value of another type
 mixed	5	1	reached: insert that computes a default expression: fails with UNIQUE constraint failed
 mixed	29	9	reached: insert that computes a default expression: ok
 mixed	10	3	reached: insert that computes the default expression of the key: ok
@@ -442,6 +442,11 @@ mixed	514	171	reached: plan of the cache checked
 mixed	922	307	reached: read both ways
 mixed	57	19	reached: replay of indexes into an empty cache
 mixed	45	15	reached: restart with indexes in the cache
+mixed	8	2	reached: rows: fails before its rows: has no column named
+mixed	14	4	reached: rows: fails before its rows: no such table
+mixed	5	1	reached: rows: fails before its rows: not supported
+mixed	3	1	reached: rows: insert: fails on the first row
+mixed	3	1	reached: rows: insert: fails on the first row: NOT NULL constraint failed
 mixed	69	23	reached: select * of 1 columns ok
 mixed	76	25	reached: select * of 2 columns ok
 mixed	73	24	reached: select * of 3 columns ok
@@ -2415,14 +2420,14 @@ transactions	17	5	reached: update without WHERE ok, no row found
 transactions	24	8	reached: update without WHERE ok, rows changed
 transactions	6	2	select no such column
 arguments	3	1	createtable duplicate column name
-arguments	59	=	excused: a value of another type than its column, checked against s4ql's rule
+arguments	63	=	excused: a value of another type than its column, checked against s4ql's rule
 arguments	8	=	excused: already exists after the start of a table, accepted
 arguments	166	=	excused: an argument that no column holds, checked against s4ql's rule
 arguments	276	=	excused: the wrong number of arguments, checked against s4ql's rule
-arguments	3	1	insert NOT NULL constraint failed
+arguments	5	1	insert NOT NULL constraint failed
 arguments	7	2	insert values were supplied
 arguments	28	9	insert with a parameter UNIQUE constraint failed
-arguments	101	33	insert with a parameter not supported
+arguments	104	34	insert with a parameter not supported
 arguments	130	43	insert with a parameter ok
 arguments	119	39	insert with a parameter wrong number of arguments
 arguments	4	1	reached: != on another column ok
@@ -2592,6 +2597,9 @@ arguments	84	28	reached: path of the primary key with 1 pinned
 arguments	38	12	reached: path that reads no row
 arguments	154	51	reached: plan of the cache checked
 arguments	250	83	reached: read both ways
+arguments	8	2	reached: rows: fails before its rows: has no column named
+arguments	11	3	reached: rows: fails before its rows: no such table
+arguments	4	1	reached: rows: fails before its rows: not supported
 arguments	28	9	reached: select * of 1 columns ok
 arguments	37	12	reached: select * of 2 columns ok
 arguments	17	5	reached: select * of 3 columns ok
@@ -4214,7 +4222,7 @@ arithmetic	8	2	select no such column
 several	3	1	createtable duplicate column name
 several	1	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
 several	2	=	excused: a literal longer than the length limit, checked against s4ql's rule
-several	147	=	excused: a value of another type than its column, checked against s4ql's rule
+several	149	=	excused: a value of another type than its column, checked against s4ql's rule
 several	2	=	excused: already exists after the start of a table, accepted
 several	37	=	excused: an argument that no column holds, checked against s4ql's rule
 several	7	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
@@ -4225,7 +4233,7 @@ several	3	1	insert  values for
 several	30	10	insert NOT NULL constraint failed
 several	4	1	insert values were supplied
 several	150	50	insert with a parameter UNIQUE constraint failed
-several	58	19	insert with a parameter not supported
+several	60	20	insert with a parameter not supported
 several	350	116	insert with a parameter ok
 several	37	12	insert with a parameter wrong number of arguments
 several	20	6	insert wrong number of arguments
@@ -4550,6 +4558,7 @@ several	247	82	reached: plan of the cache checked
 several	221	73	reached: read both ways
 several	38	12	reached: replay of indexes into an empty cache
 several	33	11	reached: restart with indexes in the cache
+several	3	1	reached: rows: fails before its rows: has no column named
 several	71	23	reached: select * of 1 columns ok
 several	57	19	reached: select * of 2 columns ok
 several	70	23	reached: select * of 3 columns ok
@@ -4576,15 +4585,15 @@ several	28	9	reached: several statements: fewer arguments than parameters
 several	105	35	reached: several statements: more arguments than parameters
 several	287	95	reached: several statements: one commit of a text outside a transaction
 several	55	18	reached: several statements: refused for a space that mattn trims
-several	104	34	reached: several statements: stopped at a middle statement: SQLite's error
-several	84	28	reached: several statements: stopped at a middle statement: a constraint
+several	105	35	reached: several statements: stopped at a middle statement: SQLite's error
+several	85	28	reached: several statements: stopped at a middle statement: a constraint
 several	9	3	reached: several statements: stopped at a middle statement: an evaluation error
-several	85	28	reached: several statements: stopped at a middle statement: not supported
+several	83	27	reached: several statements: stopped at a middle statement: not supported
 several	8	2	reached: several statements: stopped at a middle statement: too few arguments
-several	246	82	reached: several statements: stopped at the first statement: SQLite's error
+several	249	83	reached: several statements: stopped at the first statement: SQLite's error
 several	128	42	reached: several statements: stopped at the first statement: a constraint
 several	13	4	reached: several statements: stopped at the first statement: an evaluation error
-several	207	69	reached: several statements: stopped at the first statement: not supported
+several	204	68	reached: several statements: stopped at the first statement: not supported
 several	13	4	reached: several statements: stopped at the first statement: too few arguments
 several	56	18	reached: several statements: stopped at the last statement: SQLite's error
 several	36	12	reached: several statements: stopped at the last statement: a constraint
@@ -5829,7 +5838,7 @@ selectlist	3	1	reached: value on the left of = finds rows
 selectlist	3	1	reached: value on the left of = not supported
 selectlist	4	1	reached: value on the left of > finds no row
 selectlist	5	1	reached: value on the left of >= finds no row
-selectlist	12	4	select no such column
+selectlist	13	4	select no such column
 computed	4	1	createtable duplicate column name
 computed	2	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
 computed	6	=	excused: a literal longer than the length limit, checked against s4ql's rule
@@ -6549,7 +6558,7 @@ aggregates	6	2	reached: comparison with literal real -0.0 ok
 aggregates	53	17	reached: comparison with literal real ok
 aggregates	46	15	reached: comparison with literal text ok
 aggregates	36	12	reached: count(*): SQLite misuse of aggregate in WHERE
-aggregates	480	160	reached: count(*): by full table scan
+aggregates	482	160	reached: count(*): by full table scan
 aggregates	131	43	reached: count(*): by index equality
 aggregates	221	73	reached: count(*): by index range
 aggregates	235	78	reached: count(*): by no-row access
@@ -6559,12 +6568,12 @@ aggregates	375	125	reached: count(*): evaluation error
 aggregates	74	24	reached: count(*): evaluation error: division by zero
 aggregates	56	18	reached: count(*): evaluation error: integer overflow
 aggregates	214	71	reached: count(*): evaluation error: real result that is not finite
-aggregates	116	38	reached: count(*): ok through Exec
+aggregates	118	39	reached: count(*): ok through Exec
 aggregates	98	32	reached: count(*): ok with EXISTS in WHERE
 aggregates	553	184	reached: count(*): ok with alias
 aggregates	1376	458	reached: count(*): ok with multiple count(*) columns
 aggregates	140	46	reached: count(*): ok with scalar subquery in WHERE
-aggregates	1471	490	reached: count(*): ok without alias
+aggregates	1475	491	reached: count(*): ok without alias
 aggregates	52	17	reached: count(*): ok, 0 rows on an empty table
 aggregates	77	25	reached: count(*): ok, 0 rows with WHERE filtering all rows
 aggregates	4	1	reached: count(*): ok, all rows with WHERE
@@ -6782,7 +6791,7 @@ aggregates	26	8	reached: listed: a literal or an argument too long
 aggregates	1364	454	reached: listed: a scalar subquery failed before any row
 aggregates	420	140	reached: listed: a select of LIMIT 0
 aggregates	210	70	reached: listed: no row
-aggregates	4812	1604	reached: listed: rows
+aggregates	4820	1606	reached: listed: rows
 aggregates	568	189	reached: literal blob
 aggregates	63	21	reached: literal empty blob
 aggregates	68	22	reached: literal empty text
@@ -6814,13 +6823,13 @@ aggregates	279	93	reached: plan of the cache checked
 aggregates	350	116	reached: read both ways
 aggregates	427	142	reached: replay of indexes into an empty cache
 aggregates	418	139	reached: restart with indexes in the cache
-aggregates	636	212	reached: select * of 3 columns ok
+aggregates	640	213	reached: select * of 3 columns ok
 aggregates	534	178	reached: select * with NULL ok
 aggregates	69	23	reached: select of a name twice ok
 aggregates	42	14	reached: select of names in another order ok
 aggregates	827	275	reached: select of names ok
 aggregates	15	5	reached: select of names with NULL ok
-aggregates	5924	1974	reached: select read by the access that the model chooses
+aggregates	5932	1977	reached: select read by the access that the model chooses
 aggregates	12	4	reached: select with a subquery through Query ok
 aggregates	70	23	reached: select with a value on the left ok, no row found
 aggregates	95	31	reached: select with a value on the left ok, rows found
@@ -6880,7 +6889,7 @@ aggregates	3	1	reached: text with a column in WHERE of a update, string or blob 
 aggregates	4	1	reached: text with a column in WHERE of a update, wrong number of arguments
 aggregates	5	1	reached: text with a column in a subquery of a select, ok
 aggregates	7	2	reached: text with a column in a subquery of a update, ok
-aggregates	312	104	reached: text with aggregate that s4ql does not support
+aggregates	306	102	reached: text with aggregate that s4ql does not support
 aggregates	229	76	reached: text with random that s4ql does not support
 aggregates	8	2	reached: text without a column in SET of a update, no such column
 aggregates	9	3	reached: text without a column in SET of a update, no such table
@@ -6977,7 +6986,7 @@ aggregates	16	5	reached: value on the left of >= finds rows
 aggregates	4	1	reached: value on the left of >= no such column
 aggregates	3	1	reached: value on the left of >= wrong number of arguments
 aggregates	8	2	reached: value on the left string or blob too big
-aggregates	41	13	select no such column
+aggregates	42	14	select no such column
 aggregates	258	86	select wrong number of arguments
 joins	150	50	reached: SET with argument int64 ok, rows changed
 joins	40	13	reached: SET with argument nil ok, rows changed
@@ -7119,10 +7128,10 @@ distinct	25	8	reached: chosen an index with 1 pinned of a table of several index
 distinct	5	1	reached: chosen every row
 distinct	3	1	reached: chosen the primary key with 0 pinned and a range
 distinct	13	4	reached: comparison with literal integer ok
-distinct	15	5	reached: count(*): by full table scan
+distinct	29	9	reached: count(*): by full table scan
 distinct	6	2	reached: count(*): by index equality
 distinct	5	1	reached: count(*): by index range
-distinct	26	8	reached: count(*): ok without alias
+distinct	40	13	reached: count(*): ok without alias
 distinct	12	4	reached: count(*): ok, all rows without WHERE
 distinct	14	4	reached: count(*): ok, some rows
 distinct	200	66	reached: create index if not exists did its work
@@ -7213,7 +7222,7 @@ distinct	5	1	reached: groups: shared NULL key
 distinct	4	1	reached: groups: sort backward
 distinct	4	1	reached: groups: sort forward
 distinct	3	1	reached: groups: text keys differing only in case
-distinct	52	17	reached: listed: rows
+distinct	80	26	reached: listed: rows
 distinct	223	74	reached: path backward
 distinct	237	79	reached: path forward
 distinct	73	24	reached: path of an index of a descending column
@@ -7226,7 +7235,7 @@ distinct	14	4	reached: path that reads no row
 distinct	119	39	reached: plan of the cache checked
 distinct	101	33	reached: replay of indexes into an empty cache
 distinct	76	25	reached: restart with indexes in the cache
-distinct	52	17	reached: select read by the access that the model chooses
+distinct	80	26	reached: select read by the access that the model chooses
 distinct	1184	394	reached: several statements: a statement that ran on a table that an earlier statement of the text created
 distinct	77	25	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
 distinct	11	3	reached: several statements: one commit of a text outside a transaction
@@ -7536,6 +7545,458 @@ time	143	47	reached: upsert with RETURNING without a conflict ok
 time	23	7	reached: upsert with arithmetic in DO UPDATE ok
 time	90	30	reached: upsert with excluded.c in DO UPDATE ok
 time	142	47	reached: upsert with text in DO UPDATE ok
+inserts	5	=	excused: a literal longer than the length limit, checked against s4ql's rule
+inserts	197	=	excused: a value of another type than its column, checked against s4ql's rule
+inserts	3	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
+inserts	209	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
+inserts	10	=	excused: evaluation error that SQLite's result of its operator justifies
+inserts	55	=	excused: insert that computes a default, checked against s4ql's rule
+inserts	46	=	excused: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
+inserts	9	3	insert NOT NULL constraint failed
+inserts	299	99	insert with a parameter UNIQUE constraint failed
+inserts	186	62	insert with a parameter not supported
+inserts	188	62	insert with a parameter ok
+inserts	6	2	reached: != on another column ok
+inserts	12	4	reached: != on the key ok
+inserts	12	4	reached: < on another column ok
+inserts	15	5	reached: < on the key ok
+inserts	11	3	reached: <= on another column ok
+inserts	4	1	reached: <= on the key a value of another type
+inserts	21	7	reached: <= on the key ok
+inserts	9	3	reached: = on another column ok
+inserts	3	1	reached: = on the key a value of another type
+inserts	16	5	reached: = on the key ok
+inserts	10	3	reached: > on another column ok
+inserts	4	1	reached: > on the key a value of another type
+inserts	12	4	reached: > on the key ok
+inserts	5	1	reached: >= on the key a value of another type
+inserts	16	5	reached: >= on the key ok
+inserts	3	1	reached: IS NOT NULL on another column ok
+inserts	3	1	reached: IS NOT NULL on the key ok
+inserts	3	1	reached: IS NULL on another column ok
+inserts	9	3	reached: IS NULL on the key ok
+inserts	6	2	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
+inserts	13	4	reached: SET of NULL for a column that does not take it ok, no row found
+inserts	6	2	reached: SET of a column that the table does not have no such column
+inserts	6	2	reached: SET of the key NOT NULL constraint failed
+inserts	19	6	reached: SET of the key UNIQUE constraint failed
+inserts	6	2	reached: SET of the key ok, rows changed
+inserts	9	3	reached: SET with a value of another type a value of another type
+inserts	6	2	reached: SET with argument []uint8 ok, no row found
+inserts	3	1	reached: SET with argument float64 ok, rows changed
+inserts	9	3	reached: SET with argument int64 ok, rows changed
+inserts	3	1	reached: SET with literal blob ok, rows changed
+inserts	7	2	reached: SET with literal integer ok, rows changed
+inserts	4	1	reached: SET with literal real -0.0 ok, rows changed
+inserts	3	1	reached: SET with literal real ok, rows changed
+inserts	5	1	reached: SET with literal text ok, rows changed
+inserts	67	22	reached: WHERE run by a sample of its paths
+inserts	327	109	reached: WHERE run by every path
+inserts	83	27	reached: WHERE run by every path on a table with an index
+inserts	3	1	reached: WHERE that gives every row of a table with rows
+inserts	28	9	reached: WHERE that gives no row of a table with rows
+inserts	12	4	reached: WHERE that gives some rows of a table
+inserts	15	5	reached: WHERE that reads a get of one key ok
+inserts	13	4	reached: WHERE that reads a scan between two bounds ok
+inserts	5	1	reached: WHERE that reads a scan from a lower bound ok
+inserts	22	7	reached: WHERE that reads a scan of every row ok
+inserts	10	3	reached: WHERE that reads a scan to an upper bound ok
+inserts	13	4	reached: WHERE that reads no row ok
+inserts	41	13	reached: WHERE that tests a column more than once ok
+inserts	6	2	reached: WHERE with a column in double quotes that the table does not have no such column
+inserts	5	1	reached: WHERE with a column that the table does not have in a comparison, alone no such column
+inserts	11	3	reached: WHERE with a value of another type a value of another type
+inserts	279	93	reached: changed both ways
+inserts	124	41	reached: chosen a get
+inserts	5	1	reached: chosen an index with 0 pinned and a range
+inserts	5	1	reached: chosen an index with 1 pinned
+inserts	42	14	reached: chosen every row
+inserts	27	9	reached: chosen no row
+inserts	114	38	reached: chosen the primary key with 0 pinned and a range
+inserts	10	3	reached: comparison with argument []uint8 ok
+inserts	10	3	reached: comparison with argument float64 ok
+inserts	19	6	reached: comparison with argument int64 ok
+inserts	5	1	reached: comparison with argument string ok
+inserts	12	4	reached: comparison with literal blob ok
+inserts	3	1	reached: comparison with literal empty text ok
+inserts	40	13	reached: comparison with literal integer ok
+inserts	15	5	reached: comparison with literal real ok
+inserts	18	6	reached: comparison with literal text ok
+inserts	41	13	reached: create index already exists
+inserts	4	1	reached: create index no such column
+inserts	13	4	reached: create index no such table
+inserts	49	16	reached: create index of 1 columns ok
+inserts	36	12	reached: create index of 2 columns ok
+inserts	16	5	reached: create index of 3 columns ok
+inserts	35	11	reached: create index of a column of type BLOB ok
+inserts	31	10	reached: create index of a column of type INT ok
+inserts	45	15	reached: create index of a column of type INTEGER ok
+inserts	28	9	reached: create index of a column of type REAL ok
+inserts	30	10	reached: create index of a column of type TEXT ok
+inserts	63	21	reached: create index of a column that takes NULL ok
+inserts	63	21	reached: create index of a descending column ok
+inserts	101	33	reached: create index ok
+inserts	70	23	reached: create index that holds the primary key ok
+inserts	28	9	reached: create index there is already a table named
+inserts	129	43	reached: create table of 2 columns ok
+inserts	74	24	reached: create table of 3 columns ok
+inserts	90	30	reached: create table of mixed types ok
+inserts	110	36	reached: create table of which every column outside the key takes NULL ok
+inserts	77	25	reached: create table of which no column takes NULL ok
+inserts	16	5	reached: create table of which some columns outside the key take NULL ok
+inserts	17	5	reached: create table with DEFAULT NULL on a column that does not take NULL ok
+inserts	10	3	reached: create table with DEFAULT NULL on a column that takes NULL ok
+inserts	8	2	reached: create table with a default expression of a concatenation
+inserts	46	15	reached: create table with a default expression of arithmetic
+inserts	18	6	reached: create table with a default expression on a column that does not take NULL
+inserts	38	12	reached: create table with a default expression on a column that takes NULL
+inserts	41	13	reached: create table with a default expression on the key
+inserts	20	6	reached: create table with a default expression that calls hex
+inserts	8	2	reached: create table with a default expression that calls lower
+inserts	39	13	reached: create table with a default expression that calls randomblob
+inserts	8	2	reached: create table with a default expression that calls strftime
+inserts	17	5	reached: create table with a default of 250 bytes or more ok
+inserts	23	7	reached: create table with a default of blob ok
+inserts	29	9	reached: create table with a default of integer ok
+inserts	30	10	reached: create table with a default of real ok
+inserts	13	4	reached: create table with a default of text ok
+inserts	68	22	reached: create table with a default on the key ok
+inserts	103	34	reached: create table with the key at 0 ok
+inserts	80	26	reached: create table with the key at 1 ok
+inserts	22	7	reached: create table with the key at 2 ok
+inserts	158	52	reached: create table with two columns of a type ok
+inserts	26	8	reached: delete WHERE that reads a get of one key ok, rows changed
+inserts	9	3	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+inserts	8	2	reached: delete WHERE that reads a scan of every row ok, rows changed
+inserts	4	1	reached: delete WHERE that reads a scan to an upper bound ok, rows changed
+inserts	6	2	reached: delete WHERE that reads no row ok, no row found
+inserts	9	3	reached: delete WHERE that tests a column more than once ok, rows changed
+inserts	3	1	reached: delete WHERE with a value of another type a value of another type
+inserts	3	1	reached: delete WHERE with contradicting conditions ok, no row found
+inserts	34	11	reached: delete that changes every row of a table with rows
+inserts	41	13	reached: delete that changes no row of a table with rows
+inserts	39	13	reached: delete that changes some rows of a table
+inserts	22	7	reached: delete with RETURNING * ok
+inserts	16	5	reached: delete with RETURNING of a name twice ok
+inserts	8	2	reached: delete with RETURNING of names ok
+inserts	34	11	reached: delete with RETURNING read by the access that the model chooses
+inserts	8	2	reached: delete with RETURNING that gives NULL
+inserts	7	2	reached: delete with RETURNING that gives a column of INT
+inserts	9	3	reached: delete with RETURNING that gives a column of INTEGER
+inserts	3	1	reached: delete with RETURNING that gives a column of REAL
+inserts	5	1	reached: delete with RETURNING that gives a column of TEXT
+inserts	21	7	reached: delete with RETURNING that gives no row
+inserts	7	2	reached: delete with RETURNING that gives one row
+inserts	11	3	reached: delete with RETURNING that gives several rows
+inserts	7	2	reached: delete with RETURNING through Exec ok
+inserts	39	13	reached: delete with RETURNING through Query ok
+inserts	6	2	reached: delete with RETURNING whose rows came in the order of the key
+inserts	5	1	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+inserts	3	1	reached: delete with WHERE no such column
+inserts	76	25	reached: delete with WHERE ok, no row found
+inserts	49	16	reached: delete with WHERE ok, rows changed
+inserts	10	3	reached: delete without WHERE ok, no row found
+inserts	24	8	reached: delete without WHERE ok, rows changed
+inserts	69	23	reached: drop index no such index
+inserts	37	12	reached: drop index ok
+inserts	6	2	reached: insert that computes a default expression that calls randomblob: evaluation error: length of randomblob that is NULL or below 1
+inserts	17	5	reached: insert that computes a default expression that calls randomblob: ok
+inserts	5	1	reached: insert that computes a default expression that calls strftime: ok
+inserts	31	10	reached: insert that computes a default expression: a value of another type
+inserts	39	13	reached: insert that computes a default expression: fails with UNIQUE constraint failed
+inserts	6	2	reached: insert that computes a default expression: fails with string or blob too big
+inserts	17	5	reached: insert that computes a default expression: ok
+inserts	10	3	reached: insert that computes the default expression of the key: fails with UNIQUE constraint failed
+inserts	8	2	reached: insert that computes the default expression of the key: ok
+inserts	20	6	reached: insert through Query that computes a default expression: ok
+inserts	4	1	reached: insert whose default expression gives NULL to a column that does not take NULL
+inserts	21	7	reached: insert with RETURNING * ok
+inserts	4	1	reached: insert with RETURNING of a name that the table does not have no such column
+inserts	30	10	reached: insert with RETURNING of a name twice ok
+inserts	15	5	reached: insert with RETURNING of names ok
+inserts	20	6	reached: insert with RETURNING that gives NULL
+inserts	10	3	reached: insert with RETURNING that gives a column of BLOB
+inserts	19	6	reached: insert with RETURNING that gives a column of INT
+inserts	22	7	reached: insert with RETURNING that gives a column of INTEGER
+inserts	16	5	reached: insert with RETURNING that gives a column of REAL
+inserts	12	4	reached: insert with RETURNING that gives a column of TEXT
+inserts	23	7	reached: insert with RETURNING that gives a column that its list leaves out, with a default
+inserts	9	3	reached: insert with RETURNING that gives a column that its list leaves out, without a default
+inserts	7	2	reached: insert with RETURNING through Exec ok
+inserts	21	7	reached: insert with RETURNING through Query NOT NULL constraint failed
+inserts	105	35	reached: insert with RETURNING through Query UNIQUE constraint failed
+inserts	59	19	reached: insert with RETURNING through Query ok
+inserts	619	206	reached: path backward
+inserts	611	203	reached: path forward
+inserts	57	19	reached: path of an index of a descending column
+inserts	75	25	reached: path of an index that holds every column
+inserts	83	27	reached: path of an index with 0 pinned
+inserts	20	6	reached: path of an index with 0 pinned and a range
+inserts	33	11	reached: path of an index with 1 pinned
+inserts	3	1	reached: path of an index with 1 pinned and a range
+inserts	601	200	reached: path of every row
+inserts	220	73	reached: path of the primary key with 0 pinned and a range
+inserts	215	71	reached: path of the primary key with 1 pinned
+inserts	54	18	reached: path that reads no row
+inserts	3	1	reached: path with a pin of NULL
+inserts	9	3	reached: path with a range on a descending column
+inserts	348	116	reached: plan of the cache checked
+inserts	104	34	reached: read both ways
+inserts	38	12	reached: replay of indexes into an empty cache
+inserts	34	11	reached: restart with indexes in the cache
+inserts	88	29	reached: rows: RETURNING in the order of the text
+inserts	72	24	reached: rows: RETURNING in the reverse of the order of the text
+inserts	17	5	reached: rows: a default with randomblob for each row
+inserts	57	19	reached: rows: do nothing that writes some of its rows
+inserts	46	15	reached: rows: do nothing whose row meets an earlier one
+inserts	34	11	reached: rows: do nothing with RETURNING that writes some of its rows
+inserts	24	8	reached: rows: do nothing with RETURNING whose row meets an earlier one
+inserts	46	15	reached: rows: do nothing with RETURNING with parameters
+inserts	7	2	reached: rows: do nothing with RETURNING: fails on a later row
+inserts	52	17	reached: rows: do nothing with RETURNING: ok
+inserts	82	27	reached: rows: do nothing with parameters
+inserts	18	6	reached: rows: do nothing: fails on a later row
+inserts	24	8	reached: rows: do nothing: fails on a later row: NOT NULL constraint failed
+inserts	10	3	reached: rows: do nothing: fails on the first row
+inserts	8	2	reached: rows: do nothing: fails on the first row: NOT NULL constraint failed
+inserts	95	31	reached: rows: do nothing: ok
+inserts	75	25	reached: rows: do update that changes a row
+inserts	41	13	reached: rows: do update that writes some of its rows
+inserts	84	28	reached: rows: do update whose row meets an earlier one
+inserts	46	15	reached: rows: do update with RETURNING that changes a row
+inserts	29	9	reached: rows: do update with RETURNING that writes some of its rows
+inserts	46	15	reached: rows: do update with RETURNING whose row meets an earlier one
+inserts	93	31	reached: rows: do update with RETURNING with parameters
+inserts	12	4	reached: rows: do update with RETURNING: fails on a later row
+inserts	8	2	reached: rows: do update with RETURNING: fails on the first row
+inserts	98	32	reached: rows: do update with RETURNING: ok
+inserts	163	54	reached: rows: do update with parameters
+inserts	32	10	reached: rows: do update: fails on a later row
+inserts	30	10	reached: rows: do update: fails on a later row: NOT NULL constraint failed
+inserts	23	7	reached: rows: do update: fails on the first row
+inserts	25	8	reached: rows: do update: fails on the first row: NOT NULL constraint failed
+inserts	174	58	reached: rows: do update: ok
+inserts	22	7	reached: rows: fails before its rows:  values for 
+inserts	5	1	reached: rows: fails before its rows: 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+inserts	188	62	reached: rows: fails before its rows: 1/1: all VALUES must have the same number of terms
+inserts	61	20	reached: rows: fails before its rows: evaluation error
+inserts	33	11	reached: rows: fails before its rows: has no column named
+inserts	25	8	reached: rows: fails before its rows: no such column
+inserts	76	25	reached: rows: fails before its rows: no such table
+inserts	418	139	reached: rows: fails before its rows: not supported
+inserts	31	10	reached: rows: fails before its rows: string or blob too big
+inserts	33	11	reached: rows: fails before its rows: values were supplied
+inserts	58	19	reached: rows: insert with RETURNING with parameters
+inserts	136	45	reached: rows: insert with RETURNING: fails on a later row
+inserts	19	6	reached: rows: insert with RETURNING: fails on the first row
+inserts	66	22	reached: rows: insert with RETURNING: ok
+inserts	130	43	reached: rows: insert with parameters
+inserts	230	76	reached: rows: insert: fails on a later row
+inserts	47	15	reached: rows: insert: fails on a later row: NOT NULL constraint failed
+inserts	315	105	reached: rows: insert: fails on a later row: UNIQUE constraint failed
+inserts	4	1	reached: rows: insert: fails on a later row: string or blob too big
+inserts	32	10	reached: rows: insert: fails on the first row
+inserts	32	10	reached: rows: insert: fails on the first row: NOT NULL constraint failed
+inserts	7	2	reached: rows: insert: fails on the first row: UNIQUE constraint failed
+inserts	12	4	reached: rows: insert: fails on the first row: string or blob too big
+inserts	147	49	reached: rows: insert: ok
+inserts	22	7	reached: rows: refused: DEFAULT VALUES
+inserts	25	8	reached: rows: refused: INSERT OR ABORT
+inserts	36	12	reached: rows: refused: INSERT OR FAIL
+inserts	20	6	reached: rows: refused: INSERT OR IGNORE
+inserts	26	8	reached: rows: refused: INSERT OR REPLACE
+inserts	20	6	reached: rows: refused: INSERT OR ROLLBACK
+inserts	25	8	reached: rows: refused: INSERT with SELECT
+inserts	17	5	reached: rows: refused: REPLACE
+inserts	25	8	reached: rows: refused: VALUES
+inserts	28	9	reached: rows: refused: WITH
+inserts	115	38	reached: select * of 2 columns ok
+inserts	73	24	reached: select * of 3 columns ok
+inserts	46	15	reached: select * with NULL ok
+inserts	5	1	reached: select of a name in double quotes that the table does not have no such column
+inserts	4	1	reached: select of a name that the table does not have no such column
+inserts	86	28	reached: select of a name twice ok
+inserts	39	13	reached: select of names in another order ok
+inserts	140	46	reached: select of names ok
+inserts	17	5	reached: select of names with NULL ok
+inserts	285	95	reached: select read by the access that the model chooses
+inserts	73	24	reached: select without ORDER BY whose rows came in the order of the key of its access
+inserts	65	21	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+inserts	8	2	reached: update WHERE that reads a get of one key ok, rows changed
+inserts	6	2	reached: update WHERE that reads a scan between two bounds that hold no key ok, no row found
+inserts	5	1	reached: update WHERE that reads a scan from a lower bound ok, rows changed
+inserts	5	1	reached: update WHERE that reads a scan of every row ok, rows changed
+inserts	3	1	reached: update WHERE that reads a scan to an upper bound ok, rows changed
+inserts	8	2	reached: update WHERE that reads no row ok, no row found
+inserts	3	1	reached: update WHERE that tests a column more than once ok, rows changed
+inserts	7	2	reached: update WHERE with a value of another type a value of another type
+inserts	16	5	reached: update that changes every row of a table with rows
+inserts	49	16	reached: update that changes no row of a table with rows
+inserts	19	6	reached: update that changes some rows of a table
+inserts	12	4	reached: update with RETURNING * ok
+inserts	18	6	reached: update with RETURNING of a name twice ok
+inserts	10	3	reached: update with RETURNING of names ok
+inserts	33	11	reached: update with RETURNING read by the access that the model chooses
+inserts	6	2	reached: update with RETURNING that fails on a constraint where its WHERE finds two rows or more
+inserts	3	1	reached: update with RETURNING that gives a column of INTEGER
+inserts	4	1	reached: update with RETURNING that gives a column of REAL
+inserts	3	1	reached: update with RETURNING that gives a column of TEXT
+inserts	27	9	reached: update with RETURNING that gives no row
+inserts	4	1	reached: update with RETURNING that gives one row
+inserts	5	1	reached: update with RETURNING that gives several rows
+inserts	7	2	reached: update with RETURNING that sets a column of an index ok
+inserts	6	2	reached: update with RETURNING that sets the key UNIQUE constraint failed
+inserts	16	5	reached: update with RETURNING that sets the key ok
+inserts	4	1	reached: update with RETURNING through Exec ok
+inserts	6	2	reached: update with RETURNING through Query UNIQUE constraint failed
+inserts	36	12	reached: update with RETURNING through Query ok
+inserts	4	1	reached: update with RETURNING whose rows came in the reverse of the order of the key
+inserts	5	1	reached: update with WHERE NOT NULL constraint failed
+inserts	9	3	reached: update with WHERE UNIQUE constraint failed
+inserts	5	1	reached: update with WHERE no such column
+inserts	75	25	reached: update with WHERE ok, no row found
+inserts	23	7	reached: update with WHERE ok, rows changed
+inserts	10	3	reached: update without WHERE UNIQUE constraint failed
+inserts	18	6	reached: update without WHERE ok, no row found
+inserts	12	4	reached: update without WHERE ok, rows changed
+inserts	12	4	reached: upsert with DO NOTHING that computes a default expression: ok
+inserts	31	10	reached: upsert with DO UPDATE that computes a default expression: ok
+inserts	15	5	select no such column
+or	25	8	reached: != on another column ok
+or	25	8	reached: <= on another column ok
+or	113	37	reached: SET with argument int64 ok, rows changed
+or	43	14	reached: SET with argument nil ok, rows changed
+or	235	78	reached: WHERE run by a sample of its paths
+or	261	87	reached: WHERE run by every path
+or	240	80	reached: WHERE run by every path on a table with an index
+or	4	1	reached: WHERE that gives no row of a table with rows
+or	21	7	reached: WHERE that gives some rows of a table
+or	25	8	reached: WHERE that reads a scan of every row ok
+or	421	140	reached: changed both ways
+or	76	25	reached: chosen a get
+or	160	53	reached: chosen a get of a table of several indexes
+or	6	2	reached: chosen every row
+or	19	6	reached: chosen every row of a table of several indexes
+or	50	16	reached: comparison with literal integer ok
+or	389	129	reached: create index if not exists did its work
+or	401	133	reached: create index if not exists did nothing: an index of the name exists
+or	181	60	reached: create index of 1 columns ok
+or	208	69	reached: create index of 2 columns ok
+or	532	177	reached: create index of a column of type INT ok
+or	65	21	reached: create index of a column of type TEXT ok
+or	446	148	reached: create index of a column that takes NULL ok
+or	191	63	reached: create index of a descending column ok
+or	389	129	reached: create index ok
+or	73	24	reached: create index that holds the primary key ok
+or	240	80	reached: create table if not exists did its work
+or	250	83	reached: create table if not exists did nothing: a table of the name exists
+or	240	80	reached: create table of mixed types ok
+or	240	80	reached: create table of which some columns outside the key take NULL ok
+or	240	80	reached: create table with the key at 0 ok
+or	240	80	reached: create table with two columns of a type ok
+or	30	10	reached: delete WHERE that reads a get of one key ok, rows changed
+or	23	7	reached: delete that changes no row of a table with rows
+or	30	10	reached: delete that changes some rows of a table
+or	23	7	reached: delete with WHERE ok, no row found
+or	30	10	reached: delete with WHERE ok, rows changed
+or	371	123	reached: exact write errors: an update or a delete judged by the rules of order
+or	35	11	reached: joins: inner join
+or	35	11	reached: joins: inner join: lookup by the primary key
+or	8	2	reached: joins: loops backward and backward
+or	10	3	reached: joins: loops backward and forward
+or	9	3	reached: joins: loops forward and backward
+or	8	2	reached: joins: loops forward and forward
+or	23	7	reached: or: advice followed: count the rows of NOT EXISTS
+or	26	8	reached: or: advice followed: write OR as a condition of its own
+or	25	8	reached: or: advice followed: write the opposite of each condition
+or	20	6	reached: or: advice followed: write the opposite operator
+or	1619	539	reached: or: and in an or
+or	60	20	reached: or: delete with or
+or	20	6	reached: or: delete with or and RETURNING
+or	131	43	reached: or: delete with or that changes no row
+or	10	3	reached: or: delete with or that fails
+or	51	17	reached: or: error before any row: s4ql: division by zero
+or	114	38	reached: or: error of a later side that a true one hides
+or	323	107	reached: or: or below an aggregate or GROUP BY
+or	8	2	reached: or: or beside an error: 18/18: string or blob too big
+or	58	19	reached: or: or beside an error: s4ql: division by zero
+or	15	5	reached: or: or beside an error: s4ql: integer overflow
+or	23	7	reached: or: or beside an error: s4ql: subquery used as a value gave more than one row
+or	755	251	reached: or: or beside the access full_scan
+or	544	181	reached: or: or beside the access index
+or	97	32	reached: or: or beside the access none
+or	300	100	reached: or: or beside the access primary_key
+or	147	49	reached: or: or between values that is not true
+or	161	53	reached: or: or between values that is true
+or	214	71	reached: or: or in HAVING
+or	272	90	reached: or: or in ON of a left join
+or	183	61	reached: or: or in ON of an inner join
+or	1853	617	reached: or: or in WHERE
+or	339	113	reached: or: or in a select of a left join
+or	246	82	reached: or: or in a select of an inner join
+or	1320	440	reached: or: or in a select of one table
+or	389	129	reached: or: or in a subquery
+or	682	227	reached: or: or in an and in an or
+or	128	42	reached: or: or in delivered order
+or	167	55	reached: or: or in sorted order
+or	455	151	reached: or: or over both tables
+or	149	49	reached: or: or read backward
+or	132	44	reached: or: or read forward
+or	76	25	reached: or: or with a LIMIT that ends it
+or	49	16	reached: or: refused by the rules: join without a lookup
+or	42	14	reached: or: refused by the rules: left join without a lookup
+or	28	9	reached: or: refused: count the rows of NOT EXISTS
+or	27	9	reached: or: refused: write OR as a condition of its own
+or	18	6	reached: or: refused: write one join for each side of the OR
+or	27	9	reached: or: refused: write the opposite of each condition
+or	20	6	reached: or: refused: write the opposite operator
+or	501	167	reached: or: row that a later side alone lets through
+or	121	40	reached: or: row that a later side lets through beside a NULL of the first
+or	82	27	reached: or: row that no side lets through, in ON of a left join
+or	47	15	reached: or: row that no side lets through, in ON of an inner join
+or	675	225	reached: or: row that no side lets through, in WHERE
+or	560	186	reached: or: row that the first side lets through
+or	30	10	reached: or: rows before the error of a select with or
+or	1054	351	reached: or: side between values
+or	1308	436	reached: or: side that computes a value
+or	601	200	reached: or: side with EXISTS
+or	748	249	reached: or: side with IN
+or	168	56	reached: or: side with IS NOT NULL
+or	321	107	reached: or: side with IS NULL
+or	197	65	reached: or: side with NOT IN
+or	767	255	reached: or: side with a scalar subquery
+or	176	58	reached: or: update with or
+or	64	21	reached: or: update with or and RETURNING
+or	139	46	reached: or: update with or that changes no row
+or	28	9	reached: or: update with or that computes a value
+or	53	17	reached: or: update with or that fails
+or	531	177	reached: path backward
+or	511	170	reached: path forward
+or	216	72	reached: path of an index of a descending column
+or	489	163	reached: path of an index with 0 pinned
+or	308	102	reached: path of every row
+or	245	81	reached: path of the primary key with 1 pinned
+or	254	84	reached: plan of the cache checked
+or	25	8	reached: read both ways
+or	155	51	reached: replay of indexes into an empty cache
+or	138	46	reached: restart with indexes in the cache
+or	25	8	reached: select of names ok
+or	25	8	reached: select read by the access that the model chooses
+or	6	2	reached: select without ORDER BY whose rows came in the order of the key of its access
+or	7	2	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+or	73	24	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+or	1855	618	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+or	107	35	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+or	52	17	reached: several statements: one commit of a text outside a transaction
+or	371	123	reached: text without a column in SET of a update, ok
+or	31	10	reached: text: a text that runs again, ok
+or	108	36	reached: update WHERE that reads a get of one key ok, rows changed
+or	75	25	reached: update that changes no row of a table with rows
+or	108	36	reached: update that changes some rows of a table
+or	75	25	reached: update with WHERE ok, no row found
+or	108	36	reached: update with WHERE ok, rows changed
+or	1744	581	reached: upsert do nothing on a conflict ok
+or	1722	574	reached: upsert do nothing without a conflict ok
 countdistinct	25	8	reached: SET with argument int64 ok, rows changed
 countdistinct	13	4	reached: SET with argument nil ok, rows changed
 countdistinct	19	6	reached: SET with argument string ok, rows changed
