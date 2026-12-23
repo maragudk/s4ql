@@ -1254,7 +1254,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	r := q.Stream("restarts")
 	p := newPairWith(t, i, y, options)
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
-	p.joins = q.Profile() == stmttest.Joins
+	p.joins, p.distinct = q.Profile() == stmttest.Joins, q.Profile() == stmttest.Distinct
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
 	defer p.other.close()
 	var log []string
@@ -1367,6 +1367,8 @@ type pair struct {
 	lastText string
 	// joins is set for a sequence of [stmttest.Joins], whose joins [pair.checkJoinModel] judges.
 	joins bool
+	// distinct is set for a sequence of [stmttest.Distinct], as joins is, for [pair.checkDistinctModel].
+	distinct bool
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
@@ -1460,6 +1462,12 @@ func (p *pair) step(c stmttest.Call) string {
 	if s, err := stmt.Check(src); err == nil && p.joins && joins(s) {
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	}
+	if s, err := stmt.Check(src); err == nil && distincts(s) {
+		if p.distinct {
+			return p.checkDistinctModel(c, s.(*stmt.Select))
+		}
+		return p.checkDistinct(c, s.(*stmt.Select))
+	}
 	// The rules below, and those of [pair.checkListed], know one table.
 	if s, err := stmt.Check(src); err == nil && joins(s) {
 		if failure := p.checkValues(c, s); failure != "" {
@@ -1492,7 +1500,9 @@ func (p *pair) step(c stmttest.Call) string {
 	p.last = got
 	p.y.add(src, got)
 	p.reach(c, got)
-	if failure := judgeAdvice(c, got, func(kind string) { p.count("joins: " + kind) }); failure != "" {
+	if failure := judgeAdvice(c, got, func(kind string) {
+		p.count(map[bool]string{true: "distinct: ", false: "joins: "}[p.distinct] + kind)
+	}); failure != "" {
 		return fmt.Sprintf("%q: %v", src, failure)
 	}
 	if failure := p.sub.check(t, "the engine", p.computed, p.count); failure != "" {
@@ -4745,6 +4755,9 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Joins:
 		// Include each error of a join, and a lookup by two columns.
 		n *= 3
+	case stmttest.Distinct:
+		// Include each error, and each advice that is followed.
+		n *= 2
 	}
 	return uint64(n)
 }
@@ -5764,6 +5777,22 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.k from ts x join ts y on y.k = x.k where x.k = (select sum(k) + 9223372036854775807 from ts)",
 		"select x.k from ts x join ts y on y.k = x.k where exists (select * from ts where 1 / (k - k) = 1)",
 		"select x.k from ts x join ts y on y.k = x.k where x.k = (select k from ts order by k desc limit 1)",
+		// DISTINCT, which the pair judges by [pair.checkDistinct].
+		"select distinct v1 from t1 order by v1 desc limit 1",
+		"select distinct v1 > 0 as n, null from t1",
+		"select distinct v1 * 0.0 from t1 order by v1 * 0.0",
+		"select distinct * from ts order by s limit 2",
+		"select distinct lower(s), 6 / (k - 2) from ts",
+		"select distinct s from ts order by k",
+		"select distinct r, c, k from d1 order by c, r",
+		"select distinct y.s, x.k is null from ts x left join ts y on y.k = x.k and y.k > 1 order by y.s limit 5",
+		"select distinct x.s from ts x join ts y on y.k = 1 where exists (select distinct s from ts) order by x.s",
+		"select k from ts where s = (select distinct s from ts order by s limit 1)",
+		"select distinct b, c from d3",
+		"select distinct v1, v1 from t1 where v1 in (1, ?) limit 1",
+		"select distinct count(*) from t1",
+		"select count(distinct v1) from t1",
+		"select distinct v1 from t1 group by v1",
 		// Names with the table or the alias of a select of one table.
 		"select x.k from ts x where x.k = (select k from ts)",
 		"select x.k from ts x where x.s = (select k from ts)",
@@ -5776,8 +5805,8 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.k from ts x left join ts y on y.k = x.k where y.k in (y.k, 1 / (y.k - y.k))",
 		"select x.k, y.k not in (y.k, 1 / (y.k - y.k)) from ts x join ts y on y.k = x.k",
 	} {
-		// The model of joins judges the rows of a join, which Query alone gives.
-		add(src, i%2 == 1 && !strings.Contains(src, " join "))
+		// The models of joins and of DISTINCT judge rows, which Query alone gives.
+		add(src, i%2 == 1 && !strings.Contains(src, " join ") && !strings.Contains(src, "distinct"))
 	}
 	// Defaults that are expressions: a create table with one, with one that is not constant, and with
 	// one that s4ql refuses, and inserts and upserts that leave out, give, and give NULL to the columns

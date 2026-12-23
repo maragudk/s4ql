@@ -46,6 +46,9 @@ type access struct {
 	// reverseFrom and reverseTo turn only the unspecified grouping terms
 	// of a delivered key, as in [core.IndexScan].
 	reverseFrom, reverseTo int
+	// turns is whether the rows of a DISTINCT that the key delivers come in either direction, since the
+	// ORDER BY asks for none.
+	turns bool
 }
 
 // ordering is how the rows of an [access] come in the order of the ORDER BY of their query. The zero
@@ -101,6 +104,8 @@ type orderBy struct {
 	explicit int
 	// limited is whether the query has a LIMIT.
 	limited bool
+	// distinct is the DISTINCT of the query, which holds its ORDER BY in place of columns, or nil.
+	distinct *distinct
 	// turnMixed, ascendLast, and skipGap are the planted bugs of the names, as [bugs] says.
 	turnMixed, ascendLast, skipGap bool
 }
@@ -158,6 +163,9 @@ func delivers(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []conditio
 // if the key delivers the order, as [delivers] says, and sorted otherwise. A statement without ORDER
 // BY keeps a as it is.
 func (o orderBy) place(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []condition, a access) access {
+	if o.distinct != nil {
+		return o.placeDistinct(t, key, conditions, a)
+	}
 	if o.columns == nil {
 		return a
 	}
@@ -195,6 +203,8 @@ func (o orderBy) place(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions [
 // statement without ORDER BY keeps a as it is.
 func (o orderBy) sort(t *s4qlpb.CreateTable, a access) access {
 	switch {
+	case o.distinct != nil:
+		return o.sortDistinct(t, a)
 	case o.columns == nil:
 	case a.atMostOne(t):
 		a.order = delivered

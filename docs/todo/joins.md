@@ -26,7 +26,7 @@ In `select a.k, b.k from a join b on b.parent = a.k where b.k > ?`, an index on 
 
 The [roadmap](../roadmap.md#order-of-rows-and-expressions) gives the order of conditions, rows, errors, and groups. A joined row needs both primary keys for a total order. A grouped join orders its inputs through the [read spool](operators.md#spooling-reads), even when it groups by columns alone.
 
-The [statement pass](../../internal/sql/stmt/README.md#select) refuses `right` and `full` joins, `natural`, `using`, comma joins, a third table, subqueries as tables, and joins inside subqueries or writes. All join operators require `on`. A bare `cross join` asks for the Cartesian product, which would scan the entire inner table for each outer row. The same syntax rule applies even if a later `where` could supply a lookup. `distinct` remains unsupported.
+The [statement pass](../../internal/sql/stmt/README.md#select) refuses `right` and `full` joins, `natural`, `using`, comma joins, a third table, subqueries as tables, and joins inside subqueries or writes. All join operators require `on`. A bare `cross join` asks for the Cartesian product, which would scan the entire inner table for each outer row. The same syntax rule applies even if a later `where` could supply a lookup. [`distinct`](distinct.md) came later.
 
 ## Step 2: fixes from the review
 

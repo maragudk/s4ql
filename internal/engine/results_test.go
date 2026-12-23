@@ -530,7 +530,7 @@ func TestEngine_selectList(t *testing.T) {
 		w.refused("aggregate without FROM", ";", "select count(*);")
 		w.refused("function other than lower, hex, strftime, or randomblob", "abs", "select 1, abs(-1) where 1")
 		w.refused("alias without AS", "n", "select 1 n")
-		w.refused("DISTINCT or ALL", "distinct", "select distinct 1")
+		w.same(true, "select distinct 1, 1")
 		w.refused("parentheses", "(1 = 1)", "select (1 = 1) + 1")
 		w.refused("comparison as an operand", "1 = 1 =", "select 1 = 1 = 1")
 		w.refused("NOT operator", "not", "select not null is null")

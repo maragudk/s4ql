@@ -674,3 +674,59 @@
 6	joins: rows before the error of a join
 106	joins: sorted order
 25	joins: sorted order with LIMIT
+
+# SELECT DISTINCT, of the profile distinct: a third of what it reaches.
+8	budget: repeated text of a DISTINCT
+8	budget: repeated text of a DISTINCT with LIMIT
+8	budget: texts of a DISTINCT
+8	budget: winners of a DISTINCT
+61	distinct: DISTINCT in EXISTS
+205	distinct: DISTINCT in a scalar subquery
+120	distinct: DISTINCT over a left join
+65	distinct: DISTINCT over a left join: duplicates dropped
+946	distinct: DISTINCT over a table
+387	distinct: DISTINCT over a table: duplicates dropped
+70	distinct: DISTINCT over an inner join
+29	distinct: DISTINCT over an inner join: duplicates dropped
+30	distinct: DISTINCT that fails after a duplicate
+52	distinct: DISTINCT that fails: s4ql: division by zero
+19	distinct: DISTINCT that fails: s4ql: integer overflow
+36	distinct: LIMIT 0
+14	distinct: advice followed: add the key to the order
+17	distinct: advice followed: add the rest to the order
+13	distinct: advice followed: add the term to the list
+13	distinct: advice followed: count the rows of a DISTINCT
+14	distinct: advice followed: order by the whole list
+7	distinct: delivered backward
+9	distinct: delivered forward
+75	distinct: delivered order
+11	distinct: delivered order with LIMIT
+242	distinct: duplicate apart from its first row
+57	distinct: duplicate in sorted order after as many rows as the LIMIT
+448	distinct: duplicate next to its first row
+137	distinct: duplicate with a NULL
+74	distinct: duplicate with a NULL beside a value
+63	distinct: duplicate with a zero of the other sign
+46	distinct: error before any row: s4ql: subquery used as a value gave more than one row
+47	distinct: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
+19	distinct: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY
+38	distinct: refused by the rules: ORDER BY outside the list
+35	distinct: refused by the rules: join without a lookup
+39	distinct: refused by the rules: left join without a lookup
+21	distinct: refused: add the key to the order
+23	distinct: refused: add the rest to the order
+18	distinct: refused: add the term to the list
+29	distinct: refused: count the rows of a DISTINCT
+20	distinct: refused: group and order by min
+34	distinct: refused: leave out DISTINCT beside GROUP BY
+26	distinct: refused: leave out DISTINCT beside an aggregate
+24	distinct: refused: leave out DISTINCT beside randomblob
+19	distinct: refused: order by the whole list
+17	distinct: row of a left join without a match equal to one with a match
+9	distinct: rows before the error of a DISTINCT
+166	distinct: rows that differ in the last column alone
+63	distinct: scalar subquery with one row by its DISTINCT alone
+269	distinct: sorted order
+96	distinct: sorted order with LIMIT
+8	distinct: ties backward
+6	distinct: ties forward

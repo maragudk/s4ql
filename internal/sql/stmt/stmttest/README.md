@@ -23,7 +23,7 @@ So one number replays a run. The flags `-seed` and `-replay` of the engine's tes
 
 ### The profiles by slot
 
-`mixed` combines areas. Only the `aggregates` and `joins` profiles generate aggregate queries, and only `joins` generates joins.
+`mixed` combines areas. Only the `aggregates`, `joins`, and `distinct` profiles generate aggregate queries, and only `joins` and `distinct` generate joins.
 
 Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `text`. The table gives the other areas that each profile has on. `Profile.on` decides it from the fields of the profile.
 
@@ -49,6 +49,7 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | 18 | `computed` | The values that a statement computes as it runs: the DEFAULT that is an expression, of arithmetic, `\|\|`, `lower`, `hex`, `strftime`, and `randomblob`, also on the key, on a column that does not take NULL, and of a length near the length limit, with inserts and upserts that leave its column out, so that it is computed, fails with an evaluation error, gives NULL to a column that does not take NULL, or meets a key that a row has; and `randomblob` in the SET of an update and on either side of a comparison of the WHERE of a select, an update, and a delete, with lengths that are literals, parameters, arithmetic, not above 0, near the length limit, and NULL, text, or a blob. Its faults are `randomblob` set for or compared with a column of a number, and the texts of `RandomRefused`, which the statement pass refuses. | `selects`, `changes`, `indexes`, `defaults`, `arguments`, `returning`, `upserts`, `random` |
 | 19 | `aggregates` | [Grouped queries](#grouped-queries) with and without HAVING, `count(*)`, `count(x)`, `min(x)`, `max(x)`, `sum(x)`, and `avg(x)` selects (across integer, real, text, and blob columns with NULLs, ties, and winners in first/middle/last scan positions), expressions over aggregate results, repeated aggregates, values beside aggregates (literals, parameters, constant expressions, `EXISTS`), and aggregate scalar subqueries in `WHERE` of `SELECT`, `UPDATE`, and `DELETE`, over empty and populated tables, without `WHERE` and with every generated `WHERE` form, in and out of transactions. Its faults are alias-in-`WHERE` refusals, nested and aliased aggregate misuse, single and double aggregate misuse in `WHERE`, competing subquery errors, misused aggregates in non-aggregate `SELECT`/`UPDATE`/`DELETE`, and the texts of `AggregateRefused`. | `selects`, `changes`, `indexes`, `valuefirst`, `arguments`, `subquery`, `arithmetic`, `textfunctions`, `random`, `aggregates` |
 | 20 | `joins` | [Joins](#joins) of two tables of its own, and of each with itself: inner and left, with lookups by the primary key and by an index, conditions in ON and in WHERE on either table, on both, and between values, ORDER BY with and without LIMIT, aggregates, GROUP BY, and HAVING. Also the joins that s4ql refuses with advice, each followed by the statement that the advice leads to, and writes to the two tables. | `selects`, `changes`, `arguments`, `joins` |
+| 21 | `distinct` | [`select distinct`](#distinct) of two tables of its own, over one of them and over their joins, whose lists repeat rows, side by side in a key and apart, with NULL and with zeros of both signs. With ORDER BY of terms of the list, with and without LIMIT, and with a DISTINCT in a scalar subquery and in EXISTS. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to, and writes to the two tables. | `selects`, `changes`, `arguments`, `distinct` |
 
 ### The fields of a profile
 
@@ -95,6 +96,7 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | `Random` | One comparison in `Random` of the WHERE of a select, an update, and a delete, and one assignment in `Random` of the SET of an update, calls `randomblob`, as `Sequence.randomWhere` and `Sequence.randomSet` draw it: for a column of BLOB `randomblob` itself or `hex` of it beside `hex` of the column, for a column of TEXT `hex` of it or goqite's id, and for a column of a number, as a fault, `randomblob`. One call in `8*Random` is a text of `RandomRefused`, which the statement pass refuses. The area `random` is off with 0. |
 | `Aggregates` | `Aggregates` selects in four are aggregate selects (`count(*)`, `count(x)`, `min(x)`, `max(x)`, `sum(x)`, `avg(x)`, expressions over aggregate results, repeated aggregates, and values beside aggregates), and scalar subqueries in `SELECT`, `UPDATE`, and `DELETE` include aggregate scalar subqueries, as `Sequence.aggregateResults`, `Sequence.aggregateWhere`, and `Sequence.aggregateSubquery` draw them, with every generated `WHERE` form (including `EXISTS`; `IN` and `NOT IN` are not generated yet) and aggregate-misuse faults. One call in `8*Aggregates` is a text of `AggregateRefused`, which the statement pass refuses. The area `aggregates` is off with 0. |
 | `Joins` | With `true`, every call of the sequence comes from `joinSequence`, as [Joins](#joins) says, and the sequence draws from the area `joins` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 in the profile `joins` because the driver check runs a text again through `Sequence.Like`, which draws from `arguments`. |
+| `Distinct` | With `true`, every call of the sequence comes from `distinctSequence`, as [DISTINCT](#distinct) says, and the sequence draws from the area `distinct` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 for the same reason as in `joins`. |
 
 `Aim` and `Faults` are what make a focused profile work. Without them, many statements of a sequence meet a table that is not there, or fail for a fault. Focus alone then does not make a rare kind of outcome more frequent. To aim, the sequence keeps a model of its own statements: the tables that are live (`live`), the indexes that it keeps (`indexed`), and the values that it gave each column (`stored`). The model follows the statements as the sequence wrote them, whether SQLite takes them or not.
 
@@ -178,6 +180,49 @@ To add a shape of join, draw it in `joinDraw` from the stream that `next` is giv
 
 To change a rule, change the model and add a case to `joinmodel_test.go`. `JoinModel.kinds` counts what a join reached, by asking SQLite about the loops: a kind for a new shape goes there, and then into each `.kinds` file with its floor.
 
+### DISTINCT
+
+A sequence of `distinct` does not go through the `Generator` either. `distinctSequence` in `distincts.go` writes each call as text, and `newDistinctSequence` draws the tables once.
+
+- **Tables.** `items (k, g, h, s)` and `owners (k, g, s)`. `k` is the primary key, `h` takes no NULL, `s` is text, and the rest are integers.
+- **Rows.** The setup inserts 9 to 14 items and 3 to 5 owners. Each column but the key holds a few values and, but for `h`, NULL, so most lists repeat a row. The first two items are equal but for the key, and the third has NULL in `s`. `h` is -1 to 2, and one time in 24 the largest integer: `h * 0.0` gives zeros of both signs, `6 / h` divides by zero, and `h + 2` overflows.
+- **Indexes.** `items_g` in one of five forms, with a second column or a descending one; `items_h` in two sequences of three; `items_s` in one of three; and `owners_g` in one of two.
+- **Setup again.** As for [joins](#joins), the sequence opens with the setup, one call each, and one call in 24 runs all of it again.
+- **Writes.** Three calls in 24. One in six of them finds its rows by a scalar subquery with DISTINCT.
+- **Refusals.** Two calls in 24 are statements that s4ql refuses (`distinctSequence.refused`), with `Refusal` and `Advice`, and the statement that the advice leads to comes next, with `Follows`.
+- **Statements.** Every other call is a `select distinct` (`distinctDraw`), one in four of them over a join of the two tables, inner or left.
+  - `distinctDraw.results` draws the list: a star, a value alone, the columns that begin an index in any order, which the key then holds side by side, or one to three columns and expressions. The columns of an index sometimes have the key and an expression that can fail beside them, so that rows come before an error.
+  - `distinctDraw.condition` draws none to two conditions, among them `exists` of a DISTINCT, and scalar subqueries that have one row by their DISTINCT alone.
+  - `distinctDraw.order` draws the ORDER BY of terms of the list: none, some of them, or all of them in any order and direction, and a LIMIT three times in five where the order is total.
+
+| `Refusal` | The statement | The call that follows |
+| --- | --- | --- |
+| `add the term to the list` | ORDER BY a column outside the list | The same with the column in the list |
+| `group and order by min` | The same | GROUP BY the list, ORDER BY `min` of the column |
+| `order by the whole list` | `limit 2` with no ORDER BY | ORDER BY both columns of the list |
+| `add the rest to the order` | A LIMIT under an ORDER BY without the expression of the list | The same with the expression in ORDER BY |
+| `add the key to the order` | `*` with a LIMIT under an ORDER BY without the key | The same with `k` in ORDER BY |
+| `leave out DISTINCT beside GROUP BY` | DISTINCT with GROUP BY of the listed column | The same without DISTINCT |
+| `leave out DISTINCT beside an aggregate` | `select distinct count(*)` | `select count(*)` |
+| `count the rows of a DISTINCT` | `count(distinct x)` | `select distinct x` where `x` is not NULL |
+| `leave out DISTINCT beside randomblob` | `randomblob` in the list | None |
+
+To add a shape, draw it in `distinctDraw`, and make the model below hold it: in this profile, each check fails on a statement that `PlanDistinct` does not model.
+
+### The model of DISTINCT
+
+`DistinctModel` in `distinctmodel.go` is the oracle of DISTINCT, for the same four checks as the [model of joins](#the-model-of-joins). It shares nothing with the DISTINCT of SQLite or of the engine: SQLite gives the rows that the statement visits, and Go drops the duplicates.
+
+- **`PlanDistinct` takes DISTINCT, ORDER BY, and LIMIT away,** and gives the rest to a `JoinModel`, which computes the values and the subqueries first, raises the errors of the engine, and runs the loops of a join. A statement over one table is a join with a table without columns.
+- **`DistinctModel.refuse` gives the refusal of a LIMIT,** and `DistinctModel.result` that of an ORDER BY outside the list, each with its offset. The model leaves out what the messages say to write; `TestEngine_distinctAdvice_generated` in `internal/engine` follows it.
+- **`DistinctModel.choose` chooses the access to one table** by the [rules of access](../../../engine/README.md#the-rules), where a key delivers the order only if it also holds equal rows side by side (`DistinctModel.delivers`).
+- **`DistinctModel.Outcome` gives the result.** It reads the visited rows in the order of the access, keeps the first of each group by `compareDistinct`, and stops at the LIMIT where the key delivers the order. Otherwise it sorts by the ORDER BY and then by the rest of the list in the direction drawn, and an error of any row comes alone.
+- **`DistinctModel.Judge` compares the refusal, the error, the rows in their order, and the rows before an error.** It names a difference as `DISTINCT over a left join in sorted order without some rows`, and the symptoms of the planted bugs are these names. `another row of a group` is a zero of the other sign. `DistinctModel.judgeEvent` then compares `statement.order`, `statement.distinct.rows`, whether `statement.direction` is there, the access and the index of a statement over one table, and `statement.spool_rows` where every row was read, at most as many as the LIMIT.
+
+`judgeDistinct` in `internal/engine/distinct_test.go` calls the model for the three tests of the engine, and also compares the rows with those that SQLite gives for the text, as a multiset and without the sign of a zero. The driver check calls it in `pair.joinOutcome`. A DISTINCT outside the profile, of `selectlist` or of `FuzzSQL`, goes to `pair.checkDistinct` in the tests of the engine: the model judges it if it holds it, and otherwise its rows are compared with SQLite's as a multiset.
+
+To change a rule, change the model and add a case to `distinctmodel_test.go`. `DistinctModel.kinds` counts what a statement reached.
+
 ### Each profile runs on seeds of its own
 
 A test runs each profile on the seeds `p.Seed(0)`, `p.Seed(1)`, and so on, and keeps a tally for each profile. So a new profile runs on seeds that no other profile has. The other profiles write the same sequences as before, and their tallies do not move.
@@ -212,6 +257,7 @@ Each area draws its random numbers from a stream of its own. The areas are const
 | `random` | Whether a comparison of a WHERE or an assignment of SET calls `randomblob`, and its length. Also the texts of `RandomRefused`. |
 | `aggregates` | Whether a select computes aggregates, its select list and aliases, whether its WHERE has `EXISTS` or an aggregate-misuse fault, misused aggregates in non-aggregate statements, and the texts of `AggregateRefused`. |
 | `joins` | Every call of a profile of [joins](#joins): the rows and the indexes of its two tables, and each join, write, and refusal. |
+| `distinct` | Every call of a profile of [DISTINCT](#distinct): the rows and the indexes of its two tables, and each select, write, and refusal. |
 | `several` | Whether a call is a text of several statements, how many, which, and what stands before, between, and after them. |
 | `others` | The texts of `Others`. |
 | `text` | How a statement is written: its gaps, the case of its keywords, the spelling of its literals and operators, and its semicolons. |
@@ -352,6 +398,8 @@ Never draw from the stream of another area. Such a draw moves the numbers of tha
 | `groupSequence`, `batchRows`, `spoolSequence` | The `groups` stream of the `aggregates` area chooses whether to start with [grouped queries](#grouped-queries), the rows, the query clauses, and the order of the inserts and queries. |
 | `newJoinSequence` | `entity(areaJoins, "tables")`, so the tables of a sequence do not depend on its calls |
 | `joinSequence.next`, `joinSequence.write`, `joinDraw` | `stream(areaJoins)`, which `Sequence.next` gives `joinSequence.next` |
+| `newDistinctSequence` | `entity(areaDistinct, "tables")`, as for joins |
+| `distinctSequence.next`, `distinctSequence.write`, `distinctSequence.refused`, `distinctDraw` | `stream(areaDistinct)`, which `Sequence.next` gives `distinctSequence.next` |
 | `aggregateHooks`, `aggregateResults`, `aggregateAlias`, `aggregateWhere`, `aggregateExists`, `misusedAggregateWhere` | `rAggregates`. `aggregateHooks` wraps `Results`, `Where`, `Update`, `Delete`, and `Order` after `existsHooks` has wrapped them. `newSequence` calls it if the profile has the area on. |
 | `defaultFor`, `defaultExpression` | The stream that the caller gives: `rDefaults`, or `entity(areaDefaults, name)` for a shape |
 | `shapeOf` | `entity(areaTables, name)`, also for the draws of `Profile.TextShapes`, and `entity(areaDefaults, name)` for the defaults, also for the draw of `Profile.DefaultFirst` |
@@ -369,6 +417,7 @@ Never draw from the stream of another area. Such a draw moves the numbers of tha
 - **The simulation of the engine** counts in `tallyOf`, with `subqueryKinds` for a statement with subqueries and `arithmeticKinds` for one with arithmetic, and in `run.event` of `internal/engine/simulation_test.go`.
 - **The driver check** counts in its own test, the subqueries in its own `pair.reachSubquery`, and the upserts in its own `pair.reachUpsert`.
 - **Joins** are counted by [the model](#the-model-of-joins) in every check, in `JoinModel.kinds` and `Call.JudgeAdvice`, under `joins: ` in the tally.
+- **DISTINCT** is counted by [its model](#the-model-of-distinct) in the same way, in `DistinctModel.kinds` and `Call.JudgeAdvice`, under `distinct: ` in the tally.
 
 To see what a run reaches, run the test with `-v`. Each test logs the tally of each run.
 
@@ -383,8 +432,8 @@ A `Generator` writes the clause where `Generator.OrderBy` is set, or where the h
    2. Add a field to `Profile` for the odds of the area. Slice 13 added two, `Order` and `Limit`.
    3. Add a case to `Profile.on`: the area is on if a field of it is not 0. Without a case, the area is on in every profile, and its stream never panics.
    4. If the statements of the area have faults, add the area to `allFaults`.
-   5. Add the new profile at the end of `Profiles`. It takes the next free slot. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, and `joins` took slots 17 to 20, so the next is 21. No seed of another profile changes.
-   6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins` does, stays off in `Mixed`.
+   5. Add the new profile at the end of `Profiles`. It takes the next free slot. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, and `distinct` took slots 17 to 21, so the next is 22. No seed of another profile changes.
+   6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins` and `distinct` do, stays off in `Mixed`.
 2. **Add the stream and the hook in `sequence.go`.**
    1. Give `Sequence` a stream for the area, as `rOrder` is one. Set it in `newSequence`, as `q.stream(areaOrder)` sets that one.
    2. Write the hook. It draws from that stream only, and gives what the hook of the `Generator` asks for. `Sequence.order` gives `Generator.Order` the columns of the ORDER BY, and the LIMIT.
