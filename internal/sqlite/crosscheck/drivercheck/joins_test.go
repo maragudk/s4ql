@@ -140,10 +140,11 @@ func TestPair_joins(t *testing.T) {
 	t.Run("should take an error of a join that runs again in another direction", func(t *testing.T) {
 		p := newPair(t, newWorld(t), false, tally{})
 		defer p.close()
-		step := func(src string, c call) {
+		step := func(src string, c call) outcome {
 			t.Helper()
-			_, failure := p.step(src, c, true)
+			got, failure := p.step(src, c, true)
 			is.Equal(t, "", failure)
+			return got
 		}
 		for _, src := range []string{
 			"create table a (k int primary key) strict, without rowid", "create table b (k int primary key, h int not null) strict, without rowid",
@@ -152,11 +153,20 @@ func TestPair_joins(t *testing.T) {
 			step(src, callExec)
 		}
 		step("", callBegin)
-		for range 40 {
-			// Backward, the row that divides by zero is the first for a while.
-			step("select a.k, b.k, 6 / b.h from a join b on b.k = a.k order by b.k, a.k limit 1", callQueryOpen)
+		// Backward, the row that divides by zero is the first for a while. Each direction is a draw, so the
+		// query runs until it gives a row and then fails when it runs again, which leaves no rows open.
+		reached := 0
+		for range 1000 {
+			got := step("select a.k, b.k, 6 / b.h from a join b on b.k = a.k order by b.k, a.k limit 1", callQueryOpen)
+			if got.failed == "" && len(got.rows) == 1 && p.tx.sRows == nil {
+				reached++
+			}
 			step("select k from a", callQuery)
+			if reached > 0 {
+				break
+			}
 		}
+		is.True(t, reached > 0, "no query failed when it ran again")
 		step("", callCommit)
 	})
 }
