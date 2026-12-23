@@ -2915,6 +2915,18 @@ func tableWhere(s stmt.Statement) (stmt.Name, []stmt.Condition) {
 	return stmt.Name{}, nil
 }
 
+// tableOf gives the name and the columns of the table of s, as the refusals name it: by its alias in a
+// select that writes a column with its table, and otherwise as [oracle.columns] gives it.
+func (o *oracle) tableOf(t testing.TB, s stmt.Statement) (string, []stmttest.TableColumn) {
+	t.Helper()
+	table, _ := tableWhere(s)
+	name, columns := o.columns(t, table.Value)
+	if sel, ok := s.(*stmt.Select); ok && sel.Qualified && sel.Alias.Raw != "" {
+		name = sel.Alias.Value
+	}
+	return name, columns
+}
+
 // onAndWhere gives the conditions of ON of the statement s, if it has any, and then those of its WHERE.
 func onAndWhere(s stmt.Statement) []stmt.Condition {
 	_, where := tableWhere(s)
@@ -4485,7 +4497,7 @@ func typeRule(t testing.TB, o *oracle, src string, args []any) string {
 		if s.Where == nil && !s.Limited() || o.prepare(t, src) != nil {
 			return ""
 		}
-		table, columns := o.columns(t, s.Table.Value)
+		table, columns := o.tableOf(t, s)
 		if rule := stmttest.ConditionRule(table, columns, s, args); rule != "" {
 			return rule
 		}
@@ -5639,6 +5651,11 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.k from ts x join ts y on y.k = x.k where x.k = (select sum(k) + 9223372036854775807 from ts)",
 		"select x.k from ts x join ts y on y.k = x.k where exists (select * from ts where 1 / (k - k) = 1)",
 		"select x.k from ts x join ts y on y.k = x.k where x.k = (select k from ts order by k desc limit 1)",
+		// Names with the table or the alias of a select of one table.
+		"select x.k from ts x where x.k = (select k from ts)",
+		"select x.k from ts x where x.s = (select k from ts)",
+		"select x.k + 1 from ts x where x.k = 'a'",
+		"select k from ts x where zz.k + 1 = 1",
 	} {
 		// The model of joins judges the rows of a join, which Query alone gives.
 		add(src, i%2 == 1 && !strings.Contains(src, " join "))

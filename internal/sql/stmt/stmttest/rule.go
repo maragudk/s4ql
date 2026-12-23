@@ -55,8 +55,10 @@ func Positions(columns []TableColumn, insert *stmt.Insert) ([]int, bool) {
 }
 
 // ColumnOf the name in the table of the columns, folded as SQLite compares names: its position, or
-// -1 if the table has no column of the name.
+// -1 if the table has no column of the name. It does not look at a table that the name is written with:
+// SQLite does not prepare a statement of one table that writes another table there.
 func ColumnOf(columns []TableColumn, name stmt.Name) int {
+	name.Qualifier = ""
 	for position, c := range columns {
 		if (stmt.Name{Value: c.Name}).Fold() == name.Fold() {
 			return position
@@ -2007,7 +2009,7 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 			continue
 		}
 		key = append(key, qualifier+c.Name)
-		if !slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return ColumnOf(columns, stmt.Name{Value: OrderedName(q, o).Value}) == position }) {
+		if !slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return ColumnOf(columns, OrderedName(q, o)) == position }) {
 			total = false
 		}
 	}
