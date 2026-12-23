@@ -102,6 +102,19 @@ func (e *Engine) SetReturningMemory(n int64) {
 	e.returningMemory = n
 }
 
+// WatchReturning gives watch each spool that a statement of the engine e opens from now on for the rows
+// of a RETURNING, or for the values that an insert computes before its first row.
+func (e *Engine) WatchReturning(watch func(*core.ReadSpool)) {
+	open := e.newReturning
+	e.newReturning = func(u *core.SpoolUsage, limit int64) (*core.ReadSpool, error) {
+		s, err := open(u, limit)
+		if err == nil {
+			watch(s)
+		}
+		return s, err
+	}
+}
+
 // SortBufferOf a draw is a limit for [Engine.SetSortBuffer]: that of an engine in use, which holds
 // every row of the generated tests in Go, or none, or the first few rows. No answer and no event may
 // depend on it.

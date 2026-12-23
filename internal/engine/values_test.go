@@ -244,10 +244,11 @@ func TestEngine_valuesExpressions(t *testing.T) {
 			"hex(randomblob(2))", "strftime('%s')", "strftime('%Q')", "date()", "time()", "datetime()", "unixepoch()", "julianday()", "unixepoch() - 86400", "date() || 'T' || time()",
 			"? + 1", "? || 'x'", "lower(?)", "-?", "hex(?)", "? * ?", "randomblob(?)", "strftime(?)"}
 		arguments := []any{nil, int64(3), int64(math.MinInt64), 2.5, "a%Y", []byte{1, 2}}
-		ran, refused, failed := 0, 0, 0
+		cases, ran, refused, failed := 0, 0, 0, 0
 		for _, column := range []string{"n", "r", "s", "b"} {
 			for _, e := range expressions {
 				t.Run(e+" for "+column, func(t *testing.T) {
+					cases++
 					for _, argument := range arguments {
 						n := strings.Count(e, "?")
 						args := slices.Repeat([]any{argument}, n)
@@ -283,7 +284,8 @@ func TestEngine_valuesExpressions(t *testing.T) {
 				})
 			}
 		}
-		is.True(t, ran > 40 && refused > 100 && failed > 2, fmt.Sprint(ran, " ran, ", refused, " refused, ", failed, " failed"))
+		// A run of single cases counts less.
+		is.True(t, cases < 4*len(expressions) || ran > 40 && refused > 100 && failed > 2, fmt.Sprint(ran, " ran, ", refused, " refused, ", failed, " failed"))
 	})
 
 	t.Run("should insert in a transaction as SQLite does, with the time of each statement, and commit and roll back", func(t *testing.T) {
@@ -311,6 +313,31 @@ func TestEngine_valuesExpressions(t *testing.T) {
 		}
 	})
 
+	t.Run("should measure the record of a row before it holds its values, with RETURNING", func(t *testing.T) {
+		i := &instance{t: t, host: sim.NewFree(sim.Buggify{}), dir: t.TempDir(), limit: 1000, spoolLimit: 1100}
+		i.store = simstore.New(i.host, simstore.Options{})
+		i.open(true, forward())
+		is.Equal(t, "", i.exec(computedSetUp[0]).err)
+		is.Equal(t, tooBig, i.query("insert into t (k, s, b) values (10, 'a', null), (11, hex(randomblob(300)), randomblob(600)) returning k").err)
+	})
+
+	t.Run("should close what it holds where the random bytes of a later row panic", func(t *testing.T) {
+		i := newInstance(t, forward())
+		is.Equal(t, "", i.exec(computedSetUp[0]).err)
+		var held *core.ReadSpool
+		i.e.SetReturningMemory(0)
+		i.e.WatchReturning(func(s *core.ReadSpool) { held = s })
+		drawn, _ := i.random.drawn()
+		i.random.panics = drawn + 3
+		func() {
+			defer func() { is.True(t, recover() != nil) }()
+			_, _ = i.c.Exec(t.Context(), "insert into t (k, b) values (1, randomblob(9)), (2, randomblob(9)), (3, randomblob(9)) returning k")
+		}()
+		is.True(t, held != nil)
+		// A closed spool has no row to give.
+		is.Error(t, core.ErrInvalid, held.Put(t.Context(), nil, nil))
+	})
+
 	t.Run("should fail in a read-only transaction as SQLite does, before a literal that is too long, and measure a literal alone when the statement runs", func(t *testing.T) {
 		long := "'" + strings.Repeat("x", 1001) + "'"
 		for _, readOnly := range []bool{false, true} {
@@ -324,14 +351,23 @@ func TestEngine_valuesExpressions(t *testing.T) {
 				"update t set n = 1 where s in ('a', " + long + ")",
 				"delete from t where s = " + long,
 				"delete from t where s = lower(" + long + ")",
+				"delete from t where s = (select max(s) || " + long + " from t)",
+				// SQLite measures an argument first, when it binds it.
+				"insert into t (k, s) values (8, " + long + "), (9, ?)",
+				"insert into t (k, s) values (8, lower(" + long + ")), (9, ?)",
+				"update t set s = " + long + " where s = ?",
 			} {
+				var args []any
+				if strings.Contains(src, "?") {
+					args = append(args, strings.Repeat("x", 1001))
+				}
 				d.run("update t set n = n where k = 1").ok()
 				if readOnly {
 					is.NotError(t, d.i.c.BeginReadOnly(t.Context()))
 					d.o.run(t, "pragma query_only = 1")
 				}
-				want, got := d.o.run(t, src), d.i.exec(src)
-				is.Equal(t, map[bool]string{false: "18/18: string or blob too big", true: "8/8: attempt to write a readonly database"}[readOnly], want.err)
+				want, got := d.o.run(t, src, args...), d.i.execValues(src, values(args))
+				is.Equal(t, map[bool]string{false: "18/18: string or blob too big", true: "8/8: attempt to write a readonly database"}[readOnly && args == nil], want.err)
 				is.Equal(t, want.err, got.err, src)
 				changes, _ := d.o.changes(t)
 				is.Equal(t, changes, d.i.changes, src)
@@ -352,7 +388,7 @@ func TestEngine_valuesExpressions(t *testing.T) {
 		d.same()
 	})
 
-	t.Run("should count the values of every row before the first is written, with RETURNING, against the spool limit, and hold them in a database above the memory of the rows of RETURNING", func(t *testing.T) {
+	t.Run("should count the values of every row after the first before one is written, with RETURNING, against the spool limit, and hold them in a database above the memory of the rows of RETURNING", func(t *testing.T) {
 		// Each row computes about 1000 bytes, of which RETURNING gives none.
 		batch := func(n, from int) string {
 			var rows []string
@@ -375,6 +411,9 @@ func TestEngine_valuesExpressions(t *testing.T) {
 			for _, tail := range []string{" returning k", " on conflict (k) do nothing returning k", " on conflict (k) do update set b = excluded.b returning k"} {
 				_, err := i.c.Query(t.Context(), batch(110, from)+tail)
 				is.Error(t, core.ErrSpoolLimit, err)
+				res, err := i.c.Exec(t.Context(), batch(110, from)+tail)
+				is.Error(t, core.ErrSpoolLimit, err)
+				is.Equal(t, engine.Result{SetsChanges: true}, res)
 				for _, memory := range []int64{0, 10_000, math.MaxInt64} {
 					i.e.SetReturningMemory(memory)
 					src := batch(90, from) + tail
@@ -453,6 +492,8 @@ func TestValuesAdvice(t *testing.T) {
 		{"(3, - (-4), 'x')", nil, "parentheses" + compute, "", "(3, ?, 'x')", []any{int64(4)}},
 		{"(3, - /* a */ ( /* b */ -4), 'x')", nil, "parentheses" + compute, "", "(3, ?, 'x')", []any{int64(4)}},
 		{"(3, 2 * ((1 + 1)), 'x')", nil, "parentheses; keep one pair of them around an operator and none around anything else, which gives the same value", "", "(3, 2 * (1 + 1), 'x')", nil},
+		{"(3, 1, lower((('A' || 'b'))))", nil, "parentheses; leave them out, which gives the same value", "", "(3, 1, lower('A' || 'b'))", nil},
+		{"(3, -- -\n(4), 'x')", nil, "parentheses; leave them out, which gives the same value", "", "(3, 4, 'x')", nil},
 		{"(3, ((4)), 'x')", nil, "parentheses; keep one pair of them around an operator and none around anything else, which gives the same value", "", "(3, 4, 'x')", nil},
 		{"(3, +4, 'x')", nil, "+ sign; leave it out, which gives the same value", "", "(3, 4, 'x')", nil},
 		{"(3, true, 'x')", nil, "TRUE or FALSE; write 1 or 0", "", "(3, 1, 'x')", nil},
@@ -665,7 +706,7 @@ func (p *pair) checkInsertValues(c stmttest.Call, s *stmt.Insert) string {
 		if want.err != tooBig && s.More != nil {
 			// SQLite does not measure every record of a statement of several rows. The insert fails in
 			// its run, which sets the count of changes to 0.
-			want, changes = answer{err: tooBig}, 0
+			want, changes = answer{err: tooBig, offset: -1}, 0
 		}
 		o.setChanges(t, changes)
 	}

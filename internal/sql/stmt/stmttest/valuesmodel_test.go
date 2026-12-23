@@ -166,5 +166,7 @@ func TestValuesPlan_Draws(t *testing.T) {
 		is.True(t, !known)
 		_, known = planValues(t, 0, "insert into t (k, s) values (0 + 1, 'x') on conflict (k) do update set s = excluded.s where s in (hex(randomblob(1)))").Draws()
 		is.True(t, !known)
+		_, known = planValues(t, 0, "insert into t (k, s) values (0 + 1, 'x') on conflict (k) do update set s = excluded.s where hex(randomblob(1)) in ('00')").Draws()
+		is.True(t, !known)
 	})
 }

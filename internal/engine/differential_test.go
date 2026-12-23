@@ -200,6 +200,8 @@ type randomness struct {
 	counting bool
 	draws    int
 	bytes    int
+	// panics is the number of the draw that panics, or 0.
+	panics int
 }
 
 // count the draws from now on, with bytes of their number: see [randomness].
@@ -215,6 +217,9 @@ func (r *randomness) fill(p []byte) {
 	defer r.mu.Unlock()
 	r.draws++
 	r.bytes += len(p)
+	if r.draws == r.panics {
+		panic("the draw that the test panics at")
+	}
 	if !r.counting {
 		fixedrandom.Fill(p)
 		return

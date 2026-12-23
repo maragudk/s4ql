@@ -4,7 +4,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -614,7 +613,7 @@ func (r *recognizer) row(row *ast.ValuesRow) []Term {
 			return
 		}
 		if st, ok := v.(stop); ok && !strings.Contains(st.err.What, "; ") {
-			v = stop{&NotSupportedError{What: st.err.What + insteadInValues(st.err.What, r.src, st.err.Offset), Offset: st.err.Offset}}
+			v = stop{&NotSupportedError{What: st.err.What + r.insteadInValues(st.err.What, st.err.Offset), Offset: st.err.Offset}}
 		}
 		panic(v)
 	}()
@@ -629,21 +628,25 @@ func (r *recognizer) row(row *ast.ValuesRow) []Term {
 	return terms
 }
 
-// The text around parentheses that are refused, with the spaces and the comments between the tokens: a -
-// before them, a - or 2^63 as the first token that they hold, and parentheses that they hold.
-var (
-	minusBefore        = regexp.MustCompile(`-` + betweenTokens + `$`)
-	minusHeld          = regexp.MustCompile(`^(\(` + betweenTokens + `)+(-|0*9223372036854775808)`)
-	doubledParentheses = regexp.MustCompile(`^\(` + betweenTokens + `\(`)
-)
-
-// betweenTokens matches the spaces and the comments between two tokens of SQL.
-const betweenTokens = `(?:[ \t\n\f\r]|/\*(?s:.*?)\*/|--[^\n]*\n)*`
+// opensCall reports whether the token at the index is the opening parenthesis of a call in VALUES, which
+// comes after a name, where that of a row comes after VALUES or a comma.
+func (r *recognizer) opensCall(at int) bool {
+	if at < 1 || r.tokens[at].Kind != token.LP {
+		return false
+	}
+	switch name := r.tokens[at-1].Text; {
+	case asciiLower(name) == "values":
+		return false
+	default:
+		c := name[0]
+		return c == '_' || c >= 0x80 || 'a' <= c|0x20 && c|0x20 <= 'z' || strings.IndexByte("\"`[", c) >= 0
+	}
+}
 
 // insteadInValues says what to write in place of a value of VALUES that is refused as what at the offset
-// of the text src, or is "" for a name that s4ql does not read, since SQLite finds no name there, for a
+// of the text, or is "" for a name that s4ql does not read, since SQLite finds no name there, for a
 // parameter that is not a token of the text, and for an infinity, which s4ql does not store.
-func insteadInValues(what, src string, offset int) string {
+func (r *recognizer) insteadInValues(what string, offset int) string {
 	switch what {
 	case "name in brackets", "name in backticks", "single-quoted name", "empty name", "schema name", "column with the name of a table", "parameter", "infinite real number":
 		return ""
@@ -652,12 +655,17 @@ func insteadInValues(what, src string, offset int) string {
 	case "parameter beyond SQLite's limit":
 		return "; insert the rows in several statements, in one transaction"
 	case "parentheses":
-		if minusBefore.MatchString(src[:offset]) && minusHeld.MatchString(src[offset:]) {
-			// Two minus signs are refused or start a comment, and the smallest integer is a literal of
+		at := slices.IndexFunc(r.tokens, func(t ast.Token) bool { return t.Offset == offset })
+		held := at
+		for held < len(r.tokens)-1 && r.tokens[held].Kind == token.LP {
+			held++
+		}
+		if first := r.tokens[held]; r.tokens[at-1].Kind == token.Minus && (first.Kind == token.Minus || strings.TrimLeft(first.Text, "0") == "9223372036854775808") {
+			// A second sign is refused or starts a comment, and the smallest integer is a literal of
 			// its own.
 			break
 		}
-		if doubledParentheses.MatchString(src[offset:]) {
+		if held-at > 1 && !r.opensCall(at-1) {
 			return "; keep one pair of them around an operator and none around anything else, which gives the same value"
 		}
 		return "; leave them out, which gives the same value"

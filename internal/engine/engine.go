@@ -102,10 +102,10 @@ type Engine struct {
 	newBufferedSpool func(ctx context.Context, descending []bool, usage *core.SpoolUsage, limit int64, compare func(a, b *s4qlpb.Value) (int, error)) (*core.ReadSpool, error)
 	// sortBuffer is the limit of newBufferedSpool for a sort by the alias of an expression.
 	sortBuffer int64
-	// newReturning makes the spool of the rows of a RETURNING, and of the values that an insert
-	// computes before it writes its first row, which holds up to returningMemory bytes of them in memory, as the limit of the statement counts
-	// them. A database for a single row nearly doubles the time of its statement in
-	// a transaction.
+	// newReturning makes the spool of the rows of a RETURNING, or of the values that an insert computes
+	// before it writes its first row. The spool holds up to returningMemory bytes of them in memory, as
+	// the limit of the statement counts them. A database for a single row nearly doubles the time of
+	// its statement in a transaction.
 	newReturning    func(*core.SpoolUsage, int64) (*core.ReadSpool, error)
 	returningMemory int64
 	db              database
@@ -347,6 +347,9 @@ func (c *Conn) begin(ctx context.Context) (writeTx, error) {
 // row by row, with `string or blob too big` for a
 // row that is longer than the limit and with SQLite's error of a key that exists, for an update that
 // gives a row the key of another.
+//
+// A read-only transaction gives its error in place of the `string or blob too big` of a literal in an
+// insert, an update, or a delete, since SQLite measures a literal when it runs the statement.
 //
 // A select, an update, or a delete with a scalar subquery in its WHERE gives the errors of its
 // subquery where SQLite gives them: in a select, `no such table` for the table of a subquery after
@@ -843,9 +846,10 @@ func (c *Conn) nothingToWrite(ctx context.Context, r *report, p Plan, args []*s4
 // of a statement that fails after it has started to write. SQLite gives its errors of the check,
 // such as `NOT NULL constraint failed`, when it steps the statement, so they set the count of changes
 // as failed does; "not supported" for a value of another type leaves the count, as every "not
-// supported" does.
+// supported" does. A check that computes more values than the spool limit takes sets the count, as a
+// run that passes the limit does.
 func checked(failed Result, err error) Result {
-	if _, ok := errors.AsType[*sqlerr.Error](err); ok {
+	if _, ok := errors.AsType[*sqlerr.Error](err); ok || errors.Is(err, core.ErrSpoolLimit) {
 		return failed
 	}
 	return Result{}

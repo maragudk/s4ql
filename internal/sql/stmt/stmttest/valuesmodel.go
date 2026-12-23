@@ -66,10 +66,11 @@ type ValuesPlan struct {
 
 // PlanValues of the insert s of the text src, with an expression in VALUES, which SQLite prepares, with
 // the arguments args as SQLite binds them, into the table of the name and of the columns, under the length
-// limit of limit bytes, or SQLite's own of 1,000,000,000 where it is 0, in a write transaction. query runs a select without the
-// limit, and run is that of [WalkInsert]; both read the database before the insert, and PlanValues
-// leaves it as it was. The error is [ErrNotHeld], or a fault of the model: where the insert as one of the
-// values that SQLite computed for each expression alone does not do what SQLite does for its text.
+// limit of limit bytes, or SQLite's own of 1,000,000,000 where it is 0, in a write transaction. query runs
+// a select without the limit, and run is that of [WalkInsert]; both read the database before the insert,
+// and PlanValues leaves it as it was. The error is [ErrNotHeld], or a fault of the model: where the insert
+// as one of the values that SQLite computed for each expression alone does not do what SQLite does for its
+// text.
 func PlanValues(src string, s *stmt.Insert, args []any, table string, columns []TableColumn, limit int, query JoinQuery,
 	run func(src string, args []any) ([]string, int64, string)) (*ValuesPlan, error) {
 	if limit <= 0 {
@@ -85,7 +86,7 @@ func PlanValues(src string, s *stmt.Insert, args []any, table string, columns []
 		}
 	}
 	for _, c := range s.Conflict.Where {
-		if p.long(c.Value) || p.long(stmt.Term{Expression: c.Expression}) || slices.ContainsFunc(c.List, p.long) {
+		if p.long(c.Value) || p.long(stmt.Term{Expression: c.Expression}) || p.long(c.Tested) || slices.ContainsFunc(c.List, p.long) {
 			return nil, ErrNotHeld
 		}
 	}
@@ -528,7 +529,7 @@ func (p *ValuesPlan) Draws() (int, bool) {
 	}
 	if !p.Succeeds() || slices.ContainsFunc(p.s.Conflict.Set, func(a stmt.Assignment) bool { return a.Value.Expression.Random() }) ||
 		slices.ContainsFunc(p.s.Conflict.Where, func(c stmt.Condition) bool {
-			return c.Expression.Random() || c.Value.Expression.Random() || slices.ContainsFunc(c.List, func(v stmt.Term) bool { return v.Expression.Random() })
+			return c.Expression.Random() || c.Tested.Expression.Random() || c.Value.Expression.Random() || slices.ContainsFunc(c.List, func(v stmt.Term) bool { return v.Expression.Random() })
 		}) {
 		return 0, false
 	}

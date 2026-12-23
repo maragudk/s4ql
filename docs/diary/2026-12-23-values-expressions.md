@@ -62,3 +62,95 @@ The brief:
 
 **Interpretation:** Let `values` hold every expression that `set` holds without a column, computed row by row, stored and logged as its value, and check it as the inserts of several rows were checked.
 **Inferred intent:** Applications write `values (?, unixepoch(), lower(?))` all the time, and should not have to compute those values themselves.
+
+## Step 2: Expressions in `values`, their profile, and their planted bugs
+
+**Author:** values expressions builder
+
+### Prompt Context
+
+**Verbatim prompt:** The brief of step 1.
+**Interpretation:** Take what `set` takes, without a column, and check it as the inserts of several rows were checked.
+**Inferred intent:** The feature should be right in the order of its errors too, since that is where an insert of several rows goes wrong.
+
+### What I did
+
+The statement pass now reads a value of `values` with the function that reads a value of `set` (`setValue` in `/internal/sql/stmt/recognize.go`), and adds to each refusal what to write instead (`insteadInValues`). The engine binds every expression of every row first, checks the types, and computes a row when it builds it (`/internal/engine/values.go`). The log needed no change: it holds the values, so a replay computes nothing.
+
+For the checks I wrote the profile `valuesexprs` in slot 29 and a model, `stmttest.PlanValues`, which has SQLite compute each expression alone, writes the insert again with the values in their places, and lets `WalkInsert` run the rows. Eleven planted bugs follow, one of them in the core's replay, through a new hook in `coretest`.
+
+### Why
+
+The model has to know the order of the errors by the rule, and not from the engine, so it plans the statement from the text and from SQLite's values. Writing the insert again at the same length keeps every offset where it was.
+
+### What worked
+
+Comparing each expression in `values` with the same expression in `set`, over four column types and six arguments, settled most questions at once, since the brief defines the one by the other. A search of my own ran 7,500 statements against SQLite in 83 seconds and found no fault. Its three reports were a heuristic of mine that did not know what an overflow in the length of `randomblob` gives.
+
+### What didn't work
+
+`TestOpen_realBucket` fails here for lack of credentials, as it should. A recount of `TestGenerated.tsv` moved rows of other profiles. The same recount at `main` moved them too, since the counts depend on drawn directions and the committed file was a little behind, so I kept the committed rows and took only those of `valuesexprs`, by a script.
+
+A shell line of mine had a `cat > file` without input. It waited on the standard input for five minutes and looked like a slow test.
+
+### What I learned
+
+SQLite reads the rows of a compound `values` from the last to the first when it looks names up, so the error of a name is that of the last row with one. The errors for the numbers of values come partly before the table is looked for and partly after it, by whether a row holds a value that is new at each evaluation.
+
+### What was tricky
+
+The digests of `arguments`, `several`, and `time` moved, because texts that those profiles wrote as refused in `values` are now supported, or refused with another message. A dump of all 600,548 lines before and after showed that only those texts changed in place, and that no seed moved.
+
+### What warrants review
+
+The order of errors in `insert.check` and `insert.complete` in `/internal/engine/operator.go`, against the rule in `/docs/roadmap.md`. `go test -run 'TestEngine_valuesExpressions|TestValuesAdvice' ./internal/engine/` runs each rule beside SQLite.
+
+### Future work
+
+`coalesce` and `case` come to `values` through `set`. The generator does not draw them there yet.
+
+## Step 3: What the review found
+
+**Author:** values expressions builder
+
+### Prompt Context
+
+**Verbatim prompt:** The brief of step 1.
+**Interpretation:** Run the panel of three model families over the branch, fix what is right with a test that fails first, and run the panel again on the fixes in the engine.
+**Inferred intent:** The builder's own tests share the builder's blind spots.
+
+### What I did
+
+All three reviewers found the same serious fault: an insert of several rows with `returning` computed every row before it wrote the first, as SQLite does, and held the values in Go outside any budget. `insert into t (k, b) values (1, randomblob(100000000)), ... returning k` could take gigabytes while `SpoolLimit` saw a few bytes. The values are now in a spool of the kind that holds the rows of `returning`, against the same budget.
+
+OpenAI and Gemini both found that a literal of the first row that is too long left the count of changes as it was, where SQLite sets it to 0. Running the same statement with a plain literal showed the same fault on `main`, for `values`, `set`, and the `where` of an update and a delete, and that a read-only transaction gave `string or blob too big` where SQLite gives `attempt to write a readonly database`. Both are fixed for all of them.
+
+Three advices led nowhere: the one for `exists` gave the rows of its `select` in place of 0 or 1, the one for parentheses did not see a space or a comment after a minus sign, and `date(now)` advised selecting a column that `values` does not have.
+
+### Why
+
+The advice in a refusal is part of the interface: an agent acts on it without a person.
+
+### What worked
+
+The reviewers also read the oracle. It took the engine's own answer as SQLite's in one corner, accepted a row of `returning` where none was due, and counted `excluded` of a computed value that no update had read. Each has a test now.
+
+### What didn't work
+
+My test had followed the advice for `exists` with a value that I had written by hand, so it passed on advice that was wrong. It now runs the `select` that the advice names.
+
+### What I learned
+
+A test that follows advice has to take its values from what the advice says to run.
+
+### What was tricky
+
+The rows of a spool are encoded, and a row of the source has nil where a default is still to come. So the spool holds only the computed values, and the row takes them back in its places.
+
+### What warrants review
+
+The life of the spool on every path: `insert.check` closes it on an error, and `run` closes it when it ends (`/internal/engine/values.go`, `hold`, `takeHeld`, and `discardHeld`).
+
+### Future work
+
+None beyond step 2.

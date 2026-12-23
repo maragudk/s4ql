@@ -1302,15 +1302,23 @@ func (i *insert) check(ctx context.Context) error {
 	if !i.readFirst {
 		return nil
 	}
+	read := false
+	defer func() {
+		// Also when the computation of a value panics.
+		if !read {
+			i.discardHeld(ctx)
+		}
+	}()
 	if err := i.readRows(ctx); err != nil {
-		i.discardHeld(ctx)
 		return err
 	}
+	read = true
 	return nil
 }
 
 // readRows computes the expressions of every row before the first is written, as SQLite does for an
-// insert of several rows with a RETURNING, and holds their values.
+// insert of several rows with a RETURNING, and holds the values of those after the first, which
+// [insert.first] has.
 func (i *insert) readRows(ctx context.Context) error {
 	for n, row := range i.src.data {
 		if err := i.checkLengths(n, row); err != nil {
@@ -1323,9 +1331,6 @@ func (i *insert) readRows(ctx context.Context) error {
 			if row, err = i.computeValues(n, row); err != nil {
 				return err
 			}
-			if err := i.hold(ctx, n, row); err != nil {
-				return err
-			}
 		}
 		var given []*s4qlpb.Value
 		for position, v := range row {
@@ -1335,6 +1340,11 @@ func (i *insert) readRows(ctx context.Context) error {
 		}
 		if sorterLength(nil, given, nil, false, 0) > int64(i.limit) {
 			return tooBig()
+		}
+		if n > 0 {
+			if err := i.hold(ctx, n, row); err != nil {
+				return err
+			}
 		}
 	}
 	if i.held != nil {
@@ -3132,7 +3142,7 @@ func (b build) plainValue(e Expr) (*s4qlpb.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	return v, checkValueLength(e, v, b.limit)
+	return v, checkValueLength(e, v, b.args, b.limit)
 }
 
 // types of the values of the conditions of the filter f of the scan s: "not supported" for the first
@@ -3795,7 +3805,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 				if _, argument := exprs[n][position].(*Parameter); exprs[n][position] == nil || !argument && n > 0 {
 					continue
 				}
-				if err := checkValueLength(exprs[n][position], v, limit); err != nil {
+				if err := checkValueLength(exprs[n][position], v, args, limit); err != nil {
 					return nil, err
 				}
 			}
@@ -4027,7 +4037,7 @@ func (b build) newUpdate(w writer, t *s4qlpb.CreateTable, key int, positions []i
 		if err != nil {
 			return nil, err
 		}
-		if err := checkValueLength(a.Value, v, b.limit); err != nil {
+		if err := checkValueLength(a.Value, v, b.args, b.limit); err != nil {
 			return nil, err
 		}
 		u.values[i] = v
