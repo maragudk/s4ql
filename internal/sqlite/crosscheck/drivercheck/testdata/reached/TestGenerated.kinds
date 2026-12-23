@@ -1059,3 +1059,72 @@
 4	reached: joins: rows before the error of a join
 88	reached: joins: sorted order
 21	reached: joins: sorted order with LIMIT
+
+# Conditions with OR, of the profile or: a third of what it reaches.
+8	reached: or: advice followed: count the rows of NOT EXISTS
+8	reached: or: advice followed: write OR as a condition of its own
+18	reached: or: advice followed: write one join for each side of the OR
+9	reached: or: advice followed: write the opposite operator
+620	reached: or: and in an or
+17	reached: or: delete with or
+5	reached: or: delete with or and RETURNING
+62	reached: or: delete with or that changes no row
+6	reached: or: delete with or that fails
+15	reached: or: error before any row: s4ql: division by zero
+35	reached: or: error of a later side that a true one hides
+167	reached: or: first row of a join
+15	reached: or: inner join
+15	reached: or: inner join: lookup by the primary key
+136	reached: or: or below an aggregate or GROUP BY
+14	reached: or: or beside an error: s4ql: division by zero
+5	reached: or: or beside an error: s4ql: integer overflow
+7	reached: or: or beside an error: s4ql: subquery used as a value gave more than one row
+273	reached: or: or beside the access full_scan
+191	reached: or: or beside the access index
+36	reached: or: or beside the access none
+125	reached: or: or beside the access primary_key
+55	reached: or: or between values that is not true
+50	reached: or: or between values that is true
+75	reached: or: or in HAVING
+75	reached: or: or in ON of a left join
+73	reached: or: or in ON of an inner join
+678	reached: or: or in WHERE
+106	reached: or: or in a select of a left join
+90	reached: or: or in a select of an inner join
+493	reached: or: or in a select of one table
+141	reached: or: or in a subquery
+263	reached: or: or in an and in an or
+41	reached: or: or in delivered order
+49	reached: or: or in sorted order
+153	reached: or: or over both tables
+47	reached: or: or read backward
+45	reached: or: or read forward
+25	reached: or: or with a LIMIT that ends it
+29	reached: or: refused by the rules: join without a lookup
+23	reached: or: refused by the rules: left join without a lookup
+7	reached: or: refused: count the rows of NOT EXISTS
+8	reached: or: refused: write OR as a condition of its own
+10	reached: or: refused: write one join for each side of the OR
+13	reached: or: refused: write the opposite of each condition
+9	reached: or: refused: write the opposite operator
+169	reached: or: row that a later side alone lets through
+36	reached: or: row that a later side lets through beside a NULL of the first
+18	reached: or: row that no side lets through, in ON of a left join
+16	reached: or: row that no side lets through, in ON of an inner join
+223	reached: or: row that no side lets through, in WHERE
+199	reached: or: row that the first side lets through
+3	reached: or: rows before the error of a select with or
+366	reached: or: side between values
+456	reached: or: side that computes a value
+210	reached: or: side with EXISTS
+280	reached: or: side with IN
+58	reached: or: side with IS NOT NULL
+112	reached: or: side with IS NULL
+85	reached: or: side with NOT IN
+306	reached: or: side with a scalar subquery
+69	reached: or: update with or
+21	reached: or: update with or and RETURNING
+76	reached: or: update with or that changes no row
+14	reached: or: update with or that computes a value
+18	reached: or: update with or that fails
+32	reached: or: write in a read-only transaction

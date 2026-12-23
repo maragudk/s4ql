@@ -7102,3 +7102,138 @@ joins	86	28	reached: update with WHERE ok, no row found
 joins	142	47	reached: update with WHERE ok, rows changed
 joins	1732	577	reached: upsert do nothing on a conflict ok
 joins	1708	569	reached: upsert do nothing without a conflict ok
+or	26	8	reached: != on another column ok
+or	26	8	reached: <= on another column ok
+or	123	41	reached: SET with argument int64 ok, rows changed
+or	36	12	reached: SET with argument nil ok, rows changed
+or	217	72	reached: WHERE run by a sample of its paths
+or	255	85	reached: WHERE run by every path
+or	222	74	reached: WHERE run by every path on a table with an index
+or	8	2	reached: WHERE that gives no row of a table with rows
+or	18	6	reached: WHERE that gives some rows of a table
+or	26	8	reached: WHERE that reads a scan of every row ok
+or	404	134	reached: changed both ways
+or	81	27	reached: chosen a get
+or	148	49	reached: chosen a get of a table of several indexes
+or	6	2	reached: chosen every row
+or	20	6	reached: chosen every row of a table of several indexes
+or	52	17	reached: comparison with literal integer ok
+or	379	126	reached: create index if not exists did its work
+or	463	154	reached: create index if not exists did nothing: an index of the name exists
+or	173	57	reached: create index of 1 columns ok
+or	206	68	reached: create index of 2 columns ok
+or	527	175	reached: create index of a column of type INT ok
+or	58	19	reached: create index of a column of type TEXT ok
+or	434	144	reached: create index of a column that takes NULL ok
+or	181	60	reached: create index of a descending column ok
+or	379	126	reached: create index ok
+or	76	25	reached: create index that holds the primary key ok
+or	240	80	reached: create table if not exists did its work
+or	286	95	reached: create table if not exists did nothing: a table of the name exists
+or	240	80	reached: create table of mixed types ok
+or	240	80	reached: create table of which some columns outside the key take NULL ok
+or	240	80	reached: create table with the key at 0 ok
+or	240	80	reached: create table with two columns of a type ok
+or	25	8	reached: delete WHERE that reads a get of one key ok, rows changed
+or	28	9	reached: delete that changes no row of a table with rows
+or	25	8	reached: delete that changes some rows of a table
+or	29	9	reached: delete with WHERE ok, no row found
+or	25	8	reached: delete with WHERE ok, rows changed
+or	382	127	reached: exact write errors: an update or a delete judged by the rules of order
+or	46	15	reached: joins: inner join
+or	46	15	reached: joins: inner join: lookup by the primary key
+or	7	2	reached: joins: loops backward and backward
+or	14	4	reached: joins: loops backward and forward
+or	11	3	reached: joins: loops forward and backward
+or	13	4	reached: joins: loops forward and forward
+or	18	6	reached: or: advice followed: count the rows of NOT EXISTS
+or	18	6	reached: or: advice followed: write OR as a condition of its own
+or	26	8	reached: or: advice followed: write the opposite of each condition
+or	19	6	reached: or: advice followed: write the opposite operator
+or	1767	589	reached: or: and in an or
+or	58	19	reached: or: delete with or
+or	22	7	reached: or: delete with or and RETURNING
+or	127	42	reached: or: delete with or that changes no row
+or	15	5	reached: or: delete with or that fails
+or	39	13	reached: or: error before any row: s4ql: division by zero
+or	120	40	reached: or: error of a later side that a true one hides
+or	370	123	reached: or: or below an aggregate or GROUP BY
+or	13	4	reached: or: or beside an error: 18/18: string or blob too big
+or	48	16	reached: or: or beside an error: s4ql: division by zero
+or	15	5	reached: or: or beside an error: s4ql: integer overflow
+or	29	9	reached: or: or beside an error: s4ql: subquery used as a value gave more than one row
+or	771	257	reached: or: or beside the access full_scan
+or	535	178	reached: or: or beside the access index
+or	119	39	reached: or: or beside the access none
+or	313	104	reached: or: or beside the access primary_key
+or	169	56	reached: or: or between values that is not true
+or	155	51	reached: or: or between values that is true
+or	197	65	reached: or: or in HAVING
+or	260	86	reached: or: or in ON of a left join
+or	220	73	reached: or: or in ON of an inner join
+or	1888	629	reached: or: or in WHERE
+or	342	114	reached: or: or in a select of a left join
+or	272	90	reached: or: or in a select of an inner join
+or	1314	438	reached: or: or in a select of one table
+or	393	131	reached: or: or in a subquery
+or	736	245	reached: or: or in an and in an or
+or	120	40	reached: or: or in delivered order
+or	157	52	reached: or: or in sorted order
+or	495	165	reached: or: or over both tables
+or	119	39	reached: or: or read backward
+or	142	47	reached: or: or read forward
+or	75	25	reached: or: or with a LIMIT that ends it
+or	53	17	reached: or: refused by the rules: join without a lookup
+or	40	13	reached: or: refused by the rules: left join without a lookup
+or	18	6	reached: or: refused: count the rows of NOT EXISTS
+or	20	6	reached: or: refused: write OR as a condition of its own
+or	24	8	reached: or: refused: write one join for each side of the OR
+or	29	9	reached: or: refused: write the opposite of each condition
+or	20	6	reached: or: refused: write the opposite operator
+or	479	159	reached: or: row that a later side alone lets through
+or	92	30	reached: or: row that a later side lets through beside a NULL of the first
+or	89	29	reached: or: row that no side lets through, in ON of a left join
+or	58	19	reached: or: row that no side lets through, in ON of an inner join
+or	676	225	reached: or: row that no side lets through, in WHERE
+or	571	190	reached: or: row that the first side lets through
+or	21	7	reached: or: rows before the error of a select with or
+or	1097	365	reached: or: side between values
+or	1329	443	reached: or: side that computes a value
+or	567	189	reached: or: side with EXISTS
+or	830	276	reached: or: side with IN
+or	173	57	reached: or: side with IS NOT NULL
+or	327	109	reached: or: side with IS NULL
+or	247	82	reached: or: side with NOT IN
+or	857	285	reached: or: side with a scalar subquery
+or	186	62	reached: or: update with or
+or	63	21	reached: or: update with or and RETURNING
+or	142	47	reached: or: update with or that changes no row
+or	36	12	reached: or: update with or that computes a value
+or	55	18	reached: or: update with or that fails
+or	504	168	reached: path backward
+or	514	171	reached: path forward
+or	174	58	reached: path of an index of a descending column
+or	462	154	reached: path of an index with 0 pinned
+or	294	98	reached: path of every row
+or	262	87	reached: path of the primary key with 1 pinned
+or	264	88	reached: plan of the cache checked
+or	26	8	reached: read both ways
+or	153	51	reached: replay of indexes into an empty cache
+or	125	41	reached: restart with indexes in the cache
+or	26	8	reached: select of names ok
+or	26	8	reached: select read by the access that the model chooses
+or	8	2	reached: select without ORDER BY whose rows came in the order of the key of its access
+or	5	1	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+or	85	28	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+or	2094	698	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+or	145	48	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+or	58	19	reached: several statements: one commit of a text outside a transaction
+or	382	127	reached: text without a column in SET of a update, ok
+or	32	10	reached: text: a text that runs again, ok
+or	109	36	reached: update WHERE that reads a get of one key ok, rows changed
+or	65	21	reached: update that changes no row of a table with rows
+or	109	36	reached: update that changes some rows of a table
+or	66	22	reached: update with WHERE ok, no row found
+or	109	36	reached: update with WHERE ok, rows changed
+or	1944	648	reached: upsert do nothing on a conflict ok
+or	1727	575	reached: upsert do nothing without a conflict ok

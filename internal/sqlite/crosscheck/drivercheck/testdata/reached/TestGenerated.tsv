@@ -5744,3 +5744,218 @@ joins	51	17	write transaction: reached: several statements: ok
 joins	184	61	write transaction: rows left open
 joins	108	36	write transaction: select ok with rows after a write of the transaction
 joins	76	25	write transaction: select while rows are open
+or	574	191	begin ok
+or	8	2	beside a write transaction: select ok with rows
+or	436	145	call begin
+or	33	11	call begin in a transaction
+or	17	5	call begin read-only in a transaction
+or	2927	975	call exec
+or	621	207	call exec with arguments
+or	1184	394	call prepare, exec
+or	633	211	call prepare, exec several times
+or	142	47	call prepare, exec several times with arguments
+or	245	81	call prepare, exec with arguments
+or	687	229	call prepare, query
+or	399	133	call prepare, query with arguments
+or	1297	432	call query
+or	696	232	call query row
+or	402	134	call query row with arguments
+or	790	263	call query with arguments
+or	16	5	createindex attempt to write a readonly database
+or	49	16	createindex no such table
+or	667	222	createindex ok
+or	462	154	createtable ok
+or	177	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+or	46	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+or	15	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+or	131	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+or	158	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+or	74	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+or	293	97	insert no such table
+or	2409	803	insert ok
+or	48	16	insert with a parameter no such table
+or	219	73	insert with a parameter ok
+or	122	40	other not supported
+or	31	10	reached: != on another column ok
+or	31	10	reached: <= on another column ok
+or	93	31	reached: NULL argument into a column that takes NULL ok
+or	166	55	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+or	1539	513	reached: NULL literal into a column that takes NULL ok
+or	48	16	reached: SET with argument nil ok, no row found
+or	5	1	reached: WHERE that gives no row of a table with rows
+or	10	3	reached: WHERE that gives some rows of a table
+or	31	10	reached: WHERE that reads a scan of every row ok
+or	17	5	reached: argument NULL as *[]uint8
+or	13	4	reached: argument NULL as *float64
+or	14	4	reached: argument NULL as *int64
+or	13	4	reached: argument NULL as *sql.NullString
+or	16	5	reached: argument NULL as *string
+or	13	4	reached: argument NULL as sql.NullFloat64
+or	13	4	reached: argument NULL as sql.NullInt64
+or	15	5	reached: argument NULL as sql.NullString
+or	16	5	reached: argument NULL as sql.Null[[]uint8]
+or	980	326	reached: argument int64
+or	12	4	reached: argument nil
+or	62	20	reached: comparison with literal integer ok
+or	12	4	reached: create index if not exists attempt to write a readonly database
+or	516	172	reached: create index if not exists did its work
+or	43	14	reached: create index if not exists no such table
+or	362	120	reached: create table if not exists did its work
+or	27	9	reached: delete WHERE that reads a get of one key ok, rows changed
+or	11	3	reached: delete with WHERE attempt to write a readonly database
+or	54	18	reached: delete with WHERE ok, no row found
+or	27	9	reached: delete with WHERE ok, rows changed
+or	353	117	reached: insert into INT attempt to write a readonly database
+or	2628	876	reached: insert into INT ok
+or	353	117	reached: insert without a list attempt to write a readonly database
+or	2628	876	reached: insert without a list ok
+or	415	138	reached: listed: SQLite's error when it prepares the text
+or	124	41	reached: listed: a prepared statement run again
+or	453	151	reached: listed: in a read-only transaction
+or	746	248	reached: listed: in a write transaction
+or	7707	2569	reached: literal integer
+or	1494	498	reached: literal null
+or	4704	1568	reached: literal text
+or	24	8	reached: or: advice followed: count the rows of NOT EXISTS
+or	24	8	reached: or: advice followed: write OR as a condition of its own
+or	56	18	reached: or: advice followed: write one join for each side of the OR
+or	29	9	reached: or: advice followed: write the opposite operator
+or	1862	620	reached: or: and in an or
+or	53	17	reached: or: delete with or
+or	16	5	reached: or: delete with or and RETURNING
+or	188	62	reached: or: delete with or that changes no row
+or	20	6	reached: or: delete with or that fails
+or	46	15	reached: or: error before any row: s4ql: division by zero
+or	106	35	reached: or: error of a later side that a true one hides
+or	503	167	reached: or: first row of a join
+or	46	15	reached: or: inner join
+or	46	15	reached: or: inner join: lookup by the primary key
+or	410	136	reached: or: or below an aggregate or GROUP BY
+or	44	14	reached: or: or beside an error: s4ql: division by zero
+or	15	5	reached: or: or beside an error: s4ql: integer overflow
+or	22	7	reached: or: or beside an error: s4ql: subquery used as a value gave more than one row
+or	821	273	reached: or: or beside the access full_scan
+or	575	191	reached: or: or beside the access index
+or	108	36	reached: or: or beside the access none
+or	376	125	reached: or: or beside the access primary_key
+or	166	55	reached: or: or between values that is not true
+or	150	50	reached: or: or between values that is true
+or	227	75	reached: or: or in HAVING
+or	226	75	reached: or: or in ON of a left join
+or	221	73	reached: or: or in ON of an inner join
+or	2035	678	reached: or: or in WHERE
+or	319	106	reached: or: or in a select of a left join
+or	270	90	reached: or: or in a select of an inner join
+or	1479	493	reached: or: or in a select of one table
+or	423	141	reached: or: or in a subquery
+or	790	263	reached: or: or in an and in an or
+or	123	41	reached: or: or in delivered order
+or	148	49	reached: or: or in sorted order
+or	460	153	reached: or: or over both tables
+or	140	46	reached: or: or read backward
+or	136	45	reached: or: or read forward
+or	75	25	reached: or: or with a LIMIT that ends it
+or	87	29	reached: or: refused by the rules: join without a lookup
+or	71	23	reached: or: refused by the rules: left join without a lookup
+or	23	7	reached: or: refused: count the rows of NOT EXISTS
+or	24	8	reached: or: refused: write OR as a condition of its own
+or	31	10	reached: or: refused: write one join for each side of the OR
+or	41	13	reached: or: refused: write the opposite of each condition
+or	29	9	reached: or: refused: write the opposite operator
+or	507	169	reached: or: row that a later side alone lets through
+or	110	36	reached: or: row that a later side lets through beside a NULL of the first
+or	54	18	reached: or: row that no side lets through, in ON of a left join
+or	49	16	reached: or: row that no side lets through, in ON of an inner join
+or	670	223	reached: or: row that no side lets through, in WHERE
+or	597	199	reached: or: row that the first side lets through
+or	11	3	reached: or: rows before the error of a select with or
+or	1099	366	reached: or: side between values
+or	1369	456	reached: or: side that computes a value
+or	632	210	reached: or: side with EXISTS
+or	842	280	reached: or: side with IN
+or	175	58	reached: or: side with IS NOT NULL
+or	338	112	reached: or: side with IS NULL
+or	256	85	reached: or: side with NOT IN
+or	918	306	reached: or: side with a scalar subquery
+or	209	69	reached: or: update with or
+or	64	21	reached: or: update with or and RETURNING
+or	228	76	reached: or: update with or that changes no row
+or	42	14	reached: or: update with or that computes a value
+or	55	18	reached: or: update with or that fails
+or	97	32	reached: or: write in a read-only transaction
+or	31	10	reached: select of names ok
+or	8	2	reached: several statements through prepare, exec not supported
+or	7	2	reached: several statements through prepare, exec several times not supported
+or	21	7	reached: several statements: 5 statements failed
+or	154	51	reached: several statements: 5 statements ok
+or	566	188	reached: several statements: createindex that ran
+or	350	116	reached: several statements: createtable that ran
+or	21	7	reached: several statements: failed
+or	21	7	reached: several statements: failed after a statement ran: attempt to write a readonly database
+or	2038	679	reached: several statements: insert that ran
+or	154	51	reached: several statements: ok
+or	175	58	reached: several statements: statements that depend on each other first
+or	229	76	reached: several statements: update that ran
+or	16	5	reached: table read back after an evaluation error of an update or a delete, in a transaction
+or	53	17	reached: table read back after an evaluation error of an update or a delete, outside a transaction
+or	1403	467	reached: table read back after an update or a delete
+or	323	107	reached: update WHERE that reads a get of one key ok, rows changed
+or	86	28	reached: update with WHERE attempt to write a readonly database
+or	175	58	reached: update with WHERE ok, no row found
+or	323	107	reached: update with WHERE ok, rows changed
+or	96	32	reached: upsert do nothing on a conflict ok
+or	1997	665	reached: upsert do nothing without a conflict ok
+or	275	91	reached: upsert in a read-only transaction attempt to write a readonly database
+or	535	178	reached: upsert prepared and run again ok
+or	184	61	read-only transaction begin ok
+or	60	20	read-only transaction commit ok on a pinned connection
+or	68	22	read-only transaction commit ok through the pool
+or	26	8	read-only transaction rollback ok on a pinned connection
+or	30	10	read-only transaction rollback ok through the pool
+or	68	22	read-only transaction: call prepare outside, exec in the transaction
+or	53	17	read-only transaction: call prepare outside, query in the transaction
+or	17	5	read-only transaction: call prepare, exec several times with arguments
+or	312	104	read-only transaction: insert attempt to write a readonly database
+or	36	12	read-only transaction: insert no such table
+or	41	13	read-only transaction: insert with a parameter attempt to write a readonly database
+or	21	7	read-only transaction: reached: several statements: failed
+or	68	22	read-only transaction: rows left open
+or	66	22	read-only transaction: select ok with rows
+or	78	26	select no rows
+or	132	44	select no such table
+or	950	316	select ok
+or	531	177	select ok with rows
+or	390	130	write transaction begin ok
+or	38	12	write transaction commit ok after a create table
+or	93	31	write transaction commit ok after a failed call
+or	21	7	write transaction commit ok after a statement with RETURNING
+or	105	35	write transaction commit ok after an insert
+or	120	40	write transaction commit ok on a pinned connection
+or	144	48	write transaction commit ok through the pool
+or	24	8	write transaction commit ok while rows are open
+or	21	7	write transaction rollback ok after a create table
+or	42	14	write transaction rollback ok after a failed call
+or	7	2	write transaction rollback ok after a statement with RETURNING
+or	48	16	write transaction rollback ok after an insert
+or	57	19	write transaction rollback ok on a pinned connection
+or	69	23	write transaction rollback ok through the pool
+or	17	5	write transaction rollback ok while rows are open
+or	127	42	write transaction: call exec with arguments
+or	33	11	write transaction: call prepare outside, exec in the transaction with arguments
+or	34	11	write transaction: call prepare outside, query in the transaction with arguments
+or	40	13	write transaction: call prepare, exec several times with arguments
+or	55	18	write transaction: call prepare, exec with arguments
+or	45	15	write transaction: call prepare, query with arguments
+or	35	11	write transaction: call query beside the transaction
+or	34	11	write transaction: call query row with arguments
+or	38	12	write transaction: call query with arguments
+or	400	133	write transaction: call query, rows left open
+or	20	6	write transaction: createtable ok
+or	68	22	write transaction: insert no such table
+or	455	151	write transaction: insert ok
+or	63	21	write transaction: insert with a parameter ok
+or	49	16	write transaction: reached: several statements: ok
+or	138	46	write transaction: rows left open
+or	7	2	write transaction: rows of RETURNING left open
+or	40	13	write transaction: select ok with rows after a write of the transaction
+or	32	10	write transaction: select while rows are open
