@@ -1399,7 +1399,7 @@ A test checks that every name the pass gives in any test is in these tables.
 | `function that a DEFAULT does not take` | The expression of a DEFAULT calls a function that expressions have elsewhere and that is not among the functions of a DEFAULT, which are `lower`, `hex`, `strftime`, and `randomblob`. No function is refused so today. A function joins them by a decision of its own, since what it gives in a stored default must never change. The offset is that of the name of the function. |
 | `comparison in a DEFAULT` | The expression of a DEFAULT has a comparison, as in `default (1 = 1)`. SQLite takes it, and stores its 1 or 0. IS is `IS` there, and NOT is `NOT operator`. The offset is that of the comparison. |
 | `AND in a DEFAULT` | The expression of a DEFAULT has AND, as in `default (1 and 1)`. The offset is that of its left operand. |
-| `OR in a DEFAULT` | The expression of a DEFAULT has OR, as in `default (1 or 1)`. The offset is that of its left operand. |
+| `OR in a DEFAULT; write the value that it gives, 0, 1, or NULL` | The expression of a DEFAULT has OR, as in `default (1 or 1)`. The offset is that of its left operand. |
 | `table without PRIMARY KEY` | No column says PRIMARY KEY. SQLite gives `PRIMARY KEY missing on table t` after it has parsed the statement. |
 | `table option` | An option is not STRICT or WITHOUT ROWID, or comes again, or is a third. |
 | `table without STRICT and WITHOUT ROWID` | CREATE TABLE has no options. |
@@ -1411,7 +1411,17 @@ A test checks that every name the pass gives in any test is in these tables.
 | `INSERT with SELECT` | INSERT has a SELECT in place of VALUES. |
 | `+ sign` | The value has a `+` sign, but before NULL, or the count of LIMIT has one, whatever follows it. In arithmetic an operand has one, as in `v + +1` or `+v`. |
 | `~ operator` | The value has a `~`, also after its `-`. In arithmetic an operand has one, as in `~v` or `~1 < v`. |
-| `NOT operator` | The value has a NOT, also after its `-`, or a condition of WHERE starts with NOT. In arithmetic an operand has one. |
+| `NOT operator` | NOT stands before a condition that has no supported form without it, such as LIKE. |
+| `NOT operator; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites` | NOT stands before a comparison, a test for NULL, or IN, as a condition or a result column. The opposite is NULL where NOT is. |
+| `NOT operator; write the opposite of each condition, with OR for AND and AND for OR` | NOT stands before conditions joined by AND or OR, as in `not (a = 1 or b = 2)`, which is `a <> 1 and b <> 2`. |
+| `NOT operator; write (SELECT count(*) FROM ... WHERE ...) = 0` | NOT stands before EXISTS as a condition. |
+| `NOT operator; leave out both NOTs` | NOT stands before NOT. |
+| `NOT operator; compare the value with 0, as in v = 0` | NOT stands before a value, as in `where not v`. |
+| `NOT operator; select each condition as a result column of its own` | A result column is NOT of conditions joined by AND or OR. |
+| `NOT operator; select EXISTS (...), which is 0 where NOT EXISTS is 1` | A result column is NOT EXISTS. |
+| `NOT operator; write 1 - v for a value v of 0 or 1` | A value or an operand is NOT of a column or a parameter, as in `set v = not v`. |
+| `NOT operator; write the value that it gives, 0, 1, or NULL` | A value, an operand, or a DEFAULT is NOT of anything else, as in `values (not 1)`. |
+| `NOT operator; write one UPDATE for each value, with the condition in WHERE` | The value of an assignment is NOT of a condition. |
 | `second sign` | The value has a `+` or `-` after its `-`, as in `- -5 = v` and `- -v`. The offset is that of the second sign. |
 | `hex literal` | The value or the count of LIMIT is a hex literal. |
 | `number with a digit separator` | The value or the count of LIMIT has a digit separator. |
@@ -1445,7 +1455,7 @@ A test checks that every name the pass gives in any test is in these tables.
 | `comparison as an operand` | A comparison, a test for NULL, or IS of the select list is an operand of another operator, of a call, or of another comparison, as in `select lower(v = 1) from t`, `select v = 1 = 1 from t`, or `select v = 1 is null from t`. In parentheses it is `parentheses`, as in `select (v = 1) + 1 from t`. The offset is that of the operand. |
 | `EXISTS as an operand` | EXISTS in the select list is an operand of an operator, of a call, or of a comparison, as in `select exists (select k from u) + 1`. The offset is that of the EXISTS. |
 | `AND as a value` | A result column of the select list has AND, as in `select v = 1 and w = 2 from t`. The offset is that of the result column, or of the operand that has the AND. |
-| `OR as a value` | A result column of the select list has OR, as in `select v = 1 or w = 2 from t`. The offset is that of the result column, or of the operand that has the OR. |
+| `OR as a value; select each side as a result column of its own` | A result column of the select list has OR, as in `select v = 1 or w = 2 from t`. The offset is that of the result column, or of the operand that has the OR. |
 | `alias in a subquery` | A result column of the select list of the subquery of EXISTS has an alias, as in `exists (select k as n from u)`. The offset is that of the AS. |
 | `SELECT without FROM` | The select of a subquery has no FROM, as in `(select k)`. The offset is that of the closing parenthesis. |
 | `WHERE without FROM` | A select without FROM has a WHERE, as in `select 1 where ? > 0`. SQLite takes it. The offset is that of the WHERE. |
@@ -1456,7 +1466,9 @@ A test checks that every name the pass gives in any test is in these tables.
 | `IN as an operand` | IN or NOT IN, of a list, a subquery, or a table, is an operand of an operator, of a call, of a comparison, or of IS, in the select list, in WHERE, or in SET, as in `select k in (1) + 1 from t`, `where k in (1) = 1`, `where k in (1) is null`, `where (k in (1, 2)) + 1 = 3`, or `set v = (k in (1)) + 1`. In parentheses in the select list it is `parentheses`, as for a comparison. The offset is that of the IN's operand. |
 | `value before IS` | IS has a literal on the left, or a value after a sign, as in `null is null`, `-? is not null`, or `5 is v`. A `?` or a subquery there is supported before NULL and NOT NULL. |
 | `column with the name of a table` | A column has a schema and table name, as in `main.t.v`, or a table qualifier outside a top-level SELECT with FROM, as in `set v = u.v`. In DO UPDATE, `excluded.v` is a column of the row of the insert, and not this, but for an upsert into a table named `excluded`, where SQLite reads it as the column of the table, and with a schema, as in `main.excluded.v`. SQLite gives `the "." operator prohibited in index expressions` for it in CREATE INDEX. |
-| `OR` | WHERE has OR. The offset is that of the first OR, after the conditions before it. |
+| `OR as an operand; write it as a condition of its own` | An operand in WHERE or SET has OR, as in `(v = 1 or w = 2) = 1`. The offset is that of the operand. |
+| `OR in SET; write one UPDATE for each value, with the condition in WHERE` | The value of an assignment is an OR, as in `set v = w = 1 or x = 2`. |
+| `OR in DO UPDATE; write DO NOTHING and, if it inserts no row, an UPDATE with the condition` | The WHERE of DO UPDATE has OR. The offset is that of the first OR, after the conditions before it. The two statements belong in one transaction. |
 | `IS DISTINCT FROM` | A condition of WHERE or a result column of the select list is IS DISTINCT FROM or IS NOT DISTINCT FROM. The offset is that of DISTINCT. |
 | `IS with a value other than NULL` | A condition of WHERE or a result column of the select list is IS or IS NOT with a literal other than NULL, a parameter, a name, a value after a sign, or a subquery, as in `v is 1`, `v is true`, or `v is (select k from u)`. The offset is that of the value. |
 | `WHERE deeper than SQLite's limit` | The conditions of WHERE and ON, joined by AND when both occur, make an expression deeper than 1,000, `SQLITE_MAX_EXPR_DEPTH`, or the WHERE and the select of a subquery in it are together higher than 1,000. SQLite gives `Expression tree is too large (maximum depth 1000)`, for the first while it parses, and for the second when it resolves the names, once it has found the tables. The offset is that of the AND that makes it too deep, or of the token after a condition with a subquery that makes the AND before it too deep, or of the closing parenthesis of a subquery whose select makes it too deep, or of the token after a comparison with a subquery or an expression that makes it too deep, or of the opening parenthesis of the first subquery whose select is too high together with the WHERE. |

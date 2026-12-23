@@ -415,6 +415,8 @@ type checkCase struct {
 	src  string
 	// want is the statement, or nil.
 	want stmt.Statement
+	// conditions of the statement, as [conditionTree] writes them, in place of want.
+	conditions string
 	// err is the message of the error, or "".
 	err string
 }
@@ -595,9 +597,9 @@ var checkCases = []checkCase{
 	{name: "two signs", src: "insert into t (v) values (- -1)", err: "s4ql: not supported: second sign (at offset 28)"},
 	{name: "a minus and a plus", src: "insert into t (v) values (-+1)", err: "s4ql: not supported: second sign (at offset 27)"},
 	{name: "a minus and a bitwise not", src: "insert into t (v) values (-~1)", err: "s4ql: not supported: ~ operator (at offset 27)"},
-	{name: "a minus and not", src: "insert into t (v) values (- not 1)", err: "s4ql: not supported: NOT operator (at offset 28)"},
+	{name: "a minus and not", src: "insert into t (v) values (- not 1)", err: "s4ql: not supported: NOT operator; write the value that it gives, 0, 1, or NULL (at offset 28)"},
 	{name: "a bitwise not", src: "insert into t (v) values (~1)", err: "s4ql: not supported: ~ operator (at offset 26)"},
-	{name: "not", src: "insert into t (v) values (not 1)", err: "s4ql: not supported: NOT operator (at offset 26)"},
+	{name: "not", src: "insert into t (v) values (not 1)", err: "s4ql: not supported: NOT operator; write the value that it gives, 0, 1, or NULL (at offset 26)"},
 	{name: "a hex literal", src: "insert into t (v) values (0x10)", err: "s4ql: not supported: hex literal (at offset 26)"},
 	{name: "a negative hex literal", src: "insert into t (v) values (-0X10)", err: "s4ql: not supported: hex literal (at offset 27)"},
 	{name: "a digit separator", src: "insert into t (v) values (1_000)", err: "s4ql: not supported: number with a digit separator (at offset 26)"},
@@ -919,7 +921,7 @@ var checkCases = []checkCase{
 	{name: "a default of a column with the name of its table", src: "create table t (k int primary key, v int default (t.k)) strict, without rowid", err: "s4ql: not supported: column with the name of a table (at offset 50)"},
 	{name: "a default of a column in parentheses of its own", src: "create table t (k int primary key, v int default ((k))) strict, without rowid", err: "s4ql: not supported: parentheses (at offset 50)"},
 	{name: "a default with a subquery as an operand", src: "create table t (k int primary key, v int default (1 + (select v from u))) strict, without rowid", err: "s4ql: not supported: subquery (at offset 54)"},
-	{name: "a default of NOT EXISTS", src: "create table t (k int primary key, v int default (not exists (select * from u))) strict, without rowid", err: "s4ql: not supported: NOT operator (at offset 50)"},
+	{name: "a default of NOT EXISTS", src: "create table t (k int primary key, v int default (not exists (select * from u))) strict, without rowid", err: "s4ql: not supported: NOT operator; write the value that it gives, 0, 1, or NULL (at offset 50)"},
 	{name: "a default of randomblob of a parameter", src: "create table t (k int primary key, v blob default (randomblob(?))) strict, without rowid",
 		want: defaulted(88, stmt.TypeBlob, dnot(1, 51, 64))},
 	{name: "a default of randomblob of a column", src: "create table t (k int primary key, v blob default (randomblob(k))) strict, without rowid",
@@ -951,8 +953,8 @@ var checkCases = []checkCase{
 	{name: "a default of IS NULL", src: "create table t (k int primary key, v int default (1 is null)) strict, without rowid", err: "s4ql: not supported: IS (at offset 50)"},
 	{name: "a default of IS NOT NULL", src: "create table t (k int primary key, v int default (null is not null)) strict, without rowid", err: "s4ql: not supported: IS (at offset 50)"},
 	{name: "a default of AND", src: "create table t (k int primary key, v int default (1 and 1)) strict, without rowid", err: "s4ql: not supported: AND in a DEFAULT (at offset 50)"},
-	{name: "a default of OR", src: "create table t (k int primary key, v int default (1 or 1)) strict, without rowid", err: "s4ql: not supported: OR in a DEFAULT (at offset 50)"},
-	{name: "a default of NOT", src: "create table t (k int primary key, v int default (not 1)) strict, without rowid", err: "s4ql: not supported: NOT operator (at offset 50)"},
+	{name: "a default of OR", src: "create table t (k int primary key, v int default (1 or 1)) strict, without rowid", err: "s4ql: not supported: OR in a DEFAULT; write the value that it gives, 0, 1, or NULL (at offset 50)"},
+	{name: "a default of NOT", src: "create table t (k int primary key, v int default (not 1)) strict, without rowid", err: "s4ql: not supported: NOT operator; write the value that it gives, 0, 1, or NULL (at offset 50)"},
 	{name: "a default with a string in arithmetic", src: "create table t (k int primary key, v int default (1 + 'a')) strict, without rowid", err: "s4ql: not supported: string in arithmetic (at offset 54)"},
 	{name: "a default with a number in a concatenation", src: "create table t (k int primary key, v text default ('a' || 1)) strict, without rowid", err: "s4ql: not supported: number in a concatenation (at offset 58)"},
 	{name: "a default of hex of a number", src: "create table t (k int primary key, v text default (hex(1))) strict, without rowid", err: "s4ql: not supported: number as an argument (at offset 55)"},
@@ -1242,7 +1244,7 @@ var checkCases = []checkCase{
 			Subqueries: []stmt.Select{{Span: stmt.Span{Start: 25, End: 40}, Table: name("u", "u", 39), Columns: []stmt.Name{name("x", "x", 32)}},
 				{Span: stmt.Span{Start: 54, End: 81}, Table: name("u", "u", 68), Where: []stmt.Condition{cond(name("x", "x", 76), stmt.OpLess, param(1, 80))}}}}},
 	{name: "EXISTS of a select without FROM", src: "select exists (select 1)", err: "s4ql: not supported: SELECT without FROM (at offset 23)"},
-	{name: "NOT EXISTS as a result column", src: "select not exists (select k from u) from t", err: "s4ql: not supported: NOT operator (at offset 7)"},
+	{name: "NOT EXISTS as a result column", src: "select not exists (select k from u) from t", err: "s4ql: not supported: NOT operator; select EXISTS (...), which is 0 where NOT EXISTS is 1 (at offset 7)"},
 	{name: "EXISTS as an operand", src: "select exists (select k from u) + 1 from t", err: "s4ql: not supported: EXISTS as an operand (at offset 7)"},
 	{name: "EXISTS compared", src: "select 1 = exists (select k from u) from t", err: "s4ql: not supported: EXISTS as an operand (at offset 11)"},
 	{name: "a comparison as the argument of a call", src: "select lower(v = 1) from t", err: "s4ql: not supported: comparison as an operand (at offset 13)"},
@@ -1252,7 +1254,7 @@ var checkCases = []checkCase{
 	{name: "a comparison in parentheses in arithmetic", src: "select (v = 1) + 1 from t", err: "s4ql: not supported: parentheses (at offset 7)"},
 	{name: "EXISTS in parentheses", src: "select (exists (select k from u)) from t", err: "s4ql: not supported: parentheses (at offset 7)"},
 	{name: "AND of comparisons as a value", src: "select v = 1 and w = 2 from t", err: "s4ql: not supported: AND as a value (at offset 7)"},
-	{name: "OR of comparisons as a value", src: "select k, v = 1 or w = 2 from t", err: "s4ql: not supported: OR as a value (at offset 10)"},
+	{name: "OR of comparisons as a value", src: "select k, v = 1 or w = 2 from t", err: "s4ql: not supported: OR as a value; select each side as a result column of its own (at offset 10)"},
 	{name: "IS of a value other than NULL as a result column", src: "select v is 1 from t", err: "s4ql: not supported: IS with a value other than NULL (at offset 12)"},
 	{name: "IS DISTINCT FROM as a result column", src: "select v is distinct from w from t", err: "s4ql: not supported: IS DISTINCT FROM (at offset 12)"},
 	{name: "IN of a subquery as a result column", src: "select v in (select k from u) from t", err: "s4ql: not supported: IN of a subquery (at offset 7)"},
@@ -1314,7 +1316,6 @@ var checkCases = []checkCase{
 	{name: "IN as an operand of arithmetic in the select list", src: "select k in (1) + 1 from t", err: "s4ql: not supported: IN as an operand (at offset 7)"},
 	{name: "IN as the argument of a call", src: "select lower(k in (1)) from t", err: "s4ql: not supported: IN as an operand (at offset 13)"},
 	{name: "IN in parentheses in the select list", src: "select (k in (1)) + 1 from t", err: "s4ql: not supported: parentheses (at offset 7)"},
-	{name: "IN in parentheses in WHERE", src: "select k from t where (k in (1))", err: "s4ql: not supported: parentheses (at offset 22)"},
 	{name: "IN tested for NULL in WHERE", src: "select k from t where k in (1) is null", err: "s4ql: not supported: IN as an operand (at offset 22)"},
 	{name: "NOT IN tested for NOT NULL in DO UPDATE", src: "insert into t values (1) on conflict (k) do update set v = 1 where k not in (1) is not null", err: "s4ql: not supported: IN as an operand (at offset 67)"},
 	{name: "IN of a subquery tested for NULL in WHERE", src: "select k from t where k in (select x from u) is null", err: "s4ql: not supported: IN as an operand (at offset 22)"},
@@ -1619,7 +1620,7 @@ var checkCases = []checkCase{
 	{name: "null after two signs", src: "insert into t (v) values (- -null)", err: "s4ql: not supported: second sign (at offset 28)"},
 	{name: "null after a plus and a minus", src: "insert into t (v) values (+-null)", err: "s4ql: not supported: + sign (at offset 26)"},
 	{name: "null after a bitwise not", src: "insert into t (v) values (~null)", err: "s4ql: not supported: ~ operator (at offset 26)"},
-	{name: "not null as a value", src: "insert into t (v) values (not null)", err: "s4ql: not supported: NOT operator (at offset 26)"},
+	{name: "not null as a value", src: "insert into t (v) values (not null)", err: "s4ql: not supported: NOT operator; write the value that it gives, 0, 1, or NULL (at offset 26)"},
 	{name: "null in double quotes", src: `insert into t (v) values ("null")`, err: "s4ql: not supported: column reference (at offset 26)"},
 	{name: "null in parentheses", src: "insert into t (v) values ((null))", err: "s4ql: not supported: parentheses (at offset 26)"},
 	{name: "null with a collation", src: "insert into t (v) values (null collate binary)", err: "s4ql: not supported: COLLATE (at offset 26)"},
@@ -1706,17 +1707,55 @@ var checkCases = []checkCase{
 	{name: "a column in double quotes on the right", src: `select * from t where v = "a"`, want: &stmt.Select{Span: stmt.Span{Start: 0, End: 29}, Table: name("t", "t", 14),
 		Where: []stmt.Condition{cond(name("v", "v", 22), stmt.OpEqual, ex(stmt.Expression{Kind: stmt.ExprColumn, Column: name(`"a"`, "a", 26), Span: stmt.Span{Start: 26, End: 29}}, 26, 29))}}},
 	{name: "a column with its schema and table in where", src: "select * from t where main.t.v = 1", err: "s4ql: not supported: column with the name of a table (at offset 22)"},
-	{name: "or", src: "select * from t where v = 1 or w = 2", err: "s4ql: not supported: OR (at offset 28)"},
-	{name: "or after and", src: "select * from t where v = 1 and w = 2 or x = 3", err: "s4ql: not supported: OR (at offset 38)"},
-	{name: "or before and", src: "select * from t where v = 1 or w = 2 and x = 3", err: "s4ql: not supported: OR (at offset 28)"},
-	{name: "or twice", src: "select * from t where v = 1 or w = 2 or x = 3", err: "s4ql: not supported: OR (at offset 28)"},
+	// OR and parentheses, in every place that takes conditions.
+	{name: "or", src: "select * from t where v = 1 or w = 2", conditions: `["v" = 1 | "w" = 2]`},
+	{name: "or after and", src: "select * from t where v = 1 and w = 2 or x = 3", conditions: `["v" = 1 & "w" = 2 | "x" = 3]`},
+	{name: "or before and", src: "select * from t where v = 1 or w = 2 and x = 3", conditions: `["v" = 1 | "w" = 2 & "x" = 3]`},
+	{name: "or twice", src: "select * from t where v = 1 or w = 2 or x = 3", conditions: `["v" = 1 | "w" = 2 | "x" = 3]`},
+	{name: "a condition in parentheses", src: "select * from t where (v = 1)", conditions: `"v" = 1`},
+	{name: "a condition in three parentheses", src: "select * from t where (( ( v = 1) ))", conditions: `"v" = 1`},
+	{name: "a second condition in parentheses", src: "select * from t where v = 1 and (w = 2)", conditions: `"v" = 1 & "w" = 2`},
+	{name: "and in parentheses after and", src: "select * from t where v = 1 and (w = 2 and x = 3) and (y is null)", conditions: `"v" = 1 & "w" = 2 & "x" = 3 & "y" IS NULL`},
+	{name: "or in parentheses before and", src: "select * from t where (v = 1 or w = 2) and x = 3", conditions: `["v" = 1 | "w" = 2] & "x" = 3`},
+	{name: "or in parentheses in or", src: "select * from t where (v = 1 or w = 2) or (x = 3 or y = 4)", conditions: `["v" = 1 | "w" = 2 | "x" = 3 | "y" = 4]`},
+	{name: "or in and in or in and", src: "select * from t where v = 1 and (w = 2 or x = 3 and (y = 4 or z = 5))", conditions: `"v" = 1 & ["w" = 2 | "x" = 3 & ["y" = 4 | "z" = 5]]`},
+	{name: "or of every condition", src: "select * from t where v in (1, w) or w is null or x + 1 < ? or ? is null or 1 = ? or (v not in (3))",
+		conditions: `["v" IN (1, "w") | "w" IS NULL | ("x" + 1) < ? | ? IS NULL | 1 = ? | "v" NOT IN (3)]`},
+	{name: "or with values on the left", src: "select * from t where 5 < v or 1 = w", conditions: `[5 < "v" | 1 = "w"]`},
+	{name: "or with exists and a scalar subquery", src: "select * from t where exists (select k from u where k = 1 or k = 2) or v = (select k from u where (k = 3))",
+		conditions: `[exists (select "k" from "u" where "k" = 1 or "k" = 2) | "v" = (select "k" from "u" where "k" = 3)]`},
+	{name: "or before order by and limit", src: "select * from t where v = 1 or v = ? order by v limit ?", conditions: `["v" = 1 | "v" = ?]`},
+	{name: "or in the where of an update", src: "update t set v = 1 where v = 1 or w = 2", conditions: `["v" = 1 | "w" = 2]`},
+	{name: "or in the where of a delete", src: "delete from t where (v = 1 or w = 2) and v > ? returning v", conditions: `["v" = 1 | "w" = 2] & "v" > ?`},
+	{name: "parentheses in the where of DO UPDATE", src: "insert into t values (1) on conflict (k) do update set v = 1 where ((v = 1) and excluded.v = 2)", conditions: `"v" = 1 & excluded."v" = 2`},
+	{name: "or in having", src: "select v, count(*) from t group by v having (count(*) > 1 or v = 2 and v > 1) and (max(w) is null)",
+		conditions: `; (("count"(*) > 1) OR (("v" = 2) AND ("v" > 1))) & ("max"("w") IS NULL)`},
+	{name: "or twice and in parentheses in having", src: "select v from t group by v having (v = 1 or v = 2) or (v = 3 or v = 4)",
+		conditions: `; (("v" = 1) OR ("v" = 2) OR ("v" = 3) OR ("v" = 4))`},
+	{name: "an operator in parentheses after or", src: "select * from t where v = 1 or (v + 1) = 2", conditions: `["v" = 1 | ("v" + 1) = 2]`},
+	{name: "a value in parentheses in or", src: "select * from t where v = 1 or (w)", err: "s4ql: not supported: parentheses (at offset 31)"},
+	{name: "a value in or", src: "select * from t where v = 1 or w", err: "s4ql: not supported: column reference (at offset 31)"},
+	{name: "or as an operand in where", src: "select * from t where (v = 1 or w = 2) = 1", err: "s4ql: not supported: OR as an operand; write it as a condition of its own (at offset 23)"},
+	{name: "or in the arithmetic of set", src: "update t set v = (v = 1 or w = 2) + 1", err: "s4ql: not supported: OR as an operand; write it as a condition of its own (at offset 18)"},
+	{name: "or in set", src: "update t set v = w = 1 or x = 2", err: "s4ql: not supported: OR in SET; write one UPDATE for each value, with the condition in WHERE (at offset 17)"},
+	{name: "or in parentheses in set", src: "update t set v = (w = 1 or x = 2)", err: "s4ql: not supported: OR in SET; write one UPDATE for each value, with the condition in WHERE (at offset 17)"},
+	{name: "or in parentheses in the select list", src: "select (v = 1 or w = 2) from t", err: "s4ql: not supported: parentheses (at offset 7)"},
+	{name: "exists in or in having", src: "select v from t group by v having v = 1 or exists (select k from u)", err: "s4ql: not supported: HAVING other than a condition (at offset 43)"},
+	{name: "a value in parentheses in having", src: "select v from t group by v having (count(*))", err: "s4ql: not supported: HAVING other than a condition (at offset 34)"},
+	{name: "not of and", src: "select * from t where v = 1 or not (v = 1 and w = 2)", err: "s4ql: not supported: NOT operator; write the opposite of each condition, with OR for AND and AND for OR (at offset 31)"},
+	{name: "not of not", src: "select * from t where not not v = 1", err: "s4ql: not supported: NOT operator; leave out both NOTs (at offset 22)"},
+	{name: "not of a column", src: "select * from t where not v", err: "s4ql: not supported: NOT operator; compare the value with 0, as in v = 0 (at offset 22)"},
+	{name: "not of like", src: "select * from t where not v like 'a'", err: "s4ql: not supported: NOT operator (at offset 22)"},
+	{name: "not in having", src: "select v from t group by v having not (count(*) in (1))", err: "s4ql: not supported: NOT operator; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites (at offset 34)"},
+	{name: "not of a column in the select list", src: "select not v from t", err: "s4ql: not supported: NOT operator; compare the value with 0, as in v = 0 (at offset 7)"},
+	{name: "not of or in the select list", src: "select not (v = 1 or v = 2) from t", err: "s4ql: not supported: NOT operator; select each condition as a result column of its own (at offset 7)"},
+	{name: "not of a column in set", src: "update t set v = not v", err: "s4ql: not supported: NOT operator; write 1 - v for a value v of 0 or 1 (at offset 17)"},
+	{name: "not of a comparison in set", src: "update t set v = not v = 1", err: "s4ql: not supported: NOT operator; write one UPDATE for each value, with the condition in WHERE (at offset 17)"},
 	{name: "a function before or", src: "select * from t where upper(v) = 'a' or w = 2", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 22)"},
 	{name: "a function after and before or", src: "select * from t where v = 1 and upper(v) = 'a' or w = 2", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 32)"},
-	{name: "not", src: "select * from t where not v = 1", err: "s4ql: not supported: NOT operator (at offset 22)"},
-	{name: "not after and", src: "select * from t where v = 1 and not w = 2", err: "s4ql: not supported: NOT operator (at offset 32)"},
-	{name: "a condition in parentheses", src: "select * from t where (v = 1)", err: "s4ql: not supported: parentheses (at offset 22)"},
+	{name: "not", src: "select * from t where not v = 1", err: "s4ql: not supported: NOT operator; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites (at offset 22)"},
+	{name: "not after and", src: "select * from t where v = 1 and not w = 2", err: "s4ql: not supported: NOT operator; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites (at offset 32)"},
 	{name: "a value in parentheses", src: "select * from t where v = (1)", err: "s4ql: not supported: parentheses (at offset 26)"},
-	{name: "a second condition in parentheses", src: "select * from t where v = 1 and (w = 2)", err: "s4ql: not supported: parentheses (at offset 32)"},
 	{name: "a function on the left", src: "select * from t where upper(v) = 'a'", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 22)"},
 	{name: "a function on the right", src: "select * from t where v = abs(1)", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 26)"},
 	{name: "in", src: "select * from t where v in (1, 2)",
@@ -1776,7 +1815,7 @@ var checkCases = []checkCase{
 	{name: "null after a minus in where", src: "select * from t where v = -null", err: "s4ql: not supported: NULL after a sign (at offset 27)"},
 	{name: "null after a plus in where", src: "select * from t where v = +null", err: "s4ql: not supported: NULL after a sign (at offset 26)"},
 	{name: "a bitwise not in where", src: "select * from t where v = ~1", err: "s4ql: not supported: ~ operator (at offset 26)"},
-	{name: "not as a value in where", src: "select * from t where v = not 1", err: "s4ql: not supported: NOT operator (at offset 26)"},
+	{name: "not as a value in where", src: "select * from t where v = not 1", err: "s4ql: not supported: NOT operator; write the value that it gives, 0, 1, or NULL (at offset 26)"},
 	{name: "the current time in where", src: "select * from t where v = current_time", err: "s4ql: not supported: current date or time (at offset 26)"},
 	{name: "two comparisons in a row", src: "select * from t where v = 1 = 1", err: "s4ql: not supported: binary operator (at offset 22)"},
 	{name: "is null and a comparison", src: "select * from t where v is null = 1", err: "s4ql: not supported: IS (at offset 22)"},
@@ -1908,7 +1947,6 @@ var checkCases = []checkCase{
 	{name: "a reserved table in an update", src: "update sqlite_schema set v = 1", err: "s4ql: not supported: reserved table name (at offset 7)"},
 	{name: "a reserved table in a delete", src: "delete from S4QL_x", err: "s4ql: not supported: reserved table name (at offset 12)"},
 	{name: "a virtual table of SQLite in a delete", src: "delete from json_each", err: "s4ql: not supported: name of a virtual table of SQLite (at offset 12)"},
-	{name: "or in the where of an update", src: "update t set v = 1 where v = 1 or w = 2", err: "s4ql: not supported: OR (at offset 31)"},
 	{name: "in in the where of an update", src: "update t set v = 1 where v = 1 and w in (1)",
 		want: &stmt.Update{Span: stmt.Span{Start: 0, End: 43}, Table: name("t", "t", 7), Set: []stmt.Assignment{set(name("v", "v", 13), lit(stmt.Integer(1), 17, 18))},
 			Where: []stmt.Condition{cond(name("v", "v", 25), stmt.OpEqual, lit(stmt.Integer(1), 29, 30)), condIn(name("w", "w", 35), stmt.OpIn, lit(stmt.Integer(1), 41, 42))}}},
@@ -2260,7 +2298,6 @@ var checkCases = []checkCase{
 	{name: "two comparisons in a row", src: "select * from t where 5 < v < 10", err: "s4ql: not supported: binary operator (at offset 22)"},
 	{name: "a collation on a value on the left", src: "select * from t where 'a' collate nocase < v", err: "s4ql: not supported: COLLATE (at offset 22)"},
 	{name: "a collation on a column on the right", src: "select * from t where 'a' < v collate nocase", err: "s4ql: not supported: COLLATE (at offset 28)"},
-	{name: "or after a value on the left", src: "select * from t where 5 < v or 1 = w", err: "s4ql: not supported: OR (at offset 28)"},
 	{name: "a hex integer in a later condition after a value on the left", src: "select * from t where 5 = v and w = 0x1", err: "s4ql: not supported: hex literal (at offset 36)"},
 	// A value on both sides of a comparison, of which the condition tests the left one.
 	{name: "a number on both sides", src: "select * from t where 1 = 1",
@@ -2393,7 +2430,6 @@ var checkCases = []checkCase{
 	{name: "order by twice", src: "select * from t order by v order by v", err: `near "order": syntax error`},
 	{name: "order by after group by", src: "select * from t group by v order by v", err: "s4ql: not supported: GROUP BY clause (at offset 16)"},
 	{name: "order by after a compound", src: "select * from t union select * from t order by v", err: "s4ql: not supported: compound SELECT (at offset 16)"},
-	{name: "order by after OR in where", src: "select * from t where v = 1 or v = 2 order by v", err: "s4ql: not supported: OR (at offset 28)"},
 	{name: "a negative limit", src: "select * from t limit -1", err: "s4ql: not supported: negative LIMIT (at offset 22)"},
 	{name: "a limit of minus zero", src: "select * from t limit -0", err: "s4ql: not supported: negative LIMIT (at offset 22)"},
 	{name: "a negative parameter in limit", src: "select * from t limit -?", err: "s4ql: not supported: negative LIMIT (at offset 22)"},
@@ -2604,7 +2640,7 @@ var checkCases = []checkCase{
 	{name: "a subquery in from in a subquery", src: "select * from t where k = (select k from (select k from u))", err: "s4ql: not supported: subquery in FROM (at offset 41)"},
 	{name: "in with a subquery", src: "select * from t where k in (select k from u)", err: "s4ql: not supported: IN of a subquery (at offset 22)"},
 	{name: "not in with a subquery", src: "select * from t where k not in (select k from u)", err: "s4ql: not supported: IN of a subquery (at offset 22)"},
-	{name: "not exists", src: "select * from t where not exists (select k from u)", err: "s4ql: not supported: NOT operator (at offset 22)"},
+	{name: "not exists", src: "select * from t where not exists (select k from u)", err: "s4ql: not supported: NOT operator; write (SELECT count(*) FROM ... WHERE ...) = 0 (at offset 22)"},
 	{name: "a subquery in the select list", src: "select (select k from u) from t", err: "s4ql: not supported: subquery (at offset 7)"},
 	{name: "a subquery of a column in set", src: "update t set v = (select k from u)", err: "s4ql: not supported: subquery (at offset 17)"},
 	{name: "a subquery in values", src: "insert into t (v) values ((select k from u))", err: "s4ql: not supported: subquery (at offset 26)"},
@@ -2637,7 +2673,6 @@ var checkCases = []checkCase{
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 59}, Table: name("t", "t", 14), Where: []stmt.Condition{{Tested: stmt.Term{Subquery: 1, Span: stmt.Span{Start: 22, End: 39}}, Operator: stmt.OpEqual, Value: stmt.Term{Subquery: 2, Span: stmt.Span{Start: 42, End: 59}}}}, Subqueries: []stmt.Select{{Span: stmt.Span{Start: 23, End: 38}, Table: name("u", "u", 37), Columns: []stmt.Name{name("k", "k", 30)}}, {Span: stmt.Span{Start: 43, End: 58}, Table: name("u", "u", 57), Columns: []stmt.Name{name("k", "k", 50)}}}}},
 	{name: "a subquery in parentheses", src: "select * from t where k = ((select k from u))", err: "s4ql: not supported: parentheses (at offset 26)"},
 	{name: "a subquery with collate", src: "select * from t where k = (select k from u) collate nocase", err: "s4ql: not supported: COLLATE (at offset 26)"},
-	{name: "a subquery with OR after it", src: "select * from t where k = (select k from u) or v = 1", err: "s4ql: not supported: OR (at offset 44)"},
 	{name: "a subquery with with", src: "select * from t where k = (with x as (select 1) select k from u)", err: "s4ql: not supported: WITH clause (at offset 27)"},
 	{name: "a subquery with distinct", src: "select * from t where k = (select distinct k from u)", err: "s4ql: not supported: DISTINCT or ALL (at offset 34)"},
 	{name: "a subquery without from", src: "select * from t where k = (select k)", err: "s4ql: not supported: SELECT without FROM (at offset 35)"},
@@ -2647,7 +2682,6 @@ var checkCases = []checkCase{
 	{name: "a subquery of two tables", src: "select * from t where k = (select k from u, w)", err: "s4ql: not supported: join in a subquery (at offset 42)"},
 	{name: "a subquery with offset", src: "select * from t where k = (select k from u limit 1 offset 1)", err: "s4ql: not supported: OFFSET (at offset 51)"},
 	{name: "a subquery with a column of the table of the statement", src: "select * from t where k = (select k from u where t.v = x)", err: "s4ql: not supported: column with the name of a table (at offset 49)"},
-	{name: "a subquery with or", src: "select * from t where k = (select k from u where x = 1 or x = 2)", err: "s4ql: not supported: OR (at offset 55)"},
 	{name: "a subquery with a numbered parameter", src: "select * from t where k = (select k from u where x = ?1)", err: "s4ql: not supported: numbered parameter (at offset 53)"},
 	{name: "a subquery without its closing parenthesis", src: "select * from t where k = (select k from u", err: "incomplete input"},
 	{name: "a subquery with a closing parenthesis too many", src: "select * from t where k = (select k from u))", err: `near ")": syntax error`},
@@ -3108,7 +3142,7 @@ var checkCases = []checkCase{
 	{name: "excluded tested for NULL in an update", src: "update t set v = 1 where excluded.v is null", err: "s4ql: not supported: column with the name of a table (at offset 25)"},
 	{name: "a column named twice in DO UPDATE SET", src: "insert into t values (1) on conflict (k) do update set v = 1, v = 2", err: "s4ql: not supported: column named twice (at offset 62)"},
 	{name: "DO UPDATE SET of a list of columns", src: "insert into t values (1) on conflict (k) do update set (v, w) = (1, 2)", err: "s4ql: not supported: SET of a list of columns (at offset 55)"},
-	{name: "OR in the where of DO UPDATE", src: "insert into t values (1) on conflict (k) do update set v = 1 where v = 1 or v = 2", err: "s4ql: not supported: OR (at offset 73)"},
+	{name: "OR in the where of DO UPDATE", src: "insert into t values (1) on conflict (k) do update set v = 1 where v = 1 or v = 2", err: "s4ql: not supported: OR in DO UPDATE; write DO NOTHING and, if it inserts no row, an UPDATE with the condition (at offset 73)"},
 	{name: "INSERT OR with an upsert", src: "insert or replace into t values (1) on conflict (k) do nothing", err: "s4ql: not supported: INSERT OR (at offset 7)"},
 	{name: "REPLACE with an upsert", src: "replace into t values (1) on conflict (k) do nothing", err: "s4ql: not supported: REPLACE (at offset 0)"},
 	{name: "a second row of an upsert", src: "insert into t values (1), (2) on conflict (k) do nothing", err: "s4ql: not supported: second row (at offset 24)"},
@@ -3135,7 +3169,7 @@ var checkCases = []checkCase{
 	{name: "excluded IS a value other than NULL", src: "insert into t values (1) on conflict (k) do update set v = 1 where excluded.v is 1", err: "s4ql: not supported: IS with a value other than NULL (at offset 81)"},
 	{name: "excluded IS DISTINCT FROM", src: "insert into t values (1) on conflict (k) do update set v = 1 where excluded.v is distinct from 1", err: "s4ql: not supported: IS DISTINCT FROM (at offset 81)"},
 	{name: "excluded ISNULL", src: "insert into t values (1) on conflict (k) do update set v = 1 where excluded.v isnull", err: "s4ql: not supported: NULL test (at offset 67)"},
-	{name: "NOT in the where of DO UPDATE", src: "insert into t values (1) on conflict (k) do update set v = 1 where not excluded.v = 1", err: "s4ql: not supported: NOT operator (at offset 67)"},
+	{name: "NOT in the where of DO UPDATE", src: "insert into t values (1) on conflict (k) do update set v = 1 where not excluded.v = 1", err: "s4ql: not supported: NOT operator; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites (at offset 67)"},
 	{name: "a column of excluded alone as a condition", src: "insert into t values (1) on conflict (k) do update set v = excluded.v where excluded.v", err: "s4ql: not supported: column reference (at offset 76)"},
 	{name: "all columns of excluded", src: "insert into t values (1) on conflict (k) do update set v = excluded.*", err: `near "*": syntax error`},
 	{name: "an assignment to a column of excluded", src: "insert into t values (1) on conflict (k) do update set excluded.v = 1", err: `near ".": syntax error`},
@@ -3305,6 +3339,43 @@ func condExpr(e stmt.Expression, op stmt.Operator, v stmt.Term, valueFirst bool)
 	return stmt.Condition{Expression: e, Operator: op, Value: v, ValueFirst: valueFirst}
 }
 
+// conditionTree of the statement s: the conditions of its WHERE, or of its DO UPDATE, joined by " & ",
+// each OR as its sides in brackets, joined by " | ", and then "; " and those of its HAVING.
+func conditionTree(s stmt.Statement) string {
+	var subqueries []stmt.Select
+	var tree func(where []stmt.Condition) string
+	tree = func(where []stmt.Condition) string {
+		var texts []string
+		for _, c := range where {
+			if c.Operator != stmt.OpOr {
+				texts = append(texts, conditionsText([]stmt.Condition{c}, subqueries, parenthesized))
+				continue
+			}
+			var sides []string
+			for _, side := range c.Sides {
+				sides = append(sides, tree(side))
+			}
+			texts = append(texts, "["+strings.Join(sides, " | ")+"]")
+		}
+		return strings.Join(texts, " & ")
+	}
+	_, where, subs := statementParts(s)
+	subqueries = subs
+	var having []string
+	switch s := s.(type) {
+	case *stmt.Insert:
+		where = s.Conflict.Where
+	case *stmt.Select:
+		for _, e := range s.Having {
+			having = append(having, parenthesized(e))
+		}
+	}
+	if having == nil {
+		return tree(where)
+	}
+	return tree(where) + "; " + strings.Join(having, " & ")
+}
+
 // condIn is a condition of a WHERE that tests the column with IN or NOT IN, op, of the elements of list.
 func condIn(column stmt.Name, op stmt.Operator, list ...stmt.Term) stmt.Condition {
 	return stmt.Condition{Column: column, Operator: op, List: list}
@@ -3403,6 +3474,11 @@ func TestCheck(t *testing.T) {
 				is.Equal(t, c.err, err.Error())
 			} else {
 				is.NotError(t, err)
+			}
+			if c.conditions != "" {
+				is.Equal(t, c.conditions, conditionTree(s))
+				verify(t, c.src)
+				return
 			}
 			want := c.want
 			if ct, ok := want.(*stmt.CreateTable); ok && ct.SQL == "" {

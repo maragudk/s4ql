@@ -221,7 +221,8 @@ func difference(a, b stmt.Statement) string {
 			values(av, bv)
 		}
 	}
-	conditions := func(a, b []stmt.Condition) {
+	var conditions func(a, b []stmt.Condition)
+	conditions = func(a, b []stmt.Condition) {
 		switch {
 		case (len(a) == 0) != (len(b) == 0):
 			diffs = append(diffs, "condition or none")
@@ -244,6 +245,13 @@ func difference(a, b stmt.Statement) string {
 			if a[i].Operator != b[i].Operator {
 				diffs = append(diffs, "operator")
 				continue
+			}
+			if len(a[i].Sides) != len(b[i].Sides) {
+				diffs = append(diffs, "number of sides")
+				continue
+			}
+			for j := range a[i].Sides {
+				conditions(a[i].Sides[j], b[i].Sides[j])
 			}
 			if a[i].ValueFirst != b[i].ValueFirst {
 				diffs = append(diffs, "side of a column")
@@ -993,14 +1001,14 @@ var nearMisses = map[string][]string{
 		"select * from %[1]v where 0x1 = %[2]v",
 		"select * from %[1]v where 1 = %[2]v collate nocase",
 		"select * from %[1]v where 1 < %[2]v < 2",
-		"select * from %[1]v where 1 = %[2]v or 2 = %[2]v",
+		"select * from %[1]v where 1 = %[2]v or %[2]v",
 		"select * from %[1]v where 1 = %[2]v and",
 		"select * from %[1]v where 1 =",
 		"select * from %[1]v where %[2]v = (%[2]v)",
-		"select * from %[1]v where %[2]v = 1 or %[2]v = 2",
-		"select * from %[1]v where %[2]v = 1 and %[2]v = 2 or %[2]v = 3",
+		"select * from %[1]v where %[2]v = 1 or (%[2]v)",
+		"select * from %[1]v where %[2]v = 1 and %[2]v = 2 or not %[2]v = 3",
 		"select * from %[1]v where not %[2]v = 1",
-		"select * from %[1]v where (%[2]v = 1)",
+		"select * from %[1]v where (%[2]v = 1) = 1",
 		"select * from %[1]v where %[2]v = (1)",
 		"select * from %[1]v where %[2]v & 1 = 2",
 		"select * from %[1]v where upper(%[2]v) = 'a'",
@@ -1045,7 +1053,7 @@ var nearMisses = map[string][]string{
 		"select * from %[1]v order by %[2]v order by %[2]v",
 		"select * from %[1]v group by %[2]v order by %[2]v",
 		"select %[2]v from %[1]v union select %[2]v from %[1]v order by %[2]v",
-		"select * from %[1]v where %[2]v = 1 or %[2]v = 2 order by %[2]v",
+		"select * from %[1]v where %[2]v = 1 or not (%[2]v = 2) order by %[2]v",
 		"select * from %[1]v order by %[2]v limit",
 		"select * from %[1]v limit",
 		"select * from %[1]v limit -1",
@@ -1089,7 +1097,7 @@ var nearMisses = map[string][]string{
 		"select * from %[1]v where %[2]v = (select %[2]v from %[1]v group by %[2]v + 1)",
 		"select * from %[1]v where %[2]v = (select %[2]v from %[1]v limit 1 offset 1)",
 		"select * from %[1]v where %[2]v = (select %[2]v from %[1]v where %[1]v.%[2]v = 1)",
-		"select * from %[1]v where %[2]v = (select %[2]v from %[1]v where %[2]v = 1 or %[2]v = 2)",
+		"select * from %[1]v where %[2]v = (select %[2]v from %[1]v where %[2]v = 1 or not %[2]v = 2)",
 		"select * from %[1]v where %[2]v = (select %[2]v from (select %[2]v from %[1]v))",
 		"select * from %[1]v where %[2]v = (select %[2]v from %[1]v, u)",
 		"select * from %[1]v where %[2]v = (select %[2]v from main.%[1]v)",
@@ -1116,7 +1124,7 @@ var nearMisses = map[string][]string{
 		"select (select %[2]v from %[1]v) from %[1]v",
 		"select * from %[1]v order by (select %[2]v from %[1]v)",
 		"select * from %[1]v limit (select 1)",
-		"select * from %[1]v where %[2]v = (select %[2]v from %[1]v) or %[2]v = 1",
+		"select * from %[1]v where %[2]v = (select %[2]v from %[1]v) or (%[2]v) = 1",
 		"select * from %[1]v where %[2]v = (select %[2]v from %[1]v where %[2]v = ?1)",
 	},
 	"*stmt.Update": {
@@ -1192,8 +1200,8 @@ var nearMisses = map[string][]string{
 		"update %[1]v set %[2]v = %[3]v where 1 is null",
 		"update %[1]v set %[2]v = %[3]v where (1) = %[2]v",
 		"update %[1]v set %[2]v = %[3]v where 1 = %[1]v.%[2]v",
-		"update %[1]v set %[2]v = %[3]v where 1 = %[2]v or 2 = %[2]v",
-		"update %[1]v set %[2]v = %[3]v where %[2]v = 1 or %[2]v = 2",
+		"update %[1]v set %[2]v = %[3]v where 1 = %[2]v or %[2]v",
+		"update %[1]v set %[2]v = %[3]v where %[2]v = 1 or (%[2]v)",
 		"update %[1]v set %[2]v = %[3]v where not %[2]v = 1",
 		"update %[1]v set %[2]v = %[3]v where %[1]v.%[2]v = 1",
 		"update %[1]v set %[2]v = %[3]v where %[2]v isnull",
@@ -1232,10 +1240,10 @@ var nearMisses = map[string][]string{
 		"delete from %[1]v where 1 + %[3]v is null",
 		"delete from %[1]v where -? is null",
 		"delete from %[1]v where %[3]v = ~%[2]v",
-		"delete from %[1]v where %[3]v = %[2]v or %[3]v = %[2]v",
-		"delete from %[1]v where %[2]v = %[3]v or %[2]v = %[3]v",
+		"delete from %[1]v where %[3]v = %[2]v or not %[3]v = %[2]v",
+		"delete from %[1]v where %[2]v = %[3]v or not %[2]v = %[3]v",
 		"delete from %[1]v where not %[2]v = %[3]v",
-		"delete from %[1]v where (%[2]v = %[3]v)",
+		"delete from %[1]v where (%[2]v = %[3]v) = 1",
 		"delete from %[1]v where %[2]v = %[3]v || 1",
 		"delete from %[1]v where %[2]v = +%[3]v",
 		"delete from %[1]v where %[2]v = ?1",

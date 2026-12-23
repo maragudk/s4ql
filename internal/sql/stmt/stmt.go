@@ -642,13 +642,23 @@ const (
 	// ExprAggregate is an aggregate function call, of its Aggregate, as in count(*), count(x),
 	// min(x), max(x), sum(x), or avg(x).
 	ExprAggregate
+	// ExprOr is OR of its operands, two or more, and ExprAnd AND of them, each a condition, in a
+	// [Select.Having] only: ExprOr is true where an operand is, else NULL where one is, and else false;
+	// ExprAnd is false where an operand is, else NULL where one is, and else true. An operand of an
+	// ExprOr is none itself, and neither is one of an ExprAnd an ExprAnd.
+	ExprOr
+	ExprAnd
 )
 
 // String of the kind: the operator as SQL writes it, such as + or - for both a negation and a
 // subtraction, or "value", "parameter", "column", "call", "excluded", "comparison", "IS NULL",
-// "EXISTS", "IN", or "aggregate", or "" for no kind.
+// "EXISTS", "IN", "aggregate", "OR", or "AND", or "" for no kind.
 func (k ExpressionKind) String() string {
 	switch k {
+	case ExprOr:
+		return "OR"
+	case ExprAnd:
+		return "AND"
 	case ExprAggregate:
 		return "aggregate"
 	case ExprIn:
@@ -1045,6 +1055,9 @@ type OrderColumn struct {
 // or Tested, the operand before IN, against the elements of List; its Value is
 // the zero Term and ValueFirst is not set. IN holds where the tested side equals an element; NOT IN
 // holds where it equals none and neither it nor an element is NULL.
+//
+// A condition of [OpOr] is conditions joined by OR, its Sides, and tests nothing of its own. It is true
+// where a side is, else NULL where a side is, and else false. A side is conditions joined by AND.
 type Condition struct {
 	// Column that the condition tests, or the zero Name if Expression or Tested is present. Whether the table
 	// has it is not decided here.
@@ -1073,6 +1086,10 @@ type Condition struct {
 	// more, each a literal, a parameter, or an expression, with a column or without one, as a Value of
 	// a comparison may be, but never a subquery. Nil for every other operator.
 	List []Term
+	// Sides of [OpOr], in the order of the text, two or more, each one condition or more. A side of one
+	// condition is never itself of [OpOr], whose sides are then those of the outer one. Nil for every
+	// other operator.
+	Sides [][]Condition
 	// ValueFirst reports whether the text writes the value on the left of the operator and the column
 	// on the right, as in `5 < a`. It is never set for [OpIsNull] and [OpIsNotNull], whose column is
 	// always on the left.
@@ -1103,6 +1120,8 @@ const (
 	// OpIn is IN of a list, and OpNotIn NOT IN of one.
 	OpIn
 	OpNotIn
+	// OpOr is OR of the Sides of a condition.
+	OpOr
 )
 
 // String of the operator as SQL writes it, such as = or IS NOT NULL, or "" for no operator.
@@ -1130,6 +1149,8 @@ func (o Operator) String() string {
 		return "IN"
 	case OpNotIn:
 		return "NOT IN"
+	case OpOr:
+		return "OR"
 	}
 	return ""
 }
@@ -1353,6 +1374,9 @@ func conditionParameters(where []Condition, subqueries []Select) int {
 		n += c.Expression.parameters() + parametersOf(c.Tested, subqueries) + parametersOf(c.Value, subqueries)
 		for _, t := range c.List {
 			n += parametersOf(t, subqueries)
+		}
+		for _, side := range c.Sides {
+			n += conditionParameters(side, subqueries)
 		}
 	}
 	return n
