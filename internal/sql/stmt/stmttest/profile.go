@@ -188,6 +188,9 @@ type Profile struct {
 	// Distinct makes every call one of [distinctSequence]: a SELECT DISTINCT, or a write to its
 	// tables. The area of DISTINCT is off without it.
 	Distinct bool
+	// CountDistinct makes every call one of [countDistinctSequence]: a select with a count(distinct x),
+	// or a write to its tables. The area of count(distinct x) is off without it.
+	CountDistinct bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one at
@@ -358,6 +361,12 @@ var (
 	// subquery that alone leaves it one row, and in EXISTS; and the forms that s4ql refuses with
 	// advice, each followed by the statement that the advice leads to.
 	Distinct = &Profile{Name: "distinct", Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Distinct: true}
+	// CountDistinct writes count(distinct x) over a table of its own and over its joins with another,
+	// alone and beside other aggregates and other count(distinct x), in the select list, in HAVING, and
+	// in ORDER BY, over the whole input and over groups, whose values repeat side by side and apart, are
+	// NULL, and are zeros of both signs; in scalar subqueries of selects and of writes; and the forms
+	// with DISTINCT that s4ql refuses with advice, each followed by the statement that the advice leads to.
+	CountDistinct = &Profile{Name: "countdistinct", Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, CountDistinct: true}
 )
 
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
@@ -366,7 +375,7 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 // Profiles, each at the slot of its place in the list. A profile is added at the end, and none is
 // taken out or moved, since the seeds of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, CountDistinct}
 	if len(ps) > Slots {
 		panic("stmttest: more profiles than slots")
 	}
@@ -460,6 +469,8 @@ const (
 	areaJoins = "joins"
 	// areaDistinct draws the calls of [distinctSequence].
 	areaDistinct = "distinct"
+	// areaCountDistinct draws the calls of [countDistinctSequence].
+	areaCountDistinct = "countdistinct"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -512,6 +523,8 @@ func (p *Profile) on(area string) bool {
 		return p.Joins
 	case areaDistinct:
 		return p.Distinct
+	case areaCountDistinct:
+		return p.CountDistinct
 	}
 	return true
 }

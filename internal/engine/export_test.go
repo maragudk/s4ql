@@ -606,6 +606,14 @@ var plantable = map[string]func(b *bugs){
 	"distinctOutsideTaken":  func(b *bugs) { b.distinctOutsideTaken = true },
 	"distinctNulls":         func(b *bugs) { b.distinctNulls = true },
 	"distinctTiesForward":   func(b *bugs) { b.distinctTiesForward = true },
+
+	"countDistinctNull":       func(b *bugs) { b.countDistinctNull = true },
+	"countDistinctIgnored":    func(b *bugs) { b.countDistinctIgnored = true },
+	"countDistinctNeighbors":  func(b *bugs) { b.countDistinctNeighbors = true },
+	"countDistinctShared":     func(b *bugs) { b.countDistinctShared = true },
+	"countDistinctZeros":      func(b *bugs) { b.countDistinctZeros = true },
+	"countDistinctKeepSet":    func(b *bugs) { b.countDistinctKeepSet = true },
+	"countDistinctFirstGroup": func(b *bugs) { b.countDistinctFirstGroup = true },
 }
 
 // The names of the event and of its attributes, for the tests of the telemetry.

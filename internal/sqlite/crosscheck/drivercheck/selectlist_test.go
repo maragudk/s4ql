@@ -176,7 +176,7 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 		}
 		return ""
 	}
-	if modelled(s) {
+	if p.modelled(s) {
 		return p.joinOutcome(src, c, s.(*stmt.Select), bound, args, r, o)
 	}
 	refusals := p.listedRefusals(src, s, bound, o)

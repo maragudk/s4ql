@@ -170,6 +170,8 @@ type Sequence struct {
 	joins *joinSequence
 	// distinct draws every call of a profile of DISTINCT, or is nil.
 	distinct *distinctSequence
+	// countDistinct draws every call of a profile of count(distinct x), or is nil.
+	countDistinct *countDistinctSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
 	// since then no drop table, whether SQLite took the statement or not. The texts of [Others] are
 	// not followed, of which one creates a table and one drops one.
@@ -225,6 +227,9 @@ func (q *Sequence) IndexNames() []string {
 	}
 	if q.distinct != nil {
 		names = append(names, q.distinct.indexes...)
+	}
+	if q.countDistinct != nil {
+		names = append(names, q.countDistinct.indexes...)
 	}
 	return names
 }
@@ -447,6 +452,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaDistinct) {
 		q.distinct = newDistinctSequence(q.entity(areaDistinct, "tables"))
+	}
+	if p.on(areaCountDistinct) {
+		q.countDistinct = newCountDistinctSequence(q.entity(areaCountDistinct, "tables"))
 	}
 	return q, nil
 }
@@ -2540,6 +2548,9 @@ func (q *Sequence) OpeningLen() int {
 	if q.distinct != nil {
 		return len(q.distinct.queue)
 	}
+	if q.countDistinct != nil {
+		return len(q.countDistinct.queue)
+	}
 	return len(q.aggregateCalls)
 }
 
@@ -2711,6 +2722,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.distinct != nil {
 		return q.distinct.next(q.stream(areaDistinct))
+	}
+	if q.countDistinct != nil {
+		return q.countDistinct.next(q.stream(areaCountDistinct))
 	}
 	if len(q.aggregateCalls) > 0 {
 		c := q.aggregateCalls[0]

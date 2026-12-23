@@ -1254,7 +1254,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	r := q.Stream("restarts")
 	p := newPairWith(t, i, y, options)
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
-	p.joins, p.distinct = q.Profile() == stmttest.Joins, q.Profile() == stmttest.Distinct
+	p.joins, p.distinct, p.countDistinct = q.Profile() == stmttest.Joins, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CountDistinct
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
 	defer p.other.close()
 	var log []string
@@ -1369,6 +1369,19 @@ type pair struct {
 	joins bool
 	// distinct is set for a sequence of [stmttest.Distinct], as joins is, for [pair.checkDistinctModel].
 	distinct bool
+	// countDistinct is set for a sequence of [stmttest.CountDistinct], for [pair.checkCountDistinctModel].
+	countDistinct bool
+}
+
+// modelPrefix is what the pair counts the kinds of the model of its profile under.
+func (p *pair) modelPrefix() string {
+	switch {
+	case p.distinct:
+		return "distinct: "
+	case p.countDistinct:
+		return "countdistinct: "
+	}
+	return "joins: "
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
@@ -1462,6 +1475,9 @@ func (p *pair) step(c stmttest.Call) string {
 	if s, err := stmt.Check(src); err == nil && p.joins && joins(s) {
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	}
+	if s, err := stmt.Check(src); err == nil && p.countDistinct && countsDistinct(s) {
+		return p.checkCountDistinctModel(c, s.(*stmt.Select))
+	}
 	if s, err := stmt.Check(src); err == nil && distincts(s) {
 		if p.distinct {
 			return p.checkDistinctModel(c, s.(*stmt.Select))
@@ -1501,7 +1517,7 @@ func (p *pair) step(c stmttest.Call) string {
 	p.y.add(src, got)
 	p.reach(c, got)
 	if failure := judgeAdvice(c, got, func(kind string) {
-		p.count(map[bool]string{true: "distinct: ", false: "joins: "}[p.distinct] + kind)
+		p.count(p.modelPrefix() + kind)
 	}); failure != "" {
 		return fmt.Sprintf("%q: %v", src, failure)
 	}
@@ -4755,7 +4771,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Joins:
 		// Include each error of a join, and a lookup by two columns.
 		n *= 3
-	case stmttest.Distinct:
+	case stmttest.Distinct, stmttest.CountDistinct:
 		// Include each error, and each advice that is followed.
 		n *= 2
 	}
@@ -5791,7 +5807,19 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select distinct b, c from d3",
 		"select distinct v1, v1 from t1 where v1 in (1, ?) limit 1",
 		"select distinct count(*) from t1",
+		// count(distinct x), alone, beside others, over groups, over a join, in a subquery, and with an x
+		// that fails or that is over the length limit.
 		"select count(distinct v1) from t1",
+		"select count(distinct s), count(s), count(distinct lower(s)) + 1, max(s) from ts where k > 0",
+		"select s, count(distinct k) from ts group by s having count(distinct k) > 1 order by count(distinct k) desc, s",
+		"select count(distinct r * 0.0), count(distinct c), count(distinct null) from d1",
+		"select count(distinct 6 / (k - 2)) from ts",
+		"select count(distinct y.s), count(distinct x.s) from ts x left join ts y on y.k = x.k and y.k > 1",
+		"select k from ts where k = (select count(distinct s) from ts)",
+		"delete from ts where k > (select count(distinct s) from ts)",
+		"select count(distinct s || ?) from ts",
+		"select sum(distinct k) from ts",
+		"select count(distinct *) from ts",
 		"select distinct v1 from t1 group by v1",
 		// Names with the table or the alias of a select of one table.
 		"select x.k from ts x where x.k = (select k from ts)",

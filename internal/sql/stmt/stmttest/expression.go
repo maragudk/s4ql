@@ -467,7 +467,7 @@ func (g *Generator) givenExcluded(e stmt.Expression) stmt.Expression {
 	return stmt.Expression{Kind: stmt.ExprExcluded, Table: table, Column: column, Span: stmt.Span{Start: table.Offset, End: g.b.Len()}}
 }
 
-// givenAggregate writes the aggregate call e — count(*), count(x), min(x), max(x), sum(x), or avg(x) — by the raw
+// givenAggregate writes the aggregate call e — count(*), count(x), count(distinct x), min(x), max(x), sum(x), or avg(x) — by the raw
 // text of its name in e.Name or a random case and optional double-quoting of the aggregate's name
 // where e.Name.Raw is empty, with optional gaps around its parentheses and argument.
 func (g *Generator) givenAggregate(e stmt.Expression, args []any) (stmt.Expression, []any) {
@@ -497,6 +497,10 @@ func (g *Generator) givenAggregate(e stmt.Expression, args []any) (stmt.Expressi
 	if e.Aggregate == stmt.AggCountStar {
 		g.punct("*")
 	} else {
+		if e.Aggregate == stmt.AggCountDistinct {
+			g.keyword("distinct")
+			g.gap(true)
+		}
 		var arg stmt.Expression
 		arg, args = g.givenAggregateArg(e.Operands[0], args)
 		operands = []stmt.Expression{arg}

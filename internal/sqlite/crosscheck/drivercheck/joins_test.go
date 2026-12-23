@@ -26,6 +26,13 @@ func modelled(s stmt.Statement) bool {
 	return ok && (sel.Distinct || joined(s))
 }
 
+// modelled reports whether [pair.joinOutcome] judges s: it is [modelled], or, in the profile of
+// count(distinct x), has one of its own.
+func (p *pair) modelled(s stmt.Statement) bool {
+	sel, ok := s.(*stmt.Select)
+	return modelled(s) || ok && p.countDistinct && stmttest.CountsDistinct(sel)
+}
+
 // judgeAdvice of the outcome got of the generated join or SELECT DISTINCT that runs, as [stmttest.Call.JudgeAdvice] says.
 func (p *pair) judgeAdvice(got outcome) string {
 	refused := ""
@@ -39,6 +46,10 @@ func (p *pair) judgeAdvice(got outcome) string {
 }
 
 func (p *pair) joinReached(kind string) {
+	if p.countDistinct {
+		p.y.reached("countdistinct: " + kind)
+		return
+	}
 	p.y.reached(prefixOf(p.distinct) + kind)
 }
 
@@ -53,6 +64,7 @@ func prefixOf(distinct bool) string {
 // joinOutcome judges the run r of the call c of src, the join or the SELECT DISTINCT s, with the arguments
 // args as SQLite binds them, and raw as the call gave them, on o, by [stmttest.JoinModel] or
 // [stmttest.DistinctModel], with its columns as SQLite has them. A QueryRow reads up to the first row. It gives what is wrong, or "".
+// It judges a select with a count(distinct x) of the profile of those by [stmttest.CountDistinctModel].
 func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
@@ -90,6 +102,29 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			return p.distinctOutcome(src, c, args, raw, r, o)
 		}
 		m, early = d, d.Early()
+	} else if p.countDistinct && stmttest.CountsDistinct(s) {
+		var inner *stmttest.JoinTable
+		if joined(s) {
+			inner = new(side(s.Join.Table))
+		}
+		d, err := stmttest.PlanCountDistinct(s, args, side(s.Table), inner, nil, p.joinQuery(o))
+		if err != nil {
+			return fmt.Sprintf("the model of count(distinct x) does not hold it: %v", err)
+		}
+		if r.affected != "" {
+			// Exec gives no rows for the model to judge.
+			switch want, err := d.Failure(r.event["statement.direction"] == "backward"); {
+			case err != nil:
+				return fmt.Sprintf("the model fails: %v", err)
+			case want != "":
+				return fmt.Sprintf("Exec runs a statement that fails with %q", want)
+			}
+			if why := p.execChanges(r, o); why != "" {
+				return why
+			}
+			return p.listedColumns(src, c, args, raw, r, o)
+		}
+		m, early = d, d.Early()
 	} else {
 		j, err := stmttest.PlanJoin(s, args, side(s.Table), side(s.Join.Table), nil, p.joinQuery(o))
 		if err != nil {
@@ -98,6 +133,9 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		m, early = j, j.Failed != ""
 	}
 	reached := func(kind string) { p.y.reached(prefixOf(s.Distinct) + kind) }
+	if p.countDistinct && !s.Distinct {
+		reached = p.joinReached
+	}
 	got := stmttest.JoinOutcome{Event: r.event, First: c == callQueryRow}
 	before, at := stages(c)
 	want := at

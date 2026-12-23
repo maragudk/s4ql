@@ -1,0 +1,83 @@
+package stmttest_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
+)
+
+// planCountDistinct of the text src on the tables a and b of [joinQuery], of which a has
+// g 1, 7, NULL, 1, NULL, 7 and h 1, 0, 2, 3, -1, 1.
+func planCountDistinct(t *testing.T, src string, args ...any) *stmttest.CountDistinctModel {
+	t.Helper()
+	s, err := stmt.Check(src)
+	is.NotError(t, err, src)
+	q := s.(*stmt.Select)
+	table := func(name string) stmttest.JoinTable {
+		return stmttest.JoinTable{
+			Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "g", Type: "INT", Nullable: true}, {Name: "h", Type: "INT"}},
+			Indexes: []stmttest.TableIndex{{Name: name + "_g", Columns: []stmttest.IndexKeyColumn{{Position: 1}}}},
+		}
+	}
+	var inner *stmttest.JoinTable
+	if q.Join.On != nil {
+		inner = new(table(q.Join.Table.Value))
+	}
+	m, err := stmttest.PlanCountDistinct(q, args, table(q.Table.Value), inner, nil, joinQuery(t, "insert into a values (5, null, -1), (6, 7, 1)"))
+	is.NotError(t, err, src)
+	return m
+}
+
+func TestCountDistinctModel_Judge(t *testing.T) {
+	tests := []struct {
+		name, src string
+		direction string
+		rows, err string
+		spooled   int
+	}{
+		{name: "should leave NULL and duplicates out", src: "select count(distinct g), count(g), count(*) from a", rows: "2,4,6", spooled: 2},
+		{name: "should give 0 for no row", src: "select count(distinct g) from a where k > 9", rows: "0"},
+		{name: "should give 0 for NULL alone", src: "select count(distinct null) from a", rows: "0"},
+		{name: "should take the zeros of both signs as equal", src: "select count(distinct h * 0.0) from a", rows: "1", spooled: 1},
+		{name: "should hold the values of several of them", src: "select count(distinct g), count(distinct h) from a", rows: "2,5", spooled: 7},
+		{name: "should hold the values of the same one once", src: "select count(distinct h), count(distinct h) + 1 from a", rows: "5,6", spooled: 5},
+		{name: "should count each group of an index on its own", src: "select g, count(distinct h) from a group by g", direction: "forward", rows: "null,2 1,2 7,2", spooled: 2},
+		{name: "should turn the groups", src: "select g, count(distinct h) from a group by g", direction: "backward", rows: "7,2 1,2 null,2", spooled: 2},
+		{name: "should add the rows of a sort", src: "select h, count(distinct g) from a group by h order by h", rows: "-1,0 0,1 1,2 2,0 3,1", spooled: 2},
+		{name: "should test it in HAVING", src: "select h from a group by h having count(distinct g) > 1 order by h", rows: "1", spooled: 2},
+		{name: "should order by it", src: "select h from a group by h order by count(distinct g) desc, h", rows: "1 0 3 -1 2", spooled: 7},
+		{name: "should keep the winners of a LIMIT", src: "select h from a group by h order by count(distinct g) desc, h limit 1", rows: "1", spooled: 3},
+		{name: "should fail on a row", src: "select count(distinct 6 / h) from a", err: "s4ql: division by zero in / (at offset 22)"},
+		{name: "should give the groups before an error", src: "select g, count(distinct 6 / h) from a group by g order by g", rows: "null,2 1,2", err: "s4ql: division by zero in / (at offset 25)"},
+		{name: "should count over a left join", src: "select count(distinct b.k), count(distinct a.k), count(*) from a left join b on b.g = a.g", rows: "2,6,8", spooled: 8},
+		{name: "should count over the groups of a join", src: "select a.g, count(distinct b.k) from a left join b on b.g = a.g group by a.g order by a.g", rows: "null,0 1,2 7,0", spooled: 10},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			m := planCountDistinct(t, test.src)
+			outcome := func(rows string, spooled int) stmttest.JoinOutcome {
+				event := map[string]string{"statement.direction": test.direction, "statement.spool_rows": fmt.Sprint(spooled)}
+				for _, k := range []string{"statement.access", "statement.index", "statement.order"} {
+					event[k] = m.Event()[k]
+				}
+				return stmttest.JoinOutcome{Rows: strings.Fields(rows), Err: test.err, Event: event}
+			}
+			got, err := m.Judge(outcome(test.rows, test.spooled), nil)
+			is.NotError(t, err)
+			is.Equal(t, "", got)
+			got, err = m.Judge(outcome(test.rows+" 77", test.spooled), nil)
+			is.NotError(t, err)
+			is.True(t, strings.HasPrefix(got, "count(distinct x) over "), got)
+			if test.err == "" {
+				got, err = m.Judge(outcome(test.rows, test.spooled+1), nil)
+				is.NotError(t, err)
+				is.True(t, strings.HasPrefix(got, "the event of the count(distinct x) has statement.spool_rows "), got)
+			}
+		})
+	}
+}

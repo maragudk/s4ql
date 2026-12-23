@@ -501,7 +501,7 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	var nothing bool
 	var ev severalEvent
 	var event map[string]string
-	if h.r.q.Profile() == stmttest.Joins || h.r.q.Profile() == stmttest.Distinct {
+	if p := h.r.q.Profile(); p == stmttest.Joins || p == stmttest.Distinct || p == stmttest.CountDistinct {
 		event = map[string]string{}
 	}
 	rec.Attrs(func(a slog.Attr) bool {
@@ -2400,8 +2400,8 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 	switch r.q.Profile() {
 	case stmttest.Aggregates:
 		r.budget = drawSpoolSample(seed)
-	case stmttest.Joins, stmttest.Distinct:
-		// The probes of the two have no use for the sample of the sorter. A sort of their rows takes more
+	case stmttest.Joins, stmttest.Distinct, stmttest.CountDistinct:
+		// The probes of the three have no use for the sample of the sorter. A sort of their rows takes more
 		// space than one of the rows of a table, so that the ordinary calls need wider rows here to fit.
 		if s := drawSpoolSample(seed); !s.sorter {
 			s.width *= 8
@@ -2633,6 +2633,8 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 		checkJoinSpools(check)
 	} else if r.q.Profile() == stmttest.Distinct {
 		checkDistinctSpools(check)
+	} else if r.q.Profile() == stmttest.CountDistinct {
+		checkCountDistinctSpools(check)
 	} else if s.sorter {
 		// The cache sorts g while the rank spool keeps one copy
 		// of g as a tie-breaker. An index removes only the sort.
@@ -2751,6 +2753,20 @@ func checkDistinctSpools(check func(src, kind string, refuse bool)) {
 	check(repeated+" order by b.g limit 5", "repeated text of a DISTINCT with LIMIT", false)
 	check("select distinct g from spool_probe order by g", "texts of a DISTINCT", true)
 	check("select distinct g from spool_probe order by g desc limit 2", "winners of a DISTINCT", false)
+}
+
+// checkCountDistinctSpools probes the values that count(distinct x) holds. A text that a join repeats in
+// every row takes the space of one, also beside another aggregate, two copies of texts that all differ take
+// more than the limit, and a group gives the space of its text back to the next.
+func checkCountDistinctSpools(check func(src, kind string, refuse bool)) {
+	const repeated = " from spool_probe as a join spool_probe as b on b.k = 1"
+	check("select count(distinct b.g)"+repeated, "repeated text of a count(distinct x)", false)
+	check("select count(distinct b.g), count(b.g), count(distinct b.k)"+repeated, "repeated text of one of two count(distinct x)", false)
+	// Two copies of every text exceed the limit, which one does not.
+	const copies = "select count(distinct g), count(distinct g || 'x') from spool_probe"
+	check("select count(distinct g) from spool_probe", "one copy of the texts of a count(distinct x)", false)
+	check(copies, "two copies of the texts of a count(distinct x)", true)
+	check(copies+" group by k order by k", "two copies of the texts of a count(distinct x) in groups", false)
 }
 
 // readsFree requires of each live instance that no statement of the workload left a read
@@ -4169,10 +4185,13 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 	return false
 }
 
-// modelled reports whether s is a join of the profile of joins or a SELECT DISTINCT of that of DISTINCT,
-// which [run.model] judges.
+// modelled reports whether s is a join of the profile of joins, a SELECT DISTINCT of that of DISTINCT, or a
+// count(distinct x) of its own, which [run.model] judges.
 func (r *run) modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
+	if r.q.Profile() == stmttest.CountDistinct {
+		return countsDistinct(s)
+	}
 	return ok && (sel.Join.On != nil && r.q.Profile() == stmttest.Joins || sel.Distinct && r.q.Profile() == stmttest.Distinct)
 }
 
@@ -4184,12 +4203,15 @@ func (r *run) modelNames() modelNames {
 	if r.q.Profile() == stmttest.Distinct {
 		return modelNames{"DISTINCT", "DISTINCTs", "distinct: "}
 	}
+	if r.q.Profile() == stmttest.CountDistinct {
+		return modelNames{"count(distinct x)", "count(distinct x)s", "countdistinct: "}
+	}
 	return modelNames{"join", "joins", "joins: "}
 }
 
-// model checks the attempt a of s, a join or a SELECT DISTINCT, against SQLite on the database of o, the
-// state that it saw, as [judgeJoin] and [judgeDistinct] say, by the path that its engine is forced to. It
-// gives what is wrong, or "".
+// model checks the attempt a of s, a join, a SELECT DISTINCT, or a count(distinct x), against SQLite on the
+// database of o, the state that it saw, as [judgeJoin], [judgeDistinct], and [judgeCountDistinct] say, by
+// the path that its engine is forced to. It gives what is wrong, or "".
 func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	r.t.Helper()
 	var forced *stmttest.Access
@@ -4208,6 +4230,9 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	judge := judgeJoin
 	if s.Distinct {
 		judge = judgeDistinct
+	}
+	if r.q.Profile() == stmttest.CountDistinct {
+		judge = judgeCountDistinct
 	}
 	return judge(r.t, o, call, s, a.answer, event, forced, func(kind string) { r.event(r.modelNames().prefix + kind) })
 }
@@ -5124,11 +5149,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.CountDistinct, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.CountDistinct, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}}, 0.25},
 }
 
@@ -5485,6 +5510,25 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	const compared, spooled = `the event of the DISTINCT has statement.distinct.rows "`, `the event of the DISTINCT has statement.spool_rows "`
 	// A scalar subquery without its DISTINCT finds a second row, in a select that the model checks and in a write.
 	severalRows := []string{`with another error: the engine gives the error "s4ql: subquery used as a value gave more than one row`, `gives "s4ql: subquery used as a value gave more than one row`}
+	// countFinds are the differences of a count(distinct x) from its model, as [stmttest.CountDistinctModel]
+	// names them, over each source. Another count can change what HAVING takes, the order of the groups,
+	// and where an expression over it fails.
+	countFinds := func(over []string, own string, differences ...string) []string {
+		var finds []string
+		for _, difference := range append([]string{own}, differences...) {
+			for _, source := range over {
+				finds = append(finds, "count(distinct x) over "+source+" "+difference+": the engine gives")
+			}
+		}
+		return finds
+	}
+	groupsAlone := []string{"groups of a table", "groups of a left join", "groups of an inner join"}
+	everything := append(slices.Clone(anywhere), groupsAlone...)
+	anyCount := []string{"with other rows", "without some rows", "with rows too many", "with its rows in another order", "with another error", "with other rows before its error"}
+	const held = `the event of the count(distinct x) has statement.spool_rows "`
+	// A subquery whose count is another one has the statement around it judged by its rules, or gives it
+	// other rows.
+	countedElsewhere := []string{held, "for subquery 1, and the rules ["}
 	const unmatched = `the event of the join has statement.join.unmatched "`
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
@@ -6153,6 +6197,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"distinctOutsideTaken", defaultWorkload, "default", stmttest.Distinct, []string{`the engine refuses the DISTINCT with "", and the rules with "ORDER BY `}},
 		{"distinctNulls", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, anyOrder, "with rows too many", "with other rows", "without some rows", "with other rows before its error"), spooled)},
 		{"distinctTiesForward", defaultWorkload, "default", stmttest.Distinct, distinctFinds(anywhere, inSort, "with its rows in another order", "with other rows")},
+		// The bugs of count(distinct x).
+		{"countDistinctNull", defaultWorkload, "default", stmttest.CountDistinct, append(countFinds(everything, "with a higher count", anyCount...), countedElsewhere...)},
+		{"countDistinctIgnored", defaultWorkload, "default", stmttest.CountDistinct, append(countFinds(everything, "with a higher count", anyCount...), countedElsewhere...)},
+		{"countDistinctNeighbors", defaultWorkload, "default", stmttest.CountDistinct, append(countFinds(everything, "with a higher count", anyCount...), countedElsewhere...)},
+		{"countDistinctShared", defaultWorkload, "default", stmttest.CountDistinct, append(countFinds(everything, "with a lower count", anyCount...), held)},
+		{"countDistinctZeros", defaultWorkload, "default", stmttest.CountDistinct, append(countFinds(everything, "with a higher count", anyCount...), held)},
+		{"countDistinctKeepSet", defaultWorkload, "default", stmttest.CountDistinct, append(countFinds(groupsAlone, "with a lower count", anyCount...), held)},
+		{"countDistinctFirstGroup", defaultWorkload, "default", stmttest.CountDistinct, countFinds(groupsAlone, "with a higher count", append([]string{"with a lower count"}, anyCount...)...)},
+		{"valueSetForgotten", defaultWorkload, "default", stmttest.CountDistinct, append(countFinds(everything, "with a higher count", anyCount...), countedElsewhere...)},
+		{"valueSetUncharged", hammerWorkload, "hammer", stmttest.CountDistinct, []string{"two copies of the texts of a count(distinct x) exceeded"}},
+		{"valueSetKept", hammerWorkload, "hammer", stmttest.CountDistinct, []string{"two copies of the texts of a count(distinct x) in groups fits but was refused"}},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
@@ -6160,24 +6215,32 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.
 	must := map[string]string{
-		"columnsKept":          "from relay where v >= 0",
-		"countBackward":        "aggregate query",
-		"countOutsideTx":       "aggregate query in a write transaction: ",
-		"aggSubqueryOutsideTx": "aggregate subquery in a write transaction: ",
-		"groupScalarOutside":   "aggregate subquery in a write transaction: ",
-		"groupHavingZero":      "a select of LIMIT 0 computes nothing and gives no row",
-		"groupHavingLate":      " having ",
-		"groupHavingNull":      " having ",
-		"groupLimitRejected":   " having ",
-		"groupRankZero":        "a select of LIMIT 0 computes nothing and gives no row",
-		"groupKeyLate":         " / (k - ",
-		"groupRankLast":        " limit 1)",
-		"sortUncharged":        "g || g as n from spool_probe order by n",
-		"distinctLimitFirst":   " limit ",
-		"distinctUnsorted":     " distinct ",
-		"distinctIndexUnique":  " distinct ",
-		"distinctSubquery":     " distinct ",
-		"returningUncharged":   "update spool_probe set g = g || 'y' returning g, g",
+		"columnsKept":             "from relay where v >= 0",
+		"countBackward":           "aggregate query",
+		"countOutsideTx":          "aggregate query in a write transaction: ",
+		"aggSubqueryOutsideTx":    "aggregate subquery in a write transaction: ",
+		"groupScalarOutside":      "aggregate subquery in a write transaction: ",
+		"groupHavingZero":         "a select of LIMIT 0 computes nothing and gives no row",
+		"groupHavingLate":         " having ",
+		"groupHavingNull":         " having ",
+		"groupLimitRejected":      " having ",
+		"groupRankZero":           "a select of LIMIT 0 computes nothing and gives no row",
+		"groupKeyLate":            " / (k - ",
+		"groupRankLast":           " limit 1)",
+		"sortUncharged":           "g || g as n from spool_probe order by n",
+		"distinctLimitFirst":      " limit ",
+		"distinctUnsorted":        " distinct ",
+		"distinctIndexUnique":     " distinct ",
+		"distinctSubquery":        " distinct ",
+		"countDistinctNull":       "count(distinct ",
+		"countDistinctIgnored":    "count(distinct ",
+		"countDistinctNeighbors":  "count(distinct ",
+		"countDistinctShared":     "count(distinct ",
+		"countDistinctZeros":      "h * 0.0)",
+		"countDistinctKeepSet":    " group by ",
+		"countDistinctFirstGroup": " group by ",
+		"valueSetForgotten":       "count(distinct ",
+		"returningUncharged":      "update spool_probe set g = g || 'y' returning g, g",
 	}
 	clean := cleanRuns{simulate: simulate}
 	shard := testshard.Get(t)

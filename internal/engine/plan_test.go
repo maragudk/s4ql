@@ -277,6 +277,10 @@ func TestNewPlan(t *testing.T) {
 				want: "query\n  project count(*) as n, COUNT(*)\n    aggregate count(*)\n      filter a = ?1 and b >= ?2\n        scan t\n",
 			},
 			{
+				src:  "select count(distinct a), Count(distinct a + 1) + 1, count(a), count(DISTINCT A) from t",
+				want: "query\n  project count(distinct a), (Count(distinct (a + 1)) + 1), count(a), count(distinct A)\n    aggregate count(distinct a), count(distinct (a + 1)), count(a)\n      scan t\n",
+			},
+			{
 				src:  "select count(a), min(a), max(a + 1), min(A), count(*) + 1, 'x' from t",
 				want: "query\n  project count(a), min(a), max((a + 1)), min(A), (count(*) + 1), 'x'\n    aggregate count(a), min(a), max((a + 1)), count(*)\n      scan t\n",
 			},

@@ -295,6 +295,8 @@ type aggregate struct {
 	where    *filter
 	// firstRow makes it give the first row of each group, as [aggregate.firstRows] says.
 	firstRow bool
+	// seen tells the values of its count(distinct x) that it has counted, or is nil without one.
+	seen *seenValues
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
 }
@@ -378,6 +380,11 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 		} else if !ok {
 			return
 		}
+		if err := a.seen.open(); err != nil {
+			yield(nil, err)
+			return
+		}
+		defer func() { _ = a.seen.close(ctx) }()
 		counts := make([]int64, len(a.terms))
 		var sums []sum
 		for _, term := range a.terms {
@@ -427,6 +434,8 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					out[i] = s4qlpb.Value_builder{Integer: new(n)}.Build()
 				case stmt.AggCount:
 					out[i] = s4qlpb.Value_builder{Integer: new(counts[i])}.Build()
+				case stmt.AggCountDistinct:
+					out[i] = s4qlpb.Value_builder{Integer: new(a.seen.count(i, counts[i]))}.Build()
 				case stmt.AggSum, stmt.AggAvg:
 					if term.agg == stmt.AggSum {
 						if a.bugs.sumReverse {
@@ -504,6 +513,10 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				}
 				if !same {
 					if !finish() {
+						return
+					}
+					if err := a.seen.reset(ctx); err != nil {
+						yield(nil, err)
 						return
 					}
 					clear(counts)
@@ -587,6 +600,20 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					default:
 						sums[i].add(v)
 					}
+				case stmt.AggCountDistinct:
+					v, err := term.eval(evalRow)
+					if err != nil {
+						yield(nil, err)
+						return
+					}
+					isNew, err := a.seen.add(ctx, i, term, v)
+					if err != nil {
+						yield(nil, err)
+						return
+					}
+					if isNew {
+						counts[i]++
+					}
 				case stmt.AggMin, stmt.AggMax:
 					if a.bugs.maxDropLast && term.agg == stmt.AggMax {
 						prevBests[i] = bests[i]
@@ -645,7 +672,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				firstOut = make([]*s4qlpb.Value, len(a.terms))
 				for i, term := range a.terms {
 					switch term.agg {
-					case stmt.AggCountStar, stmt.AggCount:
+					case stmt.AggCountStar, stmt.AggCount, stmt.AggCountDistinct:
 						firstOut[i] = s4qlpb.Value_builder{Integer: new(counts[i])}.Build()
 					case stmt.AggSum, stmt.AggAvg:
 						firstOut[i], err = sums[i].result(term, &a.bugs)

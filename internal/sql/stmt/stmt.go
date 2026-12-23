@@ -262,7 +262,7 @@ func TypeOf(e Expression) Type {
 		}
 	case ExprAggregate:
 		switch e.Aggregate {
-		case AggCountStar, AggCount:
+		case AggCountStar, AggCount, AggCountDistinct:
 			return TypeInteger
 		case AggAvg:
 			return TypeReal
@@ -736,14 +736,29 @@ const (
 	AggSum
 	// AggAvg is avg(x), the real average of non-NULL numbers, or NULL if none.
 	AggAvg
+	// AggCountDistinct is count(distinct x), the number of different non-NULL values of x.
+	AggCountDistinct
 )
 
-// String of the aggregate as SQL writes it, such as count(*) or min, or "" for no aggregate.
+// Call of the aggregate with the text arg of its argument as SQL writes it, such as count(distinct a).
+// count(*) takes none.
+func (a Aggregate) Call(arg string) string {
+	switch a {
+	case AggCountStar:
+		return a.String()
+	case AggCountDistinct:
+		return a.String() + "(distinct " + arg + ")"
+	}
+	return a.String() + "(" + arg + ")"
+}
+
+// String of the aggregate as SQL writes it, such as count(*) or min, or "" for no aggregate. That of
+// count(distinct x) is count.
 func (a Aggregate) String() string {
 	switch a {
 	case AggCountStar:
 		return "count(*)"
-	case AggCount:
+	case AggCount, AggCountDistinct:
 		return "count"
 	case AggMin:
 		return "min"

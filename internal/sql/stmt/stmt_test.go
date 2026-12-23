@@ -725,7 +725,7 @@ func canonicalExpression(e stmt.Expression) string {
 		if e.Aggregate == stmt.AggCountStar {
 			return quote(e.Name.Value) + "(*)"
 		}
-		return quote(e.Name.Value) + "(" + canonicalExpression(e.Operands[0]) + ")"
+		return quote(e.Name.Value) + "(" + distinctArg(e) + canonicalExpression(e.Operands[0]) + ")"
 	case stmt.ExprCompare:
 		// The operands of a comparison bind more tightly than it, and are no comparison.
 		return canonicalExpression(e.Operands[0]) + " " + e.Operator.String() + " " + canonicalExpression(e.Operands[1])
@@ -772,7 +772,7 @@ func parenthesized(e stmt.Expression) string {
 		if e.Aggregate == stmt.AggCountStar {
 			return quote(e.Name.Value) + "(*)"
 		}
-		return quote(e.Name.Value) + "(" + parenthesized(e.Operands[0]) + ")"
+		return quote(e.Name.Value) + "(" + distinctArg(e) + parenthesized(e.Operands[0]) + ")"
 	case stmt.ExprNegate:
 		return "(-" + parenthesized(e.Operands[0]) + ")"
 	case stmt.ExprCall:
@@ -906,6 +906,14 @@ func groupText(s *stmt.Select, expression func(stmt.Expression) string) string {
 		text += " having " + strings.Join(conditions, " and ")
 	}
 	return text
+}
+
+// distinctArg is what comes before the argument of the aggregate e: "distinct ", or "" without it.
+func distinctArg(e stmt.Expression) string {
+	if e.Aggregate == stmt.AggCountDistinct {
+		return "distinct "
+	}
+	return ""
 }
 
 // distinctText of the select s: "distinct ", or "" without it.
@@ -5117,7 +5125,17 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 				t.Fatalf("%q: the aggregate %+v", src, e)
 			}
 			x := e.Operands[0]
-			if !oneToken(src[sp.Start+len(e.Name.Raw):x.Span.Start], token.LP) || !oneToken(src[x.Span.End:sp.End], token.RP) {
+			var before []token.Kind
+			for _, tk := range token.Tokens(src[sp.Start+len(e.Name.Raw) : x.Span.Start]) {
+				if tk.Kind != token.Space && tk.Kind != token.Comment {
+					before = append(before, tk.Kind)
+				}
+			}
+			want := []token.Kind{token.LP}
+			if e.Aggregate == stmt.AggCountDistinct {
+				want = append(want, token.Distinct)
+			}
+			if !slices.Equal(before, want) || !oneToken(src[x.Span.End:sp.End], token.RP) {
 				t.Fatalf("%q: the aggregate %v at %v of the argument at %v", src, e.Aggregate, sp, x.Span)
 			}
 			*end = sp.Start + len(e.Name.Raw)
@@ -5208,7 +5226,7 @@ func checkPlace(t testing.TB, src string, k stmt.ExpressionKind, f stmt.Function
 			t.Fatalf("%q: the operand %v of %v", src, x.Kind, k)
 		}
 	case stmt.ExprAggregate:
-		if x.Aggregate == stmt.AggCountStar || x.Aggregate == stmt.AggCount || x.Aggregate == stmt.AggSum || x.Aggregate == stmt.AggAvg {
+		if x.Aggregate != stmt.AggMin && x.Aggregate != stmt.AggMax {
 			if text {
 				t.Fatalf("%q: the operand %v of %v", src, x.Kind, k)
 			}
@@ -5603,10 +5621,10 @@ func TestExpressionKind_String(t *testing.T) {
 func TestAggregate_String(t *testing.T) {
 	t.Run("should give each aggregate by its name, and nothing for no aggregate", func(t *testing.T) {
 		var got []string
-		for a := stmt.Aggregate(0); a <= stmt.AggAvg+1; a++ {
+		for a := stmt.Aggregate(0); a <= stmt.AggCountDistinct+1; a++ {
 			got = append(got, a.String())
 		}
-		is.Equal(t, fmt.Sprint([]string{"", "count(*)", "count", "min", "max", "sum", "avg", ""}), fmt.Sprint(got))
+		is.Equal(t, fmt.Sprint([]string{"", "count(*)", "count", "min", "max", "sum", "avg", "count", ""}), fmt.Sprint(got))
 	})
 }
 
@@ -6035,6 +6053,7 @@ func TestCheckMeaning_misusedAggregate(t *testing.T) {
 	t.Run("should match SQLite error precedence between misused aggregate and row value misused in WHERE", func(t *testing.T) {
 		for _, sql := range []string{
 			"seleCt 0 from A where Count(*)=A And A=(seleCt*from A where A=0 And B=0)",
+			"select 0 from A where count(distinct A) = 0 and A = (select * from A where A = 0 and B = 0)",
 			"select 0 from A where count(*) = 0 and A = (select * from A where A = 0 and B = 0)",
 			"select 0 from A where A = count(*) and A = (select * from A where A = 0 and B = 0)",
 			"select 0 from A where count(*) = A and A = 0 and A = (select * from A where A = 0 and B = 0)",

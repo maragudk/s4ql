@@ -2319,15 +2319,19 @@ func isAggregateName(name string, args int) bool {
 	return false
 }
 
-// aggregate recognizes count(*) or one argument in parentheses. Each call adds one
+// aggregate recognizes count(*) or one argument in parentheses, that of count with or without DISTINCT. Each call adds one
 // level to the height of its argument and counts toward [maxParentheses].
 func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expression, int) {
 	lower := asciiLower(dequote(c.Name))
 	numeric := lower == "sum" || lower == "avg"
 	if !numeric && lower != "count" && lower != "min" && lower != "max" {
+		if c.Distinct.Kind == token.Distinct {
+			r.reject(distinctInCall(c.Distinct, lower))
+		}
 		r.reject("aggregate other than count, min, max, sum, or avg")
 	}
-	plain := !c.Distinct.Present() && c.OrderBy == nil && c.Filter == nil && c.Over == nil && (lower == "count" && c.Star.Present() || len(c.Args) == 1)
+	distinct := lower == "count" && c.Distinct.Kind == token.Distinct && len(c.Args) > 0
+	plain := (!c.Distinct.Present() || distinct) && c.OrderBy == nil && c.Filter == nil && c.Over == nil && (lower == "count" && c.Star.Present() || len(c.Args) == 1)
 	if plain {
 		if r.inner.Present() && !r.scalarAggregate {
 			r.reject("aggregate in a subquery")
@@ -2357,7 +2361,10 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 	}
 	r.take(c.LParen)
 	r.parentheses++
-	if c.Distinct.Present() && r.isNext(c.Distinct) {
+	switch {
+	case distinct:
+		r.take(c.Distinct)
+	case c.Distinct.Present() && len(c.Args) > 0 && r.isNext(c.Distinct):
 		r.reject(distinctInCall(c.Distinct, lower))
 	}
 	if numeric && len(c.Args) == 0 {
@@ -2403,6 +2410,9 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 		agg = AggSum
 	case "avg":
 		agg = AggAvg
+	}
+	if distinct {
+		agg = AggCountDistinct
 	}
 	if agg == AggMin || agg == AggMax {
 		if what := aggregatePlaceRefusal(p, arg); what != "" {
@@ -2469,7 +2479,7 @@ func staticClass(e Expression) string {
 		}
 		return "text"
 	case ExprAggregate:
-		if e.Aggregate == AggCountStar || e.Aggregate == AggCount || e.Aggregate == AggSum || e.Aggregate == AggAvg {
+		if e.Aggregate != AggMin && e.Aggregate != AggMax {
 			return "number"
 		}
 		return staticClass(e.Operands[0])
