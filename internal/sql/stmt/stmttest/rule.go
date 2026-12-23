@@ -727,6 +727,9 @@ func TermText(t stmt.Term, subs []stmt.Select, args []any) (string, []any) {
 func ExpressionText(e stmt.Expression, args []any) (string, []any) {
 	switch e.Kind {
 	case stmt.ExprCall:
+		if e.Function.Current() {
+			return e.Function.String() + "('now')", nil
+		}
 		text, bound := ExpressionText(e.Operands[0], args)
 		return e.Function.String() + "(" + text + ")", bound
 	case stmt.ExprAggregate:

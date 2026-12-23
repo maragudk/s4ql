@@ -5973,3 +5973,323 @@ distinct	21	7	write transaction: reached: several statements: ok
 distinct	112	37	write transaction: rows left open
 distinct	70	23	write transaction: select ok with rows after a write of the transaction
 distinct	49	16	write transaction: select while rows are open
+time	231	77	begin ok
+time	3	1	beside a write transaction: select ok with rows
+time	174	58	call begin
+time	13	4	call begin in a transaction
+time	5	1	call begin read-only in a transaction
+time	778	259	call exec
+time	264	88	call exec with arguments
+time	338	112	call prepare, exec
+time	162	54	call prepare, exec several times
+time	60	20	call prepare, exec several times with arguments
+time	107	35	call prepare, exec with arguments
+time	369	123	call prepare, query
+time	126	42	call prepare, query with arguments
+time	788	262	call query
+time	406	135	call query row
+time	144	48	call query row with arguments
+time	321	107	call query with arguments
+time	12	4	createindex attempt to write a readonly database
+time	27	9	createindex no such table
+time	413	137	createindex ok
+time	351	117	createtable ok
+time	59	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+time	17	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+time	8	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+time	89	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+time	28	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+time	10	3	insert UNIQUE constraint failed
+time	23	7	insert no such table
+time	126	42	insert ok
+time	130	43	insert with a parameter UNIQUE constraint failed
+time	62	20	insert with a parameter no such table
+time	654	218	insert with a parameter ok
+time	210	70	other not supported
+time	21	7	reached: = on the key ok
+time	22	7	reached: LIMIT by an argument ok
+time	4	1	reached: LIMIT that cuts
+time	38	12	reached: NULL given for a column with a default, which takes NULL ok
+time	68	22	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+time	14	4	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+time	70	23	reached: NULL literal into a column that takes NULL ok
+time	15	5	reached: ORDER BY that gives two rows or more
+time	34	11	reached: WHERE that gives every row of a table with rows
+time	155	51	reached: WHERE that gives no row of a table with rows
+time	112	37	reached: WHERE that gives some rows of a table
+time	21	7	reached: WHERE that reads a get of one key ok
+time	8	2	reached: aggregates: avg after own writes
+time	46	15	reached: aggregates: avg by full table scan
+time	14	4	reached: aggregates: avg by index range
+time	10	3	reached: aggregates: avg by no-row access
+time	15	5	reached: aggregates: avg by primary key range
+time	35	11	reached: aggregates: avg no rows
+time	50	16	reached: aggregates: avg real
+time	35	11	reached: aggregates: max(x) no rows
+time	50	16	reached: aggregates: max(x) text
+time	35	11	reached: aggregates: min(x) no rows
+time	50	16	reached: aggregates: min(x) text
+time	44	14	reached: aggregates: min/max tie at winner
+time	14	4	reached: aggregates: min/max winner first
+time	9	3	reached: aggregates: min/max winner in the middle
+time	8	2	reached: aggregates: ok in a write transaction after its own writes
+time	147	49	reached: aggregates: subquery in SELECT
+time	48	16	reached: aggregates: subquery in UPDATE
+time	23	7	reached: aggregates: subquery in a write transaction after its own writes
+time	55	18	reached: aggregates: subquery with empty inner result
+time	4	1	reached: aggregates: subquery with index used by outer access
+time	8	2	reached: aggregates: sum after own writes
+time	46	15	reached: aggregates: sum by full table scan
+time	14	4	reached: aggregates: sum by index range
+time	10	3	reached: aggregates: sum by no-row access
+time	15	5	reached: aggregates: sum by primary key range
+time	50	16	reached: aggregates: sum integer
+time	35	11	reached: aggregates: sum no rows
+time	4	1	reached: aggregates: sum with NULL left out
+time	110	36	reached: argument empty string
+time	939	313	reached: argument int64
+time	251	83	reached: argument string
+time	21	7	reached: comparison with literal integer ok
+time	46	15	reached: count(*): by full table scan
+time	14	4	reached: count(*): by index range
+time	10	3	reached: count(*): by no-row access
+time	15	5	reached: count(*): by primary key range
+time	15	5	reached: count(*): ok in a read-only transaction
+time	8	2	reached: count(*): ok in a write transaction after its own writes
+time	13	4	reached: count(*): ok in a write transaction before writes
+time	70	23	reached: count(*): ok through Query
+time	15	5	reached: count(*): ok through QueryRow
+time	85	28	reached: count(*): ok with multiple count(*) columns
+time	85	28	reached: count(*): ok without alias
+time	34	11	reached: count(*): ok, 0 rows with WHERE filtering all rows
+time	15	5	reached: count(*): ok, all rows with WHERE
+time	22	7	reached: count(*): ok, all rows without WHERE
+time	13	4	reached: count(*): ok, some rows
+time	12	4	reached: create index if not exists attempt to write a readonly database
+time	228	76	reached: create index if not exists did its work
+time	91	30	reached: create index if not exists did nothing: an index of the name exists
+time	27	9	reached: create index if not exists no such table
+time	151	50	reached: create table if not exists did its work
+time	129	43	reached: create table if not exists did nothing: a table of the name exists
+time	880	293	reached: create table with a default expression on another column ok
+time	104	34	reached: create table with a default expression on the key ok
+time	19	6	reached: create table with a default expression that calls strftime ok
+time	3	1	reached: delete with RETURNING that gives no row
+time	4	1	reached: delete with RETURNING that gives several rows
+time	6	2	reached: delete with RETURNING through prepare, query ok
+time	6	2	reached: delete with RETURNING through query ok
+time	7	2	reached: delete with WHERE attempt to write a readonly database
+time	43	14	reached: delete with WHERE ok, no row found
+time	18	6	reached: delete with WHERE ok, rows changed
+time	22	7	reached: goqite's send: an insert that leaves out a key with a default and gives the key by RETURNING
+time	137	45	reached: insert into INT UNIQUE constraint failed
+time	88	29	reached: insert into INT attempt to write a readonly database
+time	663	221	reached: insert into INT ok
+time	3	1	reached: insert into TEXT UNIQUE constraint failed
+time	21	7	reached: insert into TEXT attempt to write a readonly database
+time	117	39	reached: insert into TEXT ok
+time	64	21	reached: insert that computes a default expression that calls strftime: ok
+time	140	46	reached: insert that computes a default expression: UNIQUE constraint failed
+time	37	12	reached: insert that computes a default expression: attempt to write a readonly database
+time	223	74	reached: insert that computes a default expression: ok
+time	117	39	reached: insert that computes the default expression of the key: ok
+time	38	12	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
+time	105	35	reached: insert that leaves out a column that takes NULL ok
+time	81	27	reached: insert that leaves out a column with a default of integer attempt to write a readonly database
+time	620	206	reached: insert that leaves out a column with a default of integer ok
+time	663	221	reached: insert that leaves out a column with a default of real ok
+time	1946	648	reached: insert that leaves out a column with a default of text ok
+time	640	213	reached: insert that leaves out a column with a default that an index holds ok
+time	3	1	reached: insert that leaves out the key with a default UNIQUE constraint failed
+time	117	39	reached: insert that leaves out the key with a default ok
+time	25	8	reached: insert with RETURNING * UNIQUE constraint failed
+time	80	26	reached: insert with RETURNING * ok
+time	55	18	reached: insert with RETURNING through prepare, query ok
+time	153	51	reached: insert with RETURNING through query ok
+time	70	23	reached: insert with RETURNING through query row ok
+time	44	14	reached: insert with RETURNING through query, rows left open ok
+time	140	46	reached: insert with a list UNIQUE constraint failed
+time	109	36	reached: insert with a list attempt to write a readonly database
+time	780	260	reached: insert with a list ok
+time	44	14	reached: listed: EXISTS gave 0
+time	47	15	reached: listed: SQLite's error when it prepares the text
+time	4	1	reached: listed: a failure at the first row
+time	6	2	reached: listed: a prepared statement run again
+time	3	1	reached: listed: a select of LIMIT 0
+time	126	42	reached: listed: a select without FROM
+time	79	26	reached: listed: a write as SQLite runs it
+time	7	2	reached: listed: a write in a read-only transaction
+time	78	26	reached: listed: in a read-only transaction
+time	156	52	reached: listed: in a write transaction
+time	135	45	reached: listed: no row
+time	261	87	reached: listed: rows
+time	77	25	reached: literal empty text
+time	207	69	reached: literal integer
+time	137	45	reached: literal null
+time	289	96	reached: literal text
+time	60	20	reached: select * with NULL ok
+time	329	109	reached: select of names ok
+time	25	8	reached: select with a subquery through prepare, query ok
+time	70	23	reached: select with a subquery through query ok
+time	12	4	reached: select with a subquery through query row no rows
+time	20	6	reached: select with a subquery through query, rows left open ok
+time	12	4	reached: select with a subquery with two subqueries ok
+time	64	21	reached: subquery compared by != on either side ok
+time	57	19	reached: subquery compared by <= on either side ok
+time	104	34	reached: subquery compared by = on either side ok
+time	225	75	reached: subquery of the table of its statement ok
+time	382	127	reached: table read back after an update or a delete
+time	9	3	reached: time: advice followed: leave the column out of an insert
+time	21	7	reached: time: advice followed: leave the modifier out
+time	16	5	reached: time: advice followed: select the column
+time	42	14	reached: time: advice followed: select the time in a statement of its own
+time	21	7	reached: time: advice followed: subtract seconds
+time	18	6	reached: time: advice followed: write strftime for datetime
+time	25	8	reached: time: advice followed: write strftime for time
+time	16	5	reached: time: advice followed: write the time in place of a subquery
+time	189	63	reached: time: date in DEFAULT
+time	64	21	reached: time: date in DO UPDATE SET
+time	18	6	reached: time: date in HAVING
+time	63	21	reached: time: date in ON
+time	72	24	reached: time: date in SET
+time	113	37	reached: time: date in WHERE
+time	67	22	reached: time: date in a list of IN
+time	51	17	reached: time: date in a subquery
+time	27	9	reached: time: date in the WHERE of DO UPDATE
+time	136	45	reached: time: date in the select list
+time	192	64	reached: time: datetime in DEFAULT
+time	80	26	reached: time: datetime in DO UPDATE SET
+time	19	6	reached: time: datetime in HAVING
+time	97	32	reached: time: datetime in SET
+time	144	48	reached: time: datetime in WHERE
+time	65	21	reached: time: datetime in a subquery
+time	27	9	reached: time: datetime in the WHERE of DO UPDATE
+time	75	25	reached: time: datetime in the argument of an aggregate
+time	166	55	reached: time: datetime in the select list
+time	647	215	reached: time: default computed by an insert
+time	172	57	reached: time: julianday in DEFAULT
+time	41	13	reached: time: julianday in DO UPDATE SET
+time	73	24	reached: time: julianday in SET
+time	65	21	reached: time: julianday in WHERE
+time	75	25	reached: time: julianday in the argument of an aggregate
+time	148	49	reached: time: julianday in the select list
+time	14	4	reached: time: refused: leave the column out of an insert
+time	18	6	reached: time: refused: leave the modifier out
+time	23	7	reached: time: refused: pass the value of a modifier
+time	19	6	reached: time: refused: pass the value of another time
+time	18	6	reached: time: refused: select the column
+time	24	8	reached: time: refused: select the time in a statement of its own
+time	14	4	reached: time: refused: subtract seconds
+time	18	6	reached: time: refused: write strftime for datetime
+time	27	9	reached: time: refused: write strftime for time
+time	24	8	reached: time: refused: write the time in place of a subquery
+time	1012	337	reached: time: statement that reads the time more than once
+time	180	60	reached: time: time in DEFAULT
+time	52	17	reached: time: time in DO UPDATE SET
+time	65	21	reached: time: time in SET
+time	84	28	reached: time: time in WHERE
+time	65	21	reached: time: time in the select list
+time	176	58	reached: time: unixepoch in DEFAULT
+time	49	16	reached: time: unixepoch in DO UPDATE SET
+time	23	7	reached: time: unixepoch in HAVING
+time	71	23	reached: time: unixepoch in SET
+time	323	107	reached: time: unixepoch in WHERE
+time	51	17	reached: time: unixepoch in a subquery
+time	84	28	reached: time: unixepoch in the WHERE of DO UPDATE
+time	231	77	reached: time: unixepoch in the argument of an aggregate
+time	200	66	reached: time: unixepoch in the select list
+time	13	4	reached: update WHERE that reads a get of one key ok, rows changed
+time	46	15	reached: update with RETURNING * ok
+time	45	15	reached: update with RETURNING that gives no row
+time	49	16	reached: update with RETURNING that gives several rows
+time	34	11	reached: update with RETURNING through prepare, query ok
+time	62	20	reached: update with RETURNING through query ok
+time	25	8	reached: update with RETURNING through query row ok
+time	20	6	reached: update with RETURNING through query, rows left open ok
+time	7	2	reached: update with RETURNING with a subquery through prepare, query ok
+time	20	6	reached: update with RETURNING with a subquery through query ok
+time	23	7	reached: update with WHERE attempt to write a readonly database
+time	86	28	reached: update with WHERE ok, no row found
+time	81	27	reached: update with WHERE ok, rows changed
+time	9	3	reached: update with a subquery through exec ok
+time	9	3	reached: update with a subquery through prepare, exec several times ok
+time	5	1	reached: update with a subquery with two subqueries ok
+time	71	23	reached: update without WHERE ok, rows changed
+time	9	3	reached: upsert do nothing on a conflict ok
+time	241	80	reached: upsert do nothing without a conflict ok
+time	20	6	reached: upsert do update on a conflict in a write transaction ok
+time	16	5	reached: upsert do update on a conflict ok
+time	37	12	reached: upsert do update on a conflict whose WHERE is false
+time	63	21	reached: upsert do update with WHERE on a conflict ok
+time	90	30	reached: upsert do update with WHERE without a conflict ok
+time	60	20	reached: upsert do update without a conflict ok
+time	60	20	reached: upsert in a read-only transaction attempt to write a readonly database
+time	78	26	reached: upsert prepared and run again ok
+time	316	105	reached: upsert with DO NOTHING that computes a default expression: ok
+time	241	80	reached: upsert with DO UPDATE that computes a default expression: ok
+time	61	20	reached: upsert with RETURNING on a conflict ok
+time	129	43	reached: upsert with RETURNING that gives a row
+time	30	10	reached: upsert with RETURNING that gives no row
+time	4	1	reached: value on the left of != finds no row
+time	5	1	reached: value on the left of < finds rows
+time	3	1	reached: value on the left of <= finds no row
+time	7	2	reached: value on the left of <= finds rows
+time	18	6	reached: value on the left of = finds no row
+time	7	2	reached: value on the left of > finds no row
+time	4	1	reached: value on the left of > finds rows
+time	5	1	reached: value on the left of >= finds no row
+time	8	2	reached: value on the left of >= finds rows
+time	43	14	reached: value on the left on a table that a create table if not exists found
+time	75	25	read-only transaction begin ok
+time	24	8	read-only transaction commit ok on a pinned connection
+time	26	8	read-only transaction commit ok through the pool
+time	13	4	read-only transaction rollback ok on a pinned connection
+time	12	4	read-only transaction rollback ok through the pool
+time	10	3	read-only transaction: call prepare outside, exec in the transaction
+time	25	8	read-only transaction: call prepare outside, query in the transaction
+time	5	1	read-only transaction: call prepare, exec several times with arguments
+time	21	7	read-only transaction: insert attempt to write a readonly database
+time	5	1	read-only transaction: insert no such table
+time	88	29	read-only transaction: insert with a parameter attempt to write a readonly database
+time	5	1	read-only transaction: insert with a parameter while rows are open
+time	26	8	read-only transaction: rows left open
+time	38	12	read-only transaction: select ok with rows
+time	56	18	select no rows
+time	36	12	select no such table
+time	690	230	select ok
+time	373	124	select ok with rows
+time	156	52	write transaction begin ok
+time	14	4	write transaction commit ok after a create table
+time	41	13	write transaction commit ok after a failed call
+time	41	13	write transaction commit ok after a statement with RETURNING
+time	49	16	write transaction commit ok after an insert
+time	41	13	write transaction commit ok on a pinned connection
+time	62	20	write transaction commit ok through the pool
+time	11	3	write transaction commit ok while rows are open
+time	11	3	write transaction rollback ok after a create table
+time	21	7	write transaction rollback ok after a failed call
+time	22	7	write transaction rollback ok after a statement with RETURNING
+time	27	9	write transaction rollback ok after an insert
+time	31	10	write transaction rollback ok on a pinned connection
+time	22	7	write transaction rollback ok through the pool
+time	10	3	write transaction rollback ok while rows are open
+time	44	14	write transaction: call exec with arguments
+time	14	4	write transaction: call prepare outside, exec in the transaction with arguments
+time	14	4	write transaction: call prepare outside, query in the transaction with arguments
+time	15	5	write transaction: call prepare, exec several times with arguments
+time	11	3	write transaction: call prepare, exec with arguments
+time	14	4	write transaction: call prepare, query with arguments
+time	34	11	write transaction: call query beside the transaction
+time	17	5	write transaction: call query row with arguments
+time	18	6	write transaction: call query with arguments
+time	253	84	write transaction: call query, rows left open
+time	35	11	write transaction: createtable ok
+time	7	2	write transaction: insert UNIQUE constraint failed
+time	10	3	write transaction: insert no such table
+time	44	14	write transaction: insert ok
+time	3	1	write transaction: insert while rows are open
+time	135	45	write transaction: insert with a parameter ok
+time	68	22	write transaction: rows left open
+time	56	18	write transaction: rows of RETURNING left open
+time	47	15	write transaction: select ok with rows after a write of the transaction
+time	22	7	write transaction: select while rows are open

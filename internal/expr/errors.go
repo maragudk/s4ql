@@ -34,10 +34,10 @@ var (
 	// number of a %f or a %J beyond the limit.
 	ErrTooLong = errors.New("s4ql: text or blob longer than the length limit")
 
-	// ErrTimeRange is the kind of an [*Error] of a call of strftime at a time before the first
-	// millisecond after noon of -4713-11-24 or after the last of 9999-12-31, outside the range of
-	// SQLite's functions of date and time, where SQLite gives NULL, but for strftime(format) after
-	// 9999, which it computes from a date of no time at all.
+	// ErrTimeRange is the kind of an [*Error] of a call of a function of date and time at a time before
+	// the first millisecond after noon of -4713-11-24 or after the last of 9999-12-31, outside the range
+	// of SQLite's functions of date and time, where SQLite gives NULL, but for strftime(format) and the
+	// calls without 'now' after 9999, which it computes from a date of no time at all.
 	ErrTimeRange = errors.New("s4ql: time outside the range of the date and time functions")
 
 	// ErrRandomLength is the kind of an [*Error] of a call of randomblob whose length is NULL or below

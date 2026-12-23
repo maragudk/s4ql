@@ -570,3 +570,76 @@
 56	reached: distinct: sorted order with LIMIT
 4	reached: distinct: ties backward
 7	reached: distinct: ties forward
+#
+# The kinds of the profile of the time of a statement, of 2026-12-23, at a third of their totals
+# that day.
+6	reached: time: advice followed: leave the column out of an insert
+10	reached: time: advice followed: leave the modifier out
+10	reached: time: advice followed: select the column
+20	reached: time: advice followed: select the time in a statement of its own
+6	reached: time: advice followed: subtract seconds
+9	reached: time: advice followed: write strftime for datetime
+11	reached: time: advice followed: write strftime for time
+7	reached: time: advice followed: write the time in place of a subquery
+36	reached: time: date in a list of IN
+30	reached: time: date in a subquery
+72	reached: time: date in DEFAULT
+27	reached: time: date in DO UPDATE SET
+15	reached: time: date in HAVING
+37	reached: time: date in ON
+39	reached: time: date in SET
+78	reached: time: date in the select list
+14	reached: time: date in the WHERE of DO UPDATE
+63	reached: time: date in WHERE
+24	reached: time: datetime in a subquery
+76	reached: time: datetime in DEFAULT
+34	reached: time: datetime in DO UPDATE SET
+11	reached: time: datetime in HAVING
+40	reached: time: datetime in SET
+27	reached: time: datetime in the argument of an aggregate
+104	reached: time: datetime in the select list
+16	reached: time: datetime in the WHERE of DO UPDATE
+89	reached: time: datetime in WHERE
+229	reached: time: default computed by an insert into events
+59	reached: time: default computed by an insert into latest
+5	reached: time: evaluation error: s4ql: division by zero
+7	reached: time: evaluation error: s4ql: integer overflow
+62	reached: time: julianday in DEFAULT
+25	reached: time: julianday in DO UPDATE SET
+40	reached: time: julianday in SET
+27	reached: time: julianday in the argument of an aggregate
+76	reached: time: julianday in the select list
+37	reached: time: julianday in WHERE
+11	reached: time: refused: leave the column out of an insert
+11	reached: time: refused: leave the modifier out
+8	reached: time: refused: pass the value of a modifier
+10	reached: time: refused: pass the value of another time
+12	reached: time: refused: select the column
+12	reached: time: refused: select the time in a statement of its own
+8	reached: time: refused: subtract seconds
+9	reached: time: refused: write strftime for datetime
+11	reached: time: refused: write strftime for time
+10	reached: time: refused: write the time in place of a subquery
+148	reached: time: statement at a year before 0
+182	reached: time: statement at the last millisecond of a day
+83	reached: time: statement at the last millisecond of a minute
+234	reached: time: statement at the last millisecond of a second
+37	reached: time: statement at the last millisecond of a year
+72	reached: time: statement at the last millisecond of an hour
+67	reached: time: statement of a read only transaction that reads another time than an earlier one
+276	reached: time: statement of a write transaction that reads another time than an earlier one
+513	reached: time: statement that reads the time more than once
+63	reached: time: time in DEFAULT
+30	reached: time: time in DO UPDATE SET
+41	reached: time: time in SET
+30	reached: time: time in the select list
+54	reached: time: time in WHERE
+30	reached: time: unixepoch in a subquery
+64	reached: time: unixepoch in DEFAULT
+28	reached: time: unixepoch in DO UPDATE SET
+11	reached: time: unixepoch in HAVING
+40	reached: time: unixepoch in SET
+108	reached: time: unixepoch in the argument of an aggregate
+110	reached: time: unixepoch in the select list
+38	reached: time: unixepoch in the WHERE of DO UPDATE
+163	reached: time: unixepoch in WHERE

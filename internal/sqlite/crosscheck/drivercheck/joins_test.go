@@ -10,6 +10,7 @@ import (
 
 	"maragu.dev/is"
 
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
@@ -18,6 +19,14 @@ import (
 func joined(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
 	return ok && sel.Join.On != nil
+}
+
+// valued reports whether s is a select of the profile of the time with a condition between values or with
+// GROUP BY, whose WHERE [stmttest.PlanGroups] does not hold, which [pair.timeJoinOutcome] judges as it
+// does a join.
+func (p *pair) valued(s stmt.Statement) bool {
+	sel, ok := s.(*stmt.Select)
+	return ok && p.timed && (len(sel.GroupBy) > 0 || slices.ContainsFunc(sel.Where, stmt.Condition.TestsValue))
 }
 
 // modelled reports whether s is a join or a SELECT DISTINCT, whose model [pair.joinOutcome] judges it by.
@@ -35,7 +44,162 @@ func (p *pair) judgeAdvice(got outcome) string {
 		// An index may serve the join by now.
 		return ""
 	}
+	if p.timed {
+		return p.join.JudgeAdvice(refused, p.timeReached)
+	}
 	return p.join.JudgeAdvice(refused, p.joinReached)
+}
+
+func (p *pair) timeReached(kind string) { p.y.reached("time: " + kind) }
+
+// reachTime counts what the call of src of the profile of the time, with the outcome got, reached.
+func (p *pair) reachTime(src string, got outcome) {
+	s, _ := stmt.Check(src)
+	if !p.timed || s == nil || got.failed != "" {
+		return
+	}
+	for _, kind := range stmttest.TimeKinds(s) {
+		p.timeReached(kind)
+	}
+	if _, ok := s.(*stmt.Insert); ok {
+		p.timeReached("default computed by an insert")
+	}
+	if p.join.Src == src && p.join.Follows != "" {
+		p.timeReached("advice followed: " + p.join.Follows)
+	}
+}
+
+// timeJoinOutcome judges the run r of the call c of src, a join or a condition between values of the
+// profile of the time, whose functions and types [stmttest.JoinModel] does not hold, against SQLite's
+// rows, in their order where it has an ORDER BY and as a multiset without one: a QueryRow gives one of
+// them. [pair.timeQuirk] judges an evaluation error of s4ql.
+func (p *pair) timeJoinOutcome(src string, c call, s *stmt.Select, args, raw []any, r outcome, o runner) string {
+	tb := p.tb
+	tb.Helper()
+	if e, ok := stmttest.EvaluationOf(r.err); ok {
+		if !p.timeQuirk(firstStatement(src), s, args, e, o) {
+			return "SQLite's result of the operator of the error justifies it for no row"
+		}
+		p.y.excused(excusedEvaluation)
+		return ""
+	}
+	want, err := p.joinQuery(o)(firstStatement(src), args)
+	if err != nil {
+		if r.err != err.Error() {
+			return fmt.Sprintf("SQLite fails with %v", err)
+		}
+		return ""
+	}
+	if c == callQueryRow && r.err == "no rows" && len(want) == 0 {
+		return ""
+	}
+	if r.failed != "" {
+		return fmt.Sprintf("SQLite gives the rows %q", want)
+	}
+	got := joinTexts(tb, r.rows)
+	if c == callQueryRow {
+		if s.OrderBy != nil {
+			want = want[:min(1, len(want))]
+		}
+		if len(got) != 1 || !slices.Contains(want, got[0]) {
+			return fmt.Sprintf("the row is none of SQLite's %q", want)
+		}
+		return ""
+	}
+	if r.columns == "" && r.types == "" && r.affected != "" {
+		return ""
+	}
+	if s.OrderBy == nil {
+		slices.Sort(got)
+		slices.Sort(want)
+	}
+	if !slices.Equal(got, want) {
+		return fmt.Sprintf("SQLite gives the rows %q", want)
+	}
+	return p.listedColumns(src, c, args, raw, r, o)
+}
+
+// timeQuirk reports whether the select s of the text src, of the profile of the time, has the operator
+// of the evaluation error e, in any of its expressions, and SQLite's own result of that operator, on o,
+// shows the quirk of its kind, as [stmttest.Quirk] says: in the select list, for a row that SQLite finds
+// by the FROM and the WHERE of src; in any other place, for a row of the table of s, since s4ql may
+// evaluate it before the other conditions.
+func (p *pair) timeQuirk(src string, s *stmt.Select, args []any, e *expr.Error, o runner) bool {
+	tb := p.tb
+	tb.Helper()
+	from, rest := "", ""
+	if s.HasTable() {
+		from = " from " + stmttest.Quote(s.Table.Value)
+		rest = src[outside(src, " from "):]
+		for _, clause := range []string{" group by ", " order by ", " limit "} {
+			rest = rest[:outside(rest, clause)]
+		}
+	}
+	shows := func(n stmt.Expression, from string, after []any) bool {
+		if n.Span.Start != e.Span.Start || n.Kind.String() != e.Op.String() {
+			return false
+		}
+		quirk, bound := stmttest.Quirk(n, e.Kind, args)
+		rows, err := p.joinQuery(o)("select "+quirk+from, append(slices.Clone(bound), after...))
+		is.NotError(tb, err)
+		return slices.Contains(rows, "1")
+	}
+	// The arguments of the FROM and the WHERE follow those of the select list.
+	first := strings.Count(src[:outside(src, " from ")], "?")
+	for _, r := range s.Results {
+		for _, n := range stmttest.Operators(r.Value.Expression) {
+			if shows(n, rest, args[first:first+strings.Count(rest, "?")]) {
+				return true
+			}
+		}
+	}
+	var roots []stmt.Expression
+	var walk func(q *stmt.Select)
+	walk = func(q *stmt.Select) {
+		for _, c := range slices.Concat(q.Where, q.Join.On) {
+			roots = append(roots, c.Expression, c.Tested.Expression, c.Value.Expression)
+			for _, t := range c.List {
+				roots = append(roots, t.Expression)
+			}
+		}
+		roots = append(roots, q.Having...)
+		for i := range q.Subqueries {
+			for _, r := range q.Subqueries[i].Results {
+				roots = append(roots, r.Value.Expression)
+			}
+			walk(&q.Subqueries[i])
+		}
+	}
+	walk(s)
+	for _, root := range roots {
+		of := from
+		if !root.PerRow() {
+			of = ""
+		}
+		for _, n := range stmttest.Operators(root) {
+			if shows(n, of, nil) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// outside gives the offset of the first clause in src that is in no parentheses, or the length of src.
+func outside(src, clause string) int {
+	depth := 0
+	for i := range len(src) {
+		switch src[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		}
+		if depth == 0 && strings.HasPrefix(src[i:], clause) {
+			return i
+		}
+	}
+	return len(src)
 }
 
 func (p *pair) joinReached(kind string) {
@@ -56,6 +220,9 @@ func prefixOf(distinct bool) string {
 func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
+	if p.timed {
+		return p.timeJoinOutcome(src, c, s, args, raw, r, o)
+	}
 	side := func(n stmt.Name) stmttest.JoinTable {
 		columns, indexes := p.tableOf(n.Value, o)
 		return stmttest.JoinTable{Columns: columns, Indexes: indexes}

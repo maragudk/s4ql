@@ -188,6 +188,9 @@ type Profile struct {
 	// Distinct makes every call one of [distinctSequence]: a SELECT DISTINCT, or a write to its
 	// tables. The area of DISTINCT is off without it.
 	Distinct bool
+	// Time makes every call one of [timeSequence]: a statement that reads the time of the statement, at
+	// the time [Call.At]. The area of the time is off without it.
+	Time bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one at
@@ -358,6 +361,14 @@ var (
 	// subquery that alone leaves it one row, and in EXISTS; and the forms that s4ql refuses with
 	// advice, each followed by the statement that the advice leads to.
 	Distinct = &Profile{Name: "distinct", Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Distinct: true}
+	// Time writes the forms that read the time of the statement, current_timestamp, current_date,
+	// current_time, date, time, datetime, unixepoch, and julianday, on two tables of its own: in DEFAULT,
+	// on the key too, in SET and DO UPDATE, in the select list, WHERE, ON, HAVING, aggregates, and
+	// subqueries, and the forms that s4ql refuses with advice, each followed by the statement that the
+	// advice leads to. Each call has a time of its own, which is often the last millisecond of a second, a
+	// minute, an hour, a day, or a year, and in years before 0 too. Every ORDER BY gives the rows one
+	// order alone.
+	Time = &Profile{Name: "time", Weights: weights(1, 6, 10, 0, 5, 1, 0, 0), Transactions: 4, Parameters: 1, Time: true}
 )
 
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
@@ -366,7 +377,7 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 // Profiles, each at the slot of its place in the list. A profile is added at the end, and none is
 // taken out or moved, since the seeds of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time}
 	if len(ps) > Slots {
 		panic("stmttest: more profiles than slots")
 	}
@@ -460,6 +471,8 @@ const (
 	areaJoins = "joins"
 	// areaDistinct draws the calls of [distinctSequence].
 	areaDistinct = "distinct"
+	// areaTime draws the calls of [timeSequence].
+	areaTime = "time"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -512,6 +525,8 @@ func (p *Profile) on(area string) bool {
 		return p.Joins
 	case areaDistinct:
 		return p.Distinct
+	case areaTime:
+		return p.Time
 	}
 	return true
 }

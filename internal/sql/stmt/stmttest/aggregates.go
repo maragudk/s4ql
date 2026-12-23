@@ -60,7 +60,7 @@ var AggregateRefused = []string{
 	"insert into %[1]v (%[2]v) values (count(*))",                                         // function call
 	"delete from %[1]v returning count(*)",                                                // result column other than a column or *
 	"create table %[1]v (%[2]v int primary key default (count(*))) strict, without rowid", // function call
-	"create table %[1]v (%[2]v int primary key default (min(1))) strict, without rowid",   // function other than lower, hex, strftime, or randomblob
+	"create table %[1]v (%[2]v int primary key default (min(1))) strict, without rowid",   // function other than lower, hex, randomblob, and those of date and time
 	"select (count(*)) from %[1]v",                                                        // parentheses
 	"select min((%[2]v)) from %[1]v",                                                      // parentheses
 	"select min(randomblob(4)), min(randomblob(4)) from %[1]v",                            // duplicate aggregate with randomblob

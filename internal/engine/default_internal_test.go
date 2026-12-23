@@ -27,6 +27,7 @@ func TestStoredDefault(t *testing.T) {
 	call := func(f stmt.Function, x stmt.Expression) stmt.Expression {
 		return stmt.Expression{Kind: stmt.ExprCall, Function: f, Operands: []stmt.Expression{x}}
 	}
+	current := func(f stmt.Function) stmt.Expression { return stmt.Expression{Kind: stmt.ExprCall, Function: f} }
 	// The kind of a literal and its value, written here and not by the library, whose text of a
 	// message is not stable.
 	text := func(v *s4qlpb.Value) string {
@@ -58,6 +59,11 @@ func TestStoredDefault(t *testing.T) {
 			{call(stmt.FuncHex, value(stmt.Blob{0, 255})), `hex(blob:"\x00\xff")`},
 			{call(stmt.FuncStrftime, value(stmt.Text("%Y-%m-%dT%H:%M:%fZ"))), `strftime(text:"%Y-%m-%dT%H:%M:%fZ")`},
 			{call(stmt.FuncRandomblob, value(stmt.Integer(16))), "randomblob(integer:16)"},
+			{current(stmt.FuncDate), "date()"},
+			{current(stmt.FuncTime), "time()"},
+			{current(stmt.FuncDatetime), "datetime()"},
+			{op(stmt.ExprSubtract, current(stmt.FuncUnixepoch), value(stmt.Integer(86400))), "(unixepoch() - integer:86400)"},
+			{op(stmt.ExprNegate, current(stmt.FuncJulianday)), "-(julianday())"},
 			{op(stmt.ExprConcat, value(stmt.Text("m_")), call(stmt.FuncLower, call(stmt.FuncHex, call(stmt.FuncRandomblob, value(stmt.Integer(16)))))), `(text:"m_" || lower(hex(randomblob(integer:16))))`},
 			{op(stmt.ExprSubtract, op(stmt.ExprSubtract, value(stmt.Integer(9)), value(stmt.Integer(10))), value(stmt.Integer(1))), "((integer:9 - integer:10) - integer:1)"},
 			{op(stmt.ExprSubtract, value(stmt.Integer(9)), op(stmt.ExprSubtract, value(stmt.Integer(10)), value(stmt.Integer(1)))), "(integer:9 - (integer:10 - integer:1))"},
@@ -81,8 +87,15 @@ func TestStoredDefault(t *testing.T) {
 		is.Equal(t, len(storedOperators), len(passOperators))
 		for f := range storedFunctions {
 			typ, argument := "text", "'a'"
-			if f == stmt.FuncRandomblob {
+			switch f {
+			case stmt.FuncRandomblob:
 				typ, argument = "blob", "1"
+			case stmt.FuncDate, stmt.FuncTime, stmt.FuncDatetime:
+				argument = ""
+			case stmt.FuncUnixepoch:
+				typ, argument = "int", ""
+			case stmt.FuncJulianday:
+				typ, argument = "real", ""
 			}
 			_, err := stmt.Check("create table t (k int primary key, v " + typ + " default (" + f.String() + "(" + argument + "))) strict, without rowid")
 			is.NotError(t, err, f.String())
@@ -116,7 +129,7 @@ func TestStoredDefault(t *testing.T) {
 			{Kind: stmt.ExprColumn, Column: stmt.Name{Raw: "v", Value: "v"}},
 			op(stmt.ExprAdd, value(stmt.Integer(1)), stmt.Expression{Kind: stmt.ExprParameter, Parameter: 1}),
 			{Kind: stmt.ExprCompare, Operator: stmt.OpEqual, Operands: []stmt.Expression{value(stmt.Integer(1)), value(stmt.Integer(1))}},
-			call(stmt.FuncRandomblob+1, value(stmt.Text("a"))),
+			call(stmt.FuncJulianday+1, value(stmt.Text("a"))),
 		} {
 			_, err := storedDefault(e)
 			is.True(t, errors.Is(err, ErrInternal), fmt.Sprintf("%#v: %v", e, err))
@@ -146,6 +159,7 @@ func TestDefaultExpression(t *testing.T) {
 			"an addition of one operand":       operation(s4qlpb.Operator_OPERATOR_ADD, literal(1)),
 			"an addition of three operands":    operation(s4qlpb.Operator_OPERATOR_ADD, literal(1), literal(2), literal(3)),
 			"a call without an argument":       call(s4qlpb.Function_FUNCTION_LOWER),
+			"a call of date with an argument":  call(s4qlpb.Function_FUNCTION_DATE, literal(1)),
 			"a call of two arguments":          call(s4qlpb.Function_FUNCTION_HEX, literal(1), literal(2)),
 			"a NULL inside":                    operation(s4qlpb.Operator_OPERATOR_NEGATE, s4qlpb.Expression_builder{Literal: null()}.Build()),
 			"a literal of no kind":             operation(s4qlpb.Operator_OPERATOR_NEGATE, s4qlpb.Expression_builder{Literal: &s4qlpb.Value{}}.Build()),
@@ -187,8 +201,10 @@ func TestDefault_meanings(t *testing.T) {
 	const limit = 1000
 	long := strings.Repeat("a", limit)
 
-	// The instant of the statement that computes a tree, and one after the range of strftime.
+	// The instant of the statement that computes a tree, and one before the year 0 and one after
+	// the range of the functions of date and time.
 	instant := time.Date(2026, 12, 4, 13, 14, 15, 678_999_999, time.UTC)
+	before := time.Date(-5, 3, 1, 1, 2, 3, 0, time.UTC)
 	after := time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
 	fixed := func(n int) string {
 		p := make([]byte, n)
@@ -308,6 +324,21 @@ func TestDefault_meanings(t *testing.T) {
 		{name: "randomblob(smallest)", tree: call(4, integer(smallest)), fail: expr.ErrRandomLength},
 		{name: "goqite's id", tree: operation(6, text("m_"), call(1, call(2, call(4, integer(16))))), want: `text "m_` + fixed(16) + `"`},
 		{name: "hex(randomblob(4))", tree: call(2, call(4, integer(4))), want: fmt.Sprintf("text %q", strings.ToUpper(fixed(4)))},
+		// FUNCTION_DATE = 5, FUNCTION_TIME = 6, FUNCTION_DATETIME = 7, FUNCTION_UNIXEPOCH = 8, and
+		// FUNCTION_JULIANDAY = 9: the instant of the statement, in UTC.
+		{name: "date()", tree: call(5), want: `text "2026-12-04"`},
+		{name: "time()", tree: call(6), want: `text "13:14:15"`},
+		{name: "datetime()", tree: call(7), want: `text "2026-12-04 13:14:15"`},
+		{name: "unixepoch()", tree: call(8), want: "integer 1796390055"},
+		{name: "julianday()", tree: call(9), want: "real 2.461379051570347e+06"},
+		{name: "date() before the year 0", tree: call(5), at: before, want: `text "-0005-03-01"`},
+		{name: "datetime() before the year 0", tree: call(7), at: before, want: `text "-0005-03-01 01:02:03"`},
+		{name: "date() after 9999", tree: call(5), at: after, fail: expr.ErrTimeRange},
+		{name: "time() after 9999", tree: call(6), at: after, fail: expr.ErrTimeRange},
+		{name: "datetime() after 9999", tree: call(7), at: after, fail: expr.ErrTimeRange},
+		{name: "unixepoch() after 9999", tree: call(8), at: after, fail: expr.ErrTimeRange},
+		{name: "julianday() after 9999", tree: call(9), at: after, fail: expr.ErrTimeRange},
+		{name: "unixepoch() - 86400", tree: operation(3, call(8), integer(86400)), want: "integer 1796303655"},
 	} {
 		if o := c.tree.GetOperation(); c.tree.HasOperation() {
 			operators[int32(o.GetOperator())] = true

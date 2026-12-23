@@ -720,6 +720,9 @@ func canonicalExpression(e stmt.Expression) string {
 	case stmt.ExprNegate:
 		return "-" + group(e.Operands[0], false)
 	case stmt.ExprCall:
+		if e.Function.Current() {
+			return e.Function.String() + "()"
+		}
 		return e.Function.String() + "(" + canonicalExpression(e.Operands[0]) + ")"
 	case stmt.ExprAggregate:
 		if e.Aggregate == stmt.AggCountStar {
@@ -776,6 +779,9 @@ func parenthesized(e stmt.Expression) string {
 	case stmt.ExprNegate:
 		return "(-" + parenthesized(e.Operands[0]) + ")"
 	case stmt.ExprCall:
+		if e.Function.Current() {
+			return e.Function.String() + "('now')"
+		}
 		return e.Function.String() + "(" + parenthesized(e.Operands[0]) + ")"
 	case stmt.ExprCompare:
 		return "(" + parenthesized(e.Operands[0]) + " " + e.Operator.String() + " " + parenthesized(e.Operands[1]) + ")"
@@ -5074,6 +5080,12 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 		names = checkExpression(t, src, sp, end, parameters, x)
 		checkPlace(t, src, e.Kind, 0, x)
 	case stmt.ExprCall:
+		if e.Function.Current() {
+			if e.Operands != nil || e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) || currentFunction(src[sp.Start:sp.End]) != e.Function {
+				t.Fatalf("%q: the call %+v", src, e)
+			}
+			break
+		}
 		if len(e.Operands) != 1 || e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) || e.Function.String() == "" {
 			t.Fatalf("%q: the call %+v", src, e)
 		}
@@ -5147,6 +5159,32 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 	return names
 }
 
+// currentFunction that text calls: CURRENT_DATE, CURRENT_TIME, or CURRENT_TIMESTAMP alone, or a
+// function of [stmt.Function.Current] with no argument or 'now', with spaces and comments between the
+// tokens, or 0.
+func currentFunction(text string) stmt.Function {
+	var words []string
+	for _, tk := range token.Tokens(text) {
+		if tk.Kind != token.Space && tk.Kind != token.Comment {
+			words = append(words, strings.ToLower(tk.Text(text)))
+		}
+	}
+	switch strings.Join(words, " ") {
+	case "current_date":
+		return stmt.FuncDate
+	case "current_time":
+		return stmt.FuncTime
+	case "current_timestamp":
+		return stmt.FuncDatetime
+	}
+	for f := stmt.FuncDate; f <= stmt.FuncJulianday; f++ {
+		if strings.Trim(words[0], `"`) == f.String() && slices.Contains([]string{"( )", "( 'now' )"}, strings.Join(words[1:], " ")) {
+			return f
+		}
+	}
+	return 0
+}
+
 // nowThenEnd reports whether text, besides spaces and comments, is a comma, the string 'now' in any
 // case of its letters, and a closing parenthesis: the end of a call of strftime with a time value.
 func nowThenEnd(text string) bool {
@@ -5181,10 +5219,11 @@ func oneToken(text string, k token.Kind) bool {
 }
 
 // checkPlace of the operand x of a node of the kind k, of the function f for a call: arithmetic and
-// text never meet. An operand of arithmetic is no concatenation and no call, and its literal is a
+// text never meet. An operand of arithmetic is no concatenation and no call of text, and its literal is a
 // number; an operand of || and the argument of a function but randomblob are no arithmetic, and
 // their literal is a string, or a blob for hex. The length of randomblob is an operand of
-// arithmetic whose literal is an integer from 1, and randomblob is an operand of hex only.
+// arithmetic whose literal is an integer from 1, and randomblob is an operand of hex only. A call of
+// unixepoch or julianday is a number, and unixepoch alone may be a length.
 func checkPlace(t testing.TB, src string, k stmt.ExpressionKind, f stmt.Function, x stmt.Expression) {
 	t.Helper()
 	length := k == stmt.ExprCall && f == stmt.FuncRandomblob
@@ -5197,6 +5236,12 @@ func checkPlace(t testing.TB, src string, k stmt.ExpressionKind, f stmt.Function
 	}
 	if _, ok := x.Value.(stmt.Real); ok && length {
 		t.Fatalf("%q: the real length %v of randomblob", src, x.Value)
+	}
+	if x.Kind == stmt.ExprCall && (x.Function == stmt.FuncUnixepoch || x.Function == stmt.FuncJulianday) {
+		if text || length && x.Function == stmt.FuncJulianday {
+			t.Fatalf("%q: %v as an operand of %v %v", src, x.Function, k, f)
+		}
+		return
 	}
 	switch x.Kind {
 	case stmt.ExprConcat, stmt.ExprCall:
@@ -5634,10 +5679,10 @@ func TestExpression_Equal(t *testing.T) {
 func TestFunction_String(t *testing.T) {
 	t.Run("should give each function by its name, and nothing for no function", func(t *testing.T) {
 		var got []string
-		for f := stmt.Function(0); f <= stmt.FuncRandomblob+1; f++ {
+		for f := stmt.Function(0); f <= stmt.FuncJulianday+1; f++ {
 			got = append(got, f.String())
 		}
-		is.Equal(t, fmt.Sprint([]string{"", "lower", "hex", "strftime", "randomblob", ""}), fmt.Sprint(got))
+		is.Equal(t, fmt.Sprint([]string{"", "lower", "hex", "strftime", "randomblob", "date", "time", "datetime", "unixepoch", "julianday", ""}), fmt.Sprint(got))
 	})
 }
 
@@ -5756,6 +5801,11 @@ func TestTypeOf(t *testing.T) {
 			{"hex of a blob", call(stmt.FuncHex, blob), stmt.TypeText},
 			{"strftime", call(stmt.FuncStrftime, text), stmt.TypeText},
 			{"randomblob", call(stmt.FuncRandomblob, integer), stmt.TypeBlob},
+			{"date", stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncDate}, stmt.TypeText},
+			{"time", stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncTime}, stmt.TypeText},
+			{"datetime", stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncDatetime}, stmt.TypeText},
+			{"unixepoch", stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncUnixepoch}, stmt.TypeInteger},
+			{"julianday", stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncJulianday}, stmt.TypeReal},
 			{"hex of randomblob", call(stmt.FuncHex, call(stmt.FuncRandomblob, integer)), stmt.TypeText},
 		} {
 			is.Equal(t, c.want, stmt.TypeOf(c.e), c.name)
@@ -5778,7 +5828,7 @@ func TestTypeOf(t *testing.T) {
 			{"a parameter on the right", op(stmt.ExprAdd, real, parameter)},
 			{"a text in arithmetic", op(stmt.ExprAdd, text, integer)},
 			{"a blob in arithmetic", op(stmt.ExprAdd, integer, blob)},
-			{"a function without a type", call(stmt.FuncRandomblob+1, text)},
+			{"a function without a type", call(stmt.FuncJulianday+1, text)},
 			{"a comparison", stmt.Expression{Kind: stmt.ExprCompare, Operator: stmt.OpEqual, Operands: []stmt.Expression{integer, integer}}},
 			{"EXISTS", stmt.Expression{Kind: stmt.ExprExists, Subquery: 1}},
 		} {
