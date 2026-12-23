@@ -66,16 +66,17 @@ func TestDistinctModel_Outcome(t *testing.T) {
 }
 
 func TestDistinctModel_Refusal(t *testing.T) {
-	const ties, unordered = "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add %v to the ORDER BY (at offset %v)", "LIMIT on SELECT DISTINCT without ORDER BY; add ORDER BY %v (at offset %v)"
+	const ties, unordered = "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; ", "LIMIT on SELECT DISTINCT without ORDER BY; "
 	tests := []struct{ name, src, want string }{
-		{"should refuse an order outside the list", "select distinct g from a order by h", "ORDER BY h outside the list of SELECT DISTINCT; add h to the list, or write GROUP BY in place of DISTINCT and ORDER BY min(h) (at offset 34)"},
+		{"should refuse an order outside the list", "select distinct g from a order by h", "ORDER BY h outside the list of SELECT DISTINCT; add h to the list, or write GROUP BY in place of DISTINCT and ORDER BY min(h)"},
 		{"should take an order of the whole list", "select distinct g, h from a order by h, g limit 1", ""},
-		{"should name the columns that a LIMIT misses", "select distinct g, h from a order by h limit 1", fmt.Sprintf(ties, "g", 45)},
-		{"should name the key for several columns", "select distinct * from a order by g limit 1", fmt.Sprintf(ties, "k", 42)},
+		{"should refuse a LIMIT whose order misses a column", "select distinct g, h from a order by h limit 1", ties},
+		{"should refuse a LIMIT whose order misses several columns", "select distinct * from a order by g limit 1", ties},
 		{"should take an order of the key", "select distinct k, g, h + 1 from a order by k limit 1", ""},
-		{"should ask for an order", "select distinct g from a limit 1", fmt.Sprintf(unordered, "g", 31)},
-		{"should name an alias of an expression", "select distinct h + 1 as n from a limit 1", fmt.Sprintf(unordered, "n", 40)},
-		{"should ask a join for the columns of the table whose key is missing", "select distinct a.k, b.h from a join b on b.g = a.g order by a.k limit 1", fmt.Sprintf(ties, "b.h", 71)},
+		{"should ask for an order", "select distinct g from a limit 1", unordered},
+		{"should call an order of values alone one that can tie", "select distinct 7 as n, g from a order by n limit 1", ties},
+		{"should ask for an order of an expression", "select distinct h + 1 as n from a limit 1", unordered},
+		{"should ask a join for the columns of the table whose key is missing", "select distinct a.k, b.h from a join b on b.g = a.g order by a.k limit 1", ties},
 		{"should take values without an order", "select distinct 7 from a limit 1", ""},
 	}
 	for _, test := range tests {

@@ -2002,7 +2002,8 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			}
 			b.list = list
 			if n.Distinct {
-				b.order.distinct = newDistinct(n.DistinctAt, src.(*scan).table, list)
+				b.order.distinct = newDistinct(n.DistinctAt, table, src.(*scan).table, list)
+				b.order.distinct.limited = l != nil
 			}
 			b.subs.outerAliases(list.aliases)
 			rows, err := b.ordered(ctx, src.(*scan), f, o, l)

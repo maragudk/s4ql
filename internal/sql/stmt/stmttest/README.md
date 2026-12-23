@@ -205,7 +205,7 @@ A sequence of `distinct` does not go through the `Generator` either. `distinctSe
 | `leave out DISTINCT beside GROUP BY` | DISTINCT with GROUP BY of the listed column | The same without DISTINCT |
 | `leave out DISTINCT beside an aggregate` | `select distinct count(*)` | `select count(*)` |
 | `count the rows of a DISTINCT` | `count(distinct x)` | `select distinct x` where `x` is not NULL |
-| `random bytes in the application` | `randomblob` in the list | None |
+| `leave out DISTINCT beside randomblob` | `randomblob` in the list | None |
 
 To add a shape, draw it in `distinctDraw`, and make the model below hold it: in this profile, each check fails on a statement that `PlanDistinct` does not model.
 
@@ -214,10 +214,10 @@ To add a shape, draw it in `distinctDraw`, and make the model below hold it: in 
 `DistinctModel` in `distinctmodel.go` is the oracle of DISTINCT, for the same four checks as the [model of joins](#the-model-of-joins). It shares nothing with the DISTINCT of SQLite or of the engine: SQLite gives the rows that the statement visits, and Go drops the duplicates.
 
 - **`PlanDistinct` takes DISTINCT, ORDER BY, and LIMIT away,** and gives the rest to a `JoinModel`, which computes the values and the subqueries first, raises the errors of the engine, and runs the loops of a join. A statement over one table is a join with a table without columns.
-- **`DistinctModel.refuse` gives the refusal of a LIMIT,** and `DistinctModel.result` that of an ORDER BY outside the list, each with its advice and its offset.
+- **`DistinctModel.refuse` gives the refusal of a LIMIT,** and `DistinctModel.result` that of an ORDER BY outside the list, each with its offset. The model leaves out what the message of a LIMIT says to write; `TestEngine_distinctAdvice_generated` in `internal/engine` follows it.
 - **`DistinctModel.choose` chooses the access to one table** by the [rules of access](../../../engine/README.md#the-rules), where a key delivers the order only if it also holds equal rows side by side (`DistinctModel.delivers`).
 - **`DistinctModel.Outcome` gives the result.** It reads the visited rows in the order of the access, keeps the first of each group by `compareDistinct`, and stops at the LIMIT where the key delivers the order. Otherwise it sorts by the ORDER BY and then by the rest of the list in the direction drawn, and an error of any row comes alone.
-- **`DistinctModel.Judge` compares the refusal, the error, the rows in their order, and the rows before an error.** It names a difference as `DISTINCT over a left join in sorted order without some rows`, and the symptoms of the planted bugs are these names. `another row of a group` is a zero of the other sign. `DistinctModel.judgeEvent` then compares `statement.order`, `statement.distinct.rows`, whether `statement.direction` is there, the access and the index of a statement over one table, and `statement.spool_rows` where every row was read and no LIMIT evicts.
+- **`DistinctModel.Judge` compares the refusal, the error, the rows in their order, and the rows before an error.** It names a difference as `DISTINCT over a left join in sorted order without some rows`, and the symptoms of the planted bugs are these names. `another row of a group` is a zero of the other sign. `DistinctModel.judgeEvent` then compares `statement.order`, `statement.distinct.rows`, whether `statement.direction` is there, the access and the index of a statement over one table, and `statement.spool_rows` where every row was read, at most as many as the LIMIT.
 
 `judgeDistinct` in `internal/engine/distinct_test.go` calls the model for the three tests of the engine, and also compares the rows with those that SQLite gives for the text, as a multiset and without the sign of a zero. The driver check calls it in `pair.joinOutcome`. A DISTINCT outside the profile, of `selectlist` or of `FuzzSQL`, goes to `pair.checkDistinct` in the tests of the engine: the model judges it if it holds it, and otherwise its rows are compared with SQLite's as a multiset.
 

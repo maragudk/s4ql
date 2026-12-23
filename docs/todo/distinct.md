@@ -11,14 +11,15 @@
 - **The grouping operator runs it, and the text is not rewritten to `group by`.** `group by` refuses `*`, a value without a column, and a column named twice, and it has errors of names of its own. `distinct` has the names, the errors, and the result columns of the plain select.
 - **The grouping always runs.** A primary key in the list or a `limit 1` does not drop it. The largest family of published bugs of `distinct` comes from that shortcut.
 - **`order by` takes what the list holds,** a column, an alias, or an expression, which matches as `group by` matches. SQLite takes any term, and the order then follows the row of each group that its plan visits first: a new index changes the order, and with `limit 1` the row.
-- **A term outside the list is refused once every name is looked up,** so `select distinct a from p order by k, q` gives SQLite's `no such column: q`.
-- **A `limit` takes the primary keys in place of the whole list.** Rows that agree in the key of a table agree in all that the list reads from it, also in the row of NULLs of a left join. The refusal names the listed columns that are missing. It names the primary keys instead where the list holds them all and they are no more than those columns.
+- **A column outside the list is refused once every name is looked up,** so `select distinct a from p order by k, q` gives SQLite's `no such column: q`. An expression outside the list is refused before that, by the pass, which knows no table.
+- **In `exists`, `distinct` makes the order decide nothing,** so `exists (select distinct a from p limit 1)` runs. Without `distinct`, a `limit` in `exists` needs a total order as everywhere.
+- **A `limit` takes the primary keys in place of the whole list.** Rows that agree in the key of a table agree in all that the list reads from it, also in the row of NULLs of a left join. The refusal names what to add to the `order by`: for each listed column or expression that is missing, the primary keys of the tables that it reads where the list holds them, and otherwise itself. It qualifies a column whose name an alias of the list takes, and asks for a new alias where the `order by` cannot name an expression.
 - **More than 999 different columns and expressions are refused,** the most that a spool sorts by, also where a key would deliver the rows.
 - **The event says how many rows were compared,** in `statement.distinct.rows`. With `statement.rows` it tells how much `distinct` dropped. `statement.rows_read`, `statement.order`, `statement.direction`, and `statement.spool_rows` already tell what the statement read, whether a key or a spool brought equal rows together, and how many rows the spool kept.
 
 ### Refusals
 
-`p` has the primary key `k`. `TestEngine_distinctAdvice` runs the rewrites of most of them and compares the rows with SQLite's.
+`p` has the primary key `k`. `TestEngine_distinctAdvice` runs the rewrites of most of them and compares the rows with SQLite's. `TestEngine_distinctAdvice_generated` draws 4,000 statements whose aliases take the names of columns, and follows each message until the statement runs, in three steps at the most.
 
 | Form | Message | Write instead |
 | --- | --- | --- |
@@ -26,18 +27,22 @@
 | `select distinct a, s from p group by a, s` | `DISTINCT with GROUP BY; leave out DISTINCT` | `select a, s from p group by a, s` |
 | `select distinct a from p group by a, s` | `DISTINCT with GROUP BY; leave out GROUP BY` | `select distinct a from p` |
 | `select distinct a from p group by a, s having count(*) > 0` | `DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT, and drop the duplicates in the application`, and with a `limit`, `leave out DISTINCT and LIMIT` | The statement without `distinct`. No single statement gives the rows. |
-| `select distinct randomblob(4) from p` | `DISTINCT with randomblob; leave randomblob out of the select list, and make the random bytes in the application` | None |
-| `select distinct a, s from p order by k` | `ORDER BY k outside the list of SELECT DISTINCT; add k to the list, or write GROUP BY in place of DISTINCT and ORDER BY min(k)` | `select a, s from p group by a, s order by min(k)`. It fixes which `k` counts. |
-| `select distinct a from p order by a + 1` | `ORDER BY outside the list of SELECT DISTINCT; add the term to the list, or write GROUP BY in place of DISTINCT and ORDER BY min() of the term` | `select a from p group by a order by min(a + 1)` |
+| `select distinct randomblob(4) from p` | `DISTINCT with randomblob; leave out DISTINCT, since each row has random bytes of its own` | `select randomblob(4) from p` |
+| `select distinct a, s from p order by k` | `ORDER BY k outside the list of SELECT DISTINCT; add k to the list, or write GROUP BY in place of DISTINCT and ORDER BY min(k)` | `select a, s from p group by a, s order by min(k)`. It fixes which `k` counts. With a `limit`, the message goes on with the listed terms that the groups need too: `ORDER BY min(k), a, s`. |
+| `(select distinct a from p order by k)`, as a value | `ORDER BY k outside the list of SELECT DISTINCT; leave out ORDER BY, which decides nothing in a subquery without LIMIT`, and with a `limit`, `write GROUP BY in place of DISTINCT and ORDER BY min(k), a` | `(select distinct a from p)`, and `(select a from p group by a order by min(k), a limit 1)` |
+| `select distinct a from p order by a + 1` | `ORDER BY outside the list of SELECT DISTINCT; add the term to the list, or write GROUP BY in place of DISTINCT and ORDER BY min() of the term`, and with a `limit`, `and then the columns of the list` | `select a from p group by a order by min(a + 1)` |
 | `select distinct a from p order by min(k)` | `ORDER BY an aggregate with DISTINCT; write GROUP BY in place of DISTINCT` | `select a from p group by a order by min(k)`. SQLite fails as well, with `misuse of aggregate: min()`. |
 | `select distinct *, a + 1 from p order by a + 1` | `ORDER BY an expression after * in the list of SELECT DISTINCT; write the expression before the *` | `select distinct a + 1, * from p order by a + 1` |
 | `select distinct a, a as b from p order by a, b` | `column named twice`, as for a plain select | `order by a` |
 | `select distinct a, s from p limit 2` | `LIMIT on SELECT DISTINCT without ORDER BY; add ORDER BY a, s` | `order by a, s limit 2` |
 | `select distinct * from p order by a limit 2` | `LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add k to the ORDER BY` | `order by a, k limit 2` |
+| `select distinct a, 7 as a from p limit 2` | `LIMIT on SELECT DISTINCT without ORDER BY; add ORDER BY p.a` | `order by p.a limit 2` |
+| `select distinct a + 1 as x, a * 2 as x from p limit 2` | `LIMIT on SELECT DISTINCT without ORDER BY; add ORDER BY x, a new alias of result column 2` | `select distinct a + 1 as x, a * 2 as y from p order by x, y limit 2` |
+| `select distinct c.*, p.a + 1 as x from p join c on c.p = p.k limit 2` | `LIMIT on SELECT DISTINCT without ORDER BY; write result column 4 before the *, and add ORDER BY c.k, x` | `select distinct p.a + 1 as x, c.* from p join c on c.p = p.k order by c.k, x limit 2` |
 | More than 999 different columns and expressions | `SELECT DISTINCT of more than 999 columns; leave out columns that the others decide` | A shorter list |
 | A row over the length limit | `SELECT DISTINCT of a row over the length limit; leave out a long column` | A shorter list |
 | `select count(distinct a) from p` | `DISTINCT in count; select the values with SELECT DISTINCT where they are not NULL, and count the rows` | `select distinct a from p where a is not null` |
-| `select sum(distinct a) from p`, and `avg` | `DISTINCT in sum or avg; select the values with SELECT DISTINCT, and add them in the application` | `select distinct a from p` |
+| `select sum(distinct a) from p`, and `avg` | `DISTINCT in sum or avg; select the values with SELECT DISTINCT, and add or average them in the application` | `select distinct a from p` |
 | `select min(distinct a) from p`, and in `max`, `lower`, and `hex` | `DISTINCT in a call; leave out DISTINCT` | `select min(a) from p` |
 | `select max(all a) from p`, and in every call | `ALL in a call; leave out ALL` | `select max(a) from p` |
 
@@ -58,4 +63,4 @@ The engine gives the messages that need the table: the one that names `k` outsid
 - **Open: `group by` without aggregates keeps every row in its spool.** It needs only the first row of each group, and could look a key up as `distinct` does.
 - **Open: a `distinct` over a join always sorts in a spool,** unless its list holds values alone. Where the list starts with the primary key of the outer table and the outer loop reads by it, the rows could stream one outer row at a time.
 - **Open: the rule for `limit` on `group by`.** A grouped `limit` still needs every grouping term in its `order by`. The primary keys would make the order as total there.
-- **Open: what the model does not hold.** The profile `distinct` has integer and text columns, and reals from expressions alone. A `distinct` of `FuzzSQL` over a real or blob column is compared with SQLite's rows as a multiset, and an evaluation error of it is checked only against the operators of the text.
+- **Open: what the model does not hold.** The profile `distinct` has integer and text columns, and reals from expressions alone. A `distinct` of `FuzzSQL` over a real or blob column is compared with SQLite's rows as a multiset, a refusal of it is excused, and an evaluation error of it is checked only against the operators of the text.

@@ -30,6 +30,8 @@ type DistinctModel struct {
 	limit int64 // -1 for none
 
 	refusal string
+	// refusedAt is the offset of the refusal, or 0 for that of a join, which has none here.
+	refusedAt int
 	// delivered is whether equal rows come side by side, and turns whether they do in either direction.
 	delivered, turns bool
 	// backward is the direction of the scan that delivers the order.
@@ -41,8 +43,6 @@ type DistinctModel struct {
 type distinctColumn struct {
 	side, position int
 	expression     stmt.Expression
-	// label is what an ORDER BY can name it by.
-	label string
 	// same is the index of the first result column of the same value in every row, or its own.
 	same int
 }
@@ -124,7 +124,7 @@ func (d *DistinctModel) result() error {
 	m := d.visits
 	name := func(side, position int) string {
 		n := m.tables[side].Columns[position].Name
-		if d.joined {
+		if d.joined || d.q.Qualified {
 			n = m.names[side] + "." + n
 		}
 		return n
@@ -133,14 +133,14 @@ func (d *DistinctModel) result() error {
 		for side, t := range m.tables {
 			for position := range t.Columns {
 				if table.Raw == "" || asciiFold(table.Value) == m.names[side] {
-					d.columns = append(d.columns, distinctColumn{side: side, position: position, label: name(side, position)})
+					d.columns = append(d.columns, distinctColumn{side: side, position: position})
 				}
 			}
 		}
 	}
 	named := func(n stmt.Name) error {
 		side, position, err := m.resolve(n)
-		d.columns = append(d.columns, distinctColumn{side: side, position: position, label: name(side, position)})
+		d.columns = append(d.columns, distinctColumn{side: side, position: position})
 		return err
 	}
 	if d.q.Results == nil && d.q.Columns == nil {
@@ -160,14 +160,7 @@ func (d *DistinctModel) result() error {
 				return err
 			}
 		default:
-			c := distinctColumn{side: -1, expression: r.Value.Expression, label: r.Text}
-			switch {
-			case r.Alias.Raw != "":
-				c.label = r.Alias.Value
-			case strings.Contains(r.Text, "?"):
-				c.label = "an alias of " + r.Text
-			}
-			d.columns = append(d.columns, c)
+			d.columns = append(d.columns, distinctColumn{side: -1, expression: r.Value.Expression})
 		}
 	}
 	for i := range d.columns {
@@ -189,7 +182,7 @@ func (d *DistinctModel) result() error {
 			at = slices.IndexFunc(d.columns, func(c distinctColumn) bool { return c.side == side && c.position == position })
 			if at < 0 {
 				n := name(side, position)
-				d.refusal = fmt.Sprintf("ORDER BY %[1]v outside the list of SELECT DISTINCT; add %[1]v to the list, or write GROUP BY in place of DISTINCT and ORDER BY min(%[1]v) (at offset %[2]v)", n, o.Name.Offset)
+				d.refusal, d.refusedAt = fmt.Sprintf("ORDER BY %[1]v outside the list of SELECT DISTINCT; add %[1]v to the list, or write GROUP BY in place of DISTINCT and ORDER BY min(%[1]v)", n), o.Name.Offset
 				return nil
 			}
 		}
@@ -221,14 +214,14 @@ func (d *DistinctModel) rest() []int {
 }
 
 // refuse decides whether s4ql refuses the LIMIT: rows can tie under the ORDER BY, unless it names
-// every result column or the primary keys of the tables that the other ones are of.
+// every result column or the primary keys of the tables that the other ones are of. What the message
+// says to write instead is left out.
 func (d *DistinctModel) refuse() {
 	if d.refusal != "" || d.limit < 0 {
 		return
 	}
 	m := d.visits
-	var missing, keys []string
-	listed := true
+	tied := false
 	for _, at := range d.rest() {
 		c := d.columns[at]
 		sides := map[int]bool{c.side: c.side >= 0}
@@ -243,36 +236,18 @@ func (d *DistinctModel) refuse() {
 			}
 		}
 		of(c.expression)
-		tied := false
 		for side := range m.tables {
 			key := slices.IndexFunc(d.columns, func(c distinctColumn) bool { return c.side == side && c.position == m.key(side) })
-			if !sides[side] || key >= 0 && d.orders(key) {
-				continue
-			}
-			tied, listed = true, listed && key >= 0
-			n := m.tables[side].Columns[m.key(side)].Name
-			if d.joined {
-				n = m.names[side] + "." + n
-			}
-			if !slices.Contains(keys, n) {
-				keys = append(keys, n)
-			}
-		}
-		if tied {
-			missing = append(missing, c.label)
+			tied = tied || sides[side] && (key < 0 || !d.orders(key))
 		}
 	}
-	if missing == nil {
+	if !tied {
 		return
 	}
-	if listed && len(keys) <= len(missing) {
-		missing = keys
+	d.refusal, d.refusedAt = "LIMIT on SELECT DISTINCT without ORDER BY; ", d.q.Limit.Span.Start
+	if len(d.q.OrderBy) > 0 {
+		d.refusal = "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; "
 	}
-	d.refusal = "LIMIT on SELECT DISTINCT without ORDER BY; add ORDER BY " + strings.Join(missing, ", ")
-	if len(d.by) > 0 {
-		d.refusal = "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add " + strings.Join(missing, ", ") + " to the ORDER BY"
-	}
-	d.refusal += fmt.Sprintf(" (at offset %v)", d.q.Limit.Span.Start)
 }
 
 // choose the access to the one table, by the rules of [ChosenAccess], where a key delivers the order if
@@ -570,6 +545,8 @@ func (d *DistinctModel) Judge(got JoinOutcome, count func(kind string)) (string,
 		switch {
 		case d.refusal == "" || !strings.HasPrefix(asciiFold(got.Refused), asciiFold(d.refusal)):
 			return fmt.Sprintf("the engine refuses the DISTINCT with %q, and the rules with %q", got.Refused, d.refusal), nil
+		case d.refusedAt > 0 && !strings.HasSuffix(got.Refused, fmt.Sprintf(" (at offset %v)", d.refusedAt)):
+			return fmt.Sprintf("the engine refuses the DISTINCT with %q, and the rules at offset %v", got.Refused, d.refusedAt), nil
 		case len(got.Rows) > 0:
 			return fmt.Sprintf("the engine refuses the DISTINCT after the rows %v", got.Rows), nil
 		}
@@ -668,7 +645,10 @@ func (d *DistinctModel) judgeEvent(got JoinOutcome, compared, kept int) string {
 		}
 	}
 	counted := !slices.ContainsFunc(d.q.Subqueries, func(s stmt.Select) bool { return s.Distinct })
-	if counted && got.Err == "" && !got.First && (d.delivered || d.limit < 0) {
+	if counted && got.Err == "" && !got.First && d.limit != 0 {
+		if d.limit > 0 {
+			kept = min(kept, int(d.limit))
+		}
 		want["statement.spool_rows"] = map[bool]string{false: fmt.Sprint(kept)}[d.delivered]
 	}
 	if d.delivered && got.First {
@@ -690,9 +670,6 @@ func (d *DistinctModel) judgeEvent(got JoinOutcome, compared, kept int) string {
 func (d *DistinctModel) kinds(o JoinOutcome, drawn, known bool, compared int, count func(string)) error {
 	over := "DISTINCT over " + d.over()
 	count(over)
-	if err := d.scalars(count); err != nil {
-		return err
-	}
 	if o.Err != "" {
 		failure, _, _ := strings.Cut(o.Err, " in ")
 		count("DISTINCT that fails: " + failure)
@@ -703,6 +680,9 @@ func (d *DistinctModel) kinds(o JoinOutcome, drawn, known bool, compared int, co
 	if d.limit == 0 {
 		count("LIMIT 0")
 		return nil
+	}
+	if err := d.scalars(count); err != nil {
+		return err
 	}
 	all, err := d.visited(d.delivered && (d.turns && drawn || !d.turns && d.backward))
 	if err != nil {
@@ -777,7 +757,11 @@ func (d *DistinctModel) kinds(o JoinOutcome, drawn, known bool, compared int, co
 	if known && d.delivered && d.turns && len(o.Rows) > 1 {
 		count("delivered " + map[bool]string{true: "backward", false: "forward"}[drawn])
 	}
-	if known && !d.delivered && len(d.by) > 0 && len(d.rest()) > 0 {
+	if known && !d.delivered && len(d.by) > 0 && slices.ContainsFunc(rows, func(r distinctRow) bool {
+		return slices.ContainsFunc(rows, func(other distinctRow) bool {
+			return !slices.ContainsFunc(d.by, func(t distinctTerm) bool { return compareDistinct(r.values[t.column], other.values[t.column]) != 0 }) && slices.CompareFunc(r.values, other.values, compareDistinct) != 0
+		})
+	}) {
 		count("ties " + map[bool]string{true: "backward", false: "forward"}[drawn])
 	}
 	return nil

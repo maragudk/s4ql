@@ -73,6 +73,16 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		if err != nil && p.distinct {
 			return fmt.Sprintf("the model of DISTINCT does not hold it: %v", err)
 		}
+		if err == nil && r.affected != "" {
+			// Exec gives no rows for the model to judge, and none of its errors either.
+			want, _, _, err := d.Outcome(false)
+			if err != nil {
+				return fmt.Sprintf("the model fails: %v", err)
+			}
+			if d.Refusal() != "" || d.Early() || want.Err != "" {
+				return fmt.Sprintf("Exec runs a statement that the rules refuse with %q, or that fails with %q", d.Refusal(), want.Err)
+			}
+		}
 		if err != nil || r.affected != "" {
 			return p.distinctOutcome(src, c, args, raw, r, o)
 		}

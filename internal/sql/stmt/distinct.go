@@ -25,7 +25,7 @@ func (r *recognizer) distinct(core *ast.SimpleSelect, exists bool) (bool, int) {
 				refuse("DISTINCT with an aggregate; leave out DISTINCT")
 			}
 			if callsRandomblob(c.Expr) {
-				refuse("DISTINCT with randomblob; leave randomblob out of the select list, and make the random bytes in the application")
+				refuse("DISTINCT with randomblob; leave out DISTINCT, since each row has random bytes of its own")
 			}
 		}
 	}
@@ -83,9 +83,13 @@ func (r *recognizer) distinctGroups(s *Select, limited bool) {
 // distinctOrder reads the ORDER BY of a select with DISTINCT and the select list results: the names that
 // [recognizer.orderColumn] takes, and the expressions that the list repeats, which order by the last
 // such result, as SQLite resolves them. SQLite takes any other expression too, and its order then
-// depends on which of the equal rows its plan visits first.
-func (r *recognizer) distinctOrder(o *ast.OrderBy, results []ResultColumn) ([]OrderColumn, int) {
-	const outside = "ORDER BY outside the list of SELECT DISTINCT; add the term to the list, or write GROUP BY in place of DISTINCT and ORDER BY min() of the term"
+// depends on which of the equal rows its plan visits first. Under a LIMIT, limited, the groups that the
+// refusal leads to need the whole list in their ORDER BY.
+func (r *recognizer) distinctOrder(o *ast.OrderBy, results []ResultColumn, limited bool) ([]OrderColumn, int) {
+	outside := "ORDER BY outside the list of SELECT DISTINCT; add the term to the list, or write GROUP BY in place of DISTINCT and ORDER BY min() of the term"
+	if limited {
+		outside += " and then the columns of the list"
+	}
 	height := 0
 	r.accept(o)
 	r.take(o.Order)
@@ -136,7 +140,7 @@ func distinctInCall(t ast.Token, name string) string {
 	case name == "count":
 		return "DISTINCT in count; select the values with SELECT DISTINCT where they are not NULL, and count the rows"
 	case name == "sum" || name == "avg":
-		return "DISTINCT in sum or avg; select the values with SELECT DISTINCT, and add them in the application"
+		return "DISTINCT in sum or avg; select the values with SELECT DISTINCT, and add or average them in the application"
 	}
 	return "DISTINCT in a call; leave out DISTINCT"
 }

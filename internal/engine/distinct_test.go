@@ -3,6 +3,9 @@ package engine_test
 import (
 	"fmt"
 	"log/slog"
+	"maps"
+	"math/rand/v2"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -210,6 +213,10 @@ func TestEngine_distinct(t *testing.T) {
 			}
 			d.run(tc.src, tc.args...).ok()
 		}
+		// SQLite groups by the columns that an expression reads only for an ORDER BY.
+		d.run("insert into p values (8, 1, 1.5, ?, null)", longer).ok()
+		d.run("insert into c values (8, 8, ?)", longer).ok()
+		d.run("select distinct p.s = c.v from p join c on c.p = p.k").ok()
 	})
 
 	t.Run("should refuse more columns than a spool sorts by", func(t *testing.T) {
@@ -255,9 +262,18 @@ func TestEngine_distinctAdvice(t *testing.T) {
 		{"select distinct a, s from p group by a, s", "DISTINCT with GROUP BY; leave out DISTINCT", "distinct", "select a, s from p group by a, s", nil},
 		{"select distinct a from p group by a, s order by a", "DISTINCT with GROUP BY; leave out GROUP BY", "distinct", "select distinct a from p order by a", nil},
 		{"select distinct a from p group by a, s having count(*) > 0", "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT, and drop the duplicates in the application", "distinct", "select a from p group by a, s having count(*) > 0", dropDuplicates},
-		{"select distinct randomblob(4) from p", "DISTINCT with randomblob; leave randomblob out of the select list, and make the random bytes in the application", "distinct", "", nil},
+		{"select distinct a, randomblob(4) from p where k = 1", "DISTINCT with randomblob; leave out DISTINCT, since each row has random bytes of its own", "distinct", "select a, randomblob(4) from p where k = 1", nil},
+		{"select distinct a, 7 as a from p limit 9", "LIMIT on SELECT DISTINCT without ORDER BY; add ORDER BY p.a", "9", "select distinct a, 7 as a from p order by p.a limit 9", nil},
+		{"select distinct 7 as x, a from p order by x limit 9", "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add a to the ORDER BY", "9", "select distinct 7 as x, a from p order by x, a limit 9", nil},
+		{"select distinct a as k, k from p order by k limit 9", "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add p.k to the ORDER BY", "9", "select distinct a as k, k from p order by k, p.k limit 9", nil},
+		{"select distinct a + 1 as x, a * 2 as x from p limit 9", "LIMIT on SELECT DISTINCT without ORDER BY; add ORDER BY x, a new alias of result column 2", "9", "select distinct a + 1 as x, a * 2 as y from p order by x, y limit 9", nil},
+		{"select distinct a from p order by s, a limit 9", "ORDER BY s outside the list of SELECT DISTINCT; add s to the list, or write GROUP BY in place of DISTINCT and ORDER BY min(s)", "s, a limit", "select a from p group by a order by min(s), a limit 9", nil},
+		{"select distinct a from p order by s limit 9", "ORDER BY s outside the list of SELECT DISTINCT; add s to the list, or write GROUP BY in place of DISTINCT and ORDER BY min(s), a", "s limit", "select a from p group by a order by min(s), a limit 9", nil},
+		{"select k from p where a = (select distinct a from p where k < 3 order by s)", "ORDER BY s outside the list of SELECT DISTINCT; leave out ORDER BY, which decides nothing in a subquery without LIMIT", "s)", "select k from p where a = (select distinct a from p where k < 3)", nil},
+		{"select k from p where a = (select distinct a from p order by s desc limit 1) order by k", "ORDER BY s outside the list of SELECT DISTINCT; write GROUP BY in place of DISTINCT and ORDER BY min(s), a", "s desc", "select k from p where a = (select a from p group by a order by min(s) desc, a limit 1) order by k", nil},
+		{"select distinct c.*, p.a + 1 as x from p join c on c.p = p.k limit 9", "LIMIT on SELECT DISTINCT without ORDER BY; write result column 4 before the *, and add ORDER BY c.k, x", "9", "select distinct p.a + 1 as x, c.* from p join c on c.p = p.k order by c.k, x limit 9", lastFirst},
 		{"select count(distinct a) from p", "DISTINCT in count; select the values with SELECT DISTINCT where they are not NULL, and count the rows", "distinct", "select distinct a from p where a is not null", func(rows []string) []string { return []string{fmt.Sprint(len(rows))} }},
-		{"select sum(distinct a) from p", "DISTINCT in sum or avg; select the values with SELECT DISTINCT, and add them in the application", "distinct", "select distinct a from p where a is not null", sumOf},
+		{"select sum(distinct a) from p", "DISTINCT in sum or avg; select the values with SELECT DISTINCT, and add or average them in the application", "distinct", "select distinct a from p where a is not null", sumOf},
 		{"select min(distinct a) from p", "DISTINCT in a call; leave out DISTINCT", "distinct", "select min(a) from p", nil},
 		{"select max(all a) from p", "ALL in a call; leave out ALL", "all", "select max(a) from p", nil},
 	} {
@@ -289,6 +305,157 @@ func TestEngine_distinctAdvice(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Each refusal of a generated statement leads to one that runs, in at most two steps, and that gives the
+// rows of SQLite. The aliases take the names of columns, so that a name of ORDER BY can mean either.
+func TestEngine_distinctAdvice_generated(t *testing.T) {
+	d := distinctDuo(t, 0)
+	r := rand.New(rand.NewPCG(1, 2))
+	pick := func(options ...string) string { return options[r.IntN(len(options))] }
+	limit := regexp.MustCompile(`; (?:write (.+) before the \*, and )?add (?:ORDER BY )?(.+?)(?: to the ORDER BY)?$`)
+	outside := regexp.MustCompile(`; (?:add (.+) to the list, or )?write GROUP BY in place of DISTINCT and ORDER BY (.+)$`)
+	steps := map[string]int{}
+	for range 4000 {
+		from, columns := "p", []string{"a", "s", "k", "r"}
+		if r.IntN(3) == 0 {
+			from, columns = "p "+pick("", "left ")+"join c on c.p = p.k", []string{"p.a", "p.s", "p.k", "c.k", "c.v", "c.p"}
+		}
+		var list, by []string
+		for range 1 + r.IntN(3) {
+			item := pick(columns...)
+			switch r.IntN(8) {
+			case 0, 1:
+				item = pick(columns[0], columns[2]) + " " + pick("+ 1", "* 2", "+ ?")
+			case 2:
+				item = pick("*", "*", pick(columns[0], columns[2])+" + 1")
+				if from != "p" {
+					item = pick("p.*", "c.*", "*")
+				}
+			case 3:
+				item = "7"
+			}
+			if !strings.Contains(item, "*") && r.IntN(2) == 0 {
+				item += " as " + pick("a", "s", "k", "n")
+			}
+			list = append(list, item)
+		}
+		for range r.IntN(3) {
+			by = append(by, pick(columns...)+pick("", " desc"))
+		}
+		tail := pick("", " limit 2", " limit 3")
+		grouped := false
+		write := func() string {
+			src := "select distinct " + strings.Join(list, ", ") + " from " + from
+			if grouped {
+				src = "select " + strings.Join(list, ", ") + " from " + from + " group by " + strings.Join(list, ", ")
+			}
+			if by != nil {
+				src += " order by " + strings.Join(by, ", ")
+			}
+			return src + tail
+		}
+		args := func(src string) (engine, sqlite []any) {
+			for range strings.Count(src, "?") {
+				engine, sqlite = append(engine, int64(1)), append(sqlite, int64(1))
+			}
+			return engine, sqlite
+		}
+		first := write()
+		src, trace := first, []string{first}
+		for step := 0; ; step++ {
+			of, bound := args(src)
+			got := d.i.queryValues(src, values(of))
+			message, _, _ := strings.Cut(strings.TrimPrefix(got.message, "s4ql: not supported: "), " (at offset")
+			if got.err != "not supported" {
+				if step > 0 {
+					steps[fmt.Sprint(step, " steps")]++
+				}
+				want := d.o.run(t, src, bound...)
+				is.Equal(t, "", want.err, src)
+				is.Equal(t, unsigned(want), unsigned(got), strings.Join(append(trace, src), "\n"))
+				break
+			}
+			if !strings.Contains(message, "SELECT DISTINCT") && step == 0 {
+				// A form that the plain select has refused too, such as an alias after a *.
+				steps["other refusals"]++
+				break
+			}
+			trace = append(trace, message, src)
+			is.True(t, step < 3, strings.Join(trace, "\n"))
+			if m := outside.FindStringSubmatch(message); m != nil {
+				steps["outside"]++
+				if plain := len(list) == 1 && !strings.ContainsAny(list[0], "*?7") && !strings.Contains(list[0], " as "); plain && r.IntN(2) == 0 {
+					// The advice stands in place of the term outside the list.
+					grouped = true
+					// It holds for each term outside the list, and the message names the first.
+					by = slices.DeleteFunc(by, func(term string) bool {
+						term = strings.TrimSuffix(term, " desc")
+						return term != list[0] && !strings.HasPrefix(message, "ORDER BY "+term+" ")
+					})
+					column := strings.TrimPrefix(message[:strings.Index(message, " outside")], "ORDER BY ")
+					at := slices.IndexFunc(by, func(term string) bool { return strings.TrimSuffix(term, " desc") == column })
+					by = slices.Concat(by[:at], strings.Split(m[2], ", "), by[at+1:])
+				} else {
+					list = append(list, m[1])
+				}
+			} else {
+				m := limit.FindStringSubmatch(message)
+				is.True(t, m != nil, strings.Join(trace, "\n"))
+				steps["LIMIT"]++
+				named := func(of string) int {
+					if number, ok := strings.CutPrefix(of, "result column "); ok {
+						n, err := strconv.Atoi(number)
+						is.NotError(t, err)
+						for i, item := range list {
+							width := map[string]int{"p.*": 5, "c.*": 3, "*": map[bool]int{true: 5, false: 8}[from == "p"]}[item]
+							if n -= max(width, 1); n <= 0 {
+								return i
+							}
+						}
+					}
+					return slices.IndexFunc(list, func(item string) bool { return strings.HasPrefix(item, of) && !strings.Contains(item, "z") })
+				}
+				var moved []string
+				if m[1] != "" {
+					steps["before the *"]++
+					moved = strings.Split(m[1], ", ")
+				}
+				at := map[string]int{}
+				for _, of := range moved {
+					at[of] = named(of)
+				}
+				for _, term := range strings.Split(m[2], ", ") {
+					if of, ok := strings.CutPrefix(term, "a new alias of "); ok {
+						steps["new alias"]++
+						at := named(of)
+						list[at], _, _ = strings.Cut(list[at], " as ")
+						term = fmt.Sprintf("z%v_%v", len(list), at)
+						list[at] += " as " + term
+					} else if of, ok := strings.CutPrefix(term, "an alias of "); ok {
+						at := named(of)
+						term = fmt.Sprintf("z%v_%v", len(list), at)
+						list[at] = of + " as " + term
+					}
+					by = append(by, term)
+				}
+				var before, after []string
+				for i, item := range list {
+					if slices.Contains(slices.Collect(maps.Values(at)), i) {
+						before = append(before, item)
+					} else {
+						after = append(after, item)
+					}
+				}
+				list = append(before, after...)
+			}
+			src = write()
+		}
+	}
+	t.Log(steps)
+	for _, kind := range []string{"1 steps", "2 steps", "outside", "LIMIT", "before the *", "new alias"} {
+		is.True(t, steps[kind] > 5, kind)
 	}
 }
 
@@ -485,7 +652,7 @@ func (p *pair) checkDistinct(c stmttest.Call, s *stmt.Select) string {
 	p.last = a
 	args := oracleArgs(c.Args)
 	kind, failure := checkArguments(c, a)
-	if kind == "" && c.Query && (a.err != "not supported" || stmttest.DistinctRefusal(a.message) || stmttest.JoinRefusal(a.message)) {
+	if kind == "" && c.Query && !strings.Contains(a.message, "over the length limit") && !strings.Contains(a.message, "more than 999 columns") {
 		if want := p.o.run(t, c.Src, args...); want.err == "" || a.err != want.err {
 			var inner *stmttest.JoinTable
 			if joins(s) {

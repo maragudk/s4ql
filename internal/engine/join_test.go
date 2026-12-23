@@ -1334,6 +1334,10 @@ func (o *oracle) joinRows(t testing.TB) stmttest.JoinQuery {
 				err = s.BindInt64(i+1, a)
 			case string:
 				err = s.BindText(i+1, a)
+			case float64:
+				err = s.BindDouble(i+1, a)
+			case []byte:
+				err = s.BindBlob(i+1, a)
 			case nil:
 				err = s.BindNull(i + 1)
 			default:

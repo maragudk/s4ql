@@ -132,7 +132,7 @@ type distinctDraw struct {
 }
 
 // distinctResult is a column of the select list. order is how an ORDER BY names it, or "" for one that
-// none can name, and keyed is whether it is the primary key of its table or a star with it.
+// none can name.
 type distinctResult struct {
 	text, order string
 	args        []any
@@ -373,5 +373,5 @@ func (s *distinctSequence) refused(r Rand) Call {
 		return refuse("count the rows of a DISTINCT", "select count(distinct "+a+") from items", "select the values with SELECT DISTINCT where they are not NULL",
 			fmt.Sprintf("select distinct %v from items where %[1]v is not null", a))
 	}
-	return refuse("random bytes in the application", "select distinct randomblob(1) from items"+where, "DISTINCT with randomblob; leave randomblob out", "")
+	return refuse("leave out DISTINCT beside randomblob", "select distinct randomblob(1) from items"+where, "DISTINCT with randomblob; leave out DISTINCT", "")
 }

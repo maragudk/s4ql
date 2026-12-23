@@ -2047,9 +2047,13 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 		qualifier = name + "."
 	}
 	if q.Distinct {
-		// The one column of the list is the only one that the ORDER BY can name.
-		if at := ColumnOf(columns, distinctColumnOf(q)); at >= 0 && q.OrderBy == nil {
-			return fmt.Sprintf("s4ql: not supported: LIMIT on SELECT DISTINCT without ORDER BY; add ORDER BY %v (at offset %v)", columns[at].Name, q.Limit.Span.Start)
+		// A list of one column, which is the only one that the ORDER BY can name.
+		at := ColumnOf(columns, distinctColumnOf(q))
+		if q.Columns == nil && q.Results == nil && len(columns) == 1 {
+			at = 0
+		}
+		if at >= 0 && q.OrderBy == nil {
+			return fmt.Sprintf("s4ql: not supported: LIMIT on SELECT DISTINCT without ORDER BY; add ORDER BY %v (at offset %v)", qualifier+columns[at].Name, q.Limit.Span.Start)
 		}
 		return ""
 	}
