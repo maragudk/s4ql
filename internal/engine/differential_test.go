@@ -1462,10 +1462,15 @@ func (p *pair) step(c stmttest.Call) string {
 	}
 	// The rules below, and those of [pair.checkListed], know one table.
 	if s, err := stmt.Check(src); err == nil && joins(s) {
-		if failure := p.checkValues(c, s); failure != "" || !p.modelled(c, s.(*stmt.Select)) {
+		if failure := p.checkValues(c, s); failure != "" {
 			return failure
 		}
+		if sel := s.(*stmt.Select); !p.modelled(c, sel) {
+			return p.unmodelled(c, p.last, stmttest.TotalJoinOrder(sel, p.o.joinTable(t, sel.Table), p.o.joinTable(t, sel.Join.Table)))
+		}
 		return p.checkJoinModel(c, s.(*stmt.Select))
+	} else if err == nil && p.namedTwice(c, s) {
+		return ""
 	} else if err == nil && testsValue(s) {
 		return p.checkValues(c, s)
 	} else if err == nil && listedStatement(s) {
@@ -2913,6 +2918,36 @@ func tableWhere(s stmt.Statement) (stmt.Name, []stmt.Condition) {
 		return s.Table, s.Where
 	}
 	return stmt.Name{}, nil
+}
+
+// namedTwice runs the call c of the select s on the instances of the pair and reports whether both refuse
+// it by [stmttest.TwiceRule], which it counts. Where that rule refuses s, another refusal may come first,
+// which the other rules judge.
+func (p *pair) namedTwice(c stmttest.Call, s stmt.Statement) bool {
+	p.t.Helper()
+	sel, ok := s.(*stmt.Select)
+	if !ok || !sel.HasTable() || len(c.Args) != s.Parameters() || p.o.prepare(p.t, c.Src) != nil {
+		return false
+	}
+	_, columns := p.o.tableOf(p.t, sel)
+	rule := stmttest.TwiceRule(columns, sel)
+	if rule == "" {
+		return false
+	}
+	var a answer
+	for _, i := range []*instance{p.other, p.i} {
+		if c.Query {
+			a = i.queryValues(c.Src, values(c.Args))
+		} else {
+			a = i.execValues(c.Src, values(c.Args))
+		}
+		if a.err != "not supported" || a.message != rule {
+			return false
+		}
+	}
+	p.last = a
+	p.y.excused(excusedListedRefusal)
+	return true
 }
 
 // tableOf gives the name and the columns of the table of s, as the refusals name it: by its alias in a
@@ -5656,6 +5691,12 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.k from ts x where x.s = (select k from ts)",
 		"select x.k + 1 from ts x where x.k = 'a'",
 		"select k from ts x where zz.k + 1 = 1",
+		// A column that ORDER BY or GROUP BY names with its table and without.
+		"select k from ts order by k, ts.k limit 1",
+		"select count(*) from ts where k + 1 > 0 group by k + 1, ts.k + 1",
+		// An element of IN that fails after an equal one.
+		"select x.k from ts x left join ts y on y.k = x.k where y.k in (y.k, 1 / (y.k - y.k))",
+		"select x.k, y.k not in (y.k, 1 / (y.k - y.k)) from ts x join ts y on y.k = x.k",
 	} {
 		// The model of joins judges the rows of a join, which Query alone gives.
 		add(src, i%2 == 1 && !strings.Contains(src, " join "))

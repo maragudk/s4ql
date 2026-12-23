@@ -1947,6 +1947,42 @@ func ExistsRule(tables map[string][]TableColumn, indexes map[string]bool, s stmt
 	return ""
 }
 
+// TwiceRule of the select q, which SQLite prepares, of one table of the columns: s4ql's "not supported"
+// for a column of ORDER BY, or a term of GROUP BY, that an earlier one of the clause is too, where one is
+// written with its table and one is not; or "". The statement pass refuses the other repetitions.
+func TwiceRule(columns []TableColumn, q *stmt.Select) string {
+	const twice = "s4ql: not supported: column named twice (at offset %v)"
+	var bare func(e stmt.Expression) stmt.Expression
+	bare = func(e stmt.Expression) stmt.Expression {
+		e.Column.Qualifier = ""
+		e.Operands = slices.Clone(e.Operands)
+		for i, o := range e.Operands {
+			e.Operands[i] = bare(o)
+		}
+		return e
+	}
+	seen := map[int]bool{}
+	for _, o := range q.OrderBy {
+		position := ColumnOf(columns, OrderedName(q, o))
+		if o.Expression.Present() || o.Group > 0 || position < 0 {
+			continue
+		}
+		if seen[position] {
+			return fmt.Sprintf(twice, o.Name.Offset)
+		}
+		seen[position] = true
+	}
+	var terms []stmt.Expression
+	for _, e := range q.GroupBy {
+		term := bare(e)
+		if slices.ContainsFunc(terms, term.Equal) {
+			return fmt.Sprintf(twice, e.Span.Start)
+		}
+		terms = append(terms, term)
+	}
+	return ""
+}
+
 // OrderRule of the select, the update, or the delete s, which SQLite prepares, whose tables columnsOf
 // gives, by the name, as the table stores it, and its columns, in the order of the table: s4ql's "not
 // supported" for the first LIMIT, of a scalar subquery of s in the order of the text and then of the

@@ -115,11 +115,17 @@ func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, ot
 			return p.justifyListed(&stmt.Select{Table: q.Table, Where: q.Where}, args, a.eval)
 		case a.err == evaluationError || a.err == tooBig || a.err == "1/1: integer overflow":
 			// The rows that reach the groups decide these errors, which the plan does not know here.
-			return ""
 		case a.String() != want.String():
 			return fmt.Sprintf("SQLite gives %v", want)
+		case c.Query && a.err == "" && a.access == nil:
+			return "grouped query reported no access"
 		}
-		return ""
+		ordered := map[int]bool{}
+		for _, o := range q.OrderBy {
+			ordered[o.Group] = o.Group > 0
+		}
+		delete(ordered, 0)
+		return p.unmodelled(c, a, len(ordered) == len(q.GroupBy))
 	}
 	path := p.i.e.ForcedPath()
 	plan, cols := p.groupPlan(q, args, path)
@@ -271,6 +277,20 @@ func TestPair_groups(t *testing.T) {
 		wrong := p.last
 		wrong.rows = wrong.rows[1:]
 		is.True(t, p.listedOutcome(c, s, nil, wrong, nil, false) != "")
+
+		// So must the order of groups that ORDER BY names, the access, and an error that the text can give.
+		c.Src = "select k from t where k = k group by k order by k desc"
+		is.Equal(t, "", p.step(c))
+		s, err = stmt.Check(c.Src)
+		is.NotError(t, err)
+		wrong = p.last
+		wrong.rows = slices.Clone(wrong.rows)
+		slices.Reverse(wrong.rows)
+		is.True(t, p.listedOutcome(c, s, nil, wrong, nil, false) != "")
+		wrong = p.last
+		wrong.access = nil
+		is.True(t, p.listedOutcome(c, s, nil, wrong, nil, false) != "")
+		is.True(t, p.listedOutcome(c, s, nil, answer{err: "1/1: integer overflow"}, nil, false) != "")
 
 		// An error of WHERE must be one that a row gives.
 		c.Src = "select count(*) from t where 1 / (k - 2) >= 0 group by s"

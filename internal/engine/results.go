@@ -107,7 +107,7 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 		star = star || c.Star
 	}
 	if star {
-		if err := b.firstSubqueryTable(ctx); err != nil {
+		if err := b.firstSubqueryTable(ctx, nil); err != nil {
 			return nil, err
 		}
 		return nil, noTablesSpecified()
@@ -144,13 +144,32 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 	return &resultRows{src: oneRow{twice: b.how.bugs.noFromTwice}, list: list}, nil
 }
 
-// firstSubqueryTable gives SQLite's `no such table` for the table of the first subquery. After an error of
-// a `*`, SQLite looks at no other subquery, and at nothing else of this one.
-func (b build) firstSubqueryTable(ctx context.Context) error {
+// firstSubqueryTable gives SQLite's `no such table` for the table of the first subquery of a statement
+// with the conditions of its WHERE and ON. After an error of a `*`, SQLite looks at no other subquery,
+// and at nothing else of this one. It takes those of ON last.
+func (b build) firstSubqueryTable(ctx context.Context, conditions []Condition) error {
 	if b.subs.count() == 0 {
 		return nil
 	}
-	name := b.subs.list[0].table.Table.Value
+	on := map[int]bool{}
+	for _, c := range conditions {
+		for _, e := range append([]Expr{c.Tested, c.Value}, c.List...) {
+			switch e := e.(type) {
+			case *Subquery:
+				on[e.Number] = c.On
+			case *Exists:
+				on[e.Number] = c.On
+			}
+		}
+	}
+	first := 0
+	for i := range b.subs.list {
+		if !on[i+1] {
+			first = i
+			break
+		}
+	}
+	name := b.subs.list[first].table.Table.Value
 	t, err := b.r.table(ctx, name)
 	if err != nil {
 		return err

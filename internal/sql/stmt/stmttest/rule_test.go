@@ -879,6 +879,24 @@ func TestExistsRule(t *testing.T) {
 	})
 }
 
+func TestTwiceRule(t *testing.T) {
+	const twice = "s4ql: not supported: column named twice (at offset "
+	columns := []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "v", Type: "INT"}}
+	for _, tc := range []struct{ name, src, want string }{
+		{"should refuse a column of ORDER BY with its table and without", "select k from t order by v, t.v", twice + "28)"},
+		{"should refuse a term of GROUP BY with its table and without", "select count(*) from t group by v + 1, t.v + 1", twice + "39)"},
+		{"should take an alias beside the column of its name", "select k as v from t order by v, t.v", ""},
+		{"should take two columns", "select k from t order by v, t.k", ""},
+		{"should take a term of GROUP BY and one of ORDER BY", "select t.v from t group by t.v order by t.v", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := stmt.Check(tc.src)
+			is.NotError(t, err)
+			is.Equal(t, tc.want, stmttest.TwiceRule(columns, s.(*stmt.Select)))
+		})
+	}
+}
+
 func TestOrderRule(t *testing.T) {
 	tables := map[string][]stmttest.TableColumn{
 		"t": {{Name: "a", Type: "INT"}, {Name: "K", Type: "INT", PrimaryKey: true}},

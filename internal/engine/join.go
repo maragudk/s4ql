@@ -104,7 +104,7 @@ func ambiguity(text string, offset int) error {
 
 // expandStars writes the columns of each star into the select list. They also act as aliases in ORDER
 // BY. missing is SQLite's error for the last star of a table that the statement does not have. SQLite
-// goes on after it, so the count of the columns and the table of the first subquery come first.
+// goes on after it, so the count of the columns and the table of [build.firstSubqueryTable] come first.
 func expandStars(p *Project, o *Order, t *s4qlpb.CreateTable) (_ *Project, _ *Order, missing error) {
 	results := p.Results
 	if p.Star {

@@ -444,6 +444,13 @@ func TestJoinResultErrors(t *testing.T) {
 		{"should name an ambiguous column of WHERE", "select a.k from a join b on b.k=a.k where g=1", "ambiguous column name: g"},
 		{"should name an ambiguous column of ON", "select a.k from a join b on b.k=a.k and g=1", "ambiguous column name: g"},
 		{"should name a missing column of ON", "select a.k from a join b on b.k=a.k and lower(b.nope)=a.v", "no such column: b.nope"},
+		{"should name the table of a subquery of WHERE before one of ON", "select x.* from a join b on b.k=a.k and exists (select * from y) where 1=(select k from z)", "no such table: z"},
+		{"should not look at a subquery of ON beside one of WHERE", "select x.* from a left join b on b.k=a.k and exists (select * from y) where exists (select * from b)", "no such table: x"},
+		{"should name the table of a subquery of ON alone", "select x.* from a join b on b.k=a.k and exists (select * from y) where a.k=1", "no such table: y"},
+		{"should name the table of a subquery of the select list before one of ON", "select x.*,exists (select * from z) from a join b on b.k=a.k and exists (select * from y)", "no such table: z"},
+		{"should name an aggregate of ON of an aggregate query", "select count(*) from a join b on b.k=a.k and count(*)=1", "misuse of aggregate: count()"},
+		{"should name one in a list of ON of a left join", "select count(*) from a left join b on b.k=a.k and 1 in (2,max(a.k)) group by a.k", "misuse of aggregate: max()"},
+		{"should name an aggregate of WHERE of an aggregate query", "select count(*) from a join b on b.k=a.k where count(*)=1", "misuse of aggregate: count()"},
 		{"should name a misused aggregate of ON", "select a.k from a join b on b.k=a.k and count(*)=1", "misuse of aggregate function count()"},
 		{"should name a missing column of a subquery of ON at its place", "select a.k from a join b on b.k=a.k and b.x=(select nope from b)", "no such column: nope"},
 		{"should name an ambiguous column of ORDER BY", "select a.v from a join b on b.k=a.k order by a.k, g", "ambiguous column name: g"},
@@ -1405,6 +1412,30 @@ func (p *pair) modelled(c stmttest.Call, s *stmt.Select) bool {
 	return err == nil
 }
 
+// unmodelled judges what a comparison of the rows with SQLite's as a multiset leaves open, for the answer a
+// to the select of c that no model holds: the order of the rows, where ORDER BY is total, and that the
+// text has an operator or a sum that can fail as a fails.
+func (p *pair) unmodelled(c stmttest.Call, a answer, total bool) string {
+	p.t.Helper()
+	fails := true
+	switch {
+	case a.err == "1/1: integer overflow":
+		fails = strings.Contains(strings.ToLower(c.Src), "sum")
+	case a.eval != nil && a.eval.Kind == expr.ErrDivisionByZero:
+		fails = strings.Contains(c.Src, "/")
+	case a.eval != nil && a.eval.Kind == expr.ErrOverflow:
+		fails = strings.ContainsAny(c.Src, "+-*/")
+	case a.err == "" && c.Query && total:
+		if want := p.o.run(p.t, c.Src, oracleArgs(c.Args)...); want.err == "" && !slices.Equal(a.rows, want.rows) {
+			return fmt.Sprintf("%q with %#v: the engine gives the rows %q in order, and SQLite %q", c.Src, c.Args, a.rows, want.rows)
+		}
+	}
+	if !fails {
+		return fmt.Sprintf("%q with %#v: the engine gives %v, and nothing in the text can fail so", c.Src, c.Args, a)
+	}
+	return ""
+}
+
 // judgeJoin compares the answer got of the engine to the call c of the join s, and the event of the
 // statement, or nil, with SQLite by [stmttest.JoinModel], on the database of o. A path that the
 // engine is forced to is forced. It counts what the join reached with count, unless it is nil, and gives
@@ -1510,4 +1541,43 @@ func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 	p.y.compared()
 	p.prev, _ = p.o.changes(t)
 	return ""
+}
+
+func TestPair_unmodelled(t *testing.T) {
+	t.Run("should judge the order and the errors of a join that the model does not hold", func(t *testing.T) {
+		p := newPair(t, newMemoryInstance(t), nil)
+		for _, src := range []string{
+			"create table a(k int primary key) strict, without rowid", "create table b(k int primary key, g int) strict, without rowid",
+			"insert into a values(1)", "insert into a values(2)", "insert into b values(1, 5)", "insert into b values(2, 5)",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src}))
+		}
+		for _, tc := range []struct {
+			tail  string
+			total bool
+		}{
+			{"order by a.k, b.k", true},
+			{"order by b.k desc, a.k desc", true},
+			{"group by b.g, a.k order by a.k, b.g", true},
+			{"order by b.g, a.k", false},
+			{"group by b.g, a.k order by a.k", false},
+		} {
+			c := stmttest.Call{Src: "select a.k from a join b on b.k = a.k where a.k < (select sum(k) from b) " + tc.tail, Query: true}
+			is.Equal(t, "", p.step(c), c.Src)
+			is.Equal(t, 2, len(p.last.rows), c.Src)
+			s, err := stmt.Check(c.Src)
+			is.NotError(t, err)
+			sel := s.(*stmt.Select)
+			is.True(t, !p.modelled(c, sel), c.Src)
+			total := stmttest.TotalJoinOrder(sel, p.o.joinTable(t, sel.Table), p.o.joinTable(t, sel.Join.Table))
+			is.Equal(t, tc.total, total, c.Src)
+			wrong := p.last
+			wrong.rows = []string{wrong.rows[1], wrong.rows[0]}
+			is.Equal(t, tc.total, p.unmodelled(c, wrong, total) != "", c.Src)
+			for _, kind := range []error{expr.ErrDivisionByZero, expr.ErrOverflow} {
+				is.True(t, p.unmodelled(c, answer{err: evaluationError, eval: &expr.Error{Kind: kind}}, total) != "", c.Src)
+			}
+			is.Equal(t, "", p.unmodelled(c, answer{err: "1/1: integer overflow"}, total), c.Src)
+		}
+	})
 }

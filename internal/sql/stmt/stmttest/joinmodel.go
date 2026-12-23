@@ -91,6 +91,18 @@ type joinCondition struct {
 	text string
 }
 
+// newJoinModel of the select q of the tables outer and inner, which only names them.
+func newJoinModel(q *stmt.Select, outer, inner JoinTable) *JoinModel {
+	m := &JoinModel{q: q, tables: [2]JoinTable{outer, inner}, limit: -1, Keyed: true}
+	for i, n := range [][2]stmt.Name{{q.Table, q.Alias}, {q.Join.Table, q.Join.Alias}} {
+		m.names[i] = asciiFold(n[0].Value)
+		if n[1].Raw != "" {
+			m.names[i] = asciiFold(n[1].Value)
+		}
+	}
+	return m
+}
+
 // PlanJoin models the select q of the tables outer and inner, whose names SQLite resolves, with the
 // arguments args, an int64, a string, or nil each. A forced access replaces the outer one that the
 // rules choose. It computes the constants and the subqueries of q with query. An error is a statement
@@ -106,13 +118,8 @@ func PlanJoin(q *stmt.Select, args []any, outer, inner JoinTable, forced *Access
 		return r.Column.Raw == "" && !r.Value.Expression.Present()
 	})
 	q = &ordered
-	m := &JoinModel{q: q, args: args, query: query, forced: forced != nil && forced.Full, tables: [2]JoinTable{outer, inner}, limit: -1, Keyed: true}
-	for i, n := range [][2]stmt.Name{{q.Table, q.Alias}, {q.Join.Table, q.Join.Alias}} {
-		m.names[i] = asciiFold(n[0].Value)
-		if n[1].Raw != "" {
-			m.names[i] = asciiFold(n[1].Value)
-		}
-	}
+	m := newJoinModel(q, outer, inner)
+	m.args, m.query, m.forced = args, query, forced != nil && forced.Full
 	if q.Limited() {
 		n, ok := BoundValue(q.Limit, args).(int64)
 		if !ok {
@@ -256,6 +263,8 @@ func leaves(e stmt.Expression) int {
 			times = 3
 		case stmt.ExprDivide:
 			times = 4
+		case stmt.ExprIn:
+			times = 2
 		}
 		if n += times * leaves(o); n > maxLeaves {
 			return n
@@ -482,6 +491,18 @@ func (m *JoinModel) order() error {
 	return nil
 }
 
+// TotalJoinOrder reports whether the ORDER BY of the join q of the tables outer and inner, whose names
+// SQLite resolves, leaves no two rows without an order: it names both primary keys or, of groups, every
+// term of GROUP BY. It needs no model that holds q.
+func TotalJoinOrder(q *stmt.Select, outer, inner JoinTable) bool {
+	m := newJoinModel(q, outer, inner)
+	if m.aggregated() {
+		return !m.omits()
+	}
+	m.limit = 0
+	return m.order() == nil && m.Keyed
+}
+
 // orderColumn gives the column that the term o of ORDER BY sorts by, or false for an expression.
 func (m *JoinModel) orderColumn(o stmt.OrderColumn) (side, position int, ok bool, err error) {
 	if o.Expression.Present() {
@@ -704,7 +725,7 @@ func (m *JoinModel) expression(e stmt.Expression) string {
 		for _, o := range e.Operands[1:] {
 			list = append(list, m.expression(o))
 		}
-		return "(" + m.expression(e.Operands[0]) + " " + e.Operator.String() + " (" + strings.Join(list, ", ") + "))"
+		return "(" + inList(m.expression(e.Operands[0]), e.Operator, list, slices.ContainsFunc(e.Operands[1:], computed)) + ")"
 	case stmt.ExprNegate:
 		x := m.expression(e.Operands[0])
 		return fmt.Sprintf("(case when typeof(%[1]v) = 'integer' and typeof(-(%[1]v)) = 'real' then %[2]v else -(%[1]v) end)", x, raise(JoinOverflow, e))
@@ -722,6 +743,26 @@ func (m *JoinModel) expression(e stmt.Expression) string {
 		text += fmt.Sprintf(" when %v is not null and %v = 0 then %v", l, r, raise(JoinDivision, e))
 	}
 	return text + fmt.Sprintf(" when typeof(%[1]v) = 'integer' and typeof(%[2]v) = 'integer' and typeof(%[1]v %[3]v %[2]v) = 'real' then %[4]v else %[1]v %[3]v %[2]v end)", l, r, op, raise(JoinOverflow, e))
+}
+
+// computed reports whether e computes a value of each row, and so can fail.
+func computed(e stmt.Expression) bool {
+	return e.PerRow() && len(e.Operands) > 0
+}
+
+// inList writes the test of left by op, IN or NOT IN, against the elements of list. SQLite stops at an
+// equal element and the engine computes them all, so before a list with a computed element left and
+// every element are computed in their order: a typeof is never NULL.
+func inList(left string, op stmt.Operator, list []string, computed bool) string {
+	text := left + " " + op.String() + " (" + strings.Join(list, ", ") + ")"
+	if !computed {
+		return text
+	}
+	first := "typeof(" + left + ")"
+	for _, e := range list {
+		first += " || typeof(" + e + ")"
+	}
+	return "case when " + first + " is null then null else " + text + " end"
 }
 
 // write the condition c for SQLite.
@@ -759,7 +800,7 @@ func (m *JoinModel) write(c *joinCondition) error {
 		for i, t := range c.List {
 			list = append(list, term(t, c.list[i]))
 		}
-		c.text = left + " " + c.Operator.String() + " (" + strings.Join(list, ", ") + ")"
+		c.text = inList(left, c.Operator, list, slices.ContainsFunc(c.List, func(t stmt.Term) bool { return computed(t.Expression) }))
 	case c.ValueFirst:
 		c.text = term(c.Value, c.value) + " " + c.Operator.Swapped().String() + " " + left
 	default:

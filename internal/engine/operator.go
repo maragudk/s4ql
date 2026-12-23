@@ -1972,7 +1972,11 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			return nil, err
 		}
 		if missing != nil {
-			if err := b.firstSubqueryTable(ctx); err != nil {
+			var conditions []Condition
+			if f != nil {
+				conditions = f.Conditions
+			}
+			if err := b.firstSubqueryTable(ctx, conditions); err != nil {
 				return nil, err
 			}
 			return nil, missing
@@ -2596,6 +2600,10 @@ func aggregateInFilter(f *Filter) error {
 			}
 		}
 		if found.Raw != "" {
+			if c.On {
+				// SQLite keeps no offset in ON.
+				found.Offset = -1
+			}
 			return misuseAggregate(found)
 		}
 	}
