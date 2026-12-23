@@ -276,7 +276,7 @@ func TestEngine_caseAdvice(t *testing.T) {
 			message: "condition of CASE or iif without a comparison; write <> 0 after an integer, or <> 0.0 after a real (at offset 20)",
 			follows: "select k, case when g <> 0 then 'y' else 'n' end from t order by k"},
 		{src: "select k, case when g = 1 and true then 'y' when false then 'x' else 'n' end from t order by k",
-			message: "TRUE or FALSE as a condition of CASE or iif; write 1 = 1 or 1 = 0 (at offset 30)",
+			message: "TRUE or FALSE as a condition of CASE or iif; write 1 = 1 or 1 = 0, or \"true\" <> 0 for a column of that name (at offset 30)",
 			follows: "select k, case when g = 1 and 1 = 1 then 'y' when 1 = 0 then 'x' else 'n' end from t order by k"},
 		{src: "select k, case when r then 'y' else 'n' end from t order by k",
 			message: "condition of CASE or iif without a comparison; write <> 0 after an integer, or <> 0.0 after a real (at offset 20)",
@@ -352,9 +352,16 @@ func TestEngine_caseAdvice(t *testing.T) {
 	d.run("create table d (k int primary key, r real default (case when 1 = 1.0 then 1.0 else 2.0 end)) strict, without rowid").is("not supported")
 	is.Equal(t, "s4ql: not supported: comparison of values of several types in a DEFAULT; write them with one type, such as 0.0 instead of 0 beside a real (at offset 61)",
 		d.i.exec("create table d (k int primary key, r real default (case when 1 = 1.0 then 1.0 else 2.0 end)) strict, without rowid").message)
-	is.Equal(t, "s4ql: not supported: DEFAULT of values of several types; write them with one type, such as 0.0 instead of 0 beside a real (at offset 50)",
+	is.Equal(t, "s4ql: not supported: DEFAULT of values of several types; write every one with the type of the column, such as 0.0 instead of 0 for a REAL column (at offset 50)",
 		d.i.exec("create table d (k int primary key, r real default (case when 1.0 = 1.0 then 1.0 else 2 end)) strict, without rowid").message)
+	is.Equal(t, "s4ql: not supported: DEFAULT of values of several types; write every one with the type of the column, such as 0.0 instead of 0 for a REAL column (at offset 49)",
+		d.i.exec("create table d (k int primary key, r int default (coalesce(null, 0, 1.0))) strict, without rowid").message)
+	d.run("create table e (k int primary key, r int default (coalesce(null, 0, 1))) strict, without rowid").ok()
 	d.run("create table d (k int primary key, r real default (case when 1.0 = 1.0 then 1.0 else 2.0 end)) strict, without rowid").ok()
+	d.run("create table f (k int primary key, true int) strict, without rowid").ok()
+	d.run("insert into f values (1, 0)").ok()
+	d.run("insert into f values (2, 1)").ok()
+	is.Equal(t, fmt.Sprint(d.o.run(t, "select k, iif(true, 1, 0) from f order by k").rows), fmt.Sprint(d.run(`select k, iif("true" <> 0, 1, 0) from f order by k`).got.rows))
 	d.run("insert into d (k) values (1)").ok()
 	d.same()
 }

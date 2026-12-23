@@ -6075,7 +6075,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The bugs of CASE and the functions that give one of their arguments. An operand that no choice takes
 		// changes nothing but an error, which comes where none is due, or before another.
 		{"choiceEager", defaultWorkload, "default", stmttest.Conditional, append([]string{"by the rules of order"}, append(joinFinds(both, "with another error", "with other rows before its error"),
-			"justifies it for no row", "justifies for no value that the rule evaluates", "compute no default that fails", "by the rules the default of the column", "before its failure, and the rules")...)},
+			"justifies it for no row", "justifies for no value that the rule evaluates", "compute no default that fails", "by the rules the default of the column", "before its failure, and the rules", "no matching group order")...)},
 		{"coalesceLast", defaultWorkload, "default", stmttest.Conditional, chosen},
 		{"ifnullTurned", defaultWorkload, "default", stmttest.Conditional, chosen},
 		{"nullifSecond", defaultWorkload, "default", stmttest.Conditional, chosen},

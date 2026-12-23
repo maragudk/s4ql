@@ -397,7 +397,7 @@ func (r *recognizer) defaultExpression(d *ast.DefaultConstraint, typ Type) Defau
 	}
 	switch {
 	case def.Expression.Present() && !def.Expression.types().one():
-		panic(stop{&NotSupportedError{What: "DEFAULT of values of several types; write them with one type, such as 0.0 instead of 0 beside a real", Offset: start}})
+		panic(stop{&NotSupportedError{What: "DEFAULT of values of several types; write every one with the type of the column, such as 0.0 instead of 0 for a REAL column", Offset: start}})
 	case def.Value != nil && !takes(typ, def.Value), def.Expression.Present() && !holds(typ, TypeOf(def.Expression)):
 		panic(stop{&NotSupportedError{What: "DEFAULT of another type than its column", Offset: start}})
 	case def.Expression.Present() && def.Expression.nodes() > MaxDefaultNodes:
@@ -2563,7 +2563,7 @@ func (r *recognizer) whenTest(e ast.Expr, deep string) (Expression, int) {
 			r.unexpected()
 		}
 		if ref, ok := e.(*ast.ColumnRef); ok && isTrueOrFalse(ref) {
-			r.reject("TRUE or FALSE as a condition of CASE or iif; write 1 = 1 or 1 = 0")
+			r.reject(`TRUE or FALSE as a condition of CASE or iif; write 1 = 1 or 1 = 0, or "true" <> 0 for a column of that name`)
 		}
 		r.reject("condition of CASE or iif without a comparison; write <> 0 after an integer, or <> 0.0 after a real")
 	}

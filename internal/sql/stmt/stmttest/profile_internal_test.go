@@ -17,16 +17,25 @@ func TestProfileOf(t *testing.T) {
 	t.Run("should give each profile the seeds of its slot, and the mixed profile those of a slot that no profile has", func(t *testing.T) {
 		is.Equal(t, Mixed, Profiles[0])
 		names := map[string]bool{}
+		taken := map[uint64]bool{}
 		for i, p := range Profiles {
 			is.True(t, !names[p.Name], p.Name)
 			names[p.Name] = true
+			slot := uint64(i)
+			if p == Conditional {
+				slot = 26
+			}
+			taken[slot] = true
 			for k := range uint64(5) {
-				is.Equal(t, uint64(i)+k*Slots, p.Seed(k))
+				is.Equal(t, slot+k*Slots, p.Seed(k))
 				is.Equal(t, p, ProfileOf(p.Seed(k)))
 			}
 		}
-		for slot := uint64(len(Profiles)); slot < Slots; slot++ {
-			is.Equal(t, Mixed, ProfileOf(slot+7*Slots))
+		is.Equal(t, len(Profiles), len(taken))
+		for slot := range uint64(Slots) {
+			if !taken[slot] {
+				is.Equal(t, Mixed, ProfileOf(slot+7*Slots))
+			}
 		}
 	})
 
@@ -156,7 +165,7 @@ func TestNewSequence(t *testing.T) {
 			"indexes": "414a9a700d02c392", "exists": "2b60aa13e8d46150", "defaults": "7691b53223e1efdf", "valuefirst": "d395629f1c472444",
 			"transactions": "d131350fa1745ac7", "arguments": "8c37d49ea586cc44", "order": "d4a45ffb8c202385",
 			"returning": "cd327a3fc439add9", "subquery": "310173b7635f1aa7", "arithmetic": "7a706f84f4ba9e8c", "several": "08c65a4b2d3295e2", "textfunctions": "cdbc6c63a9c34e4c",
-			"upserts": "00d660afc343f90c", "selectlist": "43c86bbe3bf65357", "computed": "62fc6d5702342dbb", "aggregates": "d7b6da539d7f32e0", "joins": "38e1aac4495a6759", "conditional": "a9e8ed8e62a3baf3",
+			"upserts": "00d660afc343f90c", "selectlist": "43c86bbe3bf65357", "computed": "62fc6d5702342dbb", "aggregates": "d7b6da539d7f32e0", "joins": "38e1aac4495a6759", "conditional": "f9d6a12ec6a9a5de",
 		}
 		is.Equal(t, len(Profiles), len(want))
 		for _, p := range Profiles {

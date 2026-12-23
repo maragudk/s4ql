@@ -676,82 +676,82 @@
 25	joins: sorted order with LIMIT
 
 # CASE and the functions that give one of their arguments, of the profile conditional: a third of what it reaches.
-238	case: - before a choice
-26	case: a term of GROUP BY in a choice
-111	case: CASE in an aggregate
-237	case: CASE in DEFAULT
-30	case: CASE in DO UPDATE
-25	case: CASE in GROUP BY
+213	case: - before a choice
+32	case: a term of GROUP BY in a choice
+92	case: CASE in an aggregate
+236	case: CASE in DEFAULT
+36	case: CASE in DO UPDATE
+23	case: CASE in GROUP BY
 17	case: CASE in HAVING
-59	case: CASE in ON
-88	case: CASE in ORDER BY
-43	case: CASE in SET
-581	case: CASE in the select list
-232	case: CASE in WHERE
-18	case: CASE of a value in an aggregate
-128	case: CASE of a value in DEFAULT
-7	case: CASE of a value in DO UPDATE
-15	case: CASE of a value in GROUP BY
-30	case: CASE of a value in ON
-40	case: CASE of a value in ORDER BY
-22	case: CASE of a value in SET
-263	case: CASE of a value in the select list
-109	case: CASE of a value in WHERE
-106	case: coalesce in an aggregate
-188	case: coalesce in DEFAULT
-25	case: coalesce in DO UPDATE
-49	case: coalesce in GROUP BY
-9	case: coalesce in HAVING
-47	case: coalesce in ON
-82	case: coalesce in ORDER BY
-40	case: coalesce in SET
-481	case: coalesce in the select list
-184	case: coalesce in WHERE
+54	case: CASE in ON
+89	case: CASE in ORDER BY
+34	case: CASE in SET
+543	case: CASE in the select list
+213	case: CASE in WHERE
+15	case: CASE of a value in an aggregate
+104	case: CASE of a value in DEFAULT
+8	case: CASE of a value in DO UPDATE
+14	case: CASE of a value in GROUP BY
+21	case: CASE of a value in ON
+42	case: CASE of a value in ORDER BY
+23	case: CASE of a value in SET
+246	case: CASE of a value in the select list
+107	case: CASE of a value in WHERE
+103	case: coalesce in an aggregate
+179	case: coalesce in DEFAULT
+30	case: coalesce in DO UPDATE
+47	case: coalesce in GROUP BY
+10	case: coalesce in HAVING
+34	case: coalesce in ON
+77	case: coalesce in ORDER BY
+32	case: coalesce in SET
+432	case: coalesce in the select list
+182	case: coalesce in WHERE
 10	case: error in an operand that is taken
-11	case: if in an aggregate
-63	case: if in DEFAULT
+13	case: if in an aggregate
+80	case: if in DEFAULT
 6	case: if in DO UPDATE
-9	case: if in GROUP BY
-12	case: if in ON
-25	case: if in ORDER BY
-8	case: if in SET
-142	case: if in the select list
-58	case: if in WHERE
-15	case: ifnull in an aggregate
-92	case: ifnull in DEFAULT
-4	case: ifnull in DO UPDATE
-10	case: ifnull in GROUP BY
+10	case: if in GROUP BY
+13	case: if in ON
+32	case: if in ORDER BY
+13	case: if in SET
+186	case: if in the select list
+75	case: if in WHERE
+16	case: ifnull in an aggregate
+96	case: ifnull in DEFAULT
+5	case: ifnull in DO UPDATE
+9	case: ifnull in GROUP BY
 21	case: ifnull in ON
-32	case: ifnull in ORDER BY
-12	case: ifnull in SET
-209	case: ifnull in the select list
-73	case: ifnull in WHERE
-69	case: iif in an aggregate
-123	case: iif in DEFAULT
-11	case: iif in DO UPDATE
-13	case: iif in GROUP BY
-6	case: iif in HAVING
-30	case: iif in ON
-39	case: iif in ORDER BY
-22	case: iif in SET
-280	case: iif in the select list
-106	case: iif in WHERE
-49	case: nullif in an aggregate
-94	case: nullif in DEFAULT
-7	case: nullif in DO UPDATE
+28	case: ifnull in ORDER BY
+10	case: ifnull in SET
+180	case: ifnull in the select list
+79	case: ifnull in WHERE
+59	case: iif in an aggregate
+89	case: iif in DEFAULT
+9	case: iif in DO UPDATE
+10	case: iif in GROUP BY
+3	case: iif in HAVING
+18	case: iif in ON
+33	case: iif in ORDER BY
+18	case: iif in SET
+214	case: iif in the select list
+88	case: iif in WHERE
+43	case: nullif in an aggregate
+92	case: nullif in DEFAULT
+8	case: nullif in DO UPDATE
 7	case: nullif in GROUP BY
-7	case: nullif in HAVING
-19	case: nullif in ON
-31	case: nullif in ORDER BY
-32	case: nullif in SET
-200	case: nullif in the select list
-76	case: nullif in WHERE
-6	case: refused: a condition as a value
-3	case: refused: a condition beside the operand of CASE
-6	case: refused: a condition without a comparison
-5	case: refused: a literal before IS in CASE
-9	case: refused: a subquery in a function
-7	case: refused: BETWEEN in CASE
-8	case: refused: NOT BETWEEN in CASE
-7	case: refused: NOT in CASE
-7	case: refused: OR in CASE
+4	case: nullif in HAVING
+13	case: nullif in ON
+35	case: nullif in ORDER BY
+23	case: nullif in SET
+185	case: nullif in the select list
+73	case: nullif in WHERE
+9	case: refused: a condition as a value
+11	case: refused: a condition beside the operand of CASE
+10	case: refused: a condition without a comparison
+13	case: refused: a literal before IS in CASE
+10	case: refused: a subquery in a function
+10	case: refused: BETWEEN in CASE
+11	case: refused: NOT BETWEEN in CASE
+8	case: refused: NOT in CASE
+8	case: refused: OR in CASE

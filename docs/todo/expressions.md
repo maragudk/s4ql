@@ -58,13 +58,13 @@ Built on 2026-12-23 on branch `case-coalesce`, in the commit format, the stateme
 | `select iif(g between 1 and 2, 1, 0) from t` | `BETWEEN in a condition of CASE or iif; write >= and <= with AND` |
 | `select iif(g not between 1 and 2, 1, 0) from t` | `NOT BETWEEN in a condition of CASE or iif; write a WHEN with < and a WHEN with >, with the same THEN` |
 | `select iif(g, 1, 0) from t` | `condition of CASE or iif without a comparison; write <> 0 after an integer, or <> 0.0 after a real` |
-| `select iif(true, 1, 0)` | `TRUE or FALSE as a condition of CASE or iif; write 1 = 1 or 1 = 0` |
+| `select iif(true, 1, 0)` | `TRUE or FALSE as a condition of CASE or iif; write 1 = 1 or 1 = 0, or "true" <> 0 for a column of that name` |
 | `select iif(1 is null, 1, 0)` | `literal before IS in a condition of CASE or iif; write 1 = 1 if it is true, or 1 = 0 if it is false` |
 | `select coalesce(g = 1, 0) from t`, `select case g when g = 1 then 2 end from t` | `condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END` |
 | `select coalesce((select max(g) from t), 0)` | `subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN` |
 | `select k from t where coalesce(r, 0) > 1.0`, with `r real` | `a real literal compared with an expression of type integer or real; write every value ...` |
 | `select min(coalesce(r, 0)) from t` | `values of several types in min; write every value ...`; also in `max`, `ORDER BY`, and `GROUP BY` |
-| `create table t (k int primary key, v real default (coalesce(1.0, 0)))` | `DEFAULT of values of several types; write them with one type, such as 0.0 instead of 0 beside a real` |
+| `create table t (k int primary key, v real default (coalesce(1.0, 0)))` | `DEFAULT of values of several types; write every one with the type of the column, such as 0.0 instead of 0 for a REAL column` |
 | `create table t (k int primary key, v int default (iif(1 = 1.0, 1, 2)))` | `comparison of values of several types in a DEFAULT; write them with one type, such as 0.0 instead of 0 beside a real` |
 
 ### Known differences from SQLite

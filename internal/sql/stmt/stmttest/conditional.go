@@ -54,22 +54,22 @@ func (s *conditionalSequence) next(r Rand) Call {
 		return c
 	}
 	d := &conditionalDraw{r: r, s: s}
-	switch n := r.IntN(32); {
+	switch n := r.IntN(33); {
 	case n == 0:
 		batch := Call{Src: strings.Join(s.setup, "; "), Statements: len(s.setup), Each: true}
 		for range s.setup {
 			batch.Supports = append(batch.Supports, true)
 		}
 		return batch
-	case n < 3:
+	case n < 4:
 		return d.refused()
-	case n < 5:
+	case n < 6:
 		return d.defaults()
-	case n < 12:
+	case n < 13:
 		return d.write()
-	case n < 17:
+	case n < 18:
 		return d.join()
-	case n < 21:
+	case n < 22:
 		return d.groups()
 	}
 	return d.query()
@@ -128,14 +128,15 @@ func (d *conditionalDraw) value(typ string, depth int) string {
 	return d.operand("integer", depth) + d.pick(" + ", " - ", " * ") + d.operand("integer", depth)
 }
 
-// fails draws an operator of integers that fails for some rows.
+// fails draws an operator of integers that fails for some rows, and gives no large value for another, which
+// a sum of a later statement could overflow by once it is stored.
 func (d *conditionalDraw) fails() string {
 	ints := d.columns["integer"]
 	if len(ints) == 0 {
 		return d.pick("6 / (1 - 1)", "9223372036854775807 + 1", "6 / (3 - 1)")
 	}
 	x := ints[d.r.IntN(len(ints))]
-	return d.pick("6 / "+x, "6 / ("+x+" - 1)", "9223372036854775807 + "+x)
+	return d.pick("6 / "+x, "6 / ("+x+" - 1)", "9223372036854775807 + "+x+" - 9223372036854775807")
 }
 
 // operand is [conditionalDraw.value] as it stands beside an operator.
@@ -194,7 +195,7 @@ func (d *conditionalDraw) choice(typ string, depth int) string {
 		x := d.chosen(typ, depth)
 		return "nullif(" + x + ", " + d.chosen(typ, depth) + ")"
 	case 4, 5:
-		text := d.pick("iif", "iif", "if") + "("
+		text := d.pick("iif", "if") + "("
 		for i := 0; i == 0 || d.r.IntN(3) == 0; i++ {
 			if i > 0 {
 				text += ", "
@@ -401,19 +402,12 @@ func (d *conditionalDraw) groups() Call {
 		return d.call("select "+given+", "+aggregate()+" as n from goods"+where+" group by "+key+d.pick("", " having case when "+key+" then 1 else 2 end = "+d.pick("1", "2")), true)
 	}
 	key := d.pick("g", "s", d.until(d.typ(), 2, stmt.Expression.HasColumn), d.until(d.typ(), 2, stmt.Expression.HasColumn), "coalesce(g, 0)")
-	// The model of groups by computed terms, or in the order of an aggregate, takes no argument that fails,
-	// and no sum that may overflow. Those of a join have it.
+	// The model of groups by computed terms, or in the order of an aggregate, takes no argument that fails.
+	// Those of a join have it.
 	order := d.pick("", " order by "+key+d.down(), " order by n"+d.down()+", "+key)
-	ordered := strings.HasPrefix(order, " order by n")
-	d.fallible = d.fallible && len(key) == 1 && !ordered
-	n := aggregate()
-	for ordered && strings.Contains(n, "sum(") && !(strings.HasSuffix(n, " then 1 else 0 end)") && strings.Count(n, " then ") == 1) {
-		n = aggregate()
-	}
-	src := "select " + key + ", " + n + " as n from goods" + where + " group by " + key
-	if d.r.IntN(3) == 0 && ordered {
-		src += " having " + d.pick("coalesce(max(g), 0) > 0", "case when count(*) > 1 then 1 else 0 end = 1", "nullif(count(*), 1) > 0", "iif(max(h) > 1, max(g), 0) >= 0")
-	} else if d.r.IntN(3) == 0 {
+	d.fallible = d.fallible && len(key) == 1 && !strings.HasPrefix(order, " order by n")
+	src := "select " + key + ", " + aggregate() + " as n from goods" + where + " group by " + key
+	if d.r.IntN(3) == 0 {
 		src += " having " + d.pick("coalesce(sum(g), 0) > 0", "sum(coalesce(r, g)) is not null", "case when count(*) > 1 then 1 else 0 end = 1", "nullif(count(*), 1) > 0", "iif(max(h) > 1, max(g), 0) >= 0")
 	}
 	return d.call(src+order, true)

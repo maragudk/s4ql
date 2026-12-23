@@ -51,3 +51,56 @@ The types. `coalesce(r, 0)` with a real `r` gives an integer on some rows, and s
 ### Future work
 
 An expression before `is null` in a `where` stays refused, and the refusal names no rewrite. A subquery inside `coalesce` is refused with the advice of two statements. Both are in `/docs/todo/expressions.md`.
+
+## Step 2: Review and follow-up
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** The same as in step 1; the brief asks for a review by three model families, its follow-up, and long runs on the final code.
+
+**Interpretation:** Let Claude, OpenAI, and Gemini review the branch, reproduce each finding, fix what is right with a test that fails first, and let them review again where engine code changed.
+
+**Inferred intent:** Find what my own search could not, since my generator and my code share my blind spots.
+
+### What I did
+
+The first round found faults that 1,500 generated sequences had not. I reproduced each against SQLite, wrote the statements into `/internal/engine/case_test.go` and `/internal/sql/stmt/check_test.go`, saw them fail, and fixed them. Then I taught the profile `conditional` to draw what it had missed: a `-` before a form, a sum of integers and reals inside another expression, a term of `group by` inside a `case`, a comparison with NULL, `and` without a column in `do update`, and three more refusals. The two rounds after that looked at the fixes.
+
+### Why
+
+A generator only finds faults in statements that it draws. Each fault of the first round was in a combination that it did not, so the list of what it draws was as much at fault as the code.
+
+### What worked
+
+Three families looked at different things. All three found the four internal errors by reading. Only one saw that `group by g is null` with `case when g is null` in the select list fails, and that the advice to drop the operand of `case g when g > 1` gives another answer.
+
+### What didn't work
+
+These statements gave an internal error on the first commit:
+
+- `insert ... on conflict (k) do update set g = case when 1 = 1 and 2 = 2 then excluded.g end`: `AND at the root`. `build.parts` took the `and` for an expression of its own.
+- `select sum(coalesce(r, 0)) + 1 from t`: `a value of type real in a column of type number`.
+- `select k from t where coalesce(r, 0) = null`: `a value of an expression of type *engine.Null`.
+- `select case when g is null then 1 else 0 end, count(*) from t group by g is null`: `aggregate as a condition`.
+
+`-case when ... end` was refused as `CASE`, and `max(coalesce(lower(?), h))` with NULL gave an answer that the rule of exact types refuses. The oracle had the same fault in `do update` as the engine: it computed the second side of a constant `and` before the insert.
+
+At 1,000 seeds the planted bugs failed at first, since a seed found the bug by a symptom that was not in its list, such as `changes no row, is in no commit, and changes 1 rows in SQLite`. I added those that a wrong value in a `where` causes. One seed of the longer search failed in the oracle: SQLite gave `integer overflow` for `sum(h)` in the order of the groups, which that model does not take. The profile no longer orders by a sum that can overflow.
+
+### What I learned
+
+An advice is a claim about meaning. `leave the condition out` is right for `1 is null` after `when` and wrong for `1 is not null`, and `>= and <=` is the opposite of `not between`. Each advice now has a test that runs both statements.
+
+### What was tricky
+
+The condition of a `case` that is also a term of `group by` is a slot of the finished group, and a slot has a type and no form. The evaluator had to look at the form before the group replaced it.
+
+### What warrants review
+
+`expr.Slot.Values` and its `valueSort`, which keep that a value may be of several types where the argument makes it one. `build.parts` in `/internal/engine/upsert.go`. `pair.groupedAfterComputed` in the driver's test, which now compares every row, and still leaves the order and the errors to the engine's tests.
+
+### Future work
+
+`select distinct` came to `main` after this branch was cut. It compares values, so it must refuse values of several types as `order by` does, and both branches took the profile slot 21.

@@ -1173,7 +1173,7 @@ These give the value of one of their operands, or NULL, and compute only the ope
 
 Not supported: a subquery anywhere inside, a condition where a value is chosen or compared, a value alone as a condition, OR, NOT, BETWEEN, NOT BETWEEN, and a literal before IS in a condition, each with a name that says what to write instead; see [Names of the checks](#names-of-the-checks). Parentheses around a whole operand are `parentheses`. In VALUES a CASE is `CASE` and a call `function call`, and in RETURNING both are `result column other than a column or *`.
 
-A DEFAULT is checked when its table is created, so what the engine refuses elsewhere for the types of its operands is refused there by the pass, which knows them all: `default (nullif(1, 1.5))` compares values of several types, and `default (case when 1 = 1 then 1 else 1.5 end)` is `DEFAULT of values of several types; write them with one type, such as 0.0 instead of 0 beside a real`.
+A DEFAULT is checked when its table is created, so what the engine refuses elsewhere for the types of its operands is refused there by the pass, which knows them all: `default (nullif(1, 1.5))` compares values of several types, and `default (case when 1 = 1 then 1 else 1.5 end)` is `DEFAULT of values of several types; write every one with the type of the column, such as 0.0 instead of 0 for a REAL column`.
 
 ### DROP TABLE
 
@@ -1557,10 +1557,10 @@ A test checks that every name the pass gives in any test is in these tables.
 | `BETWEEN in a condition of CASE or iif; write >= and <= with AND` | Such a condition is BETWEEN. The offset is that of its first token. |
 | `NOT BETWEEN in a condition of CASE or iif; write a WHEN with < and a WHEN with >, with the same THEN` | Such a condition is NOT BETWEEN. The offset is that of its first token. |
 | `literal before IS in a condition of CASE or iif; write 1 = 1 if it is true, or 1 = 0 if it is false` | Such a condition tests a literal, with a sign or without one, with IS, as in `case when 1 is null then 1 end`. The offset is that of the literal. |
-| `TRUE or FALSE as a condition of CASE or iif; write 1 = 1 or 1 = 0` | Such a condition is the bare word TRUE or FALSE. SQLite reads it as 1 or 0 where the table has no column of that name. The offset is that of the word. |
+| `TRUE or FALSE as a condition of CASE or iif; write 1 = 1 or 1 = 0, or "true" <> 0 for a column of that name` | Such a condition is the bare word TRUE or FALSE. SQLite reads it as 1 or 0 where the table has no column of that name, and else as the column. The offset is that of the word. |
 | `condition of CASE or iif without a comparison; write <> 0 after an integer, or <> 0.0 after a real` | Such a condition is a value, as in `case when v then 1 end`, which SQLite takes for true where it is a number other than 0. The offset is that of the value. |
 | `comparison of values of several types in a DEFAULT; write them with one type, such as 0.0 instead of 0 beside a real` | A DEFAULT compares values that its text shows to be of several types: in a comparison, IN, `nullif`, or a CASE with an operand. SQLite compares them. Elsewhere the engine refuses it when it checks the statement. The offset is that of the comparison, the call, or the CASE. |
-| `DEFAULT of values of several types; write them with one type, such as 0.0 instead of 0 beside a real` | A DEFAULT may give values that its text shows to be of several types, as `default (coalesce(1.0, 0))`. SQLite stores the one that it gives, or refuses the row. The offset is that of the opening parenthesis. |
+| `DEFAULT of values of several types; write every one with the type of the column, such as 0.0 instead of 0 for a REAL column` | A DEFAULT may give values that its text shows to be of several types, as `default (coalesce(1.0, 0))`. SQLite stores the one that it gives, or refuses the row. The offset is that of the opening parenthesis. |
 
 ### Names of fields
 

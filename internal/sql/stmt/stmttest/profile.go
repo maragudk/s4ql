@@ -374,8 +374,9 @@ func (p *Profile) AdviceKind() string {
 
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates}
 
-// Profiles, each at the slot of its place in the list. A profile is added at the end, and none is
-// taken out or moved, since the seeds of each profile are those of its slot: see [Profile.Seed].
+// Profiles, each at the slot of its place in the list, and [Conditional] at 26: the slots between are for
+// other profiles. A profile is added before [Conditional], and none is taken out or moved, since the
+// seeds of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
 	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Conditional}
 	if len(ps) > Slots {
@@ -384,6 +385,7 @@ var Profiles = func() []*Profile {
 	for i, p := range ps {
 		p.slot = uint64(i)
 	}
+	Conditional.slot = 26
 	return ps
 }()
 
@@ -397,8 +399,10 @@ func weights(createTable, insert, selects, dropTable, update, del, createIndex, 
 // ProfileOf the seed: the profile at the slot of the seed modulo [Slots], and [Mixed] for a slot
 // that no profile has yet.
 func ProfileOf(seed uint64) *Profile {
-	if slot := seed % Slots; slot < uint64(len(Profiles)) {
-		return Profiles[slot]
+	for _, p := range Profiles {
+		if p.slot == seed%Slots {
+			return p
+		}
 	}
 	return Mixed
 }
