@@ -2184,16 +2184,16 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `distinctOutsideTaken` | 450 of 1,000, each by its own violation, `the engine refuses the DISTINCT with "", and the rules with "ORDER BY` | none, a bug of DISTINCT | 0 |
 | `distinctNulls` | 683 of 1,000, 572 of them by its own violation, "DISTINCT over a table in sorted order with rows too many" | none, a bug of DISTINCT | 0 |
 | `distinctTiesForward` | 710 of 1,000, 667 of them by its own violation, "DISTINCT over a table in sorted order with its rows in another order" | none, a bug of DISTINCT | 0 |
-| `orServes` | 774 of 1,000, 602 of them by its own violation, "the event of the join has statement.access" | none, a bug of `or` | 0 |
-| `orFlat` | 747 of 1,000, 297 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of `or` | 0 |
-| `orBothSides` | 771 of 1,000, 306 of them by its own violation, "select of one table in the drawn order with another error" | none, a bug of `or` | 0 |
-| `orErrorLost` | 339 of 1,000, 80 of them by its own violation, "select of one table in the drawn order with another error" | none, a bug of `or` | 0 |
-| `orNullEnds` | 641 of 1,000, 421 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of `or` | 0 |
-| `orFalseEnds` | 744 of 1,000, 160 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of `or` | 0 |
-| `orLastFilters` | 676 of 1,000, 237 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of `or` | 0 |
-| `orOuterLoop` | 225 of 1,000, 113 of them by its own violation, "the event of the join has statement.join.unmatched" | none, a bug of `or` | 0 |
-| `orOnWhere` | 517 of 1,000, 183 of them by its own violation, "left join in the drawn order without some rows" | none, a bug of `or` | 0 |
-| `orEager` | 802 of 1,000, 290 of them by its own violation, "select of one table in the drawn order with another error" | none, a bug of `or` | 0 |
+| `orServes` | 756 of 1,000, 582 of them by its own violation, "the event of the join has statement.access" | none, a bug of `or` | 0 |
+| `orFlat` | 732 of 1,000, 263 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of `or` | 0 |
+| `orBothSides` | 753 of 1,000, 310 of them by its own violation, "select of one table in the drawn order with another error" | none, a bug of `or` | 0 |
+| `orErrorLost` | 325 of 1,000, 77 of them by its own violation, "select of one table in the drawn order with another error" | none, a bug of `or` | 0 |
+| `orNullEnds` | 641 of 1,000, 431 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of `or` | 0 |
+| `orFalseEnds` | 723 of 1,000, 174 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of `or` | 0 |
+| `orLastFilters` | 668 of 1,000, 206 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of `or` | 0 |
+| `orOuterLoop` | 209 of 1,000, 92 of them by its own violation, "the event of the join has statement.join.unmatched" | none, a bug of `or` | 0 |
+| `orOnWhere` | 496 of 1,000, 173 of them by its own violation, "left join in the drawn order without some rows" | none, a bug of `or` | 0 |
+| `orEager` | 778 of 1,000, 278 of them by its own violation, "select of one table in the drawn order with another error" | none, a bug of `or` | 0 |
 | `defaultKept` | 933 of 1,000, 931 by a wrong row of `relay` and two by stale defaults on generated tables | none, a bug of lease transfers | 0 |
 | `leaseKept` | 995 of 1,000, 988 by a successful read on the spare and seven by a missing table | none, a bug of lease transfers | 0 |
 | `positionKept` | 1,000 of 1,000, each by a read that reports a different cache file after catch-up | none, a bug of lease transfers | 0 |
@@ -2202,7 +2202,7 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `indexesKept` | 905 of 1,000, 379 by a missing `relay_v` and 526 by the wrong path for `relay` | none, a bug of lease transfers | 0 |
 | `columnsKept` | 931 of 1,000, each by column descriptions that differ from SQLite's | none, a bug of lease transfers | 0 |
 
-We measured the first 200 seeds on 2026-11-21 and repeated the checks for slice 14 on 2026-11-23 with `S4QL_ENGINE_SIM_SEEDS=200`. With `S4QL_ENGINE_SIM_SEEDS=1000`, we measured several statements on 2026-11-26, slice 15, `firstOfSeveral`, and arithmetic on 2026-11-30 after subqueries began failing at the second row and the generators began targeting those rows, upserts on 2026-12-03, the select list on 2026-12-04, and defaults and `randomblob` on 2026-12-08. We ran the seven bugs of `turns` on 2026-12-21 at 1,000 seeds each. On 2026-12-22 we ran all 71 bugs of the `aggregates` profile, `keyFailsLate`, `listBeforeLimit`, three of `returning`, and the fifteen bugs of joins. On 2026-12-23 we ran the twelve bugs of DISTINCT. On the same day we ran `keepValue`, `noRowMatches`, and `swapSubqueries` again.
+We measured the first 200 seeds on 2026-11-21 and repeated the checks for slice 14 on 2026-11-23 with `S4QL_ENGINE_SIM_SEEDS=200`. With `S4QL_ENGINE_SIM_SEEDS=1000`, we measured several statements on 2026-11-26, slice 15, `firstOfSeveral`, and arithmetic on 2026-11-30 after subqueries began failing at the second row and the generators began targeting those rows, upserts on 2026-12-03, the select list on 2026-12-04, and defaults and `randomblob` on 2026-12-08. We ran the seven bugs of `turns` on 2026-12-21 at 1,000 seeds each. On 2026-12-22 we ran all 71 bugs of the `aggregates` profile, `keyFailsLate`, `listBeforeLimit`, three of `returning`, and the fifteen bugs of joins. On 2026-12-23 we ran the twelve bugs of DISTINCT. On the same day we ran `keepValue`, `noRowMatches`, and `swapSubqueries` again, and the ten bugs of `or`.
 
 For the first three bugs of `turns`, we also tried the same 1,000 seeds of `computed` in default and hammer. Neither found `defaultKept` or `leaseKept`. With `positionKept`, 186 seeds in default and 403 in hammer showed a violation. These two counts include any violation, and each detecting seed passed without the bug. Even hammer's single instance can fall behind its own log. If a manifest swap succeeds after the caller gives up, [the lease task](../core/lease.go) discovers the commit and catches up the cache before serving again.
 
