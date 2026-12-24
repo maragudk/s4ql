@@ -500,11 +500,11 @@ None.
 
 - **LIKE over a body.** `merge.condition` in `/internal/sql/stmt/merge.go` puts the values of a merged body into the pattern and the escape character, as it does for the list of IN. `Body.special` in `/internal/engine/body.go` counts a LIKE among the tests, so a condition on such a column streams the body.
 - **The two bugs.** `TestEngine_bodyDirectionBugs` shows why `bodyConditionDropped` and `bodyListByName` draw no direction for a body: each lets an index or the key give the order.
-- **The rare kinds.** The profile `insubquery` draws more writes that the rules refuse, more subqueries that fail in an OR that no row reaches, and more constants that are too long.
+- **The rare kinds.** The profile `insubquery` draws more writes that the rules refuse, more subqueries that fail in an OR, for some row or for none, and more texts that are too long. Each of the five kinds has its floor again.
 
 ### Why
 
-The branch before the merge, run on the seeds that the profile has now, reaches the same counts as the merge in each of 1,000 sequences. So the merge lost nothing, and the kinds were rare: a delete that the rules refuse came once in 100 seeds of the simulation. More seeds would have cost time in every run for a few statements.
+The branch before the merge, run on the seeds that the profile has now, reaches the same counts as the merge in each of 2,000 sequences of the two differential tests and 800 seeds of the simulation. So the merge lost nothing, and the kinds were rare: a delete that the rules refuse came nine times in those 800 seeds. More seeds would have cost time in every run for a few statements.
 
 ### What worked
 
@@ -520,11 +520,13 @@ No profile draws a LIKE over a body, so the generated checks of the merge would 
 
 ### What was tricky
 
+The first draws missed their kinds. Each table has an index on `p`, so a join on `p` in a subquery is never refused, and one on `h` is. A text of arguments alone is computed before any row, so the error of a row needs a column in it.
+
 `or` and `like` share one harness on `main`, and IN of a subquery had extended that of `or`. The three now share it, and `HasSet` keeps apart what only a subquery needs.
 
 ### What warrants review
 
-`merge.condition`, `Body.special`, and the three new draws in `/internal/sql/stmt/stmttest/insubquery.go`.
+`merge.condition`, `Body.special`, and the new draws in `setDraw.tested`, `setDraw.integers`, and `setDraw.change` in `/internal/sql/stmt/stmttest/insubquery.go`.
 
 ### Future work
 

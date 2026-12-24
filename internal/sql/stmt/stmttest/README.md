@@ -461,7 +461,7 @@ The tests take an insert with an expression of any other profile to the model to
 `setSequence` in `insubquery.go` writes the calls of the profile `insubquery`, on the tables, the rows, and the setup of a [`joinSequence`](#joins). Of 24 calls, one is the setup again, three are writes, and the rest are statements with IN of a subquery (`setDraw`). Of 24 of those:
 
 - **Nine are selects of one table.**
-- **Six are updates and deletes,** one in three of them a delete, and one in three with RETURNING. One in three has a subquery that reads the table that the write changes, and would find other rows if it were read again.
+- **Six are updates and deletes,** one in three of them a delete, and one in three with RETURNING. One in 16 has a subquery with a join that the rules refuse without an index on `h`. One in three of the others has a subquery that reads the table that the write changes, and would find other rows if it were read again.
 - **Four are joins,** with the subquery in ON two times in three, in WHERE, or in both. One in three has a third table, with a subquery in its ON two times in three.
 - **Three are grouped,** two in three of them with the subquery in HAVING. One in five has a sum that overflows for a group of two values, also one that HAVING leaves out, and its HAVING is then the subquery alone, on the grouping column.
 - **Two are refused,** and the next call follows the advice.
@@ -470,7 +470,7 @@ The parts come from three functions:
 
 - **`setDraw.integers` and `setDraw.texts` draw the subquery:** plain, with WHERE, without a row, of NULL alone, of aggregates, with GROUP BY and HAVING, with DISTINCT, with ORDER BY and LIMIT, with ORDER BY alone, also by a result column, of a join, of expressions, and with CASE or a function that chooses. One in five is of text. One statement in four may hold a subquery that fails. One in 60 has several columns.
 - **`setDraw.set` draws the condition.** Two in five are NOT IN. The left side is a column, an expression, also of CASE or `coalesce`, a `?`, a literal, or a scalar subquery.
-- **`setDraw.tested` leaves three conditions in four alone** and puts the others inside an OR.
+- **`setDraw.tested` leaves three conditions in four alone** and puts the others inside an OR. Of the statements that may fail, one in eight has a subquery that fails, in an OR that no row reaches in two of three. Of their other ORs, one in three has a text around the longest length.
 
 | `Refusal` | The call that follows |
 | --- | --- |

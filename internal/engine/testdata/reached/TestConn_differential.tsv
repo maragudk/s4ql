@@ -2696,15 +2696,153 @@ returningexprs	13	4	reached: upsert on a conflict ok
 returningexprs	18	6	reached: upsert without a conflict ok
 returningexprs	53	17	update attempt to write a readonly database
 returningexprs	201	67	update with a parameter attempt to write a readonly database
-insubquery	48	16	delete attempt to write a readonly database
+like	23	7	delete attempt to write a readonly database
+like	248	82	reached: WHERE run by every path on a table with an index
+like	295	98	reached: changed both ways
+like	75	25	reached: changed both ways in a read-only transaction
+like	16	5	reached: commit of a transaction whose statement with RETURNING gave rows
+like	57	19	reached: commit of a transaction whose update or delete changed rows
+like	31	10	reached: commit of a transaction with a create index or a drop index
+like	62	20	reached: create index attempt to write a readonly database
+like	62	20	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+like	169	56	reached: create index if not exists did its work in a write transaction
+like	81	27	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
+like	142	47	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+like	43	14	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+like	62	20	reached: create table if not exists did its work in a write transaction
+like	68	22	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+like	127	42	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+like	24	8	reached: like: NULL that like leaves out, in ON of a left join
+like	14	4	reached: like: NULL that like leaves out, in ON of an inner join
+like	260	86	reached: like: NULL that like leaves out, in WHERE
+like	14	4	reached: like: NULL that not like leaves out, in ON of a left join
+like	11	3	reached: like: NULL that not like leaves out, in ON of an inner join
+like	126	42	reached: like: NULL that not like leaves out, in WHERE
+like	13	4	reached: like: advice followed: give the value of a subquery as an argument
+like	19	6	reached: like: advice followed: leave COLLATE out
+like	20	6	reached: like: advice followed: write LIKE as a condition of its own
+like	22	7	reached: like: advice followed: write LIKE for GLOB
+like	20	6	reached: like: advice followed: write NOT LIKE
+like	17	5	reached: like: advice followed: write the operator for the function
+like	24	8	reached: like: advice followed: write the range of a prefix
+like	23	7	reached: like: delete with like
+like	7	2	reached: like: delete with like and RETURNING
+like	142	47	reached: like: delete with like that changes no row
+like	54	18	reached: like: escape as a literal: NULL
+like	7	2	reached: like: escape as a literal: number
+like	677	225	reached: like: escape as a literal: text
+like	87	29	reached: like: escape as an argument: text
+like	179	59	reached: like: escape of a column of text
+like	668	222	reached: like: like below an aggregate or GROUP BY
+like	25	8	reached: like: like beside an error: 1/1: ESCAPE expression must be a single character
+like	1200	400	reached: like: like beside the access full_scan
+like	573	191	reached: like: like beside the access index
+like	201	67	reached: like: like beside the access none
+like	373	124	reached: like: like beside the access primary_key
+like	16	5	reached: like: like between values that is NULL
+like	128	42	reached: like: like between values that is false
+like	147	49	reached: like: like between values that is true
+like	93	31	reached: like: like in GROUP BY
+like	284	94	reached: like: like in HAVING
+like	207	69	reached: like: like in ON of a left join
+like	150	50	reached: like: like in ON of an inner join
+like	1768	589	reached: like: like in WHERE
+like	315	105	reached: like: like in a select of a left join
+like	229	76	reached: like: like in a select of an inner join
+like	1829	609	reached: like: like in a select of one table
+like	303	101	reached: like: like in a subquery
+like	516	172	reached: like: like in an or
+like	109	36	reached: like: like in delivered order
+like	180	60	reached: like: like in sorted order
+like	391	130	reached: like: like in the select list
+like	64	21	reached: like: like over both tables
+like	98	32	reached: like: like read backward
+like	112	37	reached: like: like read forward
+like	126	42	reached: like: like with a LIMIT that ends it
+like	1130	376	reached: like: not like
+like	68	22	reached: like: pattern as a literal: NULL
+like	35	11	reached: like: pattern as a literal: number
+like	1572	524	reached: like: pattern as a literal: text
+like	47	15	reached: like: pattern as an argument: NULL
+like	38	12	reached: like: pattern as an argument: blob
+like	88	29	reached: like: pattern as an argument: number
+like	553	184	reached: like: pattern as an argument: text
+like	24	8	reached: like: pattern of a column of blob
+like	27	9	reached: like: pattern of a column of int
+like	27	9	reached: like: pattern of a column of real
+like	755	251	reached: like: pattern of a column of text
+like	175	58	reached: like: pattern that is computed
+like	22	7	reached: like: refused by the rules: join without a lookup
+like	24	8	reached: like: refused by the rules: left join without a lookup
+like	17	5	reached: like: refused: give the value of a subquery as an argument
+like	22	7	reached: like: refused: leave COLLATE out
+like	23	7	reached: like: refused: write LIKE as a condition of its own
+like	24	8	reached: like: refused: write LIKE for GLOB
+like	23	7	reached: like: refused: write NOT LIKE
+like	21	7	reached: like: refused: write the operator for the function
+like	25	8	reached: like: refused: write the range of a prefix
+like	34	11	reached: like: row that like alone leaves out, in ON of a left join
+like	28	9	reached: like: row that like alone leaves out, in ON of an inner join
+like	470	156	reached: like: row that like alone leaves out, in WHERE
+like	14	4	reached: like: row that like lets through, in ON of a left join
+like	18	6	reached: like: row that like lets through, in ON of an inner join
+like	197	65	reached: like: row that like lets through, in WHERE
+like	18	6	reached: like: row that not like alone leaves out, in ON of a left join
+like	14	4	reached: like: row that not like alone leaves out, in ON of an inner join
+like	170	56	reached: like: row that not like alone leaves out, in WHERE
+like	27	9	reached: like: row that not like lets through, in ON of a left join
+like	13	4	reached: like: row that not like lets through, in ON of an inner join
+like	190	63	reached: like: row that not like lets through, in WHERE
+like	563	187	reached: like: select in a read-only transaction
+like	501	167	reached: like: select in a write transaction
+like	511	170	reached: like: select in a write transaction after a change of rows
+like	6	2	reached: like: tested value as a literal: NULL
+like	38	12	reached: like: tested value as a literal: number
+like	332	110	reached: like: tested value as a literal: text
+like	5	1	reached: like: tested value as an argument: NULL
+like	6	2	reached: like: tested value as an argument: blob
+like	7	2	reached: like: tested value as an argument: number
+like	70	23	reached: like: tested value as an argument: text
+like	65	21	reached: like: tested value of a column of blob
+like	125	41	reached: like: tested value of a column of int
+like	28	9	reached: like: tested value of a column of real
+like	2260	753	reached: like: tested value of a column of text
+like	467	155	reached: like: tested value that is computed
+like	120	40	reached: like: update with like
+like	37	12	reached: like: update with like and RETURNING
+like	213	71	reached: like: update with like that changes no row
+like	30	10	reached: like: update with like that computes a value
+like	11	3	reached: like: update with like that fails
+like	25	8	reached: read both ways
+like	5	1	reached: read both ways in a read-only transaction
+like	7	2	reached: roll back of a transaction whose statement with RETURNING gave rows
+like	29	9	reached: roll back of a transaction whose update or delete changed rows
+like	18	6	reached: roll back of a transaction with a create index or a drop index
+like	24	8	reached: select read by the access that the model chooses
+like	32	10	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+like	2212	737	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+like	846	282	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+like	42	14	reached: several statements: a text in a read-only transaction
+like	71	23	reached: several statements: a text in a write transaction
+like	23	7	reached: several statements: commit of a read-only transaction in which a text failed
+like	6	2	reached: several statements: one commit of a text outside a transaction
+like	7	2	reached: several statements: roll back of a read-only transaction in which a text failed
+like	36	12	reached: several statements: stopped after a statement ran, in a read-only transaction
+like	36	12	reached: several statements: stopped at a middle statement: SQLite's error
+like	6	2	reached: several statements: stopped at the first statement: SQLite's error
+like	564	188	reached: upsert in a read-only transaction attempt to write a readonly database
+like	1517	505	reached: upsert on a conflict ok
+like	2057	685	reached: upsert without a conflict ok
+like	112	37	update with a parameter attempt to write a readonly database
+insubquery	41	13	delete attempt to write a readonly database
 insubquery	209	69	reached: WHERE run by every path on a table with an index
-insubquery	55	18	reached: arithmetic: table read back after an evaluation error in a write transaction
+insubquery	59	19	reached: arithmetic: table read back after an evaluation error in a write transaction
 insubquery	501	167	reached: changed both ways
 insubquery	109	36	reached: changed both ways in a read-only transaction
-insubquery	28	9	reached: commit of a transaction whose statement with RETURNING gave rows
-insubquery	89	29	reached: commit of a transaction whose update or delete changed rows
+insubquery	17	5	reached: commit of a transaction whose statement with RETURNING gave rows
+insubquery	82	27	reached: commit of a transaction whose update or delete changed rows
 insubquery	27	9	reached: commit of a transaction with a create index or a drop index
-insubquery	31	10	reached: commit of a transaction with an evaluation error
+insubquery	35	11	reached: commit of a transaction with an evaluation error
 insubquery	33	11	reached: create index attempt to write a readonly database
 insubquery	33	11	reached: create index if not exists attempt to write a readonly database in a read-only transaction
 insubquery	216	72	reached: create index if not exists did its work in a write transaction
@@ -2714,84 +2852,86 @@ insubquery	50	16	reached: create table if not exists attempt to write a readonly
 insubquery	97	32	reached: create table if not exists did its work in a write transaction
 insubquery	56	18	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
 insubquery	140	46	reached: create table if not exists did nothing: a table of the name exists in a write transaction
-insubquery	37	12	reached: distinct: DISTINCT in a read-only transaction
-insubquery	27	9	reached: distinct: DISTINCT in a write transaction
-insubquery	24	8	reached: distinct: DISTINCT in a write transaction after a change of rows
-insubquery	112	37	reached: distinct: DISTINCT over a table
-insubquery	21	7	reached: distinct: DISTINCT over a table: duplicates dropped
+insubquery	30	10	reached: distinct: DISTINCT in a read-only transaction
+insubquery	25	8	reached: distinct: DISTINCT in a write transaction
+insubquery	27	9	reached: distinct: DISTINCT in a write transaction after a change of rows
+insubquery	100	33	reached: distinct: DISTINCT over a table
+insubquery	22	7	reached: distinct: DISTINCT over a table: duplicates dropped
 insubquery	28	9	reached: distinct: DISTINCT over an inner join
-insubquery	4	1	reached: distinct: LIMIT 0
-insubquery	4	1	reached: distinct: delivered backward
-insubquery	10	3	reached: distinct: delivered order
-insubquery	6	2	reached: distinct: duplicate apart from its first row
-insubquery	15	5	reached: distinct: duplicate next to its first row
-insubquery	4	1	reached: distinct: duplicate with a NULL
-insubquery	10	3	reached: distinct: sorted order
+insubquery	3	1	reached: distinct: LIMIT 0
+insubquery	3	1	reached: distinct: delivered backward
+insubquery	7	2	reached: distinct: delivered order
+insubquery	9	3	reached: distinct: duplicate apart from its first row
+insubquery	17	5	reached: distinct: duplicate next to its first row
+insubquery	5	1	reached: distinct: duplicate with a NULL
+insubquery	13	4	reached: distinct: sorted order
 insubquery	293	97	reached: exact write errors: an update or a delete judged by the rules of order
-insubquery	126	42	reached: in: IN in HAVING
+insubquery	127	42	reached: in: IN in HAVING
 insubquery	33	11	reached: in: IN in HAVING in an OR
-insubquery	45	15	reached: in: IN in ON of a left join
-insubquery	41	13	reached: in: IN in ON of an inner join
-insubquery	611	203	reached: in: IN in WHERE
-insubquery	16	5	reached: in: IN in an OR of ON of a left join
-insubquery	11	3	reached: in: IN in an OR of ON of an inner join
-insubquery	297	99	reached: in: IN in an OR of WHERE
-insubquery	30	10	reached: in: IN of a value that is NULL
-insubquery	37	12	reached: in: IN of a value that is false
-insubquery	13	4	reached: in: IN of a value that is true
+insubquery	43	14	reached: in: IN in ON of a left join
+insubquery	35	11	reached: in: IN in ON of an inner join
+insubquery	570	190	reached: in: IN in WHERE
+insubquery	21	7	reached: in: IN in an OR of ON of a left join
+insubquery	13	4	reached: in: IN in an OR of ON of an inner join
+insubquery	325	108	reached: in: IN in an OR of WHERE
+insubquery	33	11	reached: in: IN of a value that is NULL
+insubquery	32	10	reached: in: IN of a value that is false
+insubquery	11	3	reached: in: IN of a value that is true
 insubquery	63	21	reached: in: NOT IN in HAVING
 insubquery	21	7	reached: in: NOT IN in HAVING in an OR
-insubquery	39	13	reached: in: NOT IN in ON of a left join
-insubquery	27	9	reached: in: NOT IN in ON of an inner join
-insubquery	391	130	reached: in: NOT IN in WHERE
-insubquery	12	4	reached: in: NOT IN in an OR of ON of a left join
-insubquery	12	4	reached: in: NOT IN in an OR of ON of an inner join
-insubquery	111	37	reached: in: NOT IN in an OR of WHERE
+insubquery	41	13	reached: in: NOT IN in ON of a left join
+insubquery	31	10	reached: in: NOT IN in ON of an inner join
+insubquery	367	122	reached: in: NOT IN in WHERE
+insubquery	10	3	reached: in: NOT IN in an OR of ON of a left join
+insubquery	10	3	reached: in: NOT IN in an OR of ON of an inner join
+insubquery	134	44	reached: in: NOT IN in an OR of WHERE
 insubquery	19	6	reached: in: NOT IN of a value that is NULL
-insubquery	12	4	reached: in: NOT IN of a value that is false
-insubquery	30	10	reached: in: NOT IN of a value that is true
-insubquery	16	5	reached: in: NULL that NOT IN beside no value lets through
-insubquery	1805	601	reached: in: a plain subquery
-insubquery	23	7	reached: in: a subquery of a join of three tables
-insubquery	22	7	reached: in: a subquery of a left join
-insubquery	70	23	reached: in: a subquery of an inner join
-insubquery	157	52	reached: in: a subquery with DISTINCT
-insubquery	392	130	reached: in: a subquery with GROUP BY
-insubquery	73	24	reached: in: a subquery with ORDER BY alone
-insubquery	279	93	reached: in: a subquery with ORDER BY and LIMIT
-insubquery	360	120	reached: in: a subquery with an aggregate
+insubquery	14	4	reached: in: NOT IN of a value that is false
+insubquery	35	11	reached: in: NOT IN of a value that is true
+insubquery	12	4	reached: in: NULL that NOT IN beside no value lets through
+insubquery	1749	583	reached: in: a plain subquery
+insubquery	27	9	reached: in: a subquery of a join of three tables
+insubquery	21	7	reached: in: a subquery of a left join
+insubquery	67	22	reached: in: a subquery of an inner join
+insubquery	144	48	reached: in: a subquery with DISTINCT
+insubquery	370	123	reached: in: a subquery with GROUP BY
+insubquery	72	24	reached: in: a subquery with ORDER BY alone
+insubquery	261	87	reached: in: a subquery with ORDER BY and LIMIT
+insubquery	343	114	reached: in: a subquery with an aggregate
 insubquery	39	13	reached: in: advice followed: leave out an ORDER BY that decides nothing
 insubquery	25	8	reached: in: advice followed: name the column of the table
 insubquery	26	8	reached: in: advice followed: write one IN for each SELECT
 insubquery	26	8	reached: in: advice followed: write one NOT IN for each SELECT
 insubquery	36	12	reached: in: advice followed: write the value in the list
 insubquery	37	12	reached: in: advice followed: write the values of VALUES in the list
-insubquery	72	24	reached: in: delete with in
-insubquery	27	9	reached: in: delete with in and RETURNING
-insubquery	109	36	reached: in: delete with in that changes no row
-insubquery	13	4	reached: in: delete with in that fails
-insubquery	23	7	reached: in: error before any row: 1/1: sub-select returns 2 columns - expected 1
-insubquery	8	2	reached: in: error before any row: 1/1: sub-select returns 5 columns - expected 1
-insubquery	45	15	reached: in: error before any row: s4ql: division by zero
-insubquery	6	2	reached: in: error before any row: s4ql: integer overflow
-insubquery	72	24	reached: in: in beside an error: 1/1: integer overflow
-insubquery	11	3	reached: in: in beside an error: s4ql: division by zero
-insubquery	3	1	reached: in: in beside an error: s4ql: integer overflow
-insubquery	593	197	reached: in: in beside or
-insubquery	169	56	reached: in: in in ON of a left join of a join of three tables
-insubquery	83	27	reached: in: in in ON of an inner join of a join of three tables
-insubquery	116	38	reached: in: in in WHERE of a join of three tables
-insubquery	243	81	reached: in: in in a select of a left join
+insubquery	63	21	reached: in: delete with in
+insubquery	18	6	reached: in: delete with in and RETURNING
+insubquery	4	1	reached: in: delete with in and RETURNING that the rules refuse
+insubquery	105	35	reached: in: delete with in that changes no row
+insubquery	12	4	reached: in: delete with in that fails
+insubquery	11	3	reached: in: delete with in that the rules refuse
+insubquery	24	8	reached: in: error before any row: 1/1: sub-select returns 2 columns - expected 1
+insubquery	7	2	reached: in: error before any row: 1/1: sub-select returns 5 columns - expected 1
+insubquery	35	11	reached: in: error before any row: s4ql: division by zero
+insubquery	18	6	reached: in: error before any row: s4ql: integer overflow
+insubquery	71	23	reached: in: in beside an error: 1/1: integer overflow
+insubquery	21	7	reached: in: in beside an error: s4ql: division by zero
+insubquery	16	5	reached: in: in beside an error: s4ql: integer overflow
+insubquery	665	221	reached: in: in beside or
+insubquery	156	52	reached: in: in in ON of a left join of a join of three tables
+insubquery	82	27	reached: in: in in ON of an inner join of a join of three tables
+insubquery	100	33	reached: in: in in WHERE of a join of three tables
+insubquery	241	80	reached: in: in in a select of a left join
 insubquery	197	65	reached: in: in in a select of an inner join
-insubquery	1462	487	reached: in: in in a select of one table
-insubquery	88	29	reached: in: in in delivered order
-insubquery	90	30	reached: in: in in sorted order
-insubquery	36	12	reached: in: in under LIMIT 0
-insubquery	64	21	reached: in: in with a LIMIT that ends it
-insubquery	425	141	reached: in: in with an aggregate or GROUP BY
+insubquery	1484	494	reached: in: in in a select of one table
+insubquery	82	27	reached: in: in in delivered order
+insubquery	95	31	reached: in: in in sorted order
+insubquery	40	13	reached: in: in under LIMIT 0
+insubquery	54	18	reached: in: in with a LIMIT that ends it
+insubquery	413	137	reached: in: in with an aggregate or GROUP BY
 insubquery	65	21	reached: in: refused by the rules: correlated subquery in 
-insubquery	14	4	reached: in: refused by the rules: join without a lookup
-insubquery	11	3	reached: in: refused by the rules: left join without a lookup
+insubquery	13	4	reached: in: refused by the rules: join without a lookup
+insubquery	10	3	reached: in: refused by the rules: left join without a lookup
 insubquery	30	10	reached: in: refused: join the table of a correlated IN
 insubquery	48	16	reached: in: refused: leave out an ORDER BY that decides nothing
 insubquery	36	12	reached: in: refused: name the column of the table
@@ -2800,61 +2940,64 @@ insubquery	37	12	reached: in: refused: write one IN for each SELECT
 insubquery	35	11	reached: in: refused: write one NOT IN for each SELECT
 insubquery	46	15	reached: in: refused: write the value in the list
 insubquery	51	17	reached: in: refused: write the values of VALUES in the list
-insubquery	107	35	reached: in: row that IN beside a NULL leaves out
-insubquery	71	23	reached: in: row that IN beside a NULL lets through
-insubquery	56	18	reached: in: row that IN beside no value leaves out
-insubquery	192	64	reached: in: row that IN beside values leaves out
-insubquery	146	48	reached: in: row that IN beside values lets through
-insubquery	48	16	reached: in: row that NOT IN beside a NULL leaves out
-insubquery	43	14	reached: in: row that NOT IN beside no value lets through
+insubquery	102	34	reached: in: row that IN beside a NULL leaves out
+insubquery	67	22	reached: in: row that IN beside a NULL lets through
+insubquery	43	14	reached: in: row that IN beside no value leaves out
+insubquery	210	70	reached: in: row that IN beside values leaves out
+insubquery	164	54	reached: in: row that IN beside values lets through
+insubquery	40	13	reached: in: row that NOT IN beside a NULL leaves out
+insubquery	32	10	reached: in: row that NOT IN beside no value lets through
 insubquery	104	34	reached: in: row that NOT IN beside values leaves out
-insubquery	129	43	reached: in: row that NOT IN beside values lets through
-insubquery	13	4	reached: in: rows before the error of a select with in
-insubquery	385	128	reached: in: select in a read-only transaction
-insubquery	338	112	reached: in: select in a write transaction
-insubquery	440	146	reached: in: select in a write transaction after a change of rows
-insubquery	172	57	reached: in: subquery of NULL alone
-insubquery	1762	587	reached: in: subquery of the table of the statement
-insubquery	534	178	reached: in: subquery with a NULL
-insubquery	967	322	reached: in: subquery with a value twice
-insubquery	597	199	reached: in: subquery without a row
-insubquery	176	58	reached: in: update with in
-insubquery	57	19	reached: in: update with in and RETURNING
-insubquery	151	50	reached: in: update with in that changes no row
-insubquery	15	5	reached: in: update with in that computes a value
-insubquery	31	10	reached: in: update with in that fails
+insubquery	137	45	reached: in: row that NOT IN beside values lets through
+insubquery	16	5	reached: in: rows before the error of a select with in
+insubquery	390	130	reached: in: select in a read-only transaction
+insubquery	357	119	reached: in: select in a write transaction
+insubquery	409	136	reached: in: select in a write transaction after a change of rows
+insubquery	149	49	reached: in: subquery of NULL alone
+insubquery	1674	558	reached: in: subquery of the table of the statement
+insubquery	71	23	reached: in: subquery that fails in an OR that no row reaches
+insubquery	532	177	reached: in: subquery with a NULL
+insubquery	921	307	reached: in: subquery with a value twice
+insubquery	556	185	reached: in: subquery without a row
+insubquery	168	56	reached: in: update with in
+insubquery	47	15	reached: in: update with in and RETURNING
+insubquery	8	2	reached: in: update with in and RETURNING that the rules refuse
+insubquery	143	47	reached: in: update with in that changes no row
+insubquery	13	4	reached: in: update with in that computes a value
+insubquery	24	8	reached: in: update with in that fails
+insubquery	21	7	reached: in: update with in that the rules refuse
 insubquery	33	11	reached: or: or beside the access full_scan
 insubquery	33	11	reached: or: or in ON of a left join
 insubquery	33	11	reached: or: or in a select of a left join
 insubquery	33	11	reached: or: or over both tables
-insubquery	12	4	reached: or: or read backward
-insubquery	18	6	reached: or: or read forward
-insubquery	27	9	reached: or: row that no side lets through, in ON of a left join
+insubquery	16	5	reached: or: or read backward
+insubquery	14	4	reached: or: or read forward
+insubquery	26	8	reached: or: row that no side lets through, in ON of a left join
 insubquery	13	4	reached: or: row that the first side lets through
 insubquery	12	4	reached: or: select in a read-only transaction
-insubquery	8	2	reached: or: select in a write transaction
-insubquery	7	2	reached: or: select in a write transaction after a change of rows
+insubquery	10	3	reached: or: select in a write transaction
+insubquery	5	1	reached: or: select in a write transaction after a change of rows
 insubquery	66	22	reached: or: side with IS NULL
-insubquery	12	4	reached: roll back of a transaction whose statement with RETURNING gave rows
-insubquery	43	14	reached: roll back of a transaction whose update or delete changed rows
+insubquery	13	4	reached: roll back of a transaction whose statement with RETURNING gave rows
+insubquery	40	13	reached: roll back of a transaction whose update or delete changed rows
 insubquery	28	9	reached: roll back of a transaction with a create index or a drop index
-insubquery	17	5	reached: roll back of a transaction with an evaluation error
-insubquery	43	14	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+insubquery	16	5	reached: roll back of a transaction with an evaluation error
+insubquery	45	15	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 insubquery	2036	678	reached: several statements: a statement that ran on a table that an earlier statement of the text created
-insubquery	882	294	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+insubquery	878	292	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
 insubquery	39	13	reached: several statements: a text in a read-only transaction
 insubquery	88	29	reached: several statements: a text in a write transaction
 insubquery	24	8	reached: several statements: commit of a read-only transaction in which a text failed
-insubquery	6	2	reached: several statements: one commit of a text outside a transaction
+insubquery	4	1	reached: several statements: one commit of a text outside a transaction
 insubquery	6	2	reached: several statements: roll back of a read-only transaction in which a text failed
 insubquery	33	11	reached: several statements: stopped after a statement ran, in a read-only transaction
 insubquery	33	11	reached: several statements: stopped at a middle statement: SQLite's error
 insubquery	6	2	reached: several statements: stopped at the first statement: SQLite's error
 insubquery	327	109	reached: upsert in a read-only transaction attempt to write a readonly database
-insubquery	1166	388	reached: upsert on a conflict ok
-insubquery	1740	580	reached: upsert without a conflict ok
+insubquery	1162	387	reached: upsert on a conflict ok
+insubquery	1744	581	reached: upsert without a conflict ok
 insubquery	27	9	update attempt to write a readonly database
-insubquery	146	48	update with a parameter attempt to write a readonly database
+insubquery	142	47	update with a parameter attempt to write a readonly database
 keys	12	4	delete attempt to write a readonly database
 keys	153	51	reached: WHERE run by every path on a table with an index
 keys	6	2	reached: arithmetic: table read back after an evaluation error in a write transaction

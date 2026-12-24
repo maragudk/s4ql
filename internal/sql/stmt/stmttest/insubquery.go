@@ -57,7 +57,7 @@ func (d *setDraw) integers() joinTerm {
 		if d.r.IntN(5) == 0 {
 			return joinTerm{text: "select k from posts where 6 / ? > g", args: []any{int64(d.r.IntN(2))}}
 		}
-		return text("select 6 / h from posts", "select h * 3 from authors", "select k from posts where 6 / h > 1", "select 6 / (k - 2) from authors", "select max(h) * 3 from posts")
+		return text("select 6 / h from posts", "select h * 3 from authors", "select k from posts where 6 / h > 1", "select 6 / (k - 2) from authors", "select max(h) * 3 from posts", "select k + 9223372036854775807 from posts")
 	}
 	switch d.r.IntN(23) {
 	case 0, 1, 2:
@@ -139,6 +139,11 @@ func (d *setDraw) set() joinTerm {
 
 // tested draws a set alone, or in an OR with other conditions, before or after them.
 func (d *setDraw) tested() joinTerm {
+	if !d.calm && d.r.IntN(8) == 0 {
+		// A subquery that fails where a row reaches it, which none does in two of three statements.
+		s := d.refs[0]
+		return joinTerm{text: s.column("k") + d.pick(" > 99", " > 99", " > 1") + " and (" + s.column("g") + d.pick(" in (", " not in (") + d.pick("select 6 / (k - 2) from authors", "select k + 9223372036854775807 from posts") + ") or " + s.column("h") + " = 1)"}
+	}
 	if d.r.IntN(4) > 0 {
 		return d.set()
 	}
@@ -147,6 +152,15 @@ func (d *setDraw) tested() joinTerm {
 		other = d.set
 	}
 	sides := []joinTerm{d.set(), other()}
+	if !d.calm && d.r.IntN(3) == 0 {
+		// A text that is too long, by one byte, in half of the statements: a constant, or that of a row.
+		n, s := LengthLimit-1+d.r.IntN(2), d.refs[0].column("s")
+		if d.r.IntN(2) == 0 {
+			sides[1] = joinTerm{text: s + " = ? || ?", args: []any{strings.Repeat("y", n-10), strings.Repeat("y", 11)}}
+		} else {
+			sides[1] = joinTerm{text: s + " || ? = 'y'", args: []any{strings.Repeat("y", n)}}
+		}
+	}
 	switch d.r.IntN(4) {
 	case 0:
 		sides[0] = joined("and", []joinTerm{sides[0], d.leaf()})
@@ -322,7 +336,10 @@ func (d *setDraw) third() {
 func (d *setDraw) change() Call {
 	d.table()
 	var terms []joinTerm
-	if d.r.IntN(3) == 0 {
+	if d.r.IntN(16) == 0 {
+		// A join in the subquery that most often has no lookup, which the rules then refuse.
+		terms = []joinTerm{{text: "k" + d.pick(" in (", " not in (") + d.pick("select m.k from authors m join posts n on n.h = m.k", "select n.k from authors m left join posts n on n.h = m.k where n.k > 2") + ")"}}
+	} else if d.r.IntN(3) == 0 {
 		// Each changes what its own subquery finds, if that read the table again for each row.
 		in := d.pick(" in (", " in (", " not in (")
 		terms = []joinTerm{{text: d.pick("g"+in+"select max(g) from "+d.a.table+")", "g"+in+"select g from "+d.a.table+" group by g having count(*) > 1)", "k"+in+"select max(k) from "+d.a.table+")",

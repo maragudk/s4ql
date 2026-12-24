@@ -1481,65 +1481,67 @@
 # IN of a subquery, of the profile insubquery: a third of what it reaches.
 42	reached: in: IN in HAVING
 11	reached: in: IN in HAVING in an OR
-15	reached: in: IN in ON of a left join
-13	reached: in: IN in ON of an inner join
-203	reached: in: IN in WHERE
-5	reached: in: IN in an OR of ON of a left join
-3	reached: in: IN in an OR of ON of an inner join
-99	reached: in: IN in an OR of WHERE
-10	reached: in: IN of a value that is NULL
-12	reached: in: IN of a value that is false
-4	reached: in: IN of a value that is true
+14	reached: in: IN in ON of a left join
+11	reached: in: IN in ON of an inner join
+190	reached: in: IN in WHERE
+7	reached: in: IN in an OR of ON of a left join
+4	reached: in: IN in an OR of ON of an inner join
+108	reached: in: IN in an OR of WHERE
+11	reached: in: IN of a value that is NULL
+10	reached: in: IN of a value that is false
+3	reached: in: IN of a value that is true
 21	reached: in: NOT IN in HAVING
 7	reached: in: NOT IN in HAVING in an OR
 13	reached: in: NOT IN in ON of a left join
-9	reached: in: NOT IN in ON of an inner join
-130	reached: in: NOT IN in WHERE
-4	reached: in: NOT IN in an OR of ON of a left join
-4	reached: in: NOT IN in an OR of ON of an inner join
-37	reached: in: NOT IN in an OR of WHERE
+10	reached: in: NOT IN in ON of an inner join
+122	reached: in: NOT IN in WHERE
+3	reached: in: NOT IN in an OR of ON of a left join
+3	reached: in: NOT IN in an OR of ON of an inner join
+44	reached: in: NOT IN in an OR of WHERE
 6	reached: in: NOT IN of a value that is NULL
 4	reached: in: NOT IN of a value that is false
-10	reached: in: NOT IN of a value that is true
-5	reached: in: NULL that NOT IN beside no value lets through
-601	reached: in: a plain subquery
-7	reached: in: a subquery of a join of three tables
+11	reached: in: NOT IN of a value that is true
+4	reached: in: NULL that NOT IN beside no value lets through
+583	reached: in: a plain subquery
+9	reached: in: a subquery of a join of three tables
 7	reached: in: a subquery of a left join
-23	reached: in: a subquery of an inner join
-52	reached: in: a subquery with DISTINCT
-130	reached: in: a subquery with GROUP BY
+22	reached: in: a subquery of an inner join
+48	reached: in: a subquery with DISTINCT
+123	reached: in: a subquery with GROUP BY
 24	reached: in: a subquery with ORDER BY alone
-93	reached: in: a subquery with ORDER BY and LIMIT
-120	reached: in: a subquery with an aggregate
+87	reached: in: a subquery with ORDER BY and LIMIT
+114	reached: in: a subquery with an aggregate
 13	reached: in: advice followed: leave out an ORDER BY that decides nothing
 8	reached: in: advice followed: name the column of the table
 8	reached: in: advice followed: write one IN for each SELECT
 8	reached: in: advice followed: write one NOT IN for each SELECT
 12	reached: in: advice followed: write the value in the list
 12	reached: in: advice followed: write the values of VALUES in the list
-24	reached: in: delete with in
-9	reached: in: delete with in and RETURNING
-36	reached: in: delete with in that changes no row
+21	reached: in: delete with in
+6	reached: in: delete with in and RETURNING
+1	reached: in: delete with in and RETURNING that the rules refuse
+35	reached: in: delete with in that changes no row
 4	reached: in: delete with in that fails
-7	reached: in: error before any row: 1/1: sub-select returns 2 columns - expected 1
+3	reached: in: delete with in that the rules refuse
+8	reached: in: error before any row: 1/1: sub-select returns 2 columns - expected 1
 2	reached: in: error before any row: 1/1: sub-select returns 5 columns - expected 1
-15	reached: in: error before any row: s4ql: division by zero
-2	reached: in: error before any row: s4ql: integer overflow
-24	reached: in: in beside an error: 1/1: integer overflow
-3	reached: in: in beside an error: s4ql: division by zero
-1	reached: in: in beside an error: s4ql: integer overflow
-197	reached: in: in beside or
-56	reached: in: in in ON of a left join of a join of three tables
+11	reached: in: error before any row: s4ql: division by zero
+6	reached: in: error before any row: s4ql: integer overflow
+23	reached: in: in beside an error: 1/1: integer overflow
+7	reached: in: in beside an error: s4ql: division by zero
+5	reached: in: in beside an error: s4ql: integer overflow
+221	reached: in: in beside or
+52	reached: in: in in ON of a left join of a join of three tables
 27	reached: in: in in ON of an inner join of a join of three tables
-38	reached: in: in in WHERE of a join of three tables
-81	reached: in: in in a select of a left join
+33	reached: in: in in WHERE of a join of three tables
+80	reached: in: in in a select of a left join
 65	reached: in: in in a select of an inner join
-487	reached: in: in in a select of one table
-29	reached: in: in in delivered order
-30	reached: in: in in sorted order
-12	reached: in: in under LIMIT 0
-21	reached: in: in with a LIMIT that ends it
-141	reached: in: in with an aggregate or GROUP BY
+494	reached: in: in in a select of one table
+27	reached: in: in in delivered order
+31	reached: in: in in sorted order
+13	reached: in: in under LIMIT 0
+18	reached: in: in with a LIMIT that ends it
+137	reached: in: in with an aggregate or GROUP BY
 21	reached: in: refused by the rules: correlated subquery in 
 4	reached: in: refused by the rules: join without a lookup
 3	reached: in: refused by the rules: left join without a lookup
@@ -1551,29 +1553,32 @@
 11	reached: in: refused: write one NOT IN for each SELECT
 15	reached: in: refused: write the value in the list
 17	reached: in: refused: write the values of VALUES in the list
-35	reached: in: row that IN beside a NULL leaves out
-23	reached: in: row that IN beside a NULL lets through
-18	reached: in: row that IN beside no value leaves out
-64	reached: in: row that IN beside values leaves out
-48	reached: in: row that IN beside values lets through
-16	reached: in: row that NOT IN beside a NULL leaves out
-14	reached: in: row that NOT IN beside no value lets through
+34	reached: in: row that IN beside a NULL leaves out
+22	reached: in: row that IN beside a NULL lets through
+14	reached: in: row that IN beside no value leaves out
+70	reached: in: row that IN beside values leaves out
+54	reached: in: row that IN beside values lets through
+13	reached: in: row that NOT IN beside a NULL leaves out
+10	reached: in: row that NOT IN beside no value lets through
 34	reached: in: row that NOT IN beside values leaves out
-43	reached: in: row that NOT IN beside values lets through
-4	reached: in: rows before the error of a select with in
-128	reached: in: select in a read-only transaction
-112	reached: in: select in a write transaction
-146	reached: in: select in a write transaction after a change of rows
-57	reached: in: subquery of NULL alone
-587	reached: in: subquery of the table of the statement
-178	reached: in: subquery with a NULL
-322	reached: in: subquery with a value twice
-199	reached: in: subquery without a row
-58	reached: in: update with in
-19	reached: in: update with in and RETURNING
-50	reached: in: update with in that changes no row
-5	reached: in: update with in that computes a value
-10	reached: in: update with in that fails
+45	reached: in: row that NOT IN beside values lets through
+5	reached: in: rows before the error of a select with in
+130	reached: in: select in a read-only transaction
+119	reached: in: select in a write transaction
+136	reached: in: select in a write transaction after a change of rows
+49	reached: in: subquery of NULL alone
+558	reached: in: subquery of the table of the statement
+23	reached: in: subquery that fails in an OR that no row reaches
+177	reached: in: subquery with a NULL
+307	reached: in: subquery with a value twice
+185	reached: in: subquery without a row
+56	reached: in: update with in
+15	reached: in: update with in and RETURNING
+2	reached: in: update with in and RETURNING that the rules refuse
+47	reached: in: update with in that changes no row
+4	reached: in: update with in that computes a value
+8	reached: in: update with in that fails
+7	reached: in: update with in that the rules refuse
 
 # Conditions with LIKE, of the profile like: a third of what it reaches.
 8	reached: like: NULL that like leaves out, in ON of a left join
