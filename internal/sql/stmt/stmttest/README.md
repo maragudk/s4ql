@@ -15,15 +15,15 @@ A sequence is a function of its seed alone. `NewSequence(seed)` takes nothing el
 
 The seed names the profile of the sequence. A `Profile` gives a weight to each kind of statement, and odds to each area of the generator. An area whose odds are 0 is off.
 
-- **`Profiles` is the list of the profiles.** The place of a profile in the list is its slot, but for `countdistinct`, which has slot 27. Slots 23 to 26 are reserved for `inserts`, `or`, `joins3`, and `conditional`.
-- **`ProfileOf(seed)` gives the profile at the slot `seed % Slots`.** `Slots` is 32. A slot that no profile has gives `Mixed`.
-- **`Profile.Seed(k)` gives seed number `k` of a profile, from 0.** It is `k*Slots` plus the slot of the profile.
+- **`Profiles` is the list of the profiles.** The place of a profile in the list is its slot, but for `countdistinct`, which has slot 27, and `insubquery`, which has slot 32. Slots 25, 26, and 28 to 31 are reserved.
+- **`ProfileOf(seed)` gives the profile at the slot of the seed.** `Slots` is 32. Slots 0 to 31 take the seeds by `seed % Slots`. Slots 32 to 63 take the seeds from `laterSeeds`, which is 2^40, up to twice that, by `seed % Slots` plus 32. A slot that no profile has gives `Mixed`.
+- **`Profile.Seed(k)` gives seed number `k` of a profile, from 0.** For a slot below 32 it is `k*Slots` plus the slot. For a later one it is `laterSeeds` plus `k*Slots` plus the slot less 32.
 
 So one number replays a run. The flags `-seed` and `-replay` of the engine's tests need no second flag for the profile.
 
 ### The profiles by slot
 
-`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, `or`, and `countdistinct` profiles generate aggregate queries, only `joins`, `distinct`, `time`, `or`, and `countdistinct` generate joins, only `inserts` generates inserts of several rows, and only `or` writes an OR.
+`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, `or`, `countdistinct`, and `insubquery` profiles generate aggregate queries, only `joins`, `distinct`, `time`, `or`, `countdistinct`, and `insubquery` generate joins, only `inserts` generates inserts of several rows, only `or` and `insubquery` write an OR, and only `insubquery` writes IN of a subquery that runs.
 
 Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `text`. The table gives the other areas that each profile has on. `Profile.on` decides it from the fields of the profile.
 
@@ -54,6 +54,7 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | 23 | `inserts` | [Inserts of several rows](#inserts-of-several-rows), with a list and without, with literals and parameters, with defaults that each row computes, and with RETURNING and both actions of ON CONFLICT, in and out of transactions. A row has a new key, that of an earlier row of its statement, or that of a row of the table. Its faults are those of a row after the first. Also the forms beside them that s4ql refuses with advice. | `selects`, `changes`, `indexes`, `defaults`, `arguments`, `returning`, `upserts`, `rows` |
 | 24 | `or` | [OR](#or) between conditions, in WHERE, ON, HAVING, and subqueries, on the tables of `joins`: selects of one table, groups, joins, updates, and deletes. Its sides hold every kind of condition, with NULL, nested ORs, and sides that fail on the rows where another is true. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `ors` |
 | 27 | `countdistinct` | [`count(distinct x)`](#countdistinct-x) of two tables of its own, over one of them and over their joins, whose columns hold few values, side by side and apart, with NULL and with zeros of both signs. Alone, beside other aggregates and others of its kind, in groups, in HAVING and ORDER BY, and in a scalar subquery of a select and of a write. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to, and writes to the two tables. | `selects`, `changes`, `arguments`, `countdistinct` |
+| 32 | `insubquery` | [IN of a subquery](#in-of-a-subquery), IN and NOT IN, in WHERE, ON, and HAVING, alone and inside an OR, on the tables of `joins`: selects of one table, groups, joins, updates, and deletes. Its subqueries give no value, NULL alone, NULL beside values, and values that repeat, and some fail. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `sets` |
 
 ### The fields of a profile
 
@@ -105,6 +106,7 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | `Time` | With `true`, every call of the sequence comes from `timeSequence`, as [The current time](#the-current-time) says, and the sequence draws from the area `time` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `Rows` | One insert in `Rows` has several rows, as [Inserts of several rows](#inserts-of-several-rows) says, and one call in `16*Rows` is a text of `InsertRefused`, which the statement pass refuses. The area `rows` is off with 0, as it is in every profile but `inserts`, `mixed` among them. |
 | `Ors` | With `true`, every call of the sequence comes from `orSequence`, as [OR](#or) says, and the sequence draws from the area `ors` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 for the reason that `Joins` has. |
+| `Sets` | With `true`, every call of the sequence comes from `setSequence`, as [IN of a subquery](#in-of-a-subquery) says, and the sequence draws from the area `sets` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 for the reason that `Joins` has. |
 
 `Aim` and `Faults` are what make a focused profile work. Without them, many statements of a sequence meet a table that is not there, or fail for a fault. Focus alone then does not make a rare kind of outcome more frequent. To aim, the sequence keeps a model of its own statements: the tables that are live (`live`), the indexes that it keeps (`indexed`), and the values that it gave each column (`stored`). The model follows the statements as the sequence wrote them, whether SQLite takes them or not.
 
@@ -335,11 +337,50 @@ The conditions come from four functions:
 
 `TestDifferential`, `TestConn_differential`, `TestSimulation`, and the driver's `TestGenerated` use both, and `FuzzSQL` uses the model where it holds the statement. `Leaves`, `HasOr`, and `OrTable` are the helpers that tests outside the package need.
 
+### IN of a subquery
+
+`setSequence` in `insubquery.go` writes the calls of the profile `insubquery`, on the tables, the rows, and the setup of a [`joinSequence`](#joins). Of 24 calls, one is the setup again, three are writes, and the rest are statements with IN of a subquery (`setDraw`). Of 24 of those:
+
+- **Nine are selects of one table.**
+- **Six are updates and deletes,** one in three of them a delete, and one in three with RETURNING. One in three has a subquery that reads the table that the write changes, and would find other rows if it were read again.
+- **Four are joins,** with the subquery in ON two times in three, in WHERE, or in both.
+- **Three are grouped,** two in three of them with the subquery in HAVING.
+- **Two are refused,** and the next call follows the advice.
+
+The parts come from three functions:
+
+- **`setDraw.integers` and `setDraw.texts` draw the subquery:** plain, with WHERE, without a row, of NULL alone, of aggregates, with GROUP BY and HAVING, with DISTINCT, with ORDER BY and LIMIT, with ORDER BY alone, of a join, and of expressions. One in five is of text. One statement in four may hold a subquery that fails. One in 60 has several columns.
+- **`setDraw.set` draws the condition.** Two in five are NOT IN. The left side is a column, an expression, a `?`, a literal, or a scalar subquery.
+- **`setDraw.tested` leaves three conditions in four alone** and puts the others inside an OR.
+
+| `Refusal` | The call that follows |
+| --- | --- |
+| `join the table of a correlated IN` | `select distinct` of the key, over a join of the two tables |
+| `write a left join for a correlated NOT IN` | The left join, with a test of the inner key for NULL |
+| `write one IN for each SELECT` | Two INs joined by OR |
+| `write one NOT IN for each SELECT` | Two NOT INs joined by AND |
+| `write the values of VALUES in the list` | IN of the list, in an OR with a subquery of no row |
+| `write the value in the list` | The same |
+| `name the column of the table` | `in (select k from authors)` |
+| `leave out an ORDER BY that decides nothing` | The subquery without its ORDER BY |
+
+### IN of a subquery in the model
+
+[`JoinModel`](#the-model-of-joins) judges every generated select with IN of a subquery, [`DistinctModel`](#the-model-of-distinct) one with DISTINCT, and `OrWrite` every update and delete. The code is in `insubquerymodel.go`.
+
+- **Each subquery is planned as a statement of its own** (`JoinModel.plans`), by another `JoinModel` or `DistinctModel`. So its refusals, its errors, and its access are those that the statement would have.
+- **The values become a list.** `JoinModel.set` takes them from SQLite and writes them in place of the subquery, or `(select 1 where 0)` where there is none. In an OR, a subquery that fails becomes the `json_extract` that [an OR](#or-in-the-model) has for one.
+- **SQLite's own answer is compared too.** The verdict of the model does not use SQLite's IN of a subquery. The tests of the engine also run the statement as written in SQLite, and compare its rows and changes with the engine's where both succeed. So neither the model nor the text can drift from the other.
+- **Several columns** are SQLite's error, which the model holds in `JoinModel.wide`.
+- **`JoinModel.setEvent` checks the event:** `statement.in.values`, `statement.in.null`, and the values in `statement.spool_rows`.
+
+`HasSet` tells whether a statement has IN of a subquery, and `Conditional` gives the prefix of its kinds. To change a rule, change the model and add a case to `insubquerymodel_test.go`.
+
 ### Each profile runs on seeds of its own
 
 A test runs each profile on the seeds `p.Seed(0)`, `p.Seed(1)`, and so on, and keeps a tally for each profile. So a new profile runs on seeds that no other profile has. The other profiles write the same sequences as before, and their tallies do not move.
 
-A profile is only added at the end of `Profiles`, and one of the reserved slots 23 to 26 before `CountDistinct`, in the order of the slots. While a slot below its own is free, it sets its slot, as `CountDistinct` does. No profile is removed or moved. The slot of a profile is its place in the list, but for `countdistinct`, and the seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. `Slots` is more than the number of profiles, so a new profile takes a slot that is free.
+A profile is only added at the end of `Profiles`, and one of the reserved slots 25 and 26 before `CountDistinct`, in the order of the slots. While a slot below its own is free, it sets its slot, as `CountDistinct` and `InSubquery` do. No profile is removed or moved. The slot of a profile is its place in the list, but for those two, and the seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. Every slot below 32 is taken or reserved, so a new profile takes the next one from 33. Its seeds start at `laterSeeds`, and no seed below that changes its profile.
 
 A seed whose slot is free writes a sequence of `mixed`. When a profile takes the slot, the seed writes a sequence of that profile. The tests that pin numbers take their seeds from `Profile.Seed`, so they run no such seed.
 
@@ -374,6 +415,7 @@ Each area draws its random numbers from a stream of its own. The areas are const
 | `time` | Every call of a profile of [the current time](#the-current-time): its time, the defaults and the indexes of its two tables, and each statement and refusal. |
 | `rows` | Whether an insert has several rows, and the rows after the first with their faults. Also the texts of `InsertRefused`. |
 | `ors` | Every call of the profile of [OR](#or), its two tables and the writes to them included. |
+| `sets` | Every call of the profile of [IN of a subquery](#in-of-a-subquery), its two tables and the writes to them included. |
 | `several` | Whether a call is a text of several statements, how many, which, and what stands before, between, and after them. |
 | `others` | The texts of `Others`. |
 | `text` | How a statement is written: its gaps, the case of its keywords, the spelling of its literals and operators, and its semicolons. |
@@ -522,6 +564,8 @@ Never draw from the stream of another area. Such a draw moves the numbers of tha
 | `timeSequence.next`, `timeDraw` | `stream(areaTime)`, which `Sequence.next` gives `timeSequence.next` |
 | `newOrSequence` | `entity(areaOrs, "tables")` |
 | `orSequence.next`, `orDraw` | `stream(areaOrs)`, also for the writes of the `joinSequence` that it holds |
+| `newSetSequence` | `entity(areaSets, "tables")` |
+| `setSequence.next`, `setDraw` | `stream(areaSets)`, also for the writes of the `joinSequence` that it holds |
 | `aggregateHooks`, `aggregateResults`, `aggregateAlias`, `aggregateWhere`, `aggregateExists`, `misusedAggregateWhere` | `rAggregates`. `aggregateHooks` wraps `Results`, `Where`, `Update`, `Delete`, and `Order` after `existsHooks` has wrapped them. `newSequence` calls it if the profile has the area on. |
 | `defaultFor`, `defaultExpression` | The stream that the caller gives: `rDefaults`, or `entity(areaDefaults, name)` for a shape |
 | `shapeOf` | `entity(areaTables, name)`, also for the draws of `Profile.TextShapes`, and `entity(areaDefaults, name)` for the defaults, also for the draw of `Profile.DefaultFirst` |
@@ -544,6 +588,7 @@ Never draw from the stream of another area. Such a draw moves the numbers of tha
 - **The current time** is counted in every check from `TimeKinds`, `InstantKind`, and `Call.JudgeAdvice`, under `time: ` in the tally: in `timeReached` of the engine's tests and in `pair.reachTime` of the driver check, which counts no instants.
 - **Inserts of several rows** are counted by `pair.judgeWalk` in the tests of the engine, and by `pair.reachRows` in the driver check, under `rows: ` in the tally.
 - **OR** is counted by the same model, in `JoinModel.orKinds` and, for a write, in `OrWrite.Kinds`, under `or: ` in the tally.
+- **IN of a subquery** is counted by the same model, in `JoinModel.setKinds`, `OrWrite.Kinds`, and `Call.JudgeAdvice`, under `in: ` in the tally. A statement that also has an OR counts there, and not under `or: `. The tests of the engine count a `select distinct` with IN of a subquery under `distinct: `, and the driver check counts it under `in: `.
 
 To see what a run reaches, run the test with `-v`. Each test logs the tally of each run.
 
@@ -558,8 +603,8 @@ A `Generator` writes the clause where `Generator.OrderBy` is set, or where the h
    2. Add a field to `Profile` for the odds of the area. Slice 13 added two, `Order` and `Limit`.
    3. Add a case to `Profile.on`: the area is on if a field of it is not 0. Without a case, the area is on in every profile, and its stream never panics.
    4. If the statements of the area have faults, add the area to `allFaults`.
-   5. Add the new profile at the end of `Profiles`, or before `CountDistinct` if its slot is reserved. It takes the slot of its place, or sets the reserved one. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, `time`, `inserts`, and `or` took slots 17 to 24, and `countdistinct` slot 27. Slots 25, 26, 28, and 29 are reserved, so the next after them is 30. No seed of another profile changes.
-   6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins`, `distinct`, `time`, `or`, and `countdistinct` do, stays off in `Mixed`. The area `rows` is off there too, so that no digest of `mixed` moved.
+   5. Add the new profile at the end of `Profiles`, or before `CountDistinct` if its slot is reserved. It takes the slot of its place, or sets the reserved one. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, `time`, `inserts`, and `or` took slots 17 to 24, `countdistinct` slot 27, and `insubquery` slot 32, the first of the later seeds. Slots 25, 26, and 28 to 31 are reserved, so the next is 33: set it as `Profiles` sets that of `InSubquery`. No seed of another profile changes.
+   6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins`, `distinct`, `time`, `or`, `countdistinct`, and `insubquery` do, stays off in `Mixed`. The area `rows` is off there too, so that no digest of `mixed` moved.
 2. **Add the stream and the hook in `sequence.go`.**
    1. Give `Sequence` a stream for the area, as `rOrder` is one. Set it in `newSequence`, as `q.stream(areaOrder)` sets that one.
    2. Write the hook. It draws from that stream only, and gives what the hook of the `Generator` asks for. `Sequence.order` gives `Generator.Order` the columns of the ORDER BY, and the LIMIT.

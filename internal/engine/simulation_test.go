@@ -6009,20 +6009,25 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		}
 		return append(finds, joinFinds(both, differences...)...)
 	}
-	// setFinds are the orFinds, and those of a DISTINCT of one table, whose event counts the rows that passed.
-	setFinds := func(differences ...string) []string {
-		return append(slices.Concat(orFinds(differences...), distinctFinds(table, anyOrder, differences...)), compared)
-	}
 	// changed are the differences of a write with an OR that finds other rows, and writeFails and
 	// writeSucceeds those of one that fails where no row does or another does, and of one that succeeds
 	// where a row fails.
 	changed := []string{"the engine changes no row, and SQLite ", "the engine counts ", `], and SQLite columns "`}
-	// setChanges are those of a write with IN of a subquery, whose own commit can hold them too.
-	setChanges := append(slices.Clone(changed), " for its key after the statements of the commit", " for it after the statements of the commit")
 	const (
 		writeFails    = "the write fails with "
 		writeSucceeds = "], and the rows of its condition the error "
 	)
+	// setFinds are the orFinds, and those of a DISTINCT of one table, whose event counts the rows that passed.
+	setFinds := func(differences ...string) []string {
+		return append(slices.Concat(orFinds(differences...), distinctFinds(table, anyOrder, differences...)), compared)
+	}
+	// setDrift are the differences that follow a write with IN of a subquery that changes other rows, in
+	// its own commit and in every statement after it. Of a write whose caller never learned what became of
+	// it, the check sees the rows of the commit alone, and those that it lacks only in what comes later.
+	setDrift := slices.Concat(setFinds("with rows too many", "without some rows", "with other rows", "with other rows before its error", "with another error"), changed,
+		[]string{" for its key after the statements of the commit", " for it after the statements of the commit", unmatched, writeFails, writeSucceeds,
+			`the event of the join has statement.in.values "`, `the event of the join has statement.in.null "`})
+
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
 	// the profile found the bug on 2026-11-21, with S4QL_ENGINE_SIM_SEEDS=200. Count them again when
@@ -6755,18 +6760,18 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"orOnWhere", defaultWorkload, "default", stmttest.Or, append(joinFinds(left, "without some rows", "with other rows", "with other rows before its error", "with another error"), unmatched)},
 		{"orEager", defaultWorkload, "default", stmttest.Or, append(orFinds("with another error", "with other rows before its error"), writeFails, `the event of the join has statement.access "none"`, `the event of the join has statement.access ""`)},
 		// The bugs of IN of a subquery, on the profile that has one in most statements.
-		{"inNullForgotten", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("with rows too many", "with other rows", "with other rows before its error", "with another error"), setChanges, []string{unmatched, writeFails})},
-		{"inNullFound", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("with rows too many", "with other rows", "with other rows before its error", "with another error"), setChanges, []string{unmatched, writeFails})},
+		{"inNullForgotten", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("with rows too many"), setDrift)},
+		{"inNullFound", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("with rows too many"), setDrift)},
 		// A condition between values that is not true leaves the statement without an access.
-		{"inEmptyNull", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("without some rows", "with other rows", "with other rows before its error", "with another error"), setChanges, []string{unmatched, writeSucceeds, `the event of the join has statement.access "none"`, "the write reads its rows by the access none"})},
-		{"inOwnChanges", hammerWorkload, "hammer", stmttest.InSubquery, append(setChanges, writeFails, writeSucceeds)},
+		{"inEmptyNull", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(append(setFinds("without some rows"), `the event of the join has statement.access "none"`, "the write reads its rows by the access none"), setDrift)},
+		{"inOwnChanges", hammerWorkload, "hammer", stmttest.InSubquery, slices.Concat(changed, setDrift)},
 		{"inUncharged", defaultWorkload, "default", stmttest.InSubquery, []string{spool, spooled}},
 		{"inDuplicates", defaultWorkload, "default", stmttest.InSubquery, setFinds("with rows too many", "with other rows", "with other rows before its error")},
 		{"inValueOrder", defaultWorkload, "default", stmttest.InSubquery, setFinds("with its rows in another order", "with other rows", "with other rows before its error", "with another error")},
 		{"inFirstColumn", defaultWorkload, "default", stmttest.InSubquery, append(setFinds("with another error"), "the engine does not give the error of SQLite, 1/1: sub-select returns ")},
-		{"inKept", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), setChanges, []string{unmatched, writeFails, writeSucceeds})},
-		{"inLimitDropped", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), setChanges, []string{unmatched, writeFails, writeSucceeds, `the event of the join has statement.in.values "`, `the event of the join has statement.in.null "`})},
-		{"inErrorLost", defaultWorkload, "default", stmttest.InSubquery, append(setFinds("with another error"), writeSucceeds)},
+		{"inKept", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("without some rows"), setDrift)},
+		{"inLimitDropped", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("without some rows"), setDrift)},
+		{"inErrorLost", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("with another error"), setDrift)},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
