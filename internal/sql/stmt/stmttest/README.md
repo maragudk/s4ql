@@ -871,9 +871,10 @@ The steps cover the generator and its counts. The checks that slice 13 added to 
 | Where | What it runs | The generated tests |
 | --- | --- | --- |
 | `make test` | `go test -short ./...` | A slow run, without counts. |
-| CI, job `sql` | `make test-sql`, which runs `./internal/sql/...` and `./internal/engine/...` without `-short`, `-race`, and `-asan`, and without `TestSimulation_plantedBugs`, which `test-engine` runs | The full run. It checks the counts of the `.tsv` files. |
+| CI, jobs `sql` and `sql-engine` | What `make test-sql` runs: `sql` runs `./internal/sql/...`, and `sql-engine` `./internal/engine` in shards by test, without `-short`, `-race`, and `-asan`, and without `TestSimulation_plantedBugs`, which `test-engine` runs | The full run. It checks the counts of the `.tsv` files. |
 | CI, jobs `test` and `test-engine` | `go test -race`. `test-engine` runs the engine, and `test` runs every package but the core and the engine. | A slow run, without counts. |
 | CI, jobs `asan` and `asan-engine` | `make asan-test`, which runs `go test -asan -short`. `asan-engine` runs the engine in shards. | A slow run, without counts. |
+| CI, job `asan-drivercheck` | `make asan-test` for `internal/sqlite/crosscheck/drivercheck`, in shards by profile (`S4QL_TEST_SHARD`) | The driver check, in full. Each shard checks the least numbers of its own profiles. |
 | CI, job `crosscheck` | `go test -race ./...` in `internal/sqlite/crosscheck` | The driver check, in full. It checks the counts of its `.tsv` file, also under the race detector. `make test` runs this module too, without `-race` and without `-short`. |
 | Nightly, job `generated-engine` | `TestDifferential` with `-sequences 400`, and `TestSimulation` with `S4QL_ENGINE_SIM_SEEDS=100` | Ten times the sequences of each profile, and 100 seeds of each cell, in shards by profile (`S4QL_TEST_SHARD`). Each step checks the least numbers of the profiles of its shard alone (`Reached.LeastFor`), because the sequences and the seeds of the full run of CI are among its own. Each step runs also when the one before it fails. |
 | Nightly, job `simulation-engine` | `TestSimulation_plantedBugs` with `S4QL_ENGINE_SIM_SEEDS` | Each planted bug on many seeds of its profile. |

@@ -2235,6 +2235,8 @@ The flags of the test binary:
 
 A seed that fails in `TestSimulation` or `TestSimulation_plantedBugs` prints the command that replays it, with `-race` or `-asan` if the run that failed had one: the simulation runs no crashes under the address sanitizer, so a replay without it would be another run.
 
+The sequences of `TestDifferential`, `TestDifferential_defaults`, and `TestConn_differential`, and the seeds of `TestSimulation`, run as parallel subtests, `sequences/<profile>-<seed>` (`runSequences`), each with instances, random streams, and a tally of its own, so the counts are those of one after another. `-cpu` or `-parallel` sets how many run at once.
+
 The environment variables:
 
 - `S4QL_ENGINE_SIM_SEEDS` sets the sample size of each cell of `TestSimulation` to a number of at least 1. Hammer doubles the sample for `aggregates` after any reduction for a slow run. With a sample size of at least 100, a full run includes every default seed and checks the least numbers alone (`Reached.Least`). With fewer, a full run omits those checks. A filtered run needs only the sample sizes of the environments it runs. For `TestSimulation_plantedBugs` it sets the limit of the seeds of the profile of each bug, 100 by default, and makes the test run every seed up to it, to count how many find each bug. For `tiesForward` the limit is at least 200.
