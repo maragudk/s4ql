@@ -385,3 +385,51 @@ Two branches that each name what they refuse need a look at every place where on
 ### Future work
 
 None beyond step 7's.
+
+## Step 9: What CI found, and the merge with expressions in `returning`
+
+**Author:** a second builder
+
+### Prompt Context
+
+**Verbatim prompt:** a brief of the lead: find the cause of the three failed checks of #388 (`sql`, `asan-engine (1)`, `asan-engine (4)`) and fix each there, review `fd5dc6b0` and the last merge, merge `main` again, and run what never ran on the final code.
+
+**Interpretation:** no floor and no accepted symptom changes without its cause shown.
+
+**Inferred intent:** a branch whose CI passes for the right reasons.
+
+### What I did
+
+- **`sql`:** `/internal/engine/testdata/reached/TestSimulation.tsv` had no exact row of `insubquery`, and the sums of `default` and `hammer` left its seeds out. The full `TestSimulation` had not run on the branch, only its shard, and a shard checks no exact count and no sum. I recounted in full.
+- **`asan-engine (1)`:** a case of `TestEngine_inSubqueryErrors` required that SQLite take a record just over the limit. SQLite measures a record in `OP_MakeRecord` only where it needs more than `szMalloc`, the memory that the register has. The address sanitizer gives exactly what is asked for, so SQLite refuses there. The case takes both answers of SQLite now, and still one of s4ql.
+- **`asan-engine (4)`:** `inLimitDropped` was found by its own violation in none of the first 100 seeds without crashes, and the sanitizer runs none. I moved it to the hammer environment, as `turnMixed` and `chainOnFilters`, and `inEmptyNull` and `inKept` with it, which were found in 7 and 10 of 300 there. Floors and symptoms are the same.
+
+Then I merged `main` with #389, and recounted.
+
+### Why
+
+A shard is quick, and it says nothing about the sums of a file of counts.
+
+### What worked
+
+An overlay that turns the crashes off gives on a Mac the counts of CI's sanitizer, seed for seed: 54 of 100, none by its own violation.
+
+### What didn't work
+
+The recount after the merge changed four rows of `conditional` and `time` in `TestDifferential.tsv`, `listed: a failure at the first row` and `at a later row`. Three runs of the same code gave 52, 53, and 51 for one of them. The second instance of a pair draws a seed of its own for its directions. I kept the rows of `main`.
+
+### What I learned
+
+`in (select ...)` inside a `case` in `returning` was refused with the advice to run the subquery before the statement. For `delete from t where k = 2 returning case when k in (select k from t) then 1 end` that gives 1, where SQLite gives NULL. `exists` there had the same fault on `main`, and advised a left join too. Both give the message of a subquery in `returning` now.
+
+### What was tricky
+
+Nothing in the resolution: the lists of both sides are whole, and `ProfileOf` looks a profile up by its slot.
+
+### What warrants review
+
+`noSubquery` and `noSet` in `/internal/sql/stmt/recognize.go`.
+
+### Future work
+
+Seed the second instance of a pair from the sequence (`/docs/todo/generated-workload.md`).
