@@ -86,7 +86,7 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 		}
 		rollback := func() error {
 			rollbackErr := c.rollback()
-			if mustStop(rollbackErr) && !(bugs.ignoreRollbackOpen && errors.Is(rollbackErr, errRollbackOpen)) {
+			if mustStop(rollbackErr) && (!bugs.ignoreRollbackOpen || !errors.Is(rollbackErr, errRollbackOpen)) {
 				// Only the rollback error is wrapped. The original error may invite a retry,
 				// as it does under the planted bug.
 				err = fmt.Errorf("%w, after: %v", rollbackErr, err)
