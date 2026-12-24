@@ -241,7 +241,7 @@ Built on 2026-12-24 on branch `text-functions2`, in the commit format, the state
 | `select round(2.345, k / 2.0) from t` | `real in a call of round; write CAST(... AS INTEGER)` |
 | `select abs('-5')` | `text as an argument; write CAST(... AS REAL)` |
 | `select instr(s, b) from t` | `text and a blob in a call of instr; write CAST(... AS TEXT) for the blob` |
-| `select length(max(n, m)) from t`, with two integers | `column of type INTEGER in a call of length; write CAST(... AS TEXT) around the outermost min, max, or nullif`, since a CAST of one value changes what it compares as |
+| `select length(max(n, m)) from t`, with two integers | `column of type INTEGER in a call of length; write CAST(... AS TEXT) around the outermost min, max, or nullif in the argument`, since a CAST of one value changes what it compares as |
 | `select length(null)` | `NULL as an argument; write CAST(NULL AS TEXT)`, and `INTEGER` or `REAL` where the argument is one |
 | `update t set i = abs(null)` | `NULL as an argument; write CAST(NULL AS REAL), or CAST(NULL AS INTEGER) beside an integer` |
 | `select instr(b, null) from t`, and `substr(null, 1)` | `NULL as an argument; write CAST(NULL AS TEXT), or CAST(NULL AS BLOB) beside a blob` |

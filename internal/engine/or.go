@@ -195,10 +195,14 @@ func (b build) sideLater(ctx context.Context, s *scan, fcs []Condition, side []c
 // that SQLite computes when a statement starts, whatever a row reaches and also where the table has no
 // row. Those are the sides of a comparison and the elements of IN that have a concatenation, of
 // literals and arguments alone, also in a CAST or arithmetic, which are no calls in SQLite. SQLite
-// computes an element where a row reaches it if the list has three or more and none has a column. So it
-// does the operand before a list, but a list of one constant, which it reads as =; one with a call; and
-// every expression in ON of a left join, but for those in a subquery there, unless WHERE rejects the row
-// of NULLs.
+// computes these where a row reaches them:
+//
+//   - an expression with another call;
+//   - the operand before IN, unless the list has one constant alone, since SQLite reads that as =;
+//   - an expression in ON of a left join, but for one in a subquery there, unless WHERE rejects the row
+//     of NULLs;
+//   - an element of a list of three or more without a column. Those are among the expressions here all
+//     the same, which is a known difference.
 func textsAtStart(fcs []Condition, conditions []condition) []*expr.Bound {
 	var texts []*expr.Bound
 	add := func(e Expr, bound *expr.Bound) {

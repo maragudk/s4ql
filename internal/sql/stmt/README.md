@@ -1637,13 +1637,13 @@ A test checks that every name the pass gives in any test is in these tables.
 | `blob as an argument; write CAST(... AS REAL)` | As the row above. |
 | `number as an argument; write CAST(... AS TEXT)` | The same for text, as in `length(5)`. `length`, `octet_length`, `substr`, and `instr` take a blob too. |
 | `blob as an argument; write CAST(... AS TEXT)` | A blob is the argument of a function that takes text alone, as in `upper(x'61')`. So is a `substr` of a blob, and the CAST goes around the `substr`. |
-| `number as an argument; write CAST(... AS TEXT) around the outermost min, max, or nullif` | The value is in a `min`, a `max`, or a `nullif` in the argument, as in `length(max(9, 10))`. SQLite compares the values as they are, 9 before 10, and converts the one that the call gives. As texts, 9 comes after 10. |
-| `blob as an argument; write CAST(... AS TEXT) around the outermost min, max, or nullif` | As the row above. |
-| `text as an argument; write CAST(... AS INTEGER) around the outermost min, max, or nullif` | As the row above. |
-| `real as an argument; write CAST(... AS INTEGER) around the outermost min, max, or nullif` | As the row above. |
-| `blob as an argument; write CAST(... AS INTEGER) around the outermost min, max, or nullif` | As the row above. |
-| `text as an argument; write CAST(... AS REAL) around the outermost min, max, or nullif` | As the row above. |
-| `blob as an argument; write CAST(... AS REAL) around the outermost min, max, or nullif` | As the row above. |
+| `number as an argument; write CAST(... AS TEXT) around the outermost min, max, or nullif in the argument` | The value is in a `min`, a `max`, or a `nullif` in the argument, as in `length(max(9, 10))`. SQLite compares the values as they are, 9 before 10, and converts the one that the call gives. As texts, 9 comes after 10. |
+| `blob as an argument; write CAST(... AS TEXT) around the outermost min, max, or nullif in the argument` | As the row above. |
+| `text as an argument; write CAST(... AS INTEGER) around the outermost min, max, or nullif in the argument` | As the row above. |
+| `real as an argument; write CAST(... AS INTEGER) around the outermost min, max, or nullif in the argument` | As the row above. |
+| `blob as an argument; write CAST(... AS INTEGER) around the outermost min, max, or nullif in the argument` | As the row above. |
+| `text as an argument; write CAST(... AS REAL) around the outermost min, max, or nullif in the argument` | As the row above. |
+| `blob as an argument; write CAST(... AS REAL) around the outermost min, max, or nullif in the argument` | As the row above. |
 | `NULL as an argument; write CAST(NULL AS TEXT)` | An argument that is a text, or a text or a blob, is the literal NULL. The CAST gives the NULL a type, so the call runs and gives what SQLite gives for the NULL. `typeof` and `cast` take NULL. |
 | `NULL as an argument; write CAST(NULL AS INTEGER)` | The same for an integer, as in `substr(s, null)`. |
 | `NULL as an argument; write CAST(NULL AS REAL)` | The same for the first argument of `round`. |

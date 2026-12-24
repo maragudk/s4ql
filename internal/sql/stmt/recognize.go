@@ -2426,7 +2426,7 @@ func (p place) refusal(what string) string {
 		refusal := argumentRefusal(Function(p&^inCompared>>8), a, what)
 		if refusal != "" && p&inCompared != 0 {
 			// A CAST of one value changes what it compares as.
-			refusal += " around the outermost min, max, or nullif"
+			refusal += " around the outermost min, max, or nullif in the argument"
 		}
 		return refusal
 	}

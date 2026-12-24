@@ -83,7 +83,7 @@ func TestArithmeticRefusals_functions(t *testing.T) {
 		{src: "select length(i) from t", want: "column of type INTEGER in a call of length; write CAST(... AS TEXT) (at offset 14)"},
 		{src: "select substr(s, r) from t", want: "column of type REAL in a call of substr; write CAST(... AS INTEGER) (at offset 17)"},
 		{src: "select substr(s, max(i / 2.0, 2.5 + 0)) from t", want: "real in a call of substr; write CAST(... AS INTEGER) (at offset 17)"},
-		{src: "select length(max(i, i)) from t", want: "column of type INTEGER in a call of length; write CAST(... AS TEXT) around the outermost min, max, or nullif (at offset 18)"},
+		{src: "select length(max(i, i)) from t", want: "column of type INTEGER in a call of length; write CAST(... AS TEXT) around the outermost min, max, or nullif in the argument (at offset 18)"},
 		{src: "select upper(b) from t", want: "column of type BLOB in a call of upper; write CAST(... AS TEXT) (at offset 13)"},
 		{src: "select abs(s) from t", want: "column of type TEXT in a call of abs; write CAST(... AS REAL) (at offset 11)"},
 		{src: "select upper(substr(b, 1)) from t", want: "blob in a call of upper; write CAST(... AS TEXT) (at offset 13)"},

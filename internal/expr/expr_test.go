@@ -1535,6 +1535,10 @@ func TestBound_Long(t *testing.T) {
 		{src: "1 / ? + cast(? || ? as integer)", args: []*s4qlpb.Value{integer(0), long, long}, want: expr.ErrTooLong},
 		// Such an error in a text whose length is not known then.
 		{src: "cast(x'ff' as text) || ?", args: []*s4qlpb.Value{long}},
+		{src: "cast(x'ff' as text) || cast(cast(? as integer) as text) || ?", args: []*s4qlpb.Value{long, long}},
+		{src: "cast(x'ff' as text) || null || ? || ?", args: []*s4qlpb.Value{long, long}},
+		{src: "null || cast(x'ff' as text) || (? || ?)", args: []*s4qlpb.Value{long, long}, want: expr.ErrTooLong},
+		{src: "1 / ? + cast(cast(? || ? as text) as real)", args: []*s4qlpb.Value{integer(0), long, long}, want: expr.ErrTooLong},
 		{src: "cast(x'ff' as text) || ? || ?", args: []*s4qlpb.Value{long, long}, want: expr.ErrInvalidText},
 		{src: "cast(? as text) || ?", args: []*s4qlpb.Value{blob([]byte(strings.Repeat("\xff", 60))), long}, want: expr.ErrInvalidText},
 	} {

@@ -179,7 +179,7 @@ func (p place) advice() string {
 	}
 	if advice != "" && p&placeCompared != 0 {
 		// A CAST of one value changes what it compares as.
-		advice += " around the outermost min, max, or nullif"
+		advice += " around the outermost min, max, or nullif in the argument"
 	}
 	return advice
 }
@@ -1298,33 +1298,73 @@ func (b Bound) Long() error {
 	if _, err := b.Eval(nil); err == nil || errors.Is(err, ErrTooLong) {
 		return err
 	}
-	for i := range b.x.nodes {
-		if b.x.nodes[i].kind != stmt.ExprConcat {
-			continue
-		}
-		if _, err := b.evalNode(int32(i), nil); err != nil && (errors.Is(err, ErrTooLong) || b.most(int32(i)) > b.limit) {
-			return err
-		}
-	}
-	return nil
+	_, err := b.extent(int32(len(b.x.nodes) - 1))
+	return err
 }
 
-// most bytes that the text of the node at the index i of b, which has no column, has in SQLite, for a
-// literal, a parameter, a concatenation, a CAST, or arithmetic.
-func (b Bound) most(i int32) int {
-	// The text of a number has fewer.
+// extent of the text that the node at an index has in SQLite.
+type extent struct {
+	// most bytes that it has, and null where it is NULL.
+	most int
+	null bool
+	// failed is the evaluation error that it has here, or nil where most is its length.
+	failed error
+}
+
+// extent of the node at the index i of b, which is a literal, a parameter, a concatenation, a CAST, or
+// arithmetic, or the error that [Bound.Long] gives for a concatenation in it. It adds the lengths of a
+// concatenation and does not make its text.
+func (b Bound) extent(i int32) (extent, error) {
+	// The text of a number has fewer bytes.
 	const number = 30
 	n := &b.x.nodes[i]
+	if n.kind == stmt.ExprConcat {
+		l, err := b.extent(n.left)
+		if err != nil {
+			return extent{}, err
+		}
+		r, err := b.extent(n.right)
+		if err != nil {
+			return extent{}, err
+		}
+		if l.null || r.null {
+			return extent{null: true}, nil
+		}
+		x := extent{most: l.most + r.most, failed: cmp.Or(l.failed, r.failed)}
+		switch {
+		case x.most <= b.limit:
+			return x, nil
+		case x.failed != nil:
+			return extent{}, x.failed
+		}
+		return extent{}, &Error{Kind: ErrTooLong, Op: n.kind, Span: n.span}
+	}
+	v, failed := b.evalNode(i, nil)
 	switch {
-	case n.kind == stmt.ExprConcat:
-		return b.most(n.left) + b.most(n.right)
-	case n.function.Cast() != 0:
-		return max(number, b.most(n.list[0]))
+	case failed == nil:
+		return extent{most: len(v.text), null: v.Null()}, nil
+	case errors.Is(failed, ErrTooLong):
+		return extent{}, failed
 	}
-	if v, err := b.evalNode(i, nil); err == nil {
-		return max(number, len(v.text))
+	operands := n.list
+	if len(operands) == 0 {
+		operands = []int32{n.left, n.right}
+		if n.kind == stmt.ExprNegate {
+			operands = operands[:1]
+		}
 	}
-	return number
+	x := extent{most: number, failed: failed}
+	for _, o := range operands {
+		y, err := b.extent(o)
+		if err != nil {
+			return extent{}, err
+		}
+		x.null = x.null || y.null
+		if t := n.function.Cast(); t == stmt.TypeText || t == stmt.TypeBlob {
+			x.most = max(x.most, y.most)
+		}
+	}
+	return x, nil
 }
 
 // evalNode of the nodes at the index i on the row.
