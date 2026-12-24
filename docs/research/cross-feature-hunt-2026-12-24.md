@@ -37,19 +37,21 @@ No generated check draws it: each profile writes a grouping term with one spelli
 
 ## What was searched
 
-About 500,000 statements at `a1ecb239`, of which a share between a tenth and a half were refused, by theme.
+About 450,000 statements at `a1ecb239`, by theme. s4ql refused 1 to 6 in a hundred of the generated ones, and about half of those through the public package, whose arguments often have another type than the column.
 
 | Theme | Statements |
 | --- | --- |
-| Generated: joins of up to four tables, `or`, subqueries, `exists`, `case`, groups, `distinct`, order, limit, several rows, upserts, `returning`, transactions, over keys and columns of every type | about 190,000 |
-| Generated: the same, mostly writes | about 96,000 |
+| Generated: joins of up to four tables, `or`, subqueries, `exists`, `case`, groups, `distinct`, order, limit, several rows, upserts, `returning`, transactions, over keys and columns of every type | about 158,000 |
+| Generated: the same, mostly writes | about 74,500 |
 | Generated: `create`, `drop`, and indexes of the same names in transactions, with writes, roll backs, and replays | 94,355 |
-| Generated, through the public package beside mattn's driver: statements prepared once and run over schemas and types of arguments that change, and texts of several statements | about 75,000 |
+| Generated, through the public package beside mattn's driver: statements prepared once and run over schemas and types of arguments that change, and texts of several statements | about 72,000 |
 | Generated: a length limit of 1,000 bytes, with small spools | 19,349 |
-| Generated: division and overflow | about 18,000 |
-| Generated: joins of four to eight tables | about 9,200 |
-| Generated: tables of hundreds of rows | about 7,000 |
-| By hand: names and aliases, grouping, types at their ends, time, rewrites of refusals, 5,000 elements in a list, 1,000 conditions, 2,000 columns, the parser, NUL and invalid UTF-8, `randomblob`, truth values, `limit` | about 1,000 |
+| Generated: division and overflow | about 18,400 |
+| Generated: joins of four to eight tables | about 7,600 |
+| Generated: tables of hundreds of rows | about 5,900 |
+| By hand: names and aliases, grouping, types at their ends, time, rewrites of refusals, 5,000 elements in a list, 1,000 conditions, 2,000 columns, the parser, NUL and invalid UTF-8, `randomblob`, truth values, `limit` | about 1,100 |
+
+The harness counts an evaluation error of s4ql apart and does not prove that a row causes it. Of the 109 under division, 28 were read, against SQLite's rows and not against the tables, and none looked wrong.
 
 What else differed is recorded already: the sign of a zero under `distinct` and `group by`, the order in which a sum overflows, and errors for texts near the length limit.
 
