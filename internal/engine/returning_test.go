@@ -147,6 +147,18 @@ func TestEngine_returningExpressions(t *testing.T) {
 		{src: "insert into t (k) values (17) returning count(*) > hex(max(s))"},
 		{src: "update t set s = 'q' where nope = 1 returning sum(k)"},
 		{src: "delete from t returning min(k), *"},
+		{src: "delete from t returning count(distinct k)"},
+		{src: "delete from t returning k, count(distinct k) + 1, nope"},
+		{src: "delete from t returning count(distinct k, i)"},
+		// CASE and the functions that give one of their arguments, over the row as it is written or was, with an
+		// operand that would fail in a row that does not take it.
+		{src: "insert into t (k, i) values (17, 0), (18, null), (19, 4) returning k, coalesce(i, d, 0) as i, case when i = 0 then 0 else 10 / i end, case when i > 0 then 'a' else 'b' end"},
+		{src: "insert into t (k, i, s) values (17, 1, ''), (20, 2, 'n') on conflict (k) do update set i = null returning ifnull(i, s), nullif(s, ''), iif(i is null, 'updated', 'new') as what, if(i = 2, k)"},
+		{src: "insert into t (k, i) values (17, 1), (21, 2) on conflict (k) do nothing returning coalesce(i, 1 / (k - k)), case k when 21 then i when 1 / (k - 21) then 0 end"},
+		{src: "update t set i = 0 where k in (18, 19) returning case when i = 0 then 0 else 10 / i end, case when i <> 0 and 10 / i = 1 then 1 end, coalesce(t.k, 1 / (1 - 1)), *"},
+		{src: "update t set s = '' where k = 18 returning coalesce(nullif(s, ''), ?) || '!', case when k = ? then ? else r end", args: []any{"none", int64(18), "p"}},
+		{src: "delete from t where k > 16 returning coalesce(i, 0.5), case when i = 0 then 'zero' when i is null then null else 10 / i end, count(*)"},
+		{src: "delete from t where k > 16 returning coalesce(i, 0.5), case when i = 0 then 'zero' when i is null then null else 10 / i end"},
 		// An update gives the values after it, of its key too, and a delete those of the row that it deletes.
 		{src: "update t set i = i + 1, s = s || 'u' where k < 5 returning i, i + 1, s || '.', k"},
 		{src: "update t set k = k + 100 where k = 1 returning k, k - 100, t.k"},
@@ -233,6 +245,11 @@ func TestEngine_returningExpressions(t *testing.T) {
 				// The error of a row comes before a constraint that a later row fails.
 				{"insert into t (k) values (9), (1) returning k / (k - k)", "s4ql: division by zero in /", nil, "k /"},
 				{"insert into t (k) values (9), (1) returning 1 / (k - 9)", "s4ql: division by zero in /", nil, "1 / (k"},
+				// The operand of a CASE or a function that a row takes, and its part that every row computes, before any row.
+				{"delete from t returning case when i <> 0 then 0 else 10 / i end", "s4ql: division by zero in /", nil, "10 /"},
+				{"update t set i = null where k = 3 returning k, coalesce(i, 1 / (1 - 1))", "s4ql: division by zero in /", nil, "1 / (1"},
+				{"insert into t (k) values (1) on conflict (k) do nothing returning case when k = 1 / (1 - 1) then k end", "s4ql: division by zero in /", nil, "1 / (1"},
+				{"delete from t where k = 99 returning coalesce(1 / (1 - 1), k)", "s4ql: division by zero in /", nil, "1 / (1"},
 			} {
 				want := fmt.Sprintf("%v (at offset %v)", c.err, strings.LastIndex(c.src, c.at))
 				for _, exec := range []bool{false, true} {
@@ -259,7 +276,7 @@ func TestEngine_returningExpressions(t *testing.T) {
 				is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true, Supported: true}), src)
 			}
 			// No row, no error of a part that has a column or a call.
-			for _, src := range []string{"delete from t where k = 99 returning 1 / (k - k), randomblob(1 - 2)", "update t set k = 9 where k = 99 returning randomblob(1 - 1)", "insert into t (k) values (1) on conflict (k) do nothing returning k / (k - k)"} {
+			for _, src := range []string{"delete from t where k = 99 returning 1 / (k - k), randomblob(1 - 2)", "update t set k = 9 where k = 99 returning randomblob(1 - 1)", "delete from t where k = 99 returning case when k = 1 then 1 / (1 - 1) end, coalesce(1 / (1 - 1), 2)", "insert into t (k) values (1) on conflict (k) do nothing returning k / (k - k)"} {
 				is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true, Supported: true}), src)
 			}
 			is.Equal(t, before, i.state())
@@ -307,6 +324,60 @@ func TestEngine_returningExpressions(t *testing.T) {
 				is.Equal(t, "", p.step(stmttest.Call{Src: src, Args: args, Query: true, Supported: true}), src)
 				is.Equal(t, want, p.last.err, src)
 				is.Equal(t, p.o.state(t), i.state(), src)
+			}
+		}
+	})
+
+	t.Run("should compute a constant that a CASE or a function takes for some rows only where a row takes it, also where SQLite computes it before any row", func(t *testing.T) {
+		long := strings.Repeat("a", 600)
+		i := newInstanceLimited(t, engine.Options{}, nil, 1000)
+		p := newPair(t, i, nil)
+		p.o.lengthLimit(t, 1000)
+		for _, src := range []string{"create table t (k int primary key, s text) strict, without rowid", "insert into t (k, s) values (1, 'a'), (2, null)"} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+		for _, c := range []struct {
+			list string
+			// taken by the row 2, and sqlite where SQLite gives the error whatever the rows.
+			taken, sqlite bool
+		}{
+			{"ifnull(s, ? || ?)", true, false},
+			{"case when s = 'a' then s else ? || ? end", true, false},
+			{"case when k = 3 then ? || ? end", false, false},
+			{"case when k = 3 and ? || ? = 'a' then 1 end", false, true},
+			{"case s when null then ? || ? else 'b' end", false, false},
+			{"iif(k = 3, s || (? || ?), 'b')", false, true},
+			{"coalesce(k, lower(? || ?), 'b')", false, false},
+			{"case when k = 3 then 1 when s = ? || ? then 2 end", true, true},
+		} {
+			for _, write := range []string{"delete from t where k = 99", "delete from t where k = 1", "update t set k = k + 0", "insert into t (k) values (2) on conflict (k) do nothing"} {
+				src := write + " returning " + c.list
+				is.Equal(t, "", p.o.run(t, "savepoint before").err)
+				free := p.o.unlimited(t, src, long, long)
+				is.Equal(t, "", p.o.run(t, "rollback to before").err)
+				limited := p.o.run(t, src, long, long)
+				is.Equal(t, "", p.o.run(t, "rollback to before").err)
+				is.Equal(t, "", p.o.run(t, "release before").err)
+				got := i.queryValues(src, values([]any{long, long}))
+				if c.sqlite {
+					is.Equal(t, tooBig, limited.err, src)
+				}
+				if c.taken && strings.HasPrefix(write, "update") || strings.HasPrefix(c.list, "case when k = 3 then 1") && strings.HasSuffix(write, "k = 1") {
+					is.Equal(t, tooBig, got.err, src)
+					continue
+				}
+				is.Equal(t, "", got.err, src)
+				rows := slices.Clone(got.rows)
+				if got.backward != nil && *got.backward {
+					slices.Reverse(rows)
+				}
+				is.EqualSlice(t, free.rows, rows, src)
+				if !c.sqlite {
+					is.EqualSlice(t, free.rows, limited.rows, src)
+				}
+				if strings.HasPrefix(write, "delete from t where k = 1") {
+					is.Equal(t, "", i.query("insert into t (k, s) values (1, 'a')").err)
+				}
 			}
 		}
 	})

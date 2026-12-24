@@ -196,15 +196,17 @@ func (r *returning) bind(b build) error {
 // with a call whole, when it reaches the first row, and what is inside it too. The same holds for what is
 // left of an IN with a column, unless its list is one constant, which SQLite reads as an equality, and for
 // the elements of its list where they are more than two and none has a column or a call of randomblob: SQLite
-// puts those in a table with the first row, once it has the parts inside them.
+// puts those in a table with the first row, once it has the parts inside them. Of a CASE, a function that
+// gives one of its arguments, and conditions joined by AND, only the operands that are computed for every row
+// have such parts, as [stmt.Expression.Always] says, and the conditions joined by AND are none themselves.
 func (r *returning) eachEarly(e stmt.Expression, bind func(stmt.Expression) error) error {
-	if !e.PerRow() && (!e.Calls() || !r.planted.returningPartEarly) {
+	if !e.PerRow() && e.Kind != stmt.ExprAnd && (!e.Calls() || !r.planted.returningPartEarly) {
 		if len(e.Operands) == 0 || e.Calls() {
 			return nil
 		}
 		return bind(e)
 	}
-	operands, table := e.Operands, false
+	operands, table := e.Operands[:e.Always()], false
 	if e.Kind == stmt.ExprIn && (len(operands) > 2 || operands[1].PerRow()) {
 		operands = operands[1:]
 		table = len(operands) > 2 && !slices.ContainsFunc(operands, stmt.Expression.PerRow)

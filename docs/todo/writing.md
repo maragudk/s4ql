@@ -99,4 +99,3 @@ The first four need a value or a record near the length limit.
 ### Open
 
 - Mutation testing of the new code, in the workflow in CI.
-- `coalesce` and `case`. `returning` takes them with the select list's evaluator once they are built; the profile `returningexprs` must then draw them.
