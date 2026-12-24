@@ -5971,6 +5971,7 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.k from ts x join ts y on nope is null and y.k = x.k where s is null and (gone is null and k = 1)",
 		"select k from ts where k = (select max(k) as s from ts group by s order by 1 desc limit 1)",
 		"select k as x from ts where k = (select * from t1 order by 1 limit 1)",
+		"select 0 from ts where k = (select * from t1 order by 1)",
 		"delete from ts where k = (select sum(k) as n from ts where min(k) > 1 group by n + 1)",
 		"select x.s as n, count(*) from ts x join ts y on y.k = x.k group by n, 1 order by n",
 		"select k * 0.0, k * 0.0 as n, max(k), count(*) as c from ts group by 1 order by c, n",

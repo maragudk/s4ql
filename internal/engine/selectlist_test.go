@@ -490,6 +490,7 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 	terms := make([]stmt.Term, len(subs))
 	scalars := 0
 	for j, q := range subs {
+		q = *o.named(t, &q)
 		values, failures, failurePhase, empty := p.subqueryOutcomes(c, s, j, q, args, other)
 		if (q.HasAggregate() || len(q.GroupBy) > 0) && empty {
 			aggSubEmpty = true
