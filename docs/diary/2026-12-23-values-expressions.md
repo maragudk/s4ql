@@ -206,3 +206,19 @@ Leaving out the parenthesis after a minus sign can also start a comment, as in `
 ### Future work
 
 An update whose subquery passes the spool limit while the statement is built leaves the count of changes, where one that passes it later sets it to 0. SQLite has no such limit, so there is no answer to follow, and it was so before this work.
+
+## Step 5: Merge with `case` and `coalesce`
+
+`main` had gained `count(distinct x)`, `case`, `coalesce`, `ifnull`, `nullif`, and `iif` since the branch began. `values` and `set` read a value with the same `recognizer.setValue`, so the new forms run in `values` without more code.
+
+### What worked
+
+Drawing them in the profile would have moved every seed of `valuesexprs`, whose planted bugs had been run at 1,000 seeds. So `TestEngine_valuesChoices` compares them with SQLite instead, by hand and over 432 drawn inserts, with defaults that choose, `excluded`, transactions, and a replay. A run of 1,800 such inserts in scratch found no value that differs.
+
+### What didn't work
+
+Following the advice of each refusal of parentheses, over 20,000 drawn values, found one that changed the value. `case when 1 = 2 and (1 = 2 or 1 = 1) then 4 else 5 end` was told to leave the parentheses out, and without them the `or` takes the `and` beside it. It now says to write a `when` for each side.
+
+### What was tricky
+
+Two rows of the profile `time` moved in `TestGenerated`, although its new text is refused as the old one was. The clock of a pair there is seeded by the text of each statement.
