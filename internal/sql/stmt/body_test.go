@@ -319,7 +319,8 @@ func TestBody_refusals(t *testing.T) {
 		plainOn   = beside + "write its table in its place, with its conditions in ON"
 		groups    = beside + "join its table to the other, and GROUP BY the primary key of the other, the columns that it groups by, and those that the SELECT names"
 		groupsOn  = beside + "run its SELECT and the rest as two statements, and put their rows together in the application"
-		rows      = beside + "run its SELECT in a statement of its own, and give what it reads as arguments, as in k IN (?, ?)"
+		rows      = beside + "run its SELECT in a statement of its own, and give what it reads as arguments, as in k IN (?, ?), then put the rows of the two together in the application"
+		star      = ", and name the columns that it shows in place of *"
 		inCTE     = "CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and give its value as an argument"
 		inFrom    = "subquery in FROM of a subquery; run the outer subquery in a statement of its own, and give its value as an argument"
 		write     = "WITH clause; run its SELECT as a statement of its own and give what it reads as arguments"
@@ -347,11 +348,11 @@ func TestBody_refusals(t *testing.T) {
 		{"update t set v = 1 where k = (select max(k) from (select k from u))", "(select k from u", inFrom},
 		{"with x as (select k from t) update t set v = 1", "with", write},
 		{"select k from t where k = (with x as (select k from t) select k from x)", "with", write},
-		{"with x as (select k, v from t where v > 1) select * from x join u on u.k = x.k", "x join", plain},
-		{"with x as (select k, v from t where v > 1) select * from u join x on u.k = x.k", "x on", plain},
-		{"with x as (select k, v from t where v > 1) select * from x left join u on u.k = x.k", "x left", plain},
-		{"select * from u left join (select k, v from t where v > 1) as x on u.k = x.k", "(select", plainOn},
-		{"with x as (select v, count(*) as n from t group by v) select * from u join x on u.k = x.v", "x on", groups},
+		{"with x as (select k, v from t where v > 1) select * from x join u on u.k = x.k", "x join", plain + star},
+		{"with x as (select k, v from t where v > 1) select * from u join x on u.k = x.k", "x on", plain + star},
+		{"with x as (select k, v from t where v > 1) select * from x left join u on u.k = x.k", "x left", plain + star},
+		{"select * from u left join (select k, v from t where v > 1) as x on u.k = x.k", "(select", plainOn + star},
+		{"with x as (select v, count(*) as n from t group by v) select * from u join x on u.k = x.v", "x on", groups + star},
 		{"with x as (select v, count(*) as n from t group by v) select sum(n) from u join x on u.k = x.v", "x on", groupsOn},
 		{"with x as (select v, count(*) as n from t group by v) select distinct u.v, n from u join x on u.k = x.v", "x on", groupsOn},
 		{"with x as (select v, count(*) as n from t group by v) select u.v from x join u on u.k = x.v group by u.v", "x join", groupsOn},

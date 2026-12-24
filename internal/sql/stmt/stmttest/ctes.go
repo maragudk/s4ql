@@ -685,6 +685,12 @@ func (s *cteSequence) refused(r Rand) Call {
 		}
 		return Call{Src: src, Query: true, Refusal: why, Advice: advice}
 	}
+	// same is refuse for a statement that must give the rows of src in SQLite, in any order.
+	same := func(why, src, advice, follow string) Call {
+		c := refuse(why, src, advice, follow)
+		s.queue[len(s.queue)-1].Rewrites = src
+		return c
+	}
 	// Whether a statement is refused for a LIMIT depends on its table, so its text alone is supported.
 	ties := func(why, src, advice, follow string) Call {
 		c := refuse(why, src, advice, follow)
@@ -712,13 +718,39 @@ func (s *cteSequence) refused(r Rand) Call {
 		return refuse("leave out the hint", "with x as "+pick("materialized", "not materialized")+" (select k from items"+where+") select k from x", "MATERIALIZED; leave out the hint",
 			"with x as (select k from items"+where+") select k from x")
 	case 6:
-		return refuse("write the table of the body beside another", "with x as (select k, g from items where h > 1) select x.k, o.s from x join owners as o on o.k = x.g", "write its table in its place, with its conditions in WHERE",
+		if r.IntN(2) == 0 {
+			return same("name the columns of the body beside another", "with x as (select k, g from items where h > 1) select * from x join owners as o on o.k = x.g", "with its conditions in WHERE, and name the columns that it shows in place of *",
+				"select x.k, x.g, o.* from items as x join owners as o on o.k = x.g where x.h > 1")
+		}
+		return same("write the table of the body beside another", "with x as (select k, g from items where h > 1) select x.k, o.s from x join owners as o on o.k = x.g", "write its table in its place, with its conditions in WHERE",
 			"select x.k, o.s from items as x join owners as o on o.k = x.g where x.h > 1")
 	case 7:
-		return refuse("write the table of the body in a left join", "select i.k, x.h from items as i left join (select k, h from owners where s = 'a') as x on x.k = i.g", "write its table in its place, with its conditions in ON",
-			"select i.k, x.h from items as i left join owners as x on x.k = i.g and x.s = 'a'")
+		value, qualified := "1", "1"
+		switch r.IntN(6) {
+		case 0:
+			return same("write the table of the body in a left join", "select i.k, x.h from items as i left join (select k, h from owners where s = 'a') as x on x.k = i.g", "write its table in its place, with its conditions in ON",
+				"select i.k, x.h from items as i left join owners as x on x.k = i.g and x.s = 'a'")
+		case 1:
+			return same("test the key of the body in a left join", "select i.k from items as i left join (select k, 1 as found from owners where s = 'a') as x on x.k = i.g where x.found is null", "and test k for NULL in its place",
+				"select i.k from items as i left join owners as x on x.k = i.g and x.s = 'a' where x.k is null")
+		case 2:
+			return refuse("run a body with EXISTS after LEFT JOIN alone", "select i.k, x.e from items as i left join (select k, exists (select 1 from items where g = 1) as e from owners) as x on x.k = i.g", "no one SELECT that s4ql runs gives these rows; run its SELECT and the rest as two statements", "")
+		case 3:
+			value, qualified = "coalesce(g, 0)", "coalesce(x.g, 0)"
+		case 4:
+			value, qualified = "case when s is null then 'none' else s end", "case when x.s is null then 'none' else x.s end"
+		}
+		return same("compute the value of the body only with a row", "select i.k, x.v from items as i left join (select k, "+value+" as v from owners where h > 1) as x on x.k = i.g", "each value that it computes as CASE WHEN k IS NOT NULL THEN the value END",
+			"select i.k, case when x.k is not null then "+qualified+" end as v from items as i left join owners as x on x.k = i.g and x.h > 1")
 	case 8:
-		return refuse("join and group", "with x as (select g, count(*) as n from items group by g) select o.k, n from owners as o join x on x.g = o.k", "join its table to the other, and GROUP BY the primary key of the other",
+		switch r.IntN(3) {
+		case 0:
+			return same("join and group with HAVING", "with x as (select g, count(*) as n from items group by g) select o.k, n from owners as o join x on x.g = o.k where n > 1", "with the conditions on an aggregate in HAVING",
+				"select o.k, count(*) as n from items as i join owners as o on o.k = i.g group by o.k having count(*) > 1")
+		case 1:
+			return refuse("run a body that is joined on its aggregate alone", "with x as (select g, count(*) as n from items group by g) select x.g, o.k from x join owners as o on o.k = x.n", "no one SELECT that s4ql runs gives these rows; run its SELECT and the rest as two statements", "")
+		}
+		return same("join and group", "with x as (select g, count(*) as n from items group by g) select o.k, n from owners as o join x on x.g = o.k", "join its table to the other, and GROUP BY the primary key of the other",
 			"select o.k, count(*) as n from items as i join owners as o on o.k = i.g group by o.k")
 	case 9:
 		return refuse("leave out the CTE that nothing reads", "with x as (select k from owners order by k) select k, "+a+" from items"+where, "part of a CTE that nothing reads; leave out the CTE", "select k, "+a+" from items"+where)

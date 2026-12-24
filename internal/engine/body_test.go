@@ -756,6 +756,38 @@ func TestEngine_bodyRefusals(t *testing.T) {
 			"select p.k, p.a, count(*) as n from p join c on c.p = p.k group by p.k, c.p, p.a"},
 		{"should say to group by the key of the other table where the select does not name it", "with x as (select p, count(*) as n from c group by p) select p.a, n from p join x on x.p = p.k", "CTE or subquery in FROM beside another table; join its table to the other, and GROUP BY the primary key of the other, the columns that it groups by, and those that the SELECT names",
 			"select p.a, count(*) as n from p join c on c.p = p.k group by p.k, c.p, p.a"},
+		{"should say to compute coalesce only with a row", "select p.k, x.g from p left join (select k, coalesce(v, '-') as g from c) as x on x.k = p.k", "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON, and each value that it computes as CASE WHEN k IS NOT NULL THEN the value END, with a column k of the primary key of that table",
+			"select p.k, case when x.k is not null then coalesce(x.v, '-') end as g from p left join c as x on x.k = p.k"},
+		{"should say to compute a literal only with a row", "select p.k, x.g from p left join (select k, 1 as g from c) as x on x.k = p.k", "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON, and each value that it computes as CASE WHEN k IS NOT NULL THEN the value END, with a column k of the primary key of that table",
+			"select p.k, case when x.k is not null then 1 end as g from p left join c as x on x.k = p.k"},
+		{"should say to compute iif only with a row, and move the conditions to ON", "select p.k, x.g from p left join (select k, iif(v = 'x', 'yes', 'no') as g from c where v = 'x') as x on x.k = p.k", "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON, and each value that it computes as CASE WHEN k IS NOT NULL THEN the value END, with a column k of the primary key of that table",
+			"select p.k, case when x.k is not null then iif(x.v = 'x', 'yes', 'no') end as g from p left join c as x on x.k = p.k and x.v = 'x'"},
+		{"should say to compute case only with a row", "select p.k, x.g from p left join (select k, case when v is null then 'none' else 'some' end as g from c) as x on x.k = p.k", "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON, and each value that it computes as CASE WHEN k IS NOT NULL THEN the value END, with a column k of the primary key of that table",
+			"select p.k, case when x.k is not null then case when x.v is null then 'none' else 'some' end end as g from p left join c as x on x.k = p.k"},
+		{"should say to compute a value of a body only with a row where WHERE names it", "with x as (select p, coalesce(v, '-') as g from c) select p.k, g from p left join x on x.p = p.k where g = '-' or g like 'x'", "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON, and each value that it computes as CASE WHEN k IS NOT NULL THEN the value END, with a column k of the primary key of that table",
+			"select p.k, case when x.k is not null then coalesce(x.v, '-') end as g from p left join c as x on x.p = p.k where case when x.k is not null then coalesce(x.v, '-') end = '-' or case when x.k is not null then coalesce(x.v, '-') end like 'x'"},
+		{"should say to test a key for NULL in place of a value that is not NULL", "with x as (select p, 1 as g from c) select p.k from p left join x on x.p = p.k where g is null", "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON, and each value that it computes as CASE WHEN k IS NOT NULL THEN the value END, with a column k of the primary key of that table, and test k for NULL in its place",
+			"select p.k from p left join c as x on x.p = p.k where x.k is null"},
+		{"should say to test a key for NULL in place of a coalesce with a literal", "select p.k, g from p left join (select p, coalesce(v, '-') as g from c) as x on x.p = p.k where x.g is not null", "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON, and each value that it computes as CASE WHEN k IS NOT NULL THEN the value END, with a column k of the primary key of that table, and test k for NULL in its place",
+			"select p.k, case when x.k is not null then coalesce(x.v, '-') end as g from p left join c as x on x.p = p.k where x.k is not null"},
+		{"should say to compute a value of a body only with a row where ON names it", "with x as (select p, coalesce(v, '-') as g from c) select p.k, g from p left join x on x.p = p.k and g = '-'", "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON, and each value that it computes as CASE WHEN k IS NOT NULL THEN the value END, with a column k of the primary key of that table",
+			"select p.k, case when x.k is not null then coalesce(x.v, '-') end as g from p left join c as x on x.p = p.k and coalesce(x.v, '-') = '-'"},
+		{"should say to compute a value of a body only with a row under an aggregate and a group", "with x as (select p, 1 as g from c) select p.a, count(g), g from p left join x on x.p = p.k group by p.a, g", "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON, and each value that it computes as CASE WHEN k IS NOT NULL THEN the value END, with a column k of the primary key of that table",
+			"select p.a, count(case when x.k is not null then 1 end), case when x.k is not null then 1 end as g from p left join c as x on x.p = p.k group by p.a, g"},
+		{"should say to compute a value of a body inside a body only with a row", "with y as (select p, coalesce(v, '-') as g from c), x as (select p as q, g from y) select p.k, x.g from p left join x on x.q = p.k", "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON, and each value that it computes as CASE WHEN k IS NOT NULL THEN the value END, with a column k of the primary key of that table",
+			"select p.k, case when x.k is not null then coalesce(x.v, '-') end as g from p left join c as x on x.p = p.k"},
+		{"should say to compute a value only with a row for the table before RIGHT JOIN", "select p.k, x.g from (select p, 1 as g from c where v = 'x') as x right join p on x.p = p.k", "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON, and each value that it computes as CASE WHEN k IS NOT NULL THEN the value END, with a column k of the primary key of that table",
+			"select p.k, case when x.k is not null then 1 end as g from p left join c as x on x.p = p.k and x.v = 'x'"},
+		{"should say to name the columns of a body in place of *", "select * from p left join (select p, v from c) as x on x.p = p.k", "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON, and name the columns that it shows in place of *",
+			"select p.*, x.p, x.v from p left join c as x on x.p = p.k"},
+		{"should say to name the columns of a body in place of * for an inner join", "select x.* from p join (select v, k + 1 as n from c where v = 'x') as x on p.k = 1", "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in WHERE, and name the columns that it shows in place of *",
+			"select x.v, x.k + 1 as n from c as x join p on p.k = 1 where x.v = 'x'"},
+		{"should keep * for a body that shows every column", "with x as (select * from c where v = 'x') select * from p join x on x.p = p.k", "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in WHERE",
+			"select * from p join c as x on x.p = p.k where x.v = 'x'"},
+		{"should say to put a condition on an aggregate in HAVING", "with x as (select p, count(*) as n from c group by p) select p.k, x.n from p join x on x.p = p.k and x.n > 1", "CTE or subquery in FROM beside another table; join its table to the other, and GROUP BY the primary key of the other, the columns that it groups by, and those that the SELECT names, with the conditions on an aggregate in HAVING",
+			"select p.k, count(*) as n from p join c on c.p = p.k group by p.k, c.p having count(*) > 1"},
+		{"should say to put a condition on an aggregate in WHERE in HAVING", "with x as (select p, count(*) as n from c group by p) select p.k, x.n from x left join p on x.p = p.k where n > 1", "CTE or subquery in FROM beside another table; join its table to the other, and GROUP BY the primary key of the other, the columns that it groups by, and those that the SELECT names, with the conditions on an aggregate in HAVING",
+			"select p.k, count(*) as n from c left join p on c.p = p.k group by p.k, c.p having count(*) > 1"},
 		{"should say to leave out an ORDER BY under an aggregate", "select sum(a) from (select a from p order by k)", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY",
 			"select sum(a) from (select a from p)"},
 		{"should say to leave out an ORDER BY under a DISTINCT", "select distinct a from (select a from p order by k)", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY",
@@ -817,6 +849,42 @@ func TestEngine_bodyRefusals(t *testing.T) {
 			is.EqualSlice(t, want.rows, rows)
 		})
 	}
+
+	for _, tc := range []struct{ name, refused, message string }{
+		{"should name no rewrite for EXISTS in a body after LEFT JOIN", "select p.k, x.g from p left join (select p, exists (select 1 from c where v = 'x') as g from c) as x on x.p = p.k", "CTE or subquery in FROM beside another table; no one SELECT that s4ql runs gives these rows; run its SELECT and the rest as two statements, and put their rows together in the application"},
+		{"should name no rewrite for a subquery in a body after LEFT JOIN", "select p.k, x.g from p left join (select p, (select max(k) from c) as g from c) as x on x.p = p.k", "CTE or subquery in FROM beside another table; no one SELECT that s4ql runs gives these rows; run its SELECT and the rest as two statements, and put their rows together in the application"},
+		{"should name no rewrite for a join on an aggregate", "with x as (select p, count(*) as n from c group by p) select x.p, p.k from x join p on p.k = x.n", "CTE or subquery in FROM beside another table; no one SELECT that s4ql runs gives these rows; run its SELECT and the rest as two statements, and put their rows together in the application"},
+		{"should name no rewrite for a join on a value that a body computes", "with x as (select k, p + 1 as q from c) select x.k, p.k from x join p on p.k = x.q", "CTE or subquery in FROM beside another table; no one SELECT that s4ql runs gives these rows; run its SELECT and the rest as two statements, and put their rows together in the application"},
+		{"should name two statements for a test for NULL of a value that can be NULL in the body", "select p.k from p left join (select p, coalesce(v, p) as g from c) as x on x.p = p.k where g is null", "CTE or subquery in FROM beside another table; run its SELECT and the rest as two statements, and put their rows together in the application"},
+		{"should name two statements for a computed value that is a condition", "select p.k from p join (select p, k + 1 as g from c) as x on x.p = p.k where g", "CTE or subquery in FROM beside another table; run its SELECT and the rest as two statements, and put their rows together in the application"},
+		{"should name two statements for a group after LEFT JOIN", "select p.k, x.n from p left join (select p, count(*) as n from c group by p) as x on x.p = p.k", "CTE or subquery in FROM beside another table; run its SELECT and the rest as two statements, and put their rows together in the application"},
+		{"should name two statements for LIMIT after LEFT JOIN", "select p.k, x.k from p left join (select k, p from c order by k limit 2) as x on x.p = p.k", "CTE or subquery in FROM beside another table; run its SELECT and the rest as two statements, and put their rows together in the application"},
+		{"should name two statements for a group whose aggregate is in the ON of a left join", "with x as (select p, count(*) as n from c group by p) select x.p, p.k from x left join p on p.k = x.p and x.n > 1", "CTE or subquery in FROM beside another table; run its SELECT and the rest as two statements, and put their rows together in the application"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := distinctDuo(t, 0)
+			got := d.i.query(tc.refused)
+			is.Equal(t, "not supported", got.err)
+			message, _, _ := strings.Cut(got.message, " (at offset")
+			is.Equal(t, "s4ql: not supported: "+tc.message, message)
+			want := d.o.run(t, tc.refused)
+			is.Equal(t, "", want.err, want.message)
+		})
+	}
+
+	t.Run("should say in two steps to compute a condition only with a row", func(t *testing.T) {
+		d := distinctDuo(t, 0)
+		const refused = "select p.k, x.g from p left join (select p, v is null as g from c) as x on x.p = p.k"
+		is.True(t, strings.Contains(d.i.query(refused).message, "as CASE WHEN k IS NOT NULL THEN the value END"))
+		second := d.i.query("select p.k, case when x.k is not null then x.v is null end as g from p left join c as x on x.p = p.k")
+		is.True(t, strings.Contains(second.message, "write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END"), second.message)
+		follow := d.run("select p.k, case when x.k is not null then case when x.v is null then 1 when x.v is not null then 0 end end as g from p left join c as x on x.p = p.k")
+		follow.ok()
+		want, rows := d.o.run(t, refused).rows, follow.got.rows
+		slices.Sort(want)
+		slices.Sort(rows)
+		is.EqualSlice(t, want, rows)
+	})
 
 	t.Run("should say to give the rows of a limited body beside a table as arguments", func(t *testing.T) {
 		d := distinctDuo(t, 0)

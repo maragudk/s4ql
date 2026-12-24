@@ -1777,6 +1777,14 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 			return fmt.Sprintf("%q: %v", src, failure)
 		}
 	}
+	if c.Rewrites != "" {
+		want, follows := p.o.run(t, c.Rewrites), p.o.run(t, src)
+		slices.Sort(want.rows)
+		slices.Sort(follows.rows)
+		if want.err != follows.err || !slices.Equal(want.rows, follows.rows) {
+			return fmt.Sprintf("%q: SQLite gives %v for the statement of the advice, and %v for the refused one %q", src, follows, want, c.Rewrites)
+		}
+	}
 	if p.filters != "" && c.Follows != "" && got.err == "" {
 		p.count(p.adviceOf(c) + "advice followed: " + c.Follows)
 	}

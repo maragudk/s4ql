@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"maragu.dev/s4ql/internal/sql/ast"
-	"maragu.dev/s4ql/internal/sql/token"
 )
 
 // Join reads Table once for each row of the tables before it. On holds
@@ -36,7 +35,7 @@ func (r *recognizer) fromTable(core *ast.SimpleSelect, i int) (Name, Name, *Body
 	r.accept(item)
 	var table Name
 	var body *Body
-	alone := func(sel *ast.Select, inner string) {
+	alone := func(sel *ast.Select, columns *ast.ColumnNames, s *scope, inner string) {
 		if r.at() != item.Source.Bounds().Start {
 			return
 		}
@@ -47,20 +46,20 @@ func (r *recognizer) fromTable(core *ast.SimpleSelect, i int) (Name, Name, *Body
 			r.reject(inner + "give its value as an argument")
 		}
 		if len(items) > 1 {
-			r.reject(bodyInJoin(sel, i > 0 && leftJoin(item.Join), core.GroupBy != nil || core.Distinct.Kind == token.Distinct || aggregatesIn(core)))
+			r.reject(bodyInJoin(core, i, sel, columns, s))
 		}
 	}
 	switch source := item.Source.(type) {
 	case *ast.TableSource:
-		c, _ := r.scope.find(source.Name)
+		c, outer := r.scope.find(source.Name)
 		if c != nil {
-			alone(c.Select, "CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and ")
+			alone(c.Select, c.Columns, outer, "CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and ")
 			body = r.bodies[c]
 		}
 		r.accept(source)
 		table = r.tableName(source.Name)
 	case *ast.SubquerySource:
-		alone(source.Select, "subquery in FROM of a subquery; run the outer subquery in a statement of its own, and ")
+		alone(source.Select, nil, r.scope, "subquery in FROM of a subquery; run the outer subquery in a statement of its own, and ")
 		r.accept(source)
 		r.take(source.LParen)
 		body = &Body{}

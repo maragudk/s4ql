@@ -49,9 +49,9 @@ func TestSequence_ctes(t *testing.T) {
 				is.True(t, bodies[form+more] >= 500, form+more)
 			}
 		}
-		is.Equal(t, 12, len(refused))
-		// Nothing follows the advice to run each part of a compound alone.
-		is.Equal(t, 11, len(followed))
+		is.Equal(t, 18, len(refused))
+		// Nothing follows the advice to run each part of a compound, or a body and the rest, alone.
+		is.Equal(t, 15, len(followed))
 	})
 	t.Run("should name each value of a parameter in the ORDER BY of a DISTINCT with a LIMIT", func(t *testing.T) {
 		var parameter func(e stmt.Expression) bool
