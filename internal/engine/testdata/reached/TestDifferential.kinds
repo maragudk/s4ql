@@ -1722,20 +1722,20 @@
 20	reached: names: ORDER BY a position of a column of *
 71	reached: names: ORDER BY a position of an expression
 6	reached: names: ORDER BY an alias after *
-74	reached: names: ORDER BY an alias before a column
+125	reached: names: ORDER BY an alias before a column
 11	reached: names: error: a position out of range in GROUP BY
-9	reached: names: error: a position out of range in ORDER BY
+35	reached: names: error: a position out of range in ORDER BY
 5	reached: names: error: an aggregate in GROUP BY
 2	reached: joins: names: GROUP BY a column before an alias
 7	reached: joins: names: GROUP BY a position
 1	reached: joins: names: GROUP BY a position of an expression
 14	reached: joins: names: GROUP BY an alias
-4	reached: joins: names: ORDER BY a column of * before an alias
+9	reached: joins: names: ORDER BY a column of * before an alias
 70	reached: joins: names: ORDER BY a position
 9	reached: joins: names: ORDER BY a position after *
 43	reached: joins: names: ORDER BY a position of a column of *
 8	reached: joins: names: ORDER BY a position of an expression
-1	reached: joins: names: ORDER BY an alias after *
+2	reached: joins: names: ORDER BY an alias after *
 6	reached: joins: names: ORDER BY an alias before a column
 3	reached: joins: names: error: a missing name in ON
 12	reached: joins: names: error: a missing name in WHERE

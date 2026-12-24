@@ -118,3 +118,37 @@ Knowing when to stop. From the fourth round on, most findings were statements th
 `main` has got `count(distinct x)` since this branch began, in the same functions. A merge has to run the tests of both.
 
 The rules of `FuzzSQL` need the refusal of a text column in the arithmetic of GROUP BY.
+
+## Step 3: The merge with `count(distinct x)` and `case`
+
+`main` had got `count(distinct x)` and `case` with its functions, both in the functions that this branch changes. The code that is no test merged by itself, and the work was in the tests.
+
+### Why
+
+Two features that were each checked alone are not checked together.
+
+### What worked
+
+A search of 38,000 statements against SQLite with both features in it found no fault. Reading which violations found the planted bugs `nameOrderColumn`, `nameValuePosition`, `nameGroupRange`, and `nameStarLast` showed why they were found so seldom, and a few changed statements in `namedGroups` and `joinDraw.alone` were enough.
+
+### What didn't work
+
+- `FuzzSQL` on `select sum(sec) from d4 group by day*unixepoch()` failed with `the engine gives not supported (column of type TEXT in arithmetic (at offset 33)), and the rules []`. The engine was right. The rules now look at `group by`, `having`, and `order by`.
+- `TestDifferential` of the profile `conditional` failed after the merge with `the model of joins does not hold the statement: a column of the type REAL`. The profile draws joins, and so its selects of one table with a `*` and an ORDER BY went to the model of the joins, which this branch gives them. I had seen this in the simulation, and not here. The short run of `internal/sql` did not show it.
+- The first recount refused to write: `no run reaches "names: ORDER BY a position after *", which is required, three times`. The new statements made an old one rarer. That one now draws its rare terms twice as often, and the number that is required stayed.
+
+### What I learned
+
+A profile that shares a switch, such as `DrawsJoins`, takes part in every change of what the switch does.
+
+### What was tricky
+
+A statement whose order is that of an index tells of a name that is read wrongly by its access first, before its rows.
+
+### What warrants review
+
+The condition in `pair.stepAlone` in `/internal/engine/differential_test.go`, and `clauseRefusals` in `/internal/sql/stmt/stmttest/selectlist.go`.
+
+### Future work
+
+Joins of three or more tables come after this branch, and need the same search.

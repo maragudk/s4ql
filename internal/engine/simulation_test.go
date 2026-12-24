@@ -6779,7 +6779,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"nameFromZero", defaultWorkload, "default", stmttest.Joins, reordered("join in sorted order with its rows in another order: the engine gives")},
 		{"nameTableColumns", defaultWorkload, "default", stmttest.Joins, reordered("join in sorted order with its rows in another order: the engine gives")},
 		{"nameStarOne", defaultWorkload, "default", stmttest.Joins, reordered("join in sorted order with another error: the engine gives")},
-		{"nameStarLast", defaultWorkload, "default", stmttest.Joins, reordered("join in sorted order with its rows in another order: the engine gives")},
+		{"nameStarLast", defaultWorkload, "default", stmttest.Joins,
+			// ORDER BY h of "*, g as h" is then by the index of g.
+			append(reordered("in sorted order with its rows in another order: the engine gives"), "the event of the join has statement.index ")},
 		// The bugs of an OR, on the profile that has one in most statements.
 		// A bound of the first side can also turn the choice between two indexes.
 		{"orServes", defaultWorkload, "default", stmttest.Or, slices.Concat([]string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, "the write reads its rows by the access ", `the event of the join has statement.direction "`}, orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error", "with its rows in another order"), changed, []string{unmatched, writeSucceeds})},
@@ -6855,7 +6857,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"nameTableColumns":        " order by ",
 		"nameStarOne":             "*",
 		"nameStarLast":            "*, ",
-		"nameValuePosition":       " 3 as n, k, j from batches order by n",
+		"nameValuePosition":       " 2 as n, v, k, i from batches order by n",
 	}
 	clean := cleanRuns{simulate: simulate}
 	shard := testshard.Get(t)

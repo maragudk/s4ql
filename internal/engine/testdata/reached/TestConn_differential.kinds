@@ -845,20 +845,20 @@
 26	reached: names: ORDER BY a position of a column of *
 101	reached: names: ORDER BY a position of an expression
 9	reached: names: ORDER BY an alias after *
-111	reached: names: ORDER BY an alias before a column
+182	reached: names: ORDER BY an alias before a column
 15	reached: names: error: a position out of range in GROUP BY
-11	reached: names: error: a position out of range in ORDER BY
+49	reached: names: error: a position out of range in ORDER BY
 9	reached: names: error: an aggregate in GROUP BY
 3	reached: joins: names: GROUP BY a column before an alias
 7	reached: joins: names: GROUP BY a position
 2	reached: joins: names: GROUP BY a position of an expression
 7	reached: joins: names: GROUP BY an alias
-3	reached: joins: names: ORDER BY a column of * before an alias
+11	reached: joins: names: ORDER BY a column of * before an alias
 73	reached: joins: names: ORDER BY a position
 10	reached: joins: names: ORDER BY a position after *
 51	reached: joins: names: ORDER BY a position of a column of *
 8	reached: joins: names: ORDER BY a position of an expression
-1	reached: joins: names: ORDER BY an alias after *
+3	reached: joins: names: ORDER BY an alias after *
 10	reached: joins: names: ORDER BY an alias before a column
 3	reached: joins: names: error: a missing name in ON
 16	reached: joins: names: error: a missing name in WHERE

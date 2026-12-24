@@ -393,11 +393,15 @@ func namedGroups(r Rand) []Call {
 	// Without GROUP BY: a position, a value that is one for every row, and the columns of a *.
 	add("select k, " + choose("g + 1", "lower(s)", "v") + " as n, j from batches" + where() + " order by " + choose("2", "3", "n") + dir() + ", " + choose("1", "k") + dir() + limit(true))
 	add("select v as k, k as v, " + choose("2", "3") + " as n from batches order by " + choose("k", "1") + dir() + ", " + choose("v", "2") + limit(true))
-	add("select 3 as n, k, j from batches order by n" + dir() + ", 2" + limit(true))
-	add("select v + 1 as g, *, g + 1 as part from batches order by " + choose("g", "3", "11", "part") + dir() + ", " + choose("2", "k") + limit(true))
+	// No index has v or i first, so both readings of these two sort, and the rows alone tell them apart.
+	add("select v as i, i as v, k from batches order by i" + dir() + ", v" + dir() + ", k" + limit(true))
+	add("select 2 as n, v, k, i from batches order by n" + dir() + ", " + choose("i", "4") + dir() + ", 3" + limit(true))
+	add("select v + 1 as g, *, g + 1 as part from batches order by " + choose("g", "3", "11", "11", "part", "part") + dir() + ", " + choose("2", "k") + limit(true))
 	// SQLite's errors, before any row.
 	bad := choose("0", "-1", "4", "9", "70000")
 	add("select g, " + agg + ", " + choose("3", "'a'") + " from batches group by " + choose(bad, "g, "+bad, bad+", g", "2", "g, 2") + choose("", " order by 1", " order by "+bad))
+	outside := choose(bad, "g, "+bad, bad+", g")
+	add("select g, " + agg + " from batches group by " + outside + " order by " + choose("0", "3", "1, 4", "70000"))
 	add("select g, k from batches order by " + choose("0", "-2", "3", "70000", "k, 3", "3, nope", "nope, 3", "0, nope"))
 	return calls
 }
@@ -633,11 +637,15 @@ func (d *joinDraw) alone() Call {
 		d.a.ref = "x"
 	}
 	down := func() string { return d.pick("", " asc", " desc", " desc") }
-	list := d.pick("*", "*, h + 2 as n", "*, h as g", "h as k, *", "g as h, *, k as n", "h + 1 as g, *", "k, h as g, g as h")
+	list := d.pick("*", "*, h + 2 as n", "*, h as g", "*, g as h", "h as k, *", "g as h, *, k as n", "h + 1 as g, *", "k, h as g, g as h")
 	d.list = list
 	results := d.namedResults()
 	key := 1 + slices.IndexFunc(results, func(column string) bool { return column == d.a.column("k") || column == "k" })
 	by := []string{d.pick(fmt.Sprint(1+d.r.IntN(len(results))), "g", "h", "g", "n") + down()}
+	if alias, ok := strings.CutPrefix(list, "*, "); ok && d.r.IntN(2) == 0 {
+		// A column of the * can have the name of the alias, and comes first.
+		by[0] = alias[strings.LastIndex(alias, " ")+1:] + down()
+	}
 	if by[0][0] == 'n' && !strings.Contains(list, " as n") {
 		by[0] = "p" + down()
 	}

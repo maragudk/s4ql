@@ -2327,11 +2327,11 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `nameFromZero` | 829 of 1,000, 71 of them by its own violation, "join in sorted order with its rows in another order: the engine gives" | none, a bug of names | 0 |
 | `nameTableColumns` | 638 of 1,000, 171 of them by its own violation, "join in sorted order with its rows in another order: the engine gives" | none, a bug of names | 0 |
 | `nameStarOne` | 495 of 1,000, 317 of them by its own violation, "join in sorted order with another error: the engine gives" | none, a bug of names | 0 |
-| `nameStarLast` | 90 of 1,000, 15 of them by its own violation, "join in sorted order with its rows in another order: the engine gives" | none, a bug of names | 0 |
+| `nameStarLast` | 239 of 1,000, 151 of them by its own violation, "in sorted order with its rows in another order: the engine gives" | none, a bug of names | 0 |
 | `nameGroupAlias` | 192 of 1,000, 192 of them by its own violation, "aggregate functions are not allowed in the GROUP BY clause" | none, a bug of names | 0 |
-| `nameGroupRange` | 61 of 1,000, 37 of them by its own violation, " GROUP BY term out of range - should be between " | none, a bug of names | 0 |
-| `nameOrderColumn` | 163 of 1,000, 29 of them by its own violation, "and the rules, in their order, [" | none, a bug of names | 0 |
-| `nameValuePosition` | 89 of 1,000, 26 of them by its own violation, "and the rules, in their order, [" | none, a bug of names | 0 |
+| `nameGroupRange` | 175 of 1,000, 174 of them by its own violation, " GROUP BY term out of range - should be between " | none, a bug of names | 0 |
+| `nameOrderColumn` | 181 of 1,000, 124 of them by its own violation, "and the rules, in their order, [" | none, a bug of names | 0 |
+| `nameValuePosition` | 115 of 1,000, 115 of them by its own violation, "and the rules, in their order, [" | none, a bug of names | 0 |
 | `choiceEager` | 348 of 1,000, 216 of them by its own violation, "by the rules of order" | none, a bug of `case` and its functions | 0 |
 | `coalesceLast` | 923 of 1,000, 746 of them by its own violation, "and the rules, in their order" | none, a bug of `case` and its functions | 0 |
 | `ifnullTurned` | 817 of 1,000, 558 of them by its own violation, "and the rules, in their order" | none, a bug of `case` and its functions | 0 |

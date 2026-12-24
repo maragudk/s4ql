@@ -1005,20 +1005,20 @@
 11	names: ORDER BY a position of a column of *
 36	names: ORDER BY a position of an expression
 4	names: ORDER BY an alias after *
-42	names: ORDER BY an alias before a column
+64	names: ORDER BY an alias before a column
 6	names: error: a position out of range in GROUP BY
-4	names: error: a position out of range in ORDER BY
+21	names: error: a position out of range in ORDER BY
 4	names: error: an aggregate in GROUP BY
 3	joins: names: GROUP BY a column before an alias
 9	joins: names: GROUP BY a position
 2	joins: names: GROUP BY a position of an expression
 12	joins: names: GROUP BY an alias
-6	joins: names: ORDER BY a column of * before an alias
+16	joins: names: ORDER BY a column of * before an alias
 80	joins: names: ORDER BY a position
 10	joins: names: ORDER BY a position after *
 67	joins: names: ORDER BY a position of a column of *
 9	joins: names: ORDER BY a position of an expression
-1	joins: names: ORDER BY an alias after *
+3	joins: names: ORDER BY an alias after *
 13	joins: names: ORDER BY an alias before a column
 6	joins: names: error: a missing name in ON
 27	joins: names: error: a missing name in WHERE
