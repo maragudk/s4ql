@@ -1840,6 +1840,51 @@
 110	like: write of its own that changes nothing
 86	like: write of the log
 629	like: write of the log before a transaction
+
+# The functions of text and numbers and CAST, of the profile textfns: a third of what it reaches.
+208	functions: a function in an aggregate
+494	functions: a function in DEFAULT
+86	functions: a function in DO UPDATE
+118	functions: a function in GROUP BY
+45	functions: a function in HAVING
+117	functions: a function in ON
+227	functions: a function in ORDER BY
+124	functions: a function in SET
+1999	functions: a function in the select list
+701	functions: a function in WHERE
+187	functions: a function of an aggregate
+179	functions: abs
+247	functions: cast as BLOB
+184	functions: cast as INTEGER
+154	functions: cast as REAL
+136	functions: cast as TEXT
+91	functions: char
+5	functions: error of cast as REAL
+2	functions: error of cast as TEXT
+4	functions: error of char
+188	functions: instr
+418	functions: length
+116	functions: ltrim
+170	functions: max
+138	functions: min
+101	functions: octet_length
+13	functions: refused: a number for a text
+8	functions: refused: a text for an integer
+9	functions: refused: another type of CAST for integers
+8	functions: refused: another type of CAST for text
+10	functions: refused: CAST to numeric
+10	functions: refused: char without an argument
+7	functions: refused: NULL as the replacement
+9	functions: refused: NULL for a text
+273	functions: replace
+285	functions: round
+102	functions: rtrim
+482	functions: substr
+186	functions: substring
+148	functions: trim
+144	functions: typeof
+87	functions: unicode
+285	functions: upper
 # ALTER TABLE ADD COLUMN, of the profile addcolumn: a third of what it reaches.
 8	addcolumn: advice followed: add the column without UNIQUE
 10	addcolumn: advice followed: give the column a constant default

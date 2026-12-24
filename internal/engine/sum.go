@@ -5,7 +5,6 @@ import (
 
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
-	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
@@ -80,9 +79,7 @@ func (s *sum) result(term aggInput, b *bugs) (*s4qlpb.Value, error) {
 	}
 	if term.agg == stmt.AggSum {
 		if s.overflow {
-			return nil, &stepError{err: &sqlerr.Error{
-				Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "integer overflow", Offset: -1,
-			}}
+			return nil, &stepError{err: integerOverflow()}
 		}
 		if !s.approx {
 			return s4qlpb.Value_builder{Integer: new(s.integer)}.Build(), nil

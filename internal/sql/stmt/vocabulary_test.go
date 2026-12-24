@@ -103,6 +103,7 @@ var allowed = map[string]bool{
 	"FuncCall": true, "FuncCall.Name": true, "FuncCall.LParen": true, "FuncCall.Distinct": true, "FuncCall.Star": true, "FuncCall.Args": true, "FuncCall.Commas": true, "FuncCall.RParen": true,
 
 	"Case": true, "Case.Case": true, "Case.Operand": true, "Case.Whens": true, "Case.Else": true, "Case.ElseX": true, "Case.End": true,
+	"Cast": true, "Cast.Cast": true, "Cast.LParen": true, "Cast.X": true, "Cast.As": true, "Cast.Type": true, "Cast.RParen": true,
 	"When": true, "When.When": true, "When.Condition": true, "When.Then": true, "When.Result": true,
 
 	"Insert.Upserts": true, "Upsert": true, "Upsert.On": true, "Upsert.Conflict": true, "Upsert.LParen": true,

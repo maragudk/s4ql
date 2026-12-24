@@ -1282,7 +1282,7 @@ func formatArithmetic(e stmt.Expression) string {
 	case stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat:
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Kind, " ", formatArithmetic(e.Operands[1]), ")")
 	case stmt.ExprCall:
-		return fmt.Sprint(e.Function, "(", list(e.Operands, ", "), ")")
+		return e.Function.Call(list(e.Operands, ", "))
 	case stmt.ExprCase, stmt.ExprMatch:
 		var b strings.Builder
 		b.WriteString("case ")

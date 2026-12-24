@@ -235,6 +235,10 @@ func (o *oracle) specifier(jd int64) func(c byte) string {
 	}
 }
 
+// errIntegerOverflow is the error of [oracle.value] where SQLite fails with `integer overflow`, as abs
+// of the smallest integer does.
+var errIntegerOverflow = errors.New("integer overflow")
+
 // errTooBig is the error of [oracle.value] where SQLite fails with SQLITE_TOOBIG, `string or blob
 // too big`.
 var errTooBig = errors.New("string or blob too big")
@@ -274,6 +278,8 @@ func (o *oracle) value(src string, row, args []*s4qlpb.Value, limit int) (expr.V
 	ok, err := s.Step()
 	if se, isSQLite := errors.AsType[*sqlite.Error](err); isSQLite && se.Code == 18 {
 		return expr.Value{}, errTooBig
+	} else if isSQLite && se.Code == 1 && se.Message == "integer overflow" {
+		return expr.Value{}, errIntegerOverflow
 	}
 	if err != nil || !ok {
 		return expr.Value{}, fmt.Errorf("step %q: %v, %w", q, ok, err)
@@ -337,6 +343,9 @@ type reference struct {
 	stopped bool
 	// models holds the outcome of [modelStrftime] of each call of strftime that has one, by its span.
 	models map[stmt.Span]strftimeModel
+	// sqlite gives SQLite's value of the call or the CAST e of the arguments args, which
+	// [stmt.Function.Computes], as [oracle.call] does.
+	sqlite func(e stmt.Expression, args []expr.Value) (expr.Value, error)
 }
 
 // value of the node e: its value, or the error of the first of its nodes that fails, its operands
@@ -403,6 +412,9 @@ func (r *reference) compute(e stmt.Expression) (expr.Value, *refError) {
 	case stmt.ExprConcat, stmt.ExprCall:
 		if e.Chooses() {
 			return r.choice(e)
+		}
+		if e.Function.Computes() {
+			return r.function(e)
 		}
 		if e.Function.Current() {
 			return r.current(e)
@@ -937,7 +949,7 @@ func (k *checker) check(c exprCase) string {
 			return ""
 		}
 	}
-	if chooses(e) {
+	if chooses(e) || computes(e) {
 		return k.checkChoice(c, e, full, limit, clock)
 	}
 	refusal, atCheck := refusalOf(e, c)
@@ -996,7 +1008,8 @@ func (k *checker) compare(c exprCase, e stmt.Expression, full string, limit int,
 	got, gotErr := b.Eval(c.row)
 
 	ref := &reference{row: c.row, args: c.args, limit: limit, tally: func(kind string) { k.tally[kind]++ }, computed: map[stmt.Span]expr.Value{},
-		at: c.at, spec: k.o.specifier(c.at), models: map[stmt.Span]strftimeModel{}}
+		at: c.at, spec: k.o.specifier(c.at), models: map[stmt.Span]strftimeModel{},
+		sqlite: func(e stmt.Expression, args []expr.Value) (expr.Value, error) { return k.o.call(e, args, limit) }}
 	want, wantErr := ref.value(e)
 	if wantErr != nil {
 		var ee *expr.Error
@@ -1036,6 +1049,10 @@ func (k *checker) compare(c exprCase, e stmt.Expression, full string, limit int,
 				return fmt.Sprintf("%v: SQLite gives %v and %v for %q, and %v and %v for the whole, which fails with %v in s4ql", c,
 					short(quirk.String()), err, short(full[node.Span.Start:node.Span.End]), short(whole.String()), wholeErr, wantErr.kind)
 			}
+		} else if wantErr.kind == expr.ErrAbsolute {
+			if err != errIntegerOverflow {
+				return fmt.Sprintf("%v: SQLite gives %v and %v for %q", c, quirk, err, short(full[node.Span.Start:node.Span.End]))
+			}
 		} else if err != nil && (!oneArgAfter9999 || err != errTooBig) {
 			// After 9999, SQLite computes strftime(format) from a date of no time at all, and its text
 			// may be too long.
@@ -1050,8 +1067,11 @@ func (k *checker) compare(c exprCase, e stmt.Expression, full string, limit int,
 			shown = quirk.Null()
 		case expr.ErrNotFinite:
 			shown = isReal && math.IsInf(f, 0)
-		case expr.ErrTooLong:
+		case expr.ErrTooLong, expr.ErrAbsolute:
 			shown = true
+		case expr.ErrInvalidText:
+			s, isText := quirk.Text()
+			shown = isText && !storable(s)
 		case expr.ErrTimeRange:
 			_, isText := quirk.Text()
 			shown = quirk.Null() || oneArgAfter9999 && (err == errTooBig || isText || node.Function.Current())
@@ -1234,6 +1254,12 @@ func FuzzExpr(f *testing.F) {
 			f.Add(c.src, encode(c.row), encode(c.args), limit, c.at)
 		}
 	}
+	fw := &choiceWriter{r: rand.New(rand.NewPCG(1, 0xf023)), functions: true}
+	for range 300 {
+		if c := fw.next(); len(c.src) < 1000 {
+			f.Add(c.src, encode(c.row), encode(c.args), uint16(max(0, 1+c.limit-30)), c.at)
+		}
+	}
 	for range 60 {
 		c := g.currentCase()
 		f.Add(c.src, encode(c.row), encode(c.args), uint16(max(0, 1+c.limit-30)), c.at)
@@ -1274,9 +1300,9 @@ func FuzzExpr(f *testing.F) {
 			// short text under the default limit, three times over.
 			return
 		}
-		if strings.Contains(strings.ToLower(src), "randomblob") && c.limit == 0 {
+		if lower := strings.ToLower(src); (strings.Contains(lower, "randomblob") || strings.Contains(lower, "replace")) && c.limit == 0 {
 			// A length of randomblob from a column or an argument may be a gigabyte under the default
-			// limit.
+			// limit, and so may what several calls of replace make.
 			c.limit = 4000
 		}
 		k := &checker{o: newOracle(t), tally: map[string]int{}}

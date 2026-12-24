@@ -349,7 +349,7 @@ Not supported as a DEFAULT, with what SQLite does where it bears on the decision
 - A literal or an expression in parentheses of another type than its column, as `DEFAULT of another type than its column`, at the opening parenthesis: `v int default ('x')`, `v real default (1 + 1)`, `v int default (1 + 1.0)`, `v text default (1 + 1)`, and `v blob default ('a' || 'b')`. SQLite takes each, and converts or refuses the value at each insert.
 - An expression of more than 10,000 literals, operators, and calls, as `DEFAULT of more than 10,000 literals, operators, and calls`, at the opening parenthesis. A commit object holds no larger one.
 - An expression deeper than SQLite's limit of 1,000, as `expression deeper than SQLite's limit`, as in SET: `1 + 1 + ...` takes 999 `+`, and 998 after a negative literal. SQLite gives `Expression tree is too large (maximum depth 1000)` while it parses. The tree of a default is never deeper than SQLite counts it, since SQLite counts a negative literal 2 deep, so every default that SQLite takes is at most `stmt.MaxDefaultDepth`, 1,000, deep, which is the most that a commit object holds.
-- A function that s4ql does not have in the parentheses, as `function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time`, at its name: `upper('a')` and `abs(1)`. A function that expressions have and that `defaultFunctions` does not list is `function that a DEFAULT does not take`, at its name. No function is refused so today, since the list holds every function of the pass; `TestRecognize_defaultFunctions` reaches the name by taking one out.
+- A function that s4ql does not have in the parentheses, as `function that s4ql does not have; ...`, at its name: `quote('a')` and `sign(1)`. A function that expressions have and that `defaultFunctions` does not list is `function that a DEFAULT does not take`, at its name. No function is refused so today, since the list holds every function of the pass; `TestRecognize_defaultFunctions` reaches the name by taking one out.
 - What `strftime` and `randomblob` refuse elsewhere, by the name that it has there: `default (strftime('%Y', 'now', 'utc'))` is a `modifier of a date and time function`, `default (strftime('%Y', '2026-01-01'))` is a `time value other than 'now'`, `default (random())` is `random other than randomblob`, `default (randomblob(0))` is `length of randomblob below 1`, and `default ('m_' || randomblob(4))` is `blob in a concatenation`. A real as the length that arithmetic makes, as in `default (randomblob(1 + 0.5))`, is `real as the length of randomblob` here, at the length, by `defaultTypes` in `recognize.go`, which also refuses a comparison of values of several types there; see [CASE and the functions that choose](#case-and-the-functions-that-choose). Elsewhere the evaluator refuses it when it checks the expression, and a DEFAULT must be refused when its table is created.
 - A comparison in the parentheses, as `comparison in a DEFAULT`, as in `default (1 = 1)` and `default (1 + (1 < 2))`; AND, as `AND in a DEFAULT`, and OR, as `OR in a DEFAULT; write the value that it gives, 0, 1, or NULL`, each at its left operand; `is null` and `is not null`, as `IS`; and NOT, also before EXISTS, as `NOT operator`. SQLite takes each.
 - What an expression refuses in every place, by the name that it has there: `default ((1))` and `default ((k))` are `parentheses`, `default (+1)` is `+ sign`, `default (0x10)` is `hex literal`, `default (true)` is `TRUE or FALSE`, `default (1 / 0)` is `division by zero`, `default (1 + 'a')` is `string in arithmetic`, `default ('a' || 1)` is `number in a concatenation`, `default (hex(1))` is `number as an argument`, `default (?1)` is `numbered parameter`, `default (:a)` is `named parameter`, `default (t.k)` is `column with the name of a table`, and `default (1 + (select v from u))` is `subquery`. Each stays refused also where SQLite would give `default value of column [v] is not constant`.
@@ -437,7 +437,7 @@ Each name below has the rewrite after it that [What a refusal in VALUES adds](#w
 - Parentheses around a single value, also around NULL, and around parentheses, as in `(4)` and `((1 + 1))`; `(1 + 1)` is supported. A double-quoted string, such as `"a"`, is a name and no string: the pinned build of SQLite has `DQS=0`, so SQLite gives `no such column: "a" - should this be a string literal in single-quotes?` for it, and so does the engine.
 - A parameter with a number or a name.
 - A test for NULL: `is null` and `is not null`, as `IS`, and `isnull`, `notnull`, and `not null` after a value, as `NULL test`.
-- A comparison, IN, a scalar subquery, EXISTS, OR, an aggregate, and any other expression that SET does not take either, such as `cast('1' as int)`, `cast(null as text)`, `null collate binary`, or `nullif(1, 1)`.
+- A comparison, IN, a scalar subquery, EXISTS, OR, an aggregate, and any other expression that SET does not take either, such as `null collate binary`.
 
 A parameter can also be the value of a condition of a WHERE, which is slice 7, the value of an assignment of an update, which is slice 8, and the count of the LIMIT of a select, which is slice 13; see [SELECT](#select) and [UPDATE](#update). A parameter anywhere else is not supported for what holds it: a result column, a term of ORDER BY, a DEFAULT in parentheses, and so on. A `?` right after DEFAULT is a syntax error in SQLite, which the pass gives.
 
@@ -525,7 +525,7 @@ Not supported as a result column:
 - An alias without AS, as `alias without AS`, at the alias: `select v n from t`. SQLite takes it.
 - An alias in single quotes, as `single-quoted name`, in brackets or in backticks, as `name in brackets` and `name in backticks`, and the empty alias `""`, as `empty name`. SQLite takes each of them as the alias.
 - A column, a literal, or a `?` in parentheses, as `parentheses`, as in arithmetic: `(v)`. Parentheses around an operator are supported: `(v + 1)`. Parentheses around a comparison, a test for NULL, or EXISTS are `parentheses` too: `(v = 1)`.
-- A scalar subquery in the select list, even as an operand of a comparison, as `subquery`. A call of a scalar function without a refusal of its own gives `function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time`.
+- A scalar subquery in the select list, even as an operand of a comparison, as `subquery`. A call of a scalar function without a refusal of its own gives `function that s4ql does not have; ...`.
 - The bare word TRUE or FALSE, as `TRUE or FALSE`. SQLite reads it as 1 or 0 where the table has no column of that name. `"true"` in double quotes is a name.
 - In a scalar subquery, more than one result column. A grouped query or an aggregate expression can have an alias. See [Subqueries](#subqueries).
 - A comparison, a test for NULL, and EXISTS as anything but the whole value of a result column, and AND, OR, and NOT with them; see [EXISTS and comparisons as values](#exists-and-comparisons-as-values).
@@ -538,7 +538,7 @@ Not supported in WHERE:
 - A three-part name such as `main.t.v` gives `column with the name of a table` on either side of a comparison.
 - NOT before a condition, by a name that says what to write instead; see [OR and parentheses](#or-and-parentheses).
 - Parentheses around a value or around a column, as `parentheses`: `(5) < v` and `5 < (v)`. Parentheses around a condition are supported, and so are those around an operator of arithmetic; see [Arithmetic](#arithmetic).
-- An expression or a function on either side that arithmetic does not define, by the name of its node: `binary operator` for `%`, `&`, and the other binary operators, `function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time` for any other function, `CAST`, and `EXISTS`, as in `v % 2 = 1`, `abs(v) = 1`, and `v = cast(1 as int) + 1`. `||`, `lower`, `hex`, and `strftime` are defined; see [Text](#text) and [strftime](#strftime). A `-` before a name, in a test for NULL, as in `-v is null`, is `unary operator`. A subquery was `subquery` there before slice 15. It is the value of a comparison now, and [Subqueries](#subqueries) lists the forms of one that are not supported.
+- An expression or a function on either side that arithmetic does not define, by the name of its node: `binary operator` for `%`, `&`, and the other binary operators, `function that s4ql does not have; ...` for any other function, and `EXISTS`, as in `v % 2 = 1` and `sign(v) = 1`. `||`, `lower`, `hex`, and `strftime` are defined; see [Text](#text) and [strftime](#strftime). A `-` before a name, in a test for NULL, as in `-v is null`, is `unary operator`. A subquery was `subquery` there before slice 15. It is the value of a comparison now, and [Subqueries](#subqueries) lists the forms of one that are not supported.
 - `IN`, `BETWEEN`, LIKE, GLOB, REGEXP, and MATCH, and COLLATE on either side.
 - IS or IS NOT with anything but NULL. With a literal other than NULL, a parameter, a name, a value after a sign, or a subquery, it is `IS with a value other than NULL`, at the value: `v is 1`, `v is true`, `v is ?`, `v is w`, `v is -1`, and `v is (select k from u)`. Any other expression after IS has the name of its node: `v is (null)` is `parentheses`, and `v is 1 + 1` is `binary operator`. An expression before IS has it too: `v + 1 is null` is `binary operator`, at the expression. IS DISTINCT FROM is `IS DISTINCT FROM`, at the DISTINCT, also after NOT.
 - `isnull`, `notnull`, and `not null` after a column, as `NULL test`. SQLite reads them as IS NULL and IS NOT NULL, and the roadmap lists only `is null` and `is not null`.
@@ -709,7 +709,7 @@ Not supported:
 Not supported as the value of an assignment:
 
 - Every form of a value that INSERT does not support, by the name that it has there, such as `+ sign`, `second sign`, `~ operator`, `numbered parameter`, `named parameter`, `TRUE or FALSE`, `hex literal`, `infinite real number`, and `NULL after a sign`. A `-` before a `?` is no such form: `set v = -?` is an expression, and `parameter after a sign` names only the value of an insert.
-- An expression that arithmetic does not define, by the name of its node: `v = v % 2` and `v = v & 1` are `binary operator`, `v = (1)` is `parentheses`, `v = abs(1)` is `function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time`, and `v = (select 1)`, `v = (select k from u)`, and `v = v + (select k from u)` are `subquery`, at the parenthesis. A subquery is a value only in a comparison of a WHERE. [Arithmetic](#arithmetic) lists the names.
+- An expression that arithmetic does not define, by the name of its node: `v = v % 2` and `v = v & 1` are `binary operator`, `v = (1)` is `parentheses`, `v = sign(1)` is `function that s4ql does not have; ...`, and `v = (select 1)`, `v = (select k from u)`, and `v = v + (select k from u)` are `subquery`, at the parenthesis. A subquery is a value only in a comparison of a WHERE. [Arithmetic](#arithmetic) lists the names.
 - The first token that is not supported decides the name: `update t set v = u.v from u` is `column with the name of a table`, at the value, before the FROM.
 
 Not supported in the WHERE: everything that is not supported in the WHERE of a select, by the same names, with `WHERE deeper than SQLite's limit` and the names of [Subqueries](#subqueries) among them.
@@ -1057,7 +1057,7 @@ GROUP BY g HAVING count(*) > ? AND g IS NOT NULL ORDER BY total DESC, g LIMIT ?
 Not supported, each at its first token unless the list says otherwise:
 
 - A grouped select list with `*`, or a grouping term without a column, with `randomblob`, or with a subquery. The pass also refuses bare columns, even beside a single `min` or `max`. Without grouping, `min(a) + b` gives `column beside an aggregate`.
-- `count()` as `count without *`. The pass gives `wrong number of arguments` for `count(a, b)`, and for `sum` or `avg` with `*`, no arguments, or several arguments. With anything other than one argument, `min` and `max` stay `function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time`.
+- `count()` as `count without *`. The pass gives `wrong number of arguments` for `count(a, b)`, and for `sum` or `avg` with `*`, no arguments, or several arguments. With two arguments or more, `min` and `max` are functions of a row; see [Functions and CAST](#functions-and-cast).
 - `DISTINCT` as `DISTINCT in sum or avg; ...`, `DISTINCT in total; ...`, and `DISTINCT in group_concat or string_agg; ...`, and for `min` and `max` `DISTINCT in a call; leave out DISTINCT`, `ALL` as `ALL in a call; leave out ALL`, `ORDER BY` inside a call as `ORDER BY clause`, `FILTER` as `FILTER clause`, `OVER` as `OVER clause`, and parentheses around the argument as `parentheses`.
 - `total`, `group_concat`, and `string_agg` as `aggregate other than count, min, max, sum, or avg`.
 - Two identical aggregates in one query across its select list, HAVING, and ORDER BY whose argument calls `randomblob`, as `duplicate aggregate with randomblob`, at the second aggregate: SQLite deduplicates identical aggregates by its own token comparison (`analyzeAggregate`), which differs from parsed equality on literals such as `x'0a'` vs `x'0A'`.
@@ -1065,7 +1065,7 @@ Not supported, each at its first token unless the list says otherwise:
 - A second outermost aggregate in the WHERE of an aggregate SELECT, whatever its name, as `second aggregate in WHERE`, at the second aggregate: which aggregate's name and offset SQLite reports in `misuse of aggregate: <Name>()` depends on SQLite's plan. The ON of a join counts as its WHERE, as `second aggregate in WHERE and ON`.
 - An aggregate in the select list or WHERE of EXISTS, or in the WHERE of an ungrouped scalar subquery of a column or `*`, as `aggregate in a subquery`.
 - An aggregate without FROM as `aggregate without FROM`. Without GROUP BY, an aggregate select that orders by a bare column gives `ORDER BY with an aggregate`. A LIMIT there gives `LIMIT with an aggregate`.
-- In VALUES, as `aggregate in VALUES`, and in DEFAULT, as `function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time`, the refusal of a function stays.
+- An aggregate in VALUES as `aggregate in VALUES`, and in a DEFAULT as `aggregate in a DEFAULT`.
 
 ### Arithmetic
 
@@ -1117,8 +1117,8 @@ Not supported, each at the token that the list names, by the rule of [Not suppor
 - A second sign, `- -v`, `- - ?`, and `- - 5`, as `second sign`, at the second sign. SQLite negates twice.
 - A `+` before an operand, as `+ sign`, at the `+`: `+v`, `v + +1`, and `+?`. A `~` before an operand, as `~ operator`, at the `~`: `~v`, `-~v`, and `~1 < v`. A NOT before an operand, by a name that starts with `NOT operator`: `not v`. `- -5 = v` is `second sign`, at its second `-`.
 - Every other binary operator, as `binary operator`, at the first token of the operand that holds it: `v % 2` at the `v`, `v + 1 % 2` at the `1`, and `v & 1`, `v << 2`, `v = v = 1`, `v and 1`, and `v = 1 + 2 = 3`. An IS inside an operand is `IS`.
-- A function that s4ql does not have, in an operand, as `function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time`, at its name: `v + abs(v)` and `-abs(v)`. `lower`, `hex`, and `strftime` in arithmetic give text, and are `text in arithmetic`, at the first token of the operand that holds them: `v + lower(w)` and `strftime('%s') + 1`. So is `||`: `v + (w || 'a')`. A function was `function call`, and `||` was `binary operator`, before the piece of work text functions.
-- CAST and COLLATE on or in an operand, as `CAST` and `COLLATE`, at the first token of the operand that holds it: `cast(v as int)` and `v + 1 collate nocase`.
+- A function that s4ql does not have, in an operand, as `function that s4ql does not have; ...`, at its name: `v + sign(v)` and `-sign(v)`. `lower`, `hex`, and `strftime` in arithmetic give text, and are `text in arithmetic`, at the first token of the operand that holds them: `v + lower(w)` and `strftime('%s') + 1`. So is `||`: `v + (w || 'a')`. A function was `function call`, and `||` was `binary operator`, before the piece of work text functions.
+- COLLATE on or in an operand, as `COLLATE`, at the first token of the operand that holds it: `v + 1 collate nocase`.
 - A subquery as an operand, as `subquery`, at its parenthesis: `v + (select k from u)`.
 - Outside a top-level SELECT with FROM, a column with the name of its table, `t.v + 1`, as `column with the name of a table`, at the column. `update t set v = u.v from u where t.w = u.w` is this too, at the `u` of `u.v`, before the FROM. It was `column reference`, at the same token, before the piece of work arithmetic.
 - Parentheses around a single literal, `?`, column, or subquery, or around parentheses, as `parentheses`, at the opening parenthesis: `(1)`, `(-1)`, `(w)`, `(?)`, `((v + 1))`, `v * (?)`, `-(v)`, `(v) + 1`, `v / (0)`, `(v) = 1`, and `v = (w)`. SQLite reads them as what they hold, so they hold nothing of their own. A literal with its sign in parentheses, `(-1)`, is one too.
@@ -1177,7 +1177,7 @@ The depth is SQLite's: a concatenation is an operator, one level more than its d
 
 Not supported, each at the token that the list names, by the rule of [Not supported](#not-supported):
 
-- A function that s4ql does not have, but `timediff` and `random`, which have refusals of their own, as `function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time`, at its name: `abs(v)` and `upper(v)`. The name was `function other than lower, hex, or strftime` before `randomblob`, `function other than lower or hex` before `strftime`, and `function call` before the piece of work text functions. It is the name in SET, in VALUES, in a comparison, and in the select list. After IS the old name `function call` stays. The other functions of date and time have a name of their own; see [strftime](#strftime).
+- A function that s4ql does not have, but `timediff` and `random`, which have refusals of their own, as `function that s4ql does not have; ...`, at its name: `sign(v)` and `quote(v)`. The name was `function other than lower, hex, or strftime` before `randomblob`, `function other than lower or hex` before `strftime`, and `function call` before the piece of work text functions. It is the name in SET, in VALUES, in a comparison, and in the select list. After IS the old name `function call` stays. The other functions of date and time have a name of their own; see [strftime](#strftime).
 - Another number of arguments, as `wrong number of arguments`, at the closing parenthesis of `lower()`, or at the comma after the first argument of `lower(v, w)`. SQLite gives `wrong number of arguments to function lower()` once it has found the tables, and `no such table` first on a database without the table, so the pass cannot give SQLite's error and refuses the text. `hex(*)` is `* as an argument`, at the `*`, for the same reason.
 - `DISTINCT` and `ALL` in a call, as `DISTINCT in a call; leave out DISTINCT` and `ALL in a call; leave out ALL`, at the keyword: `lower(distinct v)` and `hex(all v)`. SQLite takes both, and they change nothing.
 - `lower(v order by v)`, `lower(v) filter (where 1)`, and `hex(v) over ()`, as `ORDER BY clause`, `FILTER clause`, and `OVER clause`, at the keyword. SQLite gives `ORDER BY may not be used with non-aggregate lower()`, `FILTER may not be used with non-aggregate lower()`, and `hex() may not be used as a window function` once it has found the tables.
@@ -1301,6 +1301,26 @@ These give the value of one of their operands, or NULL, and compute only the ope
 Not supported: a subquery anywhere inside, a condition where a value is chosen or compared, a value alone as a condition, OR, NOT, BETWEEN, NOT BETWEEN, and a literal before IS in a condition, each with a name that says what to write instead; see [Names of the checks](#names-of-the-checks). Parentheses around a whole operand are `parentheses`. In RETURNING a CASE and a call are both `result column other than a column or *`.
 
 A DEFAULT is checked when its table is created, so what the engine refuses elsewhere for the types of its operands is refused there by the pass, which knows them all: `default (nullif(1, 1.5))` compares values of several types, and `default (case when 1 = 1 then 1 else 1.5 end)` is `DEFAULT of values of several types; write every one with the type of the column, such as 0.0 instead of 0 for a REAL column`.
+
+### Functions and CAST
+
+```
+length ( x )     octet_length ( x )     upper ( x )     unicode ( x )     typeof ( x )     abs ( x )
+substr ( x , start [, length] )        substring ( x , start [, length] )
+replace ( x , pattern , y )            instr ( x , y )
+trim ( x [, set] )     ltrim ( x [, set] )     rtrim ( x [, set] )
+round ( x [, digits] )                 char ( x , ... )
+min ( x , y , ... )                    max ( x , y , ... )
+CAST ( x AS type )      type = INTEGER | INT | REAL | TEXT | BLOB
+```
+
+`Function.Computes` is true for each of them but `min` and `max`, and `Function.Arguments`, `Function.Argument`, and `Function.Result` say how many arguments it takes, of which types, and what it gives.
+
+- **The rule of types.** A function takes an argument of the types of its [Argument](function.go) and no other. SQLite converts any other silently, and s4ql refuses it with the CAST that gives the same: `length(5)` is `number as an argument; write CAST(... AS TEXT)`. CAST is the one conversion. The pass refuses what the text shows, and the evaluator the rest, once it knows the columns and the arguments of the statement.
+- **The typed form** is an `ExprCall`, for a CAST of `FuncCastInteger`, `FuncCastReal`, `FuncCastText`, or `FuncCastBlob`. `substr` and `substring` are two functions, because SQLite does not take a result column with the one for a term of GROUP BY with the other, and two CASTs whose types differ in the case of their letters are two such terms too.
+- **An argument** is what a CASE takes as a value, `chosen`, but NULL is one only of `typeof` and of a CAST. `substr` in a place that takes text and no blob takes text only.
+- **min and max** of two arguments or more give one of their arguments, so `Expression.Chooses` is true for them. The arguments have one type, and each is computed.
+- **The places** are those of `lower`, the parentheses of a DEFAULT among them. A call and a CAST are one deeper than their deepest argument, and a parenthesis for the limit of 100.
 
 ### DROP TABLE
 
@@ -1547,7 +1567,7 @@ A test checks that every name the pass gives in any test is in these tables.
 
 ### What a refusal in VALUES adds
 
-A refusal of a value in VALUES whose name does not say what to write instead gets one of these after its name. `insert into t values (abs(1))` gives `function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time; compute the value in the application and pass it as a ?`. `insteadInValues` picks it.
+A refusal of a value in VALUES whose name does not say what to write instead gets one of these after its name. `insert into t values (7 % 4)` gives `binary operator; compute the value in the application and pass it as a ?`. `insteadInValues` picks it.
 
 | Added | After |
 | --- | --- |
@@ -1853,7 +1873,38 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `division by zero` | The right operand of `/` is the literal 0 or 0.0, with or without a sign, or a real literal that SQLite reads as 0.0, such as `1e-400`. SQLite gives NULL. The offset is that of the literal. |
 | `expression deeper than SQLite's limit` | The value of an assignment of SET, a result column of the select list, or the expression of a DEFAULT in parentheses is an expression deeper than 1,000, `SQLITE_MAX_EXPR_DEPTH`. SQLite gives `Expression tree is too large (maximum depth 1000)` while it parses. The offset is that of the operator that makes it too deep, or of the token after an operand that makes it too deep. In WHERE, such an expression is `WHERE deeper than SQLite's limit`. It is also the name for an EXISTS of the select list whose height and that of its select are together higher than 1,000, which SQLite refuses when it resolves the names; the offset is that of EXISTS. |
 | `parentheses deeper than 100` | An expression has a 101st parenthesis open inside 100 others, the parenthesis of a call included. SQLite has no such limit, but its parser refuses an expression nested deeper than its stack holds, with `Recursion limit`, from 831 levels of `(1 + (1 + ...))`. The offset is that of the 101st parenthesis. |
-| `function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time` | An expression calls any other function than those and `random`, such as `abs(v)` or `upper(v)`. It is the name in SET, in VALUES, in a comparison, and in the select list, where `function call` was the name before the pieces of work text functions and select list, `function other than lower or hex` before `strftime`, and `function other than lower, hex, or strftime` before `randomblob`; after IS the old names stay. The offset is that of the name of the function. |
+| `function that s4ql does not have; compute the value in the application and pass it as a ?` | An expression calls a function that s4ql has none of, but `random` and `timediff`, such as `sign(1)` or `quote(?)`, and the call has no column. The offset is that of the name of the function. |
+| `function that s4ql does not have; select the column and compute the value in the application` | The same where the call has a column, as in `sign(v)`. |
+| `function that s4ql does not have; return the column and compute the value in the application` | The same in RETURNING. |
+| `function that s4ql does not have; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT` | The same in the parentheses of a DEFAULT. |
+| `aggregate in a DEFAULT` | The expression of a DEFAULT calls an aggregate, as in `default (count(*))`, where SQLite gives `misuse of aggregate function COUNT()`. The offset is that of the name. |
+| `text as an argument; write CAST(... AS INTEGER)` | An argument that is an integer, as the start of `substr`, the digits of `round`, or a code point of `char`, is a literal of another type, a concatenation, or a call that gives another type, as in `substr(v, '2')`. SQLite converts it as the CAST does. The offset is that of the first token of the argument. |
+| `real as an argument; write CAST(... AS INTEGER)` | As the row above. |
+| `blob as an argument; write CAST(... AS INTEGER)` | As the row above. |
+| `text as an argument; write CAST(... AS REAL)` | The same for a number, the argument of `abs` and the first of `round`, as in `abs('-5')`. |
+| `blob as an argument; write CAST(... AS REAL)` | As the row above. |
+| `number as an argument; write CAST(... AS TEXT)` | The same for text, as in `length(5)`. `length`, `octet_length`, `substr`, and `instr` take a blob too. |
+| `blob as an argument; write CAST(... AS TEXT)` | A blob is the argument of a function that takes text alone, as in `upper(x'61')`. So is a `substr` of a blob, and the CAST goes around the `substr`. |
+| `number as an argument; write CAST(... AS TEXT) around the outermost min, max, or nullif in the argument` | The value is in a `min`, a `max`, or a `nullif` in the argument, as in `length(max(9, 10))`. SQLite compares the values as they are, 9 before 10, and converts the one that the call gives. As texts, 9 comes after 10. |
+| `blob as an argument; write CAST(... AS TEXT) around the outermost min, max, or nullif in the argument` | As the row above. |
+| `text as an argument; write CAST(... AS INTEGER) around the outermost min, max, or nullif in the argument` | As the row above. |
+| `real as an argument; write CAST(... AS INTEGER) around the outermost min, max, or nullif in the argument` | As the row above. |
+| `blob as an argument; write CAST(... AS INTEGER) around the outermost min, max, or nullif in the argument` | As the row above. |
+| `text as an argument; write CAST(... AS REAL) around the outermost min, max, or nullif in the argument` | As the row above. |
+| `blob as an argument; write CAST(... AS REAL) around the outermost min, max, or nullif in the argument` | As the row above. |
+| `NULL as an argument; write CAST(NULL AS TEXT)` | An argument that is a text, or a text or a blob, is the literal NULL. The CAST gives the NULL a type, so the call runs and gives what SQLite gives for the NULL. `typeof` and `cast` take NULL. |
+| `NULL as an argument; write CAST(NULL AS INTEGER)` | The same for an integer, as in `substr(s, null)`. |
+| `NULL as an argument; write CAST(NULL AS REAL)` | The same for the first argument of `round`. |
+| `NULL as an argument; write CAST(NULL AS REAL), or CAST(NULL AS INTEGER) beside an integer` | The same for `abs`, whose result has the type of its argument, as in `i = abs(null)`. |
+| `NULL as an argument; write CAST(NULL AS TEXT), or CAST(NULL AS BLOB) beside a blob` | The same for `instr`, whose arguments are two texts or two blobs, and for the first argument of `substr`, whose result has its type. |
+| `NULL as an argument; SQLite reads it as the character NUL, which no text of s4ql has` | An argument of `char` is NULL. |
+| `text and a blob in a call of instr; write CAST(... AS TEXT) for the blob` | In the parentheses of a DEFAULT, a call of `instr` has a text and a blob, which SQLite compares as texts. The offset is that of the name. |
+| `char without an argument; write ''` | `char()`, which SQLite gives as the empty text. The offset is that of the closing parenthesis. |
+| `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER` | The type of a CAST is one that SQLite reads by what its name has in it, as `BIGINT`, `DOUBLE`, `VARCHAR(10)`, and `LONGBLOB`, or a name in quotes. The offset is that of the type. |
+| `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write REAL` | As the row above. |
+| `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write TEXT` | As the row above. |
+| `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write BLOB` | As the row above. |
+| `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER for digits alone that fit 64 bits, or REAL` | The same for a type of SQLite's NUMERIC affinity, as `NUMERIC`, `DECIMAL(10, 2)`, `BOOLEAN`, or none, whose value is an integer or a real, whichever the text is. `CAST('1e2' AS INTEGER)` is 1, and AS REAL is 100.0. |
 | `random other than randomblob` | An expression calls `random`, with any arguments. The offset is that of the name of the function. |
 | `length of randomblob below 1` | The length of `randomblob` is an integer literal below 1, with or without a sign, as in `randomblob(0)` or `randomblob(-1)`. SQLite gives one byte. The offset is that of the first token of the length. |
 | `real as the length of randomblob` | The length of `randomblob` is a real literal, with or without a sign, as in `randomblob(2.5)`, or, in a DEFAULT, arithmetic with a real, as in `randomblob(1 + 0.5)`. SQLite takes its integer part. The offset is that of the first token of the length. |

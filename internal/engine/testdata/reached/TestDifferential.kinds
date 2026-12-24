@@ -2543,6 +2543,77 @@
 67	reached: like: update with like that changes no row
 8	reached: like: update with like that computes a value
 4	reached: like: update with like that fails
+
+# The functions of text and numbers and CAST, of the profile textfns: a third of what it reaches.
+281	reached: functions: a function in an aggregate
+391	reached: functions: a function in DEFAULT
+105	reached: functions: a function in DO UPDATE
+131	reached: functions: a function in GROUP BY
+44	reached: functions: a function in HAVING
+175	reached: functions: a function in ON
+230	reached: functions: a function in ORDER BY
+174	reached: functions: a function in SET
+1927	reached: functions: a function in the select list
+832	reached: functions: a function in WHERE
+189	reached: functions: a function of an aggregate
+170	reached: functions: abs
+6	reached: functions: advice followed: a blob for a text
+4	reached: functions: advice followed: a column of numbers for a text
+7	reached: functions: advice followed: a column of numbers for a text in WHERE
+6	reached: functions: advice followed: a column of reals for an integer
+5	reached: functions: advice followed: a number for a text
+6	reached: functions: advice followed: a number for a text in SET
+5	reached: functions: advice followed: a text and a blob in instr
+4	reached: functions: advice followed: a text for a number
+5	reached: functions: advice followed: a text for an integer
+6	reached: functions: advice followed: another type of CAST for integers
+8	reached: functions: advice followed: another type of CAST for text
+6	reached: functions: advice followed: arithmetic of reals for an integer
+7	reached: functions: advice followed: CAST to numeric
+7	reached: functions: advice followed: char without an argument
+6	reached: functions: advice followed: NULL as the replacement
+6	reached: functions: advice followed: NULL for a text
+6	reached: functions: advice followed: several types in max
+240	reached: functions: cast as BLOB
+216	reached: functions: cast as INTEGER
+144	reached: functions: cast as REAL
+149	reached: functions: cast as TEXT
+93	reached: functions: char
+7	reached: functions: error of cast as REAL
+4	reached: functions: error of cast as TEXT
+8	reached: functions: error of char
+212	reached: functions: instr
+453	reached: functions: length
+114	reached: functions: ltrim
+180	reached: functions: max
+166	reached: functions: min
+91	reached: functions: octet_length
+6	reached: functions: refused: a blob for a text
+4	reached: functions: refused: a column of numbers for a text
+7	reached: functions: refused: a column of numbers for a text in WHERE
+6	reached: functions: refused: a column of reals for an integer
+6	reached: functions: refused: a number for a text
+6	reached: functions: refused: a number for a text in SET
+5	reached: functions: refused: a text and a blob in instr
+5	reached: functions: refused: a text for a number
+5	reached: functions: refused: a text for an integer
+6	reached: functions: refused: another type of CAST for integers
+8	reached: functions: refused: another type of CAST for text
+6	reached: functions: refused: arithmetic of reals for an integer
+7	reached: functions: refused: CAST to numeric
+7	reached: functions: refused: char without an argument
+6	reached: functions: refused: NULL as the replacement
+6	reached: functions: refused: NULL for a text
+6	reached: functions: refused: several types in max
+277	reached: functions: replace
+284	reached: functions: round
+112	reached: functions: rtrim
+489	reached: functions: substr
+188	reached: functions: substring
+136	reached: functions: trim
+148	reached: functions: typeof
+100	reached: functions: unicode
+324	reached: functions: upper
 # ALTER TABLE ADD COLUMN, of the profile addcolumn: a third of what it reaches.
 28	addcolumn 1/1: Cannot add a NOT NULL column with default value NULL
 18	addcolumn 1/1: Cannot add a PRIMARY KEY column

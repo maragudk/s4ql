@@ -195,6 +195,8 @@ type Sequence struct {
 	adds *addSequence
 	// likes draws every call of a profile of LIKE, whose setup and queue are those of joins, or is nil.
 	likes *likeSequence
+	// textFns draws the calls of [Profile.TextFns], or is nil.
+	textFns *textFnsSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
 	// since then no drop table, whether SQLite took the statement or not. The texts of [Others] are
 	// not followed, of which one creates a table and one drops one.
@@ -532,6 +534,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaLikes) {
 		q.likes = newLikeSequence(q.entity(areaLikes, "tables"))
 		q.joins = q.likes.tables
+	}
+	if p.on(areaTextFns) {
+		q.textFns = newTextFnsSequence(q.entity(areaTextFns, "tables"))
 	}
 	return q, nil
 }
@@ -2637,6 +2642,9 @@ func (q *Sequence) OpeningLen() int {
 	if q.keys != nil {
 		return len(q.keys.queue)
 	}
+	if q.textFns != nil {
+		return len(q.textFns.queue)
+	}
 	if q.uniques != nil {
 		return len(q.uniques.queue)
 	}
@@ -2885,6 +2893,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.returnings != nil {
 		return q.returnings.next(q.stream(areaReturningExprs))
+	}
+	if q.textFns != nil {
+		return q.textFns.next(q.stream(areaTextFns))
 	}
 	if len(q.aggregateCalls) > 0 {
 		c := q.aggregateCalls[0]
@@ -3760,7 +3771,7 @@ var ArithmeticRefused = []string{
 	"update %[1]v set %[2]v = +%[2]v",                                // + sign
 	"select * from %[1]v where %[2]v = ~1 + %[2]v",                   // ~ operator
 	"delete from %[1]v where %[2]v = %[2]v %% 2",                     // binary operator
-	"update %[1]v set %[2]v = abs(%[2]v) + 1",                        // function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time
+	"update %[1]v set %[2]v = quote(%[2]v) + 1",                      // function that s4ql does not have
 	"select * from %[1]v where %[2]v = (1) + %[2]v",                  // parentheses
 	"select * from %[1]v where %[2]v = " + deepParentheses + "%[2]v", // parentheses deeper than 100
 	"delete from %[1]v returning %[2]v + 1",                          // runs

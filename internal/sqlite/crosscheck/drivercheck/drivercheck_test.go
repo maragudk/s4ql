@@ -802,10 +802,10 @@ func statementKind(src string) string {
 func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	tb := p.tb
 	tb.Helper()
-	if p.advice == stmttest.Conditional.AdviceKind() {
-		// The models of what a statement reaches do not know a CASE.
+	if forms := stmttest.FormsOf(p.advice); forms != nil {
+		// The models of what a statement reaches do not know a CASE or these functions.
 		if s, _ := stmt.Check(src); p.y != nil && s != nil && got.failed == "" {
-			stmttest.CountChoices(s, -1, func(kind string) { p.y.reached(p.advice + kind) })
+			forms(s, -1, func(kind string) { p.y.reached(p.advice + kind) })
 			if p.join.Follows != "" {
 				p.y.reached(p.advice + "advice followed: " + p.join.Follows)
 			}
@@ -2727,6 +2727,10 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	}
 	if failure := p.matchQueryRow(src, c, s, first, runs, mattnRuns, got, &want, o); failure != "" {
 		return failure
+	}
+	if got.failed == "rows" && want.failed == "query" && len(got.before) == 0 && got.err == want.err && want.err == "1/1: integer overflow" {
+		// An error of the first row comes from Query of mattn's driver, and from the first Next of s4ql's.
+		want.failed = "rows"
 	}
 	if got.full() == want.full() {
 		if ct, ok := s.(*stmt.CreateTable); ok && got.failed == "" {
@@ -7586,7 +7590,7 @@ func TestPair(t *testing.T) {
 			emptied := "delete from t4; alter table t4 add v9 int not null"
 			emptiedParts, splitErr := stmt.Split(emptied)
 			is.NotError(t, splitErr)
-			_, _, failure = p.severalWalk(emptied, false, emptiedParts, splitErr, nil, outcome{call: callExec, affected: "1", lastID: "0"}, p.tx.o)
+			_, _, failure = p.severalWalk(emptied, false, emptiedParts, splitErr, nil, outcome{call: callExec, affected: "1", lastID: "0"}, p.tx.o, nil)
 			is.True(t, strings.Contains(failure, "which its rules for a statement alone refuse with"), failure)
 			_, failure = p.step("", callRollback, false)
 			is.Equal(t, "", failure)
@@ -8368,7 +8372,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.AddColumns:
 		// Include each advice that is followed, and a write that fails.
 		return 200
-	case stmttest.Conditional, stmttest.ReturningExprs:
+	case stmttest.Conditional, stmttest.ReturningExprs, stmttest.TextFns:
 		// Include each advice that is followed, and an upsert that chooses or each error.
 		return 100
 	case stmttest.Keys, stmttest.Unique:

@@ -390,7 +390,7 @@ func (s *valuesSequence) refused(d valuesDraw) Call {
 	const compute = "; compute the value in the application and pass it as a ?"
 	switch d.r.IntN(9) {
 	case 0:
-		return refuse(insert("abs(-3)"), "compute a function in the application", compute, pass(int64(3)))
+		return refuse(insert("sign(-3)"), "compute a function in the application", compute, pass(int64(-1)))
 	case 1:
 		return refuse(insert("(4)"), "leave the parentheses out", "parentheses; leave them out, which gives the same value", Call{Src: insert("4")})
 	case 2:

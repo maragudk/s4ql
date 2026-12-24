@@ -460,6 +460,7 @@ const (
 	typeCondition
 
 	typeNumber = typeInteger | typeReal
+	typeAny    = typeNumber | typeText | typeBlob
 )
 
 // one reports whether t is one type or none.
@@ -527,7 +528,23 @@ type signature struct {
 	arguments []valueType
 	result    valueType
 	choice    *choice
+	// optional is how many of the last arguments a call may leave out, and more reports whether it may
+	// have any number of arguments after the last, each as that one is.
+	optional int
+	more     bool
+	// null reports whether an argument may be the literal NULL, first whether the result has the type
+	// of the first argument, and alike whether all arguments have one type, or none.
+	null, first, alike bool
 }
+
+// textPart is the signature of substr and substring, and trimmed that of trim, ltrim, and rtrim.
+var (
+	textPart = signature{arguments: []valueType{typeText | typeBlob, typeInteger, typeInteger}, optional: 1, first: true}
+	trimmed  = signature{arguments: []valueType{typeText, typeText}, optional: 1, result: typeText}
+)
+
+// extremeChoice is the shape of min and max.
+var extremeChoice = &choice{least: 2, role: func(int, int) role { return chosenCompared }}
 
 // choice is the shape of the operands of an operator or a function that gives the value of one of
 // them: the least and, if not 0, the most that it takes, and what each of them is.
@@ -583,6 +600,28 @@ var functions = map[s4qlpb.Function]signature{
 	}}},
 	s4qlpb.Function_FUNCTION_IIF: {choice: caseChoice},
 	s4qlpb.Function_FUNCTION_IF:  {choice: caseChoice},
+
+	s4qlpb.Function_FUNCTION_LENGTH:       {arguments: []valueType{typeText | typeBlob}, result: typeInteger},
+	s4qlpb.Function_FUNCTION_UPPER:        {arguments: []valueType{typeText}, result: typeText},
+	s4qlpb.Function_FUNCTION_SUBSTR:       textPart,
+	s4qlpb.Function_FUNCTION_SUBSTRING:    textPart,
+	s4qlpb.Function_FUNCTION_REPLACE:      {arguments: []valueType{typeText, typeText, typeText}, result: typeText},
+	s4qlpb.Function_FUNCTION_TRIM:         trimmed,
+	s4qlpb.Function_FUNCTION_LTRIM:        trimmed,
+	s4qlpb.Function_FUNCTION_RTRIM:        trimmed,
+	s4qlpb.Function_FUNCTION_INSTR:        {arguments: []valueType{typeText | typeBlob, typeText | typeBlob}, alike: true, result: typeInteger},
+	s4qlpb.Function_FUNCTION_ABS:          {arguments: []valueType{typeNumber}, first: true},
+	s4qlpb.Function_FUNCTION_ROUND:        {arguments: []valueType{typeNumber, typeInteger}, optional: 1, result: typeReal},
+	s4qlpb.Function_FUNCTION_UNICODE:      {arguments: []valueType{typeText}, result: typeInteger},
+	s4qlpb.Function_FUNCTION_CHAR:         {arguments: []valueType{typeInteger}, more: true, result: typeText},
+	s4qlpb.Function_FUNCTION_TYPEOF:       {arguments: []valueType{typeAny}, null: true, result: typeText},
+	s4qlpb.Function_FUNCTION_OCTET_LENGTH: {arguments: []valueType{typeText | typeBlob}, result: typeInteger},
+	s4qlpb.Function_FUNCTION_CAST_INTEGER: {arguments: []valueType{typeAny}, null: true, result: typeInteger},
+	s4qlpb.Function_FUNCTION_CAST_REAL:    {arguments: []valueType{typeAny}, null: true, result: typeReal},
+	s4qlpb.Function_FUNCTION_CAST_TEXT:    {arguments: []valueType{typeAny}, null: true, result: typeText},
+	s4qlpb.Function_FUNCTION_CAST_BLOB:    {arguments: []valueType{typeAny}, null: true, result: typeBlob},
+	s4qlpb.Function_FUNCTION_MIN:          {choice: extremeChoice},
+	s4qlpb.Function_FUNCTION_MAX:          {choice: extremeChoice},
 }
 
 // checkDefault of a column of the type typ, which is one of two things. A literal alone is a value
@@ -620,7 +659,8 @@ func checkDefault(typ s4qlpb.Type, e *s4qlpb.Expression) error {
 // to which it adds its own: it is a literal, an operation, or a call, at most [MaxExpressionDepth]
 // deep, and its tree has at most [MaxExpressionNodes] nodes; a literal is an integer, a real, text,
 // or a blob, valid as [checkValue] checks it, and not NULL, but as an operand of a comparison, of a
-// test for NULL, or of IN, or as one of [checkChoice] that is chosen or compared; and an operator and a
+// test for NULL, or of IN, as an argument of typeof or of a cast, or as one of [checkChoice] that is
+// chosen or compared; and an operator and a
 // function have as many operands as they take, each of a type that they take. It gives the type of the values of e.
 // [checkKnown] runs on the tree first, so an operator or a function that this version does not know
 // is refused there, as from a newer version.
@@ -639,7 +679,7 @@ func checkExpression(e *s4qlpb.Expression, depth int, nodes *int) (valueType, er
 			return 0, in(err, "literal")
 		}
 		if v.WhichKind() == s4qlpb.Value_Null_case {
-			return 0, in(refuse(ErrMalformed, "is NULL, which only a comparison, a test for NULL, and a choice take"), "literal")
+			return 0, in(refuse(ErrMalformed, "is NULL, which only a comparison, a test for NULL, a choice, typeof, and a cast take"), "literal")
 		}
 		return typeOfValue(v), nil
 
@@ -740,19 +780,39 @@ func checkExpression(e *s4qlpb.Expression, depth int, nodes *int) (valueType, er
 			}
 			return t, nil
 		}
-		if len(arguments) != len(sig.arguments) {
-			return 0, in(refuse(ErrMalformed, "has %v arguments, and %v takes %v", len(arguments), function, len(sig.arguments)), "call")
+		least, most := len(sig.arguments)-sig.optional, len(sig.arguments)
+		if n := len(arguments); n < least || n > most && !sig.more {
+			takes := fmt.Sprint(most)
+			switch {
+			case sig.more:
+				takes = fmt.Sprintf("%v or more", least)
+			case least != most:
+				takes = fmt.Sprintf("%v or %v", least, most)
+			}
+			return 0, in(refuse(ErrMalformed, "has %v arguments, and %v takes %v", n, function, takes), "call")
 		}
+		var result, all valueType
 		for i, argument := range arguments {
-			t, err := checkExpression(argument, depth+1, nodes)
+			t, err := checkOperand(argument, sig.null, depth+1, nodes)
 			if err != nil {
 				return 0, in(inElement(err, "arguments", i), "call")
 			}
-			if t&^sig.arguments[i] != 0 {
+			all |= t
+			if t&^sig.arguments[min(i, most-1)] != 0 || sig.alike && !all.one() {
 				return 0, in(inElement(refuse(ErrMalformed, "is of type %v, which %v does not take", t, function), "arguments", i), "call")
 			}
+			if i == 0 {
+				result = t
+			}
 		}
-		return sig.result, nil
+		switch {
+		case !sig.first:
+			return sig.result, nil
+		case result == 0 && sig.arguments[0] == typeNumber:
+			// As arithmetic of nothing but NULL.
+			return typeInteger, nil
+		}
+		return result, nil
 
 	default:
 		// checkKnown found no field it does not know, so the expression holds nothing.

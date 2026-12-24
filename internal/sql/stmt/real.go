@@ -1,12 +1,14 @@
 package stmt
 
 import (
+	"fmt"
 	"math"
 	"math/bits"
 )
 
-// This file is a port of how SQLite 3.54.1 reads the text of a real literal into a 64-bit float:
-// sqlite3AtoF, sqlite3Fp10Convert2, powerOfTen, sqlite3Multiply128, and sqlite3Multiply160 of
+// This file is a port of how SQLite 3.54.1 reads a text into a 64-bit float and writes one as text:
+// sqlite3AtoF, sqlite3Fp10Convert2, sqlite3Fp2Convert10, sqlite3FpDecode, the %f and %g of its printf,
+// powerOfTen, sqlite3Multiply128, and sqlite3Multiply160 of
 // internal/sqlite/c/sqlite3.c, line for line, with the same integer arithmetic. SQLite's routine is
 // not Go's strconv.ParseFloat: it keeps only about the first 19 significant digits of a literal, so
 // for a longer one it can round to another float than the nearest. A port of the same integer
@@ -86,6 +88,219 @@ func atof(z string) float64 {
 		return 0
 	}
 	return fp10Convert2(s, d)
+}
+
+// RealOf the longest prefix of the text z that is a number, after spaces, as SQLite's CAST(z AS REAL)
+// reads it: with or without a sign, a fraction, and an exponent, and 0.0 where there is none. It can be
+// infinite, as for 1e999, and is never NaN.
+func RealOf(z string) float64 {
+	for len(z) > 0 && isSpace(z[0]) {
+		z = z[1:]
+	}
+	negative := false
+	if len(z) > 0 && (z[0] == '-' || z[0] == '+') {
+		negative = z[0] == '-'
+		z = z[1:]
+	}
+	first := z
+	if len(first) > 0 && first[0] == '.' {
+		first = first[1:]
+	}
+	if len(first) == 0 || first[0] < '0' || first[0] > '9' {
+		return 0
+	}
+	if negative {
+		return -atof(z)
+	}
+	return atof(z)
+}
+
+// RealText of r as SQLite writes a real for CAST(r AS TEXT): in at most 17 significant digits, fewer
+// where they read back as r, always with a point, and with an exponent below 1e-4 and from 1e+17.
+func RealText(r float64) string {
+	return formatReal(r, 17, true)
+}
+
+// RoundReal r to digits after the point, from 1 to 30, as SQLite's round does it: by the text of r with
+// so many digits.
+func RoundReal(r float64, digits int) float64 {
+	return RealOf(formatReal(r, digits, false))
+}
+
+// formatReal of r as SQLite's printf writes it by %!.*g with the precision, if general, or by %!.*f.
+func formatReal(r float64, precision int, general bool) string {
+	if math.IsInf(r, 0) {
+		if r < 0 {
+			return "-Inf"
+		}
+		return "Inf"
+	}
+	round := -precision
+	if general {
+		round = precision
+	}
+	digits, point := decodeReal(r, round, 20)
+	var b []byte
+	if r < 0 {
+		b = append(b, '-')
+	}
+	exp := point - 1
+	scientific := false
+	if general {
+		precision--
+		if exp < -4 || exp > precision {
+			scientific = true
+		} else {
+			precision -= exp
+		}
+	}
+	e2 := exp
+	if scientific {
+		e2 = 0
+	}
+	// The digits before the point.
+	j := 0
+	if e2 < 0 {
+		b = append(b, '0')
+	} else {
+		j = min(e2+1, len(digits))
+		b = append(b, digits[:j]...)
+		for e2 -= j; e2 >= 0; e2-- {
+			b = append(b, '0')
+		}
+	}
+	b = append(b, '.')
+	// The zeros after the point, and the digits after them.
+	if e2 < -1 && precision > 0 {
+		zeros := min(-1-e2, precision)
+		for range zeros {
+			b = append(b, '0')
+		}
+		precision -= zeros
+	}
+	if precision > 0 {
+		b = append(b, digits[j:min(len(digits), j+precision)]...)
+	}
+	for b[len(b)-1] == '0' {
+		b = b[:len(b)-1]
+	}
+	if b[len(b)-1] == '.' {
+		b = append(b, '0')
+	}
+	if scientific {
+		sign := byte('+')
+		if exp < 0 {
+			sign, exp = '-', -exp
+		}
+		b = append(b, 'e', sign)
+		if exp >= 100 {
+			b = append(b, byte(exp/100+'0'))
+			exp %= 100
+		}
+		b = append(b, byte(exp/10+'0'), byte(exp%10+'0'))
+	}
+	return string(b)
+}
+
+// decodeReal of the finite r, without its sign, as sqlite3FpDecode gives it: its significant digits,
+// and the place of the point after the first of them. A round above 0 is the number of significant
+// digits, and otherwise -round is that of the digits after the point; most is the most of all.
+func decodeReal(r float64, round, most int) ([]byte, int) {
+	if r == 0 {
+		return []byte("0"), 1
+	}
+	r = math.Abs(r)
+	v := math.Float64bits(r)
+	e := int(v>>52) & 0x7ff
+	v &= 1<<52 - 1
+	if e == 0 {
+		nn := bits.LeadingZeros64(v)
+		v <<= nn
+		e = -1074 - nn
+	} else {
+		v = v<<11 | u64Bit(63)
+		e -= 1086
+	}
+	n := 18
+	if round > 0 && round < 18 {
+		n = round + 1
+	}
+	d, exp := fp2Convert10(v, e, n)
+	z := []byte(fmt.Sprint(d))
+	n = len(z)
+	point := n + exp
+	if round <= 0 {
+		round = point - round
+		if round == 0 && z[0] >= '5' {
+			round = 1
+			z = append([]byte{'0'}, z...)
+			n++
+			point++
+		}
+	}
+	if round > 0 && (round < n || n > most) {
+		round = min(round, most)
+		if round == 17 {
+			// Fewer digits, where they read back as r.
+			value := func(n int) uint64 {
+				v := uint64(0)
+				for _, c := range z[:n] {
+					v = v*10 + uint64(c-'0')
+				}
+				return v
+			}
+			if z[15] == '9' && z[14] == '9' {
+				jj := 14
+				for jj > 0 && z[jj-1] == '9' {
+					jj--
+				}
+				if r == fp10Convert2(value(jj)+1, exp+n-jj) {
+					round = jj + 1
+				}
+			} else if point >= n || z[15] == '0' && z[14] == '0' && z[13] == '0' {
+				jj := 13
+				for z[jj-1] == '0' {
+					jj--
+				}
+				if r == fp10Convert2(value(jj), exp+n-jj) {
+					round = jj + 1
+				}
+			}
+		}
+		n = round
+		if z[round] >= '5' {
+			for j := round - 1; ; j-- {
+				z[j]++
+				if z[j] <= '9' {
+					break
+				}
+				z[j] = '0'
+				if j == 0 {
+					z = append([]byte{'1'}, z...)
+					n++
+					point++
+					break
+				}
+			}
+		}
+	}
+	for z[n-1] == '0' {
+		n--
+	}
+	return z[:n], point
+}
+
+// fp2Convert10 of m and e, for an m whose highest bit is set: a d and a p of about n significant
+// digits, from 1 to 18, such that m * 2^e is about d * 10^p.
+func fp2Convert10(m uint64, e, n int) (uint64, int) {
+	p := n - 1 - pwr2to10(e+63)
+	h, _ := powerOfTen(p)
+	h, _ = multiply128(m, h)
+	if n == 18 {
+		h >>= -(e + pwr10to2(p) + 2)
+		return (h + h<<1&2) >> 1, -p
+	}
+	return h >> -(e + pwr10to2(p) + 1), -p
 }
 
 // The range of the powers of 10 of [powerOfTen].
@@ -240,6 +455,9 @@ func powerOfTen(p int) (uint64, uint32) {
 // pwr10to2 of p is floor(log2(10^p)), as SQLite approximates it. The shift to the right rounds a
 // negative number down, as in C on the platforms that SQLite runs on.
 func pwr10to2(p int) int { return (p * 108853) >> 15 }
+
+// pwr2to10 of p is floor(log10(2^p)), as SQLite approximates it.
+func pwr2to10(p int) int { return (p * 78913) >> 18 }
 
 // fp10Convert2 of d and p: the float64 that SQLite gives for d * 10^p.
 func fp10Convert2(d uint64, p int) float64 {

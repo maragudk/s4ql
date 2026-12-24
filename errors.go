@@ -58,11 +58,13 @@ var (
 	// finds more than one row, where SQLite gives the first, by that of a function of date and time,
 	// such as strftime, date, or current_timestamp, at a time of the statement outside the range of
 	// SQLite's date and time functions, where SQLite gives NULL, zeros, or a time past the range, and
-	// by that of randomblob of a length that is NULL or below 1, where SQLite gives one byte. The error
+	// by that of randomblob of a length that is NULL or below 1, where SQLite gives one byte, and by
+	// that of a cast to text or a char whose text is not valid UTF-8 or has the character NUL. The error
 	// also matches the kind: [ErrOverflow], [ErrDivisionByZero], [ErrNotFinite], or [ErrSubqueryRows];
-	// those of a function of date and time and of randomblob match no kind, and their messages are
-	// "s4ql: time outside the range of the date and time functions in strftime (at offset 7)" and
-	// "s4ql: length of randomblob that is NULL or below 1 in randomblob (at offset 7)". Its message
+	// those of a function of date and time, of randomblob, and of such a text match no kind, and their
+	// messages are "s4ql: time outside the range of the date and time functions in strftime (at offset
+	// 7)", "s4ql: length of randomblob that is NULL or below 1 in randomblob (at offset 7)", and, for a
+	// text, one that names cast or char. Its message
 	// names the kind and its offset in the text, that of the operator of arithmetic, such as "s4ql:
 	// integer overflow in + (at offset 42)", that of the opening parenthesis of the subquery, or that
 	// of the function, and no value; for the DEFAULT of a column it names the column in place of the
@@ -78,8 +80,8 @@ var (
 	// also matches [ErrEvaluation].
 	ErrDivisionByZero = errors.New("s4ql: division by zero")
 
-	// ErrNotFinite is matched by the error of a real result of arithmetic that is not finite, which
-	// also matches [ErrEvaluation].
+	// ErrNotFinite is matched by the error of a real result of arithmetic, or of a cast, that is not
+	// finite, which also matches [ErrEvaluation].
 	ErrNotFinite = errors.New("s4ql: real result that is not finite")
 
 	// ErrSubqueryRows is matched by the error of a scalar subquery that finds more than one row,

@@ -779,6 +779,19 @@ var plantable = map[string]func(b *bugs){
 	"likeSwapped":       func(b *bugs) { b.likeSwapped = true },
 	"likeNumber":        func(b *bugs) { b.likeNumber = true },
 	"likePrefix":        func(b *bugs) { b.likePrefix = true },
+
+	"lengthBytes":  func(b *bugs) { b.lengthBytes = true },
+	"substrZero":   func(b *bugs) { b.substrZero = true },
+	"substrStart":  func(b *bugs) { b.substrStart = true },
+	"upperUnicode": func(b *bugs) { b.upperUnicode = true },
+	"trimSpaces":   func(b *bugs) { b.trimSpaces = true },
+	"replaceEmpty": func(b *bugs) { b.replaceEmpty = true },
+	"castRounds":   func(b *bugs) { b.castRounds = true },
+	"castHex":      func(b *bugs) { b.castHex = true },
+	"instrBytes":   func(b *bugs) { b.instrBytes = true },
+	"nullArgument": func(b *bugs) { b.nullArgument = true },
+	"extremeNull":  func(b *bugs) { b.extremeNull = true },
+	"roundEven":    func(b *bugs) { b.roundEven = true },
 }
 
 // The names of the event and of its attributes, for the tests of the telemetry.

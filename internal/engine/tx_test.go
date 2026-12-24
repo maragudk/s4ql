@@ -531,7 +531,7 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Time, stmttest.ReturningExprs:
 			// Include each form in each place in both kinds of transactions, or each error of each statement.
 			times = 4
-		case stmttest.Conditional, stmttest.Keys, stmttest.Unique:
+		case stmttest.Conditional, stmttest.Keys, stmttest.TextFns, stmttest.Unique:
 			// Include an upsert that chooses, and each advice that is followed.
 			times = 6
 		}
@@ -641,7 +641,7 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 		if failure := p.stepAt(c); failure != "" {
 			fail("%v", failure)
 		}
-		if failure := p.reachChoices(c); failure != "" {
+		if failure := p.reachForms(c); failure != "" {
 			fail("%v", failure)
 		}
 		if s, _ := stmt.Check(c.Src); open == "write" && p.last.err == "" && i.changes > 0 && changesRows(c.Src) {
