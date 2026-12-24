@@ -63,7 +63,7 @@ No check follows this advice with a body that computes a value, or with an aggre
 
 ## What was searched
 
-About 455,000 statements at `a1ecb239`, by theme, and about 124,000 more over [keys of several columns](#keys-of-several-columns), and about 123,000 over [names, aliases, and positions](#names-aliases-and-positions), about 83,000 over [`like`](#like), about 230,000 over [bodies and `in` of a subquery](#bodies-and-in-of-a-subquery), and about 166,000 over [added columns](#added-columns). s4ql refused 1 to 6 in a hundred of the generated ones, and about half of those through the public package, whose arguments often have another type than the column.
+About 455,000 statements at `a1ecb239`, by theme, and about 124,000 more over [keys of several columns](#keys-of-several-columns), and about 123,000 over [names, aliases, and positions](#names-aliases-and-positions), about 83,000 over [`like`](#like), about 230,000 over [bodies and `in` of a subquery](#bodies-and-in-of-a-subquery), about 166,000 over [added columns](#added-columns), and about 285,000 over [unique columns and the text functions](#unique-columns-and-the-text-functions). Of the statements through the public package in the sections before that last one, roughly a third or more met a table that did not exist, and failed alike on both sides. s4ql refused 1 to 6 in a hundred of the generated ones, and about half of those through the public package, whose arguments often have another type than the column.
 
 | Theme | Statements |
 | --- | --- |
@@ -162,6 +162,27 @@ At `95a47694`, which brought `alter table ... add column`, about 166,000 stateme
 A statement in a transaction while the rows of another are open is refused in s4ql, an `alter table` like every other. Failures of the disk, for which an instance now stops, were not part of the search.
 
 The refusal of `real not null default 0`, `DEFAULT of another type than its column`, does not say to write `0.0`. SQLite takes the form, and it is a usual way to add a column.
+
+### Unique columns and the text functions
+
+At `cc9727ff`, which brought `unique` constraints, more text functions, and `cast`, about 285,000 statements ran on both sides, and no new fault was found. The 11 that differed are updates of several rows that set a unique column. SQLite's planner took another order of the rows there, [as recorded](../todo/schema.md#known-differences-from-sqlite).
+
+| Theme | Statements |
+| --- | --- |
+| By hand: unique values from functions and casts, upserts on each target, joins, bodies, `in`, indexes after an added column, texts near a length limit of 1,000, 20,000 rows, and the functions beside aggregates, aliases, positions, and `case` | about 420 |
+| Updates that collide in the order of their rows: 6 schemas, 11 expressions, and 5 conditions, with the two statements that the error says to write, followed wherever no value is negative. Each gave the table that the update means | 7,692 |
+| Generated: transactions that exchange unique values between rows, move keys, and make and drop unique indexes, each of the 6,018 followed by a replay from empty | 138,959 |
+| Generated: inserts, upserts, and updates with computed values on tables with up to three sets of unique columns | 34,591 |
+| About 150 expressions of the functions over 40 rows of awkward values, one row at a time, in 33 forms of a `select`, and in writes, an added column, a unique index, and a replay | 18,226 |
+| Conversions of random numbers and texts, and `round` and `substr` with every pair of odd arguments | 19,460 |
+| Defaults with the functions and `cast`, in `create table` and in an added column | 2,016 |
+| Arguments of a wrong type in 35 calls and 10 clauses, and 5,835 refusals followed by the CAST that they name | 17,704 |
+| Generated: the nested selects and writes of the last sections with the functions in every expression | 24,621 |
+| Through the public package beside mattn's driver, on tables that exist: answers compared, beside about 28,000 refusals | about 21,000 |
+
+No CAST that ran gave other rows than SQLite gives for the refused form. Those that did not run met another refusal or `char` of 0, which is recorded.
+
+Two refusals of common forms do not say what to write. `on conflict (k) do update set n = t.n + excluded.n` is refused as `column with the name of a table`, and `n + excluded.n` runs. `where length(s)` and `where length(s) is null` are refused as `function call`.
 
 ## Blind spots of the generated checks
 
