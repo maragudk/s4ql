@@ -1,6 +1,6 @@
 # The schema
 
-**Agreed** with Markus on 2026-12-23. Primary keys of several columns are built, and the others are not. The counts are of the 24 sampled applications in [next-forms-2026-12-23.md](../research/next-forms-2026-12-23.md). The others change a storage format, and formats still break freely (see [AGENTS.md](../../AGENTS.md)).
+**Agreed** with Markus on 2026-12-23. Primary keys of several columns and `alter table ... add column` are built, and the others are not. The counts are of the 24 sampled applications in [next-forms-2026-12-23.md](../research/next-forms-2026-12-23.md). The others change a storage format, and formats still break freely (see [AGENTS.md](../../AGENTS.md)).
 
 ## `unique` constraints
 
@@ -61,9 +61,7 @@ Built on 2026-12-24 in #390. 15 of 24. What runs is in [the roadmap](../roadmap.
 
 ## `alter table ... add column`
 
-Built. Every other `alter table` form stays refused, with a message that names the rewrite. 18 of 24.
-
-- Existing rows read the new column as its default.
+Built on 2026-12-24. 18 of 24. What runs is in [the roadmap](../roadmap.md#schema). Every other `alter table` form stays refused, with a message that names the rewrite.
 
 The design study is [add-column-2026-12-23.md](../research/add-column-2026-12-23.md).
 
@@ -77,7 +75,33 @@ The design study is [add-column-2026-12-23.md](../research/add-column-2026-12-23
 
 Decided by the lead: a transaction that empties a table and then adds a `not null` column without a default, or one with an expression default, is refused with the rewrite. The commit records the column before the deletes, so its replay would meet rows.
 
-Being built on the branch `add-column`, started 2026-12-24.
+### Decisions of the builder of add column
+
+- **The change is `AddColumn`, member 7 of the change of a commit object,** and the version of the format stayed. An s4ql from before it refuses the log at the first commit object that has one, with the error for a newer version. In a commit it comes before the deletes and the upserts of its table, and created indexes come last.
+- **SQLite writes the text of the cache's table.** The core writes the column into the statement as it writes the columns of a new table, so the text is the one that a table created with the column has. The core checks that after each `add column`, and a cache that says otherwise is refused at the next open. In a table with a `primary key (a, b)`, SQLite puts the column before the key.
+- **The core refuses the emptied table, and not only the engine.** It tells a table that the transaction emptied from one that never had a row by the rows of the state that the transaction began from. A table that the same transaction dropped and created again has none of them, so it takes any column. A roll back to a savepoint puts the answer back.
+- **A default that makes a row of the same transaction too large is refused** with SQLite's `string or blob too big`. The commit lists such a row with the value of the new column, and its replay could not write it. A row of an earlier commit keeps its bytes, and the column adds none.
+- **An expression default on a table without rows is stored as an expression,** as `create table` stores it. Each later row computes it, and the commit lists the value, so the replay reads no clock and draws nothing.
+- **SQLite's order of errors is kept:** the table, too many columns, the name, a default that is not constant, `primary key`, a read-only transaction, and then the two errors of a table with rows. The last two come when the statement runs, and the others when it is planned.
+- **`unique` is refused with a rewrite that runs:** the column without `unique`, and a `select` for a row with the value before each write, in one transaction. It is `create unique index` once that exists. SQLite refuses `unique` here too.
+- **A comment that ends the column is refused,** as in `alter table t add c int -- why`. SQLite copies the text up to the end of the statement into the table, so the comment swallows the rest of the text, and SQLite gives `error in table t after add column: incomplete input`. After a semicolon the comment runs.
+- **The rewrites of the other forms read the rows and insert them again,** since s4ql has no `insert into ... select`. `rename to` needs no change of the rows. `TestEngine_alterRewrites` runs each and compares the table with the one that SQLite's own form gives.
+- **Telemetry:** the event of the statement has `alter_table_add_column` as its kind, and its table, and no attribute came with it. The statement changes no row, and its time and its error say what an operator needs.
+- **The checks have a model and a twin.** SQLite pads the older rows on both sides of a comparison, so a wrong default would agree with itself. `stmttest.RuleOfAdd` says in Go what a statement gives and what the older rows hold. The oracle also holds a second database, whose tables are created with every column from the start and filled again, and each statement must give the same on both.
+
+### Known differences from SQLite of add column
+
+- `delete from t` and then `alter table t add c int not null` in one transaction is refused, as is a default that is an expression, such as `default (unixepoch())` or `default current_timestamp`. SQLite takes both, since the table is empty.
+- `insert into t values (1, <a text of 900 bytes>)` and then `alter table t add c text default '<200 bytes>'` in one transaction, under a length limit of 1,000, gives `string or blob too big`. SQLite takes it.
+- A default longer than the length limit, or a table statement that would be, gives `string or blob too big` when SQLite prepares the statement on the cache, after the errors of the table and of the name. SQLite gives it before them.
+- `alter table nosuch add c int x` gives `near "x": syntax error`, where SQLite gives `no such table: nosuch`, and likewise for a column that exists and for a default that is not constant: the [gap of a syntax error](sql-front-end.md) that every statement has.
+- `alter table t add c int default (?)` without an argument gives the driver's wrong number of arguments, as `create table` does. SQLite gives `default value of column [c] is not constant`, and so does s4ql with the argument.
+- The forms that `create table` refuses in a column are refused here, with the same messages: `check`, `references`, `collate`, `constraint nn not null`, `null`, `not null on conflict`, generated columns, and types other than the five.
+
+### Open for add column
+
+- `unique` on an added column names `create unique index` once that runs.
+- Mutation testing of the new code, in the workflow in CI.
 
 ## Foreign keys
 
