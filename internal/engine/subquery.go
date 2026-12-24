@@ -634,7 +634,11 @@ func (s *subqueries) mayMisuseAggregate() bool {
 // RETURNING or binding. SQLite generates the code for subqueries in plan order.
 // Where two of them would fail then, refuse at the second, as [subqueries.widths]
 // does for two wide stars. A wide star in a SELECT already failed in [build.walk].
-func (s *subqueries) aggregateMisuse(f *Filter) error {
+//
+// In a select, an aggregate of columns of the statement alone in the WHERE of a subquery of the select list is one
+// of the statement, and no misuse: [outerAggregate] refuses it. changes is set for an update or a delete, where
+// SQLite takes it for a misuse too.
+func (s *subqueries) aggregateMisuse(f *Filter, changes bool) error {
 	if s == nil {
 		return nil
 	}
@@ -663,6 +667,9 @@ func (s *subqueries) aggregateMisuse(f *Filter) error {
 		case in.set != nil:
 			err = in.set.misuse
 		case in.agg != nil && in.filter != nil:
+			if names := in.outerInFilter(); names != nil && in.value != nil && !changes {
+				return outerAggregate(names)
+			}
 			err = aggregateInFilter(in.filter)
 		}
 		// An aggregate subquery's result alias in its WHERE or a term of its GROUP BY expands to an aggregate in SQLite and
@@ -687,6 +694,28 @@ func (s *subqueries) aggregateMisuse(f *Filter) error {
 		return subSelectColumns(listed)
 	}
 	return misuse
+}
+
+// outerInFilter gives the columns of the aggregate in the WHERE of the subquery if none is of the subquery, or nil.
+func (in *inner) outerInFilter() (names []outsideName) {
+	of, local := columnPositions(in.s.table), false
+	e, _ := aggregateOf(in.filter)
+	var walk func(stmt.Expression)
+	walk = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprColumn {
+			_, found := of[e.Column.Fold()]
+			local = local || found
+			names = append(names, outsideName{name: e.Column})
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	walk(e)
+	if local {
+		return nil
+	}
+	return names
 }
 
 // lengths of the values of the subquery sub of the statement of the build b, where the statement

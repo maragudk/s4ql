@@ -603,7 +603,7 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 				continue
 			}
 			if q := sel.Subqueries[r.Value.Subquery-1]; reads(q.Table) || slices.ContainsFunc(q.Joins, func(j stmt.Join) bool { return reads(j.Table) }) {
-				w.refusal = refusedLateralSet
+				w.refusal = "correlated subquery in SET that reads the table of the update; select the primary keys and the values first, and write SET c = CASE k WHEN ? THEN ? ... END WHERE k IN (?, ...)"
 				return w, nil
 			}
 		}

@@ -160,7 +160,7 @@ func (d *correlatedDraw) scalar(s joinSide) joinTerm {
 	case 4, 5, 6:
 		list = d.pick("max(", "min(") + c() + ")"
 	case 7:
-		list = d.pick("max("+q.column("h")+" - "+s.column("k")+")", "sum("+q.column("k")+")", "max("+q.column("k")+") - min("+q.column("k")+")", "count(distinct "+q.column("g")+")")
+		list = d.pick("max("+q.column("h")+" - "+s.column("k")+")", "sum("+q.column("k")+")", "max("+q.column("k")+") - min("+q.column("k")+")", "count(distinct "+q.column("g")+")", "coalesce(max("+q.column("h")+"), "+s.column("k")+")", s.column("k")+" - count(*)")
 	case 8:
 		list, tail = "max("+q.column("k")+")", " having count(*) > "+d.pick("1", s.column("g"))
 	case 9:
@@ -204,7 +204,7 @@ func (d *correlatedDraw) in(s joinSide) joinTerm {
 	t := d.tied(q, s)
 	switch d.r.IntN(12) {
 	case 0:
-		list, tail = "max("+q.column("k")+")", " group by "+q.column("g")
+		list, tail = "max("+q.column("k")+")"+d.pick("", " - "+s.column("k")), " group by "+q.column("g")
 	case 1:
 		list = "distinct " + list
 	case 2:

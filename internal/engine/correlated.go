@@ -33,9 +33,6 @@ type lateral struct {
 	// result is the position of the column of the statement that is the one result column of a scalar
 	// subquery, or -1. The query then gives a column of the key of its table in its place.
 	result int
-	// class and name of its values, as [subqueries.bind] gives them.
-	class class
-	name  string
 	// refused is what is not supported in how the subquery names a column of the statement, or nil.
 	refused *stmt.NotSupportedError
 	// checked is the build of the subquery with the values that stand for any row.
@@ -112,6 +109,44 @@ func (s *subqueries) outerAggregates() bool {
 	return slices.ContainsFunc(s.all(), func(in *inner) bool { return in.lateral != nil && in.list != nil && in.list.scope.outerAgg })
 }
 
+// outerAggregate reports whether the subquery, whose table has the columns of, has an aggregate of columns of the
+// statement around it alone, but for one in its WHERE.
+func (in *inner) outerAggregate(of map[string]int) bool {
+	if in.list != nil {
+		return in.list.scope.outerAgg
+	}
+	aliases := map[string]resultAlias{}
+	for fold := range in.aliases() {
+		aliases[fold] = resultAlias{expressionScope: expressionScope{local: true}}
+	}
+	var scope expressionScope
+	for _, c := range in.project.Results {
+		if a, ok := c.Value.(*Arithmetic); ok {
+			scope.include(aliasScope(a.Expression, of, nil))
+		}
+	}
+	for _, e := range in.agg.Having {
+		scope.include(aliasScope(e, of, aliases))
+	}
+	if in.order != nil {
+		for _, c := range in.order.Columns {
+			scope.include(aliasScope(c.Expression, of, aliases))
+		}
+	}
+	return scope.outerAgg
+}
+
+// draws reports whether a subquery that runs for each row of the statement around it calls randomblob.
+func (s *subqueries) draws() bool {
+	random := false
+	for _, in := range s.all() {
+		if in.lateral != nil {
+			expressionsOf(in.query, func(e stmt.Expression, _ clause) { random = random || e.Random() })
+		}
+	}
+	return random
+}
+
 // refuse the subquery for what the text has at the offset, unless it is refused for something before it.
 func (l *lateral) refuse(what string, offset int) {
 	if l.refused == nil || offset < l.refused.Offset {
@@ -158,10 +193,10 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 	if in.agg != nil {
 		for _, e := range in.agg.GroupBy {
 			if _, local := of[e.Column.Fold()]; e.Kind == stmt.ExprColumn && !local {
-				l.refuse("column outside a subquery in its GROUP BY; leave it out, or write HAVING count(*) > 0 in place of a GROUP BY of nothing else", e.Column.Offset)
+				l.refuse("column outside a subquery in its GROUP BY; leave it out, or, in place of a GROUP BY of nothing else, write HAVING count(*) > 0 beside an aggregate, and otherwise ORDER BY with the primary key of the table of the subquery and LIMIT 1", e.Column.Offset)
 			}
 		}
-		if in.list != nil && in.list.scope.outerAgg {
+		if in.outerAggregate(of) {
 			refused := outerAggregate(names)
 			l.refuse(refused.What, refused.Offset)
 		}

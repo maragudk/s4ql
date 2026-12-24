@@ -203,6 +203,10 @@ func (d *distinct) order(o *Order, columns []core.KeyColumn, keys []sortKey) err
 		keys = append(keys, sortKey{position: c.Position, descending: c.Descending})
 	}
 	for _, k := range keys {
+		if k.item != nil && k.item.arithmetic == nil {
+			// A correlated subquery, which the statement is refused for.
+			continue
+		}
 		var at int
 		if k.item != nil {
 			at = d.computed(k.item.arithmetic.Expression)

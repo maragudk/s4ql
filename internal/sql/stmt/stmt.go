@@ -1274,7 +1274,7 @@ type Select struct {
 	//
 	// The value of a condition whose Term.Subquery is k is the value that the k-th subquery gives:
 	// the value of its one column in the first row that it gives, or NULL if it gives no row. If it gives
-	// more than one row, the engine fails with engine.ErrSubqueryRows. A condition of [OpExists] holds
+	// more than one row, the statement fails. A condition of [OpExists] holds
 	// where its subquery gives a row. A subquery that names a column of the statement has a value for
 	// each row of it.
 	//

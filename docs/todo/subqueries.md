@@ -20,7 +20,7 @@ delete from users where k not in (select orders.user from orders where orders.da
 - **A scalar subquery** on either side of a comparison, before `is null` and `is not null`, and before `in` of a list, in a `where` or an `on`; as a whole result column, with or without an alias; and as the whole value of a column in `set`. The last two run without a correlation too, and then once.
 - **`x in (select ...)` and `x not in (select ...)`** in a `where` or an `on`. This subquery may join tables.
 - **Around the subquery** stands a table, a join of up to eight tables, or a common table expression or a subquery in `from`. An `order by` may name the alias of a subquery of the select list.
-- **Inside the subquery** may stand `order by` with `limit`, `distinct`, aggregates, `group by`, and `having`. It may name the statement's columns in its select list, `where`, `having`, and the argument of an aggregate that also names a column of its own.
+- **Inside the subquery** may stand `order by` with `limit`, `distinct`, aggregates, `group by`, and `having`. It may name the statement's columns in its select list, `where`, `having`, and the argument of an aggregate that also names a column of its own. Beside an aggregate it names them with their table: `(select coalesce(max(u.a), t.n) from u where u.t = t.n)`.
 
 ### Decisions of correlated subqueries
 
@@ -53,9 +53,11 @@ delete from users where k not in (select orders.user from orders where orders.da
 | `select k as z from t where exists (select 1 from u where u.t = z)`, an alias | `select k as z from t where exists (select 1 from u where u.t = t.k)` |
 | `(select u.k from u where u.t = t.n order by t.s, u.k limit 1)`, a column of the statement in `order by` | `(select u.k from u where u.t = t.n order by u.k limit 1)` |
 | `(select max(u.k) from u where u.t = t.n group by t.a)`, one in `group by` | `(select max(u.k) from u where u.t = t.n having count(*) > 0)` |
+| `(select t.s from u where u.t = t.n group by t.s)`, one in `group by` without an aggregate | `(select t.s from u where u.t = t.n order by u.k limit 1)` |
+| `(select coalesce(max(u.a), n) from u where u.t = t.n)`, one without its table beside an aggregate | `(select coalesce(max(u.a), t.n) from u where u.t = t.n)` |
 | `(select distinct t.s from u where u.t = t.n)`, one under `distinct` | `(select t.s from u where u.t = t.n order by u.k limit 1)` |
 | `update t set a = (select max(o.a) from t as o where o.k < t.k)`, the table of the update | Select the keys and the values first, and then write `update t set a = case k when 1 then null when 2 then 10 end where k in (1, 2)` |
-| `select k from t where s like (select u.s from u where u.k = t.k)`, an operand of `like` | `select k from t where exists (select 1 from u where u.k = t.k and t.s like u.s)` |
+| `select k from t where s like (select u.s from u where u.k = t.k)`, an operand of `like` | `select k from (select k, s, (select u.s from u where u.k = t.k) as p from t) as x where x.s like x.p` |
 | `select k from t where n in (3, (select u.t from u where u.k = t.k))`, an element of a list | `select k from t where n = (select u.t from u where u.k = t.k) or n in (3)` |
 | `select k from t order by (select count(*) from u where u.t = t.k), k` | Select the subquery with an alias, and order by the alias |
 | `select not exists (select 1 from u where u.t = t.k) from t` | Select `exists (...)`, and test the value in the application |

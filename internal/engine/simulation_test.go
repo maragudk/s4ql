@@ -4631,7 +4631,7 @@ func (r *run) filterWrite(o *oracle, a *attempt, s stmt.Statement, src string, a
 		want = o.run(r.t, w.Keyed, w.Args...)
 	}
 	is.Equal(r.t, "", o.run(r.t, "release s4ql_or").err)
-	if r.q.Profile() == stmttest.CorrelatedSubqueries && a.call.Follows != "" {
+	if a != nil && r.q.Profile() == stmttest.CorrelatedSubqueries && a.call.Follows != "" {
 		r.event("correlated: advice followed: " + a.call.Follows)
 	}
 	changes, _ := o.changes(r.t)

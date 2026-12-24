@@ -2131,7 +2131,8 @@ func (r *remove) run(ctx context.Context) (int64, error) {
 }
 
 // draws reports whether an expression of the assignments set or of the conditions of the filter f, if
-// there is one, calls randomblob. A subquery is computed once, so its own conditions do not count.
+// there is one, calls randomblob. A subquery does not count, and [subqueries.draws] tells it of one that is
+// computed more than once.
 func draws(set []Assignment, f *Filter) bool {
 	random := func(e Expr) bool {
 		a, ok := e.(*Arithmetic)
@@ -2659,7 +2660,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			return nil, err
 		}
 	}
-	if err := b.subs.aggregateMisuse(f); err != nil {
+	if err := b.subs.aggregateMisuse(f, false); err != nil {
 		return nil, err
 	}
 	if err := b.subs.setMisuse(b.list); err != nil {
@@ -3277,14 +3278,27 @@ func wideBesideValue(sub *Subquery) error {
 // SQLite's `misuse of aggregate: <Name>()` if f holds one. The statement pass refuses any second
 // outermost aggregate in WHERE, so f holds at most one.
 func aggregateInFilter(f *Filter) error {
-	var found stmt.Name
+	e, on := aggregateOf(f)
+	if !e.Present() {
+		return nil
+	}
+	if on {
+		// SQLite keeps no offset in ON.
+		e.Name.Offset = -1
+	}
+	return misuseAggregate(e.Name)
+}
+
+// aggregateOf the conditions of f: the first [stmt.ExprAggregate], or the zero Expression, and whether it is in
+// ON.
+func aggregateOf(f *Filter) (found stmt.Expression, on bool) {
 	var walk func(stmt.Expression)
 	walk = func(e stmt.Expression) {
-		if found.Raw != "" {
+		if found.Present() {
 			return
 		}
 		if e.Kind == stmt.ExprAggregate {
-			found = e.Name
+			found = e
 			return
 		}
 		for _, o := range e.Operands {
@@ -3311,15 +3325,11 @@ func aggregateInFilter(f *Filter) error {
 				walkExpr(e)
 			}
 		}
-		if found.Raw != "" {
-			if c.On {
-				// SQLite keeps no offset in ON.
-				found.Offset = -1
-			}
-			return misuseAggregate(found)
+		if found.Present() {
+			return found, c.On
 		}
 	}
-	return nil
+	return stmt.Expression{}, false
 }
 
 // columnPositions of the table t, by the fold of the name of each column, as [positionsOf] gives
@@ -4363,6 +4373,7 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		if err != nil {
 			return err
 		}
+		in.value = sub
 		return b.subs.names(ctx, b, in)
 	})
 	if err != nil {
@@ -4378,7 +4389,7 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		if b.subs.outerAggregates() {
 			return nil, b.refusedNames()
 		}
-		if err := b.subs.aggregateMisuse(f); err != nil {
+		if err := b.subs.aggregateMisuse(f, true); err != nil {
 			return nil, err
 		}
 		if err := b.subs.widths(f, set); err != nil {
@@ -4402,7 +4413,7 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 	if err != nil {
 		return nil, err
 	}
-	u.draws = draws(set, f)
+	u.draws = draws(set, f) || b.subs.draws()
 	if filtered {
 		if err := b.values(f, conditions); err != nil {
 			return nil, err

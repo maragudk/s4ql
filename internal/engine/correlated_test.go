@@ -125,6 +125,13 @@ func TestEngine_correlated(t *testing.T) {
 			{"select k from t where exists (select 1 from u where u.r = t.r)", nil},
 			{"select k from t where exists (select 1 from u where u.b = t.b)", nil},
 			{"select k from t where exists (select 1 from u where u.s like t.s)", nil},
+			// A column of the statement beside an aggregate, a GROUP BY, or in a HAVING, also of IN, and without a row.
+			{"select k, (select coalesce(max(u.a), t.n) from u where u.t = t.n) from t", nil},
+			{"select k, (select t.k + count(*) from u where u.t = 77) from t", nil},
+			{"select k, (select t.k + max(u.a) from u where u.t = t.n group by u.s order by u.s limit 1) from t", nil},
+			{"select k from t where n in (select t.n - count(*) + 1 from u where u.t = t.n)", nil},
+			{"select k from t where a in (select u.a from u group by u.a having count(*) >= t.k)", nil},
+			{"select k from t where n not in (select t.k from u group by u.t having max(u.k) > t.n)", nil},
 			{"select k from t where exists (select 1 from u where case when u.t = t.n then 1 else 0 end = 1)", nil},
 			// A scalar subquery as a value of WHERE, on both sides, and without a row.
 			{"select k from t where 1 < (select count(*) from u where u.a = t.a)", nil},
@@ -209,6 +216,8 @@ func TestEngine_correlated(t *testing.T) {
 			"update t set a = (select max(a) from u where u.t = t.n), s = 'z' where k > 1",
 			"update t set s = (select s from u where u.t = t.n order by k desc limit 1) where exists (select 1 from u where u.t = t.n)",
 			"update t set a = (select t.k from u where u.k = t.k), n = n + 1",
+			"update t set a = (select count(*) + t.a from u where u.t = t.n)",
+			"update t set a = (select coalesce(max(u.a), t.a) from u where u.t = t.n), s = (select t.s || min(u.s) from u where u.a = t.a)",
 			"update t set k = k + 10 where not exists (select 1 from t as o where o.k = t.k + 1)",
 			"update t set n = 9 where a in (select a from u where u.k = t.k)",
 			"update t set n = 9 where a not in (select max(a) from u where u.t = t.n)",
@@ -245,10 +254,66 @@ func TestEngine_correlated(t *testing.T) {
 			"update t set a = (select count(*) from u where u.a = nope)",
 			"update t set nope = (select count(*) from u where u.a = t.a)",
 			"delete from t where exists (select 1 from u where u.a = t.nope)",
+			"update t set a = (select max(u.a) from u where max(u.a) > 1)",
+			"update t set a = (select count(*) from u where u.t = t.n and count(*) > 1)",
+			"update t set a = (select max(u.a) from u where max(t.a) > 1) returning nope",
 		} {
 			d.draws(false, src)
 		}
 		d.same()
+	})
+
+	t.Run("should refuse an aggregate of the columns of the statement alone, in each clause of a subquery", func(t *testing.T) {
+		d := newDuo(t, 0, inSubquerySetUp...)
+		for _, src := range []string{
+			"select k, (select max(t.k) from u) from t",
+			"select k, (select max(u.k) from u where max(t.k) > 0) from t",
+			"select k, (select max(u.k) from u having max(t.k) > 0) from t",
+			"select k from t where k in (select max(t.k) from u)",
+			"select k from t where k in (select count(*) from u group by u.t having max(t.k) > 0)",
+			"select k from t where k in (select u.t from u group by u.t order by max(t.k), u.t limit 1)",
+			"delete from t where k in (select max(t.k) from u) returning k",
+			"update t set a = 1 where k in (select count(distinct t.k) from u)",
+			"update t set a = (select max(t.k) from u)",
+		} {
+			d.refused("aggregate of columns outside a subquery alone, which is one of the rows of the statement around it; select it there", "t.k", src)
+		}
+	})
+
+	t.Run("should draw random bytes once for a row that an update finds, also where it sets NULL", func(t *testing.T) {
+		for _, c := range []struct {
+			set string
+			at  int
+			err string
+		}{
+			// The draw after those of every row is one of a second read, which would find a row.
+			{"n = null", 1, ""},
+			{"n = null", 0, "19/1299: NOT NULL constraint failed: t.n"},
+			{"a = null", 0, ""},
+		} {
+			i := newInstance(t, engine.Options{})
+			for _, src := range inSubquerySetUp {
+				is.Equal(t, "", i.exec(src).err, src)
+			}
+			i.random.count()
+			const where = " where exists (select 1 from u where u.k = t.k and randomblob(1) = x'%02x')"
+			before, _ := i.random.drawn()
+			is.Equal(t, "", i.query("select k from t"+fmt.Sprintf(where, 0)).err)
+			after, _ := i.random.drawn()
+			n := after - before
+			is.True(t, n > 1)
+			src := "update t set " + c.set + fmt.Sprintf(where, after+n+c.at)
+			is.Equal(t, c.err, i.exec(src).err, src)
+			drawn, _ := i.random.drawn()
+			is.Equal(t, n, drawn-after, src)
+		}
+	})
+
+	t.Run("should refuse a correlated subquery in a SELECT DISTINCT that orders by its alias", func(t *testing.T) {
+		d := newDuo(t, 0, inSubquerySetUp...)
+		d.refused("correlated subquery in the select list of a SELECT DISTINCT; write the SELECT without DISTINCT as a subquery in FROM, with an alias for the subquery, as in SELECT DISTINCT * FROM (SELECT ..., (SELECT ...) AS v FROM ...) AS x", "(select count",
+			"select distinct (select count(*) from u where u.k = t.k) as c from t order by c", "select distinct * from (select (select count(*) from u where u.k = t.k) as c from t) as x order by c")
+		d.refused("alias in WHERE", "n = 1", "select (select k as n from u where n = 1 group by k)")
 	})
 
 	t.Run("should run the subquery for each row that reaches it, and for no other", func(t *testing.T) {
@@ -338,20 +403,20 @@ func TestEngine_correlated(t *testing.T) {
 		i := newInstance(t, engine.Options{Logger: slog.New(h)})
 		i.spoolLimit = 4096
 		i.restart(false, engine.Options{Logger: slog.New(h)})
-		for _, src := range []string{"create table t (k int primary key, s text) strict, without rowid", "create table u (k int primary key, g int, v text) strict, without rowid"} {
+		for _, src := range []string{"create table t (k int primary key, g int, s text) strict, without rowid", "create table u (k int primary key, g int, v text) strict, without rowid"} {
 			is.Equal(t, "", i.exec(src).err, src)
 		}
 		for k := range 64 {
-			is.Equal(t, "", i.exec(fmt.Sprintf("insert into t values (%v, 'a')", k)).err)
+			is.Equal(t, "", i.exec(fmt.Sprintf("insert into t values (%v, %v, 'a')", k, k%8)).err)
 			is.Equal(t, "", i.exec(fmt.Sprintf("insert into u values (%v, %v, '%v%v')", k, k%8, strings.Repeat("v", 200), k)).err)
 		}
 		for _, buffer := range []int64{0, 1 << 20} {
 			i.e.SetSortBuffer(buffer)
 			// Eight values of 200 bytes for a row of t, and 512 for its 64 rows.
 			for _, src := range []string{
-				"select k from t where s not in (select v from u where u.g = t.k % 8)", "select k from t where s not in (select v from u where u.g <= t.k)",
+				"select k from t where s not in (select v from u where u.g = t.g)", "select k from t where s not in (select v from u where u.g <= t.k)",
 			} {
-				rows, err := i.c.Query(t.Context(), strings.ReplaceAll(src, "t.k % 8", "t.k"))
+				rows, err := i.c.Query(t.Context(), src)
 				is.NotError(t, err)
 				n := 0
 				for _, rowErr := range rows.All() {
@@ -359,7 +424,7 @@ func TestEngine_correlated(t *testing.T) {
 						n++
 					}
 				}
-				if strings.Contains(src, "%") {
+				if strings.Contains(src, "u.g = t.g") {
 					is.NotError(t, err)
 					is.Equal(t, 64, n)
 				} else {
@@ -391,7 +456,7 @@ func TestEngine_correlatedRefusals(t *testing.T) {
 		const (
 			from    = "; write the SELECT with its GROUP BY, without this condition, as a subquery in FROM, as in SELECT * FROM (SELECT ... GROUP BY ...) AS x WHERE "
 			nested  = "subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column of the SELECT around it, write that SELECT as x IN (SELECT ...) with a join of the two tables"
-			joined  = "join in a subquery that names a table outside it; for a condition c = x of the subquery, whose x is outside it, write x IN (SELECT c ...) in place of EXISTS, without that condition, and x IS NULL OR x NOT IN (SELECT c ...) with c IS NOT NULL in its WHERE in place of NOT EXISTS"
+			joined  = "join in a subquery that names a table outside it; for a condition c = x of the subquery, whose x is outside it, write x IN (SELECT c ...) in place of EXISTS, without that condition and any LIMIT, and x IS NULL OR x NOT IN (SELECT c ...) with c IS NOT NULL in its WHERE in place of NOT EXISTS"
 			compute = "subquery in an expression; select it alone, with an alias, in a subquery in FROM, and compute with the alias, as in SELECT v + 1 FROM (SELECT (SELECT ...) AS v FROM ...) AS x"
 		)
 		for _, c := range []struct{ src, what, at, rewrite string }{
@@ -414,13 +479,15 @@ func TestEngine_correlatedRefusals(t *testing.T) {
 				"select x.n, x.c, (select max(u.k) from u where u.t = x.n) from (select n, count(*) as c from t group by n) as x"},
 			{"select distinct n, (select max(u.k) from u where u.t = t.n) from t", "correlated subquery in the select list of a SELECT DISTINCT; write the SELECT without DISTINCT as a subquery in FROM, with an alias for the subquery, as in SELECT DISTINCT * FROM (SELECT ..., (SELECT ...) AS v FROM ...) AS x", "(select max",
 				"select distinct * from (select n, (select max(u.k) from u where u.t = t.n) as v from t) as x"},
-			{"select k from t where s like (select u.s from u where u.k = t.k)", "subquery beside LIKE; run it as a statement of its own first, and give its value as an argument, or, where it names a column of the statement, write EXISTS (SELECT 1 FROM ... WHERE ... AND s LIKE c) with the LIKE in its WHERE", "(select u.s", "select k from t where exists (select 1 from u where u.k = t.k and t.s like u.s)"},
-			{"select k from t where s not like (select u.s from u where u.k = t.k)", "subquery beside LIKE; run it as a statement of its own first, and give its value as an argument, or, where it names a column of the statement, write EXISTS (SELECT 1 FROM ... WHERE ... AND s LIKE c) with the LIKE in its WHERE", "(select u.s", "select k from t where exists (select 1 from u where u.k = t.k and t.s not like u.s)"},
+			{"select k from t where s like (select u.s from u where u.k = t.k)", "subquery beside LIKE; run it as a statement of its own first, and give its value as an argument, or, where it names a column of the statement, select it in a subquery in FROM, as in SELECT * FROM (SELECT ..., (SELECT ...) AS p FROM ...) AS x WHERE x.s LIKE x.p, which also gives the keys for an UPDATE or a DELETE", "(select u.s", "select k from (select k, s, (select u.s from u where u.k = t.k) as p from t) as x where x.s like x.p"},
+			{"select k from t where s not like (select u.s from u where u.k = t.k)", "subquery beside LIKE; run it as a statement of its own first, and give its value as an argument, or, where it names a column of the statement, select it in a subquery in FROM, as in SELECT * FROM (SELECT ..., (SELECT ...) AS p FROM ...) AS x WHERE x.s LIKE x.p, which also gives the keys for an UPDATE or a DELETE", "(select u.s", "select k from (select k, s, (select u.s from u where u.k = t.k) as p from t) as x where x.s not like x.p"},
 			{"select k from t where n in (3, (select u.t from u where u.k = t.k))", "subquery in an IN list; in a condition, write a = (SELECT ...) OR a IN (...), or, for NOT IN, a <> (SELECT ...) AND a NOT IN (...)", "(select u.t", "select k from t where n = (select u.t from u where u.k = t.k) or n in (3)"},
 			{"select k from t where n not in (3, (select u.t from u where u.k = t.k))", "subquery in an IN list; in a condition, write a = (SELECT ...) OR a IN (...), or, for NOT IN, a <> (SELECT ...) AND a NOT IN (...)", "(select u.t", "select k from t where n <> (select u.t from u where u.k = t.k) and n not in (3)"},
 			{"select k as z from t where exists (select 1 from u where u.t = z)", "alias of the select list in a subquery; write the column or the expression that it names in its place", "z)", "select k as z from t where exists (select 1 from u where u.t = t.k)"},
 			{"select k, (select u.k from u where u.t = t.n order by t.s, u.k limit 1) from t", "column outside a subquery in its ORDER BY; leave it out, as it orders nothing", "t.s, ", "select k, (select u.k from u where u.t = t.n order by u.k limit 1) from t"},
-			{"select k, (select max(u.k) from u where u.t = t.n group by t.a) from t", "column outside a subquery in its GROUP BY; leave it out, or write HAVING count(*) > 0 in place of a GROUP BY of nothing else", "t.a)", "select k, (select max(u.k) from u where u.t = t.n having count(*) > 0) from t"},
+			{"select k, (select max(u.k) from u where u.t = t.n group by t.a) from t", "column outside a subquery in its GROUP BY; leave it out, or, in place of a GROUP BY of nothing else, write HAVING count(*) > 0 beside an aggregate, and otherwise ORDER BY with the primary key of the table of the subquery and LIMIT 1", "t.a)", "select k, (select max(u.k) from u where u.t = t.n having count(*) > 0) from t"},
+			{"select k, (select t.s from u where u.t = t.n group by t.s) from t", "column outside a subquery in its GROUP BY; leave it out, or, in place of a GROUP BY of nothing else, write HAVING count(*) > 0 beside an aggregate, and otherwise ORDER BY with the primary key of the table of the subquery and LIMIT 1", "t.s)", "select k, (select t.s from u where u.t = t.n order by u.k limit 1) from t"},
+			{"select k, (select coalesce(max(u.a), n) from u where u.t = t.n) from t", "column beside an aggregate; write a column that is outside the subquery with its table before it, as in t.c", "n)", "select k, (select coalesce(max(u.a), t.n) from u where u.t = t.n) from t"},
 			{"select k, (select distinct t.s from u where u.t = t.n) from t", "DISTINCT of a column outside a subquery; leave DISTINCT out, and write ORDER BY with the primary key of the table of the subquery and LIMIT 1", "distinct", "select k, (select t.s from u where u.t = t.n order by u.k limit 1) from t"},
 		} {
 			d := newDuo(t, 0, inSubquerySetUp...)

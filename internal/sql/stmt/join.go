@@ -170,7 +170,8 @@ func hasWord(op *ast.JoinOp, text string) bool {
 // rejectJoinIn refuses the subquery core if it reads more than one table. One that names no table of the
 // statement around it gives the same alone. A column of that statement without its table is not told apart
 // here, since the tables are not known: the subquery alone then fails for that name. existsCondition is whether
-// the subquery is that of EXISTS as a condition, in whose place IN can stand, which takes a join.
+// the subquery is that of EXISTS as a condition, in whose place IN can stand, which takes a join, but where the
+// subquery has groups, which each row around it has of its own.
 func (r *recognizer) rejectJoinIn(core *ast.SimpleSelect, existsCondition bool) {
 	if core.From == nil {
 		return
@@ -194,8 +195,8 @@ func (r *recognizer) rejectJoinIn(core *ast.SimpleSelect, existsCondition bool) 
 	}
 	if r.inDefault {
 		what = "join in DEFAULT"
-	} else if existsCondition && namesOutside(core, nil) {
-		what += by + " that names a table outside it; for a condition c = x of the subquery, whose x is outside it, write x IN (SELECT c ...) in place of EXISTS, without that condition, and x IS NULL OR x NOT IN (SELECT c ...) with c IS NOT NULL in its WHERE in place of NOT EXISTS"
+	} else if existsCondition && core.GroupBy == nil && core.Having == nil && namesOutside(core, nil) {
+		what += by + " that names a table outside it; for a condition c = x of the subquery, whose x is outside it, write x IN (SELECT c ...) in place of EXISTS, without that condition and any LIMIT, and x IS NULL OR x NOT IN (SELECT c ...) with c IS NOT NULL in its WHERE in place of NOT EXISTS"
 	} else if namesOutside(core, nil) {
 		what += by + " that names a table outside it; read the keys of the outer rows first by a SELECT of the same transaction that joins the tables, with LEFT JOIN where a row without a match counts, and write them as parameters"
 	} else {
@@ -222,16 +223,29 @@ func namesOutside(sel ast.Node, names []string) bool {
 				columns = append(columns, asciiLower(dequote(n.Table)))
 			}
 		case *ast.FromItem:
-			if source, ok := n.Source.(*ast.TableSource); n.Alias.Present() {
-				names = append(names, asciiLower(dequote(n.Alias)))
-			} else if ok {
-				names = append(names, asciiLower(dequote(source.Name.Name)))
-			}
+			names = append(names, tableNames(n)...)
 		}
 		return true
 	})
 	return slices.ContainsFunc(columns, func(table string) bool { return !slices.Contains(names, table) }) ||
 		slices.ContainsFunc(inner, func(n ast.Node) bool { return namesOutside(n, names) })
+}
+
+// tableNames gives the names that the items of a FROM in n go by, each its alias or its table.
+func tableNames(n ast.Node) []string {
+	var names []string
+	ast.Walk(n, func(n ast.Node) bool {
+		if item, ok := n.(*ast.FromItem); ok {
+			if source, ok := item.Source.(*ast.TableSource); item.Alias.Present() {
+				names = append(names, asciiLower(dequote(item.Alias)))
+			} else if ok {
+				names = append(names, asciiLower(dequote(source.Name.Name)))
+			}
+		}
+		_, inner := n.(*ast.Select)
+		return !inner
+	})
+	return names
 }
 
 // unwrap gives the items in the parentheses of nested, without further parentheses around all of them.

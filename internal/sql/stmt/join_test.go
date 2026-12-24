@@ -77,7 +77,7 @@ func TestJoinRefusals(t *testing.T) {
 	const nestedFirst = "join in parentheses; write the tables one after another without them"
 	const nestedLeft = "LEFT JOIN of a join in parentheses; read the tables in parentheses in a second SELECT of the same transaction, by the keys that this one gives"
 	const outside = " that names a table outside it; read the keys of the outer rows first by a SELECT of the same transaction that joins the tables, with LEFT JOIN where a row without a match counts, and write them as parameters"
-	const exists = " that names a table outside it; for a condition c = x of the subquery, whose x is outside it, write x IN (SELECT c ...) in place of EXISTS, without that condition, and x IS NULL OR x NOT IN (SELECT c ...) with c IS NOT NULL in its WHERE in place of NOT EXISTS"
+	const exists = " that names a table outside it; for a condition c = x of the subquery, whose x is outside it, write x IN (SELECT c ...) in place of EXISTS, without that condition and any LIMIT, and x IS NULL OR x NOT IN (SELECT c ...) with c IS NOT NULL in its WHERE in place of NOT EXISTS"
 	const rightAfter = "RIGHT join after another join; read its table in a SELECT of its own, and the others in a second SELECT of the same transaction, by the keys that this one gives"
 	for _, tc := range []struct{ sql, what string }{
 		{"select * from (a left join (b join c on b.k=c.k) on a.k=b.k)", nestedLeft},

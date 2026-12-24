@@ -1650,6 +1650,7 @@ func (r *recognizer) havingConditions(e ast.Expr) ([]Expression, int) {
 		})
 		return []Expression{{Kind: ExprOr, Operands: sides, Span: spanOf(e)}}, height
 	}
+	const groupsInFrom = "write the SELECT with its GROUP BY, without this condition, as a subquery in FROM, as in SELECT * FROM (SELECT ... GROUP BY ...) AS x WHERE "
 	var conditions []Expression
 	height := r.joined(e, token.And, "expression deeper than SQLite's limit", func(e ast.Expr) int {
 		if p, ok := e.(*ast.Paren); ok && isCondition(e) {
@@ -1690,9 +1691,6 @@ func (r *recognizer) havingConditions(e ast.Expr) ([]Expression, int) {
 	})
 	return conditions, height
 }
-
-// groupsInFrom is what to write in place of a subquery in HAVING.
-const groupsInFrom = "write the SELECT with its GROUP BY, without this condition, as a subquery in FROM, as in SELECT * FROM (SELECT ... GROUP BY ...) AS x WHERE "
 
 // isSubquery reports whether e is a scalar subquery, in parentheses of its own alone.
 func isSubquery(e ast.Expr) bool {
@@ -1736,11 +1734,11 @@ func (r *recognizer) checkGroupColumns(s *Select) {
 			return
 		}
 		if e.Kind == ExprColumn {
-			if r.inner.Present() && s.namesOutside(e.Column) {
+			if r.inSubquery() && s.namesOutside(e.Column) {
 				// It has one value for all groups.
 				return
 			}
-			panic(stop{&NotSupportedError{What: "column outside GROUP BY", Offset: e.Column.Offset}})
+			panic(stop{&NotSupportedError{What: r.besideColumn("column outside GROUP BY"), Offset: e.Column.Offset}})
 		}
 		if e.Kind == ExprLike {
 			// SQLite analyzes the pattern before the operand that LIKE tests.
@@ -2649,7 +2647,7 @@ func (r *recognizer) like(e *ast.Like, tested func(ast.Expr) int, element func(a
 	operand := func(x ast.Expr) ast.Expr {
 		switch withoutParentheses(x).(type) {
 		case *ast.Subquery:
-			r.reject("subquery beside LIKE; run it as a statement of its own first, and give its value as an argument, or, where it names a column of the statement, write EXISTS (SELECT 1 FROM ... WHERE ... AND s LIKE c) with the LIKE in its WHERE")
+			r.reject("subquery beside LIKE; run it as a statement of its own first, and give its value as an argument, or, where it names a column of the statement, select it in a subquery in FROM, as in SELECT * FROM (SELECT ..., (SELECT ...) AS p FROM ...) AS x WHERE x.s LIKE x.p, which also gives the keys for an UPDATE or a DELETE")
 		case *ast.Collate:
 			r.reject("COLLATE beside LIKE; leave it out, since LIKE compares the same with every collation")
 		}
@@ -4270,13 +4268,22 @@ func (r *recognizer) selectList(core *ast.SimpleSelect) ([]Name, []ResultColumn,
 	hasAgg := false
 	firstForbidden := ""
 	var randomAggs []Expression
+	// outside reports whether the column n of a subquery is one of the statement around it, by its table.
+	outside := func(Name) bool { return false }
+	if r.inSubquery() && core.From != nil {
+		tables := tableNames(core.From)
+		outside = func(n Name) bool { return n.Qualifier != "" && !slices.Contains(tables, asciiLower(n.Qualifier)) }
+	}
 	for i, rc := range core.Columns {
 		if i > 0 {
 			r.take(core.Commas[i-1])
 		}
 		res, h := r.result(rc)
 		aggPos, hasResAgg := firstAggregateOffset(res.Value.Expression)
-		colPos, forbidden := forbiddenBesideAggregate(res, rc.Bounds().Start)
+		colPos, forbidden := forbiddenBesideAggregate(res, rc.Bounds().Start, outside)
+		if forbidden == "column beside an aggregate" {
+			forbidden = r.besideColumn(forbidden)
+		}
 		if core.GroupBy != nil {
 			// A column outside a call is checked once the keys are known.
 			if res.Star && (len(core.Columns) > 1 || res.StarTable.Raw != "") {
@@ -4331,31 +4338,41 @@ func (r *recognizer) selectList(core *ast.SimpleSelect) ([]Name, []ResultColumn,
 }
 
 // forbiddenBesideAggregate reports the byte offset and refusal name if rc holds * or a bare column
-// outside every aggregate, or (0, "") if rc may stand beside an aggregate.
-func forbiddenBesideAggregate(rc ResultColumn, start int) (int, string) {
+// outside every aggregate, or (0, "") if rc may stand beside an aggregate. A column for which outside is true
+// has one value for all rows, and may.
+func forbiddenBesideAggregate(rc ResultColumn, start int, outside func(Name) bool) (int, string) {
 	if rc.Star {
 		return start, "* beside an aggregate"
 	}
-	if rc.Column != (Name{}) {
+	if rc.Column != (Name{}) && !outside(rc.Column) {
 		return rc.Column.Offset, "column beside an aggregate"
 	}
-	if off, ok := bareColumnOffset(rc.Value.Expression); ok {
+	if off, ok := bareColumnOffset(rc.Value.Expression, outside); ok {
 		return off, "column beside an aggregate"
 	}
 	return 0, ""
 }
 
-// bareColumnOffset reports the byte offset of the first column outside every [ExprAggregate] in e,
-// or (0, false) if e has none.
-func bareColumnOffset(e Expression) (int, bool) {
+// besideColumn is the refusal what of a column that has no value of its own beside an aggregate or a GROUP BY,
+// with how to write one of the statement around the subquery that has it.
+func (r *recognizer) besideColumn(what string) string {
+	if r.inSubquery() {
+		return what + "; write a column that is outside the subquery with its table before it, as in t.c"
+	}
+	return what
+}
+
+// bareColumnOffset reports the byte offset of the first column outside every [ExprAggregate] in e for which
+// outside is not true, or (0, false) if e has none.
+func bareColumnOffset(e Expression, outside func(Name) bool) (int, bool) {
 	switch e.Kind {
 	case ExprColumn, ExprExcluded:
-		return e.Span.Start, true
+		return e.Span.Start, !outside(e.Column)
 	case ExprAggregate:
 		return 0, false
 	}
 	for _, o := range e.Operands {
-		if off, ok := bareColumnOffset(o); ok {
+		if off, ok := bareColumnOffset(o, outside); ok {
 			return off, true
 		}
 	}

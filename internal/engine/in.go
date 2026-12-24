@@ -228,15 +228,22 @@ const (
 // namesOf the query q: found gets each name of a column in it, with its clause. Those of GROUP BY and
 // HAVING count as conditions.
 func namesOf(q *Query, found func(n stmt.Name, at clause)) {
-	var expression func(e stmt.Expression, at clause)
-	expression = func(e stmt.Expression, at clause) {
+	var walk func(e stmt.Expression, at clause)
+	walk = func(e stmt.Expression, at clause) {
 		if e.Kind == stmt.ExprColumn {
 			found(e.Column, at)
 		}
 		for _, o := range e.Operands {
-			expression(o, at)
+			walk(o, at)
 		}
 	}
+	expressionsOf(q, walk)
+}
+
+// expressionsOf the query q: expression gets each expression in it, and each column that stands alone as one,
+// with its clause, as [namesOf] says.
+func expressionsOf(q *Query, expression func(e stmt.Expression, at clause)) {
+	found := func(n stmt.Name, at clause) { expression(stmt.Expression{Kind: stmt.ExprColumn, Column: n}, at) }
 	value := func(e Expr, at clause) {
 		if a, ok := e.(*Arithmetic); ok {
 			expression(a.Expression, at)

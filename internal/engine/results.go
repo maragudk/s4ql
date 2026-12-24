@@ -136,6 +136,9 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 	if err != nil {
 		return nil, err
 	}
+	if err := b.refusedNames(); err != nil {
+		return nil, err
+	}
 	if b.level.reached(stageNames, none, list) {
 		return nil, errStage
 	}
@@ -147,7 +150,7 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 	if b.level.reached(stagePrepared, none, list) {
 		return nil, errStage
 	}
-	if err := b.subs.aggregateMisuse(nil); err != nil {
+	if err := b.subs.aggregateMisuse(nil, false); err != nil {
 		return nil, err
 	}
 	if err := b.unreadLengths(); err != nil {

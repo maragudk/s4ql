@@ -642,7 +642,7 @@ func TestEngine_likeAdvice(t *testing.T) {
 		d := newDuo(t, 0, likeSetUp...)
 		const refused = "select k from t where s like (select p from u where k = 1) order by k"
 		got := d.i.query(refused)
-		is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: subquery beside LIKE; run it as a statement of its own first, and give its value as an argument, or, where it names a column of the statement, write EXISTS (SELECT 1 FROM ... WHERE ... AND s LIKE c) with the LIKE in its WHERE (at offset "), got.message)
+		is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: subquery beside LIKE; run it as a statement of its own first, and give its value as an argument, or, where it names a column of the statement, select it in a subquery in FROM, as in SELECT * FROM (SELECT ..., (SELECT ...) AS p FROM ...) AS x WHERE x.s LIKE x.p, which also gives the keys for an UPDATE or a DELETE (at offset "), got.message)
 		is.EqualSlice(t, []string{`"a%"`}, d.i.query("select p from u where k = 1").rows)
 		is.EqualSlice(t, d.o.run(t, refused).rows, d.i.queryValues("select k from t where s like ? order by k", values([]any{"a%"})).rows)
 	})

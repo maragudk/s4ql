@@ -44,18 +44,6 @@ type lateralCase struct {
 	null, empty, several bool
 }
 
-// The starts of the refusals of a correlated subquery.
-const (
-	refusedLateralAlias    = "alias of the select list in a subquery; write the column or the expression that it names in its place"
-	refusedLateralOrder    = "column outside a subquery in its ORDER BY; leave it out, as it orders nothing"
-	refusedLateralGroup    = "column outside a subquery in its GROUP BY; leave it out, or write HAVING count(*) > 0 in place of a GROUP BY of nothing else"
-	refusedLateralDistinct = "DISTINCT of a column outside a subquery; leave DISTINCT out, and write ORDER BY with the primary key of the table of the subquery and LIMIT 1"
-	refusedLateralHaving   = "correlated subquery in HAVING; write the SELECT with its GROUP BY, without this condition, as a subquery in FROM"
-	refusedLateralGrouped  = "correlated subquery in the select list beside an aggregate or a GROUP BY; write the SELECT without it as a subquery in FROM"
-	refusedLateralSet      = "correlated subquery in SET that reads the table of the update; select the primary keys and the values first, and write SET c = CASE k WHEN ? THEN ? ... END WHERE k IN (?, ...)"
-	refusedLateralUnique   = "correlated subquery in the select list of a SELECT DISTINCT; write the SELECT without DISTINCT as a subquery in FROM"
-)
-
 // lateral gives the subquery number i, from 0, of the tables, if it names a column of the statement, or nil.
 // It adds a refusal of how it does.
 func (m *JoinModel) lateral(i int, tables []JoinTable) *joinLateral {
@@ -81,7 +69,7 @@ func (m *JoinModel) lateral(i int, tables []JoinTable) *joinLateral {
 		side, position, err := m.resolve(n)
 		if err != nil {
 			if outer[n.Fold()] {
-				m.refusals = append(m.refusals, refusedLateralAlias)
+				m.refusals = append(m.refusals, "alias of the select list in a subquery; write the column or the expression that it names in its place")
 			}
 			return 0
 		}
@@ -98,16 +86,16 @@ func (m *JoinModel) lateral(i int, tables []JoinTable) *joinLateral {
 		}
 	}
 	if q.Distinct && len(q.Columns) == 1 && !q.Set {
-		refused(q.Columns[0], refusedLateralDistinct)
+		refused(q.Columns[0], "DISTINCT of a column outside a subquery; leave DISTINCT out, and write ORDER BY with the primary key of the table of the subquery and LIMIT 1")
 	}
 	for _, o := range q.OrderBy {
 		if o.Result == 0 && o.Position == 0 {
-			refused(o.Name, refusedLateralOrder)
+			refused(o.Name, "column outside a subquery in its ORDER BY; leave it out, as it orders nothing")
 		}
 	}
 	for _, g := range q.GroupBy {
 		if g.Kind == stmt.ExprColumn {
-			refused(g.Column, refusedLateralGroup)
+			refused(g.Column, "column outside a subquery in its GROUP BY; leave it out, or, in place of a GROUP BY of nothing else, write HAVING count(*) > 0 beside an aggregate, and otherwise ORDER BY with the primary key of the table of the subquery and LIMIT 1")
 		}
 	}
 	l.query = q.WithArguments(number)
@@ -165,14 +153,14 @@ func (m *JoinModel) planLaterals() error {
 		}
 		switch {
 		case m.aggregated():
-			m.refusals = append(m.refusals, refusedLateralGrouped)
+			m.refusals = append(m.refusals, "correlated subquery in the select list beside an aggregate or a GROUP BY; write the SELECT without it as a subquery in FROM")
 		case m.q.Distinct:
-			m.refusals = append(m.refusals, refusedLateralUnique)
+			m.refusals = append(m.refusals, "correlated subquery in the select list of a SELECT DISTINCT; write the SELECT without DISTINCT as a subquery in FROM")
 		}
 	}
 	for _, t := range terms {
 		if t.having && m.laterals[t.subquery-1] != nil {
-			m.refusals = append(m.refusals, refusedLateralHaving)
+			m.refusals = append(m.refusals, "correlated subquery in HAVING; write the SELECT with its GROUP BY, without this condition, as a subquery in FROM")
 		}
 	}
 	if m.refusals != nil {
@@ -264,7 +252,7 @@ func (m *JoinModel) planLateral(l *joinLateral, values []any) (setModel, error) 
 func (m *JoinModel) computeLateral(i int, values []*string) error {
 	l := m.laterals[i]
 	if m.limit == 0 {
-		// The engine reads no row.
+		// LIMIT 0 reads no row.
 		values[i] = new("null")
 		return nil
 	}
@@ -339,8 +327,8 @@ func (m *JoinModel) computeLateral(i int, values []*string) error {
 	return nil
 }
 
-// sortedBefore gives the outcome of a select of one table that sorts and fails: the engine computes a subquery of the
-// select list that no term of ORDER BY names when it gives the row, after the sort, and SQLite before it.
+// sortedBefore gives the outcome of a select of one table that sorts and fails: a subquery of the
+// select list that no term of ORDER BY names is computed when the row is given, after the sort, and by SQLite before it.
 func (m *JoinModel) sortedBefore(drawn []bool) (JoinOutcome, error) {
 	soft := *m
 	soft.soft = true
