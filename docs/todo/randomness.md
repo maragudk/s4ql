@@ -49,7 +49,7 @@ SQLite takes any argument as the length: it reads it as a 64-bit integer and giv
 - `argument 1 as the length of randomblob, which is a real`, and the same for text and a blob, for an argument of that type, at the binding.
 - **A length that is known only when it is computed,** from a NULL argument, a NULL column, or arithmetic that gives 0 or less, is the evaluation error `expr.ErrRandomLength`: `s4ql: length of randomblob that is NULL or below 1 in randomblob (at offset N)`. The driver gives it as `s4ql.ErrEvaluation`, with no kind of its own, as it gives `ErrTimeRange` of `strftime`. SQLite gives one byte.
 - `random other than randomblob` for `random()`.
-- `function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time` for every other function. It was `function other than lower, hex, or strftime`.
+- `function that s4ql does not have; ...` for every other function, with what to do instead ([text-functions.md](text-functions.md#the-refusals-and-what-they-say-to-write)). It was `function other than lower, hex, or strftime`.
 - `wrong number of arguments` for `randomblob()` and `randomblob(1, 2)`, as before.
 - **As a blob,** `randomblob(4) || 'x'` is `blob in a concatenation`, and `randomblob(4) + 1` is `blob in arithmetic`.
 - **The other places keep their refusals:** `function call` in `values`, `result column other than a column or *` in `returning`, and `index on an expression` in an index. A `default` refused it until 2026-12-04.

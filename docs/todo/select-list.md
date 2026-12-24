@@ -11,7 +11,7 @@ select k as key, s || '!' from t1 order by key desc;
 
 ### What is supported
 
-- A result column is any expression that s4ql evaluates: a literal, `null`, a `?`, a column, arithmetic, `||`, `lower`, and `hex`. Such columns mix with plain columns and `*`, in any number and order.
+- A result column is any expression that s4ql evaluates: a literal, `null`, a `?`, a column, arithmetic, `||`, `case`, `cast`, and [the functions](../roadmap.md#expressions-and-functions). Such columns mix with plain columns and `*`, in any number and order.
 - A result column, a plain column included, may have an alias with `as`. A name in double quotes is an alias like any other.
 - `?` in the select list is numbered in the order of the text, so before those of the `where`.
 - `order by` may name an alias, by SQLite's rule: an alias wins over a column of the table with the same name, and of two equal aliases the first wins. The alias of a plain column orders by that column, which an index may deliver. The engine sorts by an expression alias in Go up to 1 MiB of rows, and beyond that in a [read spool](operators.md#spooling-reads). The alias of a literal or a `?` orders nothing and is dropped as a key; an `order by` of such aliases alone gives the rows as a select without `order by` does.

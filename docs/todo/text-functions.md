@@ -1,6 +1,6 @@
 # Text functions
 
-The decisions and notes of the builders of the piece of work "text functions", the first step into text in expressions after [arithmetic](arithmetic.md): the operator `||` and the functions `lower` and `hex`, in `set` and in `where`. The id of goqite's queue, `id text primary key default ('m_' || lower(hex(randomblob(16))))`, is the milestone, not the specification. `randomblob`, `strftime`, and `default` of an expression are later pieces of work.
+The decisions and notes of the builders of the piece of work "text functions", the first step into text in expressions after [arithmetic](arithmetic.md): the operator `||` and the functions `lower` and `hex`, in `set` and in `where`. The id of goqite's queue, `id text primary key default ('m_' || lower(hex(randomblob(16))))`, is the milestone, not the specification. `randomblob`, `strftime`, and `default` of an expression are later pieces of work. The last section has [the other text functions and `cast`](#more-functions-and-cast), of 2026-12-24.
 
 ## The statement pass
 
@@ -8,7 +8,7 @@ The decisions and notes of the builders of the piece of work "text functions", t
   - **The forms and where.** `operand || operand`, `lower ( operand )`, and `hex ( operand )`, where an operand is a string literal (for `hex` a blob literal too), a plain `?`, a column, a concatenation, or a call. They stand exactly where arithmetic stands: as the value of an assignment of SET, and as either side of a comparison of the WHERE of a select, an update, a delete, and a scalar subquery. Nowhere else: the select list and RETURNING (`result column other than a column or *`), VALUES (`function call` and `binary operator`), IS (`function call`), ORDER BY, LIMIT, and DEFAULT keep their refusals.
   - **The typed form, the contract for the engine.** `stmt.Expression` has two new kinds, `ExprConcat` with two operands and `ExprCall` with one, and a new field `Function`, `FuncLower` or `FuncHex`, which is 0 for every other kind. The `Value` of an `ExprValue` is now a `stmt.Text` as an operand of `||` or the argument of a function, or a `stmt.Blob` as the argument of `hex`, and never `stmt.Null`. The `Span` of a call runs from its name to its closing parenthesis. The parameters are numbered in the order of the text, as before. The root of an expression is the only place where a text node can stand under or beside arithmetic: an operand of arithmetic is never text, and an operand of `||` or an argument is never arithmetic, which `checkPlace` in the tests checks on every statement. What a column or a parameter holds is for the engine.
   - **Refused from the text, each at the token named, with what SQLite does:**
-    - `function other than lower or hex`, at the name: `abs(v)`, `upper(v)`, and `randomblob(16)`.
+    - `function that s4ql does not have; ...`, at the name: `quote(v)`. The message goes on to say what to do, and named the functions that s4ql had until [2026-12-24](#more-functions-and-cast), when `abs` and `upper` came.
     - `wrong number of arguments`, at the closing parenthesis of `lower()` or the comma of `lower(v, w)`, and `* as an argument` for `hex(*)`. SQLite gives `wrong number of arguments to function lower()` once it has found the tables, and `no such table` first on an empty database, so the pass cannot give its error.
     - `DISTINCT in a call; leave out DISTINCT` for `lower(distinct v)` and `ALL in a call; leave out ALL` for `hex(all v)`, which SQLite takes and which change nothing.
     - `ORDER BY clause`, `FILTER clause`, and `OVER clause` for `lower(v order by v)`, `lower(v) filter (where 1)`, and `hex(v) over ()`. SQLite gives `ORDER BY may not be used with non-aggregate lower()`, `FILTER may not be used with non-aggregate lower()`, and `hex() may not be used as a window function` once it has found the tables.
@@ -20,7 +20,7 @@ The decisions and notes of the builders of the piece of work "text functions", t
     - `parentheses` around the argument of a call, `lower((w))` and `hex((w || 'a'))`, and around a call, `(lower(w))` and `'a' || (hex(w))`: they hold nothing of their own, as for arithmetic.
     - The names of a value keep their meaning: `lower(-'a')` is `string after a sign`, `w || current_time` is `current date or time` (it runs since [2026-12-23](expressions.md#the-current-time)), `lower(true)` is `TRUE or FALSE`, `hex(t.w)` is `column with the name of a table`, `w || ?1` is `numbered parameter`, `'a' || (w % 2)` is `binary operator`, and a COLLATE and a subquery keep `COLLATE` and `subquery`.
     - A concatenation or a call without a column is a value, so `'a' || 'b' = 'ab'` and `? = lower(?)` were `value compared with a value`, and are supported since [comparisons between values](expressions.md#comparisons-between-values). Syntax errors are SQLite's: `lower(w` and `w ||` are `incomplete input`, `lower(w,)` is `near ")": syntax error`, and `main.lower(w)` is `near "(": syntax error`.
-  - **Names that changed.** In SET and in a comparison, a function was `function call` and is `function other than lower or hex` now, and `lower(v) = 'a'` was `function call` and is supported. `v || 'a'` was `binary operator` and is supported, and `v + (w || 'a')` and `v + abs(v)` were `binary operator` and `function call`, and are `text in arithmetic` and `function other than lower or hex`. In VALUES, after IS, and in the select list the old names stay.
+  - **Names that changed.** In SET and in a comparison, a function that s4ql does not have was `function call`, and `lower(v) = 'a'` was `function call` and is supported. `v || 'a'` was `binary operator` and is supported, and `v + (w || 'a')` and `v + abs(v)` were `binary operator` and `function call`, and the first is `text in arithmetic` since. In VALUES, after IS, and in the select list the old names stay.
   - **The depth and the parentheses.** `||` is an operator, one level more than its deeper operand, and a call is one level more than its argument. `TestCheck` checks chains of `||`, also inside a call, at both edges against SQLite. The parenthesis of a call counts toward the limit of 100 open parentheses; `a || lower(` repeated 100 times is supported and 101 times is `parentheses deeper than 100`, and SQLite's parser takes both. The subtest of the parentheses leaves out `hex`, whose text is twice as long as its argument at each level, so that SQLite cannot hold 100 levels of it.
 - **Where s4ql is stricter than SQLite or differs from it, in the statement pass,** for the lead to tell Markus:
   - A number, NULL, or blob literal, or arithmetic, meeting `||` or a function is refused. SQLite writes the number as text, gives NULL for NULL, and reads the blob as text.
@@ -50,7 +50,7 @@ The decisions and notes of the builders of the piece of work "text functions", t
 
 - **Decisions of the evaluator of text functions, by its builder on 2026-11-26, built, for the lead to confirm.** Each fact of SQLite here was measured through the binding and the pinned shell (3.54.1) and is pinned in `TestBound_Eval_text`, `TestCheck`, and `TestProgram_Type` of `internal/expr/expr_test.go`, with SQLite's answer and s4ql's side by side. [The README of the package](../../internal/expr/README.md) has the API and the rules in full.
   - **The types.** `expr.Type` gains `TypeText` and `TypeBlob`. `||` and `lower` take text and give text; `hex` takes text or a blob and gives text. `hex` of text is taken: SQLite's answer is the hex of its UTF-8 bytes, which converts nothing. A column alone has the type of its column, so a TEXT column alone is `TypeText` and a BLOB column alone `TypeBlob`, where `Check` refused both before; the engine copies a column alone without the evaluator, so no path of the engine reaches this. A tree has no arithmetic under text and no text under arithmetic, as the pass gives it, so "mixed with arithmetic" means two trees, such as the two sides of a comparison, which is the engine's to judge.
-  - **What `Check` and `Bind` refuse**, as a `*stmt.NotSupportedError` at the offset of the column or the `?`, the first in the order of the text, columns before arguments: in `||`, a column of type INT, INTEGER, REAL, or BLOB (`column of type INT in a concatenation`) and an argument that is an integer, a real, or a blob (`argument 2 in a concatenation, which is an integer`); the same for the argument of `lower` (`column of type BLOB in a call of lower`, `argument 1 in a call of lower, which is a real`); for the argument of `hex`, a column of type INT, INTEGER, or REAL and an argument that is a number (`column of type INTEGER in a call of hex`, `argument 1 in a call of hex, which is a real`); and in arithmetic, as before. SQLite converts each: `a || 'x'` is `'1x'`, `lower(x)` reads a blob as text, and `hex(1.5)` is `'312E35'`. A literal of another type than its place, an operator of arithmetic under text or the reverse, and a function other than `lower` and `hex`, which the pass never gives, are internal errors, in `Check` and again in `Eval`.
+  - **What `Check` and `Bind` refuse**, as a `*stmt.NotSupportedError` at the offset of the column or the `?`, the first in the order of the text, columns before arguments: in `||`, a column of type INT, INTEGER, REAL, or BLOB (`column of type INT in a concatenation`) and an argument that is an integer, a real, or a blob (`argument 2 in a concatenation, which is an integer`); the same for the argument of `lower` (`column of type BLOB in a call of lower`, `argument 1 in a call of lower, which is a real`); for the argument of `hex`, a column of type INT, INTEGER, or REAL and an argument that is a number (`column of type INTEGER in a call of hex`, `argument 1 in a call of hex, which is a real`); and in arithmetic, as before. SQLite converts each: `a || 'x'` is `'1x'`, `lower(x)` reads a blob as text, and `hex(1.5)` is `'312E35'`. A literal of another type than its place, an operator of arithmetic under text or the reverse, and a function that the pass never gives are internal errors, in `Check` and again in `Eval`.
   - **NULL**, from a column or an argument, as SQLite gives it: `NULL || 'a'` and `'a' || NULL` are NULL, `lower(NULL)` is NULL, and `hex(NULL)` is `''`, also through `hex(lower(NULL))`. So an argument that is NULL makes `||` and `lower` of the type `TypeNull`, and leaves `hex` `TypeText`. Both operands of `||` are computed, and an error of one comes beside a NULL in the other; SQLite computes both too, so it fails the same way.
   - **The values.** `||` joins the bytes, the left first. `lower` changes the bytes `A` to `Z` only, as SQLite does without ICU: `lower('ÀBCÉé')` is `'ÀbcÉé'`, and the Kelvin sign and the dotted capital I, which Unicode folds, stay. `hex` writes upper-case digits. Each treats a text as its bytes, as SQLite does, so it gives SQLite's answer also for a text that is not valid UTF-8, which `TestBound_Eval_text` pins for each of the three. The engine refuses such an argument before it binds it (`checkArgument` in `internal/engine/errors.go`), and s4ql stores none, so the evaluator never meets one there; every text that the three make of valid UTF-8 without NUL is valid UTF-8 without NUL.
   - **The length limit and the new error.** `Program.Bind` takes the length limit as its second argument: `Bind(args []*s4qlpb.Value, limit int)`. It takes a limit below 30 as 30 and one above 1,000,000,000 as 1,000,000,000, as SQLite does (`SQLITE_MIN_LENGTH` and `SQLITE_MAX_LENGTH`). SQLite gives `string or blob too big` where it would allocate more than the limit, and counts one byte more for `lower` and `hex` than for `||`, for the NUL at the end (`OP_Concat` and `contextMalloc` in `internal/sqlite/c/sqlite3.c`): `||` fails for a result longer than the limit, `lower` for a text as long as the limit or longer, and `hex` where twice the length of its argument plus one is longer than the limit. With a limit of 1,000, `s || t` of 500 and 500 bytes is a text of 1,000 bytes, of 500 and 501 bytes it fails, `lower` of 999 bytes is a text and of 1,000 fails, and `hex` of 499 bytes is a text and of 500 fails; with a limit of 1,001, `hex` of 500 bytes is a text. The evaluator gives `expr.ErrTooLong` there, an `*expr.Error` that matches `expr.ErrEvaluation`, with the message `s4ql: text or blob longer than the length limit in hex (at offset 17)`. `expr.Error` has a new field `Function`, the function of a failed call, whose name the message gives in place of the operator. No other error of evaluation comes from the three: they have no overflow, no division, and nothing that fails on bytes.
@@ -209,3 +209,68 @@ Built by the builder of branch `exact-constant-text` on 2026-12-01, in test code
   - The kind "text: constant text that serves the pins of an index" is reached too rarely to require.
   - Mutation testing of the new rules.
   - A false failure that no generated run has met: where SQLite fails on a row outside the access of the engine and the engine gives SQLite's rows without the length limit, or changes the rows that SQLite would change, no rule excuses it, since `excusedTextAccess` takes an empty answer only. On a table `q (id text primary key, v text not null)` with an index on `v` and the rows ('', 'x') and ('m_1', 'x'), `select id from q where id <= lower(?) || ? and id || ? >= ? and id <= ''` with `'\U0010ffff'`, `''`, 998 bytes, and `'B'` gives the row `''` in the engine, as SQLite without the limit does, and fails in SQLite, which reads 'm_1'; the delete of the same WHERE changes that row in the engine. A rule for it compares the rows with SQLite's without the limit, and for a write also needs SQLite to make the change, so that the states stay the same.
+
+## More functions and CAST
+
+Built on 2026-12-24 on branch `text-functions2`, in the commit format, the statement pass, the evaluator, and the engine: `length`, `octet_length`, `upper`, `substr` and `substring`, `replace`, `trim`, `ltrim`, `rtrim`, `instr`, `abs`, `round`, `unicode`, `char`, `typeof`, `min` and `max` of two arguments or more, and `cast(x as type)`. They run wherever `lower` and `hex` do. The roadmap has [what is supported](../roadmap.md#expressions-and-functions), and [the evaluator's README](../../internal/expr/README.md#semantics) has what each gives.
+
+### Decisions
+
+- **A function takes the types of its arguments and refuses any other, and the refusal names the CAST that gives SQLite's answer.** SQLite converts silently: `length(12.5)` is 4, since it counts the text `12.5`. s4ql says `write CAST(... AS TEXT)`, and `length(cast(12.5 as text))` is 4 in both. For an integer the advice is `AS INTEGER`, and for a number `AS REAL`. It always runs, and gives what SQLite gives for the refused form. `cast` is the one explicit conversion, and gives SQLite's own.
+- **What each takes.** `length`, `octet_length`, `substr`, and `instr` take text or a blob, `abs` and `round` an integer or a real, and `typeof` and `cast` anything. The start and the length of `substr`, the digits of `round`, and the arguments of `char` are integers. Every other argument is text. `instr` takes two texts or two blobs.
+- **The type of a result is known before the statement runs.** `substr` and `abs` give the type of their first argument, `round` a real, `cast` its type, and the others an integer or text. So `set`, a comparison, and a default refuse a wrong type on every row, by the rule of exact types.
+- **Every argument is computed,** from the left, also after one that is NULL, as SQLite does.
+- **`min` and `max` of several arguments take values of one type,** and give NULL where any of them is NULL. SQLite orders values of different types by type, which the roadmap rejects.
+- **`cast` takes `int`, `integer`, `real`, `text`, and `blob`,** the types of a strict table. SQLite reads any other name by its affinity, so `cast(x as varchar(10))` cuts nothing and `cast(x as decimal(10, 2))` rounds nothing. The refusal names the type to write.
+- **`quote` is left out.** Its length limit follows the internals of SQLite's `printf`, and needs a design of its own.
+- **In a default,** each function is a value of its own in the commit format ([storage-formats.md](storage-formats.md)), and the conversion of a real to text is frozen there.
+- **In `on` of a join,** a key from an expression of the outer row, such as `cast(a.s as integer)`, stays refused ([joins.md](joins.md)).
+- **Telemetry: nothing new.** `statement.access` says that `length(s) = 3` read every row. The overflow of `abs` has the outcome `sqlite_error`, and an invalid text or an infinite cast `evaluation_error`.
+- **No new exported error.** An invalid text matches `s4ql.ErrEvaluation` alone, and an infinite cast `s4ql.ErrNotFinite` too.
+
+### The refusals and what they say to write
+
+`TestEngine_functionAdvice` runs the SQL that a refusal says to write, and compares the answer with SQLite's to the refused form.
+
+| Statement | Refusal |
+| --- | --- |
+| `select length(12.5)` | `number as an argument; write CAST(... AS TEXT)` |
+| `select upper(b) from t`, with `b blob` | `column of type BLOB in a call of upper; write CAST(... AS TEXT)` |
+| `select length(?)`, with 12 | `argument 1 in a call of length, which is an integer; write CAST(... AS TEXT)` |
+| `select substr('hello', 2.9)` | `real as an argument; write CAST(... AS INTEGER)` |
+| `select round(2.345, k / 2.0) from t` | `real in a call of round; write CAST(... AS INTEGER)` |
+| `select abs('-5')` | `text as an argument; write CAST(... AS REAL)` |
+| `select instr(s, b) from t` | `text and a blob in a call of instr; write CAST(... AS TEXT) for the blob` |
+| `select length(null)` | `NULL as an argument; write NULL in place of the call` |
+| `select replace(s, 'l', null) from t` | `NULL as an argument of replace; write CASE WHEN pattern = '' THEN text END` |
+| `select char(null)` | `NULL as an argument; SQLite reads it as the character NUL, which no text of s4ql has` |
+| `select char()` | `char without an argument; write ''` |
+| `select max(r, 0) from t`, with `r real` | `a real compared with an integer in a call of max; write every argument with one type, such as 0.0 instead of 0 beside a real` |
+| `select cast(s as bigint) from t` | `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER` |
+| `select cast('1.5' as decimal(10, 2))`, and `numeric` | `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER for a whole number, or REAL` |
+| `select quote(?)` | `function that s4ql does not have; compute the value in the application and pass it as a ?`; with a column, `select the column and compute the value in the application` |
+| `create table t (k int primary key, v text default (quote('a')))` | `function that s4ql does not have; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT` |
+
+### Known differences from SQLite
+
+Each is an error of the evaluation, where SQLite gives a value that s4ql does not have.
+
+- **A cast of a blob to a text that is not valid UTF-8 or has the character NUL:** `select cast(x'ff' as text)` and `select cast(x'6100' as text)`.
+- **`char` of 0, of half a surrogate pair, or of a NULL from a row or an argument,** which SQLite reads as 0: `select char(65, 0)` and `select char(55296)`. The error comes before that of a text that is too long. A number that is no code point, as in `char(-1)`, gives U+FFFD in both.
+- **A cast to a real that is infinite:** `select cast('1e999' as real)`.
+
+`select abs(-9223372036854775808)` is no difference. It fails with SQLite's own `integer overflow`, and a write that fails so sets the count of changes to 0, as SQLite does.
+
+### The checks
+
+- **By hand:** `function_test.go` in `internal/sql/stmt`, `internal/expr`, and `internal/engine`.
+- **The evaluator:** `TestDifferential_function` draws trees of the functions, and `FuzzExpr` starts from such trees too.
+- **The profile `textfns`** of `stmttest`, in slot 34, draws them in every place, on tables of its own and a join. [Its README](../../internal/sql/stmt/stmttest/README.md#the-functions-and-cast) has the rules.
+- **Planted bugs,** through `expr.Env.Fault`: `lengthBytes`, `substrZero`, `substrStart`, `upperUnicode`, `trimSpaces`, `replaceEmpty`, `castRounds`, `castHex`, `instrBytes`, `nullArgument`, `extremeNull`, and `roundEven`.
+- **The default:** vectors of the commit format in `internal/engine/testdata/default-vectors.txt` hold each function to the values that it gives now.
+
+### Open
+
+- **The older places name no CAST in their refusals:** `||`, `lower`, `hex`, `strftime`, arithmetic, and `randomblob`. Naming it changes what other profiles of the generated tests count.
+- **`quote`.**
+- **Mutation testing,** which runs in CI on demand.
