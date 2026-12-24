@@ -472,7 +472,7 @@ func TestConn_netEffect(t *testing.T) {
 // one by one: some in write transactions, some in read-only ones, and some on their own, each
 // transaction ended by a commit or by a roll back. It compares the answers and the counts of changes
 // after each statement, the tables after the end of each transaction, and the tables after a replay
-// of the log into an empty cache.
+// of the log into an empty cache. The sequences run in parallel, as [runSequences] says.
 //
 // What the full run of each profile must reach is in testdata/reached/TestConn_differential.tsv,
 // and what the profiles must reach together in testdata/reached/TestConn_differential.kinds, as
@@ -501,9 +501,9 @@ func TestConn_differential(t *testing.T) {
 	total := tally{}
 	runs := map[string]tally{}
 	var names []string
+	var seqs []sequenceRun
 	for _, p := range stmttest.Profiles {
-		y := tally{}
-		runs[p.Name], names = y, append(names, p.Name)
+		runs[p.Name], names = tally{}, append(names, p.Name)
 		times := uint64(1)
 		switch p {
 		case stmttest.Mixed, stmttest.Exists, stmttest.Defaults, stmttest.ValueFirst:
@@ -537,14 +537,24 @@ func TestConn_differential(t *testing.T) {
 		}
 		for k := range n * times {
 			// Other seeds of each profile than those of [TestDifferential].
-			txDifferential(t, p.Seed(2_000_000+k), 60, y)
+			seqs = append(seqs, sequenceRun{run: p.Name, seed: p.Seed(2_000_000 + k)})
 		}
-		t.Logf("%v, in transactions: %v", p.Name, y)
-		for kind, count := range y {
+	}
+	runSequences(t, seqs, runs, func(t *testing.T, seed uint64, y tally) string {
+		txDifferential(t, seed, 60, y)
+		return ""
+	})
+	for _, name := range names {
+		t.Logf("%v, in transactions: %v", name, runs[name])
+		for kind, count := range runs[name] {
 			total[kind] += count
 		}
 	}
 	t.Logf("%v calls ran in SQLite, and were compared with it", total[comparedWithSQLite])
+	if t.Failed() {
+		// A sequence that failed counted only some of its statements, so no count is checked or written.
+		return
+	}
 	if slow() {
 		noRecount(t)
 	} else {

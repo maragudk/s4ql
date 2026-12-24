@@ -5326,6 +5326,71 @@ func flagSet(name string) bool {
 	return set
 }
 
+// sequenceRun is a generated sequence of a test: its seed, and the name of the run, such as a
+// profile, whose tally it counts in.
+type sequenceRun struct {
+	run  string
+	seed uint64
+}
+
+// runSequences runs each sequence as a parallel subtest of its own, sequences/<run>-<seed>, and adds
+// what it counts to the tally of its run in runs. A sequence has an instance, an oracle, and random
+// streams of its own, all from its seed, and counts in a tally of its own, so the tallies of the runs
+// are those of one sequence after another. The sequences wait for a core rather than for each other,
+// so a test takes the time of its sequences divided by the cores, which leaves room for more
+// profiles. It returns when every sequence has ended, and logs the time of the sequences of each
+// run together, which is that of one core.
+//
+// A sequence that fails, by the text that sequence gives or by its own t, is reported, and the
+// others go on until ten have failed, so that one failure does not hide another. The sequences that
+// have not started then do not run.
+func runSequences(t *testing.T, seqs []sequenceRun, runs map[string]tally, sequence func(t *testing.T, seed uint64, y tally) string) {
+	t.Helper()
+	const most = 10
+	var mu sync.Mutex
+	failed := 0
+	var order []string
+	numbers, times := map[string]int{}, map[string]time.Duration{}
+	t.Run("sequences", func(t *testing.T) {
+		for _, s := range seqs {
+			if numbers[s.run]++; numbers[s.run] == 1 {
+				order = append(order, s.run)
+			}
+			t.Run(fmt.Sprint(s.run, "-", s.seed), func(t *testing.T) {
+				t.Parallel()
+				mu.Lock()
+				stopped := failed >= most
+				mu.Unlock()
+				if stopped {
+					return
+				}
+				y := tally{}
+				start := time.Now()
+				// Deferred, so that a sequence that ends by t.Fatal counts as failed too.
+				defer func() {
+					mu.Lock()
+					defer mu.Unlock()
+					times[s.run] += time.Since(start)
+					if t.Failed() {
+						if failed++; failed == most {
+							t.Logf("%v sequences failed, and those that have not started do not run", most)
+						}
+					}
+					for kind, count := range y {
+						runs[s.run][kind] += count
+					}
+				}()
+				if failure := sequence(t, s.seed, y); failure != "" {
+					t.Error(failure)
+				}
+			})
+		}
+	})
+	for _, name := range order {
+		t.Logf("%v: %v sequences in %v of one core", name, numbers[name], times[name].Round(time.Millisecond))
+	}
+}
+
 // TestDifferential runs random sequences of statements of each profile of [stmttest.Profiles] on
 // the engine and on SQLite, and requires the same answers, the same count of changes, and the same
 // tables and rows, half of them with restarts of the instance, with an empty cache and with its
@@ -5347,8 +5412,8 @@ func flagSet(name string) bool {
 // With S4QL_TEST_SHARD, it runs only the profiles of that shard, as [profileShare] gives them, and
 // checks the least numbers of their rows, and not the totals over all profiles. See [testshard].
 //
-// A sequence that fails is reported, and the run goes on to the next one until ten have failed, so
-// that one failure does not hide another. A run in which a sequence failed checks no count.
+// The sequences run in parallel, as [runSequences] says. A run in which a sequence failed checks no
+// count.
 func TestDifferential(t *testing.T) {
 	replayed := flagSet("seed")
 	n := *sequences
@@ -5358,39 +5423,34 @@ func TestDifferential(t *testing.T) {
 	total := tally{}
 	runs := map[string]tally{}
 	var names []string
-	failed := 0
 	sharded := false
-	run := func(s uint64) {
-		p := stmttest.ProfileOf(s)
+	var seqs []sequenceRun
+	add := func(p *stmttest.Profile, s uint64) {
 		if runs[p.Name] == nil {
 			runs[p.Name] = tally{}
 			names = append(names, p.Name)
 		}
-		restarts, limit := variantOf(s)
-		i := newInstanceDirected(t, generatedOptions(), limit, s)
-		defer i.close()
-		if failure := differentialFind(t, s, *length, restarts, runs[p.Name], i, generatedOptions()); failure != "" {
-			t.Error(failure)
-			if failed++; failed == 10 {
-				t.Fatal("ten sequences failed, and the run stops")
-			}
-		}
+		seqs = append(seqs, sequenceRun{run: p.Name, seed: s})
 	}
 	if replayed {
 		for s := range uint64(n) {
-			run(*seed + s)
+			add(stmttest.ProfileOf(*seed+s), *seed+s)
 		}
 	} else {
 		share := profileShare(testshard.Get(t))
 		sharded = len(share) < len(stmttest.Profiles)
 		for _, p := range share {
-			start := time.Now()
 			for k := range sequencesOf(p, n) {
-				run(p.Seed(k))
+				add(p, p.Seed(k))
 			}
-			t.Logf("%v: %v sequences in %v", p.Name, sequencesOf(p, n), time.Since(start).Round(time.Millisecond))
 		}
 	}
+	runSequences(t, seqs, runs, func(t *testing.T, s uint64, y tally) string {
+		restarts, limit := variantOf(s)
+		i := newInstanceDirected(t, generatedOptions(), limit, s)
+		defer i.close()
+		return differentialFind(t, s, *length, restarts, y, i, generatedOptions())
+	})
 	if len(names) == 0 {
 		t.Fatal("no sequence ran: -sequences is 0, or below 10 under -short, the race detector, or the address sanitizer")
 	}
@@ -5401,7 +5461,7 @@ func TestDifferential(t *testing.T) {
 		}
 	}
 	t.Logf("%v calls ran in SQLite, and were compared with it", total[comparedWithSQLite])
-	if failed > 0 {
+	if t.Failed() {
 		// A sequence that failed counted only some of its statements, so no count is checked or written.
 		return
 	}
@@ -5559,6 +5619,7 @@ func TestDifferential_plantedBugs(t *testing.T) {
 		{"returningDrawsOnce", stmttest.ReturningExprs, 10, []string{"it draws random bytes ", "the engine gives the rows\n", "the engine gives the error "}, 0},
 	} {
 		t.Run(b.name, func(t *testing.T) {
+			t.Parallel()
 			// own is the number of the sequences that find the bug by its own failure.
 			found, own := 0, 0
 			first := ""

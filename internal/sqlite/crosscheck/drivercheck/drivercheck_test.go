@@ -40,6 +40,7 @@ import (
 	"maragu.dev/s4ql/internal/sqlite/crosscheck/mattnrandom"
 	"maragu.dev/s4ql/internal/sqlite/fixedrandom"
 	"maragu.dev/s4ql/internal/store/s3test"
+	"maragu.dev/s4ql/internal/testshard"
 )
 
 // call of database/sql that runs a text.
@@ -8169,14 +8170,23 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 // S4QL_RECOUNT=1 writes the file again. The profiles together must reach each kind at least as
 // often as the number before it in TestGenerated.kinds, which is written by hand, so that a recount
 // cannot lower a floor.
+//
+// With S4QL_TEST_SHARD, it runs only the profiles whose place in [stmttest.Profiles] is in the
+// shard, and checks the least numbers of their rows, and not the totals over all profiles, the
+// exact counts, and the kinds that any profile must reach once. See [testshard].
 func TestGenerated(t *testing.T) {
 	const length = 48
 	w := newWorld(t)
 	total := tally{}
 	runs := map[string]map[string]int{}
 	var names []string
-	for _, p := range stmttest.Profiles {
-		runs[p.Name], names = tally{}, append(names, p.Name)
+	shard := testshard.Get(t)
+	var share []*stmttest.Profile
+	for i, p := range stmttest.Profiles {
+		if shard.Holds(i) {
+			share = append(share, p)
+			runs[p.Name], names = tally{}, append(names, p.Name)
+		}
 	}
 	// Each sequence runs on a pair of its own and draws from its own seed, so the sequences run in
 	// parallel subtests, named by the profile and the number of the sequence in it, such as
@@ -8200,7 +8210,7 @@ func TestGenerated(t *testing.T) {
 		})
 	}
 	t.Run("sequences", func(t *testing.T) {
-		for _, p := range stmttest.Profiles {
+		for _, p := range share {
 			for k := range generatedOf(p) {
 				sequence(t, p, k, true)
 			}
@@ -8210,15 +8220,17 @@ func TestGenerated(t *testing.T) {
 		// 7 in one, the first at the 202nd and the 233rd. The 400 first sequences hold 4 and 3, so the
 		// profile runs up to 400, and [pair.compareChanged] reads each table back. The sequences after
 		// those of [generatedOf] are compared as every other, and not counted.
-		for k := generatedOf(stmttest.Arithmetic); k < 400; k++ {
-			sequence(t, stmttest.Arithmetic, k, false)
+		if slices.Contains(share, stmttest.Arithmetic) {
+			for k := generatedOf(stmttest.Arithmetic); k < 400; k++ {
+				sequence(t, stmttest.Arithmetic, k, false)
+			}
 		}
 	})
 	if t.Failed() {
 		// A sequence failed, so the counts are short, and their checks would only add to the noise.
 		return
 	}
-	for _, p := range stmttest.Profiles {
+	for _, p := range share {
 		y := runs[p.Name]
 		t.Logf("%v, %v sequences of at least %v texts: %v", p.Name, generatedOf(p), length, y)
 		for kind, count := range y {
@@ -8226,6 +8238,27 @@ func TestGenerated(t *testing.T) {
 		}
 	}
 	t.Logf("%v calls ran in SQLite, and were compared with it", total[comparedWithSQLite])
+	// The excuses are pinned exactly, since they tell how much of the test escapes the comparison with
+	// SQLite, but for that of an evaluation error, which the profiles are required to reach, with a floor
+	// in TestGenerated.kinds.
+	path := filepath.Join("testdata", "reached", t.Name())
+	reached := stmttest.Reached{Kinds: path + ".kinds", Counts: path + ".tsv", Doc: "What each profile of TestGenerated of the driver check reaches.",
+		Exact: func(kind string) bool {
+			return strings.HasPrefix(kind, "excused: ") && kind != "excused: "+excusedEvaluation
+		}}
+	if len(share) < len(stmttest.Profiles) {
+		if stmttest.Recounting() {
+			t.Errorf("%v=1 needs every profile, and S4QL_TEST_SHARD leaves some out", stmttest.RecountVariable)
+		}
+		for _, name := range names {
+			failures, err := reached.LeastFor(name, runs)
+			is.NotError(t, err)
+			for _, failure := range failures {
+				t.Error(failure)
+			}
+		}
+		return
+	}
 	// On the one sequence of all areas, before the profiles, 250 sequences ran 8,487 calls in SQLite.
 	is.True(t, total[comparedWithSQLite] >= 8487, "the calls that run in SQLite are not fewer than before the profiles")
 	// The excuse of a refusal of a LIMIT by s4ql's rule is pinned exactly for each profile, which a
@@ -8252,15 +8285,6 @@ func TestGenerated(t *testing.T) {
 			t.Errorf("no profile reaches %q", kind)
 		}
 	}
-
-	// The excuses are pinned exactly, since they tell how much of the test escapes the comparison with
-	// SQLite, but for that of an evaluation error, which the profiles are required to reach, with a floor
-	// in TestGenerated.kinds.
-	path := filepath.Join("testdata", "reached", t.Name())
-	reached := stmttest.Reached{Kinds: path + ".kinds", Counts: path + ".tsv", Doc: "What each profile of TestGenerated of the driver check reaches.",
-		Exact: func(kind string) bool {
-			return strings.HasPrefix(kind, "excused: ") && kind != "excused: "+excusedEvaluation
-		}}
 	failures, err := reached.Check(names, runs)
 	is.NotError(t, err)
 	for _, failure := range failures {

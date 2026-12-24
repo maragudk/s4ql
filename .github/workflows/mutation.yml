@@ -164,7 +164,7 @@ jobs:
   # builds beside them fit; the planning fails if a stage needs more on the code as it is. It uploads
   # its results, also those of a shard that failed or ran out of time, whose other mutants then have
   # no result. The run's own limit comes before the job's, so that the upload still runs. The cache
-  # is that of CI's job sql, which builds the same packages without the race detector, so SQLite is
+  # is that of CI's job sql, which builds without the race detector too, so SQLite is
   # not compiled again; the builds of the mutants are never saved.
   shard:
     needs: plan
