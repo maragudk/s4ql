@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"iter"
 	"slices"
@@ -598,6 +599,7 @@ type bugs struct {
 
 	rowBugs
 	keyBugs
+	returningBugs
 	valueBugs
 }
 
@@ -789,6 +791,99 @@ func (i *insert) argumentsOfFirst(n int, e stmt.Expression) stmt.Expression {
 	}
 	return of(e)
 }
+
+// returningBugs are the planted bugs of a RETURNING that computes values, which change nothing for one of
+// * and columns alone.
+type returningBugs struct {
+	// returningOld makes an update compute each value of its RETURNING over the row as it was before the
+	// update.
+	returningOld bool
+	// returningGone makes a delete compute each value of its RETURNING over the row that is there after it,
+	// whose every column is NULL.
+	returningGone bool
+	// returningNothing makes RETURNING give the row that DO NOTHING passes over.
+	returningNothing bool
+	// returningClock makes the expressions of RETURNING read the clock again.
+	returningClock bool
+	// returningDrawsOnce computes a value with random bytes for the first row, and gives it to each other.
+	returningDrawsOnce bool
+	// returningErrorKept leaves out a row whose RETURNING fails, and the statement succeeds.
+	returningErrorKept bool
+	// returningErrorLate gives the error of a RETURNING once every row is written, so that the error of a
+	// later row comes first.
+	returningErrorLate bool
+	// returningDivisionNull gives NULL for a value of RETURNING that divides by zero.
+	returningDivisionNull bool
+	// returningConstantLate computes nothing of a RETURNING before the first row.
+	returningConstantLate bool
+	// returningPartEarly computes the parts of a constant with a call in RETURNING before the first row.
+	returningPartEarly bool
+	// returningExecBlind computes nothing of a RETURNING through [Conn.Exec].
+	returningExecBlind bool
+	// returningAliasLost names the columns of RETURNING without their aliases.
+	returningAliasLost bool
+	// returningStarLast gives the columns of a * in RETURNING after every other result column.
+	returningStarLast bool
+}
+
+// plantResults gives the result columns of a RETURNING for the planted bugs returningAliasLost and
+// returningStarLast.
+func (b returningBugs) plantResults(results []ResultColumn) []ResultColumn {
+	results = slices.Clone(results)
+	for i := range results {
+		if b.returningAliasLost {
+			results[i].Alias = stmt.Name{}
+		}
+	}
+	if b.returningStarLast {
+		slices.SortStableFunc(results, func(x, y ResultColumn) int {
+			return cmp.Compare(map[bool]int{true: 1}[x.Star], map[bool]int{true: 1}[y.Star])
+		})
+	}
+	return results
+}
+
+// plantItem computes the item of a RETURNING over the row for the planted bugs of single values. A bug
+// that ends the statement's evaluation of the row gives errLeftOut.
+func (r *returning) plantItem(i int, it resultItem, row []*s4qlpb.Value) (*s4qlpb.Value, error) {
+	if it.bound == nil {
+		return r.list.valueOf(it, row)
+	}
+	b := r.planted
+	switch {
+	case b.returningOld && r.was != nil:
+		row = r.was
+	case b.returningGone && r.gone:
+		row = make([]*s4qlpb.Value, len(row))
+		for i := range row {
+			row[i] = s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
+		}
+	}
+	if v := r.drawn[i]; v != nil {
+		return v, nil
+	}
+	v, err := r.list.valueOf(it, row)
+	switch {
+	case err != nil && b.returningDivisionNull && errors.Is(err, expr.ErrDivisionByZero):
+		return s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build(), nil
+	case err != nil && b.returningErrorKept:
+		return nil, errLeftOut
+	case err != nil && b.returningErrorLate:
+		if r.late == nil {
+			r.late = err
+		}
+		return nil, errLeftOut
+	case err == nil && b.returningDrawsOnce && it.arithmetic.Expression.Random():
+		if r.drawn == nil {
+			r.drawn = map[int]*s4qlpb.Value{}
+		}
+		r.drawn[i] = v
+	}
+	return v, err
+}
+
+// errLeftOut leaves a row out of a RETURNING, for the planted bugs of [returning.plantItem].
+var errLeftOut = errors.New("left out by a planted bug")
 
 // fault that is planted in the evaluation of a CASE or a function that gives one of its arguments, or 0.
 func (b bugs) fault() expr.Fault {

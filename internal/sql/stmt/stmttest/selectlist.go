@@ -374,7 +374,7 @@ var SelectListRefused = []string{
 	"select exists (select %[2]v as x from %[1]v)",                   // alias in a subquery
 	"select exists (select 1)",                                       // SELECT without FROM
 	"select exists (select * from %[1]v where exists (select 1))",    // subquery in a subquery
-	"delete from %[1]v returning exists (select * from %[1]v)",       // result column other than a column or *
+	"delete from %[1]v returning exists (select * from %[1]v)",       // subquery in RETURNING
 	"update %[1]v set %[2]v = exists (select * from %[1]v)",          // EXISTS
 	"select * from %[1]v order by exists (select * from %[1]v)",      // ordering term other than a column
 	"select %[2]v from %[1]v where not exists (select * from %[1]v)", // NOT operator

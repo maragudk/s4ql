@@ -153,12 +153,12 @@ func sameColumns(a, b []int) bool {
 // if c has none. It fails with SQLite's error for the first value of SET, and then of WHERE, in the
 // order of the text, that is longer than the limit of b, as an update gives it; and then, in a write
 // transaction, with "not supported" for the values of another type than what they meet, as an update
-// does, SET before WHERE, and then with "not supported" for a value of the proposed row of another type
-// than its column, as row checks it, so that every refusal comes before anything is computed; and then
-// with the evaluation error of each part without a column, as
-// [build.parts] computes them before the insert, in the order of the text, where the table has a row
-// of the key or not, also SQLite's `string or blob too big` for a text that is too long. A part
-// inside an expression with a column is computed again with it, on the row of the conflict. In a
+// does, SET before WHERE, and then with what row gives, which refuses a value of the proposed row of
+// another type than its column and one of the RETURNING, so that every refusal comes before anything is
+// computed, and then computes the defaults of its first row; and then with the evaluation error of each
+// part without a column, as [build.parts] computes them before the insert, in the order of the text, where
+// the table has a row of the key or not, also SQLite's `string or blob too big` for a text that is too
+// long. A part inside an expression with a column is computed again with it, on the row of the conflict. In a
 // [readOnly] transaction, SQLite refuses the write before it looks at a value, so the expressions
 // are neither checked nor computed there, and the update and the filter are built only for their
 // lengths.
@@ -382,6 +382,10 @@ func (u *upsert) upsert(ctx context.Context, n int, row []*s4qlpb.Value) (int64,
 		return 1, u.ret.add(ctx, row)
 	}
 	if u.nothing {
+		if u.bugs.returningNothing {
+			// The planted bug.
+			return 0, u.ret.add(ctx, row)
+		}
 		if u.bugs.nothingWrites {
 			// The planted bug: DO NOTHING writes the row over the row of its key.
 			return 0, u.w.upsert(ctx, name, row)
