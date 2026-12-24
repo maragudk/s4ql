@@ -77,7 +77,7 @@ Decided by the lead: a transaction that empties a table and then adds a `not nul
 
 ### Decisions of the builder of add column
 
-- **The change is `AddColumn`, member 7 of the change of a commit object,** and the version of the format stayed. An s4ql from before it refuses the log at the first commit object that has one, with the error for a newer version. In a commit it comes before the deletes and the upserts of its table, and created indexes come last.
+- **The change is `AddColumn`, member 7 of the change of a commit object,** and the version of the format stayed. An s4ql from before it refuses the log at the first commit object that has one, with the error for a newer version. The version of the cache stayed too, since its layout did. In a commit it comes before the deletes and the upserts of its table, and created indexes come last.
 - **SQLite writes the text of the cache's table.** The core writes the column into the statement as it writes the columns of a new table, so the text is the one that a table created with the column has. The core checks that after each `add column`, and a cache that says otherwise is refused at the next open. In a table with a `primary key (a, b)`, SQLite puts the column before the key.
 - **The core refuses the emptied table, and not only the engine.** It tells a table that the transaction emptied from one that never had a row by the rows of the state that the transaction began from. A table that the same transaction dropped and created again has none of them, so it takes any column. A roll back to a savepoint puts the answer back.
 - **A default that makes a row of the same transaction too large is refused** with SQLite's `string or blob too big`. The commit lists such a row with the value of the new column, and its replay could not write it. A row of an earlier commit keeps its bytes, and the column adds none.
@@ -101,6 +101,8 @@ Decided by the lead: a transaction that empties a table and then adds a `not nul
 
 ### Open for add column
 
+- An older s4ql that opens a cache in which the column is already added serves from it, since it does not read that commit object again. It refuses the log only when it builds a cache. A new version of the cache closes this, and has every instance delete its cache by hand; the piece of work `unique` raises that version anyway.
+- SQLite checks a strict table with `pragma quick_check` after it adds a column, and a read of the cache that fails there gives no error. So the instance goes on, where [the spec](../spec.md) says that a local I/O failure stops it. The check decides nothing about the column, and any later read of the page fails and stops the instance.
 - `unique` on an added column names `create unique index` once that runs.
 - Mutation testing of the new code, in the workflow in CI.
 

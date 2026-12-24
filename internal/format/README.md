@@ -82,7 +82,7 @@ The reader and the writer handle the top level of the stream themselves with `pr
 - **A new kind is a new member of the `oneof`, with a new number.** Old commit objects stay valid, and `buf breaking` accepts the addition. Moving a field that is already there into a `oneof` is unsafe.
 - **The version of the format stayed 0 when indexes came.** `CreateIndex` and `DropIndex` are members 5 and 6 of the `oneof`, and a reader from before refuses a commit object that holds one as needing a newer version.
 
-- **The version of the format stayed 0 when `add column` came.** `AddColumn` is member 7 of the `oneof`, so an older s4ql refuses the log from the first commit object that holds one, as needing a newer version, and a deploy cannot be rolled back past it.
+- **The version of the format stayed 0 when `add column` came.** `AddColumn` is member 7 of the `oneof`, so an older s4ql refuses the log from the first commit object that holds one, as needing a newer version, and a deploy cannot be rolled back past it. An older s4ql whose cache is already past that commit object does not read it again: it serves from the cache, whose tables it knows, and refuses the log only when it builds a cache from it.
 
 ### Rows carry no column names or types
 
