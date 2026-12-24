@@ -47,8 +47,8 @@ func (t *table) position(name string) int {
 // with the column is so long that SQLite refuses it under the length limit.
 //
 // Since the table is strict, SQLite then checks every row of it with `pragma quick_check`, so each
-// addition reads the whole table once, also at replay. A read that fails there gives no error, and the
-// column is added.
+// addition reads the whole table once, also at replay. SQLite gives no error for a read that fails
+// there. The step fails for it all the same, as [sqlite.Stmt.Step] says, so the instance stops.
 func (c *conn) addColumn(t *table, col column) (*table, error) {
 	with := &table{name: t.name, columns: append(slices.Clone(t.columns), col), key: t.key, inKey: append(slices.Clone(t.inKey), false)}
 	sql, err := with.createSQL()
@@ -68,13 +68,7 @@ func (c *conn) addColumn(t *table, col column) (*table, error) {
 	if err := col.declare(&b, false, false); err != nil {
 		return nil, err
 	}
-	alter := func() error { return c.changeSchema(b.String()) }
-	if c.alter != nil {
-		err = (*c.alter)(alter)
-	} else {
-		err = alter()
-	}
-	if err != nil {
+	if err := c.changeSchema(b.String()); err != nil {
 		return nil, err
 	}
 	if c.bugs.addedNull && col.nullable {

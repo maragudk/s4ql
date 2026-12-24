@@ -50,8 +50,6 @@ type conn struct {
 	// bugs planted in the instance of the connection: a copy of those of its [Options], which no
 	// instance changes after its start.
 	bugs bugs
-	// alter is the hook of that name of the [Options].
-	alter *func(alter func() error) error
 	// schemaReads counts the statements with which [conn.load] and [conn.loadIndexes] have read
 	// tables and their indexes from the schema of the cache, so that a test can pin what a call
 	// reads of it.
@@ -72,7 +70,7 @@ func openConn(open func(path, vfs string) (*sqlite.Conn, error), path string, op
 	if err != nil {
 		return nil, err
 	}
-	cn := &conn{c: c, stmts: map[string]*sqlite.Stmt{}, tables: map[string]*table{}, limit: options.LengthLimit, bugs: options.bugs, alter: options.hooks.alter}
+	cn := &conn{c: c, stmts: map[string]*sqlite.Stmt{}, tables: map[string]*table{}, limit: options.LengthLimit, bugs: options.bugs}
 	cn.spoolLimit = options.SpoolLimit
 	cn.fallback = sqlite.NewTempBudget(options.SpoolLimit)
 	if options.progressPeriod != 0 {
@@ -132,7 +130,9 @@ func (c *conn) forget() {
 
 // rollback the transaction. SQLite can end a transaction itself after a failed step, in which
 // case ROLLBACK fails because there is nothing to roll back. A rollback that leaves the
-// transaction open makes the connection unusable, since even the next BEGIN would fail.
+// transaction open makes the connection unusable, since even the next BEGIN would fail. A rollback
+// that ended the transaction can still give an error that [mustStop] reports, which the caller must
+// not drop: SQLite can read the cache during a rollback, and a read that fails is a local failure.
 func (c *conn) rollback() error {
 	sql := "rollback"
 	if c.rollbackSQL != "" {

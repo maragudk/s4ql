@@ -15,6 +15,7 @@ import (
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sqlite/faultvfs"
 )
 
 // column of the given name and type, that takes NULL and has no default.
@@ -495,6 +496,46 @@ func TestTx_AddColumn_limit(t *testing.T) {
 }
 
 func TestReplay_addColumn(t *testing.T) {
+	t.Run("should stop when only SQLite's check of the older rows cannot read a page, which SQLite does not report, and apply the commit object on the next open", func(t *testing.T) {
+		vfs, err := faultvfs.New()
+		is.NotError(t, err)
+		w := newWorld(t)
+		// The rows take more pages than the open and the replay read before the check.
+		const rows = 1000
+		a := w.serve(t, "a", core.Options{})
+		transact(t, a, func(t *testing.T, tx *core.Tx) {
+			is.NotError(t, tx.CreateTable(t.Context(), typedTable("t", s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_INT)))
+			for i := range rows {
+				is.NotError(t, tx.Upsert(t.Context(), "t", row(fmt.Sprintf("%0900d", i), i)))
+			}
+		})
+		is.NotError(t, a.Close(t.Context()))
+		b := w.serve(t, "b", core.Options{})
+		before := read(t, b)
+		is.NotError(t, b.Close(t.Context()))
+		a = w.serve(t, "a", core.Options{})
+		transact(t, a, addColumn("t", intColumn("w", 7)))
+		want := read(t, a)
+		is.NotError(t, a.Close(t.Context()))
+
+		vfs.Fail(faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.MainDB | faultvfs.WAL, After: 100, Times: 1})
+		o := core.Options{}
+		o.VFS = vfs.Name()
+		b = w.open(t, "b", o)
+		err = b.Wait(t.Context())
+		vfs.Fail(faultvfs.Fault{})
+		is.Equal(t, 1, vfs.Failures(), "no read failed in the check")
+		isUnreportedStop(t, b, err)
+		is.NotError(t, b.Close(t.Context()))
+		is.NotError(t, vfs.Close())
+		_, state, err := cacheDump(filepath.Join(w.dir, "b.db"))
+		is.NotError(t, err)
+		is.Equal(t, before, show(state))
+
+		b = w.serve(t, "b", core.Options{})
+		is.Equal(t, want, read(t, b))
+	})
+
 	t.Run("should add a column before and after other changes of its table, also where the core never puts it", func(t *testing.T) {
 		w := newWorld(t)
 		l := newHandLog(t, w)

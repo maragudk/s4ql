@@ -187,12 +187,6 @@ func (o *Options) WrapReplayRollbacks(wrap func(ctx context.Context, d *DB, roll
 	o.hooks.replayRollback = &wrap
 }
 
-// WrapAlters makes the instance add each column to a table of its cache, for a call and for a replay,
-// through wrap, which calls alter once and returns its error.
-func (o *Options) WrapAlters(wrap func(alter func() error) error) {
-	o.hooks.alter = &wrap
-}
-
 // ID under which the instance holds the lease.
 func (d *DB) ID() string {
 	return d.id

@@ -213,6 +213,13 @@ func (b bugs) classify(err error) errorKind {
 	return kindOther
 }
 
+// mustStop reports whether the error of a rollback of the cache stops the instance, whatever the
+// transaction was rolled back for: a transaction that stayed open, or a local I/O failure. Any other
+// is SQLite's "no transaction is active", after an error for which SQLite had ended the transaction.
+func mustStop(rollbackErr error) bool {
+	return errors.Is(rollbackErr, errRollbackOpen) || classify(rollbackErr) == kindLocal
+}
+
 // ended reports whether err is the error of ctx, which has ended, as a step of the cache that SQLite
 // stopped for ctx fails: see [conn.step].
 func ended(ctx context.Context, err error) bool {

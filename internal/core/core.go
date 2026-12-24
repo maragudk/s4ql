@@ -138,9 +138,6 @@ type hooks struct {
 	// it is not nil. It is given the context of the catch-up, the instance, and the rollback, which
 	// it calls once. It is a pointer, so that [Options] stays comparable.
 	replayRollback *func(ctx context.Context, d *DB, rollback func() error)
-	// alter wraps the statement of SQLite that adds a column to a table of the cache, if it is not
-	// nil. It calls alter once and returns its error.
-	alter *func(alter func() error) error
 }
 
 // withDefaults sets the options that are zero to their defaults, and checks the others.

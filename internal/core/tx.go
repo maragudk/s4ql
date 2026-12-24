@@ -145,7 +145,7 @@ func (d *DB) Begin(ctx context.Context) (*Tx, error) {
 	}
 	parent, err := d.w.position()
 	if err != nil {
-		if rollbackErr := d.w.rollback(); errors.Is(rollbackErr, errRollbackOpen) {
+		if rollbackErr := d.w.rollback(); mustStop(rollbackErr) {
 			err = rollbackErr
 		}
 		err = d.cacheError(ctx, "begin", err)
@@ -166,7 +166,7 @@ func (d *DB) Begin(ctx context.Context) (*Tx, error) {
 	}
 	d.mu.Unlock()
 	if err != nil {
-		if rollbackErr := d.w.rollback(); errors.Is(rollbackErr, errRollbackOpen) {
+		if rollbackErr := d.w.rollback(); mustStop(rollbackErr) {
 			err = d.cacheError(ctx, "begin", rollbackErr)
 		}
 		d.unuse(d.w)

@@ -2780,6 +2780,17 @@ func TestTx_types(t *testing.T) {
 	})
 }
 
+// isUnreportedStop checks that err is the error of the stop of d for a failure of the disk that SQLite
+// did not report.
+func isUnreportedStop(t *testing.T, d *core.DB, err error) {
+	t.Helper()
+	is.True(t, isDone(d), "the instance did not stop: "+fmt.Sprint(err))
+	is.Error(t, core.ErrStopped, err)
+	is.Error(t, core.ErrLocal, err)
+	is.True(t, errors.Is(err, d.Err()), "the error does not carry the cause of the stop: "+fmt.Sprint(err))
+	is.True(t, strings.Contains(err.Error(), "which SQLite did not report"), err.Error())
+}
+
 func TestTx_readFails(t *testing.T) {
 	// key of the row i, of 900 bytes, so that the rows take more pages than SQLite's page cache
 	// holds and SQLite reads some of them from the file again.
@@ -2826,40 +2837,40 @@ func TestTx_readFails(t *testing.T) {
 	})
 
 	// Found by seed 25 of the workload of the planted bug localAsBroken: the check gives a row for the
-	// page that it cannot read, which SQLite's statement does not look for.
-	t.Run("should add a column when only SQLite's check of the older rows cannot read a page, and read the rows with it", func(t *testing.T) {
-		vfs, _, d := setUp(t)
+	// page that it cannot read, which SQLite's statement does not look for, so SQLite adds the column.
+	t.Run("should stop when only SQLite's check of the older rows cannot read a page while a column is added, which SQLite does not report", func(t *testing.T) {
+		vfs, w, d := setUp(t)
 		ctx := t.Context()
-		var swallowed bool
-		for after := 0; after < 400 && !swallowed; after += 40 {
-			tx, err := d.Begin(ctx)
+		head := w.manifest(t).Head
+		tx, err := d.Begin(ctx)
+		is.NotError(t, err)
+		// SQLite's page cache holds the last rows after this, so that the check reads the first ones.
+		for _, err := range tx.Scan(ctx, "t") {
 			is.NotError(t, err)
-			// SQLite's page cache holds the last rows after this, so that the check reads the first ones.
-			for _, err := range tx.Scan(ctx, "t") {
-				is.NotError(t, err)
-			}
-			once := reads
-			once.After, once.Times = after, 1
-			before := vfs.Failures()
-			vfs.Fail(once)
-			err = tx.AddColumn(ctx, addColumnOf("t", intColumn("w", 7)))
-			failures := vfs.Failures() - before
-			vfs.Fail(faultvfs.Fault{})
-			is.NotError(t, err)
-			swallowed = failures > 0
-			var n int
-			for values, err := range tx.Scan(ctx, "t") {
-				is.NotError(t, err)
-				is.Equal(t, text(row(key(n), n, 7)), text(values))
-				n++
-			}
-			is.Equal(t, rows, n)
-			is.NotError(t, tx.Rollback(ctx))
 		}
-		is.True(t, swallowed, "no read failed in the check")
-		is.NotError(t, d.Err())
-		_ = d.Close(ctx)
+		once := reads
+		once.After, once.Times = 40, 1
+		vfs.Fail(once)
+		err = tx.AddColumn(ctx, addColumnOf("t", intColumn("w", 7)))
+		vfs.Fail(faultvfs.Fault{})
+		is.Equal(t, 1, vfs.Failures(), "no read failed in the check")
+		isUnreportedStop(t, d, err)
+		isUnreportedStop(t, d, tx.Commit(ctx))
+		is.Equal(t, head, w.manifest(t).Head, "the log has a new commit object")
+		is.NotError(t, d.Close(ctx))
 		is.NotError(t, vfs.Close())
+
+		d = w.serve(t, "a", core.Options{})
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		n := 0
+		for values, err := range r.Scan(ctx, "t") {
+			is.NotError(t, err)
+			is.Equal(t, text(row(key(n), n)), text(values))
+			n++
+		}
+		is.Equal(t, rows, n)
+		is.NotError(t, r.Close(ctx))
 	})
 
 	// Found by seed 158 of the workload disk of TestSimulation on 2026-12-01: SQLite rolls the whole
@@ -2891,13 +2902,10 @@ func TestTx_readFails(t *testing.T) {
 
 	// Found by seeds 315 and 324 of the workload disk of TestSimulation on 2026-12-01. SQLite's
 	// rollback of a transaction in the journal mode wal reads again the pages that the transaction
-	// changed and that a cursor still holds, and gives no error when such a read fails: the pager
-	// goes into its error state, and drops its whole page cache at the next transaction. The core
-	// learns of no failure, and none is needed, because nothing wrong is read after it, neither by a
-	// reader nor by the next write transaction, on the connection whose pager failed. The rollback
+	// changed and that a cursor still holds, and gives no error when such a read fails. The rollback
 	// is called once on its own, and once from inside a running scan of the transaction.
 	for _, inScan := range []bool{false, true} {
-		t.Run(fmt.Sprint("should go on after a read of SQLite's rollback that fails, which SQLite does not report, and read the rows as they were, in scan: ", inScan), func(t *testing.T) {
+		t.Run(fmt.Sprint("should stop after a read of SQLite's rollback that fails, which SQLite does not report, and read the rows as they were on the next open, in scan: ", inScan), func(t *testing.T) {
 			vfs, err := faultvfs.New()
 			is.NotError(t, err)
 			w := newWorld(t)
@@ -2922,36 +2930,29 @@ func TestTx_readFails(t *testing.T) {
 			remove("t1", true, 150)(t, tx)
 			once := reads
 			once.Times = 1
+			var rollbackErr error
 			if inScan {
 				var scanned int
 				for _, err := range tx.Scan(ctx, "t1") {
 					is.NotError(t, err)
 					scanned++
 					vfs.Fail(once)
-					is.NotError(t, tx.Rollback(ctx))
+					rollbackErr = tx.Rollback(ctx)
 					break
 				}
 				is.Equal(t, 1, scanned)
 			} else {
 				vfs.Fail(once)
-				is.NotError(t, tx.Rollback(ctx))
+				rollbackErr = tx.Rollback(ctx)
 			}
 			vfs.Fail(faultvfs.Fault{})
 			is.Equal(t, 1, vfs.Failures(), "no read of the rollback failed")
-			is.True(t, !isDone(d), "the instance stopped")
-			is.Equal(t, before, read(t, d))
-
-			// The write connection, whose pager went into its error state, reads the tables and their
-			// rows as they were too.
-			next, err := d.Begin(ctx)
-			is.NotError(t, err)
-			state, err := dump(ctx, next)
-			is.NotError(t, err)
-			is.Equal(t, before, show(state))
-			is.NotError(t, next.Rollback(ctx))
-			is.True(t, !isDone(d), "the instance stopped")
+			isUnreportedStop(t, d, rollbackErr)
 			is.NotError(t, d.Close(ctx))
 			is.NotError(t, vfs.Close())
+
+			d = w.serve(t, "a", core.Options{})
+			is.Equal(t, before, read(t, d))
 		})
 	}
 

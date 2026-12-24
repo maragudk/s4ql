@@ -56,8 +56,9 @@ func (c *countingReader) Read(p []byte) (int, error) {
 // cache in a state that the log never had. An error of body, of tick, or of the cache is passed on
 // as it is. After any error, the committed state of the cache is as it was.
 //
-// If the rollback leaves the transaction open, [errRollbackOpen] takes precedence over all
-// these errors. The connection must not be used again.
+// An error of the rollback that stops the instance, as [mustStop] says, takes precedence over all
+// these errors: the transaction stayed open, or a read of the cache failed. The connection must not
+// be used again.
 func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs bugs, wrapRollback func(rollback func() error)) (done replayed, err error) {
 	counted := &countingReader{r: body}
 	r := format.NewCommitReader(counted, name)
@@ -85,7 +86,7 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 		}
 		rollback := func() error {
 			rollbackErr := c.rollback()
-			if errors.Is(rollbackErr, errRollbackOpen) && !bugs.ignoreRollbackOpen {
+			if mustStop(rollbackErr) && !(bugs.ignoreRollbackOpen && errors.Is(rollbackErr, errRollbackOpen)) {
 				// Only the rollback error is wrapped. The original error may invite a retry,
 				// as it does under the planted bug.
 				err = fmt.Errorf("%w, after: %v", rollbackErr, err)

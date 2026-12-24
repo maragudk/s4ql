@@ -389,7 +389,7 @@ var (
 	// diskReaches is what the 20 seeds of the default run of [diskWorkload] must reach: a quarter of
 	// what they reached on 2026-12-01, when the workload came. Over 1000 seeds it then reached each
 	// kind of fault of the disk between 537 and 667 times, and a stop and an open again for nearly
-	// each; the rest of what fired was met by a close or an open, or swallowed by SQLite's rollback.
+	// each; the rest of what fired was met by a close or an open.
 	// On 2026-12-01 half of the new nodes got a small page cache, whose draw moved the draws after
 	// it, and the 20 seeds then reached 21 such nodes, 2 statements that failed for a failed write of
 	// the cache, and 1 delete of the key -0.0, which keep a minimum of 1; over 200 seeds they
@@ -763,7 +763,7 @@ var markers = map[string]string{
 	"opens after a failed spool write":          "open again after the failed spool write",
 	"opens that failed for the disk":            "failed for the failed ",
 	"faults of the disk that did not fire":      "did not fail the ",
-	"failed reads that a rollback swallowed":    "rollback of SQLite swallowed the failed read",
+	"failed reads that SQLite did not report":   "which SQLite did not report",
 	"errors of a transaction that SQLite ended": "the transaction of the cache has ended",
 	// The nodes with a small page cache, and the statements that failed for a failed write of the
 	// cache, which mostly they reach: see [workload.smallCaches].
