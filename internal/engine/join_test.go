@@ -419,7 +419,7 @@ func TestJoinResolvedNames(t *testing.T) {
 		"select lower(a.v) as x from a join b on b.k=a.k order by x, a.v, v",
 		"select 1 as x, k + 1 as y from a order by x, a.k, y, k",
 	} {
-		is.Equal(t, fmt.Sprintf("s4ql: not supported: column named twice (at offset %v)", len(q)-1), d.i.query(q).message, q)
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: column named twice in ORDER BY; leave out the later one (at offset %v)", len(q)-1), d.i.query(q).message, q)
 	}
 	got := d.i.query("select a.k from a join b on b.k=a.k where a.v=(select k from b)")
 	is.Equal(t, "not supported", got.err)

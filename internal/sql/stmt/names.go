@@ -356,6 +356,9 @@ func (r *recognizer) matchOrder(s *Select, check groupsCheck) {
 			res := s.Results[c.Result-1]
 			n, key = res.Column, res.Value.Expression
 		}
+		if c.Expression.Present() && r.readsWindow(s, c.Expression) {
+			panic(stop{&NotSupportedError{What: windowAliasInOrder, Offset: c.Expression.Span.Start}})
+		}
 		if key.HasAggregate() {
 			if check.scalar && (!check.grouped || !check.limited) {
 				at := c.Name.Offset

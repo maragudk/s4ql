@@ -1968,6 +1968,9 @@ func (r *recognizer) orderColumn(o *ast.OrderingTerm, seen map[string]bool, s *S
 		case *ast.Subquery, *ast.Exists:
 			r.reject("subquery in ORDER BY; leave out the term, or order and limit the rows in the application if the subquery reads a column of the statement")
 		}
+		if namesAlias(windowsOf(s.Results), o.X) {
+			r.reject(windowAliasInOrder)
+		}
 		if advice == listedAdvice && namesAlias(s.Results, o.X) {
 			advice = "add it, with the expression in place of each alias that is no column, to the select list with an alias that is no column, and order by the alias"
 		}

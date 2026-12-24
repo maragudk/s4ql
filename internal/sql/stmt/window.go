@@ -198,6 +198,9 @@ func (r *recognizer) noWindow(c *ast.FuncCall) {
 		r.reject(windowInReturning)
 	}
 	if r.inResult && !r.inSort && !r.inHaving && !r.inAgg {
+		if r.core != nil && r.core.Distinct.Kind == token.Distinct {
+			r.reject("window function in an expression with DISTINCT; leave out DISTINCT and any LIMIT, select it as a column of its own, and compute with it, drop the duplicates, and order and limit the rows in the application")
+		}
 		if r.core != nil && r.core.OrderBy != nil {
 			r.reject("window function in an expression; select it as a column of its own, and compute with it in the application, which also orders and limits the rows if they come in the order of the expression")
 		}
@@ -244,6 +247,27 @@ func usesWindow(x ast.Expr) bool {
 		return !found && !inner
 	})
 	return found
+}
+
+// windowAliasInOrder refuses a larger term of ORDER BY that names a window function by its alias. Inside a term
+// SQLite takes a column of the name first, which only the table tells.
+const windowAliasInOrder = "expression with the alias of a window function in ORDER BY; leave out the term, with any LIMIT, and order and limit the rows in the application, or give the function another alias if the name is that of a column"
+
+// windowsOf results gives the window functions among them.
+func windowsOf(results []ResultColumn) []ResultColumn {
+	return slices.DeleteFunc(slices.Clone(results), func(rc ResultColumn) bool { return rc.Value.Expression.Kind != ExprWindow })
+}
+
+// readsWindow reports whether the term e of the ORDER BY of the select s with GROUP BY has the alias of a window
+// function outside every aggregate and grouping term, where a column cannot stand.
+func (r *recognizer) readsWindow(s *Select, e Expression) bool {
+	switch {
+	case e.Kind == ExprAggregate || r.matchGroup(s.GroupBy, e) > 0:
+		return false
+	case e.Kind == ExprColumn:
+		return e.Column.Qualifier == "" && aliasOf(windowsOf(s.Results), e.Column.Fold()) > 0
+	}
+	return slices.ContainsFunc(e.Operands, func(o Expression) bool { return r.readsWindow(s, o) })
 }
 
 // isWindowCount reports whether the result column of the number k, from 1, or 0 for none, is count(*)

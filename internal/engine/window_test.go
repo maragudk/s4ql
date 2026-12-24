@@ -369,6 +369,9 @@ func TestEngine_window(t *testing.T) {
 			"select g, count(*) over () as z from p group by zz, z",
 			"select g, count(*) over () as z from p group by z, 9",
 			"select g, count(*) over () as z from p group by 9, z",
+			"select g, count(*) over () as z from p group by g order by max(z)",
+			"select g, count(*) over () as z from p group by g order by count(z + nope)",
+			"select g, count(*) over () as z from p group by g, 9 order by max(z), 7",
 			"select sum(k) as c, count(*) over () as z from p group by z, c",
 			"select sum(k) as c, count(*) over () as z from p group by c, z",
 			"select sum(k) as c, count(*) over () as z from p group by 1, 2",
@@ -522,6 +525,7 @@ func TestEngine_windowAdvice(t *testing.T) {
 		other     = "window function other than row_number and count(*) over (); select the rows with the terms of the window in ORDER BY, and compute the value in the application"
 		aggregate = "aggregate over a window; select it in a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY"
 		filter    = "FILTER beside OVER; write the condition in the WHERE of a statement of its own"
+		aliased   = "expression with the alias of a window function in ORDER BY; leave out the term, with any LIMIT, and order and limit the rows in the application, or give the function another alias if the name is that of a column"
 		operand   = "window function in an expression; select it as a column of its own, and compute with it in the application"
 		outside   = "window function outside the select list; select it as a column of its own, and filter or compute with it in the application"
 	)
@@ -761,7 +765,7 @@ func TestEngine_windowAdvice(t *testing.T) {
 			rewrite: "select 1, count(*) from p", apply: withoutLast},
 		{refused: "select distinct g, count(*) over () from p group by g order by g", what: "DISTINCT with GROUP BY; leave out DISTINCT", at: "distinct",
 			rewrite: "select g, count(*) over () from p group by g order by g"},
-		{refused: "select distinct row_number() over (order by k) > 2 from p", what: operand, at: "row",
+		{refused: "select distinct row_number() over (order by k) > 2 from p", what: "window function in an expression with DISTINCT; leave out DISTINCT and any LIMIT, select it as a column of its own, and compute with it, drop the duplicates, and order and limit the rows in the application", at: "row",
 			rewrite: "select row_number() over (order by k) as rn from p order by rn", apply: func(rows []string) []string {
 				return dropDuplicates(each(func(_ int, row []string) []string {
 					if number(row[0]) > 2 {
@@ -773,6 +777,20 @@ func TestEngine_windowAdvice(t *testing.T) {
 		{refused: "select k, count(*) over () as total from p order by total, k",
 			what: "count(*) over () in ORDER BY; leave it out, since every row has the same count", at: "total,",
 			rewrite: "select k, count(*) over () as total from p order by k"},
+		{refused: "select k, row_number() over (order by k) as rn from p order by 0 - rn limit 3", what: aliased, at: "0 - rn",
+			rewrite: "select k, row_number() over (order by k) as rn from p", apply: func(rows []string) []string {
+				rows = slices.Sorted(slices.Values(rows))
+				slices.Reverse(rows)
+				return rows[:3]
+			}},
+		{refused: "select k, row_number() over (order by k) as n from p order by coalesce(n, 0) desc, k limit 3", what: aliased, at: "coalesce",
+			rewrite: "select k, row_number() over (order by k) as rn, coalesce(n, 0) as x from p order by x desc, k limit 3", apply: withoutLast},
+		{refused: "select g, count(*) over () as z from p group by g order by max(k) * z, g", what: aliased, at: "max",
+			rewrite: "select g, count(*) over () as z, max(k) from p group by g", apply: func(rows []string) []string {
+				// The count is the same for every group, and the largest keys differ.
+				slices.SortFunc(rows, func(a, b string) int { return strings.Compare(a[len(a)-1:], b[len(b)-1:]) })
+				return withoutLast(rows)
+			}},
 		{refused: "select *, count(*) over () as total from p order by total, k",
 			what: "count(*) over () in ORDER BY; leave it out, since every row has the same count", at: "total,",
 			rewrite: "select *, count(*) over () as total from p order by k"},

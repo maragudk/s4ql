@@ -7306,9 +7306,21 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		all := number.FindAllString(v, -1)
 		return !slices.ContainsFunc(all, func(w string) bool { return w != all[0] })
 	}
-	// byNumber is a select in the order of a row_number, whose alias is n1 in the profile [stmttest.Windows], or
-	// in that of a position, which can be one.
-	byNumber := regexp.MustCompile(` from .* order by ([^()"]*, )?(n1|\d+)\b`)
+	// byNumber reports whether the violation v is of a select in the order of a row_number, or of a position after
+	// a *, which can be one.
+	byNumber := func(v string) bool {
+		_, v, _ = strings.Cut(v, `: "select `)
+		quoted, err := strconv.QuotedPrefix(`"select ` + v)
+		if err != nil {
+			return false
+		}
+		src, err := strconv.Unquote(quoted)
+		is.NotError(t, err)
+		s, ok := stmtOf(src).(*stmt.Select)
+		return ok && slices.ContainsFunc(s.OrderBy, func(c stmt.OrderColumn) bool {
+			return c.Position != 0 || c.Result > 0 && s.Results[c.Result-1].Value.Expression.Window.Function == stmt.WindowRowNumber
+		})
+	}
 	clean := cleanRuns{simulate: simulate}
 	shard := testshard.Get(t)
 	for i, b := range bugs {
@@ -7360,7 +7372,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 					strings.HasPrefix(bug, "windowCount") && strings.Contains(v, " before its error: ") && !strings.Contains(v, "count(*) over ()") {
 					return false
 				}
-				if b.profile == stmttest.Windows && !byNumber.MatchString(v) {
+				if b.profile == stmttest.Windows && !byNumber(v) {
 					// Another number moves a row only where the rows come in the order of the number.
 					if strings.Contains(v, " with its rows in another order: ") || strings.Contains(v, " with other rows: ") {
 						return false

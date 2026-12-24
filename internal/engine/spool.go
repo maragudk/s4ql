@@ -244,6 +244,9 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 					return missingColumn(of, n)
 				}
 				if alias, ok := r.aliases[n.Fold()]; ok {
+					if !allowAgg && alias.window {
+						return misuseAliasedWindow(alias.name)
+					}
 					if !allowAgg && alias.agg {
 						return misuseAliasedAggregate(alias.name)
 					}

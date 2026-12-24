@@ -94,6 +94,7 @@ func TestExpression_Window_refusals(t *testing.T) {
 		filter    = "FILTER beside OVER; write the condition in the WHERE of a statement of its own"
 		named     = "named window; write its PARTITION BY, ORDER BY, and frame in the parentheses of OVER"
 		outside   = "window function outside the select list; select it as a column of its own, and filter or compute with it in the application"
+		aliased   = "expression with the alias of a window function in ORDER BY; leave out the term, with any LIMIT, and order and limit the rows in the application, or give the function another alias if the name is that of a column"
 		operand   = "window function in an expression; select it as a column of its own, and compute with it in the application"
 		groups    = "aggregate over a window with GROUP BY; compute the value in the application, from the groups that come back"
 		inWindow  = "aggregate in a window; write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row, and apply a LIMIT in the application"
@@ -197,7 +198,9 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"select k, count(*) over () from t order by 2, k", "count(*) over () in ORDER BY; leave it out, since every row has the same count", 43},
 		{"select a, count(*) over () as n from t group by a order by 2", "count(*) over () in ORDER BY; leave it out, since every row has the same count", 59},
 		{"select k, row_number() over (order by k) as n from t order by n, 2", "column named twice in ORDER BY; leave out the later one", 65},
-		{"select k, row_number() over (order by k) as n from t order by n + 1", "expression in ORDER BY; add it, with the expression in place of each alias that is no column, to the select list with an alias that is no column, and order by the alias", 62},
+		{"select k, row_number() over (order by k) as n from t order by n + 1", aliased, 62},
+		{"select a, count(*) over () as n from t group by a order by n * 2", aliased, 59},
+		{"select a, count(*) over () as n from t group by a order by a, max(b) + n", aliased, 62},
 		{"select k from t order by row_number() over (order by k) + 1", sorted, 25},
 		{"select a, count(*) over () as n from t group by a order by count(*) over () * 2", sorted, 59},
 		{"select a, count(*) over () from t group by 1, 2", "window function in GROUP BY; leave out the term, since a window function sees the groups", 46},
@@ -225,7 +228,7 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"select distinct a, count(*) over () from t", "DISTINCT with count(*) over (); leave out the count, and select count(*) in a statement of its own, in the same transaction", 7},
 		{"select distinct a, count(*) over () from t group by a", "DISTINCT with GROUP BY; leave out DISTINCT", 7},
 		{"select distinct lower(b), count(*) over () from t group by b", "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT, and drop the duplicates in the application", 7},
-		{"select distinct row_number() over (order by k) > 1 from t", operand, 16},
+		{"select distinct row_number() over (order by k) > 1 from t", "window function in an expression with DISTINCT; leave out DISTINCT and any LIMIT, select it as a column of its own, and compute with it, drop the duplicates, and order and limit the rows in the application", 16},
 		{"select distinct a, row_number() over (order by k) from t", "DISTINCT with row_number; leave out DISTINCT, since no two rows have the same number", 7},
 		{"select distinct a, row_number() over (partition by b order by k) from t", "DISTINCT with row_number; leave out DISTINCT, and drop the duplicates in the application", 7},
 		{"select distinct a, row_number() over (partition by b order by k) from t order by a, k limit 3", "DISTINCT with row_number; leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application", 7},
