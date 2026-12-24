@@ -1662,7 +1662,7 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 			return failure
 		}
 		if sel := s.(*stmt.Select); !p.modelled(c, sel) {
-			return p.unmodelled(c, p.last, stmttest.TotalJoinOrder(sel, p.o.joinTable(t, sel.Table), p.o.joinTable(t, sel.Join.Table)))
+			return p.unmodelled(c, p.last, stmttest.TotalJoinOrder(sel, p.o.joinTables(t, sel)))
 		}
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	} else if err == nil && p.namedTwice(c, s) {
@@ -3253,7 +3253,7 @@ func (o *oracle) tableOf(t testing.TB, s stmt.Statement) (string, []stmttest.Tab
 func onAndWhere(s stmt.Statement) []stmt.Condition {
 	_, where := tableWhere(s)
 	if sel, ok := s.(*stmt.Select); ok {
-		return slices.Concat(sel.Join.On, where)
+		return slices.Concat(sel.On(), where)
 	}
 	return where
 }
@@ -5054,7 +5054,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Aggregates:
 		// Include ungrouped counts for which every row passes WHERE.
 		n *= 8
-	case stmttest.Joins, stmttest.Or:
+	case stmttest.Joins, stmttest.Joins3, stmttest.Or:
 		// Include each error of a join, and a lookup by two columns.
 		n *= 3
 	case stmttest.Distinct, stmttest.CountDistinct:
@@ -6025,6 +6025,17 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.s, max(y.k) as n from ts as x left join ts as y on y.k = x.k and x.k > 1 group by x.s having count(y.k) = 0 order by n",
 		"select * from ts as x join ts as y on y.k = x.k",
 		"select x.k from ts as x right join ts as y on y.k = x.k",
+		"select x.k, y.k, z.k from ts x join ts y on y.k = x.k join ts z on z.k = y.k",
+		"select * from ts x left join ts y on y.k = x.k and y.k > 1 left join ts z on z.k = y.k order by x.k, y.k desc, z.k limit 2",
+		"select x.k, z.k from ts x left join ts y on y.k = x.k and y.k > 1 join ts z on z.k = x.k and 6 / (y.k - 2) < 0",
+		"select x.k, z.k from ts x left join ts y on y.k = x.k and 6 / (y.k - 2) < 0 join ts z on z.k = y.k where y.k <> 2",
+		"select z.s, count(*), max(y.k) as n from ts x left join ts y on y.k = x.k join ts z on z.k = x.k where y.k is null group by z.s order by n",
+		"select x.k from ts x join ts y on y.k = x.k and y.k < z.k join ts z on z.k = 2",
+		"select x.k from ts x left join ts y on y.k = x.k and y.k < z.k join ts z on z.k = x.k",
+		"select x.k from ts x join ts y on y.k = x.k join ts z on z.k = x.k + y.k",
+		"select x.k from ts x left join ts y on x.k > 0 join ts z on z.k = x.k and y.k = x.k",
+		"select x.k from ts x join (ts y join ts z on z.k = y.k) on y.k = x.k",
+		"select a.v1, b.v1, c.v1, d.v1 from t1 a join t1 b on b.v1 = a.v1 left join t1 c on c.v1 = b.v1 + 0 and c.v1 = a.v1 cross join t1 d on d.v1 = c.v1 order by d.v1, a.v1, b.v1, c.v1",
 		// OR, which the pair judges by the rules of or_test.go.
 		"select * from ts where k = 1 or s = 'a'",
 		"select k from ts where k > 1 and (s = 'a' or s is null and k <> 2 or 6 / (k - 2) < 0) order by k desc limit 2",
@@ -6033,6 +6044,7 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select s, count(*) from ts where k = ? or ? is null group by s having count(*) > 1 or s is null order by s",
 		"select x.k, y.k from ts as x left join ts as y on y.k = x.k and (x.s = 'a' or y.s is null) where x.k > 0 or y.k is null order by x.k, y.k",
 		"select x.k from ts as x join ts as y on y.k = x.k or y.s = x.s",
+		"select x.k, y.k, z.k from ts as x left join ts as y on y.k = x.k and 1 = 0 left join ts as z on z.k = x.k and (1 = 2 or 2 = 2) where x.k > 0 or z.k is null order by x.k, y.k, z.k",
 		"update ts set s = 'b' where s = 'a' or k = 2 returning *",
 		"delete from ts where 1 = '1' or 1 = 1",
 		"delete from ts where (k = 1 or (s = 'a' and k + 9223372036854775807 > 0))",

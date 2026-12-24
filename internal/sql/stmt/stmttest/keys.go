@@ -458,79 +458,97 @@ func (d *keyDraw) query() Call {
 	return ask(src)
 }
 
-// join of two of the tables, whose right table is looked up by every column of its key or by a leading part.
+// join of two or three of the tables, of which each after the first is looked up by every column of its key or
+// by a leading part, with values and columns of the tables before it.
 func (d *keyDraw) join() Call {
-	op := d.pick("join", "join", "left join")
-	pairs := [][2]int{{0, 1}, {1, 0}, {2, 0}, {2, 1}, {0, 2}, {0, 0}, {1, 1}}
-	pair := pairs[d.r.IntN(len(pairs))]
-	outer, inner := d.s.tables[pair[0]], d.s.tables[pair[1]]
-	// supply gives a column of the outer table, or a value, for the column of the inner one.
-	supply := func(name string) string {
-		if d.r.IntN(4) == 0 {
-			i := *d
-			i.t, i.args = inner, d.args
-			v := i.value0(name)
-			d.args = i.args
-			return v
-		}
-		if inner.isText(name) {
+	draws := [][]int{{0, 1}, {1, 0}, {2, 0}, {2, 1}, {0, 2}, {0, 0}, {1, 1}}
+	if d.r.IntN(3) == 0 {
+		draws = [][]int{{0, 1, 0}, {1, 0, 1}, {2, 0, 1}, {2, 1, 0}, {0, 2, 1}, {0, 1, 2}, {1, 1, 0}}
+	}
+	var tables []keyTable
+	for _, i := range draws[d.r.IntN(len(draws))] {
+		tables = append(tables, d.s.tables[i])
+	}
+	refs := []string{"p.", "q.", "r."}
+	src := " from " + tables[0].name + " as p"
+	for i, inner := range tables[1:] {
+		q := refs[i+1]
+		// supply gives a column of a table before it, or a value, for the column.
+		supply := func(name string) string {
+			if d.r.IntN(4) == 0 {
+				i := *d
+				i.t, i.args = inner, d.args
+				v := i.value0(name)
+				d.args = i.args
+				return v
+			}
+			by := i
+			if i > 0 && d.r.IntN(2) == 0 {
+				by = 0
+			}
+			outer, p := tables[by], refs[by]
+			if inner.isText(name) {
+				for _, c := range outer.columns {
+					if c.text && (slices.Contains(outer.key, c.name) || d.r.IntN(2) == 0) {
+						return p + c.name
+					}
+				}
+				return p + "w"
+			}
+			var options []string
 			for _, c := range outer.columns {
-				if c.text && (slices.Contains(outer.key, c.name) || d.r.IntN(2) == 0) {
-					return "p." + c.name
+				if !c.text {
+					options = append(options, p+c.name)
 				}
 			}
-			return "p.w"
+			return d.pick(options...)
 		}
-		var options []string
-		for _, c := range outer.columns {
-			if !c.text {
-				options = append(options, "p."+c.name)
-			}
+		pins := len(inner.key)
+		ranged := false
+		if pins > 1 && d.r.IntN(5) < 3 {
+			pins = 1 + d.r.IntN(pins-1)
+			ranged = d.r.IntN(2) == 0
 		}
-		return d.pick(options...)
+		var on []string
+		for _, name := range inner.key[:pins] {
+			on = append(on, q+name+" = "+supply(name))
+		}
+		if ranged {
+			on = append(on, q+inner.key[pins]+d.pick(" > ", " >= ", " < ", " <= ")+supply(inner.key[pins]))
+		}
+		if d.r.IntN(5) == 0 {
+			on = append(on, d.pick(q+inner.other+" > 0", refs[i]+tables[i].other+" is not null"))
+		}
+		src += " " + d.pick("join", "join", "left join") + " " + inner.name + " as " + q[:1] + " on " + strings.Join(on, " and ")
 	}
-	pins := len(inner.key)
-	ranged := false
-	if pins > 1 && d.r.IntN(5) < 3 {
-		pins = 1 + d.r.IntN(pins-1)
-		ranged = d.r.IntN(2) == 0
-	}
-	var on []string
-	for _, name := range inner.key[:pins] {
-		on = append(on, "q."+name+" = "+supply(name))
-	}
-	if ranged {
-		on = append(on, "q."+inner.key[pins]+d.pick(" > ", " >= ", " < ", " <= ")+supply(inner.key[pins]))
-	}
-	if d.r.IntN(5) == 0 {
-		on = append(on, d.pick("q."+inner.other+" > 0", "p."+outer.other+" is not null"))
-	}
-	src := " from " + outer.name + " as p " + op + " " + inner.name + " as q on " + strings.Join(on, " and ")
+	outer, inner, q := tables[0], tables[len(tables)-1], refs[len(tables)-1]
 	if d.r.IntN(4) == 0 {
-		src += " where " + d.pick("p."+outer.other+" > 0", "p."+outer.key[0]+" = "+valueSQL(d.keyed(outer, outer.key[0])), "q."+inner.key[0]+" is null", "q."+inner.key[0]+" is not null")
+		src += " where " + d.pick("p."+outer.other+" > 0", "p."+outer.key[0]+" = "+valueSQL(d.keyed(outer, outer.key[0])), q+inner.key[0]+" is null", q+inner.key[0]+" is not null")
 	}
 	var list, order []string
-	for _, side := range []struct {
-		ref string
-		t   keyTable
-	}{{"p.", outer}, {"q.", inner}} {
+	// ends are the places in order after the terms of each table but the last.
+	var ends []int
+	for i, t := range tables {
 		o := *d
-		o.t = side.t
-		order = append(order, o.order(side.ref)...)
-		for _, name := range side.t.key {
-			list = append(list, side.ref+name)
+		o.t = t
+		order = append(order, o.order(refs[i])...)
+		if i < len(tables)-1 {
+			ends = append(ends, len(order))
+		}
+		for _, name := range t.key {
+			list = append(list, refs[i]+name)
 		}
 	}
-	what := "select " + d.pick(strings.Join(list, ", "), strings.Join(list, ", ")+", q."+inner.other, "*")
+	what := "select " + d.pick(strings.Join(list, ", "), strings.Join(list, ", ")+", "+q+inner.other, "*")
 	switch d.r.IntN(8) {
 	case 0:
-		what = "select count(*), count(q." + inner.key[0] + ")"
+		what = "select count(*), count(" + q + inner.key[0] + ")"
 	case 1:
-		what = "select p." + outer.key[0] + ", count(q." + inner.key[0] + ")"
+		what = "select p." + outer.key[0] + ", count(" + q + inner.key[0] + ")"
 		src += " group by p." + outer.key[0] + " order by p." + outer.key[0] + d.down()
 	case 2:
 	case 3:
-		src += " order by " + strings.Join(order[:len(outer.key)], ", ")
+		src += " order by " + strings.Join(order[:ends[d.r.IntN(len(ends))]], ", ")
 	default:
 		src += " order by " + strings.Join(order, ", ")
 		if d.r.IntN(3) == 0 {
@@ -655,7 +673,7 @@ func (m *JoinModel) keyed() bool {
 	if m.one {
 		return !m.ors()
 	}
-	return slices.ContainsFunc(m.tables[:], func(t JoinTable) bool { return len(KeyOf(t.Columns)) > 1 })
+	return slices.ContainsFunc(m.tables, func(t JoinTable) bool { return len(KeyOf(t.Columns)) > 1 })
 }
 
 // reads names how the access a to the table side reads its rows by the columns of a key, or "" for one that
@@ -684,8 +702,11 @@ func (m *JoinModel) reads(side int, a Access) string {
 // columns.
 func (m *JoinModel) keyKinds(o JoinOutcome, count func(string)) error {
 	what := map[bool]string{true: "left join", false: "inner join"}[m.matches()]
-	if m.one {
+	switch {
+	case m.one:
 		what = "select"
+	case len(m.tables) > 2:
+		what = fmt.Sprint("join of ", len(m.tables), " tables")
 	}
 	if o.Err != "" {
 		failure, _, _ := strings.Cut(o.Err, " in ")
@@ -701,8 +722,9 @@ func (m *JoinModel) keyKinds(o JoinOutcome, count func(string)) error {
 	}
 	if m.one {
 		count(what + " by " + m.reads(0, m.Outer))
-	} else {
-		count(what + " that looks up by " + m.reads(1, m.Inner))
+	}
+	for i, l := range m.loops {
+		count(what + " that looks up by " + m.reads(i+1, l.access))
 	}
 	rows := map[bool]string{true: "with rows", false: "without a row"}[len(o.Rows) > 0]
 	switch {
@@ -719,7 +741,7 @@ func (m *JoinModel) keyKinds(o JoinOutcome, count func(string)) error {
 		count(what + " " + rows)
 	default:
 		order := m.Order + " order"
-		if m.Order == "delivered" && m.directions([2]bool{})[0] {
+		if m.Order == "delivered" && m.directions(make([]bool, len(m.tables)))[0] {
 			order += " backward"
 		}
 		if m.limit > 0 {
@@ -730,6 +752,22 @@ func (m *JoinModel) keyKinds(o JoinOutcome, count func(string)) error {
 	if m.one || m.limit > 0 {
 		return nil
 	}
+	if len(m.loops) > 1 {
+		for i, l := range m.loops {
+			if !l.Left {
+				continue
+			}
+			n, err := m.unmatched(i + 1)
+			if err != nil {
+				return err
+			}
+			if n > 0 {
+				count(what + ": earlier rows without a match")
+			}
+		}
+		return nil
+	}
+	on := m.on()[0]
 	// A lookup by a part of the key finds several rows for one, which a lookup by the whole key does not.
 	var key []string
 	for _, position := range KeyOf(m.tables[0].Columns) {
@@ -739,15 +777,15 @@ func (m *JoinModel) keyKinds(o JoinOutcome, count func(string)) error {
 	if !m.matches() {
 		matched = m.texts((*joinCondition).inWhere)
 	}
-	n, err := m.number("count(*) - count(distinct "+strings.Join(key, " || ',' || ")+")", m.texts((*joinCondition).inOn), matched)
+	n, err := m.number("count(*) - count(distinct "+strings.Join(key, " || ',' || ")+")", on, matched)
 	if err != nil {
 		return err
 	}
 	if n > 0 {
-		count(what + ": several matches of one row by " + m.reads(1, m.Inner))
+		count(what + ": several matches of one row by " + m.reads(1, m.loops[0].access))
 	}
 	if m.matches() {
-		n, err := m.number("count(*)", m.texts((*joinCondition).inOn), append(m.read(), m.column(1, m.key(1))+" is null"))
+		n, err := m.number("count(*)", on, append(m.read(), m.column(1, m.key(1))+" is null"))
 		if err != nil {
 			return err
 		}

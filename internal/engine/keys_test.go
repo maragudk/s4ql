@@ -440,6 +440,12 @@ func TestEngine_joinWithKeyOfSeveralColumns(t *testing.T) {
 		"select s.k, l.c from s left join l on l.a = s.k and l.b = s.n where s.k > 1 order by s.k, l.a, l.b, l.c",
 		"select s.m, count(m.a) from s left join m on m.b = s.m group by s.m order by s.m",
 		"select distinct m.b from s join m on m.b = s.m order by m.b",
+		// Three tables, each looked up by columns of the tables before it.
+		"select s.k, m.a, l.b, l.c from s join m on m.b = s.m join l on l.a = m.a and l.b = s.n order by s.k, m.b, m.a, l.a, l.b, l.c",
+		"select s.k, m.a, l.b, l.c from s left join m on m.b = s.m and m.a > s.k left join l on l.a = m.a order by s.k, m.b desc, m.a desc, l.a, l.b, l.c",
+		"select s.k, m.a, l.c from s join m on m.b = s.m join l on l.a = s.k and l.b = m.a and l.c = 1 order by s.k, m.b, m.a, l.b, l.a, l.c limit 3",
+		"select x.b, x.a, s.k, y.a from m x join s on s.k = x.a left join m y on y.b = x.b and y.a = s.k order by x.b, x.a, s.k, y.b, y.a",
+		"select m.b, m.a, count(l.c) from s join m on m.b = s.m left join l on l.a = m.a and l.b >= s.n group by m.b, m.a order by m.b, m.a",
 	} {
 		d.draws(true, src)
 	}
@@ -447,6 +453,8 @@ func TestEngine_joinWithKeyOfSeveralColumns(t *testing.T) {
 		"select s.k, m.a, m.b from s join m on m.b = s.m and m.a = s.k",
 		"select s.k, m.a from s join m on m.b = s.m",
 		"select s.k, l.b, l.c from s left join l on l.a = s.k",
+		"select s.k, m.a, l.b, l.c from s join m on m.b = s.m left join l on l.a = m.a",
+		"select s.k, m.a, l.b, l.c from s left join m on m.b = s.m and m.a = s.k join l on l.a = s.k and l.b > m.a",
 	} {
 		d.draws(false, src)
 	}
@@ -464,6 +472,15 @@ func TestEngine_joinWithKeyOfSeveralColumns(t *testing.T) {
 		const join = "select s.k, m.a from s join m on m.b = s.m order by "
 		d.refused("LIMIT on a join without ORDER BY on both primary keys; include s.k, m.b, m.a", "2", join+"s.k, m.b limit 2", join+"s.k, m.b, m.a limit 2")
 		d.draws(true, join+"s.k, m.b, m.a limit 2")
+		const three = "select s.k, m.a, l.c from s join m on m.b = s.m join l on l.a = s.k order by "
+		d.refused("LIMIT on a join without ORDER BY on all primary keys; include s.k, m.b, m.a, l.a, l.b, l.c", "2", three+"s.k, m.b, m.a, l.a, l.b limit 2", three+"s.k, m.b, m.a, l.a, l.b, l.c limit 2")
+	})
+
+	t.Run("should move a condition on a later table as the message says, where a leading part of its key finds its rows", func(t *testing.T) {
+		d := &duo{t: t, i: d.i, o: d.o}
+		d.refused("ON that names l, a table after its join; move the condition into WHERE for the same rows", "m on",
+			"select s.k, m.a, l.b, l.c from s join m on m.b = s.m and l.c >= m.a join l on l.a = s.k order by s.k, m.b, m.a, l.a, l.b, l.c",
+			"select s.k, m.a, l.b, l.c from s join m on m.b = s.m join l on l.a = s.k where l.c >= m.a order by s.k, m.b, m.a, l.a, l.b, l.c")
 	})
 }
 
@@ -523,5 +540,9 @@ func TestEngine_limitWithKeyOfSeveralColumns(t *testing.T) {
 		d.refused(fmt.Sprintf(lacks, "a"), "2", `select * from t where a = 1 order by "order" limit 2`, `select * from t where a = 1 order by "order", a limit 2`)
 		access, ok := engine.PathAccessOf(`select * from t where a = 1 order by "order", a limit 2`, d.table("t"), nil, nil, engine.Path{})
 		is.True(t, ok && access.Delivered, "the column that the condition pins costs no sort")
+		// The name of the table before a column makes no join.
+		d.refused(strings.Replace(without, `key a, "order"`, `key t.a, t."order"`, 1), "2", "select t.v, v from t limit 2", `select t.v, v from t order by t.a, t."order" limit 2`)
+		d.refused(`LIMIT under an ORDER BY that can tie; add t."order" to the ORDER BY, so that it holds the primary key t.a, t."order" of t`, "2",
+			"select t.v from t order by t.a limit 2", `select t.v from t order by t.a, t."order" limit 2`)
 	})
 }

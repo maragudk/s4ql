@@ -32,7 +32,8 @@ import (
 // totalOrder refuses the LIMIT l of a query of the table t, whose ORDER BY has the columns by, or none
 // for a query without ORDER BY, unless the order is total, as the comment above says: "not supported",
 // at the count of the LIMIT, with what to write instead. It is nil for a query without LIMIT, l nil.
-func totalOrder(t *s4qlpb.CreateTable, by []core.KeyColumn, l *Limit) error {
+// joins is the number of joins of the query, whose tables t holds together.
+func totalOrder(t *s4qlpb.CreateTable, by []core.KeyColumn, l *Limit, joins int) error {
 	if l == nil {
 		return nil
 	}
@@ -42,20 +43,24 @@ func totalOrder(t *s4qlpb.CreateTable, by []core.KeyColumn, l *Limit) error {
 	// key holds the columns of the key, and missing those that the order does not hold.
 	var key, missing []string
 	for _, position := range t.GetPrimaryKey() {
-		name := t.GetColumns()[position].GetName()
-		if table, column, ok := strings.Cut(name, "\x00"); ok {
-			name = identifier(table) + "." + identifier(column)
-		} else {
-			name = identifier(name)
+		// In a join and in a select that qualifies its columns, the name of the table comes first.
+		words := strings.Split(t.GetColumns()[position].GetName(), "\x00")
+		for i, word := range words {
+			words[i] = identifier(word)
 		}
+		name := strings.Join(words, ".")
 		key = append(key, name)
 		if !slices.ContainsFunc(by, func(c core.KeyColumn) bool { return c.Position == int(position) }) {
 			missing = append(missing, name)
 		}
 	}
 	named := strings.Join(key, ", ")
-	if len(key) > 1 && strings.ContainsRune(t.GetColumns()[0].GetName(), 0) {
-		return &stmt.NotSupportedError{Offset: l.Offset, What: fmt.Sprintf("LIMIT on a join without ORDER BY on both primary keys; include %v", named)}
+	if joins > 0 {
+		which := "both"
+		if joins > 1 {
+			which = "all"
+		}
+		return &stmt.NotSupportedError{Offset: l.Offset, What: fmt.Sprintf("LIMIT on a join without ORDER BY on %v primary keys; include %v", which, named)}
 	}
 	if by == nil {
 		return &stmt.NotSupportedError{Offset: l.Offset,
@@ -95,7 +100,7 @@ func (s *subqueries) total() error {
 			// No order decides whether there is a row.
 			continue
 		}
-		if err := in.by.total(in.s.table, in.by.columns, in.limit); err != nil {
+		if err := in.by.total(in.s, in.by.columns, in.limit); err != nil {
 			return err
 		}
 	}
@@ -104,9 +109,9 @@ func (s *subqueries) total() error {
 
 // total checks a limit against just the explicit ORDER BY. The scan's
 // additional grouping columns do not make a partial order total.
-func (o orderBy) total(t *s4qlpb.CreateTable, by []core.KeyColumn, l *Limit) error {
+func (o orderBy) total(s *scan, by []core.KeyColumn, l *Limit) error {
 	if !o.grouped {
-		return totalOrder(t, by, l)
+		return totalOrder(s.table, by, l, s.join.count())
 	}
 	if l != nil && o.explicit < len(o.columns) {
 		return &stmt.NotSupportedError{What: "LIMIT without ORDER BY on every GROUP BY column", Offset: l.Offset}

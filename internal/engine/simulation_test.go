@@ -2475,8 +2475,8 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 	switch r.q.Profile() {
 	case stmttest.Aggregates:
 		r.budget = drawSpoolSample(seed)
-	case stmttest.Joins, stmttest.Distinct, stmttest.CountDistinct:
-		// The probes of the three have no use for the sample of the sorter. A sort of their rows takes more
+	case stmttest.Joins, stmttest.Joins3, stmttest.Distinct, stmttest.CountDistinct:
+		// The probes of these have no use for the sample of the sorter. A sort of their rows takes more
 		// space than one of the rows of a table, so that the ordinary calls need wider rows here to fit.
 		if s := drawSpoolSample(seed); !s.sorter {
 			s.width *= 8
@@ -2706,6 +2706,8 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 	}
 	if r.q.Profile() == stmttest.Joins {
 		checkJoinSpools(check)
+	} else if r.q.Profile() == stmttest.Joins3 {
+		checkChainSpools(check)
 	} else if r.q.Profile() == stmttest.Distinct {
 		checkDistinctSpools(check)
 	} else if r.q.Profile() == stmttest.CountDistinct {
@@ -2816,6 +2818,18 @@ func checkJoinSpools(check func(src, kind string, refuse bool)) {
 		check("select a.k, a.g, b.g"+from+" order by b.k desc, a.k limit 2", "winners of a "+op, false)
 		check("select a.k, max(b.g)"+from+" group by a.k order by a.k", "input spool of a grouped "+op, false)
 		check("select a.k"+from+" group by a.k order by max(b.g) desc, a.k", "two spools of a grouped "+op, true)
+	}
+}
+
+// checkChainSpools probes the spools of joins of three tables, as [checkJoinSpools] does.
+func checkChainSpools(check func(src, kind string, refuse bool)) {
+	for _, op := range []string{"join", "left join"} {
+		from, by, chain := " from spool_probe as a "+op+" spool_probe as b on b.k = a.k "+op+" spool_probe as c on c.k = b.k", " order by c.k desc, b.k, a.k", "chain of "+op+"s"
+		check("select a.k, c.g"+from+by, "sort of a "+chain, false)
+		check("select a.k, b.g, c.g"+from+by, "sort of a "+chain+" with two texts", true)
+		check("select a.k, a.g, c.g"+from+by+" limit 2", "winners of a "+chain, false)
+		check("select a.k, max(c.g)"+from+" group by a.k order by a.k", "input spool of a grouped "+chain, false)
+		check("select a.k"+from+" group by a.k order by max(c.g) desc, a.k", "two spools of a grouped "+chain, true)
 	}
 }
 
@@ -4335,10 +4349,10 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 func (r *run) modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
 	switch r.q.Profile() {
-	case stmttest.Joins, stmttest.Conditional:
-		return ok && sel.Join.On != nil
+	case stmttest.Joins, stmttest.Joins3, stmttest.Conditional:
+		return ok && sel.Joins != nil
 	case stmttest.Or:
-		return ok && (sel.Join.On != nil || stmttest.HasOr(sel))
+		return ok && (sel.Joins != nil || stmttest.HasOr(sel))
 	case stmttest.Distinct:
 		return ok && sel.Distinct
 	case stmttest.CountDistinct:
@@ -5464,11 +5478,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.Keys, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.Keys, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.Keys, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.Keys, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}}, 0.25},
 }
 
@@ -6027,6 +6041,25 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// other rows, which can have fewer values.
 	countedElsewhere := append(countFinds(everything, "with a lower count"), held, "for subquery 1, and the rules [")
 	const unmatched = `the event of the join has statement.join.unmatched "`
+	// chainFinds are the differences of a join of three tables or more, in each order, which rows that are
+	// missing or too many cause, the first one first. Other rows of the same number are those of an
+	// aggregate, which counts them, or those that a LIMIT takes instead, which only an ordered join has.
+	chainFinds := func(differences ...string) []string {
+		var finds []string
+		for _, difference := range append(differences, "with other rows before its error", "with another error", "with other rows") {
+			for _, order := range []string{"in the drawn order", "in sorted order", "in delivered order", "with aggregates"} {
+				if difference != "with other rows" || order != "in the drawn order" {
+					finds = append(finds, "chain of joins "+order+" "+difference+": the engine gives")
+				}
+			}
+		}
+		return append(finds, unmatched, `the event of the join has statement.join.table_lookups "`)
+	}
+	var chainErrors []string
+	for _, order := range []string{"in the drawn order", "in sorted order", "in delivered order", "with aggregates"} {
+		chainErrors = append(chainErrors, "chain of joins "+order+" with another error: the engine gives", "chain of joins "+order+" with other rows before its error: the engine gives")
+	}
+	const otherPairs = "chain of joins in the drawn order with other rows: the engine gives"
 	// orFinds are the joinFinds of both kinds, after those of a select of one table.
 	orFinds := func(differences ...string) []string {
 		var finds []string
@@ -6044,10 +6077,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		writeSucceeds = "], and the rows of its condition the error "
 	)
 	// keyReads are the differences of a select of a table with a key of several columns, after those of its
-	// kinds, of one table, a DISTINCT, or a count(distinct x), and then those of a join.
+	// kinds, of one table, a DISTINCT, or a count(distinct x), and then those of the joins in keyJoins.
+	keyJoins := func(differences ...string) []string {
+		finds := joinFinds(both, differences...)
+		for _, find := range joinFinds([]string{""}, differences...) {
+			finds = append(finds, "chain of joins"+strings.TrimPrefix(find, " join"))
+		}
+		return finds
+	}
 	keyReads := func(differences ...string) []string {
 		one := orFinds(differences...)[:4*len(differences)]
-		return slices.Concat(one, distinctFinds(table, anyOrder, differences...), countFinds([]string{"a table", "groups of a table"}, differences[0], differences[1:]...), joinFinds(both, differences...))
+		return slices.Concat(one, distinctFinds(table, anyOrder, differences...), countFinds([]string{"a table", "groups of a table"}, differences[0], differences[1:]...), keyJoins(differences...))
 	}
 	// miswritten are the differences of a write that finds other rows, or of a later one that meets the rows
 	// that it left, and what the log and its replay show of them.
@@ -6787,6 +6827,32 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"orOuterLoop", defaultWorkload, "default", stmttest.Or, append([]string{unmatched}, joinFinds(both, "without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error")...)},
 		{"orOnWhere", defaultWorkload, "default", stmttest.Or, append(joinFinds(left, "without some rows", "with other rows", "with other rows before its error", "with another error"), unmatched)},
 		{"orEager", defaultWorkload, "default", stmttest.Or, append(orFinds("with another error", "with other rows before its error"), writeFails, `the event of the join has statement.access "none"`, `the event of the join has statement.access ""`)},
+		// The bugs of the loops after the first one.
+		{"chainNullsSurvive", defaultWorkload, "default", stmttest.Joins3, chainFinds("with rows too many")},
+		// The two that take the row of another table lose pairs, and find others in their place.
+		{"chainEarlierRow", defaultWorkload, "default", stmttest.Joins3, append(chainFinds("without some rows", "with rows too many"), otherPairs)},
+		{"chainProbeShifted", defaultWorkload, "default", stmttest.Joins3, append(chainFinds("without some rows", "with rows too many"), otherPairs)},
+		// A direction changes no row, but the one that a LIMIT takes, or an error comes after.
+		{"chainMiddleBackward", defaultWorkload, "default", stmttest.Joins3, []string{
+			"chain of joins in the drawn order with its rows in another order: the engine gives", "chain of joins in delivered order with its rows in another order: the engine gives",
+			"chain of joins in sorted order with its rows in another order: the engine gives", "chain of joins in delivered order with other rows: the engine gives",
+			"chain of joins in the drawn order with other rows before its error: the engine gives", "chain of joins in delivered order with other rows before its error: the engine gives",
+			"chain of joins in the drawn order with another error: the engine gives", "chain of joins in delivered order with another error: the engine gives", "chain of joins in sorted order with another error: the engine gives", "chain of joins with aggregates with another error: the engine gives"}},
+		{"chainOrderCrossed", defaultWorkload, "default", stmttest.Joins3, []string{
+			"chain of joins in delivered order with its rows in another order: the engine gives", "chain of joins in delivered order with other rows: the engine gives",
+			"chain of joins in delivered order with other rows before its error: the engine gives", "chain of joins in delivered order with another error: the engine gives"}},
+		{"chainUnmatchedTwice", defaultWorkload, "default", stmttest.Joins3, chainFinds("with rows too many")},
+		{"chainMatchShared", defaultWorkload, "default", stmttest.Joins3, chainFinds("without some rows")},
+		// In the hammer environment, as for turnMixed: in the default one, 25 of 400 seeds found it by its own
+		// violation, and 9 without crashes, as under the address sanitizer, 1 of them in the first 100.
+		// In this one, 177 of 1000 seeds do.
+		{"chainOnFilters", hammerWorkload, "hammer", stmttest.Joins3, chainFinds("without some rows")},
+		// The row of NULLs that comes instead of a match counts as unmatched, before any row is compared.
+		{"chainOnMatches", defaultWorkload, "default", stmttest.Joins3, append([]string{unmatched}, chainFinds("with rows too many")...)},
+		// The place and the order of a condition change no row. They change how many rows the next loop looks
+		// up, and which error comes first.
+		{"chainConditionLate", defaultWorkload, "default", stmttest.Joins3, append([]string{`the event of the join has statement.join.table_lookups "`, unmatched}, chainErrors...)},
+		{"chainLaterOnFirst", defaultWorkload, "default", stmttest.Joins3, append(append([]string{"with another error: the engine gives"}, chainErrors...), `the event of the join has statement.join.table_lookups "`)},
 		// The bugs of CASE and the functions that give one of their arguments. An operand that no choice takes
 		// changes nothing but an error, which comes where none is due, or before another.
 		{"choiceEager", defaultWorkload, "default", stmttest.Conditional, append([]string{"by the rules of order"}, append(joinFinds(both, "with another error", "with other rows before its error"),
@@ -6803,14 +6869,15 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// often of the wrong type for it.
 		{"keyTableOrder", defaultWorkload, "default", stmttest.Keys, slices.Concat([]string{`the event of the join has statement.access "`, `the event of the DISTINCT has statement.access "`, `the event of the count(distinct x) has statement.access "`,
 			"the storage core refused a call that the engine had checked: invalid: a value of kind ", exists}, misread, miswritten)},
-		{"keyFirstFinds", defaultWorkload, "default", stmttest.Keys, append(keyReads("without some rows", "with other rows", "with other rows before its error", "with another error", "with a lower count"), compared)},
-		{"keyRangePast", defaultWorkload, "default", stmttest.Keys, append(keyReads("with rows too many", "with other rows", "with other rows before its error", "with another error", "with a higher count"), compared)},
+		{"keyFirstFinds", defaultWorkload, "default", stmttest.Keys, append(append([]string{"inner join in delivered order without some rows: the engine gives"}, keyReads("without some rows", "with other rows", "with other rows before its error", "with another error", "with a lower count")...), compared)},
+		{"keyRangePast", defaultWorkload, "default", stmttest.Keys, append(append([]string{"select of one table in delivered order with rows too many: the engine gives"}, keyReads("with rows too many", "with other rows", "with other rows before its error", "with another error", "with a higher count")...), compared)},
 		{"keyConflictFirst", defaultWorkload, "default", stmttest.Keys, append(slices.Clone(miswritten), misread...)},
 		// The old row stays in the engine and in the log. A later update meets it where SQLite meets none.
 		{"keyPartKept", defaultWorkload, "default", stmttest.Keys, slices.Concat([]string{"the replay of the log holds", exists}, misread, miswritten)},
-		{"keyLookupUnique", defaultWorkload, "default", stmttest.Keys, joinFinds(both, "without some rows", "with other rows", "with other rows before its error", "with another error")},
-		{"keyNullTaken", defaultWorkload, "default", stmttest.Keys, []string{"the storage core refused a call that the engine had checked: invalid: NULL in the primary-key column "}},
-		{"keyDistinctPart", defaultWorkload, "default", stmttest.Keys, distinctFinds(table, anyOrder, "with rows too many", "with other rows", "with other rows before its error")},
+		{"keyLookupUnique", defaultWorkload, "default", stmttest.Keys, append([]string{"inner join in delivered order without some rows: the engine gives"}, keyJoins("without some rows", "with other rows", "with other rows before its error", "with another error")...)},
+		// The NULL reaches the storage core, or the NULL of a later column is the first that fails the insert.
+		{"keyNullTaken", defaultWorkload, "default", stmttest.Keys, []string{"the storage core refused a call that the engine had checked: invalid: NULL in the primary-key column ", "gives 19/1299: NOT NULL constraint failed: li"}},
+		{"keyDistinctPart", defaultWorkload, "default", stmttest.Keys, distinctFinds(table, []string{"delivered", "sorted"}, "with rows too many", "with other rows", "with other rows before its error")},
 		// The core notices a delete of a row that the replay has dropped, and stops the instance.
 		{"replayFirstColumn", defaultWorkload, "default", stmttest.Keys, slices.Concat([]string{"the replay of the log holds", ": the log is broken: it deletes a row of the table "}, misread, miswritten)},
 	}

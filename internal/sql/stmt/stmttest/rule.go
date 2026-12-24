@@ -2109,9 +2109,9 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 	total, qualifier := true, ""
 	switch {
 	case q.Qualified && q.Alias.Raw != "":
-		qualifier = written(q.Alias.Value) + "."
+		qualifier = nameInAdvice(q.Alias.Value) + "."
 	case q.Qualified:
-		qualifier = written(name) + "."
+		qualifier = nameInAdvice(name) + "."
 	}
 	if q.Distinct {
 		// A list of one column, which is the only one that the ORDER BY can name.
@@ -2125,7 +2125,7 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 		return ""
 	}
 	for _, position := range KeyOf(columns) {
-		key = append(key, qualifier+written(columns[position].Name))
+		key = append(key, qualifier+nameInAdvice(columns[position].Name))
 		if !slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return ColumnOf(columns, OrderedName(q, o)) == position }) {
 			total = false
 			missing = append(missing, key[len(key)-1])
@@ -2144,17 +2144,15 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 	return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v (at offset %v)", name, named, q.Limit.Span.Start)
 }
 
-// written gives the name of a table or a column as a message of s4ql has it: in double quotes where the
-// tokenizer does not take it for an identifier.
-func written(name string) string {
-	bare := name != "" && !strings.EqualFold(name, "true") && !strings.EqualFold(name, "false")
-	for i, c := range []byte(name) {
-		bare = bare && (c == '_' || c >= 0x80 || c|0x20 >= 'a' && c|0x20 <= 'z' || i > 0 && (c == '$' || c >= '0' && c <= '9'))
+// nameInAdvice is the name as advice writes it: in double quotes if a statement needs them, and for true
+// and false, which are values without them.
+func nameInAdvice(name string) string {
+	kind, n := token.Next(name)
+	quoted := n > 0 && strings.ContainsRune("\"`[", rune(name[0]))
+	if kind != token.ID || n != len(name) || quoted || asciiLower(name) == "true" || asciiLower(name) == "false" {
+		return Quote(name)
 	}
-	if kind, _ := token.Next(name); bare && kind == token.ID {
-		return name
-	}
-	return Quote(name)
+	return name
 }
 
 // distinctColumnOf the select q, a scalar subquery with DISTINCT: its one column, or the zero name for a

@@ -393,15 +393,11 @@ func judgeCountDistinct(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select
 		}
 		return ""
 	}
-	outer := o.joinTable(t, s.Table)
-	var inner *stmttest.JoinTable
-	if joins(s) {
-		inner = new(o.joinTable(t, s.Join.Table))
-	}
-	if forced != nil && forced.Index != "" && !slices.ContainsFunc(outer.Indexes, func(ix stmttest.TableIndex) bool { return ix.Name == forced.Index }) {
+	tables := o.joinTables(t, s)
+	if forced != nil && forced.Index != "" && !slices.ContainsFunc(tables[0].Indexes, func(ix stmttest.TableIndex) bool { return ix.Name == forced.Index }) {
 		forced = nil
 	}
-	m, err := stmttest.PlanCountDistinct(s, args, outer, inner, forced, o.joinRows(t))
+	m, err := stmttest.PlanCountDistinct(s, args, tables, forced, o.joinRows(t))
 	if err != nil {
 		return fail("the model of count(distinct x) does not hold the statement: %v", err)
 	}

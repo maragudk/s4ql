@@ -181,7 +181,7 @@ func TestJoinModel_Outcome_betweenValues(t *testing.T) {
 		{"should not compute an OR with a subquery in WHERE before a later condition that is false", "select k from a where " + sub + " and 1 = 0", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := planJoin(t, test.src, nil, joinQuery(t)).Outcome([2]bool{})
+			got, err := planJoin(t, test.src, nil, joinQuery(t)).Outcome(nil)
 			is.NotError(t, err)
 			is.Equal(t, test.fails, got.Err != "", got.Err)
 		})
