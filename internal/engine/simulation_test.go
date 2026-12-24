@@ -6812,7 +6812,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			"chain of joins in delivered order with other rows before its error: the engine gives", "chain of joins in delivered order with another error: the engine gives"}},
 		{"chainUnmatchedTwice", defaultWorkload, "default", stmttest.Joins3, chainFinds("with rows too many")},
 		{"chainMatchShared", defaultWorkload, "default", stmttest.Joins3, chainFinds("without some rows")},
-		{"chainOnFilters", defaultWorkload, "default", stmttest.Joins3, chainFinds("without some rows")},
+		// In the hammer environment, as for turnMixed: in the default one, 25 of 400 seeds found it by its own
+		// violation, and 9 without crashes, as under the address sanitizer, 1 of them in the first 100.
+		// In this one, 177 of 1000 seeds do.
+		{"chainOnFilters", hammerWorkload, "hammer", stmttest.Joins3, chainFinds("without some rows")},
 		// The row of NULLs that comes instead of a match counts as unmatched, before any row is compared.
 		{"chainOnMatches", defaultWorkload, "default", stmttest.Joins3, append([]string{unmatched}, chainFinds("with rows too many")...)},
 		// The place and the order of a condition change no row. They change how many rows the next loop looks
