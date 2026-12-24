@@ -994,6 +994,98 @@
 9	or: write of its own that fails
 87	or: write of the log
 584	or: write of the log before a transaction
+# Joins of three tables or more, of the profile joins3: a third of what it reaches.
+5	budget: input spool of a grouped chain of joins
+5	budget: input spool of a grouped chain of left joins
+5	budget: sort of a chain of joins
+5	budget: sort of a chain of joins with two texts
+5	budget: sort of a chain of left joins
+5	budget: sort of a chain of left joins with two texts
+5	budget: two spools of a grouped chain of joins
+5	budget: two spools of a grouped chain of left joins
+5	budget: winners of a chain of joins
+5	budget: winners of a chain of left joins
+9	joins: advice followed: chain: compare the key with a column alone
+9	joins: advice followed: chain: join the first tables alone
+4	joins: advice followed: chain: join the later table first
+3	joins: advice followed: chain: join the later table of an inner ON first
+7	joins: advice followed: chain: move the condition into WHERE
+18	joins: advice followed: chain: move the equality into its own ON
+10	joins: advice followed: chain: order by every key
+6	joins: advice followed: chain: pin the first column of a key
+16	joins: advice followed: chain: write JOIN for the same rows
+8	joins: advice followed: chain: write the first two tables in the other order
+10	joins: advice followed: chain: write the tables without parentheses
+79	joins: chain emptied by a condition
+454	joins: chain of 3 tables
+118	joins: chain of 4 tables
+66	joins: chain of five or more tables
+3	joins: chain that fails: 1/1: integer overflow
+12	joins: chain that fails: s4ql: division by zero
+21	joins: chain that fails: s4ql: integer overflow
+67	joins: chain with GROUP BY
+368	joins: chain with a table more than once
+39	joins: chain with an aggregate
+4	joins: chain: LIMIT 0
+161	joins: chain: ON of inner join with a condition on the tables before it alone
+135	joins: chain: ON of left join with a condition on the tables before it alone
+178	joins: chain: WHERE on a table in the middle
+207	joins: chain: a row of NULLs that a later join meets
+37	joins: chain: a row of NULLs that inner join gives a match
+86	joins: chain: a row of NULLs that inner join removes
+94	joins: chain: a row of NULLs that left join gives NULLs again
+40	joins: chain: a row of NULLs that left join gives a match
+9	joins: chain: condition between values in a later ON that is NULL
+10	joins: chain: condition between values in a later ON that is false
+16	joins: chain: condition between values in a later ON that is true
+91	joins: chain: condition on three tables
+14	joins: chain: delivered order
+19	joins: chain: delivered order of every key
+11	joins: chain: delivered order of every key with LIMIT
+14	joins: chain: delivered order of some keys
+32	joins: chain: first table backward
+35	joins: chain: first table forward
+253	joins: chain: inner join after inner join
+228	joins: chain: inner join after left join
+186	joins: chain: inner join after the first with a match
+346	joins: chain: inner join with a lookup by an index
+467	joins: chain: inner join with a lookup by the primary key
+30	joins: chain: later tables in one direction
+36	joins: chain: later tables in two directions
+220	joins: chain: left join after inner join
+216	joins: chain: left join after left join
+176	joins: chain: left join after the first with a match
+190	joins: chain: left join after the first without a match
+322	joins: chain: left join with a lookup by an index
+422	joins: chain: left join with a lookup by the primary key
+322	joins: chain: lookup by a column of a table before the last one
+40	joins: chain: lookup by a condition outside its own ON
+148	joins: chain: lookup by a constant after the first join
+15	joins: chain: lookup by columns of two tables
+6	joins: chain: rows before its error
+36	joins: chain: second table backward
+30	joins: chain: second table forward
+61	joins: chain: several matches of one row of a table in the middle
+58	joins: chain: sorted order
+13	joins: chain: sorted order with LIMIT
+29	joins: chain: third table backward
+37	joins: chain: third table forward
+14	joins: refused by the rules: ON
+6	joins: refused by the rules: ON of a left join
+24	joins: refused: chain: RIGHT join
+13	joins: refused: chain: compare the key with a column alone
+16	joins: refused: chain: create an index
+25	joins: refused: chain: join the first tables alone
+6	joins: refused: chain: join the later table first
+4	joins: refused: chain: join the later table of an inner ON first
+9	joins: refused: chain: move the condition into WHERE
+11	joins: refused: chain: move the equality of WHERE into ON, or write JOIN
+11	joins: refused: chain: move the equality of a later ON into its own, or write JOIN
+15	joins: refused: chain: order by every key
+9	joins: refused: chain: pin the first column of a key
+12	joins: refused: chain: write the first two tables in the other order
+22	joins: refused: chain: write the tables without parentheses
+
 # CASE and the functions that give one of their arguments, of the profile conditional: a third of what it reaches.
 213	case: - before a choice
 32	case: a term of GROUP BY in a choice

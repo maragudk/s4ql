@@ -561,6 +561,69 @@ func TestEngine_orJoin(t *testing.T) {
 	})
 }
 
+// TestEngine_orChain has an OR in each clause of a join of three tables, on the columns of one, two, and three.
+func TestEngine_orChain(t *testing.T) {
+	t.Run("should test an OR at the first loop with all its columns, and in ON of a left join on each pair", func(t *testing.T) {
+		d := joined(t)
+		second := []string{"b.g = a.g", "b.g = a.g and (a.k = 1 or b.x = 3)", "b.g = a.g and (b.x = 7 or b.x = 3 and a.k > 1)"}
+		third := []string{"c.k = b.k", "c.k = a.k and (a.k = 1 or a.v = '3')", "c.k = a.k and (b.x = 3 or a.k = 4)", "c.k = a.k and (a.k = 1 or b.x is null or c.g = 4)"}
+		for _, first := range []string{"join", "left join"} {
+			for _, last := range []string{"join", "left join"} {
+				for _, on := range second {
+					for _, then := range third {
+						for _, where := range []string{"", " where a.k = 1 or a.k = 4", " where b.k is null or a.k = 1", " where a.k = 1 or b.x = 3 or c.k is null"} {
+							q := fmt.Sprintf("select a.k, b.k, c.k from a %v b on %v %v a as c on %v%v order by a.k, b.k, c.k", first, on, last, then, where)
+							checkJoin(t, d, q, q)
+						}
+					}
+				}
+			}
+		}
+	})
+
+	t.Run("should test an OR between values in ON of a left join whatever is false in the ON of another", func(t *testing.T) {
+		d := joined(t)
+		for _, never := range []string{"1 = 0", "(1 = 0 or 1 = 2)", "(select max(k) from b) = 0"} {
+			for _, or := range []string{"(1 = 2 or 2 = 2)", "(1 = 2 or null = 2)", "(1 = 2 or (select max(k) from b) = 3)"} {
+				for _, last := range []string{"join", "left join"} {
+					for _, on := range [][2]string{{never, or}, {or, never}} {
+						q := fmt.Sprintf("select a.k, b.k, c.k from a left join b on b.k = a.k and %v %v a as c on c.k = a.k and %v order by a.k, b.k, c.k", on[0], last, on[1])
+						checkJoin(t, d, q, q)
+					}
+				}
+			}
+		}
+	})
+
+	t.Run("should find no rows by an OR in any join, and advise a join for each side only where each side finds them", func(t *testing.T) {
+		d := joined(t)
+		const pin = "pin the first column of a key or index by equality with a column of an earlier table or a constant"
+		for _, c := range []struct{ q, want string }{
+			{"select a.k from a join b on b.k = a.k join a as c on c.k = a.k or c.k = b.g", "join without a lookup on a; an OR does not find rows; write one join for each side of the OR, and take a pair that two of them give once"},
+			{"select a.k from a join b on b.k = a.k left join a as c on c.k = a.k or c.k = b.g", "left join without a lookup on a; an OR does not find rows of the right table; write one JOIN for each side of the OR, take a pair that two of them give once, and select the left rows that no pair has on their own"},
+			{"select a.k from a join b on b.k = a.k join a as c on a.k = 1 or c.k = b.g", "join without a lookup on a; " + pin},
+			{"select a.k from a join b on b.k = a.k join a as c on a.k = 1 or b.k = 2", "join without a lookup on a; " + pin},
+			{"select a.k from a join b on b.x > 7 join a as c on c.k = a.k where b.k = c.k or c.v = '1'", "join without a lookup on b; pin the first column of a key or index by equality with a column of the outer table or a constant"},
+			{"select a.k from a join b on b.x > 7 join a as c on c.k = a.k where b.k = a.k or b.g = a.g and c.v = '1'", "join without a lookup on b; an OR does not find rows; write one join for each side of the OR, and take a pair that two of them give once"},
+		} {
+			got := d.i.query(c.q)
+			is.Equal(t, "not supported", got.err, c.q)
+			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+c.want+" (at offset "), c.q+": "+got.message)
+		}
+		// Each side as a join of its own gives the rows of the refused join, once those of both are left out.
+		const q = "select a.k, b.k, c.k from a join b on b.k = a.k join a as c on "
+		rows := map[string]bool{}
+		for _, side := range []string{"c.k = a.k", "c.k = b.g"} {
+			got := d.i.query(q + side)
+			is.Equal(t, "", got.err, side)
+			for _, row := range got.rows {
+				rows[row] = true
+			}
+		}
+		is.EqualSlice(t, slices.Sorted(slices.Values(d.o.run(t, q+"c.k = a.k or c.k = b.g").rows)), slices.Sorted(maps.Keys(rows)))
+	})
+}
+
 // TestEngine_orAdvice follows the advice of a join whose rows only an OR could find, and requires SQLite's
 // rows of the refused statement then.
 func TestEngine_orAdvice(t *testing.T) {
@@ -996,7 +1059,7 @@ func (p *pair) checkOr(c stmttest.Call, s stmt.Statement) string {
 		if failure := p.checkValues(c, s); failure != "" || !isSelect {
 			return failure
 		}
-		return p.unmodelled(c, p.last, stmttest.TotalJoinOrder(sel, p.o.joinTable(t, sel.Table), p.o.joinTable(t, sel.Join.Table)))
+		return p.unmodelled(c, p.last, stmttest.TotalJoinOrder(sel, p.o.joinTables(t, sel)))
 	}
 	if sel, ok := s.(*stmt.Select); ok {
 		return p.checkJoinModel(c, sel)

@@ -558,8 +558,10 @@ func (p *pair) newInsertWalk(src string, s *stmt.Insert, args []any) *insertWalk
 	long := s.Returning.Present() && p.i.limit > 0 && slices.ContainsFunc(slices.Concat(s.Rows()...), func(v stmt.Term) bool { return byteLength(v.Value) > p.i.limit })
 	w.refused, w.before = p.insertEarly(s, src, w.args, p.walkQuery(&refused))
 	w.before = w.before || long || p.leafTooLong(s, w.args)
-	if refused {
-		// SQLite refuses a query of the rules, which then do not say what fails.
+	if refused || w.before {
+		// SQLite refuses a query of the rules, which then do not say what fails, or no row is written:
+		// then no insert of a row says anything, and SQLite refuses to bind an argument that is too long
+		// to a query of the walk, as it does to the statement.
 		return w
 	}
 	before, _ := o.changes(t)
@@ -629,6 +631,42 @@ func (p *pair) rowsSlip(s *stmt.Insert, src string, args []any) bool {
 	}
 	w := p.walkRows(s, src, columns, args, nil)
 	return w.Failed > 1 && w.Err == tooBig
+}
+
+// TestInsertWalk checks that the walk of an insert of several rows runs no insert of a row where the
+// statement fails before its rows for an argument longer than the length limit, which SQLite refuses to
+// bind to a query of the walk too.
+func TestInsertWalk(t *testing.T) {
+	t.Run("should leave an insert with an argument that is too long to the rules before the rows", func(t *testing.T) {
+		p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, 1000), tally{})
+		setup := "create table t (k int primary key, v blob, n int) strict, without rowid"
+		is.Equal(t, "", p.step(stmttest.Call{Src: setup}))
+		is.Equal(t, "", p.last.err)
+		src := "insert into t values (1, x'00', 1), (1, x'01', 2) on conflict (k) do update set n = 3 where v = ? and excluded.n * ? > 0"
+		for _, n := range []int{1000, 1001} {
+			args := []any{make([]byte, n), int64(2)}
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Args: args}))
+			is.Equal(t, map[bool]string{true: tooBig}[n > 1000], p.last.err, n)
+		}
+	})
+	t.Run("should keep the count of changes for an argument that is too long, and set it to 0 for a literal", func(t *testing.T) {
+		p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, 1000), tally{})
+		exec := func(src, err string, changes int64, args ...any) {
+			t.Helper()
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Args: args}))
+			is.Equal(t, err, p.last.err)
+			counted, _ := p.o.changes(t)
+			is.Equal(t, changes, counted)
+			is.Equal(t, changes, p.i.changes)
+		}
+		exec("create table t (k int primary key, v text) strict, without rowid", "", 0)
+		exec("insert into t values (1, 'a'), (2, 'b')", "", 2)
+		long := strings.Repeat("h", 1001)
+		upsert := " on conflict (k) do update set v = excluded.v where v = ?"
+		exec("insert into t values (3, 'c'), (1, 'd')"+upsert, tooBig, 2, long)
+		exec("insert into t values (3, 'c'), (1, '"+long+"')"+upsert, tooBig, 2, long)
+		exec("insert into t values (3, 'c'), (1, '"+long+"')"+upsert, tooBig, 0, "a")
+	})
 }
 
 // TestRowsSlip checks what [pair.rowsSlip] excuses: a record of the values that is too long, and no

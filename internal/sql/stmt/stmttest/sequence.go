@@ -478,6 +478,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 		q.ors = newOrSequence(q.entity(areaOrs, "tables"))
 		q.joins = q.ors.tables
 	}
+	if p.on(areaChains) {
+		q.joins = newChainSequence(q.entity(areaChains, "tables"))
+	}
 	if p.on(areaConditional) {
 		q.conditional = newConditionalSequence(q.entity(areaConditional, "tables"))
 	}
@@ -2614,7 +2617,7 @@ func (q *Sequence) NextOfColumns() Call {
 		where, subs := whereOf(s)
 		switch s := s.(type) {
 		case *stmt.Select:
-			if s.Join.On != nil {
+			if s.Joins != nil {
 				return c
 			}
 		case *stmt.Insert:
@@ -2787,7 +2790,9 @@ func (q *Sequence) next() Call {
 	if q.values != nil {
 		return q.values.next(q.stream(areaValuesExprs))
 	}
-	if q.joins != nil {
+	if q.joins != nil && q.joins.chained {
+		return q.joins.next(q.stream(areaChains))
+	} else if q.joins != nil {
 		return q.joins.next(q.stream(areaJoins))
 	}
 	if q.distinct != nil {

@@ -36,7 +36,7 @@ func TestNestedLoop_delivers(t *testing.T) {
 		{name: "should not deliver mixed directions of the inner key", by: []core.KeyColumn{asc(0), asc(1), asc(2), desc(3)}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			j := &nestedLoop{outer: scan{table: table("a")}, inner: scan{table: table("b")}}
+			j := &nestedLoop{number: 1, outer: scan{table: table("a")}, inner: scan{table: table("b")}}
 			is.Equal(t, tc.ok, j.delivers(tc.by))
 			is.Equal(t, tc.outer, j.outer.access.backward)
 			is.Equal(t, tc.inner, j.inner.access.backward)

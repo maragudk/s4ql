@@ -8235,7 +8235,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 		return 600
 	case stmttest.Inserts:
 		return 60
-	case stmttest.Joins:
+	case stmttest.Joins, stmttest.Joins3:
 		// Include each error of a join, and each advice that is followed.
 		return 200
 	case stmttest.Distinct, stmttest.CountDistinct:

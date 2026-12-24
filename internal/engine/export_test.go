@@ -670,6 +670,18 @@ var plantable = map[string]func(b *bugs){
 	"caseNullsEqual": func(b *bugs) { b.caseNullsEqual = true },
 	"caseFirstType":  func(b *bugs) { b.caseFirstType = true },
 
+	"chainNullsSurvive":   func(b *bugs) { b.chainNullsSurvive = true },
+	"chainEarlierRow":     func(b *bugs) { b.chainEarlierRow = true },
+	"chainMiddleBackward": func(b *bugs) { b.chainMiddleBackward = true },
+	"chainUnmatchedTwice": func(b *bugs) { b.chainUnmatchedTwice = true },
+	"chainConditionLate":  func(b *bugs) { b.chainConditionLate = true },
+	"chainProbeShifted":   func(b *bugs) { b.chainProbeShifted = true },
+	"chainMatchShared":    func(b *bugs) { b.chainMatchShared = true },
+	"chainOnFilters":      func(b *bugs) { b.chainOnFilters = true },
+	"chainOnMatches":      func(b *bugs) { b.chainOnMatches = true },
+	"chainOrderCrossed":   func(b *bugs) { b.chainOrderCrossed = true },
+	"chainLaterOnFirst":   func(b *bugs) { b.chainLaterOnFirst = true },
+
 	"valuesTimePerRow":       func(b *bugs) { b.valuesTimePerRow = true },
 	"valuesTimeApart":        func(b *bugs) { b.valuesTimeApart = true },
 	"valuesRandomOnce":       func(b *bugs) { b.valuesRandomOnce = true },
