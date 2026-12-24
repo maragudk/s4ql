@@ -863,7 +863,7 @@ func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.S
 		case want.err == "" && computed == nil && subqueries && evaluated(got.err) && (!strict || subqueryFails(t, o, src, args, s, got.err)):
 			// s4ql computes every subquery, also behind a condition that is not true.
 			return excusedValueError, ""
-		case want.err == "" && computed == nil && subqueries && likeFailed(got.err) && !(isSelect && limitZero(sel.Limit, c.Args)) && subqueryFails(t, o, src, args, s, got.err):
+		case want.err == "" && computed == nil && subqueries && likeFailed(got.err) && (!isSelect || !limitZero(sel.Limit, c.Args)) && subqueryFails(t, o, src, args, s, got.err):
 			// An error of LIKE is one of a row of the subquery, or of all.
 			return excusedValueError, ""
 		case got.err == tooBig:

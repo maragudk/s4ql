@@ -292,7 +292,7 @@ func TestRealText(t *testing.T) {
 // LIKE of a row and of arguments, as SQLite 3.54.1 gives it.
 func TestBound_Eval_like(t *testing.T) {
 	texts := func(s, u string) []*s4qlpb.Value { return textRow(text(s), blob([]byte("Ab")), text(u), null()) }
-	numbers := row(integer(10), integer(1), float(1.5), float(-0.0))
+	numbers := row(integer(10), integer(1), float(1.5), float(math.Copysign(0, -1)))
 	args := func(vs ...*s4qlpb.Value) []*s4qlpb.Value { return vs }
 	one, zero := expr.IntegerValue(1), expr.IntegerValue(0)
 	for _, test := range []struct {

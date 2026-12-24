@@ -7990,3 +7990,155 @@ or	75	25	reached: update with WHERE ok, no row found
 or	108	36	reached: update with WHERE ok, rows changed
 or	1744	581	reached: upsert do nothing on a conflict ok
 or	1722	574	reached: upsert do nothing without a conflict ok
+like	12	4	reached: < on another column ok
+like	12	4	reached: >= on another column ok
+like	20	6	reached: SET with argument nil ok, rows changed
+like	116	38	reached: SET with argument string ok, rows changed
+like	193	64	reached: WHERE run by a sample of its paths
+like	202	67	reached: WHERE run by every path
+like	202	67	reached: WHERE run by every path on a table with an index
+like	8	2	reached: WHERE that gives no row of a table with rows
+like	4	1	reached: WHERE that gives some rows of a table
+like	12	4	reached: WHERE that reads a scan of every row ok
+like	12	4	reached: WHERE that tests a column more than once ok
+like	190	63	reached: changed both ways
+like	96	32	reached: chosen a get
+like	94	31	reached: chosen a get of a table of several indexes
+like	9	3	reached: chosen every row
+like	24	8	reached: comparison with literal text ok
+like	350	116	reached: create index if not exists did its work
+like	347	115	reached: create index if not exists did nothing: an index of the name exists
+like	177	59	reached: create index of 1 columns ok
+like	173	57	reached: create index of 2 columns ok
+like	368	122	reached: create index of a column of type INT ok
+like	155	51	reached: create index of a column of type TEXT ok
+like	413	137	reached: create index of a column that takes NULL ok
+like	146	48	reached: create index of a descending column ok
+like	350	116	reached: create index ok
+like	46	15	reached: create index that holds the primary key ok
+like	240	80	reached: create table if not exists did its work
+like	232	77	reached: create table if not exists did nothing: a table of the name exists
+like	240	80	reached: create table of mixed types ok
+like	240	80	reached: create table of which some columns outside the key take NULL ok
+like	240	80	reached: create table with the key at 0 ok
+like	240	80	reached: create table with two columns of a type ok
+like	58	19	reached: delete WHERE that reads a get of one key ok, rows changed
+like	30	10	reached: delete that changes no row of a table with rows
+like	58	19	reached: delete that changes some rows of a table
+like	30	10	reached: delete with WHERE ok, no row found
+like	58	19	reached: delete with WHERE ok, rows changed
+like	31	10	reached: like: NULL that like leaves out, in ON of a left join
+like	30	10	reached: like: NULL that like leaves out, in ON of an inner join
+like	272	90	reached: like: NULL that like leaves out, in WHERE
+like	14	4	reached: like: NULL that not like leaves out, in ON of a left join
+like	11	3	reached: like: NULL that not like leaves out, in ON of an inner join
+like	108	36	reached: like: NULL that not like leaves out, in WHERE
+like	17	5	reached: like: advice followed: give the value of a subquery as an argument
+like	7	2	reached: like: advice followed: leave COLLATE out
+like	16	5	reached: like: advice followed: write LIKE as a condition of its own
+like	11	3	reached: like: advice followed: write LIKE for GLOB
+like	15	5	reached: like: advice followed: write NOT LIKE
+like	12	4	reached: like: advice followed: write the operator for the function
+like	12	4	reached: like: advice followed: write the range of a prefix
+like	40	13	reached: like: delete with like
+like	9	3	reached: like: delete with like and RETURNING
+like	146	48	reached: like: delete with like that changes no row
+like	47	15	reached: like: escape as a literal: NULL
+like	6	2	reached: like: escape as a literal: number
+like	558	186	reached: like: escape as a literal: text
+like	77	25	reached: like: escape as an argument: text
+like	196	65	reached: like: escape of a column of text
+like	549	183	reached: like: like below an aggregate or GROUP BY
+like	34	11	reached: like: like beside an error: 1/1: ESCAPE expression must be a single character
+like	924	308	reached: like: like beside the access full_scan
+like	558	186	reached: like: like beside the access index
+like	146	48	reached: like: like beside the access none
+like	295	98	reached: like: like beside the access primary_key
+like	124	41	reached: like: like between values that is false
+like	112	37	reached: like: like between values that is true
+like	88	29	reached: like: like in GROUP BY
+like	227	75	reached: like: like in HAVING
+like	180	60	reached: like: like in ON of a left join
+like	155	51	reached: like: like in ON of an inner join
+like	1393	464	reached: like: like in WHERE
+like	297	99	reached: like: like in a select of a left join
+like	262	87	reached: like: like in a select of an inner join
+like	1402	467	reached: like: like in a select of one table
+like	234	78	reached: like: like in a subquery
+like	466	155	reached: like: like in an or
+like	119	39	reached: like: like in delivered order
+like	163	54	reached: like: like in sorted order
+like	308	102	reached: like: like in the select list
+like	58	19	reached: like: like over both tables
+like	103	34	reached: like: like read backward
+like	108	36	reached: like: like read forward
+like	120	40	reached: like: like with a LIMIT that ends it
+like	897	299	reached: like: not like
+like	48	16	reached: like: pattern as a literal: NULL
+like	24	8	reached: like: pattern as a literal: number
+like	1286	428	reached: like: pattern as a literal: text
+like	27	9	reached: like: pattern as an argument: NULL
+like	38	12	reached: like: pattern as an argument: blob
+like	66	22	reached: like: pattern as an argument: number
+like	444	148	reached: like: pattern as an argument: text
+like	28	9	reached: like: pattern of a column of blob
+like	15	5	reached: like: pattern of a column of int
+like	22	7	reached: like: pattern of a column of real
+like	663	221	reached: like: pattern of a column of text
+like	156	52	reached: like: pattern that is computed
+like	17	5	reached: like: refused: give the value of a subquery as an argument
+like	8	2	reached: like: refused: leave COLLATE out
+like	17	5	reached: like: refused: write LIKE as a condition of its own
+like	11	3	reached: like: refused: write LIKE for GLOB
+like	15	5	reached: like: refused: write NOT LIKE
+like	12	4	reached: like: refused: write the operator for the function
+like	12	4	reached: like: refused: write the range of a prefix
+like	40	13	reached: like: row that like alone leaves out, in ON of a left join
+like	43	14	reached: like: row that like alone leaves out, in ON of an inner join
+like	436	145	reached: like: row that like alone leaves out, in WHERE
+like	15	5	reached: like: row that like lets through, in ON of a left join
+like	17	5	reached: like: row that like lets through, in ON of an inner join
+like	190	63	reached: like: row that like lets through, in WHERE
+like	16	5	reached: like: row that not like alone leaves out, in ON of a left join
+like	13	4	reached: like: row that not like alone leaves out, in ON of an inner join
+like	136	45	reached: like: row that not like alone leaves out, in WHERE
+like	20	6	reached: like: row that not like lets through, in ON of a left join
+like	11	3	reached: like: row that not like lets through, in ON of an inner join
+like	152	50	reached: like: row that not like lets through, in WHERE
+like	12	4	reached: like: rows before the error of a select with like
+like	45	15	reached: like: tested value as a literal: number
+like	245	81	reached: like: tested value as a literal: text
+like	74	24	reached: like: tested value as an argument: text
+like	57	19	reached: like: tested value of a column of blob
+like	91	30	reached: like: tested value of a column of int
+like	22	7	reached: like: tested value of a column of real
+like	1900	633	reached: like: tested value of a column of text
+like	372	124	reached: like: tested value that is computed
+like	141	47	reached: like: update with like
+like	48	16	reached: like: update with like and RETURNING
+like	203	67	reached: like: update with like that changes no row
+like	25	8	reached: like: update with like that computes a value
+like	12	4	reached: like: update with like that fails
+like	416	138	reached: path backward
+like	392	130	reached: path forward
+like	172	57	reached: path of an index of a descending column
+like	357	119	reached: path of an index with 0 pinned
+like	240	80	reached: path of every row
+like	209	69	reached: path of the primary key with 1 pinned
+like	219	73	reached: plan of the cache checked
+like	12	4	reached: read both ways
+like	145	48	reached: replay of indexes into an empty cache
+like	141	47	reached: restart with indexes in the cache
+like	12	4	reached: select of names ok
+like	12	4	reached: select read by the access that the model chooses
+like	8	2	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+like	1983	661	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+like	109	36	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+like	20	6	reached: several statements: one commit of a text outside a transaction
+like	70	23	reached: update WHERE that reads a get of one key ok, rows changed
+like	32	10	reached: update that changes no row of a table with rows
+like	70	23	reached: update that changes some rows of a table
+like	32	10	reached: update with WHERE ok, no row found
+like	70	23	reached: update with WHERE ok, rows changed
+like	2083	694	reached: upsert do nothing on a conflict ok
+like	2132	710	reached: upsert do nothing without a conflict ok

@@ -1057,7 +1057,7 @@ func (m *JoinModel) access(forced *Access) error {
 	if m.one && forced != nil && !m.Outer.None && !m.Outer.Get {
 		m.Outer.Delivered, m.Outer.Backward = m.placed(terms)
 	}
-	if m.Order == "sorted" && !(m.one && m.sortsValue()) && m.delivers() {
+	if m.Order == "sorted" && (!m.one || !m.sortsValue()) && m.delivers() {
 		m.Order = "delivered"
 	}
 	return nil

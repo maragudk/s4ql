@@ -87,13 +87,13 @@ func matches(s, p string, escape uint32) bool {
 	for {
 		for j < len(p) {
 			c, next := readCharacter(p, j)
-			switch {
-			case c == escape:
+			switch c {
+			case escape:
 				if next == len(p) {
 					return false
 				}
 				c, next = readCharacter(p, next)
-			case c == '%':
+			case '%':
 				// Each _ after it takes its character once, for every place where the rest is tried.
 				for j = next; j < len(p) && (p[j] == '%' || p[j] == '_') && uint32(p[j]) != escape; j++ {
 					if p[j] == '%' {
@@ -109,7 +109,7 @@ func matches(s, p string, escape uint32) bool {
 				}
 				after, from = j, i
 				continue
-			case c == '_':
+			case '_':
 				if i == len(s) {
 					return false
 				}

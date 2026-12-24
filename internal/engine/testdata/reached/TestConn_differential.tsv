@@ -1662,3 +1662,141 @@ or	1364	454	reached: upsert on a conflict ok
 or	1637	545	reached: upsert without a conflict ok
 or	33	11	update attempt to write a readonly database
 or	173	57	update with a parameter attempt to write a readonly database
+like	23	7	delete attempt to write a readonly database
+like	248	82	reached: WHERE run by every path on a table with an index
+like	295	98	reached: changed both ways
+like	75	25	reached: changed both ways in a read-only transaction
+like	16	5	reached: commit of a transaction whose statement with RETURNING gave rows
+like	57	19	reached: commit of a transaction whose update or delete changed rows
+like	31	10	reached: commit of a transaction with a create index or a drop index
+like	62	20	reached: create index attempt to write a readonly database
+like	62	20	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+like	169	56	reached: create index if not exists did its work in a write transaction
+like	81	27	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
+like	142	47	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+like	43	14	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+like	62	20	reached: create table if not exists did its work in a write transaction
+like	68	22	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+like	127	42	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+like	24	8	reached: like: NULL that like leaves out, in ON of a left join
+like	14	4	reached: like: NULL that like leaves out, in ON of an inner join
+like	260	86	reached: like: NULL that like leaves out, in WHERE
+like	14	4	reached: like: NULL that not like leaves out, in ON of a left join
+like	11	3	reached: like: NULL that not like leaves out, in ON of an inner join
+like	126	42	reached: like: NULL that not like leaves out, in WHERE
+like	13	4	reached: like: advice followed: give the value of a subquery as an argument
+like	19	6	reached: like: advice followed: leave COLLATE out
+like	20	6	reached: like: advice followed: write LIKE as a condition of its own
+like	22	7	reached: like: advice followed: write LIKE for GLOB
+like	20	6	reached: like: advice followed: write NOT LIKE
+like	17	5	reached: like: advice followed: write the operator for the function
+like	24	8	reached: like: advice followed: write the range of a prefix
+like	23	7	reached: like: delete with like
+like	7	2	reached: like: delete with like and RETURNING
+like	142	47	reached: like: delete with like that changes no row
+like	54	18	reached: like: escape as a literal: NULL
+like	7	2	reached: like: escape as a literal: number
+like	677	225	reached: like: escape as a literal: text
+like	87	29	reached: like: escape as an argument: text
+like	179	59	reached: like: escape of a column of text
+like	668	222	reached: like: like below an aggregate or GROUP BY
+like	25	8	reached: like: like beside an error: 1/1: ESCAPE expression must be a single character
+like	1200	400	reached: like: like beside the access full_scan
+like	573	191	reached: like: like beside the access index
+like	201	67	reached: like: like beside the access none
+like	373	124	reached: like: like beside the access primary_key
+like	16	5	reached: like: like between values that is NULL
+like	128	42	reached: like: like between values that is false
+like	147	49	reached: like: like between values that is true
+like	93	31	reached: like: like in GROUP BY
+like	284	94	reached: like: like in HAVING
+like	207	69	reached: like: like in ON of a left join
+like	150	50	reached: like: like in ON of an inner join
+like	1768	589	reached: like: like in WHERE
+like	315	105	reached: like: like in a select of a left join
+like	229	76	reached: like: like in a select of an inner join
+like	1829	609	reached: like: like in a select of one table
+like	303	101	reached: like: like in a subquery
+like	516	172	reached: like: like in an or
+like	109	36	reached: like: like in delivered order
+like	180	60	reached: like: like in sorted order
+like	391	130	reached: like: like in the select list
+like	64	21	reached: like: like over both tables
+like	98	32	reached: like: like read backward
+like	112	37	reached: like: like read forward
+like	126	42	reached: like: like with a LIMIT that ends it
+like	1130	376	reached: like: not like
+like	68	22	reached: like: pattern as a literal: NULL
+like	35	11	reached: like: pattern as a literal: number
+like	1572	524	reached: like: pattern as a literal: text
+like	47	15	reached: like: pattern as an argument: NULL
+like	38	12	reached: like: pattern as an argument: blob
+like	88	29	reached: like: pattern as an argument: number
+like	553	184	reached: like: pattern as an argument: text
+like	24	8	reached: like: pattern of a column of blob
+like	27	9	reached: like: pattern of a column of int
+like	27	9	reached: like: pattern of a column of real
+like	755	251	reached: like: pattern of a column of text
+like	175	58	reached: like: pattern that is computed
+like	22	7	reached: like: refused by the rules: join without a lookup
+like	24	8	reached: like: refused by the rules: left join without a lookup
+like	17	5	reached: like: refused: give the value of a subquery as an argument
+like	22	7	reached: like: refused: leave COLLATE out
+like	23	7	reached: like: refused: write LIKE as a condition of its own
+like	24	8	reached: like: refused: write LIKE for GLOB
+like	23	7	reached: like: refused: write NOT LIKE
+like	21	7	reached: like: refused: write the operator for the function
+like	25	8	reached: like: refused: write the range of a prefix
+like	34	11	reached: like: row that like alone leaves out, in ON of a left join
+like	28	9	reached: like: row that like alone leaves out, in ON of an inner join
+like	470	156	reached: like: row that like alone leaves out, in WHERE
+like	14	4	reached: like: row that like lets through, in ON of a left join
+like	18	6	reached: like: row that like lets through, in ON of an inner join
+like	197	65	reached: like: row that like lets through, in WHERE
+like	18	6	reached: like: row that not like alone leaves out, in ON of a left join
+like	14	4	reached: like: row that not like alone leaves out, in ON of an inner join
+like	170	56	reached: like: row that not like alone leaves out, in WHERE
+like	27	9	reached: like: row that not like lets through, in ON of a left join
+like	13	4	reached: like: row that not like lets through, in ON of an inner join
+like	190	63	reached: like: row that not like lets through, in WHERE
+like	563	187	reached: like: select in a read-only transaction
+like	501	167	reached: like: select in a write transaction
+like	511	170	reached: like: select in a write transaction after a change of rows
+like	6	2	reached: like: tested value as a literal: NULL
+like	38	12	reached: like: tested value as a literal: number
+like	332	110	reached: like: tested value as a literal: text
+like	5	1	reached: like: tested value as an argument: NULL
+like	6	2	reached: like: tested value as an argument: blob
+like	7	2	reached: like: tested value as an argument: number
+like	70	23	reached: like: tested value as an argument: text
+like	65	21	reached: like: tested value of a column of blob
+like	125	41	reached: like: tested value of a column of int
+like	28	9	reached: like: tested value of a column of real
+like	2260	753	reached: like: tested value of a column of text
+like	467	155	reached: like: tested value that is computed
+like	120	40	reached: like: update with like
+like	37	12	reached: like: update with like and RETURNING
+like	213	71	reached: like: update with like that changes no row
+like	30	10	reached: like: update with like that computes a value
+like	11	3	reached: like: update with like that fails
+like	25	8	reached: read both ways
+like	5	1	reached: read both ways in a read-only transaction
+like	7	2	reached: roll back of a transaction whose statement with RETURNING gave rows
+like	29	9	reached: roll back of a transaction whose update or delete changed rows
+like	18	6	reached: roll back of a transaction with a create index or a drop index
+like	24	8	reached: select read by the access that the model chooses
+like	32	10	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+like	2212	737	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+like	846	282	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+like	42	14	reached: several statements: a text in a read-only transaction
+like	71	23	reached: several statements: a text in a write transaction
+like	23	7	reached: several statements: commit of a read-only transaction in which a text failed
+like	6	2	reached: several statements: one commit of a text outside a transaction
+like	7	2	reached: several statements: roll back of a read-only transaction in which a text failed
+like	36	12	reached: several statements: stopped after a statement ran, in a read-only transaction
+like	36	12	reached: several statements: stopped at a middle statement: SQLite's error
+like	6	2	reached: several statements: stopped at the first statement: SQLite's error
+like	564	188	reached: upsert in a read-only transaction attempt to write a readonly database
+like	1517	505	reached: upsert on a conflict ok
+like	2057	685	reached: upsert without a conflict ok
+like	112	37	update with a parameter attempt to write a readonly database

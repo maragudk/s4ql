@@ -942,3 +942,106 @@
 9	or: write of its own that fails
 87	or: write of the log
 584	or: write of the log before a transaction
+
+# Conditions with LIKE, of the profile like: a third of what it reaches.
+8	like: NULL that like leaves out, in ON of a left join
+4	like: NULL that like leaves out, in ON of an inner join
+89	like: NULL that like leaves out, in WHERE
+3	like: NULL that not like leaves out, in ON of a left join
+2	like: NULL that not like leaves out, in ON of an inner join
+43	like: NULL that not like leaves out, in WHERE
+6	like: advice followed: give the value of a subquery as an argument
+8	like: advice followed: leave COLLATE out
+7	like: advice followed: write LIKE as a condition of its own
+7	like: advice followed: write LIKE for GLOB
+12	like: advice followed: write NOT LIKE
+8	like: advice followed: write the operator for the function
+87	like: delete with like
+28	like: delete with like and RETURNING
+173	like: delete with like that changes no row
+12	like: error before any row: 1/1: ESCAPE expression must be a single character
+19	like: escape as a literal: NULL
+1	like: escape as a literal: number
+253	like: escape as a literal: text
+35	like: escape as an argument: text
+78	like: escape of a column of text
+268	like: like below an aggregate or GROUP BY
+8	like: like beside an error: 1/1: ESCAPE expression must be a single character
+554	like: like beside the access full_scan
+140	like: like beside the access index
+86	like: like beside the access none
+144	like: like beside the access primary_key
+5	like: like between values that is NULL
+57	like: like between values that is false
+50	like: like between values that is true
+44	like: like in GROUP BY
+122	like: like in HAVING
+68	like: like in ON of a left join
+47	like: like in ON of an inner join
+688	like: like in WHERE
+100	like: like in a select of a left join
+83	like: like in a select of an inner join
+750	like: like in a select of one table
+111	like: like in a subquery
+192	like: like in an or
+38	like: like in delivered order
+49	like: like in sorted order
+153	like: like in the select list
+23	like: like over both tables
+36	like: like read backward
+33	like: like read forward
+28	like: like with a LIMIT that ends it
+437	like: not like
+30	like: pattern as a literal: NULL
+12	like: pattern as a literal: number
+608	like: pattern as a literal: text
+16	like: pattern as an argument: NULL
+11	like: pattern as an argument: blob
+27	like: pattern as an argument: number
+214	like: pattern as an argument: text
+11	like: pattern of a column of blob
+11	like: pattern of a column of int
+11	like: pattern of a column of real
+300	like: pattern of a column of text
+63	like: pattern that is computed
+44	like: refused by the rules: join without a lookup
+53	like: refused by the rules: left join without a lookup
+12	like: refused: give the value of a subquery as an argument
+14	like: refused: leave COLLATE out
+13	like: refused: write LIKE as a condition of its own
+18	like: refused: write LIKE for GLOB
+19	like: refused: write NOT LIKE
+15	like: refused: write the operator for the function
+18	like: refused: write the range of a prefix
+13	like: row that like alone leaves out, in ON of a left join
+8	like: row that like alone leaves out, in ON of an inner join
+169	like: row that like alone leaves out, in WHERE
+4	like: row that like lets through, in ON of a left join
+3	like: row that like lets through, in ON of an inner join
+68	like: row that like lets through, in WHERE
+5	like: row that not like alone leaves out, in ON of a left join
+2	like: row that not like alone leaves out, in ON of an inner join
+55	like: row that not like alone leaves out, in WHERE
+4	like: row that not like lets through, in ON of a left join
+2	like: row that not like lets through, in ON of an inner join
+65	like: row that not like lets through, in WHERE
+3	like: rows before the error of a select with like
+1	like: tested value as a literal: NULL
+12	like: tested value as a literal: number
+121	like: tested value as a literal: text
+2	like: tested value as an argument: number
+33	like: tested value as an argument: text
+23	like: tested value of a column of blob
+51	like: tested value of a column of int
+12	like: tested value of a column of real
+861	like: tested value of a column of text
+193	like: tested value that is computed
+438	like: update with like
+148	like: update with like and RETURNING
+268	like: update with like that changes no row
+110	like: update with like that computes a value
+3	like: update with like that fails
+147	like: write in a write transaction
+110	like: write of its own that changes nothing
+86	like: write of the log
+629	like: write of the log before a transaction
