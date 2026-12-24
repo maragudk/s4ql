@@ -2765,3 +2765,300 @@ keys	2095	698	reached: upsert without a conflict ok
 keys	33	11	reached: value on the left on a table that a create table if not exists found
 keys	17	5	update attempt to write a readonly database
 keys	60	20	update with a parameter attempt to write a readonly database
+addcolumn	34	11	addcolumn 1/1: Cannot add a NOT NULL column with default value NULL
+addcolumn	50	16	addcolumn 1/1: Cannot add a PRIMARY KEY column
+addcolumn	64	21	addcolumn 1/1: Cannot add a column with non-constant default
+addcolumn	350	116	addcolumn attempt to write a readonly database
+addcolumn	193	64	addcolumn duplicate column name
+addcolumn	327	109	addcolumn no such table
+addcolumn	21	7	addcolumn not supported
+addcolumn	703	234	addcolumn ok
+addcolumn	57	19	delete attempt to write a readonly database
+addcolumn	21	=	excused: a column that only a table without rows takes, on one that the transaction emptied, checked against s4ql's rule
+addcolumn	6	=	excused: a value of another type than its column, checked against s4ql's rule
+addcolumn	1	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
+addcolumn	3	1	reached: LIMIT that cuts
+addcolumn	18	6	reached: ORDER BY that gives rows in a write transaction after a change of rows
+addcolumn	209	69	reached: WHERE run by every path on a table with an index
+addcolumn	12	4	reached: addcolumn: advice followed: add the column without UNIQUE
+addcolumn	13	4	reached: addcolumn: advice followed: give the column a constant default
+addcolumn	14	4	reached: addcolumn: advice followed: put the comment after a semicolon
+addcolumn	8	2	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
+addcolumn	3	1	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a PRIMARY KEY column
+addcolumn	6	2	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: attempt to write a readonly database
+addcolumn	3	1	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: duplicate column name
+addcolumn	13	4	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: added
+addcolumn	3	1	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: attempt to write a readonly database
+addcolumn	7	2	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: duplicate column name
+addcolumn	13	4	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on no table: no such table
+addcolumn	18	6	reached: addcolumn: column with DEFAULT NULL, on a table with rows: added
+addcolumn	3	1	reached: addcolumn: column with DEFAULT NULL, on a table with rows: attempt to write a readonly database
+addcolumn	11	3	reached: addcolumn: column with DEFAULT NULL, on a table without rows: added
+addcolumn	9	3	reached: addcolumn: column with DEFAULT NULL, on a table without rows: attempt to write a readonly database
+addcolumn	3	1	reached: addcolumn: column with DEFAULT NULL, on a table without rows: duplicate column name
+addcolumn	11	3	reached: addcolumn: column with DEFAULT NULL, on no table: no such table
+addcolumn	19	6	reached: addcolumn: column with a default of a column, on a table with rows: default value is not constant
+addcolumn	19	6	reached: addcolumn: column with a default of a column, on a table without rows: default value is not constant
+addcolumn	3	1	reached: addcolumn: column with a default of a column, on a table without rows: duplicate column name
+addcolumn	12	4	reached: addcolumn: column with a default of a column, on no table: no such table
+addcolumn	15	5	reached: addcolumn: column with a default of blob and NOT NULL, on a table with rows: added
+addcolumn	3	1	reached: addcolumn: column with a default of blob and NOT NULL, on a table with rows: attempt to write a readonly database
+addcolumn	4	1	reached: addcolumn: column with a default of blob and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
+addcolumn	12	4	reached: addcolumn: column with a default of blob and NOT NULL, on a table without rows: added
+addcolumn	5	1	reached: addcolumn: column with a default of blob and NOT NULL, on a table without rows: attempt to write a readonly database
+addcolumn	6	2	reached: addcolumn: column with a default of blob and NOT NULL, on a table without rows: duplicate column name
+addcolumn	9	3	reached: addcolumn: column with a default of blob and NOT NULL, on no table: no such table
+addcolumn	9	3	reached: addcolumn: column with a default of blob, on a table with rows: added
+addcolumn	13	4	reached: addcolumn: column with a default of blob, on a table without rows: added
+addcolumn	6	2	reached: addcolumn: column with a default of blob, on a table without rows: attempt to write a readonly database
+addcolumn	4	1	reached: addcolumn: column with a default of blob, on a table without rows: duplicate column name
+addcolumn	10	3	reached: addcolumn: column with a default of blob, on no table: no such table
+addcolumn	4	1	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: Cannot add a PRIMARY KEY column
+addcolumn	31	10	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: added
+addcolumn	17	5	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: attempt to write a readonly database
+addcolumn	7	2	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: duplicate column name
+addcolumn	5	1	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
+addcolumn	48	16	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: added
+addcolumn	16	5	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: attempt to write a readonly database
+addcolumn	16	5	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: duplicate column name
+addcolumn	32	10	reached: addcolumn: column with a default of integer and NOT NULL, on no table: no such table
+addcolumn	32	10	reached: addcolumn: column with a default of integer, on a table with rows: added
+addcolumn	9	3	reached: addcolumn: column with a default of integer, on a table with rows: attempt to write a readonly database
+addcolumn	5	1	reached: addcolumn: column with a default of integer, on a table with rows: duplicate column name
+addcolumn	4	1	reached: addcolumn: column with a default of integer, on a table without rows: Cannot add a PRIMARY KEY column
+addcolumn	27	9	reached: addcolumn: column with a default of integer, on a table without rows: added
+addcolumn	17	5	reached: addcolumn: column with a default of integer, on a table without rows: attempt to write a readonly database
+addcolumn	8	2	reached: addcolumn: column with a default of integer, on a table without rows: duplicate column name
+addcolumn	28	9	reached: addcolumn: column with a default of integer, on no table: no such table
+addcolumn	6	2	reached: addcolumn: column with a default of real and NOT NULL, on a table with rows: added
+addcolumn	7	2	reached: addcolumn: column with a default of real and NOT NULL, on a table with rows: attempt to write a readonly database
+addcolumn	3	1	reached: addcolumn: column with a default of real and NOT NULL, on a table with rows: duplicate column name
+addcolumn	14	4	reached: addcolumn: column with a default of real and NOT NULL, on a table without rows: added
+addcolumn	5	1	reached: addcolumn: column with a default of real and NOT NULL, on a table without rows: attempt to write a readonly database
+addcolumn	7	2	reached: addcolumn: column with a default of real and NOT NULL, on a table without rows: duplicate column name
+addcolumn	9	3	reached: addcolumn: column with a default of real and NOT NULL, on no table: no such table
+addcolumn	11	3	reached: addcolumn: column with a default of real, on a table with rows: added
+addcolumn	6	2	reached: addcolumn: column with a default of real, on a table with rows: attempt to write a readonly database
+addcolumn	19	6	reached: addcolumn: column with a default of real, on a table without rows: added
+addcolumn	5	1	reached: addcolumn: column with a default of real, on a table without rows: attempt to write a readonly database
+addcolumn	3	1	reached: addcolumn: column with a default of real, on a table without rows: duplicate column name
+addcolumn	7	2	reached: addcolumn: column with a default of real, on no table: no such table
+addcolumn	30	10	reached: addcolumn: column with a default of text and NOT NULL, on a table with rows: added
+addcolumn	18	6	reached: addcolumn: column with a default of text and NOT NULL, on a table with rows: attempt to write a readonly database
+addcolumn	30	10	reached: addcolumn: column with a default of text and NOT NULL, on a table without rows: added
+addcolumn	17	5	reached: addcolumn: column with a default of text and NOT NULL, on a table without rows: attempt to write a readonly database
+addcolumn	18	6	reached: addcolumn: column with a default of text and NOT NULL, on a table without rows: duplicate column name
+addcolumn	32	10	reached: addcolumn: column with a default of text and NOT NULL, on no table: no such table
+addcolumn	35	11	reached: addcolumn: column with a default of text, on a table with rows: added
+addcolumn	12	4	reached: addcolumn: column with a default of text, on a table with rows: attempt to write a readonly database
+addcolumn	6	2	reached: addcolumn: column with a default of text, on a table with rows: duplicate column name
+addcolumn	40	13	reached: addcolumn: column with a default of text, on a table without rows: added
+addcolumn	16	5	reached: addcolumn: column with a default of text, on a table without rows: attempt to write a readonly database
+addcolumn	3	1	reached: addcolumn: column with a default of text, on a table without rows: duplicate column name
+addcolumn	16	5	reached: addcolumn: column with a default of text, on no table: no such table
+addcolumn	34	11	reached: addcolumn: column with an expression for a default and NOT NULL, on a table with rows: Cannot add a column with non-constant default
+addcolumn	17	5	reached: addcolumn: column with an expression for a default and NOT NULL, on a table with rows: attempt to write a readonly database
+addcolumn	6	2	reached: addcolumn: column with an expression for a default and NOT NULL, on a table with rows: duplicate column name
+addcolumn	43	14	reached: addcolumn: column with an expression for a default and NOT NULL, on a table without rows: added
+addcolumn	23	7	reached: addcolumn: column with an expression for a default and NOT NULL, on a table without rows: attempt to write a readonly database
+addcolumn	10	3	reached: addcolumn: column with an expression for a default and NOT NULL, on a table without rows: duplicate column name
+addcolumn	12	4	reached: addcolumn: column with an expression for a default and NOT NULL, on a table without rows: refused, since the transaction emptied the table
+addcolumn	27	9	reached: addcolumn: column with an expression for a default and NOT NULL, on no table: no such table
+addcolumn	4	1	reached: addcolumn: column with an expression for a default, on a table with rows: Cannot add a PRIMARY KEY column
+addcolumn	30	10	reached: addcolumn: column with an expression for a default, on a table with rows: Cannot add a column with non-constant default
+addcolumn	23	7	reached: addcolumn: column with an expression for a default, on a table with rows: attempt to write a readonly database
+addcolumn	3	1	reached: addcolumn: column with an expression for a default, on a table with rows: duplicate column name
+addcolumn	50	16	reached: addcolumn: column with an expression for a default, on a table without rows: added
+addcolumn	17	5	reached: addcolumn: column with an expression for a default, on a table without rows: attempt to write a readonly database
+addcolumn	12	4	reached: addcolumn: column with an expression for a default, on a table without rows: duplicate column name
+addcolumn	4	1	reached: addcolumn: column with an expression for a default, on a table without rows: refused, since the transaction emptied the table
+addcolumn	26	8	reached: addcolumn: column with an expression for a default, on no table: no such table
+addcolumn	26	8	reached: addcolumn: column without a default and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
+addcolumn	15	5	reached: addcolumn: column without a default and NOT NULL, on a table with rows: attempt to write a readonly database
+addcolumn	5	1	reached: addcolumn: column without a default and NOT NULL, on a table with rows: duplicate column name
+addcolumn	46	15	reached: addcolumn: column without a default and NOT NULL, on a table without rows: added
+addcolumn	14	4	reached: addcolumn: column without a default and NOT NULL, on a table without rows: attempt to write a readonly database
+addcolumn	12	4	reached: addcolumn: column without a default and NOT NULL, on a table without rows: duplicate column name
+addcolumn	5	1	reached: addcolumn: column without a default and NOT NULL, on a table without rows: refused, since the transaction emptied the table
+addcolumn	31	10	reached: addcolumn: column without a default and NOT NULL, on no table: no such table
+addcolumn	3	1	reached: addcolumn: column without a default, on a table with rows: Cannot add a PRIMARY KEY column
+addcolumn	80	26	reached: addcolumn: column without a default, on a table with rows: added
+addcolumn	25	8	reached: addcolumn: column without a default, on a table with rows: attempt to write a readonly database
+addcolumn	13	4	reached: addcolumn: column without a default, on a table with rows: duplicate column name
+addcolumn	4	1	reached: addcolumn: column without a default, on a table without rows: Cannot add a PRIMARY KEY column
+addcolumn	70	23	reached: addcolumn: column without a default, on a table without rows: added
+addcolumn	34	11	reached: addcolumn: column without a default, on a table without rows: attempt to write a readonly database
+addcolumn	23	7	reached: addcolumn: column without a default, on a table without rows: duplicate column name
+addcolumn	64	21	reached: addcolumn: column without a default, on no table: no such table
+addcolumn	10	3	reached: addcolumn: createindex that names an added column: attempt to write a readonly database
+addcolumn	56	18	reached: addcolumn: createindex that names an added column: no such column
+addcolumn	27	9	reached: addcolumn: createindex that names an added column: no such table
+addcolumn	52	17	reached: addcolumn: createindex that names an added column: ok
+addcolumn	25	8	reached: addcolumn: delete that names an added column: attempt to write a readonly database
+addcolumn	114	38	reached: addcolumn: delete that names an added column: no such column
+addcolumn	35	11	reached: addcolumn: delete that names an added column: no such table
+addcolumn	87	29	reached: addcolumn: delete that names an added column: ok
+addcolumn	33	11	reached: addcolumn: insert that names an added column: NOT NULL constraint failed
+addcolumn	11	3	reached: addcolumn: insert that names an added column: UNIQUE constraint failed
+addcolumn	51	17	reached: addcolumn: insert that names an added column: attempt to write a readonly database
+addcolumn	260	86	reached: addcolumn: insert that names an added column: has no column named
+addcolumn	56	18	reached: addcolumn: insert that names an added column: no such column
+addcolumn	100	33	reached: addcolumn: insert that names an added column: no such table
+addcolumn	103	34	reached: addcolumn: insert that names an added column: ok
+addcolumn	89	29	reached: addcolumn: insert that names an added column: values were supplied
+addcolumn	36	12	reached: addcolumn: refused: add the column without UNIQUE
+addcolumn	29	9	reached: addcolumn: refused: check the values in the application
+addcolumn	36	12	reached: addcolumn: refused: drop no constraint
+addcolumn	29	9	reached: addcolumn: refused: make the table under the new name
+addcolumn	38	12	reached: addcolumn: refused: make the table with NOT NULL
+addcolumn	36	12	reached: addcolumn: refused: make the table with the new name of the column
+addcolumn	33	11	reached: addcolumn: refused: make the table without NOT NULL
+addcolumn	25	8	reached: addcolumn: refused: make the table without the column
+addcolumn	31	10	reached: addcolumn: refused: put the comment after a semicolon
+addcolumn	212	70	reached: addcolumn: select that names an added column: no such column
+addcolumn	75	25	reached: addcolumn: select that names an added column: no such table
+addcolumn	220	73	reached: addcolumn: select that names an added column: ok
+addcolumn	46	15	reached: addcolumn: update that names an added column: attempt to write a readonly database
+addcolumn	234	78	reached: addcolumn: update that names an added column: no such column
+addcolumn	80	26	reached: addcolumn: update that names an added column: no such table
+addcolumn	173	57	reached: addcolumn: update that names an added column: ok
+addcolumn	7	2	reached: aggregates: count(x) all NULL
+addcolumn	3	1	reached: aggregates: count(x) blob
+addcolumn	9	3	reached: aggregates: count(x) integer
+addcolumn	45	15	reached: aggregates: count(x) no rows
+addcolumn	4	1	reached: aggregates: count(x) real
+addcolumn	14	4	reached: aggregates: count(x) text
+addcolumn	5	1	reached: aggregates: count(x) with NULL left out
+addcolumn	7	2	reached: aggregates: max(x) all NULL
+addcolumn	3	1	reached: aggregates: max(x) blob
+addcolumn	9	3	reached: aggregates: max(x) integer
+addcolumn	45	15	reached: aggregates: max(x) no rows
+addcolumn	4	1	reached: aggregates: max(x) real
+addcolumn	14	4	reached: aggregates: max(x) text
+addcolumn	5	1	reached: aggregates: max(x) with NULL left out
+addcolumn	7	2	reached: aggregates: min(x) all NULL
+addcolumn	3	1	reached: aggregates: min(x) blob
+addcolumn	9	3	reached: aggregates: min(x) integer
+addcolumn	45	15	reached: aggregates: min(x) no rows
+addcolumn	4	1	reached: aggregates: min(x) real
+addcolumn	14	4	reached: aggregates: min(x) text
+addcolumn	5	1	reached: aggregates: min(x) with NULL left out
+addcolumn	13	4	reached: aggregates: min/max tie at winner
+addcolumn	6	2	reached: aggregates: min/max winner first
+addcolumn	3	1	reached: aggregates: min/max winner in the middle
+addcolumn	20	6	reached: aggregates: ok in a write transaction after its own writes
+addcolumn	27	9	reached: arithmetic: update that sets a column from itself that changed rows
+addcolumn	880	293	reached: changed both ways
+addcolumn	282	94	reached: changed both ways in a read-only transaction
+addcolumn	97	32	reached: chosen every row, sorted
+addcolumn	73	24	reached: commit of a transaction whose statement with RETURNING gave rows
+addcolumn	67	22	reached: commit of a transaction whose update or delete changed rows
+addcolumn	82	27	reached: commit of a transaction with a create index or a drop index
+addcolumn	82	27	reached: count(*): by full table scan
+addcolumn	17	5	reached: count(*): ok in a read-only transaction
+addcolumn	20	6	reached: count(*): ok in a write transaction after its own writes
+addcolumn	32	10	reached: count(*): ok in a write transaction before writes
+addcolumn	45	15	reached: count(*): ok, 0 rows on an empty table
+addcolumn	37	12	reached: count(*): ok, all rows without WHERE
+addcolumn	39	13	reached: create index attempt to write a readonly database
+addcolumn	39	13	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+addcolumn	96	32	reached: create index if not exists did its work in a write transaction
+addcolumn	17	5	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+addcolumn	154	51	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+addcolumn	161	53	reached: create table if not exists did its work in a write transaction
+addcolumn	119	39	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+addcolumn	231	77	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+addcolumn	30	10	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
+addcolumn	59	19	reached: delete with RETURNING through Query ok in a write transaction
+addcolumn	4	1	reached: delete with RETURNING whose rows came in the order of the key
+addcolumn	6	2	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+addcolumn	5	1	reached: drop index if exists did its work in a write transaction
+addcolumn	23	7	reached: drop index if exists did nothing: no index of the name exists in a read-only transaction
+addcolumn	31	10	reached: drop index if exists did nothing: no index of the name exists in a write transaction
+addcolumn	75	25	reached: exact write errors: an update or a delete judged by the rules of order
+addcolumn	13	4	reached: groups: NULL key
+addcolumn	17	5	reached: groups: after own writes
+addcolumn	42	14	reached: groups: no result
+addcolumn	22	7	reached: groups: one result
+addcolumn	11	3	reached: groups: several results
+addcolumn	10	3	reached: groups: shared NULL key
+addcolumn	26	8	reached: insert that computes a default expression in a read-only transaction: fails with attempt to write a readonly database
+addcolumn	37	12	reached: insert that computes a default expression in a write transaction: ok
+addcolumn	10	3	reached: insert that leaves out a column with a default of integer attempt to write a readonly database in a read-only transaction
+addcolumn	13	4	reached: insert that leaves out a column with a default of integer ok in a write transaction
+addcolumn	7	2	reached: insert that leaves out a column with a default that an index holds ok
+addcolumn	7	2	reached: insert with RETURNING * that gives a row of a table with a column without a default after one with a default
+addcolumn	35	11	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
+addcolumn	36	12	reached: insert with RETURNING through Query ok in a write transaction
+addcolumn	5	1	reached: path that delivers the order
+addcolumn	281	93	reached: path that sorts
+addcolumn	287	95	reached: read both ways
+addcolumn	84	28	reached: read both ways in a read-only transaction
+addcolumn	31	10	reached: roll back of a transaction whose statement with RETURNING gave rows
+addcolumn	25	8	reached: roll back of a transaction whose update or delete changed rows
+addcolumn	39	13	reached: roll back of a transaction with a create index or a drop index
+addcolumn	33	11	reached: rows: RETURNING in the order of the text
+addcolumn	27	9	reached: rows: RETURNING in the reverse of the order of the text
+addcolumn	6	2	reached: rows: do nothing that writes some of its rows
+addcolumn	3	1	reached: rows: do nothing whose row meets an earlier one
+addcolumn	4	1	reached: rows: do nothing with RETURNING that writes some of its rows
+addcolumn	15	5	reached: rows: do nothing with RETURNING with parameters
+addcolumn	15	5	reached: rows: do nothing with RETURNING: ok
+addcolumn	34	11	reached: rows: do nothing with parameters
+addcolumn	4	1	reached: rows: do nothing: fails on a later row
+addcolumn	6	2	reached: rows: do nothing: fails on a later row: NOT NULL constraint failed
+addcolumn	34	11	reached: rows: do nothing: ok
+addcolumn	13	4	reached: rows: do update that changes a row
+addcolumn	10	3	reached: rows: do update whose row meets an earlier one
+addcolumn	11	3	reached: rows: do update with RETURNING that changes a row
+addcolumn	7	2	reached: rows: do update with RETURNING whose row meets an earlier one
+addcolumn	29	9	reached: rows: do update with RETURNING with parameters
+addcolumn	3	1	reached: rows: do update with RETURNING: fails on a later row
+addcolumn	29	9	reached: rows: do update with RETURNING: ok
+addcolumn	41	13	reached: rows: do update with parameters
+addcolumn	3	1	reached: rows: do update: fails on a later row
+addcolumn	6	2	reached: rows: do update: fails on a later row: NOT NULL constraint failed
+addcolumn	8	2	reached: rows: do update: fails on the first row: NOT NULL constraint failed
+addcolumn	41	13	reached: rows: do update: ok
+addcolumn	87	29	reached: rows: fails before its rows: attempt to write a readonly database
+addcolumn	129	43	reached: rows: fails before its rows: has no column named
+addcolumn	28	9	reached: rows: fails before its rows: no such column
+addcolumn	120	40	reached: rows: fails before its rows: no such table
+addcolumn	100	33	reached: rows: fails before its rows: values were supplied
+addcolumn	87	29	reached: rows: insert in a read-only transaction: attempt to write a readonly database
+addcolumn	51	17	reached: rows: insert in a read-only transaction: no such table
+addcolumn	25	8	reached: rows: insert in a write transaction: NOT NULL constraint failed
+addcolumn	23	7	reached: rows: insert in a write transaction: UNIQUE constraint failed
+addcolumn	47	15	reached: rows: insert in a write transaction: has no column named
+addcolumn	20	6	reached: rows: insert in a write transaction: no such column
+addcolumn	55	18	reached: rows: insert in a write transaction: no such table
+addcolumn	134	44	reached: rows: insert in a write transaction: ok
+addcolumn	40	13	reached: rows: insert in a write transaction: values were supplied
+addcolumn	20	6	reached: rows: insert with RETURNING with parameters
+addcolumn	9	3	reached: rows: insert with RETURNING: fails on a later row
+addcolumn	7	2	reached: rows: insert with RETURNING: fails on the first row
+addcolumn	20	6	reached: rows: insert with RETURNING: ok
+addcolumn	32	10	reached: rows: insert with parameters
+addcolumn	19	6	reached: rows: insert: fails on a later row
+addcolumn	5	1	reached: rows: insert: fails on a later row: NOT NULL constraint failed
+addcolumn	23	7	reached: rows: insert: fails on a later row: UNIQUE constraint failed
+addcolumn	8	2	reached: rows: insert: fails on the first row
+addcolumn	8	2	reached: rows: insert: fails on the first row: NOT NULL constraint failed
+addcolumn	7	2	reached: rows: insert: fails on the first row: UNIQUE constraint failed
+addcolumn	32	10	reached: rows: insert: ok
+addcolumn	9	3	reached: rows: table read back in a write transaction after a later row failed: NOT NULL constraint failed
+addcolumn	18	6	reached: rows: table read back in a write transaction after a later row failed: UNIQUE constraint failed
+addcolumn	650	216	reached: select read by the access that the model chooses
+addcolumn	41	13	reached: select without ORDER BY whose rows came in the order of the key of its access
+addcolumn	40	13	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+addcolumn	3	1	reached: update with RETURNING * that gives a row of a table with a column without a default after one with a default
+addcolumn	31	10	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
+addcolumn	49	16	reached: update with RETURNING through Query ok in a write transaction
+addcolumn	7	2	reached: update with RETURNING whose rows came in the order of the key
+addcolumn	8	2	reached: update with RETURNING whose rows came in the reverse of the order of the key
+addcolumn	3	1	reached: upsert do update on a conflict in a write transaction ok
+addcolumn	35	11	reached: upsert in a read-only transaction attempt to write a readonly database
+addcolumn	8	2	reached: upsert on a conflict ok
+addcolumn	107	35	reached: upsert without a conflict ok
+addcolumn	13	4	update attempt to write a readonly database
+addcolumn	71	23	update with a parameter attempt to write a readonly database
