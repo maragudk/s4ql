@@ -28,10 +28,17 @@ type ReturningWrite struct {
 	// "": an expression of SET or of WHERE without a column, and a part of the RETURNING without a column
 	// and without a call, unless SQLite computes what it is inside of whole, with the first row.
 	Early string
-	// Stricter is set where Early is the error of a value of SET, or of a constant of WHERE with a call, in a
-	// list, or beside another condition, which SQLite can compute later or not at all.
+	// Stricter is set where Early is the error of a value of SET, of a constant of WHERE with a call, in a
+	// list, or beside another condition, or of a constant of the RETURNING in a CASE or a function that gives
+	// one of its arguments, which SQLite can compute later or not at all.
 	Stricter bool
+	// Untaken is set where an operand that a CASE or a function takes for some rows only has a concatenation
+	// without a column, which SQLite computes for the statement of s4ql before the first row, and s4ql and
+	// Text where a row takes the operand. So SQLite can fail there with `string or blob too big` alone.
+	Untaken bool
 
+	// lazy is set while the text of such an operand is written.
+	lazy    bool
 	s       stmt.Statement
 	results []stmt.ResultColumn
 	args    []any
@@ -65,7 +72,7 @@ func ReturningOf(s stmt.Statement) stmt.Returning {
 // HoldsReturning reports whether [PlanReturning] holds s: its subqueries give one value whatever the order
 // of their rows; no expression is so deep that its text, which repeats an operand for each test of its
 // operator, is too long; and nothing without a column that can fail is where s4ql and SQLite compute it at
-// different times: in DO UPDATE, in an OR of WHERE, inside an expression with a column of SET or of WHERE,
+// different times: in DO UPDATE, in an OR of WHERE, inside an expression with a column of SET or of WHERE;
 // and in an IN of the RETURNING whose list has a computed element: SQLite can compute the list before what is
 // left of it, and stops at an equal element.
 func HoldsReturning(s stmt.Statement) bool {
@@ -97,9 +104,10 @@ func HoldsReturning(s stmt.Statement) bool {
 		}
 	}
 	for _, r := range ReturningOf(s).Results {
-		e := r.Value.Expression
-		if e.Kind == stmt.ExprIn && slices.ContainsFunc(e.Operands[1:], func(o stmt.Expression) bool { return len(o.Operands) > 0 }) && slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool {
-			return hasPart(o, func(e stmt.Expression) bool { return !e.PerRow() })
+		if hasPart(r.Value.Expression, func(e stmt.Expression) bool {
+			return e.Kind == stmt.ExprIn && slices.ContainsFunc(e.Operands[1:], func(o stmt.Expression) bool { return len(o.Operands) > 0 }) && slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool {
+				return hasPart(o, func(e stmt.Expression) bool { return !e.PerRow() })
+			})
 		}) {
 			return false
 		}
@@ -237,7 +245,7 @@ func (w *ReturningWrite) early(query JoinQuery) error {
 	}
 	var compute func(e stmt.Expression) error
 	compute = func(e stmt.Expression) error {
-		if !e.PerRow() {
+		if !e.PerRow() && e.Kind != stmt.ExprAnd {
 			if len(e.Operands) == 0 || e.Calls() {
 				return nil
 			}
@@ -249,7 +257,7 @@ func (w *ReturningWrite) early(query JoinQuery) error {
 			// that can fail.
 			return nil
 		}
-		for _, o := range e.Operands {
+		for _, o := range e.Operands[:e.Always()] {
 			if err := compute(o); err != nil {
 				return err
 			}
@@ -261,7 +269,8 @@ func (w *ReturningWrite) early(query JoinQuery) error {
 			continue
 		}
 		if err := compute(r.Value.Expression); err != nil {
-			w.Early = ReturningError(err.Error())
+			// SQLite computes the first argument of coalesce, and a condition of a CASE, with the first row.
+			w.Early, w.Stricter = ReturningError(err.Error()), hasChoice(r.Value.Expression)
 			return nil
 		}
 	}
@@ -401,6 +410,15 @@ func (w *ReturningWrite) raise(own string, e stmt.Expression) string {
 
 // expression writes e, whose operands it computes in the order of the text, as SQLite does.
 func (w *ReturningWrite) expression(e stmt.Expression) string {
+	if e.Chooses() || e.Kind == stmt.ExprAnd {
+		i, lazy := 0, w.lazy
+		defer func() { w.lazy = lazy }()
+		return choiceText(e, func(o stmt.Expression) string {
+			w.lazy = lazy || i >= e.Always()
+			i++
+			return w.expression(o)
+		})
+	}
 	switch e.Kind {
 	case stmt.ExprValue:
 		return valueSQL(BoundValue(stmt.Term{Value: e.Value}, w.args))
@@ -437,6 +455,11 @@ func (w *ReturningWrite) expression(e stmt.Expression) string {
 	case stmt.ExprCompare:
 		return "(" + l + " " + e.Operator.String() + " " + r + ")"
 	case stmt.ExprConcat:
+		if w.lazy && factored(e) {
+			// SQLite computes a constant inside a call where it reaches the call.
+			w.Untaken = true
+			return "coalesce(" + l + " || " + r + ", null)"
+		}
 		return "(" + l + " || " + r + ")"
 	}
 	text := "(case"

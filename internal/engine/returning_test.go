@@ -1150,10 +1150,11 @@ func returningWriteOf(t testing.TB, o *oracle, src string, args []any, s stmt.St
 	}
 	w.changes, _ = o.changes(t)
 	if w.want.err == "" {
-		if w.want.columns = own.columns; !w.tooBig && (own.err != "" || !slices.Equal(own.rows, w.want.rows)) {
+		untaken := plan.Untaken && own.err == tooBig
+		if w.want.columns = own.columns; !w.tooBig && !untaken && (own.err != "" || !slices.Equal(own.rows, w.want.rows)) {
 			return nil, fmt.Errorf("SQLite gives %v, and for the text of the model %v", own, w.want)
 		}
-		if w.tooBig {
+		if w.tooBig || untaken {
 			// SQLite refuses the statement itself, and names its columns as for the same rows without a limit.
 			w.want.columns = columnsOf(t, o, src)
 		}

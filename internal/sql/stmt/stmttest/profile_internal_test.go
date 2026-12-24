@@ -169,7 +169,7 @@ func TestNewSequence(t *testing.T) {
 			"indexes": "414a9a700d02c392", "exists": "2b60aa13e8d46150", "defaults": "7691b53223e1efdf", "valuefirst": "d395629f1c472444",
 			"transactions": "d131350fa1745ac7", "arguments": "8c37d49ea586cc44", "order": "d4a45ffb8c202385",
 			"returning": "cd327a3fc439add9", "subquery": "310173b7635f1aa7", "arithmetic": "7a706f84f4ba9e8c", "several": "08c65a4b2d3295e2", "textfunctions": "231291839bdea779",
-			"upserts": "00d660afc343f90c", "selectlist": "43c86bbe3bf65357", "computed": "62fc6d5702342dbb", "aggregates": "d7b6da539d7f32e0", "joins": "38e1aac4495a6759", "distinct": "273bde3e144f3bfa", "time": "e4c48a74af15b8e2", "inserts": "42c57ab2e7e1b839", "or": "595a64fb54f06c97", "conditional": "f9d6a12ec6a9a5de", "countdistinct": "67c18efea27cccc3", "returningexprs": "c19002e26f2abe24",
+			"upserts": "00d660afc343f90c", "selectlist": "43c86bbe3bf65357", "computed": "62fc6d5702342dbb", "aggregates": "d7b6da539d7f32e0", "joins": "38e1aac4495a6759", "distinct": "273bde3e144f3bfa", "time": "e4c48a74af15b8e2", "inserts": "42c57ab2e7e1b839", "or": "595a64fb54f06c97", "conditional": "f9d6a12ec6a9a5de", "countdistinct": "67c18efea27cccc3", "returningexprs": "1113996fc059ecb2",
 		}
 		is.Equal(t, len(Profiles), len(want))
 		for _, p := range Profiles {

@@ -209,7 +209,7 @@ func (d *returningDraw) columns(names ...string) []string {
 // then for none.
 func (d *returningDraw) failing() string {
 	n := d.pick(d.columns("n", "n", "m")...)
-	switch d.r.IntN(13) {
+	switch d.r.IntN(15) {
 	case 0, 1, 2:
 		return "100 / (" + n + " - " + d.param(int64(d.r.IntN(8)-1)) + ")"
 	case 3:
@@ -237,16 +237,61 @@ func (d *returningDraw) failing() string {
 			return d.pick("unixepoch() * (1 / (1 - 1))", "unixepoch() - (9223372036854775807 + 1)", "julianday() + (1e308 * 10)")
 		}
 		return d.pick("lower(", "strftime(", "'' || lower(", "hex(x'') || (") + d.param(strings.Repeat("x", LengthLimit)) + " || " + d.param("y") + ")"
+	case 12:
+		// An operand that is taken fails, or a part that is computed before the first row.
+		return d.pick("coalesce("+n+", 1 / (1 - 1))", "case when "+n+" <> 0 then 1 else 7 / "+n+" end", "iif("+n+" > 0, "+n+", 9223372036854775806 - "+n+")", "nullif(7 / "+n+", 7)",
+			"case when 1 / (1 - 1) = 0 and "+n+" = 1 then 1 end", "ifnull(6 / (3 - 3), "+n+")")
 	}
 	return "7 / " + n
 }
 
+// choice gives a CASE or a function that gives one of its arguments, sometimes with an operand that would
+// fail in a row that does not take it. It draws no random bytes, since those of an operand that is not
+// taken are not drawn.
+func (d *returningDraw) choice() string {
+	still := func(draw func() string) string {
+		for {
+			if text := draw(); !strings.Contains(text, "randomblob") {
+				return text
+			}
+		}
+	}
+	condition := func() string {
+		text := still(d.truth)
+		if d.r.IntN(4) == 0 {
+			text += " and " + still(d.truth)
+		}
+		return text
+	}
+	n, s := d.pick(d.columns("n", "n", "m")...), d.pick(d.columns("s", "s", "u")...)
+	text := func() string { return still(func() string { return d.text(d.r.IntN(2)) }) }
+	switch d.r.IntN(10) {
+	case 0:
+		return "coalesce(" + n + ", " + d.pick("0", "null, 7", d.param(int64(5))) + ")"
+	case 1:
+		return "coalesce(" + s + ", " + text() + ", 'none')"
+	case 2:
+		return "ifnull(" + s + ", " + d.pick("''", d.param("p"), d.param(nil), "0") + ")"
+	case 3:
+		return "nullif(" + d.pick(n+", 0", s+", ''", s+", "+d.param("x"), n+", "+d.integer(0)) + ")"
+	case 4:
+		return d.pick("iif", "if") + "(" + condition() + ", " + text() + d.pick("", ", null", ", "+text()) + ")"
+	case 5:
+		return "case " + n + " when 0 then 'zero' when " + d.param(int64(d.r.IntN(4))) + " then " + s + d.pick("", " else "+text()) + " end"
+	case 6:
+		return "case " + s + " when " + text() + " then 1 else " + d.pick("null", "0", d.integer(0)) + " end"
+	case 7:
+		return d.pick("case when "+n+" = 0 then 0 else 10 / "+n+" end", "iif("+n+" <> 0, 100 / "+n+")", "coalesce("+d.pick(d.columns("k")...)+", 1 / (1 - 1))", "case when "+n+" < 100 then "+n+" * 4 end", "case "+n+" when 0 then null else -7 / "+n+" end")
+	}
+	return "case when " + condition() + " then " + text() + d.pick("", " when "+condition()+" then null") + d.pick("", " else "+text()) + " end"
+}
+
 // returning gives a RETURNING of one to four result columns, one of which computes a value, and in one draw
-// in seven one that can fail.
+// in five one that can fail.
 func (d *returningDraw) returning() string {
 	count := 1 + d.r.IntN(4)
 	computes, fails := d.r.IntN(count), -1
-	if d.r.IntN(7) == 0 {
+	if d.r.IntN(5) == 0 {
 		fails = d.r.IntN(count)
 	}
 	var list []string
@@ -275,7 +320,9 @@ func (d *returningDraw) returning() string {
 }
 
 func (d *returningDraw) value() string {
-	switch d.r.IntN(8) {
+	switch d.r.IntN(11) {
+	case 8, 9, 10:
+		return d.choice()
 	case 0, 1, 2:
 		return d.integer(1 + d.r.IntN(2))
 	case 3:
@@ -375,20 +422,30 @@ func (s *returningSequence) insert(d *returningDraw) string {
 	if d.r.IntN(2) == 0 {
 		rows = 2 + d.r.IntN(4)
 	}
-	conflict := ""
+	conflict, conflicts := "", false
 	if d.r.IntN(5) > 1 {
-		conflict = d.conflict()
+		// In one draw in four every row has a key that the table mostly has, so that no row can come back.
+		conflict, conflicts = d.conflict(), d.r.IntN(4) == 0
+		if conflicts && strings.Contains(conflict, " update ") && !strings.Contains(conflict, " where ") {
+			conflict += d.pick(" where excluded.n > 100", " where u = 'none'")
+		}
 	}
 	var values []string
 	for i := range rows {
 		if d.table == "tags" {
 			name := d.pick("a", "B", "c", "d", "é") + d.pick("", "", fmt.Sprint(s.key))
+			if conflicts {
+				name = d.pick("a", "B", "c")
+			}
 			values = append(values, "("+d.param(name)+", "+d.pick("0", "1", "-7", d.param(int64(i)))+")")
 			continue
 		}
 		key := s.key
 		if s.key++; d.r.IntN(5) == 0 || conflict != "" && d.r.IntN(2) == 0 {
 			key = int64(1 + d.r.IntN(12))
+		}
+		if conflicts {
+			key = int64(1 + d.r.IntN(6))
 		}
 		values = append(values, d.row(key))
 	}

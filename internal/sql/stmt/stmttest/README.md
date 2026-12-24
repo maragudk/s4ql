@@ -344,12 +344,12 @@ The conditions come from four functions:
 `returningSequence` in `returningexprs.go` writes the calls of the profile `returningexprs`. Each call has a time of its own, as for [the current time](#the-current-time).
 
 - **Tables.** `notes (k, n, m, r, s, u, b, at, id)` has a column of each type, a default of `strftime`, and one of `randomblob`. `tags (name, n, seen, b)` has a text as its key. One call in five is on `tags`. The sequence opens with the setup and two inserts.
-- **Calls.** Of 32, 13 are inserts with RETURNING, eight updates, five deletes, two the setup again, two refused forms, one a select of a whole table, and one an insert without RETURNING. One insert in two has two to five rows, and three in five have ON CONFLICT. One statement in eight runs through Exec.
-- **The clause** has one to four result columns, at least one of them more than a column or `*`. It draws arithmetic, text, conditions, the time, and random bytes, beside columns, `t.c`, and `*`, with aliases and parameters.
-- **`returningDraw.failing` writes a value that fails,** in one clause in seven: for some rows, for all, or before the first. It divides by zero, overflows, gives a real that is not finite, passes a bad length to `randomblob`, or makes a text at the edge of the length limit.
+- **Calls.** Of 32, 13 are inserts with RETURNING, eight updates, five deletes, two the setup again, two refused forms, one a select of a whole table, and one an insert without RETURNING. One insert in two has two to five rows, and three in five have ON CONFLICT, of which one in four has only keys that the table mostly has. One statement in eight runs through Exec.
+- **The clause** has one to four result columns, at least one of them more than a column or `*`. It draws arithmetic, text, conditions, `case` and the functions that give one of their arguments, the time, and random bytes, beside columns, `t.c`, and `*`, with aliases and parameters.
+- **`returningDraw.failing` writes a value that fails,** in one clause in five: for some rows, for all, or before the first. It divides by zero, overflows, gives a real that is not finite, passes a bad length to `randomblob`, or makes a text at the edge of the length limit.
 - **Refusals.** `returningSequence.refused` draws a scalar subquery two times in six, and else an EXISTS, `notes.*`, a modifier of the time, or a fault that SQLite refuses too. After a form that only s4ql refuses come the calls of its advice.
 
-To add a value, add it to the function of its type, such as `returningDraw.integer` or `returningDraw.text`. A function that the select list learns, such as `coalesce`, goes there.
+To add a value, add it to the function of its type, such as `returningDraw.integer` or `returningDraw.text`. A function that the select list learns goes there. `returningDraw.choice` writes `case` and the functions that give one of their arguments.
 
 ### The model of RETURNING
 
@@ -358,6 +358,7 @@ SQLite computes RETURNING row by row in the order of s4ql, so it is the oracle i
 - **`Text`** has a test for each such error, which raises it through `json_extract` with a bad path that names the operator and its offset. SQLite's answer to `Text` is the order of the rows, the values, the first error, and what the tables hold.
 - **`Lengths`** has the length of each value in its place. It tells a value that is too long, which both refuse, from a record of RETURNING that is too long, which only SQLite refuses.
 - **`Early`** is the error of a value that is computed before the first row, and `Stricter` is set where it is of SET, or of a constant of WHERE with a call, in a list, or beside another condition, which SQLite can compute later or not at all.
+- **`Untaken`** is set where an operand that a `case` or a function takes for some rows only has a concatenation without a column. SQLite computes it before the first row, so it alone can fail there with `string or blob too big`, and `Text` keeps it where a row takes it.
 - **`HoldsReturning` says which statements it holds.** It leaves out a subquery whose value depends on the order of its rows, very deep expressions, and a constant part that can fail where s4ql and SQLite compute it at different times: in DO UPDATE, in an OR, beside a column in SET or WHERE, and in some lists of IN. The profile writes none of these.
 - **`ReturningDraws`** gives how often `randomblob` must draw, and `ReturningRefusals` the refusals of a type.
 

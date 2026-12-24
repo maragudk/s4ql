@@ -1813,76 +1813,83 @@
 4	reached: case: refused: several types in SET
 5	reached: case: refused: several types in WHERE
 # Expressions in RETURNING, of the profile returningexprs: a third of what it reaches.
-77	reached: returning: * beside other result columns
-40	reached: returning: SQLite's error: NOT NULL constraint failed
-52	reached: returning: SQLite's error: UNIQUE constraint failed
-6	reached: returning: SQLite's error: string or blob too big
+70	reached: returning: * beside other result columns
+39	reached: returning: SQLite's error: NOT NULL constraint failed
+48	reached: returning: SQLite's error: UNIQUE constraint failed
+8	reached: returning: SQLite's error: string or blob too big
 12	reached: returning: advice followed: add seconds to the time in RETURNING
 24	reached: returning: advice followed: run a subquery of RETURNING after the statement
 10	reached: returning: advice followed: run an EXISTS of RETURNING after the statement
 13	reached: returning: advice followed: write * for * of a table in RETURNING
-304	reached: returning: alias
-13	reached: returning: call of date
-22	reached: returning: call of datetime
-55	reached: returning: call of hex
-10	reached: returning: call of julianday
-86	reached: returning: call of lower
-111	reached: returning: call of randomblob
-30	reached: returning: call of strftime
-7	reached: returning: call of time
-52	reached: returning: call of unixepoch
-260	reached: returning: column beside an expression
-138	reached: returning: column by the name of its table
-15	reached: returning: delete that fails
-52	reached: returning: delete that returns a row
-50	reached: returning: delete that returns no row
-48	reached: returning: delete that returns several rows
-3	reached: returning: error before the first row: division by zero
-4	reached: returning: error before the first row: integer overflow
-24	reached: returning: error of a row: division by zero
-24	reached: returning: error of a row: integer overflow
-11	reached: returning: error of a row: length of randomblob that is NULL or below 1
-5	reached: returning: error of a row: real result that is not finite
-43	reached: returning: expression over a column that the update sets
-2	reached: returning: insert of several rows or nothing that fails
-10	reached: returning: insert of several rows or nothing that returns a row
-1	reached: returning: insert of several rows or nothing that returns no row
-15	reached: returning: insert of several rows or nothing that returns several rows
-9	reached: returning: insert of several rows or update that fails
-2	reached: returning: insert of several rows or update that returns a row
-63	reached: returning: insert of several rows or update that returns several rows
-5	reached: returning: insert of several rows that fails
-26	reached: returning: insert of several rows that returns several rows
-3	reached: returning: insert or nothing that fails
-23	reached: returning: insert or nothing that returns a row
-13	reached: returning: insert or nothing that returns no row
-4	reached: returning: insert or update that fails
-92	reached: returning: insert or update that returns a row
-6	reached: returning: insert or update that returns no row
+290	reached: returning: alias
+42	reached: returning: call of coalesce
+11	reached: returning: call of date
+31	reached: returning: call of datetime
+52	reached: returning: call of hex
+12	reached: returning: call of if
+21	reached: returning: call of ifnull
+17	reached: returning: call of iif
+9	reached: returning: call of julianday
+69	reached: returning: call of lower
+20	reached: returning: call of nullif
+85	reached: returning: call of randomblob
+27	reached: returning: call of strftime
+11	reached: returning: call of time
+45	reached: returning: call of unixepoch
+254	reached: returning: column beside an expression
+156	reached: returning: column by the name of its table
+18	reached: returning: delete that fails
+54	reached: returning: delete that returns a row
+51	reached: returning: delete that returns no row
+42	reached: returning: delete that returns several rows
+7	reached: returning: error before the first row: division by zero
+5	reached: returning: error before the first row: integer overflow
+29	reached: returning: error of a row: division by zero
+26	reached: returning: error of a row: integer overflow
+8	reached: returning: error of a row: length of randomblob that is NULL or below 1
+4	reached: returning: error of a row: real result that is not finite
+59	reached: returning: expression over a column that the update sets
+1	reached: returning: insert of several rows or nothing that fails
+6	reached: returning: insert of several rows or nothing that returns a row
+4	reached: returning: insert of several rows or nothing that returns no row
+19	reached: returning: insert of several rows or nothing that returns several rows
+10	reached: returning: insert of several rows or update that fails
+5	reached: returning: insert of several rows or update that returns a row
+52	reached: returning: insert of several rows or update that returns several rows
+8	reached: returning: insert of several rows that fails
+25	reached: returning: insert of several rows that returns several rows
+1	reached: returning: insert or nothing that fails
+21	reached: returning: insert or nothing that returns a row
+17	reached: returning: insert or nothing that returns no row
+5	reached: returning: insert or update that fails
+82	reached: returning: insert or update that returns a row
+15	reached: returning: insert or update that returns no row
 5	reached: returning: insert that fails
-63	reached: returning: insert that returns a row
-131	reached: returning: operator *
-148	reached: returning: operator +
-192	reached: returning: operator -
-101	reached: returning: operator /
-103	reached: returning: operator ||
+64	reached: returning: insert that returns a row
+104	reached: returning: operator *
+111	reached: returning: operator +
+162	reached: returning: operator -
+105	reached: returning: operator /
+16	reached: returning: operator AND
+84	reached: returning: operator CASE
+93	reached: returning: operator ||
 12	reached: returning: refused: add seconds to the time in RETURNING
 24	reached: returning: refused: run a subquery of RETURNING after the statement
 10	reached: returning: refused: run an EXISTS of RETURNING after the statement
 13	reached: returning: refused: write * for * of a table in RETURNING
-9	reached: returning: result of !=
-10	reached: returning: result of <
-10	reached: returning: result of <=
-8	reached: returning: result of =
-6	reached: returning: result of >
-14	reached: returning: result of >=
-12	reached: returning: result of IN
-5	reached: returning: result of IS NOT NULL
-5	reached: returning: result of IS NULL
-9	reached: returning: result of NOT IN
-29	reached: returning: update that fails
-92	reached: returning: update that returns a row
-87	reached: returning: update that returns no row
-81	reached: returning: update that returns several rows
-470	reached: returning: value
+23	reached: returning: result of !=
+22	reached: returning: result of <
+22	reached: returning: result of <=
+23	reached: returning: result of =
+18	reached: returning: result of >
+13	reached: returning: result of >=
+16	reached: returning: result of IN
+9	reached: returning: result of IS NOT NULL
+11	reached: returning: result of IS NULL
+20	reached: returning: result of NOT IN
+30	reached: returning: update that fails
+96	reached: returning: update that returns a row
+88	reached: returning: update that returns no row
+75	reached: returning: update that returns several rows
+454	reached: returning: value
 115	reached: returning: value alone

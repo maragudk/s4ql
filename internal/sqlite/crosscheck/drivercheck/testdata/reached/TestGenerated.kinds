@@ -1448,76 +1448,83 @@
 3	reached: case: refused: several types in SET
 3	reached: case: refused: several types in WHERE
 # Expressions in RETURNING, of the profile returningexprs: a third of what it reaches.
-67	reached: returning: * beside other result columns
-34	reached: returning: SQLite's error: NOT NULL constraint failed
-39	reached: returning: SQLite's error: UNIQUE constraint failed
+63	reached: returning: * beside other result columns
+35	reached: returning: SQLite's error: NOT NULL constraint failed
+40	reached: returning: SQLite's error: UNIQUE constraint failed
 12	reached: returning: advice followed: add seconds to the time in RETURNING
-22	reached: returning: advice followed: run a subquery of RETURNING after the statement
-9	reached: returning: advice followed: run an EXISTS of RETURNING after the statement
+21	reached: returning: advice followed: run a subquery of RETURNING after the statement
+10	reached: returning: advice followed: run an EXISTS of RETURNING after the statement
 13	reached: returning: advice followed: write * for * of a table in RETURNING
-247	reached: returning: alias
+236	reached: returning: alias
+36	reached: returning: call of coalesce
 9	reached: returning: call of date
-19	reached: returning: call of datetime
-47	reached: returning: call of hex
+26	reached: returning: call of datetime
+49	reached: returning: call of hex
+9	reached: returning: call of if
+16	reached: returning: call of ifnull
+13	reached: returning: call of iif
 8	reached: returning: call of julianday
-70	reached: returning: call of lower
-101	reached: returning: call of randomblob
-24	reached: returning: call of strftime
-6	reached: returning: call of time
-46	reached: returning: call of unixepoch
-222	reached: returning: column beside an expression
-118	reached: returning: column by the name of its table
-12	reached: returning: delete that fails
-50	reached: returning: delete that returns a row
+57	reached: returning: call of lower
+15	reached: returning: call of nullif
+75	reached: returning: call of randomblob
+20	reached: returning: call of strftime
+7	reached: returning: call of time
+38	reached: returning: call of unixepoch
+212	reached: returning: column beside an expression
+135	reached: returning: column by the name of its table
+14	reached: returning: delete that fails
+46	reached: returning: delete that returns a row
 50	reached: returning: delete that returns no row
-33	reached: returning: delete that returns several rows
-2	reached: returning: error before the first row: division by zero
-4	reached: returning: error before the first row: integer overflow
-20	reached: returning: error of a row: division by zero
-20	reached: returning: error of a row: integer overflow
-7	reached: returning: error of a row: length of randomblob that is NULL or below 1
-4	reached: returning: error of a row: real result that is not finite
-29	reached: returning: expression over a column that the update sets
+31	reached: returning: delete that returns several rows
+6	reached: returning: error before the first row: division by zero
+5	reached: returning: error before the first row: integer overflow
+21	reached: returning: error of a row: division by zero
+24	reached: returning: error of a row: integer overflow
+5	reached: returning: error of a row: length of randomblob that is NULL or below 1
+3	reached: returning: error of a row: real result that is not finite
+46	reached: returning: expression over a column that the update sets
 2	reached: returning: insert of several rows or nothing that fails
 6	reached: returning: insert of several rows or nothing that returns a row
-1	reached: returning: insert of several rows or nothing that returns no row
-15	reached: returning: insert of several rows or nothing that returns several rows
-7	reached: returning: insert of several rows or update that fails
-1	reached: returning: insert of several rows or update that returns a row
-52	reached: returning: insert of several rows or update that returns several rows
-6	reached: returning: insert of several rows that fails
-30	reached: returning: insert of several rows that returns several rows
+3	reached: returning: insert of several rows or nothing that returns no row
+16	reached: returning: insert of several rows or nothing that returns several rows
+9	reached: returning: insert of several rows or update that fails
+4	reached: returning: insert of several rows or update that returns a row
+44	reached: returning: insert of several rows or update that returns several rows
+8	reached: returning: insert of several rows that fails
+27	reached: returning: insert of several rows that returns several rows
 1	reached: returning: insert or nothing that fails
-22	reached: returning: insert or nothing that returns a row
-9	reached: returning: insert or nothing that returns no row
-3	reached: returning: insert or update that fails
-80	reached: returning: insert or update that returns a row
-6	reached: returning: insert or update that returns no row
-4	reached: returning: insert that fails
-56	reached: returning: insert that returns a row
-111	reached: returning: operator *
-127	reached: returning: operator +
-161	reached: returning: operator -
-83	reached: returning: operator /
-86	reached: returning: operator ||
+18	reached: returning: insert or nothing that returns a row
+14	reached: returning: insert or nothing that returns no row
+5	reached: returning: insert or update that fails
+73	reached: returning: insert or update that returns a row
+12	reached: returning: insert or update that returns no row
+3	reached: returning: insert that fails
+57	reached: returning: insert that returns a row
+94	reached: returning: operator *
+97	reached: returning: operator +
+138	reached: returning: operator -
+86	reached: returning: operator /
+12	reached: returning: operator AND
+76	reached: returning: operator CASE
+72	reached: returning: operator ||
 14	reached: returning: refused: add seconds to the time in RETURNING
-25	reached: returning: refused: run a subquery of RETURNING after the statement
+27	reached: returning: refused: run a subquery of RETURNING after the statement
 11	reached: returning: refused: run an EXISTS of RETURNING after the statement
-13	reached: returning: refused: write * for * of a table in RETURNING
-9	reached: returning: result of !=
-9	reached: returning: result of <
-7	reached: returning: result of <=
-5	reached: returning: result of =
-6	reached: returning: result of >
-11	reached: returning: result of >=
-11	reached: returning: result of IN
-3	reached: returning: result of IS NOT NULL
-4	reached: returning: result of IS NULL
-7	reached: returning: result of NOT IN
-21	reached: returning: update that fails
-69	reached: returning: update that returns a row
+14	reached: returning: refused: write * for * of a table in RETURNING
+21	reached: returning: result of !=
+17	reached: returning: result of <
+17	reached: returning: result of <=
+19	reached: returning: result of =
+16	reached: returning: result of >
+12	reached: returning: result of >=
+12	reached: returning: result of IN
+6	reached: returning: result of IS NOT NULL
+10	reached: returning: result of IS NULL
+16	reached: returning: result of NOT IN
+22	reached: returning: update that fails
+77	reached: returning: update that returns a row
 88	reached: returning: update that returns no row
-65	reached: returning: update that returns several rows
-404	reached: returning: value
-95	reached: returning: value alone
-119	reached: returning: write in a read-only transaction
+63	reached: returning: update that returns several rows
+387	reached: returning: value
+92	reached: returning: value alone
+118	reached: returning: write in a read-only transaction

@@ -30,6 +30,9 @@ func TestPlanReturning(t *testing.T) {
 		{"should raise a length below 1", "delete from n where k = 1 returning randomblob(i - 5)", nil, nil, "s4ql: length of randomblob that is NULL or below 1 in randomblob (at offset 36)", false},
 		{"should find a part without a column before the first row", "delete from n where k = 99 returning k + (9223372036854775807 + ?)", []any{int64(1)}, nil, "s4ql: integer overflow in + (at offset 42)", true},
 		{"should find no part of a call before the first row", "delete from n where k = 99 returning hex('a' || 'b') || hex(randomblob(1 - 1))", nil, []string{}, "", false},
+		{"should compute only the operand of a CASE or a function that a row takes", "delete from n returning case when k = 1 then coalesce(s, 1 / (1 - 1)) else 6 / (k - 1) end, nullif(k, 1)", nil, []string{"a,null", "6,2"}, "", false},
+		{"should raise the error of the operand that a row takes", "delete from n returning iif(k = 1, 0, 6 / (k - 2))", nil, nil, "s4ql: division by zero in / (at offset 38)", false},
+		{"should find a part of a CASE that every row computes before the first row, and no other", "delete from n where k = 99 returning case when k = 7 then 1 / (1 - 1) end, case when k = 2 / (1 - 1) and s = 'a' then 1 end", nil, nil, "s4ql: division by zero in / (at offset 89)", true},
 		{"should compute SET before RETURNING", "update n set i = 1 / (k - k) where k = 1 returning i + 9223372036854775807", nil, nil, "s4ql: division by zero in / (at offset 17)", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
