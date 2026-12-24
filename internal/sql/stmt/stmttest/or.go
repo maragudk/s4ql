@@ -371,7 +371,8 @@ func (d *orDraw) change() Call {
 	return d.bare(c)
 }
 
-// refused draws a statement that s4ql refuses with advice, and puts one that follows it in the queue.
+// refused draws a statement that s4ql refuses with advice, and puts one that follows it in the queue, or a NOT
+// EXISTS, which it runs, and puts a count of the same rows there.
 func (d *orDraw) refused() Call {
 	d.table()
 	where := func(why, advice, text, instead string) Call {
@@ -385,7 +386,8 @@ func (d *orDraw) refused() Call {
 	case 1:
 		return where("write the opposite of each condition", "; write the opposite of each condition, with OR for AND and AND for OR", "not (g = 1 or h > 2)", "g <> 1 and h <= 2")
 	case 2:
-		return where("count the rows of NOT EXISTS", "; write (SELECT count(*) FROM ... WHERE ...) = 0", "g = 1 or not exists (select * from authors where k = 77)", "g = 1 or (select count(*) from authors where k = 77) = 0")
+		// NOT EXISTS runs, beside a count of the same rows.
+		return where("", "", "g = 1 or not exists (select * from authors where k = 77)", "g = 1 or (select count(*) from authors where k = 77) = 0")
 	case 3:
 		return where("write OR as a condition of its own", "; write it as a condition of its own, or its opposite where the comparison needs it false", "(g = 1 or h > 2) = 1", "g = 1 or h > 2")
 	}

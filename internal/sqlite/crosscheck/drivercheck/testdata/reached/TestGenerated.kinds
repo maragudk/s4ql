@@ -1279,7 +1279,6 @@
 42	reached: rows: through query: fails
 17	reached: rows: through query: ok
 # Conditions with OR, of the profile or: a third of what it reaches.
-12	reached: or: advice followed: count the rows of NOT EXISTS
 9	reached: or: advice followed: write OR as a condition of its own
 15	reached: or: advice followed: write one join for each side of the OR
 9	reached: or: advice followed: write the opposite operator
@@ -1957,7 +1956,6 @@
 23	reached: in: a subquery with ORDER BY alone
 81	reached: in: a subquery with ORDER BY and LIMIT
 134	reached: in: a subquery with an aggregate
-9	reached: in: advice followed: join the table of a correlated IN
 12	reached: in: advice followed: leave out an ORDER BY that decides nothing
 9	reached: in: advice followed: name the column of the table
 10	reached: in: advice followed: write one IN for each SELECT

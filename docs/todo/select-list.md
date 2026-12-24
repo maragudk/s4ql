@@ -208,7 +208,7 @@ glue's migration library checks its state with `select exists (select * from mig
 
 Each with s4ql's `not supported` error, at the first token of the refused form unless said:
 
-- `not` before anything, so also `not exists`: "NOT operator".
+- `not` before anything, so also `not exists`: "NOT operator". As a condition, `not exists` runs since [correlated subqueries](subqueries.md#correlated-subqueries-2026-12-24).
 - `and` as a value, such as `select v = 1 and w = 2 from t`: "AND as a value", at the start of the result column.
 - `or` as a value, such as `select k, v = 1 or w = 2 from t`: "OR as a value".
 - Parentheses around a comparison or a value, such as `select (v = 1) from t` and `select (1 = 1) + 1`: "parentheses".
@@ -216,20 +216,20 @@ Each with s4ql's `not supported` error, at the first token of the refused form u
 - `exists` as an operand, such as `select exists (select k from u) + 1 from t`: "EXISTS as an operand".
 - `is` with a value other than `null`: "IS with a value other than NULL"; `is distinct from`: "IS DISTINCT FROM".
 - `in (select ...)`: "IN". Since the piece of work [IN of a list](in-list.md) it is "IN of a subquery as a value", and `in` of a list is a value.
-- A scalar subquery as a result column, such as `select (select k from u) from t`: "subquery".
+- A scalar subquery as a result column, such as `select (select k from u) from t`: "subquery". It runs since [correlated subqueries](subqueries.md#correlated-subqueries-2026-12-24).
 - An alias inside the select list of the subquery, such as `exists (select k as x from u)`: "alias in a subquery".
 - A subquery inside the subquery of `exists`: "subquery in a subquery".
 - `exists` in `returning`: "result column other than a column or *"; in `set`, `values`, and `do update`: "EXISTS"; in `order by`: "subquery in ORDER BY", with its rewrite.
 - A subquery of `exists` without `from`, such as `select exists (select 1)`: "SELECT without FROM", at the closing parenthesis, as for every subquery without `from`.
 - An `exists` of the select list whose height and that of its select together pass SQLite's limit of 1000: "expression deeper than SQLite's limit", at `exists`. The statement pass counts the select list of `exists` in the height of its select, as SQLite does, and SQLite gives `Expression tree is too large (maximum depth 1000)` once it resolves the names. `select exists (select 1 + 1 + ... from u)` takes 499 ones and refuses 500. An `exists` of a `where` counts the same way, and is "WHERE deeper than SQLite's limit".
 - Two types compared, such as `select i = 'x' from t`: "an integer compared with text". An integer with a real is refused too ("a real compared with an integer"), as in a `where`. An argument of another type is refused when the statement runs ("text compared with an integer"). A literal `null` meets every type. The refusal comes before any value is computed, the select list's before the `where`'s. In the `where` of the subquery of `exists`, the messages of a `where` hold, such as "an integer literal compared with the column u.x of type TEXT".
-- A correlated name in `exists`, in its select list, its `where`, or its `order by`: "correlated subquery". An alias of the outer select list is a correlated name inside an `exists` of the `where`, as for a scalar subquery.
+- A correlated name in `exists`, in its select list, its `where`, or its `order by`: "correlated subquery". Since [correlated subqueries](subqueries.md#correlated-subqueries-2026-12-24), only the `order by` is refused. An alias of the outer select list is a correlated name inside an `exists` of the `where`, as for a scalar subquery, and is refused.
 - A `limit` in `exists` without an `order by` that leaves no two rows tied, as every `limit` (`totalOrder`, unchanged).
 - Aggregates and `distinct`, as in step 1.
 
 ### The rules decided
 
-- **A subquery like the others.** The subquery of `exists` is numbered with the scalar subqueries, in the order of the text. It is not correlated. It runs once, after every check of the statement and before the statement gives or changes a row, in the statement's transaction.
+- **A subquery like the others.** The subquery of `exists` is numbered with the scalar subqueries, in the order of the text. Unless it is [correlated](subqueries.md#correlated-subqueries-2026-12-24), it runs once, after every check of the statement and before the statement gives or changes a row, in the statement's transaction.
 - **The order of the subqueries** is that of the text (`build.compute` in `internal/engine/subquery.go`), by the rule under "Order of rows and expressions" in the roadmap: every subquery of a statement, scalar or `exists`, is computed once, in the order of the text, before the statement reads or changes a row, so the `exists` of the select list come before the subqueries of the `where`. The first subquery that fails gives its error. An `exists` that gives 0 does not stop the others. The telemetry lists the subqueries in that order. (Until the review of this step the order was copied from SQLite's planner; see "The review of pull request #305" below.)
 - **When no subquery is computed.** A `select` with `limit 0` computes none, and neither does a write in a read-only transaction. Another condition that is never true, such as `k = null`, `k = ?` bound to `null`, or `k is null` on the primary key, does not keep the subqueries from being computed.
 - **Before the first row, not at it.** SQLite runs a subquery of the select list inside its loop, once, at the first row that it gives, so it never runs it on an empty table or where no row passes the `where`. s4ql computes it before the first row, by the rule of the roadmap. So where no row passes, s4ql may give an error where SQLite gives no row: an evaluation error of its own, or SQLite's own `string or blob too big`. "SQLite's answer or an error" allows that direction.
@@ -240,7 +240,7 @@ Each with s4ql's `not supported` error, at the first token of the refused form u
 - **In a `where`,** `exists` is a condition of its own (`stmt.OpExists`). Where it is 0, the statement reads by no access (`none`).
 - **A select without `from`** gives its errors in SQLite's order, as above (`build.withoutTable`; `inner.find` gives those of each subquery), and computes its subqueries before its one row. Its event records no access, so nothing of what its subqueries read.
 - **`and` as a value stays refused,** and is open.
-- **A scalar subquery as a result column is not built.** glue does not need it, and its name, its declared type, and its errors in a select list would be rules of its own.
+- **A scalar subquery as a result column is not built.** glue does not need it, and its name, its declared type, and its errors in a select list would be rules of its own. It came with [correlated subqueries](subqueries.md#correlated-subqueries-2026-12-24).
 - **Telemetry.** No new attributes; `statement.subqueries` and its attributes count `exists` too.
 - **The plan.** `engine.Exists`, which `Format` prints as `exists (subquery N)`. A comparison prints as `(v = 1)`, and a test for `null` as `v IS NULL`. `engine.NewPlan` no longer panics for a select without `from` that has subqueries.
 - **The value of a comparison** comes from the evaluator in `internal/expr` (`placeCompare`, `compare`).

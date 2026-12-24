@@ -926,7 +926,6 @@
 14	rows: refused: VALUES
 13	rows: refused: WITH
 # Conditions with OR, of the profile or: a third of what it reaches.
-8	or: advice followed: count the rows of NOT EXISTS
 9	or: advice followed: write OR as a condition of its own
 10	or: advice followed: write the opposite operator
 666	or: and in an or
@@ -1657,7 +1656,6 @@
 458	in: a subquery with an aggregate
 18	in: advice followed: leave out an ORDER BY that decides nothing
 12	in: advice followed: name the column of the table
-14	in: advice followed: write a left join for a correlated NOT IN
 13	in: advice followed: write one IN for each SELECT
 12	in: advice followed: write one NOT IN for each SELECT
 15	in: advice followed: write the value in the list

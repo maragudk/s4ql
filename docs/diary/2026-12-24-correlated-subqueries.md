@@ -66,3 +66,162 @@ The brief:
 
 **Inferred intent:** Applications ask "which rows have none of these" and "how many of these does each row have" with correlated subqueries, and the answer has to be SQLite's or an error.
 
+### What I did
+
+I read the brief, the study in `/docs/research/next-forms-2026-12-23.md`, the roadmap, and the notes on `in (select ...)`, `like`, and joins, and measured each form of the brief on SQLite 3.54.1. The design that came out: a correlated subquery is the same subquery with a parameter in place of each column of the statement around it, built again for each row that reaches it.
+
+### Why
+
+The parameter gives the key and the indexes of the inner table to the correlated value without any code for access, and every rule that an uncorrelated subquery follows (types, order, two rows, spools) holds for each run.
+
+### What worked
+
+Everything after the names is the code of the uncorrelated subquery. The refusals come from one build with representative values that are not NULL, so none depends on a row.
+
+### What didn't work
+
+A left join as the rewrite of `not exists` is not exact with duplicates and NULLs, and the refusal's old advice, `(select count(*) ...) = 0`, was refused itself. So `not exists` had to run.
+
+### What I learned
+
+SQLite reads the updated table as changed so far from a correlated subquery of SET, so its answer depends on the order of its scan. That form is refused. In WHERE it sees the table as it was before.
+
+### What was tricky
+
+Deciding where a refusal is enough: a join in `exists` has an exact rewrite as `in`, a scalar subquery with several rows has none.
+
+### What warrants review
+
+The rule in `/docs/roadmap.md` against the statements of `TestEngine_correlated` in `/internal/engine/correlated_test.go`.
+
+### Future work
+
+A second level of correlation, subqueries in RETURNING, and subqueries in an expression.
+
+## Step 2: The statement pass and the engine
+
+**Author:** correlated subqueries builder
+
+### Prompt Context
+
+**Verbatim prompt:** The same brief as step 1.
+**Interpretation:** Recognize the forms, resolve the names, and run the subquery for each row.
+**Inferred intent:** The feature itself, with refusals that say what to write.
+
+### What I did
+
+The recognizer in `/internal/sql/stmt/recognize.go` takes `not exists`, a scalar subquery as a result column (`ExprSubquery`) and as a value of SET, and qualified names in a subquery. `WithArguments` writes a parameter for each column outside. The engine has `lateral` in `/internal/engine/correlated.go`, and `core.SpoolUsage` has `Repeated` and `EndRun`, so that the runs share the budget of the statement.
+
+### Why
+
+See step 1.
+
+### What worked
+
+The access, the order, and the errors of each run needed no code of their own.
+
+### What didn't work
+
+`update t set c = (select ...)` in a read-only transaction gave the internal error `the subquery 1 in neither the select list, SET, ...`, because `update.assigned` read what is bound only outside such a transaction. The generated sequence `correlated-163` found it. It was new on this branch.
+
+The first version computed both sides of a comparison always. SQLite does not run a subquery when the other side is NULL: `select k from t where a = (select sum(u.a) from u where u.t = t.n)` with a NULL `a` and an overflow in the sum gave the error in s4ql and no rows in SQLite. No generated check had found it, since the model computed both sides too. I found it by asking which side SQLite computes first, and `condition.beside` now does the same.
+
+### What I learned
+
+SQLite computes the side without the subquery first, whichever side it is on, and of two subqueries the first in the text. `in` runs the subquery also for a NULL, unless its list has one element.
+
+### What was tricky
+
+When a select list with a subquery is computed. In a select of one table that sorts, SQLite computes a column that ORDER BY does not name after the sort, so rows come before its error. In a sorted join it computes the list before the sort.
+
+### What warrants review
+
+`condition.beside` in `/internal/engine/operator.go`, and the charge of the spools in `/internal/core/readspool.go`.
+
+### Future work
+
+None beyond step 1.
+
+## Step 3: The model, the profile, and the tests
+
+**Author:** correlated subqueries builder
+
+### Prompt Context
+
+**Verbatim prompt:** The same brief as step 1.
+**Interpretation:** A profile `correlated` in slot 39 for each generated check, judged by a model that does not trust SQLite's own correlated runs.
+**Inferred intent:** Trust in the answers by checks that would find a fault.
+
+### What I did
+
+`/internal/sql/stmt/stmttest/correlated.go` draws the statements, and `/internal/sql/stmt/stmttest/correlatedmodel.go` writes each subquery as a CASE of what it gives for each combination of the outer values. The model says how often the subqueries ran, and the event must agree. `TestSimulation` probes the spool budget. A search of my own, not committed, compares random statements of a wider grammar with SQLite directly.
+
+### Why
+
+SQLite's answer to the text is one oracle, and the CASE is a second that also gives the errors that only s4ql has.
+
+### What worked
+
+The model is a `JoinModel`, so joins, sorts, limits, and access came with it.
+
+### What didn't work
+
+`TestSimulation` failed with `a write without its WHERE` in the model of writes until it took an update without a WHERE. `TestGenerated` judged a select through `Exec` as one with missing rows. The refusals of six kinds counted no advice as followed, since statements over a body and writes return before the count.
+
+### What I learned
+
+A model that shares an assumption with the engine finds nothing about it. The run of a subquery beside a NULL was such an assumption.
+
+### What was tricky
+
+The order in which the direction drawn for each table changes the rows of a statement without a total ORDER BY.
+
+### What warrants review
+
+`JoinModel.write` for a comparison with a subquery, and `lateralEvent`.
+
+### Future work
+
+None.
+
+## Step 4: The planted bugs and the oracles
+
+**Author:** correlated subqueries builder
+
+### Prompt Context
+
+**Verbatim prompt:** The same brief as step 1.
+**Interpretation:** At least eight permanent planted bugs with narrow symptoms, and three overlays that the checks must report.
+**Inferred intent:** Evidence that the checks see a fault of this feature.
+
+### What I did
+
+Twelve bugs in `lateralBugs` in `/internal/engine/bugs.go`. Three overlays, of which nothing is in the tree: an engine whose subquery gives 1 for every row, SQLite failing on every statement with one, and a model in which `not in` of no value is NULL. `TestDifferential` and `TestSimulation` failed under each.
+
+### Why
+
+A check that has never failed says little.
+
+### What worked
+
+All twelve are found by more than one seed in twenty.
+
+### What didn't work
+
+`lateralOutward` first gave internal errors in place of wrong rows, because it took qualified names and columns of the key. `lateralKeepsCharge` was not found until a probe sorted within each run.
+
+### What I learned
+
+A bug of the budget needs a probe that sets the budget just above what one run takes.
+
+### What was tricky
+
+Which symptom comes first for `lateralOutward`: the event names another access before any row differs.
+
+### What warrants review
+
+The symptoms of `lateralFinds` in `/internal/engine/simulation_test.go`.
+
+### Future work
+
+None.

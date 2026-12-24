@@ -2649,7 +2649,7 @@ func (r *recognizer) like(e *ast.Like, tested func(ast.Expr) int, element func(a
 	operand := func(x ast.Expr) ast.Expr {
 		switch withoutParentheses(x).(type) {
 		case *ast.Subquery:
-			r.reject("subquery beside LIKE; run it as a statement of its own first, and give its value as an argument")
+			r.reject("subquery beside LIKE; run it as a statement of its own first, and give its value as an argument, or, where it names a column of the statement, write EXISTS (SELECT 1 FROM ... WHERE ... AND s LIKE c) with the LIKE in its WHERE")
 		case *ast.Collate:
 			r.reject("COLLATE beside LIKE; leave it out, since LIKE compares the same with every collation")
 		}
@@ -2739,7 +2739,7 @@ func (r *recognizer) inList(e *ast.InList, element func(ast.Expr) (Term, int)) (
 			if r.inReturning {
 				r.reject(subqueryInReturning)
 			}
-			r.reject("subquery in an IN list")
+			r.reject("subquery in an IN list; in a condition, write a = (SELECT ...) OR a IN (...), or, for NOT IN, a <> (SELECT ...) AND a NOT IN (...)")
 		}
 		t, height := element(e.List[i])
 		list, heights = append(list, t), append(heights, height)

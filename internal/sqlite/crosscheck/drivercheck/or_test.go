@@ -67,6 +67,9 @@ func (p *pair) filterOutcome(src string, c call, s stmt.Statement, args, raw []a
 		return failure
 	}
 	w.Kinds(p.joinReached(src))
+	if p.correlated && p.join.Src == src && p.join.Follows != "" && failed == "" && refused == "" {
+		p.joinReached(src)("advice followed: " + p.join.Follows)
+	}
 	if refused != "" {
 		if r.failed != before {
 			return fmt.Sprintf("a write that is refused so fails at the step %q", before)

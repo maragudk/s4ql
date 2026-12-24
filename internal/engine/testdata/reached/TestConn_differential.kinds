@@ -767,7 +767,6 @@
 22	reached: rows: table read back in a write transaction after a later row failed: NOT NULL constraint failed
 54	reached: rows: table read back in a write transaction after a later row failed: UNIQUE constraint failed
 # Conditions with OR, of the profile or: a third of what it reaches.
-10	reached: or: advice followed: count the rows of NOT EXISTS
 10	reached: or: advice followed: write OR as a condition of its own
 8	reached: or: advice followed: write the opposite of each condition
 10	reached: or: advice followed: write the opposite operator

@@ -45,7 +45,11 @@ func (p *pair) checkLateral(c stmttest.Call, s stmt.Statement) string {
 		switch {
 		case !held, !p.correlated && p.typeRefused(c, s):
 		case !isSelect:
-			return p.checkFilterWrite(c, s)
+			failure := p.checkFilterWrite(c, s)
+			if failure == "" && p.last.err == "" && p.correlated && c.Follows != "" {
+				p.count("correlated: advice followed: " + c.Follows)
+			}
+			return failure
 		case c.Query:
 			return p.checkJoinModel(c, sel)
 		}
@@ -410,6 +414,10 @@ func TestEngine_correlatedRefusals(t *testing.T) {
 				"select x.n, x.c, (select max(u.k) from u where u.t = x.n) from (select n, count(*) as c from t group by n) as x"},
 			{"select distinct n, (select max(u.k) from u where u.t = t.n) from t", "correlated subquery in the select list of a SELECT DISTINCT; write the SELECT without DISTINCT as a subquery in FROM, with an alias for the subquery, as in SELECT DISTINCT * FROM (SELECT ..., (SELECT ...) AS v FROM ...) AS x", "(select max",
 				"select distinct * from (select n, (select max(u.k) from u where u.t = t.n) as v from t) as x"},
+			{"select k from t where s like (select u.s from u where u.k = t.k)", "subquery beside LIKE; run it as a statement of its own first, and give its value as an argument, or, where it names a column of the statement, write EXISTS (SELECT 1 FROM ... WHERE ... AND s LIKE c) with the LIKE in its WHERE", "(select u.s", "select k from t where exists (select 1 from u where u.k = t.k and t.s like u.s)"},
+			{"select k from t where s not like (select u.s from u where u.k = t.k)", "subquery beside LIKE; run it as a statement of its own first, and give its value as an argument, or, where it names a column of the statement, write EXISTS (SELECT 1 FROM ... WHERE ... AND s LIKE c) with the LIKE in its WHERE", "(select u.s", "select k from t where exists (select 1 from u where u.k = t.k and t.s not like u.s)"},
+			{"select k from t where n in (3, (select u.t from u where u.k = t.k))", "subquery in an IN list; in a condition, write a = (SELECT ...) OR a IN (...), or, for NOT IN, a <> (SELECT ...) AND a NOT IN (...)", "(select u.t", "select k from t where n = (select u.t from u where u.k = t.k) or n in (3)"},
+			{"select k from t where n not in (3, (select u.t from u where u.k = t.k))", "subquery in an IN list; in a condition, write a = (SELECT ...) OR a IN (...), or, for NOT IN, a <> (SELECT ...) AND a NOT IN (...)", "(select u.t", "select k from t where n <> (select u.t from u where u.k = t.k) and n not in (3)"},
 			{"select k as z from t where exists (select 1 from u where u.t = z)", "alias of the select list in a subquery; write the column or the expression that it names in its place", "z)", "select k as z from t where exists (select 1 from u where u.t = t.k)"},
 			{"select k, (select u.k from u where u.t = t.n order by t.s, u.k limit 1) from t", "column outside a subquery in its ORDER BY; leave it out, as it orders nothing", "t.s, ", "select k, (select u.k from u where u.t = t.n order by u.k limit 1) from t"},
 			{"select k, (select max(u.k) from u where u.t = t.n group by t.a) from t", "column outside a subquery in its GROUP BY; leave it out, or write HAVING count(*) > 0 in place of a GROUP BY of nothing else", "t.a)", "select k, (select max(u.k) from u where u.t = t.n having count(*) > 0) from t"},
@@ -425,6 +433,31 @@ func TestEngine_correlatedRefusals(t *testing.T) {
 			slices.Sort(want.rows)
 			slices.Sort(rewritten.rows)
 			is.EqualSlice(t, want.rows, rewritten.rows, c.rewrite)
+		}
+	})
+
+	t.Run("should say to order by an alias, and to test the value of EXISTS in the application, which give SQLite's rows", func(t *testing.T) {
+		d := newDuo(t, 0, inSubquerySetUp...)
+		for _, c := range []struct{ src, what, rewrite string }{
+			{"select k from t order by (select count(*) from u where u.t = t.n) desc, k", "subquery in ORDER BY; leave out the term, or, if the subquery names a column of the statement, select it with an alias, and order by the alias (at offset ",
+				"select k, (select count(*) from u where u.t = t.n) as v from t order by v desc, k"},
+			{"select k, not exists (select 1 from u where u.t = t.n) from t order by k", "NOT operator; select EXISTS (...), which is 0 where NOT EXISTS is 1 (at offset ",
+				"select k, exists (select 1 from u where u.t = t.n) from t order by k"},
+		} {
+			want := d.o.runAsWritten(t, c.src)
+			is.Equal(t, "", want.err, c.src)
+			is.True(t, strings.HasPrefix(d.i.query(c.src).message, "s4ql: not supported: "+c.what), c.src)
+			got := d.i.query(c.rewrite)
+			is.Equal(t, "", got.err, c.rewrite)
+			for i, row := range got.rows {
+				k, v, _ := strings.Cut(row, ",")
+				if strings.Contains(c.rewrite, "exists") {
+					got.rows[i] = k + map[string]string{"0": ",1", "1": ",0"}[v]
+				} else {
+					got.rows[i] = k
+				}
+			}
+			is.EqualSlice(t, want.rows, got.rows, c.src)
 		}
 	})
 

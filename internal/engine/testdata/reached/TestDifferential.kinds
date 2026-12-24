@@ -1642,7 +1642,6 @@
 8	reached: rows: refused: VALUES
 9	reached: rows: refused: WITH
 # Conditions with OR, of the profile or: a third of what it reaches.
-7	reached: or: advice followed: count the rows of NOT EXISTS
 8	reached: or: advice followed: write OR as a condition of its own
 8	reached: or: advice followed: write the opposite of each condition
 6	reached: or: advice followed: write the opposite operator

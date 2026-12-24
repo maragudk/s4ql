@@ -1144,6 +1144,9 @@ func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
 		return fail("the engine gives %v, and SQLite %v", a, want)
 	default:
 		p.count("cte: select over a body outside its profile")
+		if p.correlated && c.Follows != "" {
+			p.count("correlated: advice followed: " + c.Follows)
+		}
 	}
 	return ""
 }
