@@ -14,10 +14,10 @@ Built on 2026-12-24 on branch `hunt-fixes`, after [a search for differences from
 
 ## A whole `real` in `returning`
 
-`insert into t (k, r) values (1, 3.0) returning coalesce(r, 0.5)` gives the integer 3 in SQLite and `returning r` gives the real 3.0. SQLite keeps a whole number of a `real` column in 48 bits or fewer as an integer in the row that it writes. `returning` of an `insert` and an `update` takes its values from what it writes, and turns the number back into a real for a column alone, for arithmetic, and for a comparison, but not for `case`, `coalesce`, `ifnull`, `nullif`, and `iif`, which hand it on.
+`insert into t (k, r) values (1, 3.0) returning coalesce(r, 0.5)` gives the integer 3 in SQLite and `returning r` gives the real 3.0. SQLite keeps a whole number of a `real` column in 48 bits or fewer as an integer in the row that it writes. `returning` of an `insert` and an `update` takes its values from what it writes, and turns the number back into a real for a column alone, for arithmetic, and for a comparison, but not for `case`, `coalesce`, `ifnull`, `nullif`, `iif`, and `min` and `max` of several values, which hand it on.
 
 - **s4ql refuses it,** with `REAL column as a value of CASE or of a function in RETURNING, where SQLite gives a whole number as an integer; write r + 0.0 for a column r, which gives a real`. To give SQLite's answer, the type of the value would depend on the number in the row, so an application that reads a `float64` would fail on some rows only. To give the real would be an answer that SQLite does not give. The rewrite gives a real in both. It turns -0.0 into 0.0, which the table stores for it anyway.
-- **What runs.** A `delete` reads the row from the table and gives the real, so it runs. So do `r` alone, arithmetic on it, a condition over it, `like`, and the second argument of `nullif`, which no value comes from.
+- **What runs.** A `delete` reads the row from the table and gives the real, so it runs. So do `r` alone, arithmetic on it, a condition over it, `like`, and the second argument of `nullif`, which no value comes from. Every other function of s4ql that takes a `real` gives in `returning` what it gives in a `select`, measured on 2026-12-25 for `abs`, `round`, `typeof`, and `cast` to each type.
 
 ## Refusals that name a rewrite
 

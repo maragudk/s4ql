@@ -338,7 +338,7 @@ Each is an error of the evaluation, where SQLite gives a value that s4ql does no
 
 ### Beside a CTE, a subquery in FROM, and IN of a subquery
 
-After the merge with #394 on 2026-12-24, 5,450 generated statements and 134 by hand ran against SQLite 3.54.1, with the functions and `cast` in merged and streamed bodies, around them, and on both sides of `in (select ...)`. No row differs but by [the whole number of a `real` column that `returning` chooses](writing.md), and none met an internal error.
+After the merge with #394 on 2026-12-24, 5,450 generated statements and 134 by hand ran against SQLite 3.54.1, with the functions and `cast` in merged and streamed bodies, around them, and on both sides of `in (select ...)`. No row differed but by [the whole number of a `real` column that `returning` chooses](names.md#a-whole-real-in-returning), which s4ql has refused since 2026-12-25 for `min` and `max` too, and none met an internal error.
 
 - **A column of a body that has values of several types,** as in `length(n)` around `coalesce(i, 1.5) as n`, is refused with the CAST where that gives SQLite's answer, and else with the advice to give every value one type: for `length`, `octet_length`, `substr`, and `instr`, which take a blob as it is, and for `abs` and `round`, whose type follows the value, unless every value is a number.
 - **`in` of a subquery of another type names no CAST.** SQLite converts the text to a number there, or not, by the columns of both sides, and no CAST does the same. `s in (select h from u)` finds the text `1.0` for the integer 1, and `s in (select cast(h as text) from u)` does not. The refusal says to convert in the application ([in-list.md](in-list.md)).
