@@ -4,7 +4,7 @@
 
 ## `unique` constraints
 
-Built: "Yes, build unique". 22 of 24 applications.
+Being built on the branch `unique`: "Yes, build unique". 22 of 24 applications.
 
 - `unique` on a column, `unique (a, b)` in a table, and `create unique index`.
 - A duplicate gives SQLite's error, also between concurrent writers.
@@ -15,7 +15,7 @@ The design study is [unique-2026-12-23.md](../research/unique-2026-12-23.md). It
 - Enforcement needs no new conflict check at commit: there is one writer, and the manifest swap is checked against its parent, so a check inside the write transaction is safe.
 - Keys of several columns need no new key encoding: the format and the core already support them, and only the engine and the statement pass change.
 
-Order: keys of several columns first (built on the branch `composite-keys`, in verification), then `unique` as a flag on an index.
+Order: keys of several columns first (built in #390), then `unique` as a flag on an index.
 
 **Agreed** with Markus on 2026-12-24:
 
@@ -33,7 +33,7 @@ The spec is silent on constraints. The lead proposes wording to Markus once the 
 
 ## Primary keys of several columns
 
-Built on 2026-12-24. 15 of 24. What runs is in [the roadmap](../roadmap.md#schema), and the design in [the study](../research/unique-2026-12-23.md). No storage format changed: the commit format, the core, and the cache already held keys of several columns, and SQLite orders them, so there is no encoding of keys.
+Built on 2026-12-24 in #390. 15 of 24. What runs is in [the roadmap](../roadmap.md#schema), and the design in [the study](../research/unique-2026-12-23.md). No storage format changed: the commit format, the core, and the cache already held keys of several columns, and SQLite orders them, so there is no encoding of keys.
 
 ### Decisions of the builder
 
