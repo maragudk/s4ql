@@ -2267,17 +2267,17 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `rowsTypeOfFirst` | 942 of 1,000, 870 of them by its own violation, "the storage core refused a call that the engine had checked: invalid: a value of kind" | none, a bug of inserts of several rows | 0 |
 | `rowsAllCounted` | 871 of 1,000, 870 of them by its own violation, "changes, and its rows" | none, a bug of inserts of several rows | 0 |
 | `rowsNothingStops` | 701 of 1,000, 637 of them by its own violation, "changes, and its rows" | none, a bug of inserts of several rows | 0 |
-| `bodyConditionDropped` | TODO | none, a bug of a CTE or a subquery in FROM | 0 |
-| `bodyConditionLast` | TODO | none, a bug of a CTE or a subquery in FROM | 0 |
-| `bodyConditionBeforeLimit` | TODO | none, a bug of a CTE or a subquery in FROM | 0 |
-| `bodyLimitLate` | TODO | none, a bug of a CTE or a subquery in FROM | 0 |
-| `bodyConditionInGroup` | TODO | none, a bug of a CTE or a subquery in FROM | 0 |
-| `bodyListByName` | TODO | none, a bug of a CTE or a subquery in FROM | 0 |
-| `bodyShadowIgnored` | TODO | none, a bug of a CTE or a subquery in FROM | 0 |
-| `bodyTurned` | TODO | none, a bug of a CTE or a subquery in FROM | 0 |
-| `bodyUncharged` | TODO | none, a bug of a CTE or a subquery in FROM | 0 |
-| `bodyStarts` | TODO | none, a bug of a CTE or a subquery in FROM | 0 |
-| `bodyTiesTaken` | TODO | none, a bug of a CTE or a subquery in FROM | 0 |
+| `bodyConditionDropped` | 859 of 1,000, 683 of them by its own violation, "a select over a merged body with rows too many: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
+| `bodyConditionLast` | 89 of 1,000, 46 of them by its own violation, "a select over a merged body with another error: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
+| `bodyConditionBeforeLimit` | 732 of 1,000, 178 of them by its own violation, "a select over a streamed body with rows too many: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
+| `bodyLimitLate` | 402 of 1,000, 55 of them by its own violation, "a select over a streamed body with rows too many: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
+| `bodyConditionInGroup` | 422 of 1,000, 120 of them by its own violation, "a select over a streamed body with rows too many: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
+| `bodyListByName` | 899 of 1,000, 193 of them by its own violation, "a select over a streamed body with other rows: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
+| `bodyShadowIgnored` | 889 of 1,000, 690 of them by its own violation, "a select over a streamed body with another error: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
+| `bodyTurned` | 93 of 1,000, 70 of them by its own violation, "a select over a streamed body with its rows in another order: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
+| `bodyUncharged` | 277 of 1,000, 277 of them by its own violation, "spools of a body and around it exceeded" | none, a bug of a CTE or a subquery in FROM | 0 |
+| `bodyStarts` | 659 of 1,000, 121 of them by its own violation, "a select over a streamed body with another error: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
+| `bodyTiesTaken` | 555 of 1,000, 228 of them by its own violation, "the engine refuses the statement" | none, a bug of a CTE or a subquery in FROM | 0 |
 | `defaultKept` | 933 of 1,000, 931 by a wrong row of `relay` and two by stale defaults on generated tables | none, a bug of lease transfers | 0 |
 | `leaseKept` | 995 of 1,000, 988 by a successful read on the spare and seven by a missing table | none, a bug of lease transfers | 0 |
 | `positionKept` | 1,000 of 1,000, each by a read that reports a different cache file after catch-up | none, a bug of lease transfers | 0 |
@@ -2286,7 +2286,7 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `indexesKept` | 905 of 1,000, 379 by a missing `relay_v` and 526 by the wrong path for `relay` | none, a bug of lease transfers | 0 |
 | `columnsKept` | 931 of 1,000, each by column descriptions that differ from SQLite's | none, a bug of lease transfers | 0 |
 
-We measured the first 200 seeds on 2026-11-21 and repeated the checks for slice 14 on 2026-11-23 with `S4QL_ENGINE_SIM_SEEDS=200`. With `S4QL_ENGINE_SIM_SEEDS=1000`, we measured several statements on 2026-11-26, slice 15, `firstOfSeveral`, and arithmetic on 2026-11-30 after subqueries began failing at the second row and the generators began targeting those rows, upserts on 2026-12-03, the select list on 2026-12-04, and defaults and `randomblob` on 2026-12-08. We ran the seven bugs of `turns` on 2026-12-21 at 1,000 seeds each. On 2026-12-22 we ran all 71 bugs of the `aggregates` profile, `keyFailsLate`, `listBeforeLimit`, three of `returning`, and the fifteen bugs of joins. On 2026-12-23 we ran the twelve bugs of DISTINCT and the twelve of the time. On 2026-12-23 we ran the nine bugs of inserts of several rows.
+We measured the first 200 seeds on 2026-11-21 and repeated the checks for slice 14 on 2026-11-23 with `S4QL_ENGINE_SIM_SEEDS=200`. With `S4QL_ENGINE_SIM_SEEDS=1000`, we measured several statements on 2026-11-26, slice 15, `firstOfSeveral`, and arithmetic on 2026-11-30 after subqueries began failing at the second row and the generators began targeting those rows, upserts on 2026-12-03, the select list on 2026-12-04, and defaults and `randomblob` on 2026-12-08. We ran the seven bugs of `turns` on 2026-12-21 at 1,000 seeds each. On 2026-12-22 we ran all 71 bugs of the `aggregates` profile, `keyFailsLate`, `listBeforeLimit`, three of `returning`, and the fifteen bugs of joins. On 2026-12-23 we ran the twelve bugs of DISTINCT and the twelve of the time. On 2026-12-23 we ran the nine bugs of inserts of several rows. On 2026-12-24 we ran the eleven bugs of a CTE or a subquery in FROM.
 
 For the first three bugs of `turns`, we also tried the same 1,000 seeds of `computed` in default and hammer. Neither found `defaultKept` or `leaseKept`. With `positionKept`, 186 seeds in default and 403 in hammer showed a violation. These two counts include any violation, and each detecting seed passed without the bug. Even hammer's single instance can fall behind its own log. If a manifest swap succeeds after the caller gives up, [the lease task](../core/lease.go) discovers the commit and catches up the cache before serving again.
 
