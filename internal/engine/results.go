@@ -238,6 +238,8 @@ type resultList struct {
 	// holds their values after the aggregate slots.
 	group  []int
 	inputs *groupInputs
+	// length checks each row that is given of a select with a window function and random bytes, or is nil.
+	length *windowLength
 	record *groupResultRecord
 	// having holds the bound conditions of predicates, in text order within each stage.
 	having     havingConditions
@@ -1038,6 +1040,12 @@ func (p *resultRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 					return
 				}
 				sequence++
+			}
+			if p.list.length != nil {
+				if err := p.list.length.given(row, out); err != nil {
+					yield(nil, err)
+					return
+				}
 			}
 			if !yield(out, nil) {
 				return

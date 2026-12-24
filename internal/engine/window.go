@@ -259,6 +259,10 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 		// The planted bug descAscends takes descending keys ascending.
 		dirs[i] = k.descending && !how.bugs.descAscends
 	}
+	if slices.ContainsFunc(r.items, func(it resultItem) bool { return it.arithmetic != nil && it.arithmetic.Expression.Random() }) {
+		length.keys, length.computed = last, width+len(r.windows)+1
+		r.length = length
+	}
 	src = &windowTotals{source: &spooledRows{source: src, keys: last, dirs: dirs, n: n, how: charge(), check: func(key, row []*s4qlpb.Value) error {
 		return length.results(key, columns(row), row)
 	}}, list: r, counts: at.windows, limited: limited, n: n}
@@ -307,6 +311,9 @@ type windowLength struct {
 	// limited reports whether the statement has a LIMIT, which can drop a row that SQLite computed the
 	// select list of.
 	limited bool
+	// keys are those of the last sort, whose computed values stand in a row from computed.
+	keys     []sortKey
+	computed int
 }
 
 func (b build) windowLength(limited bool) *windowLength {
@@ -357,6 +364,25 @@ func (l *windowLength) results(key, columns, row []*s4qlpb.Value) error {
 		if unknown > l.limit || l.size(key, list)+unknown > l.limit {
 			return l.refusal()
 		}
+	}
+	return nil
+}
+
+// given refuses the row by the record of its keys with its select list out, whose lengths random bytes
+// can decide.
+func (l *windowLength) given(row, out []*s4qlpb.Value) error {
+	var key []*s4qlpb.Value
+	computed := l.computed
+	for _, k := range l.keys {
+		if k.item == nil {
+			key = append(key, row[k.position])
+			continue
+		}
+		key = append(key, row[computed])
+		computed++
+	}
+	if l.size(key, out) > l.limit {
+		return l.refusal()
 	}
 	return nil
 }

@@ -1758,12 +1758,14 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `count(*) over () in ORDER BY; leave it out, since every row has the same count` | The call is a term of ORDER BY. |
 | `ORDER BY the alias of count(*) over (); leave it out, since every row has the same count` | The offset is that of the alias. |
 | `window function beside an aggregate without GROUP BY; leave it out, since there is one row` | The select list has both. Also the name of every other window function there. |
-| `aggregate in a window; write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row` | A term of the window has an aggregate, and the select no GROUP BY. So does an argument, as in `sum(max(a)) over ()`. |
+| `window function over an aggregate without GROUP BY; select the aggregate without OVER, and compute the value in the application from the one row` | An argument or a term of another window function has an aggregate, as in `sum(max(a)) over ()`, and the select no GROUP BY. |
+| `aggregate in a window; write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row` | A term of the window has an aggregate, and the select no GROUP BY. |
 | `row_number with GROUP BY; put the terms of its window in ORDER BY, and number the groups in the application` | |
 | `row_number with GROUP BY; leave out LIMIT, put the terms of its window in ORDER BY, and number and limit the groups in the application` | The same with a LIMIT. |
 | `DISTINCT with count(*) over (); leave out the count, and select count(*) in a statement of its own, in the same transaction` | The offset, as in the three rows below, is that of the DISTINCT. SQLite counts the rows before DISTINCT drops any. With GROUP BY, the name is one of `DISTINCT with GROUP BY`. |
+| `DISTINCT with a window function beside an aggregate; leave out both, since there is one row` | The select list has both, and the select no GROUP BY. |
 | `DISTINCT with count(*) over () alone; select count(*) without OVER, which gives 0 where this gives no row` | The count is the only result column. |
-| `DISTINCT with count(*) over () alone; leave out LIMIT, and select count(*) without OVER, which gives 0 where this gives no row` | The same with a LIMIT. |
+| `DISTINCT with count(*) over () alone; select count(*) without OVER and without LIMIT, and leave the row out in the application if the count or the LIMIT is 0` | The same with a LIMIT. |
 | `DISTINCT with row_number; leave out DISTINCT, since no two rows have the same number` | The window has no PARTITION BY. |
 | `DISTINCT with row_number; leave out DISTINCT, and drop the duplicates in the application` | The window has a PARTITION BY, and the select no LIMIT. |
 | `DISTINCT with row_number; leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application` | The window has a PARTITION BY, and the select a LIMIT. |

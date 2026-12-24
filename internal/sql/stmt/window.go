@@ -79,8 +79,9 @@ func callsWindow(c *ast.FuncCall) bool {
 // besideAggregate refuses a window function in a select with an aggregate and no GROUP BY.
 const besideAggregate = "window function beside an aggregate without GROUP BY; leave it out, since there is one row"
 
-// aggregateInWindow refuses a window function with an aggregate among its terms or its arguments.
-const aggregateInWindow = "aggregate in a window; write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row"
+// overAggregate refuses a window function other than those of [WindowFunction] over the one row of an
+// aggregate.
+const overAggregate = "window function over an aggregate without GROUP BY; select the aggregate without OVER, and compute the value in the application from the one row"
 
 // windowInReturning refuses a window function in a RETURNING, an error in SQLite too.
 const windowInReturning = "window function in RETURNING; leave it out, and count or number the rows that come back in the application"
@@ -96,7 +97,7 @@ func windowForm(c *ast.FuncCall, core *ast.SimpleSelect) string {
 	other := func() string {
 		switch {
 		case oneRow(core) && callsAggregate(c):
-			return aggregateInWindow
+			return overAggregate
 		case oneRow(core):
 			return besideAggregate
 		case limited:
@@ -193,7 +194,11 @@ func (r *recognizer) noWindowOrder(x ast.Expr) {
 	if !ok || !callsWindow(c) || !r.isNext(c.Name) {
 		return
 	}
-	if what := windowForm(c, r.core); what != "" {
+	switch what := windowForm(c, r.core); what {
+	case "":
+	case overAggregate:
+		r.reject(besideAggregate)
+	default:
 		r.reject(what)
 	}
 	if asciiLower(dequote(c.Name)) == "count" {
@@ -239,9 +244,9 @@ func distinctWindow(core *ast.SimpleSelect, x ast.Expr) string {
 	case core.GroupBy != nil:
 		return ""
 	case oneRow(core):
-		return besideAggregate
+		return "DISTINCT with a window function beside an aggregate; leave out both, since there is one row"
 	case asciiLower(dequote(c.Name)) != "row_number" && len(core.Columns) == 1 && core.Limit != nil:
-		return "DISTINCT with count(*) over () alone; leave out LIMIT, and select count(*) without OVER, which gives 0 where this gives no row"
+		return "DISTINCT with count(*) over () alone; select count(*) without OVER and without LIMIT, and leave the row out in the application if the count or the LIMIT is 0"
 	case asciiLower(dequote(c.Name)) != "row_number" && len(core.Columns) == 1:
 		return "DISTINCT with count(*) over () alone; select count(*) without OVER, which gives 0 where this gives no row"
 	case asciiLower(dequote(c.Name)) != "row_number":
@@ -329,7 +334,7 @@ func (r *recognizer) windowTerm(x ast.Expr, at int, only bool) Expression {
 	e, _ := r.sortExpression(x)
 	switch {
 	case e.HasAggregate():
-		panic(stop{&NotSupportedError{What: aggregateInWindow, Offset: at}})
+		panic(stop{&NotSupportedError{What: "aggregate in a window; write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row", Offset: at}})
 	case e.Random() && r.core.Limit != nil:
 		panic(stop{&NotSupportedError{What: "randomblob in a window; leave out LIMIT, select the value as a column, and number and limit the rows in the application", Offset: start}})
 	case e.Random():

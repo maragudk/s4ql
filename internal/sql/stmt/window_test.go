@@ -97,6 +97,7 @@ func TestExpression_Window_refusals(t *testing.T) {
 		groups    = "aggregate over a window with GROUP BY; compute the value in the application, from the groups that come back"
 		inWindow  = "aggregate in a window; write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row"
 		beside    = "window function beside an aggregate without GROUP BY; leave it out, since there is one row"
+		over      = "window function over an aggregate without GROUP BY; select the aggregate without OVER, and compute the value in the application from the one row"
 	)
 	for _, tc := range []struct {
 		sql, what string
@@ -196,16 +197,17 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"select max(a), count(a) over () from t", beside, 15},
 		{"select max(a), count(*) filter (where a > 1) over () from t", beside, 15},
 		{"select max(a), rank() over (order by a) from t", beside, 15},
-		{"select sum(max(a)) over () from t", inWindow, 7},
-		{"select max(b), sum(max(a)) over () from t", inWindow, 15},
-		{"select distinct count(*) over (), max(a) from t", beside, 7},
+		{"select sum(max(a)) over () from t", over, 7},
+		{"select max(a) from t order by sum(max(a)) over ()", beside, 30},
+		{"select max(b), sum(max(a)) over () from t", over, 15},
+		{"select distinct count(*) over (), max(a) from t", "DISTINCT with a window function beside an aggregate; leave out both, since there is one row", 7},
 		{"select sum(a) over (), (select max(a) from u) from t", aggregate, 7},
 		{"select k, rank() over (order by a) from t order by k limit 2", "window function other than row_number and count(*) over (); leave out LIMIT, select the rows with the terms of the window in ORDER BY, and compute the value and limit the rows in the application", 10},
 		{"select a, sum(count(*)) over () from t group by a order by a limit 1", "aggregate over a window with GROUP BY; leave out LIMIT, and compute the value and limit the groups in the application", 10},
 		{"select a, row_number() over (order by a) from t group by a order by a limit 1", "row_number with GROUP BY; leave out LIMIT, put the terms of its window in ORDER BY, and number and limit the groups in the application", 10},
 		{"select row_number() over (order by hex(randomblob(4)), k) from t order by k limit 1", "randomblob in a window; leave out LIMIT, select the value as a column, and number and limit the rows in the application", 35},
 		{"select total(a) filter (where a > 1) over () from t", other, 7},
-		{"select distinct count(*) over () from t limit 1", "DISTINCT with count(*) over () alone; leave out LIMIT, and select count(*) without OVER, which gives 0 where this gives no row", 7},
+		{"select distinct count(*) over () from t limit 1", "DISTINCT with count(*) over () alone; select count(*) without OVER and without LIMIT, and leave the row out in the application if the count or the LIMIT is 0", 7},
 		{"select distinct count(*) over () from t", "DISTINCT with count(*) over () alone; select count(*) without OVER, which gives 0 where this gives no row", 7},
 		{"select count(*) over (), max(a) from t", beside, 25},
 		{"select a, row_number() over (order by a) from t group by a", "row_number with GROUP BY; put the terms of its window in ORDER BY, and number the groups in the application", 10},

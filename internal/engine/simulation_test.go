@@ -7255,6 +7255,13 @@ func TestSimulation_plantedBugs(t *testing.T) {
 					if strings.Contains(v, " with its rows in another order: ") || strings.Contains(v, " with other rows: ") {
 						return false
 					}
+					// Another error comes from terms that are not computed or in another order, which takes a second
+					// window where the sort alone is wrong. These bugs only number the rows wrong.
+					only := bug == "windowPartitionNull" || bug == "windowRestartAlways"
+					one := (bug == "windowDescAscends" || bug == "windowNullsLast") && strings.Count(v, "row_number()") < 2
+					if strings.Contains(v, " with another error: ") && (only || one) {
+						return false
+					}
 				}
 				if bug == "groupRankZero" && !strings.Contains(v, " order by count(*)") {
 					return false

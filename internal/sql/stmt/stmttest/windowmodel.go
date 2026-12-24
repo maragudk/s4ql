@@ -30,8 +30,9 @@ type WindowModel struct {
 	// total is whether the ORDER BY leaves no two rows tied.
 	total   bool
 	refusal string
-	// missing are the columns of the keys, each after the name of its table, that the window at the offset refusedAt lacks, if it is refused.
-	missing   []string
+	// missing are the columns of the keys that the window at the offset refusedAt lacks, if it is refused,
+	// each after the name of its table.
+	missing   [][2]string
 	refusedAt int
 	limit     int64 // -1 for none
 }
@@ -44,19 +45,18 @@ type windowTerm struct {
 }
 
 // refusalNames reports whether the refusal got names the column of each key that the window lacks, in
-// their order, quoted or not, and stands at the window.
+// their order and as a statement can write it, and stands at the window.
 func (w *WindowModel) refusalNames(got string) bool {
-	rest, ok := strings.CutPrefix(got, refusedWindow+"add ")
-	columns, at, ok2 := strings.Cut(rest, " to the ORDER BY of its window")
-	if !ok || !ok2 || at != fmt.Sprintf(" (at offset %v)", w.refusedAt) {
-		return false
+	var bare, qualified []string
+	for _, m := range w.missing {
+		bare = append(bare, nameInAdvice(m[1]))
+		qualified = append(qualified, nameInAdvice(m[0])+"."+nameInAdvice(m[1]))
 	}
-	plain := func(name string) string { return asciiFold(strings.ReplaceAll(name, `"`, "")) }
-	return slices.EqualFunc(strings.Split(columns, ", "), w.missing, func(name, key string) bool {
-		// A select of one table can leave its columns unqualified.
-		_, column, _ := strings.Cut(key, ".")
-		return plain(name) == plain(key) || len(w.visits.tables) == 1 && plain(name) == plain(column)
-	})
+	is := func(columns []string) bool {
+		return asciiFold(got) == asciiFold(fmt.Sprintf("%vadd %v to the ORDER BY of its window (at offset %v)", refusedWindow, strings.Join(columns, ", "), w.refusedAt))
+	}
+	// A select of one table can leave its columns unqualified.
+	return is(qualified) || len(w.visits.tables) == 1 && is(bare)
 }
 
 // ErrZeros is the error of [PlanWindow] for a select whose GROUP BY computes a real. The sign of a zero is
@@ -228,10 +228,11 @@ func (w *WindowModel) keyed(es []stmt.Expression) bool {
 	return true
 }
 
-// order gives the terms of the ORDER BY, and whether they are a total order: they have each primary key, or
+// order gives the terms of the ORDER BY, also with an error, and whether they are a total order: they have each primary key, or
 // a number with each term of its PARTITION BY, a column.
 func (w *WindowModel) order() error {
 	var es []stmt.Expression
+	var err error
 	for _, o := range w.q.OrderBy {
 		t := windowTerm{result: o.Result, expression: o.Expression, descending: o.Descending}
 		switch {
@@ -241,12 +242,14 @@ func (w *WindowModel) order() error {
 				t.expression = stmt.Expression{Kind: stmt.ExprColumn, Column: r.Column}
 			}
 			if !t.expression.Present() {
-				return errors.New("an ORDER BY of a value")
+				// It orders nothing.
+				err = errors.New("an ORDER BY of a value")
+				continue
 			}
 		case !o.Expression.Present():
 			t.expression = stmt.Expression{Kind: stmt.ExprColumn, Column: o.Name}
 			if w.column(t.expression) < 0 {
-				return errors.New("an ORDER BY of a column that no table has")
+				err = errors.New("an ORDER BY of a column that no table has")
 			}
 		}
 		w.by, es = append(w.by, t), append(es, t.expression)
@@ -256,7 +259,7 @@ func (w *WindowModel) order() error {
 			return w.column(p) < 0 || !slices.ContainsFunc(es, func(e stmt.Expression) bool { return w.column(e) == w.column(p) })
 		})
 	})
-	return nil
+	return err
 }
 
 const refusedWindow = "row_number under an ORDER BY that can tie; "
@@ -270,11 +273,11 @@ func WindowRefusal(message string) bool {
 // without a lookup.
 func (w *WindowModel) refuse() {
 	for _, e := range w.windows {
-		var missing []string
+		var missing [][2]string
 		for side, t := range w.visits.tables {
 			key := w.visits.key(side)
 			if !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return w.column(o) == w.at(side, key) }) {
-				missing = append(missing, w.visits.names[side]+"."+t.Columns[key].Name)
+				missing = append(missing, [2]string{w.visits.names[side], t.Columns[key].Name})
 			}
 		}
 		if missing != nil {
@@ -304,7 +307,8 @@ func (w *WindowModel) Total() bool { return w.limit >= 0 || w.before == nil && w
 // number. It needs no model that holds q.
 func TotalWindowOrder(q *stmt.Select, tables []JoinTable) bool {
 	w := &WindowModel{q: q, visits: newJoinModel(q, tables)}
-	return TotalJoinOrder(q, tables) || q.GroupBy == nil && w.order() == nil && w.total
+	_ = w.order()
+	return TotalJoinOrder(q, tables) || q.GroupBy == nil && w.total
 }
 
 // Failure is the refusal or the error with which the statement ends where the engine drew backward, or "".
