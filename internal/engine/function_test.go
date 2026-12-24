@@ -437,3 +437,41 @@ func TestEngine_castAtStart(t *testing.T) {
 		})
 	}
 }
+
+// TestEngine_functionsBesideOthers runs the functions and CAST beside what else a statement can have, against
+// SQLite: in VALUES for a key of several columns, in RETURNING, in LIKE, in joins, in groups by alias and
+// position, and in a default.
+func TestEngine_functionsBesideOthers(t *testing.T) {
+	d := newDuo(t, 0,
+		"create table t (k int primary key, i int, r real, s text, b blob) strict, without rowid",
+		"create table w (a int, c text, v int default (length('abc') + cast('4x' as int)), q text default (upper(substr('xyz', 2))), primary key (a, c)) strict, without rowid",
+		"insert into t values (1, 10, 1.5, 'abc', x'616263'), (2, -3, -0.0, 'ABC', x'3132'), (3, null, null, null, null), (4, 2, 100.0, ' 1e3 ', x'c3a9')",
+		"insert into w (a, c) values (1, 'abc'), (2, 'ABC'), (3, 'b')",
+	)
+	for _, test := range []struct {
+		src  string
+		args []any
+	}{
+		{"insert into w (a, c, v) values (cast(? as int), upper(?), length(?)), (abs(-8), trim(' y '), null) returning a, c, cast(v as text), q", []any{"7x", "def", "æøå"}},
+		{"insert into w values (cast('7' as int), upper('def'), 1, 'z') on conflict (a, c) do update set q = replace(excluded.q, 'z', q) || typeof(excluded.v) returning q, length(q)", nil},
+		{"update w set c = lower(c), v = instr(c, 'E') where upper(c) like ? returning a, c like replace(?, 'x', '%'), v", []any{"DE%", "dx"}},
+		{"delete from w where substr(c, 1, 1) = 'y' returning cast(a as real), cast(c as blob)", nil},
+		{"select k from t where upper(s) like replace(?, 'x', '%') or cast(i as text) like '-_' order by k", []any{"Ax"}},
+		{"select upper(s) as u, count(distinct cast(r as int)), max(length(s)) from t group by u order by u", nil},
+		{"select cast(i as text), count(*) from t group by 1 having min(typeof(i)) = 'integer' order by 1 desc", nil},
+		{"select t.k, x.a, y.a from t join w as x on x.a = t.k and upper(x.c) = upper(t.s) left join w as y on y.a = t.k and y.c not like trim(t.s) order by t.k, x.a, x.c, y.a, y.c", nil},
+		{"select k, round(r), cast(r as int), abs(r), abs(-0.0), typeof(round(r)), cast(r as text) from t order by k", nil},
+		{"select k, coalesce(cast(b as int), length(s), 0), case when typeof(r) = 'null' then cast(k as text) else trim(s) end, max(k, coalesce(i, 0), 3) from t order by k", nil},
+		{"select * from w order by a, c", nil},
+	} {
+		want := d.o.run(t, test.src, oracleArgs(test.args)...)
+		is.Equal(t, "", want.err, test.src)
+		is.Equal(t, want.String(), d.i.queryValues(test.src, values(test.args)).String(), test.src)
+	}
+
+	t.Run("should give a real where SQLite gives the integer of a whole REAL column that RETURNING chooses", func(t *testing.T) {
+		const src = "update t set i = 1 where k = 4 returning typeof(min(r, 200.0)), min(r, 200.0), max(r, 1.0), coalesce(r, 1.0)"
+		is.Equal(t, `"real",100,100,100`, d.o.run(t, src).rows[0])
+		is.Equal(t, `"real",real 100,real 100,real 100`, d.i.queryValues(src, nil).rows[0])
+	})
+}
