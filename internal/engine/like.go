@@ -6,8 +6,10 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// LIKE and NOT LIKE are a filter: they serve no access, and are tested on each row that the other
-// conditions let through. [expr.Like] says what they give.
+// LIKE and NOT LIKE are a filter: they serve no access, and are tested on each row that the conditions
+// before them let through, but for one between values, which is tested once. [expr.Like] says what they
+// give. A pattern and an escape character without a column are checked before any row, as every value
+// without one is computed, or in an OR when the first row reaches the condition.
 //
 // SQLite reads `x like p escape e` as the call like(p, x, e), which decides the order in which it looks
 // up the names. The values are computed in the order of the text, as those of every other condition.

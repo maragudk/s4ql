@@ -1484,8 +1484,8 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	case got.err == "" && text.err == "" && text.String() != got.String():
 		return fail("the engine gives %v, and SQLite for the text %v", got, text)
 	case got.err == "" && likeFailed(text.err):
-		if !stmttest.LikeOfRows(s) {
-			return fail("the engine gives %v, and SQLite the error %v of a pattern or an escape character that every row has", got, text)
+		if always := failsAlways(t, o, s, args, false); always != "" {
+			return fail("the engine gives %v, without the error %v of a LIKE for every row", got, always)
 		}
 		if count != nil {
 			count("LIKE that SQLite fails in its own order")

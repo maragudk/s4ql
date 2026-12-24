@@ -46,29 +46,43 @@ func TestLikeConstants(t *testing.T) {
 	for _, test := range []struct {
 		src  string
 		want []string
-		rows bool
 	}{
-		{"select k from a where g like '1' escape 'a'", []string{"null like ? escape ?"}, false},
-		{"select k from a where g like h escape 'a' and k = 1", []string{"null like null escape ?"}, true},
-		{"select k from a where g like '1' or k = 1", nil, true},
-		{"select a.k from a join b on b.k = a.k and b.g like lower('A') where a.g not like ?", []string{"null like ?", "null like lower(?)"}, false},
-		{"select k from a where k = (select k from b where g like '1')", []string{"null like ?"}, false},
-		{"select k, g like '1' from a", nil, true},
-		{"select g, count(*) from a group by g having g like '1'", nil, true},
-		{"update a set g = 1 where g like '1'", []string{"null like ?"}, false},
-		{"delete from a where g like h", []string{"null like null"}, true},
-		{"insert into a values (1, 2, 3) on conflict (k) do update set g = 1 where g like '1'", []string{"null like ?"}, false},
-		{"select k from a", nil, false},
+		{"select k from a where g like '1' escape 'a'", []string{"null like ? escape ?"}},
+		{"select k from a where g like h escape 'a' and k = 1", []string{"null like null escape ?"}},
+		{"select k from a where g like '1' or k = 1", nil},
+		{"select k from a where g like '1' order by k limit 0", []string{"null like ?"}},
+		{"select a.k from a join b on b.k = a.k and b.g like lower('A') where a.g not like ?", []string{"null like ?", "null like lower(?)"}},
+		{"select k from a where k = (select k from b where g like '1')", []string{"null like ?"}},
+		{"select k from a where exists (select * from b where g like '1')", []string{"null like ?"}},
+		{"select k from a where k = 1 or k = (select k from b where g like '1')", nil},
+		{"select k from a where k = 1 or exists (select * from b where g like '1')", nil},
+		{"select k from a where k = (select k from b where g like '1') order by k limit 0", nil},
+		{"select k from a where k = (select k from b where g like '1' order by k limit 0)", nil},
+		{"select k, g like '1' from a", nil},
+		{"select g, count(*) from a group by g having g like '1'", nil},
+		{"update a set g = 1 where g like '1'", []string{"null like ?"}},
+		{"delete from a where g like h", []string{"null like null"}},
+		{"insert into a values (1, 2, 3) on conflict (k) do update set g = 1 where g like '1'", []string{"null like ?"}},
+		{"select k from a", nil},
 	} {
-		t.Run("should give the patterns and escapes that are the same for every row: "+test.src, func(t *testing.T) {
+		t.Run("should give the patterns and escapes that s4ql checks whatever the rows are: "+test.src, func(t *testing.T) {
 			s, err := stmt.Check(test.src)
 			is.NotError(t, err)
-			texts, bound := stmttest.LikeConstants(s, []any{"1"})
+			texts, bound := stmttest.LikeConstants(s, []any{"1"}, false)
 			is.EqualSlice(t, test.want, texts)
 			is.Equal(t, len(texts), len(bound))
-			is.Equal(t, test.rows, stmttest.LikeOfRows(s))
 		})
 	}
+}
+
+func TestLikeConstants_later(t *testing.T) {
+	t.Run("should give those of a subquery in an OR alone", func(t *testing.T) {
+		s, err := stmt.Check("select k from a where g like '1' and (k = 1 or h like '2' or exists (select * from b where g like '1' escape 'a')) and k = (select k from b where g like '1')")
+		is.NotError(t, err)
+		texts, bound := stmttest.LikeConstants(s, nil, true)
+		is.EqualSlice(t, []string{"null like ? escape ?"}, texts)
+		is.EqualSlice(t, []any{"1", "a"}, bound[0])
+	})
 }
 
 func TestJoinModel_Judge_like(t *testing.T) {
@@ -86,6 +100,7 @@ func TestJoinModel_Judge_like(t *testing.T) {
 		empty  = "select k from a where k > 100 and g like '1' escape 'ab'"
 		either = "select k from a where k > 100 or g like '1' escape 'ab'"
 		inside = "select k from a where k = (select k from b where k > 100 and g like '1' escape 'ab')"
+		never  = "select k from a where k = (select k from b where g like '1' escape 'ab' order by k limit 0)"
 		ties   = "select k, h not like '9' as m from a where g >= 1 order by m"
 		listed = "select k, g not like '1' from a order by k"
 		groups = "select g, count(*) from a group by g having g like '_' order by g"
@@ -108,6 +123,8 @@ func TestJoinModel_Judge_like(t *testing.T) {
 		{"should report no error of an escape that no row reaches", empty, "", nil, false},
 		{"should take the error of an escape in an OR where a row reaches it", either, notOneCharacter, nil, true},
 		{"should take the error of an escape in a subquery that no row reaches", inside, notOneCharacter, nil, true},
+		{"should take no error of an escape in a subquery with LIMIT 0", never, "", nil, true},
+		{"should report the error of an escape in a subquery with LIMIT 0", never, notOneCharacter, nil, false},
 		{"should break the ties of a LIKE by the primary key on a scan of an index", ties, "", []string{"1,1", "2,1", "4,1"}, true},
 		{"should report the ties of a LIKE in the order of the index", ties, "", []string{"1,1", "4,1", "2,1"}, false},
 		{"should report the rows of a statement whose LIKE fails", fails, "", []string{"1,null", "2,null", "3,null", "4,null"}, false},
@@ -126,10 +143,12 @@ func TestJoinModel_Judge_like(t *testing.T) {
 
 	t.Run("should take the second row of a subquery before the error of its third", func(t *testing.T) {
 		query := joinQuery(t, "update b set h = 10 where k = 3")
-		m := planJoin(t, "select k from a where k = (select k from b where h like '%' escape h)", nil, query)
-		failure, err := m.Judge(stmttest.JoinOutcome{Err: stmttest.JoinTwoRows + " (at offset 26)"}, nil)
-		is.NotError(t, err)
-		is.Equal(t, "", failure)
+		for _, order := range []string{"", " order by k desc"} {
+			m := planJoin(t, "select k from a where k = (select k from b where h like '%' escape h"+order+")", nil, query)
+			failure, err := m.Judge(stmttest.JoinOutcome{Err: stmttest.JoinTwoRows + " (at offset 26)"}, nil)
+			is.NotError(t, err)
+			is.Equal(t, "", failure)
+		}
 	})
 
 	t.Run("should count what the LIKEs of a statement reach", func(t *testing.T) {

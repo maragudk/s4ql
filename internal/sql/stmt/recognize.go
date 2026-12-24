@@ -3249,7 +3249,11 @@ func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 			r.reject("WHERE deeper than SQLite's limit")
 		}
 	} else {
-		switch x := e.X.(type) {
+		x := e.X
+		if like, ok := withoutParentheses(x).(*ast.Like); ok {
+			x = like
+		}
+		switch x := x.(type) {
 		case *ast.InList, *ast.InSelect, *ast.InTable:
 			// IN as the operand of IS, as of any other operator.
 			r.reject("IN as an operand")
@@ -3260,7 +3264,7 @@ func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 			if !isNull(e.Y) {
 				r.reject("LIKE as an operand" + asCondition)
 			}
-			r.reject("LIKE tested for NULL; test its operands, as in v IS NULL OR p IS NULL, or v IS NOT NULL AND p IS NOT NULL")
+			r.reject("LIKE tested for NULL; test each operand, the escape character too, as in v IS NULL OR p IS NULL, or v IS NOT NULL AND p IS NOT NULL")
 		}
 		c.Column = r.conditionColumn(e.X, "value before IS")
 	}

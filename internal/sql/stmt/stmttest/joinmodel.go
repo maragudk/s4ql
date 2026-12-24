@@ -672,11 +672,17 @@ func (m *JoinModel) compute() error {
 			m.Unsure = true
 			continue
 		}
+		if !sub.Limited() {
+			// The order counts for nothing then, not even for the first row that fails.
+			sub.OrderBy = nil
+		}
 		text, bound := subqueryText(sub, m.args)
 		// The engine computes its constants first, and stops at the second row.
 		src, failure := "select * from "+text+" limit 2", ""
-		for _, c := range sub.Where {
-			failure = cmp.Or(failure, m.likeConstants(c))
+		if BoundValue(sub.Limit, m.args) != int64(0) {
+			for _, c := range sub.Where {
+				failure = cmp.Or(failure, m.likeConstants(c))
+			}
 		}
 		if exists[i] {
 			src = "select exists " + text
@@ -1289,7 +1295,7 @@ func (m *JoinModel) Query(drawn [2]bool) (string, []any, error) {
 		}
 		ties := m.arrival(backward)
 		if m.one && m.sortsValue() {
-			// The spool breaks them by the primary key, whatever index the scan reads.
+			// They come by the primary key, whatever index the scan reads.
 			ties = []string{"+" + m.column(0, m.key(0)) + down[backward[0]]}
 		}
 		src += " order by " + strings.Join(append(by, ties...), ", ")

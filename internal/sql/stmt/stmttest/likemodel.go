@@ -166,10 +166,12 @@ func likeConstants(c stmt.Condition, args []any) (string, []any) {
 	return text, bound
 }
 
-// LikeConstants gives for each LIKE and NOT LIKE of s outside of an OR in a WHERE, an ON, or the WHERE of a
-// subquery a condition of SQLite, and its arguments, that fails where its pattern or its escape character
-// fails for every row, whatever the rows are, with the arguments args of s.
-func LikeConstants(s stmt.Statement, args []any) (texts []string, bound [][]any) {
+// LikeConstants gives a condition of SQLite, and its arguments, for each LIKE and NOT LIKE of s that s4ql
+// checks whatever the rows are, with the arguments args of s: it fails where the pattern or the escape
+// character fails for every row. Such a LIKE is in a WHERE or an ON and in no OR, and so is the subquery
+// that has it, unless that or s gives no row by its LIMIT. If later, it gives instead those of the subqueries
+// in an OR, which s4ql checks when the first row reaches the subquery.
+func LikeConstants(s stmt.Statement, args []any, later bool) (texts []string, bound [][]any) {
 	add := func(cs []stmt.Condition) {
 		for _, c := range cs {
 			if isLike(c.Operator) {
@@ -178,51 +180,36 @@ func LikeConstants(s stmt.Statement, args []any) (texts []string, bound [][]any)
 			}
 		}
 	}
+	none := func(limit stmt.Term) bool { return BoundValue(limit, args) == int64(0) }
+	var where []stmt.Condition
 	var subqueries []stmt.Select
 	switch s := s.(type) {
 	case *stmt.Select:
-		add(s.Where)
-		add(s.Join.On)
-		subqueries = s.Subqueries
+		where = slices.Concat(s.Where, s.Join.On)
+		if !none(s.Limit) {
+			subqueries = s.Subqueries
+		}
 	case *stmt.Update:
-		add(s.Where)
-		subqueries = s.Subqueries
+		where, subqueries = s.Where, s.Subqueries
 	case *stmt.Delete:
-		add(s.Where)
-		subqueries = s.Subqueries
+		where, subqueries = s.Where, s.Subqueries
 	case *stmt.Insert:
-		add(s.Conflict.Where)
+		where = s.Conflict.Where
 	}
-	for _, q := range subqueries {
-		add(q.Where)
+	if later {
+		where = slices.DeleteFunc(slices.Clone(where), func(c stmt.Condition) bool { return c.Sides == nil })
+		where = Leaves(where)
+	} else {
+		add(where)
+	}
+	for i, q := range subqueries {
+		if !none(q.Limit) && slices.ContainsFunc(where, func(c stmt.Condition) bool {
+			return c.Tested.Subquery == i+1 || c.Value.Subquery == i+1 || c.Value.Expression.Subquery == i+1
+		}) {
+			add(q.Where)
+		}
 	}
 	return texts, bound
-}
-
-// LikeOfRows reports whether a LIKE of s can fail for some rows alone: one whose pattern or escape
-// character is computed for each row, one in an OR, and one in the select list, GROUP BY, or HAVING.
-func LikeOfRows(s stmt.Statement) bool {
-	ofRow := func(t stmt.Term) bool { return t.Expression.PerRow() }
-	var in func(cs []stmt.Condition, or bool) bool
-	in = func(cs []stmt.Condition, or bool) bool {
-		return slices.ContainsFunc(cs, func(c stmt.Condition) bool {
-			return isLike(c.Operator) && (or || slices.ContainsFunc(c.List, ofRow)) ||
-				slices.ContainsFunc(c.Sides, func(side []stmt.Condition) bool { return in(side, true) })
-		})
-	}
-	switch s := s.(type) {
-	case *stmt.Select:
-		return in(s.Where, false) || in(s.Join.On, false) || slices.ContainsFunc(slices.Concat(s.Having, s.GroupBy), hasLike) ||
-			slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return hasLike(r.Value.Expression) }) ||
-			slices.ContainsFunc(s.Subqueries, func(q stmt.Select) bool { return LikeOfRows(&q) })
-	case *stmt.Update:
-		return in(s.Where, false) || slices.ContainsFunc(s.Subqueries, func(q stmt.Select) bool { return LikeOfRows(&q) })
-	case *stmt.Delete:
-		return in(s.Where, false) || slices.ContainsFunc(s.Subqueries, func(q stmt.Select) bool { return LikeOfRows(&q) })
-	case *stmt.Insert:
-		return in(s.Conflict.Where, false)
-	}
-	return false
 }
 
 // likeKinds counts what the LIKEs of the select, whose rows are known, reached.

@@ -11,6 +11,8 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
 // likeSetUp has a table whose text and blob hold what LIKE treats in a way of its own: both cases of
@@ -204,7 +206,7 @@ func TestEngine_like(t *testing.T) {
 	})
 
 	t.Run("should keep the row of the aggregate that SQLite reads last, which is that of the operand before LIKE", func(t *testing.T) {
-		// The two rows of the one group have zeros of the two signs.
+		// The rows of the one group have zeros of the two signs.
 		d := newDuo(t, 0, "create table t (k int primary key, v int not null) strict, without rowid", "insert into t values (1, -1), (2, 1), (3, 1)")
 		for _, value := range []string{"min(k) like max(k)", "max(k) like min(k)", "min(k) not like max(k)", "count(*) like min(k) escape max(k)", "min(k) like count(*) escape max(k)"} {
 			d.run("select v * 0.0, v * 0.0, " + value + " from t group by v * 0.0").ok()
@@ -370,10 +372,11 @@ func TestEngine_likeErrors(t *testing.T) {
 			{"select k from t where k = (select max(k) from empty where s like 'a' escape '')", nil, true},
 			{"update t set a = 1 where k > 100 and s like 'a' escape 'ab'", nil, true},
 			{"delete from empty where s like 'a' escape 'ab'", nil, true},
-			{"insert into empty values (1, 'a') on conflict (k) do update set s = 'b' where excluded.s like 'a' escape 'ab'", nil, true},
 			// Not where a row has to reach it, or where nothing is wrong.
 			{"select k from empty where s like 'a' escape null", nil, false},
 			{"select k from empty where s like s escape '\\'", nil, false},
+			// SQLite inserts the row, so this one is the last.
+			{"insert into empty values (1, 'a') on conflict (k) do update set s = 'b' where excluded.s like 'a' escape 'ab'", nil, true},
 		} {
 			want := d.o.run(t, c.src, oracleArgs(c.args)...)
 			if c.strict {
@@ -390,6 +393,42 @@ func TestEngine_likeErrors(t *testing.T) {
 			is.Equal(t, want.err, got(c.src, values(c.args)).err, c.src)
 		}
 		is.EqualSlice(t, nil, d.i.query("select * from empty").rows)
+	})
+
+	t.Run("should give the error of the first row in the order of the text, where SQLite's plan tests another condition or reads another table first", func(t *testing.T) {
+		d := newDuo(t, 0,
+			"create table t (k int primary key, n int, s text, p text) strict, without rowid",
+			"create index t_n on t (n)",
+			"insert into t values (1, 1, 'apple', '%e'), (2, 1, 'banana', '%a'), (3, 2, 'cherry', '%y')",
+			"create table u (k int primary key, s text) strict, without rowid",
+			"insert into u values (1, 'apple'), (2, 'pear')",
+		)
+		for _, src := range []string{
+			"select k from t where s like 'a' escape p and n = 2 and k <> 3",
+			"select t.k, u.k from t join u on u.k = t.n where t.s like 'a' escape t.p and u.s = 'kiwi'",
+			"select n, count(*) from t where s not like '%z' escape p group by n having n not like '%'",
+		} {
+			want := d.o.run(t, src)
+			is.Equal(t, "", want.err, src)
+			is.EqualSlice(t, nil, want.rows)
+			is.Equal(t, likeEscape, d.i.query(src).err, src)
+		}
+		// The error comes in SQLite alone where an equality puts a value in the place of every column of LIKE, or
+		// of an OR with one.
+		for _, src := range []string{
+			"select k from t where s = 'kiwi' and s like 'a' escape s",
+			"select k from t where s = 'kiwi' and p = 'ab' and s like 'a' escape p",
+			"select k from t where s = 'kiwi' and (s like 'a' escape 'ab' or s = 'lime')",
+		} {
+			is.Equal(t, likeEscape, d.o.run(t, src).err, src)
+			got := d.i.query(src)
+			is.Equal(t, "", got.err, src)
+			is.EqualSlice(t, nil, got.rows)
+		}
+		// SQLite sorts the pairs before it gives one.
+		got := d.run("select t.k, u.k from t left join u on u.k = t.k where t.s not like 'a' escape t.k + 8 order by t.k, u.k")
+		got.is(likeEscape)
+		is.EqualSlice(t, []string{"1,1"}, got.got.before)
 	})
 
 	t.Run("should give string or blob too big for an operand that is too long, before its own errors", func(t *testing.T) {
@@ -526,7 +565,8 @@ func TestEngine_likeAdvice(t *testing.T) {
 		{"select k, s from t where s collate nocase like 'æ%'", "COLLATE beside LIKE; ", "select k, s from t where s like 'æ%'", nil},
 		{"select k from t where (s like 'a%') = 1", "LIKE as an operand" + alone, "select k from t where s like 'a%'", nil},
 		{"select k from t where (s like 'a%') = 0", "LIKE as an operand" + alone, "select k from t where s not like 'a%'", nil},
-		{"select k from t where s like p is null", "LIKE tested for NULL; test its operands, as in v IS NULL OR p IS NULL, or v IS NOT NULL AND p IS NOT NULL", "select k from t where s is null or p is null", nil},
+		{"select k from t where s like p is null", "LIKE tested for NULL; test each operand, the escape character too, as in v IS NULL OR p IS NULL, or v IS NOT NULL AND p IS NOT NULL", "select k from t where s is null or p is null", nil},
+		{"select k from t where (s like p escape e) is null", "LIKE tested for NULL; ", "select k from t where s is null or p is null or e is null", nil},
 		{"select k from t where s not like p is not null", "LIKE tested for NULL; ", "select k from t where s is not null and p is not null", nil},
 		{"select k, (s like 'a%') + (p like 'a%') from t", "LIKE as an operand; select each condition as a result column of its own", "select k, s like 'a%', p like 'a%' from t",
 			each(func(v []string) string {
@@ -646,5 +686,36 @@ func TestEngine_likeAdvice(t *testing.T) {
 		}
 		q := "select * from " + table + " order by k"
 		is.EqualSlice(t, d.o.run(t, q).rows, d.i.query(q).rows, c.refused)
+	}
+}
+
+// TestJudgeValues_like gives the judge of the statements that no model holds answers that s4ql must not give.
+func TestJudgeValues_like(t *testing.T) {
+	const likeEscape = "1/1: ESCAPE expression must be a single character"
+	d := newDuo(t, 0, likeSetUp...)
+	for _, c := range []struct {
+		src, err string
+		accepted bool
+	}{
+		{"delete from empty where s like 'a' escape 'ab'", likeEscape, true},
+		{"delete from empty where s like 'a' escape 'ab'", "", false},
+		{"update t set a = 1 where k > 100 and s like 'a' escape 'ab'", "", false},
+		{"insert into empty values (1, 'a') on conflict (k) do update set s = 'b' where excluded.s like 'a' escape 'ab'", "", false},
+		{"select k from t where k = (select max(k) from u where s like 'a' escape 'ab') order by k limit 0", likeEscape, false},
+		{"select k from t where k = (select max(k) from u where s like 'a' escape 'ab') order by k limit 0", "", true},
+		{"select k from empty where k = 1 or k = (select max(k) from u where s like 'a' escape 'ab')", "", true},
+		{"delete from empty where k = 1 or k = (select max(k) from u where s like 'a' escape 'ab')", "", true},
+	} {
+		t.Run(fmt.Sprintf("should accept (%v) the error %q of %v", c.accepted, c.err, c.src), func(t *testing.T) {
+			s, err := stmt.Check(c.src)
+			is.NotError(t, err)
+			got := answer{err: c.err}
+			query := strings.HasPrefix(c.src, "select")
+			if query && c.err == "" {
+				got = d.i.query(c.src)
+			}
+			_, failure := judgeValues(t, d.i, d.o, stmttest.Call{Src: c.src, Query: query}, s, got, nil, false)
+			is.Equal(t, c.accepted, failure == "", failure)
+		})
 	}
 }
