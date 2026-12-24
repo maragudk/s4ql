@@ -6344,9 +6344,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// where one fails. A term that is not computed loses its error, and one of another place gives it to
 	// another row.
 	numbered := windowFinds(anywhere, "with other numbers", "with its rows in another order", "with other rows", "with another error", "with other rows before its error")
-	// around are the differences of a select over a body where a number or a count of either is wrong, which its
+	// inside are the differences of a select over a body where a number or a count of either is wrong, which its
 	// conditions, its ORDER BY, and the values that can fail read.
-	around := slices.Concat(bodyFinds(running, "with rows too many", "without some rows", "with other rows", "with its rows in another order", "with another error", "with other rows before its error"), bodyEvents("windows.rows"))
+	wrongNumber := []string{"with rows too many", "without some rows", "with other rows", "with its rows in another order", "with another error", "with other rows before its error"}
+	inside := append(bodyFinds(running, wrongNumber...), bodyEvents("windows.rows")...)
+	// A window can also be around a merged body, which has none of its own.
+	around := append(bodyFinds([]string{merged}, wrongNumber...), inside...)
 	numbered = append(numbered, around...)
 	// A subquery whose count is another one has the statement around it judged by its rules, or gives it
 	// other rows, which can have fewer values.
@@ -7164,9 +7167,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"windowUncharged", hammerWorkload, "hammer", stmttest.Windows, []string{"texts of a window and of its statement exceeded", "texts of two windows exceeded", "texts of a window in a body and of the body exceeded"}},
 		// The bugs of a window function in a body.
 		// Its conditions come first, so fewer rows see the window, and other rows have the first numbers.
-		{"bodyWindowMerged", defaultWorkload, "default", stmttest.Windows, slices.Concat(around, bodyEvents("bodies.rows", "access", "index"))},
-		{"bodyNumberOnce", defaultWorkload, "default", stmttest.Windows, slices.Concat(bodyFinds(running, "without some rows"), around)},
-		{"bodyTotalLimited", defaultWorkload, "default", stmttest.Windows, slices.Concat(bodyFinds(running, "with other rows"), around)},
+		{"bodyWindowMerged", defaultWorkload, "default", stmttest.Windows, slices.Concat(inside, bodyEvents("bodies.rows", "access", "index"))},
+		{"bodyNumberOnce", defaultWorkload, "default", stmttest.Windows, slices.Concat(bodyFinds(running, "without some rows"), inside)},
+		{"bodyTotalLimited", defaultWorkload, "default", stmttest.Windows, slices.Concat(bodyFinds(running, "with other rows"), inside)},
 		// The bugs of the time of a statement, by what [shiftOf] says of the values.
 		// A later reading of the last millisecond of the range is outside it.
 		{"timePerExpression", defaultWorkload, "default", stmttest.Time, timed(append(shifts("insert", "a moment later", "less than a second", "a moment earlier", "another time"), outside)...)},

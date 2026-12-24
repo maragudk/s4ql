@@ -350,3 +350,64 @@ The shard 1/3 took 787 seconds on `main`. The difference is the load of the mach
 ### Future work
 
 None beyond that of step 4.
+
+## Step 7: The merge with CTEs, and window functions in a body
+
+**Author:** window-merge builder
+
+### Prompt Context
+
+**Verbatim prompt:** Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-window-merge/brief.md and carry it out.
+
+The task of the brief, in its words: "land the two window functions on top of CTEs, with 'latest row per group'"; "A body with a window function must never be merged into the outer statement (the outer `where` would filter before the window sees the rows)"; "Each named rewrite must run and give SQLite's rows for the original statement, also now that CTEs exist"; a profile that draws windows in bodies; three planted bugs; a search of 2,000 statements against SQLite; and a review by one Claude sub-agent on Opus and by codex.
+
+**Interpretation:** resolve the merge with #394, let a CTE or a subquery in FROM hold a window function, let a select number or count the rows of one, and write the refusals again now that a rewrite may use a subquery in FROM.
+
+**Inferred intent:** an application asks for the latest row of each group, or for a page and its total, in one statement, and trusts the answer.
+
+### What I did
+
+`Body.merges` in `/internal/engine/body.go` refuses to merge a body with a window function, so it is streamed, and its spools fill when the first row is asked for. Around a streamed body, `build.windowRows` numbers the rows of the body as it numbers those of a table, and `level.orderWindow` refuses a `row_number()` whose order leaves two rows of the body tied. The refusals in `/internal/sql/stmt/window.go` now name one statement with a subquery in FROM wherever one gives the rows.
+
+`newWindowBody` in `/internal/sql/stmt/stmttest/windows.go` draws ten of 36 statements of the profile `windows` as a select over a body, and `BodyModel` learned to number and count. The planted bugs `bodyWindowMerged`, `bodyNumberOnce`, and `bodyTotalLimited` are the three that the brief names.
+
+### Why
+
+A condition around the body comes after the window. Merged, `where n > 1 and rn = 1` would number only the rows that pass `n > 1`, and give a row that is not the latest of its group.
+
+### What worked
+
+Four faults put into a build of the generated checks by an overlay were all found: an engine that ignores the condition around the body, one that refuses the form, an SQLite that fails, and a model that numbers from 2. My own search of 3,000 statements on the final engine, over joins, left joins, keys of two columns, `like`, `case`, `group by` by alias, NULL partitions, and ties, found no difference: 2,602 gave the same rows in the same order, 275 the same rows in an order that nothing decides, and 123 were refused.
+
+### What didn't work
+
+- `window.bind` checked the type of an expression in a window, and not that of a plain column. Over a streamed body a column can hold values of several types, as `coalesce(n, 0.5) as x` does. `row_number() over (order by x, k)` then gave `ErrInternal` out of the sort, and no refusal. Both reviewers of the first round found it, and none of my checks had: the generator draws no such column.
+- `select ... row_number() over (partition by x order by id) as rn from (select k as id, a + 1 as x from t) order by x, rn limit 5` was refused once the body was merged, with advice that named a column that is not there. `numbersRows` now takes an expression of PARTITION BY that ORDER BY has too.
+- My first fix of the messages made the recognizer panic. `update t set v = case when count(*) over () = 1 then 1 end` reaches `noWindow` without a select around it, and I read `r.core.GroupBy` there. The second review found it. The case is pinned now for SET and for VALUES.
+- The rewrite of `not exists (select max(k) from c where ...)` named `(select count(*) ...) = 0`, which is true where SQLite's answer is always false. The fault is older than this branch.
+- A first draw of the generator put arguments of a discarded text among those of the statement: `wrong number of arguments` where the model had rows. Go evaluates every option of `pick` before it chooses one.
+- I wrote in the todo that SQLite leaves an unnamed column of a body uncomputed. Measured, it computes it. The claim is gone, and a test pins the error.
+
+- At 1,000 seeds, `windowCountAfterLimit`, `windowCountUnfiltered`, `windowCountRunning`, and `windowPartitionNull` failed with `finds the bug by another violation`, such as `a select over a merged body with other rows`. I had listed the differences over a streamed body only, and a window can also be around a merged one. At 100 seeds it had not come up.
+- The first recount of `TestSimulation` wrote nothing: `no run reaches "windows: rows before the error of a streamed body", which is required, three times`. I had taken the kinds from the total over the environments, and no single run reached three. Three kinds went out of its list, and `TestDifferential` still requires `error of a streamed body that is not run`.
+
+### What I learned
+
+SQLite moves a condition on the terms of PARTITION BY into a body with a window function, and no other. So it can leave out rows that s4ql numbers, and an error in one of them comes only from s4ql.
+
+For `select distinct g from p order by row_number() over (...)`, SQLite numbers the rows, drops the duplicates in the order of the window, and sorts what is left. Without PARTITION BY, `group by g order by min(rn)` around the numbered rows gives the same.
+
+### What was tricky
+
+The messages, more than the engine. Each names a rewrite, each rewrite has to run and give SQLite's rows, and small clauses of the original decide whether it does: a LIMIT of 0, an OFFSET, DISTINCT, an aggregate that is the only one of its select, a column named `n`. Three rounds of review found faults in them, and the second and third found most of theirs in the texts of the round before.
+
+### What warrants review
+
+`Body.merges`, `level.orderWindow`, and `resultList.numbersRows`, which decide whether a number can depend on a plan. `TestEngine_windowAdvice` runs every rewrite. The records are in `/docs/todo/aggregates.md` under "Window functions in a body, 2026-12-24".
+
+### Future work
+
+- `limit` around `where rn = 1 order by g` still asks for the primary key, though no two rows tie.
+- A condition around the body on the terms of every PARTITION BY could choose the access of the body.
+- A correlated `not exists` names no rewrite that runs. The branch that builds correlated subqueries is on it.
+- A window function in a subquery of `in`, of `exists`, or as a value waits for bodies in subqueries.
