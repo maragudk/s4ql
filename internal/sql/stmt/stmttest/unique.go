@@ -417,9 +417,10 @@ func (d *uniqueDraw) swap() Call {
 	return batch(srcs)
 }
 
-// chain draws an update that gives each of two rows the unique values of the next, so that it fails in one order of the two and succeeds in the other. An index on n, if the table has
-// one, gives them in an order that can be another than that of the key. The text inserts the rows before it, and
-// deletes them after it and, for a text that ended at the update, before.
+// chain draws an update that gives each of two rows the unique values of the next, so that it fails in one
+// order of the two and succeeds in the other. An index on n, if the table has one, gives them in an order that
+// can be another than that of the key. The text inserts the rows before it, and deletes them after it and, for
+// a text that ended at the update, before.
 func (d *uniqueDraw) chain() Call {
 	t := d.t
 	// The set whose values collide, and its column that the update sets: without a column of the key, and

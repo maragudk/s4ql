@@ -625,8 +625,8 @@ type uniqueBugs struct {
 	uniqueNullsEqual bool
 	// uniqueFirstColumn compares the first of several unique columns alone.
 	uniqueFirstColumn bool
-	// uniqueSelfCollides makes an update fail that leaves a row its key and gives it unique values other than
-	// NULL, since the row meets itself.
+	// uniqueSelfCollides makes an update fail that leaves a row its key and the values of a set of unique
+	// columns, none of them NULL, since the row meets itself.
 	uniqueSelfCollides bool
 	// uniqueAsKey gives the result code of a primary key for the other unique columns.
 	uniqueAsKey bool

@@ -1956,7 +1956,7 @@ The layers:
    | `uniqueStatementBlind` | A row of an insert with the unique values of an earlier row of the same statement deletes that one. | Default, `unique` |
    | `uniqueNullsEqual` | Two NULLs are the same unique value. | Default, `unique` |
    | `uniqueFirstColumn` | Of several unique columns, the first is compared alone. | Default, `unique` |
-   | `uniqueSelfCollides` | An update that leaves a row its key and gives it unique values other than NULL fails, since the row meets itself. | Default, `unique` |
+   | `uniqueSelfCollides` | An update that leaves a row its key and the values of a set of unique columns, none of them NULL, fails, since the row meets itself. | Default, `unique` |
    | `uniqueAsKey` | The error of a unique column has the result code of a primary key. | Default, `unique` |
    | `uniqueOldestFirst` | Of several broken constraints, the one made first gives the error, and the key before all others. | Default, `unique` |
    | `uniqueKeyOrder` | An update of a unique column changes its rows in the order of the primary key, also where the rule gives the order of an index. | Default, `unique` |

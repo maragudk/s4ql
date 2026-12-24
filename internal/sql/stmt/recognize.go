@@ -343,7 +343,7 @@ func (r *recognizer) uniqueConflict(c *ast.OnConflict) {
 	case "ignore":
 		r.reject("ON CONFLICT IGNORE in a UNIQUE; leave it out, and write ON CONFLICT DO NOTHING in the INSERT, with the columns of the UNIQUE as its target")
 	case "replace":
-		r.reject("ON CONFLICT REPLACE in a UNIQUE; leave it out, and before the INSERT, for one row at a time and in the same transaction, delete the row with another key that has the values")
+		r.reject("ON CONFLICT REPLACE in a UNIQUE; leave it out, and before the INSERT, for one row at a time and in the same transaction, delete the row with another key that has the values, unless it has other unique values of the new row too")
 	case "fail":
 		r.reject("ON CONFLICT FAIL in a UNIQUE; leave it out, and insert each row in a statement of its own and stop at the first error, which keeps the rows before it")
 	}
@@ -990,7 +990,7 @@ func (r *recognizer) conflict(table Name, us []*ast.Upsert) Conflict {
 	c.Span = Span{Start: start, End: r.tokens[r.next-1].End()}
 	if len(us) > 1 && r.isNext(us[1].On) {
 		// SQLite takes the first clause whose target the row of the insert meets.
-		r.reject("second ON CONFLICT clause; write one ON CONFLICT DO NOTHING if every clause does nothing and together they name the key and every other unique set of the table, and otherwise, for one row at a time and in one transaction, look for the row with the values of each clause, in their order, and at the first that there is, run its change as an UPDATE, or nothing for DO NOTHING, and if there is none, the INSERT without a clause")
+		r.reject("second ON CONFLICT clause; write one ON CONFLICT DO NOTHING if every clause does nothing and together they name the key and every other unique set of the table, and otherwise, for one row at a time and in one transaction, look for the row with the values of each clause, in their order, where one without a target stands for the key and every other unique set, the last declared first, and at the first that there is, run its change as an UPDATE, or nothing for DO NOTHING, and if there is none, the INSERT without a clause")
 	}
 	return c
 }

@@ -1686,7 +1686,7 @@ type update struct {
 	// at each call: it reads its rows once, in SQLite's order, and never again, since another read
 	// would draw other values.
 	draws bool
-	// unique holds the sets of unique columns of the table. An update that sets a column of one runs
+	// unique holds the sets of unique columns of the table, or none in a read-only transaction. An update that sets a column of one runs
 	// once, in the order of changes, as one that draws does, since a row can have the values of another in one
 	// order and not in the other.
 	unique []uniqueSet

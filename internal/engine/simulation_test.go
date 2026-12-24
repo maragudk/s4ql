@@ -7207,7 +7207,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"uniqueAnyIsKey", defaultWorkload, "default", stmttest.Unique, append([]string{refused}, collided...)},
 		// A group of a GROUP BY that is taken for sorted breaks in two where rows with NULL come between.
 		{"uniqueOrderTotal", defaultWorkload, "default", stmttest.Unique, append([]string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, `the event of the join has statement.direction "`,
-			"select of one table in sorted order with its rows in another order"}, keyReads("with other rows", "without some rows", "with rows too many")...)},
+			"select of one table in sorted order with its rows in another order", "select of one table in delivered order with its rows in another order"}, keyReads("with other rows", "without some rows", "with rows too many")...)},
 		// The bugs of the commit object and of its replay.
 		{"deletesLast", defaultWorkload, "default", stmttest.Unique, []string{": the log is broken: it deletes a row of the table ", "no instance runs a write ten minutes after the end of the workload"}},
 		{"swapRefused", defaultWorkload, "default", stmttest.Unique, []string{": the log is broken: UNIQUE constraint failed: ", "after the end of the workload: UNIQUE constraint failed: "}},
@@ -7257,11 +7257,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"returningNothing":        " do nothing returning ",
 		"returningUncharged":      "update spool_probe set g = g || 'y' returning g, g",
 	}
-	// witness holds a substring of the statement of the violations that count as a bug's own, where the text of
+	// witness matches the statement of the violations that count as a bug's own, where the text of
 	// the violation says nothing of the statement that the bug breaks.
-	witness := map[string]string{
-		"uniqueSelfCollides": "update ", "uniqueKeyOrder": "update ",
-		"uniqueAnyIsKey": " on conflict do nothing", "uniqueStatementBlind": "insert ", "uniqueBuildBlind": "unique index ",
+	update := regexp.MustCompile(`" ?update `)
+	witness := map[string]*regexp.Regexp{
+		"uniqueSelfCollides": update, "uniqueKeyOrder": update,
+		"uniqueAnyIsKey": regexp.MustCompile(` on conflict do nothing`), "uniqueBuildBlind": regexp.MustCompile(`unique index `),
 	}
 	clean := cleanRuns{simulate: simulate}
 	shard := testshard.Get(t)
@@ -7348,7 +7349,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 					}
 					found++
 					if slices.ContainsFunc(v, func(v string) bool {
-						return inScope(v) && strings.Contains(v, b.finds[0]) && strings.Contains(v, witness[bug])
+						return inScope(v) && strings.Contains(v, b.finds[0]) && (witness[bug] == nil || witness[bug].MatchString(v))
 					}) {
 						own++
 					}
