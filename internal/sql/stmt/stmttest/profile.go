@@ -188,6 +188,9 @@ type Profile struct {
 	// Distinct makes every call one of [distinctSequence]: a SELECT DISTINCT, or a write to its
 	// tables. The area of DISTINCT is off without it.
 	Distinct bool
+	// CountDistinct makes every call one of [countDistinctSequence]: a select with a count(distinct x),
+	// or a write to its tables. The area of count(distinct x) is off without it.
+	CountDistinct bool
 	// Time makes every call one of [timeSequence]: a statement that reads the time of the statement, at
 	// the time [Call.At]. The area of the time is off without it.
 	Time bool
@@ -201,6 +204,9 @@ type Profile struct {
 	// Chains makes every call one of the [joinSequence] of three tables: a join of three tables or more,
 	// or a write to one of them. The area of the chains is off without it.
 	Chains bool
+	// Conditional makes every call one of [conditionalSequence]: a statement with CASE or a function that
+	// gives one of its arguments, or a write to its tables. The area of these is off without it.
+	Conditional bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one at
@@ -371,6 +377,12 @@ var (
 	// subquery that alone leaves it one row, and in EXISTS; and the forms that s4ql refuses with
 	// advice, each followed by the statement that the advice leads to.
 	Distinct = &Profile{Name: "distinct", Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Distinct: true}
+	// CountDistinct writes count(distinct x) over a table of its own and over its joins with another,
+	// alone and beside other aggregates and other count(distinct x), in the select list, in HAVING, and
+	// in ORDER BY, over the whole input and over groups, whose values repeat side by side and apart, are
+	// NULL, and are zeros of both signs; in scalar subqueries of selects and of writes; and the forms
+	// with DISTINCT that s4ql refuses with advice, each followed by the statement that the advice leads to.
+	CountDistinct = &Profile{Name: "countdistinct", Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, CountDistinct: true}
 	// Time writes the forms that read the time of the statement, current_timestamp, current_date,
 	// current_time, date, time, datetime, unixepoch, and julianday, on two tables of its own: in DEFAULT,
 	// on the key too, in SET and DO UPDATE, in the select list, WHERE, ON, HAVING, aggregates, and
@@ -399,30 +411,40 @@ var (
 	// deliver and others; aggregates and groups; and the forms that s4ql refuses with advice, each followed
 	// by the statement that the advice leads to.
 	Joins3 = &Profile{Name: "joins3", Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Chains: true}
+	// Conditional writes CASE, coalesce, ifnull, nullif, and iif on two tables of its own and on a join of
+	// two others: in the select list, WHERE, ON, GROUP BY, HAVING, ORDER BY, the arguments of aggregates, SET, an
+	// upsert, and a default; with operators that fail in a branch that is taken for some rows; and the
+	// forms that s4ql refuses with advice, each followed by the statement that the advice leads to.
+	Conditional = &Profile{Name: "conditional", Weights: weights(2, 5, 16, 1, 4, 1, 0, 0), Transactions: 4, Parameters: 1, Conditional: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
 func (p *Profile) OfJoins() bool { return p.Joins || p.Chains }
 
+// DrawsJoins reports whether p draws joins that [JoinModel] judges against SQLite.
+func (p *Profile) DrawsJoins() bool { return p.OfJoins() || p.Ors || p.Conditional }
+
+// AdviceKind is the start of the kinds of what the advice of the refusals of p reaches, as
+// [Call.JudgeAdvice] counts them.
+func (p *Profile) AdviceKind() string {
+	if p.Conditional {
+		return "case: "
+	}
+	return "joins: "
+}
+
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
-// slots has the profile of each slot, or nil for a slot that is reserved. A profile is added at the end or
-// at its reserved slot, and none is taken out or moved, since the seeds of each profile are those of its
-// slot: see [Profile.Seed].
-var slots = []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3}
-
-// Profiles, in the order of their slots.
+// Profiles, each at the slot of its place in the list. A profile is added at the end, and none is
+// taken out or moved, since the seeds of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	if len(slots) > Slots {
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct}
+	if len(ps) > Slots {
 		panic("stmttest: more profiles than slots")
 	}
-	var ps []*Profile
-	for i, p := range slots {
-		if p != nil {
-			p.slot = uint64(i)
-			ps = append(ps, p)
-		}
+	for i, p := range ps {
+		p.slot = uint64(i)
 	}
 	return ps
 }()
@@ -437,8 +459,8 @@ func weights(createTable, insert, selects, dropTable, update, del, createIndex, 
 // ProfileOf the seed: the profile at the slot of the seed modulo [Slots], and [Mixed] for a slot
 // that no profile has yet.
 func ProfileOf(seed uint64) *Profile {
-	if slot := seed % Slots; slot < uint64(len(slots)) && slots[slot] != nil {
-		return slots[slot]
+	if slot := seed % Slots; slot < uint64(len(Profiles)) {
+		return Profiles[slot]
 	}
 	return Mixed
 }
@@ -511,6 +533,8 @@ const (
 	areaJoins = "joins"
 	// areaDistinct draws the calls of [distinctSequence].
 	areaDistinct = "distinct"
+	// areaCountDistinct draws the calls of [countDistinctSequence].
+	areaCountDistinct = "countdistinct"
 	// areaTime draws the calls of [timeSequence].
 	areaTime = "time"
 	// areaRows draws the rows after the first of an insert, and the texts of [InsertRefused].
@@ -519,6 +543,8 @@ const (
 	areaOrs = "ors"
 	// areaChains draws the calls of [joinSequence] of three tables or more.
 	areaChains = "chains"
+	// areaConditional draws the calls of [conditionalSequence].
+	areaConditional = "conditional"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -571,6 +597,8 @@ func (p *Profile) on(area string) bool {
 		return p.Joins
 	case areaDistinct:
 		return p.Distinct
+	case areaCountDistinct:
+		return p.CountDistinct
 	case areaTime:
 		return p.Time
 	case areaRows:
@@ -579,6 +607,8 @@ func (p *Profile) on(area string) bool {
 		return p.Ors
 	case areaChains:
 		return p.Chains
+	case areaConditional:
+		return p.Conditional
 	}
 	return true
 }

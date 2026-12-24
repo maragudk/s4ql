@@ -212,8 +212,8 @@ func (p *project) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 }
 
 // aggInput is one bound aggregate term computed by an [aggregate] operator: count(*), count(x),
-// min(x), max(x), sum(x), or avg(x). For the 1-argument forms, exactly one of col (>= 0), bound, or val supplies
-// the argument value for each row.
+// count(distinct x), min(x), max(x), sum(x), or avg(x). For the 1-argument forms, exactly one of
+// col (>= 0), bound, or val supplies the argument value for each row.
 type aggInput struct {
 	agg   stmt.Aggregate
 	span  stmt.Span
@@ -296,6 +296,8 @@ type aggregate struct {
 	where    *filter
 	// firstRow makes it give the first row of each group, as [aggregate.firstRows] says.
 	firstRow bool
+	// seen tells the values of its count(distinct x) that it has counted, or is nil without one.
+	seen *seenValues
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
 }
@@ -379,6 +381,11 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 		} else if !ok {
 			return
 		}
+		if err := a.seen.open(); err != nil {
+			yield(nil, err)
+			return
+		}
+		defer func() { _ = a.seen.close(ctx) }()
 		counts := make([]int64, len(a.terms))
 		var sums []sum
 		for _, term := range a.terms {
@@ -428,6 +435,8 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					out[i] = s4qlpb.Value_builder{Integer: new(n)}.Build()
 				case stmt.AggCount:
 					out[i] = s4qlpb.Value_builder{Integer: new(counts[i])}.Build()
+				case stmt.AggCountDistinct:
+					out[i] = s4qlpb.Value_builder{Integer: new(a.seen.count(i, counts[i]))}.Build()
 				case stmt.AggSum, stmt.AggAvg:
 					if term.agg == stmt.AggSum {
 						if a.bugs.sumReverse {
@@ -481,6 +490,11 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			if !ok {
 				return true
 			}
+			// The values go before the row, which can take room of the same budget.
+			if err := a.seen.reset(ctx); err != nil {
+				yield(nil, err)
+				return false
+			}
 			return yield(out, nil)
 		}
 		rows := a.src.rows(ctx)
@@ -505,6 +519,10 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				}
 				if !same {
 					if !finish() {
+						return
+					}
+					if err := a.seen.reset(ctx); err != nil {
+						yield(nil, err)
 						return
 					}
 					clear(counts)
@@ -588,6 +606,20 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					default:
 						sums[i].add(v)
 					}
+				case stmt.AggCountDistinct:
+					v, err := term.eval(evalRow)
+					if err != nil {
+						yield(nil, err)
+						return
+					}
+					isNew, err := a.seen.add(ctx, i, term, v)
+					if err != nil {
+						yield(nil, err)
+						return
+					}
+					if isNew {
+						counts[i]++
+					}
 				case stmt.AggMin, stmt.AggMax:
 					if a.bugs.maxDropLast && term.agg == stmt.AggMax {
 						prevBests[i] = bests[i]
@@ -646,7 +678,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				firstOut = make([]*s4qlpb.Value, len(a.terms))
 				for i, term := range a.terms {
 					switch term.agg {
-					case stmt.AggCountStar, stmt.AggCount:
+					case stmt.AggCountStar, stmt.AggCount, stmt.AggCountDistinct:
 						firstOut[i] = s4qlpb.Value_builder{Integer: new(counts[i])}.Build()
 					case stmt.AggSum, stmt.AggAvg:
 						firstOut[i], err = sums[i].result(term, &a.bugs)
@@ -1614,7 +1646,7 @@ func (u *update) checkTypes() error {
 				return internalError("a computed value of SET of type %T", u.exprs[i])
 			}
 			if c := expressionClass(arithmetic.Expression, u.computed[i]); !comparable(into, c) {
-				return fmt.Errorf("%w: %v for %v", stmt.ErrNotSupported, expressionName(c), columnName(u.table, position))
+				return unmet(fmt.Sprintf("%v for %v", expressionName(c), columnName(u.table, position)), c, into)
 			}
 		default:
 			if err := checkType(u.table, position, u.values[i], u.exprs[i], "for"); err != nil {
@@ -3167,7 +3199,7 @@ func (b build) types(f *Filter, s *scan, conditions []condition) error {
 				if err != nil {
 					return err
 				}
-				return fmt.Errorf("%w: %v compared with %v", stmt.ErrNotSupported, what, expressionName(tested))
+				return unmet(fmt.Sprintf("%v compared with %v", what, expressionName(tested)), tested, tested)
 			}
 			continue
 		}
@@ -3197,7 +3229,7 @@ func (b build) fixedTypes(fc Condition, t *s4qlpb.CreateTable, c *condition) err
 			return err
 		}
 		if !comparable(tested, class) {
-			return fmt.Errorf("%w: %v compared with %v", stmt.ErrNotSupported, what, strings.TrimSuffix(name, ","))
+			return unmet(fmt.Sprintf("%v compared with %v", what, strings.TrimSuffix(name, ",")), tested, class)
 		}
 		if _, ok := e.(*Subquery); ok {
 			c.inLoop = true
@@ -3244,13 +3276,8 @@ func (b build) side(e Expr, t *s4qlpb.CreateTable, c *condition, constant **expr
 	case *Subquery:
 		return b.subs.bind(b, e)
 	}
-	class := valueClass(c.value)
-	if class == classAny {
-		// NULL meets every class, so no message names it.
-		return class, "", nil
-	}
 	name, err := valueName(e, c.value)
-	return class, name, err
+	return valueClass(c.value), name, err
 }
 
 // arithmetic of the condition fc of the table t, whose value is the expression value or not an
@@ -3299,19 +3326,19 @@ func (b build) arithmetic(fc Condition, t *s4qlpb.CreateTable, c *condition, val
 	if bound == nil {
 		bound = c.constant
 	}
-	class := expressionClass(value.Expression, bound)
-	var meets bool
+	values := expressionClass(value.Expression, bound)
+	var tested class
 	var name string
 	if c.test != nil {
-		tested := expressionClass(fc.Expression, c.test)
-		meets, name = comparable(tested, class), expressionName(tested)
+		tested = expressionClass(fc.Expression, c.test)
+		name = expressionName(tested)
 	} else {
-		meets, name = comparable(columnClass(t.GetColumns()[c.position].GetType()), class), columnName(t, c.position)
+		tested, name = columnClass(t.GetColumns()[c.position].GetType()), columnName(t, c.position)
 	}
-	if meets {
+	if comparable(tested, values) {
 		return nil
 	}
-	return fmt.Errorf("%w: %v compared with %v", stmt.ErrNotSupported, expressionName(class), name)
+	return unmet(fmt.Sprintf("%v compared with %v", expressionName(values), name), tested, values)
 }
 
 // reach the rows of the scan s for a filter of the conditions and the ORDER BY of the build: give the

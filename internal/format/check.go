@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -356,15 +355,26 @@ const MaxExpressionNodes = 10_000
 // bounds their work.
 const MaxExpressionDepth = 1000
 
-// valueType of the values of an expression, by SQLite's storage classes. The zero value is no type.
+// valueType of the values of an expression, by SQLite's storage classes: a set of them, since an
+// expression that chooses one of several values may have several. The zero value is no type, that of an
+// expression whose every value is NULL.
 type valueType int
 
 const (
-	typeInteger valueType = iota + 1
+	typeInteger valueType = 1 << iota
 	typeReal
 	typeText
 	typeBlob
+	// typeCondition is the type of a condition, which no operand and no column has.
+	typeCondition
+
+	typeNumber = typeInteger | typeReal
 )
+
+// one reports whether t is one type or none.
+func (t valueType) one() bool {
+	return t&(t-1) == 0
+}
 
 // String of the type, as a refusal names it.
 func (t valueType) String() string {
@@ -377,6 +387,13 @@ func (t valueType) String() string {
 		return "text"
 	case typeBlob:
 		return "blob"
+	case typeCondition:
+		return "condition"
+	case typeNumber:
+		return "integer or real"
+	}
+	if t != 0 {
+		return "several"
 	}
 	return "none"
 }
@@ -413,26 +430,68 @@ func typeOfValue(v *s4qlpb.Value) valueType {
 }
 
 // signature of a function of an expression: for each of its arguments, in the order of the call,
-// the types that the function takes there, and the type of the values that it gives.
+// the types that the function takes there, and the type of the values that it gives; or, for a function
+// that gives the value of one of its arguments, the shape of them.
 type signature struct {
-	arguments [][]valueType
+	arguments []valueType
 	result    valueType
+	choice    *choice
 }
+
+// choice is the shape of the operands of an operator or a function that gives the value of one of
+// them: the least and, if not 0, the most that it takes, and what each of them is.
+type choice struct {
+	least, most int
+	// role of the operand at the index i of n.
+	role func(i, n int) role
+}
+
+// role of an operand of a [choice].
+type role int
+
+const (
+	// chosen is an operand whose value the node may give.
+	chosen role = iota
+	// condition is a condition.
+	condition
+	// compared is an operand that is compared with others of this role and with chosenCompared.
+	compared
+	// chosenCompared is both chosen and compared.
+	chosenCompared
+)
+
+// caseChoice is the shape of a CASE without an operand, and of iif and if.
+var caseChoice = &choice{least: 2, role: func(i, n int) role {
+	if i%2 == 0 && i < n-1 {
+		return condition
+	}
+	return chosen
+}}
 
 // functions of [s4qlpb.Function], each with its signature, which is part of what its value means
 // and never changes. Every value of the enumeration but FUNCTION_UNSPECIFIED has one. A type is that
 // of the values other than NULL: strftime is text, and may give NULL when it is computed, which the
 // functions of text take, as the comment of [s4qlpb.Expression] says.
 var functions = map[s4qlpb.Function]signature{
-	s4qlpb.Function_FUNCTION_LOWER:      {arguments: [][]valueType{{typeText}}, result: typeText},
-	s4qlpb.Function_FUNCTION_HEX:        {arguments: [][]valueType{{typeText, typeBlob}}, result: typeText},
-	s4qlpb.Function_FUNCTION_STRFTIME:   {arguments: [][]valueType{{typeText}}, result: typeText},
-	s4qlpb.Function_FUNCTION_RANDOMBLOB: {arguments: [][]valueType{{typeInteger}}, result: typeBlob},
+	s4qlpb.Function_FUNCTION_LOWER:      {arguments: []valueType{typeText}, result: typeText},
+	s4qlpb.Function_FUNCTION_HEX:        {arguments: []valueType{typeText | typeBlob}, result: typeText},
+	s4qlpb.Function_FUNCTION_STRFTIME:   {arguments: []valueType{typeText}, result: typeText},
+	s4qlpb.Function_FUNCTION_RANDOMBLOB: {arguments: []valueType{typeInteger}, result: typeBlob},
 	s4qlpb.Function_FUNCTION_DATE:       {result: typeText},
 	s4qlpb.Function_FUNCTION_TIME:       {result: typeText},
 	s4qlpb.Function_FUNCTION_DATETIME:   {result: typeText},
 	s4qlpb.Function_FUNCTION_UNIXEPOCH:  {result: typeInteger},
 	s4qlpb.Function_FUNCTION_JULIANDAY:  {result: typeReal},
+	s4qlpb.Function_FUNCTION_COALESCE:   {choice: &choice{least: 2, role: func(int, int) role { return chosen }}},
+	s4qlpb.Function_FUNCTION_IFNULL:     {choice: &choice{least: 2, most: 2, role: func(int, int) role { return chosen }}},
+	s4qlpb.Function_FUNCTION_NULLIF: {choice: &choice{least: 2, most: 2, role: func(i, _ int) role {
+		if i == 0 {
+			return chosenCompared
+		}
+		return compared
+	}}},
+	s4qlpb.Function_FUNCTION_IIF: {choice: caseChoice},
+	s4qlpb.Function_FUNCTION_IF:  {choice: caseChoice},
 }
 
 // checkDefault of a column of the type typ, which is one of two things. A literal alone is a value
@@ -469,8 +528,9 @@ func checkDefault(typ s4qlpb.Type, e *s4qlpb.Expression) error {
 // checkExpression e, the node at the given depth, from 1, of a tree that has nodes nodes before it,
 // to which it adds its own: it is a literal, an operation, or a call, at most [MaxExpressionDepth]
 // deep, and its tree has at most [MaxExpressionNodes] nodes; a literal is an integer, a real, text,
-// or a blob, valid as [checkValue] checks it, and not NULL; and an operator and a function have as
-// many operands as they take, each of a type that they take. It gives the type of the values of e.
+// or a blob, valid as [checkValue] checks it, and not NULL, but as an operand of a comparison, of a
+// test for NULL, or of IN, or as one of [checkChoice] that is chosen or compared; and an operator and a
+// function have as many operands as they take, each of a type that they take. It gives the type of the values of e.
 // [checkKnown] runs on the tree first, so an operator or a function that this version does not know
 // is refused there, as from a newer version.
 func checkExpression(e *s4qlpb.Expression, depth int, nodes *int) (valueType, error) {
@@ -488,49 +548,86 @@ func checkExpression(e *s4qlpb.Expression, depth int, nodes *int) (valueType, er
 			return 0, in(err, "literal")
 		}
 		if v.WhichKind() == s4qlpb.Value_Null_case {
-			return 0, in(refuse(ErrMalformed, "is NULL, which no operator and no function takes"), "literal")
+			return 0, in(refuse(ErrMalformed, "is NULL, which only a comparison, a test for NULL, and a choice take"), "literal")
 		}
 		return typeOfValue(v), nil
 
 	case s4qlpb.Expression_Operation_case:
 		o := e.GetOperation()
 		operator := o.GetOperator()
-		var want int
+		// least and most operands, and the types that each may have.
+		least, most, takes := 2, 2, typeNumber
 		switch operator {
 		case s4qlpb.Operator_OPERATOR_UNSPECIFIED:
 			return 0, in(refuse(ErrMalformed, "has no operator"), "operation")
 		case s4qlpb.Operator_OPERATOR_NEGATE:
-			want = 1
+			least, most = 1, 1
 		case s4qlpb.Operator_OPERATOR_ADD, s4qlpb.Operator_OPERATOR_SUBTRACT, s4qlpb.Operator_OPERATOR_MULTIPLY,
-			s4qlpb.Operator_OPERATOR_DIVIDE, s4qlpb.Operator_OPERATOR_CONCATENATE:
-			want = 2
+			s4qlpb.Operator_OPERATOR_DIVIDE:
+		case s4qlpb.Operator_OPERATOR_CONCATENATE:
+			takes = typeText
+		case s4qlpb.Operator_OPERATOR_EQUAL, s4qlpb.Operator_OPERATOR_NOT_EQUAL, s4qlpb.Operator_OPERATOR_LESS,
+			s4qlpb.Operator_OPERATOR_LESS_OR_EQUAL, s4qlpb.Operator_OPERATOR_GREATER, s4qlpb.Operator_OPERATOR_GREATER_OR_EQUAL:
+			takes = typeNumber | typeText | typeBlob
+		case s4qlpb.Operator_OPERATOR_IS_NULL, s4qlpb.Operator_OPERATOR_IS_NOT_NULL:
+			least, most, takes = 1, 1, typeNumber|typeText|typeBlob
+		case s4qlpb.Operator_OPERATOR_IN, s4qlpb.Operator_OPERATOR_NOT_IN:
+			most, takes = 0, typeNumber|typeText|typeBlob
+		case s4qlpb.Operator_OPERATOR_AND:
+			most, takes = 0, typeCondition
+		case s4qlpb.Operator_OPERATOR_CASE:
+			t, err := checkChoice(caseChoice, "operands", operator, o.GetOperands(), depth, nodes)
+			if err != nil {
+				return 0, in(err, "operation")
+			}
+			return t, nil
+		case s4qlpb.Operator_OPERATOR_CASE_OF:
+			t, err := checkChoice(&choice{least: 3, role: func(i, n int) role {
+				if i == 0 || i%2 == 1 && i < n-1 {
+					return compared
+				}
+				return chosen
+			}}, "operands", operator, o.GetOperands(), depth, nodes)
+			if err != nil {
+				return 0, in(err, "operation")
+			}
+			return t, nil
 		default:
 			// An operator of the schema that this function does not know yet is never taken for
 			// another.
 			return 0, in(refuse(ErrNewerVersion, "is of the operator %v, which this version of s4ql does not check", operator), "operation")
 		}
 		operands := o.GetOperands()
-		if len(operands) != want {
-			return 0, in(refuse(ErrMalformed, "has %v operands, and %v takes %v", len(operands), operator, want), "operation")
+		if err := checkCount(len(operands), "operands", operator, least, most); err != nil {
+			return 0, in(err, "operation")
 		}
-		// Text for a concatenation, and for arithmetic a real if an operand is one.
-		result := typeInteger
+		var types, all valueType
+		real := false
 		for i, operand := range operands {
-			t, err := checkExpression(operand, depth+1, nodes)
+			compares := operator >= s4qlpb.Operator_OPERATOR_EQUAL && operator <= s4qlpb.Operator_OPERATOR_NOT_IN
+			t, err := checkOperand(operand, compares, depth+1, nodes)
 			if err != nil {
 				return 0, in(inElement(err, "operands", i), "operation")
 			}
-			switch concatenation := operator == s4qlpb.Operator_OPERATOR_CONCATENATE; {
-			case concatenation && t == typeText:
-				result = typeText
-			case !concatenation && t == typeReal:
-				result = typeReal
-			case !concatenation && t == typeInteger:
-			default:
+			all |= t
+			if t&^takes != 0 || takes == typeCondition && t == 0 || compares && least > 1 && !all.one() {
 				return 0, in(inElement(refuse(ErrMalformed, "is of type %v, which %v does not take", t, operator), "operands", i), "operation")
 			}
+			types |= t
+			real = real || t == typeReal
 		}
-		return result, nil
+		switch {
+		case takes == typeText:
+			return typeText, nil
+		case takes != typeNumber:
+			return typeCondition, nil
+		case real:
+			// Arithmetic of a real is real, whatever the other operand is.
+			return typeReal, nil
+		case types == 0:
+			return typeInteger, nil
+		}
+		return types, nil
 
 	case s4qlpb.Expression_Call_case:
 		c := e.GetCall()
@@ -545,6 +642,13 @@ func checkExpression(e *s4qlpb.Expression, depth int, nodes *int) (valueType, er
 			return 0, in(refuse(ErrNewerVersion, "is of the function %v, which this version of s4ql does not check", function), "call")
 		}
 		arguments := c.GetArguments()
+		if sig.choice != nil {
+			t, err := checkChoice(sig.choice, "arguments", function, arguments, depth, nodes)
+			if err != nil {
+				return 0, in(err, "call")
+			}
+			return t, nil
+		}
 		if len(arguments) != len(sig.arguments) {
 			return 0, in(refuse(ErrMalformed, "has %v arguments, and %v takes %v", len(arguments), function, len(sig.arguments)), "call")
 		}
@@ -553,7 +657,7 @@ func checkExpression(e *s4qlpb.Expression, depth int, nodes *int) (valueType, er
 			if err != nil {
 				return 0, in(inElement(err, "arguments", i), "call")
 			}
-			if !slices.Contains(sig.arguments[i], t) {
+			if t&^sig.arguments[i] != 0 {
 				return 0, in(inElement(refuse(ErrMalformed, "is of type %v, which %v does not take", t, function), "arguments", i), "call")
 			}
 		}
@@ -563,6 +667,55 @@ func checkExpression(e *s4qlpb.Expression, depth int, nodes *int) (valueType, er
 		// checkKnown found no field it does not know, so the expression holds nothing.
 		return 0, refuse(ErrMalformed, "has no kind")
 	}
+}
+
+// checkCount of the operands or arguments, by the name of their field, of the operator or the function
+// of: n is at least least, and at most most if that is not 0.
+func checkCount(n int, field string, of fmt.Stringer, least, most int) error {
+	switch {
+	case n < least && most != least:
+		return refuse(ErrMalformed, "has %v %v, and %v takes %v or more", n, field, of, least)
+	case n < least, most != 0 && n > most:
+		return refuse(ErrMalformed, "has %v %v, and %v takes %v", n, field, of, most)
+	}
+	return nil
+}
+
+// checkOperand is [checkExpression] of an operand e, which may also be the literal NULL, of no type,
+// where null is set.
+func checkOperand(e *s4qlpb.Expression, null bool, depth int, nodes *int) (valueType, error) {
+	if null && e.WhichKind() == s4qlpb.Expression_Literal_case && e.GetLiteral().WhichKind() == s4qlpb.Value_Null_case && depth <= MaxExpressionDepth && *nodes < MaxExpressionNodes {
+		*nodes++
+		return 0, nil
+	}
+	return checkExpression(e, depth, nodes)
+}
+
+// checkChoice of the operands, the elements of the field, of a node at the given depth of the operator
+// or the function of, of the shape c: as many as it takes, each a condition where the shape has one, and
+// those that are compared of one type or none. It gives the types of all that may be chosen.
+func checkChoice(c *choice, field string, of fmt.Stringer, operands []*s4qlpb.Expression, depth int, nodes *int) (valueType, error) {
+	if err := checkCount(len(operands), field, of, c.least, c.most); err != nil {
+		return 0, err
+	}
+	var result, all valueType
+	for i, operand := range operands {
+		role := c.role(i, len(operands))
+		t, err := checkOperand(operand, role != condition, depth+1, nodes)
+		if err != nil {
+			return 0, inElement(err, field, i)
+		}
+		if role == compared || role == chosenCompared {
+			all |= t
+		}
+		if (t == typeCondition) != (role == condition) || !all.one() {
+			return 0, inElement(refuse(ErrMalformed, "is of type %v, which %v does not take there", t, of), field, i)
+		}
+		if role == chosen || role == chosenCompared {
+			result |= t
+		}
+	}
+	return result, nil
 }
 
 // checkCreateIndex has a name, the name of a table, which is another name, as SQLite compares names,

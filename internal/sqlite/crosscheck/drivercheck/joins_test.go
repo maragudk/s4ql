@@ -36,6 +36,13 @@ func modelled(s stmt.Statement) bool {
 	return ok && (sel.Distinct || joined(s))
 }
 
+// modelled reports whether [pair.joinOutcome] judges s: it is [modelled], or, in the profile of
+// count(distinct x), has one of its own.
+func (p *pair) modelled(s stmt.Statement) bool {
+	sel, ok := s.(*stmt.Select)
+	return modelled(s) || ok && p.countDistinct && stmttest.CountsDistinct(sel)
+}
+
 // judgeAdvice of the outcome got of the generated join or SELECT DISTINCT that runs, as [stmttest.Call.JudgeAdvice] says.
 func (p *pair) judgeAdvice(got outcome) string {
 	refused := ""
@@ -49,21 +56,28 @@ func (p *pair) judgeAdvice(got outcome) string {
 	switch {
 	case p.timed:
 		reached = p.timeReached
+	case p.countDistinct:
+		reached = func(kind string) { p.y.reached("countdistinct: " + kind) }
 	case p.distinct:
 		reached = func(kind string) { p.y.reached(prefixOf(true) + kind) }
+	case p.advice == stmttest.Conditional.AdviceKind():
+		reached = func(kind string) { p.y.reached(p.advice + kind) }
 	case !p.ors:
 		reached = func(kind string) { p.y.reached(p.join.AdviceKind(prefixOf(false), kind)) }
 	}
 	return p.join.JudgeAdvice(refused, reached)
 }
 
-// joinReached counts what the text src reached, of a DISTINCT or of an OR where it has one or stands for one.
+// joinReached counts what the text src reached, of a DISTINCT or of an OR where it has one or stands for one, and
+// else of a count(distinct x) in the profile of those.
 func (p *pair) joinReached(src string) func(string) {
 	s, _ := stmt.Check(src)
 	sel, _ := s.(*stmt.Select)
 	what := prefixOf(sel != nil && sel.Distinct || s == nil && p.distinct)
 	if (sel == nil || !sel.Distinct) && (p.ors || s != nil && stmttest.HasOr(s)) {
 		what = "or: "
+	} else if p.countDistinct && (sel == nil || !sel.Distinct) {
+		what = "countdistinct: "
 	}
 	return func(kind string) { p.y.reached(what + kind) }
 }
@@ -231,6 +245,7 @@ func prefixOf(distinct bool) string {
 // joinOutcome judges the run r of the call c of src, the join or the SELECT DISTINCT s, with the arguments
 // args as SQLite binds them, and raw as the call gave them, on o, by [stmttest.JoinModel] or
 // [stmttest.DistinctModel], with its columns as SQLite has them. A QueryRow reads up to the first row. It gives what is wrong, or "".
+// It judges a select with a count(distinct x) of the profile of those by [stmttest.CountDistinctModel].
 func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
@@ -269,6 +284,25 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		}
 		if err != nil || r.affected != "" {
 			return p.distinctOutcome(src, c, args, raw, r, o)
+		}
+		m, early = d, d.Early()
+	} else if p.countDistinct && stmttest.CountsDistinct(s) {
+		d, err := stmttest.PlanCountDistinct(s, args, tables, nil, p.joinQuery(o))
+		if err != nil {
+			return fmt.Sprintf("the model of count(distinct x) does not hold it: %v", err)
+		}
+		if r.affected != "" {
+			// Exec gives no rows for the model to judge.
+			switch want, err := d.Failure(r.event["statement.direction"] == "backward"); {
+			case err != nil:
+				return fmt.Sprintf("the model fails: %v", err)
+			case want != "":
+				return fmt.Sprintf("Exec runs a statement that fails with %q", want)
+			}
+			if why := p.execChanges(r, o); why != "" {
+				return why
+			}
+			return p.listedColumns(src, c, args, raw, r, o)
 		}
 		m, early = d, d.Early()
 	} else {
