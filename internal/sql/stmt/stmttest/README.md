@@ -375,7 +375,7 @@ The conditions come from four functions:
 
 - **Nine are selects of one table.**
 - **Six are updates and deletes,** one in three of them a delete, and one in three with RETURNING. One in three has a subquery that reads the table that the write changes, and would find other rows if it were read again.
-- **Four are joins,** with the subquery in ON two times in three, in WHERE, or in both.
+- **Four are joins,** with the subquery in ON two times in three, in WHERE, or in both. One in three has a third table, with a subquery in its ON two times in three.
 - **Three are grouped,** two in three of them with the subquery in HAVING. One in five has a sum that overflows for a group of two values, also one that HAVING leaves out, and its HAVING is then the subquery alone, on the grouping column.
 - **Two are refused,** and the next call follows the advice.
 

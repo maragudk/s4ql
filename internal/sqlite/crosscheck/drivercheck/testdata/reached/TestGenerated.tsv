@@ -7521,23 +7521,23 @@ countdistinct	10	3	write transaction: reached: several statements: ok
 countdistinct	123	41	write transaction: rows left open
 countdistinct	75	25	write transaction: select ok with rows after a write of the transaction
 countdistinct	61	20	write transaction: select while rows are open
-insubquery	574	191	begin ok
+insubquery	573	191	begin ok
 insubquery	9	3	beside a write transaction: select ok with rows
 insubquery	441	147	call begin
 insubquery	23	7	call begin in a transaction
 insubquery	9	3	call begin read-only in a transaction
-insubquery	2965	988	call exec
-insubquery	578	192	call exec with arguments
-insubquery	1195	398	call prepare, exec
+insubquery	2964	988	call exec
+insubquery	577	192	call exec with arguments
+insubquery	1196	398	call prepare, exec
 insubquery	624	208	call prepare, exec several times
 insubquery	118	39	call prepare, exec several times with arguments
-insubquery	251	83	call prepare, exec with arguments
-insubquery	701	233	call prepare, query
-insubquery	174	58	call prepare, query with arguments
-insubquery	1255	418	call query
-insubquery	699	233	call query row
-insubquery	144	48	call query row with arguments
-insubquery	298	99	call query with arguments
+insubquery	252	84	call prepare, exec with arguments
+insubquery	703	234	call prepare, query
+insubquery	180	60	call prepare, query with arguments
+insubquery	1261	420	call query
+insubquery	701	233	call query row
+insubquery	147	49	call query row with arguments
+insubquery	304	101	call query with arguments
 insubquery	14	4	createindex attempt to write a readonly database
 insubquery	103	34	createindex no such table
 insubquery	588	196	createindex ok
@@ -7573,46 +7573,47 @@ insubquery	466	155	reached: create index if not exists did its work
 insubquery	74	24	reached: create index if not exists no such table
 insubquery	5	1	reached: create table if not exists attempt to write a readonly database
 insubquery	354	118	reached: create table if not exists did its work
-insubquery	35	11	reached: delete WHERE that reads a get of one key ok, rows changed
-insubquery	13	4	reached: delete with WHERE attempt to write a readonly database
+insubquery	36	12	reached: delete WHERE that reads a get of one key ok, rows changed
+insubquery	12	4	reached: delete with WHERE attempt to write a readonly database
 insubquery	39	13	reached: delete with WHERE ok, no row found
-insubquery	35	11	reached: delete with WHERE ok, rows changed
+insubquery	36	12	reached: delete with WHERE ok, rows changed
 insubquery	111	37	reached: in: DISTINCT over a table
 insubquery	25	8	reached: in: DISTINCT over a table: duplicates dropped
 insubquery	25	8	reached: in: DISTINCT over an inner join
 insubquery	118	39	reached: in: IN in HAVING
 insubquery	35	11	reached: in: IN in HAVING in an OR
-insubquery	73	24	reached: in: IN in ON of a left join
-insubquery	61	20	reached: in: IN in ON of an inner join
-insubquery	614	204	reached: in: IN in WHERE
-insubquery	28	9	reached: in: IN in an OR of ON of a left join
-insubquery	16	5	reached: in: IN in an OR of ON of an inner join
-insubquery	289	96	reached: in: IN in an OR of WHERE
-insubquery	24	8	reached: in: IN of a value that is NULL
-insubquery	59	19	reached: in: IN of a value that is false
-insubquery	19	6	reached: in: IN of a value that is true
+insubquery	54	18	reached: in: IN in ON of a left join
+insubquery	39	13	reached: in: IN in ON of an inner join
+insubquery	582	194	reached: in: IN in WHERE
+insubquery	19	6	reached: in: IN in an OR of ON of a left join
+insubquery	8	2	reached: in: IN in an OR of ON of an inner join
+insubquery	279	93	reached: in: IN in an OR of WHERE
+insubquery	21	7	reached: in: IN of a value that is NULL
+insubquery	54	18	reached: in: IN of a value that is false
+insubquery	17	5	reached: in: IN of a value that is true
 insubquery	58	19	reached: in: NOT IN in HAVING
 insubquery	19	6	reached: in: NOT IN in HAVING in an OR
-insubquery	49	16	reached: in: NOT IN in ON of a left join
-insubquery	34	11	reached: in: NOT IN in ON of an inner join
-insubquery	404	134	reached: in: NOT IN in WHERE
-insubquery	15	5	reached: in: NOT IN in an OR of ON of a left join
-insubquery	7	2	reached: in: NOT IN in an OR of ON of an inner join
-insubquery	131	43	reached: in: NOT IN in an OR of WHERE
-insubquery	22	7	reached: in: NOT IN of a value that is NULL
-insubquery	10	3	reached: in: NOT IN of a value that is false
-insubquery	24	8	reached: in: NOT IN of a value that is true
-insubquery	17	5	reached: in: NULL that NOT IN beside no value lets through
-insubquery	1886	628	reached: in: a plain subquery
-insubquery	23	7	reached: in: a subquery of a left join
-insubquery	90	30	reached: in: a subquery of an inner join
-insubquery	161	53	reached: in: a subquery with DISTINCT
-insubquery	363	121	reached: in: a subquery with GROUP BY
-insubquery	62	20	reached: in: a subquery with ORDER BY alone
-insubquery	248	82	reached: in: a subquery with ORDER BY and LIMIT
-insubquery	394	131	reached: in: a subquery with an aggregate
+insubquery	32	10	reached: in: NOT IN in ON of a left join
+insubquery	21	7	reached: in: NOT IN in ON of an inner join
+insubquery	374	124	reached: in: NOT IN in WHERE
+insubquery	12	4	reached: in: NOT IN in an OR of ON of a left join
+insubquery	6	2	reached: in: NOT IN in an OR of ON of an inner join
+insubquery	122	40	reached: in: NOT IN in an OR of WHERE
+insubquery	18	6	reached: in: NOT IN of a value that is NULL
+insubquery	9	3	reached: in: NOT IN of a value that is false
+insubquery	22	7	reached: in: NOT IN of a value that is true
+insubquery	14	4	reached: in: NULL that NOT IN beside no value lets through
+insubquery	1924	641	reached: in: a plain subquery
+insubquery	20	6	reached: in: a subquery of a join of three tables
+insubquery	24	8	reached: in: a subquery of a left join
+insubquery	74	24	reached: in: a subquery of an inner join
+insubquery	165	55	reached: in: a subquery with DISTINCT
+insubquery	374	124	reached: in: a subquery with GROUP BY
+insubquery	65	21	reached: in: a subquery with ORDER BY alone
+insubquery	254	84	reached: in: a subquery with ORDER BY and LIMIT
+insubquery	399	133	reached: in: a subquery with an aggregate
 insubquery	26	8	reached: in: advice followed: join the table of a correlated IN
-insubquery	39	13	reached: in: advice followed: leave out an ORDER BY that decides nothing
+insubquery	40	13	reached: in: advice followed: leave out an ORDER BY that decides nothing
 insubquery	37	12	reached: in: advice followed: name the column of the table
 insubquery	31	10	reached: in: advice followed: write one IN for each SELECT
 insubquery	25	8	reached: in: advice followed: write one NOT IN for each SELECT
@@ -7620,70 +7621,73 @@ insubquery	22	7	reached: in: advice followed: write the value in the list
 insubquery	36	12	reached: in: advice followed: write the values of VALUES in the list
 insubquery	96	32	reached: in: delete with in
 insubquery	37	12	reached: in: delete with in and RETURNING
-insubquery	158	52	reached: in: delete with in that changes no row
+insubquery	159	53	reached: in: delete with in that changes no row
 insubquery	17	5	reached: in: delete with in that fails
 insubquery	11	3	reached: in: delivered order
 insubquery	8	2	reached: in: duplicate apart from its first row
 insubquery	21	7	reached: in: duplicate next to its first row
 insubquery	12	4	reached: in: duplicate with a NULL
-insubquery	56	18	reached: in: error before any row: s4ql: division by zero
-insubquery	10	3	reached: in: error before any row: s4ql: integer overflow
+insubquery	57	19	reached: in: error before any row: s4ql: division by zero
+insubquery	11	3	reached: in: error before any row: s4ql: integer overflow
 insubquery	40	13	reached: in: first row of a DISTINCT
-insubquery	454	151	reached: in: first row of a join
+insubquery	455	151	reached: in: first row of a join
 insubquery	41	13	reached: in: in beside an error: 1/1: integer overflow
 insubquery	13	4	reached: in: in beside an error: s4ql: division by zero
 insubquery	3	1	reached: in: in beside an error: s4ql: integer overflow
-insubquery	543	181	reached: in: in beside or
-insubquery	229	76	reached: in: in in a select of a left join
-insubquery	173	57	reached: in: in in a select of an inner join
-insubquery	1331	443	reached: in: in in a select of one table
-insubquery	99	33	reached: in: in in delivered order
-insubquery	98	32	reached: in: in in sorted order
+insubquery	548	182	reached: in: in beside or
+insubquery	99	33	reached: in: in in ON of a left join of a join of three tables
+insubquery	74	24	reached: in: in in ON of an inner join of a join of three tables
+insubquery	94	31	reached: in: in in WHERE of a join of three tables
+insubquery	227	75	reached: in: in in a select of a left join
+insubquery	171	57	reached: in: in in a select of an inner join
+insubquery	1329	443	reached: in: in in a select of one table
+insubquery	98	32	reached: in: in in delivered order
+insubquery	94	31	reached: in: in in sorted order
 insubquery	35	11	reached: in: in under LIMIT 0
-insubquery	39	13	reached: in: in with a LIMIT that ends it
-insubquery	409	136	reached: in: in with an aggregate or GROUP BY
+insubquery	38	12	reached: in: in with a LIMIT that ends it
+insubquery	407	135	reached: in: in with an aggregate or GROUP BY
 insubquery	67	22	reached: in: refused by the rules: correlated subquery in 
 insubquery	18	6	reached: in: refused by the rules: join without a lookup
 insubquery	21	7	reached: in: refused by the rules: left join without a lookup
 insubquery	30	10	reached: in: refused: join the table of a correlated IN
-insubquery	46	15	reached: in: refused: leave out an ORDER BY that decides nothing
+insubquery	47	15	reached: in: refused: leave out an ORDER BY that decides nothing
 insubquery	45	15	reached: in: refused: name the column of the table
 insubquery	37	12	reached: in: refused: write a left join for a correlated NOT IN
 insubquery	36	12	reached: in: refused: write one IN for each SELECT
 insubquery	30	10	reached: in: refused: write one NOT IN for each SELECT
 insubquery	27	9	reached: in: refused: write the value in the list
 insubquery	43	14	reached: in: refused: write the values of VALUES in the list
-insubquery	101	33	reached: in: row that IN beside a NULL leaves out
-insubquery	72	24	reached: in: row that IN beside a NULL lets through
-insubquery	44	14	reached: in: row that IN beside no value leaves out
-insubquery	237	79	reached: in: row that IN beside values leaves out
-insubquery	166	55	reached: in: row that IN beside values lets through
-insubquery	55	18	reached: in: row that NOT IN beside a NULL leaves out
-insubquery	37	12	reached: in: row that NOT IN beside no value lets through
-insubquery	124	41	reached: in: row that NOT IN beside values leaves out
-insubquery	162	54	reached: in: row that NOT IN beside values lets through
+insubquery	95	31	reached: in: row that IN beside a NULL leaves out
+insubquery	69	23	reached: in: row that IN beside a NULL lets through
+insubquery	38	12	reached: in: row that IN beside no value leaves out
+insubquery	218	72	reached: in: row that IN beside values leaves out
+insubquery	155	51	reached: in: row that IN beside values lets through
+insubquery	50	16	reached: in: row that NOT IN beside a NULL leaves out
+insubquery	34	11	reached: in: row that NOT IN beside no value lets through
+insubquery	114	38	reached: in: row that NOT IN beside values leaves out
+insubquery	146	48	reached: in: row that NOT IN beside values lets through
 insubquery	9	3	reached: in: rows before the error of a select with in
 insubquery	12	4	reached: in: sorted order
-insubquery	157	52	reached: in: subquery of NULL alone
-insubquery	1826	608	reached: in: subquery of the table of the statement
-insubquery	13	4	reached: in: subquery that fails in an OR that no row reaches
-insubquery	528	176	reached: in: subquery with a NULL
-insubquery	1043	347	reached: in: subquery with a value twice
-insubquery	538	179	reached: in: subquery without a row
+insubquery	164	54	reached: in: subquery of NULL alone
+insubquery	1865	621	reached: in: subquery of the table of the statement
+insubquery	14	4	reached: in: subquery that fails in an OR that no row reaches
+insubquery	543	181	reached: in: subquery with a NULL
+insubquery	1068	356	reached: in: subquery with a value twice
+insubquery	542	180	reached: in: subquery without a row
 insubquery	248	82	reached: in: update with in
 insubquery	59	19	reached: in: update with in and RETURNING
 insubquery	262	87	reached: in: update with in that changes no row
 insubquery	30	10	reached: in: update with in that computes a value
 insubquery	57	19	reached: in: update with in that fails
-insubquery	123	41	reached: in: write in a read-only transaction
+insubquery	122	40	reached: in: write in a read-only transaction
 insubquery	268	89	reached: insert into INT attempt to write a readonly database
 insubquery	2653	884	reached: insert into INT ok
 insubquery	268	89	reached: insert without a list attempt to write a readonly database
 insubquery	2653	884	reached: insert without a list ok
-insubquery	536	178	reached: listed: SQLite's error when it prepares the text
+insubquery	541	180	reached: listed: SQLite's error when it prepares the text
 insubquery	180	60	reached: listed: a prepared statement run again
-insubquery	452	150	reached: listed: in a read-only transaction
-insubquery	800	266	reached: listed: in a write transaction
+insubquery	443	147	reached: listed: in a read-only transaction
+insubquery	804	268	reached: listed: in a write transaction
 insubquery	7854	2618	reached: literal integer
 insubquery	1518	506	reached: literal null
 insubquery	4707	1569	reached: literal text
@@ -7692,8 +7696,8 @@ insubquery	37	12	reached: or: or beside the access full_scan
 insubquery	37	12	reached: or: or in ON of a left join
 insubquery	37	12	reached: or: or in a select of a left join
 insubquery	37	12	reached: or: or over both tables
-insubquery	17	5	reached: or: or read backward
-insubquery	15	5	reached: or: or read forward
+insubquery	19	6	reached: or: or read backward
+insubquery	13	4	reached: or: or read forward
 insubquery	28	9	reached: or: row that no side lets through, in ON of a left join
 insubquery	13	4	reached: or: row that the first side lets through
 insubquery	74	24	reached: or: side with IS NULL
@@ -7720,13 +7724,13 @@ insubquery	91	30	reached: upsert do nothing on a conflict ok
 insubquery	2020	673	reached: upsert do nothing without a conflict ok
 insubquery	210	70	reached: upsert in a read-only transaction attempt to write a readonly database
 insubquery	542	180	reached: upsert prepared and run again ok
-insubquery	195	65	read-only transaction begin ok
-insubquery	53	17	read-only transaction commit ok on a pinned connection
+insubquery	194	64	read-only transaction begin ok
+insubquery	52	17	read-only transaction commit ok on a pinned connection
 insubquery	73	24	read-only transaction commit ok through the pool
 insubquery	33	11	read-only transaction rollback ok on a pinned connection
 insubquery	36	12	read-only transaction rollback ok through the pool
 insubquery	60	20	read-only transaction: call prepare outside, exec in the transaction
-insubquery	50	16	read-only transaction: call prepare outside, query in the transaction
+insubquery	46	15	read-only transaction: call prepare outside, query in the transaction
 insubquery	14	4	read-only transaction: call prepare, exec several times with arguments
 insubquery	5	1	read-only transaction: createtable attempt to write a readonly database
 insubquery	244	81	read-only transaction: insert attempt to write a readonly database
@@ -7734,16 +7738,16 @@ insubquery	56	18	read-only transaction: insert no such table
 insubquery	24	8	read-only transaction: insert with a parameter attempt to write a readonly database
 insubquery	4	1	read-only transaction: insert with a parameter while rows are open
 insubquery	15	5	read-only transaction: reached: several statements: failed
-insubquery	52	17	read-only transaction: rows left open
-insubquery	75	25	read-only transaction: select ok with rows
+insubquery	51	17	read-only transaction: rows left open
+insubquery	71	23	read-only transaction: select ok with rows
 insubquery	189	63	select no rows
-insubquery	287	95	select no such table
-insubquery	1602	534	select ok
-insubquery	631	210	select ok with rows
+insubquery	285	95	select no such table
+insubquery	1584	528	select ok
+insubquery	618	206	select ok with rows
 insubquery	379	126	write transaction begin ok
 insubquery	26	8	write transaction commit ok after a create table
 insubquery	113	37	write transaction commit ok after a failed call
-insubquery	31	10	write transaction commit ok after a statement with RETURNING
+insubquery	32	10	write transaction commit ok after a statement with RETURNING
 insubquery	104	34	write transaction commit ok after an insert
 insubquery	121	40	write transaction commit ok on a pinned connection
 insubquery	150	50	write transaction commit ok through the pool
@@ -7759,12 +7763,12 @@ insubquery	91	30	write transaction: call exec with arguments
 insubquery	32	10	write transaction: call prepare outside, exec in the transaction with arguments
 insubquery	18	6	write transaction: call prepare outside, query in the transaction with arguments
 insubquery	27	9	write transaction: call prepare, exec several times with arguments
-insubquery	56	18	write transaction: call prepare, exec with arguments
-insubquery	20	6	write transaction: call prepare, query with arguments
-insubquery	42	14	write transaction: call query beside the transaction
-insubquery	17	5	write transaction: call query row with arguments
-insubquery	26	8	write transaction: call query with arguments
-insubquery	384	128	write transaction: call query, rows left open
+insubquery	57	19	write transaction: call prepare, exec with arguments
+insubquery	21	7	write transaction: call prepare, query with arguments
+insubquery	43	14	write transaction: call query beside the transaction
+insubquery	18	6	write transaction: call query row with arguments
+insubquery	27	9	write transaction: call query with arguments
+insubquery	386	128	write transaction: call query, rows left open
 insubquery	4	1	write transaction: createtable ok
 insubquery	88	29	write transaction: insert no such table
 insubquery	512	170	write transaction: insert ok
@@ -7772,5 +7776,5 @@ insubquery	41	13	write transaction: insert with a parameter ok
 insubquery	35	11	write transaction: reached: several statements: ok
 insubquery	93	31	write transaction: rows left open
 insubquery	12	4	write transaction: rows of RETURNING left open
-insubquery	39	13	write transaction: select ok with rows after a write of the transaction
+insubquery	38	12	write transaction: select ok with rows after a write of the transaction
 insubquery	25	8	write transaction: select while rows are open

@@ -948,9 +948,9 @@ const ConvertSet = "; run the subquery as a statement of its own first, convert 
 
 // Set is the values of a subquery of IN or NOT IN.
 type Set interface {
-	// Type of the values, or [TypeNull] where every one is NULL. Values that can be of several types are of
-	// [TypeNumber] or [TypeMixed], and meet nothing. Arithmetic reports whether they are
-	// then values of arithmetic, which meets numbers alone.
+	// Type of the values, or [TypeNull] where every one is NULL. Arithmetic reports whether they are
+	// then values of arithmetic, which meets numbers alone. Values that can be of several types are of
+	// [TypeNumber] or [TypeMixed], and meet nothing.
 	Type() Type
 	Arithmetic() bool
 	// Open the set, before the operand on the left of IN is computed, each time that it is. It gives

@@ -1167,108 +1167,112 @@
 8	case: refused: NOT in CASE
 8	case: refused: OR in CASE
 # IN of a subquery, of the profile insubquery: a third of what it reaches.
-53	in: IN in HAVING
-16	in: IN in HAVING in an OR
-24	in: IN in ON of a left join
-21	in: IN in ON of an inner join
-276	in: IN in WHERE
-8	in: IN in an OR of ON of a left join
-10	in: IN in an OR of ON of an inner join
-131	in: IN in an OR of WHERE
-13	in: IN of a value that is NULL
-21	in: IN of a value that is false
-7	in: IN of a value that is true
+58	in: IN in HAVING
+17	in: IN in HAVING in an OR
+14	in: IN in ON of a left join
+16	in: IN in ON of an inner join
+271	in: IN in WHERE
+7	in: IN in an OR of ON of a left join
+7	in: IN in an OR of ON of an inner join
+129	in: IN in an OR of WHERE
+12	in: IN of a value that is NULL
+18	in: IN of a value that is false
+6	in: IN of a value that is true
 31	in: NOT IN in HAVING
 8	in: NOT IN in HAVING in an OR
-16	in: NOT IN in ON of a left join
-11	in: NOT IN in ON of an inner join
-183	in: NOT IN in WHERE
-3	in: NOT IN in an OR of ON of a left join
-4	in: NOT IN in an OR of ON of an inner join
-52	in: NOT IN in an OR of WHERE
-10	in: NOT IN of a value that is NULL
+11	in: NOT IN in ON of a left join
+8	in: NOT IN in ON of an inner join
+181	in: NOT IN in WHERE
+2	in: NOT IN in an OR of ON of a left join
+2	in: NOT IN in an OR of ON of an inner join
+50	in: NOT IN in an OR of WHERE
+8	in: NOT IN of a value that is NULL
 4	in: NOT IN of a value that is false
 16	in: NOT IN of a value that is true
 6	in: NULL that NOT IN beside no value lets through
-1239	in: a plain subquery
-9	in: a subquery of a left join
-50	in: a subquery of an inner join
-76	in: a subquery with DISTINCT
-363	in: a subquery with GROUP BY
-60	in: a subquery with ORDER BY alone
-127	in: a subquery with ORDER BY and LIMIT
-396	in: a subquery with an aggregate
+1290	in: a plain subquery
+11	in: a subquery of a join of three tables
+8	in: a subquery of a left join
+42	in: a subquery of an inner join
+84	in: a subquery with DISTINCT
+365	in: a subquery with GROUP BY
+64	in: a subquery with ORDER BY alone
+136	in: a subquery with ORDER BY and LIMIT
+397	in: a subquery with an aggregate
 18	in: advice followed: leave out an ORDER BY that decides nothing
-11	in: advice followed: name the column of the table
-10	in: advice followed: write a left join for a correlated NOT IN
+10	in: advice followed: name the column of the table
+9	in: advice followed: write a left join for a correlated NOT IN
 11	in: advice followed: write one IN for each SELECT
-10	in: advice followed: write one NOT IN for each SELECT
-12	in: advice followed: write the value in the list
+11	in: advice followed: write one NOT IN for each SELECT
+13	in: advice followed: write the value in the list
 14	in: advice followed: write the values of VALUES in the list
-170	in: delete with in
-50	in: delete with in and RETURNING
-167	in: delete with in that changes no row
+165	in: delete with in
+53	in: delete with in and RETURNING
+163	in: delete with in that changes no row
 4	in: delete with in that fails
 1	in: delete with in that the rules refuse
 14	in: error before any row: 1/1: sub-select returns 2 columns - expected 1
-4	in: error before any row: 1/1: sub-select returns 5 columns - expected 1
+5	in: error before any row: 1/1: sub-select returns 5 columns - expected 1
 26	in: error before any row: s4ql: division by zero
 7	in: error before any row: s4ql: integer overflow
-27	in: in beside an error: 1/1: integer overflow
+29	in: in beside an error: 1/1: integer overflow
 6	in: in beside an error: s4ql: division by zero
-1	in: in beside an error: s4ql: integer overflow
-229	in: in beside or
-91	in: in in a select of a left join
-63	in: in in a select of an inner join
-619	in: in in a select of one table
-24	in: in in delivered order
-28	in: in in sorted order
-15	in: in under LIMIT 0
+2	in: in beside an error: s4ql: integer overflow
+242	in: in beside or
+43	in: in in ON of a left join of a join of three tables
+24	in: in in ON of an inner join of a join of three tables
+39	in: in in WHERE of a join of three tables
+89	in: in in a select of a left join
+64	in: in in a select of an inner join
+639	in: in in a select of one table
+25	in: in in delivered order
+27	in: in in sorted order
+16	in: in under LIMIT 0
 16	in: in with a LIMIT that ends it
-174	in: in with an aggregate or GROUP BY
-10	in: or beside the access full_scan
-10	in: or in ON of a left join
-10	in: or in a select of a left join
-10	in: or over both tables
-6	in: or read backward
+180	in: in with an aggregate or GROUP BY
+9	in: or beside the access full_scan
+9	in: or in ON of a left join
+9	in: or in a select of a left join
+9	in: or over both tables
+5	in: or read backward
 3	in: or read forward
-31	in: refused by the rules: correlated subquery in 
-34	in: refused by the rules: join without a lookup
-31	in: refused by the rules: left join without a lookup
+32	in: refused by the rules: correlated subquery in 
+36	in: refused by the rules: join without a lookup
+30	in: refused by the rules: left join without a lookup
 18	in: refused: join the table of a correlated IN
-31	in: refused: leave out an ORDER BY that decides nothing
-20	in: refused: name the column of the table
-13	in: refused: write a left join for a correlated NOT IN
+32	in: refused: leave out an ORDER BY that decides nothing
+21	in: refused: name the column of the table
+14	in: refused: write a left join for a correlated NOT IN
 28	in: refused: write one IN for each SELECT
 26	in: refused: write one NOT IN for each SELECT
-24	in: refused: write the value in the list
+25	in: refused: write the value in the list
 25	in: refused: write the values of VALUES in the list
-46	in: row that IN beside a NULL leaves out
+44	in: row that IN beside a NULL leaves out
 30	in: row that IN beside a NULL lets through
-24	in: row that IN beside no value leaves out
-80	in: row that IN beside values leaves out
-56	in: row that IN beside values lets through
-22	in: row that NOT IN beside a NULL leaves out
-18	in: row that NOT IN beside no value lets through
-48	in: row that NOT IN beside values leaves out
+21	in: row that IN beside no value leaves out
+73	in: row that IN beside values leaves out
+54	in: row that IN beside values lets through
+21	in: row that NOT IN beside a NULL leaves out
+17	in: row that NOT IN beside no value lets through
+46	in: row that NOT IN beside values leaves out
 54	in: row that NOT IN beside values lets through
-7	in: row that no side lets through, in ON of a left join
-3	in: row that the first side lets through
-3	in: rows before the error of a select with in
-20	in: side with IS NULL
-113	in: subquery of NULL alone
-1511	in: subquery of the table of the statement
+6	in: row that no side lets through, in ON of a left join
+2	in: row that the first side lets through
+4	in: rows before the error of a select with in
+19	in: side with IS NULL
+115	in: subquery of NULL alone
+1545	in: subquery of the table of the statement
 5	in: subquery that fails in an OR that no row reaches
-357	in: subquery with a NULL
-542	in: subquery with a value twice
-398	in: subquery without a row
-605	in: update with in
-201	in: update with in and RETURNING
-191	in: update with in that changes no row
-74	in: update with in that computes a value
-18	in: update with in that fails
-160	in: write in a write transaction
+374	in: subquery with a NULL
+567	in: subquery with a value twice
+399	in: subquery without a row
+616	in: update with in
+193	in: update with in and RETURNING
+205	in: update with in that changes no row
+78	in: update with in that computes a value
+19	in: update with in that fails
+162	in: write in a write transaction
 84	in: write of its own that changes nothing
 10	in: write of its own that fails
-116	in: write of the log
-788	in: write of the log before a transaction
+117	in: write of the log
+801	in: write of the log before a transaction

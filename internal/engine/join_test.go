@@ -1499,7 +1499,7 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		return fail("the model of joins fails: %v", err)
 	case failure != "":
 		return fail("%v", failure)
-	case got.err == "" && text.err == "18/18: string or blob too big" && stmttest.HasSet(s) && stmttest.HasOr(s):
+	case got.err == "" && text.err == "18/18: string or blob too big" && stmttest.HasSetInOr(s):
 		// SQLite tests IN of a subquery after its neighbours in an OR, and so computes a text that the order of
 		// the text leaves out.
 	case got.err == "" && text.err == "" && text.String() != got.String(), got.err == "" && text.err != "" && stmttest.HasSet(s):

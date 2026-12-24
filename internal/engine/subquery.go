@@ -170,26 +170,19 @@ func newSubqueries(qs []*Query) *subqueries {
 }
 
 // tables of the subqueries of a select, whose table is outer: each subquery looks its table up, in
-// the order of the text, but a subquery in one of the conditions that is in ON after all others. It
+// the order of the text, but a subquery in one of the conditions that is in ON after all others, and one of
+// the HAVING of agg, which is nil without aggregates, after those. It
 // fails with SQLite's `no such table` for one that does not exist, or with its `too many columns in
 // result set` for a select list of more than 2,000 columns, as [inner.find] says. Each then has its
 // width.
-func (s *subqueries) tables(ctx context.Context, r reader, outer *s4qlpb.CreateTable, conditions []Condition) error {
+func (s *subqueries) tables(ctx context.Context, r reader, outer *s4qlpb.CreateTable, conditions []Condition, agg *Aggregate) error {
 	if s == nil {
 		return nil
 	}
 	s.outer = outer
-	on := inOn(conditions)
+	late := lateSubqueries(conditions, agg)
 	list := slices.Clone(s.list)
-	slices.SortStableFunc(list, func(a, b *inner) int {
-		switch {
-		case on[a.number] == on[b.number]:
-			return 0
-		case on[a.number]:
-			return 1
-		}
-		return -1
-	})
+	slices.SortStableFunc(list, func(a, b *inner) int { return late[a.number] - late[b.number] })
 	for i, in := range list {
 		if err := in.find(ctx, r); err != nil {
 			return err

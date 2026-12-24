@@ -157,6 +157,45 @@ func TestJoinModel_Judge_sets(t *testing.T) {
 	}
 }
 
+func TestJoinModel_Judge_setsOfChains(t *testing.T) {
+	t.Run("should count where a join of three tables has its subqueries, and that one is such a join", func(t *testing.T) {
+		m := planSets(t, "select a.k from a join b on b.k = a.k and b.k in (select k from a) left join b c on c.k = b.k and (c.k = 9 or c.k not in (select k from b)) where a.k in (select x.k from a x left join b y on y.k = x.k left join b z on z.k = y.k)")
+		want, err := m.Outcome(nil)
+		is.NotError(t, err)
+		kinds := map[string]int{}
+		// Without an event the counts are those of an engine that writes none.
+		_, err = m.Judge(stmttest.JoinOutcome{Rows: want.Rows, Err: want.Err}, func(kind string) { kinds[kind]++ })
+		is.NotError(t, err)
+		for _, kind := range []string{"in in ON of an inner join of a join of three tables", "in in ON of a left join of a join of three tables", "in in WHERE of a join of three tables", "a subquery of a join of three tables"} {
+			is.Equal(t, 1, kinds[kind], fmt.Sprint(kind, " in ", kinds))
+		}
+	})
+
+	t.Run("should count the columns of a star by the names that SQLite takes as one", func(t *testing.T) {
+		m := planSets(t, `select k from a where k in (select "K".* from b as "K" join b as "\u212a" on "\u212a".k = "K".k)`)
+		got, err := m.Outcome(nil)
+		is.NotError(t, err)
+		is.Equal(t, "1/1: sub-select returns 3 columns - expected 1", got.Err)
+	})
+}
+
+func TestHasSetInOr(t *testing.T) {
+	for src, want := range map[string]bool{
+		"select k from a where k in (select k from b) or k = 1":                                true,
+		"select a.k from a join b on b.k = a.k and (a.k = 1 or a.k not in (select k from b))":  true,
+		"select g from a group by g having g = 1 or g in (select k from b)":                    true,
+		"select k from a where k in (select k from b where k = 1 or k = 2)":                    false,
+		"select k from a where k in (select k from b) and (k = 1 or k = 2)":                    false,
+		"select g from a group by g having g in (select k from b) and (g = 1 or count(*) = 1)": false,
+	} {
+		t.Run(fmt.Sprint("should give ", want, " for ", src), func(t *testing.T) {
+			s, err := stmt.Check(src)
+			is.NotError(t, err)
+			is.Equal(t, want, stmttest.HasSetInOr(s.(*stmt.Select)))
+		})
+	}
+}
+
 func TestPlanOrWrite_sets(t *testing.T) {
 	plan := func(t *testing.T, src string) *stmttest.OrWrite {
 		t.Helper()

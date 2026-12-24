@@ -739,6 +739,8 @@ func TestEngine_inSubqueryEvent(t *testing.T) {
 		{"select k from t where a not in (select a from u where s = 'x') and k in (select k from e)", map[string]string{"statement.in.values": "1", "statement.in.null": "false",
 			"statement.subqueries": "2", "statement.subqueries.found": "1", "statement.subqueries.access": "index,full_scan", "statement.subqueries.index": "u_s,"}},
 		{"select k from t where k in (select y.k from u x join t y on y.a = x.a)", map[string]string{"statement.in.values": "3", "statement.subqueries.access": "full_scan+index", "statement.subqueries.index": "+t_a"}},
+		{"select k from t where k in (select y.k from u x join t y on y.a = x.a join e z on z.k = y.k where x.k = 1)", map[string]string{"statement.subqueries.access": "primary_key+index+primary_key", "statement.subqueries.index": "+t_a+"}},
+		{"select k from t where k in (select y.k from u x join e z on z.k = x.k join t y on y.a = x.a where x.s = 'x')", map[string]string{"statement.subqueries.access": "index+primary_key+index", "statement.subqueries.index": "u_s++t_a"}},
 		{"select k from t where n > 0 or k in (select k from u)", map[string]string{"statement.in.values": "", "statement.subqueries.access": "skipped", "statement.ors": "1"}},
 		{"select n from t group by n having n in (select k from u) or n = 9", map[string]string{"statement.in.values": "4", "statement.subqueries.access": "full_scan"}},
 		{"select n from t group by n having n > 0 or n in (select k from u)", map[string]string{"statement.in.values": "", "statement.subqueries.access": "skipped"}},
@@ -765,6 +767,10 @@ func TestEngine_inSubqueryErrors(t *testing.T) {
 			"select t.k from t join u on u.k = t.k and t.k = (select k from missing1) where t.k = (select k from missing2)",
 			"select t.k from t join u on u.k = t.k and exists (select k from missing1) where exists (select k from missing2)",
 			"select k from t where k in (select x.k from u x join missing y on y.k = x.k)",
+			// Those of HAVING come after them.
+			"select t.k, count(*) from t join u on u.k = t.k and t.k in (select k from missing1) group by t.k having t.k in (select k from missing2)",
+			"select t.k, count(*) from t left join u on u.k = t.k and t.k in (select k from missing1) group by t.k having t.k in (select k from missing2)",
+			"select t.k, count(*) from t join u on u.k = t.k and t.k in (select k from missing1) where t.k in (select k from missing3) group by t.k having t.k in (select k from missing2)",
 			"select k from t where k in (select z.* from u) and a in (select k from missing)",
 			"select k from t where k in (select z.* from u) and nosuch = 1",
 			"select k from t where k in (select t.* from u)",
@@ -992,7 +998,7 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 		return "(" + strings.Join(keys, ", ") + ")"
 	}
 	const alone = "; select the rows without this condition first, without an OR around it, and without DISTINCT, LIMIT, and, unless it is in HAVING, groups, run the subquery as a statement of its own for each of them, with the values of the row as arguments, and "
-	const chained = "; select the primary keys of the tables up to this join first, without this condition or an OR around it, and without WHERE, DISTINCT, LIMIT, groups, and the joins after it, run the subquery as a statement of its own for each row, with the values of the row as arguments, and in place of the condition write the keys of the rows where it is true, such as (a.k = 1 AND b.k = 2 OR a.k = 3 AND b.k IS NULL), or 1 = 0 without one"
+	const chained = "; select the primary keys of the tables up to this join and the columns that this condition names first, without this condition or an OR around it, and without DISTINCT, LIMIT, groups, the joins after it, and the conditions of WHERE that name this table or a later one, run the subquery as a statement of its own for each row, with the values of the row as arguments, and in place of the condition write the keys of the rows where it is true, such as (a.k = 1 AND b.k = 2 OR a.k = 3 AND b.k IS NULL), or 1 = 0 without one"
 	const first = "run the subquery as a statement of its own first, and "
 	const inner = "run the inner SELECT as a statement of its own first, and "
 	for _, c := range []struct {
@@ -1033,11 +1039,21 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 			func(t *testing.T, d *duo) []string {
 				return []string{"insert into t (k, n) values (1, 9) on conflict (k) do update set n = 9 where k in " + list(t, d, "select k from u")}
 			}},
-		{"select k, case when a in (select a from u) then 1 else 0 end from t", "IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own first, and write them in the list",
+		{"select k, case when a in (select a from u) then 1 else 0 end from t", "IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own first, and write them in the list, or, if it names a column of this statement, run it for each row with the values of the row as arguments, and compute the CASE or the function in the application",
 			func(t *testing.T, d *duo) []string {
 				return []string{"select k, case when a in (" + strings.Join(d.i.query("select a from u").rows, ", ") + ") then 1 else 0 end from t"}
 			}},
-		{"select k from t where iif(a not in (select a from u where a is not null), 1, 0) = 1", "IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own first, and write them in the list",
+		{"select k, coalesce(a in (select a from u where a is not null), 7) from t", "IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own first, and write them in the list, with the test as CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END, or, if it names a column of this statement, run it for each row with the values of the row as arguments, and compute the CASE or the function in the application",
+			func(t *testing.T, d *duo) []string {
+				values := list(t, d, "select a from u where a is not null")
+				return []string{"select k, coalesce(case when a in " + values + " then 1 when a not in " + values + " then 0 end, 7) from t"}
+			}},
+		{"select k, case when a in (select a from u where u.k = t.k) then 1 else 0 end from t", "IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own first, and write them in the list, or, if it names a column of this statement, run it for each row with the values of the row as arguments, and compute the CASE or the function in the application",
+			func(t *testing.T, d *duo) []string {
+				yes := each(t, d, "select k, a, k from t", "select a from u where k = ?", false)
+				return []string{"select k, 1 from t where k in " + yes, "select k, 0 from t where k not in " + yes}
+			}},
+		{"select k from t where iif(a not in (select a from u where a is not null), 1, 0) = 1", "IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own first, and write them in the list, or, if it names a column of this statement, run it for each row with the values of the row as arguments, and compute the CASE or the function in the application",
 			func(t *testing.T, d *duo) []string {
 				return []string{"select k from t where iif(a not in (" + strings.Join(d.i.query("select a from u where a is not null").rows, ", ") + "), 1, 0) = 1"}
 			}},
@@ -1237,6 +1253,23 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 				}
 				is.True(t, len(keys) > 0)
 				return []string{"select t.k, u.k, w.k from t left join u on u.t = t.n and (" + strings.Join(keys, " or ") + ") left join t w on w.k = u.k where w.k is null or t.k > 0"}
+			}},
+		// An inner join before it can look up by WHERE.
+		{"select t.k, x.k, u.k from t join t x on x.k > 0 left join u on u.k = x.k and u.k in (select e.k from e where e.k = t.k) where x.k = t.k and (u.k is null or x.k > 0)", "correlated subquery in IN" + chained,
+			func(t *testing.T, d *duo) []string {
+				for _, src := range []string{"insert into e values (1, 11, null)", "insert into e values (3, 11, null)"} {
+					is.Equal(t, "", d.i.exec(src).err)
+					is.Equal(t, "", d.o.run(t, src).err)
+				}
+				keys := []string{"1 = 0"}
+				for _, v := range d.i.query("select t.k, x.k, u.k from t join t x on x.k > 0 left join u on u.k = x.k where x.k = t.k").rows {
+					c := strings.Split(v, ",")
+					if slices.Contains(d.i.query("select k from e where k = "+c[0]).rows, c[2]) {
+						keys = append(keys, "t.k = "+c[0]+" and x.k = "+c[1]+" and u.k = "+c[2])
+					}
+				}
+				is.True(t, len(keys) > 1)
+				return []string{"select t.k, x.k, u.k from t join t x on x.k > 0 left join u on u.k = x.k and (" + strings.Join(keys, " or ") + ") where x.k = t.k and (u.k is null or x.k > 0)"}
 			}},
 		// The key of a row of NULLs is NULL, and no row that passes leaves 1 = 0.
 		{"select t.k, u.k, w.k from t left join u on u.k = t.k left join t w on w.k = t.k and w.k not in (select a from e where e.k = u.k or e.a = 77)", "correlated subquery in NOT IN" + chained,

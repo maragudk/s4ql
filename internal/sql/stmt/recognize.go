@@ -3054,7 +3054,7 @@ func (r *recognizer) chosen(e ast.Expr, deep string, p place) (Expression, int) 
 	case *ast.Exists:
 		r.noSubquery()
 	case *ast.InSelect, *ast.InTable:
-		r.noSet()
+		r.noSet(", with the test as CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END")
 	case *ast.Unary:
 		if _, ok := x.X.(*ast.Exists); ok {
 			r.noSubquery()
@@ -3075,12 +3075,13 @@ func (r *recognizer) noSubquery() {
 	r.reject("subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN")
 }
 
-// noSet refuses IN of a subquery or of a table where [recognizer.noSubquery] refuses a subquery.
-func (r *recognizer) noSet() {
+// noSet refuses IN of a subquery or of a table where [recognizer.noSubquery] refuses a subquery. as is how
+// to write IN of the list there, or "" where it stands as it is.
+func (r *recognizer) noSet(as string) {
 	if r.inDefault {
 		r.noSubquery()
 	}
-	r.reject("IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own first, and write them in the list")
+	r.reject("IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own first, and write them in the list" + as + ", or, if it names a column of this statement, run it for each row with the values of the row as arguments, and compute the CASE or the function in the application")
 }
 
 // isTest reports whether e is a condition of a kind that CASE takes after WHEN, or refuses there with
@@ -3146,7 +3147,7 @@ func (r *recognizer) whenTest(e ast.Expr, deep string) (Expression, int) {
 	case *ast.Exists:
 		r.noSubquery()
 	case *ast.InSelect, *ast.InTable:
-		r.noSet()
+		r.noSet("")
 	case *ast.Subquery:
 		return r.expression(e, deep, anywhere)
 	case *ast.Like, *ast.NullTest:

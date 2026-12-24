@@ -132,11 +132,13 @@ const (
 	// the words of [attrAccess], in the order of the text, joined by commas: none also for a subquery
 	// of LIMIT 0, which reads nothing, and skipped for one in an OR that no row reached, which the
 	// statement did not compute. One in an OR that fails the statement has its access too, or none if it
-	// failed before it read. The subquery of IN can join two tables, whose accesses a + joins.
+	// failed before it read. The subquery of IN can join tables, whose accesses a + joins,
+	// in the order of the text.
 	attrSubqueriesAccess = "statement.subqueries.access"
 	// attrSubqueriesIndex is the name of the index that each subquery of the statement read by,
 	// in the order of the text, joined by commas, empty for one that read by no index. A statement
-	// whose subqueries read by none has none.
+	// whose subqueries read by none has none. A + joins the indexes of the tables of a join, each empty for
+	// a table that is read by no index.
 	attrSubqueriesIndex = "statement.subqueries.index"
 	// attrSubqueriesOrder is how the rows of each subquery of the statement came in the order of
 	// its ORDER BY, in the words of [attrOrder], in the order of the text, joined by commas, empty for

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"iter"
+	"slices"
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/expr"
@@ -118,7 +119,7 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 		}
 		return nil, noTablesSpecified()
 	}
-	if err := b.subs.tables(ctx, b.r, nil, nil); err != nil {
+	if err := b.subs.tables(ctx, b.r, nil, nil, nil); err != nil {
 		return nil, err
 	}
 	switch {
@@ -152,20 +153,14 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 
 // firstSubqueryTable gives SQLite's `no such table` for the table of the first subquery of a statement
 // with the conditions of its WHERE and ON. After an error of a `*`, SQLite looks at no other subquery,
-// and at nothing else of this one. It takes those of ON last.
+// and at nothing else of this one. The order is that of [subqueries.tables].
 func (b build) firstSubqueryTable(ctx context.Context, conditions []Condition) error {
 	if b.subs.count() == 0 {
 		return nil
 	}
-	on := inOn(conditions)
-	first := 0
-	for i := range b.subs.list {
-		if !on[i+1] {
-			first = i
-			break
-		}
-	}
-	name := b.subs.list[first].table.Table.Value
+	late := lateSubqueries(conditions, nil)
+	first := slices.MinFunc(b.subs.list, func(a, b *inner) int { return late[a.number] - late[b.number] })
+	name := first.table.Table.Value
 	t, err := b.r.table(ctx, name)
 	if err != nil {
 		return err
@@ -176,20 +171,29 @@ func (b build) firstSubqueryTable(ctx context.Context, conditions []Condition) e
 	return nil
 }
 
-// inOn gives the subqueries of the conditions that are in ON, by their number.
-func inOn(conditions []Condition) map[int]bool {
-	on := map[int]bool{}
+// lateSubqueries gives the subqueries whose tables SQLite looks up after all others, by their number: 1 for
+// one in a condition that is in ON, and 2 for one in the HAVING of agg, which can be nil.
+func lateSubqueries(conditions []Condition, agg *Aggregate) map[int]int {
+	late := map[int]int{}
 	for _, c := range leaves(conditions) {
+		if !c.On {
+			continue
+		}
 		for _, e := range []Expr{c.Tested, c.Value} {
 			switch e := e.(type) {
 			case *Subquery:
-				on[e.Number] = c.On
+				late[e.Number] = 1
 			case *Exists:
-				on[e.Number] = c.On
+				late[e.Number] = 1
 			}
 		}
 	}
-	return on
+	if agg != nil {
+		for _, h := range agg.Having {
+			setsOf(h, false, func(e stmt.Expression, _ bool) { late[e.Subquery] = 2 })
+		}
+	}
+	return late
 }
 
 // oneRow gives one row of no values, the row of a select without FROM, unless the context has ended.

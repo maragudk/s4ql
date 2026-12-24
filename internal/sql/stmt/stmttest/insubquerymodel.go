@@ -163,7 +163,7 @@ func setWidth(q *stmt.Select, tables []JoinTable) int {
 			n += all
 		default:
 			for i, name := range names {
-				if strings.EqualFold(c.StarTable.Value, name.Value) {
+				if c.StarTable.Fold() == name.Fold() {
 					n += len(tables[i].Columns)
 				}
 			}
@@ -320,6 +320,17 @@ func (m *JoinModel) setKinds(o JoinOutcome, count func(string)) error {
 	for _, h := range m.q.Having {
 		having(h, "")
 	}
+	if len(m.tables) > 2 {
+		// The questions below are those of one join.
+		for c := range m.each() {
+			for _, leaf := range Leaves([]stmt.Condition{c.Condition}) {
+				if isIn(leaf) && leaf.Value.Subquery > 0 {
+					count("in in " + m.place(c) + " of a join of three tables")
+				}
+			}
+		}
+		return nil
+	}
 	if m.Empty || m.limit >= 0 {
 		// The questions below read rows that the statement does not.
 		return nil
@@ -409,7 +420,9 @@ func (m *JoinModel) bodies(count func(string)) {
 		switch {
 		case q.Distinct:
 			form = "a subquery with DISTINCT"
-		case len(q.Joins) == 1 && q.Joins[0].Left:
+		case len(q.Joins) > 1:
+			form = "a subquery of a join of three tables"
+		case q.Joins != nil && q.Joins[0].Left:
 			form = "a subquery of a left join"
 		case q.Joins != nil:
 			form = "a subquery of an inner join"
@@ -427,4 +440,18 @@ func (m *JoinModel) bodies(count func(string)) {
 			count("subquery of the table of the statement")
 		}
 	}
+}
+
+// HasSetInOr reports whether the select s has IN of a subquery in an OR of its WHERE, its ON, or its HAVING.
+func HasSetInOr(s *stmt.Select) bool {
+	for _, c := range slices.Concat(s.Where, s.On()) {
+		if c.Sides != nil && slices.ContainsFunc(Leaves([]stmt.Condition{c}), func(c stmt.Condition) bool { return isIn(c) && c.Value.Subquery > 0 }) {
+			return true
+		}
+	}
+	var in func(e stmt.Expression, or bool) bool
+	in = func(e stmt.Expression, or bool) bool {
+		return or && e.Kind == stmt.ExprIn && e.Subquery > 0 || slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return in(o, or || e.Kind == stmt.ExprOr) })
+	}
+	return slices.ContainsFunc(s.Having, func(e stmt.Expression) bool { return in(e, false) })
 }

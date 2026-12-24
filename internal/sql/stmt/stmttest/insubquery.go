@@ -2,6 +2,7 @@ package stmttest
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -293,7 +294,27 @@ func (d *setDraw) join() Call {
 	}
 	d.on, d.where = d.together(d.on), d.together(d.where)
 	d.output()
+	if d.r.IntN(3) == 0 {
+		d.third()
+	}
 	return d.call()
+}
+
+// third joins a third table after the two, and writes its ON, with a set two times in three, after theirs.
+func (d *setDraw) third() {
+	c := joinSide{table: d.pick("authors", "posts"), ref: "v"}
+	on := []joinTerm{{text: c.column("k") + " = " + d.pick(d.a.column("k"), d.b.column("k"), d.b.column("g"), d.a.column("g"))}}
+	if d.r.IntN(3) > 0 {
+		d.refs = append(d.refs, c)
+		on = append(on, d.tested())
+	}
+	last := &d.on[len(d.on)-1]
+	then := joined("and", d.together(on))
+	last.text += " " + d.pick("join", "left join", "left join") + " " + c.from() + " on " + then.text
+	last.args = append(slices.Clone(last.args), then.args...)
+	if i := strings.Index(d.tail, " limit "); i >= 0 && !strings.Contains(d.tail, "group by") {
+		d.tail = d.tail[:i] + ", v.k" + d.tail[i:]
+	}
 }
 
 // change draws an update or a delete, also with RETURNING, whose subquery often reads the table that it

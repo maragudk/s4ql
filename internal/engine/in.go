@@ -350,7 +350,7 @@ func (s *subqueries) correlatedSet(set *inSet, n stmt.Name) error {
 	switch {
 	case set.chained:
 		// The joins after it take the row of NULLs that comes where the condition is true for no row.
-		what = "correlated subquery in " + kind + "; select the primary keys of the tables up to this join first, without this condition or an OR around it, and without WHERE, DISTINCT, LIMIT, groups, and the joins after it, run the subquery as a statement of its own for each row, with the values of the row as arguments, and in place of the condition write the keys of the rows where it is true, such as (a.k = 1 AND b.k = 2 OR a.k = 3 AND b.k IS NULL), or 1 = 0 without one"
+		what = "correlated subquery in " + kind + "; select the primary keys of the tables up to this join and the columns that this condition names first, without this condition or an OR around it, and without DISTINCT, LIMIT, groups, the joins after it, and the conditions of WHERE that name this table or a later one, run the subquery as a statement of its own for each row, with the values of the row as arguments, and in place of the condition write the keys of the rows where it is true, such as (a.k = 1 AND b.k = 2 OR a.k = 3 AND b.k IS NULL), or 1 = 0 without one"
 	case !set.joins:
 		what = "correlated subquery in " + kind + "; select the rows without this condition first, without an OR around it"
 		if !s.changes {
@@ -583,11 +583,14 @@ func (b build) readSet(ctx context.Context, in *inner) (subqueryRead, error) {
 	if j := from.join; none {
 		read = subqueryRead{access: "none"}
 	} else if j != nil {
-		read = readOf(j.outer.access)
-		with := readOf(j.inner.access)
-		read.access += "+" + with.access
-		if with.index != "" {
-			read.index += "+" + with.index
+		read = readOf(j.first().outer.access)
+		accesses, indexes, named := []string{read.access}, []string{read.index}, read.index != ""
+		for _, l := range j.loops() {
+			with := readOf(l.inner.access)
+			accesses, indexes, named = append(accesses, with.access), append(indexes, with.index), named || with.index != ""
+		}
+		if read.access = strings.Join(accesses, "+"); named {
+			read.index = strings.Join(indexes, "+")
 		}
 	}
 	before := b.r.rowsRead()
