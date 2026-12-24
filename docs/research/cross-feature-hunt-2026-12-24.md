@@ -10,6 +10,7 @@ Every statement ran in s4ql's engine and in SQLite 3.54.1, the version that s4ql
 | --- | --- | --- | --- |
 | 1 | A whole real of a column through `coalesce` and its kind in `returning` is an integer in SQLite and a real in s4ql | another value, SQLite's quirk | open |
 | 2 | A grouping column written with its table in one place and without it in another is refused as a column outside `group by` | a refusal that says something false | open |
+| 3 | The advice for a common table expression or a subquery in `from` beside another table gives other rows after a `left join`, and cannot be followed where the join compares an aggregate | a refusal whose rewrite is wrong | open |
 
 ### 1. A whole real through a function in `returning`
 
@@ -45,9 +46,24 @@ The first is a usual query of a report over a join: `select u.name as who, count
 
 No generated check draws it: each profile writes a grouping term with one spelling throughout a statement.
 
+### 3. The advice for a body beside another table
+
+```sql
+create table p (id int primary key, title text) strict, without rowid;
+create table u (id int primary key) strict, without rowid;
+insert into u values (1);
+with x as (select id, coalesce(title, '-') as title from p) select u.id, x.title from u left join x on x.id = u.id;
+```
+
+SQLite gives `1` and `null`. s4ql refuses the statement: `CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON`. Written so, it is `select u.id, coalesce(x.title, '-') as title from u left join p as x on x.id = u.id`, which runs and gives `1` and `-`, in both. A row without a match has `null` in every column of the body, and an expression over the columns of the table can give another value. So it is for a literal, `coalesce`, `ifnull`, `iif`, `case`, `is null`, and `exists` in the list of the body. A count of such a column, or a test of it for `null`, then differs too. A list of plain columns, and arithmetic over them, keeps its rows.
+
+The advice for a body with `group by` has a gap of its own. In `select x.a, u.p from (select a, count(*) as n from t group by a) as x join u on u.p = x.n` the `on` compares the count. The refusal says to join the table to the other and to group by the key of the other, but no `on` can hold an aggregate. With the count in `having`, no equality is left for the lookup of the join, and s4ql refuses the rewrite. The advice of the neighbouring case, two statements, runs.
+
+No check follows this advice with a body that computes a value, or with an aggregate in the `on`. `bodyInJoin` in `internal/sql/stmt/body.go` chooses the advice without a look at either.
+
 ## What was searched
 
-About 455,000 statements at `a1ecb239`, by theme, and about 124,000 more over [keys of several columns](#keys-of-several-columns), and about 123,000 over [names, aliases, and positions](#names-aliases-and-positions), and about 83,000 over [`like`](#like). s4ql refused 1 to 6 in a hundred of the generated ones, and about half of those through the public package, whose arguments often have another type than the column.
+About 455,000 statements at `a1ecb239`, by theme, and about 124,000 more over [keys of several columns](#keys-of-several-columns), and about 123,000 over [names, aliases, and positions](#names-aliases-and-positions), about 83,000 over [`like`](#like), and about 230,000 over [bodies and `in` of a subquery](#bodies-and-in-of-a-subquery). s4ql refused 1 to 6 in a hundred of the generated ones, and about half of those through the public package, whose arguments often have another type than the column.
 
 | Theme | Statements |
 | --- | --- |
@@ -115,6 +131,19 @@ At `334649c2`, which brought `like` and `not like`, about 83,000 statements met 
 | Through the public package beside mattn's driver, with patterns and escape characters of changing types | about 14,400 |
 
 `like` does not widen finding 1. `returning coalesce(r, 0.5) like '3.0'` gives 1 in both, since SQLite reads the text of that value as a real's. SQLite confirms the 20 divisions by zero. The 17 overflows were not proved.
+
+### Bodies and `in` of a subquery
+
+At `f231dc9f`, which brought common table expressions, a subquery alone in `from`, and `in (select ...)`, about 230,000 statements met them with everything older. No row that s4ql gave differed from SQLite's. Finding 3 is in the text of a refusal.
+
+| Theme | Statements |
+| --- | --- |
+| By hand: bodies merged and streamed, their names given to each other's columns, groups, `distinct`, orders by columns that are not listed, limits, joins of three tables, `like`, `or`, `case`, tests as columns, values of several types, chains of up to 101 bodies, CTEs that nothing reads or that hide a table, name errors at two levels, numbers of arguments and of subqueries across levels; `in` with NULL on either side, over no row, over the table that is written, in `on` and `having`; 12,000 rows and small spools; the advice of the refusals | about 1,050 |
+| Generated: up to four selects in each other over one to three tables, merged and streamed, whose columns take their names from eleven, with `in (select ...)`, scalar subqueries, and `exists` in `where`, `on`, and `having`, and updates and deletes with them | 171,656 |
+| About 4,000 of these with a term taken out of the `order by` before a `limit`, and the advice followed until it ran | 41,851 |
+| Through the public package beside mattn's driver | about 15,900 |
+
+The advice on a `limit` over rows that can tie held each time: every statement ran after at most four rounds of it, and gave SQLite's rows.
 
 ## Blind spots of the generated checks
 
