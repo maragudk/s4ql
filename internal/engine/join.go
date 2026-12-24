@@ -1132,16 +1132,22 @@ func resolvedExpression(e stmt.Expression, of map[string]int) stmt.Expression {
 // checkResolvedKeys repeats the statement pass's duplicate checks when
 // both qualified and bare names can describe one column. SQLite shares
 // one accumulator for identical aggregate calls, including random draws.
-func checkResolvedKeys(t *s4qlpb.CreateTable, a *Aggregate, o *Order, order []core.KeyColumn) error {
+// order are the columns of o, without its terms that r computes.
+func checkResolvedKeys(t *s4qlpb.CreateTable, r *resultList, a *Aggregate, o *Order, order []core.KeyColumn) error {
 	if len(t.GetColumns()) == 0 || !strings.ContainsRune(t.GetColumns()[0].GetName(), 0) {
 		return nil
 	}
 	seen := map[int]bool{}
-	for i, c := range order {
-		if seen[c.Position] {
-			return &stmt.NotSupportedError{What: "column named twice", Offset: o.Columns[i].Column.Offset}
+	if len(order) > 0 {
+		terms := slices.DeleteFunc(slices.Clone(o.Columns), func(c OrderColumn) bool {
+			return c.Result > 0 && r.items[c.Result-1].position < 0
+		})
+		for i, c := range order {
+			if seen[c.Position] {
+				return &stmt.NotSupportedError{What: "column named twice", Offset: terms[i].Column.Offset}
+			}
+			seen[c.Position] = true
 		}
-		seen[c.Position] = true
 	}
 	if a == nil {
 		return nil

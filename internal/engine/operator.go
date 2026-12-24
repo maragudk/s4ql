@@ -2390,7 +2390,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	if err := b.order.group(s.table, b.agg, b.list, nil, b); err != nil {
 		return nil, err
 	}
-	if err := checkResolvedKeys(s.table, b.agg, o, total); err != nil {
+	if err := checkResolvedKeys(s.table, b.list, b.agg, o, total); err != nil {
 		return nil, err
 	}
 	if b.list.spooling() && len(b.list.keys)+len(b.order.columns)-b.order.explicit > core.MaxSpoolKeys {
