@@ -312,7 +312,7 @@ func (r *recognizer) groupValueRefusal(results []ResultColumn, terms int, having
 	switch {
 	case terms > 1:
 		return what + "leave out the term, which groups nothing"
-	case having, slices.ContainsFunc(results, func(rc ResultColumn) bool { _, refusal := forbiddenBesideAggregate(rc, 0); return refusal != "" }):
+	case having, slices.ContainsFunc(results, func(rc ResultColumn) bool { _, refusal := forbiddenBesideAggregate(nil, rc, 0); return refusal != "" }):
 		// A min or a max of any clause decides which row SQLite takes a column from, also one of HAVING.
 		return what + "read the rows of the group in a statement of their own, and compute it in the application"
 	case hasAggregate(results):

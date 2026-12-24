@@ -1319,6 +1319,11 @@ func (s *Select) HasAggregate() bool {
 	return false
 }
 
+// HasWindow reports whether the select list of the statement has a window function.
+func (s *Select) HasWindow() bool {
+	return slices.ContainsFunc(s.Results, func(r ResultColumn) bool { return r.Value.Expression.Kind == ExprWindow })
+}
+
 // ResultColumn of the select list of a [Select] whose list is in [Select.Results]: *, a column alone,
 // or a value, each but * with an optional alias. Exactly one of Star, Column, and Value is set.
 type ResultColumn struct {

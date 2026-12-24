@@ -86,16 +86,23 @@ func TestExpression_Window(t *testing.T) {
 }
 
 func TestExpression_Window_refusals(t *testing.T) {
-	const sorted = "expression with a window function in ORDER BY; leave out ORDER BY, with any LIMIT and DISTINCT, select the window function and the other values that ORDER BY reads, and order, limit, and drop duplicates in the application"
 	const (
 		returning = "window function in RETURNING; leave it out, and count or number the rows that come back in the application"
 		other     = "window function other than row_number and count(*) over (); select the rows with the terms of the window in ORDER BY, and compute the value in the application"
 		aggregate = "aggregate over a window; select it in a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY"
 		filter    = "FILTER beside OVER; write the condition in the WHERE of a statement of its own"
 		named     = "named window; write its PARTITION BY, ORDER BY, and frame in the parentheses of OVER"
-		outside   = "window function outside the select list; select it as a column of its own, and filter or compute with it in the application"
-		aliased   = "expression with the alias of a window function in ORDER BY; leave out ORDER BY, with any LIMIT and DISTINCT, select the values that it reads, and order, limit, and drop duplicates in the application, or give the function another alias if the name is that of a column"
-		operand   = "window function in an expression; select it as a column of its own, and compute with it in the application"
+		apart     = "put the SELECT, without DISTINCT, ORDER BY, and LIMIT, in a subquery in FROM, with an alias for each column that is no name, and "
+		outside   = "window function outside the select list; " + apart + "write what reads it, with those clauses, in a SELECT around it"
+		alone     = "window function outside the select list; select it as a column in a statement of its own, and write what it gives as arguments"
+		distinct  = "DISTINCT with a window function; " + apart + "write DISTINCT and those clauses in a SELECT around it"
+		counted   = "count(*) over () in ORDER BY; leave it out, since every row has the same count, and with a LIMIT order by columns that tell the rows apart, such as a primary key"
+		byValue   = "put the SELECT, without ORDER BY and LIMIT, in a subquery in FROM, with a column for each value that ORDER BY reads and an alias for each column that is no name, and in a SELECT around it select the expression with an alias, order by the alias, and write any LIMIT"
+		sorted    = "expression with a window function in ORDER BY; " + byValue
+		grouped   = "row_number with GROUP BY; put the SELECT, without the window function, ORDER BY, and LIMIT, in a subquery in FROM, with an alias for each column that is no name, and number its rows, with those clauses, in a SELECT around it"
+		column    = "window function and a column beside an aggregate without GROUP BY; leave out the window function, since there is one row, select the aggregate, and for min or max the columns of its row with IS NOT NULL, ORDER BY, and LIMIT 1, each in a statement of its own, in the same transaction, and apply a LIMIT in the application"
+		aliased   = "expression with the alias of a window function in ORDER BY; " + byValue + ", or give the function another alias if the name is that of a column"
+		operand   = "window function in an expression; " + apart + "compute the expression, with those clauses, in a SELECT around it"
 		groups    = "aggregate over a window with GROUP BY; compute the value in the application, from the groups that come back"
 		inWindow  = "aggregate in a window; write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row, and apply a LIMIT in the application"
 		beside    = "window function beside an aggregate without GROUP BY; leave it out, since there is one row, and apply a LIMIT in the application"
@@ -173,9 +180,9 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"select coalesce(count(*) over (), 1) from t", operand, 16},
 		{"select row_number() over (order by k) = 1 from t", operand, 7},
 		{"select row_number() over (order by k) like '1' from t", operand, 7},
-		{"select 0 - row_number() over (order by k) as n from t order by n limit 1", operand + ", which also orders and limits the rows if they come in the order of the expression", 11},
-		{"select a, count(*) from t group by a order by row_number() over (order by a)", "row_number with GROUP BY; put the terms of its window in ORDER BY, and number the groups in the application", 46},
-		{"select a, count(*) from t group by a order by row_number() over (order by a) limit 2", "row_number with GROUP BY; leave out LIMIT, put the terms of its window in ORDER BY, and number and limit the groups in the application", 46},
+		{"select 0 - row_number() over (order by k) as n from t order by n limit 1", operand, 11},
+		{"select a, count(*) from t group by a order by row_number() over (order by a)", grouped, 46},
+		{"select a, count(*) from t group by a order by row_number() over (order by a) limit 2", grouped, 46},
 		{"select (count(*) over ()) from t", "parentheses", 7},
 		{"select k from t where row_number() over (order by k) = 1", outside, 22},
 		{"select k from t where count(*) over () is null", outside, 22},
@@ -186,18 +193,18 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"select a, count(*) from t group by a, count(*) over ()", outside, 38},
 		{"select sum(count(*) over ()) from t", outside, 11},
 		{"select row_number() over (order by count(*) over (), k) from t", outside, 35},
-		{"update t set a = row_number() over (order by k)", outside, 17},
-		{"delete from t where row_number() over (order by k) = 1", outside, 20},
+		{"update t set a = row_number() over (order by k)", alone, 17},
+		{"delete from t where row_number() over (order by k) = 1", alone, 20},
 		{"insert into t values (1, 2, 'c') returning k, count(*) over ()", returning, 46},
 		{"update t set a = 1 returning row_number() over (order by k) as n", returning, 29},
 		{"delete from t returning 1 + count(*) over ()", returning, 28},
-		{"insert into t values (1, row_number() over (order by k))", outside, 25},
+		{"insert into t values (1, row_number() over (order by k))", alone, 25},
 		{"select k from t order by row_number() over (order by k)", "window function in ORDER BY; select it with an alias, and order by the alias", 25},
-		{"select a, count(*) from t group by a order by count(*) over ()", "count(*) over () in ORDER BY; leave it out, since every row has the same count", 46},
-		{"select k, count(*) over () as n from t order by n, k", "count(*) over () in ORDER BY; leave it out, since every row has the same count", 48},
-		{"select a, count(*) over () as n from t group by a order by a, n", "count(*) over () in ORDER BY; leave it out, since every row has the same count", 62},
-		{"select k, count(*) over () from t order by 2, k", "count(*) over () in ORDER BY; leave it out, since every row has the same count", 43},
-		{"select a, count(*) over () as n from t group by a order by 2", "count(*) over () in ORDER BY; leave it out, since every row has the same count", 59},
+		{"select a, count(*) from t group by a order by count(*) over ()", counted, 46},
+		{"select k, count(*) over () as n from t order by n, k", counted, 48},
+		{"select a, count(*) over () as n from t group by a order by a, n", counted, 62},
+		{"select k, count(*) over () from t order by 2, k", counted, 43},
+		{"select a, count(*) over () as n from t group by a order by 2", counted, 59},
 		{"select k, row_number() over (order by k) as n from t order by n, 2", "column named twice in ORDER BY; leave out the later one", 65},
 		{"select k, row_number() over (order by k) as n from t order by n + 1", aliased, 62},
 		{"select a, count(*) over () as n from t group by a order by n * 2", aliased, 59},
@@ -208,6 +215,17 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"select a, count(*) over () from t group by 1, 2", "window function in GROUP BY; leave out the term, since a window function sees the groups", 46},
 
 		{"select count(*), row_number() over (order by k) from t", beside, 17},
+		{"select count(*) over (), a, max(b) from t", column, 28},
+		{"select count(*) over (), a + 1, max(b) from t", column, 32},
+		{"select count(*) over (), *, max(b) from t", column, 28},
+		{"select count(*) over (), max(b) + 1 from t", beside, 25},
+		{"select distinct a from t order by 0 - row_number() over (order by k)", outside, 38},
+		{"select k from t where a in (select row_number() over (order by k) from u)", "window function in a subquery of IN; run the subquery as a statement of its own first, and write its values in the list", 35},
+		{"select k from t where a in (select distinct count(*) over () from u)", "window function in a subquery of IN; run the subquery as a statement of its own first, and write its values in the list", 44},
+		{"select k from t where a in (select k from u order by row_number() over (order by k) limit 1)", "window function in a subquery of IN; run the subquery as a statement of its own first, and write its values in the list", 53},
+		{"select k from t where a = (select k from u order by 0 - row_number() over (order by k) limit 1)", "window function in a subquery; read the value in a statement of its own, and bind it", 52},
+		{"select k from t where a in (select k from u where row_number() over (order by k) = 1)", alone, 50},
+		{"select k from t where not exists (select k from u group by k having count(*) > 1)", "NOT operator; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NULL", 22},
 		{"select count(*) over (partition by a), max(a) from t", beside, 7},
 		{"select max(a), count(a) over () from t", over, 15},
 		{"select max(a), count(*) filter (where a > 1) over () from t", over, 15},
@@ -220,25 +238,25 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"select sum(a) over (), (select max(a) from u) from t", aggregate, 7},
 		{"select k, rank() over (order by a) from t order by k limit 2", "window function other than row_number and count(*) over (); leave out LIMIT, select the rows with the terms of the window in ORDER BY, and compute the value and limit the rows in the application", 10},
 		{"select a, sum(count(*)) over () from t group by a order by a limit 1", "aggregate over a window with GROUP BY; leave out LIMIT, and compute the value and limit the groups in the application", 10},
-		{"select a, row_number() over (order by a) from t group by a order by a limit 1", "row_number with GROUP BY; leave out LIMIT, put the terms of its window in ORDER BY, and number and limit the groups in the application", 10},
+		{"select a, row_number() over (order by a) from t group by a order by a limit 1", grouped, 10},
 		{"select row_number() over (order by hex(randomblob(4)), k) from t order by k limit 1", "randomblob in a window; leave out LIMIT, select the value as a column, and number and limit the rows in the application", 35},
 		{"select total(a) filter (where a > 1) over () from t", other, 7},
-		{"select distinct count(*) over () from t limit 1", "DISTINCT with count(*) over () alone; select count(*) without OVER and without LIMIT, and leave the row out in the application if the count is 0 or the LIMIT leaves it out", 7},
-		{"select distinct count(*) over () from t", "DISTINCT with count(*) over () alone; select count(*) without OVER, which gives 0 where this gives no row", 7},
+		{"select distinct count(*) over () from t limit 1", distinct, 7},
+		{"select distinct count(*) over () from t", distinct, 7},
 		{"select count(*) over (), max(a) from t", beside, 25},
-		{"select a, row_number() over (order by a) from t group by a", "row_number with GROUP BY; put the terms of its window in ORDER BY, and number the groups in the application", 10},
-		{"select distinct a, count(*) over () from t", "DISTINCT with count(*) over (); leave out the count, and select count(*) in a statement of its own, in the same transaction", 7},
+		{"select a, row_number() over (order by a) from t group by a", grouped, 10},
+		{"select distinct a, count(*) over () from t", distinct, 7},
 		{"select distinct a, count(*) over () from t group by a", "DISTINCT with GROUP BY; leave out DISTINCT", 7},
 		{"select distinct lower(b), count(*) over () from t group by b", "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT, and drop the duplicates in the application", 7},
-		{"select distinct row_number() over (order by k) > 1 from t", "window function in an expression with DISTINCT; leave out DISTINCT and any LIMIT, select it as a column of its own, and compute with it, drop the duplicates, and order and limit the rows in the application", 16},
+		{"select distinct row_number() over (order by k) > 1 from t", operand, 16},
 		{"select distinct a, row_number() over (order by k) from t", "DISTINCT with row_number; leave out DISTINCT, since no two rows have the same number", 7},
-		{"select distinct a, row_number() over (partition by b order by k) from t", "DISTINCT with row_number; leave out DISTINCT, and drop the duplicates in the application", 7},
-		{"select distinct a, row_number() over (partition by b order by k) from t order by a, k limit 3", "DISTINCT with row_number; leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application", 7},
+		{"select distinct a, row_number() over (partition by b order by k) from t", distinct, 7},
+		{"select distinct a, row_number() over (partition by b order by k) from t order by a, k limit 3", distinct, 7},
 		{"select count(*) over ()", "window function without FROM; write 1 in place of it", 7},
 		{"select 1, row_number() over (order by 1)", "window function without FROM; write 1 in place of it", 10},
 		{"select k from t where a = (select row_number() over (order by k) from u)", "window function in a subquery; read the value in a statement of its own, and bind it", 34},
 		{"select k from t where a = (select count(*) over () from u)", "window function in a subquery; read the value in a statement of its own, and bind it", 34},
-		{"select k from t where exists (select count(*) over () from u)", "window function in the list of EXISTS; write 1 in place of it, since the list is not computed", 37},
+		{"select k from t where exists (select count(*) over () from u)", "window function in the list of EXISTS; write 1 in place of it, since the list is not computed, and where the subquery has a column of the statement around it, write IN, as in x IN (SELECT c FROM ...) for EXISTS (SELECT ... FROM ... WHERE c = x)", 37},
 	} {
 		_, err := stmt.Check(tc.sql)
 		var refused *stmt.NotSupportedError

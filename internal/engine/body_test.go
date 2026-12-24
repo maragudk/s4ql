@@ -955,6 +955,8 @@ func TestEngine_bodyStreams(t *testing.T) {
 		{"should stream DISTINCT", "select k from (select distinct k from t) where k = 1", false},
 		{"should stream GROUP BY", "select k from (select k from t group by k) where k = 1", false},
 		{"should stream an aggregate", "select n from (select count(*) as n from t)", false},
+		{"should stream a number", "select k from (select k, row_number() over (partition by a order by k) as n from t) where k = 1", false},
+		{"should stream a count over a window that nothing around it names", "select k from (select k, count(*) over () as n from t)", false},
 		{"should stream a body without FROM", "select n from (select 1 as n)", false},
 		{"should merge an OR of the body and one of the select", "select k from (select k, a from t where a = 1 or a = 2) where k = 1 or a = 1", true},
 		{"should stream a constant in an OR", "select k from (select k, 1 as one from t) where k = 1 or one = 1", false},

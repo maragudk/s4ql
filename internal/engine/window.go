@@ -43,11 +43,9 @@ type window struct {
 	keys []sortKey
 }
 
-// windowCounts counts the rows that the window functions of a statement see.
+// windowCounts counts the rows that the window functions of a select see.
 type windowCounts struct {
-	// functions is the number of window functions.
-	functions int
-	rows      int64
+	rows int64
 	// drawn is whether the drawn direction decides the order of the rows.
 	drawn bool
 }
@@ -115,14 +113,24 @@ func (r *resultList) windowTerms() error {
 	return nil
 }
 
-// orderWindows refuses the first row_number whose window can leave two rows of the table t tied.
-func (r *resultList) orderWindows(t *s4qlpb.CreateTable) error {
+// orderWindows refuses the first row_number whose window can leave two rows of the scan s tied, which are
+// those of a body where the level l streams them.
+func (r *resultList) orderWindows(s *scan, l *level) error {
 	if r == nil {
 		return nil
 	}
+	t := s.table
 	of := columnPositions(t)
 	for _, w := range r.windows {
 		if w.expression.Window.Function != stmt.WindowRowNumber {
+			continue
+		}
+		if s.streams {
+			if err := l.orderWindow(w.expression.Span.Start, func(k int) bool {
+				return slices.ContainsFunc(w.expression.Operands, func(e stmt.Expression) bool { return e.Kind == stmt.ExprColumn && of[e.Column.Fold()] == k })
+			}); err != nil {
+				return err
+			}
 			continue
 		}
 		var missing []string
@@ -173,12 +181,12 @@ func qualifiedColumn(t *s4qlpb.CreateTable, position int) string {
 // windowRows gives the rows of src, those of the scan s that pass the conditions, with the value of
 // each window function: in the order of keys, those of the ORDER BY of the statement, and, limited, at
 // most the first n. Without a total order, the rows that tie turn with backward, and so do all of them
-// without keys.
+// without keys, but for the rows of a body, which stay in its order.
 func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bool, n int64, backward bool) source {
 	r := b.list
 	width := len(s.table.GetColumns())
 	at := src.scanned()
-	at.windows = &windowCounts{functions: len(r.windows)}
+	at.windows = &windowCounts{}
 	how := b.how
 	// apart are the budgets that the planted bug windowUncharged gives the spools, one for each.
 	var apart []*core.SpoolUsage
@@ -191,7 +199,7 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 	}
 	used := r.usedColumns(s.table, keys)
 	in := &windowInput{source: src, counts: at.windows, width: width, windows: len(r.windows), used: used}
-	if how.bugs.windowCountUnfiltered && s.join == nil {
+	if how.bugs.windowCountUnfiltered && s.join == nil && !s.streams {
 		// The planted bug counts the rows that the scan reads.
 		in.source, in.unfiltered = src, s
 	}
@@ -245,8 +253,11 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 		at.access.order = sorted
 	}
 	last := slices.Clip(keys)
-	at.windows.drawn = !total
+	// The rows of a body keep its order where they tie.
+	at.windows.drawn = !total && !s.streams
 	switch {
+	case s.streams:
+		last = append(last, sortKey{position: width + len(r.windows)})
 	case !at.windows.drawn:
 	case len(keys) == 0:
 		last = []sortKey{{position: width + len(r.windows), descending: backward}}
@@ -722,7 +733,7 @@ func (b build) countGroups(src source, limited bool) source {
 		return src
 	}
 	at := src.scanned()
-	at.windows = &windowCounts{functions: len(b.list.windows), drawn: true}
+	at.windows = &windowCounts{drawn: true}
 	w := &windowGroups{source: src, list: b.list, counts: at.windows, length: b.windowLength(limited), how: b.how}
 	var walk func(e stmt.Expression)
 	walk = func(e stmt.Expression) {

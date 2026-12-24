@@ -26,7 +26,7 @@ func (r *recognizer) distinct(core *ast.SimpleSelect, exists bool) (bool, int) {
 			if core.GroupBy == nil && aggregateResult(c.Expr) {
 				refuse("DISTINCT with an aggregate; leave out DISTINCT")
 			}
-			if what := distinctWindow(core, c.Expr); what != "" && !r.inner.Present() {
+			if what := distinctWindow(core, c.Expr); what != "" && !r.inSubquery() {
 				refuse(what)
 			}
 			if callsRandomblob(c.Expr) {

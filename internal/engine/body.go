@@ -187,7 +187,7 @@ func listOf(s *stmt.Select) []stmt.ResultColumn {
 }
 
 // merges reports whether the select s can hold its body: the body has a FROM, and no aggregate, GROUP
-// BY, DISTINCT, or LIMIT. Such a body is streamed all the same where the merged select would be one
+// BY, DISTINCT, LIMIT, or window function, which sees the rows before the conditions of s. Such a body is streamed all the same where the merged select would be one
 // that s4ql does not run or that means something else:
 //
 //   - s names a value of the body that has no column, a literal, a parameter, or EXISTS, elsewhere than
@@ -196,7 +196,7 @@ func listOf(s *stmt.Select) []stmt.ResultColumn {
 //   - s calls an aggregate of randomblob, of which two could become the same call.
 func (b *Body) merges(s *stmt.Select) bool {
 	body := s.Body.Select
-	if !body.HasTable() || body.HasAggregate() || body.GroupBy != nil || body.Having != nil || body.Distinct || body.Limited() {
+	if !body.HasTable() || body.HasAggregate() || body.GroupBy != nil || body.Having != nil || body.Distinct || body.Limited() || body.HasWindow() {
 		return false
 	}
 	aggregated := s.GroupBy != nil || s.HasAggregate()
@@ -367,7 +367,8 @@ func (b build) buildBodies(ctx context.Context, q *Query) (source, error) {
 		l.columns = slices.Clone(l.list.columns)
 		for c := range l.columns {
 			l.columns[c].DeclType = ""
-			if at := l.list.items[c].position; at >= 0 {
+			// The value of a window function has a place after the columns of the table.
+			if at := l.list.items[c].position; at >= 0 && at < len(l.table.GetColumns()) {
 				l.columns[c].DeclType = typeName(l.table.GetColumns()[at].GetType())
 				if i > 0 {
 					l.columns[c].DeclType = levels[i-1].columns[at].DeclType
@@ -828,7 +829,8 @@ func typeOf(it resultItem, t *s4qlpb.CreateTable) s4qlpb.Type {
 // that the ORDER BY o of the select list names alone, as [resultList.bind] refuses those of an expression.
 func oneType(t *s4qlpb.CreateTable, list *resultList, d *distinct, o *Order) error {
 	several := func(position int) bool {
-		return position >= 0 && columnClass(t.GetColumns()[position].GetType()).several()
+		// A window function, whose place is after the columns, gives integers.
+		return position >= 0 && position < len(t.GetColumns()) && columnClass(t.GetColumns()[position].GetType()).several()
 	}
 	if d != nil {
 		for _, k := range d.keys {
@@ -865,18 +867,35 @@ func oneType(t *s4qlpb.CreateTable, list *resultList, d *distinct, o *Order) err
 // them apart. It names the columns to order by as the body shows them, or else what the body has to
 // show.
 func (l *level) total(by []core.KeyColumn, limit *Limit) error {
-	const what = "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; "
 	if limit == nil || l.bugs.bodyTiesTaken {
 		return nil
 	}
+	return l.tie("LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; ", "order by", limit.Offset, l.hides,
+		func(k int) bool {
+			return slices.ContainsFunc(by, func(c core.KeyColumn) bool { return c.Position == k })
+		})
+}
+
+// orderWindow refuses a row_number of the level over the rows of a body, at the offset, whose window does not
+// tell them apart. ordered reports whether it has the column k as a term.
+func (l *level) orderWindow(offset int, ordered func(k int) bool) error {
+	return l.tie("row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; ", "order its window by", offset,
+		// A column comes before an alias in a window.
+		func(string, int) bool { return false }, ordered)
+}
+
+// tie refuses, as what at the offset, an order that does not tell the rows of a body apart, and names the
+// columns to order by, after the words order. hides is [level.hides] for that order, and ordered reports
+// whether it has the column k of the body.
+func (l *level) tie(what, order string, offset int, hides func(name string, k int) bool, ordered func(k int) bool) error {
 	var rest []string
 	named := ""
 	for _, k := range slices.Concat(l.shown, l.from.GetPrimaryKey()) {
-		if slices.ContainsFunc(by, func(c core.KeyColumn) bool { return c.Position == int(k) }) {
+		if ordered(int(k)) {
 			continue
 		}
 		name := identifier(l.from.GetColumns()[k].GetName())
-		if l.hides(l.from.GetColumns()[k].GetName(), int(k)) {
+		if hides(l.from.GetColumns()[k].GetName(), int(k)) {
 			// The ORDER BY would take the name for that of the result column.
 			scan := l.query.scan()
 			switch {
@@ -906,17 +925,17 @@ func (l *level) total(by []core.KeyColumn, limit *Limit) error {
 			name := fold(n.column)
 			_, taken := shown[name]
 			shown[name] = -1
-			return taken || name == "true" || name == "false" || l.hides(n.column, -1)
+			return taken || name == "true" || name == "false" || hides(n.column, -1)
 		}) {
 			what += ", under a name of its own"
 		}
-		what += ", and order by it"
+		what += ", and " + order + " it"
 		if rest != nil {
 			what += " and " + strings.Join(rest, ", ")
 		}
-		return &stmt.NotSupportedError{Offset: limit.Offset, What: what + " too" + named}
+		return &stmt.NotSupportedError{Offset: offset, What: what + " too" + named}
 	case rest != nil:
-		return &stmt.NotSupportedError{Offset: limit.Offset, What: what + "order by " + strings.Join(rest, ", ") + " too" + named}
+		return &stmt.NotSupportedError{Offset: offset, What: what + order + " " + strings.Join(rest, ", ") + " too" + named}
 	}
 	return nil
 }

@@ -2633,10 +2633,10 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		if err := d.total(l); err != nil {
 			return nil, err
 		}
-	} else if err := b.list.orderWindows(s.table); err != nil {
+	} else if err := b.list.orderWindows(s, b.level); err != nil {
 		return nil, err
 	} else if s.streams && !b.order.grouped {
-		if err := b.level.total(total, l); err != nil {
+		if err := b.level.total(total, l); err != nil && !b.list.numbersRows(s.table, o, total) {
 			return nil, err
 		}
 		if max(len(keys), len(b.order.columns)) > core.MaxSpoolKeys {

@@ -104,11 +104,13 @@ const (
 	// the conditions, of which [attrRows] are left. Only a select with DISTINCT over a table has it.
 	// Its [attrOrder] says how equal rows came together: delivered by a key, or sorted in a spool.
 	attrDistinctRows = "statement.distinct.rows"
-	// attrWindows is the number of window functions of a select. Only a select with one has it.
+	// attrWindows is the number of window functions of a select, also those of its bodies. Only a select
+	// with one has it.
 	attrWindows = "statement.windows"
 	// attrWindowRows is the number of rows that the window functions of a select see, all of which the
 	// statement reads before it gives the first: those that passed the conditions, or the groups, before
-	// the LIMIT, of which [attrRows] are left. Only a select with a window function has it.
+	// the LIMIT, of which [attrRows] are left. It counts those that each body of the select sees too. Only
+	// a select with a window function has it.
 	attrWindowRows = "statement.windows.rows"
 	// attrBodies is how each common table expression and each subquery in FROM of a select ran, merged
 	// into the select around it or streamed, the innermost first, joined by commas. Only a select with
@@ -289,8 +291,11 @@ type report struct {
 	// its rows.
 	distinct *distinct
 	drawn    bool
-	// windows counts the rows that window functions see, or is nil.
-	windows *windowCounts
+	// windows counts the rows that the window functions of the select that gives the rows see, or is nil.
+	// functions is the number of those of the statement, in its bodies too, and seen the rows of its bodies.
+	windows   *windowCounts
+	functions int
+	seen      int64
 	// bodies says how each body of a select ran, as [attrBodies] says, and source is the scan of the
 	// select that gives the rows, once the access is chosen, which leads to those of the bodies.
 	bodies []string
@@ -381,6 +386,11 @@ func (r *report) of(s stmt.Statement) {
 			r.subqueries += len(s.Subqueries)
 			r.count(s.On(), nil, nil)
 			r.count(s.Where, s.Having, s.Subqueries)
+			for _, c := range s.Results {
+				if isWindow(c) {
+					r.functions++
+				}
+			}
 			if s.Body == nil {
 				break
 			}
@@ -469,6 +479,9 @@ func (r *report) readsBodies() []slog.Attr {
 		}
 		directions = append(directions, direction)
 		if s != nil {
+			if s.windows != nil {
+				r.seen += s.windows.rows
+			}
 			r.read = slices.Concat(s.subqueries, r.read)
 		}
 		r.access, r.index = "none", ""
@@ -738,8 +751,12 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	if r.distinct != nil {
 		attrs = append(attrs, slog.Int64(attrDistinctRows, r.distinct.rows))
 	}
-	if r.windows != nil {
-		attrs = append(attrs, slog.Int(attrWindows, r.windows.functions), slog.Int64(attrWindowRows, r.windows.rows))
+	if r.functions > 0 && r.source != nil {
+		seen := r.seen
+		if r.windows != nil {
+			seen += r.windows.rows
+		}
+		attrs = append(attrs, slog.Int(attrWindows, r.functions), slog.Int64(attrWindowRows, seen))
 	}
 	if r.access != "" {
 		attrs = append(attrs, slog.Int64(attrRowsRead, r.reader.rowsRead()-r.before))

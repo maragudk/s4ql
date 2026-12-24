@@ -2404,6 +2404,9 @@ func notRefusal(x ast.Expr) string {
 			return name + "; write the opposite of each condition, with OR for AND and AND for OR"
 		}
 	case *ast.Exists:
+		if core, ok := x.Select.First.(*ast.SimpleSelect); ok && core.GroupBy != nil {
+			return name + "; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NULL"
+		}
 		return name + "; write (SELECT count(*) FROM ... WHERE ...) = 0"
 	case *ast.Unary:
 		switch {
@@ -4167,7 +4170,7 @@ func (r *recognizer) resultColumn(rc *ast.ResultColumn, n int, before []Name) []
 				if what := windowForm(c, r.core); what != "" {
 					r.reject(what)
 				}
-				r.reject("window function in a subquery; read the value in a statement of its own, and bind it")
+				r.noWindowInSubquery()
 			}
 			if rc.Expr != nil && isDateOrTime(rc.Expr) {
 				r.timeResult(rc.Expr)
@@ -4202,7 +4205,7 @@ func (r *recognizer) selectList(core *ast.SimpleSelect, exists bool) ([]Name, []
 		}
 		res, h := r.result(core, exists, rc)
 		aggPos, hasResAgg := firstAggregateOffset(res.Value.Expression)
-		colPos, forbidden := forbiddenBesideAggregate(res, rc.Bounds().Start)
+		colPos, forbidden := forbiddenBesideAggregate(core, res, rc.Bounds().Start)
 		if core.GroupBy != nil {
 			// A column outside a call is checked once the keys are known.
 			if res.Star && (len(core.Columns) > 1 || res.StarTable.Raw != "") {
@@ -4256,9 +4259,9 @@ func (r *recognizer) selectList(core *ast.SimpleSelect, exists bool) ([]Name, []
 	return columns, nil, height
 }
 
-// forbiddenBesideAggregate reports the byte offset and refusal name if rc holds * or a bare column
+// forbiddenBesideAggregate reports the byte offset and refusal name if the result column rc of core holds * or a bare column
 // outside every aggregate, or (0, "") if rc may stand beside an aggregate.
-func forbiddenBesideAggregate(rc ResultColumn, start int) (int, string) {
+func forbiddenBesideAggregate(core *ast.SimpleSelect, rc ResultColumn, start int) (int, string) {
 	if rc.Star {
 		return start, "* beside an aggregate"
 	}
@@ -4266,7 +4269,7 @@ func forbiddenBesideAggregate(rc ResultColumn, start int) (int, string) {
 		return rc.Column.Offset, "column beside an aggregate"
 	}
 	if rc.Value.Expression.Kind == ExprWindow {
-		return start, besideAggregate
+		return start, besideAggregate(core)
 	}
 	if off, ok := bareColumnOffset(rc.Value.Expression); ok {
 		return off, "column beside an aggregate"

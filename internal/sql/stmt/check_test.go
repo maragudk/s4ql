@@ -1650,7 +1650,7 @@ var checkCases = []checkCase{
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 47}, Table: name("t", "t", 14), Columns: []stmt.Name{name("k", "k", 7)},
 			Where: []stmt.Condition{{Expression: eagg(stmt.AggCountDistinct, name("count", "count", 22), 22, 39, ec("k", 37)), Operator: stmt.OpIsNull}}}},
 	{name: "count(*) FILTER IS NULL in WHERE", src: "select k from t where count(*) filter (where a > 0) is null", err: "s4ql: not supported: FILTER clause (at offset 31)"},
-	{name: "count(*) OVER IS NULL in WHERE", src: "select k from t where count(*) over () is null", err: "s4ql: not supported: window function outside the select list; select it as a column of its own, and filter or compute with it in the application (at offset 22)"},
+	{name: "count(*) OVER IS NULL in WHERE", src: "select k from t where count(*) over () is null", err: "s4ql: not supported: window function outside the select list; put the SELECT, without DISTINCT, ORDER BY, and LIMIT, in a subquery in FROM, with an alias for each column that is no name, and write what reads it, with those clauses, in a SELECT around it (at offset 22)"},
 	{name: "quoted sum(k) IS NULL in WHERE", src: `select k from t where "sum"(k) is null`,
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 38}, Table: name("t", "t", 14), Columns: []stmt.Name{name("k", "k", 7)},
 			Where: []stmt.Condition{{Expression: eagg(stmt.AggSum, name(`"sum"`, "sum", 22), 22, 30, ec("k", 28)), Operator: stmt.OpIsNull}}}},
