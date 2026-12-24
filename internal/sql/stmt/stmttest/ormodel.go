@@ -676,6 +676,7 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 			parameters++
 		}
 	}
+	// A call can lack arguments, and then fails.
 	w.Args = args[:min(parameters, len(args))]
 	w.Keyed = src[:where] + " where " + Quote(key) + " in (" + strings.Join(w.keys, ", ") + ")"
 	if len(w.keys) == 0 {

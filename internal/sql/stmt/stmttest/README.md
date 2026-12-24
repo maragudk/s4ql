@@ -516,9 +516,9 @@ Three statements in four are calm, which means that no subquery of theirs is dra
 
 | `Refusal` | The call that follows |
 | --- | --- |
-| `write the inner of two levels as IN with a join` | IN of a subquery that joins the tables of the two |
-| `write IN for EXISTS of a join` | IN of the join, without the condition that names the statement |
-| `write NOT IN for NOT EXISTS of a join` | A test of the column for NULL, or NOT IN of the join without its NULLs |
+| `select the keys of the outer of two levels first` | The select of those keys, by the condition with the inner subquery |
+| `write IN for EXISTS of a join` | `1 in (select 1 ...)` with the rest of the subquery |
+| `write NOT IN for NOT EXISTS of a join` | `1 not in (select 1 ...)` with the rest of the subquery |
 | `compute with the alias of a subquery in FROM` | The select of the subquery with an alias, in FROM, and the expression around it |
 | `compute in the subquery of SET` | The expression in the select list of the subquery |
 | `write HAVING as WHERE over a subquery in FROM` | The grouped select in FROM, with the condition in the WHERE around it |

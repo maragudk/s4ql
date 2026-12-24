@@ -217,7 +217,7 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 	if in.agg != nil {
 		for _, e := range in.agg.GroupBy {
 			if _, local := of[e.Column.Fold()]; e.Kind == stmt.ExprColumn && !local && !own[e.Column.Fold()] {
-				l.refuse("column outside a subquery in its GROUP BY; leave it out, or, in place of a GROUP BY of nothing else, write GROUP BY c = c with a column c of the primary key of the first table of the subquery, without any ORDER BY and LIMIT above zero", e.Column.Offset)
+				l.refuse("column outside a subquery in its GROUP BY; leave it out there and in its ORDER BY, or, in place of a GROUP BY of nothing else, write GROUP BY c = c with a column c of the primary key of the first table of the subquery, without any ORDER BY and LIMIT above zero", e.Column.Offset)
 			}
 		}
 		if in.outerAggregate(of) {

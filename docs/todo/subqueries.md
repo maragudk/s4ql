@@ -41,8 +41,7 @@ delete from users where k not in (select orders.user from orders where orders.da
 
 | Form | Write instead |
 | --- | --- |
-| `select k from t where exists (select 1 from u where u.t = t.n and exists (select 1 from t as o where o.a = u.a))`, a subquery in a subquery | `select k from t where 1 in (select 1 from u join t as o on o.a = u.a where u.t = t.n)` |
-| The same with `not exists` in the subquery | `select k from t where 1 in (select 1 from u left join t as o on o.a = u.a where u.t = t.n and o.k is null)` |
+| `select k from t where exists (select 1 from u where u.t = t.n and exists (select 1 from t as o where o.a = u.a))`, a subquery in a subquery | Select `k from u where exists (select 1 from t as o where o.a = u.a)` first, and then write `select k from t where exists (select 1 from u where u.t = t.n and u.k in (?, ?))` |
 | `select k from t where exists (select 1 from u join t as o on o.a = u.a where u.t = t.n)`, a join | `select k from t where 1 in (select 1 from u join t as o on o.a = u.a where u.t = t.n)` |
 | `select k from t where not exists (select 1 from u join t as o on o.a = u.a where u.t = t.a)` | `select k from t where 1 not in (select 1 from u join t as o on o.a = u.a where u.t = t.a)` |
 | `select k, (select count(*) from u where u.a = t.a) + 1 from t`, an operand | `select k, v + 1 from (select k, (select count(*) from u where u.a = t.a) as v from t) as x` |
