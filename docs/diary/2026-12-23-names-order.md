@@ -222,3 +222,37 @@ The seed of the second instance in `newPairWith` of `/internal/engine/differenti
 ### Future work
 
 None.
+
+## Step 6: The merge with primary keys of several columns
+
+`main` had got primary keys of several columns, with a profile `keys`. The two meet in the model of joins and in what an `order by` of one table leaves tied.
+
+### Why
+
+This branch wrote the model of a select of one table for a key of one column, and `main` had the model read keys of several.
+
+### What worked
+
+- Every digest and count outside `aggregates`, `joins`, `joins3`, and `selectlist` is that of `main`, but for two of `time` in `TestDifferential.tsv`, which moved with the seed of `newPairWith` in step 5. Those of the four profiles are the branch's.
+- Each of the 5,568 sums of `TestSimulation` is exactly that of its cells, with the counts of 1 and 2.
+- 300 statements over keys of two and three columns gave SQLite's answer 220 times, and 80 were refused, or divided by zero, where the documents say so.
+
+### What didn't work
+
+My check of the order of the sorted columns reported six other orders, and all six were its own faults: it split a row at spaces, and took the second of two results with the name `z`.
+
+### What I learned
+
+The model's `if m.one` at the end of `JoinModel.Judge` can go: the kinds of the profile `joins` have a prefix of their own, so what `keyKinds` counts for a select of one table there is in no file.
+
+### What was tricky
+
+`JoinModel.nest` sorted the first column of the key alone and joined each back to its row, and `JoinModel.arrival` broke ties by it. Both merged without a conflict, and both were wrong for a key of several columns. They take every column of the key now.
+
+### What warrants review
+
+`JoinModel.nest` and `JoinModel.arrival` in `/internal/sql/stmt/stmttest/joinmodel.go`.
+
+### Future work
+
+None.
