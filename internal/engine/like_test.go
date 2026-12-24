@@ -784,10 +784,10 @@ func TestEngine_likeInReturning(t *testing.T) {
 		"delete from t where unixepoch() like '1%' and hex(randomblob(1)) like '__' returning k, 'x' like lower('X')",
 	}
 	d := newDuo(t, 0)
-	is.Equal(t, "", d.hunt(huntStep{src: "create table t (k int primary key, s text) strict, without rowid"}))
-	is.Equal(t, "", d.hunt(huntStep{src: "insert into t values (1, 'a'), (3, 'c')"}))
+	is.Equal(t, "", d.hunt(huntStep{src: "create table t (k int primary key, s text) strict, without rowid"}, false))
+	is.Equal(t, "", d.hunt(huntStep{src: "insert into t values (1, 'a'), (3, 'c')"}, false))
 	for _, src := range steps {
 		args := slices.Repeat([]any{"NEW"}, strings.Count(src, "?"))
-		is.Equal(t, "", d.hunt(huntStep{src: src, args: args}), src)
+		is.Equal(t, "", d.hunt(huntStep{src: src, args: args}, false), src)
 	}
 }

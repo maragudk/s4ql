@@ -273,7 +273,8 @@ func (d *returningDraw) like() string {
 func (d *returningDraw) wholeReal(real string) string {
 	n, condition := d.pick(d.columns("n", "m")...), still(d.truth)
 	return d.pick("coalesce("+real+", 0.5)", "coalesce(null, "+real+")", "ifnull("+real+", "+d.param(d.pickReal())+")", "nullif("+real+", 0.5)", "case when "+condition+" then "+real+" else 0.25 end",
-		"iif("+condition+", 1.5, "+real+")", "case "+n+" when 1 then null else "+real+" end", "coalesce(nullif("+real+", 2.0), 0.5)")
+		"iif("+condition+", 1.5, "+real+")", "case "+n+" when 1 then null else "+real+" end", "coalesce(nullif("+real+", 2.0), 0.5)",
+		"max("+real+", 1.5)", "min(4.5, "+real+")")
 }
 
 // choice gives a CASE or a function that gives one of its arguments, sometimes with an operand that would

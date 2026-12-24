@@ -7538,7 +7538,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	forms := map[string]string{
 		"choiceEager": anyCase + `|coalesce\(|ifnull\(|nullif\(`, "coalesceLast": `coalesce\(|ifnull\(`, "ifnullTurned": `ifnull\(`, "nullifSecond": `nullif\(`,
 		"caseLastTrue": anyCase, "caseNullTrue": anyCase, "caseElseZero": anyCase, "caseNullsEqual": `\bcase\b`, "caseFirstType": anyCase + `|coalesce\(|ifnull\(`,
-		"returningWholeReal": `returning .*(` + anyCase + `|coalesce\(|ifnull\(|nullif\()`,
+		"returningWholeReal": `returning .*(` + anyCase + `|coalesce\(|ifnull\(|nullif\(|max\(|min\()`,
 		"lengthBytes":        `\blength\(`, "substrZero": `substr(ing)?\(`, "substrStart": `substr(ing)?\(`, "upperUnicode": `upper\(`, "trimSpaces": `trim\(`,
 		"replaceEmpty": `replace\(`, "castRounds": ` as int(eger)?\)`, "castHex": ` as int(eger)?\)`, "instrBytes": `instr\(`,
 		"nullArgument": `\b(length|octet_length|upper|substr|substring|replace|l?trim|rtrim|instr|round|unicode|char)\(| as (int|integer|real|text|blob)\)`,

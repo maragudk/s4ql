@@ -3,6 +3,7 @@ package engine_test
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -516,10 +517,28 @@ func TestEngine_functionsBesideOthers(t *testing.T) {
 		}
 	})
 
-	// Known, a fault of #389 that the branch hunt-fixes corrects.
-	t.Run("should give a real where SQLite gives the integer of a whole REAL column that RETURNING chooses", func(t *testing.T) {
-		const src = "update t set i = 1 where k = 4 returning typeof(min(r, 200.0)), min(r, 200.0), max(r, 1.0), coalesce(r, 1.0)"
-		is.Equal(t, `"real",100,100,100`, d.o.run(t, src).rows[0])
-		is.Equal(t, `"real",real 100,real 100,real 100`, d.i.queryValues(src, nil).rows[0])
+	t.Run("should refuse a REAL column that a function in RETURNING chooses, and give a real for the rewrite", func(t *testing.T) {
+		const refusal = "REAL column as a value of CASE or of a function in RETURNING, where SQLite gives a whole number as an integer; write r + 0.0 for a column r, which gives a real"
+		for call, whole := range map[string]string{
+			"min(r, 200.0)": "100", "max(r, 1.0)": "100", "max(1.0, r)": "100", "max(r, r)": "100", "coalesce(r, 1.0)": "100", "ifnull(r, 1.0)": "100",
+			"nullif(r, 1.0)": "100", "iif(k = 4, r, 1.0)": "100", "if(k = 4, r, 1.0)": "100", "max(coalesce(r, 1.0), 1.0)": "100", "coalesce(min(r, 200.0), 1.0)": "100",
+			"case when k = 4 then r end": "100", "case k when 4 then r end": "100",
+		} {
+			src := "update t set i = 1 where k = 4 returning " + call
+			is.Equal(t, whole, d.o.run(t, src).rows[0], call)
+			is.Equal(t, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", refusal, 41+regexp.MustCompile(`\br\b`).FindStringIndex(call)[0]), d.i.queryValues(src, nil).message, call)
+			src = strings.Replace(src, src[41:], regexp.MustCompile(`\br\b`).ReplaceAllString(call, "r + 0.0"), 1)
+			is.Equal(t, "real "+whole, d.o.run(t, src).rows[0], src)
+			is.Equal(t, "real "+whole, d.i.queryValues(src, nil).rows[0], src)
+		}
+	})
+
+	t.Run("should run every other function of a REAL column in RETURNING, which gives the same as in a select", func(t *testing.T) {
+		for _, call := range []string{"abs(r)", "round(r)", "round(r, 1)", "typeof(r)", "typeof(max(r, 1.0))", "cast(r as real)", "cast(r as text)", "cast(r as int)", "cast(r as blob)", "abs(max(r, 1.0))", "round(coalesce(r, 1.0))", "cast(max(r, 1.0) as text)", "max(r + 0.0, 1.0)"} {
+			want := d.o.run(t, "select "+call+" from t where k = 4").rows
+			src := "update t set i = 1 where k = 4 returning " + call
+			is.EqualSlice(t, want, d.o.run(t, src).rows, call)
+			is.EqualSlice(t, want, d.i.queryValues(src, nil).rows, call)
+		}
 	})
 }

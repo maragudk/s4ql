@@ -5207,6 +5207,6 @@ func TestEngine_rewrites(t *testing.T) {
 		if step.refused != "" {
 			step.refused += " (at offset "
 		}
-		is.Equal(t, "", d.hunt(step), step.src)
+		is.Equal(t, "", d.hunt(step, false), step.src)
 	}
 }

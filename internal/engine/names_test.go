@@ -587,7 +587,7 @@ func TestGroupByName_twiceWithLiteral(t *testing.T) {
 			{refused: advice, src: "select r * 1.0, r * 1.00 from a join b on b.k = a.k group by r * 1.0, r * 1.00", rewrite: "select r * 1.0, r * 1.0 from a join b on b.k = a.k group by r * 1.0"},
 			{refused: advice, src: "select k + 0, a.k + -0 from a group by k + 0, a.k + -0", rewrite: "select k + 0, a.k + 0 from a group by k + 0"},
 		} {
-			is.Equal(t, "", d.hunt(step), step.src)
+			is.Equal(t, "", d.hunt(step, false), step.src)
 		}
 	})
 }

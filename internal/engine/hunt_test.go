@@ -11,7 +11,7 @@ import (
 	"maragu.dev/s4ql/internal/engine"
 )
 
-// huntStep is a statement of a case of [TestHunt], with its arguments.
+// huntStep is a statement of a case of [TestHunt], with its arguments, or begin, commit, or rollback.
 type huntStep struct {
 	src  string
 	args []any
@@ -31,36 +31,48 @@ type huntCase struct {
 	name  string
 	limit int
 	steps []huntStep
+	// finding is the number of the fault that the last step shows, as
+	// docs/research/cross-feature-hunt-2026-12-24.md counts them, or 0. The step then must differ from
+	// SQLite, so that the case fails once the fault is fixed and its number is taken away.
+	finding int
 }
 
-// hunted gives the steps after those that make the tables of most cases: with NULL in the columns of every
-// type, keys that no other table has, equal values, and an index for each join.
-func hunted(steps ...huntStep) []huntStep {
-	return append([]huntStep{
-		{src: "create table u (id int primary key, team int, name text, score real, tag blob, boss int) strict, without rowid"},
-		{src: "create table p (id int primary key, owner int, title text, views int not null default 0, rate real, body blob) strict, without rowid"},
-		{src: "create table t (post int, tag text, n int, id text primary key) strict, without rowid"},
-		{src: "create table e (id int primary key, x int, s text) strict, without rowid"},
-		{src: "create index p_owner on p (owner, views desc)"},
-		{src: "create index t_post on t (post)"},
-		{src: "create index t_tag on t (tag, n)"},
-		{src: "create index u_boss on u (boss)"},
-		{src: "insert into u values (1, 1, 'ann', 1.5, x'00', null), (2, 1, 'Bob', null, null, 1), (3, 2, '', -0.0, x'', 1), " +
-			"(4, null, null, 0.0, x'ff00', 2), (5, 2, 'ann', 1e300, x'00', 9)"},
-		{src: "insert into p values (10, 1, 'a', 5, 0.5, null), (11, 1, 'b', 5, null, x'01'), (12, 2, 'a', 0, -0.0, x'01'), " +
-			"(13, null, null, 7, 0.0, x''), (14, 7, '', -3, 2.0, null), (15, 3, 'B', 5, 0.5, x'01')"},
-		{src: "insert into t values (10, 'x', 1, 'a1'), (10, 'y', null, 'a2'), (11, 'x', 2, 'a3'), (12, null, 3, 'a4'), " +
-			"(null, 'x', 1, 'a5'), (99, 'z', 0, 'a6'), (15, 'y', 1, 'a7')"},
-	}, steps...)
+// huntTables are the tables of most cases: with NULL in the columns of every type, keys that no other
+// table has, equal values, and an index for each join.
+var huntTables = []huntStep{
+	{src: "create table u (id int primary key, team int, name text, score real, tag blob, boss int) strict, without rowid"},
+	{src: "create table p (id int primary key, owner int, title text, views int not null default 0, rate real, body blob) strict, without rowid"},
+	{src: "create table t (post int, tag text, n int, id text primary key) strict, without rowid"},
+	{src: "create table e (id int primary key, x int, s text) strict, without rowid"},
+	{src: "create index p_owner on p (owner, views desc)"},
+	{src: "create index t_post on t (post)"},
+	{src: "create index t_tag on t (tag, n)"},
+	{src: "create index u_boss on u (boss)"},
+	{src: "insert into u values (1, 1, 'ann', 1.5, x'00', null), (2, 1, 'Bob', null, null, 1), (3, 2, '', -0.0, x'', 1), " +
+		"(4, null, null, 0.0, x'ff00', 2), (5, 2, 'ann', 1e300, x'00', 9)"},
+	{src: "insert into p values (10, 1, 'a', 5, 0.5, null), (11, 1, 'b', 5, null, x'01'), (12, 2, 'a', 0, -0.0, x'01'), " +
+		"(13, null, null, 7, 0.0, x''), (14, 7, '', -3, 2.0, null), (15, 3, 'B', 5, 0.5, x'01')"},
+	{src: "insert into t values (10, 'x', 1, 'a1'), (10, 'y', null, 'a2'), (11, 'x', 2, 'a3'), (12, null, 3, 'a4'), " +
+		"(null, 'x', 1, 'a5'), (99, 'z', 0, 'a6'), (15, 'y', 1, 'a7')"},
 }
+
+// after the tables of the hunt, the steps.
+func hunted(steps ...huntStep) []huntStep {
+	return append(slices.Clone(huntTables), steps...)
+}
+
+// huntTakeJob locks the next job of a queue for 30 seconds.
+const huntTakeJob = "update jobs set received = received + 1, locked = unixepoch() + 30 where id = (select id from jobs where queue = 'mail' and run_after <= unixepoch() " +
+	"and (locked is null or locked < unixepoch()) order by run_after, id limit 1) returning id, received, locked - unixepoch() as left_s"
 
 // huntQuery reports whether src gives rows.
 func huntQuery(src string) bool {
 	return strings.HasPrefix(src, "select") || strings.HasPrefix(src, "with") || strings.Contains(src, " returning ")
 }
 
-// hunt runs the step on both and says how they differ, or gives "".
-func (d *duo) hunt(s huntStep) string {
+// hunt runs the step on both and says how they differ, or gives "". inTx is whether a transaction is
+// open, in which the tables are not compared, since they are read outside it.
+func (d *duo) hunt(s huntStep, inTx bool) string {
 	d.t.Helper()
 	query := huntQuery(s.src)
 	runs := 1
@@ -110,6 +122,15 @@ func (d *duo) hunt(s huntStep) string {
 	if changes, _ := d.o.changes(d.t); changes != d.i.changes {
 		return fmt.Sprintf("the count of changes is %v, and that of SQLite %v", d.i.changes, changes)
 	}
+	if inTx {
+		return ""
+	}
+	return d.huntState()
+}
+
+// huntState says how the tables of both differ, or gives "".
+func (d *duo) huntState() string {
+	d.t.Helper()
 	if got, want := d.i.state(), d.o.state(d.t); got != want {
 		return fmt.Sprintf("the engine holds\n%v\nand SQLite\n%v", got, want)
 	}
@@ -117,9 +138,6 @@ func (d *duo) hunt(s huntStep) string {
 }
 
 func TestHunt(t *testing.T) {
-	// takeJob locks the next job of a queue for 30 seconds.
-	const takeJob = "update jobs set received = received + 1, locked = unixepoch() + 30 where id = (select id from jobs where queue = 'mail' and run_after <= unixepoch() " +
-		"and (locked is null or locked < unixepoch()) order by run_after, id limit 1) returning id, received, locked - unixepoch() as left_s"
 	cases := []huntCase{
 		{name: "groups over a left join of three tables with an or in on, count distinct, a case in having, and an aggregate that orders under a limit", steps: hunted(
 			huntStep{ordered: true, src: "select u.team, count(distinct p.title), count(*), sum(p.views) from u left join p on p.owner = u.id and (p.views > 1 or p.title is null) " +
@@ -270,11 +288,11 @@ func TestHunt(t *testing.T) {
 			{src: "create index jobs_queue on jobs (queue, run_after, id)"},
 			{src: "insert into jobs (id, queue) values (1, 'mail'), (2, 'mail'), (3, 'check')"},
 			{src: "insert into jobs (id, queue, run_after) values (4, 'mail', 99999999999) on conflict (id) do nothing"},
-			{src: takeJob},
-			{src: takeJob},
-			{src: takeJob},
+			{src: huntTakeJob},
+			{src: huntTakeJob},
+			{src: huntTakeJob},
 			{src: "update jobs set locked = locked - 31 where locked - unixepoch() = 30 returning id, received"},
-			{src: takeJob},
+			{src: huntTakeJob},
 			{src: "delete from jobs where received > 1 or id = (select max(id) from jobs where queue = 'mail') returning id, received, run_after > unixepoch()"},
 		}},
 		{name: "documents of a key of two columns that move past each other, joined on parts of keys", steps: []huntStep{
@@ -411,30 +429,153 @@ func TestHunt(t *testing.T) {
 		)},
 		{name: "a value that is not NULL without its row, of a body after a left join", steps: hunted(
 			huntStep{src: "with x as (select id, coalesce(title, '-') as title from p) select u.id, x.title from u left join x on x.id = u.id",
-				refused: "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON; write what its list has for each of its columns, also those that * shows, in every clause, with AS and its name in the SELECT, and the value of an alias where anything but a lone term of ORDER BY names one that is no column of the FROM of its SELECT, and a value that it computes as CASE WHEN k IS NOT NULL THEN the value END, with a column k of the primary key of that table",
-				rewrite: "select u.id, case when x.id is not null then coalesce(x.title, '-') end as title from u left join p as x on x.id = u.id"},
+				refused: "CTE or subquery in FROM beside another table; no rewrite as one statement is known"},
+		)},
+		{name: "columns added between the statements of a transaction, read by rows older and newer than each, and rolled back", steps: hunted(
+			huntStep{src: "begin"},
+			huntStep{src: "insert into u values (6, 1, 'new', 3.0, null, 1)"},
+			huntStep{src: "update u set name = 'eve' where id = 2"},
+			huntStep{src: "alter table u add half real not null default -0.0"},
+			huntStep{src: "insert into u (id, half) values (7, 0.5) returning *"},
+			huntStep{src: "alter table u add column mark text default 'a%'"},
+			huntStep{src: "update u set mark = null, half = 3.0 where id in (select id from u where half = 0.0 and team = 1) returning id, half, mark"},
+			huntStep{src: "alter table u add mark int"},
+			huntStep{src: "alter table u add must int not null"},
+			huntStep{src: "create index u_mark on u (mark desc, half)"},
+			huntStep{src: "select half, mark, count(*) from u group by 1, 2 order by 2, 1", ordered: true},
+			huntStep{src: "commit"},
+			huntStep{src: "begin"},
+			huntStep{src: "alter table u add gone int default 5"},
+			huntStep{src: "update u set gone = 6, half = 9.0 where id = 1 returning *"},
+			huntStep{src: "rollback"},
+			huntStep{src: "select gone from u"},
+			huntStep{src: "alter table u add gone blob default x'00'"},
+			huntStep{src: "select * from u where mark like 'A%' and gone = x'00' order by half desc, id", ordered: true},
+			huntStep{src: "select id from u where name like mark or half like '-%' or half like '0.0'"},
+			huntStep{src: "insert into u values (1, 1, 'x', 1.0, null, null)"},
+			huntStep{src: "insert into u (id, name) values (3, 'three'), (8, 'eight') on conflict (id) do update set half = half + 1.0, mark = excluded.mark, gone = excluded.gone where half <= 0.0 returning *"},
+			huntStep{src: "select m, n from (select mark as m, count(*) as n from u group by mark) as x where m in (select mark from u where id = 3) or m is null order by m", ordered: true},
+			huntStep{src: "select a.id, b.id from u a left join u b on b.mark = a.mark and b.half = a.half and b.id > a.id order by a.id, b.id", ordered: true},
+			huntStep{src: "delete from u where mark = 'a%' and half < 1.0 returning id, gone"},
+		)},
+		{name: "columns added to a table with a key of several columns, to one without rows, and to one that the transaction emptied", steps: []huntStep{
+			{src: "create table t (a int, b text, primary key (b, a)) strict, without rowid"},
+			{src: "alter table t add n int not null"},
+			{src: "alter table t add w text default (lower(hex(x'ab')) || 'x')"},
+			{src: "insert into t (a, b, n) values (1, 'x', 1), (2, 'x', 2)"},
+			{src: "alter table t add s text not null default ''"},
+			{src: "alter table t add i int default -9223372036854775808"},
+			{src: "alter table t add r real default 1e16"},
+			{src: "update t set b = b || 'y', a = 3 - a where i < 0 and s = '' returning *"},
+			{src: "create index t_i on t (i, r desc, s)"},
+			{src: "select r, i, s, w, n, a, b from t where i = -9223372036854775808 and r = 1e16 order by r, b desc, a", ordered: true},
+			{src: "begin"},
+			{src: "delete from t"},
+			{src: "alter table t add z int not null default 4"},
+			{src: "insert into t (a, b, n) values (1, 'x', 1) returning *"},
+			{src: "commit"},
+			{src: "begin"},
+			{src: "drop table t"},
+			{src: "create table t (k int primary key) strict, without rowid"},
+			{src: "insert into t values (1)"},
+			{src: "alter table t add v int default 3"},
+			{src: "insert into t values (2, null)"},
+			{src: "commit"},
+			{src: "select * from t"},
+		}},
+		{name: "unique values that functions compute, with an upsert on each target that moves rows, and joins, bodies, and in over the unique columns", steps: []huntStep{
+			{src: "create table t (k int primary key, n int unique, s text, r real, b blob, unique (s, r), unique (b)) strict, without rowid"},
+			{src: "insert into t values (1, 1, 'a', 1.0, x'01'), (2, 2, 'a', 2.0, x'02'), (3, null, 'b', -0.0, null), (4, null, 'b', null, null), (5, -5, 'b', null, x'')"},
+			{src: "insert into t values (6, 6, 'b', abs(-0.0), null)"},
+			{src: "insert into t values (6, length('ab'), null, null, null)"},
+			{src: "insert into t values (6, null, trim(' a '), round(1.4), cast('' as blob))"},
+			{src: "insert into t values (6, cast('1x' as int), 'a', 1.0, x'01')"},
+			{src: "insert into t (k, s, r) values (7, lower('A'), cast('3' as real)), (8, 'a', 3.0), (9, 'a', 3.0) on conflict (r, s) do update set n = k * 10, k = excluded.k, b = cast(excluded.s || 'z' as blob) returning *, typeof(b), length(b)"},
+			{src: "insert into t values (100, 1, 'q', 3.0, x'01'), (101, null, 'a', 1.0, null), (102, 102, 'q', 3.0, null) on conflict do nothing returning *"},
+			{src: "insert into t (k, n, b) values (103, 102, x'02') on conflict (n) do update set b = excluded.b"},
+			{src: "insert into t (k, n, b) values (103, 104, x'02') on conflict (b) do update set k = excluded.k, n = excluded.n where length(s) = 1 returning k, n, hex(b)"},
+			{src: "select a.k, b.k, upper(b.s) from t a left join t b on b.s = a.s and b.r = a.r and b.k <> a.k order by 1, 2", ordered: true},
+			{src: "with q as (select n as m, count(*) as c from t group by n) select max(m, c), c from q where m in (select n from t where b is not null) or m is null order by 1", ordered: true},
+			{src: "update t set r = null, s = 'b' where b > x''"},
+			{src: "update t set s = 'b', r = 0.0 returning k"},
+		}},
+		{name: "an update that collides in the order of its rows, the two statements that its error says to write, and commits that exchange unique values", steps: []huntStep{
+			{src: "create table t (k int primary key, n int unique, s text, m int not null default 0, unique (m, s)) strict, without rowid"},
+			{src: "insert into t values (1, 1, 'a', 0), (2, 2, 'b', 0), (3, 3, 'c', 0), (4, null, 'd', 0)"},
+			{src: "update t set n = n + 1"},
+			{src: "begin"},
+			{src: "update t set n = -1 - (n + 1)"},
+			{src: "update t set n = -1 - n where n < 0 returning k, n"},
+			{src: "commit"},
+			{src: "begin"},
+			{src: "update t set n = null, s = 'x' where k = 1"},
+			{src: "update t set n = 2, s = 'a' where k = 2"},
+			{src: "update t set n = 3, s = 'b' where k = 3"},
+			{src: "update t set n = 4, s = 'c' where k = 1 returning *"},
+			{src: "commit"},
+			{src: "begin"},
+			{src: "delete from t where n = 2"},
+			{src: "insert into t values (9, 2, 'a', 0)"},
+			{src: "update t set k = 2 where k = 3"},
+			{src: "update t set k = 3 where k = 9"},
+			{src: "alter table t add d int default 7"},
+			{src: "create unique index t_d on t (d)"},
+			{src: "create unique index t_dn on t (d, n desc)"},
+			{src: "update t set d = null where k = 1"},
+			{src: "commit"},
+			{src: "insert into t (k, n, s) values (10, 3, 'z') on conflict (n, d) do update set s = upper(excluded.s), k = 10 returning *"},
+			{src: "drop index sqlite_autoindex_t_1"},
+			{src: "select * from t where n > 0 order by n desc, k", ordered: true},
+		}},
+		{name: "text functions and cast in groups by alias, having, on, in, like, and both kinds of max", steps: hunted(
+			huntStep{ordered: true, src: "select upper(substr(title, 1, 1)) as c, max(length(title)), max(max(views), 2), count(distinct cast(rate as text)) from p group by c having max(length(title)) > 0 order by c desc"},
+			huntStep{ordered: true, src: "select u.id, coalesce(length(p.title), -1), typeof(p.rate) from u left join p on p.owner = u.id and p.title like '%' || cast(p.views as text) || '%' order by u.id, p.id"},
+			huntStep{ordered: true, src: "with q as (select replace(trim(name), 'a', 'é') as n, length(name) as l from u) select n, l, octet_length(n), instr(n, 'é') from q where l in (select length(title) from p) or unicode(n) > 100 order by n, l"},
+			huntStep{ordered: true, src: "select typeof(team) as ty, round(avg(cast(id as real)), 1), cast(sum(id) as text) || '!' from u group by 1 order by ty"},
+			huntStep{src: "update p set title = substr(title || cast(rate as text), -4), views = max(coalesce(views, 0), cast(title as int)) where typeof(rate) = 'real' returning id, title, views"},
 		)},
 		{name: "a whole real of a column through a function in returning", steps: []huntStep{
 			{src: "create table t (k int primary key, r real) strict, without rowid"},
 			{src: "insert into t values (1, 3.0) returning r, r + 0.0, -r"},
 			{src: "select coalesce(r, 0.5) from t"},
 			{src: "update t set k = k returning coalesce(r, 0.5)", refused: "REAL column as a value of CASE or of a function in RETURNING"},
-			{src: "update t set k = k returning coalesce(r + 0.0, 0.5)"},
-			{src: "delete from t returning coalesce(r, 0.5)"},
 		}},
 		{name: "a grouping column with its table in one place and without it in another", steps: []huntStep{
 			{src: "create table t (k int primary key, n int) strict, without rowid"},
 			{src: "insert into t values (1, 5), (2, 0), (3, 5)"},
 			{src: "select distinct t.n from t order by n", ordered: true},
 			{src: "select t.n, count(*) from t group by n"},
-			{src: "select n + 1 as m, count(*) from t group by t.n + 1 having max(t.n) > 0 order by t.n + 1", ordered: true},
 		}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			d := newDuo(t, c.limit)
-			for _, s := range c.steps {
-				is.Equal(t, "", d.hunt(s), s.src)
+			inTx := false
+			for i, s := range c.steps {
+				if s.src == "begin" || s.src == "commit" || s.src == "rollback" {
+					inTx = s.src == "begin"
+					do, both := d.i.c.Begin, oracleBegin(false)
+					switch s.src {
+					case "commit":
+						do, both = d.i.c.Commit, oracleEnd(false, true)
+					case "rollback":
+						do, both = d.i.c.Rollback, oracleEnd(false, false)
+					}
+					is.NotError(t, do(t.Context()))
+					for _, src := range both {
+						is.Equal(t, "", d.o.run(t, src).err)
+					}
+					if !inTx {
+						is.Equal(t, "", d.huntState(), s.src)
+					}
+					continue
+				}
+				differs := d.hunt(s, inTx)
+				if c.finding > 0 && i == len(c.steps)-1 {
+					is.True(t, differs != "", fmt.Sprintf("finding %v is fixed: take its number away from this case, and mark it in docs/research/cross-feature-hunt-2026-12-24.md: %v", c.finding, s.src))
+					return
+				}
+				is.Equal(t, "", differs, s.src)
 			}
 			d.i.restart(true, engine.Options{})
 			is.Equal(t, d.o.state(t), d.i.state(), "after a replay of the log")

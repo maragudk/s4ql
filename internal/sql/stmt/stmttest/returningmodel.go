@@ -196,7 +196,7 @@ func ReturningRefusals(columns []TableColumn, s stmt.Statement, args []any) []st
 func givenBy(e stmt.Expression) []stmt.Expression {
 	rest := e.Operands
 	switch {
-	case e.Function == stmt.FuncCoalesce, e.Function == stmt.FuncIfnull:
+	case e.Function == stmt.FuncCoalesce, e.Function == stmt.FuncIfnull, e.Function == stmt.FuncMin, e.Function == stmt.FuncMax:
 		return rest
 	case e.Function == stmt.FuncNullif:
 		return rest[:1]
