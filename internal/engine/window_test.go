@@ -220,6 +220,8 @@ func TestEngine_window(t *testing.T) {
 			"select k, row_number() over (partition by s order by k) from t order by k",
 			"select k, s, lower(s), count(*) over () from t where k = 1",
 			"select s, lower(s), count(*) over () from t group by s order by s",
+			"select max(s) as m, k, count(*) over () from t group by k order by m, k",
+			"select max(s), k, count(*) over () from t group by k order by lower(max(s)), k",
 		} {
 			got := d.i.query(src)
 			is.Equal(t, fmt.Sprintf("s4ql: not supported: window function over a row over the length limit; leave out a long column (at offset %v)", max(strings.Index(src, "row_number"), strings.Index(src, "count"))), got.message, src)

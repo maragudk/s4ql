@@ -563,6 +563,28 @@ type windowGroups struct {
 	how    reading
 }
 
+// sortKeys that a plan of SQLite can hold beside the row of a group: the terms of GROUP BY, and those of
+// ORDER BY, each of which it copies for itself also where the select list has the same expression.
+func (w *windowGroups) sortKeys(row []*s4qlpb.Value) []*s4qlpb.Value {
+	keys := slices.Clone(row[len(w.list.aggTerms):])
+	for _, k := range w.list.keys {
+		// An error comes with the sort of the groups.
+		switch {
+		case k.result > 0:
+			if v, err := w.list.items[k.result-1].groupValue(row); err == nil {
+				keys = append(keys, v)
+			}
+		case k.bound != nil:
+			if v, err := k.bound.Eval(row); err == nil {
+				keys = append(keys, v.Proto())
+			}
+		default:
+			keys = append(keys, row[k.position])
+		}
+	}
+	return keys
+}
+
 // countGroups counts the groups of src for the window functions of the select list, if it has any.
 func (b build) countGroups(src source) source {
 	if !b.list.windowed() {
@@ -590,8 +612,7 @@ func (w *windowGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, erro
 	put := func(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, _ int64) error {
 		w.counts.rows++
 		total += row[position].GetInteger()
-		// The terms of GROUP BY can be keys too.
-		if err := w.length(row[len(w.list.aggTerms):], row); err != nil {
+		if err := w.length(w.sortKeys(row), row); err != nil {
 			return err
 		}
 		return s.Put(ctx, []*s4qlpb.Value{integerValue(w.counts.rows)}, row)
