@@ -6090,7 +6090,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	setDrift := slices.Concat(setFinds("with rows too many", "without some rows", "with other rows", "with other rows before its error", "with another error"), changed,
 		[]string{" for its key after the statements of the commit", " for it after the statements of the commit", unmatched, writeFails, writeSucceeds,
 			`the event of the join has statement.in.values "`, `the event of the join has statement.in.null "`,
-			`the event of the DISTINCT has statement.in.values "`, `the event of the DISTINCT has statement.in.null "`})
+			`the event of the DISTINCT has statement.in.values "`, `the event of the DISTINCT has statement.in.null "`,
+			`the event of the join has statement.join.table_lookups "`})
 
 	// setAccess are the accesses of a statement with IN of a subquery whose left side is a value: whether the
 	// condition holds decides whether the statement reads its table at all.
