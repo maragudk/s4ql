@@ -194,7 +194,7 @@ The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small s
 | `row_number()` without `over` or without `order by` in its window, or with an `order by` that can tie | An `order by` that ends with the primary key of each table |
 | A frame, a constant term, and `row_number(*)` | The same without it; for a constant that is the whole `order by`, the primary key |
 | Any other window function than the two beside an aggregate, without `group by` | The same without it, since there is one row |
-| `sum(max(k)) over ()`, and any other window function than the two over an aggregate, without `group by` | The aggregate, and a column of its row with `order by` and `limit 1`, each in a statement of its own, and the value in the application |
+| `sum(max(k)) over ()`, and any other window function than the two over an aggregate, without `group by` | The aggregate, and a column of its row with `is not null`, `order by`, and `limit 1`, each in a statement of its own, and the value in the application |
 | A term with an aggregate, without `group by` | 1, and the aggregate as a column of its own, since there is one row |
 | `nulls last` and `nulls first` in a window | `n is null, n` and `n is not null, n` |
 | A term with `randomblob` | The value as a column, and the number in the application |

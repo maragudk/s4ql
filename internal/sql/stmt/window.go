@@ -81,7 +81,7 @@ const besideAggregate = "window function beside an aggregate without GROUP BY; l
 
 // overAggregate refuses a window function other than those of [WindowFunction] over the one row of an
 // aggregate.
-const overAggregate = "window function over an aggregate without GROUP BY; select the aggregate, and a column of its row with ORDER BY and LIMIT 1, each in a statement of its own, and compute the value and apply a LIMIT in the application"
+const overAggregate = "window function over an aggregate without GROUP BY; select the aggregate, and a column of its row with IS NOT NULL, ORDER BY, and LIMIT 1, each in a statement of its own, and compute the value and apply a LIMIT in the application"
 
 // windowInReturning refuses a window function in a RETURNING, an error in SQLite too.
 const windowInReturning = "window function in RETURNING; leave it out, and count or number the rows that come back in the application"

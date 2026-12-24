@@ -326,7 +326,8 @@ func (b build) windowLength(limited bool) *windowLength {
 		g := windowGrowth{times: 1}
 		switch {
 		case it.plain != nil:
-			g = windowGrowth{more: int64(len(it.value.GetText()) + len(it.value.GetBlob()))}
+			// A field has at most nine bytes in the header, and a number eight in the body.
+			g = windowGrowth{more: 17 + int64(len(it.value.GetText())+len(it.value.GetBlob()))}
 		case it.arithmetic != nil:
 			g = b.windowGrowth(it.arithmetic.Expression)
 		}
@@ -347,9 +348,10 @@ func (l *windowLength) columns(key, columns []*s4qlpb.Value) error {
 }
 
 // results refuses a row by the record of columns, as [windowLength.columns] does, and by that of key with
-// the select list of row. It computes the list, without the bytes of a randomblob, only for a row that is
-// long enough. The key has unknown more bytes. A value whose length that does not tell counts as the longest that it can be: one whose
-// length the random bytes can decide, and one that s4ql has no answer for.
+// the select list of row. unknown bounds the bytes of the terms of the sort that key leaves out. It computes
+// the list, without the bytes of a randomblob, only for a row that is long enough. Two kinds of values
+// count as the longest that they can be: one whose length the random bytes can decide, and one that s4ql
+// has no answer for.
 func (l *windowLength) results(key, columns, row []*s4qlpb.Value, unknown int64) error {
 	if err := l.columns(key, columns); err != nil {
 		return err
@@ -420,7 +422,7 @@ func fixedLength(e stmt.Expression) bool {
 			}
 		}
 		return true
-	case e.Kind == stmt.ExprConcat, e.Function == stmt.FuncHex, e.Function == stmt.FuncLower:
+	case slices.Contains([]stmt.ExpressionKind{stmt.ExprConcat, stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn, stmt.ExprAnd, stmt.ExprOr}, e.Kind), e.Function == stmt.FuncHex, e.Function == stmt.FuncLower:
 		return !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return !fixedLength(o) })
 	}
 	return e.Function == stmt.FuncRandomblob && !e.Operands[0].Random()
@@ -447,6 +449,7 @@ func (b build) windowGrowth(e stmt.Expression) windowGrowth {
 	}
 	if e.Kind == stmt.ExprColumn || e.Kind == stmt.ExprAggregate {
 		g.times = 1
+		return g
 	}
 	for _, o := range e.Operands {
 		of := b.windowGrowth(o)
@@ -681,7 +684,8 @@ type windowGroups struct {
 	// stands there: SQLite takes a value for each.
 	copies []int
 	length *windowLength
-	// drawn bounds each term of ORDER BY whose length random bytes can decide, and is nil for the others.
+	// drawn bounds each term of ORDER BY whose length random bytes can decide, and is nil for the others. The
+	// terms that break ties, which are columns, come after them.
 	drawn []*windowGrowth
 	how   reading
 }
@@ -693,9 +697,9 @@ func (w *windowGroups) sortKeys(row []*s4qlpb.Value) (keys []*s4qlpb.Value, unkn
 	keys = slices.Clone(row[len(w.list.aggTerms):])
 	for i, k := range w.list.keys {
 		// An error comes with the sort of the groups.
-		switch g := w.drawn[i]; {
-		case g != nil:
-			unknown += g.of(w.length.size(row, nil))
+		switch {
+		case i < len(w.drawn) && w.drawn[i] != nil:
+			unknown += w.drawn[i].of(w.length.size(row, nil))
 		case k.result > 0:
 			if v, err := w.list.items[k.result-1].withoutRandom().groupValue(row); err == nil {
 				keys = append(keys, v)
