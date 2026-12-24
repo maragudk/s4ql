@@ -44,6 +44,24 @@ func kindOfError(err string) string {
 	return kind
 }
 
+func TestJoinModel_Outcome_having(t *testing.T) {
+	const src = "select count(*) from a join b on b.k = a.k where b.k > ? group by 6 / a.h having 6 / a.h is not null"
+	for _, test := range []struct {
+		name  string
+		above int64
+		want  string
+	}{
+		{"should fail first in HAVING on a term of the groups", 1, fmt.Sprintf("%v in / (at offset %v)", stmttest.JoinDivision, strings.LastIndex(src, "6 / "))},
+		{"should test HAVING on a term of the groups after the conditions of the join", 2, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := planJoin(t, src, nil, joinQuery(t), test.above).Outcome([2]bool{})
+			is.NotError(t, err)
+			is.Equal(t, test.want, got.Err)
+		})
+	}
+}
+
 func TestJoinModel_Outcome(t *testing.T) {
 	const drawn, sorted = "1,1 1,2 2,null 3,null 4,1 4,2", " order by b.h desc, a.k, b.k"
 	tests := []struct {

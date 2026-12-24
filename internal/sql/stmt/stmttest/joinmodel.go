@@ -1089,14 +1089,25 @@ func (m *JoinModel) Query(drawn [2]bool) (string, []any, error) {
 	if m.Empty {
 		where = []string{"0"}
 	}
-	from, args := m.loops(backward, m.texts((*joinCondition).inOn), where)
-	src := "select " + list + from
-	down := map[bool]string{true: " desc"}
+	on := m.texts((*joinCondition).inOn)
 	var having []string
 	for _, h := range m.q.Having {
-		// SQLite moves a condition on the grouping terms alone to WHERE, and tests it before the others there.
-		having = append(having, "case when count(*) >= 0 then "+m.expression(h)+" end")
+		if m.grouped() && h.HasColumn() && !h.HasAggregate() && !h.Random() {
+			// A condition on the terms of the groups alone is tested for each pair that passes the others,
+			// before its terms are computed. SQLite would test it in the outer loop if it named that table alone.
+			text := "case when typeof(" + m.column(1, m.key(1)) + ") <> '' then " + m.expression(h) + " end"
+			if m.matches() {
+				where = append(where, text)
+			} else {
+				on = append(on, text)
+			}
+			continue
+		}
+		having = append(having, m.expression(h))
 	}
+	from, args := m.loops(backward, on, where)
+	src := "select " + list + from
+	down := map[bool]string{true: " desc"}
 	switch {
 	case m.grouped():
 		group, by := m.groups(drawn[0])
