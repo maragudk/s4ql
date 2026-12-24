@@ -7764,30 +7764,37 @@ cte	30	10	reached: delete WHERE that reads a get of one key ok, rows changed
 cte	5	1	reached: delete with WHERE attempt to write a readonly database
 cte	33	11	reached: delete with WHERE ok, no row found
 cte	30	10	reached: delete with WHERE ok, rows changed
+cte	6	2	reached: groups: NULL key
+cte	3	1	reached: groups: ascending index backward
+cte	7	2	reached: groups: result alias
+cte	7	2	reached: groups: several results
+cte	4	1	reached: groups: sort inside a group
 cte	246	82	reached: insert into INT attempt to write a readonly database
 cte	1983	661	reached: insert into INT ok
 cte	246	82	reached: insert without a list attempt to write a readonly database
 cte	1983	661	reached: insert without a list ok
 cte	10	3	reached: joins: first row of a join
-cte	41	13	reached: joins: inner join
-cte	17	5	reached: joins: inner join with GROUP BY
-cte	21	7	reached: joins: inner join: a NULL that supplies the lookup
-cte	41	13	reached: joins: inner join: lookup by the primary key
+cte	34	11	reached: joins: inner join
+cte	10	3	reached: joins: inner join with GROUP BY
+cte	16	5	reached: joins: inner join: a NULL that supplies the lookup
+cte	34	11	reached: joins: inner join: lookup by the primary key
 cte	20	6	reached: joins: left join
 cte	16	5	reached: joins: left join: a NULL that supplies the lookup
 cte	20	6	reached: joins: left join: lookup by the primary key
-cte	12	4	reached: joins: left row with a match
-cte	20	6	reached: joins: left row without a match
+cte	16	5	reached: joins: left row with a match
+cte	19	6	reached: joins: left row without a match
 cte	7	2	reached: joins: loops backward and backward
 cte	10	3	reached: joins: loops backward and forward
 cte	11	3	reached: joins: loops forward and backward
 cte	10	3	reached: joins: loops forward and forward
-cte	256	85	reached: listed: SQLite's error when it prepares the text
+cte	4	1	reached: joins: row of NULLs that WHERE keeps
+cte	255	85	reached: listed: SQLite's error when it prepares the text
 cte	284	94	reached: listed: in a read-only transaction
 cte	623	207	reached: listed: in a write transaction
 cte	5109	1703	reached: literal integer
 cte	890	296	reached: literal null
 cte	1345	448	reached: literal text
+cte	5	1	reached: select * with NULL ok
 cte	20	6	reached: select of names ok
 cte	6	2	reached: select of names with NULL ok
 cte	10	3	reached: several statements through prepare, exec not supported
@@ -7826,8 +7833,8 @@ cte	13	4	read-only transaction: reached: several statements: failed
 cte	45	15	read-only transaction: rows left open
 cte	59	19	read-only transaction: select ok with rows
 cte	173	57	select no rows
-cte	176	58	select no such table
-cte	1401	467	select ok
+cte	175	58	select no such table
+cte	1402	467	select ok
 cte	566	188	select ok with rows
 cte	301	100	write transaction begin ok
 cte	21	7	write transaction commit ok after a create table
