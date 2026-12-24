@@ -231,9 +231,10 @@ func (l *level) joinArms() error {
 	var key []uint32
 	for i, c := range l.from.GetColumns() {
 		var all columnTypes
-		// among is whether an arm has integers among texts or blobs, which no * 1.0 makes one type.
-		among := slices.ContainsFunc(l.in, func(arm *level) bool {
-			return arm.types[i]&integers != 0 && arm.types[i]&(texts|blobs) != 0
+		// apart is whether a * 1.0 is not enough: an arm has integers among texts or blobs, or a UNION compares the
+		// column, which has one of these.
+		apart := slices.ContainsFunc(l.in, func(arm *level) bool {
+			return arm.types[i]&(texts|blobs) != 0 && (arm.types[i]&integers != 0 || l.query.Select.Distinct)
 		})
 		ofReals := false
 		for n, arm := range l.in {
@@ -243,7 +244,7 @@ func (l *level) joinArms() error {
 				continue
 			}
 			what, instead := "integers and reals", "write the integers as reals, as in a * 1.0"
-			if among {
+			if apart {
 				what, instead = "values of several types beside reals", "give each type a column of its own, with NULL in the SELECTs without it"
 			}
 			return &stmt.NotSupportedError{Offset: l.offsetOf(n), What: fmt.Sprintf("%v in result column %v of a compound SELECT in a CTE or a subquery in FROM; %v", what, i+1, instead)}
