@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"iter"
 	"math"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -20,9 +21,9 @@ import (
 // cacheVersion is the version of the layout of the cache that this package makes and reads: the
 // table s4ql_cache, one table for each table of the database, in which every column that does not
 // take NULL is declared "not null" and a column with a default declares it in the form of
-// [defaultSQL], a literal or the bytes of a tree, and one index of SQLite for each index of the
-// database.
-const cacheVersion = 5
+// [defaultSQL], a literal or the bytes of a tree, and each constraint of uniqueness as one of SQLite,
+// and one index of SQLite for each index of the database, unique where that is.
+const cacheVersion = 6
 
 // maxLength is SQLite's default limit for the length of a text, a blob, and a row, in bytes, which
 // is also the largest that SQLite takes: SQLITE_MAX_LENGTH.
@@ -479,10 +480,10 @@ func foreign(format string, args ...any) error {
 }
 
 // kept is the text that SQLite keeps in sqlite_schema for sql, a statement of this package that
-// creates a table or an index in the schema main: "CREATE TABLE " or "CREATE INDEX ", and then the
-// statement from the name of the table or the index on, as it was written.
+// creates a table or an index in the schema main: "CREATE TABLE ", "CREATE INDEX ", or "CREATE UNIQUE
+// INDEX ", and then the statement from the name of the table or the index on, as it was written.
 func kept(sql string) string {
-	for _, prefix := range []string{"create table main.", "create index main."} {
+	for _, prefix := range []string{"create table main.", "create index main.", "create unique index main."} {
 		if rest, ok := strings.CutPrefix(sql, prefix); ok {
 			return strings.ToUpper(strings.TrimSuffix(prefix, "main.")) + rest
 		}
@@ -671,11 +672,17 @@ type table struct {
 	key []int
 	// inKey reports for each column whether it is a primary-key column.
 	inKey []bool
+	// unique holds the constraints of uniqueness beside the primary key, each as the positions in
+	// columns of its columns, in the order in which SQLite makes their indexes, of which the first
+	// uniqueBefore come before that of the primary key.
+	unique       [][]int
+	uniqueBefore int
 	// indexed is whether [conn.loadIndexes] has read indexes and primary from the cache, and found
 	// no index there that this package does not make. Until then both are empty and say nothing of
 	// the table, and [table.checkIndexed] guards what reads them.
 	indexed bool
-	// indexes of the table, in the order in which they were created.
+	// indexes of the table, in the order in which they were created: first those of the constraints of
+	// unique, in their order, and then those of the statements that create one.
 	indexes []*index
 	// primary is the name that SQLite gives the index of the primary key.
 	primary string
@@ -718,6 +725,16 @@ func (t *table) createTable() *s4qlpb.CreateTable {
 	for _, position := range t.key {
 		ct.PrimaryKey = append(ct.PrimaryKey, uint32(position))
 	}
+	for _, columns := range t.unique {
+		var u s4qlpb.UniqueConstraint_builder
+		for _, position := range columns {
+			u.Columns = append(u.Columns, uint32(position))
+		}
+		ct.Unique = append(ct.Unique, u.Build())
+	}
+	if t.uniqueBefore > 0 {
+		ct.UniqueBeforePrimaryKey = new(uint32(t.uniqueBefore))
+	}
 	return ct.Build()
 }
 
@@ -734,6 +751,14 @@ func newTable(ct *s4qlpb.CreateTable) *table {
 		t.key = append(t.key, int(position))
 		t.inKey[position] = true
 	}
+	for _, u := range ct.GetUnique() {
+		columns := make([]int, len(u.GetColumns()))
+		for i, position := range u.GetColumns() {
+			columns[i] = int(position)
+		}
+		t.unique = append(t.unique, columns)
+	}
+	t.uniqueBefore = int(ct.GetUniqueBeforePrimaryKey())
 	return t
 }
 
@@ -803,6 +828,12 @@ func typeOf(declared string) (s4qlpb.Type, bool) {
 // the cache writes names every column, with no NULL where the column takes none. A primary key of
 // one column is declared with the column, so that its name is not in the text twice, and the text
 // fits in the length limit as often as it can: see [conn.create].
+//
+// Each constraint of uniqueness comes after the columns, on its side of the primary key, which then
+// comes after the columns too if a constraint comes before it. SQLite makes the indexes of the
+// constraints and of the key in the order of the text, and that of a key of one INTEGER column last,
+// and checks a row against the last made first, so the cache gives the error that SQLite gives for
+// the statement of the application.
 func (t *table) createSQL() (string, error) {
 	var b strings.Builder
 	b.WriteString("create table main.")
@@ -820,7 +851,7 @@ func (t *table) createSQL() (string, error) {
 		b.WriteString(" ")
 		b.WriteString(typ)
 		switch {
-		case len(t.key) == 1 && t.inKey[i]:
+		case len(t.key) == 1 && t.inKey[i] && t.uniqueBefore == 0:
 			b.WriteString(" primary key")
 		case !c.nullable && !t.inKey[i]:
 			b.WriteString(" not null")
@@ -834,10 +865,17 @@ func (t *table) createSQL() (string, error) {
 			b.WriteString(dflt)
 		}
 	}
-	if len(t.key) > 1 {
-		b.WriteString(", primary key (")
-		b.WriteString(t.columnList(t.key))
-		b.WriteString(")")
+	for i := range len(t.unique) + 1 {
+		if i == t.uniqueBefore && (len(t.key) > 1 || i > 0) {
+			b.WriteString(", primary key (")
+			b.WriteString(t.columnList(t.key))
+			b.WriteString(")")
+		}
+		if i < len(t.unique) {
+			b.WriteString(", unique (")
+			b.WriteString(t.columnList(t.unique[i]))
+			b.WriteString(")")
+		}
 	}
 	b.WriteString(") strict, without rowid")
 	return b.String(), nil
@@ -1121,9 +1159,50 @@ func (c *conn) load(name string) (*table, error) {
 		return nil, err
 	}
 	if sql != kept(want) {
+		// The columns do not show a constraint of uniqueness, so its index does: it is read only for a
+		// table that is more than its columns and its key.
+		if err := c.loadUnique(t); err != nil {
+			return nil, err
+		}
+		if want, err = t.createSQL(); err != nil {
+			return nil, err
+		}
+	}
+	if sql != kept(want) {
 		return nil, foreign("its table %q is not declared as s4ql declares a table of its columns", t.name)
 	}
 	return t, nil
+}
+
+// loadUnique reads the constraints of uniqueness of the table t, whose columns and key are read, from
+// the indexes that SQLite made for them. pragma_index_list gives the index made last first.
+func (c *conn) loadUnique(t *table) error {
+	var names []string
+	if err := c.readSchema(`select name, origin from pragma_index_list(?, 'main') where origin in ('pk', 'u') order by seq desc`, func(s *sqlite.Stmt) error {
+		if s.ColumnText(1) == "pk" {
+			t.uniqueBefore = len(names)
+			return nil
+		}
+		names = append(names, s.ColumnText(0))
+		return nil
+	}, t.name); err != nil {
+		return err
+	}
+	for _, name := range names {
+		var columns []int
+		if err := c.readSchema(`select cid from pragma_index_xinfo(?, 'main') where key order by seqno`, func(s *sqlite.Stmt) error {
+			position := s.ColumnInt64(0)
+			if position < 0 || position >= int64(len(t.columns)) {
+				return foreign("the constraint %q of its table %q is on no column", name, t.name)
+			}
+			columns = append(columns, int(position))
+			return nil
+		}, name); err != nil {
+			return err
+		}
+		t.unique = append(t.unique, columns)
+	}
+	return nil
 }
 
 // list the tables of the database, in the order of their names as bytes, each without its indexes,
@@ -1200,29 +1279,91 @@ func (c *conn) scan(ctx context.Context, t *table) iter.Seq2[[]*s4qlpb.Value, er
 }
 
 // upsert the row into the table: insert it, or replace the row with the same primary key. The
-// table has no triggers and no foreign keys, so replacing a row runs nothing else, and no unique
-// index but that of its primary key, so it replaces no other row: [conn.loadIndexes] has refused a
-// table with one, which [table.checkIndexed] makes sure of.
-func (c *conn) upsert(t *table, row []*s4qlpb.Value) error {
+// table has no triggers and no foreign keys, so replacing a row runs nothing else. In a table with a
+// constraint of uniqueness or a unique index, "insert or replace" would replace the rows that hold the
+// unique values of the row too, so there the row with the key is updated in place, and SQLite refuses
+// a value that another row holds, with the error of [conn.uniqueError]. existed is whether the table has
+// a row with the key, which only such a table asks.
+func (c *conn) upsert(t *table, row []*s4qlpb.Value, existed bool) error {
 	if err := t.checkIndexed(); err != nil {
+		return err
+	}
+	if t.hasUnique() {
+		if existed {
+			return c.update(t, row)
+		}
+		_, err := c.insert(t, row, Conflict{})
 		return err
 	}
 	sql := fmt.Sprint("insert or replace into main.", quote(t.name), " (", t.columnList(t.all()), ") values (", placeholders(len(t.columns)), ")")
 	return c.exec(sql, values(row)...)
 }
 
-// insert the row into the table if the table has no row with the same primary key, and report
-// whether it did. SQLite gives "string or blob too big" for a row that it cannot hold also when the
-// key exists, since it builds the record of the row first. It fails as [table.checkIndexed] does.
-func (c *conn) insert(t *table, row []*s4qlpb.Value) (bool, error) {
+// update the row of the table that has the primary key of row, which is there, to row. SQLite checks
+// the constraints of uniqueness that hold a column that is not in the primary key, and never the row
+// against itself. The columns of the key keep their values, so none of them is set.
+func (c *conn) update(t *table, row []*s4qlpb.Value) error {
+	var sets, conditions []string
+	for position, column := range t.columns {
+		term := fmt.Sprint(quote(column.name), " = ?", position+1)
+		if t.inKey[position] {
+			conditions = append(conditions, term)
+		} else {
+			sets = append(sets, term)
+		}
+	}
+	if len(sets) == 0 {
+		return nil
+	}
+	return c.uniqueError(t, c.exec(fmt.Sprint("update main.", quote(t.name), " set ", strings.Join(sets, ", "), " where ", strings.Join(conditions, " and ")), values(row)...))
+}
+
+// insert the row into the table, and report whether it did, which it does not where on has it do
+// nothing. It fails as [conn.uniqueError] says for a row that has the unique values of another where
+// on does not cover them. SQLite checks the constraints of the table in its own order, the target of
+// on before all others, and gives "string or blob too big" for a row that it cannot hold where it
+// comes to the primary key in that order, since it builds the record of the row there. It fails as
+// [table.checkIndexed] does.
+func (c *conn) insert(t *table, row []*s4qlpb.Value, on Conflict) (bool, error) {
 	if err := t.checkIndexed(); err != nil {
 		return false, err
 	}
-	// "on conflict do nothing" skips the row only for its primary key, and a NULL in a column that is
-	// declared "not null" still fails, where "insert or ignore" would skip that row too.
-	sql := fmt.Sprint("insert into main.", quote(t.name), " (", t.columnList(t.all()), ") values (", placeholders(len(t.columns)), ") on conflict do nothing returning 1")
-	n, err := c.count(sql, values(row)...)
-	return n > 0, err
+	sql := fmt.Sprint("insert into main.", quote(t.name), " (", t.columnList(t.all()), ") values (", placeholders(len(t.columns)), ")")
+	// "on conflict do nothing" skips the row only for a constraint of uniqueness, and a NULL in a column
+	// that is declared "not null" still fails, where "insert or ignore" would skip that row too.
+	switch {
+	case on.Any:
+		sql += " on conflict do nothing"
+	case len(on.Target) > 0:
+		sql += " on conflict (" + t.columnList(on.Target) + ") do nothing"
+	}
+	n, err := c.count(sql+" returning 1", values(row)...)
+	return n > 0, c.uniqueError(t, err)
+}
+
+// uniqueError is err of a write to the table t as a [*UniqueError] if SQLite refused the write for a
+// constraint of uniqueness, and as it is otherwise. SQLite undoes the statement alone, so the
+// transaction goes on after it.
+func (c *conn) uniqueError(t *table, err error) error {
+	var sqliteErr *sqlite.Error
+	if !errors.As(err, &sqliteErr) || sqliteErr.Code != codeUnique && sqliteErr.Code != codePrimaryKey {
+		return err
+	}
+	return &UniqueError{PrimaryKey: sqliteErr.Code == codePrimaryKey, Message: sqliteErr.Message}
+}
+
+// The extended result codes of SQLite for a row that has the values of another in the columns of the
+// primary key, SQLITE_CONSTRAINT_PRIMARYKEY, or of another constraint of uniqueness or a unique index,
+// SQLITE_CONSTRAINT_UNIQUE.
+const (
+	codePrimaryKey sqlite.ResultCode = 1555
+	codeUnique     sqlite.ResultCode = 2067
+)
+
+// hasUnique reports whether the table has a constraint of uniqueness beside its primary key, or a
+// unique index. It takes a table whose indexes are read.
+func (t *table) hasUnique() bool {
+	return slices.ContainsFunc(t.indexes, func(ix *index) bool { return ix.unique })
 }
 
 // delete the row of the table with the given primary key, and report whether there was one. It

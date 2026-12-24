@@ -20,11 +20,13 @@ import (
 // deeper than a thousand levels.
 const MaxIndexColumns = 250
 
-// index of a table of the database, as the cache holds it: an index of SQLite on the columns, which
-// is not unique.
+// index of a table of the database, as the cache holds it: an index of SQLite on the columns.
 type index struct {
-	// name as the index was created.
+	// name as the index was created, or the name that SQLite gives the index of a constraint of
+	// uniqueness, which a statement cannot create or drop.
 	name string
+	// unique reports whether the index is unique.
+	unique bool
 	// columns of the index, in the order of the index.
 	columns []KeyColumn
 }
@@ -106,6 +108,9 @@ func (t *table) createIndex(ix *index) *s4qlpb.CreateIndex {
 		}
 		ci.Columns = append(ci.Columns, column.Build())
 	}
+	if ix.unique {
+		ci.Unique = new(true)
+	}
 	return ci.Build()
 }
 
@@ -126,7 +131,7 @@ func (t *table) createIndexes() ([]*s4qlpb.CreateIndex, error) {
 // the table does not have. The writer of commit objects accepts the create index: it has at least
 // one column, and none twice.
 func (t *table) newIndex(ci *s4qlpb.CreateIndex) (*index, error) {
-	ix := &index{name: ci.GetIndex()}
+	ix := &index{name: ci.GetIndex(), unique: ci.GetUnique()}
 	for _, c := range ci.GetColumns() {
 		if c.GetColumn() >= uint32(len(t.columns)) {
 			return nil, fmt.Errorf("column %v of the table %q, which has %v columns", c.GetColumn(), t.name, len(t.columns))
@@ -137,7 +142,7 @@ func (t *table) newIndex(ci *s4qlpb.CreateIndex) (*index, error) {
 }
 
 // createIndexSQL is the statement that creates the index ix of the table in the cache: an index of
-// SQLite on the columns of ix, each in its direction, that is not unique, not partial, on no
+// SQLite on the columns of ix, each in its direction, that is unique if ix is, not partial, on no
 // expression, and with no collation, which is all that [conn.loadIndexes] reads back.
 func (t *table) createIndexSQL(ix *index) string {
 	terms := make([]string, len(ix.columns))
@@ -147,16 +152,19 @@ func (t *table) createIndexSQL(ix *index) string {
 			terms[i] += " desc"
 		}
 	}
-	return fmt.Sprint("create index main.", quote(ix.name), " on ", quote(t.name), " (", strings.Join(terms, ", "), ")")
+	create := "create index main."
+	if ix.unique {
+		create = "create unique index main."
+	}
+	return fmt.Sprint(create, quote(ix.name), " on ", quote(t.name), " (", strings.Join(terms, ", "), ")")
 }
 
 // loadIndexes of the table t from the schema of the cache, unless t has them: its indexes in the
-// order in which they were created, and the name that SQLite gives the index of its primary key,
-// which a scan names to read the table in the order of its key. It refuses an index that this
-// package does not make with [ErrCacheVersion]: one that is unique or partial, on an expression,
-// with a collation, with a column twice, or with a reserved name. An index of a constraint, such as
-// that of a column declared unique, has refused its table at [conn.load] already, since the
-// constraint is in the table's statement. It then compares the text that
+// order in which they were created, first those of its constraints of uniqueness, which [conn.load] has
+// read, and the name that SQLite gives the index of its primary key, which a scan names to read the
+// table in the order of its key. It refuses an index that this package does not make with
+// [ErrCacheVersion]: one that is partial, on an expression, with a collation, with a column twice, or
+// with a reserved name. It then compares the text that
 // SQLite keeps for each index in sqlite_schema with the text of [table.createIndexSQL] for what it
 // read, as [conn.load] does for the table, which refuses whatever else a statement can declare,
 // such as a collation that is named although it is the default one, or the name of the table in
@@ -164,14 +172,15 @@ func (t *table) createIndexSQL(ix *index) string {
 // that needs them refuses it again.
 //
 // It runs when a call first needs the indexes of the table, which is before the call writes a row
-// of the table, scans it, or reads an index of it: see [conn.lookUp]. A unique index that this
-// package did not make would let the upsert of a row replace another row, so no row is written to
-// a table whose indexes it has not read.
+// of the table, scans it, or reads an index of it: see [conn.lookUp]. The upsert of a row to a table
+// with a unique index is another statement than to one without, so no row is written to a table whose
+// indexes it has not read.
 //
 // The order of creation is the order of the rowids in sqlite_schema. SQLite gives a new row of a
 // table the rowid after the largest one in the table (https://sqlite.org/autoinc.html), so an index
 // that is created later than another that still exists has the larger rowid, also after other
-// indexes and tables were dropped. The index of the primary key of a table without a rowid is the
+// indexes and tables were dropped. It makes the indexes of the constraints of a table with the table, in
+// the order of [table.unique]. The index of the primary key of a table without a rowid is the
 // table itself, and has a name and no row there.
 func (c *conn) loadIndexes(t *table) error {
 	if t.indexed {
@@ -179,6 +188,8 @@ func (c *conn) loadIndexes(t *table) error {
 	}
 	var primary string
 	var names []string
+	var indexes []*index
+	uniques := map[string]bool{}
 	if err := c.readSchema(`select l.name, l."unique", l.origin, l.partial, s.rowid from pragma_index_list(?1, 'main') as l
 		left join main.sqlite_schema as s on s.type = 'index' and s.name = l.name order by s.rowid`, func(s *sqlite.Stmt) error {
 		name, schemaless := s.ColumnText(0), s.ColumnType(4) == sqlite.TypeNull
@@ -186,10 +197,19 @@ func (c *conn) loadIndexes(t *table) error {
 			primary = name
 			return nil
 		}
-		if s.ColumnText(2) != "c" || s.ColumnInt64(1) != 0 || s.ColumnInt64(3) != 0 || schemaless || reserved(name) {
-			return foreign("its table %q has the index %q, which is unique, partial, of a constraint, or of a reserved name", t.name, name)
+		if s.ColumnText(2) == "u" && !schemaless && len(names) == 0 && len(indexes) < len(t.unique) {
+			ix := &index{name: name, unique: true}
+			for _, position := range t.unique[len(indexes)] {
+				ix.columns = append(ix.columns, KeyColumn{Position: position})
+			}
+			indexes = append(indexes, ix)
+			return nil
+		}
+		if s.ColumnText(2) != "c" || s.ColumnInt64(3) != 0 || schemaless || reserved(name) {
+			return foreign("its table %q has the index %q, which is partial, of a constraint, or of a reserved name", t.name, name)
 		}
 		names = append(names, name)
+		uniques[name] = s.ColumnInt64(1) != 0
 		return nil
 	}, t.name); err != nil {
 		return err
@@ -197,10 +217,12 @@ func (c *conn) loadIndexes(t *table) error {
 	if primary == "" {
 		return foreign("its table %q has no index of its primary key", t.name)
 	}
+	if len(indexes) != len(t.unique) {
+		return foreign("its table %q has %v indexes of its %v constraints of uniqueness", t.name, len(indexes), len(t.unique))
+	}
 
-	var indexes []*index
 	for _, name := range names {
-		ix := &index{name: name}
+		ix := &index{name: name, unique: uniques[name]}
 		held := make([]bool, len(t.columns))
 		// The statement of the index comes with each column of it, and the statement has no "order by",
 		// so that SQLite sorts nothing: a record of a sorter would hold the statement beside the other
@@ -298,13 +320,14 @@ func (c *conn) indexNames() ([]string, error) {
 // [ErrTooLongForCache], as
 // [conn.create] refuses such a table. A statement within the limit runs as [conn.changeSchema]
 // says, since SQLite formats the statement that writes the index into its schema under the limit
-// too.
+// too. A unique index of a table whose rows have the same values fails as [conn.uniqueError] says, and
+// SQLite undoes the statement alone.
 func (c *conn) createIndex(t *table, ix *index) error {
 	sql := t.createIndexSQL(ix)
 	if kept := len(sql) - len("main."); kept > c.limit {
 		return fmt.Errorf("%w: %w: an index whose statement in the cache is %v bytes, where the limit is %v", ErrInvalid, ErrTooLongForCache, kept, c.limit)
 	}
-	return c.changeSchema(sql)
+	return c.uniqueError(t, c.changeSchema(sql))
 }
 
 // dropIndex ix from the cache.
@@ -324,7 +347,7 @@ func checkCreateIndex(ci *s4qlpb.CreateIndex) error {
 }
 
 // CreateIndex from its name, its table, and its columns, as positions in the columns of the table,
-// each with its direction. The index is not unique. It is built from the rows that the table
+// each with its direction, and whether it is unique. It is built from the rows that the table
 // holds, and holds every row that is written from then on.
 //
 // It fails with the first of these, which is the order of SQLite's errors for a create index: an
@@ -333,8 +356,9 @@ func checkCreateIndex(ci *s4qlpb.CreateIndex) error {
 // if an index has it, each compared as SQLite compares names, and then [ErrInvalid] for an index
 // that the database cannot hold: one without a name or without columns, with a column twice, with
 // more than 250 columns, with a column that the table does not have, or whose statement in the
-// cache is longer than the length limit, which wraps [ErrTooLongForCache] too. After each of these
-// the transaction goes on.
+// cache is longer than the length limit, which wraps [ErrTooLongForCache] too, and last with a
+// [*UniqueError] for a unique index of a table with two rows that have the same values. After each of
+// these the transaction goes on.
 func (tx *Tx) CreateIndex(ctx context.Context, ci *s4qlpb.CreateIndex) error {
 	const operation = "create index"
 	if err := tx.check(ctx, operation); err != nil {
@@ -359,8 +383,9 @@ func (tx *Tx) CreateIndex(ctx context.Context, ci *s4qlpb.CreateIndex) error {
 		return invalidf("an index on %v", err)
 	}
 	if err := tx.c.createIndex(t, ix); err != nil {
-		if errors.Is(err, ErrInvalid) {
-			// The cache refused the index before it changed anything.
+		var duplicate *UniqueError
+		if errors.Is(err, ErrInvalid) || errors.As(err, &duplicate) {
+			// The cache refused the index before it changed anything, or SQLite undid the statement.
 			return err
 		}
 		return tx.fail(ctx, operation, err)
@@ -465,7 +490,12 @@ func (tx *Tx) spoolCreatedIndexes(w *format.CommitWriter) (int, error) {
 		if ix == nil {
 			return 0, fmt.Errorf("%w: its index %q is listed and cannot be found", ErrCacheVersion, name)
 		}
-		if err := w.CreateIndex(t.createIndex(ix)); err != nil {
+		created := t.createIndex(ix)
+		if tx.d.bugs.uniqueForgotten {
+			// The planted bug.
+			created.ClearUnique()
+		}
+		if err := w.CreateIndex(created); err != nil {
 			return 0, err
 		}
 		written++

@@ -339,7 +339,7 @@ func (c coreTx) upsert(ctx context.Context, name string, row []*s4qlpb.Value) er
 }
 
 func (c coreTx) insertNew(ctx context.Context, name string, row []*s4qlpb.Value) (bool, error) {
-	inserted, err := c.tx.Insert(ctx, name, row)
+	inserted, err := c.tx.Insert(ctx, name, row, core.Conflict{Any: true})
 	return inserted, fromCore(err)
 }
 

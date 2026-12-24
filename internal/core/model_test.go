@@ -261,8 +261,9 @@ type mcommit struct {
 
 // apply the changes of a commit object to the state, strictly: what a net effect never holds is an
 // error. A net effect names a table in at most one drop and at most one create, the drop first; it
-// lists a primary key of a table at most once; it deletes only rows that are there; and it changes
-// no table that it drops and does not create again. It drops indexes before it changes a table,
+// lists a primary key of a table at most once; it deletes only rows that are there, before it upserts
+// any of their table; it leaves no two rows of a table with the same unique values; and it changes no
+// table that it drops and does not create again. It drops indexes before it changes a table,
 // and only indexes that are there; it creates indexes after everything else, on tables and columns
 // that are there, under names that no table and no index has; and it creates no table under the
 // name of an index.
@@ -274,8 +275,8 @@ func (s *mstate) apply(name format.Name, data []byte) (*mcommit, error) {
 	c := &mcommit{name: name, parent: parent, lines: lines}
 
 	type seen struct {
-		dropped, created bool
-		keys             map[string]bool
+		dropped, created, upserted bool
+		keys                       map[string]bool
 	}
 	tables := map[string]*seen{}
 	of := func(name string) *seen {
@@ -375,6 +376,7 @@ func (s *mstate) apply(name format.Name, data []byte) (*mcommit, error) {
 				return nil, fmt.Errorf("it upserts the columns %v of the table %q", ur.GetColumns(), ur.GetTable())
 			}
 			seen := of(ur.GetTable())
+			seen.upserted = true
 			for _, row := range ur.GetRows() {
 				for i, v := range row.GetValues() {
 					if err := fits(t.create.GetColumns()[i], v); err != nil {
@@ -399,6 +401,9 @@ func (s *mstate) apply(name format.Name, data []byte) (*mcommit, error) {
 			if seen.created {
 				return nil, fmt.Errorf("it deletes rows of the table %q, which it created", dr.GetTable())
 			}
+			if seen.upserted {
+				return nil, fmt.Errorf("it deletes rows of the table %q after it upserted some", dr.GetTable())
+			}
 			for _, pk := range dr.GetPrimaryKeys() {
 				key := text(pk.GetValues())
 				if seen.keys[key] {
@@ -412,7 +417,66 @@ func (s *mstate) apply(name format.Name, data []byte) (*mcommit, error) {
 			}
 		}
 	}
+	for _, t := range s.tables {
+		for _, set := range t.uniques() {
+			if key := t.duplicate(set, nil); key != "" {
+				return nil, fmt.Errorf("it leaves rows of the table %q with the same values in the columns %v, one of them at %v", t.create.GetTable(), set, key)
+			}
+		}
+	}
 	return c, nil
+}
+
+// uniques are the sets of columns, beside the primary key, whose values no two rows of the table share.
+func (t *mtable) uniques() [][]uint32 {
+	var sets [][]uint32
+	for _, u := range t.create.GetUnique() {
+		sets = append(sets, u.GetColumns())
+	}
+	for _, ci := range t.indexes {
+		if !ci.GetUnique() {
+			continue
+		}
+		var set []uint32
+		for _, c := range ci.GetColumns() {
+			set = append(set, c.GetColumn())
+		}
+		sets = append(sets, set)
+	}
+	return sets
+}
+
+// duplicate gives the primary key of a row of the table that has the values of another row in the
+// columns of set, or those of row if it is not nil, unless it has the primary key of row. It gives ""
+// if there is none. A NULL is the same as no value.
+func (t *mtable) duplicate(set []uint32, row []*s4qlpb.Value) string {
+	of := func(row []*s4qlpb.Value) string {
+		values := make([]*s4qlpb.Value, len(set))
+		for i, position := range set {
+			if values[i] = row[position]; isNull(values[i]) {
+				return ""
+			}
+		}
+		return text(values)
+	}
+	if row != nil {
+		want := of(row)
+		for key, other := range t.rows {
+			if want != "" && of(other) == want && key != text(t.key(row)) {
+				return key
+			}
+		}
+		return ""
+	}
+	seen := map[string]bool{}
+	for key, other := range t.rows {
+		values := of(other)
+		if values != "" && seen[values] {
+			return key
+		}
+		seen[values] = true
+	}
+	return ""
 }
 
 // fits reports why the value v does not fit the column c, or nil if it does: a value of the kind of
@@ -625,15 +689,15 @@ func (m *mtx) effect() []string {
 			keys = append(keys, key)
 		}
 		slices.SortFunc(keys, compareKeys)
-		for _, key := range keys {
-			if row := t.rows[text(key)]; row != nil {
-				lines = append(lines, fmt.Sprint("upsert ", t.create.GetTable(), " ", columns, " ", text(row)))
-			}
-		}
 		was := m.before.tables[folded]
 		for _, key := range keys {
 			if t.rows[text(key)] == nil && was != nil && was.rows[text(key)] != nil {
 				lines = append(lines, fmt.Sprint("delete ", t.create.GetTable(), " ", text(key)))
+			}
+		}
+		for _, key := range keys {
+			if row := t.rows[text(key)]; row != nil {
+				lines = append(lines, fmt.Sprint("upsert ", t.create.GetTable(), " ", columns, " ", text(row)))
 			}
 		}
 	}
@@ -921,14 +985,23 @@ func cacheDump(path string) (position format.Name, state map[string][]string, er
 		// it read earlier, so SQLite lists the indexes of a table from the newest to the oldest. This
 		// is another way to their order than the rowids that the core reads.
 		var indexNames []string
-		if err := query("select name from pragma_index_list("+literal(name)+") where origin = 'c'", func(s *sqlite.Stmt) {
+		unique, origins := map[string]bool{}, map[string]string{}
+		if err := query("select name, \"unique\", origin from pragma_index_list("+literal(name)+")", func(s *sqlite.Stmt) {
 			indexNames = append(indexNames, s.ColumnText(0))
+			unique[s.ColumnText(0)] = s.ColumnInt64(1) != 0
+			origins[s.ColumnText(0)] = s.ColumnText(2)
 		}); err != nil {
 			return format.Name{}, nil, err
 		}
 		slices.Reverse(indexNames)
 		var indexes []*s4qlpb.CreateIndex
 		for _, index := range indexNames {
+			if origins[index] == "pk" {
+				if len(ct.Unique) > 0 {
+					ct.UniqueBeforePrimaryKey = new(uint32(len(ct.Unique)))
+				}
+				continue
+			}
 			ci := s4qlpb.CreateIndex_builder{Index: new(index), Table: new(name)}
 			if err := query(`select cid, "desc" from pragma_index_xinfo(`+literal(index)+`) where key order by seqno`, func(s *sqlite.Stmt) {
 				column := s4qlpb.IndexColumn_builder{Column: new(uint32(s.ColumnInt64(0)))}
@@ -938,6 +1011,17 @@ func cacheDump(path string) (position format.Name, state map[string][]string, er
 				ci.Columns = append(ci.Columns, column.Build())
 			}); err != nil {
 				return format.Name{}, nil, err
+			}
+			if origins[index] == "u" {
+				var u s4qlpb.UniqueConstraint_builder
+				for _, c := range ci.Columns {
+					u.Columns = append(u.Columns, c.GetColumn())
+				}
+				ct.Unique = append(ct.Unique, u.Build())
+				continue
+			}
+			if unique[index] {
+				ci.Unique = new(true)
 			}
 			indexes = append(indexes, ci.Build())
 		}

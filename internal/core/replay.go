@@ -8,6 +8,7 @@ import (
 
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sqlite"
 )
 
 // replayed is what [replay] applied from one commit object.
@@ -50,7 +51,8 @@ func (c *countingReader) Read(p []byte) (int, error) {
 // columns than a write takes, a column position outside the table, a row or a key that does not fit
 // the table, a value of the wrong storage class, a row to change or delete that is not there, an
 // index on a table that is not there or on a column outside the table, an index whose name a table
-// or an index has or that is reserved, and an index to drop that is not there. The cache is right
+// or an index has or that is reserved, an index to drop that is not there, and two rows with the same
+// values in the columns of a constraint of uniqueness or of a unique index. The cache is right
 // up to the parent, so such a commit object is wrong, and applying a part of it would leave the
 // cache in a state that the log never had. An error of body, of tick, or of the cache is passed on
 // as it is. After any error, the committed state of the cache is as it was.
@@ -114,6 +116,8 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 		return done, authentic(r, fmt.Errorf("%w: the commit object %v has the parent %v, and the cache is at %v", errCacheMoved, name, parent, position))
 	}
 
+	// out holds the rows that a later row of the commit object must write again.
+	out := &displaced{c: c, refuses: bugs.swapRefused}
 	for {
 		change, annotation, err := next()
 		if errors.Is(err, io.EOF) {
@@ -138,7 +142,7 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 				return done, err
 			}
 		}
-		n, err := apply(c, change)
+		n, err := apply(c, change, out)
 		if err != nil {
 			kind := bugs.classify(err)
 			if kind == kindLocal && bugs.localAsBroken {
@@ -156,6 +160,12 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 		done.changes += n
 	}
 
+	if err := out.end(); err != nil {
+		if !errors.Is(err, ErrLogBroken) {
+			return done, err
+		}
+		return done, authentic(r, fmt.Errorf("commit object %v: %w", name, err))
+	}
 	if err := c.setPosition(name); err != nil {
 		return done, err
 	}
@@ -192,8 +202,129 @@ func authentic(r *format.CommitReader, refusal error) error {
 	}
 }
 
-// apply one change to the cache, and return how many tables, indexes, and rows it changed.
-func apply(c *conn, change *s4qlpb.Change) (int, error) {
+// displaced holds the primary keys of the rows that a replay took out of their tables because an
+// upserted row has their unique values, and that no later row of the commit object has written yet. The
+// rows of a commit object can pass through a state in which two have the same unique values, as where
+// two rows exchange theirs, and no order of them avoids that. In the state that the commit leaves no two
+// have, so each row that was in the way is one that the commit object writes after it, with all its
+// columns, and at its end none is left. The keys of each table are in a temporary table of the cache, so
+// that a commit can change any number of rows.
+type displaced struct {
+	c *conn
+	// tables are the names of the temporary tables, by the folded names of the tables of the keys, and
+	// temps how many there were.
+	tables map[string]string
+	temps  int
+	// refuses is the planted bug swapRefused.
+	refuses bool
+}
+
+// upsert the row into the table t, which has a constraint of uniqueness or a unique index, and take out
+// each row with another key that has its unique values. It fails as [conn.upsert] does.
+func (d *displaced) upsert(t *table, row []*s4qlpb.Value) error {
+	key := t.keyOf(row)
+	existed, err := d.c.exists(t, key)
+	if err != nil {
+		return err
+	}
+	err = d.c.upsert(t, row, existed)
+	var duplicate *UniqueError
+	if errors.As(err, &duplicate) && !d.refuses {
+		if err := d.displace(t, row); err != nil {
+			return err
+		}
+		err = d.c.upsert(t, row, existed)
+	}
+	if err != nil {
+		return err
+	}
+	name, ok := d.tables[fold(t.name)]
+	if !ok {
+		return nil
+	}
+	return d.c.exec(fmt.Sprint("delete from temp.", quote(name), " where (", keyColumns("", len(t.key)), ") = (", placeholders(len(t.key)), ")"), values(key)...)
+}
+
+// displace deletes each row of the table t with another key than row that has the unique values of
+// row, and keeps its key.
+func (d *displaced) displace(t *table, row []*s4qlpb.Value) error {
+	name, ok := d.tables[fold(t.name)]
+	if !ok {
+		d.temps++
+		name = fmt.Sprint("s4ql_displaced_", d.temps)
+		if err := d.c.createKeyTable(t, name, nil); err != nil {
+			return err
+		}
+		if d.tables == nil {
+			d.tables = map[string]string{}
+		}
+		d.tables[fold(t.name)] = name
+	}
+	for _, ix := range t.indexes {
+		if !ix.unique {
+			continue
+		}
+		var conditions []string
+		args := values(t.keyOf(row))
+		for _, c := range ix.columns {
+			args = append(args, row[c.Position])
+			conditions = append(conditions, fmt.Sprint(quote(t.columns[c.Position].name), " = ?", len(args)))
+		}
+		// "=" finds no row for a NULL, which is no value of another row.
+		var keys [][]*s4qlpb.Value
+		if err := d.c.query(fmt.Sprint("delete from main.", quote(t.name), " where ", strings.Join(conditions, " and "),
+			" and (", t.columnList(t.key), ") is not (", placeholders(len(t.key)), ") returning ", t.columnList(t.key)), func(s *sqlite.Stmt) error {
+			key, err := readRow(s, 0, len(t.key))
+			keys = append(keys, key)
+			return err
+		}, args...); err != nil {
+			return err
+		}
+		for _, key := range keys {
+			if err := d.c.exec(fmt.Sprint("insert into temp.", quote(name), " values (", placeholders(len(t.key)), ")"), values(key)...); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// drop the keys of the table t, which the commit object drops, or fail as [displaced.end] does.
+func (d *displaced) drop(t *table) error {
+	name, ok := d.tables[fold(t.name)]
+	if !ok {
+		return nil
+	}
+	n, err := d.c.count(fmt.Sprint("select 1 from temp.", quote(name), " limit 1"))
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return brokenf("it writes a row of the table %q with the unique values of another row, which it does not change", t.name)
+	}
+	delete(d.tables, fold(t.name))
+	d.c.forget()
+	return d.c.c.Exec("drop table temp." + quote(name))
+}
+
+// end of the commit object: it fails with [ErrLogBroken] for a row that was taken out and that no later
+// row of the commit object wrote again, and drops the temporary tables.
+func (d *displaced) end() error {
+	for folded := range d.tables {
+		t, err := d.c.lookUp(folded)
+		if err != nil {
+			return err
+		}
+		if err := d.drop(t); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// apply one change to the cache, and return how many tables, indexes, and rows it changed. out holds the
+// rows that the changes before it took out.
+func apply(c *conn, change *s4qlpb.Change, out *displaced) (int, error) {
 	switch change.WhichKind() {
 	case s4qlpb.Change_CreateTable_case:
 		ct := change.GetCreateTable()
@@ -224,10 +355,13 @@ func apply(c *conn, change *s4qlpb.Change) (int, error) {
 		if err != nil {
 			return 0, err
 		}
+		if err := out.drop(t); err != nil {
+			return 0, err
+		}
 		return 1, c.drop(t)
 
 	case s4qlpb.Change_UpsertRows_case:
-		return applyUpsertRows(c, change.GetUpsertRows())
+		return applyUpsertRows(c, change.GetUpsertRows(), out)
 
 	case s4qlpb.Change_DeleteRows_case:
 		dr := change.GetDeleteRows()
@@ -273,8 +407,10 @@ func existingTable(c *conn, name, doing string) (*table, error) {
 
 // applyUpsertRows to the cache. If the batch lists every column of the table, each row is
 // inserted, or replaces the row with the same primary key. If it lists only some, each row is
-// there already, and only the listed columns change.
-func applyUpsertRows(c *conn, ur *s4qlpb.UpsertRows) (int, error) {
+// there already, and only the listed columns change. A batch for a table with a constraint of
+// uniqueness or a unique index must list every column, since a row that is there may have been taken
+// out: see [displaced].
+func applyUpsertRows(c *conn, ur *s4qlpb.UpsertRows, out *displaced) (int, error) {
 	t, err := existingTable(c, ur.GetTable(), "upserts rows of")
 	if err != nil {
 		return 0, err
@@ -293,6 +429,10 @@ func applyUpsertRows(c *conn, ur *s4qlpb.UpsertRows) (int, error) {
 	// The reader refuses a column that is listed twice, so a batch with as many columns as the
 	// table lists them all.
 	full := len(positions) == len(t.columns)
+	unique := t.hasUnique()
+	if unique && !full {
+		return 0, brokenf("it changes some columns of rows of the table %q, which has unique values", t.name)
+	}
 	var sql string
 	if full {
 		sql = fmt.Sprint("insert or replace into main.", quote(t.name), " (", t.columnList(positions), ") values (", placeholders(len(positions)), ")")
@@ -321,6 +461,16 @@ func applyUpsertRows(c *conn, ur *s4qlpb.UpsertRows) (int, error) {
 			if err := t.checkValue(positions[j], v, c.limit); err != nil {
 				return 0, brokenf("row %v that it upserts: %v", i, err)
 			}
+		}
+		if unique {
+			ordered := make([]*s4qlpb.Value, len(positions))
+			for j, v := range row.GetValues() {
+				ordered[positions[j]] = v
+			}
+			if err := out.upsert(t, ordered); err != nil {
+				return 0, err
+			}
+			continue
 		}
 		n, err := c.count(sql, values(row.GetValues())...)
 		if err != nil {

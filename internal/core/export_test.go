@@ -60,6 +60,9 @@ var plantable = map[string]func(b *bugs){
 	"commitLeaseOverStop":   func(b *bugs) { b.commitLeaseOverStop = true },
 	"scanLeaseOverStop":     func(b *bugs) { b.scanLeaseOverStop = true },
 	"closeHidesStop":        func(b *bugs) { b.closeHidesStop = true },
+	"deletesLast":           func(b *bugs) { b.deletesLast = true },
+	"swapRefused":           func(b *bugs) { b.swapRefused = true },
+	"uniqueForgotten":       func(b *bugs) { b.uniqueForgotten = true },
 }
 
 // Planted reports whether o has a planted bug.
