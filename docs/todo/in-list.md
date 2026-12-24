@@ -127,6 +127,8 @@ The join is advised where both sides of the `in` are columns of one type, every 
 | `select a in (select a from u) from t`, and in `do update` | Run the subquery first, and write its values in the list |
 | `update t set n = k in (select k from u)` | Select the keys for each value first, then one `update` for each value, in one transaction |
 
+A rewrite of several statements gives the answer of the one only in one transaction, and only without `unixepoch()` and the other functions of the time, which each statement reads for itself. The refusals do not say so.
+
 The [README of the statement pass](../../internal/sql/stmt/README.md#in-of-a-subquery) has the messages, and the refusals of the other forms: a subquery inside the subquery, a row value, `in (values ...)`, `in (select 1)`, `in t`, `in f(...)`, and an `order by` or a `distinct` that decides nothing.
 
 ### Known differences of IN of a subquery from SQLite

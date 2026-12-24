@@ -1080,6 +1080,10 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 			func(*testing.T, *duo) []string {
 				return []string{"select distinct t.k from t join u on u.k = t.k and u.a = t.a"}
 			}},
+		{"select k from t where a in (select a as z from u where u.k = t.k order by z)", "correlated subquery in IN; join its table with the conditions of the subquery and the equality in ON, and write SELECT DISTINCT with the primary key in the list",
+			func(*testing.T, *duo) []string {
+				return []string{"select distinct t.k from t join u on u.k = t.k and u.a = t.a"}
+			}},
 		{"select k from t where a not in (select u.t from u where u.k = t.k)", "correlated subquery in NOT IN; write a LEFT JOIN of its table with the conditions of the subquery and (x = c OR x IS NULL OR c IS NULL) in ON, for x NOT IN (SELECT c ...), and test the primary key of that table for NULL, and with LIMIT end ORDER BY with the primary keys of both tables",
 			func(*testing.T, *duo) []string {
 				return []string{"select t.k from t left join u on u.k = t.k and (t.a = u.t or t.a is null or u.t is null) where u.k is null"}

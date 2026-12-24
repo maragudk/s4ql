@@ -126,7 +126,7 @@ func (m *JoinModel) setRefusal(refusal, got string) string {
 		return refusal
 	}
 	for _, r := range m.refusals {
-		if strings.HasPrefix(asciiFold(got), asciiFold(r)) {
+		if strings.HasPrefix(asciiFold(strings.ReplaceAll(got, `"`, "")), asciiFold(strings.ReplaceAll(r, `"`, ""))) {
 			return r
 		}
 	}

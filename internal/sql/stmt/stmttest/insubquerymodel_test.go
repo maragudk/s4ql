@@ -97,6 +97,19 @@ func TestJoinModel_Judge_setRefusals(t *testing.T) {
 	})
 }
 
+func TestDistinctModel_Judge_setRefusals(t *testing.T) {
+	t.Run("should take the refusal of the second subquery with a name in quotes", func(t *testing.T) {
+		s, err := stmt.Check(`select distinct k from a where k in (select k from b limit 1) and k in (select distinct g from b as "q x" order by "q x".k limit 1)`)
+		is.NotError(t, err)
+		sel := s.(*stmt.Select)
+		m, err := stmttest.PlanDistinct(sel, nil, setTable(sel.Table), nil, nil, joinQuery(t))
+		is.NotError(t, err)
+		got, err := m.Judge(stmttest.JoinOutcome{Refused: `ORDER BY "q x".k outside the list of SELECT DISTINCT; read`}, nil)
+		is.NotError(t, err)
+		is.Equal(t, "", got)
+	})
+}
+
 func TestJoinModel_Judge_sets(t *testing.T) {
 	const src = "select k from a where g in (select g from b)"
 	event := func(more ...string) map[string]string {

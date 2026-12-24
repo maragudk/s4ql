@@ -185,14 +185,15 @@ func (s *subqueries) setNames(ctx context.Context, b build, in *inner) error {
 	var correlated *stmt.Name
 	// names counts those of the statement.
 	names := 0
-	namesOf(in.query, func(n stmt.Name, listed bool) {
+	namesOf(in.query, func(n stmt.Name, at clause) {
 		_, local := of[n.Fold()]
 		if local || ambiguousColumn(of, n) {
 			return
 		}
-		if !listed && aliases[n.Fold()] {
-			// A join has no such name, or another.
-			in.set.joins = false
+		if at != inList && aliases[n.Fold()] {
+			// In a join the name of a condition is that of no column, or of one of the statement. The order
+			// decides nothing there.
+			in.set.joins = in.set.joins && at == inOrder
 			return
 		}
 		if ambiguousColumn(outer, n) {
@@ -261,33 +262,43 @@ func scopedTable(name string, t *s4qlpb.CreateTable) *s4qlpb.CreateTable {
 	return scoped.Build()
 }
 
-// namesOf the query q: found gets each name of a column in it, with whether it is in the select list,
-// where SQLite takes no alias.
-func namesOf(q *Query, found func(n stmt.Name, listed bool)) {
-	var expression func(e stmt.Expression, listed bool)
-	expression = func(e stmt.Expression, listed bool) {
+// clause of a query that has a name.
+type clause int
+
+const (
+	inConditions clause = iota
+	// inList is the select list, where SQLite takes no alias.
+	inList
+	inOrder
+)
+
+// namesOf the query q: found gets each name of a column in it, with its clause. Those of GROUP BY and
+// HAVING count as conditions.
+func namesOf(q *Query, found func(n stmt.Name, at clause)) {
+	var expression func(e stmt.Expression, at clause)
+	expression = func(e stmt.Expression, at clause) {
 		if e.Kind == stmt.ExprColumn {
-			found(e.Column, listed)
+			found(e.Column, at)
 		}
 		for _, o := range e.Operands {
-			expression(o, listed)
+			expression(o, at)
 		}
 	}
-	value := func(e Expr, listed bool) {
+	value := func(e Expr, at clause) {
 		if a, ok := e.(*Arithmetic); ok {
-			expression(a.Expression, listed)
+			expression(a.Expression, at)
 		}
 	}
 	conditions := func(cs []Condition) {
 		for _, c := range leaves(cs) {
 			if c.Column != (stmt.Name{}) {
-				found(c.Column, false)
+				found(c.Column, inConditions)
 			}
-			expression(c.Expression, false)
-			value(c.Tested, false)
-			value(c.Value, false)
+			expression(c.Expression, inConditions)
+			value(c.Tested, inConditions)
+			value(c.Value, inConditions)
 			for _, e := range c.List {
-				value(e, false)
+				value(e, inConditions)
 			}
 		}
 	}
@@ -296,13 +307,13 @@ func namesOf(q *Query, found func(n stmt.Name, listed bool)) {
 		switch n := n.(type) {
 		case *Project:
 			for _, c := range n.Columns {
-				found(c, true)
+				found(c, inList)
 			}
 			for _, c := range n.Results {
 				if c.Column != (stmt.Name{}) {
-					found(c.Column, true)
+					found(c.Column, inList)
 				}
-				value(c.Value, true)
+				value(c.Value, inList)
 			}
 			node(n.Source)
 		case *Limit:
@@ -310,14 +321,14 @@ func namesOf(q *Query, found func(n stmt.Name, listed bool)) {
 		case *Order:
 			for _, c := range n.Columns {
 				if c.Column != (stmt.Name{}) {
-					found(c.Column, false)
+					found(c.Column, inOrder)
 				}
-				expression(c.Expression, false)
+				expression(c.Expression, inOrder)
 			}
 			node(n.Source)
 		case *Aggregate:
 			for _, e := range slices.Concat(n.GroupBy, n.Having) {
-				expression(e, false)
+				expression(e, inConditions)
 			}
 			node(n.Source)
 		case *Filter:
