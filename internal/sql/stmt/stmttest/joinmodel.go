@@ -1094,7 +1094,8 @@ func (m *JoinModel) Query(drawn [2]bool) (string, []any, error) {
 	down := map[bool]string{true: " desc"}
 	var having []string
 	for _, h := range m.q.Having {
-		having = append(having, m.expression(h))
+		// SQLite moves a condition on the grouping terms alone to WHERE, and tests it before the others there.
+		having = append(having, "case when count(*) >= 0 then "+m.expression(h)+" end")
 	}
 	switch {
 	case m.grouped():
