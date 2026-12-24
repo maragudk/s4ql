@@ -1637,6 +1637,21 @@ func (c *createIndex) run(ctx context.Context) (int64, error) {
 	return 0, c.w.createIndex(ctx, c.ci)
 }
 
+// addColumn adds a column to a table, and fails with withRows if the table has a row that the column
+// has no value for.
+type addColumn struct {
+	w        writer
+	table    string
+	column   *s4qlpb.Column
+	withRows error
+}
+
+func (a *addColumn) check(context.Context) error { return nil }
+
+func (a *addColumn) run(ctx context.Context) (int64, error) {
+	return 0, a.w.addColumn(ctx, a.table, a.column, a.withRows)
+}
+
 // dropIndex drops an index.
 type dropIndex struct {
 	w    writer
@@ -3912,7 +3927,8 @@ func null() *s4qlpb.Value {
 // than limit bytes gets SQLite's `string or blob too big`. It checks a literal so too, which SQLite
 // meets in its text only with a limit below the length of the text: see the README. For UPDATE and
 // DELETE, see [build.change]; their scan reads the rows as [build.access] says, by the reading how.
-// For CREATE INDEX and DROP INDEX, see [buildCreateIndex] and [buildDropIndex].
+// For CREATE INDEX, DROP INDEX, and ALTER TABLE ADD COLUMN, see [buildCreateIndex],
+// [buildDropIndex], and [buildAddColumn].
 func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bugs, limit int, env expr.Env, how reading) (sink, error) {
 	_, updates := p.(*Update)
 	w = b.plantUnique(w, updates)
@@ -3933,6 +3949,8 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		return buildCreateIndex(ctx, w, p, limit, b)
 	case *DropIndex:
 		return buildDropIndex(ctx, w, p)
+	case *AddColumn:
+		return buildAddColumn(ctx, w, p, b, limit, env)
 	case *CreateTable:
 		existing, err := w.table(ctx, p.Table.Value)
 		if err != nil {
@@ -3984,38 +4002,11 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			ct.PrimaryKey = append(ct.PrimaryKey, uint32(position))
 		}
 		for _, c := range p.Columns {
-			column := s4qlpb.Column_builder{Name: new(c.Name.Value), Type: new(c.Type)}
-			if c.Nullable {
-				// Only when it is true, as the storage gives the table back.
-				column.Nullable = new(true)
+			column, err := storedColumn(c, b, limit, env)
+			if err != nil {
+				return nil, err
 			}
-			switch d := c.Default.(type) {
-			case nil:
-			case *Arithmetic:
-				// The expression of the DEFAULT, which the pass gives only of the type of its column,
-				// as the tree that the commit format holds for it.
-				e := d.Expression
-				if b.timeDefaultFrozen {
-					// The planted bug.
-					if e, err = frozenTime(e, limit, env); err != nil {
-						return nil, err
-					}
-				}
-				tree, err := storedDefault(e)
-				if err != nil {
-					return nil, err
-				}
-				column.Default = tree
-			default:
-				// The literal of the DEFAULT, which the pass gives only of the type of its column, or
-				// NULL. The storage keeps a -0.0 as 0.0, which is what SQLite stores for it.
-				v, err := eval(c.Default, nil)
-				if err != nil {
-					return nil, err
-				}
-				column.Default = s4qlpb.Expression_builder{Literal: v}.Build()
-			}
-			ct.Columns = append(ct.Columns, column.Build())
+			ct.Columns = append(ct.Columns, column)
 		}
 		if b.defaultKept {
 			how.e.kept.Delete(defaultTable(p.Table.Fold()))
@@ -4064,6 +4055,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			kept, _ := how.e.kept.LoadOrStore(keptTable(p.Table.Fold()), t)
 			t = kept.(*s4qlpb.CreateTable)
 		}
+		t = how.bugs.sameColumns(how.e, t)
 		var positions []int
 		if p.Columns != nil {
 			var names []string
@@ -4613,6 +4605,82 @@ func buildDropIndex(ctx context.Context, w writer, p *DropIndex) (sink, error) {
 		return nil, noSuchIndex(p.Index.Value)
 	}
 	return &dropIndex{w: w, name: ix.GetIndex()}, nil
+}
+
+// storedColumn is the column c as the storage holds it.
+func storedColumn(c ColumnDef, b bugs, limit int, env expr.Env) (*s4qlpb.Column, error) {
+	column := s4qlpb.Column_builder{Name: new(c.Name.Value), Type: new(c.Type)}
+	if c.Nullable {
+		// Only when it is true, as the storage gives the table back.
+		column.Nullable = new(true)
+	}
+	switch d := c.Default.(type) {
+	case nil:
+	case *Arithmetic:
+		// The expression of the DEFAULT, which the pass gives only of the type of its column,
+		// as the tree that the commit format holds for it.
+		e := d.Expression
+		if b.timeDefaultFrozen {
+			// The planted bug.
+			var err error
+			if e, err = frozenTime(e, limit, env); err != nil {
+				return nil, err
+			}
+		}
+		tree, err := storedDefault(e)
+		if err != nil {
+			return nil, err
+		}
+		column.Default = tree
+	default:
+		// The literal of the DEFAULT, which the pass gives only of the type of its column, or
+		// NULL. The storage keeps a -0.0 as 0.0, which is what SQLite stores for it.
+		v, err := eval(c.Default, nil)
+		if err != nil {
+			return nil, err
+		}
+		column.Default = s4qlpb.Expression_builder{Literal: v}.Build()
+	}
+	return column.Build(), nil
+}
+
+// buildAddColumn is the sink of the plan p of an ALTER TABLE ADD COLUMN, in the transaction of w. It
+// fails with SQLite's errors in SQLite's order: for a table that does not exist, and for the column
+// beside those that the table has, as [stmt.AddColumn.ColumnError] gives it, and then as [columnTooBig]
+// says. The errors of the rows of the table come when the sink runs, as SQLite gives them when it steps
+// the statement.
+func buildAddColumn(ctx context.Context, w writer, p *AddColumn, b bugs, limit int, env expr.Env) (sink, error) {
+	t, err := w.table(ctx, p.Table.Value)
+	if err != nil {
+		return nil, err
+	}
+	if t == nil {
+		return nil, noSuchTable(p.Table.Value)
+	}
+	var names []string
+	for _, c := range t.GetColumns() {
+		names = append(names, c.GetName())
+	}
+	s := &stmt.AddColumn{Table: p.Table, Column: stmt.Column{Name: p.Column.Name, PrimaryKey: p.PrimaryKey, Default: stmt.Default{NotConstant: p.Column.NotConstant}}}
+	if err := s.ColumnError(t.GetTable(), names); err != nil {
+		return nil, err
+	}
+	column, err := storedColumn(p.Column, b, limit, env)
+	if err != nil {
+		return nil, err
+	}
+	if err := columnTooBig(t.GetTable(), p.Column.Name.Value, p.SQL, limit); err != nil {
+		return nil, err
+	}
+	if b.addedNullable {
+		// The planted bug.
+		column.SetNullable(true)
+	}
+	if b.addedDefaultLost {
+		// The planted bug.
+		column.ClearDefault()
+	}
+	return &addColumn{w: w, table: t.GetTable(), column: column, withRows: p.WithRows}, nil
 }
 
 // columnsError of the plan p of a table that does not exist: SQLite's error for a column named twice,

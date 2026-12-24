@@ -346,15 +346,7 @@ func describe(ct *s4qlpb.CreateTable) string {
 				columns[i] += fmt.Sprint("*", position)
 			}
 		}
-		if c.GetType() != s4qlpb.Type_TYPE_INT {
-			columns[i] += ":" + typeName(c.GetType())
-		}
-		if c.GetNullable() {
-			columns[i] += "?"
-		}
-		if c.HasDefault() {
-			columns[i] += "=" + expressionText(c.GetDefault())
-		}
+		columns[i] += describeType(c)
 	}
 	var unique strings.Builder
 	for i, u := range ct.GetUnique() {
@@ -364,6 +356,26 @@ func describe(ct *s4qlpb.CreateTable) string {
 		}
 	}
 	return fmt.Sprint(ct.GetTable(), "(", strings.Join(columns, ","), ")", unique.String())
+}
+
+// describeColumn as [describe] does, for a column outside the primary key.
+func describeColumn(c *s4qlpb.Column) string {
+	return c.GetName() + describeType(c)
+}
+
+// describeType of a column, with whether it takes NULL and its default, as [describe] says.
+func describeType(c *s4qlpb.Column) string {
+	var s string
+	if c.GetType() != s4qlpb.Type_TYPE_INT {
+		s += ":" + typeName(c.GetType())
+	}
+	if c.GetNullable() {
+		s += "?"
+	}
+	if c.HasDefault() {
+		s += "=" + expressionText(c.GetDefault())
+	}
+	return s
 }
 
 // expressionText of an expression: a literal as [text] writes a value, and an operation and a call

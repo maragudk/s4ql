@@ -91,7 +91,7 @@ type library struct {
 	free, openV2, closeV2, nextStmt, dbFilename, exec, prepareV3, extendedErrcode, errstr, errmsg, errorOffset,
 	dbHandle, limit, bindText, bindBlob, bindNull, step, columnCount, columnName, columnType, columnText,
 	columnBlob, columnBytes, reset, finalize, libversion, sourceid, complete, keywordCount, keywordName,
-	compileoptionGet, status64, dbConfigIP, getAutocommit, budgetStep js.Value
+	compileoptionGet, status64, dbConfigIP, getAutocommit, budgetStep, connCall js.Value
 
 	// transfer is a Uint8Array of transferLen bytes. A method uses it only between two calls into
 	// JavaScript that cannot call back into Go, so no other goroutine can use it meanwhile.
@@ -133,6 +133,7 @@ var lib = sync.OnceValue(func() *library {
 		bindNull:         x.Get("sqlite3_bind_null"),
 		step:             x.Get("sqlite3_step"),
 		budgetStep:       js.Global().Get("s4qlBudgetStep"),
+		connCall:         js.Global().Get("s4qlConnCall"),
 		columnCount:      x.Get("sqlite3_column_count"),
 		columnName:       x.Get("sqlite3_column_name"),
 		columnType:       x.Get("sqlite3_column_type"),
@@ -258,7 +259,7 @@ func (b *TempBudget) Peak() int64 { return int64(b.value.Get("peak").Float()) }
 // Conn is a connection to a database.
 type Conn struct {
 	budget *TempBudget
-	temp   js.Value // VFS state shared by this connection's files across budget changes.
+	temp   js.Value // VFS state shared by this connection's files: see s4qlConnCall in vfs.js.
 	// db is the address of the sqlite3 in SQLite's memory, and 0 once the connection is closed.
 	db int
 }
@@ -287,11 +288,12 @@ func openDatabase(path, vfs string, flags int, temporary bool) (*Conn, error) {
 	}
 	defer l.release(out)
 
-	rc := call(l.openV2, cpath, out, flags, cvfs)
+	temp := js.ValueOf(map[string]any{"refused": false, "failed": 0})
+	rc := call(l.connCall, temp, l.openV2, cpath, out, flags, cvfs)
 	db := call(l.peek32, out)
 	if rc == codeOK {
 		copts := l.cString(pragmas)
-		rc = call(l.exec, db, copts, 0, 0, 0)
+		rc = call(l.connCall, temp, l.exec, db, copts, 0, 0, 0)
 		l.release(copts)
 	}
 	if rc != codeOK {
@@ -300,7 +302,19 @@ func openDatabase(path, vfs string, flags int, temporary bool) (*Conn, error) {
 		l.closeV2.Invoke(db)
 		return nil, err
 	}
-	return &Conn{db: db, temp: js.ValueOf(map[string]any{"refused": false})}, nil
+	return &Conn{db: db, temp: temp}, nil
+}
+
+// unreported is the error of a failure of the disk on a file of the connection, if one is recorded,
+// for a call of SQLite that gave rc and so did not report it: see [Stmt.Step]. It takes the record,
+// also if rc itself is such a failure, which is then reported.
+func (c *Conn) unreported(rc int) error {
+	failed := c.temp.Get("failed").Int()
+	if failed == 0 {
+		return nil
+	}
+	c.temp.Set("failed", 0)
+	return unreportedError(ResultCode(failed), ResultCode(rc))
 }
 
 // Close the connection. It fails with SQLITE_BUSY, and leaves the connection open, if any statement
@@ -344,13 +358,16 @@ func (c *Conn) PrepareFirst(sql string) (*Stmt, int, error) {
 	}
 	defer l.release(out)
 
-	rc := call(l.prepareV3, c.db, csql, len(sql), 0, out, out+4)
+	rc := call(l.connCall, c.temp, l.prepareV3, c.db, csql, len(sql), 0, out, out+4)
 	stmt, end := call(l.peek32, out), call(l.peek32, out+4)
 	tail := -1
 	if end != 0 {
 		tail = end - csql
 	}
 	if rc != codeOK {
+		if err := c.unreported(rc); err != nil {
+			return nil, tail, err
+		}
 		return nil, tail, errorFromConn(c.db, rc)
 	}
 	if stmt == 0 {
@@ -518,6 +535,12 @@ func (s *Stmt) BindNull(i int) error {
 // finished. Stepping a statement that has finished, or that failed with anything but SQLITE_BUSY or
 // SQLITE_LOCKED, fails with SQLITE_MISUSE, so a statement runs once until it is reset with
 // [Stmt.Reset]. It fails with SQLITE_MISUSE on a finalized statement.
+//
+// It also fails, whatever SQLite's result is, if a read, a write, or a sync of a file of the
+// connection failed and SQLite did not report it, as SQLite does not for a read of its rollback or of
+// `pragma quick_check`. The error has the result code of the failure. The statement has then still
+// done what SQLite's result says, so a COMMIT may have committed. A failure that an earlier call met,
+// such as [Stmt.Reset], and gave no error for, fails the next step on the connection.
 func (s *Stmt) Step() (bool, error) {
 	if s.stmt == 0 {
 		return false, errorFromConn(0, codeMisuse)
@@ -532,7 +555,16 @@ func (s *Stmt) Step() (bool, error) {
 	if b := s.conn.budget; b != nil {
 		budget = b.value
 	}
-	switch rc := call(lib().budgetStep, lib().step, s.stmt, s.conn.temp, budget); rc {
+	rc := call(lib().budgetStep, lib().step, s.stmt, s.conn.temp, budget)
+	if rc < 0 {
+		// A failure of the disk is recorded, which SQLite may not have reported.
+		rc = -rc
+		if err := s.conn.unreported(rc); err != nil {
+			s.halted = rc != codeRow && rc != codeBusy && rc != codeLocked
+			return false, err
+		}
+	}
+	switch rc {
 	case codeRow:
 		s.row = true
 		return true, nil

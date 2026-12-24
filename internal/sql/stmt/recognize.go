@@ -60,6 +60,8 @@ type recognizer struct {
 	// inDefault reports whether the recognizer reads the expression of a DEFAULT, which calls only the
 	// functions of [defaultFunctions].
 	inDefault bool
+	// inAdd reports whether the recognizer reads the column of an ALTER TABLE ADD COLUMN.
+	inAdd bool
 	// aggregates is the number of aggregates recognized in the statement so far, counted as they
 	// stand in the text.
 	aggregates int
@@ -215,6 +217,8 @@ func (r *recognizer) statement() Statement {
 		s = r.drop(c)
 	case *ast.CreateIndex:
 		s = r.createIndex(c)
+	case *ast.AlterTable:
+		s = r.alterTable(c)
 	}
 	if r.tree.Semi.Present() {
 		r.take(r.tree.Semi)
@@ -495,6 +499,11 @@ var columnTypes = map[string]Type{"int": TypeInt, "integer": TypeInteger, "real"
 // otherType is the name of a reject for a column type that is not one of [columnTypes].
 const otherType = "column type other than INT, INTEGER, REAL, TEXT, or BLOB"
 
+// uniqueAdded is the name of a reject for a UNIQUE on the column of an ALTER TABLE ADD COLUMN, for which
+// SQLite gives `Cannot add a UNIQUE column`. Without a default the rows of the table hold NULL there, and
+// NULLs are never equal, so the index can be made on any table.
+const uniqueAdded = "UNIQUE on an added column; add the column without it, without NOT NULL, and without a default, and then write CREATE UNIQUE INDEX on it"
+
 // column: name type and its constraints, where the type is one bare word of [columnTypes], in any
 // case, and the constraints are PRIMARY KEY, UNIQUE, NOT NULL, and DEFAULT, each at most once, in any
 // order, or none. key reports whether an earlier column of the table is its primary key, so that this
@@ -520,12 +529,18 @@ func (r *recognizer) column(d *ast.ColumnDef, key bool, s *CreateTable) Column {
 		case *ast.ConstraintName:
 			if i+1 < len(d.Constraints) && r.isNext(k.Constraint) {
 				if _, ok := d.Constraints[i+1].(*ast.UniqueConstraint); ok {
+					if r.inAdd {
+						r.reject(uniqueAdded)
+					}
 					r.reject("CONSTRAINT name of a UNIQUE; leave it out, since a name changes nothing")
 				}
 			}
 			r.unexpected()
 		case *ast.UniqueConstraint:
 			start := r.at()
+			if r.inAdd && r.isNext(k.Unique) {
+				r.reject(uniqueAdded)
+			}
 			if c.PrimaryKey && r.isNext(k.Unique) {
 				r.reject("UNIQUE on the columns of the PRIMARY KEY; leave it out, since the key is unique")
 			}
@@ -4643,6 +4658,81 @@ func (r *recognizer) drop(c *ast.Drop) Statement {
 	}
 	r.reject("DROP " + strings.ToUpper(c.Object.Text))
 	return nil
+}
+
+// alterTable: ALTER TABLE name ADD, an optional COLUMN, and a column, as CREATE TABLE declares one.
+// Every other action is not supported, by its own name and with what to write in its place, at the
+// first token of the statement.
+//
+// PRIMARY KEY and a default that is not constant are part of the form, since SQLite gives them an
+// error of its own once it has found the table: see [AddColumn.ColumnError].
+func (r *recognizer) alterTable(c *ast.AlterTable) *AddColumn {
+	// The rows are read in full before the table is dropped, since the drop deletes them.
+	const rebuild = "; in one transaction, read all rows, drop the table, create it "
+	switch a := c.Action.(type) {
+	case *ast.RenameTable:
+		r.reject("ALTER TABLE RENAME TO; in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one")
+	case *ast.RenameColumn:
+		r.reject("ALTER TABLE RENAME COLUMN" + rebuild + "with the new name of the column, insert the rows, and create its indexes again")
+	case *ast.DropColumn:
+		r.reject("ALTER TABLE DROP COLUMN" + rebuild + "without the column, insert the rows without its value, and create its indexes again")
+	case *ast.AlterColumnNotNull:
+		if a.Set.Present() {
+			r.reject("ALTER TABLE ALTER COLUMN SET NOT NULL" + rebuild + "with NOT NULL on the column, insert the rows, and create its indexes again")
+		}
+		r.reject("ALTER TABLE ALTER COLUMN DROP NOT NULL" + rebuild + "without NOT NULL on the column, insert the rows, and create its indexes again")
+	case *ast.AddCheck:
+		r.reject("ALTER TABLE ADD CHECK; check the values in the application, those of the rows that the table has and those of each later write")
+	case *ast.DropConstraint:
+		r.reject("ALTER TABLE DROP CONSTRAINT, since no table has a constraint with a name")
+	}
+	r.accept(c)
+	r.take(c.Alter)
+	r.take(c.Table)
+	s := &AddColumn{Table: r.tableName(c.Name)}
+	a := c.Action.(*ast.AddColumn)
+	r.accept(a)
+	r.take(a.Add)
+	if a.Column.Present() {
+		r.take(a.Column)
+	}
+	r.inAdd = true
+	// The table is none that a UNIQUE could go to, which is refused.
+	s.Column = r.column(a.Def, false, &CreateTable{})
+	r.inAdd = false
+	end := len(r.src)
+	if r.tree.Semi.Present() {
+		end = r.tree.Semi.Offset
+	}
+	from := s.Column.Name.Offset
+	s.SQL = strings.TrimRight(r.src[from:end], "; \t\n\v\f\r")
+	if offset, ok := openComment(r.src, from, from+len(s.SQL)); ok {
+		panic(stop{&NotSupportedError{What: "comment at the end of ALTER TABLE ADD COLUMN; put it after a semicolon", Offset: offset}})
+	}
+	return s
+}
+
+// openComment reports whether the text of an added column, [AddColumn.SQL], which src holds from one
+// offset to another, ends in a comment that is open without what follows it, and gives the offset of
+// the comment. SQLite writes the text into the statement that it keeps for the table, with the rest of
+// that statement after it on the same line, which such a comment swallows: SQLite then gives
+// `error in table t after add column: incomplete input`, and adds nothing.
+func openComment(src string, from, end int) (int, bool) {
+	last, comment := from, false
+	for pos := from; pos < end; {
+		kind, n := token.Next(src[pos:])
+		if n == 0 {
+			break
+		}
+		last, comment = pos, kind == token.Comment
+		pos += n
+	}
+	if !comment {
+		return 0, false
+	}
+	text := src[last:end]
+	closed := strings.HasPrefix(text, "/*") && len(text) >= len("/**/") && strings.HasSuffix(text, "*/")
+	return last, !closed
 }
 
 // createIndex: CREATE INDEX or CREATE UNIQUE INDEX, an optional IF NOT EXISTS, index ON table and, in parentheses, one or

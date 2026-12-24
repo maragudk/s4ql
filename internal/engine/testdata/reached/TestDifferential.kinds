@@ -2543,6 +2543,94 @@
 67	reached: like: update with like that changes no row
 8	reached: like: update with like that computes a value
 4	reached: like: update with like that fails
+# ALTER TABLE ADD COLUMN, of the profile addcolumn: a third of what it reaches.
+28	addcolumn 1/1: Cannot add a NOT NULL column with default value NULL
+18	addcolumn 1/1: Cannot add a PRIMARY KEY column
+35	addcolumn 1/1: Cannot add a column with non-constant default
+70	addcolumn duplicate column name
+299	addcolumn ok
+6	reached: addcolumn: advice followed: add the column without UNIQUE
+7	reached: addcolumn: advice followed: put the comment after a semicolon
+8	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
+1	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: duplicate column name
+1	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: added
+6	reached: addcolumn: column with DEFAULT NULL, on a table with rows: added
+3	reached: addcolumn: column with DEFAULT NULL, on a table without rows: added
+1	reached: addcolumn: column with DEFAULT NULL, on a table without rows: duplicate column name
+12	reached: addcolumn: column with a default of a column, on a table with rows: default value is not constant
+4	reached: addcolumn: column with a default of a column, on a table without rows: default value is not constant
+5	reached: addcolumn: column with a default of blob and NOT NULL, on a table with rows: added
+3	reached: addcolumn: column with a default of blob and NOT NULL, on a table without rows: added
+2	reached: addcolumn: column with a default of blob and NOT NULL, on a table without rows: duplicate column name
+8	reached: addcolumn: column with a default of blob, on a table with rows: added
+2	reached: addcolumn: column with a default of blob, on a table without rows: added
+1	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: Cannot add a PRIMARY KEY column
+22	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: added
+1	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: duplicate column name
+11	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: added
+12	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: duplicate column name
+18	reached: addcolumn: column with a default of integer, on a table with rows: added
+3	reached: addcolumn: column with a default of integer, on a table with rows: duplicate column name
+7	reached: addcolumn: column with a default of integer, on a table without rows: added
+1	reached: addcolumn: column with a default of integer, on a table without rows: duplicate column name
+8	reached: addcolumn: column with a default of real and NOT NULL, on a table with rows: added
+1	reached: addcolumn: column with a default of real and NOT NULL, on a table with rows: duplicate column name
+3	reached: addcolumn: column with a default of real and NOT NULL, on a table without rows: added
+4	reached: addcolumn: column with a default of real and NOT NULL, on a table without rows: duplicate column name
+7	reached: addcolumn: column with a default of real, on a table with rows: added
+2	reached: addcolumn: column with a default of real, on a table without rows: added
+2	reached: addcolumn: column with a default of text and NOT NULL, on a table with rows: Cannot add a PRIMARY KEY column
+16	reached: addcolumn: column with a default of text and NOT NULL, on a table with rows: added
+1	reached: addcolumn: column with a default of text and NOT NULL, on a table with rows: duplicate column name
+10	reached: addcolumn: column with a default of text and NOT NULL, on a table without rows: added
+5	reached: addcolumn: column with a default of text and NOT NULL, on a table without rows: duplicate column name
+1	reached: addcolumn: column with a default of text, on a table with rows: Cannot add a PRIMARY KEY column
+22	reached: addcolumn: column with a default of text, on a table with rows: added
+1	reached: addcolumn: column with a default of text, on a table without rows: Cannot add a PRIMARY KEY column
+6	reached: addcolumn: column with a default of text, on a table without rows: added
+1	reached: addcolumn: column with an expression for a default and NOT NULL, on a table with rows: Cannot add a PRIMARY KEY column
+15	reached: addcolumn: column with an expression for a default and NOT NULL, on a table with rows: Cannot add a column with non-constant default
+2	reached: addcolumn: column with an expression for a default and NOT NULL, on a table with rows: duplicate column name
+17	reached: addcolumn: column with an expression for a default and NOT NULL, on a table without rows: added
+3	reached: addcolumn: column with an expression for a default and NOT NULL, on a table without rows: duplicate column name
+19	reached: addcolumn: column with an expression for a default, on a table with rows: Cannot add a column with non-constant default
+2	reached: addcolumn: column with an expression for a default, on a table with rows: duplicate column name
+17	reached: addcolumn: column with an expression for a default, on a table without rows: added
+4	reached: addcolumn: column with an expression for a default, on a table without rows: duplicate column name
+20	reached: addcolumn: column without a default and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
+2	reached: addcolumn: column without a default and NOT NULL, on a table with rows: Cannot add a PRIMARY KEY column
+2	reached: addcolumn: column without a default and NOT NULL, on a table with rows: duplicate column name
+21	reached: addcolumn: column without a default and NOT NULL, on a table without rows: added
+3	reached: addcolumn: column without a default and NOT NULL, on a table without rows: duplicate column name
+2	reached: addcolumn: column without a default, on a table with rows: Cannot add a PRIMARY KEY column
+50	reached: addcolumn: column without a default, on a table with rows: added
+10	reached: addcolumn: column without a default, on a table with rows: duplicate column name
+26	reached: addcolumn: column without a default, on a table without rows: added
+2	reached: addcolumn: column without a default, on a table without rows: duplicate column name
+5	reached: addcolumn: createindex that names an added column: no such column
+28	reached: addcolumn: createindex that names an added column: ok
+11	reached: addcolumn: delete that names an added column: no such column
+41	reached: addcolumn: delete that names an added column: ok
+21	reached: addcolumn: insert that names an added column: NOT NULL constraint failed
+5	reached: addcolumn: insert that names an added column: UNIQUE constraint failed
+27	reached: addcolumn: insert that names an added column: has no column named
+14	reached: addcolumn: insert that names an added column: no such column
+1	reached: addcolumn: insert that names an added column: not supported
+71	reached: addcolumn: insert that names an added column: ok
+13	reached: addcolumn: insert that names an added column: values were supplied
+9	reached: addcolumn: refused: add the column without UNIQUE
+10	reached: addcolumn: refused: check the values in the application
+8	reached: addcolumn: refused: drop no constraint
+8	reached: addcolumn: refused: make the table under the new name
+5	reached: addcolumn: refused: make the table with NOT NULL
+4	reached: addcolumn: refused: make the table with the new name of the column
+10	reached: addcolumn: refused: make the table without NOT NULL
+9	reached: addcolumn: refused: make the table without the column
+12	reached: addcolumn: refused: put the comment after a semicolon
+14	reached: addcolumn: select that names an added column: no such column
+90	reached: addcolumn: select that names an added column: ok
+30	reached: addcolumn: update that names an added column: no such column
+85	reached: addcolumn: update that names an added column: ok
 # Constraints of uniqueness and unique indexes, of the profile unique: a third of what it reaches.
 4	reached: unique: advice followed: add the key to the ORDER BY of a unique column
 133	reached: unique: create unique index

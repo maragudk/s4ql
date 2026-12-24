@@ -260,6 +260,12 @@ type oracle struct {
 	counts *sqlite.Stmt
 	// limit is the length limit of c, 0 for SQLite's default.
 	limit int
+	// filled holds the tables, folded, that held a row when the write transaction that is open began,
+	// and that it has not dropped since, for [oracle.addState].
+	filled map[string]bool
+	// twin, if not nil, runs every statement too, on tables that were created with every column that c
+	// added: see [oracle.follow].
+	twin *oracle
 }
 
 // lengthLimit of SQLite, n bytes, 0 for SQLite's default.
@@ -270,6 +276,9 @@ func (o *oracle) lengthLimit(t testing.TB, n int) {
 		n = math.MaxInt32
 	}
 	is.NotError(t, o.c.SetLengthLimit(n))
+	if o.twin != nil {
+		o.twin.lengthLimit(t, o.limit)
+	}
 }
 
 // unlimited runs src with args as [oracle.run] does, without the length limit, for a query of a test
@@ -280,8 +289,9 @@ func (o *oracle) unlimited(t testing.TB, src string, args ...any) answer {
 	if o.limit == 0 {
 		return o.run(t, src, args...)
 	}
-	is.NotError(t, o.c.SetLengthLimit(math.MaxInt32))
-	defer func() { is.NotError(t, o.c.SetLengthLimit(o.limit)) }()
+	limit := o.limit
+	o.lengthLimit(t, 0)
+	defer o.lengthLimit(t, limit)
 	return o.run(t, src, args...)
 }
 
@@ -301,6 +311,9 @@ func newOracle(t testing.TB) *oracle {
 
 // close the database of the oracle. Closing it again does nothing.
 func (o *oracle) close() {
+	if o.twin != nil {
+		o.twin.close()
+	}
 	_ = o.counts.Finalize()
 	// A connection that does not close may still read the clock of its VFS, which is then kept.
 	if o.c.Close() == nil {
@@ -311,6 +324,9 @@ func (o *oracle) close() {
 // setClock of SQLite to at, which its 'now' gives from the next step of a statement.
 func (o *oracle) setClock(at time.Time) {
 	o.vfs.Set(at)
+	if o.twin != nil {
+		o.twin.setClock(at)
+	}
 }
 
 // changes is SQLite's count of changes, and rowid its last insert rowid.
@@ -388,6 +404,7 @@ func (o *oracle) run(t testing.TB, src string, args ...any) answer {
 	if a.offset > 0 {
 		a.offset = at(a.offset)
 	}
+	o.follow(t, src, args, a)
 	return a
 }
 
@@ -1309,6 +1326,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	p.of(q.Profile())
 	p.returnings = q.Profile() == stmttest.ReturningExprs
 	p.exprs = q.Profile() == stmttest.ValuesExprs
+	p.addsColumns(q.Profile())
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
 	defer p.other.close()
 	var log []string
@@ -1481,6 +1499,9 @@ type pair struct {
 	bodies bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
 	exprs bool
+	// adds is set for a sequence of [stmttest.AddColumns], whose statements SQLite runs on a twin too, as
+	// [pair.addsColumns] sets it.
+	adds bool
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
@@ -1574,7 +1595,11 @@ func atTime(c stmttest.Call) string {
 func (p *pair) stepAt(c stmttest.Call) string {
 	p.t.Helper()
 	if c.At.IsZero() {
-		return p.step(c)
+		failure := p.step(c)
+		if failure == "" && p.adds {
+			addReached(c, p.last.err, func(kind string) { p.count("addcolumn: " + kind) })
+		}
+		return failure
 	}
 	for _, i := range []*instance{p.i, p.other} {
 		i.clock.set(c.At)
@@ -1645,6 +1670,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "returning: "
 	case p.exprs:
 		return "values: "
+	case p.adds:
+		return "addcolumn: "
 	case !c.At.IsZero():
 		return "time: "
 	case p.filters != "":
@@ -1687,6 +1714,11 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 		return p.several(c)
 	}
 	src := c.Src
+	if s, err := stmt.Check(src); err == nil {
+		if add, ok := s.(*stmt.AddColumn); ok {
+			return p.checkAddColumn(c, add)
+		}
+	}
 	if s, err := stmt.Check(src); err == nil && bodies(s) {
 		if p.bodies {
 			return p.checkBodyModel(c, s.(*stmt.Select))
@@ -5147,6 +5179,9 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Aggregates:
 		// Include ungrouped counts for which every row passes WHERE.
 		n *= 8
+	case stmttest.AddColumns:
+		// Include each form of a column on each table, by each outcome.
+		n *= 3
 	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs:
 		// Include each error of a join, a lookup by two columns, and each advice of VALUES that is followed.
 		n *= 3
@@ -6078,8 +6113,9 @@ func FuzzSQL_core(f *testing.F) {
 
 // fuzzSQL is [FuzzSQL] on the instances of newInstance. Its seeds are statements of a sequence of
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
-// and texts with arithmetic, with text, of upserts, of inserts of several rows, of common table
-// expressions, of expressions in VALUES, of strftime, of the current time, of randomblob, of a primary
+// and texts with arithmetic, with text, of ALTER TABLE, of upserts, of inserts of several rows, of
+// common table expressions, of expressions in VALUES, of strftime, of the current time, of
+// randomblob, of a primary
 // key of several columns, and of constraints of uniqueness. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
@@ -6138,6 +6174,19 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.k from ts x left join ts y on x.k > 0 join ts z on z.k = x.k and y.k = x.k",
 		"select x.k from ts x join (ts y join ts z on z.k = y.k) on y.k = x.k",
 		"select a.v1, b.v1, c.v1, d.v1 from t1 a join t1 b on b.v1 = a.v1 left join t1 c on c.v1 = b.v1 + 0 and c.v1 = a.v1 cross join t1 d on d.v1 = c.v1 order by d.v1, a.v1, b.v1, c.v1",
+		// ALTER TABLE, whose ADD COLUMN the pair judges by [stmttest.RuleOfAdd].
+		"alter table ts add column n int not null default 7",
+		"alter table t1 add \"a \"\"b\" real default (-0.5) not null;",
+		"alter table TS add S text",
+		"alter table ts add x blob default x'00ff' ; -- c",
+		"alter table ts add n int not null",
+		"alter table ts add n text default current_timestamp",
+		"alter table ts add n int default (k + 1) primary key",
+		"alter table ts add n int unique",
+		"alter table ts add n int /* c */",
+		"alter table nope add n int not null default (null)",
+		"alter table ts rename to other",
+		"alter table ts drop column s",
 		// IN of a subquery, which the pair judges as it does an OR.
 		"select * from ts where k in (select v1 from t1)",
 		"select k from ts where k not in (select v1 from t1 where v1 > 1) order by k desc limit 2",

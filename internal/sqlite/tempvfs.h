@@ -1,4 +1,5 @@
-// A connection's VFS. SQLite opens sorts, temporary databases, and statement
+// A connection's VFS. It records the failures of the disk on every file of
+// the connection. SQLite opens sorts, temporary databases, and statement
 // journals with a NULL name. Give those opens a name beside the main database,
 // leaving creation, permissions, and unlink-on-open to the Unix VFS.
 
@@ -12,6 +13,10 @@ typedef struct {
 	char *prefix;
 	uintptr_t handle;
 	atomic_bool refused;
+	// failed is the result code of the first failure of the disk on a file of
+	// the connection since the binding last took it, or 0: see s4ql_file_note.
+	// C and Go use it with atomic operations only.
+	int failed;
 } s4ql_temp_vfs;
 
 static int s4ql_temp_refused(s4ql_temp_vfs *t) {
@@ -64,20 +69,26 @@ static int s4ql_temp_open(sqlite3_vfs *v, sqlite3_filename name, sqlite3_file *f
 			((flags & SQLITE_OPEN_TEMP_JOURNAL) && out))) {
 		budget = s4qlTempOpen(t->handle);
 	}
-	if (!budget) return s4ql_temp_open_real(v, name, f, flags, out);
 
 	s4ql_temp_file *file = (s4ql_temp_file *)f;
 	file->base.pMethods = NULL;
 	file->real = (sqlite3_file *)((char *)f + ROUND8(sizeof(*file)));
+	// A lower VFS that fails before it touches the file leaves it as it is.
+	file->real->pMethods = NULL;
 	int rc = s4ql_temp_open_real(v, name, file->real, flags, out);
 	if (rc != SQLITE_OK) {
-		s4qlTempClose(budget, 0);
+		// SQLite closes a file whose open failed if it has methods. This one
+		// gets none, so close the lower file here.
+		if (file->real->pMethods) file->real->pMethods->xClose(file->real);
+		if (budget) s4qlTempClose(budget, 0);
 		return rc;
 	}
 	file->size = 0;
 	file->budget = budget;
 	file->refused = &t->refused;
-	file->base.pMethods = &s4ql_file_methods;
+	file->failed = &t->failed;
+	if (budget) file->base.pMethods = &s4ql_file_methods;
+	else s4ql_file_forward(file);
 	return SQLITE_OK;
 }
 

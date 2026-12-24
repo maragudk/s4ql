@@ -692,9 +692,8 @@ func TestReplay(t *testing.T) {
 
 	// Found by seed 268 of the planted bug scanEndsAtError of TestSimulation_plantedBugs on
 	// 2026-12-08: SQLite gives no error for a read inside its rollback of a replay whose commit object
-	// broke off that fails, as for a caller's rollback in TestTx_readFails, and the replay that
-	// follows on the same connection applies the commit object onto the cache as it was committed.
-	t.Run("should keep nothing of a commit object that breaks off when a read of the rollback fails, which SQLite does not report, and apply it when it comes whole", func(t *testing.T) {
+	// broke off that fails, as for a caller's rollback in TestTx_readFails.
+	t.Run("should stop when a read of the rollback of a commit object that broke off fails, which SQLite does not report, keep nothing of the commit object, and apply it on the next open", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world) {
 			vfs, err := faultvfs.New()
 			is.NotError(t, err)
@@ -743,32 +742,25 @@ func TestReplay(t *testing.T) {
 			// A replay that could not begin again would be tried for ever.
 			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 			defer cancel()
-			is.NotError(t, d.Wait(ctx))
+			isUnreportedStop(t, d, d.Wait(ctx))
 
 			is.Equal(t, 1, rollbacks)
-			is.NotError(t, rollbackErr)
+			is.True(t, rollbackErr != nil, "the rollback gave no error")
 			is.Equal(t, 1, vfs.Failures(), "no read of the rollback failed")
 			is.NotError(t, dumpErr)
 			is.Equal(t, parent, rolledBackTo)
 			is.Equal(t, baseState, show(rolledBack))
-			is.True(t, !isDone(d), "the instance stopped")
+			is.NotError(t, d.Close(t.Context()))
+			is.NotError(t, vfs.Close())
+
+			d = w.serve(t, "a", core.Options{})
 			want := baseState + "\nt3(k*0,v): " + rows(1000) + "\nt4(k*0,v): " + rows(3000)
 			is.Equal(t, want, read(t, d))
-
-			// The write connection, whose rollback failed the read, reads the tables and their rows as
-			// the log has them too.
-			tx, err := d.Begin(t.Context())
-			is.NotError(t, err)
-			state, err := dump(t.Context(), tx)
-			is.NotError(t, err)
-			is.Equal(t, want, show(state))
-			is.NotError(t, tx.Rollback(t.Context()))
 			is.NotError(t, d.Close(t.Context()))
 			position, state, err := cacheDump(filepath.Join(w.dir, "a.db"))
 			is.NotError(t, err)
 			is.Equal(t, l.head, position)
 			is.Equal(t, want, show(state))
-			is.NotError(t, vfs.Close())
 		})
 	})
 

@@ -10,8 +10,8 @@
 //     not valid UTF-8, or that has a NUL byte, is not supported either, and is rejected before it is
 //     parsed.
 //   - A supported statement: a [*CreateTable], an [*Insert], a [*Select], an [*Update], a [*Delete],
-//     a [*DropTable], a [*CreateIndex], or a [*DropIndex]. Its [Statement.Parameters] says how many
-//     arguments it takes.
+//     a [*DropTable], a [*CreateIndex], a [*DropIndex], or an [*AddColumn]. Its
+//     [Statement.Parameters] says how many arguments it takes.
 //   - No statement, for a text of only spaces, comments, and semicolons, which SQLite prepares into no
 //     statement and no error.
 //
@@ -20,7 +20,7 @@
 // UPDATE and DELETE of slice 8, the CREATE INDEX and DROP INDEX of slice 9, the IF NOT EXISTS and
 // IF EXISTS of slice 10, the DEFAULT of slice 11, the value on the left of a comparison of slice 12,
 // the ORDER BY and LIMIT of a select of slice 13, the RETURNING of an insert, an update, and a
-// delete of slice 14, and the scalar subquery in a WHERE of slice 15. The README next to this file
+// delete of slice 14, the scalar subquery in a WHERE of slice 15, and ALTER TABLE ADD COLUMN. The README next to this file
 // defines them token for token, and lists the names that a "not supported" error gives.
 //
 // Names compare as SQLite compares them, by [Name.Fold]. What a statement means for a table, such as
@@ -115,7 +115,7 @@ func asciiLower(s string) string {
 }
 
 // Statement that s4ql supports: a [*CreateTable], an [*Insert], a [*Select], an [*Update], a [*Delete],
-// a [*DropTable], a [*CreateIndex], or a [*DropIndex].
+// a [*DropTable], a [*CreateIndex], a [*DropIndex], or an [*AddColumn].
 type Statement interface {
 	// Bounds of the statement in the text, from its first token to the end of its semicolon, or of
 	// its last token if it has none.
@@ -1664,6 +1664,66 @@ type DropIndex struct {
 	Index    Name
 }
 
+// AddColumn is ALTER TABLE ADD COLUMN: it adds one column to a table, after its last one. Every row
+// that the table has then holds the default of the column there, or NULL if it has none.
+type AddColumn struct {
+	Span  Span
+	Table Name
+	// Column to add. It may be one that SQLite refuses, with the error of [AddColumn.ColumnError]
+	// or of [AddColumn.RowsError].
+	Column Column
+	// SQL is the text of the column, from its name to the end of the statement without the spaces and
+	// semicolons there, which SQLite writes into the text that it keeps for the table.
+	SQL string
+}
+
+// ColumnError of the statement on the table of the given name, as it was created, with the columns of
+// the given names: the error that SQLite gives for its column when it prepares the statement, once it
+// has found the table, or nil. SQLite refuses, in this order, a column after the 2000th, a column whose
+// name another has, as [Name.Fold] compares names, a default that is not constant, as
+// [Default.NotConstant] says, and PRIMARY KEY. Each has the offset -1.
+func (s *AddColumn) ColumnError(table string, columns []string) *sqlerr.Error {
+	name := s.Column.Name.Value
+	switch {
+	case len(columns) >= maxColumns:
+		// SQLite adds the column to a copy of the table, which has this name in front of that of the table.
+		return addError("too many columns on sqlite_altertab_" + table)
+	case slices.ContainsFunc(columns, func(c string) bool { return Name{Value: c}.Fold() == s.Column.Name.Fold() }):
+		return addError("duplicate column name: " + name)
+	case s.Column.Default.NotConstant:
+		return addError("default value of column [" + name + "] is not constant")
+	case s.Column.PrimaryKey:
+		return addError("Cannot add a PRIMARY KEY column")
+	}
+	return nil
+}
+
+// RowsError of the statement: the error that SQLite gives for its column when it runs the statement
+// on a table that has a row, or nil. A column that is NOT NULL needs a default other than NULL there,
+// and the default is a literal, since SQLite does not compute one for the rows that are there. Each has
+// the offset -1.
+func (s *AddColumn) RowsError() *sqlerr.Error {
+	c := s.Column
+	switch {
+	case c.NotNull && (!c.Default.Present() || c.Default.Value == Null{}):
+		return addError("Cannot add a NOT NULL column with default value NULL")
+	case c.Default.Expression.Present():
+		return addError("Cannot add a column with non-constant default")
+	}
+	return nil
+}
+
+func addError(message string) *sqlerr.Error {
+	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: message, Offset: -1}
+}
+
+// Bounds of the statement in the text.
+func (s *AddColumn) Bounds() Span { return s.Span }
+
+// Parameters of the statement: those of its default that is not constant, as [Default.Parameters]
+// counts them. A statement with one always fails, with an error of [AddColumn.ColumnError].
+func (s *AddColumn) Parameters() int { return s.Column.Default.Parameters }
+
 // Bounds of the statement in the text.
 func (s *CreateTable) Bounds() Span { return s.Span }
 
@@ -1912,3 +1972,4 @@ func (s *Delete) setSpan(sp Span)      { s.Span = sp }
 func (s *DropTable) setSpan(sp Span)   { s.Span = sp }
 func (s *CreateIndex) setSpan(sp Span) { s.Span = sp }
 func (s *DropIndex) setSpan(sp Span)   { s.Span = sp }
+func (s *AddColumn) setSpan(sp Span)   { s.Span = sp }

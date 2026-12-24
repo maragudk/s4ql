@@ -75,6 +75,9 @@ func TestNewPlan(t *testing.T) {
 		{src: "drop table IF EXISTS t1", want: "drop table if exists t1\n"},
 		{src: "create index if not exists i on t (a desc)", want: "create index if not exists i on t (a desc)\n"},
 		{src: "drop index if exists i", want: "drop index if exists i\n"},
+		{src: "ALTER TABLE T ADD c int", want: "alter table T add column c INT NULL\n"},
+		{src: `alter table t add column "c d" text not null default 'it''s'`, want: "alter table t add column \"c d\" TEXT DEFAULT 'it''s'\n"},
+		{src: "alter table t add c real default (1 / 2.0) primary key", want: "alter table t add column c REAL DEFAULT (1 / 2.0) primary key\n"},
 		// A subquery is the value of its condition, by its number, and its query comes after the nodes
 		// of the statement, with its parameters numbered with those of the statement.
 		{src: "update goqite set timeout = ? where queue = ? and id = (select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created limit 1) returning id, body, received",

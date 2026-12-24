@@ -229,6 +229,9 @@ type Profile struct {
 	// Likes makes every call one of [likeSequence]: a statement with a LIKE, or a write to its tables. The
 	// area of LIKE is off without it.
 	Likes bool
+	// AddColumns makes every call one of [addSequence]: an ALTER TABLE ADD COLUMN, or a statement on its
+	// tables. The area of the columns that are added is off without it.
+	AddColumns bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one
@@ -484,6 +487,14 @@ var (
 	// guards it; and the forms that s4ql refuses with advice are each followed by the statement that the
 	// advice leads to. Its two tables are its own.
 	Like = &Profile{Name: "like", slot: 31, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Likes: true}
+
+	// AddColumns writes ALTER TABLE ADD COLUMN on two tables of its own, of every class of column, with each
+	// form of a default and with NOT NULL, on tables with rows, without, and whose rows the transaction
+	// deleted, with a name that the table has, as a key, and with a default that is not constant; beside
+	// them every kind of statement on the columns that were added, whose older rows hold the default, on
+	// tables with indexes, also of such a column; and the other forms of ALTER TABLE, which s4ql refuses
+	// with advice. Its test begins transactions more often.
+	AddColumns = &Profile{Name: "addcolumn", slot: 36, Weights: weights(2, 8, 8, 1, 5, 3, 0, 0), Transactions: 2, Parameters: 1, AddColumns: true}
 	// Unique writes every statement on two tables with one to three unique sets of columns beside the key,
 	// of constraints and of unique indexes, which it also creates, over rows that break them too, and drops:
 	// inserts, updates, and upserts whose rows meet others, of their own statement too, on the key, on a
@@ -519,11 +530,11 @@ func (p *Profile) AdviceKind() string {
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
-// that it names, which leaves the slots before it to profiles to come: slots 34, 35, and 36 are reserved. A
+// that it names, which leaves the slots before it to profiles to come: slots 34, 35, and 38 to 40 are reserved. A
 // profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, Unique}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, AddColumns, Unique}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -656,6 +667,8 @@ const (
 	areaValuesExprs = "valuesexprs"
 	// areaLikes draws the tables and the calls of [likeSequence].
 	areaLikes = "likes"
+	// areaAddColumns draws the tables and the calls of [addSequence].
+	areaAddColumns = "addcolumn"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -734,6 +747,8 @@ func (p *Profile) on(area string) bool {
 		return p.ValuesExprs
 	case areaLikes:
 		return p.Likes
+	case areaAddColumns:
+		return p.AddColumns
 	}
 	return true
 }

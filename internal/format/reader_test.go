@@ -355,8 +355,8 @@ func TestCommitReader(t *testing.T) {
 			withUnknown(h.GetCommitTime(), 3, protowire.VarintType)
 			return h
 		}()))},
-		{name: "should refuse a change of a kind it does not know as newer", b: changeRecord(withUnknown(&s4qlpb.Change{}, 7, protowire.BytesType))},
-		{name: "should refuse a change with a known kind and a field it does not know as newer", b: changeRecord(withUnknown(dropTable("t"), 8, protowire.VarintType))},
+		{name: "should refuse a change of a kind it does not know as newer", b: changeRecord(withUnknown(&s4qlpb.Change{}, 8, protowire.BytesType))},
+		{name: "should refuse a change with a known kind and a field it does not know as newer", b: changeRecord(withUnknown(dropTable("t"), 9, protowire.VarintType))},
 		{name: "should refuse a field it does not know in create index as newer", b: changeRecord(func() *s4qlpb.Change {
 			c := createIndex("i", "t", ascending(0))
 			withUnknown(c.GetCreateIndex(), 5, protowire.VarintType)
@@ -423,6 +423,16 @@ func TestCommitReader(t *testing.T) {
 		{name: "should refuse a type it does not know as newer", b: changeRecord(func() *s4qlpb.Change {
 			c := createTable("t", []string{"a"}, []uint32{0})
 			c.GetCreateTable().GetColumns()[0].SetType(s4qlpb.Type(6))
+			return c
+		}())},
+		{name: "should refuse a field it does not know in add column as newer", b: changeRecord(func() *s4qlpb.Change {
+			c := addColumn("t", "b", s4qlpb.Type_TYPE_INT, nil)
+			withUnknown(c.GetAddColumn(), 3, protowire.VarintType)
+			return c
+		}())},
+		{name: "should refuse a field it does not know in the column of add column as newer", b: changeRecord(func() *s4qlpb.Change {
+			c := addColumn("t", "b", s4qlpb.Type_TYPE_INT, nil)
+			withUnknown(c.GetAddColumn().GetColumn(), 6, protowire.VarintType)
 			return c
 		}())},
 		{name: "should refuse a field it does not know in drop table as newer", b: changeRecord(func() *s4qlpb.Change {
@@ -763,6 +773,14 @@ func TestCommitReader(t *testing.T) {
 		{name: "should refuse a drop index without a name", b: changeRecord(dropIndex("")), why: "drop_index.index is empty"},
 		{name: "should refuse a drop index whose name holds NUL", b: changeRecord(dropIndex("a\x00b")), why: "holds the character NUL"},
 		{name: "should refuse a drop index whose name is not valid UTF-8", b: changeRecord(rawChange(6, protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), []byte("\xff")))), why: "record 2: string field contains invalid UTF-8"},
+		{name: "should refuse an empty add column", b: changeRecord(s4qlpb.Change_builder{AddColumn: &s4qlpb.AddColumn{}}.Build()), why: "add_column.table is empty"},
+		{name: "should refuse an add column without a table name", b: changeRecord(addColumn("", "b", s4qlpb.Type_TYPE_INT, nil)), why: "add_column.table is empty"},
+		{name: "should refuse an add column whose table name holds NUL", b: changeRecord(addColumn("a\x00", "b", s4qlpb.Type_TYPE_INT, nil)), why: "holds the character NUL"},
+		{name: "should refuse an add column without a column", b: changeRecord(s4qlpb.Change_builder{AddColumn: s4qlpb.AddColumn_builder{Table: new("t")}.Build()}.Build()), why: "add_column has no column"},
+		{name: "should refuse an add column whose column has no name", b: changeRecord(addColumn("t", "", s4qlpb.Type_TYPE_INT, nil)), why: "add_column.column.name is empty"},
+		{name: "should refuse an add column whose column has no type", b: changeRecord(addColumn("t", "b", s4qlpb.Type_TYPE_UNSPECIFIED, nil)), why: "add_column.column has no type"},
+		{name: "should refuse an add column whose default is of another type", b: changeRecord(addColumn("t", "b", s4qlpb.Type_TYPE_INT, literal(text("x")))), why: "add_column.column.default"},
+		{name: "should refuse an add column whose default is -0.0", b: changeRecord(addColumn("t", "b", s4qlpb.Type_TYPE_REAL, literal(realValue(math.Copysign(0, -1))))), why: "add_column.column.default"},
 		{name: "should refuse an upsert rows without a table name", b: changeRecord(upsertRows("", []uint32{0}, []*s4qlpb.Value{integer(1)})), why: "upsert_rows.table is empty"},
 		{name: "should refuse an upsert rows without columns", b: changeRecord(upsertRows("t", nil, []*s4qlpb.Value{})), why: "upsert_rows.columns is empty"},
 		{name: "should refuse an upsert rows that lists a column twice", b: changeRecord(upsertRows("t", []uint32{0, 1, 0}, []*s4qlpb.Value{integer(1), integer(2), integer(3)})), why: "columns[2] lists column 0 twice"},
@@ -851,7 +869,7 @@ func FuzzCommitReader(f *testing.F) {
 		f.Add(b)
 	}
 	f.Add([]byte{})
-	f.Add(changeRecord(withUnknown(&s4qlpb.Change{}, 7, protowire.BytesType)))
+	f.Add(changeRecord(withUnknown(&s4qlpb.Change{}, 8, protowire.BytesType)))
 	f.Add(changeRecord(createIndex("i", "t", ascending(0), descending(0))))
 	f.Add(join(record(1, testHeader()), record(3, withUnknown(&s4qlpb.Annotation{}, 2, protowire.BytesType))))
 	f.Add(changeRecord(upsertRows("t", []uint32{0, 1}, []*s4qlpb.Value{integer(1)})))
@@ -1150,6 +1168,13 @@ func dropIndex(index string) *s4qlpb.Change {
 	return s4qlpb.Change_builder{DropIndex: s4qlpb.DropIndex_builder{Index: &index}.Build()}.Build()
 }
 
+// addColumn of the name and the type to the table, which takes NULL and has the default dflt, or
+// none if it is nil.
+func addColumn(table, name string, typ s4qlpb.Type, dflt *s4qlpb.Expression) *s4qlpb.Change {
+	c := s4qlpb.Column_builder{Name: &name, Type: &typ, Nullable: new(true), Default: dflt}.Build()
+	return s4qlpb.Change_builder{AddColumn: s4qlpb.AddColumn_builder{Table: &table, Column: c}.Build()}.Build()
+}
+
 func upsertRows(table string, columns []uint32, rows ...[]*s4qlpb.Value) *s4qlpb.Change {
 	var rs []*s4qlpb.Row
 	for _, values := range rows {
@@ -1312,6 +1337,7 @@ func commitSamples() []commitSample {
 			write: func(w *format.CommitWriter) error {
 				return errors.Join(
 					w.DropIndex("users_age"),
+					w.AddColumn(addColumn("users", "name", s4qlpb.Type_TYPE_TEXT, literal(text("it's"))).GetAddColumn()),
 					w.CreateTable(withDefault(nullable(createTable("kv", []string{"a", "b", "c"}, []uint32{1, 0}), 2), 2, null()).GetCreateTable()),
 					w.UpsertRow("kv", []uint32{0, 1, 2}, []*s4qlpb.Value{integer(-7), text("ü"), realValue(2.5)}),
 					w.UpsertRow("kv", []uint32{0, 1, 2}, []*s4qlpb.Value{integer(8), text(""), blob([]byte{0, 0xff})}),
@@ -1336,6 +1362,7 @@ func commitSamples() []commitSample {
 			},
 			want: []item{
 				{change: dropIndex("users_age")},
+				{change: addColumn("users", "name", s4qlpb.Type_TYPE_TEXT, literal(text("it's")))},
 				{change: withDefault(nullable(createTable("kv", []string{"a", "b", "c"}, []uint32{1, 0}), 2), 2, null())},
 				{change: upsertRows("kv", []uint32{0, 1, 2},
 					[]*s4qlpb.Value{integer(-7), text("ü"), realValue(2.5)},

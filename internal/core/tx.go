@@ -116,6 +116,9 @@ type txTable struct {
 	dropped string
 	// created is the table that exists now, if the transaction created it. All its rows are new.
 	created *s4qlpb.CreateTable
+	// added are the columns that the transaction added to a table that existed when it began, in the
+	// order in which it added them. Those that it added to a table that it created are in created.
+	added []*s4qlpb.AddColumn
 	// touched and existed are the names of the two temporary tables that hold primary keys of the
 	// rows that the transaction upserted or deleted in a table that existed when it began: touched
 	// all of them, and existed those of the rows that existed then. Both are empty if there are
@@ -144,7 +147,7 @@ func (d *DB) Begin(ctx context.Context) (*Tx, error) {
 	}
 	parent, err := d.w.position()
 	if err != nil {
-		if rollbackErr := d.w.rollback(); errors.Is(rollbackErr, errRollbackOpen) {
+		if rollbackErr := d.w.rollback(); mustStop(rollbackErr) {
 			err = rollbackErr
 		}
 		err = d.cacheError(ctx, "begin", err)
@@ -165,7 +168,7 @@ func (d *DB) Begin(ctx context.Context) (*Tx, error) {
 	}
 	d.mu.Unlock()
 	if err != nil {
-		if rollbackErr := d.w.rollback(); errors.Is(rollbackErr, errRollbackOpen) {
+		if rollbackErr := d.w.rollback(); mustStop(rollbackErr) {
 			err = d.cacheError(ctx, "begin", rollbackErr)
 		}
 		d.unuse(d.w)
@@ -525,9 +528,8 @@ func checkCreateTable(ct *s4qlpb.CreateTable) error {
 	if reserved(ct.GetTable()) {
 		return fmt.Errorf("%w: %q", ErrReservedName, ct.GetTable())
 	}
-	// SQLite's default limit.
-	if len(ct.GetColumns()) > 2000 {
-		return invalidf("a table of %v columns, where the limit is 2000", len(ct.GetColumns()))
+	if len(ct.GetColumns()) > maxColumns {
+		return invalidf("a table of %v columns, where the limit is %v", len(ct.GetColumns()), maxColumns)
 	}
 	// A row is found by a condition with a term for each column of its primary key, or of a constraint of
 	// uniqueness for a row that has the values of another, and SQLite
@@ -609,6 +611,8 @@ func (tx *Tx) DropTable(ctx context.Context, name string) error {
 		e.created = nil
 	} else {
 		e.dropped = t.name
+		// The columns that the transaction added are gone with the table.
+		e.added = nil
 	}
 	return nil
 }
@@ -1350,8 +1354,8 @@ func (tx *Tx) end(ctx context.Context) {
 type spooled struct {
 	spool *spool
 	name  format.Name
-	// changes is the number of tables and indexes created and dropped and of rows upserted and
-	// deleted.
+	// changes is the number of tables and indexes created and dropped, of columns added, and of rows
+	// upserted and deleted.
 	changes int
 }
 
@@ -1365,10 +1369,11 @@ type spooled struct {
 // Then, for each table name that the transaction changed, in the order in which it first changed
 // them, the net effect is: the drop of the table that was there when the transaction began, if the
 // transaction dropped it; then the table that is there now and all its rows, if the transaction
-// created it; and otherwise the keys of the rows that it changed, that were there when it began, and
-// that are gone, and then the rows that it changed and that are there now. So a primary
-// key appears at most once for each table, a table that is created and dropped leaves nothing, and
-// a table that is dropped and created again is a drop, a create, and its rows.
+// created it; and otherwise the columns that the transaction added to it, in the order in which it
+// added them, the keys of the rows that it changed, that were there when it began, and that are gone,
+// and then the rows that it changed and that are there now, with a value for every column. So a primary
+// key appears at most once for each table, a table that is created and dropped leaves nothing, and a
+// table that is dropped and created again is a drop, a create, and its rows.
 //
 // Last come the indexes that the transaction created and that are there now, in the order in which
 // it created them, which is the order that they have among the indexes of their table on every
@@ -1378,10 +1383,11 @@ type spooled struct {
 // Applied in this order to the state before the transaction, every change finds what it needs: a
 // dropped index is there, because nothing before it has dropped its table; a name is free for a
 // table, because the index or the table that had it was dropped before; and the table and the
-// columns of a created index are there, with all their rows, so that the index is built once. The
-// deleted rows of a table come before its upserted ones, since a new row can have the unique values of a
-// deleted one. An upserted row can have those that another row has until a later one changes it, which
-// [displaced] takes care of.
+// columns of a created index are there, with all their rows, so that the index is built once. An
+// added column finds the rows that its table held when the transaction began, and [Tx.AddColumn]
+// refuses one that such rows do not take. The deleted rows of a table come before its upserted ones,
+// since a new row can have the unique values of a deleted one. An upserted row can have those that
+// another row has until a later one changes it, which [displaced] takes care of.
 func (tx *Tx) spoolCommit(ctx context.Context) (_ *spooled, err error) {
 	d := tx.d
 	sp, err := d.newSpool("commit")
@@ -1460,12 +1466,40 @@ func (tx *Tx) spoolCommit(ctx context.Context) (_ *spooled, err error) {
 				out.changes++
 			}
 
-		case e.touched != "":
-			n, err := tx.spoolTouched(w, e)
-			if err != nil {
-				return nil, fail(err)
+		default:
+			columns := func() error {
+				added := e.added
+				if tx.d.bugs.addedReversed {
+					// The planted bug.
+					added = slices.Clone(added)
+					slices.Reverse(added)
+				}
+				for _, ac := range added {
+					if err := w.AddColumn(ac); err != nil {
+						return err
+					}
+					out.changes++
+				}
+				return nil
 			}
-			out.changes += n
+			rows := func() error {
+				if e.touched == "" {
+					return nil
+				}
+				n, err := tx.spoolTouched(w, e)
+				out.changes += n
+				return err
+			}
+			order := []func() error{columns, rows}
+			if tx.d.bugs.addedAfterRows {
+				// The planted bug.
+				order = []func() error{rows, columns}
+			}
+			for _, spool := range order {
+				if err := spool(); err != nil {
+					return nil, fail(err)
+				}
+			}
 		}
 	}
 

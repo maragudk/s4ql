@@ -38,6 +38,7 @@ As of 2026-12-24:
   - Upserts: `insert ... on conflict (key) do nothing` and `do update set ... [where ...]`, on the primary key or other unique columns, with `excluded.<column>`, also in arithmetic and text.
   - `update` and `delete`, with or without that `where`. An update may change the primary key, and `RowsAffected` is what SQLite reports.
   - `returning` at the end of an `insert`, an `update`, and a `delete`, with column names, `*`, and expressions with an optional `as` alias. Outside a transaction, the statement commits before it gives its first row.
+  - `alter table ... add column`, also `not null` and with a `default`. The rows that the table holds read the default, which is then a constant, and the commit lists none of them.
   - `create index`, `create unique index`, and `drop index`, on one or more columns, each ascending or descending. The engine picks the index for a `where` by fixed rules.
   - `if not exists` on `create table` and `create index`, and `if exists` on `drop table` and `drop index`.
   - Arguments for a plain `?`, directly and through prepared statements.

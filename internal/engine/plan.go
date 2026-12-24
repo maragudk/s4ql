@@ -17,8 +17,8 @@ import (
 // the statement writes them, and nothing of the catalogue: the operators look the names up in the
 // transaction that runs the plan, which is where SQLite's errors about names come from.
 //
-// A plan is a [*CreateTable], a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*Insert], an
-// [*Update], a [*Delete], or a [*Query]. An insert, an update, a delete, and a query read their
+// A plan is a [*CreateTable], a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*AddColumn],
+// an [*Insert], an [*Update], a [*Delete], or a [*Query]. An insert, an update, a delete, and a query read their
 // rows from a tree of [Node]s.
 type Plan interface {
 	plan()
@@ -97,6 +97,20 @@ type CreateIndex struct {
 type DropIndex struct {
 	Index    stmt.Name
 	IfExists bool
+}
+
+// AddColumn adds a column to a table, which must exist and have no column of its name, after its last
+// column. SQLite refuses a column that is its PrimaryKey, once it has checked everything else that
+// it checks before the rows of the table. WithRows is the error that SQLite gives for the column on
+// a table that has a row, as [stmt.AddColumn.RowsError] gives it, or nil; [Format] does not print it.
+type AddColumn struct {
+	Table      stmt.Name
+	Column     ColumnDef
+	PrimaryKey bool
+	WithRows   error
+	// SQL is the text of the column, as [stmt.AddColumn] gives it, which decides whether SQLite takes
+	// the statement under the length limit. [Format] does not print it.
+	SQL string
 }
 
 // Insert inserts the rows of Source into a table, each as a new row. Source gives a value for each
@@ -483,6 +497,7 @@ func (*CreateTable) plan() {}
 func (*DropTable) plan()   {}
 func (*CreateIndex) plan() {}
 func (*DropIndex) plan()   {}
+func (*AddColumn) plan()   {}
 func (*Insert) plan()      {}
 func (*Update) plan()      {}
 func (*Delete) plan()      {}
@@ -523,11 +538,7 @@ func NewPlan(s stmt.Statement) Plan {
 	case *stmt.CreateTable:
 		p := &CreateTable{Table: s.Table, IfNotExists: s.IfNotExists, PrimaryKey: s.Key(), Key: s.PrimaryKey, Unique: s.Unique, SQL: s.SQL}
 		for _, c := range s.Columns {
-			column := ColumnDef{Name: c.Name, Type: columnType(c.Type), Nullable: !c.PrimaryKey && !c.NotNull, NotConstant: c.Default.NotConstant}
-			if c.Default.Value != nil || c.Default.Expression.Present() {
-				column.Default = term(stmt.Term{Value: c.Default.Value, Expression: c.Default.Expression})
-			}
-			p.Columns = append(p.Columns, column)
+			p.Columns = append(p.Columns, columnDef(c))
 		}
 		return p
 	case *stmt.DropTable:
@@ -536,6 +547,12 @@ func NewPlan(s stmt.Statement) Plan {
 		return &CreateIndex{Unique: s.Unique, Index: s.Index, IfNotExists: s.IfNotExists, Table: s.Table, Columns: s.Columns, SQL: s.SQL}
 	case *stmt.DropIndex:
 		return &DropIndex{Index: s.Index, IfExists: s.IfExists}
+	case *stmt.AddColumn:
+		p := &AddColumn{Table: s.Table, Column: columnDef(s.Column), PrimaryKey: s.Column.PrimaryKey, SQL: s.SQL}
+		if err := s.RowsError(); err != nil {
+			p.WithRows = err
+		}
+		return p
 	case *stmt.Insert:
 		v := &Values{}
 		for _, terms := range s.Rows() {
@@ -843,6 +860,29 @@ func term(t stmt.Term) Expr {
 	panic(fmt.Sprintf("engine: a value of type %T", t.Value))
 }
 
+// columnDef of the column c of a statement.
+func columnDef(c stmt.Column) ColumnDef {
+	column := ColumnDef{Name: c.Name, Type: columnType(c.Type), Nullable: !c.PrimaryKey && !c.NotNull, NotConstant: c.Default.NotConstant}
+	if c.Default.Value != nil || c.Default.Expression.Present() {
+		column.Default = term(stmt.Term{Value: c.Default.Value, Expression: c.Default.Expression})
+	}
+	return column
+}
+
+// formatColumn writes the column c of a [CreateTable] or an [AddColumn], as [Format] prints it.
+func formatColumn(b *strings.Builder, c ColumnDef) {
+	fmt.Fprint(b, c.Name.Raw, " ", typeName(c.Type))
+	if c.Nullable {
+		b.WriteString(" NULL")
+	}
+	if c.Default != nil {
+		fmt.Fprint(b, " DEFAULT ", formatExpr(c.Default))
+	}
+	if c.NotConstant {
+		b.WriteString(" DEFAULT not constant")
+	}
+}
+
 // Format the plan p as text: a line for each statement and node, with the nodes that a node reads
 // from indented under it, and every name as the statement writes it. A column of a table that takes
 // NULL has NULL after its type, and every other column is NOT NULL; a column with a default has
@@ -858,16 +898,7 @@ func Format(p Plan) string {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			fmt.Fprint(&b, c.Name.Raw, " ", typeName(c.Type))
-			if c.Nullable {
-				b.WriteString(" NULL")
-			}
-			if c.Default != nil {
-				fmt.Fprint(&b, " DEFAULT ", formatExpr(c.Default))
-			}
-			if c.NotConstant {
-				b.WriteString(" DEFAULT not constant")
-			}
+			formatColumn(&b, c)
 		}
 		unique := func(before bool) {
 			for _, u := range p.Unique {
@@ -903,6 +934,11 @@ func Format(p Plan) string {
 		b.WriteString(")\n")
 	case *DropIndex:
 		fmt.Fprint(&b, "drop index ", ifClause(p.IfExists, "if exists "), p.Index.Raw, "\n")
+	case *AddColumn:
+		fmt.Fprint(&b, "alter table ", p.Table.Raw, " add column ")
+		formatColumn(&b, p.Column)
+		b.WriteString(ifClause(p.PrimaryKey, " primary key"))
+		b.WriteString("\n")
 	case *Insert:
 		fmt.Fprint(&b, "insert into ", p.Table.Raw)
 		if p.Columns != nil {

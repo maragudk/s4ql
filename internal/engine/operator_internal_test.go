@@ -329,6 +329,12 @@ func (x fakeTx) createIndex(_ context.Context, ci *s4qlpb.CreateIndex) error {
 	return nil
 }
 
+// addColumn records its call, as "add column", the table, and the column.
+func (x fakeTx) addColumn(_ context.Context, name string, c *s4qlpb.Column, _ error) error {
+	x.f.calls = append(x.f.calls, fmt.Sprint("add column ", name, " ", c.GetName()))
+	return nil
+}
+
 // dropIndex records its call, as "drop index" and the name.
 func (x fakeTx) dropIndex(_ context.Context, name string) error {
 	x.f.calls = append(x.f.calls, "drop index "+name)

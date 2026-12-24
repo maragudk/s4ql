@@ -11,6 +11,8 @@ import (
 const (
 	codeMisuse = 21 // SQLITE_MISUSE
 	codeRange  = 25 // SQLITE_RANGE
+	codeIOErr  = 10 // SQLITE_IOERR
+	codeFull   = 13 // SQLITE_FULL
 )
 
 // ResultCode is an extended result code from SQLite, as listed on https://sqlite.org/rescode.html.
@@ -34,6 +36,20 @@ type Error struct {
 
 func (e *Error) Error() string {
 	return fmt.Sprintf("sqlite: %v (code %v)", e.Message, e.Code)
+}
+
+// unreportedError of failed, the recorded result code of a read, a write, or a sync of a file of a
+// connection that failed, for a call of SQLite that gave the result code rc. It is nil if rc is an I/O
+// error or a full disk itself, since SQLite then reported a failure.
+func unreportedError(failed, rc ResultCode) error {
+	if p := rc.Primary(); p == codeIOErr || p == codeFull {
+		return nil
+	}
+	message := "disk I/O error"
+	if failed.Primary() == codeFull {
+		message = "database or disk is full"
+	}
+	return &Error{Code: failed, Message: message + ", which SQLite did not report", Offset: -1}
 }
 
 // The flags of sqlite3_open_v2 that the opens use.

@@ -12,8 +12,10 @@
 package oracle
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"maragu.dev/s4ql/internal/sql/token"
@@ -217,6 +219,8 @@ const maxFixes = 3
 // schema that the text is judged against: objects created in an empty in-memory database.
 type schema struct {
 	objects []object
+	// column of each table, or "" for c.
+	column string
 }
 
 // object in the schema: a table, a view, or an attached database.
@@ -238,10 +242,11 @@ const (
 // setup statements that create the schema.
 func (s *schema) setup() []string {
 	var statements []string
+	column := cmp.Or(s.column, "c")
 	for _, o := range s.objects {
 		switch o.kind {
 		case table:
-			statements = append(statements, "create table "+o.database+quote(o.name)+" (c)")
+			statements = append(statements, "create table "+o.database+quote(o.name)+" ("+column+")")
 		case view:
 			statements = append(statements, "create view "+o.database+quote(o.name)+" as select 1 as c")
 		case database:
@@ -533,9 +538,16 @@ func sameTokensAndSpace(tokens, probe []token.Token) bool {
 // object that can be created, and report whether it did.
 func (s *schema) fix(msg string) bool {
 	if name, ok := strings.CutPrefix(msg, "no such table: "); ok {
+		whole := name
 		db, name := s.split(name)
 		if s.has(db, name) {
-			return false
+			if db == "" || s.has("", whole) {
+				return false
+			}
+			// The table is there in the schema of the part before the dot, so the name is one name in
+			// quotes that holds a dot, as in ALTER TABLE "a.b".
+			s.objects = append(s.objects, object{kind: table, name: whole})
+			return true
 		}
 		if db == "" {
 			// A name with a dot whose first part is no known schema may be a table in a schema
@@ -547,6 +559,13 @@ func (s *schema) fix(msg string) bool {
 			}
 		}
 		s.objects = append(s.objects, object{kind: table, database: db, name: name})
+		return true
+	}
+	if name, ok := strings.CutPrefix(msg, "duplicate column name: "); ok && s.column == "" && strings.EqualFold(name, "c") &&
+		slices.ContainsFunc(s.objects, func(o object) bool { return o.kind == table }) {
+		// ALTER TABLE ADD COLUMN of the name of the one column of the table, or a column of the
+		// statement twice, which another name does not change.
+		s.column = "oracle_c"
 		return true
 	}
 	if name, ok := strings.CutPrefix(msg, "cannot create INSTEAD OF trigger on table: "); ok {
