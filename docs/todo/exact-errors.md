@@ -17,7 +17,7 @@ The piece of work that makes the checks judge which evaluation error a statement
 ### Decisions
 
 - **The kind of a quirk is read from SQLite's result with the operands,** as the evaluator gives it: a division by an integer or a real 0 is a division by zero; a real from two integers is an overflow; NULL or an infinity from two operands that are not NULL is otherwise a result that is not finite, as for `9e999 - 9e999`, which SQLite gives as NULL. `stmttest.Quirk`, which `Justify` uses, takes NULL from any operator for a division by zero; the walk does not. A real column holds no infinity in s4ql, so the case is not reached.
-- **The rows of the two queries are matched by their primary key,** as SQLite prints it; s4ql's tables have one column of the key.
+- **The rows of the two queries are matched by their primary key,** as SQLite prints it, by every column of it.
 - **The planted bugs needed no change of their lists:** `TestDifferential_plantedBugs` and `TestSimulation_plantedBugs` pass at the default size and under `-short`.
 
 ### What the planted faults showed

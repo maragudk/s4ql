@@ -1085,14 +1085,14 @@ func TestInsert(t *testing.T) {
 
 	t.Run("should fail with SQLite's error for a key that the table has, also from an earlier row, with the stored names", func(t *testing.T) {
 		f := newFake().with("Tb", []string{"Vb"}, []int64{1})
-		i := &insert{w: fakeTx{f}, table: f.tables["tb"].ct, src: ints(1), exprs: leftOut(ints(1))}
+		i := &insert{w: fakeTx{f}, table: f.tables["tb"].ct, key: []int{0}, src: ints(1), exprs: leftOut(ints(1))}
 		_, err := i.run(t.Context())
 		var se *sqlerr.Error
 		is.True(t, errors.As(err, &se))
 		is.Equal(t, sqlerr.Error{Code: 19, ExtendedCode: 1555, Message: "UNIQUE constraint failed: Tb.Vb", Offset: -1}, *se)
 
 		f = newFake().with("t", []string{"v"})
-		i = &insert{w: fakeTx{f}, table: f.tables["t"].ct, src: ints(5, 5), exprs: leftOut(ints(5, 5))}
+		i = &insert{w: fakeTx{f}, table: f.tables["t"].ct, key: []int{0}, src: ints(5, 5), exprs: leftOut(ints(5, 5))}
 		n, err := i.run(t.Context())
 		is.Equal(t, "UNIQUE constraint failed: t.v", err.Error())
 		is.Equal(t, int64(1), n)
@@ -1101,13 +1101,13 @@ func TestInsert(t *testing.T) {
 	t.Run("should pass on an error of the storage, and of the source", func(t *testing.T) {
 		f := newFake().with("t", []string{"v"})
 		f.insertFails = errors.New("insert fails")
-		n, err := (&insert{w: fakeTx{f}, table: f.tables["t"].ct, src: ints(1), exprs: leftOut(ints(1))}).run(t.Context())
+		n, err := (&insert{w: fakeTx{f}, table: f.tables["t"].ct, key: []int{0}, src: ints(1), exprs: leftOut(ints(1))}).run(t.Context())
 		is.Equal(t, "insert fails", err.Error())
 		is.Equal(t, int64(0), n)
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		f.insertFails = nil
-		_, err = (&insert{w: fakeTx{f}, table: f.tables["t"].ct, src: ints(1), exprs: leftOut(ints(1))}).run(ctx)
+		_, err = (&insert{w: fakeTx{f}, table: f.tables["t"].ct, key: []int{0}, src: ints(1), exprs: leftOut(ints(1))}).run(ctx)
 		is.True(t, errors.Is(err, context.Canceled))
 		is.Equal(t, "[insert t 1]", fmt.Sprint(f.calls))
 	})
@@ -1143,11 +1143,11 @@ func TestInsert(t *testing.T) {
 
 	t.Run("should ask the storage to insert a row whose key the table has, so that it measures the row, and pass on its error", func(t *testing.T) {
 		f := newFake().with("t", []string{"v"}, []int64{1})
-		_, err := (&insert{w: fakeTx{f}, table: f.tables["t"].ct, src: ints(1), exprs: leftOut(ints(1))}).run(t.Context())
+		_, err := (&insert{w: fakeTx{f}, table: f.tables["t"].ct, key: []int{0}, src: ints(1), exprs: leftOut(ints(1))}).run(t.Context())
 		is.Equal(t, "UNIQUE constraint failed: t.v", err.Error())
 		is.Equal(t, "[insert t 1]", fmt.Sprint(f.calls))
 		f.insertFails = errors.New("string or blob too big")
-		_, err = (&insert{w: fakeTx{f}, table: f.tables["t"].ct, src: ints(1), exprs: leftOut(ints(1))}).run(t.Context())
+		_, err = (&insert{w: fakeTx{f}, table: f.tables["t"].ct, key: []int{0}, src: ints(1), exprs: leftOut(ints(1))}).run(t.Context())
 		is.Equal(t, "string or blob too big", err.Error())
 	})
 
@@ -1198,7 +1198,7 @@ func TestInsert(t *testing.T) {
 			{row: []*s4qlpb.Value{text, integer(1), text, null}, want: "s4ql: not supported: a string literal for the column t.a of type INT"},
 			{row: []*s4qlpb.Value{null, integer(1), text, text}, want: "s4ql: not supported: a string literal for the column t.c of type BLOB"},
 		} {
-			err := (&insert{table: ct, key: 1, src: &values{data: [][]*s4qlpb.Value{c.row}}, exprs: [][]Expr{literals(c.row)}}).check(t.Context())
+			err := (&insert{table: ct, key: []int{1}, src: &values{data: [][]*s4qlpb.Value{c.row}}, exprs: [][]Expr{literals(c.row)}}).check(t.Context())
 			if c.want == "" {
 				is.NotError(t, err)
 				continue
@@ -1208,7 +1208,7 @@ func TestInsert(t *testing.T) {
 				is.Equal(t, sqlerr.Error{Code: 19, ExtendedCode: 1299, Message: c.want, Offset: -1}, *se)
 			}
 		}
-		err := (&insert{table: ct, key: 1, src: &values{data: [][]*s4qlpb.Value{{null, integer(1), nil, null}}}, exprs: [][]Expr{make([]Expr, 4)}}).check(t.Context())
+		err := (&insert{table: ct, key: []int{1}, src: &values{data: [][]*s4qlpb.Value{{null, integer(1), nil, null}}}, exprs: [][]Expr{make([]Expr, 4)}}).check(t.Context())
 		is.True(t, errors.Is(err, ErrInternal))
 		is.Equal(t, "s4ql: internal error: an insert without a value for the column b", err.Error())
 	})
@@ -1414,7 +1414,7 @@ func TestChangeRows(t *testing.T) {
 		f := newTable()
 		ctx, cancel := context.WithCancel(t.Context())
 		src := &scan{r: fakeTx{f}, table: f.tables["t"].ct}
-		n, err := changeRows(ctx, fakeTx{f}, "t", 1, src, changeOrder{}, bugs{}, false, func(key []*s4qlpb.Value) error {
+		n, err := changeRows(ctx, fakeTx{f}, "t", []int{1}, src, changeOrder{}, bugs{}, false, func(key []*s4qlpb.Value) error {
 			f.calls = append(f.calls, fmt.Sprint("change ", key[0].GetInteger()))
 			cancel()
 			return nil
@@ -1457,7 +1457,7 @@ func TestChangeRows(t *testing.T) {
 		}{
 			{plan: &Delete{Table: name, Source: &Values{}}, key: []uint32{1}, want: "a change of the rows of a node of type *engine.Values"},
 			{plan: &Delete{Table: name, Source: &Filter{Source: &Values{}}}, key: []uint32{1}, want: "a change of the rows of a node of type *engine.Values"},
-			{plan: &Delete{Table: name, Source: &Scan{Table: name}}, key: []uint32{0, 1}, want: "a change of a table of 2 columns with the key [0 1]"},
+			{plan: &Delete{Table: name, Source: &Scan{Table: name}}, key: []uint32{0, 2}, want: "a change of a table of 2 columns with the key [0 2]"},
 			{plan: &Delete{Table: name, Source: &Scan{Table: name}}, key: []uint32{2}, want: "a change of a table of 2 columns with the key [2]"},
 			{plan: &Update{Table: name, Set: []Assignment{{Column: stmt.Name{Raw: "w", Value: "w"}, Value: &Integer{Value: 1}}, {Column: stmt.Name{Raw: "W", Value: "W"}, Value: &Integer{Value: 2}}},
 				Source: &Scan{Table: name}}, key: []uint32{1}, want: "an update that sets the column w twice"},
@@ -1479,11 +1479,11 @@ func TestChangeRows(t *testing.T) {
 		f, other := newTable(), newFake().with("t", []string{"w", "k"}, []int64{90, 9})
 		other.tables["t"].ct.SetPrimaryKey([]uint32{1})
 		ct, src := f.tables["t"].ct, &scan{r: fakeTx{other}, table: other.tables["t"].ct}
-		n, err := (&update{w: fakeTx{f}, table: ct, key: 1, src: src, positions: []int{0}, values: []*s4qlpb.Value{integer(5)}}).run(t.Context())
+		n, err := (&update{w: fakeTx{f}, table: ct, key: []int{1}, src: src, positions: []int{0}, values: []*s4qlpb.Value{integer(5)}}).run(t.Context())
 		is.True(t, errors.Is(err, ErrInternal))
 		is.Equal(t, "s4ql: internal error: the row of a key that an update found is gone", err.Error())
 		is.Equal(t, int64(0), n)
-		n, err = (&remove{w: fakeTx{f}, table: ct, key: 1, src: src}).run(t.Context())
+		n, err = (&remove{w: fakeTx{f}, table: ct, key: []int{1}, src: src}).run(t.Context())
 		is.True(t, errors.Is(err, ErrInternal))
 		is.Equal(t, "s4ql: internal error: the row of a key that a delete found is gone", err.Error())
 		is.Equal(t, int64(0), n)
@@ -1492,7 +1492,7 @@ func TestChangeRows(t *testing.T) {
 		// A delete with RETURNING finds that the row is gone by the read of its values, and deletes
 		// nothing.
 		f.calls = nil
-		n, err = (&remove{w: fakeTx{f}, table: ct, key: 1, src: src, ret: &returning{table: ct, positions: []int{0}}}).run(t.Context())
+		n, err = (&remove{w: fakeTx{f}, table: ct, key: []int{1}, src: src, ret: &returning{table: ct, positions: []int{0}}}).run(t.Context())
 		is.True(t, errors.Is(err, ErrInternal))
 		is.Equal(t, "s4ql: internal error: the row of a key that a delete found is gone", err.Error())
 		is.Equal(t, int64(0), n)
@@ -1817,11 +1817,11 @@ func TestBuild(t *testing.T) {
 			{name: "an insert from a table", plan: &Insert{Table: stmt.Name{Value: "t"}, Columns: v, Source: &Scan{Table: stmt.Name{Value: "u"}}}, err: "an insert from a node of type *engine.Scan"},
 			{name: "an insert of no rows", plan: &Insert{Table: stmt.Name{Value: "t"}, Columns: v, Source: &Values{}}, err: "an insert of no rows"},
 			{name: "an insert into a table without a key", plan: &Insert{Table: stmt.Name{Value: "nokey"}, Columns: v, Source: &Values{Rows: one}}, err: "an insert into a table of 1 columns with the key []"},
-			{name: "an insert into a table with a key of two columns", plan: &Insert{Table: stmt.Name{Value: "ab"}, Columns: []stmt.Name{{Value: "a"}}, Source: &Values{Rows: one}}, err: "an insert into a table of 2 columns with the key [0 1]"},
+			{name: "an insert into a table with a key of two columns, one outside its columns", plan: &Insert{Table: stmt.Name{Value: "ab"}, Columns: []stmt.Name{{Value: "a"}}, Source: &Values{Rows: one}}, err: "an insert into a table of 2 columns with the key [0 2]"},
 			{name: "an insert into a table with a key outside its columns", plan: &Insert{Table: stmt.Name{Value: "far"}, Columns: v, Source: &Values{Rows: one}}, err: "an insert into a table of 1 columns with the key [1]"},
 			{name: "an insert into one column twice", plan: &Insert{Table: stmt.Name{Value: "t"}, Columns: []stmt.Name{{Value: "v"}, {Value: "V"}}, Source: &Values{Rows: [][]Expr{{&Integer{Value: 1}, &Integer{Value: 2}}}}}, err: "an insert that names the column v twice"},
 			{name: "a plan of a type that the engine does not know", plan: unknownPlan{}, err: "a plan of type engine.unknownPlan"},
-			{name: "a table with a key of two columns", plan: &CreateTable{Table: stmt.Name{Value: "u"}, Columns: ab, PrimaryKey: []int{0, 1}}, err: "a table of 2 columns with the key [0 1]"},
+			{name: "a table with a key of two columns, one outside its columns", plan: &CreateTable{Table: stmt.Name{Value: "u"}, Columns: ab, PrimaryKey: []int{0, 2}}, err: "a table of 2 columns with the key [0 2]"},
 			{name: "a table with a key outside its columns", plan: &CreateTable{Table: stmt.Name{Value: "u"}, Columns: ab, PrimaryKey: []int{2}}, err: "a table of 2 columns with the key [2]"},
 			{name: "a table with a negative key", plan: &CreateTable{Table: stmt.Name{Value: "u"}, Columns: ab, PrimaryKey: []int{-1}}, err: "a table of 2 columns with the key [-1]"},
 			{name: "an insert of a parameter without its argument", plan: &Insert{Table: stmt.Name{Value: "t"}, Columns: v, Source: &Values{Rows: [][]Expr{{&Parameter{Number: 1}}}}}, err: "the parameter 1 of a statement with 0 arguments"},
@@ -1837,7 +1837,7 @@ func TestBuild(t *testing.T) {
 			t.Run(c.name, func(t *testing.T) {
 				f := newFake().with("t", []string{"v"}, []int64{1}).with("ab", []string{"a", "b"}).with("nokey", []string{"v"}).with("far", []string{"v"})
 				f.tables["nokey"].ct.SetPrimaryKey(nil)
-				f.tables["ab"].ct.SetPrimaryKey([]uint32{0, 1})
+				f.tables["ab"].ct.SetPrimaryKey([]uint32{0, 2})
 				f.tables["far"].ct.SetPrimaryKey([]uint32{1})
 				var err error
 				if q, ok := c.plan.(*Query); ok {

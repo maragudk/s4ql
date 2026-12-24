@@ -1355,3 +1355,112 @@
 62	values: the first row fails: NOT NULL constraint failed
 75	values: the first row fails: UNIQUE constraint failed
 27	values: the first row fails: evaluation error
+
+# Primary keys of several columns, of the profile keys: a third of what it reaches.
+5	keys: advice followed: add the rest of the key to the ORDER BY
+2	keys: advice followed: create an index
+3	keys: advice followed: order by the whole key
+4	keys: advice followed: write the tables in the other order
+2	keys: groups that a key gives
+3	keys: groups that are sorted
+11	keys: inner join in delivered order
+6	keys: inner join in delivered order backward
+2	keys: inner join in delivered order with LIMIT
+16	keys: inner join in sorted order
+2	keys: inner join in sorted order with LIMIT
+2	keys: inner join that is empty before it reads
+17	keys: inner join that looks up by 1 of 2 columns of the key
+18	keys: inner join that looks up by 1 of 2 columns of the key and a range
+7	keys: inner join that looks up by 1 of 3 columns of the key
+5	keys: inner join that looks up by 1 of 3 columns of the key and a range
+4	keys: inner join that looks up by 2 of 3 columns of the key
+3	keys: inner join that looks up by 2 of 3 columns of the key and a range
+19	keys: inner join that looks up by a key of one column
+2	keys: inner join that looks up by an index
+34	keys: inner join that looks up by every column of the key
+15	keys: inner join with GROUP BY
+13	keys: inner join with an aggregate
+16	keys: inner join with rows
+29	keys: inner join without a row
+8	keys: inner join: several matches of one row by 1 of 2 columns of the key
+4	keys: inner join: several matches of one row by 1 of 2 columns of the key and a range
+6	keys: inner join: several matches of one row by 1 of 3 columns of the key
+2	keys: inner join: several matches of one row by 1 of 3 columns of the key and a range
+2	keys: inner join: several matches of one row by an index
+3	keys: join of 3 tables in delivered order
+3	keys: join of 3 tables in delivered order backward
+8	keys: join of 3 tables in sorted order
+1	keys: join of 3 tables in sorted order with LIMIT
+1	keys: join of 3 tables that is empty before it reads
+26	keys: join of 3 tables that looks up by 1 of 2 columns of the key
+28	keys: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+3	keys: join of 3 tables that looks up by 1 of 3 columns of the key
+8	keys: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+5	keys: join of 3 tables that looks up by 2 of 3 columns of the key
+3	keys: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+19	keys: join of 3 tables that looks up by a key of one column
+43	keys: join of 3 tables that looks up by every column of the key
+12	keys: join of 3 tables with GROUP BY
+7	keys: join of 3 tables with an aggregate
+7	keys: join of 3 tables with rows
+24	keys: join of 3 tables without a row
+27	keys: join of 3 tables: earlier rows without a match
+10	keys: left join in delivered order
+4	keys: left join in delivered order backward
+1	keys: left join in delivered order with LIMIT
+4	keys: left join in sorted order
+2	keys: left join in sorted order with LIMIT
+1	keys: left join that is empty before it reads
+7	keys: left join that looks up by 1 of 2 columns of the key
+10	keys: left join that looks up by 1 of 2 columns of the key and a range
+2	keys: left join that looks up by 1 of 3 columns of the key
+2	keys: left join that looks up by 1 of 3 columns of the key and a range
+2	keys: left join that looks up by 2 of 3 columns of the key
+1	keys: left join that looks up by 2 of 3 columns of the key and a range
+7	keys: left join that looks up by a key of one column
+18	keys: left join that looks up by every column of the key
+6	keys: left join with GROUP BY
+7	keys: left join with an aggregate
+6	keys: left join with rows
+7	keys: left join without a row
+5	keys: left join: several matches of one row by 1 of 2 columns of the key
+3	keys: left join: several matches of one row by 1 of 2 columns of the key and a range
+1	keys: left join: several matches of one row by 1 of 3 columns of the key
+29	keys: left row without a match
+7	keys: refused by the rules: LIMIT under an ORDER BY that can tie
+5	keys: refused by the rules: LIMIT without ORDER BY
+13	keys: refused by the rules: join without a lookup
+7	keys: refused: add the rest of the key to the ORDER BY
+5	keys: refused: create an index
+14	keys: refused: leave ASC out of a PRIMARY KEY
+15	keys: refused: leave DESC out of a PRIMARY KEY
+11	keys: refused: name a column of a PRIMARY KEY once
+5	keys: refused: order by the whole key
+16	keys: refused: write ON CONFLICT in the INSERT
+21	keys: refused: write one PRIMARY KEY
+5	keys: refused: write the tables in the other order
+34	keys: select by 1 of 2 columns of the key
+27	keys: select by 1 of 2 columns of the key and a range
+12	keys: select by 1 of 3 columns of the key
+9	keys: select by 1 of 3 columns of the key and a range
+6	keys: select by 2 of 3 columns of the key
+10	keys: select by 2 of 3 columns of the key and a range
+14	keys: select by a range of the first column of the key
+7	keys: select by an index
+2	keys: select by an index and a range
+53	keys: select by every column of the key
+122	keys: select by every row
+3	keys: select by no row
+27	keys: select in delivered order
+10	keys: select in delivered order backward
+3	keys: select in delivered order backward with LIMIT
+11	keys: select in delivered order with LIMIT
+21	keys: select in sorted order
+6	keys: select in sorted order with LIMIT
+7	keys: select that fails: s4ql: division by zero
+14	keys: select that is empty before it reads
+19	keys: select with GROUP BY
+28	keys: select with an aggregate
+71	keys: select with rows
+5	keys: select with rows before its error
+98	keys: select without a row
