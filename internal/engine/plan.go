@@ -7,7 +7,9 @@ import (
 	"strconv"
 	"strings"
 
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
@@ -172,13 +174,26 @@ type Delete struct {
 // or a subquery of EXISTS, which an [*Exists] names. A scalar subquery gives its only value,
 // NULL without a row, or an error at its second row. A subquery reads the state that
 // the statement reads, once, before the statement gives or changes any row.
+//
+// Set reports whether the query is the subquery of IN, whose rows are the elements. It is a query of any
+// shape of its own but with no subquery.
 type Query struct {
+	Set        bool
 	Joins      int // How many tables the query joins to the first.
 	Root       Node
 	Subqueries []*Query
 	// aliased is the select of a query whose GROUP BY names an alias of its select list, which
 	// [Query.resolved] resolves before the query is built, or nil.
 	aliased *stmt.Select
+
+	// Body is what the scan of the query reads in place of a table, or nil. The query of a body, and a
+	// query with one, has the Select that it is planned from.
+	Body   *Body
+	Select *stmt.Select
+	// Unread holds the numbers of the parameters of the common table expressions that nothing reads,
+	// and WithError is SQLite's error for the names of those of the statement, or nil.
+	Unread    []int
+	WithError *sqlerr.Error
 }
 
 // Scan reads one table and, with Inner, looks up the next table for each row.
@@ -305,8 +320,8 @@ type Condition struct {
 	Value    Expr
 	// List holds the elements of [stmt.OpIn] and [stmt.OpNotIn], in the order of the text, or the
 	// pattern of [stmt.OpLike] and [stmt.OpNotLike] and then the escape character, if there is one, each
-	// a literal, a [*Parameter], or an [*Arithmetic], and Value is nil then. It is nil for every other
-	// operator.
+	// a literal, a [*Parameter], or an [*Arithmetic], and Value is nil then. It is nil for IN of a
+	// subquery, which Value names, and for every other operator.
 	List       []Expr
 	ValueFirst bool
 	// On reports whether the condition is one of ON, for the messages that name its clause, and Join is
@@ -535,12 +550,22 @@ func NewPlan(s stmt.Statement) Plan {
 	case *stmt.Delete:
 		return &Delete{Table: s.Table, Source: rowsOf(s.Table, s.Where), Returning: returningOf(s.Returning), Subqueries: subqueriesOf(s.Subqueries)}
 	case *stmt.Select:
-		q := queryOf(s)
-		q.Joins = len(s.Joins)
-		q.Subqueries = subqueriesOf(s.Subqueries)
+		q := selectOf(s)
+		q.Unread, q.WithError = s.Unread, s.WithError()
 		return q
 	}
 	panic(fmt.Sprintf("engine: a statement of type %T", s))
+}
+
+// selectOf is the plan of the select s, with its subqueries and its body.
+func selectOf(s *stmt.Select) *Query {
+	q := queryOf(s)
+	q.Joins = len(s.Joins)
+	q.Subqueries = subqueriesOf(s.Subqueries)
+	if s.Body != nil {
+		q.Body, q.Select = bodyOf(s), s
+	}
+	return q
 }
 
 // queryOf the select s, without its subqueries. A select without FROM projects one row of no values,
@@ -701,7 +726,9 @@ func subqueriesOf(ss []stmt.Select) []*Query {
 		if ss[i].Subqueries != nil {
 			panic("engine: a subquery with subqueries")
 		}
-		qs = append(qs, queryOf(&ss[i]))
+		q := queryOf(&ss[i])
+		q.Set = ss[i].Set
+		qs = append(qs, q)
 	}
 	return qs
 }
@@ -758,6 +785,9 @@ func conditionsOf(where []stmt.Condition) []Condition {
 		case stmt.OpExists:
 			condition.Value = &Exists{Number: c.Value.Subquery, Offset: c.Value.Span.Start}
 		case stmt.OpIn, stmt.OpNotIn, stmt.OpLike, stmt.OpNotLike:
+			if c.Value.Subquery > 0 {
+				condition.Value = term(c.Value)
+			}
 			for _, e := range c.List {
 				condition.List = append(condition.List, term(e))
 			}
@@ -885,6 +915,18 @@ func Format(p Plan) string {
 		b.WriteString("query\n")
 		formatNode(&b, p.Root, 1)
 		formatSubqueries(&b, p.Subqueries)
+		for in := p.Body; in != nil; in = in.Query.Body {
+			b.WriteString(ifClause(in.Merged, "merged ") + ifClause(!in.Merged, "streamed ") + "body")
+			if in.Name.Raw != "" {
+				fmt.Fprint(&b, " ", in.Name.Raw)
+			}
+			if in.Columns != nil {
+				fmt.Fprint(&b, " (", names(in.Columns), ")")
+			}
+			b.WriteString("\n")
+			formatNode(&b, in.Query.Root, 1)
+			formatSubqueries(&b, in.Query.Subqueries)
+		}
 	default:
 		panic(fmt.Sprintf("engine: a plan of type %T", p))
 	}
@@ -895,7 +937,7 @@ func formatNode(b *strings.Builder, n Node, depth int) {
 	b.WriteString(strings.Repeat("  ", depth))
 	switch n := n.(type) {
 	case *Scan:
-		fmt.Fprint(b, "scan ", n.Table.Raw)
+		fmt.Fprint(b, "scan ", ifClause(n.Table.Raw == "", "body"), n.Table.Raw)
 		if n.Alias.Raw != "" {
 			fmt.Fprint(b, " as ", n.Alias.Raw)
 		}
@@ -1225,6 +1267,9 @@ func formatArithmetic(e stmt.Expression) string {
 		}
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " ", formatArithmetic(e.Operands[1]), escape, ")")
 	case stmt.ExprIn:
+		if e.Subquery > 0 {
+			return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " (subquery ", e.Subquery, "))")
+		}
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " (", list(e.Operands[1:], ", "), "))")
 	}
 	panic(fmt.Sprintf("engine: an expression of kind %v", int(e.Kind)))
@@ -1244,6 +1289,9 @@ func typeName(t s4qlpb.Type) string {
 		return "TEXT"
 	case s4qlpb.Type_TYPE_BLOB:
 		return "BLOB"
+	case expr.ColumnNumber, expr.ColumnMixed:
+		// Only a column of a body has one, which a message names.
+		return columnClass(t).String()
 	}
 	panic(fmt.Sprintf("engine: a column of type %v", t))
 }

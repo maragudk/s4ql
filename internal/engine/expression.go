@@ -61,6 +61,9 @@ type resolver struct {
 	// aggregate scope is indeterminate without imitating SQLite's correlation rules.
 	aggRefusal error
 	pending    error
+	// set looks the names of the subquery of IN of an expression up, given the pending error, which it
+	// gives back where nothing comes before it; nil where no expression has one.
+	set func(e stmt.Expression, pending error) error
 	// on reports whether the names are those of a condition of ON.
 	on bool
 }
@@ -140,6 +143,19 @@ func (n *resolver) resolve(e stmt.Expression) error {
 		return nil
 	case stmt.ExprLike:
 		return n.likeOperands(e.Operator, e.Operands[1], e.Operands[0], e.Operands[2:])
+	}
+	if e.Kind == stmt.ExprIn && e.Subquery > 0 {
+		// SQLite walks the subquery before the operand on the left.
+		if n.set == nil {
+			return internalError("IN of a subquery in an expression that takes none")
+		}
+		if e.Operator == stmt.OpNotIn && n.pending != nil {
+			// NOT is a node of its own, which ends the walk.
+			return n.pending
+		}
+		if err := n.set(e, n.pending); err != nil {
+			return err
+		}
 	}
 	if n.pending != nil {
 		return n.pending
@@ -343,7 +359,8 @@ func (c class) String() string {
 	return "null"
 }
 
-// columnClass of a column of the type typ: one for INT and INTEGER.
+// columnClass of a column of the type typ: one for INT and INTEGER. A column of a body can have values
+// of several types.
 func columnClass(typ s4qlpb.Type) class {
 	switch typ {
 	case s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INTEGER:
@@ -354,6 +371,10 @@ func columnClass(typ s4qlpb.Type) class {
 		return classText
 	case s4qlpb.Type_TYPE_BLOB:
 		return classBlob
+	case expr.ColumnNumber:
+		return classNumbers
+	case expr.ColumnMixed:
+		return classMixed
 	}
 	return classAny
 }
@@ -486,6 +507,9 @@ func columnName(t *s4qlpb.CreateTable, position int) string {
 	}
 	if name, col, ok := strings.Cut(c.GetName(), "\x00"); ok {
 		return fmt.Sprintf("the column %v.%v of type %v", name, col, typeName(c.GetType()))
+	}
+	if t.GetTable() == unnamed {
+		return fmt.Sprintf("the column %v of type %v", c.GetName(), typeName(c.GetType()))
 	}
 	return fmt.Sprintf("the column %v.%v of type %v", t.GetTable(), c.GetName(), typeName(c.GetType()))
 }

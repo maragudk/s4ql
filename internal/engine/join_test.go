@@ -1409,7 +1409,7 @@ func (o *oracle) joinTable(t testing.TB, n stmt.Name) stmttest.JoinTable {
 	}
 	table, columns := o.columns(t, n.Value)
 	_, indexes := o.tableIndexes(t, table, columns)
-	return stmttest.JoinTable{Columns: columns, Indexes: indexes}
+	return stmttest.JoinTable{Columns: columns, Indexes: indexes, Others: func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) }}
 }
 
 // joinTables gives those of the tables of the join s, in the order of the text.
@@ -1483,8 +1483,10 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	if len(s.Joins) > 1 {
 		names = "chain: names: "
 	}
-	// The model has s4ql's refusal of an ON that names a later table, which SQLite refuses too under a left join.
-	if se := o.prepare(t, c.Src); se != nil && !strings.HasSuffix(se.Message, "ON clause references tables to its right") {
+	// The model has s4ql's refusal of an ON that names a later table, which SQLite refuses too under a left join,
+	// and the error of a subquery of IN with several columns.
+	if se := o.prepare(t, c.Src); se != nil && !strings.HasSuffix(se.Message, "ON clause references tables to its right") &&
+		(!stmttest.HasSet(s) || !strings.HasPrefix(se.Message, "sub-select returns ")) {
 		if got.err != text.err {
 			return fail("the engine gives %v, and SQLite %v", got, text)
 		}
@@ -1517,7 +1519,10 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		return fail("the model of joins fails: %v", err)
 	case failure != "":
 		return fail("%v", failure)
-	case got.err == "" && text.err == "" && text.String() != got.String():
+	case got.err == "" && text.err == "18/18: string or blob too big" && stmttest.HasSetInOr(s):
+		// SQLite tests IN of a subquery after its neighbours in an OR, and so computes a text that the order of
+		// the text leaves out.
+	case got.err == "" && text.err == "" && text.String() != got.String(), got.err == "" && text.err != "" && stmttest.HasSet(s):
 		return fail("the engine gives %v, and SQLite for the text %v", got, text)
 	case got.err == "" && likeFailed(text.err):
 		if always := failsAlways(t, o, s, args, false); always != "" {
@@ -1551,8 +1556,8 @@ func judgeAdvice(c stmttest.Call, got answer, count func(string)) string {
 func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 	p.t.Helper()
 	prefix, what := "joins: ", "join"
-	if stmttest.HasFilter(s) {
-		prefix, what = stmttest.FilterWord(s)+": ", "select"
+	if form := stmttest.FormOf(s); form != "" {
+		prefix, what = form, "select"
 	} else if p.keys {
 		prefix, what = "keys: ", "select"
 	}

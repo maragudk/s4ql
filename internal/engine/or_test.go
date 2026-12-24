@@ -1065,16 +1065,28 @@ func TestPair_checkFilter(t *testing.T) {
 	})
 }
 
-// filtersOf gives the name of the profile p, or "" for one other than [stmttest.Or] and [stmttest.Like],
-// whose statements have an OR or a LIKE.
+// filtersOf gives the word before the kinds of the profile p, or "" for one other than [stmttest.Or],
+// [stmttest.Like], and [stmttest.InSubquery], whose statements have an OR, a LIKE, or IN of a subquery.
 func filtersOf(p *stmttest.Profile) string {
-	if p == stmttest.Or || p == stmttest.Like {
+	switch p {
+	case stmttest.Or, stmttest.Like:
 		return p.Name
+	case stmttest.InSubquery:
+		return "in"
 	}
 	return ""
 }
 
-// checkFilter runs the call c of the statement s, which has an OR or a LIKE, on both instances of the pair and compares
+// formOf gives the prefix of the kinds of the write s, which has an OR, a LIKE, or IN of a subquery: that of the
+// profile, and for the profile of IN what [stmttest.FormOf] says, since its statements have an OR too.
+func (p *pair) formOf(s stmt.Statement) string {
+	if p.sets {
+		return stmttest.FormOf(s)
+	}
+	return p.filters + ": "
+}
+
+// checkFilter runs the call c of the statement s, which has an OR, a LIKE, or IN of a subquery, on both instances of the pair and compares
 // each with SQLite: a select as [pair.checkJoinModel] does, and an update or a delete as
 // [pair.checkFilterWrite] does. A statement of no profile that [stmttest.JoinModel] does not hold is compared
 // with SQLite's rows alone.
@@ -1141,6 +1153,9 @@ func (p *pair) checkFilterWrite(c stmttest.Call, s stmt.Statement) string {
 	// A write that SQLite does not prepare, as one of a table that a rollback took, has no rows.
 	prepared := o.prepare(t, c.Src) == nil
 	var answers []answer
+	// refused is set where the rules refuse a subquery of IN, which comes before the error of a write in a
+	// read-only transaction.
+	refused := false
 	other := p.other.changes
 	for n, i := range []*instance{p.i, p.other} {
 		var forced *stmttest.Access
@@ -1187,6 +1202,13 @@ func (p *pair) checkFilterWrite(c stmttest.Call, s stmt.Statement) string {
 			p.y.add(c.Src, got)
 		}
 		answers = append(answers, got)
+		if w == nil && prepared && got.err == "not supported" && stmttest.HasSet(s) {
+			var err error
+			if w, err = orWriteOf(t, o, c.Src, args, s, forced); err != nil {
+				return fail("the model of joins does not hold the write: %v", err)
+			}
+			refused = true
+		}
 		if w == nil {
 			continue
 		}
@@ -1194,15 +1216,18 @@ func (p *pair) checkFilterWrite(c stmttest.Call, s stmt.Statement) string {
 			return fail("%v", failure)
 		}
 		if n == 0 {
-			w.Kinds(func(kind string) { p.count(p.filters + ": " + kind) })
+			w.Kinds(func(kind string) { p.count(p.formOf(s) + kind) })
 		}
 	}
-	if answers[0].err != "" && !p.readOnly && prepared {
+	if refused && answers[0].err != answers[1].err {
+		return fail("the engine gives %v by one access, and %v by another", answers[0], answers[1])
+	}
+	if answers[0].err != "" && (!p.readOnly || refused) && prepared {
 		// SQLite's error sets the count of changes to 0, and one of evaluation leaves it.
-		if answers[0].err != evaluationError {
+		if answers[0].err != evaluationError && answers[0].err != "not supported" {
 			p.prev = 0
 		}
-		if answers[1].err != evaluationError {
+		if answers[1].err != evaluationError && answers[1].err != "not supported" {
 			other = 0
 		}
 		o.setChanges(t, p.prev)
@@ -1225,7 +1250,7 @@ func (p *pair) checkFilterWrite(c stmttest.Call, s stmt.Statement) string {
 		if always := failsAlways(t, o, s, args, false); always != "" {
 			return fail("the engine gives %v, without the error %v of a LIKE for every row", answers[0], always)
 		}
-		p.count(p.filters + ": write that SQLite fails in its own order")
+		p.count(p.formOf(s) + "write that SQLite fails in its own order")
 		want = o.run(t, w.Keyed, w.Args...)
 	}
 	if !c.Query {

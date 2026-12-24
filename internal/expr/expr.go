@@ -92,6 +92,15 @@ type Column struct {
 	Type     s4qlpb.Type
 }
 
+// The types of a [Column] of the rows of another select, whose values are of several types. No table has
+// a column of one, and the commit format has neither.
+const (
+	// ColumnNumber is a column of [TypeNumber].
+	ColumnNumber s4qlpb.Type = -1
+	// ColumnMixed is a column of [TypeMixed].
+	ColumnMixed s4qlpb.Type = -2
+)
+
 // Slot of an aggregate result in the row passed to [Bound.Eval]: its position in the row, from 0,
 // and its type, that of a sum of integers and reals being [TypeNumber]. For a compound
 // expression bound as a [Bound], [Bound.Slot] preserves the sort of a [TypeNull] result so that a
@@ -286,6 +295,8 @@ type node struct {
 	// function that gives one of them, or of one that [stmt.Function.Computes], as indexes in the nodes,
 	// in the order of the text.
 	list []int32
+	// set is the number of the subquery of IN, whose list is nil then, or 0.
+	set int
 	// choices are the operands in list whose value the node may give, as [stmt.Expression.Choices] says.
 	choices []int
 	// span of the node in the text of the statement.
@@ -316,7 +327,7 @@ func Check(e stmt.Expression, resolve func(stmt.Name) (Column, error)) (*Program
 	}
 	if !x.hasParameter() {
 		var err error
-		if x.typ, x.sort, err = x.typeOf(nil); err != nil {
+		if x.typ, x.sort, err = x.typeOf(nil, nil); err != nil {
 			return nil, err
 		}
 	}
@@ -345,7 +356,7 @@ func CheckGrouped(e stmt.Expression, columns map[string]Column, slot func(stmt.E
 	}
 	if !x.hasParameter() {
 		var err error
-		if x.typ, x.sort, err = x.typeOf(nil); err != nil {
+		if x.typ, x.sort, err = x.typeOf(nil, nil); err != nil {
 			return nil, err
 		}
 	}
@@ -381,6 +392,10 @@ func typeOfColumn(t s4qlpb.Type) Type {
 		return TypeText
 	case s4qlpb.Type_TYPE_BLOB:
 		return TypeBlob
+	case ColumnNumber:
+		return TypeNumber
+	case ColumnMixed:
+		return TypeMixed
 	}
 	return 0
 }
@@ -456,6 +471,9 @@ func (x *Program) addNode(e stmt.Expression, p place, chosen bool, columns map[s
 			return 0, internalError("a column of type %v", c.Type)
 		case !p.takes(n.typ):
 			what := fmt.Sprintf("column of type %v %v%v", strings.TrimPrefix(c.Type.String(), "TYPE_"), p, p.advice())
+			if n.typ == TypeMixed || n.typ == TypeNumber {
+				what = fmt.Sprintf("column of values of several types %v%v", p, OneType)
+			}
 			return 0, &stmt.NotSupportedError{What: what, Offset: e.Span.Start}
 		case c.Position < 0:
 			return 0, internalError("a column at position %v", c.Position)
@@ -514,11 +532,11 @@ func (x *Program) addNode(e stmt.Expression, p place, chosen bool, columns map[s
 		}
 	case stmt.ExprIn:
 		// The pass gives IN as the whole value of a result column, or as a condition, only, with one
-		// element or more.
-		if !condition || e.Operator != stmt.OpIn && e.Operator != stmt.OpNotIn || len(e.Operands) < 2 {
+		// element or more, or a subquery.
+		if !condition || e.Operator != stmt.OpIn && e.Operator != stmt.OpNotIn || len(e.Operands) == 0 || (e.Subquery > 0) != (len(e.Operands) == 1) {
 			return 0, internalError("%v of the operator %v with %v operands %v", e.Kind, int(e.Operator), len(e.Operands), p)
 		}
-		n.op = e.Operator
+		n.op, n.set = e.Operator, e.Subquery
 		operands = len(e.Operands)
 	case stmt.ExprLike:
 		// The pass gives LIKE as the whole value of a result column, or as a condition, only.
@@ -725,10 +743,11 @@ func nodeName(k stmt.ExpressionKind, f stmt.Function) string {
 	return k.String()
 }
 
-// hasParameter reports whether a node of x is a parameter.
+// hasParameter reports whether a node of x is a parameter, or IN of a subquery, whose values have a type
+// that [Program.Bind] learns too.
 func (x *Program) hasParameter() bool {
 	for _, n := range x.nodes {
-		if n.kind == stmt.ExprParameter {
+		if n.kind == stmt.ExprParameter || n.set > 0 {
 			return true
 		}
 	}
@@ -783,7 +802,9 @@ func (x *Program) Type() (Type, bool) {
 // sort does not meet that of the operand before IN, at IN, as for a comparison of the two, or for the
 // first value that does not meet the operand of its CASE, at the value, or for the two arguments of
 // nullif, at the call.
-func (x *Program) typeOf(args []*s4qlpb.Value) (Type, sort, error) {
+//
+// IN of a subquery is a [TypeInteger], and its operand must meet the type of the values in sets.
+func (x *Program) typeOf(args []*s4qlpb.Value, sets map[int]Set) (Type, sort, error) {
 	types := make([]Type, len(x.nodes))
 	for i, n := range x.nodes {
 		switch n.kind {
@@ -867,6 +888,20 @@ func (x *Program) typeOf(args []*s4qlpb.Value) (Type, sort, error) {
 			}
 		case stmt.ExprIn:
 			l := x.sortOf(n.left, types)
+			if n.set > 0 {
+				r := sortOfType(sets[n.set].Type())
+				if sets[n.set].Arithmetic() {
+					r = sortNumber
+				}
+				switch {
+				case l.several() || r.several():
+					return 0, 0, unmet(l, r, n.span.Start)
+				case !l.meets(r):
+					return 0, 0, &stmt.NotSupportedError{What: fmt.Sprintf("%v compared with %v%v", l, r, ConvertSet), Offset: n.span.Start}
+				}
+				types[i] = TypeInteger
+				continue
+			}
 			null := true
 			for _, j := range n.list {
 				if r := x.sortOf(j, types); !l.meets(r) {
@@ -1047,6 +1082,25 @@ func (s sort) meets(o sort) bool {
 	return s == o || s == sortAny || o == sortAny || s == sortNumber && o.number() || o == sortNumber && s.number()
 }
 
+// sortOfType of values of the type t, or sortAny for [TypeNull].
+func sortOfType(t Type) sort {
+	switch t {
+	case TypeInteger:
+		return sortInteger
+	case TypeReal:
+		return sortReal
+	case TypeText:
+		return sortText
+	case TypeBlob:
+		return sortBlob
+	case TypeNumber:
+		return sortNumbers
+	case TypeMixed:
+		return sortMixed
+	}
+	return sortAny
+}
+
 // sortOf the node at the index i of x, whose type is in types. That of a CASE or a function that gives
 // one of several values is that of all of them, also of those that are NULL for these arguments.
 func (x *Program) sortOf(i int32, types []Type) sort {
@@ -1060,17 +1114,8 @@ func (x *Program) sortOf(i int32, types []Type) sort {
 	if n := &x.nodes[i]; n.kind == stmt.ExprCall && n.function.Computes() {
 		return x.sortOfComputed(n, types)
 	}
-	switch types[i] {
-	case TypeInteger:
-		return sortInteger
-	case TypeReal:
-		return sortReal
-	case TypeText:
-		return sortText
-	case TypeBlob:
-		return sortBlob
-	case TypeNumber:
-		return sortNumbers
+	if s := sortOfType(types[i]); s != sortAny {
+		return s
 	}
 	switch x.nodes[i].kind {
 	case stmt.ExprValue, stmt.ExprParameter:
@@ -1116,6 +1161,27 @@ type Env struct {
 	Fault Fault
 	// Like gives LIKE in place of [Like], or is nil for that.
 	Like LikeFunc
+	// Set gives the values of the subquery of IN or NOT IN of the number, or the refusal of it.
+	Set func(number int) (Set, error)
+}
+
+// ConvertSet is what the refusal of IN of a subquery ends with where its values are of another type than
+// the side on the left: what to write instead.
+const ConvertSet = "; run the subquery as a statement of its own first, convert its values without rounding to the type of the other side in the application, for the number of a column, but not of an expression, in text to each spelling that the text has, and write them in the list"
+
+// Set is the values of a subquery of IN or NOT IN.
+type Set interface {
+	// Type of the values, or [TypeNull] where every one is NULL. Arithmetic reports whether they are
+	// then values of arithmetic, which meets numbers alone. Values that can be of several types are of
+	// [TypeNumber] or [TypeMixed], and meet nothing.
+	Type() Type
+	Arithmetic() bool
+	// Open the set, before the operand on the left of IN is computed, each time that it is. It gives
+	// the error of the subquery where it runs only now.
+	Open() error
+	// Find reports whether v is one of the values, as = compares them, whether one of them is NULL, and
+	// whether there is none.
+	Find(v Value) (found, null, empty bool, err error)
 }
 
 // Matcher gives the function of e that gives LIKE: its Like, or [Like] where that is nil.
@@ -1138,6 +1204,8 @@ type Bound struct {
 	now int64
 	// random fills the bytes of a call of randomblob.
 	random func(p []byte)
+	// sets of the subqueries of IN, by their number, or nil without one.
+	sets map[int]Set
 	// fault of the [Env].
 	fault Fault
 	// matcher gives LIKE.
@@ -1178,10 +1246,27 @@ func (x *Program) Bind(args []*s4qlpb.Value, limit int, env Env) (Bound, error) 
 		return Bound{}, internalError("a length limit of %v", limit)
 	}
 	limit = min(max(limit, 30), 1_000_000_000)
+	var sets map[int]Set
+	for _, n := range x.nodes {
+		if n.set == 0 {
+			continue
+		}
+		if env.Set == nil {
+			return Bound{}, internalError("IN of a subquery without its values")
+		}
+		s, err := env.Set(n.set)
+		if err != nil {
+			return Bound{}, err
+		}
+		if sets == nil {
+			sets = map[int]Set{}
+		}
+		sets[n.set] = s
+	}
 	typ, of := x.typ, x.sort
 	if typ == 0 {
 		var err error
-		if typ, of, err = x.typeOf(args); err != nil {
+		if typ, of, err = x.typeOf(args, sets); err != nil {
 			return Bound{}, err
 		}
 	}
@@ -1190,7 +1275,7 @@ func (x *Program) Bind(args []*s4qlpb.Value, limit int, env Env) (Bound, error) 
 			return Bound{}, &Error{Kind: ErrTooLong, Op: n.kind, Span: n.span}
 		}
 	}
-	b := Bound{x: x, args: args, typ: typ, sort: of, limit: limit, random: env.Random, fault: env.Fault, matcher: env.Matcher()}
+	b := Bound{x: x, args: args, typ: typ, sort: of, limit: limit, random: env.Random, fault: env.Fault, sets: sets, matcher: env.Matcher()}
 	if x.calls(stmt.FuncRandomblob) && env.Random == nil {
 		return Bound{}, internalError("a call of randomblob without random bytes")
 	}
@@ -1745,6 +1830,9 @@ func InRecordLength(n int, text bool) int {
 
 // in gives IN or NOT IN of the node n on the row, as [Bound.Eval] says.
 func (b Bound) in(n *node, row []*s4qlpb.Value) (Value, error) {
+	if n.set > 0 {
+		return b.inSet(n, row)
+	}
 	x, err := b.evalNode(n.left, row)
 	if err != nil {
 		return Value{}, err
@@ -1769,6 +1857,29 @@ func (b Bound) in(n *node, row []*s4qlpb.Value) (Value, error) {
 	case found:
 		return truth(n.op == stmt.OpIn), nil
 	case null:
+		return Value{}, nil
+	}
+	return truth(n.op == stmt.OpNotIn), nil
+}
+
+// inSet gives IN or NOT IN of a subquery of the node n on the row. Of no values it is 0 and 1, also for
+// NULL.
+func (b Bound) inSet(n *node, row []*s4qlpb.Value) (Value, error) {
+	set := b.sets[n.set]
+	if err := set.Open(); err != nil {
+		return Value{}, err
+	}
+	x, err := b.evalNode(n.left, row)
+	if err != nil {
+		return Value{}, err
+	}
+	found, null, empty, err := set.Find(x)
+	switch {
+	case err != nil:
+		return Value{}, err
+	case found:
+		return truth(n.op == stmt.OpIn), nil
+	case !empty && (null || x.Null()):
 		return Value{}, nil
 	}
 	return truth(n.op == stmt.OpNotIn), nil

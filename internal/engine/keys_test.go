@@ -696,3 +696,98 @@ func TestEngine_limitWithKeyOfSeveralColumns(t *testing.T) {
 		d.refused(strings.Replace(without, "key a", "key t.a", 1), "2", "select *, a as a from t limit 2", `select *, a as a from t order by t.a, "order" limit 2`)
 	})
 }
+
+func TestEngine_bodyWithKeyOfSeveralColumns(t *testing.T) {
+	t.Run("should give SQLite's rows and order over a body, by aliases and positions", func(t *testing.T) {
+		d := keyTables(t)
+		for _, src := range []string{
+			"with c as (select b, a, w from m) select a as x, w from c order by b, x limit 3",
+			"with c as (select b, a, w from m) select * from c order by 1 desc, 2 limit 4",
+			"with c as (select b, a, w from m) select *, a + 1 as b from c order by 4, 1, 2",
+			"with c as (select a, b, c as z from l where x > 2) select z, b, a from c order by 3, 2, 1 desc limit 3",
+			"with c as (select b, count(*) as n from l group by b) select n as x, b from c order by x desc, 2",
+			"with c as (select a as p, b as q, max(x) as x from l group by 1, q) select q + 1 as p, sum(x) as s from c group by 1 order by s desc, 1",
+			"with c as (select a as p, b as q, max(x) as x from l group by 1, q) select p, count(*) from c group by p order by 2 desc, p limit 2",
+			"select x + 1 as y, count(*) from (select b, a, x from l where b < 3) as c group by y order by 2 desc, y",
+			"with c as (select b, a, w from m order by b, a limit 4) select b as g, min(a) from c group by g order by 1",
+		} {
+			d.draws(true, src)
+		}
+	})
+}
+
+func TestEngine_inSubqueryWithKeyOfSeveralColumns(t *testing.T) {
+	const own = "with c(p, q) as (select b as g, count(*) from l group by g) "
+
+	t.Run("should give SQLite's rows for the values of a subquery, in a body and around one", func(t *testing.T) {
+		d := keyTables(t)
+		for _, src := range []string{
+			"select b, a from m where a in (select a from l) order by b, a",
+			"select b, a from m where a not in (select b from l where x > 4) order by 1, 2 limit 2",
+			"select a, b, c from l where b in (select a from m group by a having count(*) > 1) order by 1, 2, 3",
+			"select a, b, c from l where a in (select max(b) from l group by a, c) order by a, b, c",
+			"select a as y, count(*) from l where b in (select n as q from s group by q order by count(*) desc, 1 limit 1) group by y order by 2 desc, y",
+			"with c as (select b, a, w from m where a in (select k from s where k < 3)) select a as x, w from c where w in (select a from l) order by b, x limit 3",
+			own + "select q as x from c where p in (select a from m) order by x",
+			own + "select p, q from c where p + 1 not in (select n from s where n is not null) order by 2, 1",
+			own + "select q, count(*) from c group by 1 having count(*) in (select k from s) order by 1",
+			"select m.b, m.a, l.c from m join l on l.a = m.a and l.b in (select k from s) order by 1, 2, l.a, l.b, 3",
+		} {
+			d.draws(true, src)
+		}
+	})
+
+	t.Run("should change the rows that SQLite changes, and give their returned rows", func(t *testing.T) {
+		d := keyTables(t)
+		for _, src := range []string{
+			"update m set a = a + 10 where a in (select k from s where k < 3) returning b, a",
+			"update l set c = c + 10 where b in (select b from l group by b having count(*) > 1) returning *",
+			"delete from m where b not in (select m from s where m is not null) or a in (select a from m where w = 5) returning a, b",
+			"delete from l where a in (select b from l) returning a, b, c",
+		} {
+			d.run(src).ok()
+			d.same()
+		}
+	})
+
+	t.Run("should say to write the keys of the rows that a correlated subquery finds as conditions, since IN takes no row value", func(t *testing.T) {
+		const list = ", and write them in WHERE, as in (a = ? AND b = ?) OR (a = ? AND b = ?), or 1 = 0 without one"
+		d := keyTables(t)
+		d.refused("correlated subquery in IN; select the keys of the rows to change first, with a join of the two tables"+list, "m.w",
+			"delete from m where a in (select k from s where s.n = m.w)",
+			"select distinct m.b, m.a from m join s on s.k = m.a and s.n = m.w", "delete from m where (b = 'x' and a = 1) or (b = 'x' and a = 2)")
+		d.refused("correlated subquery in NOT IN; select the keys of the rows to change first, with a LEFT JOIN of the two tables and (x = c OR x IS NULL OR c IS NULL) in ON, for x NOT IN (SELECT c ...), and the primary key of the table of the subquery IS NULL in WHERE"+list, "m.a",
+			"update m set w = 0 where w not in (select n from s where s.k = m.a)")
+		d.refused("correlated subquery in IN; select the rows without this condition first, without an OR around it, run the subquery as a statement of its own for each of them, with the values of the row as arguments, and write the primary keys of the rows to change in WHERE, as in (a = ? AND b = ?) OR (a = ? AND b = ?), or 1 = 0 without one", "m.w",
+			"delete from m where a in (select max(k) from s where s.n = m.w)")
+	})
+}
+
+func TestEngine_inSubqueryOverBody(t *testing.T) {
+	t.Run("should refuse a CTE or a subquery in FROM in the subquery of IN, and give SQLite's rows with its values in the list", func(t *testing.T) {
+		const (
+			with = "with z as (select a as g, count(*) as n from l group by g) "
+			read = "select g from z where n > 1"
+			from = "select g from (select a as g, count(*) as n from l group by g) as z where n > 1"
+		)
+		d := keyTables(t)
+		is.EqualSlice(t, []string{"1", "2"}, d.i.query(with+read+" order by 1").rows)
+		is.EqualSlice(t, []string{"1", "2"}, d.i.query(from+" order by 1").rows)
+		for _, c := range []struct{ what, at, src, rewrite string }{
+			{"CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and write its values in the list", "z where",
+				with + "select b, a from m where a in (" + read + ") order by 1, 2", "select b, a from m where a in (1, 2) order by 1, 2"},
+			{"subquery in FROM of a subquery; run the outer subquery in a statement of its own, and write its values in the list", "(select a as g",
+				"select b, a from m where a not in (" + from + ") order by 1, 2", "select b, a from m where a not in (1, 2) order by 1, 2"},
+		} {
+			d.refused(c.what, c.at, c.src)
+			d.draws(true, c.rewrite)
+			is.EqualSlice(t, d.o.runAsWritten(t, c.src).rows, d.i.query(c.rewrite).rows, c.src)
+		}
+	})
+
+	t.Run("should refuse a term of GROUP BY and ORDER BY in the subquery of IN with what to write", func(t *testing.T) {
+		d := keyTables(t)
+		d.refused("value in GROUP BY; read the values in a statement of its own, and write them in the list", "z)", "select k from s where k in (select 1 as z from l group by z)", "select k from s where k in (1)")
+		d.refused("expression in ORDER BY; read the values in a statement of its own, and write them in the list", "x + 1", "select k from s where k in (select a from l order by x + 1, a, b, c limit 2)", "select k from s where k in (3, 2)")
+	})
+}

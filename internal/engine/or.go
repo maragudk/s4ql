@@ -155,7 +155,10 @@ func (b build) sideLater(ctx context.Context, s *scan, fcs []Condition, side []c
 		}
 		for _, p := range places {
 			reads[p.in.number] = -1
-			if p.in.filter != nil {
+			if err := b.atStart(p.in); err != nil {
+				return err
+			}
+			if p.in.filter != nil && p.in.set == nil {
 				if err := evalTexts(textsAtStart(p.in.filter.Conditions, p.in.conditions)); err != nil {
 					return err
 				}
@@ -172,9 +175,12 @@ func (b build) sideLater(ctx context.Context, s *scan, fcs []Condition, side []c
 				var v *s4qlpb.Value
 				var read subqueryRead
 				var err error
-				if p.in.exists {
+				switch {
+				case p.in.set != nil:
+					read, err = b.readSet(ctx, p.in)
+				case p.in.exists:
 					v, read, err = b.exists(ctx, p.in)
-				} else {
+				default:
 					v, read, err = b.value(ctx, p.in, p.offset)
 				}
 				// A subquery that fails before it reads has no access yet.
@@ -183,7 +189,9 @@ func (b build) sideLater(ctx context.Context, s *scan, fcs []Condition, side []c
 				if err != nil {
 					return err
 				}
-				p.at.set(v)
+				if p.in.set == nil {
+					p.at.set(v)
+				}
 			}
 			return b.settle(side[i : i+1])
 		}
@@ -218,12 +226,10 @@ func textsAtStart(fcs []Condition, conditions []condition) []*expr.Bound {
 		for j, side := range fc.Sides {
 			texts = append(texts, textsAtStart(side, c.sides[j])...)
 		}
-		if fc.Operator == stmt.OpLike || fc.Operator == stmt.OpNotLike {
-			if fc.Tested != nil && !slices.ContainsFunc(fc.List, perRow) {
-				continue
-			}
-			add(fc.Tested, c.testedConstant)
-		} else if len(fc.List) == 0 || len(fc.List) == 1 && !perRow(fc.List[0]) {
+		if callsAlone(fc) {
+			continue
+		}
+		if testedAtStart(fc) {
 			add(fc.Tested, c.testedConstant)
 		}
 		add(fc.Value, c.constant)
@@ -232,6 +238,18 @@ func textsAtStart(fcs []Condition, conditions []condition) []*expr.Bound {
 		}
 	}
 	return texts
+}
+
+// callsAlone reports whether the condition fc is a LIKE without a column, which SQLite computes as the call
+// that it is.
+func callsAlone(fc Condition) bool {
+	return (fc.Operator == stmt.OpLike || fc.Operator == stmt.OpNotLike) && fc.Tested != nil && !slices.ContainsFunc(fc.List, perRow)
+}
+
+// testedAtStart reports whether SQLite computes the left side of the condition fc, one without a column,
+// when a statement starts: not that of IN, unless its list has one constant alone.
+func testedAtStart(fc Condition) bool {
+	return fc.Operator == stmt.OpLike || fc.Operator == stmt.OpNotLike || len(fc.List) == 0 || len(fc.List) == 1 && !perRow(fc.List[0])
 }
 
 // perRow reports whether e has a value for each row, as [stmt.Expression.PerRow] says.

@@ -196,6 +196,9 @@ type Profile struct {
 	// Time makes every call one of [timeSequence]: a statement that reads the time of the statement, at
 	// the time [Call.At]. The area of the time is off without it.
 	Time bool
+	// CTE makes every call one of [cteSequence]: a select over a common table expression or a subquery in
+	// FROM, or a write to its tables. The area of the two is off without it.
+	CTE bool
 	// Rows, if not 0, makes one insert in Rows have several rows, as [Sequence.moreRows] draws those
 	// after the first, and one call in 16*Rows a text of [InsertRefused]; the area of several rows is
 	// off with 0.
@@ -212,6 +215,9 @@ type Profile struct {
 	// KeyColumns makes every call one of [keySequence]: a statement on a table whose primary key holds
 	// several columns.
 	KeyColumns bool
+	// Sets makes every call one of [setSequence]: a statement with IN of a subquery, or a write to its
+	// tables. The area of IN of a subquery is off without it.
+	Sets bool
 	// ReturningExprs makes every call one of [returningSequence]: a write whose RETURNING computes a
 	// value, or a statement on its tables, at the time [Call.At]. The area of the expressions in
 	// RETURNING is off without it.
@@ -439,6 +445,20 @@ var (
 	// upsert, and a default; with operators that fail in a branch that is taken for some rows; and the
 	// forms that s4ql refuses with advice, each followed by the statement that the advice leads to.
 	Conditional = &Profile{Name: "conditional", Weights: weights(2, 5, 16, 1, 4, 1, 0, 0), Transactions: 4, Parameters: 1, Conditional: true}
+	// CTE writes selects over a common table expression or a subquery in FROM, one to three of them in each
+	// other, of two tables of its own and now and then of their joins: bodies that are plain and those
+	// with LIMIT, an aggregate, GROUP BY, or DISTINCT, also over each other, each with conditions, errors,
+	// and values of its own; under a select of every such form; with lists of names, and names that are
+	// those of a table; and the forms that s4ql refuses with advice, each followed by the statement that
+	// the advice leads to.
+	CTE = &Profile{Name: "cte", slot: 28, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, CTE: true}
+	// InSubquery writes IN and NOT IN of a subquery in WHERE of a select, an update, and a delete, in ON
+	// of an inner and of a left join, and in HAVING, alone, beside other conditions, and in the sides of
+	// an OR. The subquery reads the table of the statement or another one, or joins two, with conditions,
+	// aggregates, GROUP BY, HAVING, DISTINCT, ORDER BY, and LIMIT, and gives NULL, duplicates, no row, and
+	// errors; and it writes the forms that s4ql refuses with advice, each followed by the statement that
+	// the advice leads to. Its tables are those of Joins.
+	InSubquery = &Profile{Name: "insubquery", slot: Slots, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Sets: true}
 	// ReturningExprs computes values in RETURNING of an insert of one row and of several, with and without
 	// ON CONFLICT, of an update, and of a delete, over the row as it is written or was: arithmetic, text,
 	// conditions, the time of the statement, and random bytes, beside columns and *, with aliases and with
@@ -479,7 +499,7 @@ func (p *Profile) OfJoins() bool { return p.Joins || p.Chains }
 
 // DrawsJoins reports whether p draws joins that [JoinModel] judges against SQLite.
 func (p *Profile) DrawsJoins() bool {
-	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.TextFns
+	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.Sets || p.TextFns
 }
 
 // AdviceKind is the start of the kinds of what the advice of the refusals of p reaches, as
@@ -512,11 +532,11 @@ func FormsOf(advice string) func(s stmt.Statement, at int, count func(kind strin
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
-// that it names, which leaves the slots before it to profiles to come: slots 28, 32, and 35 to 38 are reserved. A
+// that it names, which leaves the slots before it to profiles to come: slots 35 to 40 are reserved. A
 // profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, ValuesExprs, ReturningExprs, Like, Keys, TextFns}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -637,6 +657,10 @@ const (
 	areaConditional = "conditional"
 	// areaKeys draws the tables and the calls of [keySequence].
 	areaKeys = "keys"
+	// areaCTE draws the calls of [cteSequence].
+	areaCTE = "cte"
+	// areaSets draws the tables and the calls of [setSequence].
+	areaSets = "sets"
 	// areaReturningExprs draws the tables and the calls of [returningSequence].
 	areaReturningExprs = "returningexprs"
 	// areaValuesExprs draws the tables and the calls of [valuesSequence].
@@ -699,6 +723,8 @@ func (p *Profile) on(area string) bool {
 		return p.Distinct
 	case areaCountDistinct:
 		return p.CountDistinct
+	case areaCTE:
+		return p.CTE
 	case areaTime:
 		return p.Time
 	case areaRows:
@@ -711,6 +737,8 @@ func (p *Profile) on(area string) bool {
 		return p.Conditional
 	case areaKeys:
 		return p.KeyColumns
+	case areaSets:
+		return p.Sets
 	case areaReturningExprs:
 		return p.ReturningExprs
 	case areaValuesExprs:

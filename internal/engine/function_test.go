@@ -426,6 +426,20 @@ func TestEngine_castAtStart(t *testing.T) {
 		"update t set s = 'b' where k > 0 or upper(s) like " + long,
 		"select k from t where k > 0 or 'a' like " + long + " order by k",
 		"select k from t where k > 0 or " + long + " like s order by k",
+
+		"select k from t where k in (select k from t where s = cast(" + long + " as text) and k = 99) order by k",
+		"select k from t where k in (select k from t where s = 'x' and s = (cast(" + long + " as text) || 'x')) order by k",
+		"select k from t where k > 0 or k in (select k from t where s = cast(" + long + " as text)) order by k",
+		"select k from t where k > 0 or k in (select k from t where s like " + long + ") order by k",
+		"select k from t where k > 0 or k in (select k from t where s like 'a' escape " + long + ") order by k",
+		"select k from t where k > 0 or k in (select k from t where 'a' like " + long + ") order by k",
+		"select k from t where k > 0 or k in (select k from t where " + long + " like 'a') order by k",
+		"select k from t where k > 0 or k in (select k from t where " + long + " in ('a', 'b')) order by k",
+		"select k from t where k > 0 or k in (select k from t where cast(" + long + " as text) in ('a')) order by k",
+		"select k from t where k > 0 or k in (select k from t where s in ('a', cast(" + long + " as text))) order by k",
+		"select k from t where k > 0 or k in (select k from t where s = upper(" + long + ")) order by k",
+		"select n from (select k, s as n from t) as x where k = 99 and n = cast(" + long + " as text) order by k",
+		"select n from (select k, s as n from t order by k limit 2) as x where k = 99 and n = cast(" + long + " as text) order by k",
 	} {
 		t.Run(src, func(t *testing.T) {
 			d := newDuo(t, 1000, setup...)
@@ -463,6 +477,20 @@ func TestEngine_functionsBesideOthers(t *testing.T) {
 		{"select k, round(r), cast(r as int), abs(r), abs(-0.0), typeof(round(r)), cast(r as text) from t order by k", nil},
 		{"select k, coalesce(cast(b as int), length(s), 0), case when typeof(r) = 'null' then cast(k as text) else trim(s) end, max(k, coalesce(i, 0), 3) from t order by k", nil},
 		{"select * from w order by a, c", nil},
+
+		{"with x as (select k, cast(b as text) as n from t where length(s) > 2) select k, upper(n), length(n) from x where n like '_b%' order by k", nil},
+		{"with x as (select k, s from t) select upper(s) as u, count(*), max(length(s)) from x group by u order by u", nil},
+		{"with x as (select k, s from t order by k limit 3) select upper(s) as u, count(*) from x group by u order by u", nil},
+		{"select k, trim(n) as u from (select k, s || ? as n from t) as x where cast(n as real) >= 0.0 order by u, k", []any{" "}},
+		{"with x as (select k, coalesce(i, 1.5) as n from t) select k, abs(n), round(n), typeof(n), length(cast(n as text)) from x order by k", nil},
+		{"with x as (select k, coalesce(i, 'a') as n from t order by k limit 4) select k, typeof(n), upper(cast(n as text)), substr('abc', cast(n as integer)) from x order by k", nil},
+		{"with x as (select k, case when k = 1 then null else s end as n from t) select k, upper(n), substr(n, 2) from x order by k", nil},
+		{"with x as (select upper(s) as n, sum(i) as d from t group by upper(s)) select length(n), cast(d as text), abs(d) from x order by n", nil},
+		{"select k from t where upper(s) in (select upper(c) from w where length(c) = ?) order by k", []any{3}},
+		{"select k from t where cast(s as int) in (select cast(c as int) from w) order by k", nil},
+		{"with x as (select k, s as n from t) select k from x where upper(n) not in (select upper(c) from w) order by k", nil},
+		{"select upper(s) as u, count(*) from t group by u having length(max(s)) in (select length(c) from w) order by u", nil},
+		{"delete from w where upper(c) in (select upper(s) from t) returning a, c", nil},
 	} {
 		want := d.o.run(t, test.src, oracleArgs(test.args)...)
 		is.Equal(t, "", want.err, test.src)

@@ -11,6 +11,7 @@ import (
 
 	"maragu.dev/s4ql/internal/sql/ast"
 	"maragu.dev/s4ql/internal/sql/parser"
+	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/token"
 )
 
@@ -24,9 +25,8 @@ import (
 // A check of a token's content, such as whether a name is reserved, runs when the token is the next
 // one, so that a reject names the token at the offset it gives.
 type recognizer struct {
-	qualified, hasQualifier bool
-	src                     string
-	tree                    *ast.Statement
+	src  string
+	tree *ast.Statement
 	// tokens of the statement, every one that the parser read for it, in the order of the text, from
 	// the tokenizer. By the ownership rule of the tree they are the tokens of [ast.AllTokens]; since
 	// they come from the text, a token that no node holds, or that a node holds but the text does not
@@ -41,27 +41,13 @@ type recognizer struct {
 	// before it in the text, and the recognizer takes the tokens in the order of the text, inside a
 	// subquery too.
 	parameters int
-	// subqueries of the statement that the recognizer has read so far, of EXISTS in its select list
-	// and of its WHERE, in the order of the text, and the height of the select of each, as
-	// [recognizer.selectOf] gives it.
-	subqueries []Select
-	heights    []int
-	// inner is the closing parenthesis of the subquery whose select the recognizer reads, or the
-	// absent token outside a subquery.
-	inner ast.Token
-	// exists reports whether the select that the recognizer is about to read is the subquery of
-	// EXISTS, whose select list is any that a select takes, and inResult whether it reads a result
-	// column of a select list, where a condition gives a value, as [recognizer.result] says.
-	exists, inResult bool
-	// inReturning reports whether it reads a result column of a RETURNING.
-	inReturning bool
-	// inGroupBy and inHaving report whether it reads a term of GROUP BY or a condition of HAVING, as the
-	// value of a result column.
-	inGroupBy, inHaving bool
-	// inSort reports whether it reads a term of GROUP BY or ORDER BY.
-	inSort bool
-	// scalarAggregate permits aggregates and a result alias in this scalar subquery only.
-	scalarAggregate bool
+	// bodies of the common table expressions that the statement reads, and withError, as
+	// [recognizer.resolveBodies] finds them, unreadParameters of those that it does not read, and the
+	// scope of the select that the recognizer reads.
+	bodies           map[*ast.CTE]*Body
+	withError        *sqlerr.Error
+	unreadParameters []int
+	scope            *scope
 	// parentheses of an expression that the recognizer reads, which are open at the next token.
 	parentheses int
 	// choosing is how many CASEs and functions that give one of their arguments the recognizer reads, in
@@ -77,6 +63,43 @@ type recognizer struct {
 	// aggregates is the number of aggregates recognized in the statement so far, counted as they
 	// stand in the text.
 	aggregates int
+	reading
+}
+
+// reading is what the recognizer holds of the statement that it reads, or of the select of a [Body],
+// which is read like a statement of its own.
+type reading struct {
+	// qualified reports whether the select has a FROM, so that a name can have that of a table before
+	// it, and hasQualifier whether one has.
+	qualified, hasQualifier bool
+	// bodyEnd is the closing parenthesis of the body, or the absent token in the statement itself.
+	bodyEnd ast.Token
+	// subqueries of the statement that the recognizer has read so far, of EXISTS in its select list
+	// and of its WHERE, in the order of the text, and the height of the select of each, as
+	// [recognizer.selectOf] gives it.
+	subqueries []Select
+	heights    []int
+	// whereHeight is the height of the WHERE of the select read last once SQLite has made ON a part of it.
+	whereHeight int
+	// inner is the closing parenthesis of the subquery whose select the recognizer reads, or the
+	// absent token outside a subquery.
+	inner ast.Token
+	// inBody reports whether the recognizer reads the subquery of IN, which is a select as a statement
+	// has it, and inner is absent there.
+	inBody bool
+	// exists reports whether the select that the recognizer is about to read is the subquery of
+	// EXISTS, whose select list is any that a select takes, and inResult whether it reads a result
+	// column of a select list, where a condition gives a value, as [recognizer.result] says.
+	exists, inResult bool
+	// inReturning reports whether it reads a result column of a RETURNING.
+	inReturning bool
+	// inGroupBy and inHaving report whether it reads a term of GROUP BY or a condition of HAVING, as the
+	// value of a result column.
+	inGroupBy, inHaving bool
+	// inSort reports whether it reads a term of GROUP BY or ORDER BY.
+	inSort bool
+	// scalarAggregate permits aggregates and a result alias in this scalar subquery only.
+	scalarAggregate bool
 	// inAggWhere reports whether the recognizer reads the WHERE or the ON of an aggregate SELECT,
 	// whereAggSeen whether an outermost aggregate has already been seen there, and inAgg whether
 	// it is inside the argument of an aggregate.
@@ -1283,10 +1306,42 @@ func unaryName(op ast.Token) string {
 // [recognizer.withoutFrom] reads it.
 func (r *recognizer) selectCmd(c *ast.SelectCmd) *Select {
 	r.accept(c)
-	if v, ok := c.Select.First.(*ast.Values); ok && r.isNext(v.Values) {
+	r.resolveBodies(c.Select)
+	s := r.statementSelect(c.Select)
+	if r.withError != nil {
+		// Its bodies can go in a circle.
+		value := Term{Value: Integer(1), Span: s.Span}
+		s = &Select{Results: []ResultColumn{{Value: value}}, Span: s.Span, withError: r.withError}
+		for n := range r.parameters {
+			s.Unread = append(s.Unread, n+1)
+		}
+		return s
+	}
+	n := 0
+	for b := s.Body; b != nil; b = b.Select.Body {
+		// SQLite fails for about 1,000 of them.
+		if n++; n > 100 {
+			panic(stop{&NotSupportedError{What: "more than 100 CTEs and subqueries in FROM, each read by the next", Offset: r.tokens[0].Offset}})
+		}
+	}
+	s.Unread = r.unreadParameters
+	return s
+}
+
+// statementSelect sel of the statement or of a [Body]: a WITH, as [recognizer.with] reads it, if
+// there is one, and the select in its scope.
+func (r *recognizer) statementSelect(sel *ast.Select) *Select {
+	outer := r.scope
+	r.scope = outer.inner(sel)
+	if sel.With != nil {
+		r.accept(sel)
+		r.with(sel.With)
+	}
+	if v, ok := sel.First.(*ast.Values); ok && r.isNext(v.Values) {
 		r.reject("VALUES as a statement; write SELECT with the values of one row, without FROM, once for each row")
 	}
-	s, _ := r.selectOf(c.Select)
+	s, _ := r.selectOf(sel)
+	r.scope = outer
 	return s
 }
 
@@ -1355,8 +1410,8 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	}
 	r.accept(core.From)
 	r.take(core.From.From)
-	table, alias := r.fromTable(core.From, core.From.Items[0])
-	s := &Select{Table: table, Alias: alias, Columns: columns, Results: results, Distinct: distinct, DistinctAt: distinctAt}
+	table, alias, body := r.fromTable(core, 0)
+	s := &Select{Table: table, Alias: alias, Body: body, Columns: columns, Results: results, Distinct: distinct, DistinctAt: distinctAt}
 	grouped := core.GroupBy != nil && results != nil && !exists
 	aggregate := grouped || s.HasAggregate()
 	if !r.inner.Present() {
@@ -1364,7 +1419,11 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 		r.inAggWhere, r.whereAggSeen, r.hasOn = aggregate, false, len(core.From.Items) > 1
 	}
 	var onDepths []int
-	s.Joins, onDepths = r.joins(core.From)
+	s.Joins, onDepths = r.joins(core)
+	r.whereHeight = 0
+	if len(onDepths) > 0 {
+		r.whereHeight = onDepths[0]
+	}
 	if s.Joins != nil {
 		for _, rc := range core.Columns {
 			if rc.Star.Present() {
@@ -1373,7 +1432,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 		}
 	}
 	if core.Where == nil && len(onDepths) > 1 {
-		r.checkOnDepth(s, onDepths[0], onDepths[1:])
+		r.whereHeight = r.checkOnDepth(s, onDepths[0], onDepths[1:])
 	}
 	if core.Where != nil {
 		if r.inner.Present() {
@@ -1384,10 +1443,12 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 		} else {
 			var depth int
 			s.Where, depth = r.where(core.Where)
+			height = max(height, depth)
 			if onDepths != nil {
 				depth = r.checkOnDepth(s, depth, onDepths)
 			}
 			r.checkWhereDepth(s.Where, depth)
+			r.whereHeight = depth
 		}
 	}
 	r.inAggWhere = false
@@ -1405,9 +1466,15 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 		s.Having, depth = r.having(h.X, s.GroupBy)
 		height = max(height, depth)
 	}
-	check := groupsCheck{aggregate: aggregate, grouped: grouped, limited: core.Limit != nil, scalar: r.inner.Present()}
+	check := groupsCheck{aggregate: aggregate, grouped: grouped, limited: core.Limit != nil, scalar: r.inner.Present(), set: r.inBody}
 	if core.OrderBy != nil {
 		check.order = core.OrderBy.Order.Offset
+		if r.bodyEnd.Present() && !r.inner.Present() && core.Limit == nil && r.isNext(core.OrderBy.Order) {
+			if distinct {
+				r.reject("ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY, and for an ORDER BY k outside the list of the DISTINCT, write GROUP BY in place of the DISTINCT, with min(k) in the list")
+			}
+			r.reject("ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY")
+		}
 		var depth int
 		r.inAggWhere = false
 		if distinct && !exists && !aggregate {
@@ -1431,8 +1498,10 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 		height = max(height, 2)
 	}
 	if !r.inner.Present() {
-		// Those of EXISTS in the select list too, also without a WHERE.
-		s.Subqueries = r.subqueries
+		// Those of EXISTS in the select list too, also without a WHERE. The subquery of IN has none.
+		if !r.inBody {
+			s.Subqueries = r.subqueries
+		}
 		s.Qualified = r.hasQualifier
 	}
 	s.Span = Span{Start: start, End: r.tokens[r.next-1].End()}
@@ -1536,7 +1605,9 @@ func (r *recognizer) matchGroup(keys []Expression, e Expression) int {
 func (r *recognizer) having(e ast.Expr, keys []Expression) ([]Expression, int) {
 	r.inResult, r.inHaving, r.keys = true, true, keys
 	defer func() { r.inResult, r.inHaving = false, false }()
-	return r.havingConditions(e)
+	having, height := r.havingConditions(e)
+	r.checkHavingDepth(having, height)
+	return having, height
 }
 
 // negatesKey reports whether e, or a condition that AND or OR joins in it, is a key of GROUP BY.
@@ -1721,7 +1792,7 @@ func (r *recognizer) withoutFrom(core *ast.SimpleSelect, start int, columns []Na
 		r.reject("ORDER BY without FROM")
 	case core.Limit != nil && r.isNext(core.Limit.Limit):
 		r.reject("LIMIT without FROM")
-	case hasAggregate(results) && (r.next == len(r.tokens) || r.isNext(r.tree.Semi)):
+	case hasAggregate(results) && (r.next == len(r.tokens) || r.isNext(r.tree.Semi) || r.isNext(r.bodyEnd)):
 		r.reject("aggregate without FROM")
 	}
 	return &Select{Columns: columns, Results: results, Subqueries: r.subqueries, Span: Span{Start: start, End: r.tokens[r.next-1].End()}}
@@ -1743,6 +1814,9 @@ func hasAggregate(results []ResultColumn) bool {
 // and gives its number, its span from EXISTS to the closing parenthesis, and its height as SQLite
 // counts it, one more than that of its select. deep names what is deeper than SQLite's limit there.
 func (r *recognizer) existsSubquery(e *ast.Exists, deep string) (int, Span, int) {
+	if r.inBody {
+		r.reject("subquery in a subquery; run the inner SELECT as a statement of its own first, and write what it gives as arguments")
+	}
 	if r.inner.Present() {
 		r.reject("subquery in a subquery")
 	}
@@ -1768,6 +1842,9 @@ func (r *recognizer) existsSubquery(e *ast.Exists, deep string) (int, Span, int)
 // adds the select to the subqueries of the statement, and gives the term that names it, and its
 // height as SQLite counts it, one more than that of its select.
 func (r *recognizer) subquery(sq *ast.Subquery) (Term, int) {
+	if r.inBody {
+		r.reject("subquery in a subquery; run the inner SELECT as a statement of its own first, and write what it gives as arguments")
+	}
 	if r.inner.Present() {
 		r.reject("subquery in a subquery")
 	}
@@ -2312,7 +2389,7 @@ func notRefusal(x ast.Expr) string {
 		oppositeOperator = "; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites"
 	)
 	switch x := withoutParentheses(x).(type) {
-	case *ast.Is, *ast.InList:
+	case *ast.Is, *ast.InList, *ast.InSelect:
 		return name + oppositeOperator
 	case *ast.Like:
 		if op := asciiLower(x.Op.Text); op != "like" {
@@ -2381,6 +2458,14 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 		return r.inCondition(e)
 	case *ast.Like:
 		return r.likeCondition(e)
+	case *ast.InSelect:
+		r.checkInSelect(e)
+		r.accept(e)
+		x := r.operand(e.X)
+		op, value, height := r.inSelect(e, x.height, "WHERE deeper than SQLite's limit")
+		return x.tests(Condition{Operator: op, Value: value}), height
+	case *ast.InTable:
+		r.inTable(e)
 	case *ast.Exists:
 		if r.doUpdate {
 			// SQLite takes EXISTS there, whose subquery can name the columns of both rows.
@@ -2419,12 +2504,18 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 		// SQLite refuses the comparison once it has read it, at the token after it.
 		r.reject("WHERE deeper than SQLite's limit")
 	}
+	return conditionOf(op, left, right), height
+}
+
+// conditionOf the operands left and right of a comparison by op, in the order of the text: it tests the
+// one that [recognizer.condition] says. For a test for NULL and for IN, right is the zero comparand.
+func conditionOf(op Operator, left, right comparand) Condition {
 	c := Condition{Operator: op}
 	switch {
 	case left.column && right.column:
 		// A column compared with a column tests the left one, whose value is the right one, a column
 		// alone.
-		span := spanOf(b.Y)
+		span := right.term.Span
 		c.Column, c.Value = left.name, Term{Expression: Expression{Kind: ExprColumn, Column: right.name, Span: span}, Span: span}
 	case left.column:
 		c.Column, c.Value = left.name, right.term
@@ -2439,7 +2530,7 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 		c.Expression, c.Value = right.term.Expression, left.term
 		c.Operator, c.ValueFirst = op.Swapped(), true
 	}
-	return c, height
+	return c
 }
 
 // inCondition e of a WHERE clause: an operand, as [recognizer.operand] reads it, which the condition
@@ -2474,16 +2565,7 @@ func (r *recognizer) listed(op Operator, x comparand, list []Term, height int) C
 		// SQLite refuses the condition once it has read it, at the token after it.
 		r.reject("WHERE deeper than SQLite's limit")
 	}
-	c := Condition{Operator: op, List: list}
-	switch {
-	case x.column:
-		c.Column = x.name
-	case x.hasColumnOrAggregate():
-		c.Expression = x.term.Expression
-	default:
-		c.Tested = x.term
-	}
-	return c
+	return x.tests(Condition{Operator: op, List: list})
 }
 
 // likeCondition e of a WHERE clause: an operand, as [recognizer.operand] reads it but for a subquery,
@@ -2589,7 +2671,7 @@ func (r *recognizer) inList(e *ast.InList, element func(ast.Expr) (Term, int)) (
 	r.take(e.In)
 	r.take(e.LParen)
 	if len(e.List) == 0 {
-		r.reject("empty IN list")
+		r.reject("empty IN list; write 0 for IN and 1 for NOT IN, or as a condition 1 = 0 and 1 = 1")
 	}
 	var list []Term
 	var heights []int
@@ -2633,12 +2715,25 @@ func inHeight(op Operator, x int, list []Term, heights []int) int {
 }
 
 // comparand is an operand of a comparison, as [recognizer.operand] reads it: a column alone, with
-// its name, or a term, and its height as SQLite counts it.
+// its name and a term of only its span, or a term, and its height as SQLite counts it.
 type comparand struct {
 	column bool
 	name   Name
 	term   Term
 	height int
+}
+
+// tests gives the condition in, of IN, with c as the side that it tests.
+func (c comparand) tests(in Condition) Condition {
+	switch {
+	case c.column:
+		in.Column = c.name
+	case c.hasColumnOrAggregate():
+		in.Expression = c.term.Expression
+	default:
+		in.Tested = c.term
+	}
+	return in
 }
 
 // hasColumn reports whether the operand is a column or an expression with a column.
@@ -2669,7 +2764,7 @@ func (r *recognizer) operand(e ast.Expr) comparand {
 			ex, height := r.excludedColumn(x)
 			return comparand{term: Term{Expression: ex, Span: spanOf(e)}, height: height}
 		}
-		return comparand{column: true, name: r.conditionColumn(x, ""), height: referenceHeight(x)}
+		return comparand{column: true, name: r.conditionColumn(x, ""), term: Term{Span: spanOf(e)}, height: referenceHeight(x)}
 	case *ast.Subquery:
 		if r.doUpdate {
 			// SQLite takes a subquery there, which can name the columns of both rows.
@@ -2729,7 +2824,9 @@ func (r *recognizer) setValue(e ast.Expr) Term {
 		return r.term(e)
 	}
 	switch e := e.(type) {
-	case *ast.InList, *ast.InSelect, *ast.InTable:
+	case *ast.InSelect:
+		r.reject(r.setInValue())
+	case *ast.InList, *ast.InTable:
 		// IN as the whole value, which is no operand: named for what it is.
 		r.unexpected()
 	case *ast.Paren:
@@ -2739,6 +2836,9 @@ func (r *recognizer) setValue(e ast.Expr) Term {
 			// IS and EXISTS are.
 			r.accept(e)
 			r.take(e.LParen)
+			if _, ok := e.X.(*ast.InSelect); ok {
+				r.reject(r.setInValue())
+			}
 			r.unexpected()
 		}
 	}
@@ -2752,6 +2852,14 @@ func (r *recognizer) orInValue() string {
 		return "OR in VALUES" + r.perValue
 	}
 	return "OR in SET" + r.perValue
+}
+
+// setInValue names IN of a subquery as the value of an assignment or of VALUES, with what to write instead.
+func (r *recognizer) setInValue() string {
+	if r.inValues {
+		return "IN of a subquery in VALUES" + r.perValue
+	}
+	return "IN of a subquery in SET" + r.perValue
 }
 
 // plainValue reports whether e is read as a plain value, a literal or a parameter, by
@@ -3378,6 +3486,9 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 	case "strftime":
 		f, argument = FuncStrftime, inLower
 	case "randomblob":
+		if r.bodyEnd.Present() {
+			r.reject("randomblob in a CTE or a subquery in FROM; call it in the SELECT that reads the rows")
+		}
 		f, argument = FuncRandomblob, inLength
 	case "coalesce":
 		return r.choice(c, FuncCoalesce, deep, p)
@@ -3751,8 +3862,10 @@ func (r *recognizer) chosen(e ast.Expr, deep string, p place) (Expression, int) 
 			v, span := r.value(x, false, r.at())
 			return Expression{Kind: ExprValue, Value: v, Span: span}, 1
 		}
-	case *ast.Exists, *ast.InSelect, *ast.InTable:
+	case *ast.Exists:
 		r.noSubquery()
+	case *ast.InSelect, *ast.InTable:
+		r.noSet(", with the test as CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END")
 	case *ast.Unary:
 		if _, ok := x.X.(*ast.Exists); ok {
 			r.noSubquery()
@@ -3765,15 +3878,30 @@ func (r *recognizer) chosen(e ast.Expr, deep string, p place) (Expression, int) 
 }
 
 // noSubquery refuses a subquery in a CASE or in a function that gives one of its arguments. A DEFAULT, in
-// which SQLite refuses it too, takes neither an argument nor a join in its place, and VALUES takes no join.
+// which SQLite refuses it too, takes neither an argument nor a join in its place, and VALUES takes no join. In
+// RETURNING it reads what the statement changed, so its value before the statement can be another.
 func (r *recognizer) noSubquery() {
 	switch {
 	case r.inDefault:
 		r.reject("subquery in a DEFAULT")
 	case r.inValues:
 		r.reject("subquery in CASE or a function; run it on its own, in the same transaction, and pass its value as a ?")
+	case r.inReturning:
+		r.reject(subqueryInReturning)
 	}
 	r.reject("subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN")
+}
+
+// noSet refuses IN of a subquery or of a table where [recognizer.noSubquery] refuses a subquery. as is how
+// to write IN of the list there, or "" where it stands as it is.
+func (r *recognizer) noSet(as string) {
+	switch {
+	case r.inDefault, r.inReturning:
+		r.noSubquery()
+	case r.inValues:
+		r.reject("IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own, in the same transaction, and write them in the list" + as)
+	}
+	r.reject("IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own first, and write them in the list" + as + ", or, if it names a column of this statement, run it for each row with the values of the row as arguments, and compute the CASE or the function in the application")
 }
 
 // isTest reports whether e is a condition of a kind that CASE takes after WHEN, or refuses there with
@@ -3839,8 +3967,10 @@ const orInWhen = "OR in a condition of CASE or iif; write a WHEN for each side, 
 // whenTest is one condition e of those that [recognizer.when] reads.
 func (r *recognizer) whenTest(e ast.Expr, deep string) (Expression, int) {
 	switch x := e.(type) {
-	case *ast.Exists, *ast.InSelect, *ast.InTable:
+	case *ast.Exists:
 		r.noSubquery()
+	case *ast.InSelect, *ast.InTable:
+		r.noSet("")
 	case *ast.Subquery:
 		return r.expression(e, deep, anywhere)
 	case *ast.Like:
@@ -4185,10 +4315,10 @@ func isZero(e Expression) bool {
 
 // isCondition: a column, excluded.c (in DO UPDATE), an aggregate, a parameter, or a scalar subquery IS
 // NULL or IS NOT NULL, and its height as SQLite counts it: the column, count(*), the parameter, and
-// NULL are 1 deep, excluded.c 2, a 1-argument aggregate one more than its argument, a subquery one
-// more than its select, and IS one deeper. excluded.c and aggregates are the Expression of the
-// condition, and a parameter or a subquery its Tested; other aggregate forms are refused with the
-// same error as beside any other operator.
+// NULL are 1 deep, excluded.c and a column with the name of its table 2, a 1-argument aggregate one
+// more than its argument, a subquery one more than its select, and IS one deeper. excluded.c and
+// aggregates are the Expression of the condition, and a parameter or a subquery its Tested; other
+// aggregate forms are refused with the same error as beside any other operator.
 //
 // A literal before IS is not supported: SQLite replaces `5 is null` by 0 while it parses, and then
 // the conditions that AND joins it with, so that a name in them that no table has is no error there.
@@ -4231,6 +4361,9 @@ func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 				r.reject("LIKE as an operand" + asCondition)
 			}
 			r.reject("LIKE tested for NULL; test each operand, the escape character too, as in v IS NULL OR p IS NULL, or v IS NOT NULL AND p IS NOT NULL")
+		}
+		if x, ok := e.X.(*ast.ColumnRef); ok {
+			height = referenceHeight(x) + 1
 		}
 		c.Column = r.conditionColumn(e.X, "value before IS")
 	}
@@ -4476,7 +4609,8 @@ func duplicateRandomAggregate(e Expression, seen *[]Expression) (int, bool) {
 // is deeper than SQLite's limit on its own, as a value of SET is. A column and a value may have an
 // alias: AS and a bare name, or one in double quotes, that is not empty. SQLite takes an alias without
 // AS, and one in single quotes, brackets, or backticks, which the pass supports nowhere. It gives the
-// result column and its height as SQLite counts it: 1 for * and a column, and that of its value.
+// result column and its height as SQLite counts it: 1 for *, 2 for the * of a table, and that of its value,
+// where a column with the name of its table is higher than one without.
 func (r *recognizer) result(rc *ast.ResultColumn) (ResultColumn, int) {
 	if r.at() != rc.Bounds().Start {
 		// A token before the result column, such as DISTINCT, is next.
@@ -4498,6 +4632,9 @@ func (r *recognizer) result(rc *ast.ResultColumn) (ResultColumn, int) {
 		}
 		r.accept(rc)
 		r.take(rc.Star)
+		if rc.Table.Present() {
+			return ResultColumn{Star: true, StarTable: table}, 2
+		}
 		return ResultColumn{Star: true, StarTable: table}, 1
 	}
 	var res ResultColumn
@@ -4512,6 +4649,7 @@ func (r *recognizer) result(rc *ast.ResultColumn) (ResultColumn, int) {
 		r.accept(rc)
 		r.accept(ref)
 		res.Column = r.reference(ref)
+		height = referenceHeight(ref)
 	} else {
 		inResult := r.inResult
 		r.inResult = true
@@ -4655,8 +4793,14 @@ func (r *recognizer) conditionValue(e ast.Expr) (Expression, int, bool) {
 			r.reject(deep)
 		}
 		return Expression{Kind: ExprLike, Operator: op, Operands: operands, Span: spanOf(e)}, height, true
-	case *ast.InSelect, *ast.InTable:
-		r.unexpected()
+	case *ast.InSelect:
+		r.checkInSelect(x)
+		r.accept(x)
+		left, hl := r.comparisonOperand(x.X)
+		op, value, height := r.inSelect(x, hl, deep)
+		return Expression{Kind: ExprIn, Operator: op, Operands: []Expression{left}, Subquery: value.Subquery, Span: spanOf(e)}, height, true
+	case *ast.InTable:
+		r.inTable(x)
 	}
 	return Expression{}, 0, false
 }
