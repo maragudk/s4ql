@@ -144,7 +144,7 @@ func (d *CountDistinctModel) holds() error {
 	var walk func(e stmt.Expression)
 	walk = func(e stmt.Expression) {
 		switch e.Kind {
-		case stmt.ExprExists, stmt.ExprExcluded, stmt.ExprIn:
+		case stmt.ExprExists, stmt.ExprExcluded, stmt.ExprIn, stmt.ExprCase, stmt.ExprMatch:
 			refuse("%v in the select list, HAVING, or ORDER BY", e.Kind)
 		case stmt.ExprCall:
 			if e.Function != stmt.FuncHex && e.Function != stmt.FuncLower {
@@ -385,8 +385,8 @@ func (d *CountDistinctModel) evaluate(e stmt.Expression, row []any, aggregates f
 		if err != nil {
 			return nil, err
 		}
-		if side == 1 {
-			position += len(d.visits.tables[0].Columns)
+		for _, t := range d.visits.tables[:side] {
+			position += len(t.Columns)
 		}
 		return row[position], nil
 	case stmt.ExprAggregate:

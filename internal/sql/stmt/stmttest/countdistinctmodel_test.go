@@ -71,6 +71,7 @@ func TestCountDistinctModel_Judge(t *testing.T) {
 		{name: "should give the groups before an error", src: "select g, count(distinct 6 / h) from a group by g order by g", rows: "null,2 1,2", err: "s4ql: division by zero in / (at offset 25)"},
 		{name: "should count over a left join", src: "select count(distinct b.k), count(distinct a.k), count(*) from a left join b on b.g = a.g", rows: "2,6,8", spooled: 8},
 		{name: "should count over the groups of a join", src: "select a.g, count(distinct b.k) from a left join b on b.g = a.g group by a.g order by a.g", rows: "null,0 1,2 7,0", spooled: 10},
+		{name: "should count the values of the last of three tables", src: "select count(distinct c.h), count(distinct a.k), count(*) from a left join b on b.k = a.k left join a c on c.k = b.k", rows: "4,6,6", spooled: 10},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
