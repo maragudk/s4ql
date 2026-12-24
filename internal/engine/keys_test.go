@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"maragu.dev/is"
 
@@ -162,9 +163,11 @@ func TestEngine_createTableWithKeyOfSeveralColumns(t *testing.T) {
 		d.refused("ON CONFLICT ROLLBACK in a PRIMARY KEY; leave it out, and roll the transaction back when an INSERT or UPDATE fails for the key", "on conflict",
 			"create table x (a int, b int, primary key (a, b) on conflict rollback) strict, without rowid", "create table x (a int, b int, primary key (a, b)) strict, without rowid", "insert into x values (1, 1)")
 		d.run("insert into x values (1, 1)").is("19/1555: UNIQUE constraint failed: x.a, x.b")
-		d.refused("COLLATE NOCASE in a PRIMARY KEY; store the text in lower case, with the text as written in another column if you need it, and compare the key with lower(?)", "a collate",
+		d.refused("COLLATE NOCASE in a PRIMARY KEY; leave it out, and write lower(?) for every value of the column, with the text as written in another column if you need it", "a collate",
 			"create table z (a text, b int, name text, primary key (a collate nocase, b)) strict, without rowid", "create table z (a text, b int, name text, primary key (a, b)) strict, without rowid",
-			"insert into z values ('abc', 1, 'AbC')", "select name from z where a = lower('ABC') and b = 1")
+			"insert into z values (lower('AbC'), 1, 'AbC')", "select name from z where a = lower('ABC') and b = 1", "update z set a = lower('AbD') where a = lower('ABC')",
+			"insert into z values (lower('ABD'), 1, 'ABD') on conflict (a, b) do update set name = excluded.name")
+		d.run("insert into z values (lower('aBd'), 1, null)").is("19/1555: UNIQUE constraint failed: z.a, z.b")
 		d.refused("TRUE or FALSE in a PRIMARY KEY; write a column of that name in double quotes", "true",
 			`create table y ("true" int, b int, primary key (true, b)) strict, without rowid`, `create table y ("true" int, b int, primary key ("true", b)) strict, without rowid`)
 		d.refused("parentheses around a column of a PRIMARY KEY; write the name without them", "(b)",
@@ -216,6 +219,62 @@ func TestEngine_insertWithKeyOfSeveralColumns(t *testing.T) {
 	t.Run("should name the columns of the key as the table declares them", func(t *testing.T) {
 		d := newDuo(t, 0, `create table "T t" ("b c" int, A int, primary key (a, "B C")) strict, without rowid`, `insert into "t T" values (1, 2)`)
 		d.run(`insert into "T t" (a, "b c") values (2, 1)`).is("19/1555: UNIQUE constraint failed: T t.A, T t.b c")
+	})
+}
+
+func TestEngine_computedKeyOfSeveralColumns(t *testing.T) {
+	const update = " do update set v = coalesce(v, '-') || excluded.b, w = excluded.a + excluded.w"
+	for _, c := range []struct {
+		src  string
+		args []any
+		want string
+	}{
+		{"insert into m (a, b, w) values (?, lower(?), ?)", []any{int64(4), "X", int64(1)}, ""},
+		{"insert into m (a, b, w) values (?, lower(?), ?)", []any{int64(3), "X", int64(1)}, "19/1555: UNIQUE constraint failed: m.b, m.a"},
+		{"insert into m (a, b) values (unixepoch(), ?)", []any{"x"}, ""},
+		{"insert into m (a, b) values (unixepoch() - 3, ?)", []any{"x"}, "19/1555: UNIQUE constraint failed: m.b, m.a"},
+		{"insert into l values (unixepoch(), ? + 1, 1, 1), (unixepoch(), 2, ? * 1, 1)", []any{int64(1), int64(2)}, ""},
+		// Two rows of the statement have one key only once both are computed, and the rows before stay out.
+		{"insert into m (a, b) values (8, lower('Q')), (4 + 4, 'q' || ''), (9, 'q')", nil, "19/1555: UNIQUE constraint failed: m.b, m.a"},
+		{"insert into l values (?, 5, 5, 0), (6 - 1, 5, ? + 1, 0), (5, coalesce(null, 5), 5, 0)", []any{int64(5), int64(5)}, "19/1555: UNIQUE constraint failed: l.a, l.b, l.c"},
+		{"insert into m (a, b) values (1, nullif(?, 'x'))", []any{"x"}, "19/1299: NOT NULL constraint failed: m.b"},
+		{"insert into m (a, b, w) values (?, lower(?), ? + 1) on conflict (a, b)" + update, []any{int64(1), "X", int64(1)}, ""},
+		{"insert into m (a, b, w) values (?, lower(?), ? + 1) on conflict (b, a)" + update + " where excluded.b = 'x' and excluded.a < 2 and w = 1", []any{int64(1), "X", int64(1)}, ""},
+		{"insert into m (a, b, w) values (?, lower(?), ? + 1) on conflict (b, a)" + update + " where excluded.b = 'X'", []any{int64(1), "X", int64(1)}, ""},
+		{"insert into m (a, b, w) values (0 + 1, 'x' || '', 5), (7, lower('Z'), 5), (8 - 1, 'z', 6), (unixepoch(), lower('Z'), 7) on conflict (a, b)" + update, nil, ""},
+		{"insert into m (a, b, w) values (7, lower('Z'), 5), (8 - 1, 'z', 6), (1, lower('X'), 7), (7, 'y', 8) on conflict (a, b) do nothing", nil, ""},
+	} {
+		t.Run(fmt.Sprintf("should give SQLite's answer, count, and rows, also after a replay, for %v with %v", c.src, c.args), func(t *testing.T) {
+			for _, returning := range []string{"", " returning b, a, w"} {
+				d := keyTables(t)
+				d.setClock(time.Unix(6, 0).UTC())
+				if returning == "" || strings.HasPrefix(c.src, "insert into l ") {
+					d.run(c.src, c.args...).is(c.want)
+				} else {
+					src := c.src + returning
+					want, got := d.o.runAsWritten(t, src, c.args...), d.i.queryValues(src, values(c.args))
+					is.Equal(t, c.want, got.err, src)
+					is.Equal(t, want.String(), got.String(), src)
+				}
+				state := d.same()
+				for _, empty := range []bool{true, false} {
+					d.i.restart(empty, engine.Options{})
+					is.Equal(t, state, d.i.state(), "after a replay")
+				}
+			}
+		})
+	}
+
+	t.Run("should fail for an error in the value of any column of the key, and write no row", func(t *testing.T) {
+		d := keyTables(t)
+		before := d.same()
+		for _, s := range []struct{ src, want string }{
+			{"insert into m (a, b) values (7, 'x'), (9223372036854775807 + 1, 'x')", "s4ql: integer overflow in + (at offset 39)"},
+			{"insert into l values (7, 7, 7, 7), (7, 7, 1 / (1 - 1), 7) on conflict (a, b, c) do nothing", "s4ql: division by zero in / (at offset 42)"},
+		} {
+			is.Equal(t, s.want, d.i.execValues(s.src, nil).message, s.src)
+			is.Equal(t, before, d.i.state(), s.src)
+		}
 	})
 }
 

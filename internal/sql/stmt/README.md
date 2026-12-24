@@ -1513,7 +1513,7 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `parentheses around a column of a PRIMARY KEY; write the name without them` | A column of a table constraint PRIMARY KEY is in parentheses. |
 | `single-quoted name in a PRIMARY KEY; write it bare or in double quotes` | A column of a table constraint PRIMARY KEY is a string in single quotes, which SQLite reads as a name. |
 | `COLLATE BINARY in a PRIMARY KEY; leave it out, since it changes nothing` | A column of a table constraint PRIMARY KEY has the collation BINARY, that of every column. |
-| `COLLATE NOCASE in a PRIMARY KEY; store the text in lower case, with the text as written in another column if you need it, and compare the key with lower(?)` | A column of a table constraint PRIMARY KEY has the collation NOCASE. |
+| `COLLATE NOCASE in a PRIMARY KEY; leave it out, and write lower(?) for every value of the column, with the text as written in another column if you need it` | A column of a table constraint PRIMARY KEY has the collation NOCASE. |
 | `COLLATE in a PRIMARY KEY` | A column of a table constraint PRIMARY KEY has another collation, such as RTRIM. |
 | `more than 250 columns in a PRIMARY KEY` | A table constraint PRIMARY KEY names more columns than s4ql takes, for which SQLite's limit on the depth of an expression decides. The offset is that of the 251st. |
 | `ON CONFLICT ABORT in a PRIMARY KEY; leave it out, since it changes nothing` | A table constraint PRIMARY KEY says ABORT, what an insert does without it. |

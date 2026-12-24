@@ -316,7 +316,7 @@ func (r *recognizer) keyColumns(terms []*ast.OrderingTerm, commas []ast.Token) [
 				case "binary":
 					r.reject("COLLATE BINARY in a PRIMARY KEY; leave it out, since it changes nothing")
 				case "nocase":
-					r.reject("COLLATE NOCASE in a PRIMARY KEY; store the text in lower case, with the text as written in another column if you need it, and compare the key with lower(?)")
+					r.reject("COLLATE NOCASE in a PRIMARY KEY; leave it out, and write lower(?) for every value of the column, with the text as written in another column if you need it")
 				}
 				r.reject("COLLATE in a PRIMARY KEY")
 			case *ast.Paren:
