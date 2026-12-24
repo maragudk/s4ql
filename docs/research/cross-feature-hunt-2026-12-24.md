@@ -63,7 +63,7 @@ No check follows this advice with a body that computes a value, or with an aggre
 
 ## What was searched
 
-About 455,000 statements at `a1ecb239`, by theme, and about 124,000 more over [keys of several columns](#keys-of-several-columns), and about 123,000 over [names, aliases, and positions](#names-aliases-and-positions), about 83,000 over [`like`](#like), about 230,000 over [bodies and `in` of a subquery](#bodies-and-in-of-a-subquery), about 166,000 over [added columns](#added-columns), and about 285,000 over [unique columns and the text functions](#unique-columns-and-the-text-functions). Of the statements through the public package in the sections before that last one, roughly a third or more met a table that did not exist, and failed alike on both sides. s4ql refused 1 to 6 in a hundred of the generated ones, and about half of those through the public package, whose arguments often have another type than the column.
+About 455,000 statements at `a1ecb239`, by theme, and about 124,000 more over [keys of several columns](#keys-of-several-columns), and about 123,000 over [names, aliases, and positions](#names-aliases-and-positions), about 83,000 over [`like`](#like), about 230,000 over [bodies and `in` of a subquery](#bodies-and-in-of-a-subquery), about 166,000 over [added columns](#added-columns), and about 285,000 over [unique columns and the text functions](#unique-columns-and-the-text-functions). Of the statements through the public package in the sections before that last one, a large part, about 40% by an estimate from the last run, met a table that did not exist, and failed alike on both sides. s4ql refused 1 to 6 in a hundred of the generated ones, and about half of those through the public package, whose arguments often have another type than the column.
 
 | Theme | Statements |
 | --- | --- |
@@ -165,7 +165,7 @@ The refusal of `real not null default 0`, `DEFAULT of another type than its colu
 
 ### Unique columns and the text functions
 
-At `cc9727ff`, which brought `unique` constraints, more text functions, and `cast`, about 285,000 statements ran on both sides, and no new fault was found. The 11 that differed are updates of several rows that set a unique column. SQLite's planner took another order of the rows there, [as recorded](../todo/schema.md#known-differences-from-sqlite).
+At `cc9727ff`, which brought `unique` constraints, more text functions, and `cast`, about 285,000 statements ran on both sides, and no new fault was found. The 10 that differed are updates of several rows that set a unique column. SQLite's planner took another order of the rows there, [as recorded](../todo/schema.md#known-differences-from-sqlite).
 
 | Theme | Statements |
 | --- | --- |
