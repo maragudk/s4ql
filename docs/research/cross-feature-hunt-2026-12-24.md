@@ -143,7 +143,7 @@ At `f231dc9f`, which brought common table expressions, a subquery alone in `from
 | About 4,000 of these with a term taken out of the `order by` before a `limit`, and the advice followed until it ran | 41,851 |
 | Through the public package beside mattn's driver | about 15,900 |
 
-The advice on a `limit` over rows that can tie held each time: every statement ran after at most four rounds of it, and gave SQLite's rows.
+The advice that names the terms to add to an `order by` under a `limit` held each time: after at most four rounds of it no statement was refused for a tie, and none gave other rows than SQLite. The 83 statements that were then refused for a `limit` without any `order by`, or without every grouping term, were not followed further.
 
 ## Blind spots of the generated checks
 
