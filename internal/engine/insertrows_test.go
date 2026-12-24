@@ -404,8 +404,8 @@ func TestInsertAdvice(t *testing.T) {
 		is.EqualSlice(t, d.o.run(t, "values (1, 'a'), (2, 'b')").rows, rows)
 
 		const with = "with m as (select max(k) as n from a) select k from a where k = (select n from m)"
-		is.Equal(t, "s4ql: not supported: WITH clause; run its SELECT as a statement of its own and give what it reads as arguments", message(d.i.query(with)))
-		is.EqualSlice(t, []string{"3"}, d.i.query("select max(k) as n from a").rows)
+		is.Equal(t, "s4ql: not supported: CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and give its value as an argument", message(d.i.query(with)))
+		is.EqualSlice(t, []string{"3"}, d.i.query("with m as (select max(k) as n from a) select n from m").rows)
 		is.EqualSlice(t, d.o.run(t, with).rows, d.i.query("select k from a where k = ?", int64(3)).rows)
 	})
 }

@@ -213,7 +213,13 @@ func (r *resultList) spooling() bool {
 func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o *Order) ([]core.KeyColumn, error) {
 	of := columnPositions(t)
 	var columns []core.KeyColumn
-	for _, c := range o.Columns {
+	for i, c := range o.Columns {
+		if c.Position != 0 {
+			if err := o.misplaced(i); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		k := groupKey{group: c.Group, descending: c.Descending, result: c.Result}
 		switch {
 		case c.Expression.Present():
@@ -245,6 +251,9 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 			if c.Result == 0 && c.Group == 0 {
 				k.expression = &c.Expression
 			}
+		case c.Result > 0 && (r.items[c.Result-1].plain != nil || r.items[c.Result-1].exists != nil):
+			// The groups are not what SQLite takes, and have its error.
+			continue
 		case c.Result > 0 && r.items[c.Result-1].arithmetic != nil:
 			// The result supplies this key.
 			if r.bugs.groupRankAlias && c.Group == 0 {
@@ -280,7 +289,7 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 	if len(o.Columns) > maxResultColumns {
 		return nil, tooManyOrderTerms()
 	}
-	return columns, nil
+	return columns, o.beyond()
 }
 
 // spoolGroups reads each group forward. Only the final tie-breakers turn
@@ -643,7 +652,7 @@ func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[
 		}
 	}
 	for _, e := range a.Having {
-		if e.HasAggregate() || e.Random() {
+		if e.HasAggregate() || e.Random() || e.HasSet() {
 			need(e)
 		}
 	}

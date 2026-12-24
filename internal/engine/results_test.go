@@ -229,8 +229,6 @@ func TestEngine_selectList(t *testing.T) {
 		w.same(false, "select i + 1 as k from t where k = 2")
 		w.same(false, "select i + 1 as k from t where k = (select k from u where x = 'b')")
 		// A column of * of the name of a later alias would win over it, which only the table tells.
-		w.refused("alias after * in ORDER BY", "i limit", "select *, k as i from t order by i limit 2")
-		w.refused("alias after * in ORDER BY", "k desc", "select *, 0 - k as k from t where k > 1 order by k desc")
 		w.refused("alias in WHERE", "n >", "select i + 1 as n, k from t where n > 5")
 		w.refused("alias in WHERE", "key +", "select k as key from t where key + 1 > 2")
 		w.refused("alias in WHERE", "n is", `select i * 2 as "N" from t where n is not null`)
@@ -735,6 +733,9 @@ func TestEngine_selectList(t *testing.T) {
 		s, err = stmt.Check("select v = ? as e, w is not null, exists (select * from u where x = 1) from t where exists (select k from u)")
 		is.NotError(t, err)
 		is.Equal(t, "query\n  project (v = ?1) as e, w IS NOT NULL, exists (subquery 1)\n    filter exists (subquery 2)\n      scan t\n  subquery 1\n    project *\n      filter x = 1\n        scan u\n  subquery 2\n    project k\n      scan u\n", engine.Format(engine.NewPlan(s)))
+		s, err = stmt.Check("select v from t group by v having count(*) not in (select k from u) or v in (1, 2)")
+		is.NotError(t, err)
+		is.Equal(t, "query\n  project v\n    aggregate count(*) group by v having ((count(*) NOT IN (subquery 1)) or (v IN (1, 2)))\n      scan t\n  subquery 1\n    project k\n      scan u\n", engine.Format(engine.NewPlan(s)))
 		s, err = stmt.Check("select exists (select * from u), 1 is null")
 		is.NotError(t, err)
 		is.Equal(t, "query\n  project exists (subquery 1), 1 IS NULL\n    values ()\n  subquery 1\n    project *\n      scan u\n", engine.Format(engine.NewPlan(s)))

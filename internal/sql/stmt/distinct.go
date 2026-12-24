@@ -27,8 +27,8 @@ func (r *recognizer) distinct(core *ast.SimpleSelect, exists bool) (bool, int) {
 				refuse("DISTINCT with an aggregate; leave out DISTINCT")
 			}
 			if callsRandomblob(c.Expr) {
-				if r.inner.Present() {
-					refuse("DISTINCT with randomblob; read the value in a statement of its own, and bind it")
+				if r.inSubquery() {
+					refuse("DISTINCT with randomblob; " + r.readAlone())
 				}
 				if core.Limit != nil {
 					refuse("DISTINCT with randomblob; leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application")
@@ -81,9 +81,12 @@ func (r *recognizer) distinctGroups(s *Select, limited bool) {
 		switch {
 		case bare && !s.HasAggregate() && s.Having == nil && !slices.ContainsFunc(s.OrderBy, func(c OrderColumn) bool { return c.Expression.HasAggregate() }):
 			what = "DISTINCT with GROUP BY; leave out GROUP BY"
-		case r.inner.Present():
-			// A second row is an error there, also one with the value of the first, so DISTINCT cannot go.
-			what = "DISTINCT with GROUP BY that the select list does not repeat; read the value in a statement of its own, and bind it"
+		case r.inBody && !limited:
+			what = "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT, which decides nothing in a subquery of IN without LIMIT"
+		case r.inSubquery():
+			// DISTINCT cannot go: a second row, also one with the value of the first, is an error in a scalar
+			// subquery, and counts towards LIMIT in one of IN.
+			what = "DISTINCT with GROUP BY that the select list does not repeat; " + r.readAlone()
 		case limited:
 			what = "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application"
 		default:
@@ -110,12 +113,16 @@ func (r *recognizer) distinctOrder(o *ast.OrderBy, s *Select, limited bool) ([]O
 		if i > 0 {
 			r.take(o.Commas[i-1])
 		}
-		switch term.X.(type) {
+		_, _, literal := integerLiteral(term.X)
+		switch x := term.X.(type) {
+		case *ast.Unary:
+			_, _, literal = integerLiteral(x.X)
+			literal = literal && x.Op.Kind == token.Minus
 		case *ast.ColumnRef, *ast.Collate, *ast.Paren, *ast.Literal, *ast.Variable:
-			c := r.orderColumn(term, seen, results)
-			c.Result = aliasOf(results, c.Name.Fold())
-			seen[orderTarget(results, c.Name.Fold())] = true
-			columns = append(columns, c)
+			literal = true
+		}
+		if literal || positionInDisguise(term.X) {
+			columns = append(columns, r.orderColumn(term, seen, s, "write it without parentheses"))
 			continue
 		}
 		at := r.at()
@@ -125,10 +132,7 @@ func (r *recognizer) distinctOrder(o *ast.OrderBy, s *Select, limited bool) ([]O
 		}
 		e, h := r.sortExpression(term.X)
 		height = max(height, h)
-		if term.Order.Present() {
-			r.take(term.Order)
-		}
-		c := OrderColumn{Expression: e, Descending: term.Order.Kind == token.Desc}
+		c := OrderColumn{Expression: e, Descending: r.descending(term)}
 		c.Result = r.resultOf(results, e)
 		switch {
 		case c.Result == 0:
@@ -152,12 +156,13 @@ func (r *recognizer) distinctAdvice(s *Select, e Expression, alone, limited bool
 	switch {
 	case !varies:
 		return "leave out ORDER BY, which decides nothing for one row"
-	case r.inner.Present() && !limited:
+	case r.inSubquery() && !limited:
 		return "leave out ORDER BY, which decides nothing in a subquery without LIMIT"
-	case r.inner.Present() && (!alone || s.Columns == nil || !e.HasColumn() || slices.Contains([]ExpressionKind{ExprCompare, ExprIsNull, ExprIn}, e.Kind)):
+	case r.inSubquery() && (r.inBody || !alone || s.Columns == nil || !e.HasColumn() || slices.Contains([]ExpressionKind{ExprCompare, ExprIsNull, ExprIn, ExprLike}, e.Kind)):
 		// The least values of two terms can be of two rows, the groups have no *, and min takes no comparison.
-		return "read the value in a statement of its own, and bind it"
-	case r.inner.Present():
+		// The least value of a term can also be of another row than SQLite takes, and IN has a list to write.
+		return r.readAlone()
+	case r.inSubquery():
 		return "write GROUP BY in place of DISTINCT and ORDER BY min() of the term and then the column of the list"
 	}
 	add := "add the term to the list, before any *, with an alias to order by"
@@ -190,4 +195,12 @@ func distinctInCall(t ast.Token, name string) string {
 		return "DISTINCT in group_concat or string_agg; " + read + "join those that are not NULL in the application"
 	}
 	return "DISTINCT in a call; leave out DISTINCT"
+}
+
+// readAlone says what to write in place of the subquery that is read.
+func (r *recognizer) readAlone() string {
+	if r.inBody {
+		return "read the values in a statement of its own, and write them in the list"
+	}
+	return "read the value in a statement of its own, and bind it"
 }

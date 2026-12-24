@@ -1,8 +1,10 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"iter"
+	"slices"
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/expr"
@@ -49,7 +51,7 @@ import (
 // [build.compute] says, and given in every row.
 
 // maxResultColumns is SQLite's limit on the number of result columns in a select list and the
-// number of terms in an ORDER BY clause.
+// number of terms in an ORDER BY or a GROUP BY clause.
 const maxResultColumns = 2000
 
 // tooManyOrderTerms is SQLite's `too many terms in ORDER BY clause`, for an ORDER BY of more than
@@ -63,6 +65,14 @@ func tooManyOrderTerms() error {
 // width. SQLite gives it once it has found the table of the select, before the tables of its
 // subqueries and before any name.
 func tooManyResults(p *Project, width int) error {
+	if resultWidth(p, width) > maxResultColumns {
+		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "too many columns in result set", Offset: -1}
+	}
+	return nil
+}
+
+// resultWidth is the number of columns of p, on a table of width columns.
+func resultWidth(p *Project, width int) int {
 	n := len(p.Columns)
 	switch {
 	case p.Results != nil:
@@ -77,10 +87,7 @@ func tooManyResults(p *Project, width int) error {
 	case p.Star:
 		n = width
 	}
-	if n > maxResultColumns {
-		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "too many columns in result set", Offset: -1}
-	}
-	return nil
+	return n
 }
 
 // withoutTable: the rows of the projection n of the rows of v, which are one row of no values, of a
@@ -112,8 +119,12 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 		}
 		return nil, noTablesSpecified()
 	}
-	if err := b.subs.tables(ctx, b.r, nil); err != nil {
+	if err := b.subs.tables(ctx, b.r, nil, nil, nil); err != nil {
 		return nil, err
+	}
+	none := &s4qlpb.CreateTable{}
+	if b.level.reached(stageTables, none, nil) {
+		return nil, errStage
 	}
 	switch {
 	case len(n.Columns) > 0:
@@ -121,12 +132,25 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 	case n.Results == nil:
 		return nil, internalError("a projection of no columns")
 	}
-	none := &s4qlpb.CreateTable{}
 	list, err := newResultList(ctx, b, n, none, nil)
 	if err != nil {
 		return nil, err
 	}
-	if err := list.lengths(b); err != nil {
+	if b.level.reached(stageNames, none, list) {
+		return nil, errStage
+	}
+	if b.level == nil || b.level.last {
+		if err := list.columnLengths(b.limit); err != nil {
+			return nil, err
+		}
+	}
+	if b.level.reached(stagePrepared, none, list) {
+		return nil, errStage
+	}
+	if err := b.unreadLengths(); err != nil {
+		return nil, err
+	}
+	if err := list.valueLengths(b); err != nil {
 		return nil, err
 	}
 	if err := list.bind(b, none); err != nil {
@@ -134,6 +158,9 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 	}
 	if err := b.subs.total(); err != nil {
 		return nil, err
+	}
+	if b.level.reached(stageChecks, none, list) || b.level.reached(stagePlanned, none, list) {
+		return nil, errStage
 	}
 	for _, it := range list.existsItems() {
 		var err error
@@ -144,40 +171,41 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 	return &resultRows{src: oneRow{twice: b.how.bugs.noFromTwice}, list: list}, nil
 }
 
-// firstSubqueryTable gives SQLite's `no such table` for the table of the first subquery of a statement
+// firstSubqueryTable gives SQLite's `no such table` for the tables of the first subquery of a statement
 // with the conditions of its WHERE and ON. After an error of a `*`, SQLite looks at no other subquery,
-// and at nothing else of this one. It takes those of ON last.
+// and at nothing else of this one. The order is that of [subqueries.tables].
 func (b build) firstSubqueryTable(ctx context.Context, conditions []Condition) error {
 	if b.subs.count() == 0 {
 		return nil
 	}
-	on := map[int]bool{}
+	late := lateSubqueries(conditions, nil)
+	first := slices.MinFunc(b.subs.list, func(a, b *inner) int { return late[a.number] - late[b.number] })
+	return first.itsTables(ctx, b.r)
+}
+
+// lateSubqueries gives the subqueries whose tables SQLite looks up after all others, by their number: 1 for
+// one in a condition that is in ON, and 2 for one in the HAVING of agg, which can be nil.
+func lateSubqueries(conditions []Condition, agg *Aggregate) map[int]int {
+	late := map[int]int{}
 	for _, c := range leaves(conditions) {
-		for _, e := range append([]Expr{c.Tested, c.Value}, c.List...) {
+		if !c.On {
+			continue
+		}
+		for _, e := range []Expr{c.Tested, c.Value} {
 			switch e := e.(type) {
 			case *Subquery:
-				on[e.Number] = c.On
+				late[e.Number] = 1
 			case *Exists:
-				on[e.Number] = c.On
+				late[e.Number] = 1
 			}
 		}
 	}
-	first := 0
-	for i := range b.subs.list {
-		if !on[i+1] {
-			first = i
-			break
+	if agg != nil {
+		for _, h := range agg.Having {
+			setsOf(h, false, func(e stmt.Expression, _ bool) { late[e.Subquery] = 2 })
 		}
 	}
-	name := b.subs.list[first].table.Table.Value
-	t, err := b.r.table(ctx, name)
-	if err != nil {
-		return err
-	}
-	if t == nil {
-		return noSuchTable(name)
-	}
-	return nil
+	return late
 }
 
 // oneRow gives one row of no values, the row of a select without FROM, unless the context has ended.
@@ -214,6 +242,8 @@ type resultList struct {
 	keys    []groupKey
 	keyed   []bool
 	results []ResultColumn
+	// starts are the indexes in items of the first item of each result column.
+	starts []int
 	// items give the columns of each row, one for each column of the query: `*` has one for each
 	// column of the table.
 	items   []resultItem
@@ -227,8 +257,10 @@ type resultList struct {
 	// inOn reports whether the condition whose names are looked up is one of ON, and not of WHERE.
 	inOn bool
 	// scope of the expressions of a scalar subquery's select list and HAVING.
-	scope                 expressionScope
-	aggregateAliasInWhere bool
+	scope expressionScope
+	// aggregateAliasMisused reports whether an alias of an aggregate stands in WHERE, in ON, or inside a
+	// term of GROUP BY.
+	aggregateAliasMisused bool
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
 	// aggTerms holds the bound aggregate inputs for an aggregate query, in the order of
@@ -320,6 +352,7 @@ type resultItem struct {
 func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.CreateTable) (*resultList, error) {
 	of := columnPositions(t)
 	columns := tableColumns(t)
+	values := b.subs.values(outer)
 	r := &resultList{results: p.Results, aliases: map[string]resultAlias{}, bugs: b.how.bugs}
 	lookupColumn := func(name stmt.Name, _ bool) error {
 		_, ok := b.subs.lookup(of, outer, name)
@@ -330,7 +363,10 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 	}
 	for _, c := range p.Results {
 		name := c.Alias.Value
-		var scope expressionScope
+		// aliased is the scope of an alias of the result column, which has no outer column
+		// where it stands for a value of the outer query.
+		var scope, aliased expressionScope
+		r.starts = append(r.starts, len(r.items))
 		switch {
 		case c.Star:
 			if b.agg != nil && !b.agg.InvalidHaving {
@@ -360,6 +396,12 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 				column = columns[position]
 			}
 			scope.local, scope.outer = position >= 0, position < 0
+			aliased = scope
+			if scope.outer {
+				alias, _ := b.subs.lookupOuter(outer, c.Column)
+				_, value := values[c.Column.Fold()]
+				aliased = expressionScope{outer: !value, agg: alias.agg}
+			}
 			if c.Alias != (stmt.Name{}) && !r.bugs.aliasLost {
 				column.Name = name
 			}
@@ -377,7 +419,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 					return nil, err
 				}
 				if outer != nil || c.Alias != (stmt.Name{}) {
-					scope = aliasScope(v.Expression, of, nil)
+					scope, aliased = aliasScope(v.Expression, of, nil), aliasScope(v.Expression, of, values)
 				}
 				item.arithmetic = v
 			case *Integer, *Real, *Text, *Blob, *Null, *Parameter:
@@ -405,7 +447,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 		if c.Alias != (stmt.Name{}) {
 			fold := c.Alias.Fold()
 			if _, ok := r.aliases[fold]; !ok {
-				r.aliases[fold] = resultAlias{name: c.Alias.Value, expressionScope: scope}
+				r.aliases[fold] = resultAlias{name: c.Alias.Value, expressionScope: aliased}
 			}
 		}
 	}
@@ -413,6 +455,9 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 		r.predicates = a.Having
 		if a.InvalidHaving {
 			return nil, &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "HAVING clause on a non-aggregate query", Offset: -1}
+		}
+		if outer == nil {
+			b.subs.outerAliases(r.aliases)
 		}
 		// SQLite resolves HAVING before WHERE. A table column wins over
 		// a result alias. Refuse aliases that would require substitution.
@@ -432,7 +477,13 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 			}
 			return lookupColumn(name, allowAgg)
 		}
-		names := &resolver{lookup: lookup, allowAgg: true}
+		names := &resolver{lookup: lookup, allowAgg: true, set: func(e stmt.Expression, pending error) error {
+			in, err := b.subs.setAt(e.Subquery, e.Operator)
+			if err != nil {
+				return err
+			}
+			return b.subs.reach(ctx, b, in, pending)
+		}}
 		for _, e := range a.Having {
 			if err := names.resolve(e); err != nil {
 				return nil, err
@@ -462,19 +513,12 @@ func (r *resultList) existsItems() []*resultItem {
 	return items
 }
 
-// item of the result column of the number k, from 1, which is not `*` and has no `*` before it: the
-// index of its item, which is k-1. The statement pass refuses an ORDER BY of an alias after `*`, so
-// the result column that an ORDER BY names has none.
+// item of the result column of the number k, from 1, which is not `*`: the index of its item.
 func (r *resultList) item(k int) (int, error) {
-	if k < 1 || k > len(r.results) {
+	if k < 1 || k > len(r.results) || r.results[k-1].Star {
 		return 0, internalError("an ORDER BY of the result column %v of %v", k, len(r.results))
 	}
-	for _, c := range r.results[:k] {
-		if c.Star {
-			return 0, internalError("an ORDER BY of the result column %v, at or after *", k)
-		}
-	}
-	return k - 1, nil
+	return r.starts[k-1], nil
 }
 
 // lookup the name of a condition of the WHERE or the ON of the statement in the table whose columns are of:
@@ -486,6 +530,10 @@ func (r *resultList) lookup(of map[string]int, name stmt.Name, allowAgg bool) (i
 	if position, ok := of[name.Fold()]; ok {
 		return position, nil
 	}
+	if r.bugs.nameAmbiguous && ambiguousColumn(of, name) {
+		// The planted bug.
+		return firstOf(of, name), nil
+	}
 	alias, ok := r.aliases[name.Fold()]
 	if !ok || ambiguousColumn(of, name) {
 		return 0, missingColumn(of, name)
@@ -493,7 +541,7 @@ func (r *resultList) lookup(of map[string]int, name stmt.Name, allowAgg bool) (i
 	if !allowAgg && alias.agg {
 		return -1, misuseAliasedAggregate(alias.name)
 	}
-	r.aggregateAliasInWhere = r.aggregateAliasInWhere || alias.agg
+	r.aggregateAliasMisused = r.aggregateAliasMisused || alias.agg
 	clause := "WHERE"
 	if r.inOn {
 		clause = "ON"
@@ -503,8 +551,18 @@ func (r *resultList) lookup(of map[string]int, name stmt.Name, allowAgg bool) (i
 }
 
 func (r *resultList) refuseAlias(name stmt.Name, clause string) {
-	if r.aliasRefusal == nil || name.Offset < r.aliasRefusal.Offset {
-		r.aliasRefusal = &stmt.NotSupportedError{What: "alias in " + clause, Offset: name.Offset}
+	what := "alias in " + clause
+	if clause == "GROUP BY" || clause == "ORDER BY" {
+		// Alone, an alias is a term there.
+		what = "alias in an expression of " + clause + "; write the expression that it names in its place"
+	}
+	r.refuse(&stmt.NotSupportedError{What: what, Offset: name.Offset})
+}
+
+// refuse records the refusal of a name if it is the first in the text so far.
+func (r *resultList) refuse(refusal *stmt.NotSupportedError) {
+	if r.aliasRefusal == nil || refusal.Offset < r.aliasRefusal.Offset {
+		r.aliasRefusal = refusal
 	}
 }
 
@@ -522,7 +580,13 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 	// computed is the position in a row of a sort of the value of the next expression, after the
 	// columns of the table.
 	computed := len(t.GetColumns())
-	for _, c := range o.Columns {
+	for i, c := range o.Columns {
+		if c.Position != 0 {
+			if err := o.misplaced(i); err != nil {
+				return nil, nil, nil, err
+			}
+			continue
+		}
 		var position int
 		var item *resultItem
 		switch c.Result {
@@ -554,6 +618,9 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 	if len(o.Columns) > maxResultColumns {
 		return nil, nil, nil, tooManyOrderTerms()
 	}
+	if err := o.beyond(); err != nil {
+		return nil, nil, nil, err
+	}
 	if computed == len(t.GetColumns()) {
 		if len(total) == 0 {
 			// An ORDER BY of literals and parameters alone orders nothing, so the rows come as
@@ -571,18 +638,6 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 	return nil, total, keys, nil
 }
 
-// lengths of the select list, with the arguments and the length limit of the build b: SQLite's
-// `string or blob too big` for the first name of a result column longer than the limit, and then for
-// the first literal or argument, in the order of the text, longer than the limit, also of an
-// expression, and those of a subquery of EXISTS as [subqueries.existsLengths] checks them. The value
-// of a literal or a parameter alone is evaluated here.
-func (r *resultList) lengths(b build) error {
-	if err := r.columnLengths(b.limit); err != nil {
-		return err
-	}
-	return r.valueLengths(b)
-}
-
 // columnLengths checks that every result column name fits within limit, as SQLite checks at prepare
 // time before binding arguments or checking aggregates in WHERE.
 func (r *resultList) columnLengths(limit int) error {
@@ -594,8 +649,10 @@ func (r *resultList) columnLengths(limit int) error {
 	return nil
 }
 
-// valueLengths checks the lengths of literals, arguments, and EXISTS subqueries in the select list,
-// and evaluates plain literals and parameters.
+// valueLengths of the select list, with the arguments and the length limit of the build b: SQLite's
+// `string or blob too big` for the first literal or argument, in the order of the text, longer than the
+// limit, also of an expression, and those of a subquery of EXISTS as [subqueries.existsLengths] checks
+// them. The value of a literal or a parameter alone is evaluated here.
 func (r *resultList) valueLengths(b build) error {
 	args, limit := b.args, b.limit
 	for i := range r.items {
@@ -637,6 +694,11 @@ func (r *resultList) valueLengths(b build) error {
 	for _, e := range r.predicates {
 		if err := expressionLengths(e, args, limit); err != nil {
 			return err
+		}
+		var long error
+		setsOf(e, false, func(e stmt.Expression, _ bool) { long = cmp.Or(long, b.subs.list[e.Subquery-1].set.long) })
+		if long != nil {
+			return long
 		}
 	}
 	return nil
@@ -722,13 +784,18 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			columns[e.Column.Fold()] = expr.Column{Position: len(agg.Aggregates) + i, Type: t.GetColumns()[pos].GetType()}
 		}
 	}
-	// SQLite copies the first key into the last matching result.
-	// Other occurrences use the row selected by the last min/max.
+	// SQLite copies the first key into the last matching result, or into the
+	// one at the position that is the term. Other occurrences use the row selected by the last min/max.
 	last := make(map[int]int)
 	if r.inputs != nil {
 		for i, it := range r.items {
 			if it.arithmetic != nil {
 				last[it.arithmetic.Expression.Group] = i
+			}
+		}
+		for i, n := range agg.GroupResults {
+			if n > 0 {
+				last[i+1] = n - 1
 			}
 		}
 		if err := r.inputs.bind(b, t, agg, of, r); err != nil {
@@ -816,10 +883,12 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 	}
 	for _, e := range agg.Having {
 		// SQLite moves each deterministic condition on grouping columns
-		// and constants into WHERE. Bind it against input rows so a group
-		// it discards cannot fail while evaluating an aggregate.
-		// The planted bug groupHavingLate keeps key predicates on the finished group.
-		if len(r.group) > 0 && !e.HasAggregate() && !e.Random() && (!r.bugs.groupHavingLate || !e.HasColumn()) {
+		// and constants into WHERE, but none with a subquery. Bind it
+		// against input rows so a group it discards cannot fail while
+		// evaluating an aggregate.
+		// The planted bug groupHavingLate keeps key predicates on the finished group, and inHavingEarly tests
+		// those with a subquery on the rows.
+		if len(r.group) > 0 && !e.HasAggregate() && !e.Random() && (!e.HasSet() || r.bugs.inHavingEarly) && (!r.bugs.groupHavingLate || !e.HasColumn()) {
 			bound, err := bindExpression(t, e, b.args, b.limit, b.env)
 			if err != nil {
 				return err
@@ -963,6 +1032,10 @@ func exprTypeOfColumn(t s4qlpb.Type) expr.Type {
 		return expr.TypeText
 	case s4qlpb.Type_TYPE_BLOB:
 		return expr.TypeBlob
+	case expr.ColumnNumber:
+		return expr.TypeNumber
+	case expr.ColumnMixed:
+		return expr.TypeMixed
 	}
 	return 0
 }

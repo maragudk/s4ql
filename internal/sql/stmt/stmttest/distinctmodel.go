@@ -36,6 +36,9 @@ type DistinctModel struct {
 	// backward is the direction of the scan that delivers the order.
 	backward bool
 	access   Access
+	// from is what the statement reads in place of its table, with the arguments of it, or "".
+	from     string
+	fromArgs []any
 }
 
 // distinctColumn is a result column: that of the table side at position, or a value for a side of -1.
@@ -57,6 +60,7 @@ func (c distinctColumn) varies() bool { return c.side >= 0 || c.expression.PerRo
 // PlanDistinct models the SELECT DISTINCT q of the tables, in the order of the text, as [PlanJoin] models
 // a join. An error is a statement that it does not model, or one of query.
 func PlanDistinct(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery) (*DistinctModel, error) {
+	q = Named(q, ColumnsOf(tables)...)
 	plain := *q
 	plain.Distinct, plain.OrderBy, plain.Limit = false, nil, stmt.Term{}
 	d := &DistinctModel{q: q, args: args, joined: len(tables) > 1, limit: -1}
@@ -93,6 +97,16 @@ func PlanDistinct(q *stmt.Select, args []any, tables []JoinTable, forced *Access
 		if err := m.lookup(); err != nil {
 			return nil, err
 		}
+	}
+	if err := m.plans(); err != nil {
+		return nil, err
+	}
+	if m.wide {
+		return d, nil
+	}
+	if m.refusals != nil {
+		d.refusal = m.refusals[0]
+		return d, nil
 	}
 	if d.refuse(); d.refusal == "" && d.joined && !m.Lookup {
 		// The message goes on with what to write instead, which depends on the indexes.
@@ -146,7 +160,10 @@ func (d *DistinctModel) result() error {
 			return err
 		}
 	}
+	// starts are the places in d.columns of the result columns.
+	var starts []int
 	for _, r := range d.q.Results {
+		starts = append(starts, len(d.columns))
 		switch {
 		case r.Star:
 			star(r.StarTable)
@@ -167,8 +184,22 @@ func (d *DistinctModel) result() error {
 			d.columns[i].same = i
 		}
 	}
+	// terms are the columns of the tables and, on the side -1, the result columns that the ORDER BY names.
+	terms := map[[2]int]bool{}
+	twice := func(term [2]int, offset int) bool {
+		if terms[term] {
+			// s4ql says so before it says that another term is outside the list.
+			d.refusal, d.refusedAt = "column named twice in ORDER BY; leave out the later one", offset
+			return true
+		}
+		terms[term] = true
+		return false
+	}
 	for _, o := range d.q.OrderBy {
 		at := o.Result - 1
+		if at >= 0 && starts != nil {
+			at = starts[at]
+		}
 		if at < 0 && !o.Expression.Present() {
 			side, position, err := m.resolve(o.Name)
 			if err != nil {
@@ -176,12 +207,26 @@ func (d *DistinctModel) result() error {
 			}
 			at = slices.IndexFunc(d.columns, func(c distinctColumn) bool { return c.side == side && c.position == position })
 			if at < 0 {
-				d.refusal, d.refusedAt = fmt.Sprintf("ORDER BY %v outside the list of SELECT DISTINCT; ", name(side, position)), o.Name.Offset
-				return nil
+				if twice([2]int{side, position}, o.Name.Offset) {
+					return nil
+				}
+				if d.refusal == "" {
+					d.refusal, d.refusedAt = fmt.Sprintf("ORDER BY %v outside the list of SELECT DISTINCT; ", name(side, position)), o.Name.Offset
+				}
+				continue
 			}
 		}
 		if at < 0 {
 			return errors.New("an ORDER BY of an expression outside the list")
+		}
+		// One value in two result columns makes two terms, and one column of a table one. s4ql takes a
+		// value that is written out again.
+		once := [2]int{-1, at}
+		if c := d.columns[at]; c.side >= 0 {
+			once = [2]int{c.side, c.position}
+		}
+		if !o.Expression.Present() && twice(once, o.Name.Offset) {
+			return nil
 		}
 		at = d.columns[at].same
 		if d.columns[at].varies() && !d.orders(at) {
@@ -394,6 +439,13 @@ func (d *DistinctModel) visited(backward bool) (JoinOutcome, error) {
 	if err != nil {
 		return JoinOutcome{}, err
 	}
+	if d.from != "" {
+		rows, err := m.query("select "+list+" from "+d.from, d.fromArgs)
+		if err != nil {
+			return JoinOutcome{Rows: rows, Err: joinError(err)}, nil
+		}
+		return JoinOutcome{Rows: rows}, nil
+	}
 	read, args, order, ok := AccessText(m.tables[0].Columns, m.tables[0].Indexes, d.access, backward)
 	if !ok {
 		return JoinOutcome{}, errors.New("no text of the access")
@@ -546,10 +598,10 @@ func (d *DistinctModel) Judge(got JoinOutcome, count func(kind string)) (string,
 	if count == nil {
 		count = func(string) {}
 	}
-	if d.refusal != "" || got.Refused != "" {
+	if want := d.visits.setRefusal(d.refusal, got.Refused); want != "" || got.Refused != "" {
 		switch {
-		case d.refusal == "" || !strings.HasPrefix(asciiFold(strings.ReplaceAll(got.Refused, `"`, "")), asciiFold(strings.ReplaceAll(d.refusal, `"`, ""))):
-			return fmt.Sprintf("the engine refuses the DISTINCT with %q, and the rules with %q", got.Refused, d.refusal), nil
+		case want == "" || !refusedWith(got.Refused, want):
+			return fmt.Sprintf("the engine refuses the DISTINCT with %q, and the rules with %q", got.Refused, want), nil
 		case d.refusedAt > 0 && !strings.HasSuffix(got.Refused, fmt.Sprintf(" (at offset %v)", d.refusedAt)):
 			return fmt.Sprintf("the engine refuses the DISTINCT with %q, and the rules at offset %v", got.Refused, d.refusedAt), nil
 		case len(got.Rows) > 0:
@@ -664,6 +716,9 @@ func (d *DistinctModel) judgeEvent(got JoinOutcome, compared, kept int) string {
 	if unsure {
 		// A subquery or LIMIT 0 decides whether anything is read, by which every order is delivered.
 		maps.DeleteFunc(want, func(k, _ string) bool { return k != "statement.distinct.rows" })
+	}
+	if got.Err == "" && !got.First && !unsure {
+		d.visits.setEvent(want)
 	}
 	for _, k := range slices.Sorted(maps.Keys(want)) {
 		if either := want[k] == "forward or backward" && (got.Event[k] == "forward" || got.Event[k] == "backward"); !either && got.Event[k] != want[k] {
@@ -783,7 +838,8 @@ func (d *DistinctModel) scalars(count func(string)) error {
 		}
 	}
 	for i, s := range d.q.Subqueries {
-		if !s.Distinct {
+		if !s.Distinct || s.Set {
+			// The model of IN of a subquery plans one of its own.
 			continue
 		}
 		if exists[i] {

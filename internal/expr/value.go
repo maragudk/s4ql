@@ -49,6 +49,11 @@ func blobValue(s string) Value {
 	return Value{kind: kindBlob, text: s}
 }
 
+// ValueOf v, a value of a row or an argument. Text is not copied, and a blob is, which allocates.
+func ValueOf(v *s4qlpb.Value) (Value, error) {
+	return valueOf(v, 0)
+}
+
 // valueOf v, a value of a row or an argument, and of the type typ if typ is not 0 and v is not NULL.
 // Text is not copied, and a blob is, which allocates.
 func valueOf(v *s4qlpb.Value, typ Type) (Value, error) {
@@ -67,8 +72,8 @@ func valueOf(v *s4qlpb.Value, typ Type) (Value, error) {
 	default:
 		return Value{}, internalError("a value of kind %v", v.WhichKind())
 	}
-	number := typ == TypeNumber && (w.kind == kindInteger || w.kind == kindReal)
-	if typ != 0 && w.Type() != typ && !number {
+	several := typ == TypeMixed || typ == TypeNumber && (w.kind == kindInteger || w.kind == kindReal)
+	if typ != 0 && w.Type() != typ && !several {
 		return Value{}, internalError("a value of type %v in a column of type %v", w.Type(), typ)
 	}
 	return w, nil

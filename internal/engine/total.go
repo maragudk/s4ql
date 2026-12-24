@@ -2,12 +2,12 @@ package engine
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/s4qlpb"
-	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
@@ -99,7 +99,8 @@ func holdsPrimaryKey(t *s4qlpb.CreateTable, by []core.KeyColumn) bool {
 // as [totalOrder] says, once the names of each are looked up.
 func (s *subqueries) total() error {
 	for _, in := range s.all() {
-		if in.s == nil {
+		if in.s == nil || in.set != nil {
+			// The build of the subquery of IN has checked it.
 			continue
 		}
 		if d := in.by.distinct; d != nil {
@@ -139,22 +140,35 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 		return nil
 	}
 	of := columnPositions(t)
-	var aggregateAlias, outerAggregateAlias bool
-	for _, e := range a.GroupBy {
-		names := resolver{lookup: func(n stmt.Name, _ bool) error {
+	// aggregateAlias reports whether a term is an alias of an aggregate. Inside a larger term, SQLite lets one pass here.
+	var aggregateAlias bool
+	values := b.subs.values(outer)
+	aliases := maps.Clone(values)
+	maps.Copy(aliases, list.aliases)
+	for i, e := range a.GroupBy {
+		if err := misplacedGroup(e, i, len(list.results)); err != nil {
+			return err
+		}
+		names := resolver{allowAgg: true, lookup: func(n stmt.Name, allowAgg bool) error {
 			if _, ok := of[n.Fold()]; ok {
 				return nil
 			}
 			if ambiguousColumn(of, n) {
 				return missingColumn(of, n)
 			}
-			if alias, ok := list.aliases[n.Fold()]; ok {
-				aggregateAlias = aggregateAlias || alias.agg
-				list.refuseAlias(n, "GROUP BY")
+			if alias, ok := list.aliases[n.Fold()]; ok && !a.copied(i) {
+				if !allowAgg && alias.agg {
+					return misuseAliasedAggregate(alias.name)
+				}
+				list.aggregateAliasMisused = list.aggregateAliasMisused || alias.agg
+				aggregateAlias = aggregateAlias || alias.agg && e.Kind == stmt.ExprColumn
+				if a.Refused == nil {
+					list.refuseAlias(n, "GROUP BY")
+				}
 				return nil
 			}
 			if alias, found := b.subs.lookupOuter(outer, n); found {
-				outerAggregateAlias = outerAggregateAlias || alias.agg
+				aggregateAlias = aggregateAlias || alias.agg && e.Kind == stmt.ExprColumn
 				return nil
 			}
 			return missingScopedColumn(of, outer, n)
@@ -162,6 +176,13 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 		if err := names.all(e); err != nil {
 			return err
 		}
+		list.scope.outerAgg = list.scope.outerAgg || aliasScope(e, of, aliases).outerAgg
+	}
+	if err := failedGroups(a, of, aliases, values, len(list.results)); err != nil {
+		return err
+	}
+	if a.Refused != nil {
+		list.refuse(a.Refused)
 	}
 	o.grouped = true
 	// SQLite counts ORDER BY fields in both sorter records even in
@@ -177,7 +198,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	}
 	if b.joined || slices.ContainsFunc(a.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn }) {
 		if len(a.GroupBy) > core.MaxSpoolKeys {
-			return &stmt.NotSupportedError{What: "more than 999 grouping keys", Offset: a.GroupBy[core.MaxSpoolKeys].Span.Start}
+			return &stmt.NotSupportedError{What: "more than 999 grouping keys", Offset: a.GroupOffsets[core.MaxSpoolKeys]}
 		}
 		list.inputs = &groupInputs{keys: a.GroupBy, width: len(t.GetColumns()), sortKeys: keys, extremum: a.Extremum}
 		// Computed keys occupy slots after the table columns. Only the
@@ -207,7 +228,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	if len(list.keys) == 0 && (separate || list.inputs == nil && len(keys) > 1) {
 		list.record = &groupResultRecord{
 			keys: keys, limited: o.limited || outer != nil, limit: b.limit,
-			optional: !separate, offset: a.GroupBy[0].Span.Start,
+			optional: !separate, offset: a.GroupOffsets[0],
 		}
 	}
 	o.explicit = len(o.columns)
@@ -223,11 +244,8 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	}
 	// SQLite rejects an aggregate in GROUP BY after resolving every
 	// grouping term, before returning to the outer name walk.
-	if outerAggregateAlias {
-		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "aggregate functions are not allowed in the GROUP BY clause", Offset: -1}
-	}
 	if aggregateAlias {
-		return b.refusedNames()
+		return aggregateInGroupBy()
 	}
 	return nil
 }

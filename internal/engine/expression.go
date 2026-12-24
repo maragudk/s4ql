@@ -60,6 +60,9 @@ type resolver struct {
 	// aggregate scope is indeterminate without imitating SQLite's correlation rules.
 	aggRefusal error
 	pending    error
+	// set looks the names of the subquery of IN of an expression up, given the pending error, which it
+	// gives back where nothing comes before it; nil where no expression has one.
+	set func(e stmt.Expression, pending error) error
 	// on reports whether the names are those of a condition of ON.
 	on bool
 }
@@ -90,6 +93,9 @@ func columnLookup(found func(stmt.Name) bool) func(stmt.Name, bool) error {
 // resolve the names of the expression e: the error that ends the walk, or nil where the walk goes
 // on, perhaps with a pending error.
 func (n *resolver) resolve(e stmt.Expression) error {
+	if e.Grouped && n.pending != nil {
+		return n.pending
+	}
 	switch e.Kind {
 	case stmt.ExprColumn:
 		return n.placed(n.lookup(e.Column, n.allowAgg))
@@ -130,6 +136,21 @@ func (n *resolver) resolve(e stmt.Expression) error {
 			}
 		}
 		return nil
+	case stmt.ExprLike:
+		return n.likeOperands(e.Operator, e.Operands[1], e.Operands[0], e.Operands[2:])
+	}
+	if e.Kind == stmt.ExprIn && e.Subquery > 0 {
+		// SQLite walks the subquery before the operand on the left.
+		if n.set == nil {
+			return internalError("IN of a subquery in an expression that takes none")
+		}
+		if e.Operator == stmt.OpNotIn && n.pending != nil {
+			// NOT is a node of its own, which ends the walk.
+			return n.pending
+		}
+		if err := n.set(e, n.pending); err != nil {
+			return err
+		}
 	}
 	if n.pending != nil {
 		return n.pending
@@ -255,7 +276,8 @@ func bindExpression(t *s4qlpb.CreateTable, e stmt.Expression, args []*s4qlpb.Val
 // fromExpr gives the error err of the evaluator as the engine gives it: a fault of the evaluator,
 // which matches [expr.ErrInternal], as an internal error of the engine; a text longer than the length
 // limit, [expr.ErrTooLong], as SQLite's own `string or blob too big`, which SQLite gives when it
-// steps the statement, as [stepError] says; and every other error, a refusal or an
+// steps the statement, as [stepError] says; one of LIKE, [expr.ErrLikePattern] or [expr.ErrLikeEscape],
+// as SQLite's own, which it gives then too; and every other error, a refusal or an
 // evaluation error, as it is.
 func fromExpr(err error) error {
 	switch {
@@ -263,6 +285,10 @@ func fromExpr(err error) error {
 		return internalError("%v", err)
 	case errors.Is(err, expr.ErrTooLong):
 		return &stepError{err: tooBig()}
+	case errors.Is(err, expr.ErrLikePattern):
+		return &stepError{err: likeError("LIKE or GLOB pattern too complex")}
+	case errors.Is(err, expr.ErrLikeEscape):
+		return &stepError{err: likeError("ESCAPE expression must be a single character")}
 	}
 	return err
 }
@@ -320,7 +346,8 @@ func (c class) String() string {
 	return "null"
 }
 
-// columnClass of a column of the type typ: one for INT and INTEGER.
+// columnClass of a column of the type typ: one for INT and INTEGER. A column of a body can have values
+// of several types.
 func columnClass(typ s4qlpb.Type) class {
 	switch typ {
 	case s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INTEGER:
@@ -331,6 +358,10 @@ func columnClass(typ s4qlpb.Type) class {
 		return classText
 	case s4qlpb.Type_TYPE_BLOB:
 		return classBlob
+	case expr.ColumnNumber:
+		return classNumbers
+	case expr.ColumnMixed:
+		return classMixed
 	}
 	return classAny
 }
@@ -462,6 +493,9 @@ func columnName(t *s4qlpb.CreateTable, position int) string {
 	}
 	if name, col, ok := strings.Cut(c.GetName(), "\x00"); ok {
 		return fmt.Sprintf("the column %v.%v of type %v", name, col, typeName(c.GetType()))
+	}
+	if t.GetTable() == unnamed {
+		return fmt.Sprintf("the column %v of type %v", c.GetName(), typeName(c.GetType()))
 	}
 	return fmt.Sprintf("the column %v.%v of type %v", t.GetTable(), c.GetName(), typeName(c.GetType()))
 }

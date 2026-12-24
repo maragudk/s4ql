@@ -370,8 +370,7 @@ func (e Expression) nodes() int {
 	return n
 }
 
-// maxColumns of a table in SQLite, SQLITE_MAX_COLUMN, which the binding in internal/sqlite keeps at
-// its default.
+// maxColumns of a table, and most terms of GROUP BY, in SQLite, the default of SQLITE_MAX_COLUMN.
 const maxColumns = 2000
 
 // Key of the table: the indexes in Columns of the columns of its primary key, in the order of the
@@ -692,11 +691,11 @@ func parametersOf(t Term, subqueries []Select) int {
 // negation is never an [ExprConcat] or an [ExprCall], which give text, and an operand of || or the
 // argument of a function is never a number, an operator of arithmetic, or a negation.
 //
-// A comparison, [ExprCompare], a test for NULL, [ExprIsNull], IN or NOT IN of a list, [ExprIn], and
-// [ExprExists] give the integer 1 or 0, or NULL, and stand only as the whole value of a
-// [ResultColumn]: never as an operand, so that no operator computes with the value of a condition. An
-// operand of a comparison, of a test for NULL, or of IN is any other expression, and may be the
-// literal NULL, which is no operand elsewhere.
+// A comparison, [ExprCompare], a test for NULL, [ExprIsNull], IN or NOT IN of a list, [ExprIn], LIKE or
+// NOT LIKE, [ExprLike], and [ExprExists] give the integer 1 or 0, or NULL, and are never an operand of
+// arithmetic, text, or another such condition, so that no operator computes with the value of a
+// condition. An operand of a comparison, of a test for NULL, of IN, or of LIKE is any other expression,
+// and may be the literal NULL, which is no operand elsewhere.
 //
 // A CASE, [ExprCase] and [ExprMatch], and a call of [FuncCoalesce], [FuncIfnull], [FuncNullif],
 // [FuncIif], or [FuncIf] choose one of their operands, and stand wherever each value that they may give
@@ -711,12 +710,14 @@ type Expression struct {
 	// Group is the one-based index of a matching computed GROUP BY term
 	// outside an aggregate, or zero. A match leaves the expression intact.
 	Group int
+	// Grouped reports whether the condition of HAVING is grouped as [Condition.Grouped] says.
+	Grouped bool
 	// Kind of the node, or 0 for no expression.
 	Kind ExpressionKind
 	// Value of the literal of [ExprValue]: an [Integer] or a [Real], with its sign, as an operand of
 	// arithmetic; a [Text] as an operand of || or the argument of a function; a [Blob] as the
 	// argument of [FuncHex]; or any of them or [Null] as an operand of [ExprCompare], [ExprIsNull],
-	// [ExprIn], or [ExprAggregate], or as a value that a CASE or a function chooses. [Null] nowhere
+	// [ExprIn], [ExprLike], or [ExprAggregate], or as a value that a CASE or a function chooses. [Null] nowhere
 	// else. Nil for every other kind.
 	Value Value
 	// Parameter of [ExprParameter]: its number, from 1, numbered with every other parameter of the
@@ -737,18 +738,19 @@ type Expression struct {
 	// zero Name for every other kind.
 	Name Name
 	// Operator of [ExprCompare], one of [OpEqual] to [OpGreaterOrEqual], as it compares the left
-	// operand with the right one, of [ExprIsNull], [OpIsNull] or [OpIsNotNull], and of [ExprIn],
-	// [OpIn] or [OpNotIn]. 0 for every other kind.
+	// operand with the right one, of [ExprIsNull], [OpIsNull] or [OpIsNotNull], of [ExprIn],
+	// [OpIn] or [OpNotIn], and of [ExprLike], [OpLike] or [OpNotLike]. 0 for every other kind.
 	Operator Operator
-	// Subquery of [ExprExists]: the number, from 1, of its select in the Subqueries of the statement.
-	// 0 for every other kind.
+	// Subquery of [ExprExists], and of [ExprIn] of a subquery in a [Select.Having]: the number, from 1, of
+	// its select in the Subqueries of the statement. 0 for every other kind.
 	Subquery int
 	// Operands of an operator or a call, in the order of the text: one for [ExprNegate] and
 	// [ExprIsNull], two, the left and the right, for [ExprAdd], [ExprSubtract], [ExprMultiply],
 	// [ExprDivide], [ExprConcat], and [ExprCompare], the one argument for [ExprCall] and for
 	// [ExprAggregate] of one argument, two or more for a count(distinct x, y), which SQLite refuses only
 	// after a name that it does not find, and for [ExprIn] the operand before IN and then the elements of
-	// its list, one or more. Two or more for [ExprOr] and [ExprAnd], and for a
+	// its list, one or more, or none for IN of a subquery. For [ExprLike] the operand before LIKE, the pattern,
+	// and the escape character if it has one. Two or more for [ExprOr] and [ExprAnd], and for a
 	// call of [FuncCoalesce], two for one of [FuncIfnull] and [FuncNullif]. For [ExprCase], [FuncIif],
 	// and [FuncIf], a condition and its value for each WHEN, and then the value of ELSE if their number
 	// is odd; for [ExprMatch], the operand of CASE before these, with a value to compare it with in place
@@ -819,11 +821,16 @@ const (
 	// ExprMatch is CASE v WHEN w THEN x ... ELSE y END: [ExprCase] with the conditions v = w, but that v
 	// is computed once.
 	ExprMatch
+	// ExprLike is LIKE or NOT LIKE, by its Operator, of its first operand and the pattern, its second,
+	// with the escape character that its third gives, if it has one: for LIKE, 1 where the text of the
+	// first matches the pattern, 0 where it does not, and NULL where an operand is NULL; NOT LIKE gives 0
+	// for 1, 1 for 0, and NULL for NULL.
+	ExprLike
 )
 
 // String of the kind: the operator as SQL writes it, such as + or - for both a negation and a
 // subtraction, or "value", "parameter", "column", "call", "excluded", "comparison", "IS NULL",
-// "EXISTS", "IN", "aggregate", "OR", "AND", or "CASE" for both forms of it, or "" for no kind.
+// "EXISTS", "IN", "LIKE", "aggregate", "OR", "AND", or "CASE" for both forms of it, or "" for no kind.
 func (k ExpressionKind) String() string {
 	switch k {
 	case ExprCase, ExprMatch:
@@ -836,6 +843,8 @@ func (k ExpressionKind) String() string {
 		return "aggregate"
 	case ExprIn:
 		return "IN"
+	case ExprLike:
+		return "LIKE"
 	case ExprCompare:
 		return "comparison"
 	case ExprIsNull:
@@ -1124,6 +1133,11 @@ func (e Expression) HasAggregate() bool {
 	return false
 }
 
+// HasSet reports whether a node of e is IN of a subquery, an [ExprIn] with a Subquery.
+func (e Expression) HasSet() bool {
+	return e.Kind == ExprIn && e.Subquery > 0 || slices.ContainsFunc(e.Operands, Expression.HasSet)
+}
+
 // Equal reports whether e and other have the same structure, operators, functions, aggregates,
 // folded column names, parameter numbers, subqueries, and parsed literal values, ignoring spans
 // and name casing. For real literals, equality compares IEEE 754 bit patterns so -0.0 and +0.0
@@ -1182,6 +1196,18 @@ func (e Expression) parameters() int {
 	return n
 }
 
+// setParameters of e: how many parameters the subqueries of its [ExprIn] have.
+func (e Expression) setParameters(subqueries []Select) int {
+	n := 0
+	if e.Kind == ExprIn && e.Subquery > 0 {
+		n = subqueries[e.Subquery-1].Parameters()
+	}
+	for _, o := range e.Operands {
+		n += o.setParameters(subqueries)
+	}
+	return n
+}
+
 // Select of the rows of one or more tables that meet the conditions of its WHERE clause, or of every row, with
 // the columns that it names, or every column, in the order of its ORDER BY clause, and at most as
 // many as its LIMIT clause says. A select without FROM has no table, and gives one row.
@@ -1201,6 +1227,8 @@ type Select struct {
 	Distinct   bool
 	DistinctAt int
 
+	// Set reports whether the select is the subquery of IN or NOT IN.
+	Set  bool
 	Span Span
 	// Table of the FROM clause, or the zero Name for a select without FROM, as [Select.HasTable]
 	// reports. A select without FROM has no later clauses and no subqueries but
@@ -1208,6 +1236,14 @@ type Select struct {
 	// SQLite gives `no tables specified` for a * in it, and `no such column` for a name, which the pass
 	// does not decide.
 	Table Name
+	// Body that the select reads in place of a table, or nil. Table is then the name of the common
+	// table expression, or the zero Name for a subquery in FROM, and Alias the name after either. A
+	// select with a body has no Join, and is no subquery of a condition or of EXISTS.
+	Body *Body
+	// Unread holds the numbers of the parameters in the common table expressions that nothing reads,
+	// which are else no part of the statement, or of all of them where [Select.WithError] gives an error.
+	// Only the select that is the statement has them.
+	Unread []int
 	// Columns that the select list names, in the order of the text, each as often as the list names
 	// it, or nil for *, which is every column in the order of the table. This holds for a select list
 	// of * alone or of columns alone, none with an alias, without GROUP BY or HAVING. Any other list is in Results, and
@@ -1223,8 +1259,20 @@ type Select struct {
 	// AND, so that a row is read only if it meets every one, or nil if the statement has no WHERE.
 	// Two of them may test one column.
 	Where []Condition
-	// GroupBy holds the distinct grouping expressions, in text order.
+	// GroupBy holds the distinct grouping expressions, in text order. A term that is the position of a
+	// result column holds the column or the expression of that result column, and so does one that is an
+	// alias, once [Select.ResolveGroups] has told it from a column of the table. A position that no
+	// result column has is an [ExprValue] of an [Integer]. That, and a term with an aggregate, are for
+	// SQLite's errors only.
 	GroupBy []Expression
+	// GroupOffsets are the offsets of the terms of GroupBy in the text, where the span of a term that
+	// stands for a result column is that of the result column.
+	GroupOffsets []int
+	// GroupResults are the numbers, from 1, of the result columns whose positions the terms of GroupBy
+	// are, each 0 for a term that is no position.
+	GroupResults []int
+	// aliased says how to finish a select whose GROUP BY names an alias of its select list, or is nil.
+	aliased *aliasedGroups
 	// GroupExtremum selects the representative input for expressions
 	// computed again on a group. It is zero without a min or max.
 	GroupExtremum Expression
@@ -1271,11 +1319,13 @@ type Select struct {
 	// which SQLite takes it for when its own table does not have it, depends on the tables, so it is
 	// not decided here.
 	Subqueries []Select
+	// withError is what [Select.WithError] gives.
+	withError *sqlerr.Error
 }
 
-// HasTable reports whether the select has a FROM clause, and so a table.
+// HasTable reports whether the select has a FROM clause, and so a table or a [Select.Body].
 func (s *Select) HasTable() bool {
-	return s.Table.Raw != ""
+	return s.Table.Raw != "" || s.Body != nil
 }
 
 // Limited reports whether the statement has a LIMIT clause.
@@ -1306,7 +1356,8 @@ type ResultColumn struct {
 	Column Name
 	// Value of a result column that is neither * nor a column alone: a literal, a parameter, or an
 	// expression, as the value of an assignment is, or a comparison, a test for NULL, IN or NOT IN of a
-	// list, or EXISTS, as an [Expression] of [ExprCompare], [ExprIsNull], [ExprIn], or [ExprExists];
+	// list, LIKE or NOT LIKE, or EXISTS, as an [Expression] of [ExprCompare], [ExprIsNull], [ExprIn],
+	// [ExprLike], or [ExprExists];
 	// never a scalar subquery; or the zero Term. SQLite gives it no declared type.
 	Value Term
 	// Alias after AS, bare or in double quotes, and never empty, which SQLite names the result column
@@ -1332,9 +1383,15 @@ type OrderColumn struct {
 	// if none matches. For a name it is the number of the result column whose alias is Name, as
 	// [Name.Fold] compares names, and the first such if several are; or 0 where Name is a column of the
 	// table, because no result column has it as an alias. SQLite takes a name of ORDER BY for an alias
-	// before it looks for it in the table; the pass refuses the alias of a result column after *, whose
-	// columns SQLite names as aliases.
+	// before it looks for it in the table.
+	// Where a * comes before the result column, a column of the * of that name wins over the alias,
+	// which only the table tells. The position of a result column gives its Result too, or its Name if
+	// the select list is in [Select.Columns].
 	Result int
+	// Position is that of a result column, from 1, where only the table tells which one it is, after a
+	// *, or whether there is one; or -1 for a position below 1, which no result column has. It is 0
+	// for every other term, and Name and Result are then as above.
+	Position int
 	// Descending reports whether the column says DESC. A column that says ASC, or neither, is in
 	// ascending order.
 	Descending bool
@@ -1368,7 +1425,14 @@ type OrderColumn struct {
 // A condition of [OpIn] or [OpNotIn] is IN or NOT IN of a list: it tests Column, Expression,
 // or Tested, the operand before IN, against the elements of List; its Value is
 // the zero Term and ValueFirst is not set. IN holds where the tested side equals an element; NOT IN
-// holds where it equals none and neither it nor an element is NULL.
+// holds where it equals none and neither it nor an element is NULL. For IN of a subquery List is nil,
+// and Value names the subquery, whose rows are the elements. It can have none, and then NOT IN holds
+// for NULL too.
+//
+// A condition of [OpLike] or [OpNotLike] is LIKE or NOT LIKE: it tests Column, Expression, or Tested,
+// the operand before LIKE, against the pattern, the first element of List, with the escape character
+// that the second gives, if List has one. LIKE holds where the text of the tested side matches the
+// pattern, NOT LIKE where it does not, and neither where one of them is NULL.
 //
 // A condition of [OpOr] is conditions joined by OR, its Sides, and tests nothing of its own. It is true
 // where a side is, else NULL where a side is, and else false. A side is conditions joined by AND.
@@ -1393,12 +1457,14 @@ type Condition struct {
 	Operator Operator
 	// Value that the column is compared with, a literal or a parameter, as a value of an insert is,
 	// or a scalar subquery, or an expression, with a column or without one, on either side
-	// of the column. For [OpIsNull], [OpIsNotNull], [OpIn], and [OpNotIn] it is the zero Term, which is
-	// none of them.
+	// of the column. For [OpIn] and [OpNotIn] of a subquery it names the subquery. For [OpIsNull],
+	// [OpIsNotNull], IN of a list, [OpLike], and [OpNotLike] it is the zero Term, which is none of them.
 	Value Term
 	// List holds the elements of the list of [OpIn] and [OpNotIn], in the order of the text, one or
 	// more, each a literal, a parameter, or an expression, with a column or without one, as a Value of
-	// a comparison may be, but never a subquery. Nil for every other operator.
+	// a comparison may be, but never a subquery; or the pattern of [OpLike] and [OpNotLike], and then
+	// the escape character if the text has ESCAPE, each such a term too. Nil for IN of a
+	// subquery and for every other operator.
 	List []Term
 	// Sides of [OpOr], in the order of the text, two or more, each one condition or more. A side of one
 	// condition is never itself of [OpOr], whose sides are then those of the outer one. Nil for every
@@ -1408,6 +1474,11 @@ type Condition struct {
 	// on the right, as in `5 < a`. It is never set for [OpIsNull] and [OpIsNotNull], whose column is
 	// always on the left.
 	ValueFirst bool
+	// Grouped reports whether the condition is the first of several that AND or OR joins in
+	// parentheses on the right of another condition, as b is in `a AND (b AND c)`. The rows are those
+	// of the text without the parentheses. SQLite looks the names up in another way: it stops at the
+	// operator in the parentheses if a name before it is missing.
+	Grouped bool
 }
 
 // TestsValue reports whether the condition tests a value without a column or an aggregate, its
@@ -1431,11 +1502,14 @@ const (
 	OpIsNotNull
 	// OpExists is EXISTS of the subquery of the value of a condition.
 	OpExists
-	// OpIn is IN of a list, and OpNotIn NOT IN of one.
+	// OpIn is IN of a list or of a subquery, and OpNotIn NOT IN of one.
 	OpIn
 	OpNotIn
 	// OpOr is OR of the Sides of a condition.
 	OpOr
+	// OpLike is LIKE of a pattern, and OpNotLike NOT LIKE of one.
+	OpLike
+	OpNotLike
 )
 
 // String of the operator as SQL writes it, such as = or IS NOT NULL, or "" for no operator.
@@ -1465,12 +1539,16 @@ func (o Operator) String() string {
 		return "NOT IN"
 	case OpOr:
 		return "OR"
+	case OpLike:
+		return "LIKE"
+	case OpNotLike:
+		return "NOT LIKE"
 	}
 	return ""
 }
 
 // Swapped gives the operator that compares as o does with its two sides swapped: > for <, >= for
-// <=, and = and != themselves. A test for NULL, EXISTS, and IN have no two sides to swap, and give no
+// <=, and = and != themselves. A test for NULL, EXISTS, IN, and LIKE have no two sides to swap, and give no
 // operator, as no operator gives.
 func (o Operator) Swapped() Operator {
 	switch o {
@@ -1751,7 +1829,8 @@ func (s *Insert) Parameters() int {
 
 // Parameters of the statement: the number of the parameters of its select list, with those of the
 // subqueries of its EXISTS, then of the values of its conditions that are a parameter, with those of
-// its subqueries, then of GROUP BY, HAVING, and ORDER BY, and one more if its LIMIT is a parameter.
+// its subqueries, then of GROUP BY, HAVING, and ORDER BY, and one more if its LIMIT is a parameter; and
+// those of its [Select.Body] and of the common table expressions that nothing reads.
 func (s *Select) Parameters() int {
 	n := conditionParameters(s.Where, s.Subqueries) + conditionParameters(s.On(), s.Subqueries)
 	for _, c := range s.OrderBy {
@@ -1759,17 +1838,25 @@ func (s *Select) Parameters() int {
 			n += c.Expression.parameters()
 		}
 	}
-	for _, e := range s.GroupBy {
+	for i, e := range s.GroupBy {
+		if s.GroupOffsets != nil && e.Span.Start < s.GroupOffsets[i] {
+			// The term is a position or an alias, and its expression stands in the select list.
+			continue
+		}
 		n += e.parameters()
 	}
 	for _, e := range s.Having {
-		n += e.parameters()
+		n += e.parameters() + e.setParameters(s.Subqueries)
 	}
 	for _, r := range s.Results {
 		n += parametersOf(r.Value, s.Subqueries)
 	}
 	if s.Limit.Parameter > 0 {
 		n++
+	}
+	n += len(s.Unread)
+	if s.Body != nil {
+		n += s.Body.Select.Parameters()
 	}
 	return n
 }

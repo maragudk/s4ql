@@ -173,6 +173,8 @@ type Sequence struct {
 	distinct *distinctSequence
 	// countDistinct draws every call of a profile of count(distinct x), or is nil.
 	countDistinct *countDistinctSequence
+	// cte draws every call of a profile of common table expressions, or is nil.
+	cte *cteSequence
 	// times draws every call of a sequence of [Profile.Time], or is nil.
 	times *timeSequence
 	// ors draws every call of a profile of conditions with OR, on the tables of joins, or is nil.
@@ -181,12 +183,16 @@ type Sequence struct {
 	conditional *conditionalSequence
 	// keys draws the calls of [Profile.KeyColumns], or is nil.
 	keys *keySequence
+	// sets draws every call of [InSubquery], on the tables of joins, or is nil.
+	sets *setSequence
 	// uniques draws the calls of [Profile.Uniques], or is nil.
 	uniques *uniqueSequence
 	// returnings draws every call of a sequence of [Profile.ReturningExprs], or is nil.
 	returnings *returningSequence
 	// values draws every call of a profile of expressions in VALUES, or is nil.
 	values *valuesSequence
+	// likes draws every call of a profile of LIKE, whose setup and queue are those of joins, or is nil.
+	likes *likeSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
 	// since then no drop table, whether SQLite took the statement or not. The texts of [Others] are
 	// not followed, of which one creates a table and one drops one.
@@ -254,6 +260,9 @@ func (q *Sequence) IndexNames() []string {
 	}
 	if q.countDistinct != nil {
 		names = append(names, q.countDistinct.indexes...)
+	}
+	if q.cte != nil {
+		names = append(names, q.cte.indexes...)
 	}
 	return names
 }
@@ -483,6 +492,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaCountDistinct) {
 		q.countDistinct = newCountDistinctSequence(q.entity(areaCountDistinct, "tables"))
 	}
+	if p.on(areaCTE) {
+		q.cte = newCTESequence(q.entity(areaCTE, "tables"))
+	}
 	if p.on(areaTime) {
 		q.times = newTimeSequence(q.entity(areaTime, "tables"))
 	}
@@ -502,11 +514,19 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaKeys) {
 		q.keys = newKeySequence(q.entity(areaKeys, "tables"))
 	}
+	if p.on(areaSets) {
+		q.sets = newSetSequence(q.entity(areaSets, "tables"))
+		q.joins = q.sets.tables
+	}
 	if p.on(areaUniques) {
 		q.uniques = newUniqueSequence(q.entity(areaUniques, "tables"))
 	}
 	if p.on(areaValuesExprs) {
 		q.values = newValuesSequence(q.entity(areaValuesExprs, "tables"))
+	}
+	if p.on(areaLikes) {
+		q.likes = newLikeSequence(q.entity(areaLikes, "tables"))
+		q.joins = q.likes.tables
 	}
 	return q, nil
 }
@@ -2551,6 +2571,9 @@ type Call struct {
 	// [InsertRefused], and Advice is a part of its message, or both are "". A join that the indexes of
 	// the moment serve is not refused.
 	Refusal, Advice string
+	// Names reports whether the generator wrote the call for the names or the positions of its terms, of
+	// which [NameKinds] and [NameErrorKind] say what it reaches.
+	Names bool
 	// Follows names the advice of a refusal that the statement of the call follows, or is "".
 	Follows string
 	// At is the time at which the call runs, or the zero time for a call that runs at any time.
@@ -2614,6 +2637,9 @@ func (q *Sequence) OpeningLen() int {
 	}
 	if q.countDistinct != nil {
 		return len(q.countDistinct.queue)
+	}
+	if q.cte != nil {
+		return len(q.cte.queue)
 	}
 	return len(q.aggregateCalls)
 }
@@ -2814,6 +2840,12 @@ func (q *Sequence) next() Call {
 	if q.ors != nil {
 		return q.ors.next(q.stream(areaOrs))
 	}
+	if q.sets != nil {
+		return q.sets.next(q.stream(areaSets))
+	}
+	if q.likes != nil {
+		return q.likes.next(q.stream(areaLikes))
+	}
 	if q.values != nil {
 		return q.values.next(q.stream(areaValuesExprs))
 	}
@@ -2827,6 +2859,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.countDistinct != nil {
 		return q.countDistinct.next(q.stream(areaCountDistinct))
+	}
+	if q.cte != nil {
+		return q.cte.next(q.stream(areaCTE))
 	}
 	if q.times != nil {
 		return q.times.next(q.stream(areaTime))
@@ -3721,7 +3756,7 @@ var ArithmeticRefused = []string{
 	"select * from %[1]v where %[2]v = (1) + %[2]v",                  // parentheses
 	"select * from %[1]v where %[2]v = " + deepParentheses + "%[2]v", // parentheses deeper than 100
 	"delete from %[1]v returning %[2]v + 1",                          // runs
-	"select * from %[1]v order by %[2]v * 2",                         // ordering term other than a column
+	"select * from %[1]v order by %[2]v * 2",                         // expression in ORDER BY
 	"select * from %[1]v where %[2]v + 1 is null",                    // binary operator before IS
 	"select * from %[1]v where 1 + 1 is null",                        // binary operator
 }

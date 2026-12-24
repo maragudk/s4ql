@@ -1084,6 +1084,52 @@
 12	joins: refused: chain: write the first two tables in the other order
 22	joins: refused: chain: write the tables without parentheses
 
+# Names and positions of ORDER BY and GROUP BY, of the profiles aggregates and joins: a third of what
+# they reach.
+45	names: GROUP BY a column before an alias
+43	names: GROUP BY a position
+34	names: GROUP BY a position of an expression
+48	names: GROUP BY an alias
+71	names: ORDER BY a position
+3	names: ORDER BY a position after *
+11	names: ORDER BY a position of a column of *
+36	names: ORDER BY a position of an expression
+4	names: ORDER BY an alias after *
+64	names: ORDER BY an alias before a column
+6	names: error: a position out of range in GROUP BY
+21	names: error: a position out of range in ORDER BY
+4	names: error: an aggregate in GROUP BY
+3	joins: names: GROUP BY a column before an alias
+9	joins: names: GROUP BY a position
+2	joins: names: GROUP BY a position of an expression
+12	joins: names: GROUP BY an alias
+16	joins: names: ORDER BY a column of * before an alias
+80	joins: names: ORDER BY a position
+10	joins: names: ORDER BY a position after *
+67	joins: names: ORDER BY a position of a column of *
+9	joins: names: ORDER BY a position of an expression
+3	joins: names: ORDER BY an alias after *
+13	joins: names: ORDER BY an alias before a column
+6	joins: names: error: a missing name in ON
+27	joins: names: error: a missing name in WHERE
+12	joins: names: error: a missing name in the select list
+5	joins: names: error: an ambiguous name in ON
+25	joins: names: error: an ambiguous name in WHERE
+16	joins: names: error: an ambiguous name in the select list
+13	joins: names: error: a position out of range in ORDER BY
+8	joins: chain: names: GROUP BY a position
+4	joins: chain: names: GROUP BY an alias
+53	joins: chain: names: ORDER BY a position
+6	joins: chain: names: ORDER BY a position after *
+13	joins: chain: names: ORDER BY a position of a column of *
+3	joins: chain: names: ORDER BY an alias before a column
+17	joins: chain: names: error: a missing name in WHERE
+12	joins: chain: names: error: a missing name in the select list
+4	joins: chain: names: error: an ambiguous name in GROUP BY
+12	joins: chain: names: error: an ambiguous name in ON
+19	joins: chain: names: error: an ambiguous name in WHERE
+9	joins: chain: names: error: an ambiguous name in the select list
+
 # CASE and the functions that give one of their arguments, of the profile conditional: a third of what it reaches.
 213	case: - before a choice
 32	case: a term of GROUP BY in a choice
@@ -1464,6 +1510,336 @@
 71	keys: select with rows
 5	keys: select with rows before its error
 98	keys: select without a row
+# Common table expressions and subqueries in FROM, of the profile cte: a third of what it reaches.
+4	budget: input spool of a body
+4	budget: sort in a body
+4	budget: sort of the rows of a body
+4	budget: spool of a body and winners around it
+4	budget: spools of a body and around it
+4	budget: winners in a body
+102	cte: CTE that shadows a table for a later one
+6	cte: a merged body under DISTINCT
+8	cte: a merged body under DISTINCT and LIMIT
+22	cte: a merged body under GROUP BY
+6	cte: a merged body under GROUP BY and LIMIT
+40	cte: a merged body under ORDER BY
+47	cte: a merged body under ORDER BY and LIMIT
+19	cte: a merged body under an aggregate
+25	cte: a merged body under no clause
+34	cte: a streamed body under DISTINCT
+41	cte: a streamed body under DISTINCT and LIMIT
+102	cte: a streamed body under GROUP BY
+34	cte: a streamed body under GROUP BY and LIMIT
+28	cte: a streamed body under LIMIT alone
+120	cte: a streamed body under ORDER BY
+123	cte: a streamed body under ORDER BY and LIMIT
+34	cte: a streamed body under an aggregate
+50	cte: a streamed body under no clause
+8	cte: advice followed: join and group
+3	cte: advice followed: leave out RECURSIVE
+6	cte: advice followed: leave out the hint
+9	cte: advice followed: move the order out of the body
+7	cte: advice followed: order by the groups of the body
+9	cte: advice followed: order by the key of the body
+8	cte: advice followed: run the subquery alone
+8	cte: advice followed: show the key of the body
+7	cte: advice followed: write the table of the body beside another
+5	cte: advice followed: write the table of the body in a left join
+10	cte: bodies of both kinds under DISTINCT
+13	cte: bodies of both kinds under DISTINCT and LIMIT
+32	cte: bodies of both kinds under GROUP BY
+11	cte: bodies of both kinds under GROUP BY and LIMIT
+6	cte: bodies of both kinds under LIMIT alone
+42	cte: bodies of both kinds under ORDER BY
+32	cte: bodies of both kinds under ORDER BY and LIMIT
+8	cte: bodies of both kinds under an aggregate
+23	cte: bodies of both kinds under no clause
+398	cte: body merged
+1068	cte: body streamed
+33	cte: condition over a merged body: full scan
+8	cte: condition over a merged body: index
+23	cte: condition over a merged body: none
+17	cte: condition over a merged body: primary key
+1	cte: condition that drops rows of a streamed body with DISTINCT
+1	cte: condition that drops rows of a streamed body with DISTINCT and LIMIT
+6	cte: condition that drops rows of a streamed body with GROUP BY
+1	cte: condition that drops rows of a streamed body with GROUP BY and LIMIT
+3	cte: condition that drops rows of a streamed body with ORDER BY and LIMIT
+11	cte: condition that drops rows of a streamed body with an aggregate
+1	cte: condition that drops rows of a streamed body with no clause
+6	cte: condition that drops rows of a streamed body with no table
+5	cte: error of a streamed body that is not run
+26	cte: error of a streamed body: s4ql: division by zero
+4	cte: error of a streamed body: s4ql: integer overflow
+5	cte: error over a merged body: s4ql: division by zero
+1	cte: error over a merged body: s4ql: integer overflow
+11	cte: error over a streamed body: s4ql: division by zero
+16	cte: inner join
+8	cte: inner join with GROUP BY
+11	cte: inner join: a NULL that supplies the lookup
+16	cte: inner join: lookup by the primary key
+5	cte: left join
+3	cte: left join: a NULL that supplies the lookup
+5	cte: left join: lookup by the primary key
+2	cte: left row with a match
+4	cte: left row without a match
+129	cte: list of names that gives a column the name of another
+2	cte: loops backward and backward
+3	cte: loops backward and forward
+1	cte: loops forward and backward
+2	cte: loops forward and forward
+31	cte: refused by the rules: LIMIT over a body whose rows can tie
+8	cte: refused by the rules: join without a lookup in a body
+13	cte: refused: join and group
+12	cte: refused: leave out RECURSIVE
+16	cte: refused: leave out the CTE that nothing reads
+15	cte: refused: leave out the hint
+16	cte: refused: move the order out of the body
+8	cte: refused: order by the groups of the body
+11	cte: refused: order by the key of the body
+17	cte: refused: run the parts of a compound alone
+15	cte: refused: run the subquery alone
+11	cte: refused: show the key of the body
+17	cte: refused: write the table of the body beside another
+11	cte: refused: write the table of the body in a left join
+12	cte: rows that tie in the order of a streamed body
+487	cte: selects in a chain: 2
+336	cte: selects in a chain: 3
+102	cte: selects in a chain: 4
+133	cte: streamed body in a drawn direction
+160	cte: streamed body that is not run
+81	cte: streamed body with DISTINCT
+76	cte: streamed body with DISTINCT and LIMIT
+272	cte: streamed body with GROUP BY
+85	cte: streamed body with GROUP BY and LIMIT
+19	cte: streamed body with LIMIT alone
+334	cte: streamed body with ORDER BY and LIMIT
+75	cte: streamed body with an aggregate
+67	cte: streamed body with no clause
+57	cte: streamed body with no table
+239	selects over a body in a read-only transaction compared with SQLite
+529	selects over a body in a write transaction compared with SQLite
+677	selects over a body of their own compared with SQLite
+43	selects over a body of their own refused or failed, checked by the rules
+13	cte: join of three tables or more in a merged body
+52	cte: join of three tables or more in a streamed body
+17	cte: join of three tables or more in bodies of both kinds
+# IN of a subquery, of the profile insubquery: a third of what it reaches.
+55	in: IN in HAVING
+14	in: IN in HAVING in an OR
+17	in: IN in ON of a left join
+14	in: IN in ON of an inner join
+265	in: IN in WHERE
+7	in: IN in an OR of ON of a left join
+4	in: IN in an OR of ON of an inner join
+136	in: IN in an OR of WHERE
+12	in: IN of a value that is NULL
+23	in: IN of a value that is false
+6	in: IN of a value that is true
+22	in: NOT IN in HAVING
+9	in: NOT IN in HAVING in an OR
+15	in: NOT IN in ON of a left join
+11	in: NOT IN in ON of an inner join
+181	in: NOT IN in WHERE
+3	in: NOT IN in an OR of ON of a left join
+2	in: NOT IN in an OR of ON of an inner join
+55	in: NOT IN in an OR of WHERE
+8	in: NOT IN of a value that is NULL
+5	in: NOT IN of a value that is false
+15	in: NOT IN of a value that is true
+4	in: NULL that NOT IN beside no value lets through
+1344	in: a plain subquery
+9	in: a subquery of a join of three tables
+16	in: a subquery of a left join
+46	in: a subquery of an inner join
+121	in: a subquery with DISTINCT
+410	in: a subquery with GROUP BY
+50	in: a subquery with ORDER BY alone
+188	in: a subquery with ORDER BY and LIMIT
+458	in: a subquery with an aggregate
+18	in: advice followed: leave out an ORDER BY that decides nothing
+12	in: advice followed: name the column of the table
+14	in: advice followed: write a left join for a correlated NOT IN
+13	in: advice followed: write one IN for each SELECT
+12	in: advice followed: write one NOT IN for each SELECT
+15	in: advice followed: write the value in the list
+11	in: advice followed: write the values of VALUES in the list
+298	in: delete with in
+100	in: delete with in and RETURNING
+2	in: delete with in and RETURNING that the rules refuse
+212	in: delete with in that changes no row
+6	in: delete with in that fails
+5	in: delete with in that the rules refuse
+12	in: error before any row: 1/1: sub-select returns 2 columns - expected 1
+7	in: error before any row: 1/1: sub-select returns 5 columns - expected 1
+20	in: error before any row: s4ql: division by zero
+9	in: error before any row: s4ql: integer overflow
+18	in: in beside an error: 1/1: integer overflow
+8	in: in beside an error: s4ql: division by zero
+4	in: in beside an error: s4ql: integer overflow
+262	in: in beside or
+41	in: in in ON of a left join of a join of three tables
+40	in: in in ON of an inner join of a join of three tables
+33	in: in in WHERE of a join of three tables
+83	in: in in a select of a left join
+74	in: in in a select of an inner join
+630	in: in in a select of one table
+25	in: in in delivered order
+31	in: in in sorted order
+12	in: in under LIMIT 0
+17	in: in with a LIMIT that ends it
+169	in: in with an aggregate or GROUP BY
+14	in: or beside the access full_scan
+14	in: or in ON of a left join
+14	in: or in a select of a left join
+14	in: or over both tables
+3	in: or read backward
+6	in: or read forward
+33	in: refused by the rules: correlated subquery in 
+21	in: refused by the rules: join without a lookup
+21	in: refused by the rules: left join without a lookup
+13	in: refused: join the table of a correlated IN
+31	in: refused: leave out an ORDER BY that decides nothing
+28	in: refused: name the column of the table
+20	in: refused: write a left join for a correlated NOT IN
+28	in: refused: write one IN for each SELECT
+26	in: refused: write one NOT IN for each SELECT
+26	in: refused: write the value in the list
+27	in: refused: write the values of VALUES in the list
+39	in: row that IN beside a NULL leaves out
+29	in: row that IN beside a NULL lets through
+22	in: row that IN beside no value leaves out
+74	in: row that IN beside values leaves out
+61	in: row that IN beside values lets through
+18	in: row that NOT IN beside a NULL leaves out
+18	in: row that NOT IN beside no value lets through
+49	in: row that NOT IN beside values leaves out
+53	in: row that NOT IN beside values lets through
+10	in: row that no side lets through, in ON of a left join
+2	in: row that the first side lets through
+4	in: rows before the error of a select with in
+29	in: side with IS NULL
+128	in: subquery of NULL alone
+1748	in: subquery of the table of the statement
+63	in: subquery that fails in an OR that no row reaches
+446	in: subquery with a NULL
+713	in: subquery with a value twice
+420	in: subquery without a row
+676	in: update with in
+179	in: update with in and RETURNING
+5	in: update with in and RETURNING that the rules refuse
+248	in: update with in that changes no row
+75	in: update with in that computes a value
+21	in: update with in that fails
+9	in: update with in that the rules refuse
+193	in: write in a write transaction
+89	in: write of its own that changes nothing
+22	in: write of its own that fails
+127	in: write of the log
+1050	in: write of the log before a transaction
+
+# Conditions with LIKE, of the profile like: a third of what it reaches.
+8	like: NULL that like leaves out, in ON of a left join
+4	like: NULL that like leaves out, in ON of an inner join
+89	like: NULL that like leaves out, in WHERE
+3	like: NULL that not like leaves out, in ON of a left join
+2	like: NULL that not like leaves out, in ON of an inner join
+43	like: NULL that not like leaves out, in WHERE
+6	like: advice followed: give the value of a subquery as an argument
+8	like: advice followed: leave COLLATE out
+7	like: advice followed: write LIKE as a condition of its own
+7	like: advice followed: write LIKE for GLOB
+12	like: advice followed: write NOT LIKE
+8	like: advice followed: write the operator for the function
+87	like: delete with like
+28	like: delete with like and RETURNING
+173	like: delete with like that changes no row
+12	like: error before any row: 1/1: ESCAPE expression must be a single character
+19	like: escape as a literal: NULL
+1	like: escape as a literal: number
+253	like: escape as a literal: text
+35	like: escape as an argument: text
+78	like: escape of a column of text
+268	like: like below an aggregate or GROUP BY
+8	like: like beside an error: 1/1: ESCAPE expression must be a single character
+554	like: like beside the access full_scan
+140	like: like beside the access index
+86	like: like beside the access none
+144	like: like beside the access primary_key
+5	like: like between values that is NULL
+57	like: like between values that is false
+50	like: like between values that is true
+44	like: like in GROUP BY
+122	like: like in HAVING
+68	like: like in ON of a left join
+47	like: like in ON of an inner join
+688	like: like in WHERE
+100	like: like in a select of a left join
+83	like: like in a select of an inner join
+750	like: like in a select of one table
+111	like: like in a subquery
+192	like: like in an or
+38	like: like in delivered order
+49	like: like in sorted order
+153	like: like in the select list
+23	like: like over both tables
+36	like: like read backward
+33	like: like read forward
+28	like: like with a LIMIT that ends it
+437	like: not like
+30	like: pattern as a literal: NULL
+12	like: pattern as a literal: number
+608	like: pattern as a literal: text
+16	like: pattern as an argument: NULL
+11	like: pattern as an argument: blob
+27	like: pattern as an argument: number
+214	like: pattern as an argument: text
+11	like: pattern of a column of blob
+11	like: pattern of a column of int
+11	like: pattern of a column of real
+300	like: pattern of a column of text
+63	like: pattern that is computed
+44	like: refused by the rules: join without a lookup
+53	like: refused by the rules: left join without a lookup
+12	like: refused: give the value of a subquery as an argument
+14	like: refused: leave COLLATE out
+13	like: refused: write LIKE as a condition of its own
+18	like: refused: write LIKE for GLOB
+19	like: refused: write NOT LIKE
+15	like: refused: write the operator for the function
+18	like: refused: write the range of a prefix
+13	like: row that like alone leaves out, in ON of a left join
+8	like: row that like alone leaves out, in ON of an inner join
+169	like: row that like alone leaves out, in WHERE
+4	like: row that like lets through, in ON of a left join
+3	like: row that like lets through, in ON of an inner join
+68	like: row that like lets through, in WHERE
+5	like: row that not like alone leaves out, in ON of a left join
+2	like: row that not like alone leaves out, in ON of an inner join
+55	like: row that not like alone leaves out, in WHERE
+4	like: row that not like lets through, in ON of a left join
+2	like: row that not like lets through, in ON of an inner join
+65	like: row that not like lets through, in WHERE
+3	like: rows before the error of a select with like
+1	like: tested value as a literal: NULL
+12	like: tested value as a literal: number
+121	like: tested value as a literal: text
+2	like: tested value as an argument: number
+33	like: tested value as an argument: text
+23	like: tested value of a column of blob
+51	like: tested value of a column of int
+12	like: tested value of a column of real
+861	like: tested value of a column of text
+193	like: tested value that is computed
+438	like: update with like
+148	like: update with like and RETURNING
+268	like: update with like that changes no row
+110	like: update with like that computes a value
+3	like: update with like that fails
+147	like: write in a write transaction
+110	like: write of its own that changes nothing
+86	like: write of the log
+629	like: write of the log before a transaction
 # Constraints of uniqueness and unique indexes, of the profile unique: a third of what it reaches.
 4	unique: advice followed: add the key to the ORDER BY of a unique column
 188	unique: create unique index

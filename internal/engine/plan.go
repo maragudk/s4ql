@@ -7,7 +7,9 @@ import (
 	"strconv"
 	"strings"
 
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
@@ -177,10 +179,26 @@ type Delete struct {
 // or a subquery of EXISTS, which an [*Exists] names. A scalar subquery gives its only value,
 // NULL without a row, or an error at its second row. A subquery reads the state that
 // the statement reads, once, before the statement gives or changes any row.
+//
+// Set reports whether the query is the subquery of IN, whose rows are the elements. It is a query of any
+// shape of its own but with no subquery.
 type Query struct {
+	Set        bool
 	Joins      int // How many tables the query joins to the first.
 	Root       Node
 	Subqueries []*Query
+	// aliased is the select of a query whose GROUP BY names an alias of its select list, which
+	// [Query.resolved] resolves before the query is built, or nil.
+	aliased *stmt.Select
+
+	// Body is what the scan of the query reads in place of a table, or nil. The query of a body, and a
+	// query with one, has the Select that it is planned from.
+	Body   *Body
+	Select *stmt.Select
+	// Unread holds the numbers of the parameters of the common table expressions that nothing reads,
+	// and WithError is SQLite's error for the names of those of the statement, or nil.
+	Unread    []int
+	WithError *sqlerr.Error
 }
 
 // Scan reads one table and, with Inner, looks up the next table for each row.
@@ -206,17 +224,23 @@ type Scan struct {
 type Order struct {
 	Source  Node
 	Columns []OrderColumn
+	// width is the number of result columns once [resolvedOrder] has set it, for the error of a
+	// position.
+	width int
 }
 
 // OrderColumn is a name or an expression of an [Order], ascending with
 // NULL before every value, or, if Descending, descending, with NULL after every value. Result is the
-// number, from 1, of the result column of the [Project] above whose alias the name is, which it
-// orders by in place of a column of the table, or 0 for a column of the table.
+// number, from 1, of the result column of the [Project] above whose alias or position the name is, which it
+// orders by in place of a column of the table, or 0 for a column of the table. Position is that of a
+// result column that only the table tells, as [stmt.OrderColumn] has it, or 0. [resolvedOrder]
+// resolves it.
 type OrderColumn struct {
 	Group      int
 	Expression stmt.Expression
 	Column     stmt.Name
 	Result     int
+	Position   int
 	Descending bool
 }
 
@@ -245,10 +269,17 @@ type Aggregate struct {
 	Source     Node
 	Aggregates []AggregateTerm
 	GroupBy    []stmt.Expression
-	Extremum   int // one-based aggregate selecting the representative row
-	Having     []stmt.Expression
+	// GroupOffsets are those of the terms of GroupBy, as [stmt.Select.GroupOffsets] says.
+	GroupOffsets []int
+	// GroupResults are the result columns of the terms of GroupBy, as [stmt.Select.GroupResults] says.
+	GroupResults []int
+	Extremum     int // one-based aggregate selecting the representative row
+	Having       []stmt.Expression
 	// InvalidHaving records HAVING on a non-aggregate query for name resolution.
 	InvalidHaving bool
+	// Refused is what is not supported in the grouping terms, of which one is an alias, or nil. It comes
+	// after SQLite's errors of the names, as every refusal does that depends on the table.
+	Refused *stmt.NotSupportedError
 }
 
 // AggregateTerm is one distinct aggregate computed by an [Aggregate] node: count(*), count(x), count(distinct x),
@@ -292,9 +323,10 @@ type Condition struct {
 	Tested   Expr
 	Operator stmt.Operator
 	Value    Expr
-	// List holds the elements of [stmt.OpIn] and [stmt.OpNotIn], in the order of the text, each a
-	// literal, a [*Parameter], or an [*Arithmetic], and Value is nil then. It is nil for every other
-	// operator.
+	// List holds the elements of [stmt.OpIn] and [stmt.OpNotIn], in the order of the text, or the
+	// pattern of [stmt.OpLike] and [stmt.OpNotLike] and then the escape character, if there is one, each
+	// a literal, a [*Parameter], or an [*Arithmetic], and Value is nil then. It is nil for IN of a
+	// subquery, which Value names, and for every other operator.
 	List       []Expr
 	ValueFirst bool
 	// On reports whether the condition is one of ON, for the messages that name its clause, and Join is
@@ -304,6 +336,10 @@ type Condition struct {
 	// Sides of [stmt.OpOr], in the order of the text, each the conditions that AND joins there. The
 	// condition has nothing else then but On and Join, which its sides have too. Nil for every other operator.
 	Sides [][]Condition
+	// Grouped reports whether the condition is the first of several in parentheses, as
+	// [stmt.Condition.Grouped] says, or of an ON after a WHERE or another ON, where SQLite ends the walk over the
+	// names at the operator that joins them if a name before it is missing.
+	Grouped bool
 }
 
 // leaves of the conditions, in the order of the text: each condition that is not [stmt.OpOr], and in
@@ -519,18 +555,37 @@ func NewPlan(s stmt.Statement) Plan {
 	case *stmt.Delete:
 		return &Delete{Table: s.Table, Source: rowsOf(s.Table, s.Where), Returning: returningOf(s.Returning), Subqueries: subqueriesOf(s.Subqueries)}
 	case *stmt.Select:
-		q := queryOf(s)
-		q.Joins = len(s.Joins)
-		q.Subqueries = subqueriesOf(s.Subqueries)
+		q := selectOf(s)
+		q.Unread, q.WithError = s.Unread, s.WithError()
 		return q
 	}
 	panic(fmt.Sprintf("engine: a statement of type %T", s))
+}
+
+// selectOf is the plan of the select s, with its subqueries and its body.
+func selectOf(s *stmt.Select) *Query {
+	q := queryOf(s)
+	q.Joins = len(s.Joins)
+	q.Subqueries = subqueriesOf(s.Subqueries)
+	if s.Body != nil {
+		q.Body, q.Select = bodyOf(s), s
+	}
+	return q
 }
 
 // queryOf the select s, without its subqueries. A select without FROM projects one row of no values,
 // a [*Values], and has no clause after its select list, which would change its rows; its subqueries
 // are those of EXISTS in its select list.
 func queryOf(s *stmt.Select) *Query {
+	q := &Query{Root: rootOf(s)}
+	if s.AliasedGroups() {
+		q.aliased = s
+	}
+	return q
+}
+
+// rootOf the plan of the select s, as [queryOf] says.
+func rootOf(s *stmt.Select) Node {
 	var source Node = &Values{Rows: [][]Expr{{}}}
 	switch {
 	case s.HasTable():
@@ -543,6 +598,9 @@ func queryOf(s *stmt.Select) *Query {
 			last = last.Inner
 			on := conditionsOf(j.On)
 			setOn(on, n+1)
+			if len(on) > 1 && (s.Where != nil || n > 0) {
+				on[0].Grouped = true
+			}
 			if j.Left {
 				last.Left, last.On = true, on
 			} else {
@@ -559,12 +617,12 @@ func queryOf(s *stmt.Select) *Query {
 	if s.HasAggregate() || s.GroupBy != nil || s.Having != nil {
 		terms := collectAggregates(s.Results, s.Having, s.OrderBy)
 		extremum := aggregateTermIndex(terms, aggregateTermOf(s.GroupExtremum)) + 1
-		source = &Aggregate{Source: source, Aggregates: terms, Extremum: extremum, GroupBy: s.GroupBy, Having: s.Having, InvalidHaving: s.GroupBy == nil && !s.HasAggregate()}
+		source = &Aggregate{Source: source, Aggregates: terms, Extremum: extremum, GroupBy: s.GroupBy, GroupOffsets: s.GroupOffsets, GroupResults: s.GroupResults, Having: s.Having, InvalidHaving: s.GroupBy == nil && !s.HasAggregate()}
 	}
 	if s.OrderBy != nil {
 		o := &Order{Source: source}
 		for _, c := range s.OrderBy {
-			o.Columns = append(o.Columns, OrderColumn{Group: c.Group, Expression: c.Expression, Column: c.Name, Result: c.Result, Descending: c.Descending})
+			o.Columns = append(o.Columns, OrderColumn{Group: c.Group, Expression: c.Expression, Column: c.Name, Result: c.Result, Position: c.Position, Descending: c.Descending})
 		}
 		source = o
 	}
@@ -572,9 +630,9 @@ func queryOf(s *stmt.Select) *Query {
 		source = &Limit{Source: source, Count: term(s.Limit), Offset: s.Limit.Span.Start}
 	}
 	if s.Results != nil {
-		return &Query{Root: &Project{Source: source, Stars: s.Stars, Results: resultColumnsOf(s.Results), Distinct: s.Distinct, DistinctAt: s.DistinctAt}}
+		return &Project{Source: source, Stars: s.Stars, Results: resultColumnsOf(s.Results), Distinct: s.Distinct, DistinctAt: s.DistinctAt}
 	}
-	return &Query{Root: &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns, Stars: s.Stars, Distinct: s.Distinct, DistinctAt: s.DistinctAt}}
+	return &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns, Stars: s.Stars, Distinct: s.Distinct, DistinctAt: s.DistinctAt}
 }
 
 // aggregate of the query, or nil for a plain select, and the number
@@ -673,7 +731,9 @@ func subqueriesOf(ss []stmt.Select) []*Query {
 		if ss[i].Subqueries != nil {
 			panic("engine: a subquery with subqueries")
 		}
-		qs = append(qs, queryOf(&ss[i]))
+		q := queryOf(&ss[i])
+		q.Set = ss[i].Set
+		qs = append(qs, q)
 	}
 	return qs
 }
@@ -713,7 +773,7 @@ func rowsOf(table stmt.Name, where []stmt.Condition) Node {
 func conditionsOf(where []stmt.Condition) []Condition {
 	var conditions []Condition
 	for _, c := range where {
-		condition := Condition{Column: c.Column, Expression: c.Expression, Operator: c.Operator, ValueFirst: c.ValueFirst}
+		condition := Condition{Column: c.Column, Expression: c.Expression, Operator: c.Operator, ValueFirst: c.ValueFirst, Grouped: c.Grouped}
 		switch {
 		case !c.TestsValue():
 		case c.Tested.Expression.Random():
@@ -729,7 +789,10 @@ func conditionsOf(where []stmt.Condition) []Condition {
 			}
 		case stmt.OpExists:
 			condition.Value = &Exists{Number: c.Value.Subquery, Offset: c.Value.Span.Start}
-		case stmt.OpIn, stmt.OpNotIn:
+		case stmt.OpIn, stmt.OpNotIn, stmt.OpLike, stmt.OpNotLike:
+			if c.Value.Subquery > 0 {
+				condition.Value = term(c.Value)
+			}
 			for _, e := range c.List {
 				condition.List = append(condition.List, term(e))
 			}
@@ -872,6 +935,18 @@ func Format(p Plan) string {
 		b.WriteString("query\n")
 		formatNode(&b, p.Root, 1)
 		formatSubqueries(&b, p.Subqueries)
+		for in := p.Body; in != nil; in = in.Query.Body {
+			b.WriteString(ifClause(in.Merged, "merged ") + ifClause(!in.Merged, "streamed ") + "body")
+			if in.Name.Raw != "" {
+				fmt.Fprint(&b, " ", in.Name.Raw)
+			}
+			if in.Columns != nil {
+				fmt.Fprint(&b, " (", names(in.Columns), ")")
+			}
+			b.WriteString("\n")
+			formatNode(&b, in.Query.Root, 1)
+			formatSubqueries(&b, in.Query.Subqueries)
+		}
 	default:
 		panic(fmt.Sprintf("engine: a plan of type %T", p))
 	}
@@ -882,7 +957,7 @@ func formatNode(b *strings.Builder, n Node, depth int) {
 	b.WriteString(strings.Repeat("  ", depth))
 	switch n := n.(type) {
 	case *Scan:
-		fmt.Fprint(b, "scan ", n.Table.Raw)
+		fmt.Fprint(b, "scan ", ifClause(n.Table.Raw == "", "body"), n.Table.Raw)
 		if n.Alias.Raw != "" {
 			fmt.Fprint(b, " as ", n.Alias.Raw)
 		}
@@ -949,8 +1024,11 @@ func formatNode(b *strings.Builder, n Node, depth int) {
 			} else {
 				fmt.Fprint(b, " ", c.Column.Raw)
 			}
-			if c.Result > 0 {
+			switch {
+			case c.Result > 0:
 				fmt.Fprint(b, " (result ", c.Result, ")")
+			case c.Position != 0:
+				b.WriteString(" (position)")
 			}
 			if c.Descending {
 				b.WriteString(" desc")
@@ -1026,7 +1104,12 @@ func formatConditions(conditions []Condition) string {
 		if c.Value != nil {
 			fmt.Fprint(&b, " ", formatExpr(c.Value))
 		}
-		if c.List != nil {
+		if isLike(c.Operator) {
+			b.WriteString(" " + formatExpr(c.List[0]))
+			if len(c.List) > 1 {
+				b.WriteString(" escape " + formatExpr(c.List[1]))
+			}
+		} else if c.List != nil {
 			b.WriteString(" (")
 			for i, e := range c.List {
 				if i > 0 {
@@ -1197,7 +1280,16 @@ func formatArithmetic(e stmt.Expression) string {
 		return fmt.Sprint(formatArithmetic(e.Operands[0]), " ", e.Operator)
 	case stmt.ExprOr, stmt.ExprAnd:
 		return fmt.Sprint("(", list(e.Operands, " "+strings.ToLower(e.Kind.String())+" "), ")")
+	case stmt.ExprLike:
+		escape := ""
+		if len(e.Operands) > 2 {
+			escape = " escape " + formatArithmetic(e.Operands[2])
+		}
+		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " ", formatArithmetic(e.Operands[1]), escape, ")")
 	case stmt.ExprIn:
+		if e.Subquery > 0 {
+			return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " (subquery ", e.Subquery, "))")
+		}
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " (", list(e.Operands[1:], ", "), "))")
 	}
 	panic(fmt.Sprintf("engine: an expression of kind %v", int(e.Kind)))
@@ -1217,6 +1309,9 @@ func typeName(t s4qlpb.Type) string {
 		return "TEXT"
 	case s4qlpb.Type_TYPE_BLOB:
 		return "BLOB"
+	case expr.ColumnNumber, expr.ColumnMixed:
+		// Only a column of a body has one, which a message names.
+		return columnClass(t).String()
 	}
 	panic(fmt.Sprintf("engine: a column of type %v", t))
 }

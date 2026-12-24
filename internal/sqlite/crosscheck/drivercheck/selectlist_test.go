@@ -53,11 +53,11 @@ func hasAggregateSubquery(s stmt.Statement) bool {
 }
 
 // listedStatement reports whether s is one that [pair.checkListed] judges: a select whose select list
-// has a value or an alias, a select without FROM, a DISTINCT, a join, or a select, an update, or a delete with EXISTS,
-// an aggregate scalar subquery, or an OR, or a write with an expression in its RETURNING or in VALUES.
+// has a value or an alias, a select without FROM, a DISTINCT, a select over a body, a join, or a select, an update, or a delete with
+// EXISTS, an aggregate scalar subquery, an OR, or a LIKE, or a write with an expression in its RETURNING or in VALUES.
 func listedStatement(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && (sel.Results != nil || sel.Table.Raw == "" || modelled(s)) || hasExists(s) || hasAggregateSubquery(s) || orChange(s) || returnsMore(s) || stmttest.HasValueExpressions(s)
+	return ok && (sel.Results != nil || sel.Table.Raw == "" || modelled(s)) || hasExists(s) || hasAggregateSubquery(s) || filterChange(s) || returnsMore(s) || stmttest.HasValueExpressions(s)
 }
 
 // stages of the call c: the step that fails where a run fails before it gives a row, and the one that
@@ -112,7 +112,7 @@ func (p *pair) checkListed(src string, c call, s stmt.Statement, runs [][]any, g
 //     that s4ql does not support its refusal, as [argumentRefusal] gives it.
 //   - A text that the pinned build of SQLite does not prepare on the tables of o gives its error, as
 //     [pair.pinnedPrepare] gives it, unless [pair.listedPrepare] finds an overriding s4ql refusal.
-//   - A join or a DISTINCT gives what [pair.joinOutcome] says.
+//   - A join, a DISTINCT, or a select over a body gives what [pair.joinOutcome] says.
 //   - Where s4ql's rules refuse it, as [stmttest.ArithmeticRefusals] and
 //     [stmttest.SelectListRefusals] say, it gives one of their refusals, in an order of s4ql's own,
 //     and where they do not, none.
@@ -166,6 +166,9 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 			return fmt.Sprintf("the pinned build of SQLite gives %q when it prepares the text", want)
 		}
 		p.y.reached("listed: SQLite's error when it prepares the text")
+		if p.join.Names && p.join.Src == src {
+			p.y.reached("names: an error of SQLite")
+		}
 		switch {
 		case strings.Contains(r.err, "misuse of aliased aggregate"):
 			p.y.reached("aggregates: SQLite misuse of aliased aggregate")
@@ -184,8 +187,8 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 	if returnsMore(s) {
 		return p.returningOutcome(src, c, s, bound, args, r, o)
 	}
-	if orChange(s) {
-		return p.orOutcome(src, c, s, bound, args, r, o)
+	if filterChange(s) {
+		return p.filterOutcome(src, c, s, bound, args, r, o)
 	}
 	if insert, ok := s.(*stmt.Insert); ok {
 		return p.valuesOutcome(src, c, insert, bound, args, r, o)
@@ -921,6 +924,15 @@ func (p *pair) listedColumns(src string, c call, args, raw []any, r outcome, o r
 // its values of their Go types, and the failure the first that the walk finds, as
 // [pair.listedGiven] says. A select without FROM gives its one row so.
 func (p *pair) listedSelect(src string, c call, orig stmt.Statement, f *stmt.Select, args, raw []any, r outcome, o runner, hasWhere, aggSubEmpty bool) string {
+	if f.HasTable() {
+		columns, _ := p.tableOf(f.Table.Value, o)
+		if p.join.Names && p.join.Src == src && r.failed == "" {
+			for _, kind := range stmttest.NameKinds(src, f, columns) {
+				p.y.reached("names: " + kind)
+			}
+		}
+		f = stmttest.Named(f, columns)
+	}
 	if len(f.GroupBy) > 0 {
 		return p.grouped(src, c, f, args, raw, r, o)
 	}

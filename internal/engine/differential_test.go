@@ -1306,10 +1306,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	r := q.Stream("restarts")
 	p := newPairWith(t, i, y, options)
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
-	p.joins, p.ors, p.advice = q.Profile().DrawsJoins(), q.Profile() == stmttest.Or, q.Profile().AdviceKind()
-	p.distinct, p.countDistinct = q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CountDistinct
-	p.uniques = q.Profile() == stmttest.Unique
-	p.keys = q.Profile() == stmttest.Keys || p.uniques
+	p.of(q.Profile())
 	p.returnings = q.Profile() == stmttest.ReturningExprs
 	p.exprs = q.Profile() == stmttest.ValuesExprs
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
@@ -1463,9 +1460,13 @@ type pair struct {
 	lastText string
 	// joins is set for a sequence whose joins [pair.checkJoinModel] judges, as
 	// [stmttest.Profile.DrawsJoins] says, and advice is the start of the kinds of its advice.
-	// ors is set for one of [stmttest.Or], whose statements with an OR [pair.checkOr] judges by the model.
-	joins, ors bool
-	advice     string
+	joins bool
+	// sets is set for one of [stmttest.InSubquery].
+	sets   bool
+	advice string
+	// filters is what [filtersOf] gives for the profile of the sequence, whose statements with an OR, a LIKE,
+	// or IN of a subquery [pair.checkFilter] judges by the model, or "".
+	filters string
 	// returnings is set for a sequence of [stmttest.ReturningExprs], whose statements
 	// [pair.checkReturning] judges by the model alone.
 	returnings bool
@@ -1476,12 +1477,15 @@ type pair struct {
 	// keys is set for a sequence of [stmttest.Keys] or [stmttest.Unique], each select of which a model
 	// judges, and uniques for one of the second, whose updates [pair.runUpdate] runs in SQLite.
 	keys, uniques bool
+	// bodies is set for a sequence of [stmttest.CTE], as joins is, for [pair.checkBodyModel].
+	bodies bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
 	exprs bool
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
-// engine of the kind of i, on a database in memory or on the core with the length limit of i.
+// engine of the kind of i, on a database in memory or on the core with the length limit of i and with
+// directions that follow from the seed of i.
 func newPair(t testing.TB, i *instance, y tally) *pair {
 	t.Helper()
 	return newPairWith(t, i, y, engine.Options{})
@@ -1494,7 +1498,9 @@ func newPairWith(t testing.TB, i *instance, y tally, options engine.Options) *pa
 	if i.memory != nil {
 		p.other = newMemoryInstance(t)
 	} else {
-		p.other = newInstanceLimited(t, options, nil, i.limit)
+		// Its seed follows from that of i, since the tests count what it reads too, such as the row at which it
+		// fails first.
+		p.other = newInstanceSeeded(t, options, nil, i.limit, ^i.seed)
 		p.other.planted = i.planted
 	}
 	t.Cleanup(p.o.close)
@@ -1617,6 +1623,15 @@ func timeReached(c stmttest.Call, a answer, count func(kind string)) {
 	}
 }
 
+// of sets what the pair judges by a model for the statements of the profile.
+func (p *pair) of(profile *stmttest.Profile) {
+	p.sets, p.filters = profile == stmttest.InSubquery, filtersOf(profile)
+	p.joins, p.advice = profile.DrawsJoins(), profile.AdviceKind()
+	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
+	p.bodies, p.uniques = profile == stmttest.CTE, profile == stmttest.Unique
+	p.keys = profile == stmttest.Keys || p.uniques
+}
+
 // adviceOf names the kind of a refusal with advice of the call c by its profile.
 func (p *pair) adviceOf(c stmttest.Call) string {
 	switch {
@@ -1624,14 +1639,16 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "distinct: "
 	case p.countDistinct:
 		return "countdistinct: "
+	case p.bodies:
+		return "cte: "
 	case p.returnings:
 		return "returning: "
 	case p.exprs:
 		return "values: "
 	case !c.At.IsZero():
 		return "time: "
-	case p.ors:
-		return "or: "
+	case p.filters != "":
+		return p.filters + ": "
 	case p.uniques:
 		return "unique: "
 	case p.keys:
@@ -1670,13 +1687,19 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 		return p.several(c)
 	}
 	src := c.Src
+	if s, err := stmt.Check(src); err == nil && bodies(s) {
+		if p.bodies {
+			return p.checkBodyModel(c, s.(*stmt.Select))
+		}
+		return p.checkBody(c, s.(*stmt.Select))
+	}
 	if s, err := stmt.Check(src); err == nil && returnsMore(s) {
 		return p.checkReturning(c, s)
 	}
-	if s, err := stmt.Check(src); err == nil && stmttest.HasOr(s) && !distincts(s) {
-		return p.checkOr(c, s)
+	if s, err := stmt.Check(src); err == nil && stmttest.FormOf(s) != "" && !distincts(s) {
+		return p.checkFilter(c, s)
 	}
-	if s, err := stmt.Check(src); err == nil && (p.joins && joins(s) || p.keys && stmttest.Keyed(s)) {
+	if s, err := stmt.Check(src); err == nil && (p.joins && (joins(s) && !distincts(s) || p.filters == "" && p.advice != stmttest.Conditional.AdviceKind() && ordersStar(s)) || p.keys && stmttest.Keyed(s)) {
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	}
 	if s, err := stmt.Check(src); err == nil && (p.countDistinct || p.keys) && countsDistinct(s) {
@@ -1726,8 +1749,8 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 			return fmt.Sprintf("%q: %v", src, failure)
 		}
 	}
-	if p.ors && c.Follows != "" && got.err == "" {
-		p.count("or: advice followed: " + c.Follows)
+	if p.filters != "" && c.Follows != "" && got.err == "" {
+		p.count(p.adviceOf(c) + "advice followed: " + c.Follows)
 	}
 	if failure := p.sub.check(t, "the engine", p.computed, p.count); failure != "" {
 		return failure
@@ -5124,12 +5147,15 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Aggregates:
 		// Include ungrouped counts for which every row passes WHERE.
 		n *= 8
-	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.ValuesExprs:
+	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs:
 		// Include each error of a join, a lookup by two columns, and each advice of VALUES that is followed.
 		n *= 3
 	case stmttest.Distinct, stmttest.CountDistinct:
 		// Include each error, and each advice that is followed.
 		n *= 2
+	case stmttest.CTE:
+		// Include each form of a body under each form of select.
+		n *= 3
 	case stmttest.Time, stmttest.ReturningExprs:
 		// Include each form in each place, or each error of each statement.
 		n *= 2
@@ -6052,9 +6078,9 @@ func FuzzSQL_core(f *testing.F) {
 
 // fuzzSQL is [FuzzSQL] on the instances of newInstance. Its seeds are statements of a sequence of
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
-// and texts with arithmetic, with text, of upserts, of inserts of several rows, of expressions in
-// VALUES, of strftime, of the current time, of randomblob, of a primary key of several
-// columns, and of constraints of uniqueness. The clock of the instance moves
+// and texts with arithmetic, with text, of upserts, of inserts of several rows, of common table
+// expressions, of expressions in VALUES, of strftime, of the current time, of randomblob, of a primary
+// key of several columns, and of constraints of uniqueness. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
@@ -6112,6 +6138,22 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.k from ts x left join ts y on x.k > 0 join ts z on z.k = x.k and y.k = x.k",
 		"select x.k from ts x join (ts y join ts z on z.k = y.k) on y.k = x.k",
 		"select a.v1, b.v1, c.v1, d.v1 from t1 a join t1 b on b.v1 = a.v1 left join t1 c on c.v1 = b.v1 + 0 and c.v1 = a.v1 cross join t1 d on d.v1 = c.v1 order by d.v1, a.v1, b.v1, c.v1",
+		// IN of a subquery, which the pair judges as it does an OR.
+		"select * from ts where k in (select v1 from t1)",
+		"select k from ts where k not in (select v1 from t1 where v1 > 1) order by k desc limit 2",
+		"select k from ts where s in (select s from ts where k = ? group by s having count(*) > 0) or k in (select max(v1) from t1)",
+		"select k from ts where k + 1 in (select 6 / v1 from t1) and null not in (select v1 from t1 where 1 = 0)",
+		"select s, count(*) from ts where k in (select distinct v1 from t1) group by s having count(*) not in (select v1 from t1 order by v1 limit 1)",
+		"select x.k, y.k from ts as x left join ts as y on y.k = x.k and y.k in (select v1 from t1) where x.k not in (select b.v1 from t1 a join t1 b on b.v1 = a.v1)",
+		"select distinct s from ts where k in (select k from ts)",
+		"select k from ts where k in (select k, s from ts)",
+		"select k from ts where k in (select v1 from t1 where v1 = ts.k)",
+		"select k from ts where s in (select v1 from t1)",
+		"select k from ts where k in t1",
+		"select k from ts where k in (select v1 from t1 union select 1)",
+		"select k in (select v1 from t1) from ts",
+		"update ts set s = 'z' where k in (select k from ts where s <> 'z') returning *",
+		"delete from ts where k not in (select v1 from t1 order by v1 desc limit 1)",
 		// OR, which the pair judges by the rules of or_test.go.
 		"select * from ts where k = 1 or s = 'a'",
 		"select k from ts where k > 1 and (s = 'a' or s is null and k <> 2 or 6 / (k - 2) < 0) order by k desc limit 2",
@@ -6141,6 +6183,15 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select distinct a from m2 order by a",
 		"select x.k, y.b from ts as x left join m2 as y on y.a = x.k and y.b > 'x' order by x.k, y.a, y.b",
 		"select x.v, y.v from m2 as x join m2 as y on y.b = x.b and y.a = x.v",
+		// LIKE, which the pair judges by the same rules.
+		"select * from ts where s like 'A%' and k > 0",
+		`select k from ts where k like ? or s not like '%\_a' escape '\' order by k desc limit 2`,
+		"select k, s like 'æ%' as m from ts where s like s || '%' escape null or 1 like 1.0 order by m, k",
+		"select k from ts where k = 1 and s like 'a' escape 'ab' or s like x'25' escape ''",
+		"select s like '_', count(*) from ts where not s like 'a' group by s like '_' having max(s) not like min(s)",
+		"select x.k, y.k from ts as x left join ts as y on y.k = x.k and y.s like x.s where x.s not like '%b' order by x.k",
+		"update ts set s = 'a%' where s like '%' and exists (select * from t1 where v1 like '1%') returning k",
+		"delete from ts where s not like ? escape ?",
 		"insert into u2 values (5, 'x', 1, 1), (6, null, 1, null), (7, 'w', 4, 4) on conflict do nothing returning *",
 		"insert into u2 values (5, 'x', 9, 9), (2, 'v', 8, 8) on conflict (e) do update set b = excluded.b, k = excluded.k returning k",
 		"insert into u2 values (5, 'v', 1, 2) on conflict (b, a) do update set e = excluded.e where excluded.k > ?",
@@ -6261,6 +6312,27 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select count(distinct s, nosuch), count(distinct s, k) from ts",
 		"select count(distinct s, k) from ts",
 		"select distinct v1 from t1 group by v1",
+		// Common table expressions and subqueries in FROM, which the pair judges by [pair.checkBody].
+		"with x as (select k, s from ts where k > 1) select s from x order by k desc limit 1",
+		"with x(a, b) as (select k, s from ts), y as (select b from x where a = 2) select * from y",
+		"with ts as (select v1 as k from t1), y as (select k from ts) select k + 1 from y where k = ?",
+		"select x.n + 1 from (select count(*) as n, s from ts group by s order by s limit 2) as x where n > 0",
+		"select count(*), max(k) from (select distinct k, 6 / (k - 2) as n from ts) where n < 0",
+		"select k from (select k, 6 / (k - 2) as n from ts) as x",
+		"select k from (select k from ts order by k desc limit 2) as x where k in (1, 2) limit 1",
+		"select s from (select x.k, y.s from ts x left join ts y on y.k = x.k and y.k > 1) as z where s is null",
+		"with x as (select 1 as n, ? as m) select n + m from x where exists (select * from ts)",
+		"with x as (select k from ts order by k) select 1 from t1",
+		"with x as (select k from y), y as (select k from ts) select k from x",
+		"with x as (select k from x) select k from x",
+		"with x as (select k from ts), X as (select 1) select * from x",
+		"with x(a) as (select k, s from ts) select a from x",
+		"with x as (select nosuch from ts) select k from nosuch",
+		"with recursive x as (select 1 as n union all select n + 1 from x where n < 3) select n from x",
+		"select k from (select k from ts union select v1 from t1)",
+		"select hex(n) from (select randomblob(4) as n from ts) as x",
+		"with x as (select k from ts) delete from ts where k in (select k from x)",
+		"select a.k from ts a join (select k from ts) b on b.k = a.k",
 		// Names with the table or the alias of a select of one table.
 		"select x.k from ts x where x.k = (select k from ts)",
 		"select x.k from ts x where x.s = (select k from ts)",
@@ -6272,6 +6344,25 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		// An element of IN that fails after an equal one.
 		"select x.k from ts x left join ts y on y.k = x.k where y.k in (y.k, 1 / (y.k - y.k))",
 		"select x.k, y.k not in (y.k, 1 / (y.k - y.k)) from ts x join ts y on y.k = x.k",
+		// Names and positions of ORDER BY and GROUP BY, and wrong names in several clauses.
+		"select s as k, k as s from ts order by k desc, 2",
+		"select lower(s), count(*) from ts group by 1 order by 2 desc, 1 limit 1",
+		"select *, k + 1 as n, 0 - k as s from ts order by s, 3, 1",
+		"select count(*) as s, s as k from ts group by s order by s, k",
+		"select * from ts order by 0, 9",
+		"select lower(s) as n, max(k) from ts group by n, 9 having n > 1 order by 1 + 0",
+		"select count(*) as n from ts group by n order by 70000",
+		"select x.k, y.s as k from ts x left join ts y on y.k = x.k order by k, 1",
+		"select * from ts x join ts y on y.k = x.k order by 4 desc, 1",
+		"select x.k from ts x join ts y on nope is null and y.k = x.k where s is null and (gone is null and k = 1)",
+		"select k from ts where k = (select max(k) as s from ts group by s order by 1 desc limit 1)",
+		"select k as x from ts where k = (select * from t1 order by 1 limit 1)",
+		"select 0 from ts where k = (select * from t1 order by 1)",
+		"delete from ts where k = (select sum(k) as n from ts where min(k) > 1 group by n + 1)",
+		"select x.s as n, count(*) from ts x join ts y on y.k = x.k group by n, 1 order by n",
+		"select k * 0.0, k * 0.0 as n, max(k), count(*) as c from ts group by 1 order by c, n",
+		"select exists (select * from ts order by k, 1) as e, max(k) from ts group by (k + 1), 9, e",
+		"select k from ts where k = (select max(k) as n from ts group by n, max(n)) and gone = 1",
 	} {
 		// The models of joins and of DISTINCT judge rows, which Query alone gives.
 		add(src, i%2 == 1 && !strings.Contains(src, " join ") && !strings.Contains(src, "distinct"))

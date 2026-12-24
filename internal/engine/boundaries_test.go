@@ -44,7 +44,7 @@ func TestEngine_namesAtTheEdge(t *testing.T) {
 
 	t.Run("should refuse an alias of an expression in an aggregate of ORDER BY, and give SQLite's error for one of an aggregate", func(t *testing.T) {
 		w := newSelectListTrio(t, 0)
-		w.refused("alias in ORDER BY", "a)", "select i + 1 as a, count(*) from t group by i order by max(a)")
+		w.refused("alias in an expression of ORDER BY; write the expression that it names in its place", "a)", "select i + 1 as a, count(*) from t group by i order by max(a)")
 		is.Equal(t, "1/1: misuse of aliased aggregate a", w.same(false, "select count(*) as a from t group by i order by max(a)").err)
 	})
 }

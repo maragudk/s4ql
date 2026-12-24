@@ -100,8 +100,8 @@ type Engine struct {
 	newSpool func(context.Context, []bool, *core.SpoolUsage) (*core.ReadSpool, error)
 	// newBufferedSpool is newSpool with the rows in Go up to a limit of bytes.
 	newBufferedSpool func(ctx context.Context, descending []bool, usage *core.SpoolUsage, limit int64, compare func(a, b *s4qlpb.Value) (int, error)) (*core.ReadSpool, error)
-	// newValueSet makes the set of the values that a count(distinct x) has counted, with up to limit
-	// bytes of them in Go.
+	// newValueSet makes the set of the values that a count(distinct x) has counted, or of those of a
+	// subquery of IN, with up to limit bytes of them in Go.
 	newValueSet func(usage *core.SpoolUsage, limit int64) (*core.ValueSet, error)
 	// sortBuffer is the limit of newBufferedSpool for a sort by the alias of an expression, and of
 	// newValueSet.
@@ -187,9 +187,30 @@ func (e *Engine) reading(query bool) reading {
 
 // queryReading draws for an aggregate only if ORDER BY omits grouping
 // terms. Only distinct grouping terms count, including their aliases.
-// An ungrouped aggregate also reads forward without a draw.
+// An ungrouped aggregate also reads forward without a draw. A query that streams a body takes its
+// rows as they come, and draws only for the order of the groups or of the distinct rows that it
+// leaves open; the body draws after it, as the same select does as a statement.
 func (e *Engine) queryReading(q *Query) reading {
+	base := q
+	for base.Body != nil && base.Body.Merged {
+		base = base.Body.Query
+	}
+	how := e.levelReading(q, base.Joins, base.Body != nil)
+	if base.Body != nil {
+		how.body = new(e.queryReading(base.Body.Query))
+	}
+	return how
+}
+
+// levelReading is that of the query q alone, whose FROM joins that many tables to the first, and is a
+// streamed body if streams.
+func (e *Engine) levelReading(q *Query, joins int, streams bool) reading {
 	a, ordered := q.aggregate()
+	if p, ok := q.Root.(*Project); streams && a == nil && ok && !p.Distinct {
+		how := e.reading(false)
+		how.backward = false
+		return how
+	}
 	if a != nil && len(a.GroupBy) == ordered && !e.bugs.countBackward {
 		how := e.reading(false)
 		how.backward = false
@@ -197,7 +218,7 @@ func (e *Engine) queryReading(q *Query) reading {
 	}
 	how := e.reading(true)
 	if p, ok := q.Root.(*Project); a == nil && (!ok || !p.Distinct) {
-		for range q.Joins {
+		for range joins {
 			how.innerBackward = append(how.innerBackward, e.reading(true).backward)
 		}
 	}
@@ -633,7 +654,7 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 		args = nextArgs(args)
 	}
 	how := e.reading(false)
-	how.usage = &r.spool
+	how.usage, how.sets = &r.spool, &r.sets
 	ctx = r.spool.Context(ctx)
 	s, err := buildSink(ctx, tx, p, args, b, e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
@@ -955,8 +976,12 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 			r.end(ctx, err)
 		}
 	}()
+	q, err = q.resolved(ctx, tx, c.e.bugs.nameBugs)
+	if err != nil {
+		return nil, err
+	}
 	how := c.e.queryReading(q)
-	how.usage = &r.spool
+	how.usage, how.sets = &r.spool, &r.sets
 	ctx = r.spool.Context(ctx)
 	src, err := buildQuery(ctx, c.e.bugs.reader(tx), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {

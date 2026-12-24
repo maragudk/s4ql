@@ -33,6 +33,9 @@ func TestValueSet_Add(t *testing.T) {
 			defer func() { is.NotError(t, s.Close(t.Context())) }()
 			for i, v := range values {
 				for term := range 2 {
+					has, err := s.Has(t.Context(), term, row(v.v)[0])
+					is.NotError(t, err)
+					is.Equal(t, v.again, has, fmt.Sprint(i, " ", v.v))
 					added, err := s.Add(t.Context(), term, row(v.v)[0])
 					is.NotError(t, err)
 					is.Equal(t, !v.again, added, fmt.Sprint(i, " ", v.v))

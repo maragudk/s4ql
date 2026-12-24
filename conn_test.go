@@ -431,8 +431,8 @@ func TestPrepare(t *testing.T) {
 			is.NotError(t, err, src)
 			is.NotError(t, p.Close())
 		}
-		_, err = db.PrepareContext(t.Context(), "select * from t1 order by 1")
-		is.Equal(t, "ordering term other than a column (at offset 26)", notSupported(t, err))
+		_, err = db.PrepareContext(t.Context(), "select * from t1 order by 1 + 1")
+		is.Equal(t, "value in ORDER BY; leave out the term, which orders nothing (at offset 26)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "select * from t1 limit -1")
 		is.Equal(t, "negative LIMIT (at offset 23)", notSupported(t, err))
 		// A statement with RETURNING is prepared, and one with a column of RETURNING that the pass does
@@ -5449,7 +5449,7 @@ func TestSelectList(t *testing.T) {
 		}{
 			{"select not exists (select * from items)", nil, "NOT operator; select EXISTS (...), which is 0 where NOT EXISTS is 1 (at offset 7)"},
 			{"select n = 1 and s = 'a' from items", nil, "AND as a value (at offset 7)"},
-			{"select k in (select k from items) from items", nil, "IN of a subquery (at offset 7)"},
+			{"select k in (select k from items) from items", nil, "IN of a subquery as a value; run the subquery as a statement of its own first, and write its values in the list (at offset 7)"},
 			{"select n = 'a' from items", nil, "an integer compared with text (at offset 7)"},
 			{"select ? = n from items", []any{"a"}, "text compared with an integer (at offset 7)"},
 			{"select exists (select * from items where n = s)", nil, "the column items.s of type TEXT compared with the column items.n of type INT"},
@@ -5857,9 +5857,9 @@ func TestIn(t *testing.T) {
 		is.Equal(t, "s4ql: integer overflow in + (at offset 37)", err.Error())
 
 		for _, c := range []struct{ src, want string }{
-			{"select id from users where id in ()", "empty IN list (at offset 34)"},
-			{"select id from users where id in (select id from users)", "IN of a subquery (at offset 27)"},
-			{"select id from users where id in users", "IN of a table (at offset 27)"},
+			{"select id from users where id in ()", "empty IN list; write 0 for IN and 1 for NOT IN, or as a condition 1 = 0 and 1 = 1 (at offset 34)"},
+			{"select id from users u where id in (select id from users where name = u.name)", "correlated subquery in IN; join its table with the conditions of the subquery and the equality in ON, and write SELECT DISTINCT with the primary key in the list (at offset 70)"},
+			{"select id from users where id in users", "IN of a table; write IN (SELECT ... FROM ...) with the column of the table (at offset 27)"},
 			{"select id from users where (id, name) in ((1, 'ada'))", "row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN, or ((a <> 1 OR b <> 2) AND (a <> 3 OR b <> 4)) for NOT IN (at offset 27)"},
 			{"select id from users where id in (1) = 1", "IN as an operand (at offset 27)"},
 			{"select id from users where id in (1, 'ada')", "a string literal compared with the column users.id of type INT"},
@@ -5867,6 +5867,60 @@ func TestIn(t *testing.T) {
 			_, err := db.ExecContext(t.Context(), c.src)
 			is.Equal(t, c.want, notSupported(t, err), c.src)
 		}
+	})
+}
+
+func TestInSubquery(t *testing.T) {
+	setUp := []string{
+		"create table users (id int primary key, name text not null) strict, without rowid",
+		"create table orders (id int primary key, user_id int, total int not null) strict, without rowid",
+		"create index orders_user_id on orders (user_id)",
+		"insert into users values (1, 'ada'), (2, 'bob'), (3, 'cy')",
+		"insert into orders values (1, 1, 10), (2, 1, 20), (3, 3, 30), (4, null, 40)",
+	}
+
+	t.Run("should filter a select, an update, and a delete, directly, prepared again with other arguments, and in a transaction", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, setUp...)
+
+		is.Equal(t, "name TEXT: ada; cy", rowsText(t, db, "select name from users where id in (select user_id from orders)"))
+		is.Equal(t, "name TEXT: ", rowsText(t, db, "select name from users where id not in (select user_id from orders)"))
+		is.Equal(t, "name TEXT: bob", rowsText(t, db, "select name from users where id not in (select user_id from orders where user_id is not null)"))
+
+		p, err := db.PrepareContext(t.Context(), "select name from users where id in (select user_id from orders where total >= ?) and id <= ?")
+		is.NotError(t, err)
+		for _, c := range []struct {
+			total, id int
+			want      string
+		}{{10, 3, "ada cy"}, {25, 3, "cy"}, {25, 2, ""}} {
+			rows, err := p.QueryContext(t.Context(), c.total, c.id)
+			is.NotError(t, err)
+			var names []string
+			for rows.Next() {
+				var name string
+				is.NotError(t, rows.Scan(&name))
+				names = append(names, name)
+			}
+			is.NotError(t, rows.Err())
+			slices.Sort(names)
+			is.Equal(t, c.want, strings.Join(names, " "))
+		}
+		is.NotError(t, p.Close())
+
+		tx, err := db.BeginTx(t.Context(), nil)
+		is.NotError(t, err)
+		res, err := tx.ExecContext(t.Context(), "delete from orders where user_id in (select id from users where name = ?)", "ada")
+		is.Equal(t, int64(2), affected(t, res, err))
+		// The subquery sees the changes of the transaction, and the table as it is before the update.
+		res, err = tx.ExecContext(t.Context(), "update users set name = 'gone' where id not in (select user_id from orders where user_id is not null) and name in (select name from users)")
+		is.Equal(t, int64(2), affected(t, res, err))
+		is.Equal(t, "id INT: 1; 2", rowsText(t, tx, "select id from users where name = 'gone'"))
+		is.NotError(t, tx.Rollback())
+		is.Equal(t, "id INT: 1; 3", rowsText(t, db, "select id from users where id in (select user_id from orders)"))
+
+		_, err = db.QueryContext(t.Context(), "select id from users where id in (select id, user_id from orders)")
+		sqliteError(t, 1, 1, "sub-select returns 2 columns - expected 1", err)
 	})
 }
 

@@ -46,7 +46,7 @@ With `t (k int primary key, n int unique, v int)`, an index on `(v desc)`, and t
 
 ## Primary keys of several columns
 
-Built on 2026-12-24. 15 of 24. What runs is in [the roadmap](../roadmap.md#schema), and the design in [the study](../research/unique-2026-12-23.md). No storage format changed: the commit format, the core, and the cache already held keys of several columns, and SQLite orders them, so there is no encoding of keys.
+Built on 2026-12-24 in #390. 15 of 24. What runs is in [the roadmap](../roadmap.md#schema), and the design in [the study](../research/unique-2026-12-23.md). No storage format changed: the commit format, the core, and the cache already held keys of several columns, and SQLite orders them, so there is no encoding of keys.
 
 ### Decisions of the builder
 

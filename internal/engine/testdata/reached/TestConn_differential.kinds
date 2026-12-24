@@ -913,6 +913,50 @@
 4	reached: joins: refused: chain: write the first two tables in the other order
 10	reached: joins: refused: chain: write the tables without parentheses
 
+# Names and positions of ORDER BY and GROUP BY, of the profiles aggregates and joins: a third of what
+# they reach.
+146	reached: names: GROUP BY a column before an alias
+134	reached: names: GROUP BY a position
+85	reached: names: GROUP BY a position of an expression
+146	reached: names: GROUP BY an alias
+189	reached: names: ORDER BY a position
+9	reached: names: ORDER BY a position after *
+26	reached: names: ORDER BY a position of a column of *
+101	reached: names: ORDER BY a position of an expression
+9	reached: names: ORDER BY an alias after *
+182	reached: names: ORDER BY an alias before a column
+15	reached: names: error: a position out of range in GROUP BY
+49	reached: names: error: a position out of range in ORDER BY
+9	reached: names: error: an aggregate in GROUP BY
+3	reached: joins: names: GROUP BY a column before an alias
+7	reached: joins: names: GROUP BY a position
+2	reached: joins: names: GROUP BY a position of an expression
+7	reached: joins: names: GROUP BY an alias
+11	reached: joins: names: ORDER BY a column of * before an alias
+73	reached: joins: names: ORDER BY a position
+10	reached: joins: names: ORDER BY a position after *
+51	reached: joins: names: ORDER BY a position of a column of *
+8	reached: joins: names: ORDER BY a position of an expression
+3	reached: joins: names: ORDER BY an alias after *
+10	reached: joins: names: ORDER BY an alias before a column
+3	reached: joins: names: error: a missing name in ON
+16	reached: joins: names: error: a missing name in WHERE
+12	reached: joins: names: error: a missing name in the select list
+3	reached: joins: names: error: an ambiguous name in ON
+13	reached: joins: names: error: an ambiguous name in WHERE
+9	reached: joins: names: error: an ambiguous name in the select list
+9	reached: joins: names: error: a position out of range in ORDER BY
+3	reached: joins: chain: names: GROUP BY a position
+3	reached: joins: chain: names: GROUP BY an alias
+31	reached: joins: chain: names: ORDER BY a position
+3	reached: joins: chain: names: ORDER BY a position of an expression
+4	reached: joins: chain: names: error: a missing name in ON
+7	reached: joins: chain: names: error: a missing name in WHERE
+4	reached: joins: chain: names: error: a missing name in the select list
+4	reached: joins: chain: names: error: an ambiguous name in ON
+7	reached: joins: chain: names: error: an ambiguous name in WHERE
+7	reached: joins: chain: names: error: an ambiguous name in the select list
+
 # CASE and the functions that give one of their arguments, of the profile conditional: a third of what it reaches.
 207	reached: case: - before a choice
 29	reached: case: a term of GROUP BY in a choice
@@ -1344,6 +1388,300 @@
 26	reached: keys: upsert that fails: 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
 11	reached: keys: upsert that fails: NOT NULL constraint failed
 183	reached: keys: upsert that fails: attempt to write a readonly database
+# Common table expressions and subqueries in FROM, of the profile cte: a third of what it reaches.
+184	reached: cte: CTE that shadows a table for a later one
+9	reached: cte: a merged body under DISTINCT
+10	reached: cte: a merged body under DISTINCT and LIMIT
+28	reached: cte: a merged body under GROUP BY
+20	reached: cte: a merged body under GROUP BY and LIMIT
+53	reached: cte: a merged body under ORDER BY
+68	reached: cte: a merged body under ORDER BY and LIMIT
+25	reached: cte: a merged body under an aggregate
+43	reached: cte: a merged body under no clause
+68	reached: cte: a streamed body under DISTINCT
+64	reached: cte: a streamed body under DISTINCT and LIMIT
+138	reached: cte: a streamed body under GROUP BY
+102	reached: cte: a streamed body under GROUP BY and LIMIT
+59	reached: cte: a streamed body under LIMIT alone
+134	reached: cte: a streamed body under ORDER BY
+199	reached: cte: a streamed body under ORDER BY and LIMIT
+62	reached: cte: a streamed body under an aggregate
+157	reached: cte: a streamed body under no clause
+11	reached: cte: advice followed: leave out RECURSIVE
+10	reached: cte: advice followed: leave out the hint
+13	reached: cte: advice followed: move the order out of the body
+10	reached: cte: advice followed: order by the groups of the body
+10	reached: cte: advice followed: order by the key of the body
+14	reached: cte: advice followed: run the subquery alone
+13	reached: cte: advice followed: show the key of the body
+19	reached: cte: bodies of both kinds under DISTINCT
+14	reached: cte: bodies of both kinds under DISTINCT and LIMIT
+33	reached: cte: bodies of both kinds under GROUP BY
+40	reached: cte: bodies of both kinds under GROUP BY and LIMIT
+13	reached: cte: bodies of both kinds under LIMIT alone
+66	reached: cte: bodies of both kinds under ORDER BY
+52	reached: cte: bodies of both kinds under ORDER BY and LIMIT
+17	reached: cte: bodies of both kinds under an aggregate
+39	reached: cte: bodies of both kinds under no clause
+618	reached: cte: body merged
+1833	reached: cte: body streamed
+61	reached: cte: condition over a merged body: full scan
+20	reached: cte: condition over a merged body: index
+28	reached: cte: condition over a merged body: none
+29	reached: cte: condition over a merged body: primary key
+2	reached: cte: condition that drops rows of a streamed body with DISTINCT and LIMIT
+8	reached: cte: condition that drops rows of a streamed body with GROUP BY
+32	reached: cte: condition that drops rows of a streamed body with ORDER BY and LIMIT
+25	reached: cte: condition that drops rows of a streamed body with an aggregate
+18	reached: cte: condition that drops rows of a streamed body with no table
+7	reached: cte: error of a streamed body that is not run
+35	reached: cte: error of a streamed body: s4ql: division by zero
+15	reached: cte: error of a streamed body: s4ql: integer overflow
+# 6 until 2026-12-24, a third of the 18 of an earlier generator in 80 sequences. That generator, the one with OR
+# and CASE, and the one with joins of three tables each reach it 107 to 122 times in 1,000 sequences, so the
+# number fell with the sample alone. It is a third of what the first 160 sequences reach.
+3	reached: cte: error over a merged body: s4ql: division by zero
+13	reached: cte: error over a streamed body: s4ql: division by zero
+215	reached: cte: list of names that gives a column the name of another
+34	reached: cte: refused by the rules: LIMIT over a body whose rows can tie
+7	reached: cte: refused by the rules: join without a lookup in a body
+13	reached: cte: refused: join and group
+13	reached: cte: refused: leave out RECURSIVE
+15	reached: cte: refused: leave out the CTE that nothing reads
+13	reached: cte: refused: leave out the hint
+15	reached: cte: refused: move the order out of the body
+10	reached: cte: refused: order by the groups of the body
+10	reached: cte: refused: order by the key of the body
+8	reached: cte: refused: run the parts of a compound alone
+16	reached: cte: refused: run the subquery alone
+14	reached: cte: refused: show the key of the body
+16	reached: cte: refused: write the table of the body beside another
+15	reached: cte: refused: write the table of the body in a left join
+11	reached: cte: rows that tie in the order of a streamed body
+395	reached: cte: select over a body in a read-only transaction
+416	reached: cte: select over a body in a write transaction
+189	reached: cte: select over a body in a write transaction after a change of rows
+811	reached: cte: selects in a chain: 2
+549	reached: cte: selects in a chain: 3
+181	reached: cte: selects in a chain: 4
+196	reached: cte: streamed body in a drawn direction
+217	reached: cte: streamed body that is not run
+148	reached: cte: streamed body with DISTINCT
+132	reached: cte: streamed body with DISTINCT and LIMIT
+336	reached: cte: streamed body with GROUP BY
+232	reached: cte: streamed body with GROUP BY and LIMIT
+37	reached: cte: streamed body with LIMIT alone
+555	reached: cte: streamed body with ORDER BY and LIMIT
+141	reached: cte: streamed body with an aggregate
+125	reached: cte: streamed body with no clause
+125	reached: cte: streamed body with no table
+19	reached: cte: join of three tables or more in a merged body
+71	reached: cte: join of three tables or more in a streamed body
+20	reached: cte: join of three tables or more in bodies of both kinds
+# IN of a subquery, of the profile insubquery: a third of what it reaches.
+42	reached: in: IN in HAVING
+11	reached: in: IN in HAVING in an OR
+14	reached: in: IN in ON of a left join
+11	reached: in: IN in ON of an inner join
+190	reached: in: IN in WHERE
+7	reached: in: IN in an OR of ON of a left join
+4	reached: in: IN in an OR of ON of an inner join
+108	reached: in: IN in an OR of WHERE
+11	reached: in: IN of a value that is NULL
+10	reached: in: IN of a value that is false
+3	reached: in: IN of a value that is true
+21	reached: in: NOT IN in HAVING
+7	reached: in: NOT IN in HAVING in an OR
+13	reached: in: NOT IN in ON of a left join
+10	reached: in: NOT IN in ON of an inner join
+122	reached: in: NOT IN in WHERE
+3	reached: in: NOT IN in an OR of ON of a left join
+3	reached: in: NOT IN in an OR of ON of an inner join
+44	reached: in: NOT IN in an OR of WHERE
+6	reached: in: NOT IN of a value that is NULL
+4	reached: in: NOT IN of a value that is false
+11	reached: in: NOT IN of a value that is true
+4	reached: in: NULL that NOT IN beside no value lets through
+583	reached: in: a plain subquery
+9	reached: in: a subquery of a join of three tables
+7	reached: in: a subquery of a left join
+22	reached: in: a subquery of an inner join
+48	reached: in: a subquery with DISTINCT
+123	reached: in: a subquery with GROUP BY
+24	reached: in: a subquery with ORDER BY alone
+87	reached: in: a subquery with ORDER BY and LIMIT
+114	reached: in: a subquery with an aggregate
+13	reached: in: advice followed: leave out an ORDER BY that decides nothing
+8	reached: in: advice followed: name the column of the table
+8	reached: in: advice followed: write one IN for each SELECT
+8	reached: in: advice followed: write one NOT IN for each SELECT
+12	reached: in: advice followed: write the value in the list
+12	reached: in: advice followed: write the values of VALUES in the list
+21	reached: in: delete with in
+6	reached: in: delete with in and RETURNING
+1	reached: in: delete with in and RETURNING that the rules refuse
+35	reached: in: delete with in that changes no row
+4	reached: in: delete with in that fails
+3	reached: in: delete with in that the rules refuse
+8	reached: in: error before any row: 1/1: sub-select returns 2 columns - expected 1
+2	reached: in: error before any row: 1/1: sub-select returns 5 columns - expected 1
+11	reached: in: error before any row: s4ql: division by zero
+6	reached: in: error before any row: s4ql: integer overflow
+23	reached: in: in beside an error: 1/1: integer overflow
+7	reached: in: in beside an error: s4ql: division by zero
+5	reached: in: in beside an error: s4ql: integer overflow
+221	reached: in: in beside or
+52	reached: in: in in ON of a left join of a join of three tables
+27	reached: in: in in ON of an inner join of a join of three tables
+33	reached: in: in in WHERE of a join of three tables
+80	reached: in: in in a select of a left join
+65	reached: in: in in a select of an inner join
+494	reached: in: in in a select of one table
+27	reached: in: in in delivered order
+31	reached: in: in in sorted order
+13	reached: in: in under LIMIT 0
+18	reached: in: in with a LIMIT that ends it
+137	reached: in: in with an aggregate or GROUP BY
+21	reached: in: refused by the rules: correlated subquery in 
+4	reached: in: refused by the rules: join without a lookup
+3	reached: in: refused by the rules: left join without a lookup
+10	reached: in: refused: join the table of a correlated IN
+16	reached: in: refused: leave out an ORDER BY that decides nothing
+12	reached: in: refused: name the column of the table
+11	reached: in: refused: write a left join for a correlated NOT IN
+12	reached: in: refused: write one IN for each SELECT
+11	reached: in: refused: write one NOT IN for each SELECT
+15	reached: in: refused: write the value in the list
+17	reached: in: refused: write the values of VALUES in the list
+34	reached: in: row that IN beside a NULL leaves out
+22	reached: in: row that IN beside a NULL lets through
+14	reached: in: row that IN beside no value leaves out
+70	reached: in: row that IN beside values leaves out
+54	reached: in: row that IN beside values lets through
+13	reached: in: row that NOT IN beside a NULL leaves out
+10	reached: in: row that NOT IN beside no value lets through
+34	reached: in: row that NOT IN beside values leaves out
+45	reached: in: row that NOT IN beside values lets through
+5	reached: in: rows before the error of a select with in
+130	reached: in: select in a read-only transaction
+119	reached: in: select in a write transaction
+136	reached: in: select in a write transaction after a change of rows
+49	reached: in: subquery of NULL alone
+558	reached: in: subquery of the table of the statement
+23	reached: in: subquery that fails in an OR that no row reaches
+177	reached: in: subquery with a NULL
+307	reached: in: subquery with a value twice
+185	reached: in: subquery without a row
+56	reached: in: update with in
+15	reached: in: update with in and RETURNING
+2	reached: in: update with in and RETURNING that the rules refuse
+47	reached: in: update with in that changes no row
+4	reached: in: update with in that computes a value
+8	reached: in: update with in that fails
+7	reached: in: update with in that the rules refuse
+
+# Conditions with LIKE, of the profile like: a third of what it reaches.
+8	reached: like: NULL that like leaves out, in ON of a left join
+4	reached: like: NULL that like leaves out, in ON of an inner join
+86	reached: like: NULL that like leaves out, in WHERE
+4	reached: like: NULL that not like leaves out, in ON of a left join
+3	reached: like: NULL that not like leaves out, in ON of an inner join
+42	reached: like: NULL that not like leaves out, in WHERE
+4	reached: like: advice followed: give the value of a subquery as an argument
+6	reached: like: advice followed: leave COLLATE out
+6	reached: like: advice followed: write LIKE as a condition of its own
+7	reached: like: advice followed: write LIKE for GLOB
+6	reached: like: advice followed: write NOT LIKE
+5	reached: like: advice followed: write the operator for the function
+8	reached: like: advice followed: write the range of a prefix
+7	reached: like: delete with like
+2	reached: like: delete with like and RETURNING
+47	reached: like: delete with like that changes no row
+18	reached: like: escape as a literal: NULL
+2	reached: like: escape as a literal: number
+225	reached: like: escape as a literal: text
+29	reached: like: escape as an argument: text
+59	reached: like: escape of a column of text
+222	reached: like: like below an aggregate or GROUP BY
+8	reached: like: like beside an error: 1/1: ESCAPE expression must be a single character
+400	reached: like: like beside the access full_scan
+191	reached: like: like beside the access index
+67	reached: like: like beside the access none
+124	reached: like: like beside the access primary_key
+5	reached: like: like between values that is NULL
+42	reached: like: like between values that is false
+49	reached: like: like between values that is true
+31	reached: like: like in GROUP BY
+94	reached: like: like in HAVING
+69	reached: like: like in ON of a left join
+50	reached: like: like in ON of an inner join
+589	reached: like: like in WHERE
+105	reached: like: like in a select of a left join
+76	reached: like: like in a select of an inner join
+609	reached: like: like in a select of one table
+101	reached: like: like in a subquery
+172	reached: like: like in an or
+36	reached: like: like in delivered order
+60	reached: like: like in sorted order
+130	reached: like: like in the select list
+21	reached: like: like over both tables
+32	reached: like: like read backward
+37	reached: like: like read forward
+42	reached: like: like with a LIMIT that ends it
+376	reached: like: not like
+22	reached: like: pattern as a literal: NULL
+11	reached: like: pattern as a literal: number
+524	reached: like: pattern as a literal: text
+15	reached: like: pattern as an argument: NULL
+12	reached: like: pattern as an argument: blob
+29	reached: like: pattern as an argument: number
+184	reached: like: pattern as an argument: text
+8	reached: like: pattern of a column of blob
+9	reached: like: pattern of a column of int
+9	reached: like: pattern of a column of real
+251	reached: like: pattern of a column of text
+58	reached: like: pattern that is computed
+7	reached: like: refused by the rules: join without a lookup
+8	reached: like: refused by the rules: left join without a lookup
+5	reached: like: refused: give the value of a subquery as an argument
+7	reached: like: refused: leave COLLATE out
+7	reached: like: refused: write LIKE as a condition of its own
+8	reached: like: refused: write LIKE for GLOB
+7	reached: like: refused: write NOT LIKE
+7	reached: like: refused: write the operator for the function
+8	reached: like: refused: write the range of a prefix
+11	reached: like: row that like alone leaves out, in ON of a left join
+9	reached: like: row that like alone leaves out, in ON of an inner join
+156	reached: like: row that like alone leaves out, in WHERE
+4	reached: like: row that like lets through, in ON of a left join
+6	reached: like: row that like lets through, in ON of an inner join
+65	reached: like: row that like lets through, in WHERE
+6	reached: like: row that not like alone leaves out, in ON of a left join
+4	reached: like: row that not like alone leaves out, in ON of an inner join
+56	reached: like: row that not like alone leaves out, in WHERE
+9	reached: like: row that not like lets through, in ON of a left join
+4	reached: like: row that not like lets through, in ON of an inner join
+63	reached: like: row that not like lets through, in WHERE
+187	reached: like: select in a read-only transaction
+167	reached: like: select in a write transaction
+170	reached: like: select in a write transaction after a change of rows
+2	reached: like: tested value as a literal: NULL
+12	reached: like: tested value as a literal: number
+110	reached: like: tested value as a literal: text
+1	reached: like: tested value as an argument: NULL
+2	reached: like: tested value as an argument: blob
+2	reached: like: tested value as an argument: number
+23	reached: like: tested value as an argument: text
+21	reached: like: tested value of a column of blob
+41	reached: like: tested value of a column of int
+9	reached: like: tested value of a column of real
+753	reached: like: tested value of a column of text
+155	reached: like: tested value that is computed
+40	reached: like: update with like
+12	reached: like: update with like and RETURNING
+71	reached: like: update with like that changes no row
+10	reached: like: update with like that computes a value
+3	reached: like: update with like that fails
 # Constraints of uniqueness and unique indexes, of the profile unique: a third of what it reaches.
 4	reached: unique: advice followed: add the key to the ORDER BY of a unique column
 117	reached: unique: create unique index
