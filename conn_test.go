@@ -5883,6 +5883,13 @@ func TestCountStar(t *testing.T) {
 		}
 	})
 
+	t.Run("should count and number the rows beside a page of them", func(t *testing.T) {
+		db := newWorld(t).serve(t, "a")
+		exec(t, db, setUp...)
+		is.Equal(t, "id INT, total , n : 1 4 2; 2 4 1", rowsText(t, db,
+			"select id, count(*) over () as total, row_number() over (partition by grp order by id desc) as n from users order by id limit ?", 2))
+	})
+
 	t.Run("should count in write and read-only transactions, after rollback, after restart on cache, and after replay into empty cache", func(t *testing.T) {
 		w := newWorld(t)
 		db := w.serve(t, "a")
@@ -5964,7 +5971,7 @@ func TestCountStar(t *testing.T) {
 			{"select count(id, grp) from users", "wrong number of arguments (at offset 15)"},
 			{"select sum(distinct id) from users", "DISTINCT in sum or avg; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add or average those that are not NULL in the application (at offset 11)"},
 			{"select count(*) filter (where id > 0) from users", "FILTER clause (at offset 16)"},
-			{"select count(*) over () from users", "OVER clause (at offset 16)"},
+			{"select count(*) over (partition by grp) from users", "aggregate over a window; select it in a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY (at offset 7)"},
 			{"select total(id) from users", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
 			{"select group_concat(name) from users", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
 			{"select string_agg(name, ',') from users", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
