@@ -484,8 +484,8 @@ func splitRow(row string) ([]any, error) {
 				value = n
 			} else if f, err := strconv.ParseFloat(number, 64); err == nil {
 				value = f
-			} else if digits, ok := strings.CutPrefix(strings.TrimSuffix(field, "'"), "x'"); ok {
-				if value, err = hex.DecodeString(digits); err != nil {
+			} else if digits, ok := strings.CutPrefix(field, "x'"); ok {
+				if value, err = hex.DecodeString(strings.TrimRight(digits, "'")); err != nil {
 					return nil, fmt.Errorf("the row %v of SQLite: %w", row, err)
 				}
 			} else if field != "null" {

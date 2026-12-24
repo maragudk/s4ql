@@ -593,14 +593,18 @@ type groupInputs struct {
 	sortedResults map[int]bool
 	sortKeys      []groupKey
 	recordOnly    []int
-	extra         []int
-	restore       map[int]int
-	order         []core.KeyColumn
-	dirs          []bool
-	engine        *Engine
-	usage         *core.SpoolUsage
-	limit         int
-	having        []*expr.Bound
+	// computed are the columns of the grouping terms that are no plain column, and longest the most
+	// bytes of their values in a row, which a window function can have beside each group.
+	computed []int
+	longest  int64
+	extra    []int
+	restore  map[int]int
+	order    []core.KeyColumn
+	dirs     []bool
+	engine   *Engine
+	usage    *core.SpoolUsage
+	limit    int
+	having   []*expr.Bound
 }
 
 func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[string]int, r *resultList) error {
@@ -630,6 +634,22 @@ func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[
 		}
 		for _, o := range e.Operands {
 			need(o)
+		}
+	}
+	if r.windowed() {
+		var columns func(stmt.Expression)
+		columns = func(e stmt.Expression) {
+			if e.Kind == stmt.ExprColumn && !slices.Contains(g.computed, of[e.Column.Fold()]) {
+				g.computed = append(g.computed, of[e.Column.Fold()])
+			}
+			for _, o := range e.Operands {
+				columns(o)
+			}
+		}
+		for _, key := range g.keys {
+			if key.Kind != stmt.ExprColumn {
+				columns(key)
+			}
 		}
 	}
 	for _, term := range a.Aggregates {
@@ -764,6 +784,13 @@ func (g *groupInputs) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.
 			return &stmt.NotSupportedError{What: "grouping record over the length limit within SQLite lookaside", Offset: g.keys[0].Span.Start}
 		}
 		return &stepError{err: tooBig()}
+	}
+	if g.computed != nil {
+		var values []*s4qlpb.Value
+		for _, pos := range g.computed {
+			values = append(values, row[pos])
+		}
+		g.longest = max(g.longest, sorterLength(values, nil, nil, false, 0))
 	}
 	key := make([]*s4qlpb.Value, len(g.order))
 	for i, c := range g.order {

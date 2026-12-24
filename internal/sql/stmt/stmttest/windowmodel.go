@@ -40,6 +40,10 @@ type windowTerm struct {
 	descending bool
 }
 
+// ErrZeros is the error of [PlanWindow] for a select whose GROUP BY computes a real. The sign of a zero is
+// then that of the first row that the access reads, in SQLite too.
+var ErrZeros = errors.New("a term of GROUP BY whose zeros can have two signs")
+
 // HasWindow reports whether the select q has a window function.
 func HasWindow(q *stmt.Select) bool {
 	return slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Value.Expression.Kind == stmt.ExprWindow })
@@ -98,8 +102,8 @@ func PlanWindow(q *stmt.Select, args []any, tables []JoinTable, forced *Access, 
 // planGroups models the statement over groups.
 func (w *WindowModel) planGroups(tables []JoinTable, forced *Access, query JoinQuery) error {
 	for _, g := range w.q.GroupBy {
-		if g.Kind != stmt.ExprColumn && computesReal(g) {
-			return errors.New("a term of GROUP BY whose zeros can have two signs")
+		if g.Kind != stmt.ExprColumn && computesReal(g, tables) {
+			return ErrZeros
 		}
 	}
 	after, before := *w.q, *w.q
@@ -141,11 +145,17 @@ func (w *WindowModel) planGroups(tables []JoinTable, forced *Access, query JoinQ
 	return nil
 }
 
-// computesReal reports whether e can compute a real from columns of integers and texts: it has a literal
-// or a parameter that is one.
-func computesReal(e stmt.Expression) bool {
+// computesReal reports whether e can compute a real: it has a literal, a parameter, or a column of the
+// tables that is one, or that has the name of one.
+func computesReal(e stmt.Expression, tables []JoinTable) bool {
 	_, isReal := e.Value.(stmt.Real)
-	return isReal || e.Kind == stmt.ExprParameter || slices.ContainsFunc(e.Operands, computesReal)
+	return isReal || e.Kind == stmt.ExprParameter ||
+		e.Kind == stmt.ExprColumn && slices.ContainsFunc(tables, func(t JoinTable) bool {
+			return slices.ContainsFunc(t.Columns, func(c TableColumn) bool {
+				return c.Type == "REAL" && strings.EqualFold(c.Name, e.Column.Value)
+			})
+		}) ||
+		slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return computesReal(o, tables) })
 }
 
 // holds gives an error for a result column that the model does not compute, and collects the windows.
@@ -240,9 +250,22 @@ func WindowRefusal(message string) bool {
 // refuse decides whether s4ql refuses the statement: a window or a LIMIT whose order can tie, or a join
 // without a lookup.
 func (w *WindowModel) refuse() {
-	if slices.ContainsFunc(w.windows, func(e stmt.Expression) bool { return !w.keyed(e.Operands) }) {
-		w.refusal = refusedWindow
-		return
+	for _, e := range w.windows {
+		var missing []string
+		for side, t := range w.visits.tables {
+			key := w.visits.key(side)
+			if !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return w.column(o) == w.at(side, key) }) {
+				name := t.Columns[key].Name
+				if len(w.visits.tables) > 1 {
+					name = w.visits.names[side] + "." + name
+				}
+				missing = append(missing, name)
+			}
+		}
+		if missing != nil {
+			w.refusal = fmt.Sprintf("%vadd %v to the ORDER BY of its window (at offset %v)", refusedWindow, strings.Join(missing, ", "), e.Span.Start)
+			return
+		}
 	}
 	m := *w.visits
 	m.q = w.q
@@ -508,8 +531,9 @@ func (w *WindowModel) Judge(got JoinOutcome, count func(kind string)) (string, e
 		case len(got.Rows) > 0:
 			return fmt.Sprintf("the engine refuses the window function after the rows %v", got.Rows), nil
 		}
-		kind, _, _ := strings.Cut(w.refusal, " on ")
-		count("refused by the rules: " + strings.TrimSuffix(kind, "; "))
+		kind, _, _ := strings.Cut(w.refusal, "; ")
+		kind, _, _ = strings.Cut(kind, " on ")
+		count("refused by the rules: " + kind)
 		return "", nil
 	}
 	o, err := w.outcome(got.Event["statement.direction"] == "backward")

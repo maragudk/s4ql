@@ -105,6 +105,19 @@ func TestWindowModel_Judge(t *testing.T) {
 		})
 	}
 
+	t.Run("should find a refusal that names another column or stands at another place", func(t *testing.T) {
+		m := planWindow(t, "select a.k, row_number() over (order by a.k) from a join b on b.k = a.k")
+		for refused, difference := range map[string]bool{
+			"row_number under an ORDER BY that can tie; add b.k to the ORDER BY of its window (at offset 12)": false,
+			"row_number under an ORDER BY that can tie; add a.k to the ORDER BY of its window (at offset 12)": true,
+			"row_number under an ORDER BY that can tie; add b.k to the ORDER BY of its window (at offset 7)":  true,
+		} {
+			got, err := m.Judge(stmttest.JoinOutcome{Refused: refused}, nil)
+			is.NotError(t, err)
+			is.Equal(t, difference, got != "", refused)
+		}
+	})
+
 	t.Run("should refuse a window and a LIMIT whose order can tie", func(t *testing.T) {
 		const window, limit = "row_number under an ORDER BY that can tie; ", "LIMIT"
 		for _, test := range []struct{ src, want string }{

@@ -91,7 +91,7 @@ func TestExpression_Window_refusals(t *testing.T) {
 		other     = "window function other than row_number and count(*) over (); select the rows with the terms of the window in ORDER BY, and compute the value in the application"
 		aggregate = "aggregate over a window; select it in a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY"
 		filter    = "FILTER beside OVER; write the condition in the WHERE of a statement of its own"
-		named     = "named window; write its PARTITION BY and ORDER BY in the parentheses of OVER"
+		named     = "named window; write its PARTITION BY, ORDER BY, and frame in the parentheses of OVER"
 		outside   = "window function outside the select list; select it as a column of its own, and filter or compute with it in the application"
 		operand   = "window function in an expression; select it as a column of its own, and compute with it in the application"
 		groups    = "aggregate over a window with GROUP BY; compute the value in the application, from the groups that come back"
@@ -135,6 +135,10 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"select count(*) filter (where a > 1) over () from t", filter, 7},
 		{"select sum(a) filter (where a > 1) over (partition by b) from t", filter, 7},
 		{"select row_number() filter (where a > 1) over (order by k) from t", filter, 7},
+		{"select count(*) filter (where a > 1) over (order by k) from t", other, 7},
+		{"select count(*) filter (where a > 1) over (rows current row) from t", other, 7},
+		{"select count(*) filter (where a > 1) over w from t window w as (order by k)", named, 7},
+		{"select a, count(*) over (order by a) from t group by a", groups, 10},
 		{"select row_number() over w from t window w as (order by k)", named, 7},
 		{"select row_number() over (w order by k) from t window w as (partition by a)", named, 7},
 		{"select count(*) over w from t window w as ()", named, 7},
@@ -188,6 +192,17 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"select *, count(*) over () as n from t order by n, k", "alias after * in ORDER BY", 48},
 
 		{"select count(*), row_number() over (order by k) from t", beside, 17},
+		{"select count(*) over (partition by a), max(a) from t", beside, 7},
+		{"select max(a), count(a) over () from t", beside, 15},
+		{"select max(a), count(*) filter (where a > 1) over () from t", beside, 15},
+		{"select max(a), rank() over (order by a) from t", beside, 15},
+		{"select sum(max(a)) over () from t", beside, 7},
+		{"select sum(a) over (), (select max(a) from u) from t", aggregate, 7},
+		{"select k, rank() over (order by a) from t order by k limit 2", "window function other than row_number and count(*) over (); leave out LIMIT, select the rows with the terms of the window in ORDER BY, and compute the value and limit the rows in the application", 10},
+		{"select a, sum(count(*)) over () from t group by a order by a limit 1", "aggregate over a window with GROUP BY; leave out LIMIT, and compute the value and limit the groups in the application", 10},
+		{"select a, row_number() over (order by a) from t group by a order by a limit 1", "row_number with GROUP BY; leave out LIMIT, put the terms of its window in ORDER BY, and number and limit the groups in the application", 10},
+		{"select row_number() over (order by hex(randomblob(4)), k) from t order by k limit 1", "randomblob in a window; leave out LIMIT, select the value as a column, and number and limit the rows in the application", 35},
+		{"select distinct count(*) over () from t", "DISTINCT with count(*) over () alone; select count(*) without OVER, which gives 0 where this gives no row", 7},
 		{"select count(*) over (), max(a) from t", beside, 25},
 		{"select a, row_number() over (order by a) from t group by a", "row_number with GROUP BY; put the terms of its window in ORDER BY, and number the groups in the application", 10},
 		{"select distinct a, count(*) over () from t", "DISTINCT with count(*) over (); leave out the count, and select count(*) in a statement of its own, in the same transaction", 7},

@@ -7206,6 +7206,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"returningNothing":        " do nothing returning ",
 		"returningUncharged":      "update spool_probe set g = g || 'y' returning g, g",
 	}
+	// byNumber is a select in the order of a row_number, whose alias the profile [stmttest.Windows] draws.
+	byNumber := regexp.MustCompile(` from .* order by .*\bn1\b`)
 	clean := cleanRuns{simulate: simulate}
 	shard := testshard.Get(t)
 	for i, b := range bugs {
@@ -7247,6 +7249,15 @@ func TestSimulation_plantedBugs(t *testing.T) {
 					bug == "orErrorLost" && (strings.Contains(v, `SQLite the error ""`) || strings.Contains(v, `the rows of its condition the error ""`)) {
 					// The first gives an error that no row has, and the second loses one, and not the other way round.
 					return false
+				}
+				if b.profile == stmttest.Windows && !byNumber.MatchString(v) {
+					// Another number moves a row, or an error by the select list of another one, only where the
+					// rows come in the order of the number. Three bugs leave terms of a window uncomputed too, whose error
+					// is then lost.
+					lost := bug == "windowPartitionLost" || bug == "windowStatementOrder" || bug == "windowSecondShared"
+					if strings.Contains(v, " with its rows in another order: ") || strings.Contains(v, " with other rows: ") || strings.Contains(v, " with another error: ") && !lost {
+						return false
+					}
 				}
 				if bug == "groupRankZero" && !strings.Contains(v, " order by count(*)") {
 					return false

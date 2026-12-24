@@ -52,7 +52,7 @@ func (p *pair) judgeAdvice(got outcome) string {
 		// An index may serve the join by now.
 		return ""
 	} else if strings.Contains(got.err, "no such table: ") {
-		// A rollback took the table back, and the names are resolved before a rule of the engine refuses.
+		// A rollback took the table back, whose error comes before a refusal.
 		return ""
 	}
 	reached := p.joinReached(p.join.Src)

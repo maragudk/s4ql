@@ -83,11 +83,20 @@ const besideAggregate = "window function beside an aggregate without GROUP BY; l
 const windowInReturning = "window function in RETURNING; leave it out, and count or number the rows that come back in the application"
 
 // windowForm names the call c over a window with what to write instead, or gives "" for the two forms
-// that are supported. grouped reports whether its select has a GROUP BY, whose groups it sees.
-func windowForm(c *ast.FuncCall, grouped bool) string {
+// that are supported. core is the select that has it, or nil outside a select.
+func windowForm(c *ast.FuncCall, core *ast.SimpleSelect) string {
 	name := asciiLower(dequote(c.Name))
 	aggregate := isAggregateName(name, len(c.Args))
-	const other = "window function other than row_number and count(*) over (); select the rows with the terms of the window in ORDER BY, and compute the value in the application"
+	grouped, limited := core != nil && core.GroupBy != nil, core != nil && core.Limit != nil
+	alone := oneRow(core)
+	other := "window function other than row_number and count(*) over (); select the rows with the terms of the window in ORDER BY, and compute the value in the application"
+	switch {
+	case alone:
+		other = besideAggregate
+	case limited:
+		// The window sees the rows that the LIMIT leaves out.
+		other = "window function other than row_number and count(*) over (); leave out LIMIT, select the rows with the terms of the window in ORDER BY, and compute the value and limit the rows in the application"
+	}
 	switch {
 	case isWindowName(name) && name != "row_number", strings.HasPrefix(name, "json") && strings.Contains(name, "_group_"):
 		return other
@@ -95,12 +104,20 @@ func windowForm(c *ast.FuncCall, grouped bool) string {
 		return "OVER after a function that is no window function; leave out OVER"
 	case c.Over == nil:
 		return "row_number without OVER; write row_number() over (order by ...), with the columns of the primary key as the last terms"
-	case aggregate && grouped && (c.Filter != nil || name != "count" || len(c.Args) > 0 || c.Over.Window != nil && c.Over.Window.Partition.Present()):
+	case aggregate && (grouped || alone) && (c.Filter != nil || name != "count" || len(c.Args) > 0 || c.Over.Window != nil && (c.Over.Window.Partition.Present() || c.Over.Window.OrderBy != nil || c.Over.Window.Frame != nil)):
+		switch {
+		case alone:
+			return besideAggregate
+		case limited:
+			return "aggregate over a window with GROUP BY; leave out LIMIT, and compute the value and limit the groups in the application"
+		}
 		return "aggregate over a window with GROUP BY; compute the value in the application, from the groups that come back"
+	case c.Over.Name.Present() || c.Over.Window != nil && c.Over.Window.Base.Present():
+		return "named window; write its PARTITION BY, ORDER BY, and frame in the parentheses of OVER"
+	case c.Filter != nil && c.Over.Window != nil && (c.Over.Window.OrderBy != nil || c.Over.Window.Frame != nil) && aggregate:
+		return other
 	case c.Filter != nil:
 		return "FILTER beside OVER; write the condition in the WHERE of a statement of its own"
-	case c.Over.Name.Present() || c.Over.Window != nil && c.Over.Window.Base.Present():
-		return "named window; write its PARTITION BY and ORDER BY in the parentheses of OVER"
 	}
 	w := c.Over.Window
 	if w == nil {
@@ -126,13 +143,31 @@ func windowForm(c *ast.FuncCall, grouped bool) string {
 	return ""
 }
 
+// oneRow reports whether the select core has an aggregate and no GROUP BY, so that a window function sees
+// one row.
+func oneRow(core *ast.SimpleSelect) bool {
+	if core == nil || core.GroupBy != nil {
+		return false
+	}
+	found := false
+	for _, column := range core.Columns {
+		ast.Walk(column, func(n ast.Node) bool {
+			c, ok := n.(*ast.FuncCall)
+			found = found || ok && c.Over == nil && isAggregateName(asciiLower(dequote(c.Name)), len(c.Args))
+			_, inner := n.(*ast.SimpleSelect)
+			return !inner
+		})
+	}
+	return found
+}
+
 // noWindow refuses the call c, whose name is next, if it is over a window: it stands where the pass
 // takes none.
 func (r *recognizer) noWindow(c *ast.FuncCall) {
 	if r.inDefault || !callsWindow(c) || !r.isNext(c.Name) {
 		return
 	}
-	if what := windowForm(c, r.hasGroupBy); what != "" {
+	if what := windowForm(c, r.core); what != "" {
 		r.reject(what)
 	}
 	if r.inReturning {
@@ -150,7 +185,7 @@ func (r *recognizer) noWindowOrder(x ast.Expr) {
 	if !ok || !callsWindow(c) || !r.isNext(c.Name) {
 		return
 	}
-	if what := windowForm(c, r.hasGroupBy); what != "" {
+	if what := windowForm(c, r.core); what != "" {
 		r.reject(what)
 	}
 	if asciiLower(dequote(c.Name)) == "count" {
@@ -177,6 +212,8 @@ func (r *recognizer) windowPlace(core *ast.SimpleSelect, exists bool, f WindowFu
 		r.reject("window function in a subquery; read the value in a statement of its own, and bind it")
 	case core.From == nil:
 		r.reject("window function without FROM; write 1 in place of it")
+	case core.GroupBy != nil && f == WindowRowNumber && core.Limit != nil:
+		r.reject("row_number with GROUP BY; leave out LIMIT, put the terms of its window in ORDER BY, and number and limit the groups in the application")
 	case core.GroupBy != nil && f == WindowRowNumber:
 		r.reject("row_number with GROUP BY; put the terms of its window in ORDER BY, and number the groups in the application")
 	}
@@ -187,12 +224,14 @@ func (r *recognizer) windowPlace(core *ast.SimpleSelect, exists bool, f WindowFu
 // [recognizer.distinctGroups] names.
 func distinctWindow(core *ast.SimpleSelect, x ast.Expr) string {
 	c, ok := x.(*ast.FuncCall)
-	if !ok || !callsWindow(c) || windowForm(c, core.GroupBy != nil) != "" {
+	if !ok || !callsWindow(c) || windowForm(c, core) != "" {
 		return ""
 	}
 	switch {
 	case core.GroupBy != nil:
 		return ""
+	case asciiLower(dequote(c.Name)) != "row_number" && len(core.Columns) == 1:
+		return "DISTINCT with count(*) over () alone; select count(*) without OVER, which gives 0 where this gives no row"
 	case asciiLower(dequote(c.Name)) != "row_number":
 		return "DISTINCT with count(*) over (); leave out the count, and select count(*) in a statement of its own, in the same transaction"
 	case !c.Over.Window.Partition.Present():
@@ -209,7 +248,7 @@ func (r *recognizer) window(core *ast.SimpleSelect, exists bool, c *ast.FuncCall
 	if what := quotingName(c.Name); what != "" {
 		r.reject(what)
 	}
-	if what := windowForm(c, r.hasGroupBy); what != "" {
+	if what := windowForm(c, r.core); what != "" {
 		r.reject(what)
 	}
 	w := Window{Function: WindowCount}
@@ -279,6 +318,8 @@ func (r *recognizer) windowTerm(x ast.Expr, at int, only bool) Expression {
 	switch {
 	case e.HasAggregate():
 		panic(stop{&NotSupportedError{What: "aggregate in a window; write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row", Offset: at}})
+	case e.Random() && r.core.Limit != nil:
+		panic(stop{&NotSupportedError{What: "randomblob in a window; leave out LIMIT, select the value as a column, and number and limit the rows in the application", Offset: start}})
 	case e.Random():
 		panic(stop{&NotSupportedError{What: "randomblob in a window; select the value as a column, and number the rows in the application", Offset: start}})
 	case !e.HasColumn() && only:

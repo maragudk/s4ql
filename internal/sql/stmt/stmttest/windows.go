@@ -390,7 +390,7 @@ func (s *windowSequence) refused(r Rand) Call {
 	case 2:
 		return refuse("select an aggregate over a partition with GROUP BY", fmt.Sprintf("select k, max(h) over (partition by %v) from laps%v order by k", x, where), "aggregate over a window; select it in a statement of its own", fmt.Sprintf("select %v, max(h) from laps%v group by %[1]v", x, where))
 	case 3:
-		return refuse("write the window in OVER", fmt.Sprintf("select k, row_number() over w from laps%v window w as (partition by %v order by k) order by k", where, x), "named window; write its PARTITION BY and ORDER BY in the parentheses of OVER", fmt.Sprintf("select k, row_number() over (partition by %v order by k) from laps%v order by k", x, where))
+		return refuse("write the window in OVER", fmt.Sprintf("select k, row_number() over w from laps%v window w as (partition by %v order by k) order by k", where, x), "named window; write its PARTITION BY, ORDER BY, and frame in the parentheses of OVER", fmt.Sprintf("select k, row_number() over (partition by %v order by k) from laps%v order by k", x, where))
 	case 4:
 		return refuse("leave out the frame", fmt.Sprintf("select k, row_number() over (order by %v desc, k rows 1 preceding) from laps%v order by k", x, where), "window frame of row_number; leave it out", fmt.Sprintf("select k, row_number() over (order by %v desc, k) from laps%v order by k", x, where))
 	case 5:

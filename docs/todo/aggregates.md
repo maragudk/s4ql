@@ -182,17 +182,18 @@ The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small s
 
 ### Refusals of window functions
 
-`TestEngine_windowAdvice` runs the rewrites, and compares what they lead to with SQLite's result for the refused statement, where SQLite gives one. The [README of the statement pass](../../internal/sql/stmt/README.md#names-of-the-checks) has every message.
+`TestEngine_windowAdvice` runs the rewrites, and compares what they lead to with SQLite's result for the refused statement, where SQLite gives one. The [README of the statement pass](../../internal/sql/stmt/README.md#names-of-the-checks) has every message. Where the application computes the value and the statement has a `limit`, the message says to leave that out too, since a window sees the rows that it drops.
 
 | Form | Write instead |
 | --- | --- |
 | `lag`, `rank`, and every other window function, and an aggregate over a window with `order by` or a frame, such as a running sum | The rows with the terms of the window in `order by`, and the value in the application |
 | `count(*) over (partition by g)`, `sum(n) over ()`, and other aggregates over a window without `order by` | The aggregate in a statement of its own, in the same transaction, with `group by g` |
 | An aggregate over a window beside `group by`, such as `sum(count(*)) over ()` | The value in the application, from the groups |
-| `filter (where ...)` beside `over` | The condition in the `where` of a statement of its own |
+| `filter (where ...)` beside `over`, without `order by` and a frame | The condition in the `where` of a statement of its own |
 | `over w` and `window w as (...)` | The window in the parentheses of `over` |
 | `row_number()` without `over` or without `order by` in its window, or with an `order by` that can tie | An `order by` that ends with the primary key of each table |
 | A frame, a constant term, and `row_number(*)` | The same without it; for a constant that is the whole `order by`, the primary key |
+| Any other window function than the two beside an aggregate, without `group by` | The same without it, since there is one row |
 | A term with an aggregate, without `group by` | 1, and the aggregate as a column of its own, since there is one row |
 | `nulls last` and `nulls first` in a window | `n is null, n` and `n is not null, n` |
 | A term with `randomblob` | The value as a column, and the number in the application |

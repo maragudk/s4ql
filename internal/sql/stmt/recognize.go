@@ -58,8 +58,8 @@ type recognizer struct {
 	// inGroupBy and inHaving report whether it reads a term of GROUP BY or a condition of HAVING, as the
 	// value of a result column.
 	inGroupBy, inHaving bool
-	// hasGroupBy reports whether the select that it reads has a GROUP BY.
-	hasGroupBy bool
+	// core is that of the select that it reads, the inner one in a subquery, or nil outside a select.
+	core *ast.SimpleSelect
 	// inSort reports whether it reads a term of GROUP BY or ORDER BY.
 	inSort bool
 	// scalarAggregate permits aggregates and a result alias in this scalar subquery only.
@@ -1167,9 +1167,9 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	height := 1
 	exists := r.exists
 	r.exists = false
-	outer := r.hasGroupBy
-	r.hasGroupBy = core.GroupBy != nil
-	defer func() { r.hasGroupBy = outer }()
+	outer := r.core
+	r.core = core
+	defer func() { r.core = outer }()
 	distinct, distinctAt := r.distinct(core, exists)
 	if r.inner.Present() {
 		// A subquery of several columns has a refusal of its own.
@@ -3678,7 +3678,7 @@ func (r *recognizer) resultColumn(rc *ast.ResultColumn, n int, before []Name) []
 	if !ok || ref.Table.Present() {
 		if r.at() == rc.Bounds().Start {
 			if c, ok := rc.Expr.(*ast.FuncCall); ok && r.inner.Present() && callsWindow(c) {
-				if what := windowForm(c, r.hasGroupBy); what != "" {
+				if what := windowForm(c, r.core); what != "" {
 					r.reject(what)
 				}
 				r.reject("window function in a subquery; read the value in a statement of its own, and bind it")
