@@ -471,7 +471,7 @@ func (r *report) readsBodies() []slog.Attr {
 		rows += body.given
 		s = body.scanned()
 		direction := ""
-		if s != nil && body.how.drawn && (body.grouped || s.access.order != delivered || s.distinct.drawn(s.access)) && (s.distinct == nil || s.distinct.drawn(s.access)) {
+		if s != nil && body.how.drawn && (s.windows == nil || s.windows.drawn) && (body.grouped || s.access.order != delivered || s.distinct.drawn(s.access)) && (s.distinct == nil || s.distinct.drawn(s.access)) {
 			drawn, direction = true, "forward"
 			if body.how.backward {
 				direction = "backward"

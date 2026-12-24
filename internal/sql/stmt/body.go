@@ -270,10 +270,12 @@ func bodyInJoin(sel *ast.Select, right, around bool) string {
 	core, ok := sel.First.(*ast.SimpleSelect)
 	grouped := ok && core.GroupBy != nil
 	aggregated := ok && aggregatesIn(core)
+	// A window function sees the rows of the body, and not those of the join.
+	windowed := ok && slices.ContainsFunc(core.Columns, func(c *ast.ResultColumn) bool { return c.Expr != nil && windowIn(c.Expr) != nil })
 	switch {
 	case !ok || core.From == nil || core.Limit != nil || core.Distinct.Kind == token.Distinct || aggregated && !grouped || len(sel.Compounds) > 0:
 		return what + "run its SELECT in a statement of its own, and give what it reads as arguments, as in k IN (?, ?)"
-	case grouped && (right || around) || len(core.From.Items) > 1:
+	case windowed, grouped && (right || around), len(core.From.Items) > 1:
 		return what + "run its SELECT and the rest as two statements, and put their rows together in the application"
 	case grouped:
 		return what + "join its table to the other, and GROUP BY the primary key of the other, the columns that it groups by, and those that the SELECT names"

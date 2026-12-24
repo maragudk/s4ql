@@ -176,7 +176,7 @@ The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small s
 - **Every row is held before the first is given.** The count needs the last row, and a number needs the sort. One spool for each different window and a last one in the order of the statement do both. All count against `Options.SpoolLimit`, so a `select` with one `row_number()` and no `limit` holds each row twice. A column that the statement does not use is held as `null`, in four bytes, but for the primary keys.
 - **The access is that of the `where` alone,** read forward. An index that holds the order of the window saves no sort.
 - **The draw decides the order of the rows and never a number.** Rows without a total `order by` come in either direction.
-- **The alias of a number orders the rows,** also under a `limit` if every term of its `partition by` is in the `order by` too, as in `order by g, rn limit 10`.
+- **The alias of a number orders the rows,** also under a `limit` if every term of its `partition by` is in the `order by` too, as in `order by g, rn limit 10`. An expression counts by the alias of a result column that is the same.
 - **An error comes where s4ql's rules put it.** One in the `where` or in a term of a window comes before any row. One in the select list comes after the rows before it, and only for a row that the `limit` leaves. Groups in the order of an aggregate keep [their own rule](../roadmap.md#order-of-rows-and-expressions): there an error comes before every row, also for a group that a later one displaces.
 - **The event has two attributes of its own,** `statement.windows` and `statement.windows.rows`. The second beside `statement.rows` shows a page that costs a whole table.
 
@@ -194,7 +194,7 @@ The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small s
 | `row_number()` without `over` or without `order by` in its window, or with an `order by` that can tie | An `order by` that ends with the primary key of each table |
 | A frame, a constant term, and `row_number(*)` | The same without it; for a constant that is the whole `order by`, the primary key |
 | Any other window function than the two beside an aggregate, without `group by` and without a column as an argument | The same without it, since there is one row |
-| `sum(max(k)) over ()`, any other window function than the two over an aggregate, and one that reads a column beside an aggregate, as `max(k), sum(n) over ()`, without `group by` | The aggregate, and for `min` or `max` a column of its row with `is not null`, `order by`, and `limit 1`, each in a statement of its own, and the value in the application |
+| `sum(max(k)) over ()`, any other window function than the two over an aggregate, and one that reads a column beside an aggregate, as `max(k), sum(n) over ()`, without `group by` | The aggregate, and for `min` or `max` a column of its row with `order by k desc limit 1`, or `order by k is null, k limit 1` for `min`, each in a statement of its own, and the value in the application |
 | A term with an aggregate, without `group by` | 1, and the aggregate as a column of its own, since there is one row |
 | `nulls last` and `nulls first` in a window | `n is null, n` and `n is not null, n` |
 | A term with `randomblob` | The value as a column, and the number in the application |
@@ -203,16 +203,18 @@ The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small s
 | A window function in `returning` | The statement without it, and the count or the number in the application |
 | `order by row_number() over (...)` | The number with an alias in the select list, and `order by` the alias |
 | `order by count(*) over ()`, or its alias or position | The same without that term |
-| A larger term with a window function in `order by`, such as `order by 0 - row_number() over (...)`, or `order by 0 - rn` with its alias | The same without `order by` and `limit` in a subquery in `from`, with the number and the other values that the `order by` reads, and around it the expression with an alias, and `order by` the alias |
+| A larger term with a window function in `order by`, such as `order by 0 - row_number() over (...)`, or `order by 0 - rn` with its alias | The same without `order by` and `limit` in a subquery in `from`, with the number and the other values that the `order by` reads, and around it the expression with an alias, and `order by` the alias and then the primary key |
 | The position of a `count(*) over ()` in `group by`, which SQLite refuses too | The same without that term |
 | `select max(k), count(*) over ()` without `group by` | The same without the window function, since there is one row |
-| `select k, max(n), count(*) over ()` without `group by` | The aggregate, and for `min` or `max` the columns of its row with `is not null`, `order by`, and `limit 1`, each in a statement of its own |
-| `row_number()` with `group by`, also in `order by` | The groups in a subquery in `from`, and the number around it |
+| `select k, max(n), count(*) over ()` without `group by` | The aggregate, and for `min` or `max` the columns of its row in the same way, each in a statement of its own |
+| `row_number()` with `group by`, also in `order by` | The groups in a subquery in `from`, and the number around it; an expression or a condition that reads the number goes around that |
+| `select max(k), count(*) over () + 1` without `group by` | 1 in place of the window function, since there is one row |
 | `select distinct` with `count(*) over ()`, or with `row_number()` over a `partition by` | The same without `distinct` in a subquery in `from`, and `distinct` around it; with `group by`, the same without `distinct` |
 | `select distinct` with `row_number()` over no `partition by` | The same without `distinct` |
 | A window function in a scalar subquery, or in the subquery of `in` | A statement of its own, whose value or values are bound |
 | A window function in the list of `exists`, and in a `select` without `from` | 1 in its place; where the subquery is correlated, `in` |
 | A `row_number()` around a body whose rows can tie in its window | What tells the rows of the body apart, in the `order by` of the window, and first in the list of the body if it is not there |
+| A body with a window function beside another table | Two statements, whose rows the application puts together, since the window sees the rows of the body and not those of the join |
 | A row over the length limit | The same without a long column |
 
 ### Known differences of window functions from SQLite
@@ -242,7 +244,8 @@ The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small s
 - **A window around a body can tie too.** The body has no primary key, so a `row_number()` must name what tells its rows apart: the grouping terms, the primary keys that it shows, or the list of its `distinct`. The refusal reads `row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; order its window by g too`.
 - **A window around a body draws nothing** for the rows that tie in the `order by` of the statement. They keep the order of the body, as every sort around a body does.
 - **Refusals name one statement where one gives the rows.** `row_number()` with `group by`, `distinct` with a window function, a number in an expression or a condition, and an expression of a number in `order by` now say to write a subquery in `from`. Before, the application had to compute them.
-- **Four rewrites led to another refusal,** and now run. A `limit` without `order by` beside `order by count(*) over ()` says to order by a primary key. `not exists` with `group by` names a count of the groups that is null. A window function in the list of a correlated `exists` names `in`. A column beside an aggregate names the `order by` and `limit 1` of its row.
+- **Four rewrites led to another refusal,** and now run. A `limit` without `order by` beside `order by count(*) over ()` says to order by a primary key. `not exists` with `group by` names a count of the groups that is null, and with a `limit`, which can be 0, the subquery as a statement of its own. A window function in the list of a correlated `exists` names `in`. A column beside an aggregate names the `order by` and `limit 1` of its row. Where a `limit` stands around the subquery that a refusal names, the message also says to end its `order by` with the key.
+- **The number of an expression ends the order of a `limit` too.** A plain body can turn a column into an expression, as in `select k, row_number() over (partition by x order by k) as rn from (select k, a + 1 as x from t) order by x, rn limit 5`. So an expression in `partition by` counts as named in the `order by` if a result column is the same expression.
 - **`statement.windows` and `statement.windows.rows` are sums** over the statement and its bodies.
 
 ### Known differences from SQLite

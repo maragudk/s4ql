@@ -230,7 +230,7 @@ func newWindowBody(r Rand, pair bool) Call {
 		if pair {
 			both, list, by = []string{"k", "m", "o", "p"}, "i.k as k, i.m as m, o.k as o, o.m as p", "i.k, i.m, o.k, o.m"
 		}
-		body := fmt.Sprintf("select %v, i.h as h, row_number() over (partition by %v order by i.h desc, %v) as rn from %v", list, pick("o.k", "o.g", "i.k"), by,
+		body := fmt.Sprintf("select %v, i.h as h, i.s as s, row_number() over (partition by %v order by i.h desc, %v) as rn from %v", list, pick("o.k", "o.g", "i.k"), by,
 			pick("laps as i join crews as o on o.k = i.g", "laps as i left join crews as o on o.k = i.g"))
 		partition = "h"
 		c.Src = over(body, "select "+strings.Join(both, ", ")+", h, rn", latest()+ordered(both)+limit())
@@ -246,7 +246,11 @@ func newWindowBody(r Rand, pair bool) Call {
 			c.Src = strings.TrimRight(strings.Split(c.Src, " limit ")[0], " ")
 		}
 	case n < 15:
-		// The first rows of each group among the last ones.
+		// The first rows of each group among the last ones, or the first rows by the key among those.
+		if r.IntN(3) == 0 {
+			c.Src = over(ranked("laps"+where())+ordered(keys)+" limit "+pick("4", "9"), "select "+key+", rn", latest()+pick("", ordered(keys)+limit()))
+			break
+		}
 		recent := "select * from laps" + where() + ordered(keys, "h") + " limit " + pick("4", "6", "9")
 		tail := latest() + pick("", ordered(keys, "g")+limit(), " order by h")
 		if r.IntN(2) == 0 {
@@ -256,6 +260,12 @@ func newWindowBody(r Rand, pair bool) Call {
 		}
 	default:
 		// The number and the count of the rows of a plain body, some of which its select leaves out.
+		if r.IntN(3) == 0 {
+			// The expression of a body is the partition, whose alias and number order the rows.
+			body := "select " + key + ", h * 2 as g, h from laps" + where() + pick("", ordered(keys)+" limit 9")
+			c.Src = over(body, fmt.Sprintf("select %v, g, row_number() over (partition by g order by h, %v) as rn", key, key), " order by g"+pick("", " desc")+", rn"+limit())
+			break
+		}
 		body := "select " + key + ", g, h from laps" + where()
 		c.Src = over(body, fmt.Sprintf("select %v, count(*) over () as total, row_number() over (partition by g order by h, %v) as rn", key, key), pick("", " where h > 0")+pick("", ordered(keys)+limit(), " order by h"))
 	}
@@ -654,9 +664,9 @@ func (s *windowSequence) refused(r Rand) Call {
 	case 19:
 		return refuse("list the key of a body for a window over it", fmt.Sprintf("with x as (select count(*) as n from laps%v group by %v) select n, row_number() over (order by n) from x", where, x), "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; add "+x+" to its list, and order its window by it too", fmt.Sprintf("with x as (select %v, count(*) as n from laps%v group by %[1]v) select n, row_number() over (order by n, %[1]v) from x", x, where))
 	case 20:
-		return refuse("filter around a number", fmt.Sprintf("select k from laps where row_number() over (partition by %v order by $key) = 1", x), "window function outside the select list; put the SELECT, without DISTINCT, ORDER BY, and LIMIT, in a subquery in FROM", fmt.Sprintf("select k from (select $key, row_number() over (partition by %v order by $key) as rn from laps) where rn = 1 order by $key", x))
+		return refuse("filter around a number", fmt.Sprintf("select k from laps where row_number() over (partition by %v order by $key) = 1", x), "window function outside the select list; select it, with an alias, beside the primary key", fmt.Sprintf("select k from (select $key, row_number() over (partition by %v order by $key) as rn from laps) where rn = 1 order by $key", x))
 	case 21:
-		return refuse("run a subquery of IN with a number first", fmt.Sprintf("select k from laps where k in (select row_number() over (order by %v, $key) from laps) order by $key", x), "window function in a subquery of IN; run the subquery as a statement of its own first", fmt.Sprintf("select row_number() over (order by %v, $key) from laps", x))
+		return refuse("run a subquery of IN with a number first", fmt.Sprintf("select k from laps where k in (select row_number() over (order by %v, $key) from laps) order by $key", x), "window function in a subquery of IN; first run the subquery as a statement of its own", fmt.Sprintf("select row_number() over (order by %v, $key) from laps", x))
 	case 0:
 		f := pick("lag(k)", "rank()", "dense_rank()", "ntile(3)", "first_value(k)")
 		return refuse("compute another window function in the application", fmt.Sprintf("select k, %v over (order by %v, $key) from laps%v order by %[2]v, k", f, x, where), "count(*) over ()"+alone, fmt.Sprintf("select k, %v from laps%v order by %[1]v, $key", x, where))
@@ -690,6 +700,9 @@ func (s *windowSequence) refused(r Rand) Call {
 	case 11:
 		return refuse("leave the count out of ORDER BY", "select k, count(*) over () as c from laps"+where+" order by c, $key", "count(*) over () in ORDER BY; leave it out", "select k, count(*) over () as c from laps"+where+" order by $key")
 	case 12:
+		if r.IntN(2) == 0 {
+			return refuse("number the groups, and compute with the number, around them", fmt.Sprintf("select %v, row_number() over (order by %[1]v) - 1 from laps%v group by %[1]v order by %[1]v limit 2", x, where), "row_number with GROUP BY; put the SELECT, without what reads the window function, ORDER BY, and LIMIT, in a subquery in FROM", fmt.Sprintf("select %v, rn - 1 from (select %[1]v, row_number() over (order by %[1]v) as rn from (select %[1]v from laps%v group by %[1]v)) order by %[1]v limit 2", x, where))
+		}
 		return refuse("number the groups around them", fmt.Sprintf("select %v, row_number() over (order by %[1]v) from laps%v group by %[1]v order by %[1]v", x, where), "row_number with GROUP BY; put the SELECT, without the window function, ORDER BY, and LIMIT, in a subquery in FROM", fmt.Sprintf("select %v, row_number() over (order by %[1]v) from (select %[1]v from laps%v group by %[1]v) order by %[1]v", x, where))
 	case 13:
 		return refuse("drop the duplicates around a count", fmt.Sprintf("select distinct %v, count(*) over () from laps%v", x, where), "DISTINCT with a window function; put the SELECT, without DISTINCT, ORDER BY, and LIMIT, in a subquery in FROM", fmt.Sprintf("select distinct %v, total from (select %[1]v, count(*) over () as total from laps%v)", x, where))

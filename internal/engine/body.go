@@ -187,8 +187,9 @@ func listOf(s *stmt.Select) []stmt.ResultColumn {
 }
 
 // merges reports whether the select s can hold its body: the body has a FROM, and no aggregate, GROUP
-// BY, DISTINCT, LIMIT, or window function, which sees the rows before the conditions of s. Such a body is streamed all the same where the merged select would be one
-// that s4ql does not run or that means something else:
+// BY, DISTINCT, or LIMIT, and no window function, which sees the rows before the conditions of s. Such a
+// body is streamed all the same where the merged select would be one that s4ql does not run or that means
+// something else:
 //
 //   - s names a value of the body that has no column, a literal, a parameter, or EXISTS, elsewhere than
 //     alone in its select list, or has DISTINCT or an aggregate beside one,

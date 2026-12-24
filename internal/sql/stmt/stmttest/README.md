@@ -326,9 +326,9 @@ A sequence of `windows` does not go through the `Generator` either. `windowSeque
 - **Refusals.** Three calls in 36 are a statement that s4ql refuses (`windowSequence.refused`), with `Refusal` and `Advice`, and the statement that the advice leads to comes next, with `Follows`.
 - **The tables again.** One call in 36 is the text that set up the tables, several statements in one.
 - **Bodies.** Ten calls in 36 are a select over a CTE or a subquery in FROM (`newWindowBody`), where one of the two has a window function:
-  - The first rows of each group: a body with `row_number() over (partition by ... order by ...) as rn`, and around it `rn = 1`, `rn <= 3`, `rn > 1`, or `rn = ?`, alone or with another condition, with or without ORDER BY and LIMIT, or with GROUP BY, an aggregate, or DISTINCT. The body reads `laps`, a join, or the first rows of `laps`, which are a body of their own.
+  - The first rows of each group: a body with `row_number() over (partition by ... order by ...) as rn`, and around it `rn = 1`, `rn <= 3`, `rn > 1`, or `rn = ?`, alone or with another condition, with or without ORDER BY and LIMIT, or with GROUP BY, an aggregate, or DISTINCT. The body reads `laps`, a join, or the first rows of `laps`, which are a body of their own, or it has a LIMIT itself.
   - A page: `count(*) over () as total` in the body, also over its groups, and a LIMIT or a condition around it.
-  - A `row_number()` or a `count(*) over ()` around a body with GROUP BY or a plain one.
+  - A `row_number()` or a `count(*) over ()` around a body with GROUP BY or a plain one, also with an expression of the body as its partition, by whose alias and the number a LIMIT orders.
 - **Statements.** Every other call is a select with a window function (`windowDraw`), one in four of them over a join and one in seven with GROUP BY.
   - **Rows** (`windowDraw.rows`). A select has a `count(*) over ()`, a `row_number()`, or both. Half of those with a number have a second one, with the same window or another. A window (`windowDraw.window`) has up to two terms of PARTITION BY, and up to two of ORDER BY before the primary keys, each a column or an expression, in either direction. ORDER BY is absent, the alias of the number with or without its partitions, the order of the window, another alias, the keys, or a column that ties. Half of the total ones have a LIMIT.
   - **Groups** (`windowDraw.groups`). One or two grouping terms and aggregates stand beside one `count(*) over ()` or two, one in three with HAVING.
@@ -354,6 +354,7 @@ A sequence of `windows` does not go through the `Generator` either. `windowSeque
 | `order by the alias of the number` | A `row_number()` in ORDER BY | The number in the list, and ORDER BY its alias |
 | `leave the count out of ORDER BY` | ORDER BY the alias of a `count(*) over ()` | The same without that term |
 | `number the groups around them` | `row_number()` with GROUP BY | The groups in a subquery in FROM, and the number around it |
+| `number the groups, and compute with the number, around them` | `row_number() over (...) - 1` with GROUP BY | The groups in a subquery in FROM, their numbers in one around it, and the expression around that |
 | `drop the duplicates around a count` | DISTINCT with `count(*) over ()` | The count in a subquery in FROM, and DISTINCT around it |
 | `end the ORDER BY of a window over a body with its key` | A `row_number()` around groups whose order can tie | The same with the grouping term as the last term |
 | `list the key of a body for a window over it` | The same, and the body does not list its grouping term | The body with the term, and the window with it too |
@@ -367,7 +368,7 @@ To add a shape, draw it in `windowDraw` or `newWindowBody`, and make its model h
 
 - **`PlanWindow` keeps the tables and the WHERE** in a `JoinModel`, as the model of DISTINCT does. For a select with GROUP BY, `planGroups` keeps two `CountDistinctModel`: one of the statement, and one of it without its LIMIT, whose groups are those that `count(*) over ()` counts.
 - **`listedOut` resolves the names first,** with `Named`, and writes each `*` as its columns.
-- **`WindowModel.refuse` gives the refusal** of a window whose order can tie, and then that of a LIMIT whose order can. `WindowModel.order` decides whether an ORDER BY is total: it names each primary key, or a number and the terms of its PARTITION BY, all plain columns.
+- **`WindowModel.refuse` gives the refusal** of a window whose order can tie, and then that of a LIMIT whose order can. `WindowModel.order` decides whether an ORDER BY is total: it names each primary key, or a number and the terms of its PARTITION BY, each a plain column or the expression of a result column that ORDER BY names.
 - **`WindowModel.outcome` gives the result.** It sorts the rows once for each window, numbers them, sorts them by ORDER BY and the draw, applies the LIMIT, and computes the select list. An error in WHERE or in a term of a window comes before every row, and one in the select list after the rows before it.
 - **`WindowModel.Judge` compares the refusal, the error, the rows in their order, and the rows before an error.** It names a difference as `window function over a table with other numbers` or `window function over groups of a table with a higher count`. The symptoms of the planted bugs are these names. The refusal of a window that can tie must name the missing keys and stand at the window.
 - **`WindowModel.judgeEvent` compares the event:** the access, the order, the direction, `statement.windows`, `statement.windows.rows`, and `statement.spool_rows`, which has the rows of the sort of each different window and those of the last spool.

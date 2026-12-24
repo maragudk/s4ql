@@ -271,6 +271,8 @@ func TestEngine_bodySeveralTypes(t *testing.T) {
 				{"select distinct n from BODY", "values of several types in DISTINCT" + oneType},
 				{"select n, count(*) from BODY group by n", "values of several types in GROUP BY" + oneType},
 				{"select max(n) from BODY", "values of several types in max" + oneType},
+				{"select k, row_number() over (order by n, k) from BODY", "values of several types in ORDER BY" + oneType},
+				{"select k, row_number() over (partition by i, m order by k) from BODY", "values of several types in PARTITION BY" + oneType},
 				{"select sum(m) from BODY", "values of several types in sum" + oneType},
 				{"select m + 1 from BODY", "column of values of several types in arithmetic" + oneType},
 				{"select case when m = 'x' then 1 end from BODY", "values of several types compared with text" + oneType},

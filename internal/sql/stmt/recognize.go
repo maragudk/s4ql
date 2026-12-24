@@ -2404,7 +2404,12 @@ func notRefusal(x ast.Expr) string {
 			return name + "; write the opposite of each condition, with OR for AND and AND for OR"
 		}
 	case *ast.Exists:
-		if core, ok := x.Select.First.(*ast.SimpleSelect); ok && core.GroupBy != nil {
+		core, ok := x.Select.First.(*ast.SimpleSelect)
+		if ok && core.Limit != nil {
+			// A LIMIT can leave no row where the rest of the subquery gives some.
+			return name + "; run the subquery first as a SELECT of its own in the same transaction, and write ? = 0, with 1 for the parameter if it gives a row, and 0 if not"
+		}
+		if ok && core.GroupBy != nil {
 			return name + "; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NULL"
 		}
 		return name + "; write (SELECT count(*) FROM ... WHERE ...) = 0"
@@ -4259,8 +4264,8 @@ func (r *recognizer) selectList(core *ast.SimpleSelect, exists bool) ([]Name, []
 	return columns, nil, height
 }
 
-// forbiddenBesideAggregate reports the byte offset and refusal name if the result column rc of core holds * or a bare column
-// outside every aggregate, or (0, "") if rc may stand beside an aggregate.
+// forbiddenBesideAggregate reports the byte offset and refusal name if the result column rc of core holds *
+// or a bare column outside every aggregate, or (0, "") if rc may stand beside an aggregate.
 func forbiddenBesideAggregate(core *ast.SimpleSelect, rc ResultColumn, start int) (int, string) {
 	if rc.Star {
 		return start, "* beside an aggregate"

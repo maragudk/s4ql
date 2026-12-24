@@ -209,7 +209,12 @@ func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 				}
 				w := s.Results[o.Result-1].Value.Expression
 				return w.Kind == stmt.ExprWindow && !slices.ContainsFunc(w.PartitionBy(), func(e stmt.Expression) bool {
-					return e.Kind != stmt.ExprColumn || !ordered(columnAt(from, e.Column))
+					if e.Kind == stmt.ExprColumn {
+						return !ordered(columnAt(from, e.Column))
+					}
+					return !slices.ContainsFunc(s.OrderBy, func(o stmt.OrderColumn) bool {
+						return o.Result > 0 && s.Results[o.Result-1].Value.Expression.Equal(e)
+					})
 				})
 			})
 			if !numbered && (hidden || slices.ContainsFunc(key, func(at int) bool { return !ordered(at) })) {

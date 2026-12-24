@@ -77,23 +77,25 @@ func (w *window) bind(b build, t *s4qlpb.CreateTable) error {
 	of := columnPositions(t)
 	for i, e := range w.expression.Operands {
 		k := sortKey{descending: i >= w.expression.Window.Partitions && w.expression.Window.Descending[i-w.expression.Window.Partitions]}
+		var class class
 		if e.Kind == stmt.ExprColumn {
 			k.position = of[e.Column.Fold()]
-			w.keys = append(w.keys, k)
-			continue
+			// A column of a body can have values of several types.
+			class = columnClass(t.GetColumns()[k.position].GetType())
+		} else {
+			bound, err := bindExpression(t, e, b.args, b.limit, b.env)
+			if err != nil {
+				return err
+			}
+			class, k.item = expressionClass(e, bound), &resultItem{bound: bound}
 		}
-		bound, err := bindExpression(t, e, b.args, b.limit, b.env)
-		if err != nil {
-			return err
-		}
-		if expressionClass(e, bound).several() {
+		if class.several() {
 			clause := "ORDER BY"
 			if i < w.expression.Window.Partitions {
 				clause = "PARTITION BY"
 			}
 			return severalIn(clause, e.Span.Start)
 		}
-		k.item = &resultItem{bound: bound}
 		w.keys = append(w.keys, k)
 	}
 	return nil
@@ -150,8 +152,8 @@ func (r *resultList) orderWindows(s *scan, l *level) error {
 }
 
 // numbersRows reports whether the ORDER BY o leaves no two rows of the table t tied because it has the
-// alias of a row_number, whose numbers differ within a partition, and as total each term of its
-// PARTITION BY, a column.
+// alias of a row_number, whose numbers differ within a partition, and each term of its PARTITION BY: a
+// column in total, or an expression that a result column has too, by whose alias it orders.
 func (r *resultList) numbersRows(t *s4qlpb.CreateTable, o *Order, total []core.KeyColumn) bool {
 	if !r.windowed() || o == nil {
 		return false
@@ -163,7 +165,16 @@ func (r *resultList) numbersRows(t *s4qlpb.CreateTable, o *Order, total []core.K
 		}
 		w := r.items[r.starts[c.Result-1]].window
 		return w != nil && !slices.ContainsFunc(w.expression.PartitionBy(), func(e stmt.Expression) bool {
-			return e.Kind != stmt.ExprColumn || !slices.ContainsFunc(total, func(k core.KeyColumn) bool { return k.Position == of[e.Column.Fold()] })
+			if e.Kind == stmt.ExprColumn {
+				return !slices.ContainsFunc(total, func(k core.KeyColumn) bool { return k.Position == of[e.Column.Fold()] })
+			}
+			return !slices.ContainsFunc(o.Columns, func(c OrderColumn) bool {
+				if c.Result == 0 {
+					return false
+				}
+				a := r.items[r.starts[c.Result-1]].arithmetic
+				return a != nil && a.Expression.Equal(e)
+			})
 		})
 	})
 }

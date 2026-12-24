@@ -76,12 +76,15 @@ func callsWindow(c *ast.FuncCall) bool {
 	return c.Over != nil || isWindowName(asciiLower(dequote(c.Name)))
 }
 
+// rowOfAggregate says how to read the row that SQLite takes a column from beside a min or a max.
+const rowOfAggregate = "its row with LIMIT 1 and ORDER BY x DESC for max(x), or x IS NULL, x for min(x), then the primary key, where no row stands for NULL"
+
 // besideAggregate refuses a window function in the select core, or in one without a column of its own if nil,
 // which has an aggregate and no GROUP BY.
 func besideAggregate(core *ast.SimpleSelect) string {
 	if core != nil && slices.ContainsFunc(core.Columns, func(c *ast.ResultColumn) bool { return c.Star.Present() || bareColumn(c.Expr) }) {
 		// SQLite takes the column from the row of a min or a max.
-		return "window function and a column beside an aggregate without GROUP BY; leave out the window function, since there is one row, select the aggregate, and for min or max the columns of its row with IS NOT NULL, ORDER BY, and LIMIT 1, each in a statement of its own, in the same transaction, and apply a LIMIT in the application"
+		return "window function and a column beside an aggregate without GROUP BY; leave out the window function, since there is one row, select the aggregate, and for min or max the columns of " + rowOfAggregate + ", each in a statement of its own, in the same transaction, and apply a LIMIT in the application"
 	}
 	return "window function beside an aggregate without GROUP BY; leave it out, since there is one row, and apply a LIMIT in the application"
 }
@@ -103,11 +106,18 @@ func bareColumn(x ast.Expr) bool {
 	return found
 }
 
+// inFrom says what the subquery in FROM has that a SELECT around it reads a window function from.
+const inFrom = "in a subquery in FROM, with the primary key or the terms of GROUP BY, each value that the rest reads, and an alias for each column that is no name, and "
+
 // apart says how to read a window function from a SELECT around the one that has it, and to do there what
 // the refused one does.
 func apart(do string) string {
-	return "put the SELECT, without DISTINCT, ORDER BY, and LIMIT, in a subquery in FROM, with an alias for each column that is no name, and " + do + " in a SELECT around it"
+	return "put the SELECT, without DISTINCT, ORDER BY, and LIMIT, " + inFrom + do + ", with those clauses, in a SELECT around it, whose ORDER BY ends with that key if it has a LIMIT"
 }
+
+// numberedGroups refuses a row_number of groups that an expression or a condition reads.
+const numberedGroups = "row_number with GROUP BY; put the SELECT, without what reads the window function, ORDER BY, and LIMIT, " + inFrom +
+	"number its rows in a SELECT around it, which is in a subquery in FROM too, and write what reads the number, with those clauses, in a SELECT around that, whose ORDER BY ends with that key if it has a LIMIT"
 
 // windowInReturning refuses a window function in a RETURNING, an error in SQLite too.
 const windowInReturning = "window function in RETURNING; leave it out, and count or number the rows that come back in the application"
@@ -123,7 +133,7 @@ func windowForm(c *ast.FuncCall, core *ast.SimpleSelect) string {
 	other := func() string {
 		switch {
 		case oneRow(core) && (callsAggregate(c) || readsColumn(c)):
-			return "window function over an aggregate without GROUP BY; select the aggregate, and for min or max a column of its row with IS NOT NULL, ORDER BY, and LIMIT 1, each in a statement of its own, in the same transaction, and compute the value and apply a LIMIT in the application"
+			return "window function over an aggregate without GROUP BY; select the aggregate, and for min or max a column of " + rowOfAggregate + ", each in a statement of its own, in the same transaction, and compute the value and apply a LIMIT in the application"
 		case oneRow(core):
 			return besideAggregate(core)
 		case limited:
@@ -227,16 +237,29 @@ func (r *recognizer) noWindow(c *ast.FuncCall) {
 	if r.inReturning {
 		r.reject(windowInReturning)
 	}
-	if r.inResult && !r.inSort && !r.inHaving && !r.inAgg {
-		r.noWindowInSubquery()
-		r.reject("window function in an expression; " + apart("compute the expression, with those clauses,"))
-	}
 	const what = "window function outside the select list; "
-	if r.core == nil || r.inSubquery() {
+	listed := r.inResult && !r.inSort && !r.inHaving && !r.inAgg
+	switch {
+	case listed:
+		r.noWindowInSubquery()
+	case r.core == nil || r.inSubquery():
 		// A subquery in FROM cannot stand there.
 		r.reject(what + "select it as a column in a statement of its own, and write what it gives as arguments")
+	case !r.inHaving || r.inAgg:
+		r.reject(what + "select it, with an alias, beside the primary key and what the rest of the SELECT reads, in a subquery in FROM, and write the SELECT, with the alias in its place, around it")
 	}
-	r.reject(what + apart("write what reads it, with those clauses,"))
+	// The window sees the groups.
+	switch {
+	case oneRow(r.core) && slices.ContainsFunc(r.core.Columns, func(c *ast.ResultColumn) bool { return c.Star.Present() || bareColumn(c.Expr) }):
+		r.reject(besideAggregate(r.core))
+	case oneRow(r.core):
+		r.reject("window function beside an aggregate without GROUP BY; write 1 in place of it, since there is one row, and apply a LIMIT in the application")
+	case r.core.GroupBy != nil && asciiLower(dequote(c.Name)) == "row_number":
+		r.reject(numberedGroups)
+	case listed:
+		r.reject("window function in an expression; " + apart("compute the expression"))
+	}
+	r.reject(what + apart("write what reads it"))
 }
 
 // WindowCountInOrder refuses count(*) over () as a term of ORDER BY, by its text, its alias, or its position.
@@ -247,8 +270,17 @@ const WindowCountInOrder = "count(*) over () in ORDER BY; leave it out, since ev
 func (r *recognizer) noWindowOrder(x ast.Expr) {
 	c, ok := x.(*ast.FuncCall)
 	if !ok || !callsWindow(c) || !r.isNext(c.Name) {
-		if usesWindow(x) {
+		if c := windowIn(x); c != nil {
+			if oneRow(r.core) {
+				r.reject(besideAggregate(r.core))
+			}
+			if what := windowForm(c, r.core); what != "" {
+				r.reject(what)
+			}
 			r.noWindowInSubquery()
+			if r.core != nil && r.core.GroupBy != nil && asciiLower(dequote(c.Name)) == "row_number" {
+				r.reject(numberedGroups)
+			}
 			r.reject("expression with a window function in ORDER BY; " + sortedApart)
 		}
 		return
@@ -269,14 +301,15 @@ func (r *recognizer) noWindowOrder(x ast.Expr) {
 	r.reject("window function in ORDER BY; select it with an alias, and order by the alias")
 }
 
-// usesWindow reports whether x has a call over a window outside every subquery.
-func usesWindow(x ast.Expr) bool {
-	found := false
+// windowIn gives the first call over a window in x outside every subquery, or nil.
+func windowIn(x ast.Expr) *ast.FuncCall {
+	var found *ast.FuncCall
 	ast.Walk(x, func(n ast.Node) bool {
-		c, ok := n.(*ast.FuncCall)
-		found = found || ok && callsWindow(c)
+		if c, ok := n.(*ast.FuncCall); ok && found == nil && callsWindow(c) {
+			found = c
+		}
 		_, inner := n.(*ast.SimpleSelect)
-		return !found && !inner
+		return found == nil && !inner
 	})
 	return found
 }
@@ -286,7 +319,7 @@ func usesWindow(x ast.Expr) bool {
 const WindowAliasInOrder = "expression with the alias of a window function in ORDER BY; " + sortedApart + ", or give the function another alias if the name is that of a column"
 
 // sortedApart says how to order by an expression that reads a window function.
-const sortedApart = "put the SELECT, without ORDER BY and LIMIT, in a subquery in FROM, with a column for each value that ORDER BY reads and an alias for each column that is no name, and in a SELECT around it select the expression with an alias, order by the alias, and write any LIMIT"
+const sortedApart = "put the SELECT, without ORDER BY and LIMIT, " + inFrom + "in a SELECT around it select the expression with an alias, order by the alias and then by that key, and write any LIMIT"
 
 // isWindow reports whether the result column of the number k, from 1, or 0 for none, is a window function.
 func isWindow(results []ResultColumn, k int) bool {
@@ -318,23 +351,24 @@ func (r *recognizer) windowPlace(core *ast.SimpleSelect, exists bool, f WindowFu
 	case r.inReturning:
 		r.reject(windowInReturning)
 	case r.inner.Present() && exists:
-		r.reject("window function in the list of EXISTS; write 1 in place of it, since the list is not computed, and where the subquery has a column of the statement around it, write IN, as in x IN (SELECT c FROM ...) for EXISTS (SELECT ... FROM ... WHERE c = x)")
+		r.reject("window function in the list of EXISTS; write 1 in place of it, since the list is not computed, and in a WHERE, where the subquery has a column of the statement around it, write IN without a LIMIT, as in x IN (SELECT c FROM ...) for EXISTS (SELECT ... FROM ... WHERE c = x)")
 	case r.inSubquery():
 		r.noWindowInSubquery()
 	case core.From == nil:
 		r.reject("window function without FROM; write 1 in place of it")
 	case core.GroupBy != nil && f == WindowRowNumber:
-		r.reject("row_number with GROUP BY; put the SELECT, without the window function, ORDER BY, and LIMIT, in a subquery in FROM, with an alias for each column that is no name, and number its rows, with those clauses, in a SELECT around it")
+		r.reject("row_number with GROUP BY; put the SELECT, without the window function, ORDER BY, and LIMIT, " + inFrom + "number its rows, with those clauses, in a SELECT around it, whose ORDER BY ends with that key if it has a LIMIT")
 	}
 }
 
 // noWindowInSubquery refuses a window function in a subquery that is a value or the values of IN.
 func (r *recognizer) noWindowInSubquery() {
+	const alone = " a statement of its own, where a SELECT around a subquery in FROM reads the window function in ORDER BY or in an expression, "
 	switch {
 	case r.inBody:
-		r.reject("window function in a subquery of IN; run the subquery as a statement of its own first, and write its values in the list")
+		r.reject("window function in a subquery of IN; first run the subquery as" + alone + "and write its values in the list")
 	case r.inner.Present():
-		r.reject("window function in a subquery; read the value in a statement of its own, and bind it")
+		r.reject("window function in a subquery; read the value in" + alone + "and bind it")
 	}
 }
 
@@ -354,7 +388,7 @@ func distinctWindow(core *ast.SimpleSelect, x ast.Expr) string {
 	case asciiLower(dequote(c.Name)) == "row_number" && !c.Over.Window.Partition.Present():
 		return "DISTINCT with row_number; leave out DISTINCT, since no two rows have the same number"
 	}
-	return "DISTINCT with a window function; " + apart("write DISTINCT and those clauses")
+	return "DISTINCT with a window function; put the SELECT, without DISTINCT, ORDER BY, and LIMIT, " + inFrom + "write DISTINCT and those clauses in a SELECT around it, whose ORDER BY has its whole list if it has a LIMIT"
 }
 
 // window reads the call c over a window, the whole value of a result column of the select core, which

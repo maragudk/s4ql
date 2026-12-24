@@ -333,7 +333,7 @@ func (w *WindowModel) keyed(es []stmt.Expression) bool {
 }
 
 // order finds the terms of the ORDER BY and whether they are a total order, also where it gives an error:
-// they have each primary key, or a number with each term of its PARTITION BY, a column.
+// they have each primary key, or a number with each term of its PARTITION BY, a column or the expression of a result column.
 func (w *WindowModel) order() error {
 	var es []stmt.Expression
 	var err error
@@ -360,7 +360,9 @@ func (w *WindowModel) order() error {
 	}
 	w.total = w.keyed(es) || slices.ContainsFunc(es, func(n stmt.Expression) bool {
 		return n.Kind == stmt.ExprWindow && !slices.ContainsFunc(n.PartitionBy(), func(p stmt.Expression) bool {
-			return w.column(p) < 0 || !slices.ContainsFunc(es, func(e stmt.Expression) bool { return w.column(e) == w.column(p) })
+			return !slices.ContainsFunc(w.by, func(t windowTerm) bool {
+				return w.column(p) >= 0 && w.column(t.expression) == w.column(p) || p.Kind != stmt.ExprColumn && t.result > 0 && t.expression.Equal(p)
+			})
 		})
 	})
 	return err
