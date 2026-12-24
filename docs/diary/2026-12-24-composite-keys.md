@@ -149,3 +149,49 @@ A chain of joins can hide a wrong lookup in the middle: the next join drops the 
 ### Future work
 
 `on conflict replace` and `collate nocase` as constraints of a column still get a bare message, as before.
+
+## Step 3: The merge with expressions in `values` and in `returning`
+
+**Author:** sub-agent of the lead
+
+### Prompt Context
+
+**Verbatim prompt (excerpt):** "Merge `origin/main` (say which commit), resolve. [...] Computed value as key column's value [...] `COLLATE NOCASE`'s advice \"can become shorter\". If #389 is in: `returning a, b, a || b` for writes on such tables, and `update` of a key column with `returning`"
+**Interpretation:** Take in #389 and what came before it, and check the features that the branch has never met.
+**Inferred intent:** A key of several columns works with every feature that landed beside it.
+
+### What I did
+
+I merged `main` at 7ef50937 and then at a1ecb239, which landed meanwhile. `TestEngine_computedKeyOfSeveralColumns` and `TestEngine_returningWithKeyOfSeveralColumns` are new. The advice for `collate nocase` says `lower(?)` now, which `values` takes.
+
+A search outside the tree ran generated statements over tables with keys of two and three columns against SQLite: computed keys, upserts, `returning` with expressions, `in`, `or`, `case`, `count(distinct a)`, and joins of three tables. After each sequence it compared the table after a replay of the log with the live one and with SQLite's.
+
+### Why
+
+The profile `keys` has no expressions in `values` or in `returning`, so nothing generated met them with such a key.
+
+### What worked
+
+The search found no other rows and no other table than SQLite's in 1,300 sequences of 24 statements. With each of the planted bugs `keyTableOrder`, `keyFirstFinds`, `keyRangePast`, `keyConflictFirst`, `keyPartKept`, `keyLookupUnique`, `keyDistinctPart`, and `replayFirstColumn`, it did.
+
+### What didn't work
+
+- The search reported other counts of changes at first. They came after a statement that s4ql had refused and SQLite had run, where the count of s4ql stays, as [the notes on the select list](../todo/select-list.md) say. It compares the count only after statements that both ran now.
+- The search does not see `keyNullTaken`. The simulation does.
+- Four rows of `conditional` and `time` in `/internal/engine/testdata/reached/TestDifferential.tsv` moved by one or two in the recount, as in step 2. I put the numbers of `main` back.
+
+### What I learned
+
+Under the address sanitizer, which runs no crashes, `keyFirstFinds` is found by its own violation in 5 of 100 seeds, the fewest of the nine bugs. The floor is 2, so the bugs stay in the default environment.
+
+### What was tricky
+
+An insert computes the parts of `returning` without a column before it looks for the key, and an update gives `returning` the row with its new key.
+
+### What warrants review
+
+The condition of the planted bug `uniqueFirst` in `insert.check`, which now asks for every column of the key.
+
+### Future work
+
+None.
