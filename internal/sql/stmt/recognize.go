@@ -1635,6 +1635,15 @@ func (r *recognizer) checkGroupColumns(s *Select) {
 		if e.Kind == ExprColumn {
 			panic(stop{&NotSupportedError{What: "column outside GROUP BY", Offset: e.Column.Offset}})
 		}
+		if e.Kind == ExprLike {
+			// SQLite analyzes the pattern before the operand that LIKE tests.
+			walk(&e.Operands[1])
+			walk(&e.Operands[0])
+			for i := range e.Operands[2:] {
+				walk(&e.Operands[2+i])
+			}
+			return
+		}
 		for i := range e.Operands {
 			walk(&e.Operands[i])
 		}
@@ -2270,10 +2279,11 @@ func isCondition(e ast.Expr) bool {
 	return true
 }
 
-// truth reports whether e is an OR or a NOT, whose value is 1, 0, or NULL.
+// truth reports whether e is an OR, a NOT, or a LIKE, whose value is 1, 0, or NULL.
 func truth(e ast.Expr) bool {
 	u, ok := e.(*ast.Unary)
-	return isBinary(e, token.Or) || ok && u.Op.Kind == token.Not
+	_, like := e.(*ast.Like)
+	return isBinary(e, token.Or) || ok && u.Op.Kind == token.Not || like
 }
 
 // notRefusal names NOT of the condition or the value x, and what to write in its place: a condition
@@ -2286,6 +2296,11 @@ func notRefusal(x ast.Expr) string {
 	switch x := withoutParentheses(x).(type) {
 	case *ast.Is, *ast.InList:
 		return name + oppositeOperator
+	case *ast.Like:
+		if op := asciiLower(x.Op.Text); op != "like" {
+			return likeRefusal(op, !x.Not.Present())
+		}
+		return name + "; write NOT LIKE for LIKE, and LIKE for NOT LIKE"
 	case *ast.Binary:
 		switch {
 		case comparisons[x.Op.Kind] != 0:
@@ -2346,6 +2361,8 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 		return r.isCondition(e)
 	case *ast.InList:
 		return r.inCondition(e)
+	case *ast.Like:
+		return r.likeCondition(e)
 	case *ast.Exists:
 		if r.doUpdate {
 			// SQLite takes EXISTS there, whose subquery can name the columns of both rows.
@@ -2361,6 +2378,10 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 		if isTrueOrFalse(e) {
 			// SQLite reads a bare TRUE or FALSE as 1 or 0 where the table has no column of that name.
 			r.reject("TRUE or FALSE")
+		}
+	case *ast.FuncCall:
+		if what := functionOfLike(asciiLower(dequote(e.Name))); what != "" {
+			r.reject(what)
 		}
 	}
 	b, _ := e.(*ast.Binary)
@@ -2409,18 +2430,28 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 func (r *recognizer) inCondition(e *ast.InList) (Condition, int) {
 	r.accept(e)
 	x := r.operand(e.X)
-	op, list, heights := r.inList(e, func(x ast.Expr) (Term, int) {
-		if plainValue(x) {
-			// SQLite reads a sign as an operator of its own, one deeper than its literal.
-			if _, ok := x.(*ast.Unary); ok {
-				return r.term(x), 2
-			}
-			return r.term(x), 1
-		}
-		ex, height := r.expression(x, "WHERE deeper than SQLite's limit", anywhere)
-		return Term{Expression: ex, Span: spanOf(x)}, height
-	})
+	op, list, heights := r.inList(e, r.element)
 	height := inHeight(op, x.height, list, heights)
+	return r.listed(op, x, list, height), height
+}
+
+// element x of the list of a condition of a WHERE clause: a literal, a parameter, or an expression,
+// with its height as SQLite counts it.
+func (r *recognizer) element(x ast.Expr) (Term, int) {
+	if plainValue(x) {
+		// SQLite reads a sign as an operator of its own, one deeper than its literal.
+		if _, ok := x.(*ast.Unary); ok {
+			return r.term(x), 2
+		}
+		return r.term(x), 1
+	}
+	ex, height := r.expression(x, "WHERE deeper than SQLite's limit", anywhere)
+	return Term{Expression: ex, Span: spanOf(x)}, height
+}
+
+// listed is the condition of the operator op that tests x against the terms of list, of the height
+// height, which it checks.
+func (r *recognizer) listed(op Operator, x comparand, list []Term, height int) Condition {
 	if height > maxDepth {
 		// SQLite refuses the condition once it has read it, at the token after it.
 		r.reject("WHERE deeper than SQLite's limit")
@@ -2434,7 +2465,95 @@ func (r *recognizer) inCondition(e *ast.InList) (Condition, int) {
 	default:
 		c.Tested = x.term
 	}
-	return c, height
+	return c
+}
+
+// likeCondition e of a WHERE clause: an operand, as [recognizer.operand] reads it but for a subquery,
+// which the condition tests, LIKE or NOT LIKE, and the pattern and the escape character, as
+// [recognizer.like] reads them. It gives the condition and its height as SQLite counts it.
+func (r *recognizer) likeCondition(e *ast.Like) (Condition, int) {
+	var x comparand
+	op, list, height := r.like(e, func(e ast.Expr) int {
+		x = r.operand(e)
+		return x.height
+	}, r.element)
+	return r.listed(op, x, list, height), height
+}
+
+// like e, LIKE or NOT LIKE, whose first operand tested reads, giving its height, and whose pattern
+// and escape character, after ESCAPE, element reads, each in the order of the text. It gives the
+// operator, [OpLike] or [OpNotLike], the pattern and the escape character if e has one, and the height
+// of e as SQLite counts it: LIKE is a call of the function like, one deeper than the deepest of its
+// arguments, and NOT LIKE is NOT of it.
+//
+// GLOB, REGEXP, and MATCH are not supported. Neither is a subquery as an operand, nor COLLATE, which
+// SQLite takes and which changes nothing: LIKE compares without a collation.
+func (r *recognizer) like(e *ast.Like, tested func(ast.Expr) int, element func(ast.Expr) (Term, int)) (Operator, []Term, int) {
+	if name := asciiLower(e.Op.Text); name != "like" {
+		r.reject(likeRefusal(name, e.Not.Present()))
+	}
+	r.accept(e)
+	operand := func(x ast.Expr) ast.Expr {
+		switch withoutParentheses(x).(type) {
+		case *ast.Subquery:
+			r.reject("subquery beside LIKE; run it as a statement of its own first, and give its value as an argument")
+		case *ast.Collate:
+			r.reject("COLLATE beside LIKE; leave it out, since LIKE compares the same with every collation")
+		}
+		return x
+	}
+	height := tested(operand(e.X))
+	op := OpLike
+	if e.Not.Present() {
+		r.take(e.Not)
+		op = OpNotLike
+	}
+	r.take(e.Op)
+	pattern, h := element(operand(e.Y))
+	list, height := []Term{pattern}, max(height, h)
+	if e.Escape.Present() {
+		r.take(e.Escape)
+		escape, h := element(operand(e.EscapeX))
+		list, height = append(list, escape), max(height, h)
+	}
+	height++
+	if op == OpNotLike {
+		height++
+	}
+	return op, list, height
+}
+
+// likeRefusal names the operator or the function of the name, glob, regexp, or match, and what to
+// write in its place. If negated, it stands under NOT, where rows that LIKE matches and it does not
+// would be missing.
+func likeRefusal(name string, negated bool) string {
+	const inApplication = ", which takes the two cases of an ASCII letter as one, and test the rest in the application"
+	const without = "; read the rows without the condition, and test it in the application"
+	switch {
+	case name == "glob" && negated:
+		return "NOT GLOB" + without + ", or, for a prefix, write the texts outside its range, as in v < 'ab' OR v >= 'ac'"
+	case name == "glob":
+		return "GLOB; write LIKE with % for *, and _ for ? and for a class such as [a-z]" + inApplication + ", or, for a prefix, write its range, as in v >= 'ab' AND v < 'ac'"
+	case name == "regexp" && negated:
+		return "NOT REGEXP, for which SQLite has no function" + without
+	case name == "regexp":
+		return "REGEXP, for which SQLite has no function; write LIKE with % and _" + inApplication
+	case negated:
+		return "NOT MATCH, which SQLite has for full-text search only" + without
+	}
+	return "MATCH, which SQLite has for full-text search only; write LIKE '%word%'" + inApplication
+}
+
+// functionOfLike names the function of the name if it is like or glob, and what to write in its place,
+// and is "" for another one.
+func functionOfLike(name string) string {
+	switch name {
+	case "like":
+		return "function like; write the operator, as in v LIKE p for like(p, v)"
+	case "glob":
+		return likeRefusal(name, false)
+	}
+	return ""
 }
 
 // inList of e, after its operand: NOT if it has one, IN, and the elements in parentheses, separated by
@@ -2742,6 +2861,22 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 		if r.choosing > 0 {
 			r.noSubquery()
 		}
+	case *ast.Like:
+		// So is LIKE.
+		name := asciiLower(x.Op.Text)
+		switch {
+		case name != "like":
+			r.reject(likeRefusal(name, x.Not.Present()))
+		case r.inDefault:
+			r.reject("LIKE in a DEFAULT; write the value that it gives, 0, 1, or NULL")
+		case r.inValues:
+			r.reject("LIKE in VALUES; select it in a statement of its own first, and pass its value as a ?")
+		case r.perValue != "":
+			r.reject("LIKE in SET" + r.perValue)
+		case r.inResult:
+			r.reject("LIKE as an operand" + r.insteadOfValue())
+		}
+		r.reject("LIKE as an operand" + asCondition)
 	case *ast.Paren:
 		return r.parenthesized(x, deep, p)
 	case *ast.Binary:
@@ -3139,6 +3274,9 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 	case "random":
 		r.reject("random other than randomblob")
 	default:
+		if what := functionOfLike(name); what != "" {
+			r.reject(what)
+		}
 		r.reject("function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time")
 	}
 	if r.inDefault && !defaultFunctions[f] {
@@ -3415,7 +3553,12 @@ func (r *recognizer) whenTest(e ast.Expr, deep string) (Expression, int) {
 		r.noSubquery()
 	case *ast.Subquery:
 		return r.expression(e, deep, anywhere)
-	case *ast.Like, *ast.NullTest:
+	case *ast.Like:
+		if asciiLower(x.Op.Text) == "like" && !r.inDefault && r.perValue == "" {
+			r.reject("LIKE in a condition of CASE or iif; write a statement for each value, with the LIKE in its WHERE")
+		}
+		return r.expression(e, deep, anywhere)
+	case *ast.NullTest:
 		return r.expression(e, deep, anywhere)
 	case *ast.Paren:
 		if r.inValues && isBinary(withoutParentheses(x), token.Or) {
@@ -3763,10 +3906,25 @@ func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 			r.reject("WHERE deeper than SQLite's limit")
 		}
 	} else {
-		switch e.X.(type) {
+		x := e.X
+		if like, ok := withoutParentheses(x).(*ast.Like); ok {
+			for p, ok := x.(*ast.Paren); ok; p, ok = p.X.(*ast.Paren) {
+				r.take(p.LParen)
+			}
+			x = like
+		}
+		switch x := x.(type) {
 		case *ast.InList, *ast.InSelect, *ast.InTable:
 			// IN as the operand of IS, as of any other operator.
 			r.reject("IN as an operand")
+		case *ast.Like:
+			if name := asciiLower(x.Op.Text); name != "like" {
+				r.reject(likeRefusal(name, x.Not.Present()))
+			}
+			if !isNull(e.Y) {
+				r.reject("LIKE as an operand" + asCondition)
+			}
+			r.reject("LIKE tested for NULL; test each operand, the escape character too, as in v IS NULL OR p IS NULL, or v IS NOT NULL AND p IS NOT NULL")
 		}
 		c.Column = r.conditionColumn(e.X, "value before IS")
 	}
@@ -4105,7 +4263,7 @@ func (r *recognizer) result(rc *ast.ResultColumn) (ResultColumn, int) {
 // conditionValue e of a result column, and true, if e is a condition, which gives a value there: a
 // comparison of two operands, as [recognizer.comparisonOperand] reads them, by one of the operators of
 // [comparisons]; an operand IS NULL or IS NOT NULL; an operand IN or NOT IN a list of operands, as
-// [recognizer.inList] reads it; or EXISTS and a subquery, as [recognizer.existsSubquery] reads it. A condition as an operand of another is not supported, as
+// [recognizer.inList] reads it; an operand LIKE or NOT LIKE a pattern, as [recognizer.like] reads it; or EXISTS and a subquery, as [recognizer.existsSubquery] reads it. A condition as an operand of another is not supported, as
 // [recognizer.expression] says, nor are AND, OR, and NOT between conditions. It gives the condition
 // and its height as SQLite counts it. When SQLite resolves the names of EXISTS, once it has found the
 // tables, it counts its height and that of its select together, and refuses more than [maxDepth]
@@ -4176,6 +4334,21 @@ func (r *recognizer) conditionValue(e ast.Expr) (Expression, int, bool) {
 			r.reject(deep)
 		}
 		return Expression{Kind: ExprIn, Operator: op, Operands: operands, Span: spanOf(e)}, height, true
+	case *ast.Like:
+		var operands []Expression
+		op, _, height := r.like(x, func(e ast.Expr) int {
+			ex, height := r.comparisonOperand(e)
+			operands = append(operands, ex)
+			return height
+		}, func(e ast.Expr) (Term, int) {
+			ex, height := r.comparisonOperand(e)
+			operands = append(operands, ex)
+			return Term{}, height
+		})
+		if height > maxDepth {
+			r.reject(deep)
+		}
+		return Expression{Kind: ExprLike, Operator: op, Operands: operands, Span: spanOf(e)}, height, true
 	case *ast.InSelect, *ast.InTable:
 		r.unexpected()
 	}

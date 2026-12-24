@@ -88,7 +88,8 @@ func fieldKeys(n ast.Node, t ast.Token) []string {
 }
 
 // nodeName of the node n, from [nodeNames], which names every type of node. NOT INDEXED has a name of
-// its own, apart from INDEXED BY, which is a node of the same type. A row value before IN of VALUES has
+// its own, apart from INDEXED BY, which is a node of the same type, and so have GLOB, REGEXP, and
+// MATCH, apart from LIKE. A row value before IN of VALUES has
 // that of the row value, whose advice for IN holds for it as for a list.
 func nodeName(n ast.Node) string {
 	switch n := n.(type) {
@@ -100,6 +101,11 @@ func nodeName(n ast.Node) string {
 		_, row := n.X.(*ast.Row)
 		if _, values := n.Select.First.(*ast.Values); row && values && n.Select.Compounds == nil {
 			return nodeNames["Row"]
+		}
+	}
+	if l, ok := n.(*ast.Like); ok {
+		if op := asciiLower(l.Op.Text); op != "like" {
+			return likeRefusal(op, l.Not.Present())
 		}
 	}
 	return nodeNames[reflect.TypeOf(n).Elem().Name()]
@@ -145,7 +151,7 @@ var nodeNames = map[string]string{
 	"Binary":    "binary operator",
 	"Is":        "IS",
 	"NullTest":  "NULL test",
-	"Like":      "LIKE, GLOB, REGEXP, or MATCH",
+	"Like":      "LIKE",
 	"Between":   "BETWEEN",
 	"InList":    "IN",
 	"InSelect":  "IN of a subquery",

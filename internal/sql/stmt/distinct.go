@@ -155,7 +155,7 @@ func (r *recognizer) distinctAdvice(s *Select, e Expression, alone, limited bool
 		return "leave out ORDER BY, which decides nothing for one row"
 	case r.inner.Present() && !limited:
 		return "leave out ORDER BY, which decides nothing in a subquery without LIMIT"
-	case r.inner.Present() && (!alone || s.Columns == nil || !e.HasColumn() || slices.Contains([]ExpressionKind{ExprCompare, ExprIsNull, ExprIn}, e.Kind)):
+	case r.inner.Present() && (!alone || s.Columns == nil || !e.HasColumn() || slices.Contains([]ExpressionKind{ExprCompare, ExprIsNull, ExprIn, ExprLike}, e.Kind)):
 		// The least values of two terms can be of two rows, the groups have no *, and min takes no comparison.
 		return "read the value in a statement of its own, and bind it"
 	case r.inner.Present():

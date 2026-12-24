@@ -20,3 +20,6 @@ func BlobValue(b []byte) Value {
 func Arithmetic(op stmt.ExpressionKind, l, r Value) (Value, error) {
 	return arithmetic(op, l, r, &node{kind: op})
 }
+
+// RealText is the text of a real that [Like] reads.
+var RealText = realText

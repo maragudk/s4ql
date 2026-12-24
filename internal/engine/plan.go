@@ -303,8 +303,9 @@ type Condition struct {
 	Tested   Expr
 	Operator stmt.Operator
 	Value    Expr
-	// List holds the elements of [stmt.OpIn] and [stmt.OpNotIn], in the order of the text, each a
-	// literal, a [*Parameter], or an [*Arithmetic], and Value is nil then. It is nil for every other
+	// List holds the elements of [stmt.OpIn] and [stmt.OpNotIn], in the order of the text, or the
+	// pattern of [stmt.OpLike] and [stmt.OpNotLike] and then the escape character, if there is one, each
+	// a literal, a [*Parameter], or an [*Arithmetic], and Value is nil then. It is nil for every other
 	// operator.
 	List       []Expr
 	ValueFirst bool
@@ -756,7 +757,7 @@ func conditionsOf(where []stmt.Condition) []Condition {
 			}
 		case stmt.OpExists:
 			condition.Value = &Exists{Number: c.Value.Subquery, Offset: c.Value.Span.Start}
-		case stmt.OpIn, stmt.OpNotIn:
+		case stmt.OpIn, stmt.OpNotIn, stmt.OpLike, stmt.OpNotLike:
 			for _, e := range c.List {
 				condition.List = append(condition.List, term(e))
 			}
@@ -1041,7 +1042,12 @@ func formatConditions(conditions []Condition) string {
 		if c.Value != nil {
 			fmt.Fprint(&b, " ", formatExpr(c.Value))
 		}
-		if c.List != nil {
+		if isLike(c.Operator) {
+			b.WriteString(" " + formatExpr(c.List[0]))
+			if len(c.List) > 1 {
+				b.WriteString(" escape " + formatExpr(c.List[1]))
+			}
+		} else if c.List != nil {
 			b.WriteString(" (")
 			for i, e := range c.List {
 				if i > 0 {
@@ -1212,6 +1218,12 @@ func formatArithmetic(e stmt.Expression) string {
 		return fmt.Sprint(formatArithmetic(e.Operands[0]), " ", e.Operator)
 	case stmt.ExprOr, stmt.ExprAnd:
 		return fmt.Sprint("(", list(e.Operands, " "+strings.ToLower(e.Kind.String())+" "), ")")
+	case stmt.ExprLike:
+		escape := ""
+		if len(e.Operands) > 2 {
+			escape = " escape " + formatArithmetic(e.Operands[2])
+		}
+		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " ", formatArithmetic(e.Operands[1]), escape, ")")
 	case stmt.ExprIn:
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " (", list(e.Operands[1:], ", "), "))")
 	}

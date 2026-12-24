@@ -596,6 +596,26 @@ type bugs struct {
 	caseNullsEqual bool
 	// caseFirstType gives the integers and reals of one CASE or function in the type of the first of them.
 	caseFirstType bool
+	// likeCase matches the letters of LIKE by their case.
+	likeCase bool
+	// likeFoldsAll folds the case of every letter in LIKE, and not of the ASCII letters alone.
+	likeFoldsAll bool
+	// likeByte makes a _ of LIKE match a byte, and not a character.
+	likeByte bool
+	// likePercentOne makes a % of LIKE match one character at least.
+	likePercentOne bool
+	// likeEscapeIgnored ignores ESCAPE.
+	likeEscapeIgnored bool
+	// likeEscapeAny ignores an ESCAPE that is not one character, which is an error.
+	likeEscapeAny bool
+	// likeNullFalse makes LIKE false where an operand is NULL, so that NOT LIKE is true there.
+	likeNullFalse bool
+	// likeSwapped matches the pattern of LIKE against its left side as the pattern.
+	likeSwapped bool
+	// likeNumber makes a number match no pattern of LIKE, where LIKE reads its text.
+	likeNumber bool
+	// likePrefix makes a pattern of LIKE match the start of a text.
+	likePrefix bool
 
 	rowBugs
 	nameBugs
@@ -1872,4 +1892,107 @@ func (b nameBugs) onFirst(where []Condition) ([]Condition, func([]condition) []c
 		}
 		return back
 	}
+}
+
+// like is LIKE with one of the bugs of b planted that change what it gives, or nil for [expr.Like].
+func (b bugs) like() expr.LikeFunc {
+	// with gives a text changed by f, and any other value as it is.
+	with := func(v expr.Value, f func(string) string) (expr.Value, error) {
+		text, ok := v.Text()
+		if !ok {
+			return v, nil
+		}
+		return expr.ValueOf(s4qlpb.Value_builder{Text: new(f(text))}.Build())
+	}
+	// changing gives LIKE of the operands with their texts changed: x and the escape by f, and the pattern
+	// by pattern, which gets the escape too.
+	changing := func(f func(string) string, change func(pattern, escape string) string) expr.LikeFunc {
+		return func(x, pattern, escape expr.Value, escapes bool) (expr.Value, error) {
+			e, _ := escape.Text()
+			x, errX := with(x, f)
+			pattern, errP := with(pattern, func(p string) string { return change(p, e) })
+			escape, errE := with(escape, f)
+			if err := cmp.Or(errX, errP, errE); err != nil {
+				return expr.Value{}, err
+			}
+			return expr.Like(x, pattern, escape, escapes)
+		}
+	}
+	each := func(f func(string) string) expr.LikeFunc {
+		return changing(f, func(p, _ string) string { return f(p) })
+	}
+	same := func(s string) string { return s }
+	// giving gives what LIKE gives, changed by f where it does not fail.
+	giving := func(f func(x, pattern, v expr.Value) bool) expr.LikeFunc {
+		return func(x, pattern, escape expr.Value, escapes bool) (expr.Value, error) {
+			v, err := expr.Like(x, pattern, escape, escapes)
+			if err == nil && f(x, pattern, v) {
+				return expr.ValueOf(s4qlpb.Value_builder{Integer: new(int64(0))}.Build())
+			}
+			return v, err
+		}
+	}
+	number := func(v expr.Value) bool { return v.Type() == expr.TypeInteger || v.Type() == expr.TypeReal }
+	switch {
+	case b.likeCase:
+		// A capital letter becomes a character that no other one matches.
+		return each(func(s string) string {
+			return strings.Map(func(r rune) rune {
+				if 'A' <= r && r <= 'Z' {
+					return 0xE000 + r
+				}
+				return r
+			}, s)
+		})
+	case b.likeFoldsAll:
+		return each(strings.ToLower)
+	case b.likeByte:
+		// Each byte becomes the character of its number.
+		return each(func(s string) string {
+			var runes []rune
+			for i := range len(s) {
+				runes = append(runes, rune(s[i]))
+			}
+			return string(runes)
+		})
+	case b.likePercentOne:
+		return changing(same, func(pattern, escape string) string {
+			var text strings.Builder
+			for i, r := range pattern {
+				if r == '%' && escape != "%" && escape != "_" && (escape == "" || !strings.HasSuffix(pattern[:i], escape)) {
+					text.WriteByte('_')
+				}
+				text.WriteRune(r)
+			}
+			return text.String()
+		})
+	case b.likePrefix:
+		return changing(same, func(pattern, escape string) string {
+			if escape == "%" || escape != "" && strings.HasSuffix(pattern, escape) {
+				return pattern
+			}
+			return pattern + "%"
+		})
+	case b.likeSwapped:
+		return func(x, pattern, escape expr.Value, escapes bool) (expr.Value, error) {
+			return expr.Like(pattern, x, escape, escapes)
+		}
+	case b.likeEscapeIgnored:
+		return func(x, pattern, _ expr.Value, _ bool) (expr.Value, error) {
+			return expr.Like(x, pattern, expr.Value{}, false)
+		}
+	case b.likeEscapeAny:
+		return func(x, pattern, escape expr.Value, escapes bool) (expr.Value, error) {
+			v, err := expr.Like(x, pattern, escape, escapes)
+			if errors.Is(err, expr.ErrLikeEscape) {
+				return expr.Like(x, pattern, expr.Value{}, false)
+			}
+			return v, err
+		}
+	case b.likeNullFalse:
+		return giving(func(_, _, v expr.Value) bool { return v.Null() })
+	case b.likeNumber:
+		return giving(func(x, pattern, v expr.Value) bool { return !v.Null() && (number(x) || number(pattern)) })
+	}
+	return nil
 }
