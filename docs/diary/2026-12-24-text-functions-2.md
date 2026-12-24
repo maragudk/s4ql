@@ -83,6 +83,14 @@ The first panel read the branch at 18bf659f, and I fixed what follows, each with
 - `length(null)` said to write NULL in place of the call, which hides an error of another argument and is refused again as an operand. It names a `cast` of the NULL.
 - `s = cast(? || ? as text)` in a statement with `or` gave rows where SQLite gives `string or blob too big` when it starts.
 
+The second panel read those fixes at 4fad61bd, the third at e213e6dd, and the fourth at 091abf18:
+
+- `length(max(9, 10))` said to cast the 9, and `max` then compares texts and gives '9'. The advice puts the `cast` around the outermost `min`, `max`, or `nullif` in the argument.
+- `set i = abs(null)` said to write a `cast` to a real, which an integer column refuses. The refusal names both casts.
+- The oracle of the write order did not compare the function of an error, and the model of `or` expected the operand before `in` to be computed too early.
+- `? || ? in ('a', 'b')` in an `or` failed when the statement starts, where SQLite waits for a row. That was so before this branch.
+- My fix of the start of an `or` was wrong twice. It first dropped an evaluation error that stood before a text that is too long, and then failed at once for `n >= 0 or n = 100 / cast('0' || '' as integer)`, which must wait for its row. `expr.Bound.Long` now adds up the lengths, past such an error.
+
 ### Why
 
 A refusal is part of the interface here, so an advice that gives another answer is a wrong answer.
@@ -94,6 +102,10 @@ Two reviewers found the `julianday` alone, from the code. The generator had no f
 ### What didn't work
 
 `agy` failed at once with `RESOURCE_EXHAUSTED (code 429): Individual quota reached`, so no Gemini model read this branch, and a second Opus took its place in both rounds.
+
+The planted bug `nullArgument` gave `substr` of a NULL blob a text, so one seed of 1,000 found it by another violation: "the default of the column b, of the type TYPE_BLOB, gives a value of the kind text". The bug leaves such a `substr` alone now.
+
+`codex` reached its limit in the fourth round: "You've hit your usage limit". So Opus alone read that one, and no panel read dbbcb8c9, which answers it. For that commit I ran 4,887 random conditions with long texts, casts, and failing arithmetic in an `or` against SQLite: s4ql gave rows in none where SQLite fails, and failed for the length in none where SQLite does not.
 
 My first fix of a slow oracle took `abs` out of the model of joins, and the differential test failed within seconds: "the model of joins does not hold the statement: the function abs". The oracle wrote the argument of `abs` three times, which grew with 3 to the power of the depth. It writes a nested one once, through a subquery.
 
@@ -107,7 +119,7 @@ The rows of `/internal/engine/testdata/reached` that a recount writes move for `
 
 ### What warrants review
 
-`textsAtStart` in `/internal/engine/or.go`, which now goes through casts and arithmetic, and reports nothing but a text that is too long.
+`textsAtStart` in `/internal/engine/or.go`, which now goes through casts and arithmetic, and `expr.Bound.Long`, which decides what of it fails before a row.
 
 ### Future work
 

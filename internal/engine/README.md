@@ -1867,7 +1867,7 @@ The layers:
    | `castRounds` | `cast` of a text to an integer rounds. | Default, `textfns` |
    | `castHex` | `cast` of a text to an integer reads hexadecimal digits after `0x`. | Default, `textfns` |
    | `instrBytes` | `instr` of a text gives the position in bytes. | Default, `textfns` |
-   | `nullArgument` | A function other than `abs` that is NULL for a NULL gives a value for it. | Default, `textfns` |
+   | `nullArgument` | A function that is NULL for a NULL gives a value for it, but `abs` of a NULL and `substr` of one. | Default, `textfns` |
    | `extremeNull` | `min` and `max` of several arguments leave out those that are NULL. | Default, `textfns` |
    | `roundEven` | `round` without digits takes a half to the even integer. | Default, `textfns` |
    | `defaultKept` | The engine reuses a default expression by table and column name until it creates or drops the table itself. After its peer recreates the table, the insert can compute a value of the wrong type or log a row that differs from SQLite's. | Turns, `computed` |
@@ -2346,6 +2346,18 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `caseElseZero` | 869 of 1,000, 649 of them by its own violation, "and the rules, in their order" | none, a bug of `case` and its functions | 0 |
 | `caseNullsEqual` | 411 of 1,000, 303 of them by its own violation, "and the rules, in their order" | none, a bug of `case` and its functions | 0 |
 | `caseFirstType` | 202 of 1,000, 194 of them by its own violation, "and the rules, in their order" | none, a bug of `case` and its functions | 0 |
+| `lengthBytes` | 733 of 1,000, 615 of them by its own violation, "and the rules, in their order" | none, a bug of the functions of text and numbers | 0 |
+| `substrZero` | 843 of 1,000, 699 of them by its own violation, "and the rules, in their order" | none, a bug of the functions of text and numbers | 0 |
+| `substrStart` | 714 of 1,000, 517 of them by its own violation, "and the rules, in their order" | none, a bug of the functions of text and numbers | 0 |
+| `upperUnicode` | 368 of 1,000, 289 of them by its own violation, "and the rules, in their order" | none, a bug of the functions of text and numbers | 0 |
+| `trimSpaces` | 387 of 1,000, 274 of them by its own violation, "and the rules, in their order" | none, a bug of the functions of text and numbers | 0 |
+| `replaceEmpty` | 265 of 1,000, 165 of them by its own violation, "and the rules, in their order" | none, a bug of the functions of text and numbers | 0 |
+| `castRounds` | 233 of 1,000, 158 of them by its own violation, "and the rules, in their order" | none, a bug of the functions of text and numbers | 0 |
+| `castHex` | 187 of 1,000, 129 of them by its own violation, "and the rules, in their order" | none, a bug of the functions of text and numbers | 0 |
+| `instrBytes` | 151 of 1,000, 103 of them by its own violation, "and the rules, in their order" | none, a bug of the functions of text and numbers | 0 |
+| `nullArgument` | 865 of 1,000, 833 of them by its own violation, "and the rules, in their order" | none, a bug of the functions of text and numbers | 0 |
+| `extremeNull` | 582 of 1,000, 510 of them by its own violation, "and the rules, in their order" | none, a bug of the functions of text and numbers | 0 |
+| `roundEven` | 376 of 1,000, 230 of them by its own violation, "and the rules, in their order" | none, a bug of the functions of text and numbers | 0 |
 | `countDistinctNull` | 840 of 1,000, 642 of them by its own violation, "count(distinct x) over a table with a higher count: the engine gives" | none, a bug of `count(distinct x)` | 0 |
 | `countDistinctIgnored` | 897 of 1,000, 778 of them by its own violation, "count(distinct x) over a table with a higher count: the engine gives" | none, a bug of `count(distinct x)` | 0 |
 | `countDistinctNeighbors` | 894 of 1,000, 705 of them by its own violation, "count(distinct x) over a table with a higher count: the engine gives" | none, a bug of `count(distinct x)` | 0 |

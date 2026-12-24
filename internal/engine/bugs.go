@@ -590,7 +590,7 @@ type bugs struct {
 	castHex bool
 	// instrBytes makes instr count the bytes of a text.
 	instrBytes bool
-	// nullArgument makes a function that is NULL for a NULL, but abs, give a value for it.
+	// nullArgument makes a function that is NULL for a NULL give a value for it, but abs of a NULL and substr of one.
 	nullArgument bool
 	// extremeNull makes min and max of several arguments pass over a NULL.
 	extremeNull bool

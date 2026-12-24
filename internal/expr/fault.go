@@ -54,8 +54,8 @@ const (
 	FaultCastHex
 	// FaultInstrBytes makes instr count the bytes of a text.
 	FaultInstrBytes
-	// FaultNullArgument makes a function that is NULL for a NULL, but abs, give its value for an empty text or
-	// a 0.
+	// FaultNullArgument makes a function that is NULL for a NULL give its value for an empty text or 0 in its
+	// place, but for abs of a NULL and substr of one.
 	FaultNullArgument
 	// FaultExtremeNull makes min and max pass over a NULL.
 	FaultExtremeNull
@@ -69,9 +69,13 @@ func (b Bound) faultyCall(n *node, args []Value) (v Value, ok bool) {
 	f, x := n.function, args[0]
 	switch b.fault {
 	case FaultNullArgument:
+		if x.kind == kindNull && typeOfResult(f) == 0 {
+			// The value has the type of the first argument, which a NULL does not show.
+			return Value{}, false
+		}
 		found := false
 		for i := range args {
-			if args[i].kind == kindNull && f.GivesNull(i) && f != stmt.FuncAbs {
+			if args[i].kind == kindNull && f.GivesNull(i) {
 				args[i], found = Value{kind: kindText}, true
 			}
 		}
