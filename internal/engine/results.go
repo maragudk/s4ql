@@ -880,7 +880,7 @@ func bindAggregateTerm(b build, t *s4qlpb.CreateTable, of map[string]int, at Agg
 			return aggInput{}, expr.Slot{}, internalError("count(*) with an argument")
 		}
 		return aggInput{agg: stmt.AggCountStar, col: -1}, expr.Slot{Position: slot, Type: expr.TypeInteger}, nil
-	case stmt.AggCount, stmt.AggMin, stmt.AggMax, stmt.AggSum, stmt.AggAvg:
+	case stmt.AggCount, stmt.AggCountDistinct, stmt.AggMin, stmt.AggMax, stmt.AggSum, stmt.AggAvg:
 		if !at.Argument.Present() {
 			return aggInput{}, expr.Slot{}, internalError("aggregate %v without an argument", at.Aggregate)
 		}
@@ -920,7 +920,7 @@ func bindAggregateTerm(b build, t *s4qlpb.CreateTable, of map[string]int, at Agg
 		s = bound.Slot(slot)
 	}
 	switch at.Aggregate {
-	case stmt.AggCount:
+	case stmt.AggCount, stmt.AggCountDistinct:
 		s = expr.Slot{Position: slot, Type: expr.TypeInteger}
 	case stmt.AggSum, stmt.AggAvg:
 		typ := s.Type

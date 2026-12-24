@@ -300,7 +300,7 @@ func aggregateClass(e stmt.Expression, columns []TableColumn, args []any) (class
 	if len(argRefusals) > 0 {
 		return "", "", argRefusals
 	}
-	if e.Aggregate == stmt.AggCount {
+	if e.Aggregate == stmt.AggCount || e.Aggregate == stmt.AggCountDistinct {
 		return "integer", "an integer", nil
 	}
 	classes := map[string]string{

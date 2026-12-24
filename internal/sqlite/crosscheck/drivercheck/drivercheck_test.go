@@ -793,7 +793,7 @@ func statementKind(src string) string {
 func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	tb := p.tb
 	tb.Helper()
-	if s, _ := stmt.Check(src); p.y == nil || modelled(s) || p.valued(s) || orChange(s) {
+	if s, _ := stmt.Check(src); p.y == nil || p.modelled(s) || p.valued(s) || orChange(s) {
 		return
 	}
 	count := func(what string) { p.y["reached: "+what]++ }
@@ -1716,6 +1716,8 @@ type pair struct {
 	join stmttest.Call
 	// distinct is whether that call is one of the profile of DISTINCT.
 	distinct bool
+	// countDistinct is whether the pair runs a sequence of the profile of count(distinct x).
+	countDistinct bool
 	// timed is set for a sequence of [stmttest.Time].
 	timed bool
 	// ors reports whether the profile of OR or that of IN of a subquery generates the calls, and sets whether
@@ -2043,7 +2045,7 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 	t := p.tx
 	st, _ := stmt.Check(src)
 	fails := func(err error, failed, where string) string {
-		if !modelled(st) {
+		if !p.modelled(st) {
 			return p.reopened(src, args, err, where)
 		}
 		// The directions that s4ql draws again decide which rows a join computes under a LIMIT, and which of
@@ -7928,6 +7930,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	// One call in begins outside a transaction is a begin: one in ten for the odds of most profiles,
 	// [stmttest.Profile.Transactions] 4, and one in five for 2.
 	begins := 5 * q.Profile().Transactions / 2
+	p.countDistinct = q.Profile() == stmttest.CountDistinct
 	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {
 		next := q.Next()
@@ -8180,7 +8183,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Joins:
 		// Include each error of a join, and each advice that is followed.
 		return 200
-	case stmttest.Distinct:
+	case stmttest.Distinct, stmttest.CountDistinct:
 		// Include each error, and each advice that is followed.
 		return 100
 	case stmttest.Time:

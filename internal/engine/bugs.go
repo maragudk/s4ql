@@ -521,6 +521,20 @@ type bugs struct {
 	distinctNulls bool
 	// distinctTiesForward orders the rows of a DISTINCT that tie forward whatever the draw.
 	distinctTiesForward bool
+	// countDistinctNull counts NULL as a value of count(distinct x).
+	countDistinctNull bool
+	// countDistinctIgnored ignores the DISTINCT of count(distinct x).
+	countDistinctIgnored bool
+	// countDistinctNeighbors compares a value of count(distinct x) with that of the row before alone.
+	countDistinctNeighbors bool
+	// countDistinctShared drops a value of count(distinct x) that another count(distinct y) of the statement has counted.
+	countDistinctShared bool
+	// countDistinctZeros counts the two zeros of a real apart.
+	countDistinctZeros bool
+	// countDistinctKeepSet keeps the values of count(distinct x) from one group to the next.
+	countDistinctKeepSet bool
+	// countDistinctFirstGroup gives every group the count(distinct x) of the first.
+	countDistinctFirstGroup bool
 	// orServes takes the conditions of the first side of an OR for conditions of the statement when it chooses the access.
 	orServes bool
 	// orFlat reads `a or b and c` as `(a or b) and c`.
@@ -1434,7 +1448,7 @@ func (b bugs) ofRepeated() *bugs {
 // keepSet gives the values of the subquery of IN in the last time that its text was run, for the planted bug
 // inKept, and keeps the values that it has now.
 func (b bugs) keepSet(e *Engine, in *inner) {
-	if !b.inKept || e == nil || in.set.values.held == nil && in.set.values.spool != nil {
+	if !b.inKept || e == nil {
 		return
 	}
 	key := fmt.Sprint(in.number, "\n", Format(in.query))

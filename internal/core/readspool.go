@@ -426,9 +426,6 @@ func (s *ReadSpool) Held(ctx context.Context, key []*s4qlpb.Value) (bool, error)
 	return ok, nil
 }
 
-// Buffered reports whether the rows of the spool are in Go, where [ReadSpool.Held] does not find them.
-func (s *ReadSpool) Buffered() bool { return s.buffer != nil }
-
 // writable reports whether the spool takes rows: until the first Next or [ReadSpool.SealReturning],
 // and until it is closed.
 func (s *ReadSpool) writable() bool {

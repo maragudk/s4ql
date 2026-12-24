@@ -45,8 +45,8 @@ func isText(e stmt.Expression) bool {
 // itself and goes on whatever it found; in a test for NULL, which does the same, as a condition and
 // as the operand of [stmt.ExprIsNull]; and at an aggregate in a walk where aggregates are not allowed
 // (!allowAgg), where SQLite records `misuse of aggregate function <Name>()` and prunes rather than
-// aborting. A later error replaces a pending one, a column that the table has and a call go on
-// beside it, and any other node that the walk reaches ends it with the pending error. So
+// aborting, as it does for a count(distinct x, y) in every walk. A later error replaces a pending one,
+// a column that the table has and a call go on beside it, and any other node that the walk reaches ends it with the pending error. So
 // `hex(nosuch) = nosuch2` gives `no such column: nosuch2`, `hex(nosuch) || s || x = 'a'` gives x,
 // and `lower(nosuch) = s and nosuch2 = 1` gives nosuch, at the comparison after it.
 // A column of excluded, of DO UPDATE, is a column as any other: the row that the insert proposes
@@ -106,7 +106,10 @@ func (n *resolver) resolve(e stmt.Expression) error {
 			return n.aggRefusal
 		}
 		saved := n.allowAgg
-		if !n.allowAgg {
+		if e.Aggregate == stmt.AggCountDistinct && len(e.Operands) > 1 {
+			// SQLite knows no function of the name with so many arguments, so it is no aggregate.
+			n.pending = n.placed(wrongArgumentCount(e.Name))
+		} else if !n.allowAgg {
 			n.pending = n.placed(misuseAggregateFunction(e.Name))
 		} else {
 			n.allowAgg = false

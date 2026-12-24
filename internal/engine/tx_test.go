@@ -516,7 +516,7 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Joins, stmttest.Or, stmttest.InSubquery:
 			// Include a bound from the outer row, and each error of a join.
 			times = 6
-		case stmttest.Distinct:
+		case stmttest.Distinct, stmttest.CountDistinct:
 			// Include each error.
 			times = 4
 		case stmttest.Time:

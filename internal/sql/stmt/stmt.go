@@ -268,7 +268,7 @@ func TypeOf(e Expression) Type {
 		}
 	case ExprAggregate:
 		switch e.Aggregate {
-		case AggCountStar, AggCount:
+		case AggCountStar, AggCount, AggCountDistinct:
 			return TypeInteger
 		case AggAvg:
 			return TypeReal
@@ -600,8 +600,9 @@ type Expression struct {
 	// Operands of an operator or a call, in the order of the text: one for [ExprNegate] and
 	// [ExprIsNull], two, the left and the right, for [ExprAdd], [ExprSubtract], [ExprMultiply],
 	// [ExprDivide], [ExprConcat], and [ExprCompare], the one argument for [ExprCall] and for
-	// [ExprAggregate] of one argument, and for [ExprIn] the operand before IN
-	// and then the elements of its list, one or more, or none for IN of a subquery. Nil for a literal, a parameter, a column,
+	// [ExprAggregate] of one argument, two or more for a count(distinct x, y), which SQLite refuses only
+	// after a name that it does not find, and for [ExprIn] the operand before IN and then the elements of
+	// its list, one or more, or none for IN of a subquery. Nil for a literal, a parameter, a column,
 	// excluded.c, [ExprExists], [AggCountStar], and a call of a function of [Function.Current].
 	Operands []Expression
 	// Span of the node in the text, from its first token to the end of its last, without parentheses
@@ -651,7 +652,7 @@ const (
 	// else 0; NOT IN gives 0 for 1, 1 for 0, and NULL for NULL.
 	ExprIn
 	// ExprAggregate is an aggregate function call, of its Aggregate, as in count(*), count(x),
-	// min(x), max(x), sum(x), or avg(x).
+	// count(distinct x), min(x), max(x), sum(x), or avg(x).
 	ExprAggregate
 	// ExprOr is OR of its operands, two or more, and ExprAnd AND of them, each a condition, in a
 	// [Select.Having] only: ExprOr is true where an operand is, else NULL where one is, and else false;
@@ -789,14 +790,29 @@ const (
 	AggSum
 	// AggAvg is avg(x), the real average of non-NULL numbers, or NULL if none.
 	AggAvg
+	// AggCountDistinct is count(distinct x), the number of different non-NULL values of x.
+	AggCountDistinct
 )
 
-// String of the aggregate as SQL writes it, such as count(*) or min, or "" for no aggregate.
+// Call of the aggregate with the text arg of its argument as SQL writes it, such as count(distinct a).
+// count(*) takes none.
+func (a Aggregate) Call(arg string) string {
+	switch a {
+	case AggCountStar:
+		return a.String()
+	case AggCountDistinct:
+		return a.String() + "(distinct " + arg + ")"
+	}
+	return a.String() + "(" + arg + ")"
+}
+
+// String of the aggregate as SQL writes it, such as count(*) or min, or "" for no aggregate. That of
+// count(distinct x) is count.
 func (a Aggregate) String() string {
 	switch a {
 	case AggCountStar:
 		return "count(*)"
-	case AggCount:
+	case AggCount, AggCountDistinct:
 		return "count"
 	case AggMin:
 		return "min"

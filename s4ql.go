@@ -311,7 +311,8 @@ type Options struct {
 	CacheDir string
 
 	// SpoolLimit bounds the combined bytes of a statement and its subqueries in SQLite
-	// sorter files, transient tables and indexes, and spools for reads and RETURNING.
+	// sorter files, transient tables and indexes, spools for reads and RETURNING, and the
+	// different values that count(distinct x) holds for a group.
 	// Spools count encoded rows, sort keys, and row numbers before SQLite page overhead.
 	// The other files count their live sizes. Transaction key tables, recovery
 	// journals, and replay are exempt.

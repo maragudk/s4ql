@@ -180,13 +180,16 @@ func readsAlias(results []ResultColumn, e Expression) bool {
 // distinctInCall names DISTINCT or ALL, the token t, in the parentheses of a call of the aggregate of
 // the name, or of another function for an empty name, with what to write instead.
 func distinctInCall(t ast.Token, name string) string {
+	const read = "select the values with SELECT DISTINCT, beside any GROUP BY terms, and "
 	switch {
 	case t.Kind == token.All:
 		return "ALL in a call; leave out ALL"
-	case name == "count":
-		return "DISTINCT in count; select the values with SELECT DISTINCT where they are not NULL, and count the rows"
 	case name == "sum" || name == "avg":
-		return "DISTINCT in sum or avg; select the values with SELECT DISTINCT, and add or average them in the application"
+		return "DISTINCT in sum or avg; " + read + "add or average those that are not NULL in the application"
+	case name == "total":
+		return "DISTINCT in total; " + read + "add those that are not NULL in the application"
+	case name == "group_concat" || name == "string_agg":
+		return "DISTINCT in group_concat or string_agg; " + read + "join those that are not NULL in the application"
 	}
 	return "DISTINCT in a call; leave out DISTINCT"
 }

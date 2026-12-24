@@ -1,7 +1,6 @@
 package core_test
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -212,23 +211,6 @@ func TestReadSpool_Held(t *testing.T) {
 		is.NotError(t, d.Close(t.Context()))
 		_, err = s.Held(t.Context(), row(1))
 		is.Error(t, core.ErrStopped, err)
-	})
-
-	t.Run("should find the rows of a buffered spool once they no longer fit in the buffer", func(t *testing.T) {
-		d := newWorld(t).serve(t, "a", core.Options{})
-		s, err := d.NewBufferedReadSpool(t.Context(), []bool{false}, nil, 1000, func(a, b *s4qlpb.Value) (int, error) { return cmp.Compare(a.GetInteger(), b.GetInteger()), nil })
-		is.NotError(t, err)
-		n := int64(0)
-		for ; s.Buffered(); n++ {
-			is.NotError(t, s.Put(t.Context(), row(n), nil))
-		}
-		is.True(t, n > 1, "more than one row fits")
-		for _, k := range []int64{0, n - 1, n} {
-			held, err := s.Held(t.Context(), row(k))
-			is.NotError(t, err)
-			is.Equal(t, k < n, held)
-		}
-		is.NotError(t, s.Close(t.Context()))
 	})
 
 	t.Run("should close the spool on a fault of the database", func(t *testing.T) {

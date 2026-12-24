@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -439,17 +440,15 @@ func (b build) readSet(ctx context.Context, in *inner) (subqueryRead, error) {
 	return read, err
 }
 
-// valueSet is the distinct values of a subquery of IN. It keeps them in Go while they are few, and in
-// a temporary database after that, as [core.ReadSpool] does, whose budget they are charged to. A nil
-// one has no value.
+// valueSet is the distinct values of a subquery of IN, in a [core.ValueSet], which keeps them in Go while
+// they are few, and in a temporary database after that, and charges them to the budget of the statement.
+// A nil one has no value.
 type valueSet struct {
 	ctx   context.Context
 	how   reading
 	limit int
-	// held holds the values in Go, and is nil once they are in the database of the spool.
-	held map[scalar]struct{}
-	// spool is nil before the first value that is not NULL.
-	spool *core.ReadSpool
+	// held is nil before the first value that is not NULL.
+	held *core.ValueSet
 	// null reports whether a value is NULL, and filled whether there is any.
 	null, filled bool
 	// count of the values that are not NULL.
@@ -471,56 +470,52 @@ func (s *valueSet) add(v *s4qlpb.Value) error {
 	if err := checkInRecordLength(v, s.limit); err != nil {
 		return err
 	}
-	x, err := protoScalar(cloneValue(v))
-	if err != nil {
-		return err
-	}
-	if s.spool == nil {
-		e := s.how.e
-		if e == nil || e.newBufferedSpool == nil {
-			return internalError("missing read spool")
-		}
-		if s.spool, err = e.newBufferedSpool(s.ctx, []bool{false}, s.how.usage, e.sortBuffer, compareKey); err != nil {
+	if s.held == nil {
+		if err := s.open(); err != nil {
 			return err
 		}
-		if s.how.sets != nil {
-			*s.how.sets = append(*s.how.sets, s)
-		}
-		s.held = map[scalar]struct{}{}
 	}
 	if s.how.bugs.inDuplicates || s.how.bugs.inValueOrder {
+		x, err := protoScalar(cloneValue(v))
+		if err != nil {
+			return err
+		}
 		if s.places == nil {
 			s.places = map[scalar][]int{}
 		}
 		s.given++
 		s.places[x] = append(s.places[x], s.given)
 	}
-	if found, err := s.has(x); found || err != nil {
-		return err
+	added, err := s.held.Add(s.ctx, 0, v)
+	if added {
+		s.count++
 	}
-	if s.how.bugs.inUncharged {
-		s.count, s.held[x] = s.count+1, struct{}{}
-		return nil
-	}
-	if err := s.spool.Put(s.ctx, []*s4qlpb.Value{x.proto()}, nil); err != nil {
-		return err
-	}
-	s.count++
-	if !s.spool.Buffered() {
-		s.held = nil
-		return nil
-	}
-	s.held[x] = struct{}{}
-	return nil
+	return err
 }
 
-// has reports whether x, which is not NULL, is one of the values.
-func (s *valueSet) has(x scalar) (bool, error) {
-	if s.held != nil {
-		_, ok := s.held[x]
-		return ok, nil
+// open the set, without a value.
+func (s *valueSet) open() error {
+	e := s.how.e
+	if e == nil || e.newValueSet == nil {
+		return internalError("missing value set")
 	}
-	return s.spool.Held(s.ctx, []*s4qlpb.Value{x.proto()})
+	usage, inGo := s.how.usage, e.sortBuffer
+	if s.how.bugs.inUncharged {
+		// The planted bug charges a budget that is not that of the statement.
+		usage = &core.SpoolUsage{}
+	}
+	if s.how.bugs.inKept {
+		// The planted bug never closes the set, so it opens no database.
+		inGo = math.MaxInt64
+	}
+	var err error
+	if s.held, err = e.newValueSet(usage, inGo); err != nil {
+		return err
+	}
+	if s.how.sets != nil && !s.how.bugs.inKept {
+		*s.how.sets = append(*s.how.sets, s)
+	}
+	return nil
 }
 
 // find x: whether it is one of the values, whether one of them is NULL, and whether there is none.
@@ -528,8 +523,8 @@ func (s *valueSet) find(x scalar) (found, null, empty bool, err error) {
 	if s == nil {
 		return false, false, true, nil
 	}
-	if s.spool != nil && x.class != classAny {
-		found, err = s.has(x)
+	if s.held != nil && x.class != classAny {
+		found, err = s.held.Has(s.ctx, 0, x.proto())
 	}
 	null, empty = s.null, !s.filled
 	if b := s.how.bugs; x.class == classAny {
@@ -542,7 +537,7 @@ func (s *valueSet) find(x scalar) (found, null, empty bool, err error) {
 
 // close the values, which nothing looks up after that.
 func (s *valueSet) close(ctx context.Context) error {
-	return s.spool.Close(ctx)
+	return s.held.Close(ctx)
 }
 
 // proto gives the scalar as a value.

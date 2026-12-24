@@ -2880,15 +2880,19 @@ func isAggregateName(name string, args int) bool {
 	return false
 }
 
-// aggregate recognizes count(*) or one argument in parentheses. Each call adds one
+// aggregate recognizes count(*) or one argument in parentheses, that of count with or without DISTINCT. Each call adds one
 // level to the height of its argument and counts toward [maxParentheses].
 func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expression, int) {
 	lower := asciiLower(dequote(c.Name))
 	numeric := lower == "sum" || lower == "avg"
 	if !numeric && lower != "count" && lower != "min" && lower != "max" {
+		if c.Distinct.Kind == token.Distinct {
+			r.reject(distinctInCall(c.Distinct, lower))
+		}
 		r.reject("aggregate other than count, min, max, sum, or avg")
 	}
-	plain := !c.Distinct.Present() && c.OrderBy == nil && c.Filter == nil && c.Over == nil && (lower == "count" && c.Star.Present() || len(c.Args) == 1)
+	distinct := lower == "count" && c.Distinct.Kind == token.Distinct && len(c.Args) > 0
+	plain := (!c.Distinct.Present() || distinct) && c.OrderBy == nil && c.Filter == nil && c.Over == nil && (lower == "count" && c.Star.Present() || len(c.Args) == 1 || distinct)
 	if plain {
 		if r.inner.Present() && !r.scalarAggregate {
 			r.reject("aggregate in a subquery")
@@ -2918,7 +2922,10 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 	}
 	r.take(c.LParen)
 	r.parentheses++
-	if c.Distinct.Present() && r.isNext(c.Distinct) {
+	switch {
+	case distinct:
+		r.take(c.Distinct)
+	case c.Distinct.Present() && len(c.Args) > 0 && r.isNext(c.Distinct):
 		r.reject(distinctInCall(c.Distinct, lower))
 	}
 	if numeric && len(c.Args) == 0 {
@@ -2942,10 +2949,21 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 	inAgg, inSum := r.inAgg, r.inSum
 	r.inAgg, r.inSum = true, lower == "sum" && !r.inHaving && !r.inSort && truth(c.Args[0])
 	arg, height := r.expression(c.Args[0], deep, anywhere)
-	r.inAgg, r.inSum = inAgg, inSum
-	if len(c.Args) > 1 {
-		r.reject("wrong number of arguments")
+	operands := []Expression{arg}
+	for i, x := range c.Args[1:] {
+		// SQLite refuses more than 1,000 when it parses the call.
+		if !distinct || len(operands) == 1000 {
+			r.reject("wrong number of arguments")
+		}
+		// SQLite looks the names up before it counts the arguments.
+		r.take(c.Commas[i])
+		if _, ok := x.(*ast.Paren); ok {
+			r.reject("parentheses")
+		}
+		operand, h := r.expression(x, deep, anywhere)
+		operands, height = append(operands, operand), max(height, h)
 	}
+	r.inAgg, r.inSum = inAgg, inSum
 	r.parentheses--
 	r.take(c.RParen)
 	if c.Filter != nil || c.Over != nil {
@@ -2965,12 +2983,15 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 	case "avg":
 		agg = AggAvg
 	}
+	if distinct {
+		agg = AggCountDistinct
+	}
 	if agg == AggMin || agg == AggMax {
 		if what := aggregatePlaceRefusal(p, arg); what != "" {
 			panic(stop{&NotSupportedError{What: what, Offset: c.Name.Offset}})
 		}
 	}
-	return Expression{Kind: ExprAggregate, Aggregate: agg, Name: name, Operands: []Expression{arg}, Span: Span{Start: c.Name.Offset, End: c.RParen.End()}}, height + 1
+	return Expression{Kind: ExprAggregate, Aggregate: agg, Name: name, Operands: operands, Span: Span{Start: c.Name.Offset, End: c.RParen.End()}}, height + 1
 }
 
 // aggregatePlaceRefusal gives the refusal name when min(arg) or max(arg) stands at the place p, or
@@ -3035,7 +3056,7 @@ func staticClass(e Expression) string {
 		}
 		return "text"
 	case ExprAggregate:
-		if e.Aggregate == AggCountStar || e.Aggregate == AggCount || e.Aggregate == AggSum || e.Aggregate == AggAvg {
+		if e.Aggregate != AggMin && e.Aggregate != AggMax {
 			return "number"
 		}
 		return staticClass(e.Operands[0])

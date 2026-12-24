@@ -822,7 +822,7 @@ func (m *JoinModel) expression(e stmt.Expression) string {
 		if e.Aggregate == stmt.AggCountStar {
 			return "count(*)"
 		}
-		return e.Aggregate.String() + "(" + m.expression(e.Operands[0]) + ")"
+		return e.Aggregate.Call(m.expression(e.Operands[0]))
 	case stmt.ExprCall:
 		return e.Function.String() + "(" + m.expression(e.Operands[0]) + ")"
 	case stmt.ExprIsNull:
