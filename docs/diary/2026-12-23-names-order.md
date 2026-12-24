@@ -170,6 +170,8 @@ A probe with a wrong name in every pair of clauses over four tables gave SQLite'
 - The first run of `joins3` in `TestDifferential` failed with `the engine gives not supported, and SQLite 1/1: ON clause references tables to its right`. `judgeJoin` took every error of SQLite's prepare for one of names, and the refusal of a left join whose `on` names a later table never came to the model.
 - The first recount had no row of the names over three tables, since the files hold only the kinds in `.kinds`. It ran again with floors for them.
 
+- `chainLaterOnFirst` failed in the short suite at seed 153 with `the engine gives 1/1: no such column: other.k, and SQLite 1/1: ambiguous column name: h`. The bug takes a later `on` first, so it names the later wrong name. Its list of symptoms has that now.
+
 ### What I learned
 
 A kind that is not in a `.kinds` file is counted and then dropped without a word.

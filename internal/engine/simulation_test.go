@@ -6978,7 +6978,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The place and the order of a condition change no row. They change how many rows the next loop looks
 		// up, and which error comes first.
 		{"chainConditionLate", defaultWorkload, "default", stmttest.Joins3, append([]string{`the event of the join has statement.join.table_lookups "`, unmatched}, chainErrors...)},
-		{"chainLaterOnFirst", defaultWorkload, "default", stmttest.Joins3, append(append([]string{"with another error: the engine gives"}, chainErrors...), `the event of the join has statement.join.table_lookups "`)},
+		// With names that are wrong in two ONs, the engine names that of the later one.
+		{"chainLaterOnFirst", defaultWorkload, "default", stmttest.Joins3, slices.Concat([]string{"with another error: the engine gives"}, chainErrors, misnamed, []string{`the event of the join has statement.join.table_lookups "`})},
 		// The bugs of CASE and the functions that give one of their arguments. An operand that no choice takes
 		// changes nothing but an error, which comes where none is due, or before another.
 		{"choiceEager", defaultWorkload, "default", stmttest.Conditional, append([]string{"by the rules of order"}, append(joinFinds(both, "with another error", "with other rows before its error"),
