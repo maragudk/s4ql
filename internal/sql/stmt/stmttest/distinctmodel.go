@@ -180,7 +180,17 @@ func (d *DistinctModel) result() error {
 			d.columns[i].same = i
 		}
 	}
-	terms := map[int]bool{}
+	// terms are the columns of the tables and, on the side -1, the result columns that the ORDER BY names.
+	terms := map[[2]int]bool{}
+	twice := func(term [2]int) bool {
+		if terms[term] {
+			// s4ql says so before it says that another term is outside the list.
+			d.refusal, d.refusedAt = "column named twice in ORDER BY; leave out the later one", 0
+			return true
+		}
+		terms[term] = true
+		return false
+	}
 	for _, o := range d.q.OrderBy {
 		at := o.Result - 1
 		if at >= 0 && starts != nil {
@@ -193,8 +203,13 @@ func (d *DistinctModel) result() error {
 			}
 			at = slices.IndexFunc(d.columns, func(c distinctColumn) bool { return c.side == side && c.position == position })
 			if at < 0 {
-				d.refusal, d.refusedAt = fmt.Sprintf("ORDER BY %v outside the list of SELECT DISTINCT; ", name(side, position)), o.Name.Offset
-				return nil
+				if twice([2]int{side, position}) {
+					return nil
+				}
+				if d.refusal == "" {
+					d.refusal, d.refusedAt = fmt.Sprintf("ORDER BY %v outside the list of SELECT DISTINCT; ", name(side, position)), o.Name.Offset
+				}
+				continue
 			}
 		}
 		if at < 0 {
@@ -202,16 +217,12 @@ func (d *DistinctModel) result() error {
 		}
 		// One value in two result columns makes two terms, and one column of a table one. s4ql takes a
 		// value that is written out again.
-		once := at
-		if d.columns[at].side >= 0 {
-			once = d.columns[at].same
+		once := [2]int{-1, at}
+		if c := d.columns[at]; c.side >= 0 {
+			once = [2]int{c.side, c.position}
 		}
-		if !o.Expression.Present() {
-			if terms[once] {
-				d.refusal = "column named twice in ORDER BY; leave out the later one"
-				return nil
-			}
-			terms[once] = true
+		if !o.Expression.Present() && twice(once) {
+			return nil
 		}
 		at = d.columns[at].same
 		if d.columns[at].varies() && !d.orders(at) {

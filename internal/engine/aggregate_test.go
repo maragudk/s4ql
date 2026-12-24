@@ -2870,6 +2870,7 @@ func TestEngine_spoolRecord(t *testing.T) {
 		"select max(v),min(v) from t group by k order by count(*)",
 		"select max(v) from t group by k order by max(v)",
 		"select max(v) as m from t group by k order by m,k limit 1",
+		"select max(v) from t group by k order by max(t.v)",
 		"select min(v) from t group by k order by max(v),k limit 1",
 		"select strftime(max(v)) from t group by g order by strftime(max(v),'now'),g",
 		"select strftime(max(v),'now') from t group by g order by strftime(max(v),'NOW'),g limit 1",

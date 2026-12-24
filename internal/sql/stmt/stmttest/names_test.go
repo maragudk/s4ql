@@ -73,16 +73,10 @@ func TestNamed(t *testing.T) {
 		}
 	})
 
-	t.Run("should give the select itself where the statement pass has resolved every term", func(t *testing.T) {
-		for _, src := range []string{
-			"select k, g from a order by 2, k",
-			"select g as n from a order by n",
-			"select g, count(*) from a group by 1 order by 1",
-			"select * from a",
-		} {
-			q, outer, inner := selectOf(t, src)
-			is.True(t, q == stmttest.Named(q, outer, inner), src)
-		}
+	t.Run("should take the first result column of a name of ORDER BY whatever the statement pass says", func(t *testing.T) {
+		q, outer, inner := selectOf(t, "select k, h as g, g as h from a order by g, 1")
+		q.OrderBy[0].Result = 0
+		is.Equal(t, 2, stmttest.Named(q, outer, inner).OrderBy[0].Result)
 	})
 
 	t.Run("should keep a grouping term that only a statement around the select has", func(t *testing.T) {

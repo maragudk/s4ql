@@ -358,8 +358,10 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 			}
 			scope.local, scope.outer = position >= 0, position < 0
 			aliased = scope
-			if _, ok := values[c.Column.Fold()]; ok && scope.outer {
-				aliased = expressionScope{agg: b.subs.aliases[c.Column.Fold()].agg}
+			if scope.outer {
+				alias, _ := b.subs.lookupOuter(outer, c.Column)
+				_, value := values[c.Column.Fold()]
+				aliased = expressionScope{outer: !value, agg: alias.agg}
 			}
 			if c.Alias != (stmt.Name{}) && !r.bugs.aliasLost {
 				column.Name = name

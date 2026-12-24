@@ -570,9 +570,10 @@ func (s *subqueries) aggregateMisuse(f *Filter) error {
 		}
 		// An aggregate subquery's result alias in its WHERE or a term of its GROUP BY expands to an aggregate in SQLite and
 		// competes with another subquery's misuse or width error in plan order on UPDATE/DELETE.
-		aliasMisuse := in.agg != nil && in.list != nil && in.list.aggregateAliasMisused
-		hasMisuse := err != nil || aliasMisuse
-		if hasMisuse && (seenMisuse || wide) || in.width > 1 && seenMisuse {
+		// So does an aggregate of the statement in a grouped subquery.
+		later := in.agg != nil && in.list != nil && (in.list.aggregateAliasMisused || in.agg.GroupBy != nil && in.list.scope.outerAgg)
+		hasMisuse := err != nil || later
+		if err != nil && later || hasMisuse && (seenMisuse || wide) || in.width > 1 && seenMisuse {
 			return &stmt.NotSupportedError{What: "competing subquery errors in WHERE", Offset: sub.Offset}
 		}
 		if err != nil {

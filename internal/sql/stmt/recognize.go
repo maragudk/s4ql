@@ -1575,6 +1575,10 @@ func (r *recognizer) descending(o *ast.OrderingTerm) bool {
 func (r *recognizer) resultOf(results []ResultColumn, e Expression) int {
 	for j := len(results) - 1; j >= 0; j-- {
 		other := results[j].Value.Expression
+		if e.HasAggregate() {
+			// SQLite compares the columns, and not whether each is written with its table.
+			e = writtenAs(e, other)
+		}
 		if e.Equal(other) && r.sameSortLiterals(e, other) {
 			return j + 1
 		}

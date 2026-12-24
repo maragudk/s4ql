@@ -10,8 +10,7 @@ import (
 )
 
 // What a name or a position in ORDER BY and GROUP BY stands for depends on the tables of a select where
-// the select list has a * or GROUP BY names an alias. The functions here say it by SQLite's rules. What the
-// text alone tells, a name or a position in ORDER BY before or without a *, is as package stmt says.
+// the select list has a * or GROUP BY names an alias. The functions here say it by SQLite's rules.
 
 // resultName is a column of the rows of a select: its name, folded, if it has an alias or a * gives it,
 // and either the column of the * or the number, from 1, of its result column.
@@ -62,17 +61,15 @@ func resultNames(q *stmt.Select, outer, inner []TableColumn) []resultName {
 }
 
 // Named gives the select q, which SQLite prepares, of the tables outer and inner, without columns for a
-// select of one table, with each term of ORDER BY and GROUP BY resolved that only the tables tell: a
-// position after a *, the name of a column of a * or of an alias after one, and an alias in GROUP BY.
-// An alias of a value that is the same for every row stays, since s4ql refuses it. It gives q itself
-// where the statement pass has resolved every term.
+// select of one table, with the terms of ORDER BY and GROUP BY resolved: a position after a *, a name of
+// ORDER BY without a table, and an alias in GROUP BY. A position before a * is as the statement pass has it.
+// An alias of a value that is the same for every row stays, since s4ql refuses it.
 func Named(q *stmt.Select, outer, inner []TableColumn) *stmt.Select {
-	starred := q.Results == nil && q.Columns == nil || slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Star })
-	if !q.AliasedGroups() && (!starred || len(q.OrderBy) == 0) {
+	if !q.AliasedGroups() && len(q.OrderBy) == 0 {
 		return q
 	}
 	named := *q
-	if starred {
+	if len(q.OrderBy) > 0 {
 		names := resultNames(q, outer, inner)
 		named.OrderBy = slices.Clone(q.OrderBy)
 		for i, o := range q.OrderBy {

@@ -277,6 +277,7 @@ func TestGroupByName(t *testing.T) {
 			"select 1 as m from a where k = (select m + 1 as n from b group by max(n)) and no = 1", "select 1 as m from a where k = (select m as n from b group by max(n) + 1) and no = 1",
 			"select k as m from a where k = (select m as n from b group by max(n)) and no = 1",
 			"select count(*) as m from a where k = (select m as n from b group by n, n) and no = 1",
+			"select count(k) as m from a where k = (select m as n from b group by max(n)) and no = 1", "select count(k) as m from a where k = (select m + 1 as n from b group by max(n)) and no = 1",
 			"select g as n, count(*) from a group by sum(n)", "select k from a where k = (select x as n from b group by max(n)) and no = 1",
 			"select k from a where k = (select x as n from b group by n, max(n)) order by no",
 			"select k from a where g = (select max(h) as z from b group by z)", "select k from a where g = (select max(h) from b group by 1)",
@@ -389,6 +390,8 @@ func TestGroupByName_misused(t *testing.T) {
 			"update a set g = 1 where k = (select count(*) as n from b group by h, n > 1) returning no",
 			"delete from a where k = (select sum(h) as n from b group by n + 1) and k = (select * from b)",
 			"delete from a where k = (select sum(h) as n from b group by max(g)) returning no",
+			"delete from a where k = (select sum(h) as n from b where min(h) > 1 group by n + 1)",
+			"delete from a where k = (select sum(h) as n from b group by max(g)) or k = (select * from b)",
 			"delete from a where k = (select sum(h) as n from b group by n + 1) and k = (select max(h) from b where max(h) > 1)",
 		} {
 			is.True(t, strings.HasPrefix(d.o.runAsWritten(t, src).err, "1/1: misuse of aggregate: "), src)

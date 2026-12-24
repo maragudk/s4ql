@@ -2272,6 +2272,17 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `orOuterLoop` | 205 of 1,000, 94 of them by its own violation, "the event of the join has statement.join.unmatched" | none, a bug of `or` | 0 |
 | `orOnWhere` | 501 of 1,000, 185 of them by its own violation, "left join in the drawn order without some rows" | none, a bug of `or` | 0 |
 | `orEager` | 809 of 1,000, 298 of them by its own violation, "select of one table in the drawn order with another error" | none, a bug of `or` | 0 |
+| `nameOnFirst` | 464 of 1,000, 279 of them by its own violation, ", and SQLite 1/1: ambiguous column name: " | none, a bug of names | 0 |
+| `namePendingLost` | 392 of 1,000, 229 of them by its own violation, ", and SQLite 1/1: ambiguous column name: " | none, a bug of names | 0 |
+| `nameAmbiguous` | 434 of 1,000, 434 of them by its own violation, ", and SQLite 1/1: ambiguous column name: " | none, a bug of names | 0 |
+| `nameFromZero` | 829 of 1,000, 71 of them by its own violation, "join in sorted order with its rows in another order: the engine gives" | none, a bug of names | 0 |
+| `nameTableColumns` | 638 of 1,000, 171 of them by its own violation, "join in sorted order with its rows in another order: the engine gives" | none, a bug of names | 0 |
+| `nameStarOne` | 495 of 1,000, 317 of them by its own violation, "join in sorted order with another error: the engine gives" | none, a bug of names | 0 |
+| `nameStarLast` | 90 of 1,000, 15 of them by its own violation, "join in sorted order with its rows in another order: the engine gives" | none, a bug of names | 0 |
+| `nameGroupAlias` | 192 of 1,000, 192 of them by its own violation, "aggregate functions are not allowed in the GROUP BY clause" | none, a bug of names | 0 |
+| `nameGroupRange` | 61 of 1,000, 37 of them by its own violation, " GROUP BY term out of range - should be between " | none, a bug of names | 0 |
+| `nameOrderColumn` | 163 of 1,000, 29 of them by its own violation, "and the rules, in their order, [" | none, a bug of names | 0 |
+| `nameValuePosition` | 89 of 1,000, 26 of them by its own violation, "and the rules, in their order, [" | none, a bug of names | 0 |
 | `defaultKept` | 933 of 1,000, 931 by a wrong row of `relay` and two by stale defaults on generated tables | none, a bug of lease transfers | 0 |
 | `leaseKept` | 995 of 1,000, 988 by a successful read on the spare and seven by a missing table | none, a bug of lease transfers | 0 |
 | `positionKept` | 1,000 of 1,000, each by a read that reports a different cache file after catch-up | none, a bug of lease transfers | 0 |

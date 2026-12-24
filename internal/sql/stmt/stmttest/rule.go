@@ -2063,7 +2063,13 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 // [OrderRule], or "".
 func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 	if len(q.GroupBy) > 0 {
-		if len(q.OrderBy) < len(q.GroupBy) {
+		ordered := map[int]bool{}
+		for _, o := range q.OrderBy {
+			if o.Group > 0 {
+				ordered[o.Group] = true
+			}
+		}
+		if len(ordered) < len(q.GroupBy) {
 			return fmt.Sprintf("s4ql: not supported: LIMIT without ORDER BY on every GROUP BY column (at offset %v)", q.Limit.Span.Start)
 		}
 		return ""
