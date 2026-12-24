@@ -34,3 +34,29 @@ select t.n, count(*) from t group by n;
 SQLite gives the groups. s4ql refuses the statement with `column outside GROUP BY`, although `t.n` is the column of the `group by`. The same holds the other way round, in `having`, in `order by`, inside an expression such as `t.n + 1`, and in a join. `select distinct t.n from t order by n` runs. The message names no other form to write, and an agent that reads it looks for the fault in the wrong place.
 
 No generated check draws it: each profile writes a grouping term with one spelling throughout a statement.
+
+## What was searched
+
+About 500,000 statements at `a1ecb239`, of which a share between a tenth and a half were refused, by theme.
+
+| Theme | Statements |
+| --- | --- |
+| Generated: joins of up to four tables, `or`, subqueries, `exists`, `case`, groups, `distinct`, order, limit, several rows, upserts, `returning`, transactions, over keys and columns of every type | about 190,000 |
+| Generated: the same, mostly writes | about 96,000 |
+| Generated: `create`, `drop`, and indexes of the same names in transactions, with writes, roll backs, and replays | 94,355 |
+| Generated, through the public package beside mattn's driver: statements prepared once and run over schemas and types of arguments that change, and texts of several statements | about 75,000 |
+| Generated: a length limit of 1,000 bytes, with small spools | 19,349 |
+| Generated: division and overflow | about 18,000 |
+| Generated: joins of four to eight tables | about 9,200 |
+| Generated: tables of hundreds of rows | about 7,000 |
+| By hand: names and aliases, grouping, types at their ends, time, rewrites of refusals, 5,000 elements in a list, 1,000 conditions, 2,000 columns, the parser, NUL and invalid UTF-8, `randomblob`, truth values, `limit` | about 1,000 |
+
+What else differed is recorded already: the sign of a zero under `distinct` and `group by`, the order in which a sum overflows, and errors for texts near the length limit.
+
+One difference is SQLite's allocator and not worth a rule. Under a limit of 1,000 bytes, SQLite stores a row of up to 1,200 bytes if the row before it in the same `insert` was longer than about 100 bytes, because it checks the limit only when it needs a larger buffer. s4ql refuses the row.
+
+## Blind spots of the generated checks
+
+- No profile puts a real column through `case` or `coalesce` and its kind in `returning`. It hides finding 1.
+- No profile names one column with and without its table in a grouped statement. It hides finding 2.
+- The profiles draw joins, groups, and `distinct` over integers and text. Reals and blobs as keys of a join or a group, and integers and reals together under `count(distinct ...)`, are in `TestHunt` alone. They hide no fault.
