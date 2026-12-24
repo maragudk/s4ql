@@ -263,7 +263,7 @@ func newWindowBody(r Rand, pair bool) Call {
 		if r.IntN(3) == 0 {
 			// The expression of a body is the partition, whose alias and number order the rows.
 			body := "select " + key + ", h * 2 as g, h from laps" + where() + pick("", ordered(keys)+" limit 9")
-			c.Src = over(body, fmt.Sprintf("select %v, g, row_number() over (partition by g order by h, %v) as rn", key, key), " order by g"+pick("", " desc")+", rn"+limit())
+			c.Src = over(body, fmt.Sprintf("select %v%v, row_number() over (partition by g order by h, %v) as rn", key, pick(", g", ""), key), " order by g"+pick("", " desc")+", rn"+limit())
 			break
 		}
 		body := "select " + key + ", g, h from laps" + where()

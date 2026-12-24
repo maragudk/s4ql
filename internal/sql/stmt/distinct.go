@@ -133,6 +133,9 @@ func (r *recognizer) distinctOrder(o *ast.OrderBy, s *Select, limited bool) ([]O
 		if aggregateResult(term.X) {
 			r.reject("ORDER BY an aggregate with DISTINCT; write GROUP BY in place of DISTINCT")
 		}
+		if c := windowIn(term.X); c != nil && !r.inSubquery() && !oneRow(r.core) && windowForm(c, r.core) == "" {
+			r.reject("window function in the ORDER BY of SELECT DISTINCT; leave out DISTINCT and LIMIT, add the primary key to the list, and in the application keep the row with the first key of each set of duplicates, and limit the rows")
+		}
 		e, h := r.sortExpression(term.X)
 		height = max(height, h)
 		c := OrderColumn{Expression: e, Descending: r.descending(term)}

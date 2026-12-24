@@ -492,6 +492,7 @@ func TestEngine_windowBody(t *testing.T) {
 			"select c, pos from (select g, c, row_number() over (order by c desc, g) as pos from (select g, count(*) as c from p group by g)) order by pos",
 			"select c, row_number() over (order by c desc, g) as pos from (select g, count(*) as c from p group by g) order by pos limit 2",
 			"select k, row_number() over (partition by x order by k) as rn from (select k, n + 1 as x from p) order by x, rn limit 5",
+			"select x, k, row_number() over (partition by x order by k) as rn from (select k, n + 1 as x from p) order by x desc, rn limit 5",
 			"select k, row_number() over (partition by x order by k) as rn from (select k, n + 1 as x from p order by k limit 7) order by x, rn limit 5",
 		)
 	})
@@ -656,10 +657,10 @@ func TestEngine_windowAdvice(t *testing.T) {
 		alone     = "window function outside the select list; select it as a column in a statement of its own, and write what it gives as arguments"
 		distinct  = "DISTINCT with a window function; " + apart + "write DISTINCT and those clauses in a SELECT around it, whose ORDER BY has its whole list if it has a LIMIT"
 		counted   = "count(*) over () in ORDER BY; leave it out, since every row has the same count, and with a LIMIT order by columns that tell the rows apart, such as a primary key"
-		grouped   = "row_number with GROUP BY; put the SELECT, without the window function, ORDER BY, and LIMIT, " + inFrom + "number its rows" + around
-		numbered  = "row_number with GROUP BY; put the SELECT, without what reads the window function, ORDER BY, and LIMIT, " + inFrom + "number its rows in a SELECT around it, which is in a subquery in FROM too, and write what reads the number, with those clauses, in a SELECT around that, whose ORDER BY ends with that key if it has a LIMIT"
+		grouped   = "row_number with GROUP BY; put the SELECT, without the window function, ORDER BY, and LIMIT, " + inFrom + "number its rows, by an ORDER BY of the window that ends with those terms, with those clauses, in a SELECT around it, whose ORDER BY ends with those terms too if it has a LIMIT"
+		numbered  = "row_number with GROUP BY; put the SELECT, without what reads the window function, ORDER BY, and LIMIT, " + inFrom + "number its rows, by an ORDER BY of the window that ends with those terms, in a SELECT around it, which is in a subquery in FROM too, and write what reads the number, with those clauses, in a SELECT around that, whose ORDER BY has an alias for each expression, and ends with those terms if it has a LIMIT"
 		one       = "window function beside an aggregate without GROUP BY; write 1 in place of it, since there is one row, and apply a LIMIT in the application"
-		beside    = "window function and a column beside an aggregate without GROUP BY; leave out the window function, since there is one row, select the aggregate, and for min or max the columns of its row with LIMIT 1 and ORDER BY x DESC for max(x), or x IS NULL, x for min(x), then the primary key, where no row stands for NULL, each in a statement of its own, in the same transaction, and apply a LIMIT in the application"
+		beside    = "window function and a column beside an aggregate without GROUP BY; leave out the window function, since there is one row, select the aggregate, and for min or max the columns of its row with LIMIT 1 and ORDER BY x DESC for max(x), or, with x IS NULL AS n in the list, ORDER BY n, x for min(x), then the primary key, which picks one of the rows that tie, and where no row stands for NULL, each in a statement of its own, in the same transaction, and apply a LIMIT in the application"
 	)
 	d := windowDuo(t, 0)
 	// each applies f to the columns of each row.
@@ -861,15 +862,15 @@ func TestEngine_windowAdvice(t *testing.T) {
 			rewrite: "select k, count(*) over () from p where k = 1"},
 		{refused: "select max(k), count(*) over (partition by g) from p", what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row, and apply a LIMIT in the application", at: "count",
 			rewrite: "select max(k) from p", apply: each(func(_ int, row []string) []string { return append(row, "1") })},
-		{refused: "select max(k), sum(n) over () from p", what: "window function over an aggregate without GROUP BY; select the aggregate, and for min or max a column of its row with LIMIT 1 and ORDER BY x DESC for max(x), or x IS NULL, x for min(x), then the primary key, where no row stands for NULL, each in a statement of its own, in the same transaction, and compute the value and apply a LIMIT in the application", at: "sum",
+		{refused: "select max(k), sum(n) over () from p", what: "window function over an aggregate without GROUP BY; select the aggregate, and for min or max a column of its row with LIMIT 1 and ORDER BY x DESC for max(x), or, with x IS NULL AS n in the list, ORDER BY n, x for min(x), then the primary key, which picks one of the rows that tie, and where no row stands for NULL, each in a statement of its own, in the same transaction, and compute the value and apply a LIMIT in the application", at: "sum",
 			rewrite: "select k, n from p order by k desc limit 1"},
 		{refused: "select max(k), ntile(2) over () from p", what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row, and apply a LIMIT in the application", at: "ntile",
 			rewrite: "select max(k) from p", apply: each(func(_ int, row []string) []string { return append(row, "1") })},
-		{refused: "select sum(n) over (order by max(k)) from p", what: "window function over an aggregate without GROUP BY; select the aggregate, and for min or max a column of its row with LIMIT 1 and ORDER BY x DESC for max(x), or x IS NULL, x for min(x), then the primary key, where no row stands for NULL, each in a statement of its own, in the same transaction, and compute the value and apply a LIMIT in the application", at: "sum",
+		{refused: "select sum(n) over (order by max(k)) from p", what: "window function over an aggregate without GROUP BY; select the aggregate, and for min or max a column of its row with LIMIT 1 and ORDER BY x DESC for max(x), or, with x IS NULL AS n in the list, ORDER BY n, x for min(x), then the primary key, which picks one of the rows that tie, and where no row stands for NULL, each in a statement of its own, in the same transaction, and compute the value and apply a LIMIT in the application", at: "sum",
 			rewrite: "select n from p order by k desc limit 1"},
-		{refused: "select sum(n) over (order by min(r)) from p", what: "window function over an aggregate without GROUP BY; select the aggregate, and for min or max a column of its row with LIMIT 1 and ORDER BY x DESC for max(x), or x IS NULL, x for min(x), then the primary key, where no row stands for NULL, each in a statement of its own, in the same transaction, and compute the value and apply a LIMIT in the application", at: "sum",
+		{refused: "select sum(n) over (order by min(r)) from p", what: "window function over an aggregate without GROUP BY; select the aggregate, and for min or max a column of its row with LIMIT 1 and ORDER BY x DESC for max(x), or, with x IS NULL AS n in the list, ORDER BY n, x for min(x), then the primary key, which picks one of the rows that tie, and where no row stands for NULL, each in a statement of its own, in the same transaction, and compute the value and apply a LIMIT in the application", at: "sum",
 			rewrite: "select n, r is null as z from p order by z, r, k limit 1", apply: withoutLast},
-		{refused: "select 42, sum(max(k)) over () from p", what: "window function over an aggregate without GROUP BY; select the aggregate, and for min or max a column of its row with LIMIT 1 and ORDER BY x DESC for max(x), or x IS NULL, x for min(x), then the primary key, where no row stands for NULL, each in a statement of its own, in the same transaction, and compute the value and apply a LIMIT in the application", at: "sum",
+		{refused: "select 42, sum(max(k)) over () from p", what: "window function over an aggregate without GROUP BY; select the aggregate, and for min or max a column of its row with LIMIT 1 and ORDER BY x DESC for max(x), or, with x IS NULL AS n in the list, ORDER BY n, x for min(x), then the primary key, which picks one of the rows that tie, and where no row stands for NULL, each in a statement of its own, in the same transaction, and compute the value and apply a LIMIT in the application", at: "sum",
 			rewrite: "select 42, max(k) from p"},
 		{refused: "select count(*) over (), k, max(n) from p", what: beside, at: "max",
 			rewrite: "select k, n from p order by n desc, k limit 1", apply: each(func(_ int, row []string) []string { return append([]string{"1"}, row...) })},
@@ -903,8 +904,36 @@ func TestEngine_windowAdvice(t *testing.T) {
 				total := d.i.query("select count(*) over () from p order by k limit 1").rows[0]
 				return each(func(_ int, row []string) []string { return append(row, total) })(rows)
 			}},
+		{refused: "with ranked as (select k, g, row_number() over (partition by g order by n desc, k) as rn from p), latest as (select k, g from ranked where rn = 1) select latest.k, c.v from latest join c on c.p = latest.k order by c.k",
+			what: "CTE or subquery in FROM beside another table; run its SELECT and the rest as two statements, and put their rows together in the application", at: "latest join",
+			rewrite: "with ranked as (select k, g, row_number() over (partition by g order by n desc, k) as rn from p) select k from ranked where rn = 1", apply: func(rows []string) []string {
+				return d.i.query("select p, v from c where p in (" + strings.Join(rows, ", ") + ") order by k").rows
+			}},
+		{refused: "select distinct row_number() over (partition by g order by k) * 2 as x from p order by x limit 2", what: "window function in an expression; " + apart + "compute the expression, with those clauses, in a SELECT around it, whose ORDER BY has its whole list if it has a LIMIT", at: "row",
+			rewrite: "select distinct rn * 2 as x from (select k, row_number() over (partition by g order by k) as rn from p) order by x limit 2"},
+		{refused: "select distinct g from p order by 0 - row_number() over (order by k)", what: "window function in the ORDER BY of SELECT DISTINCT; leave out DISTINCT and LIMIT, add the primary key to the list, and in the application keep the row with the first key of each set of duplicates, and limit the rows", at: "0 - row",
+			rewrite: "select g, k, 0 - rn as x from (select k, g, row_number() over (order by k) as rn from p) order by x, k", apply: func(rows []string) []string {
+				first := map[string]int{}
+				each(func(_ int, row []string) []string {
+					if k, ok := first[row[0]]; !ok || number(row[1]) < k {
+						first[row[0]] = number(row[1])
+					}
+					return nil
+				})(rows)
+				return each(func(_ int, row []string) []string {
+					if first[row[0]] != number(row[1]) {
+						return nil
+					}
+					return row[:1]
+				})(rows)
+			}},
+		{refused: "select row_number() over (order by count(*)) + 1 from p where k > 99",
+			what: "aggregate in a window; write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row, and apply a LIMIT in the application", at: "row",
+			rewrite: "select 1 + 1, count(*) from p where k > 99", apply: withoutLast},
+		{refused: "update p set n = case when count(*) over () = 1 then 1 end", what: alone, at: "count",
+			rewrite: "select k, count(*) over () from p", misused: "1/1: misuse of window function count()"},
 		{refused: "select k from p where n = (select k from c order by row_number() over (order by v desc, k) limit 1) order by k",
-			what: "window function in a subquery; read the value in a statement of its own, where a SELECT around a subquery in FROM reads the window function in ORDER BY or in an expression, and bind it", at: "row",
+			what: "window function in a subquery; read the value in a statement of its own, with the primary key at the end of its ORDER BY if it has a LIMIT, where a SELECT around a subquery in FROM reads the window function, and bind it", at: "row",
 			rewrite: "select k from (select k, row_number() over (order by v desc, k) as rn from c) order by rn, k limit 1", apply: func(rows []string) []string {
 				return d.i.query("select k from p where n = ? order by k", int64(number(rows[0]))).rows
 			}},
@@ -921,7 +950,7 @@ func TestEngine_windowAdvice(t *testing.T) {
 			rewrite: "select 1, count(*) from p", apply: withoutLast},
 		{refused: "select distinct g, count(*) over () from p group by g order by g", what: "DISTINCT with GROUP BY; leave out DISTINCT", at: "distinct",
 			rewrite: "select g, count(*) over () from p group by g order by g"},
-		{refused: "select distinct row_number() over (order by k) > 2 from p", what: operand, at: "row",
+		{refused: "select distinct row_number() over (order by k) > 2 from p", what: strings.Replace(operand, "ends with that key", "has its whole list", 1), at: "row",
 			rewrite: "select distinct rn > 2 as x from (select row_number() over (order by k) as rn from p) order by x"},
 		{refused: "select k, count(*) over () as total from p order by total, k", what: counted, at: "total,",
 			rewrite: "select k, count(*) over () as total from p order by k"},
@@ -962,23 +991,31 @@ func TestEngine_windowAdvice(t *testing.T) {
 			rewrite: "select distinct rn from (select row_number() over (partition by g order by k) as rn from p) order by rn limit 2"},
 		{refused: "select 7, count(*) over ()", what: "window function without FROM; write 1 in place of it", at: "count", rewrite: "select 7, 1"},
 		{refused: "select k from p where k = (select row_number() over (order by k desc) from c order by k limit 1)",
-			what: "window function in a subquery; read the value in a statement of its own, where a SELECT around a subquery in FROM reads the window function in ORDER BY or in an expression, and bind it", at: "row",
+			what: "window function in a subquery; read the value in a statement of its own, with the primary key at the end of its ORDER BY if it has a LIMIT, and bind it", at: "row",
 			rewrite: "select row_number() over (order by k desc) from c order by k limit 1", apply: func(rows []string) []string {
 				return d.i.query("select k from p where k = ?", int64(number(rows[0]))).rows
 			}},
-		{refused: "select k from p where exists (select count(*) over () from c) order by k", what: "window function in the list of EXISTS; write 1 in place of it, since the list is not computed, and in a WHERE, where the subquery has a column of the statement around it, write IN without a LIMIT, as in x IN (SELECT c FROM ...) for EXISTS (SELECT ... FROM ... WHERE c = x)", at: "count",
+		{refused: "select k from p where exists (select count(*) over () from c) order by k", what: "window function in the list of EXISTS; write 1 in place of it, since the list is not computed, and in a WHERE, where the subquery has a column of the statement around it and no LIMIT of 0, write IN without the LIMIT, as in x IN (SELECT c FROM ...) for EXISTS (SELECT ... FROM ... WHERE c = x)", at: "count",
 			rewrite: "select k from p where exists (select 1 from c) order by k"},
-		{refused: "select k from p where exists (select count(*) over () from c where c.p = p.k) order by k", what: "window function in the list of EXISTS; write 1 in place of it, since the list is not computed, and in a WHERE, where the subquery has a column of the statement around it, write IN without a LIMIT, as in x IN (SELECT c FROM ...) for EXISTS (SELECT ... FROM ... WHERE c = x)", at: "count",
+		{refused: "select k from p where exists (select count(*) over () from c where c.p = p.k) order by k", what: "window function in the list of EXISTS; write 1 in place of it, since the list is not computed, and in a WHERE, where the subquery has a column of the statement around it and no LIMIT of 0, write IN without the LIMIT, as in x IN (SELECT c FROM ...) for EXISTS (SELECT ... FROM ... WHERE c = x)", at: "count",
 			rewrite: "select k from p where k in (select p from c) order by k"},
 		{refused: "select k from p where not exists (select count(*) over () from c where k > 99) order by k", what: "NOT operator; write (SELECT count(*) FROM ... WHERE ...) = 0", at: "not",
 			rewrite: "select k from p where (select count(*) from c where k > 99) = 0 order by k"},
-		{refused: "select k from p where not exists (select g, count(*) over () from p group by g having count(*) > 1 limit 0) order by k", what: "NOT operator; run the subquery first as a SELECT of its own in the same transaction, and write ? = 0, with 1 for the parameter if it gives a row, and 0 if not", at: "not",
+		{refused: "select k from p where not exists (select g, count(*) over () from p group by g having count(*) > 1 limit 0) order by k", what: "NOT operator; run the subquery first as a SELECT of its own in the same transaction, with the primary key or the terms of GROUP BY at the end of its ORDER BY if it has a LIMIT, and write ? = 0, with 1 for the parameter if it gives a row, and 0 if not", at: "not",
 			rewrite: "select g, count(*) over () from p group by g having count(*) > 1 order by g limit 0", apply: func(rows []string) []string {
 				return d.i.query("select k from p where ? = 0 order by k", int64(min(len(rows), 1))).rows
 			}},
+		{refused: "select k from p where not exists (select count(*) over () from c where k > 99 limit 1) order by k", what: "NOT operator; write (SELECT count(*) FROM ... WHERE ...) = 0", at: "not",
+			rewrite: "select k from p where (select count(*) from c where k > 99) = 0 order by k"},
+		{refused: "select k from p where not exists (select max(k) from c where k > 99) order by k", what: "NOT operator; write 1 = 0 in its place, since an aggregate without GROUP BY always gives a row", at: "not",
+			rewrite: "select k from p where 1 = 0 order by k"},
+		{refused: "select k from p where not exists (select max(k) from c having max(k) > 99) order by k", what: "NOT operator; run the subquery first as a SELECT of its own in the same transaction, with the primary key or the terms of GROUP BY at the end of its ORDER BY if it has a LIMIT, and write ? = 0, with 1 for the parameter if it gives a row, and 0 if not", at: "not",
+			rewrite: "select max(k) from c", apply: func([]string) []string {
+				return d.i.query("select k from p where ? = 0 order by k", int64(0)).rows
+			}},
 		{refused: "select k from p where not exists (select g, count(*) over () from p group by g having count(*) > 9) order by k", what: "NOT operator; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NULL", at: "not",
 			rewrite: "select k from p where (select count(*) from p group by g having count(*) > 9 order by g limit 1) is null order by k"},
-		{refused: "select k from p where k in (select row_number() over (order by k desc) from c) order by k", what: "window function in a subquery of IN; first run the subquery as a statement of its own, where a SELECT around a subquery in FROM reads the window function in ORDER BY or in an expression, and write its values in the list", at: "row",
+		{refused: "select k from p where k in (select row_number() over (order by k desc) from c) order by k", what: "window function in a subquery of IN; first run the subquery as a statement of its own, with the primary key at the end of its ORDER BY if it has a LIMIT, and write its values in the list", at: "row",
 			rewrite: "select row_number() over (order by k desc) as rn from c order by rn", apply: func(rows []string) []string {
 				return d.i.query("select k from p where k in (" + strings.Join(rows, ", ") + ") order by k").rows
 			}},

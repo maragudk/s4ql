@@ -2381,6 +2381,16 @@ func truth(e ast.Expr) bool {
 	return isBinary(e, token.Or) || ok && u.Op.Kind == token.Not || like
 }
 
+// limitsToNone reports whether the LIMIT l can leave no row where the select gives some: it is no number
+// above 0, or has an OFFSET.
+func limitsToNone(l *ast.Limit) bool {
+	if l == nil {
+		return false
+	}
+	n, _, ok := integerLiteral(l.X)
+	return !ok || n < 1 || l.Y != nil
+}
+
 // notRefusal names NOT of the condition or the value x, and what to write in its place: a condition
 // that is true, false, and NULL where NOT of x is.
 func notRefusal(x ast.Expr) string {
@@ -2405,9 +2415,12 @@ func notRefusal(x ast.Expr) string {
 		}
 	case *ast.Exists:
 		core, ok := x.Select.First.(*ast.SimpleSelect)
-		if ok && core.Limit != nil {
-			// A LIMIT can leave no row where the rest of the subquery gives some.
-			return name + "; run the subquery first as a SELECT of its own in the same transaction, and write ? = 0, with 1 for the parameter if it gives a row, and 0 if not"
+		one := ok && oneRow(core)
+		if ok && (limitsToNone(core.Limit) || one && core.Having != nil) {
+			return name + "; run the subquery first as a SELECT of its own in the same transaction, with the primary key or the terms of GROUP BY at the end of its ORDER BY if it has a LIMIT, and write ? = 0, with 1 for the parameter if it gives a row, and 0 if not"
+		}
+		if one {
+			return name + "; write 1 = 0 in its place, since an aggregate without GROUP BY always gives a row"
 		}
 		if ok && core.GroupBy != nil {
 			return name + "; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NULL"
@@ -4175,7 +4188,7 @@ func (r *recognizer) resultColumn(rc *ast.ResultColumn, n int, before []Name) []
 				if what := windowForm(c, r.core); what != "" {
 					r.reject(what)
 				}
-				r.noWindowInSubquery()
+				r.noWindowInSubquery(false)
 			}
 			if rc.Expr != nil && isDateOrTime(rc.Expr) {
 				r.timeResult(rc.Expr)

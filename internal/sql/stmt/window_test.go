@@ -100,17 +100,17 @@ func TestExpression_Window_refusals(t *testing.T) {
 		alone     = "window function outside the select list; select it as a column in a statement of its own, and write what it gives as arguments"
 		distinct  = "DISTINCT with a window function; " + apart + "write DISTINCT and those clauses in a SELECT around it, whose ORDER BY has its whole list if it has a LIMIT"
 		counted   = "count(*) over () in ORDER BY; leave it out, since every row has the same count, and with a LIMIT order by columns that tell the rows apart, such as a primary key"
-		grouped   = "row_number with GROUP BY; put the SELECT, without the window function, ORDER BY, and LIMIT, " + inFrom + "number its rows" + around
-		numbered  = "row_number with GROUP BY; put the SELECT, without what reads the window function, ORDER BY, and LIMIT, " + inFrom + "number its rows in a SELECT around it, which is in a subquery in FROM too, and write what reads the number, with those clauses, in a SELECT around that, whose ORDER BY ends with that key if it has a LIMIT"
+		grouped   = "row_number with GROUP BY; put the SELECT, without the window function, ORDER BY, and LIMIT, " + inFrom + "number its rows, by an ORDER BY of the window that ends with those terms, with those clauses, in a SELECT around it, whose ORDER BY ends with those terms too if it has a LIMIT"
+		numbered  = "row_number with GROUP BY; put the SELECT, without what reads the window function, ORDER BY, and LIMIT, " + inFrom + "number its rows, by an ORDER BY of the window that ends with those terms, in a SELECT around it, which is in a subquery in FROM too, and write what reads the number, with those clauses, in a SELECT around that, whose ORDER BY has an alias for each expression, and ends with those terms if it has a LIMIT"
 		one       = "window function beside an aggregate without GROUP BY; write 1 in place of it, since there is one row, and apply a LIMIT in the application"
-		column    = "window function and a column beside an aggregate without GROUP BY; leave out the window function, since there is one row, select the aggregate, and for min or max the columns of its row with LIMIT 1 and ORDER BY x DESC for max(x), or x IS NULL, x for min(x), then the primary key, where no row stands for NULL, each in a statement of its own, in the same transaction, and apply a LIMIT in the application"
+		column    = "window function and a column beside an aggregate without GROUP BY; leave out the window function, since there is one row, select the aggregate, and for min or max the columns of its row with LIMIT 1 and ORDER BY x DESC for max(x), or, with x IS NULL AS n in the list, ORDER BY n, x for min(x), then the primary key, which picks one of the rows that tie, and where no row stands for NULL, each in a statement of its own, in the same transaction, and apply a LIMIT in the application"
 		sorted    = "put the SELECT, without ORDER BY and LIMIT, " + inFrom + "in a SELECT around it select the expression with an alias, order by the alias and then by that key, and write any LIMIT"
 		aliased   = "expression with the alias of a window function in ORDER BY; " + sorted + ", or give the function another alias if the name is that of a column"
 		operand   = "window function in an expression; " + apart + "compute the expression" + around
 		groups    = "aggregate over a window with GROUP BY; compute the value in the application, from the groups that come back"
 		inWindow  = "aggregate in a window; write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row, and apply a LIMIT in the application"
 		beside    = "window function beside an aggregate without GROUP BY; leave it out, since there is one row, and apply a LIMIT in the application"
-		over      = "window function over an aggregate without GROUP BY; select the aggregate, and for min or max a column of its row with LIMIT 1 and ORDER BY x DESC for max(x), or x IS NULL, x for min(x), then the primary key, where no row stands for NULL, each in a statement of its own, in the same transaction, and compute the value and apply a LIMIT in the application"
+		over      = "window function over an aggregate without GROUP BY; select the aggregate, and for min or max a column of its row with LIMIT 1 and ORDER BY x DESC for max(x), or, with x IS NULL AS n in the list, ORDER BY n, x for min(x), then the primary key, which picks one of the rows that tie, and where no row stands for NULL, each in a statement of its own, in the same transaction, and compute the value and apply a LIMIT in the application"
 	)
 	for _, tc := range []struct {
 		sql, what string
@@ -193,6 +193,9 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"select a from t group by a having row_number() over (order by a) = 1", numbered, 34},
 		{"select a from t group by a order by 0 - row_number() over (order by a)", numbered, 36},
 		{"select max(a), 1 + count(*) over () from t", one, 19},
+		{"select row_number() over (order by count(*)) + 1 from t", inWindow, 7},
+		{"update t set a = case when count(*) over () = 1 then 1 end", alone, 27},
+		{"insert into t values (1, case when row_number() over (order by k) = 1 then 1 end)", alone, 35},
 		{"select 1 + count(*) over (), b, max(a) from t", column, 11},
 		{"select max(a) from t having count(*) over () = 1", one, 28},
 		{"select k from t where row_number() over (order by k) = 1", below, 22},
@@ -230,14 +233,18 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"select count(*) over (), a + 1, max(b) from t", column, 32},
 		{"select count(*) over (), *, max(b) from t", column, 28},
 		{"select count(*) over (), max(b) + 1 from t", beside, 25},
-		{"select distinct a from t order by 0 - row_number() over (order by k)", below, 38},
-		{"select k from t where a in (select row_number() over (order by k) from u)", "window function in a subquery of IN; first run the subquery as a statement of its own, where a SELECT around a subquery in FROM reads the window function in ORDER BY or in an expression, and write its values in the list", 35},
-		{"select k from t where a in (select distinct count(*) over () from u)", "window function in a subquery of IN; first run the subquery as a statement of its own, where a SELECT around a subquery in FROM reads the window function in ORDER BY or in an expression, and write its values in the list", 44},
-		{"select k from t where a in (select k from u order by row_number() over (order by k) limit 1)", "window function in a subquery of IN; first run the subquery as a statement of its own, where a SELECT around a subquery in FROM reads the window function in ORDER BY or in an expression, and write its values in the list", 53},
-		{"select k from t where a = (select k from u order by 0 - row_number() over (order by k) limit 1)", "window function in a subquery; read the value in a statement of its own, where a SELECT around a subquery in FROM reads the window function in ORDER BY or in an expression, and bind it", 52},
+		{"select distinct a from t order by 0 - row_number() over (order by k)", "window function in the ORDER BY of SELECT DISTINCT; leave out DISTINCT and LIMIT, add the primary key to the list, and in the application keep the row with the first key of each set of duplicates, and limit the rows", 34},
+		{"select k from t where a in (select row_number() over (order by k) from u)", "window function in a subquery of IN; first run the subquery as a statement of its own, with the primary key at the end of its ORDER BY if it has a LIMIT, and write its values in the list", 35},
+		{"select k from t where a in (select distinct count(*) over () from u)", "window function in a subquery of IN; first run the subquery as a statement of its own, with the primary key at the end of its ORDER BY if it has a LIMIT, and write its values in the list", 44},
+		{"select k from t where a in (select k from u order by row_number() over (order by k) limit 1)", "window function in a subquery of IN; first run the subquery as a statement of its own, with the primary key at the end of its ORDER BY if it has a LIMIT, where a SELECT around a subquery in FROM reads the window function, and write its values in the list", 53},
+		{"select k from t where a = (select k from u order by 0 - row_number() over (order by k) limit 1)", "window function in a subquery; read the value in a statement of its own, with the primary key at the end of its ORDER BY if it has a LIMIT, where a SELECT around a subquery in FROM reads the window function, and bind it", 52},
 		{"select k from t where a in (select k from u where row_number() over (order by k) = 1)", alone, 50},
 		{"select k from t where not exists (select k from u group by k having count(*) > 1)", "NOT operator; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NULL", 22},
-		{"select k from t where not exists (select k from u limit 0)", "NOT operator; run the subquery first as a SELECT of its own in the same transaction, and write ? = 0, with 1 for the parameter if it gives a row, and 0 if not", 22},
+		{"select k from t where not exists (select k from u limit 1)", "NOT operator; write (SELECT count(*) FROM ... WHERE ...) = 0", 22},
+		{"select k from t where not exists (select k from u limit ?)", "NOT operator; run the subquery first as a SELECT of its own in the same transaction, with the primary key or the terms of GROUP BY at the end of its ORDER BY if it has a LIMIT, and write ? = 0, with 1 for the parameter if it gives a row, and 0 if not", 22},
+		{"select k from t where not exists (select k from u limit 1 offset 1)", "NOT operator; run the subquery first as a SELECT of its own in the same transaction, with the primary key or the terms of GROUP BY at the end of its ORDER BY if it has a LIMIT, and write ? = 0, with 1 for the parameter if it gives a row, and 0 if not", 22},
+		{"select k from t where not exists (select max(k) from u)", "NOT operator; write 1 = 0 in its place, since an aggregate without GROUP BY always gives a row", 22},
+		{"select k from t where not exists (select k from u limit 0)", "NOT operator; run the subquery first as a SELECT of its own in the same transaction, with the primary key or the terms of GROUP BY at the end of its ORDER BY if it has a LIMIT, and write ? = 0, with 1 for the parameter if it gives a row, and 0 if not", 22},
 		{"select count(*) over (partition by a), max(a) from t", beside, 7},
 		{"select max(a), count(a) over () from t", over, 15},
 		{"select max(a), count(*) filter (where a > 1) over () from t", over, 15},
@@ -260,15 +267,15 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"select distinct a, count(*) over () from t", distinct, 7},
 		{"select distinct a, count(*) over () from t group by a", "DISTINCT with GROUP BY; leave out DISTINCT", 7},
 		{"select distinct lower(b), count(*) over () from t group by b", "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT, and drop the duplicates in the application", 7},
-		{"select distinct row_number() over (order by k) > 1 from t", operand, 16},
+		{"select distinct row_number() over (order by k) > 1 from t", "window function in an expression; " + apart + "compute the expression, with those clauses, in a SELECT around it, whose ORDER BY has its whole list if it has a LIMIT", 16},
 		{"select distinct a, row_number() over (order by k) from t", "DISTINCT with row_number; leave out DISTINCT, since no two rows have the same number", 7},
 		{"select distinct a, row_number() over (partition by b order by k) from t", distinct, 7},
 		{"select distinct a, row_number() over (partition by b order by k) from t order by a, k limit 3", distinct, 7},
 		{"select count(*) over ()", "window function without FROM; write 1 in place of it", 7},
 		{"select 1, row_number() over (order by 1)", "window function without FROM; write 1 in place of it", 10},
-		{"select k from t where a = (select row_number() over (order by k) from u)", "window function in a subquery; read the value in a statement of its own, where a SELECT around a subquery in FROM reads the window function in ORDER BY or in an expression, and bind it", 34},
-		{"select k from t where a = (select count(*) over () from u)", "window function in a subquery; read the value in a statement of its own, where a SELECT around a subquery in FROM reads the window function in ORDER BY or in an expression, and bind it", 34},
-		{"select k from t where exists (select count(*) over () from u)", "window function in the list of EXISTS; write 1 in place of it, since the list is not computed, and in a WHERE, where the subquery has a column of the statement around it, write IN without a LIMIT, as in x IN (SELECT c FROM ...) for EXISTS (SELECT ... FROM ... WHERE c = x)", 37},
+		{"select k from t where a = (select row_number() over (order by k) from u)", "window function in a subquery; read the value in a statement of its own, with the primary key at the end of its ORDER BY if it has a LIMIT, and bind it", 34},
+		{"select k from t where a = (select count(*) over () from u)", "window function in a subquery; read the value in a statement of its own, with the primary key at the end of its ORDER BY if it has a LIMIT, and bind it", 34},
+		{"select k from t where exists (select count(*) over () from u)", "window function in the list of EXISTS; write 1 in place of it, since the list is not computed, and in a WHERE, where the subquery has a column of the statement around it and no LIMIT of 0, write IN without the LIMIT, as in x IN (SELECT c FROM ...) for EXISTS (SELECT ... FROM ... WHERE c = x)", 37},
 	} {
 		_, err := stmt.Check(tc.sql)
 		var refused *stmt.NotSupportedError
