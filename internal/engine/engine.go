@@ -574,6 +574,9 @@ func setsChanges(p Plan) bool {
 func prepare(r *report, src string, args []*s4qlpb.Value) (Plan, string, error) {
 	s, err := check(src)
 	if err != nil {
+		if r.e.bugs.adviceComputes {
+			err = stmt.PlantBodyAdvice(src, err)
+		}
 		return nil, "", err
 	}
 	r.of(s)

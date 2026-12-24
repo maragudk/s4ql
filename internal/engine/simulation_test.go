@@ -3769,6 +3769,18 @@ func (r *run) verify(ctx context.Context) {
 			o.filled = nil
 		}
 	}
+	for _, a := range r.order {
+		// The advice holds for any rows, so also for those of the newest state.
+		if a.call.Besides == nil || a.answer.err != "not supported" {
+			continue
+		}
+		named, failure := followRewrite(r.t, o, nil, a.answer.message, a.src, a.call.Args, a.call.Besides.Ordered)
+		if failure != "" {
+			r.violate(ctx, "the statement %v: %v", a.id, failure)
+		} else if named {
+			r.event("cte: advice followed: " + a.call.Refusal)
+		}
+	}
 	nothing := r.verifyTxs(ctx, log, index, inLog)
 	for _, id := range r.committed {
 		// An update, a delete, or an upsert that changed no row changes nothing, and is in the log only if
@@ -7365,6 +7377,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"bodyUncharged", hammerWorkload, "hammer", stmttest.CTE, []string{"spools of a body and around it exceeded "}},
 		{"bodyStarts", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(running, "with another error"), bodyEvents("access", "bodies"))},
 		// The pass refuses a LIMIT that can tie over the table of a merged body itself, with other words.
+		// A body that computes a value of its list taken for one that its table can replace.
+		{"adviceComputes", defaultWorkload, "default", stmttest.CTE, []string{" says to write ", `the engine refuses the statement with "s4ql: not supported: CTE or subquery in FROM beside another table; write this statement`}},
 		{"bodyTiesTaken", defaultWorkload, "default", stmttest.CTE, []string{`the engine refuses the statement with "", and the advice is "`, `the engine refuses the statement with "s4ql: not supported: LIMIT under an ORDER BY that can tie; `}},
 		// The bugs of the expressions of VALUES, on the profile whose inserts have them. Each is found by
 		// the insert itself first, and then by what a later statement or the replay of the log makes of its

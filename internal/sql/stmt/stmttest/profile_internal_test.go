@@ -178,7 +178,7 @@ func TestNewSequence(t *testing.T) {
 			"indexes": "414a9a700d02c392", "exists": "2b60aa13e8d46150", "defaults": "7691b53223e1efdf", "valuefirst": "d395629f1c472444",
 			"transactions": "d131350fa1745ac7", "arguments": "1cd2f71d26f2d5ea", "order": "d4a45ffb8c202385",
 			"returning": "cd327a3fc439add9", "subquery": "310173b7635f1aa7", "arithmetic": "7a706f84f4ba9e8c", "several": "29506e661de20679", "textfunctions": "231291839bdea779",
-			"upserts": "00d660afc343f90c", "selectlist": "c6fb84104cd0a88f", "computed": "c1db052cddd34358", "aggregates": "c93507646e3d823c", "joins": "51aa15df4771b666", "distinct": "273bde3e144f3bfa", "time": "3e4425bc78e33c93", "inserts": "37b2a636ae9e964b", "or": "595a64fb54f06c97", "joins3": "9d22210ece106f0b", "conditional": "f9d6a12ec6a9a5de", "countdistinct": "67c18efea27cccc3", "cte": "6f23d678f4ea983a", "returningexprs": "ef78183587abfa5b", "like": "31c8f6f1680bd687", "valuesexprs": "dd43f61c6c977d2e", "insubquery": "8d4e85ea7ae16199", "keys": "2f4efdf881fb4bc2", "addcolumn": "cb062bc21077a311",
+			"upserts": "00d660afc343f90c", "selectlist": "c6fb84104cd0a88f", "computed": "c1db052cddd34358", "aggregates": "c93507646e3d823c", "joins": "51aa15df4771b666", "distinct": "273bde3e144f3bfa", "time": "3e4425bc78e33c93", "inserts": "37b2a636ae9e964b", "or": "595a64fb54f06c97", "joins3": "9d22210ece106f0b", "conditional": "f9d6a12ec6a9a5de", "countdistinct": "67c18efea27cccc3", "cte": "e455d123e5ccf285", "returningexprs": "ef78183587abfa5b", "like": "31c8f6f1680bd687", "valuesexprs": "dd43f61c6c977d2e", "insubquery": "8d4e85ea7ae16199", "keys": "2f4efdf881fb4bc2", "addcolumn": "cb062bc21077a311",
 		}
 		is.Equal(t, len(Profiles), len(want))
 		for _, p := range Profiles {

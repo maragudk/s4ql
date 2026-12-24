@@ -201,7 +201,7 @@ func onlySpace(src string) bool {
 	return true
 }
 
-var messageForm = regexp.MustCompile(`^s4ql: not supported: (.+) \(at offset (\d+)\)$`)
+var messageForm = regexp.MustCompile(`(?s)^s4ql: not supported: (.+) \(at offset (\d+)\)$`)
 
 // checkNotSupported: the error matches [stmt.ErrNotSupported], its message has the form of the
 // README, its name is in the README's vocabulary, and its offset is where a token starts or ends.
@@ -257,11 +257,19 @@ func vocabulary(t testing.TB) map[string]bool {
 	return names
 }
 
+// besideParts of the name of a refusal that writes a statement: what it can say of the arguments and of LIMIT,
+// and the statement.
+var besideParts = regexp.MustCompile(`(?s)(, with the arguments in the order [0-9, ]+|; LIMIT needs the primary key of each table in ORDER BY|:\n.*)`)
+
 // inVocabulary reports whether the README has the name what of a refusal, or has it and, after it, what
-// it says that a refusal in VALUES adds.
+// it says that a refusal in VALUES adds. The README has the name of one that writes a statement without
+// its [besideParts].
 func inVocabulary(t testing.TB, what string) bool {
 	t.Helper()
 	names := vocabulary(t)
+	if strings.Contains(what, "beside another table; write this statement") {
+		what = besideParts.ReplaceAllString(what, "")
+	}
 	what, instead, _ := strings.Cut(what, "; ")
 	return names[what+"; "+instead] || names[what] && (instead == "" || names["; "+instead])
 }

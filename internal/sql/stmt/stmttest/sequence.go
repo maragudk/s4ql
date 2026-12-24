@@ -2573,9 +2573,8 @@ type Call struct {
 	Names bool
 	// Follows names the advice of a refusal that the statement of the call follows, or is "".
 	Follows string
-	// Rewrites is the refused query, without parameters, whose rows the query of the call gives in SQLite,
-	// in any order, or "" where no such query is named.
-	Rewrites string
+	// Besides is the statement of the call as [DrawBesides] drew it, whose refusal says what to do instead, or nil.
+	Besides *Besides
 	// At is the time at which the call runs, or the zero time for a call that runs at any time.
 	At time.Time
 }

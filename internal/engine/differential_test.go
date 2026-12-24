@@ -1688,26 +1688,35 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 // SQLite either, and must be refused as s4ql's rule says, which [checkArguments] checks. A text of
 // several statements through Exec runs as [pair.several] says. step gives what differs, or "".
 //
-// A query that follows the advice of a refusal, with c.Rewrites, must give the rows of the refused one in SQLite.
+// What the refusal of a body beside another table says to do must give SQLite's rows, as [pair.besides] says.
 // An insert of several rows must also do what the inserts of its rows do, as [pair.checkWalk] says.
 func (p *pair) step(c stmttest.Call) string {
 	p.t.Helper()
 	if s, err := stmt.Check(c.Src); err == nil && stmttest.HasValueExpressions(s) {
 		return p.checkInsertValues(c, s.(*stmt.Insert))
 	}
-	if c.Rewrites != "" {
-		want, follows := p.o.run(p.t, c.Rewrites), p.o.run(p.t, c.Src)
-		slices.Sort(want.rows)
-		slices.Sort(follows.rows)
-		// Where tables are missing, each of the two can name another one.
-		if refused := want.err != "" && follows.err != ""; !refused && (want.err != follows.err || !slices.Equal(want.rows, follows.rows)) {
-			return fmt.Sprintf("%q: SQLite gives %v for the statement of the advice, and %v for the refused one %q", c.Src, follows, want, c.Rewrites)
-		}
-	}
 	walk := p.walkInsert(c)
 	failure := p.stepAlone(c)
 	if failure == "" && walk != nil {
 		failure = p.checkWalk(c, walk)
+	}
+	return failure
+}
+
+// besides does what the answer got, of the engine to a body beside another table in the call c, says to do, on
+// the engine and on SQLite, and gives what differs from SQLite's rows for the call, or "".
+func (p *pair) besides(c stmttest.Call, got answer) string {
+	p.t.Helper()
+	if c.Besides == nil || got.err != "not supported" {
+		return ""
+	}
+	query := func(src string, args []any) answer { return p.i.queryValues(src, values(args)) }
+	named, failure := followRewrite(p.t, p.o, query, got.message, c.Src, c.Args, c.Besides.Ordered)
+	if !named {
+		failure = followApart(p.t, p.o, query, *c.Besides)
+	}
+	if failure == "" {
+		p.count("cte: advice followed: " + c.Refusal)
 	}
 	return failure
 }
@@ -1781,6 +1790,9 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	p.last = got
 	p.y.add(src, got)
 	p.reach(c, got)
+	if failure := p.besides(c, got); failure != "" {
+		return failure
+	}
 	// [pair.reachChoices] judges the advice of the profile conditional.
 	if p.advice != stmttest.Conditional.AdviceKind() {
 		if failure := judgeAdvice(c, got, func(kind string) { p.count(c.AdviceKind(p.adviceOf(c), kind)) }); failure != "" {

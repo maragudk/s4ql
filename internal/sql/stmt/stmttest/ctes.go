@@ -16,27 +16,30 @@ type cteSequence struct {
 	indexes []string
 	// queue holds the setup, and the calls that follow the advice of a refusal.
 	queue []Call
-	// joined counts the refusals of a body beside another table.
-	joined int
-}
-
-// form of n that the next refusal of a body beside another table has: each in turn, from one that the
-// number of the rows gives. It draws nothing, so that the other calls stay those of a sequence without it.
-func (s *cteSequence) form(n int) int {
-	s.joined++
-	return (len(s.setup) + s.joined) % n
 }
 
 // newCTESequence draws the rows and the indexes of the tables.
 func newCTESequence(r Rand) *cteSequence {
+	s := &cteSequence{}
+	s.setup, s.indexes = CTESetup(r)
+	for _, src := range s.setup {
+		s.queue = append(s.queue, Call{Src: src, Supported: true})
+	}
+	return s
+}
+
+// CTESetup draws the statements that make the tables of [CTE] and their rows, which [DrawBesides] reads too, and
+// gives the names of their indexes.
+func CTESetup(r Rand) (setup, indexes []string) {
 	pick := func(options ...string) string { return options[r.IntN(len(options))] }
-	s := &cteSequence{setup: []string{
+	setup = []string{
 		"create table if not exists items (k int primary key, g int, h int not null, s text) strict, without rowid",
 		"create table if not exists owners (k int primary key, g int, h int not null, s text) strict, without rowid",
-	}}
+		"create table if not exists notes (n int primary key, item int, mark text) strict, without rowid",
+	}
 	index := func(name, table, columns string) {
-		s.setup = append(s.setup, fmt.Sprintf("create index if not exists %v on %v (%v)", name, table, columns))
-		s.indexes = append(s.indexes, name)
+		setup = append(setup, fmt.Sprintf("create index if not exists %v on %v (%v)", name, table, columns))
+		indexes = append(indexes, name)
 	}
 	index("items_g", "items", pick("g", "g, s", "g desc, h", "g, k desc"))
 	if r.IntN(3) > 0 {
@@ -51,15 +54,16 @@ func newCTESequence(r Rand) *cteSequence {
 		case n < 5:
 			h = "0"
 		}
-		s.setup = append(s.setup, fmt.Sprintf("insert into items values (%v, %v, %v, %v) on conflict (k) do nothing", k+1, g, h, text))
+		setup = append(setup, fmt.Sprintf("insert into items values (%v, %v, %v, %v) on conflict (k) do nothing", k+1, g, h, text))
 	}
 	for k := range 3 + r.IntN(4) {
-		s.setup = append(s.setup, fmt.Sprintf("insert into owners values (%v, %v, %v, %v) on conflict (k) do nothing", k+1, pick("1", "2", "4", "null"), pick("1", "5", "6"), pick("'a'", "'c'", "null")))
+		setup = append(setup, fmt.Sprintf("insert into owners values (%v, %v, %v, %v) on conflict (k) do nothing", k+1, pick("1", "2", "4", "null"), pick("1", "5", "6"), pick("'a'", "'c'", "null")))
 	}
-	for _, src := range s.setup {
-		s.queue = append(s.queue, Call{Src: src, Supported: true})
+	index("notes_item", "notes", pick("item", "item desc, n"))
+	for n := range 4 + r.IntN(5) {
+		setup = append(setup, fmt.Sprintf("insert into notes values (%v, %v, %v) on conflict (n) do nothing", n+1, pick("1", "1", "2", "3", "5", "null"), pick("'a'", "'a'", "'B'", "null")))
 	}
-	return s
+	return setup, indexes
 }
 
 // next call: one of the queue, a select over a body, a write, or the setup.
@@ -694,12 +698,6 @@ func (s *cteSequence) refused(r Rand) Call {
 		}
 		return Call{Src: src, Query: true, Refusal: why, Advice: advice}
 	}
-	// same is refuse for a statement that must give the rows of src in SQLite, in any order.
-	same := func(why, src, advice, follow string) Call {
-		c := refuse(why, src, advice, follow)
-		s.queue[len(s.queue)-1].Rewrites = src
-		return c
-	}
 	// Whether a statement is refused for a LIMIT depends on its table, so its text alone is supported.
 	ties := func(why, src, advice, follow string) Call {
 		c := refuse(why, src, advice, follow)
@@ -726,43 +724,8 @@ func (s *cteSequence) refused(r Rand) Call {
 	case 5:
 		return refuse("leave out the hint", "with x as "+pick("materialized", "not materialized")+" (select k from items"+where+") select k from x", "MATERIALIZED; leave out the hint",
 			"with x as (select k from items"+where+") select k from x")
-	case 6:
-		if s.form(2) == 0 {
-			return same("write the table of the body beside another", "with x as (select k, g from items where h > 1) select * from x join owners as o on o.k = x.g", "with its conditions in WHERE; write what its list has for each of its columns, also those that * shows, in every clause, with AS and its name in the SELECT, and the value of an alias where anything but a lone term of ORDER BY names one that is no column of the FROM of its SELECT",
-				"select x.k, x.g, o.* from items as x join owners as o on o.k = x.g where x.h > 1")
-		}
-		return same("write the table of the body beside another", "with x as (select k, g from items where h > 1) select x.k, o.s from x join owners as o on o.k = x.g", "write its table in its place, with its conditions in WHERE",
-			"select x.k, o.s from items as x join owners as o on o.k = x.g where x.h > 1")
-	case 7:
-		value, qualified := "1", "1"
-		switch s.form(6) {
-		case 0:
-			return same("write the table of the body in a left join", "select i.k, x.h from items as i left join (select k, h from owners where s = 'a') as x on x.k = i.g", "write its table in its place, with its conditions in ON",
-				"select i.k, x.h from items as i left join owners as x on x.k = i.g and x.s = 'a'")
-		case 1:
-			return same("write the table of the body in a left join", "select i.k from items as i left join (select k, 1 as found from owners where s = 'a') as x on x.k = i.g where x.found is null", "and test k for NULL in its place",
-				"select i.k from items as i left join owners as x on x.k = i.g and x.s = 'a' where x.k is null")
-		case 2:
-			return refuse("write the table of the body in a left join", "select i.k, x.e from items as i left join (select k, exists (select 1 from items where g = 1) as e from owners) as x on x.k = i.g", "no general rewrite as one SELECT gives these rows; run its SELECT and the rest as two statements",
-				"select k, exists (select 1 from items where g = 1) as e from owners")
-		case 3:
-			value, qualified = "coalesce(g, 0)", "coalesce(x.g, 0)"
-		case 4:
-			value, qualified = "case when s is null then 'none' else s end", "case when x.s is null then 'none' else x.s end"
-		}
-		return same("write the table of the body in a left join", "select i.k, x.v from items as i left join (select k, "+value+" as v from owners where h > 1) as x on x.k = i.g", "and a value that it computes as CASE WHEN k IS NOT NULL THEN the value END",
-			"select i.k, case when x.k is not null then "+qualified+" end as v from items as i left join owners as x on x.k = i.g and x.h > 1")
-	case 8:
-		switch s.form(3) {
-		case 0:
-			return same("join and group", "with x as (select g, count(*) as n from items group by g) select o.k, n from owners as o join x on x.g = o.k where n > 1", "with the conditions on an aggregate in HAVING",
-				"select o.k, count(*) as n from items as i join owners as o on o.k = i.g group by o.k having count(*) > 1")
-		case 1:
-			return refuse("join and group", "with x as (select g, count(*) as n from items group by g) select x.g, o.k from x join owners as o on o.k = x.n", "no general rewrite as one SELECT gives these rows; run its SELECT and the rest as two statements",
-				"select g, count(*) as n from items group by g")
-		}
-		return same("join and group", "with x as (select g, count(*) as n from items group by g) select o.k, n from owners as o join x on x.g = o.k", "join its table to the other, with its WHERE and HAVING, and GROUP BY the primary key of the other",
-			"select o.k, count(*) as n from items as i join owners as o on o.k = i.g group by o.k")
+	case 6, 7, 8:
+		return DrawBesides(r, r.IntN(3) == 0).call()
 	case 9:
 		return refuse("leave out the CTE that nothing reads", "with x as (select k from owners order by k) select k, "+a+" from items"+where, "part of a CTE that nothing reads; leave out the CTE", "select k, "+a+" from items"+where)
 	case 10:

@@ -35,8 +35,9 @@ func (r *recognizer) fromTable(core *ast.SimpleSelect, i int) (Name, Name, *Body
 	r.accept(item)
 	var table Name
 	var body *Body
-	alone := func(sel *ast.Select, columns *ast.ColumnNames, s *scope, inner string) {
-		if r.at() != item.Source.Bounds().Start {
+	start := r.at()
+	alone := func(inner string) {
+		if start != item.Source.Bounds().Start {
 			return
 		}
 		if r.inBody {
@@ -45,27 +46,31 @@ func (r *recognizer) fromTable(core *ast.SimpleSelect, i int) (Name, Name, *Body
 		if r.inner.Present() {
 			r.reject(inner + "give its value as an argument")
 		}
-		// A window function is refused by its own name.
-		if len(items) > 1 && !hasWindow(sel) {
-			r.reject(bodyInJoin(core, i, r.scope, sel, columns, s))
+	}
+	// What s4ql does not support in the body itself comes first, since it stays when the body runs alone.
+	beside := func() {
+		if start == item.Source.Bounds().Start && len(items) > 1 {
+			panic(stop{&NotSupportedError{What: r.bodyInJoin(core), Offset: start}})
 		}
 	}
 	switch source := item.Source.(type) {
 	case *ast.TableSource:
-		c, outer := r.scope.find(source.Name)
+		c, _ := r.scope.find(source.Name)
 		if c != nil {
-			alone(c.Select, c.Columns, outer, "CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and ")
+			alone("CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and ")
+			beside()
 			body = r.bodies[c]
 		}
 		r.accept(source)
 		table = r.tableName(source.Name)
 	case *ast.SubquerySource:
-		alone(source.Select, nil, r.scope, "subquery in FROM of a subquery; run the outer subquery in a statement of its own, and ")
+		alone("subquery in FROM of a subquery; run the outer subquery in a statement of its own, and ")
 		r.accept(source)
 		r.take(source.LParen)
 		body = &Body{}
 		r.body(source.Select, source.RParen, "", body)
 		r.take(source.RParen)
+		beside()
 	default:
 		if nested, ok := item.Source.(*ast.NestedFrom); ok && r.isNext(nested.LParen) {
 			r.rejectNested(items)
@@ -80,11 +85,6 @@ func (r *recognizer) fromTable(core *ast.SimpleSelect, i int) (Name, Name, *Body
 		alias = r.name(item.Alias)
 	}
 	return table, alias, body
-}
-
-// leftJoin reports whether op is LEFT JOIN, in any order of its words.
-func leftJoin(op *ast.JoinOp) bool {
-	return op != nil && slices.ContainsFunc(op.Words, func(w ast.Token) bool { return asciiLower(w.Text) == "left" })
 }
 
 // joins of the FROM of core after its first table, and the height of each ON as SQLite counts it.

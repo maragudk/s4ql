@@ -1073,6 +1073,9 @@ type bodyBugs struct {
 	bodyUncharged bool
 	// bodyStarts starts a streamed body before anything asks for its first row.
 	bodyStarts bool
+	// adviceComputes makes the refusal of a body beside another table name a rewrite as one statement for a
+	// body that computes a value of its list too, as [stmt.PlantBodyAdvice] says.
+	adviceComputes bool
 	// bodyTiesTaken takes a LIMIT over a body whose rows can tie.
 	bodyTiesTaken bool
 }
