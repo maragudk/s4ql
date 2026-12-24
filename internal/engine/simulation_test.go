@@ -5959,11 +5959,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	}
 	// misnamed are the errors of names that differ. sortedOther is what another key of an ORDER BY causes in
 	// the rules of a select of one table, and reordered in the model of joins too, with first its most
-	// common difference: other rows or another error, and another access, direction, or refusal.
+	// common difference: other rows, also those before an error, or another error, and another access, direction, or refusal.
 	misnamed := []string{", and SQLite 1/1: ambiguous column name: ", ", and SQLite 1/1: no such column: "}
 	sortedOther := []string{"and the rules, in their order, [", "the model chooses ", ": got access ", "column named twice in ORDER BY; leave out the later one (at offset "}
 	reordered := func(first string) []string {
-		return slices.Concat([]string{first}, orFinds("with its rows in another order", "with other rows", "with another error"), sortedOther, []string{
+		return slices.Concat([]string{first}, orFinds("with its rows in another order", "with other rows", "with other rows before its error", "with another error"), sortedOther, []string{
 			`the engine refuses the join with "LIMIT `, "not supported: LIMIT under an ORDER BY that can tie; ", `the engine refuses the join with "column named twice in ORDER BY; `,
 			`the engine refuses the join with "", and the rules with "`,
 			"the event of the join has statement.access ", "the event of the join has statement.direction ", "the event of the join has statement.order ",

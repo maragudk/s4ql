@@ -268,6 +268,14 @@ func TestGroupByName(t *testing.T) {
 			"select g as n from a where k = (select sum(n) from b group by 1) order by no", "select 1 as n from a where k = (select sum(n + g) from b group by 1) order by no",
 			"select k from a where k = (select sum(h) as n from b group by n + 1) order by no", "delete from a where k = (select sum(h) as n from b group by n + 1) and no = 1",
 			"select count(*) as n from a where k = (select max(h) from b group by n + 1) and no = 1", "select count(*) as n from a where k = (select max(h) from b group by h, n) and no = 1",
+			"select count(*) as n from a where k = (select max(h) from b group by sum(n)) and no = 1", "select count(*) + 1 as n from a where k = (select max(h) from b group by h, max(n + 1)) and no = 1",
+			"select count(k) as n from a where k = (select max(h) from b group by sum(n)) and no = 1",
+			"select k from a where k = (select sum(g + h) as g from b group by 1, missing)", "select k from a where k = (select sum(g + h) as g from b group by 1)",
+			"select k from a where k = (select sum(g + h) as g from b group by g) and no = 1",
+			"select count(*) as m from a where k = (select m as n from b group by max(n)) and no = 1", "select count(*) as m from a where k = (select m + 1 as n from b group by max(n)) and no = 1",
+			"select count(*) as m from a where k = (select m + 1 as n from b group by n) and no = 1", "select count(*) as m from a where k = (select m as n from b group by n) and no = 1",
+			"select 1 as m from a where k = (select m + 1 as n from b group by max(n)) and no = 1", "select 1 as m from a where k = (select m as n from b group by max(n) + 1) and no = 1",
+			"select k as m from a where k = (select m as n from b group by max(n)) and no = 1",
 			"select g as n, count(*) from a group by sum(n)", "select k from a where k = (select x as n from b group by max(n)) and no = 1",
 			"select k from a where k = (select x as n from b group by n, max(n)) order by no",
 			"select k from a where g = (select max(h) as z from b group by z)", "select k from a where g = (select max(h) from b group by 1)",
@@ -302,7 +310,7 @@ func TestNameRefusals(t *testing.T) {
 			{"select g, min(v) from a where k = 1 group by 1 + 0", "value in GROUP BY; read the rows of the group in a statement of their own, and compute it in the application", "1 + 0",
 				"select g, v from a where k = 1", ""},
 			{"select a.g + 1 as n, count(*) from a join b on b.k = a.k group by n, n order by n", "column named twice in GROUP BY; leave out the later one", "n order", "select a.g + 1 as n, count(*) from a join b on b.k = a.k group by n order by n", ""},
-			{"select count(*) from a where k = 1 group by 1 + 0 having g > 1", "value in GROUP BY; read the rows of the group in a statement of their own, and compute it in the application", "1 + 0", "select 1 from a where k = 1", ""},
+			{"select count(*) from a where k = 1 group by 1 + 0 having g > 1", "value in GROUP BY; read the rows of the group in a statement of their own, and compute it in the application", "1 + 0", "select g, 1 from a where k = 1", "select max(g), count(*) from a where k = 1 group by g having g > 1"},
 			{"select 1, count(*) from a group by 1 order by 1 limit 2", "value in GROUP BY; leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING", "1 order",
 				"select 1, count(*) from a having count(*) > 0", ""},
 			{"select k from a where k = (select count(*) from b group by 1 + 0 order by count(*) limit 1)", "value in GROUP BY; leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING", "1 + 0",
@@ -333,6 +341,10 @@ func TestNameRefusals(t *testing.T) {
 			{"select k from a order by k * -1", "expression in ORDER BY; add it to the select list with an alias that is no column, and order by the alias", "k * -1",
 				"select k, k * -1 as n from a order by n", "select k, k * -1 as n from a order by k * -1"},
 			{"select k from a order by (k) desc", "parentheses in ORDER BY; leave them out", "(k)", "select k from a order by k desc", ""},
+			{"select g as n, count(*) from a group by (n) order by g", "parentheses in GROUP BY; leave them out", "(n)", "select g as n, count(*) from a group by n order by g", ""},
+			{"select g, count(*) from a group by g order by ((g))", "parentheses in ORDER BY; leave them out", "((g))", "select g, count(*) from a group by g order by g", ""},
+			{"select (g * 2) * 3 as n, (a.g * 2) * 3, max(k) from a group by n, a.g * 2 order by n", "expression of GROUP BY with a column in another spelling; write the column as GROUP BY does", "(a.g",
+				"select (g * 2) * 3 as n, (g * 2) * 3, max(k) from a group by n, g * 2 order by n", ""},
 			{"select k from a where exists (select h from b order by h + 1) order by k", "expression in ORDER BY; leave out the term, which decides nothing in EXISTS", "h + 1",
 				"select k from a where exists (select h from b) order by k", ""},
 			{"select k from a order by (select max(h) from b), k", "subquery in ORDER BY; leave out the term, or order and limit the rows in the application if the subquery reads a column of the statement", "(select", "select k from a order by k", ""},
@@ -364,6 +376,22 @@ func TestGroupByName_refused(t *testing.T) {
 			want, got := d.i.queryValues(test.plain, nil), d.i.queryValues(test.src, nil)
 			is.Equal(t, "not supported", want.err, test.plain)
 			is.Equal(t, want.message, got.message, test.src)
+		}
+	})
+}
+
+func TestGroupByName_misused(t *testing.T) {
+	t.Run("should not give a later error for a write whose subquery groups by a term with an alias of an aggregate, or by an aggregate of the table of the write", func(t *testing.T) {
+		d := named(t)
+		for _, src := range []string{
+			"delete from a where k = (select sum(h) as n from b group by n + 1) returning no",
+			"update a set g = 1 where k = (select count(*) as n from b group by h, n > 1) returning no",
+			"delete from a where k = (select sum(h) as n from b group by n + 1) and k = (select * from b)",
+			"delete from a where k = (select sum(h) as n from b group by max(g)) returning no",
+			"delete from a where k = (select sum(h) as n from b group by n + 1) and k = (select max(h) from b where max(h) > 1)",
+		} {
+			is.True(t, strings.HasPrefix(d.o.runAsWritten(t, src).err, "1/1: misuse of aggregate: "), src)
+			is.Equal(t, "not supported", d.i.query(src).err, src)
 		}
 	})
 }

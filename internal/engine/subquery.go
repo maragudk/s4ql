@@ -71,6 +71,22 @@ func (s *subqueries) outerAliases(aliases map[string]resultAlias) {
 	}
 }
 
+// values gives the aliases of the statement, on the table outer, that a subquery sees and that hold no column,
+// so that an aggregate of one is of the subquery. An aggregate that one stands for is none in a larger expression.
+func (s *subqueries) values(outer *s4qlpb.CreateTable) map[string]resultAlias {
+	values := map[string]resultAlias{}
+	if s == nil || outer == nil {
+		return values
+	}
+	of := columnPositions(outer)
+	for fold, alias := range s.aliases {
+		if _, column := of[fold]; !column && !ambiguousColumn(of, stmt.Name{Value: fold}) && !alias.local && !alias.outer {
+			values[fold] = resultAlias{name: alias.name}
+		}
+	}
+	return values
+}
+
 // inner is a subquery that is being built: its plan, its parts, and what each step of the build has
 // found.
 type inner struct {
@@ -520,11 +536,11 @@ func (in *inner) correlatedUngrouped() bool {
 }
 
 // mayMisuseAggregate checks for a refusal before RETURNING. With GROUP BY
-// only an aggregate alias in WHERE or a call belonging to the outer query
-// can cause an earlier misuse.
+// only an aggregate alias in WHERE or inside a term of GROUP BY, or a call
+// belonging to the outer query, can cause an earlier misuse.
 func (s *subqueries) mayMisuseAggregate() bool {
 	for _, in := range s.all() {
-		if in.correlatedUngrouped() || in.list != nil && (in.list.aggregateAliasInWhere || in.list.scope.outerAgg) {
+		if in.correlatedUngrouped() || in.list != nil && (in.list.aggregateAliasMisused || in.list.scope.outerAgg) {
 			return true
 		}
 	}
@@ -552,9 +568,9 @@ func (s *subqueries) aggregateMisuse(f *Filter) error {
 		if in.agg != nil && in.filter != nil {
 			err = aggregateInFilter(in.filter)
 		}
-		// An aggregate subquery's result alias in its WHERE expands to an aggregate in SQLite and
+		// An aggregate subquery's result alias in its WHERE or a term of its GROUP BY expands to an aggregate in SQLite and
 		// competes with another subquery's misuse or width error in plan order on UPDATE/DELETE.
-		aliasMisuse := in.agg != nil && in.list != nil && in.list.aggregateAliasInWhere
+		aliasMisuse := in.agg != nil && in.list != nil && in.list.aggregateAliasMisused
 		hasMisuse := err != nil || aliasMisuse
 		if hasMisuse && (seenMisuse || wide) || in.width > 1 && seenMisuse {
 			return &stmt.NotSupportedError{What: "competing subquery errors in WHERE", Offset: sub.Offset}

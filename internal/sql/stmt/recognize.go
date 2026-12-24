@@ -1217,6 +1217,15 @@ func (r *recognizer) sortExpression(x ast.Expr) (Expression, int) {
 	if isExists(exists) {
 		r.reject("EXISTS in a sort key")
 	}
+	if _, ok := x.(*ast.Paren); ok {
+		if _, ok := withoutParentheses(x).(*ast.ColumnRef); ok {
+			clause := "ORDER"
+			if r.inGroupBy {
+				clause = "GROUP"
+			}
+			r.reject("parentheses in " + clause + " BY; leave them out")
+		}
+	}
 	r.inResult, r.inSort = true, true
 	defer func() { r.inResult, r.inSort = false, false }()
 	if e, h, ok := r.conditionValue(x); ok {
@@ -1368,6 +1377,10 @@ func (r *recognizer) checkGroupColumns(s *Select) {
 		}
 		for i := range e.Operands {
 			walk(&e.Operands[i])
+		}
+		if slices.ContainsFunc(s.GroupBy, func(key Expression) bool { return r.matchGroup([]Expression{key}, writtenAs(*e, key)) > 0 }) {
+			// SQLite takes e for the term, and not its operands for theirs, and the two can differ in the sign of zero.
+			panic(stop{&NotSupportedError{What: "expression of GROUP BY with a column in another spelling; write the column as GROUP BY does", Offset: e.Span.Start}})
 		}
 	}
 	for i := range s.Results {
@@ -3370,7 +3383,7 @@ func duplicateRandomAggregate(e Expression, seen *[]Expression) (int, bool) {
 			return 0, false
 		}
 		for _, prev := range *seen {
-			if prev.Equal(e) {
+			if prev.Equal(writtenAs(e, prev)) {
 				return e.Span.Start, true
 			}
 		}

@@ -89,6 +89,18 @@ func TestDistinctModel_Refusal(t *testing.T) {
 	}
 }
 
+func TestDistinctModel_Refusal_twice(t *testing.T) {
+	t.Run("should refuse a column or a result column that the ORDER BY names twice after a *", func(t *testing.T) {
+		for src, want := range map[string]string{
+			"select distinct *, 0 - k as n from a order by n, 4":             "column named twice in ORDER BY; leave out the later one",
+			"select distinct *, g as n from a order by 2, n":                 "column named twice in ORDER BY; leave out the later one",
+			"select distinct *, 0 - g as n, 0 - g as m from a order by n, m": "",
+		} {
+			is.Equal(t, want, planDistinct(t, src).Refusal(), src)
+		}
+	})
+}
+
 func TestDistinctModel_Judge(t *testing.T) {
 	event := func(more ...string) map[string]string {
 		e := map[string]string{"statement.access": "index", "statement.index": "a_g", "statement.order": "delivered", "statement.direction": "forward", "statement.distinct.rows": "6"}

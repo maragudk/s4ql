@@ -1444,6 +1444,7 @@ var checkCases = []checkCase{
 	{name: "count(*) with OVER", src: "select count(*) over () from t", err: "s4ql: not supported: OVER clause (at offset 16)"},
 	{name: "max with OVER", src: "select max(a) over () from t", err: "s4ql: not supported: OVER clause (at offset 14)"},
 	{name: "duplicate aggregate with randomblob", src: "select min(randomblob(4)), MIN(randomblob(4)) from t", err: "s4ql: not supported: duplicate aggregate with randomblob (at offset 27)"},
+	{name: "duplicate aggregate with randomblob with and without the table", src: "select max(hex(randomblob(4)) || v), max(hex(randomblob(4)) || t.v) from t", err: "s4ql: not supported: duplicate aggregate with randomblob (at offset 37)"},
 	{name: "duplicate aggregate with randomblob inside expression", src: "select hex(min(randomblob(4))) || hex(min(randomblob(4))) from t", err: "s4ql: not supported: duplicate aggregate with randomblob (at offset 38)"},
 	{name: "second aggregate in WHERE with same name", src: "select min(a) from t where min(a) = 1 and min(a) = 2", err: "s4ql: not supported: second aggregate in WHERE (at offset 42)"},
 	{name: "second aggregate in WHERE with different name", src: "select min(a) from t where min(a) = 1 and max(a) = 2", err: "s4ql: not supported: second aggregate in WHERE (at offset 42)"},

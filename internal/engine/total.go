@@ -111,10 +111,9 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	}
 	of := columnPositions(t)
 	var outerAggregateAlias bool
-	aliases := maps.Clone(list.aliases)
-	if aliases == nil {
-		aliases = map[string]resultAlias{}
-	}
+	values := b.subs.values(outer)
+	aliases := maps.Clone(values)
+	maps.Copy(aliases, list.aliases)
 	for i, e := range a.GroupBy {
 		if err := misplacedGroup(e, i, len(list.results)); err != nil {
 			return err
@@ -126,10 +125,11 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 			if ambiguousColumn(of, n) {
 				return missingColumn(of, n)
 			}
-			if alias, ok := list.aliases[n.Fold()]; ok {
+			if alias, ok := list.aliases[n.Fold()]; ok && !a.copied(i) {
 				if !allowAgg && alias.agg {
 					return misuseAliasedAggregate(alias.name)
 				}
+				list.aggregateAliasMisused = list.aggregateAliasMisused || alias.agg
 				if a.Refused == nil {
 					list.refuseAlias(n, "GROUP BY")
 				}
@@ -138,10 +138,6 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 			if alias, found := b.subs.lookupOuter(outer, n); found {
 				// Part of a larger term, SQLite lets it pass here.
 				outerAggregateAlias = outerAggregateAlias || alias.agg && e.Kind == stmt.ExprColumn
-				if alias.name != "" && alias.expressionScope == (expressionScope{}) {
-					// A value has no column of the outer query, so that an aggregate of it is of this one.
-					aliases[n.Fold()] = alias
-				}
 				return nil
 			}
 			return missingScopedColumn(of, outer, n)
@@ -149,8 +145,9 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 		if err := names.all(e); err != nil {
 			return err
 		}
+		list.scope.outerAgg = list.scope.outerAgg || aliasScope(e, of, aliases).outerAgg
 	}
-	if err := failedGroups(a.GroupBy, of, aliases, len(list.results)); err != nil {
+	if err := failedGroups(a, of, aliases, values, len(list.results)); err != nil {
 		return err
 	}
 	if a.Refused != nil {

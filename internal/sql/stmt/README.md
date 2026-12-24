@@ -1573,7 +1573,8 @@ A test checks that every name the pass gives in any test is in these tables.
 | `value in ORDER BY; leave out the term, which orders nothing` | A term of ORDER BY is the same for every row: a literal other than a position, a parameter, or an expression of them, such as `'a'`, `?`, `null`, or `1 + 0`. In a grouped query, so is the alias or the position of such a result column. The offset is that of the term. |
 | `position in ORDER BY other than a decimal number; write the number alone` | A term of ORDER BY is an integer that SQLite reads as a position, in hex, after a `+`, in parentheses, or with a `_` between its digits, such as `0x2`, `+2`, `(2)`, or `0_2`. |
 | `position in GROUP BY other than a decimal number; write the number alone` | The same in GROUP BY. |
-| `parentheses in ORDER BY; leave them out` | A non-aggregate query orders by a column in parentheses, as in `order by (v)`. |
+| `parentheses in ORDER BY; leave them out` | A query orders by a column or an alias in parentheses, as in `order by (v)`. |
+| `parentheses in GROUP BY; leave them out` | A query groups by a column or an alias in parentheses, as in `group by (v)`. |
 | `subquery in ORDER BY; leave out the term, or order and limit the rows in the application if the subquery reads a column of the statement` | A non-aggregate query orders by a scalar subquery or EXISTS. In every subquery that s4ql takes, no column of the statement is read, so its value is the same for every row. In SQLite one can read a column of each row, and then the term orders the rows. |
 | `expression in ORDER BY; add it to the select list with an alias that is no column, and order by the alias` | A non-aggregate query orders by an expression of columns, such as `-a` or `a + 1`. |
 | `expression in ORDER BY; add it, with the expression in place of each alias that is no column, to the select list with an alias that is no column, and order by the alias` | The same where the expression names an alias, such as `n + 1` in `select a as n from t order by n + 1`. A result column cannot read the alias of another. |
@@ -1658,6 +1659,7 @@ A test checks that every name the pass gives in any test is in these tables.
 | `value in GROUP BY; read the value in a statement of its own, and bind it` | The same in a subquery used as a value. |
 | `EXISTS in a sort key` | An EXISTS subquery in GROUP BY or in the ORDER BY of an aggregate query. |
 | `column outside GROUP BY` | A column in the select list, HAVING, or a sort expression lies outside every aggregate and every matching grouping expression. |
+| `expression of GROUP BY with a column in another spelling; write the column as GROUP BY does` | An expression in the select list, HAVING, or ORDER BY is that of a grouping term but for a column with its table in one and without it in the other, and its operands are grouping terms too, as in `select (t.v * 2) * 3 from t group by (v * 2) * 3, t.v * 2`. |
 | `ORDER BY other than a GROUP BY column` | A grouped query orders by a term without an aggregate that fails to match a grouping expression. An alias and a position count as the expression that they stand for. |
 | `ORDER BY an aggregate in a scalar subquery without grouped LIMIT` | A scalar subquery orders by an aggregate or its alias and lacks GROUP BY or LIMIT. |
 | `HAVING other than a condition` | A value or EXISTS in HAVING, alone or as a side of an AND or an OR. |

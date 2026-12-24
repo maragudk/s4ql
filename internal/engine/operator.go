@@ -2243,7 +2243,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 				return nil, err
 			}
 		}
-		if err := failedGroups(b.agg.GroupBy, columnPositions(s.table), b.list.aliases, len(b.list.results)); err != nil {
+		if err := failedGroups(b.agg, columnPositions(s.table), b.list.aliases, nil, len(b.list.results)); err != nil {
 			return nil, err
 		}
 	}

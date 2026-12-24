@@ -180,6 +180,7 @@ func (d *DistinctModel) result() error {
 			d.columns[i].same = i
 		}
 	}
+	terms := map[int]bool{}
 	for _, o := range d.q.OrderBy {
 		at := o.Result - 1
 		if at >= 0 && starts != nil {
@@ -199,6 +200,16 @@ func (d *DistinctModel) result() error {
 		if at < 0 {
 			return errors.New("an ORDER BY of an expression outside the list")
 		}
+		// One expression in two result columns makes two terms, and one column of a table one.
+		once := at
+		if d.columns[at].side >= 0 {
+			once = d.columns[at].same
+		}
+		if terms[once] {
+			d.refusal = "column named twice in ORDER BY; leave out the later one"
+			return nil
+		}
+		terms[once] = true
 		at = d.columns[at].same
 		if d.columns[at].varies() && !d.orders(at) {
 			d.by = append(d.by, distinctTerm{at, o.Descending})

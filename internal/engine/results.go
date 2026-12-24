@@ -219,8 +219,10 @@ type resultList struct {
 	// inOn reports whether the condition whose names are looked up is one of ON, and not of WHERE.
 	inOn bool
 	// scope of the expressions of a scalar subquery's select list and HAVING.
-	scope                 expressionScope
-	aggregateAliasInWhere bool
+	scope expressionScope
+	// aggregateAliasMisused reports whether an alias of an aggregate stands in WHERE, in ON, or inside a
+	// term of GROUP BY.
+	aggregateAliasMisused bool
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
 	// aggTerms holds the bound aggregate inputs for an aggregate query, in the order of
@@ -312,6 +314,7 @@ type resultItem struct {
 func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.CreateTable) (*resultList, error) {
 	of := columnPositions(t)
 	columns := tableColumns(t)
+	values := b.subs.values(outer)
 	r := &resultList{results: p.Results, aliases: map[string]resultAlias{}, bugs: b.how.bugs}
 	lookupColumn := func(name stmt.Name, _ bool) error {
 		_, ok := b.subs.lookup(of, outer, name)
@@ -322,7 +325,8 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 	}
 	for _, c := range p.Results {
 		name := c.Alias.Value
-		var scope expressionScope
+		// aliased is the scope of an alias of the result column, which a value of the outer query leaves empty.
+		var scope, aliased expressionScope
 		r.starts = append(r.starts, len(r.items))
 		switch {
 		case c.Star:
@@ -353,6 +357,10 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 				column = columns[position]
 			}
 			scope.local, scope.outer = position >= 0, position < 0
+			aliased = scope
+			if _, ok := values[c.Column.Fold()]; ok && scope.outer {
+				aliased = expressionScope{agg: b.subs.aliases[c.Column.Fold()].agg}
+			}
 			if c.Alias != (stmt.Name{}) && !r.bugs.aliasLost {
 				column.Name = name
 			}
@@ -370,7 +378,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 					return nil, err
 				}
 				if outer != nil || c.Alias != (stmt.Name{}) {
-					scope = aliasScope(v.Expression, of, nil)
+					scope, aliased = aliasScope(v.Expression, of, nil), aliasScope(v.Expression, of, values)
 				}
 				item.arithmetic = v
 			case *Integer, *Real, *Text, *Blob, *Null, *Parameter:
@@ -398,7 +406,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 		if c.Alias != (stmt.Name{}) {
 			fold := c.Alias.Fold()
 			if _, ok := r.aliases[fold]; !ok {
-				r.aliases[fold] = resultAlias{name: c.Alias.Value, expressionScope: scope}
+				r.aliases[fold] = resultAlias{name: c.Alias.Value, expressionScope: aliased}
 			}
 		}
 	}
@@ -483,7 +491,7 @@ func (r *resultList) lookup(of map[string]int, name stmt.Name, allowAgg bool) (i
 	if !allowAgg && alias.agg {
 		return -1, misuseAliasedAggregate(alias.name)
 	}
-	r.aggregateAliasInWhere = r.aggregateAliasInWhere || alias.agg
+	r.aggregateAliasMisused = r.aggregateAliasMisused || alias.agg
 	clause := "WHERE"
 	if r.inOn {
 		clause = "ON"
