@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -564,6 +565,53 @@ func TestEngine_bodyAccess(t *testing.T) {
 		}
 		is.True(t, len(seen) == 2 && seen[",,forward"] && seen[",,backward"], fmt.Sprint(seen))
 	})
+}
+
+// TestEngine_bodyDirectionBugs has the statements of two seeds of [TestSimulation] that found a planted bug by the
+// direction of a body alone, since an index or the key delivers an order that no longer needs a sort.
+func TestEngine_bodyDirectionBugs(t *testing.T) {
+	setup := []string{
+		"create table items (k int primary key, s text, g int, h int) strict, without rowid", "create index items_g on items (g)",
+		"insert into items values (1, 'b', 2, 1)", "insert into items values (3, 'A', 2, 5)", "insert into items values (4, 'c', 3, 1)",
+	}
+	for _, tc := range []struct{ bug, q, trailing string }{
+		// The condition pins the column of ORDER BY, so that a draw decides which of the rows that tie comes
+		// first. Without it the index on g delivers the order.
+		{"bodyConditionDropped", "with owners as (select k, g as s from items where g = 2 and h <> 0), x6 as (select distinct y4.s from owners as y4 order by s desc limit 2) select s * 3 as n7, count(*) as n8, avg(s) as k from x6 where s = null group by s * 3 order by count(*), s * 3 desc limit 3", ""},
+		// The name k of the list is on lower(s), whose order takes a sort. By name it is on the key, which
+		// delivers the order.
+		{"bodyListByName", "with x4(n2, n3, k) as (select items.k, k as n2, lower(s) as n3 from items where 2 < items.k and (2 > 3 or g not in (1, 7))), x9 as (select count(*) as n8 from (select x4.n2, 2 as n6 from x4 where 2 > 3 order by x4.k, n2 desc limit 3) as q7) select n8 as k, n8 from x9 where (x9.n8 in (1, 2) or n8 = null and n8 <> n8 or n8 <> 1) limit 2", ","},
+	} {
+		t.Run("should draw no direction for a body with the bug "+tc.bug+", and one without it", func(t *testing.T) {
+			o := newOracle(t)
+			for _, q := range setup {
+				is.Equal(t, "", o.runAsWritten(t, q).err, q)
+			}
+			want := o.runAsWritten(t, tc.q)
+			is.Equal(t, "", want.err)
+			directions := func(bugs ...string) string {
+				h := &events{}
+				options := engine.Options{Logger: slog.New(h)}
+				for _, bug := range bugs {
+					options.Plant(bug)
+				}
+				i := newInstance(t, options)
+				for _, q := range setup {
+					is.Equal(t, "", i.exec(q).err, q)
+				}
+				seen := map[string]bool{}
+				for seed := range uint64(12) {
+					i.e.SetSeed(seed)
+					is.Equal(t, want.String(), i.query(tc.q).String())
+					ev, _ := h.last(t)
+					seen[ev["statement.bodies.direction"]] = true
+				}
+				return strings.Join(slices.Sorted(maps.Keys(seen)), " ")
+			}
+			is.Equal(t, "backward"+tc.trailing+" forward"+tc.trailing, directions())
+			is.Equal(t, "", directions(tc.bug))
+		})
+	}
 }
 
 func TestEngine_bodyTransaction(t *testing.T) {
