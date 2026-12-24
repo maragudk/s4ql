@@ -99,6 +99,8 @@ type scan struct {
 	// subqueries holds what each subquery of the statement read, scalar or of EXISTS, in the order of
 	// the text, once it is computed, for the event of the statement.
 	subqueries []subqueryRead
+	// windows counts the rows that the window functions of the statement see, or is nil without one.
+	windows *windowCounts
 }
 
 func (s *scan) scanned() *scan {
@@ -2305,7 +2307,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			if err != nil {
 				return nil, err
 			}
-			if !n.Distinct && (list.spooling() || src.(*scan).join != nil && src.(*scan).join.first().outer.access.order == sorted) {
+			if !n.Distinct && (agg != nil || !list.windowed()) && (list.spooling() || src.(*scan).join != nil && src.(*scan).join.first().outer.access.order == sorted) {
 				return rows, nil
 			}
 			return &resultRows{src: rows, list: list}, nil
@@ -2402,6 +2404,9 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			return nil, err
 		}
 	}
+	if err := b.list.windowTerms(); err != nil {
+		return nil, err
+	}
 	if err := b.refusedNames(); err != nil {
 		return nil, err
 	}
@@ -2466,8 +2471,16 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		if err := d.total(l); err != nil {
 			return nil, err
 		}
-	} else if err := b.order.total(s.table, total, l); err != nil {
+	} else if err := b.list.orderWindows(s.table); err != nil {
 		return nil, err
+	} else if err := b.order.total(s.table, total, l); err != nil && !b.list.numbersRows(s.table, o, total) {
+		return nil, err
+	}
+	// The window functions see the rows forward and unsorted, and [build.windowRows] orders them.
+	windowed, backward, by := b.list.windowed() && b.agg == nil, b.how.backward, keys
+	if windowed {
+		b.order, keys = orderBy{}, nil
+		s.access.backward, b.how.backward, b.how.drawn, b.how.innerBackward = false, false, false, nil
 	}
 	var places []place
 	if s.join != nil {
@@ -2508,6 +2521,9 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			return nil, err
 		}
 	}
+	if windowed {
+		src = b.windowRows(src, s, by, holdsPrimaryKey(s.table, total) || b.list.numbersRows(s.table, o, total), l != nil, n, backward)
+	}
 	if b.agg != nil {
 		if b.how.bugs.countBeforeFilter {
 			// The planted bug counts every row before filtering.
@@ -2528,6 +2544,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			// The planted bug: read ahead before delivering a completed group.
 			src = &groupAhead{source: a}
 		}
+		src = b.countGroups(src)
 	}
 	if b.list.spooling() {
 		if l != nil {

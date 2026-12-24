@@ -104,6 +104,12 @@ const (
 	// the conditions, of which [attrRows] are left. Only a select with DISTINCT over a table has it.
 	// Its [attrOrder] says how equal rows came together: delivered by a key, or sorted in a spool.
 	attrDistinctRows = "statement.distinct.rows"
+	// attrWindows is the number of window functions of a select. Only a select with one has it.
+	attrWindows = "statement.windows"
+	// attrWindowRows is the number of rows that the window functions of a select see, all of which the
+	// statement holds before it gives the first: those that passed the conditions, or the groups, before
+	// the LIMIT, of which [attrRows] are left. Only a select with a window function has it.
+	attrWindowRows = "statement.windows.rows"
 	// attrRowsRead is the number of rows that the statement read from the cache, whether or not its
 	// conditions held for them: by its scan or its get, by its subqueries, and, for an update, also
 	// the row that it reads to check a NULL for a column that does not take it, and each row again that
@@ -257,6 +263,8 @@ type report struct {
 	// its rows.
 	distinct *distinct
 	drawn    bool
+	// windows counts the rows that window functions see, or is nil.
+	windows *windowCounts
 
 	spool core.SpoolUsage
 	e     *Engine
@@ -383,6 +391,9 @@ func (r *report) reads(rd reader, built any) {
 		return
 	}
 	r.join, r.distinct, r.drawn = s.join, s.distinct, s.distinct.drawn(s.access)
+	if r.windows = s.windows; r.windows != nil {
+		r.drawn = r.windows.drawn
+	}
 	r.access, r.index, r.order = s.access.describe()
 	r.reader, r.before, r.read = rd, rd.rowsRead(), s.subqueries
 	for _, sub := range s.subqueries {
@@ -611,7 +622,7 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	if r.index != "" {
 		attrs = append(attrs, slog.String(attrIndex, r.index))
 	}
-	if (r.access != "" || r.given > 1) && r.direction != "" && (r.grouped || r.order != "delivered" || r.drawn) && (r.distinct == nil || r.drawn) {
+	if (r.access != "" || r.given > 1) && r.direction != "" && (r.grouped || r.order != "delivered" || r.drawn) && (r.distinct == nil && r.windows == nil || r.drawn) {
 		attrs = append(attrs, slog.String(attrDirection, r.direction))
 	}
 	if r.access != "" && r.order != "" {
@@ -619,6 +630,9 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	}
 	if r.distinct != nil {
 		attrs = append(attrs, slog.Int64(attrDistinctRows, r.distinct.rows))
+	}
+	if r.windows != nil {
+		attrs = append(attrs, slog.Int(attrWindows, r.windows.functions), slog.Int64(attrWindowRows, r.windows.rows))
 	}
 	if r.access != "" {
 		attrs = append(attrs, slog.Int64(attrRowsRead, r.reader.rowsRead()-r.before))

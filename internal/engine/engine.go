@@ -196,7 +196,7 @@ func (e *Engine) queryReading(q *Query) reading {
 		return how
 	}
 	how := e.reading(true)
-	if p, ok := q.Root.(*Project); a == nil && (!ok || !p.Distinct) {
+	if p, ok := q.Root.(*Project); a == nil && (!ok || !p.Distinct && !p.windowed()) {
 		for range q.Joins {
 			how.innerBackward = append(how.innerBackward, e.reading(true).backward)
 		}

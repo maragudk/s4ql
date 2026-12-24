@@ -24,6 +24,10 @@ type spooledRows struct {
 	dirs []bool
 	n    int64
 	how  reading
+	// check refuses a row with its keys, or is nil.
+	check func(key, row []*s4qlpb.Value) error
+	// compare the values of a key in Go, or nil for [compareKey].
+	compare func(a, b *s4qlpb.Value) (int, error)
 }
 
 func (b build) spoolRows(src source, s *scan, keys []sortKey, n int64) source {
@@ -64,7 +68,11 @@ func (r *spooledRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error
 		if e == nil || e.newBufferedSpool == nil {
 			return nil, internalError("missing read spool")
 		}
-		return e.newBufferedSpool(ctx, dirs, r.how.usage, e.sortBuffer, compareKey)
+		compare := compareKey
+		if r.compare != nil {
+			compare = r.compare
+		}
+		return e.newBufferedSpool(ctx, dirs, r.how.usage, e.sortBuffer, compare)
 	}
 	// types of the terms, each from its first value that is not NULL.
 	types := make([]expr.Type, len(r.keys))
@@ -102,6 +110,11 @@ func (r *spooledRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.
 		}
 		if types[i] != typ {
 			return internalError("a sort by values of type %v and type %v in one term", types[i], typ)
+		}
+	}
+	if r.check != nil {
+		if err := r.check(key, row); err != nil {
+			return err
 		}
 	}
 	switch {

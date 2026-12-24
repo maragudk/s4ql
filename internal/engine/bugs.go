@@ -542,6 +542,32 @@ type bugs struct {
 	distinctNulls bool
 	// distinctTiesForward orders the rows of a DISTINCT that tie forward whatever the draw.
 	distinctTiesForward bool
+	// windowCountAfterLimit has count(*) over () count the rows that the LIMIT leaves.
+	windowCountAfterLimit bool
+	// windowCountUnfiltered has count(*) over () count the rows of the table before the WHERE.
+	windowCountUnfiltered bool
+	// windowCountRunning has count(*) over () count the rows up to each row.
+	windowCountRunning bool
+	// windowCountGroupRows has count(*) over () count the rows of the groups, and not the groups.
+	windowCountGroupRows bool
+	// windowPartitionLost numbers the rows through all partitions.
+	windowPartitionLost bool
+	// windowPartitionNull starts a partition at each NULL in its terms.
+	windowPartitionNull bool
+	// windowRestartAlways starts the numbers of row_number again at every row.
+	windowRestartAlways bool
+	// windowStatementOrder numbers the rows in the order of the ORDER BY of the statement.
+	windowStatementOrder bool
+	// windowOutputOrder numbers the rows in the order that they come in.
+	windowOutputOrder bool
+	// windowDescAscends takes the descending terms of a window ascending.
+	windowDescAscends bool
+	// windowNullsLast puts NULL after every value in the order of a window.
+	windowNullsLast bool
+	// windowSecondShared gives every row_number of a statement the window of the first.
+	windowSecondShared bool
+	// windowUncharged leaves the rows that window functions hold out of the budget of the statement.
+	windowUncharged bool
 	// countDistinctNull counts NULL as a value of count(distinct x).
 	countDistinctNull bool
 	// countDistinctIgnored ignores the DISTINCT of count(distinct x).

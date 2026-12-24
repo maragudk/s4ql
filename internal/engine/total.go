@@ -130,6 +130,9 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 			}
 			if alias, ok := list.aliases[n.Fold()]; ok {
 				aggregateAlias = aggregateAlias || alias.agg
+				if alias.window {
+					return misuseAliasedWindow(alias.name)
+				}
 				list.refuseAlias(n, "GROUP BY")
 				return nil
 			}
