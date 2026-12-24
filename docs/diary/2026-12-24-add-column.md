@@ -238,7 +238,7 @@ After the last review only two comments and the check of the driver changed. The
 
 `pragma quick_check` swallows a failed read, and an older s4ql can serve from a cache that has the column. Both are open in `/docs/todo/schema.md`.
 
-## Step 5: The merge of the names of `group by` and `order by`
+## Step 5: The merges of the names of `group by` and `order by`, and of `like`
 
 **Author:** add-column builder
 
@@ -250,7 +250,7 @@ After the last review only two comments and the check of the driver changed. The
 
 ### What I did
 
-Merged `main` at a341b072, resolved six files, counted again what the four generated checks reach, and ran the suites again.
+Merged `main` at a341b072, resolved six files, counted again what the four generated checks reach, and ran the suites again. `main` then took `like` (334649c2), so I did the same once more, with thirteen files.
 
 ### Why
 
