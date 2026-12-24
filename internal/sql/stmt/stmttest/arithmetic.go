@@ -95,8 +95,8 @@ func plainName(t stmt.Term, args []any) string {
 // class than what they are compared with, by the rule of exact types, of an operand of an expression
 // that is a column or an argument of a type that its place does not take, which s4ql refuses as it
 // binds the expression, as [expressionClass] gives them, so that a condition or an assignment with
-// such an operand has no refusal of the class of its expression, of a correlated subquery, as
-// [CorrelatedRefusal] gives it, of an argument of a LIMIT, of the select or of a subquery, that is no
+// such an operand has no refusal of the class of its expression, of a subquery with names of s, as
+// [CorrelatedRefusals] gives them, of an argument of a LIMIT, of the select or of a subquery, that is no
 // integer from 0, as [LimitRefusal] gives it, of a LIMIT whose ORDER BY can tie, as [OrderRule] gives
 // it, and, but in a read-only transaction, which refuses the write first, of the values of SET of
 // another class than their columns. columnsOf gives the name
@@ -117,9 +117,7 @@ func ArithmeticRefusals(table string, columns []TableColumn, s stmt.Statement, a
 			refusals = append(refusals, rule)
 		}
 	}
-	if rule := CorrelatedRefusal(where, subs, columnsOf); rule != "" {
-		refusals = append(refusals, rule)
-	}
+	refusals = append(refusals, CorrelatedRefusals(s, columns, columnsOf)...)
 	switch s := s.(type) {
 	case *stmt.Select:
 		if rule := LimitRefusal(s.Limit.Parameter, args); rule != "" {
@@ -136,71 +134,57 @@ func ArithmeticRefusals(table string, columns []TableColumn, s stmt.Statement, a
 	return refusals
 }
 
-// CorrelatedRefusal of the conditions where of a statement whose scalar subqueries are subs: s4ql's
-// "not supported" of the earliest name across the subqueries that its table does not have (and that
-// is not an inner alias of an aggregate subquery), which SQLite reads as one of the table or select
-// list of the statement, across its select list, WHERE, GROUP BY, HAVING, and ORDER BY; or "". columnsOf is
-// as for [ArithmeticRefusals].
-func CorrelatedRefusal(where []stmt.Condition, subs []stmt.Select, columnsOf func(name string) (string, []TableColumn)) string {
-	var first *stmt.Name
-	for _, c := range where {
-		q := c.Value.Subquery
-		if q == 0 {
+// CorrelatedRefusals of the select, the update, or the delete s, of a table of the columns: what s4ql can refuse
+// a subquery for that names what only the statement around it has, which SQLite reads as that. They are an
+// alias of the select list of s, and a column of its table in the ORDER BY or alone in the GROUP BY of the
+// subquery, or in its SELECT DISTINCT. columnsOf is as for [ArithmeticRefusals].
+func CorrelatedRefusals(s stmt.Statement, columns []TableColumn, columnsOf func(name string) (string, []TableColumn)) []string {
+	aliasesOf := func(q *stmt.Select) map[string]bool {
+		aliases := map[string]bool{}
+		for _, r := range q.Results {
+			if r.Alias != (stmt.Name{}) {
+				aliases[r.Alias.Fold()] = true
+			}
+		}
+		return aliases
+	}
+	outer := map[string]bool{}
+	if sel, ok := s.(*stmt.Select); ok {
+		outer = aliasesOf(sel)
+	}
+	var refusals []string
+	refuse := func(what string, offset int) {
+		refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", what, offset))
+	}
+	_, subs := whereOf(s)
+	for _, q := range subs {
+		_, inner := columnsOf(q.Table.Value)
+		if inner == nil || q.Joins != nil {
 			continue
 		}
-		sub := subs[q-1]
-		_, inner := columnsOf(sub.Table.Value)
-		if inner == nil {
-			continue
-		}
-		names := slices.Clone(sub.Columns)
-		var innerAliases map[string]bool
-		for _, r := range sub.Results {
-			names = append(names, expressionNames(r.Value.Expression)...)
-			if r.Column.Raw != "" {
-				names = append(names, r.Column)
+		own := aliasesOf(&q)
+		outside := func(n stmt.Name) bool { return n.Raw != "" && ColumnOf(inner, n) < 0 && !own[n.Fold()] }
+		q.WithArguments(func(n stmt.Name) int {
+			if outside(n) && ColumnOf(columns, n) < 0 && outer[n.Fold()] {
+				refuse("alias of the select list in a subquery; write the column or the expression that it names in its place", n.Offset)
 			}
-			if (sub.HasAggregate() || len(sub.GroupBy) > 0) && r.Alias != (stmt.Name{}) {
-				if innerAliases == nil {
-					innerAliases = map[string]bool{}
-				}
-				innerAliases[r.Alias.Fold()] = true
+			return 0
+		})
+		for _, o := range q.OrderBy {
+			if o.Result == 0 && o.Position == 0 && outside(o.Name) {
+				refuse("column outside a subquery in its ORDER BY; leave it out, as it orders nothing", o.Name.Offset)
 			}
 		}
-		addNames := func(candidates []stmt.Name) {
-			for _, n := range candidates {
-				if !innerAliases[n.Fold()] {
-					names = append(names, n)
-				}
+		for _, g := range q.GroupBy {
+			if g.Kind == stmt.ExprColumn && outside(g.Column) {
+				refuse("column outside a subquery in its GROUP BY; leave it out, or write HAVING count(*) > 0 in place of a GROUP BY of nothing else", g.Column.Offset)
 			}
 		}
-		for _, wc := range sub.Where {
-			addNames(conditionNames(wc))
-		}
-		for _, key := range sub.GroupBy {
-			addNames(expressionNames(key))
-		}
-		for _, e := range sub.Having {
-			addNames(expressionNames(e))
-		}
-		for _, ob := range sub.OrderBy {
-			if ob.Expression.Present() {
-				addNames(expressionNames(ob.Expression))
-			} else if ob.Result == 0 && ob.Position == 0 {
-				names = append(names, ob.Name)
-			}
-		}
-		for _, n := range names {
-			if ColumnOf(inner, n) < 0 && (first == nil || n.Offset < first.Offset) {
-				n := n
-				first = &n
-			}
+		if q.Distinct && len(q.Columns) == 1 && outside(q.Columns[0]) {
+			refuse("DISTINCT of a column outside a subquery; leave DISTINCT out, and write ORDER BY with the primary key of the table of the subquery and LIMIT 1", q.DistinctAt)
 		}
 	}
-	if first != nil {
-		return fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %v)", first.Offset)
-	}
-	return ""
+	return refusals
 }
 
 // LimitRefusal of the argument of the parameter of the number parameter of a LIMIT, of a select or
@@ -632,14 +616,14 @@ func expressionNames(e stmt.Expression) []stmt.Name {
 }
 
 // ArithmeticRefusal reports whether message is of a kind of refusal that [ArithmeticRefusals] may
-// give: of an operand of an expression, of a class, of a correlated subquery, of an argument of
+// give: of an operand of an expression, of a class, of a subquery with names of the statement, of an argument of
 // LIMIT, or of a LIMIT whose ORDER BY can tie.
 func ArithmeticRefusal(message string) bool {
 	if OrderRefusal(message) {
 		return true
 	}
 	for _, part := range []string{" in arithmetic (at offset ", " in arithmetic, which is ", "s4ql: not supported: an expression of type ",
-		" compared with ", " for the column ", "s4ql: not supported: correlated subquery (at offset ", ", for LIMIT, which takes an integer from 0",
+		" compared with ", " for the column ", "s4ql: not supported: alias of the select list in a subquery; ", "s4ql: not supported: column outside a subquery in its ", "s4ql: not supported: DISTINCT of a column outside a subquery; ", ", for LIMIT, which takes an integer from 0",
 		" in a concatenation (at offset ", " in a concatenation, which is ", " in a call of lower (at offset ", " in a call of lower, which is ",
 		" in a call of hex (at offset ", " in a call of hex, which is ", " in a call of strftime (at offset ", " in a call of strftime, which is ",
 		" as the length of randomblob (at offset ", " as the length of randomblob, which is "} {

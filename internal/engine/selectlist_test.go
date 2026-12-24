@@ -346,8 +346,7 @@ func listedRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any) []str
 
 // prepareRefusals checks the refusals that precede a SQLite prepare error.
 // A SELECT stops at a wide scalar before checking competing errors or
-// deferred names. A correlated aggregate result can fail earlier, at its
-// first WHERE aggregate. On writes competing errors precede deferred names.
+// deferred names. On writes competing errors precede deferred names.
 func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, readOnly bool, message string) []string {
 	t.Helper()
 	tooBigName := message == "string or blob too big"
@@ -355,18 +354,10 @@ func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, read
 	wideErr := message == "row value misused" || strings.HasPrefix(message, "sub-select returns ")
 	lookup := func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) }
 	_, isSelect := s.(*stmt.Select)
-	corrAggFilter := false
-	if wideErr || strings.HasPrefix(message, "misuse of aggregate function ") || strings.HasPrefix(message, "misuse of aliased aggregate ") || strings.HasPrefix(message, "no such column: ") {
-		if table, _ := tableWhere(s); table.Raw != "" {
-			_, cols := o.columns(t, table.Value)
-			corrAggFilter = stmttest.CorrelatedAggregateFilter(cols, s, lookup) ||
-				strings.HasPrefix(message, "no such column: ") && stmttest.CorrelatedAggregateReturning(cols, s, lookup)
-		}
-	}
-	if !tooBigName && !aggMisuse && !corrAggFilter && !wideErr {
+	if !tooBigName && !aggMisuse && !wideErr {
 		return nil
 	}
-	if tooBigName || aggMisuse || corrAggFilter {
+	if tooBigName || aggMisuse {
 		if named := namedRefusals(slices.Concat(arithmeticRefusals(t, o, s, args, readOnly), listedRefusals(t, o, s, args))); len(named) > 0 {
 			if aggMisuse {
 				if rule := stmttest.CompetingWriteRefusal(s, lookup); rule != "" {
@@ -390,13 +381,13 @@ func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, read
 }
 
 // namedRefusals of refusals, as [listedRefusals] and [arithmeticRefusals] give them: the earliest
-// refusal of a name — an alias in the WHERE or a correlated name of a subquery, of EXISTS or scalar
-// — where [prepareRefusals] gives it precedence.
+// refusal of a name — an alias in the WHERE or an alias of the statement in a subquery, of EXISTS or
+// scalar — where [prepareRefusals] gives it precedence.
 func namedRefusals(refusals []string) []string {
 	var best string
 	bestOff := -1
 	for _, r := range refusals {
-		if !strings.Contains(r, ": alias in WHERE ") && !strings.Contains(r, ": correlated subquery ") {
+		if !strings.Contains(r, ": alias in WHERE ") && !strings.Contains(r, ": alias of the select list in a subquery; ") {
 			continue
 		}
 		_, rest, ok := strings.Cut(r, "(at offset ")

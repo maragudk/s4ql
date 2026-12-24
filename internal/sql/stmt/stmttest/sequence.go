@@ -185,6 +185,8 @@ type Sequence struct {
 	keys *keySequence
 	// sets draws every call of [InSubquery], on the tables of joins, or is nil.
 	sets *setSequence
+	// correlated draws every call of [CorrelatedSubqueries], on the tables of joins, or is nil.
+	correlated *correlatedSequence
 	// returnings draws every call of a sequence of [Profile.ReturningExprs], or is nil.
 	returnings *returningSequence
 	// values draws every call of a profile of expressions in VALUES, or is nil.
@@ -512,6 +514,10 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaSets) {
 		q.sets = newSetSequence(q.entity(areaSets, "tables"))
 		q.joins = q.sets.tables
+	}
+	if p.on(areaCorrelated) {
+		q.correlated = newCorrelatedSequence(q.entity(areaCorrelated, "tables"))
+		q.joins = q.correlated.tables
 	}
 	if p.on(areaValuesExprs) {
 		q.values = newValuesSequence(q.entity(areaValuesExprs, "tables"))
@@ -2831,6 +2837,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.sets != nil {
 		return q.sets.next(q.stream(areaSets))
+	}
+	if q.correlated != nil {
+		return q.correlated.next(q.stream(areaCorrelated))
 	}
 	if q.likes != nil {
 		return q.likes.next(q.stream(areaLikes))

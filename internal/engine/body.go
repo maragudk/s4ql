@@ -366,12 +366,17 @@ func (b build) buildBodies(ctx context.Context, q *Query) (source, error) {
 		}
 		l.columns = slices.Clone(l.list.columns)
 		for c := range l.columns {
-			l.columns[c].DeclType = ""
-			if at := l.list.items[c].position; at >= 0 {
-				l.columns[c].DeclType = typeName(l.table.GetColumns()[at].GetType())
+			of := func(position int) string {
 				if i > 0 {
-					l.columns[c].DeclType = levels[i-1].columns[at].DeclType
+					return levels[i-1].columns[position].DeclType
 				}
+				return typeName(l.table.GetColumns()[position].GetType())
+			}
+			l.columns[c].DeclType = ""
+			if it := l.list.items[c]; it.position >= 0 {
+				l.columns[c].DeclType = of(it.position)
+			} else if it.scalar {
+				l.columns[c].DeclType = it.subquery.declType(l.table, of)
 			}
 		}
 	}

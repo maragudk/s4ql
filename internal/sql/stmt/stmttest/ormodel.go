@@ -49,11 +49,14 @@ func HasOr(s stmt.Statement) bool {
 // raisedPattern finds the error that [raiseText] writes.
 var raisedPattern = regexp.MustCompile(`s4ql raises (.*) here`)
 
+// raises begins an expression of SQLite that fails with the text that follows.
+const raises = "json_extract('{}', "
+
 // raiseText is an expression of SQLite that fails with the error text once a row reaches it. It names
 // the key of the table at side: SQLite tests a condition as soon
 // as it has the tables that it names, and can compute one that names none before any row.
 func (m *JoinModel) raiseText(text string, side int) string {
-	return "json_extract('{}', 's4ql raises " + strings.ReplaceAll(text, "'", "''") + " here' || substr(typeof(" + m.keyColumn(side) + "), 1, 0))"
+	return raises + "'s4ql raises " + strings.ReplaceAll(text, "'", "''") + " here' || substr(typeof(" + m.keyColumn(side) + "), 1, 0))"
 }
 
 // constantRow is a table of one row for the text of an OR between values, which can name the key as
@@ -194,7 +197,7 @@ func (m *JoinModel) writeInside(c *joinCondition) error {
 		known    *string
 	}{{c.Tested.Subquery, c.tested}, {c.Value.Subquery, c.value}} {
 		// The engine computes the subquery before it reads the other side.
-		if t.subquery > 0 && raisedPattern.MatchString(*t.known) {
+		if t.subquery > 0 && m.lateralAt(t.subquery-1) == nil && raisedPattern.MatchString(*t.known) {
 			c.text = m.raiseText(raisedPattern.FindStringSubmatch(*t.known)[1], c.last)
 			return nil
 		}
@@ -513,7 +516,7 @@ func (m *JoinModel) shapes(c *joinCondition, count func(string)) {
 	}
 }
 
-// OrWrite is an update or a delete with an OR, a LIKE, or IN of a subquery: what [JoinModel] says of the select of the keys of the rows
+// OrWrite is an update or a delete with an OR, a LIKE, IN of a subquery, or a correlated subquery: what [JoinModel] says of the select of the keys of the rows
 // with its condition.
 type OrWrite struct {
 	model *JoinModel
@@ -527,8 +530,9 @@ type OrWrite struct {
 	// refusal is that of a subquery of IN, or "".
 	refusal string
 	keys    []string
-	// computes reports whether SET has an expression.
+	// computes reports whether SET has an expression or a subquery, and sets is the model of its values, or nil.
 	computes bool
+	sets     *JoinModel
 }
 
 // OrTable gives the name of the table of the update or the delete s.
@@ -552,7 +556,9 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 	switch s := s.(type) {
 	case *stmt.Update:
 		for _, a := range s.Set {
-			if a.Value.Expression.Present() {
+			if a.Value.Subquery > 0 {
+				set = append(set, stmt.ResultColumn{Value: a.Value})
+			} else if a.Value.Expression.Present() {
 				if !a.Value.Expression.HasColumn() {
 					return nil, errors.New("a value of SET without a column")
 				}
@@ -579,6 +585,29 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 	if w.model, err = planJoin(sel, args, []JoinTable{table}, forced, query, HasLike(s)); err != nil {
 		return nil, err
 	}
+	if slices.ContainsFunc(set, func(r stmt.ResultColumn) bool { return r.Value.Subquery > 0 }) {
+		all := *sel
+		all.Columns, all.Results = nil, set
+		if w.sets, err = planJoin(&all, args, []JoinTable{table}, forced, query, HasLike(s)); err != nil {
+			return nil, err
+		}
+		reads := func(n stmt.Name) bool { return asciiFold(n.Value) == asciiFold(sel.Table.Value) }
+		for _, r := range set {
+			if w.sets.lateralOf(r.Value) == nil {
+				continue
+			}
+			if q := sel.Subqueries[r.Value.Subquery-1]; reads(q.Table) || slices.ContainsFunc(q.Joins, func(j stmt.Join) bool { return reads(j.Table) }) {
+				w.refusal = refusedLateralSet
+				return w, nil
+			}
+		}
+		if w.refusal = w.sets.Refusal(); w.refusal != "" {
+			return w, nil
+		}
+	}
+	if w.model.correlated || w.sets != nil && w.sets.correlated {
+		w.write = strings.Replace(w.write, " with "+word, " with a correlated subquery", 1)
+	}
 	if w.refusal = w.model.Refusal(); w.refusal != "" {
 		return w, nil
 	}
@@ -589,8 +618,10 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 	for _, key := range got.Rows {
 		w.keys = append(w.keys, literalSQL(key))
 	}
-	w.Err = got.Err
-	if up, ok := s.(*stmt.Update); ok && (set != nil || forced != nil && w.Err != "") {
+	if w.Err = got.Err; w.sets != nil && w.sets.Failed != "" {
+		// One of SET that is not correlated fails before any row.
+		w.Err = w.sets.Failed
+	} else if up, ok := s.(*stmt.Update); ok && (set != nil || forced != nil && w.Err != "") {
 		// An update in one pass computes SET for each row before it reads the next, and another does so for
 		// the rows that it read, in the order of the key.
 		changing := &stmt.Select{Table: sel.Table, Where: sel.Where, Subqueries: sel.Subqueries, Results: set}
@@ -605,7 +636,7 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 			}
 		}
 		if !rules.onePass(up) {
-			if changing.Where, changing.Subqueries, forced = nil, nil, &(Access{Full: true}); w.Err != "" || len(w.keys) == 0 {
+			if changing.Where, forced = nil, &(Access{Full: true}); w.Err != "" || len(w.keys) == 0 {
 				changing = nil
 			}
 		}
@@ -628,7 +659,7 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 		}
 	}
 	w.computes = set != nil
-	where := strings.Index(src, " where ")
+	where := outsideSubqueries(src, " where ")
 	if where < 0 {
 		return nil, errors.New("a write without its WHERE")
 	}
@@ -703,10 +734,20 @@ func (w *OrWrite) Kinds(count func(string)) {
 		count(w.write + " that the rules refuse")
 		return
 	}
-	if HasSet(w.model.q) && w.Err == "" {
+	kind := strings.TrimSuffix(w.write, " and RETURNING")
+	if w.model.correlated || w.sets != nil {
+		if w.Err == "" {
+			w.model.lateralForms(count)
+		}
+		if w.sets != nil {
+			count(kind + " in SET")
+			if w.Err == "" {
+				w.sets.lateralForms(count)
+			}
+		}
+	} else if HasSet(w.model.q) && w.Err == "" {
 		w.model.bodies(count)
 	}
-	kind := strings.TrimSuffix(w.write, " and RETURNING")
 	switch {
 	case w.Err != "":
 		count(kind + " that fails")
@@ -721,4 +762,20 @@ func (w *OrWrite) Kinds(count func(string)) {
 			count(w.write)
 		}
 	}
+}
+
+// outsideSubqueries gives the index of the first part in src that stands in no parentheses, or -1.
+func outsideSubqueries(src, part string) int {
+	depth := 0
+	for i := range len(src) {
+		switch {
+		case src[i] == '(':
+			depth++
+		case src[i] == ')':
+			depth--
+		case depth == 0 && strings.HasPrefix(src[i:], part):
+			return i
+		}
+	}
+	return -1
 }

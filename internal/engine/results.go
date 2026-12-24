@@ -454,7 +454,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 				}
 				in.value = v
 				item.subquery, item.scalar, item.offset = in, true, v.Offset
-				declared = in.declType(b.subs.outer)
+				declared = in.declType(b.subs.outer, func(position int) string { return typeName(b.subs.outer.GetColumns()[position].GetType()) })
 			default:
 				return nil, internalError("a result column of a value of type %T", c.Value)
 			}
@@ -1164,19 +1164,31 @@ func (it *resultItem) bindSubquery(b build) error {
 }
 
 // declType of the value of the scalar subquery, whose names are looked up, in a select list of the table
-// outer: that of its column, or "" for any other value, as SQLite gives it.
-func (in *inner) declType(outer *s4qlpb.CreateTable) string {
-	columns := in.s.table.GetColumns()
+// outer, whose columns have the types that of gives: that of its column, or "" for any other value, as SQLite
+// gives it.
+func (in *inner) declType(outer *s4qlpb.CreateTable, of func(position int) string) string {
+	columns, position := in.s.table.GetColumns(), in.position
 	switch {
-	case in.agg != nil:
-		return ""
 	case in.lateral != nil && in.lateral.result >= 0:
-		columns = outer.GetColumns()
-		return typeName(columns[in.lateral.result].GetType())
-	case in.position >= 0 && in.position < len(columns):
-		return typeName(columns[in.position].GetType())
+		return of(in.lateral.result)
+	case in.agg != nil:
+		if len(in.project.Results) != 1 || in.project.Results[0].Value != nil {
+			return ""
+		}
+		name := in.project.Results[0].Column.Fold()
+		local, ok := columnPositions(in.s.table)[name]
+		if !ok {
+			if at, ok := columnPositions(outer)[name]; ok {
+				return of(at)
+			}
+			return ""
+		}
+		position = local
 	}
-	return ""
+	if position < 0 || position >= len(columns) {
+		return ""
+	}
+	return typeName(columns[position].GetType())
 }
 
 // compute the value of the item for the row, which a sort takes for its key.

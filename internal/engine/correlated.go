@@ -464,14 +464,13 @@ func (l *lateral) endRun() {
 func (l *lateral) record(read subqueryRead) {
 	all := &l.scan.subqueries[l.at]
 	rows, runs, found := all.rows+read.rows, all.runs+1, all.found || read.found
-	values, null, set := all.values+read.values, all.null || read.null, all.set || read.set
 	if all.access != "skipped" && read.access == "none" {
 		// A run that reads nothing does not hide how the others read.
 		read = *all
 	}
 	*all = read
 	all.rows, all.runs, all.found, all.correlated = rows, runs, found, true
-	all.values, all.null, all.set = values, null, set
+	all.values, all.null, all.set = 0, false, false
 }
 
 // uses reports whether the subquery has a column of the statement at a position that in accepts; false for nil.

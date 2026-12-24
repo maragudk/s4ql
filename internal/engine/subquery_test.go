@@ -1768,7 +1768,7 @@ func wideRule(t testing.TB, o *oracle, s stmt.Statement, err *sqlite.Error) stri
 // in the order in which the engine checks them. For a statement that SQLite does not prepare, it is
 // the refusal of two subqueries of `*` of more than one column of an update or a delete, whose error
 // SQLite gives for one that its plan chooses, and otherwise "". For one that SQLite prepares, it is
-// the refusal of the first correlated name, as the engine looks the names up; then for an update the
+// the refusal of a subquery for a name of the statement, as [stmttest.CorrelatedRefusals] gives it; then for an update the
 // rule of its SET, as [stmttest.UpdateRule] gives it, but in a read-only transaction, where SQLite
 // refuses the write first; and then, condition by condition in the order of the text, the rule of the
 // type of a value as [stmttest.WhereRule] gives it, and for a subquery the rule of its conditions on
@@ -1788,8 +1788,8 @@ func subqueryRule(t testing.TB, o *oracle, src string, s stmt.Statement, args []
 		return wideRule(t, o, s, err)
 	}
 	name, columns := o.tableOf(t, s)
-	if rule := correlatedRule(t, o, where, subs); rule != "" {
-		return rule
+	if rules := stmttest.CorrelatedRefusals(s, columns, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) }); len(rules) > 0 {
+		return rules[0]
 	}
 	if u, ok := s.(*stmt.Update); ok && !readOnly {
 		set := &stmt.Update{Table: u.Table, Set: u.Set}
@@ -1828,35 +1828,6 @@ func subqueryRule(t testing.TB, o *oracle, src string, s stmt.Statement, args []
 		}
 	}
 	return orderRule(t, o, s)
-}
-
-// correlatedRule of the conditions where of a statement that SQLite prepares, whose subqueries are
-// subs, on the database of o: s4ql's refusal of the first name of a subquery, in the order in which
-// the engine looks them up, that the table of the subquery does not have, which SQLite takes from the
-// table of the statement, since it prepares the statement; or "".
-func correlatedRule(t testing.TB, o *oracle, where []stmt.Condition, subs []stmt.Select) string {
-	t.Helper()
-	for _, c := range where {
-		q := c.Value.Subquery
-		if q == 0 || subs[q-1].HasAggregate() || len(subs[q-1].GroupBy) > 0 {
-			continue
-		}
-		_, inner := o.columns(t, subs[q-1].Table.Value)
-		var names []stmt.Name
-		names = append(names, subs[q-1].Columns...)
-		for _, c := range subs[q-1].Where {
-			names = append(names, conditionColumns(c)...)
-		}
-		for _, c := range subs[q-1].OrderBy {
-			names = append(names, c.Name)
-		}
-		for _, n := range names {
-			if stmttest.ColumnOf(inner, n) < 0 {
-				return fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %v)", n.Offset)
-			}
-		}
-	}
-	return ""
 }
 
 // subqueryTerms of the subqueries of the statement s: the values of their conditions and their

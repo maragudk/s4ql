@@ -865,8 +865,8 @@ type subqueryRead struct {
 	set, null bool
 	values    int64
 	// correlated reports whether the subquery is one that names a column of the statement, which has run as
-	// often as runs says. rows and values count those of all runs then, and the others are those of the last
-	// run that read something, but found, which is set if any run found a row.
+	// often as runs says. rows counts those of all runs then, found is set if any run found a row, set is not
+	// set, and the others are those of the last run that read something.
 	correlated bool
 	runs       int64
 }

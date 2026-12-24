@@ -1042,13 +1042,16 @@ func TestPair_checkFilter(t *testing.T) {
 }
 
 // filtersOf gives the word before the kinds of the profile p, or "" for one other than [stmttest.Or],
-// [stmttest.Like], and [stmttest.InSubquery], whose statements have an OR, a LIKE, or IN of a subquery.
+// [stmttest.Like], [stmttest.InSubquery], and [stmttest.CorrelatedSubqueries], whose statements have an OR, a
+// LIKE, IN of a subquery, or a correlated subquery.
 func filtersOf(p *stmttest.Profile) string {
 	switch p {
 	case stmttest.Or, stmttest.Like:
 		return p.Name
 	case stmttest.InSubquery:
 		return "in"
+	case stmttest.CorrelatedSubqueries:
+		return "correlated"
 	}
 	return ""
 }
@@ -1178,7 +1181,7 @@ func (p *pair) checkFilterWrite(c stmttest.Call, s stmt.Statement) string {
 			p.y.add(c.Src, got)
 		}
 		answers = append(answers, got)
-		if w == nil && prepared && got.err == "not supported" && stmttest.HasSet(s) {
+		if w == nil && prepared && got.err == "not supported" && (stmttest.HasSet(s) || lateral(t, o, s)) {
 			var err error
 			if w, err = orWriteOf(t, o, c.Src, args, s, forced); err != nil {
 				return fail("the model of joins does not hold the write: %v", err)

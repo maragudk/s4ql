@@ -167,22 +167,26 @@ func (s *subqueries) setNames(ctx context.Context, b build, in *inner) error {
 	}
 	of := columnPositions(in.s.table)
 	names, ambiguous := s.outside(in, of)
+	// missing gives SQLite's error for a name that err says the subquery does not have, and err otherwise.
+	missing := func(err error) error {
+		se, _ := errors.AsType[*sqlerr.Error](err)
+		for _, n := range ambiguous {
+			// SQLite looks further out for a name that the subquery does not have.
+			if se != nil && se.Message == missingColumn(nil, n).(*sqlerr.Error).Message {
+				return missingColumn(columnPositions(s.outer), n)
+			}
+		}
+		return err
+	}
 	if names != nil {
-		return s.correlate(ctx, b, in, of, names)
+		return missing(s.correlate(ctx, b, in, of, names))
 	}
 	first := &firstColumn{}
 	inside := build{r: b.r, args: b.args, limit: b.limit, env: b.env, how: b.how.inner(), first: first}
 	inside.env.Set = nil
 	rows, err := inside.node(ctx, in.query.Root)
 	if err != nil {
-		se, _ := errors.AsType[*sqlerr.Error](err)
-		for _, n := range ambiguous {
-			// SQLite looks further out for a name that the subquery does not have.
-			if missing := missingColumn(nil, n).(*sqlerr.Error); se != nil && se.Message == missing.Message {
-				return missingColumn(columnPositions(s.outer), n)
-			}
-		}
-		if err := in.set.keep(err); err != nil {
+		if err := in.set.keep(missing(err)); err != nil {
 			return err
 		}
 	}

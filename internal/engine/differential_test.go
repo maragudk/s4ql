@@ -1461,6 +1461,8 @@ type pair struct {
 	// sets is set for one of [stmttest.InSubquery].
 	sets   bool
 	advice string
+	// correlated is set for one of [stmttest.CorrelatedSubqueries], whose statements [pair.checkLateral] judges.
+	correlated bool
 	// filters is what [filtersOf] gives for the profile of the sequence, whose statements with an OR, a LIKE,
 	// or IN of a subquery [pair.checkFilter] judges by the model, or "".
 	filters string
@@ -1622,6 +1624,7 @@ func timeReached(c stmttest.Call, a answer, count func(kind string)) {
 // of sets what the pair judges by a model for the statements of the profile.
 func (p *pair) of(profile *stmttest.Profile) {
 	p.sets, p.filters = profile == stmttest.InSubquery, filtersOf(profile)
+	p.correlated = profile == stmttest.CorrelatedSubqueries
 	p.joins, p.advice = profile.DrawsJoins(), profile.AdviceKind()
 	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
 	p.bodies, p.keys = profile == stmttest.CTE, profile == stmttest.Keys
@@ -1630,6 +1633,8 @@ func (p *pair) of(profile *stmttest.Profile) {
 // adviceOf names the kind of a refusal with advice of the call c by its profile.
 func (p *pair) adviceOf(c stmttest.Call) string {
 	switch {
+	case p.correlated:
+		return "correlated: "
 	case p.distinct:
 		return "distinct: "
 	case p.countDistinct:
@@ -1688,6 +1693,9 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	}
 	if s, err := stmt.Check(src); err == nil && returnsMore(s) {
 		return p.checkReturning(c, s)
+	}
+	if s, err := stmt.Check(src); err == nil && lateral(t, o, s) {
+		return p.checkLateral(c, s)
 	}
 	if s, err := stmt.Check(src); err == nil && stmttest.FormOf(s) != "" && !distincts(s) {
 		return p.checkFilter(c, s)
@@ -4417,20 +4425,8 @@ func (p *pair) checkType(c stmttest.Call, args []any, got answer) (excuse, failu
 	if long, _ := p.longChange(c.Src); long != "" || slices.ContainsFunc(args, func(a any) bool { return p.i.limit > 0 && byteLength(a) > p.i.limit }) || p.longCondition(c.Src) {
 		// An argument that is too long gets SQLite's error when SQLite binds it, which the caller
 		// compares, and so does a literal of a condition that is too long, which s4ql refuses before the
-		// type of a value, and SQLite mostly too. A correlated subquery is refused before the lengths,
-		// once SQLite would have given every error of the names.
-		want := ""
-		if s, _ := stmt.Check(c.Src); s != nil && subqueried(s) && len(args) == s.Parameters() && p.o.prepare(t, c.Src) == nil {
-			_, where := tableWhere(s)
-			want = correlatedRule(t, p.o, where, subqueriesIn(s))
-		}
-		if want == "" {
-			return "", ""
-		}
-		if got.err != "not supported" || got.message != want {
-			return excusedType, fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%q), and the rule %q", c.Src, args, got, got.message, want)
-		}
-		return excusedType, ""
+		// type of a value, and SQLite mostly too.
+		return "", ""
 	}
 	want := typeRule(t, p.o, c.Src, args)
 	if p.readOnly {
@@ -4521,10 +4517,6 @@ func (p *pair) checkLength(c stmttest.Call, got answer) (excuse, failure string)
 		return "", ""
 	}
 	if n <= p.i.limit && got.err != tooBig {
-		return "", ""
-	}
-	if _, where := tableWhere(s); subqueried(s) && correlatedRule(t, p.o, where, subqueriesIn(s)) != "" {
-		// A correlated subquery is refused before the lengths, as [pair.checkType] says.
 		return "", ""
 	}
 	if got.err != tooBig {
@@ -5114,7 +5106,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Aggregates:
 		// Include ungrouped counts for which every row passes WHERE.
 		n *= 8
-	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs:
+	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.CorrelatedSubqueries:
 		// Include each error of a join, a lookup by two columns, and each advice of VALUES that is followed.
 		n *= 3
 	case stmttest.Distinct, stmttest.CountDistinct:
