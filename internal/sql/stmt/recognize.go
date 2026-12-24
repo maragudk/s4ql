@@ -3202,13 +3202,16 @@ func (r *recognizer) chosen(e ast.Expr, deep string, p place) (Expression, int) 
 }
 
 // noSubquery refuses a subquery in a CASE or in a function that gives one of its arguments. A DEFAULT, in
-// which SQLite refuses it too, takes neither an argument nor a join in its place, and VALUES takes no join.
+// which SQLite refuses it too, takes neither an argument nor a join in its place, and VALUES takes no join. In
+// RETURNING it reads what the statement changed, so its value before the statement can be another.
 func (r *recognizer) noSubquery() {
 	switch {
 	case r.inDefault:
 		r.reject("subquery in a DEFAULT")
 	case r.inValues:
 		r.reject("subquery in CASE or a function; run it on its own, in the same transaction, and pass its value as a ?")
+	case r.inReturning:
+		r.reject(subqueryInReturning)
 	}
 	r.reject("subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN")
 }
@@ -3217,7 +3220,7 @@ func (r *recognizer) noSubquery() {
 // to write IN of the list there, or "" where it stands as it is.
 func (r *recognizer) noSet(as string) {
 	switch {
-	case r.inDefault:
+	case r.inDefault, r.inReturning:
 		r.noSubquery()
 	case r.inValues:
 		r.reject("IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own, in the same transaction, and write them in the list" + as)

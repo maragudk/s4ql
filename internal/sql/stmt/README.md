@@ -760,7 +760,7 @@ Four more facts are for the engine. They were measured with SQLite's shell only,
 
 Not supported in RETURNING:
 
-- A subquery, also EXISTS and IN of a subquery, as `subquery in RETURNING; ...`, at the subquery, at the EXISTS, or at the operand of the IN. SQLite computes it for each row right after it changes that row, so with several rows it reads a table that has only some of the changes.
+- A subquery, also EXISTS and IN of a subquery, alone or in a CASE or a function, as `subquery in RETURNING; ...`, at the subquery, at the EXISTS, or at the operand of the IN. SQLite computes it for each row right after it changes that row, so with several rows it reads a table that has only some of the changes.
 - `*` with the name of a table, as `* of a table in RETURNING; write *`. SQLite gives `RETURNING may not use "TABLE.*" wildcards` when it prepares the statement.
 - An alias without AS, as `alias without AS in RETURNING; write AS before it`, at the alias.
 - A comparison, IN, or AND as an operand or a value, with what to return instead.
