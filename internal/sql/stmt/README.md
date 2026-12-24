@@ -1725,6 +1725,7 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `assignment to a column of the conflict target` | The SET of DO UPDATE assigns to a column of the target of its ON CONFLICT, as Name.Fold compares names. SQLite changes the key of the row that the table holds, and gives `UNIQUE constraint failed` when the new key is that of another row. The offset is that of the column. |
 | `aggregate other than count, min, max, sum, or avg` | An expression or select list calls `total`, `group_concat`, or `string_agg` (except in DEFAULT, VALUES, and RETURNING). The offset is that of the name of the function. |
 | `count without *` | A call of `count` has no argument and no `*`, as in `count()`. SQLite reads `count()` as `count(*)`. The offset is that of the closing parenthesis. |
+| `count without *; write count(*) over ()` | A call of `count` over a window without PARTITION BY has no argument and no `*`, as in `count() over ()`. The offset is that of the closing parenthesis. |
 | `duplicate aggregate with randomblob` | Two identical aggregates in one query across its select list, HAVING, and ORDER BY have an argument that calls `randomblob`, as in `select min(randomblob(8)), min(randomblob(8)) from t`. The offset is that of the second aggregate. |
 | `more than 1000 aggregates` | A statement holds more than 1,000 aggregates, counted as they stand in the text. The offset is that of the 1,001st aggregate. |
 | `second aggregate in WHERE` | The WHERE of an aggregate SELECT holds a second outermost aggregate, whatever its name, as in `select min(a) from t where min(a) = 1 and min(a) = 2`. The offset is that of the second aggregate. |
@@ -1734,6 +1735,7 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `LIMIT with an aggregate` | An aggregate select without GROUP BY has a LIMIT clause. The offset is that of LIMIT. |
 | `window function other than row_number and count(*) over (); select the rows with the terms of the window in ORDER BY, and compute the value in the application` | The call is one of `rank`, `dense_rank`, `percent_rank`, `cume_dist`, `ntile`, `lag`, `lead`, `first_value`, `last_value`, and `nth_value`, or an aggregate over a window with ORDER BY or a frame, or an aggregate other than count, min, max, sum, and avg over any window. The offset is that of the name of the function, as in the rows below that say nothing else. |
 | `aggregate over a window; select it in a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY` | An aggregate stands over a window without ORDER BY and without a frame, and is not `count(*) over ()`, as `count(*) over (partition by a)` and `sum(a) over ()`. |
+| `aggregate over a window with GROUP BY; compute the value in the application, from the groups that come back` | The same beside a GROUP BY, whose groups the window sees, or a `count(*)` over the groups with a PARTITION BY or a FILTER, as in `sum(count(*)) over ()`. |
 | `FILTER beside OVER; write the condition in the WHERE of a statement of its own` | A call over a window has a FILTER. SQLite refuses it for row_number. |
 | `named window; write its PARTITION BY and ORDER BY in the parentheses of OVER` | OVER names a window, as in `over w` and `over (w order by a)`. |
 | `WINDOW clause; leave it out, and write the window in the parentheses of OVER` | The select has a WINDOW clause, and no OVER before it names a window. The offset is that of WINDOW. |
@@ -1743,16 +1745,19 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `window frame of row_number; leave it out, since it decides nothing` | The window has a frame, as ROWS or RANGE, which SQLite does not read for row_number. |
 | `* in row_number; write row_number()` | The parentheses hold a `*`, which SQLite takes. |
 | `constant in a window; leave it out, since it orders and separates no rows` | A term of PARTITION BY or ORDER BY has no column. SQLite reads an integer there as a constant, and not as the position of a result column. The offset is that of the term. |
+| `constant as the ORDER BY of a window; write the columns of the primary key in its place` | The only term of the ORDER BY has no column. The offset is that of the term. |
 | `randomblob in a window; select the value as a column, and number the rows in the application` | A term of PARTITION BY or ORDER BY calls randomblob. The offset is that of the term. |
 | `NULLS FIRST or NULLS LAST in a window; put a term before this one, IS NULL of it for NULLS LAST and IS NOT NULL for NULLS FIRST` | A term of the window's ORDER BY says where its NULLs go. The offset is that of NULLS. |
 | `window function in an expression; select it as a column of its own, and compute with it in the application` | The call is an operand or an argument in the select list. |
 | `window function outside the select list; select it as a column of its own, and filter or compute with it in the application` | The call stands in a condition, in GROUP BY, HAVING, SET, or VALUES, in the argument of an aggregate, or in a window. SQLite gives `misuse of window function row_number()`. |
 | `window function in RETURNING; leave it out, and count or number the rows that come back in the application` | The call stands in a RETURNING, also as an operand. SQLite gives `misuse of window function`. |
-| `window function in ORDER BY; select it with an alias, and order by the alias` | The call is a term of ORDER BY. |
+| `window function in ORDER BY; select it with an alias, and order by the alias` | A `row_number()` is a term of ORDER BY. |
+| `count(*) over () in ORDER BY; leave it out, since every row has the same count` | The call is a term of ORDER BY. |
 | `ORDER BY the alias of count(*) over (); leave it out, since every row has the same count` | The offset is that of the alias. |
-| `window function beside an aggregate without GROUP BY; leave it out, since there is one row` | The select list has both, or a term of the window has an aggregate. |
+| `window function beside an aggregate without GROUP BY; leave it out, since there is one row` | The select list has both. |
+| `aggregate in a window; write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row` | A term of the window has an aggregate, and the select no GROUP BY. |
 | `row_number with GROUP BY; put the terms of its window in ORDER BY, and number the groups in the application` | |
-| `DISTINCT with count(*) over (); leave out the count, and select count(*) in a statement of its own, in the same transaction` | The offset, as in the three rows below, is that of the DISTINCT. SQLite counts the rows before DISTINCT drops any. |
+| `DISTINCT with count(*) over (); leave out the count, and select count(*) in a statement of its own, in the same transaction` | The offset, as in the three rows below, is that of the DISTINCT. SQLite counts the rows before DISTINCT drops any. With GROUP BY, the name is one of `DISTINCT with GROUP BY`. |
 | `DISTINCT with row_number; leave out DISTINCT, since no two rows have the same number` | The window has no PARTITION BY. |
 | `DISTINCT with row_number; leave out DISTINCT, and drop the duplicates in the application` | The window has a PARTITION BY, and the select no LIMIT. |
 | `DISTINCT with row_number; leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application` | The window has a PARTITION BY, and the select a LIMIT. |
@@ -1773,7 +1778,7 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `DISTINCT with randomblob; leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application` | The same with a LIMIT. |
 | `DISTINCT with randomblob; read the value in a statement of its own, and bind it` | The same in a subquery used as a value. |
 | `DISTINCT with GROUP BY; leave out DISTINCT` | A select with DISTINCT and GROUP BY repeats every grouping term in its select list, so no two of its rows are equal. |
-| `DISTINCT with GROUP BY; leave out GROUP BY` | A select with DISTINCT, GROUP BY, and neither an aggregate nor HAVING leaves a grouping term out of its select list. |
+| `DISTINCT with GROUP BY; leave out GROUP BY` | A select with DISTINCT, GROUP BY, and neither an aggregate, a window function, nor HAVING leaves a grouping term out of its select list. |
 | `DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT, and drop the duplicates in the application` | The same with an aggregate or HAVING. No single statement that the pass supports gives those rows. |
 | `DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application` | The same with a LIMIT, which counts the rows that are left. |
 | `DISTINCT with GROUP BY that the select list does not repeat; read the value in a statement of its own, and bind it` | The same in a subquery used as a value, where a second row is an error. |

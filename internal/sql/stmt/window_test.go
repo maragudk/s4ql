@@ -94,6 +94,8 @@ func TestExpression_Window_refusals(t *testing.T) {
 		named     = "named window; write its PARTITION BY and ORDER BY in the parentheses of OVER"
 		outside   = "window function outside the select list; select it as a column of its own, and filter or compute with it in the application"
 		operand   = "window function in an expression; select it as a column of its own, and compute with it in the application"
+		groups    = "aggregate over a window with GROUP BY; compute the value in the application, from the groups that come back"
+		inWindow  = "aggregate in a window; write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row"
 		beside    = "window function beside an aggregate without GROUP BY; leave it out, since there is one row"
 	)
 	for _, tc := range []struct {
@@ -119,7 +121,13 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"select count(a) over (partition by b order by k) from t", other, 7},
 		{"select group_concat(a) over (partition by b) from t", other, 7},
 		{"select total(a) over () from t", other, 7},
+		{"select json_group_array(a) over () from t", other, 7},
+		{"select jsonb_group_object(b, a) over (order by k) from t", other, 7},
 		{"select sum(a) over () from t", aggregate, 7},
+		{"select a, sum(count(*)) over () from t group by a", groups, 10},
+		{"select a, count(*) * 1.0 / sum(count(*)) over () from t group by a", groups, 27},
+		{"select a, count(*) over (partition by lower(b)) from t group by a, b", groups, 10},
+		{"select a, count(*) filter (where a > 1) over () from t group by a", groups, 10},
 		{"select count(*) over (partition by b) from t", aggregate, 7},
 		{"select count(a) over (partition by b) from t", aggregate, 7},
 		{"select max(a) over (partition by b) from t", aggregate, 7},
@@ -140,13 +148,14 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"select row_number(*) over (order by k) from t", "* in row_number; write row_number()", 7},
 		{"select row_number(1) over (order by k) from t", "wrong number of arguments", 18},
 		{"select row_number(distinct) over (order by k) from t", "DISTINCT in a call; leave out DISTINCT", 18},
-		{"select count() over () from t", "count without *", 13},
+		{"select count() over () from t", "count without *; write count(*) over ()", 13},
 
-		{"select row_number() over (order by 1) from t", "constant in a window; leave it out, since it orders and separates no rows", 35},
+		{"select row_number() over (order by 1) from t", "constant as the ORDER BY of a window; write the columns of the primary key in its place", 35},
+		{"select row_number() over (order by 1, k) from t", "constant in a window; leave it out, since it orders and separates no rows", 35},
 		{"select row_number() over (partition by ?, a order by k) from t", "constant in a window; leave it out, since it orders and separates no rows", 39},
 		{"select row_number() over (order by k, 1 + 1) from t", "constant in a window; leave it out, since it orders and separates no rows", 38},
 		{"select row_number() over (order by hex(randomblob(4)), k) from t", "randomblob in a window; select the value as a column, and number the rows in the application", 35},
-		{"select row_number() over (order by sum(a)) from t", beside, 7},
+		{"select row_number() over (order by sum(a)) from t", inWindow, 7},
 		{"select row_number() over (order by k nulls last) from t", "NULLS FIRST or NULLS LAST in a window; put a term before this one, IS NULL of it for NULLS LAST and IS NOT NULL for NULLS FIRST", 37},
 		{"select row_number() over (order by b collate nocase, k) from t", "COLLATE", 35},
 		{"select row_number() over (order by (select k from u), k) from t", "subquery", 35},
@@ -173,14 +182,18 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"delete from t returning 1 + count(*) over ()", returning, 28},
 		{"insert into t values (1, row_number() over (order by k))", outside, 25},
 		{"select k from t order by row_number() over (order by k)", "window function in ORDER BY; select it with an alias, and order by the alias", 25},
-		{"select a, count(*) from t group by a order by count(*) over ()", "window function in ORDER BY; select it with an alias, and order by the alias", 46},
+		{"select a, count(*) from t group by a order by count(*) over ()", "count(*) over () in ORDER BY; leave it out, since every row has the same count", 46},
 		{"select k, count(*) over () as n from t order by n, k", "ORDER BY the alias of count(*) over (); leave it out, since every row has the same count", 48},
 		{"select a, count(*) over () as n from t group by a order by a, n", "ORDER BY the alias of count(*) over (); leave it out, since every row has the same count", 62},
+		{"select *, count(*) over () as n from t order by n, k", "alias after * in ORDER BY", 48},
 
 		{"select count(*), row_number() over (order by k) from t", beside, 17},
 		{"select count(*) over (), max(a) from t", beside, 25},
 		{"select a, row_number() over (order by a) from t group by a", "row_number with GROUP BY; put the terms of its window in ORDER BY, and number the groups in the application", 10},
 		{"select distinct a, count(*) over () from t", "DISTINCT with count(*) over (); leave out the count, and select count(*) in a statement of its own, in the same transaction", 7},
+		{"select distinct a, count(*) over () from t group by a", "DISTINCT with GROUP BY; leave out DISTINCT", 7},
+		{"select distinct lower(b), count(*) over () from t group by b", "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT, and drop the duplicates in the application", 7},
+		{"select distinct row_number() over (order by k) > 1 from t", operand, 16},
 		{"select distinct a, row_number() over (order by k) from t", "DISTINCT with row_number; leave out DISTINCT, since no two rows have the same number", 7},
 		{"select distinct a, row_number() over (partition by b order by k) from t", "DISTINCT with row_number; leave out DISTINCT, and drop the duplicates in the application", 7},
 		{"select distinct a, row_number() over (partition by b order by k) from t order by a, k limit 3", "DISTINCT with row_number; leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application", 7},

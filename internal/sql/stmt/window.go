@@ -2,6 +2,7 @@ package stmt
 
 import (
 	"slices"
+	"strings"
 
 	"maragu.dev/s4ql/internal/sql/ast"
 	"maragu.dev/s4ql/internal/sql/token"
@@ -75,23 +76,6 @@ func callsWindow(c *ast.FuncCall) bool {
 	return c.Over != nil || isWindowName(asciiLower(dequote(c.Name)))
 }
 
-// windowOf gives the first call over a window in e, outside a subquery, or nil.
-func windowOf(e ast.Expr) *ast.FuncCall {
-	var found *ast.FuncCall
-	ast.Walk(e, func(n ast.Node) bool {
-		switch c := n.(type) {
-		case *ast.Subquery, *ast.Exists:
-			return false
-		case *ast.FuncCall:
-			if found == nil && callsWindow(c) {
-				found = c
-			}
-		}
-		return found == nil
-	})
-	return found
-}
-
 // besideAggregate refuses a window function in a select with an aggregate and no GROUP BY.
 const besideAggregate = "window function beside an aggregate without GROUP BY; leave it out, since there is one row"
 
@@ -99,18 +83,20 @@ const besideAggregate = "window function beside an aggregate without GROUP BY; l
 const windowInReturning = "window function in RETURNING; leave it out, and count or number the rows that come back in the application"
 
 // windowForm names the call c over a window with what to write instead, or gives "" for the two forms
-// that are supported.
-func windowForm(c *ast.FuncCall) string {
+// that are supported. grouped reports whether its select has a GROUP BY, whose groups it sees.
+func windowForm(c *ast.FuncCall, grouped bool) string {
 	name := asciiLower(dequote(c.Name))
 	aggregate := isAggregateName(name, len(c.Args))
 	const other = "window function other than row_number and count(*) over (); select the rows with the terms of the window in ORDER BY, and compute the value in the application"
 	switch {
-	case isWindowName(name) && name != "row_number":
+	case isWindowName(name) && name != "row_number", strings.HasPrefix(name, "json") && strings.Contains(name, "_group_"):
 		return other
 	case !aggregate && name != "row_number":
 		return "OVER after a function that is no window function; leave out OVER"
 	case c.Over == nil:
 		return "row_number without OVER; write row_number() over (order by ...), with the columns of the primary key as the last terms"
+	case aggregate && grouped && (c.Filter != nil || name != "count" || len(c.Args) > 0 || c.Over.Window != nil && c.Over.Window.Partition.Present()):
+		return "aggregate over a window with GROUP BY; compute the value in the application, from the groups that come back"
 	case c.Filter != nil:
 		return "FILTER beside OVER; write the condition in the WHERE of a statement of its own"
 	case c.Over.Name.Present() || c.Over.Window != nil && c.Over.Window.Base.Present():
@@ -146,7 +132,7 @@ func (r *recognizer) noWindow(c *ast.FuncCall) {
 	if r.inDefault || !callsWindow(c) || !r.isNext(c.Name) {
 		return
 	}
-	if what := windowForm(c); what != "" {
+	if what := windowForm(c, r.hasGroupBy); what != "" {
 		r.reject(what)
 	}
 	if r.inReturning {
@@ -164,16 +150,19 @@ func (r *recognizer) noWindowOrder(x ast.Expr) {
 	if !ok || !callsWindow(c) || !r.isNext(c.Name) {
 		return
 	}
-	if what := windowForm(c); what != "" {
+	if what := windowForm(c, r.hasGroupBy); what != "" {
 		r.reject(what)
+	}
+	if asciiLower(dequote(c.Name)) == "count" {
+		r.reject("count(*) over () in ORDER BY; leave it out, since every row has the same count")
 	}
 	r.reject("window function in ORDER BY; select it with an alias, and order by the alias")
 }
 
 // isWindowCount reports whether the result column of the number k, from 1, or 0 for none, is count(*)
-// over ().
+// over (), and no * stands before it, whose columns SQLite takes first for a name in ORDER BY.
 func isWindowCount(results []ResultColumn, k int) bool {
-	return k > 0 && results[k-1].Value.Expression.Window.Function == WindowCount
+	return k > 0 && !starBefore(results, k) && results[k-1].Value.Expression.Window.Function == WindowCount
 }
 
 // windowPlace refuses a window function of a form that is supported in the select core, which is next,
@@ -193,10 +182,17 @@ func (r *recognizer) windowPlace(core *ast.SimpleSelect, exists bool, f WindowFu
 	}
 }
 
-// distinctWindow names the DISTINCT of the select core beside the call c over a window, with what to
-// write instead.
-func distinctWindow(core *ast.SimpleSelect, c *ast.FuncCall) string {
+// distinctWindow names the DISTINCT of the select core beside the result column x, a call over a window,
+// with what to write instead, or gives "" if x is another expression, or a count of groups, which
+// [recognizer.distinctGroups] names.
+func distinctWindow(core *ast.SimpleSelect, x ast.Expr) string {
+	c, ok := x.(*ast.FuncCall)
+	if !ok || !callsWindow(c) || windowForm(c, core.GroupBy != nil) != "" {
+		return ""
+	}
 	switch {
+	case core.GroupBy != nil:
+		return ""
 	case asciiLower(dequote(c.Name)) != "row_number":
 		return "DISTINCT with count(*) over (); leave out the count, and select count(*) in a statement of its own, in the same transaction"
 	case !c.Over.Window.Partition.Present():
@@ -213,7 +209,7 @@ func (r *recognizer) window(core *ast.SimpleSelect, exists bool, c *ast.FuncCall
 	if what := quotingName(c.Name); what != "" {
 		r.reject(what)
 	}
-	if what := windowForm(c); what != "" {
+	if what := windowForm(c, r.hasGroupBy); what != "" {
 		r.reject(what)
 	}
 	w := Window{Function: WindowCount}
@@ -227,7 +223,7 @@ func (r *recognizer) window(core *ast.SimpleSelect, exists bool, c *ast.FuncCall
 	r.take(c.LParen)
 	switch {
 	case w.Function == WindowCount && !c.Star.Present():
-		r.reject("count without *")
+		r.reject("count without *; write count(*) over ()")
 	case w.Function == WindowCount:
 		r.take(c.Star)
 	case c.Distinct.Present() && r.isNext(c.Distinct):
@@ -249,7 +245,7 @@ func (r *recognizer) window(core *ast.SimpleSelect, exists bool, c *ast.FuncCall
 				if i > 0 {
 					r.take(o.PartitionCommas[i-1])
 				}
-				terms = append(terms, r.windowTerm(x, at))
+				terms = append(terms, r.windowTerm(x, at, false))
 			}
 			w.Partitions = len(terms)
 		}
@@ -261,7 +257,7 @@ func (r *recognizer) window(core *ast.SimpleSelect, exists bool, c *ast.FuncCall
 				r.take(o.OrderBy.Commas[i-1])
 			}
 			r.accept(term)
-			terms = append(terms, r.windowTerm(term.X, at))
+			terms = append(terms, r.windowTerm(term.X, at, len(o.OrderBy.Terms) == 1))
 			if term.Order.Present() {
 				r.take(term.Order)
 			}
@@ -276,15 +272,17 @@ func (r *recognizer) window(core *ast.SimpleSelect, exists bool, c *ast.FuncCall
 }
 
 // windowTerm reads the term x of the PARTITION BY or the ORDER BY of the window whose call is at the
-// offset at.
-func (r *recognizer) windowTerm(x ast.Expr, at int) Expression {
+// offset at. only reports whether it is all of the ORDER BY.
+func (r *recognizer) windowTerm(x ast.Expr, at int, only bool) Expression {
 	start := r.at()
 	e, _ := r.sortExpression(x)
 	switch {
 	case e.HasAggregate():
-		panic(stop{&NotSupportedError{What: besideAggregate, Offset: at}})
+		panic(stop{&NotSupportedError{What: "aggregate in a window; write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row", Offset: at}})
 	case e.Random():
 		panic(stop{&NotSupportedError{What: "randomblob in a window; select the value as a column, and number the rows in the application", Offset: start}})
+	case !e.HasColumn() && only:
+		panic(stop{&NotSupportedError{What: "constant as the ORDER BY of a window; write the columns of the primary key in its place", Offset: start}})
 	case !e.HasColumn():
 		// SQLite reads an integer there as a constant too, and not as the position of a result column.
 		panic(stop{&NotSupportedError{What: "constant in a window; leave it out, since it orders and separates no rows", Offset: start}})

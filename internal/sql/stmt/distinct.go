@@ -26,8 +26,8 @@ func (r *recognizer) distinct(core *ast.SimpleSelect, exists bool) (bool, int) {
 			if core.GroupBy == nil && aggregateResult(c.Expr) {
 				refuse("DISTINCT with an aggregate; leave out DISTINCT")
 			}
-			if w := windowOf(c.Expr); w != nil && !r.inner.Present() && windowForm(w) == "" {
-				refuse(distinctWindow(core, w))
+			if what := distinctWindow(core, c.Expr); what != "" && !r.inner.Present() {
+				refuse(what)
 			}
 			if callsRandomblob(c.Expr) {
 				if r.inner.Present() {
@@ -62,7 +62,7 @@ func callsRandomblob(e ast.Expr) bool {
 }
 
 // distinctGroups refuses DISTINCT beside GROUP BY, with what to write instead. A list that holds every
-// grouping term has no two equal rows, so DISTINCT does nothing. Without an aggregate and HAVING, the
+// grouping term has no two equal rows, so DISTINCT does nothing. Without an aggregate, a window function, and HAVING, the
 // groups are the rows of DISTINCT, split further by the terms that the list leaves out.
 func (r *recognizer) distinctGroups(s *Select, limited bool) {
 	var listed []Expression
@@ -82,7 +82,7 @@ func (r *recognizer) distinctGroups(s *Select, limited bool) {
 			continue
 		}
 		switch {
-		case bare && !s.HasAggregate() && s.Having == nil && !slices.ContainsFunc(s.OrderBy, func(c OrderColumn) bool { return c.Expression.HasAggregate() }):
+		case bare && !s.HasAggregate() && !slices.ContainsFunc(s.Results, func(c ResultColumn) bool { return c.Value.Expression.Kind == ExprWindow }) && s.Having == nil && !slices.ContainsFunc(s.OrderBy, func(c OrderColumn) bool { return c.Expression.HasAggregate() }):
 			what = "DISTINCT with GROUP BY; leave out GROUP BY"
 		case r.inner.Present():
 			// A second row is an error there, also one with the value of the first, so DISTINCT cannot go.
