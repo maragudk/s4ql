@@ -953,6 +953,9 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	case got.err == "" && text.err == "1/1: integer overflow" && limitsSums(s):
 		// SQLite sums groups that the LIMIT leaves out where it sorts them after it has formed them, also
 		// over a table. The model has the rows.
+	case got.err == "" && text.err == "1/1: integer overflow" && sumsOtherwise(t, o, c.Src, args, innermost, got):
+		// The running total of a sum overflows in one order of the rows and not in another, and the engine
+		// and SQLite may choose two. The model has the rows of the engine's order.
 	case got.err == "" && c.Query && (text.err != "" || unsigned(text) != unsigned(got)):
 		return fail("the engine gives %v, and SQLite for the text %v", got, text)
 	}
@@ -970,6 +973,32 @@ func limitsSums(s *stmt.Select) bool {
 		}
 		if s.Body == nil {
 			return false
+		}
+	}
+	return false
+}
+
+// sumsOtherwise reports whether SQLite gives the answer got for the text src when it reads the table of the
+// innermost select by another path than the one that its planner chose: by the primary key or by an index,
+// in either direction.
+func sumsOtherwise(t testing.TB, o *oracle, src string, args []any, innermost *stmt.Select, got answer) bool {
+	t.Helper()
+	if !innermost.HasTable() {
+		return false
+	}
+	// SQLite ignores NOT INDEXED for a table without rowids, whose primary key has an index of this name.
+	paths := []string{fmt.Sprintf(" indexed by %q", "sqlite_autoindex_"+innermost.Table.Value+"_1")}
+	for _, ix := range o.joinTable(t, innermost.Table).Indexes {
+		paths = append(paths, fmt.Sprintf(" indexed by %q", ix.Name))
+	}
+	at := max(innermost.Table.Offset+len(innermost.Table.Raw), innermost.Alias.Offset+len(innermost.Alias.Raw))
+	defer func() { is.Equal(t, "", o.run(t, "pragma reverse_unordered_selects = off").err) }()
+	for _, reverse := range []string{"off", "on"} {
+		is.Equal(t, "", o.run(t, "pragma reverse_unordered_selects = "+reverse).err)
+		for _, path := range paths {
+			if a := o.run(t, src[:at]+path+src[at:], args...); a.err == "" && unsigned(a) == unsigned(got) {
+				return true
+			}
 		}
 	}
 	return false
@@ -1030,4 +1059,25 @@ func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
 		p.count("cte: select over a body outside its profile")
 	}
 	return ""
+}
+
+func TestPair_checkBodyModel(t *testing.T) {
+	t.Run("should take the rows of a sum whose running total overflows only in the order that SQLite chooses, and hold them to SQLite's in another order", func(t *testing.T) {
+		p := newPair(t, newInstance(t, engine.Options{}), tally{})
+		p.bodies = true
+		is.Equal(t, "", p.step(stmttest.Call{Src: "create table w (k int primary key, g int, h int not null, s text) strict, without rowid"}))
+		is.Equal(t, "", p.step(stmttest.Call{Src: "create index w_g on w (g desc, h)"}))
+		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into w values (1, 2, -1, 'b'), (2, 2, 2, null), (3, 3, 0, 'a'), (4, 1, -1, 'a'), (5, null, 2, null), (6, 2, 9223372036854775807, null)"}))
+		const src = "with x as (select sum(h) as n from (select * from w where (6 / g > 1 or g < 1 and k >= 2) and h <> 0)) select n from x"
+		is.Equal(t, "1/1: integer overflow", p.o.run(t, src).err)
+		c := stmttest.Call{Src: src, Query: true, Supported: true}
+		is.Equal(t, "", p.step(c))
+		s, err := stmt.Check(src)
+		is.NotError(t, err)
+		innermost := s.(*stmt.Select).Body.Select.Body.Select
+		got := answer{columns: "n ", rows: []string{"9223372036854775807"}}
+		is.True(t, sumsOtherwise(t, p.o, src, nil, innermost, got))
+		got.rows = []string{"9223372036854775806"}
+		is.True(t, !sumsOtherwise(t, p.o, src, nil, innermost, got), "other rows")
+	})
 }
