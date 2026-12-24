@@ -72,11 +72,13 @@ When joins of three tables are built, the names of each further ON come after th
 
 ### What I did
 
-I ran the panel six times, first on the whole branch and then on the fixes, each time with Claude (Opus), OpenAI through `codex`, and Gemini through `agy`. I checked each finding with a statement on SQLite 3.54.1 and on the engine before fixing it, and wrote the failing test first. The search of my own ran again after each round, 60,000 statements a seed.
+I ran the panel six times, first on the whole branch and then on the fixes, each time with Claude (Opus), OpenAI through `codex`, and Gemini through `agy`. In the sixth Gemini's weekly quota was used up (`Individual quota reached`), and I started no other reviewer in its place, so Gemini has read the branch up to 2ce5a017. I checked each finding with a statement on SQLite 3.54.1 and on the engine before fixing it, and wrote the failing test first. The search of my own ran again after each round, 60,000 statements a seed.
 
 The findings that mattered to statements that somebody writes: the parameters of an expression that `group by 1` copies were counted twice, a position is one result column where an alias is the last equal one, a scalar subquery with a repeated term said so before the names after it, `min(k)` and `min(t.k)` counted as two aggregates and moved the row that a group shows, and `order by max(t.v)` was not taken for the result column `max(v)`. The last two were in the engine before this branch.
 
 The rest is which error comes first where a subquery groups by an alias of an aggregate. Each round found one more such case. `subqueries.values` in `/internal/engine/subquery.go` now says which aliases of the outer query hold no column, and where two misuses compete in a write, s4ql refuses.
+
+The sixth round found faults in the checks alone: the model of grouped selects took the engine's own answer to which group an ORDER BY sorts by, and the check of a correlated subquery took `order by 1` for a column named `1`.
 
 ### Why
 
@@ -96,6 +98,8 @@ Widening the search after each round to the shape that a reviewer had found. Wit
 - `TestPrepare` failed with `Not true: no error`, since it had `order by 1` as its example of what is not supported. I had run the packages under `/internal` and not the one at the root.
 - At 1,000 seeds, `nameFromZero`, `nameTableColumns`, and `nameStarOne` failed with `finds the bug by another violation`: `with other rows before its error`. Another order gives other rows before an overflow, and the list of symptoms had only the other rows without an error.
 - A seed that I had added for `FuzzSQL` failed: `the engine gives not supported (s4ql: not supported: LIMIT without ORDER BY on every GROUP BY column (at offset 88)), and the rules []`. The rule compared the number of terms, and not whether they are those of GROUP BY. The engine was right.
+- Ten minutes of `FuzzSQL` found `seleCt 0 from ts where k=(seleCt*from t1 order BY 1)`: `the engine computed no scalar subquery, and none fails by the rules`. The check of a subquery's value did not know the position. The next ten minutes found `seleCt sum(seC)from d4 group BY dAY*uniXepoCh()`, which fails on 40f0cdd7 too: the rules expect no refusal of a text column in arithmetic in GROUP BY.
+- `TestDifferential` of `joins` at 400 sequences failed twice in 1,200 with `select of one table in sorted order with another error`, for a text of 640 bytes under a length limit of 1,000. The model sorted `select *` in a subquery, where SQLite keeps the key twice, and got `string or blob too big`. SQLite gives the rows for the text itself, as the engine does. The model sorts the primary keys alone now.
 
 ### What I learned
 
@@ -112,3 +116,5 @@ Knowing when to stop. From the fourth round on, most findings were statements th
 ### Future work
 
 `main` has got `count(distinct x)` since this branch began, in the same functions. A merge has to run the tests of both.
+
+The rules of `FuzzSQL` need the refusal of a text column in the arithmetic of GROUP BY.

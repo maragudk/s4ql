@@ -2189,7 +2189,7 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `groupRankReverse` | 182 of 1,000, each by its own violation, "rows reversed aggregate direction" | none, a bug of grouping | 0 |
 | `groupRankNull` | 126 of 1,000, each by its own violation, "rows high NULL score" | none, a bug of grouping | 0 |
 | `groupRankSecond` | 127 of 1,000, 124 of them by its own violation, "rows ascending second rank term" | none, a bug of grouping | 0 |
-| `groupRankAlias` | 148 of 1,000, each by its own violation, "rows first result for aggregate alias" | none, a bug of grouping | 0 |
+| `groupRankAlias` | 160 of 1,000, each by its own violation, "rows first result for aggregate alias" | none, a bug of grouping | 0 |
 | `groupRankTies` | 75 of 1,000, each by its own violation, "rows forward rank ties" | none, a bug of grouping | 0 |
 | `groupRankDraw` | 154 of 1,000, each by its own violation, "rows reversed explicit rank" | none, a bug of grouping | 0 |
 | `groupRankLimitFirst` | 167 of 1,000, each by its own violation, "rows limited before ranking" | none, a bug of grouping | 0 |
@@ -2198,7 +2198,7 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `groupRankExpr` | 121 of 1,000, each by its own violation, "rows first aggregate for expression" | none, a bug of grouping | 0 |
 | `groupSignedZero` | 116 of 1,000, each by its own violation, "rows split signed zero" | none, a bug of grouping | 0 |
 | `groupLastKey` | 117 of 1,000, each by its own violation, "rows last key sign" | none, a bug of grouping | 0 |
-| `groupNoWinner` | 117 of 1,000, each by its own violation, "rows first row instead of extremum" | none, a bug of grouping | 0 |
+| `groupNoWinner` | 114 of 1,000, each by its own violation, "rows first row instead of extremum" | none, a bug of grouping | 0 |
 | `groupUnstable` | 158 of 1,000, each by its own violation, "rows reversed inputs within computed groups" | none, a bug of grouping | 0 |
 | `groupHavingIgnored` | 177 of 1,000, 155 of them by its own violation, "rows ignored aggregate HAVING" | none, a bug of grouping | 0 |
 | `groupKeyLate` | 117 of 1,000, 60 of them by its own violation, "before s4ql: division by zero in /" | none, a bug of grouping | 0 |
