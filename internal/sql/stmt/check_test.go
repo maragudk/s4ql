@@ -439,6 +439,7 @@ func FuzzCheck(f *testing.F) {
 		"delete from t where k < (select count(k) from t where b = ?)",
 		"select * from t where k = (select count(*) from u where max(b) = 1)",
 		"select * from t where k = (select min(count(*)) from u)",
+		"alter table t add n int default (cast('12' as int)) not null", "alter table t add n int default (-cast(cast(1.9 as int) as int))", "alter table t add n int default (cast(null as int)) not null", "alter table t add s text default (cast(upper('a') as text))",
 		"alter table t add n int default (a) not null",
 		`alter table t add "s4ql k" int`,
 		"alter table t add b blob default (randomblob(500000000)) not null",

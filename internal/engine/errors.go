@@ -459,6 +459,13 @@ func tooLongForCache(what, name string) error {
 	return fmt.Errorf("%w: the %v %v, whose statement in the cache is longer than the length limit", stmt.ErrNotSupported, what, name)
 }
 
+// columnOfCast is s4ql's "not supported" for a column whose default is a CAST of a literal, on a table
+// with rows. SQLite computes the CAST for them, and the storage takes a literal there.
+func columnOfCast(table, column string) error {
+	return fmt.Errorf("%w: the column %v, whose default is a CAST, on the table %v, which has rows; write the value that the default gives as a literal",
+		stmt.ErrNotSupported, column, table)
+}
+
 // columnOfEmptied is s4ql's "not supported" for a column that only a table without rows takes, on a
 // table whose rows the transaction deleted. SQLite adds it, and the storage cannot record it: see
 // [core.ErrTableEmptied].

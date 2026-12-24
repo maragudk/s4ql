@@ -233,6 +233,26 @@ func (d Default) Present() bool {
 	return d.Value != nil || d.Expression.Present() || d.NotConstant
 }
 
+// CastOfLiteral reports whether the expression of d is a literal under CAST, nested or not and with a
+// minus sign or not, which is the only expression that SQLite computes for the rows of a table when it
+// adds the column.
+func (d Default) CastOfLiteral() bool {
+	if !d.Expression.Present() {
+		return false
+	}
+	e := d.Expression
+	for e.Kind != ExprValue {
+		switch {
+		case e.Kind == ExprNegate:
+		case e.Kind == ExprCall && e.Function >= FuncCastInteger && e.Function <= FuncCastBlob:
+		default:
+			return false
+		}
+		e = e.Operands[0]
+	}
+	return true
+}
+
 // MaxDefaultNodes is the most nodes, literals, operators, and calls together, that the expression of
 // a [Default] has. A default of more is not supported, so that the work of computing one is bounded.
 const MaxDefaultNodes = 10_000
@@ -1812,13 +1832,13 @@ func (s *AddColumn) ColumnError(table string, columns []string) *sqlerr.Error {
 // RowsError of the statement: the error that SQLite gives for its column when it runs the statement
 // on a table that has a row, or nil. A column that is NOT NULL needs a default other than NULL there,
 // and the default is a literal, since SQLite does not compute one for the rows that are there. Each has
-// the offset -1.
+// the offset -1. There is none for a default of [Default.CastOfLiteral].
 func (s *AddColumn) RowsError() *sqlerr.Error {
 	c := s.Column
 	switch {
 	case c.NotNull && (!c.Default.Present() || c.Default.Value == Null{}):
 		return addError("Cannot add a NOT NULL column with default value NULL")
-	case c.Default.Expression.Present():
+	case c.Default.Expression.Present() && !c.Default.CastOfLiteral():
 		return addError("Cannot add a column with non-constant default")
 	}
 	return nil

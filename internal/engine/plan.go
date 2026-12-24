@@ -102,7 +102,8 @@ type DropIndex struct {
 // AddColumn adds a column to a table, which must exist and have no column of its name, after its last
 // column. SQLite refuses a column that is its PrimaryKey, once it has checked everything else that
 // it checks before the rows of the table. WithRows is the error that SQLite gives for the column on
-// a table that has a row, as [stmt.AddColumn.RowsError] gives it, or nil; [Format] does not print it.
+// a table that has a row, as [stmt.AddColumn.RowsError] gives it, or s4ql's refusal of a default that
+// SQLite computes there, or nil; [Format] does not print it.
 type AddColumn struct {
 	Table      stmt.Name
 	Column     ColumnDef
@@ -551,6 +552,8 @@ func NewPlan(s stmt.Statement) Plan {
 		p := &AddColumn{Table: s.Table, Column: columnDef(s.Column), PrimaryKey: s.Column.PrimaryKey, SQL: s.SQL}
 		if err := s.RowsError(); err != nil {
 			p.WithRows = err
+		} else if s.Column.Default.CastOfLiteral() {
+			p.WithRows = columnOfCast(s.Table.Value, s.Column.Name.Value)
 		}
 		return p
 	case *stmt.Insert:

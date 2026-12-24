@@ -1727,6 +1727,14 @@ func checkAddColumn(t testing.TB, open func(testing.TB) *db, src string, s *stmt
 			fails(sql, d.exec(sql), e)
 			continue
 		}
+		if c.Default.CastOfLiteral() {
+			// SQLite computes it, and stops only where a NULL breaks NOT NULL.
+			if err := d.exec(sql); err != nil {
+				is.True(t, c.NotNull, sql)
+				sqliteError(t, sql, err, 1, "NOT NULL constraint failed")
+			}
+			continue
+		}
 		d.must(sql)
 		var want stmt.Value = stmt.Null{}
 		if c.Default.Value != nil {

@@ -132,6 +132,41 @@ func TestEngine_addColumn(t *testing.T) {
 		}
 	})
 
+	t.Run("should refuse a default of CAST on a table with rows, take the literal that the refusal says to write, and take it on a table without rows", func(t *testing.T) {
+		for _, c := range []struct{ typ, value, literal string }{
+			{"int", "cast('12' as int)", "12"},
+			{"int", "-cast('3' as integer)", "-3"},
+			{"text", "cast(cast(1.9 as int) as text)", "'1'"},
+			{"text", "cast(x'41' as text)", "'A'"},
+			{"int", "cast(null as int)", "null"},
+			{"blob not null", "cast('ab' as blob)", "x'6162'"},
+		} {
+			d := newDuo(t, 0, addSetup...)
+			src := "alter table t add c " + c.typ + " default (" + c.value + ")"
+			got := d.i.exec(src)
+			is.Equal(t, "not supported", got.err, src)
+			is.Equal(t, "s4ql: not supported: the column c, whose default is a CAST, on the table t, which has rows; write the value that the default gives as a literal", got.message)
+			// SQLite computes the same value from the literal.
+			is.Equal(t, "", d.o.run(t, "savepoint cast").err)
+			is.Equal(t, "", d.o.run(t, src).err)
+			want := d.o.run(t, "select c from t order by k").String()
+			is.Equal(t, "", d.o.run(t, "rollback to cast").err)
+			is.Equal(t, "", d.o.run(t, "release cast").err)
+			d.run("alter table t add c " + c.typ + " default " + c.literal).ok()
+			is.Equal(t, want, d.i.query("select c from t order by k").String())
+			d.run("alter table e add c " + c.typ + " default (" + c.value + ")").ok()
+			d.run("insert into e (k) values (1)").ok()
+			d.same()
+			d.i.restart(true, engine.Options{})
+			d.same()
+		}
+		// SQLite computes no other expression, also under a CAST.
+		d := newDuo(t, 0, addSetup...)
+		for _, value := range []string{"cast(1 + 1 as int)", "cast(length('a') as int)", "abs(-1)", "max(1, 2)"} {
+			d.run("alter table t add c int default (" + value + ")").is("1/1: Cannot add a column with non-constant default")
+		}
+	})
+
 	t.Run("should refuse the 2,001st column with SQLite's error, before the name", func(t *testing.T) {
 		var columns []string
 		for i := range 1999 {
