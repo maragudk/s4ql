@@ -2830,10 +2830,15 @@ func (p *pair) checkPlan(src, table string, a engine.Access, ct *s4qlpb.CreateTa
 
 // wantPlans are the rows of SQLite's plan of the statement of the cache for the scan of the access a
 // on the table ct with the indexes cis: the row of [wantPlan], and then SQLite's sort exactly where a
-// is sorted.
+// is sorted and can read more than one row. A scan that pins every column of a unique index to a
+// value other than NULL reads one row at most, for which SQLite plans no sort.
 func wantPlans(a engine.Access, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex) []string {
 	plan := []string{wantPlan(a, ct, cis)}
-	if a.Sorted {
+	oneRow := slices.ContainsFunc(cis, func(ci *s4qlpb.CreateIndex) bool {
+		n := len(ci.GetColumns())
+		return ci.GetIndex() == a.Index && ci.GetUnique() && len(a.Equal) >= n && !slices.ContainsFunc(a.Equal[:n], (*s4qlpb.Value).HasNull)
+	})
+	if a.Sorted && !oneRow {
 		plan = append(plan, "USE TEMP B-TREE FOR ORDER BY")
 	}
 	return plan
@@ -6011,6 +6016,9 @@ var fuzzSetUp = []string{
 	"insert into d4 (k) values (1)",
 	"create table m2 (b text, v int, a int, primary key (a, b)) strict, without rowid",
 	"insert into m2 values ('x', 1, 1), ('y', null, 1), ('x', 3, 2)",
+	"create table u2 (k int primary key, e text unique, a int, b int, unique (a, b)) strict, without rowid",
+	"create unique index u2k on u2 (b desc, k)",
+	"insert into u2 values (1, 'x', 1, 1), (2, null, 1, 2), (3, 'y', null, 1), (4, 'z', 4, 4)",
 }
 
 // shardedAdd gives a function that adds a seed of f, as f.Add does, if the shard of the test holds
@@ -6044,8 +6052,8 @@ func FuzzSQL_core(f *testing.F) {
 // fuzzSQL is [FuzzSQL] on the instances of newInstance. Its seeds are statements of a sequence of
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
 // and texts with arithmetic, with text, of upserts, of inserts of several rows, of expressions in
-// VALUES, of strftime, of the current time, of randomblob, and of a primary key of several
-// columns. The clock of the instance moves
+// VALUES, of strftime, of the current time, of randomblob, of a primary key of several
+// columns, and of constraints of uniqueness. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
@@ -6132,6 +6140,23 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select distinct a from m2 order by a",
 		"select x.k, y.b from ts as x left join m2 as y on y.a = x.k and y.b > 'x' order by x.k, y.a, y.b",
 		"select x.v, y.v from m2 as x join m2 as y on y.b = x.b and y.a = x.v",
+		"insert into u2 values (5, 'x', 1, 1), (6, null, 1, null), (7, 'w', 4, 4) on conflict do nothing returning *",
+		"insert into u2 values (5, 'x', 9, 9), (2, 'v', 8, 8) on conflict (e) do update set b = excluded.b, k = excluded.k returning k",
+		"insert into u2 values (5, 'v', 1, 2) on conflict (b, a) do update set e = excluded.e where excluded.k > ?",
+		"insert into u2 values (1, 'y', 4, 4)",
+		"insert into u2 values (5, 'x', 1, 1) on conflict (a) do nothing",
+		"update u2 set b = b + 1 where a = 1 returning *",
+		"update u2 set a = 1, e = null",
+		"update u2 set e = 'x' where a = 4",
+		"delete from u2 where e = 'x' returning b",
+		"select * from u2 where a = 1 and b > 1 order by b desc, k",
+		"select k from u2 where e = 'x' order by b, k limit 1",
+		"select k from u2 order by e limit 1",
+		"create unique index u2b on u2 (b)",
+		"create unique index u2b on u2 (a desc, k)",
+		"drop index u2k",
+		"drop index sqlite_autoindex_u2_1",
+		"create table d (k int primary key, v int unique, w text, unique (w, v)) strict, without rowid",
 		"select 0 from t1 a order by a.v1 limit 0",
 		"select a.* from t1 a limit 0",
 		"select count(*) from t1 a group by a.v1",

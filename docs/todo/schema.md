@@ -1,35 +1,48 @@
 # The schema
 
-**Agreed** with Markus on 2026-12-23. Primary keys of several columns are built, and the others are not. The counts are of the 24 sampled applications in [next-forms-2026-12-23.md](../research/next-forms-2026-12-23.md). The others change a storage format, and formats still break freely (see [AGENTS.md](../../AGENTS.md)).
+**Agreed** with Markus on 2026-12-23. Primary keys of several columns and `unique` constraints are built, and the others are not. The counts are of the 24 sampled applications in [next-forms-2026-12-23.md](../research/next-forms-2026-12-23.md). The others change a storage format, and formats still break freely (see [AGENTS.md](../../AGENTS.md)).
 
 ## `unique` constraints
 
-Built: "Yes, build unique". 22 of 24 applications.
-
-- `unique` on a column, `unique (a, b)` in a table, and `create unique index`.
-- A duplicate gives SQLite's error, also between concurrent writers.
-- `on conflict (col)` of an upsert can target them.
-
-The design study is [unique-2026-12-23.md](../research/unique-2026-12-23.md). It corrected two assumptions:
-
-- Enforcement needs no new conflict check at commit: there is one writer, and the manifest swap is checked against its parent, so a check inside the write transaction is safe.
-- Keys of several columns need no new key encoding: the format and the core already support them, and only the engine and the statement pass change.
-
-Order: keys of several columns first (built on the branch `composite-keys`, in verification), then `unique` as a flag on an index.
+Built on 2026-12-24: "Yes, build unique". 22 of 24 applications. What runs is in [the roadmap](../roadmap.md#schema), the design in [the study](../research/unique-2026-12-23.md), and how the engine does it in [its README](../../internal/engine/README.md#uniqueness). The cache's layout went from version 5 to 6, so a cache of before is refused and built again from the log. Logs of before still read.
 
 **Agreed** with Markus on 2026-12-24:
 
 - A multi-row `update` of a unique column follows s4ql's written order of rows and gives SQLite's error for that order. So it can fail where SQLite's plan would have succeeded, and the reverse. The stored data never differs.
 - Uniqueness is not checked at the end of the statement.
 
-Markus on 2026-12-24, asked what replay does with a log whose commit holds a duplicate: "How would it get into the log in the first place? Let's not build features around handling that while we're still building heavily. Maybe once everything is more stable." So nothing is built for that case. What stays is what correct operation needs:
+Markus on 2026-12-24, asked what replay does with a log whose commit holds a duplicate: "How would it get into the log in the first place? Let's not build features around handling that while we're still building heavily. Maybe once everything is more stable." So nothing is built for that case. The cache has real unique indexes, so SQLite fails, and the replay stops with `the log is broken: UNIQUE constraint failed: t.a`.
 
-- Replay applies a commit's deletes before its upserts and tracks displaced rows, so that valid commits are never refused. In the study's model, today's method refused 53% of valid commits and accepted 57% of invalid ones once unique columns exist.
-- The cache has real unique indexes, so SQLite itself errors if a duplicate ever arrived.
+The spec is silent on constraints. The lead proposes wording to Markus.
 
-The cache layout's version rises, so existing caches are refused and rebuilt from the log once. Logs written before still read.
+### Decisions of the builder
 
-The spec is silent on constraints. The lead proposes wording to Markus once the behaviour is built and measured.
+- **SQLite judges uniqueness, in the cache.** The table of the cache has the constraints of the statement, on their side of the primary key, and the unique indexes. So the error, its code, 1555 for the primary key and 2067 for the others, and which of several broken constraints gives it are SQLite's own.
+- **The order in which SQLite checks the constraints is that of their indexes, the newest first,** after the target of `on conflict`, which comes before all others. The study says that the key stands where the text declares it. That does not hold for a primary key of one column of the type `integer`: SQLite makes its index last, so the key is checked first of the table's constraints, unless a `unique` on the column comes before it.
+- **The commit format gets `unique` on `CreateIndex`, and on `CreateTable` the list of the constraints with the number of those before the primary key.** That number decides the order of the errors.
+- **A commit writes the deletes of a table before its upserts,** and the replay sets rows aside that take each other's values, and writes them at the end. So a commit that exchanges unique values is replayed as any other.
+- **An `update` that sets a unique column runs once, in the order of the rule,** where another `update` runs in the order of the key and is replayed only for its error.
+- **The error of such an `update` says what to write where its own order made it fail:** `UNIQUE constraint failed: t.n; the UPDATE changes the row that has these values after this one; write two in one transaction, the first to values that no row has, as in SET n = -1 - n, and the second to the new ones, as in SET n = -n`. `Error.Message` of the driver holds SQLite's message alone. Where the values belong to a row that the `update` leaves alone or has changed already, no order helps, and there is no advice.
+- **`do update` on a unique target may set the key,** which moves the row. Setting a column of the target stays refused.
+- **`do update` without a target is refused.** SQLite takes it, and which row it changes then depends on the order in which the indexes were made.
+- **A `unique` on the columns of the primary key, or of an earlier `unique`, is refused,** in the same order of the columns, since SQLite makes no index for it. In another order it is another index, and is taken.
+- **`insert or ignore` names `on conflict do nothing` without a target,** and `replace` says to delete first a row that has other unique values of the new row, since both have to hold in a table with unique columns.
+- **`drop index` of the index of a constraint** gives SQLite's `index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped`, for the name that SQLite gives it, `sqlite_autoindex_t_1`.
+- **Two attributes of telemetry came with it:** `statement.index.unique` for a `create index`, and `statement.insert.conflict` for an `insert` with `on conflict`, the columns of its target. A write that fails for a unique value has the constraint in `error` and the code in `sqlite.extended_code` already.
+
+### Known differences from SQLite
+
+With `t (k int primary key, n int unique, v int)`, an index on `(v desc)`, and the rows `(1, 1, 1)` and `(2, 2, 2)`:
+
+- `update t set n = n + 1 where v > 0` succeeds in s4ql, which reads the rows by the index on `v` and so changes the row of 2 first. SQLite's planner may read by the key, and then fails with `UNIQUE constraint failed: t.n`. With `n = n - 1` it is the reverse.
+- `insert into t values (3, 1, 1) on conflict (n) do update set n = 5` is refused as `assignment to a column of the conflict target`, where SQLite moves the row.
+- `select * from t order by n limit 1` is refused, as before: `n` takes `null`, so two rows can tie.
+
+### Open
+
+- **`limit` with an `order by` of unique columns that do not take `null`.** The roadmap says that such columns count as a total order, and s4ql still asks for the primary key. If they count, `drop index` can turn a query that runs into one that is refused.
+- **`distinct` over unique columns** still compares the rows, and a lookup that pins a unique index is a scan that ends after one row.
+- Lookups by the elements of an `in` on a unique column, which is the [open question of `in`](in-list.md).
 
 ## Primary keys of several columns
 
