@@ -664,8 +664,9 @@ func hasExistsAt(s stmt.Statement, j int) bool {
 }
 
 // gaveFailure reports whether the run r failed at the step stage with the failure f, as the rules of
-// order find it: SQLite's own error where it has one, as [stmttest.Failure.Own] says, and otherwise s4ql's evaluation
-// error of the kind of f at its offset, at its operator or its function, but for a subquery that found two rows.
+// order find it: SQLite's own error where it has one, as [stmttest.Failure.Own] says, and otherwise
+// s4ql's evaluation error of the kind of f at its offset, at its operator or its function, but for a
+// subquery that found two rows.
 func gaveFailure(r outcome, stage string, f stmttest.Failure) bool {
 	if r.failed != stage || f.Kind == stmttest.ErrSubqueryRows && (len(r.before) != 0 || len(r.rows) != 0) {
 		return false

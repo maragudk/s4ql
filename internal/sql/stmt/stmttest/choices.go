@@ -366,6 +366,16 @@ type choicePlace struct {
 	advice string
 }
 
+// compared gives p for the values that a nullif, min, or max at p compares: a CAST of one alone would
+// change what it compares as, so it goes around the call.
+func (p choicePlace) compared() choicePlace {
+	const around = " around the min, max, or nullif"
+	if p.advice != "" && !strings.HasSuffix(p.advice, around) {
+		p.advice += around
+	}
+	return p
+}
+
 // placeOf the name of a place without an advice.
 func placeOf(name string) choicePlace {
 	return choicePlace{name: name, takes: map[string]typeSet{
@@ -419,7 +429,7 @@ func (k *choices) refusalsAt(e stmt.Expression, p choicePlace) []string {
 		refusals = k.computedRefusals(e, p, of)
 	case e.Function == stmt.FuncMin || e.Function == stmt.FuncMax:
 		for i := range of {
-			of[i] = p
+			of[i] = p.compared()
 		}
 		refusals = k.extremeRefusals(e)
 	case e.Chooses():
@@ -427,6 +437,7 @@ func (k *choices) refusalsAt(e stmt.Expression, p choicePlace) []string {
 			of[i] = p
 		}
 		if e.Function == stmt.FuncNullif {
+			of[0] = p.compared()
 			refusals = k.unmet(e.Operands[0], e.Operands[1], e.Span.Start)
 		}
 		if e.Kind == stmt.ExprMatch {

@@ -772,7 +772,7 @@ func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got ans
 			return true, false, "is no *expr.Error"
 		case f == nil:
 			return true, false, "by the rules of order the statement fails nowhere"
-		case f.Kind == nil || ee.Kind != f.Kind || ee.Op.String() != f.Op.String() || ee.Span.Start != f.Offset:
+		case f.Kind == nil || ee.Kind != f.Kind || ee.Op.String() != f.Op.String() || ee.Function != f.Function || ee.Span.Start != f.Offset:
 			return true, false, fmt.Sprintf("by the rules of order the first failure is %v", f)
 		}
 		p.count(writeOrderCame)
@@ -885,8 +885,9 @@ func (p *pair) constantOrder(c stmttest.Call, s stmt.Statement, args []any, got 
 }
 
 // gave reports whether the answer got of the engine is the failure f of an expression, as the rules
-// of order find it: SQLite's own error where it has one, as [stmttest.Failure.Own] says, whose message names no
-// operator, or the evaluation error of the kind of f at its operator, or its function, and offset.
+// of order find it: SQLite's own error where it has one, as [stmttest.Failure.Own] says, whose message
+// names no operator, or the evaluation error of the kind of f at its operator, or its function, and
+// offset.
 func gave(got answer, f *stmttest.Failure) bool {
 	if own := f.Own(); own != "" {
 		return got.err == own

@@ -1636,11 +1636,19 @@ A test checks that every name the pass gives in any test is in these tables.
 | `text as an argument; write CAST(... AS REAL)` | The same for a number, the argument of `abs` and the first of `round`, as in `abs('-5')`. |
 | `blob as an argument; write CAST(... AS REAL)` | As the row above. |
 | `number as an argument; write CAST(... AS TEXT)` | The same for text, as in `length(5)`. `length`, `octet_length`, `substr`, and `instr` take a blob too. |
-| `blob as an argument; write CAST(... AS TEXT)` | The same for a text and a blob, as in `upper(x'61')`, or a `substr` of a blob, whose CAST goes around the `substr`. |
+| `blob as an argument; write CAST(... AS TEXT)` | A blob is the argument of a function that takes text alone, as in `upper(x'61')`. So is a `substr` of a blob, and the CAST goes around the `substr`. |
+| `number as an argument; write CAST(... AS TEXT) around the min, max, or nullif` | The value is in a `min`, a `max`, or a `nullif` in the argument, as in `length(max(9, 10))`. SQLite compares the values as they are, 9 before 10, and converts the one that the call gives. As texts, 9 comes after 10. |
+| `blob as an argument; write CAST(... AS TEXT) around the min, max, or nullif` | As the row above. |
+| `text as an argument; write CAST(... AS INTEGER) around the min, max, or nullif` | As the row above. |
+| `real as an argument; write CAST(... AS INTEGER) around the min, max, or nullif` | As the row above. |
+| `blob as an argument; write CAST(... AS INTEGER) around the min, max, or nullif` | As the row above. |
+| `text as an argument; write CAST(... AS REAL) around the min, max, or nullif` | As the row above. |
+| `blob as an argument; write CAST(... AS REAL) around the min, max, or nullif` | As the row above. |
 | `NULL as an argument; write CAST(NULL AS TEXT)` | An argument that is a text, or a text or a blob, is the literal NULL. The CAST gives the NULL a type, so the call runs and gives what SQLite gives for the NULL. `typeof` and `cast` take NULL. |
 | `NULL as an argument; write CAST(NULL AS INTEGER)` | The same for an integer, as in `substr(s, null)`. |
-| `NULL as an argument; write CAST(NULL AS REAL)` | The same for a number, as in `abs(null)`. |
-| `NULL as an argument; write CAST(NULL AS TEXT), or CAST(NULL AS BLOB) beside a blob` | The same for `instr`, whose arguments are two texts or two blobs. |
+| `NULL as an argument; write CAST(NULL AS REAL)` | The same for the first argument of `round`. |
+| `NULL as an argument; write CAST(NULL AS REAL), or CAST(NULL AS INTEGER) beside an integer` | The same for `abs`, whose result has the type of its argument, as in `i = abs(null)`. |
+| `NULL as an argument; write CAST(NULL AS TEXT), or CAST(NULL AS BLOB) beside a blob` | The same for `instr`, whose arguments are two texts or two blobs, and for the first argument of `substr`, whose result has its type. |
 | `NULL as an argument; SQLite reads it as the character NUL, which no text of s4ql has` | An argument of `char` is NULL. |
 | `text and a blob in a call of instr; write CAST(... AS TEXT) for the blob` | In the parentheses of a DEFAULT, a call of `instr` has a text and a blob, which SQLite compares as texts. The offset is that of the name. |
 | `char without an argument; write ''` | `char()`, which SQLite gives as the empty text. The offset is that of the closing parenthesis. |
@@ -1648,7 +1656,7 @@ A test checks that every name the pass gives in any test is in these tables.
 | `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write REAL` | As the row above. |
 | `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write TEXT` | As the row above. |
 | `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write BLOB` | As the row above. |
-| `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER for digits alone, or REAL` | The same for a type of SQLite's NUMERIC affinity, as `NUMERIC`, `DECIMAL(10, 2)`, `BOOLEAN`, or none, whose value is an integer or a real, whichever the text is. `CAST('1e2' AS INTEGER)` is 1, and AS REAL is 100.0. |
+| `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER for digits alone that fit 64 bits, or REAL` | The same for a type of SQLite's NUMERIC affinity, as `NUMERIC`, `DECIMAL(10, 2)`, `BOOLEAN`, or none, whose value is an integer or a real, whichever the text is. `CAST('1e2' AS INTEGER)` is 1, and AS REAL is 100.0. |
 | `random other than randomblob` | An expression calls `random`, with any arguments. The offset is that of the name of the function. |
 | `length of randomblob below 1` | The length of `randomblob` is an integer literal below 1, with or without a sign, as in `randomblob(0)` or `randomblob(-1)`. SQLite gives one byte. The offset is that of the first token of the length. |
 | `real as the length of randomblob` | The length of `randomblob` is a real literal, with or without a sign, as in `randomblob(2.5)`, or, in a DEFAULT, arithmetic with a real, as in `randomblob(1 + 0.5)`. SQLite takes its integer part. The offset is that of the first token of the length. |

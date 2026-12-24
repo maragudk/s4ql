@@ -572,7 +572,7 @@ func (d *textFnsDraw) refused() Call {
 		{"char without an argument", "select k, char() from texts", "write ''", "select k, '' from texts"},
 		{"another type of CAST for integers", "select k, cast(s as bigint) from texts", "write INTEGER", "select k, cast(s as integer) from texts"},
 		{"another type of CAST for text", "select k, cast(n as varchar(10)) from texts", "write TEXT", "select k, cast(n as text) from texts"},
-		{"CAST to numeric", "select k, cast(t as numeric) from texts", "write INTEGER for digits alone, or REAL", "select k, cast(t as real) from texts"},
+		{"CAST to numeric", "select k, cast(t as numeric) from texts", "write INTEGER for digits alone that fit 64 bits, or REAL", "select k, cast(t as real) from texts"},
 		{"several types in max", "select k, max(r, 0) from texts", "write every argument with one type, such as 0.0 instead of 0 beside a real", "select k, max(r, 0.0) from texts"},
 	}
 	c := refusals[d.r.IntN(len(refusals))]

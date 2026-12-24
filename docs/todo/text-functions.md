@@ -241,14 +241,16 @@ Built on 2026-12-24 on branch `text-functions2`, in the commit format, the state
 | `select round(2.345, k / 2.0) from t` | `real in a call of round; write CAST(... AS INTEGER)` |
 | `select abs('-5')` | `text as an argument; write CAST(... AS REAL)` |
 | `select instr(s, b) from t` | `text and a blob in a call of instr; write CAST(... AS TEXT) for the blob` |
+| `select length(max(n, m)) from t`, with two integers | `column of type INTEGER in a call of length; write CAST(... AS TEXT) around the min, max, or nullif`, since a CAST of one value changes what it compares as |
 | `select length(null)` | `NULL as an argument; write CAST(NULL AS TEXT)`, and `INTEGER` or `REAL` where the argument is one |
-| `select instr(b, null) from t` | `NULL as an argument; write CAST(NULL AS TEXT), or CAST(NULL AS BLOB) beside a blob` |
+| `update t set i = abs(null)` | `NULL as an argument; write CAST(NULL AS REAL), or CAST(NULL AS INTEGER) beside an integer` |
+| `select instr(b, null) from t`, and `substr(null, 1)` | `NULL as an argument; write CAST(NULL AS TEXT), or CAST(NULL AS BLOB) beside a blob` |
 | `select upper(substr(b, 2)) from t`, with `b blob` | `blob in a call of upper; write CAST(... AS TEXT)`, at the `substr`, since the part of the text is another one |
 | `select char(null)` | `NULL as an argument; SQLite reads it as the character NUL, which no text of s4ql has` |
 | `select char()` | `char without an argument; write ''` |
-| `select max(r, 0) from t`, with `r real` | `a real compared with an integer in a call of max; write every argument with one type, such as 0.0 instead of 0 beside a real` |
+| `select max(r, 0) from t`, with `r real` | `a real compared with an integer in a call of max; write every argument with one type, such as 0.0 instead of 0 beside a real`. Where the 0 is the greatest, SQLite gives an integer, and the rewrite a real. |
 | `select cast(s as bigint) from t` | `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER` |
-| `select cast('1.5' as decimal(10, 2))`, and `numeric` | `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER for digits alone, or REAL`. SQLite gives an integer or a real, whichever the text is, and the CAST always the one that it names. |
+| `select cast('1.5' as decimal(10, 2))`, and `numeric` | `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER for digits alone that fit 64 bits, or REAL`. SQLite gives an integer or a real, whichever the text is, and the CAST always the one that it names. |
 | `select quote(?)` | `function that s4ql does not have; compute the value in the application and pass it as a ?`; with a column, `select the column and compute the value in the application` |
 | `create table t (k int primary key, v text default (quote('a')))` | `function that s4ql does not have; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT` |
 
@@ -260,11 +262,12 @@ Each is an error of the evaluation, where SQLite gives a value that s4ql does no
 - **`char` of 0, of half a surrogate pair, or of a NULL from a row or an argument,** which SQLite reads as 0: `select char(65, 0)` and `select char(55296)`. The error comes before that of a text that is too long. A number that is no code point, as in `char(-1)`, gives U+FFFD in both.
 - **A cast to a real that is infinite:** `select cast('1e999' as real)`.
 
-`abs` of -9223372036854775808 is no such value: it fails with SQLite's own `integer overflow`, and a write that fails so sets the count of changes to 0, as SQLite does. Which statements reach it differs in three places, and `TestEngine_function` pins them:
+`abs` of -9223372036854775808 is no such value: it fails with SQLite's own `integer overflow`, and a write that fails so sets the count of changes to 0, as SQLite does. But the two do not always compute the same rows, so one can fail where the other does not. `TestEngine_function` pins the cases known:
 
-- **An `abs` without a column in `where`** is computed before any row, as every constant there, and SQLite computes it on the first row that reaches it: `select k from t where i = abs(-9223372036854775808) and k = 77` fails in s4ql, and gives no row in SQLite.
+- **An `abs` without a column in `where` or `set`** is computed before any row, as every constant there, and SQLite computes it on the first row that reaches it: `select k from t where i = abs(-9223372036854775808) and k = 77` and `update t set i = abs(-9223372036854775808) where k = 77` fail in s4ql, and find no row in SQLite.
 - **A column that `where` sets equal to the constant:** SQLite puts the constant in its place and computes the `abs` before any row, so `select k from t where i = -9223372036854775808 and abs(i) = 5` fails in SQLite on an empty table too, and gives no row in s4ql.
 - **A sort with `limit`:** SQLite computes the result columns of every row that enters its sorter, and s4ql those of the rows that it gives. `select k + 0 as n, abs(i) from t order by n desc, k limit 1` fails in SQLite for the smallest integer in another row.
+- **A left join whose right table nothing reads,** which SQLite leaves out: `select t.k from t left join t as u on u.k = t.k and abs(u.i) = 1` fails in s4ql for the smallest integer in `u.i`.
 
 ### The checks
 

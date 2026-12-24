@@ -438,8 +438,8 @@ func (r *recognizer) defaultExpression(d *ast.DefaultConstraint, typ Type) Defau
 // a call of randomblob whose length is arithmetic of a real, or a CASE or a function that may give one,
 // as "real as the length of randomblob", at the length, where SQLite takes the integer part of the real;
 // such a real as an integer argument of a function that [Function.Computes], and a text and a blob in
-// one call of instr, which SQLite converts; and a comparison, IN, a CASE with an operand, nullif, min, or max of values of several types, at its
-// start, where SQLite compares them.
+// one call of instr, which SQLite converts; and a comparison, IN, a CASE with an operand, nullif, min,
+// or max of values of several types, at its start, where SQLite compares them.
 func defaultTypes(e Expression) {
 	for _, o := range e.Operands {
 		defaultTypes(o)
@@ -2381,6 +2381,9 @@ const (
 	// [argumentPlace] gives it, which has an [Argument] added to it, and the function above its lowest
 	// byte.
 	inFunction
+	// inCompared is added to the place of an argument for a value in a nullif, min, or max there, which
+	// compares it.
+	inCompared place = 1 << 16
 )
 
 // argumentPlace of the argument at i, from 0, of the function f, which [Function.Computes].
@@ -2394,6 +2397,14 @@ func (p place) argument() Argument {
 		return 0
 	}
 	return Argument(p&0xff - inFunction)
+}
+
+// compared gives p for the values that a call of f at p compares and gives one of.
+func (p place) compared(f Function) place {
+	if p.argument() != 0 && (f == FuncNullif || f == FuncMin || f == FuncMax) {
+		return p | inCompared
+	}
+	return p
 }
 
 // integer reports whether p takes integers and no reals.
@@ -2412,7 +2423,12 @@ func (p place) takesBlob() bool {
 // real, and arithmetic takes no blob.
 func (p place) refusal(what string) string {
 	if a := p.argument(); a != 0 {
-		return argumentRefusal(Function(p>>8), a, what)
+		refusal := argumentRefusal(Function(p&^inCompared>>8), a, what)
+		if refusal != "" && p&inCompared != 0 {
+			// A CAST of one value changes what it compares as.
+			refusal += " around the min, max, or nullif"
+		}
+		return refusal
 	}
 	switch {
 	case p == inConcat:
@@ -2456,7 +2472,10 @@ func argumentRefusal(f Function, a Argument, what string) string {
 	switch {
 	case what == "NULL" && f == FuncChar:
 		return "NULL as an argument; SQLite reads it as the character NUL, which no text of s4ql has"
-	case what == "NULL" && f == FuncInstr:
+	case what == "NULL" && f == FuncAbs:
+		// The result has the type of the argument, also that of a NULL.
+		return "NULL as an argument; write CAST(NULL AS REAL), or CAST(NULL AS INTEGER) beside an integer"
+	case what == "NULL" && a == ArgTextOrBlob && (f == FuncInstr || f == FuncSubstr || f == FuncSubstring):
 		return "NULL as an argument; write CAST(NULL AS TEXT), or CAST(NULL AS BLOB) beside a blob"
 	case what == "NULL":
 		return "NULL as an argument; write CAST(NULL AS " + typ + ")"
@@ -3000,8 +3019,8 @@ var computing = func() map[string]Function {
 // arguments as [Function.Arguments] says and at most SQLite's 1,000, in parentheses that count to
 // [maxParentheses]. Each stands at the place of its [Argument], as [recognizer.argument] reads it. A
 // substr of a blob where p takes none is refused at the substr, since the part of its CAST to text is
-// another one. The call is one deeper than its deepest argument. SQLite gives `wrong number of arguments to function length()` for another number
-// once it has found the tables.
+// another one. The call is one deeper than its deepest argument. SQLite gives `wrong number of
+// arguments to function length()` for another number once it has found the tables.
 func (r *recognizer) computed(c *ast.FuncCall, f Function, deep string, p place) (Expression, int) {
 	if r.inDefault && !defaultFunctions[f] {
 		r.reject("function that a DEFAULT does not take")
@@ -3143,7 +3162,7 @@ func affinityOf(t *ast.TypeName) string {
 	case has("real", "floa", "doub"):
 		return "REAL"
 	}
-	return "INTEGER for digits alone, or REAL"
+	return "INTEGER for digits alone that fit 64 bits, or REAL"
 }
 
 // choice is a call c of the function f, which gives one of its arguments, at the place p: coalesce, iif,
@@ -3194,7 +3213,7 @@ func (r *recognizer) choice(c *ast.FuncCall, f Function, deep string, p place) (
 		case (f == FuncIif || f == FuncIf) && i%2 == 0 && i < len(c.Args)-1:
 			x, h = r.when(a, deep)
 		default:
-			x, h = r.chosen(a, deep, p)
+			x, h = r.chosen(a, deep, p.compared(f))
 		}
 		e.Operands = append(e.Operands, x)
 		height = max(height, h)

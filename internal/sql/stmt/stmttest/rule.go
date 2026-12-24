@@ -770,6 +770,10 @@ func ExpressionText(e stmt.Expression, args []any) (string, []any) {
 		}
 		if e.Function == stmt.FuncAbs {
 			// SQLite fails for the smallest integer, also on a row that it sorts and does not give.
+			if e.Operands[0].Function == stmt.FuncAbs {
+				// The value of an abs is never below 0.
+				return "abs(" + texts[0] + ")", bound
+			}
 			if o := e.Operands[0]; hasAbs(o) && !o.HasAggregate() {
 				// A text that names its operand once, so that nested calls do not multiply it.
 				return "(select abs(case when typeof(stmttest_a) <> 'integer' or stmttest_a > -9223372036854775808 then stmttest_a end) from (select " + texts[0] + " as stmttest_a))", bound

@@ -142,6 +142,9 @@ const (
 	// placeArgument is less than the place of every argument, which has a [stmt.Argument] added to it, and
 	// the function in its upper byte.
 	placeArgument
+	// placeCompared is added to the place of an argument for a value in a nullif, min, or max there, which
+	// compares it.
+	placeCompared place = 1 << 15
 )
 
 // argumentPlace of the argument at i of the function f, which [stmt.Function.Computes].
@@ -165,21 +168,26 @@ func (p place) takesNull() bool {
 // advice of a refusal of a value of another type than p takes: the CAST that converts it as SQLite
 // does, or nothing.
 func (p place) advice() string {
+	advice := ""
 	switch p.argument() {
 	case stmt.ArgText, stmt.ArgTextOrBlob:
-		return "; write CAST(... AS TEXT)"
+		advice = "; write CAST(... AS TEXT)"
 	case stmt.ArgInteger:
-		return "; write CAST(... AS INTEGER)"
+		advice = "; write CAST(... AS INTEGER)"
 	case stmt.ArgNumber:
-		return "; write CAST(... AS REAL)"
+		advice = "; write CAST(... AS REAL)"
 	}
-	return ""
+	if advice != "" && p&placeCompared != 0 {
+		// A CAST of one value changes what it compares as.
+		advice += " around the min, max, or nullif"
+	}
+	return advice
 }
 
 // String of the place, as a refusal or an internal error names it: "in arithmetic".
 func (p place) String() string {
 	if p.argument() != 0 {
-		return "in a call of " + stmt.Function(p>>8).String()
+		return "in a call of " + stmt.Function(p&^placeCompared>>8).String()
 	}
 	switch p {
 	case placeConcat:
@@ -675,6 +683,9 @@ func (x *Program) addChoice(e stmt.Expression, p place, columns map[string]Colum
 		at, chosen := other, len(next) > 0 && next[0] == i
 		if chosen {
 			at, next = p, next[1:]
+			if p.argument() != 0 && (e.Function == stmt.FuncNullif || e.Function == stmt.FuncMin || e.Function == stmt.FuncMax) {
+				at |= placeCompared
+			}
 		}
 		// A literal and a parameter that a value is compared with are held to nothing of their own.
 		j, err := x.addNode(o, at, chosen, columns, slot)

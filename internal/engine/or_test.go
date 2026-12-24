@@ -254,8 +254,12 @@ func TestEngine_or(t *testing.T) {
 			{"n >= 0 or s = cast(? || ? as text)", []any{long, long}, failed},
 			{"n >= 0 or n in (7, 1 + cast(? || ? as integer))", []any{long, long}, failed},
 			{"n >= 0 or cast(cast('9' || ? as text) || ? as blob) = x'00'", []any{long, long}, failed},
-			{"n >= 0 or s = cast(cast(x'ff' as text) || ? as text)", []any{long}, ""},
 			{"n >= 0 or s = cast(length(? || ?) as text)", []any{long, long}, ""},
+			// The operand of IN, which SQLite computes where a row reaches it, but for a list of one.
+			{"n >= 0 or ? || ? in ('a', 'b')", []any{long, long}, ""},
+			{"n >= 0 or cast(? || ? as text) not in ('a', s)", []any{long, long}, ""},
+			{"n = 1 or ? || ? in ('a', 'b')", []any{long, long}, failed},
+			{"n >= 0 or ? || ? in ('a')", []any{long, long}, failed},
 			// One with a column, for each row.
 			{"n >= 0 or s || ? || ? = 'x'", []any{long, long}, ""},
 			{"n = 1 or s || ? || ? = 'x'", []any{long, long}, failed},
@@ -271,6 +275,14 @@ func TestEngine_or(t *testing.T) {
 				}
 			}
 		}
+	})
+
+	t.Run("should fail before any row for a text with a cast that fails, where SQLite goes on past it", func(t *testing.T) {
+		d := newDuo(t, 1000, orSetUp...)
+		long := strings.Repeat("y", 600)
+		src := "select k from t where n >= 0 or s = cast(cast(x'ff' as text) || ? || ? as text) order by k"
+		is.Equal(t, evaluationError, d.i.queryValues(src, values([]any{long, long})).err)
+		is.Equal(t, "18/18: string or blob too big", d.o.run(t, src, oracleArgs([]any{long, long})...).err)
 	})
 
 	t.Run("should compute a subquery once, when the first row reaches it, and say what it read", func(t *testing.T) {

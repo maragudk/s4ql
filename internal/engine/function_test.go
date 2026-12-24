@@ -257,18 +257,25 @@ func TestEngine_function(t *testing.T) {
 		src := "select k from t where i = abs(-9223372036854775808) and k = 77"
 		is.Equal(t, "1/1: integer overflow", d.i.query(src).err)
 		is.Equal(t, "", d.o.run(t, src).err)
+		src = "update t set i = abs(-9223372036854775808) where k = 77"
+		is.Equal(t, "1/1: integer overflow", d.i.exec(src).err)
+		is.Equal(t, "", d.o.run(t, src).err)
 		// SQLite puts the value in place of the column, and then computes abs before any row.
 		src = "select k from t where i = -9223372036854775808 and abs(i) = 5 and k > 100"
 		is.Equal(t, "", d.i.query(src).err)
 		is.Equal(t, "1/1: integer overflow", d.o.run(t, src).err)
 	})
 
-	t.Run("should compute the columns of the rows that LIMIT gives alone, where SQLite sorts them all", func(t *testing.T) {
+	t.Run("should fail for abs of the smallest integer in the rows that it reads, where SQLite reads others", func(t *testing.T) {
 		d := newDuo(t, 0, functionSetUp...)
 		d.run("update t set i = -9223372036854775807 - 1 where k = 6").ok()
 		src := "select k + 0 as n, abs(i) from t order by n desc, k limit 1"
 		is.Equal(t, "8,128512", strings.Join(d.i.query(src).rows, " "))
 		is.Equal(t, "1/1: integer overflow", d.o.run(t, src).err)
+		// SQLite leaves out a right table that nothing reads.
+		src = "select t.k from t left join t as u on u.k = t.k and abs(u.i) = 1 order by t.k"
+		is.Equal(t, "1/1: integer overflow", d.i.query(src).err)
+		is.Equal(t, "", d.o.run(t, src).err)
 	})
 
 	t.Run("should fail an insert whose default fails, as SQLite does, or as s4ql's own", func(t *testing.T) {
@@ -312,6 +319,12 @@ func TestEngine_functionAdvice(t *testing.T) {
 		{src: "select k, substr('abc', iif(k = 1, julianday(), 1)) from t order by k", message: "real as an argument; write CAST(... AS INTEGER) (at offset 35)", follows: "select k, substr('abc', iif(k = 1, cast(julianday() as integer), 1)) from t order by k"},
 		{src: "select upper(substr(x'c3a961', 3, 1))", message: "blob as an argument; write CAST(... AS TEXT) (at offset 13)", follows: "select upper(cast(substr(x'c3a961', 3, 1) as text))"},
 		{src: "select k, upper(substr(b, 1)) from t where k = 1", message: "blob in a call of upper; write CAST(... AS TEXT) (at offset 16)", follows: "select k, upper(cast(substr(b, 1) as text)) from t where k = 1"},
+		// A value that is compared, whose CAST goes around the comparison.
+		{src: "select k, length(max(n, i)) from t order by k", message: "column of type INT in a call of length; write CAST(... AS TEXT) around the min, max, or nullif (at offset 21)", follows: "select k, length(cast(max(n, i) as text)) from t order by k"},
+		{src: "select length(max(9, 10))", message: "number as an argument; write CAST(... AS TEXT) around the min, max, or nullif (at offset 18)", follows: "select length(cast(max(9, 10) as text))"},
+		{src: "select upper(nullif(substr(x'61', 1), x'62'))", message: "blob as an argument; write CAST(... AS TEXT) around the min, max, or nullif (at offset 20)", follows: "select upper(cast(nullif(substr(x'61', 1), x'62') as text))"},
+		{src: "select substr('abc', min(?, 2.9))", message: "real as an argument; write CAST(... AS INTEGER) around the min, max, or nullif (at offset 28)", follows: "select substr('abc', cast(min(?, 2.9) as integer))", args: []any{2.5}},
+		{src: "select abs(coalesce(nullif(?, 'b'), '-3'))", message: "text as an argument; write CAST(... AS REAL) (at offset 36)", follows: "select abs(cast(coalesce(nullif(?, 'b'), '-3') as real))", args: []any{"-2"}},
 		// A number.
 		{src: "select abs('-5')", message: "text as an argument; write CAST(... AS REAL) (at offset 11)", follows: "select abs(cast('-5' as real))"},
 		{src: "select k, abs(s) from t order by k", message: "column of type TEXT in a call of abs; write CAST(... AS REAL) (at offset 14)", follows: "select k, abs(cast(s as real)) from t order by k"},
@@ -320,7 +333,13 @@ func TestEngine_functionAdvice(t *testing.T) {
 		// NULL.
 		{src: "select length(null), 1", message: "NULL as an argument; write CAST(NULL AS TEXT) (at offset 14)", follows: "select length(cast(null as text)), 1"},
 		{src: "select k from t where s = substr('a', null)", message: "NULL as an argument; write CAST(NULL AS INTEGER) (at offset 38)", follows: "select k from t where s = substr('a', cast(null as integer))"},
-		{src: "select abs(null)", message: "NULL as an argument; write CAST(NULL AS REAL) (at offset 11)", follows: "select abs(cast(null as real))"},
+		{src: "select abs(null)", message: "NULL as an argument; write CAST(NULL AS REAL), or CAST(NULL AS INTEGER) beside an integer (at offset 11)", follows: "select abs(cast(null as real))"},
+		{src: "select k from t where i = abs(null) or k = 1", message: "NULL as an argument; write CAST(NULL AS REAL), or CAST(NULL AS INTEGER) beside an integer (at offset 30)", follows: "select k from t where i = abs(cast(null as integer)) or k = 1"},
+		{src: "update t set i = abs(null) where k = 8", message: "NULL as an argument; write CAST(NULL AS REAL), or CAST(NULL AS INTEGER) beside an integer (at offset 21)", follows: "update t set i = abs(cast(null as integer)) where k = 8"},
+		{src: "create table w (k int primary key, i int default (abs(null))) strict, without rowid", message: "NULL as an argument; write CAST(NULL AS REAL), or CAST(NULL AS INTEGER) beside an integer (at offset 54)", follows: "create table w (k int primary key, i int default (abs(cast(null as integer)))) strict, without rowid"},
+		{src: "select round(null)", message: "NULL as an argument; write CAST(NULL AS REAL) (at offset 13)", follows: "select round(cast(null as real))"},
+		{src: "select substr(null, 1)", message: "NULL as an argument; write CAST(NULL AS TEXT), or CAST(NULL AS BLOB) beside a blob (at offset 14)", follows: "select substr(cast(null as text), 1)"},
+		{src: "select k from t where b = substr(null, 1) or k = 1", message: "NULL as an argument; write CAST(NULL AS TEXT), or CAST(NULL AS BLOB) beside a blob (at offset 33)", follows: "select k from t where b = substr(cast(null as blob), 1) or k = 1"},
 		{src: "select instr('a', null)", message: "NULL as an argument; write CAST(NULL AS TEXT), or CAST(NULL AS BLOB) beside a blob (at offset 18)", follows: "select instr('a', cast(null as text))"},
 		{src: "select instr(x'61', null)", message: "NULL as an argument; write CAST(NULL AS TEXT), or CAST(NULL AS BLOB) beside a blob (at offset 20)", follows: "select instr(x'61', cast(null as blob))"},
 		{src: "select k, replace(s, 'l', null) from t order by k", message: "NULL as an argument; write CAST(NULL AS TEXT) (at offset 26)", follows: "select k, replace(s, 'l', cast(null as text)) from t order by k"},
@@ -331,8 +350,8 @@ func TestEngine_functionAdvice(t *testing.T) {
 		{src: "select k, cast(i as varchar(10)) from t order by k", message: "type of CAST other than INTEGER, REAL, TEXT, and BLOB; write TEXT (at offset 20)", follows: "select k, cast(i as text) from t order by k"},
 		{src: "select k, cast(s as double precision) from t order by k", message: "type of CAST other than INTEGER, REAL, TEXT, and BLOB; write REAL (at offset 20)", follows: "select k, cast(s as real) from t order by k"},
 		{src: "select k, cast(s as longblob) from t order by k", message: "type of CAST other than INTEGER, REAL, TEXT, and BLOB; write BLOB (at offset 20)", follows: "select k, cast(s as blob) from t order by k"},
-		{src: "select cast('12' as numeric)", message: "type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER for digits alone, or REAL (at offset 20)", follows: "select cast('12' as integer)"},
-		{src: "select cast('1.5' as decimal(10, 2))", message: "type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER for digits alone, or REAL (at offset 21)", follows: "select cast('1.5' as real)"},
+		{src: "select cast('12' as numeric)", message: "type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER for digits alone that fit 64 bits, or REAL (at offset 20)", follows: "select cast('12' as integer)"},
+		{src: "select cast('1.5' as decimal(10, 2))", message: "type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER for digits alone that fit 64 bits, or REAL (at offset 21)", follows: "select cast('1.5' as real)"},
 		// min and max of several types.
 		{src: "select k, max(r, 0) from t where r > 0.0 order by k", message: "a real compared with an integer in a call of max; write every argument with one type, such as 0.0 instead of 0 beside a real (at offset 10)", follows: "select k, max(r, 0.0) from t where r > 0.0 order by k"},
 	} {
