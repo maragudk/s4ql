@@ -1452,7 +1452,8 @@ type pair struct {
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
-// engine of the kind of i, on a database in memory or on the core with the length limit of i.
+// engine of the kind of i, on a database in memory or on the core with the length limit of i and with
+// directions that follow from the seed of i.
 func newPair(t testing.TB, i *instance, y tally) *pair {
 	t.Helper()
 	return newPairWith(t, i, y, engine.Options{})
@@ -1465,7 +1466,9 @@ func newPairWith(t testing.TB, i *instance, y tally, options engine.Options) *pa
 	if i.memory != nil {
 		p.other = newMemoryInstance(t)
 	} else {
-		p.other = newInstanceLimited(t, options, nil, i.limit)
+		// Its seed follows from that of i, since the tests count what it reads too, such as the row at which it
+		// fails first.
+		p.other = newInstanceSeeded(t, options, nil, i.limit, ^i.seed)
 		p.other.planted = i.planted
 	}
 	t.Cleanup(p.o.close)

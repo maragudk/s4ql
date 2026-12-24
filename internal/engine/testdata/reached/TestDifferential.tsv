@@ -7492,8 +7492,8 @@ time	177	59	reached: insert with RETURNING through Query ok
 time	273	91	reached: insert with a list in the order of the table ok
 time	90	30	reached: listed: EXISTS gave 0
 time	32	10	reached: listed: EXISTS gave 1
-time	6	2	reached: listed: a failure at a later row
-time	28	9	reached: listed: a failure at the first row
+time	8	2	reached: listed: a failure at a later row
+time	26	8	reached: listed: a failure at the first row
 time	4	1	reached: listed: a scalar subquery failed before any row
 time	8	2	reached: listed: a select of LIMIT 0
 time	254	84	reached: listed: a select without FROM
