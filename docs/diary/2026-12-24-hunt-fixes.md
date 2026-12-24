@@ -235,4 +235,4 @@ The engine refuses `group by r * 1.0, t.r * 1.00` as one term twice, and leaving
 
 ### Future work
 
-None beyond the open points of `/docs/todo/names.md`.
+The open points of `/docs/todo/names.md`, and a merge with `main` at f231dc9f, which has conflicts in `/internal/sql/stmt/recognize.go`, the README and the digests of `stmttest`.
