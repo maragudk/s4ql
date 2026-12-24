@@ -339,3 +339,49 @@ A profile that draws only what one branch knows hides what a merge creates.
 ### Future work
 
 None beyond the open points in `/docs/todo/in-list.md`.
+
+## Step 8: One more review, and the merge with expressions in `values`
+
+**Author:** in-subquery builder
+
+### Prompt Context
+
+**Verbatim prompt:** as in step 1.
+
+**Interpretation:** engine code changed after step 7's review, so it needed one more. #387 landed on `main` while the final runs went, and conflicted in 23 files.
+
+**Inferred intent:** as in step 7.
+
+### What I did
+
+A Claude reviewer read the answers to the last review and ran about 90 statements. It found that `firstSubqueryTable` in `/internal/engine/results.go` looked up one table of a subquery that joins several, so `select z.* from t where k in (select x.k from u x join missing y on y.k = x.k)` gave `no such table: z` where SQLite gives `no such table: missing`. I fixed that and two stale lines in the documents.
+
+Then I merged `main`. The conflicts were lists that both branches had added to, and I resolved them with a script: Go code by hand-written rules, and the long lines of the READMEs word by word with `git merge-file`.
+
+### Why
+
+OpenAI's quota was at 99% and Gemini's at 100%, so neither could review.
+
+### What worked
+
+The digest of `insubquery` and its count rows are the same before and after the merge, so the merge changed no statement that the profile draws.
+
+### What didn't work
+
+`git` merged `/internal/sql/stmt/recognize.go` without a conflict, and the result was wrong: `insert into t (k, a) values (1, 1 in (select a from u))` was refused as `IN of a subquery in SET`, and `in (select ...)` in a `case` in `values` got advice about the columns of a statement that has none. No test of either branch had such a statement. `TestValuesAdvice` and `/internal/sql/stmt/check_test.go` have them now.
+
+### What I learned
+
+Two branches that each name what they refuse need a look at every place where one's syntax stands in the other's, also where `git` reports no conflict.
+
+### What was tricky
+
+`main` had given `/internal/sql/stmt/stmttest/profile.go` slots that a profile names itself, which this branch had solved in another way. `InSubquery` now uses the way of `main`, with slot 32 as the last one allowed.
+
+### What warrants review
+
+`setInValue` and `noSet` in `/internal/sql/stmt/recognize.go`. No reviewer has seen the resolution of this merge.
+
+### Future work
+
+None beyond step 7's.
