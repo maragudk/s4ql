@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
@@ -59,6 +60,10 @@ type subqueries struct {
 	outer *s4qlpb.CreateTable
 	// correlated is the first name of a subquery that is correlated, or nil.
 	correlated *stmt.Name
+	// outerName is the name by which the statement calls its table, and changes whether it is an update
+	// or a delete.
+	outerName string
+	changes   bool
 	// aliases of the select list of the statement, by their folds, which SQLite takes in a subquery
 	// for the values of their result columns, or nil.
 	aliases map[string]resultAlias
@@ -115,11 +120,11 @@ type inner struct {
 	n       int64
 	// named is set once its names are looked up.
 	named bool
-	// on is set for a subquery of the ON of a join, whose table SQLite finds after those of WHERE.
-	on bool
 	// exists is set for the subquery of EXISTS, which an [*Exists] names, and whose select list is not
 	// computed.
 	exists bool
+	// set is what the subquery of IN has in place of the rest, or nil for another subquery.
+	set *inSet
 	// listed is the select list of the subquery of EXISTS, bound, which the planted bug
 	// existsComputesList computes, or nil.
 	listed []*expr.Bound
@@ -146,6 +151,23 @@ func newSubqueries(qs []*Query) *subqueries {
 		if o, ok := n.(*Order); ok {
 			in.order, n = o, o.Source
 		}
+		if q.Set {
+			in.set = &inSet{}
+			for in.table == nil {
+				switch m := n.(type) {
+				case *Aggregate:
+					in.agg, n = m, m.Source
+				case *Filter:
+					in.filter, n = m, m.Source
+				case *Scan:
+					in.table = m
+				default:
+					panic(fmt.Sprintf("engine: a subquery of IN of a node of type %T", n))
+				}
+			}
+			s.list = append(s.list, in)
+			continue
+		}
 		if a, ok := n.(*Aggregate); ok {
 			if len(a.Aggregates) == 0 && a.GroupBy == nil || len(p.Results) != 1 {
 				panic(fmt.Sprintf("engine: invalid aggregate subquery (terms %v, results %v)", len(a.Aggregates), len(p.Results)))
@@ -163,44 +185,46 @@ func newSubqueries(qs []*Query) *subqueries {
 	return s
 }
 
-// placeOn marks the subqueries that the conditions of ON hold, among the conditions of a select.
-func (s *subqueries) placeOn(conditions []Condition) {
-	if s == nil {
-		return
-	}
-	for _, c := range leaves(conditions) {
-		for _, e := range append([]Expr{c.Tested, c.Value}, c.List...) {
-			var number int
-			switch e := e.(type) {
-			case *Subquery:
-				number = e.Number
-			case *Exists:
-				number = e.Number
-			}
-			if number > 0 && number <= len(s.list) {
-				s.list[number-1].on = c.On
-			}
-		}
-	}
-}
-
 // tables of the subqueries of a select, whose table is outer: each subquery looks its table up, in
-// the order of the text but for those of ON, which come last, and fails with SQLite's `no such table`
+// the order of the text, but a subquery in one of the conditions that is in ON after all others, and one of
+// the HAVING of agg, which is nil without aggregates, after those. It fails with SQLite's `no such table`
 // for one that does not exist, or with its `too many columns in result set` for a select list of more
 // than 2,000 columns, as [inner.find] says. Each then has its width.
-func (s *subqueries) tables(ctx context.Context, r reader, outer *s4qlpb.CreateTable) error {
+func (s *subqueries) tables(ctx context.Context, r reader, outer *s4qlpb.CreateTable, conditions []Condition, agg *Aggregate) error {
 	if s == nil {
 		return nil
 	}
 	s.outer = outer
-	for _, late := range []bool{false, true} {
-		for _, in := range s.list {
-			if in.on != late {
-				continue
-			}
-			if err := in.find(ctx, r); err != nil {
+	late := lateSubqueries(conditions, agg)
+	list := slices.Clone(s.list)
+	slices.SortStableFunc(list, func(a, b *inner) int { return late[a.number] - late[b.number] })
+	for i, in := range list {
+		if err := in.find(ctx, r); err != nil {
+			return err
+		}
+		if in.set == nil || in.set.star == nil {
+			continue
+		}
+		// After an error of a *, SQLite looks at the tables of the next subquery, and at nothing else.
+		if i+1 < len(list) {
+			if err := list[i+1].itsTables(ctx, r); err != nil {
 				return err
 			}
+		}
+		return in.set.star
+	}
+	return nil
+}
+
+// itsTables gives SQLite's `no such table` for the first table of the subquery that does not exist, or nil.
+func (in *inner) itsTables(ctx context.Context, r reader) error {
+	for s := in.table; s != nil; s = s.Inner {
+		t, err := r.table(ctx, s.Table.Value)
+		if err != nil {
+			return err
+		}
+		if t == nil {
+			return noSuchTable(s.Table.Value)
 		}
 	}
 	return nil
@@ -209,7 +233,17 @@ func (s *subqueries) tables(ctx context.Context, r reader, outer *s4qlpb.CreateT
 // from the table outer of an update or a delete, which its subqueries are correlated with.
 func (s *subqueries) from(outer *s4qlpb.CreateTable) {
 	if s != nil {
-		s.outer = outer
+		s.outer, s.outerName, s.changes = outer, outer.GetTable(), true
+	}
+}
+
+// called gives the subqueries the name by which the statement calls its table, which n reads.
+func (s *subqueries) called(n *Scan) {
+	if s != nil {
+		s.outerName = n.Table.Value
+		if n.Alias.Raw != "" {
+			s.outerName = n.Alias.Value
+		}
 	}
 }
 
@@ -219,6 +253,9 @@ func (s *subqueries) from(outer *s4qlpb.CreateTable) {
 func (in *inner) find(ctx context.Context, r reader) error {
 	if in.s != nil {
 		return nil
+	}
+	if in.set != nil {
+		return in.findSet(ctx, r)
 	}
 	t, err := r.table(ctx, in.table.Table.Value)
 	if err != nil {
@@ -275,6 +312,12 @@ func (s *subqueries) all() []*inner {
 // select, looks the column of its select list up with pending set, unless it has a LIMIT, which
 // SQLite resolves before and stops at.
 func (s *subqueries) pendingNames(ctx context.Context, b build, in *inner, pending error) error {
+	if in.s == nil && in.set != nil {
+		if err := in.find(ctx, b.r); err != nil {
+			return err
+		}
+		return cmp.Or(in.set.star, pending)
+	}
 	if in.s == nil {
 		name := in.table.Table.Value
 		t, err := b.r.table(ctx, name)
@@ -385,6 +428,15 @@ func (s *subqueries) lookupOuter(outer *s4qlpb.CreateTable, name stmt.Name) (res
 	return alias, true
 }
 
+// reach the names of the subquery in, where the walk over the statement of the build b has the error
+// pending, or nil.
+func (s *subqueries) reach(ctx context.Context, b build, in *inner, pending error) error {
+	if pending != nil {
+		return s.pendingNames(ctx, b, in, pending)
+	}
+	return s.names(ctx, b, in)
+}
+
 // names of the subquery in, which the walk over the conditions of the statement of the build b has
 // reached: it finds the table of the subquery, unless the statement is a select, which has found it,
 // and then looks up the column of its select list, the columns of its conditions, as [build.walk]
@@ -396,6 +448,9 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 		return internalError("the names of the subquery %v twice", in.number)
 	}
 	in.named = true
+	if in.set != nil {
+		return s.setNames(ctx, b, in)
+	}
 	if err := in.find(ctx, b.r); err != nil {
 		return err
 	}
@@ -565,7 +620,10 @@ func (s *subqueries) aggregateMisuse(f *Filter) error {
 	for _, sub := range subs {
 		in := s.list[sub.Number-1]
 		var err error
-		if in.agg != nil && in.filter != nil {
+		switch {
+		case in.set != nil:
+			err = in.set.misuse
+		case in.agg != nil && in.filter != nil:
 			err = aggregateInFilter(in.filter)
 		}
 		// An aggregate subquery's result alias in its WHERE or a term of its GROUP BY expands to an aggregate in SQLite and
@@ -573,14 +631,15 @@ func (s *subqueries) aggregateMisuse(f *Filter) error {
 		// So does an aggregate of the statement in a grouped subquery.
 		later := in.agg != nil && in.list != nil && (in.list.aggregateAliasMisused || in.agg.GroupBy != nil && in.list.scope.outerAgg)
 		hasMisuse := err != nil || later
-		if err != nil && later || hasMisuse && (seenMisuse || wide) || in.width > 1 && seenMisuse {
+		isWide := in.set == nil && in.width > 1
+		if err != nil && later || hasMisuse && (seenMisuse || wide) || isWide && seenMisuse {
 			return &stmt.NotSupportedError{What: "competing subquery errors in WHERE", Offset: sub.Offset}
 		}
 		if err != nil {
 			misuse = err
 		}
 		seenMisuse = seenMisuse || hasMisuse
-		wide = wide || in.width > 1
+		wide = wide || isWide
 	}
 	return misuse
 }
@@ -592,6 +651,9 @@ func (s *subqueries) lengths(b build, sub *Subquery) error {
 	in, err := s.at(sub, nil)
 	if err != nil {
 		return err
+	}
+	if in.set != nil {
+		return in.set.long
 	}
 	if in.list != nil {
 		if err := in.list.valueLengths(b); err != nil {
@@ -655,6 +717,9 @@ func (s *subqueries) bind(b build, sub *Subquery) (class, string, error) {
 	if err != nil {
 		return 0, "", err
 	}
+	if in.set != nil {
+		return in.set.class, in.set.name, in.set.refused
+	}
 	if in.agg != nil {
 		if err := in.list.bindAggregate(b, in.s.table, in.agg); err != nil {
 			return 0, "", err
@@ -699,7 +764,7 @@ func (s *subqueries) types(b build, sub *Subquery, t *s4qlpb.CreateTable, positi
 	if comparable(result, tested) {
 		return nil
 	}
-	return unmet(fmt.Sprintf("%v compared with %v", what, name), result, tested)
+	return unmet(fmt.Sprintf("%v compared with %v%v", what, name, s.convert(sub, result, tested)), result, tested)
 }
 
 // existsTypes of the subquery of EXISTS in, of the statement of the build b, where the statement
@@ -750,6 +815,10 @@ type subqueryRead struct {
 	access, index, order string
 	rows                 int64
 	found                bool
+	// set reports whether the subquery is of IN and was read, which gave as many distinct values, and a
+	// NULL if null.
+	set, null bool
+	values    int64
 }
 
 // compute the value of each subquery of the statement, scalar or of EXISTS, once every check of the
@@ -821,6 +890,8 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 			}
 		}
 	}
+	later := make(map[int]bool)
+	b.list.sets(func(e stmt.Expression, inOr bool) { later[e.Subquery] = inOr })
 	items := make(map[int]*resultItem)
 	for _, it := range listed {
 		items[it.exists.number] = it
@@ -829,8 +900,9 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 		_, inList := items[in.number]
 		_, inWhere := at[in.number]
 		_, inOr := reads[in.number]
-		if !inList && !inWhere && !inOr {
-			return internalError("the subquery %v in neither the select list nor the WHERE", in.number)
+		_, inHaving := later[in.number]
+		if !inList && !inWhere && !inOr && !inHaving {
+			return internalError("the subquery %v in neither the select list, the WHERE, nor the HAVING", in.number)
 		}
 	}
 	if _, lookups := b.r.(readOnly); none || lookups {
@@ -841,6 +913,13 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 			it.value = null()
 		}
 		return b.settle(conditions)
+	}
+	for _, in := range b.subs.all() {
+		if later[in.number] {
+			if err := b.atStart(in); err != nil {
+				return err
+			}
+		}
 	}
 	var values []*s4qlpb.Value
 	// scalars are the places of the scalar subqueries, in the order of the text, and matches those
@@ -858,6 +937,24 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 		if _, inOr := reads[in.number]; inOr {
 			reads[in.number] = len(s.subqueries)
 			s.subqueries = append(s.subqueries, subqueryRead{access: "skipped"})
+			continue
+		}
+		if later[in.number] {
+			// Inside an OR of HAVING, for the first group that reaches it.
+			at := len(s.subqueries)
+			s.subqueries = append(s.subqueries, subqueryRead{access: "skipped"})
+			in.set.first = func() (err error) {
+				s.subqueries[at], err = b.readSet(ctx, in)
+				return err
+			}
+			continue
+		}
+		if in.set != nil {
+			read, err := b.readSet(ctx, in)
+			if err != nil {
+				return err
+			}
+			s.subqueries = append(s.subqueries, read)
 			continue
 		}
 		if in.exists {
@@ -1002,6 +1099,11 @@ func (b build) exists(ctx context.Context, in *inner) (*s4qlpb.Value, subqueryRe
 // subqueries.
 func (s *subqueries) ofExists() bool {
 	return slices.ContainsFunc(s.all(), func(in *inner) bool { return in.exists })
+}
+
+// ofSets reports whether a statement of the subqueries s has IN of a subquery; false for nil subqueries.
+func (s *subqueries) ofSets() bool {
+	return slices.ContainsFunc(s.all(), func(in *inner) bool { return in.set != nil })
 }
 
 // ofAggregate reports whether a statement of the subqueries s has an aggregate scalar subquery;

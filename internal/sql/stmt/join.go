@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"maragu.dev/s4ql/internal/sql/ast"
+	"maragu.dev/s4ql/internal/sql/token"
 )
 
 // Join reads Table once for each row of the tables before it. On holds
@@ -26,18 +27,50 @@ func (s *Select) On() []Condition {
 	return on
 }
 
-// fromTable gives the table and the alias of the item of from.
-func (r *recognizer) fromTable(from *ast.From, item *ast.FromItem) (Name, Name) {
+// fromTable reads the i-th of the items of the FROM of core: the name of a table, or of a common table
+// expression with its body, or a subquery, which has a body and no name; and its alias.
+func (r *recognizer) fromTable(core *ast.SimpleSelect, i int) (Name, Name, *Body) {
+	items := core.From.Items
+	item := items[i]
 	r.accept(item)
-	source, ok := item.Source.(*ast.TableSource)
-	if !ok {
+	var table Name
+	var body *Body
+	alone := func(sel *ast.Select, inner string) {
+		if r.at() != item.Source.Bounds().Start {
+			return
+		}
+		if r.inBody {
+			r.reject(inner + "write its values in the list")
+		}
+		if r.inner.Present() {
+			r.reject(inner + "give its value as an argument")
+		}
+		if len(items) > 1 {
+			r.reject(bodyInJoin(sel, i > 0 && leftJoin(item.Join), core.GroupBy != nil || core.Distinct.Kind == token.Distinct || aggregatesIn(core)))
+		}
+	}
+	switch source := item.Source.(type) {
+	case *ast.TableSource:
+		c, _ := r.scope.find(source.Name)
+		if c != nil {
+			alone(c.Select, "CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and ")
+			body = r.bodies[c]
+		}
+		r.accept(source)
+		table = r.tableName(source.Name)
+	case *ast.SubquerySource:
+		alone(source.Select, "subquery in FROM of a subquery; run the outer subquery in a statement of its own, and ")
+		r.accept(source)
+		r.take(source.LParen)
+		body = &Body{}
+		r.body(source.Select, source.RParen, "", body)
+		r.take(source.RParen)
+	default:
 		if nested, ok := item.Source.(*ast.NestedFrom); ok && r.isNext(nested.LParen) {
-			r.rejectNested(from.Items)
+			r.rejectNested(items)
 		}
 		r.unexpected()
 	}
-	r.accept(source)
-	table := r.tableName(source.Name)
 	var alias Name
 	if item.Alias.Present() && !r.inner.Present() {
 		if item.As.Present() {
@@ -45,22 +78,28 @@ func (r *recognizer) fromTable(from *ast.From, item *ast.FromItem) (Name, Name) 
 		}
 		alias = r.name(item.Alias)
 	}
-	return table, alias
+	return table, alias, body
 }
 
-// joins of from after its first table, and the height of each ON as SQLite counts it.
-func (r *recognizer) joins(from *ast.From) ([]Join, []int) {
+// leftJoin reports whether op is LEFT JOIN, in any order of its words.
+func leftJoin(op *ast.JoinOp) bool {
+	return op != nil && slices.ContainsFunc(op.Words, func(w ast.Token) bool { return asciiLower(w.Text) == "left" })
+}
+
+// joins of the FROM of core after its first table, and the height of each ON as SQLite counts it.
+func (r *recognizer) joins(core *ast.SimpleSelect) ([]Join, []int) {
 	var joins []Join
 	var depths []int
-	for i, item := range from.Items[1:] {
-		j, depth := r.join(from, item, i+2)
+	for i := 1; i < len(core.From.Items); i++ {
+		j, depth := r.join(core, i)
 		joins, depths = append(joins, j), append(depths, depth)
 	}
 	return joins, depths
 }
 
-// join of the item of from, which is the table of the number n in it.
-func (r *recognizer) join(from *ast.From, item *ast.FromItem, n int) (Join, int) {
+// join of the i-th of the items of the FROM of core, which is the table of the number n in it.
+func (r *recognizer) join(core *ast.SimpleSelect, i int) (Join, int) {
+	item, n := core.From.Items[i], i+1
 	op := item.Join
 	if r.at() != op.Bounds().Start {
 		r.unexpected()
@@ -109,7 +148,7 @@ func (r *recognizer) join(from *ast.From, item *ast.FromItem, n int) (Join, int)
 	r.take(op.Join)
 	j := Join{Left: left}
 	var depth int
-	j.Table, j.Alias = r.fromTable(from, item)
+	j.Table, j.Alias, _ = r.fromTable(core, i)
 	switch c := item.Constraint.(type) {
 	case *ast.JoinUsing:
 		r.reject("USING clause")

@@ -623,6 +623,8 @@ type bugs struct {
 	nameBugs
 	columnBugs
 	keyBugs
+	bodyBugs
+	setBugs
 	returningBugs
 	valueBugs
 }
@@ -720,6 +722,36 @@ func (p partKeys) scan(ctx context.Context, name string, s core.IndexScan) iter.
 		}
 	}
 	return p.reader.scan(ctx, name, s)
+}
+
+// setBugs are the planted bugs of IN and NOT IN of a subquery.
+type setBugs struct {
+	// inNullForgotten makes NOT IN beside a NULL among the values true of a value that is not one of them.
+	inNullForgotten bool
+	// inNullFound makes a NULL on the left equal to a NULL among the values.
+	inNullFound bool
+	// inEmptyNull makes NULL NOT IN no value NULL, and not true.
+	inEmptyNull bool
+	// inOwnChanges makes an update or a delete change the rows that it finds one at a time, and read its
+	// subqueries again after each change.
+	inOwnChanges bool
+	// inUncharged keeps the values outside the budget of the statement.
+	inUncharged bool
+	// inDuplicates gives a row once for each time that the subquery gives its value, as a join does.
+	inDuplicates bool
+	// inValueOrder gives the rows of one table in the order in which the subquery gives their values, as a
+	// lookup of each value does.
+	inValueOrder bool
+	// inFirstColumn takes the first column of a subquery of several.
+	inFirstColumn bool
+	// inKept keeps the values from the last run of a statement whose plan prints alike.
+	inKept bool
+	// inLimitDropped drops the ORDER BY and the LIMIT of the subquery.
+	inLimitDropped bool
+	// inErrorLost ends the values at a row that fails, and drops its error.
+	inErrorLost bool
+	// inHavingEarly tests a condition of HAVING with IN of a subquery on each row, and not on each group.
+	inHavingEarly bool
 }
 
 // valueBugs are the planted bugs of the expressions of VALUES, which change nothing for an insert of
@@ -998,6 +1030,125 @@ type rowBugs struct {
 	rowsAllCounted bool
 	// rowsNothingStops ends the statement, with success, at the first row that DO NOTHING passes over.
 	rowsNothingStops bool
+}
+
+// bodyBugs are the planted bugs of a common table expression and of a subquery in FROM.
+type bodyBugs struct {
+	// bodyConditionDropped merges a body without its conditions in WHERE, unless ON is among them.
+	bodyConditionDropped bool
+	// bodyConditionLast tests the conditions of a merged body after those of the select around it.
+	bodyConditionLast bool
+	// bodyConditionBeforeLimit tests the conditions around a plain body before its LIMIT takes rows.
+	bodyConditionBeforeLimit bool
+	// bodyLimitLate applies the LIMIT of a body with groups or DISTINCT to the rows that pass the
+	// conditions around it.
+	bodyLimitLate bool
+	// bodyConditionInGroup tests a condition on a min, max, or sum of a body on each row under the aggregate, as
+	// if it were one on the column that the aggregate takes.
+	bodyConditionInGroup bool
+	// bodyListByName gives a name of a column list to the result column that has the name, if one does.
+	bodyListByName bool
+	// bodyShadowIgnored reads the table whose name a common table expression has in place of that.
+	bodyShadowIgnored bool
+	// bodyTurned reads the rows of a body with ORDER BY backward where the draw of the body is.
+	bodyTurned bool
+	// bodyUncharged charges the spools of a body to no budget of the statement.
+	bodyUncharged bool
+	// bodyStarts starts a streamed body before anything asks for its first row.
+	bodyStarts bool
+	// bodyTiesTaken takes a LIMIT over a body whose rows can tie.
+	bodyTiesTaken bool
+}
+
+// replanned is the level with the select s in place of its own.
+func (l *level) replanned(s *stmt.Select) *level {
+	q := queryOf(s)
+	q.Joins, q.Subqueries, q.Select = len(s.Joins), subqueriesOf(s.Subqueries), s
+	out := *l
+	out.query = q
+	return &out
+}
+
+// plantBodies moves the LIMIT of a body, or a condition around one, for the planted bugs
+// bodyConditionBeforeLimit, bodyLimitLate, and bodyConditionInGroup.
+func plantBodies(segments []*level, bugs bugs) {
+	for i, l := range segments[1:] {
+		body, around := *segments[i].query.Select, *l.query.Select
+		if around.Where == nil {
+			continue
+		}
+		plain := body.GroupBy == nil && !body.Distinct && !body.HasAggregate()
+		if n, ok := body.Limit.Value.(stmt.Integer); ok && body.Limited() && body.Limit.Parameter == 0 && (plain && bugs.bodyConditionBeforeLimit || !plain && bugs.bodyLimitLate) {
+			body.Limit = stmt.Term{}
+			segments[i] = segments[i].replanned(&body)
+			l.taken = new(int64(n))
+			continue
+		}
+		if !bugs.bodyConditionInGroup || !body.HasAggregate() {
+			continue
+		}
+		results := segments[i].expanded(bugs.nameBugs).Results
+		of := columnPositions(l.from)
+		var kept []stmt.Condition
+		where := slices.Clone(body.Where)
+		for _, c := range around.Where {
+			var e stmt.Expression
+			if c.Column != (stmt.Name{}) && c.Value.Subquery == 0 && !c.Value.Expression.Present() {
+				e = results[of[fold(c.Column.Value)]].Value.Expression
+			}
+			if (e.Aggregate == stmt.AggMin || e.Aggregate == stmt.AggMax || e.Aggregate == stmt.AggSum) && e.Operands[0].Kind == stmt.ExprColumn {
+				c.Column = e.Operands[0].Column
+				where = append(where, c)
+				continue
+			}
+			kept = append(kept, c)
+		}
+		if body.Where, around.Where = where, kept; len(kept) < len(l.query.Select.Where) {
+			segments[i], segments[i+1] = segments[i].replanned(&body), l.replanned(&around)
+		}
+	}
+}
+
+// shadowed reports whether the body has the name of a table, for the planted bug bodyShadowIgnored.
+func (b build) shadowed(ctx context.Context, body *Body) (bool, error) {
+	if !b.how.bugs.bodyShadowIgnored || body.Name.Raw == "" {
+		return false, nil
+	}
+	t, err := b.r.table(ctx, body.Name.Value)
+	return t != nil, err
+}
+
+// turned gives the rows of its source from the last to the first: the planted bug bodyTurned.
+type turned struct{ source }
+
+func (t *turned) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		var rows [][]*s4qlpb.Value
+		for row, err := range t.source.rows(ctx) {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			rows = append(rows, slices.Clone(row))
+		}
+		for _, row := range slices.Backward(rows) {
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
+}
+
+// start the body, for the planted bug bodyStarts: it gives the error of the first row.
+func (l *lazy) start(ctx context.Context) error {
+	for _, err := range l.rows(ctx) {
+		if err != nil {
+			return err
+		}
+		break
+	}
+	l.src, l.given = nil, 0
+	return nil
 }
 
 // plantRows changes the rows of the insert, which is about to write them, for the planted bugs
@@ -1945,6 +2096,84 @@ func (b nameBugs) onFirst(where []Condition) ([]Condition, func([]condition) []c
 		}
 		return back
 	}
+}
+
+// repeated gives the rows of the filter f as the planted bugs inDuplicates and inValueOrder do.
+func (b *bugs) repeated(f *filter, rows iter.Seq2[[]*s4qlpb.Value, error]) iter.Seq2[[]*s4qlpb.Value, error] {
+	if b == nil {
+		return rows
+	}
+	// given are the places at which the subquery of the condition c gives the value of the row.
+	given := func(c condition, row []*s4qlpb.Value) []int {
+		if c.set == nil || c.set.not || c.set.values == nil || c.position < 0 {
+			return nil
+		}
+		x, err := protoScalar(cloneValue(row[c.position]))
+		if err != nil {
+			return nil
+		}
+		return c.set.values.places[x]
+	}
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		type placed struct {
+			row []*s4qlpb.Value
+			at  int
+		}
+		var held []placed
+		var failed error
+		for row, err := range rows {
+			if err != nil {
+				failed = err
+				break
+			}
+			times, at := 1, 0
+			for _, c := range f.conditions {
+				if places := given(c, row); places != nil {
+					times, at = times*len(places), places[0]
+				}
+			}
+			if b.inValueOrder {
+				held = append(held, placed{row: slices.Clone(row), at: at})
+				continue
+			}
+			for range times {
+				if !yield(row, nil) {
+					return
+				}
+			}
+		}
+		slices.SortStableFunc(held, func(a, b placed) int { return cmp.Compare(a.at, b.at) })
+		for _, p := range held {
+			if !yield(p.row, nil) {
+				return
+			}
+		}
+		if failed != nil {
+			yield(nil, failed)
+		}
+	}
+}
+
+// ofRepeated gives b if a bug is planted that [bugs.repeated] knows, and nil otherwise.
+func (b bugs) ofRepeated() *bugs {
+	if b.inDuplicates || b.inValueOrder {
+		return &b
+	}
+	return nil
+}
+
+// keepSet gives the values of the subquery of IN in the last time that its text was run, for the planted bug
+// inKept, and keeps the values that it has now.
+func (b bugs) keepSet(e *Engine, in *inner) {
+	if !b.inKept || e == nil {
+		return
+	}
+	key := fmt.Sprint(in.number, "\n", Format(in.query))
+	now := in.set.values
+	if kept, ok := e.kept.Load(key); ok {
+		in.set.values = kept.(*valueSet)
+	}
+	e.kept.Store(key, now)
 }
 
 // like is LIKE with one of the bugs of b planted that change what it gives, or nil for [expr.Like].

@@ -53,8 +53,8 @@ func hasAggregateSubquery(s stmt.Statement) bool {
 }
 
 // listedStatement reports whether s is one that [pair.checkListed] judges: a select whose select list
-// has a value or an alias, a select without FROM, a DISTINCT, a join, or a select, an update, or a delete with EXISTS,
-// an aggregate scalar subquery, an OR, a LIKE, or a write with an expression in its RETURNING or in VALUES.
+// has a value or an alias, a select without FROM, a DISTINCT, a select over a body, a join, or a select, an update, or a delete with
+// EXISTS, an aggregate scalar subquery, an OR, or a LIKE, or a write with an expression in its RETURNING or in VALUES.
 func listedStatement(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
 	return ok && (sel.Results != nil || sel.Table.Raw == "" || modelled(s)) || hasExists(s) || hasAggregateSubquery(s) || filterChange(s) || returnsMore(s) || stmttest.HasValueExpressions(s)
@@ -112,7 +112,7 @@ func (p *pair) checkListed(src string, c call, s stmt.Statement, runs [][]any, g
 //     that s4ql does not support its refusal, as [argumentRefusal] gives it.
 //   - A text that the pinned build of SQLite does not prepare on the tables of o gives its error, as
 //     [pair.pinnedPrepare] gives it, unless [pair.listedPrepare] finds an overriding s4ql refusal.
-//   - A join or a DISTINCT gives what [pair.joinOutcome] says.
+//   - A join, a DISTINCT, or a select over a body gives what [pair.joinOutcome] says.
 //   - Where s4ql's rules refuse it, as [stmttest.ArithmeticRefusals] and
 //     [stmttest.SelectListRefusals] say, it gives one of their refusals, in an order of s4ql's own,
 //     and where they do not, none.

@@ -142,6 +142,17 @@ func (s *ValueSet) Add(ctx context.Context, term int, v *s4qlpb.Value) (bool, er
 	return true, nil
 }
 
+// Has reports whether v is equal to one of the values of the term. NULL is no value.
+func (s *ValueSet) Has(ctx context.Context, term int, v *s4qlpb.Value) (bool, error) {
+	if err := s.spool.d.Err(); err != nil {
+		return false, err
+	}
+	if term < 0 || !v.HasKind() || v.HasNull() {
+		return false, invalidf("invalid value of a set")
+	}
+	return s.held(ctx, setValueOf(term, v), v.GetBlob())
+}
+
 // held reports whether the set has the value k, with the data blob if it is a blob.
 func (s *ValueSet) held(ctx context.Context, k setValue, blob []byte) (bool, error) {
 	if s.values == nil {
