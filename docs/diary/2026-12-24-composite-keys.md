@@ -114,7 +114,7 @@ The names of a table constraint must stay as they are written, since SQLite's er
 
 I merged `main` with joins of three or more tables (#384) and #386. The profile then draws a join of all three of its tables one time in three, and the planted bug `keyLookupUnique` went into the chain of loops.
 
-Three rounds of `fabrik:code-review` followed: codex on `gpt-6.3-astra` and Claude on Opus each time. Gemini could not take part, so a second Opus reviewer stood in for it.
+Three rounds of `fabrik:code-review` followed, of the whole branch and then of the fixes of each round: codex on `gpt-6.3-astra` and Claude on Opus each time. Gemini could not take part, so a second Opus reviewer stood in for it.
 
 ### Why
 
@@ -131,6 +131,8 @@ The reviewers followed the advice of each refusal and pasted it into a longer st
 - The advice of a `limit` named a column that an alias of the select list hides, as in `select v as b from t order by a limit 1`, and following it gave the same refusal again. It now writes `t.b`.
 - My first rewrite of a row value before `in` had no parentheses around the `or`. In `v = 4 and (a, b) in (...)` it ran and found other rows. This was the one serious finding, and it was in a fix of the first round.
 - The first message for `collate` told `collate nocase` to leave `collate binary` out, and the one for `on conflict replace` could not be followed by a table whose every column is in the key.
+- The next message for `collate nocase` said to store `lower(a)`, which an `insert` refuses. A test now creates the table with the clause in SQLite and with the rewrite in s4ql, and compares the rows.
+- Two rows of `conditional` and one of `all/aggregates` in `/internal/engine/testdata/reached` moved in the recount. The counts depend on the directions that a run draws: two runs of the shard of `conditional` alone gave 19 and 21 where the file has 22. I put the numbers of `main` back.
 
 ### What I learned
 
@@ -138,7 +140,7 @@ Advice is pasted into the place of what it replaces, so an `or` in it needs its 
 
 ### What was tricky
 
-A chain of joins can hide a wrong lookup in the middle: the next join drops the row, the answer is right, and only `statement.join.table_lookups` differs from the model. The accepted symptoms of the bugs that find other rows have that count now.
+A chain of joins can hide a wrong lookup in the middle: the next join drops the row, the answer is right, and only `statement.join.table_lookups` or `statement.join.unmatched` differs from the model. The accepted symptoms of the bugs that find other rows have both now.
 
 ### What warrants review
 
@@ -146,4 +148,4 @@ A chain of joins can hide a wrong lookup in the middle: the next join drops the 
 
 ### Future work
 
-`on conflict replace` and `collate nocase` as constraints of a column still get a bare message, as before. `(a, b) not in (...)` names the form for `in`, whose opposite takes a second refusal to reach.
+`on conflict replace` and `collate nocase` as constraints of a column still get a bare message, as before.

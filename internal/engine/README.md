@@ -2387,6 +2387,15 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `valueSetForgotten` | 274 of 1,000, 202 of them by its own violation, "count(distinct x) over a table with a higher count: the engine gives" | none, a bug of `count(distinct x)` | 0 |
 | `valueSetUncharged` | 251 of 1,000, 251 of them by its own violation, "two copies of the texts of a count(distinct x) exceeded" | none, a bug of `count(distinct x)` | 0 |
 | `valueSetKept` | 251 of 1,000, 251 of them by its own violation, "two copies of the texts of a count(distinct x) in groups fits but was refused" | none, a bug of `count(distinct x)` | 0 |
+| `keyTableOrder` | 469 of 1,000, 365 of them by its own violation, "the event of the join has statement.access" | none, a bug of keys of several columns | 0 |
+| `keyFirstFinds` | 376 of 1,000, 71 of them by its own violation, "inner join in delivered order without some rows" | none, a bug of keys of several columns | 0 |
+| `keyRangePast` | 401 of 1,000, 186 of them by its own violation, "select of one table in delivered order with rows too many" | none, a bug of keys of several columns | 0 |
+| `keyConflictFirst` | 761 of 1,000, 701 of them by its own violation, "changes no row, is in no commit, and changes" | none, a bug of keys of several columns | 0 |
+| `keyPartKept` | 154 of 1,000, 130 of them by its own violation, "the replay of the log holds" | none, a bug of keys of several columns | 0 |
+| `keyLookupUnique` | 496 of 1,000, 129 of them by its own violation, "inner join in delivered order without some rows" | none, a bug of keys of several columns | 0 |
+| `keyNullTaken` | 165 of 1,000, 163 of them by its own violation, "the storage core refused a call that the engine had checked: invalid: NULL in the primary-key column" | none, a bug of keys of several columns | 0 |
+| `keyDistinctPart` | 187 of 1,000, 111 of them by its own violation, "DISTINCT over a table in delivered order with rows too many" | none, a bug of keys of several columns | 0 |
+| `replayFirstColumn` | 828 of 1,000, 490 of them by its own violation, "the replay of the log holds" | none, a bug of keys of several columns | 0 |
 | `defaultKept` | 933 of 1,000, 931 by a wrong row of `relay` and two by stale defaults on generated tables | none, a bug of lease transfers | 0 |
 | `leaseKept` | 995 of 1,000, 988 by a successful read on the spare and seven by a missing table | none, a bug of lease transfers | 0 |
 | `positionKept` | 1,000 of 1,000, each by a read that reports a different cache file after catch-up | none, a bug of lease transfers | 0 |

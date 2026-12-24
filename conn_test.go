@@ -5766,7 +5766,7 @@ func TestIn(t *testing.T) {
 			{"select id from users where id in ()", "empty IN list (at offset 34)"},
 			{"select id from users where id in (select id from users)", "IN of a subquery (at offset 27)"},
 			{"select id from users where id in users", "IN of a table (at offset 27)"},
-			{"select id from users where (id, name) in ((1, 'ada'))", "row value (at offset 27)"},
+			{"select id from users where (id, name) in ((1, 'ada'))", "row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN, or ((a <> 1 OR b <> 2) AND (a <> 3 OR b <> 4)) for NOT IN (at offset 27)"},
 			{"select id from users where id in (1) = 1", "IN as an operand (at offset 27)"},
 			{"select id from users where id in (1, 'ada')", "a string literal compared with the column users.id of type INT"},
 		} {
