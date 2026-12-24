@@ -1098,8 +1098,7 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 	if _, _, subqueries := statementParts(s); slices.ContainsFunc(subqueries, func(q stmt.Select) bool {
 		return q.Set && (q.Join.On != nil || q.Qualified || q.Alias.Raw != "" || len(q.Columns) > 1 || len(q.Results) > 1)
 	}) {
-		// The same holds for a join in the subquery of IN. SQLite refuses one of several columns, which
-		// the tests of the engine compare.
+		// The same holds for a join in the subquery of IN. SQLite refuses one of several columns.
 		is.Equal(t, s.Parameters(), c.Parameters(), src)
 		return
 	}

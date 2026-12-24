@@ -1,6 +1,7 @@
 package stmttest
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -10,8 +11,8 @@ import (
 )
 
 // The model of IN and NOT IN of a subquery is that of IN of a list: [JoinModel] models the subquery as a
-// statement of its own, and writes the values that it gives as the list, so that it shares nothing with
-// the sets of the engine or with those of SQLite.
+// statement of its own, and writes the values that it gives as the list, so that nothing in it looks a
+// value up in a set.
 
 // HasSet reports whether s has IN or NOT IN of a subquery.
 func HasSet(s stmt.Statement) bool {
@@ -81,21 +82,26 @@ func (m *JoinModel) plans() error {
 			continue
 		}
 		outer, inner := m.tables[0].Others(q.Table), JoinTable{}
-		if n := max(len(q.Columns), len(q.Results)); n > 1 || n == 0 {
-			if n == 0 {
-				n = len(outer.Columns)
-			}
+		if q.Join.On != nil {
+			inner = m.tables[0].Others(q.Join.Table)
+		}
+		if n := setWidth(q, len(outer.Columns), len(inner.Columns)); n != 1 {
 			m.wide, m.Failed = true, fmt.Sprintf("1/1: sub-select returns %v columns - expected 1", n)
 			continue
 		}
 		var joined *JoinTable
 		if q.Join.On != nil {
-			inner = m.tables[0].Others(q.Join.Table)
 			joined = &inner
 		}
 		if newJoinModel(q, outer, inner).conditions() != nil {
 			m.refusals = []string{refusedCorrelated}
 			return nil
+		}
+		if q.Limit.Span == (stmt.Span{}) {
+			// The order decides nothing, and the engine drops it.
+			ordered := *q
+			ordered.OrderBy = nil
+			q = &ordered
 		}
 		var err error
 		if q.Distinct {
@@ -111,6 +117,28 @@ func (m *JoinModel) plans() error {
 		}
 	}
 	return nil
+}
+
+// setWidth gives the number of columns of the subquery q of IN, of a table of outer columns and, for a join,
+// one of inner columns.
+func setWidth(q *stmt.Select, outer, inner int) int {
+	if q.Columns == nil && q.Results == nil {
+		return outer + inner
+	}
+	n := len(q.Columns)
+	for _, c := range q.Results {
+		switch {
+		case !c.Star:
+			n++
+		case c.StarTable == (stmt.Name{}):
+			n += outer + inner
+		case strings.EqualFold(c.StarTable.Value, cmp.Or(q.Alias.Value, q.Table.Value)):
+			n += outer
+		default:
+			n += inner
+		}
+	}
+	return n
 }
 
 // set computes the subquery number i, from 0, of an IN, and puts its text in values. later are the numbers
@@ -169,7 +197,8 @@ func (m *JoinModel) set(i int, later map[int]bool, values []*string) error {
 }
 
 // inSet writes the condition e of HAVING, an IN of a subquery, for SQLite. The engine computes the
-// subquery before it reads the left side.
+// subquery before it reads the left side. SQLite tests a condition with a subquery on the groups, and one
+// with a list alone on the rows, before it computes an aggregate, so the text has an aggregate.
 func (m *JoinModel) inSet(e stmt.Expression) string {
 	if m.wide {
 		// No set is computed, and the text shows the statement alone.
@@ -179,7 +208,7 @@ func (m *JoinModel) inSet(e stmt.Expression) string {
 	if s.failed != "" {
 		return s.text
 	}
-	return "(" + m.expression(e.Operands[0]) + " " + e.Operator.String() + " " + s.text + ")"
+	return "(" + m.expression(e.Operands[0]) + " " + e.Operator.String() + " " + s.text + " or count(*) < 0)"
 }
 
 // setEvent puts in want what the event says of the values of the subqueries of IN, where the statement

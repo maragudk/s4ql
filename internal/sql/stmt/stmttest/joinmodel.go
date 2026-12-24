@@ -686,7 +686,7 @@ func (m *JoinModel) compute() error {
 	}
 	if m.grouped() && m.limit != 0 {
 		for _, h := range m.q.Having {
-			if h.HasColumn() || h.HasAggregate() {
+			if h.HasColumn() || h.HasAggregate() || h.HasSet() {
 				continue
 			}
 			// A constant condition of HAVING that is not true discards every group before the loops.
@@ -1457,7 +1457,7 @@ func (m *JoinModel) groupsBefore(drawn [2]bool) (JoinOutcome, error) {
 	first, q := *m, *m.q
 	first.limit, first.q, q.Having = -1, &q, nil
 	for _, h := range m.q.Having {
-		if h.HasColumn() && !h.HasAggregate() {
+		if h.HasColumn() && !h.HasAggregate() && !h.HasSet() {
 			// A condition on the terms of GROUP BY alone is one on each row.
 			first.keep = append(first.keep, m.expression(h))
 			continue

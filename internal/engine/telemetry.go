@@ -529,7 +529,7 @@ func (r *report) end(ctx context.Context, err error) {
 	}
 	r.ended = true
 	for _, s := range r.sets {
-		// It is a temporary database, which goes with its connection whatever its close gives.
+		// The statement has its outcome, which a failure to remove its values does not change.
 		_ = s.close(ctx)
 	}
 	r.sets = nil

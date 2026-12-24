@@ -51,6 +51,10 @@ func TestJoinModel_Outcome_sets(t *testing.T) {
 		{name: "should filter groups", src: "select g, count(*) from a group by g having count(*) in (select k from b where k > 1)", rows: "1,2"},
 		{name: "should match the pairs of a left join", src: "select a.k, b.k from a left join b on b.k = a.k and b.k in (select g from a)", rows: "1,1 2,null 3,null 4,null"},
 		{name: "should give the error of a subquery of several columns", src: "select k from a where k in (select k, g from b)", err: "1/1: sub-select returns 2 columns - expected 1"},
+		{name: "should compute the groups that a condition of HAVING leaves out", src: "select g, sum(k - k + 9223372036854775807) from a group by g having g in (select k from b where k = 9)", err: "sqlite: integer overflow (code 1)"},
+		{name: "should drop an order by a result column without a LIMIT", src: "select k from a where k in (select distinct h - 4 as x from b order by x)", rows: "1 2 3"},
+		{name: "should count the columns of a star over a join", src: "select k from a where k in (select * from b x join a y on y.k = x.k)", err: "1/1: sub-select returns 6 columns - expected 1"},
+		{name: "should count the columns of a star of one table beside another column", src: "select k from a where k in (select y.*, x.k from b x join a y on y.k = x.k)", err: "1/1: sub-select returns 4 columns - expected 1"},
 		{name: "should count the columns of a star", src: "select k from a where k in (select * from b)", err: "1/1: sub-select returns 3 columns - expected 1"},
 	} {
 		t.Run(test.name, func(t *testing.T) {

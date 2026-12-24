@@ -46,6 +46,8 @@ type recognizer struct {
 	// [recognizer.selectOf] gives it.
 	subqueries []Select
 	heights    []int
+	// whereHeight is the height of the WHERE of the select read last once SQLite has made ON a part of it.
+	whereHeight int
 	// inner is the closing parenthesis of the subquery whose select the recognizer reads, or the
 	// absent token outside a subquery.
 	inner ast.Token
@@ -1083,6 +1085,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	s := &Select{Table: table, Alias: alias, Columns: columns, Results: results, Distinct: distinct, DistinctAt: distinctAt}
 	var onDepth int
 	s.Join, onDepth = r.join(core.From.Items)
+	r.whereHeight = onDepth
 	if s.Join.Table.Raw != "" {
 		for _, rc := range core.Columns {
 			if rc.Star.Present() {
@@ -1102,6 +1105,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 			r.inAggWhere, r.whereAggSeen = aggregate, false
 			var depth int
 			s.Where, depth = r.where(core.Where)
+			height = max(height, depth)
 			if onDepth > 0 {
 				// SQLite combines WHERE and ON under one more AND before
 				// resolving the names of either clause.
@@ -1112,7 +1116,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 				r.checkWhereDepth(s.Join.On, depth)
 			}
 			r.checkWhereDepth(s.Where, depth)
-			height = max(height, depth)
+			r.whereHeight = depth
 			r.inAggWhere = false
 		}
 	}
@@ -2138,7 +2142,7 @@ func (r *recognizer) inList(e *ast.InList, element func(ast.Expr) (Term, int)) (
 	r.take(e.In)
 	r.take(e.LParen)
 	if len(e.List) == 0 {
-		r.reject("empty IN list")
+		r.reject("empty IN list; write 0 for IN and 1 for NOT IN, or as a condition 1 = 0 and 1 = 1")
 	}
 	var list []Term
 	var heights []int
@@ -2187,7 +2191,7 @@ type comparand struct {
 	height int
 }
 
-// tests gives the condition c of IN with the operand as the side that it tests.
+// tests gives the condition in, of IN, with c as the side that it tests.
 func (c comparand) tests(in Condition) Condition {
 	switch {
 	case c.column:
@@ -3422,6 +3426,9 @@ func (r *recognizer) result(rc *ast.ResultColumn) (ResultColumn, int) {
 		}
 		r.accept(rc)
 		r.take(rc.Star)
+		if rc.Table.Present() {
+			return ResultColumn{Star: true, StarTable: table}, 2
+		}
 		return ResultColumn{Star: true, StarTable: table}, 1
 	}
 	var res ResultColumn
@@ -3436,6 +3443,7 @@ func (r *recognizer) result(rc *ast.ResultColumn) (ResultColumn, int) {
 		r.accept(rc)
 		r.accept(ref)
 		res.Column = r.reference(ref)
+		height = referenceHeight(ref)
 	} else {
 		inResult := r.inResult
 		r.inResult = true

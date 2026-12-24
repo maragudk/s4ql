@@ -52,8 +52,9 @@ type distinct struct {
 	// ungrouped is whether GROUP BY does not take the list as it stands: it has a *, a value without a
 	// column, a parameter, a column that an alias hides, or one in two spellings.
 	ungrouped bool
-	// limited is whether a LIMIT counts the rows, and scalar whether they are those of a scalar subquery.
-	limited, scalar bool
+	// limited is whether a LIMIT counts the rows, scalar whether they are those of a subquery, which has one
+	// column, and set whether that is one of IN.
+	limited, scalar, set bool
 	// terms of the ORDER BY as written, also those that order nothing, for the length of a record.
 	terms []distinctKey
 	// sources are the columns that the expressions of the list read, or none where the ORDER BY is not the
@@ -258,6 +259,8 @@ func (d *distinct) advice(o *Order, position int) string {
 		}
 	}
 	switch {
+	case d.set && (d.ungrouped || d.repeats(of) || outside > 1):
+		return what + "read the values in a statement of its own, and write them in the list"
 	case d.scalar && outside > 1:
 		return what + "read the value in a statement of its own, and bind it"
 	case d.ungrouped || d.repeats(of) || outside > 1:

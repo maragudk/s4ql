@@ -880,6 +880,11 @@ func (e Expression) HasAggregate() bool {
 	return false
 }
 
+// HasSet reports whether a node of e is IN of a subquery, an [ExprIn] with a Subquery.
+func (e Expression) HasSet() bool {
+	return e.Kind == ExprIn && e.Subquery > 0 || slices.ContainsFunc(e.Operands, Expression.HasSet)
+}
+
 // Equal reports whether e and other have the same structure, operators, functions, aggregates,
 // folded column names, parameter numbers, subqueries, and parsed literal values, ignoring spans
 // and name casing. For real literals, equality compares IEEE 754 bit patterns so -0.0 and +0.0

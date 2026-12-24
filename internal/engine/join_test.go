@@ -1481,7 +1481,7 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		return fail("the model of joins fails: %v", err)
 	case failure != "":
 		return fail("%v", failure)
-	case got.err == "" && text.err == "" && text.String() != got.String():
+	case got.err == "" && text.err == "" && text.String() != got.String(), got.err == "" && text.err != "" && stmttest.HasSet(s):
 		return fail("the engine gives %v, and SQLite for the text %v", got, text)
 	}
 	if got.err == "not supported" {

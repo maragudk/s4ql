@@ -1147,6 +1147,9 @@ func formatArithmetic(e stmt.Expression) string {
 		}
 		return fmt.Sprint("(", strings.Join(operands, " "+strings.ToLower(e.Kind.String())+" "), ")")
 	case stmt.ExprIn:
+		if e.Subquery > 0 {
+			return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " (subquery ", e.Subquery, "))")
+		}
 		list := make([]string, len(e.Operands)-1)
 		for i, o := range e.Operands[1:] {
 			list[i] = formatArithmetic(o)

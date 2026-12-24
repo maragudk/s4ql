@@ -2193,6 +2193,9 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		if f != nil {
 			conditions = f.Conditions
 		}
+		if table.Inner == nil && !aggregated && !n.Distinct {
+			b.subs.joining(conditions)
+		}
 		if err := b.subs.tables(ctx, b.r, src.(*scan).table, conditions); err != nil {
 			return nil, err
 		}
@@ -2214,13 +2217,13 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			if n.Distinct {
 				b.order.distinct = newDistinct(n.DistinctAt, table, src.(*scan).table, list)
 				b.order.distinct.limited = l != nil
+				b.order.distinct.scalar, b.order.distinct.set = b.first != nil, b.first != nil
 			}
 			b.subs.outerAliases(list.aliases)
 			rows, err := b.ordered(ctx, src.(*scan), f, o, l)
 			if err != nil {
 				return nil, err
 			}
-			b.typed(src.(*scan).table, list, nil)
 			if !n.Distinct && (list.spooling() || src.(*scan).join != nil && src.(*scan).join.outer.access.order == sorted) {
 				return rows, nil
 			}
@@ -2246,10 +2249,10 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 				p.positions = append(p.positions, position)
 			}
 		}
+		b.typed(src.(*scan).table, nil, p.positions)
 		if p.src, err = b.ordered(ctx, src.(*scan), f, o, l); err != nil {
 			return nil, err
 		}
-		b.typed(src.(*scan).table, nil, p.positions)
 		return p, nil
 	}
 	return nil, internalError("a query of a node of type %T", n)
@@ -2302,6 +2305,10 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		b.order.columns, total, keys = nil, nil, nil
 		if b.list != nil {
 			b.list.keys = nil
+			for i := range b.list.items {
+				// The row holds no value of the ORDER BY that would serve the list.
+				b.list.items[i].key = -1
+			}
 		}
 	}
 	d := b.order.distinct
@@ -2372,6 +2379,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		} else if err := b.list.bind(b, s.table); err != nil {
 			return nil, err
 		}
+		b.typed(s.table, b.list, nil)
 	}
 	// Without a filter, there are no conditions, and types checks none.
 	if err := b.types(f, s, conditions); err != nil {
@@ -3901,6 +3909,7 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 	var conditions []condition
 	if filtered {
 		b.subs.from(t)
+		b.subs.joining(f.Conditions)
 		if _, conditions, err = b.conditions(ctx, f, s); err != nil {
 			return nil, err
 		}

@@ -170,9 +170,10 @@ func newSubqueries(qs []*Query) *subqueries {
 }
 
 // tables of the subqueries of a select, whose table is outer: each subquery looks its table up, in
-// the order of the text, but those in ON of the conditions of the select last, and fails with SQLite's `no such table` for one that does not exist, or with
-// its `too many columns in result set` for a select list of more than 2,000 columns, as
-// [inner.find] says. Each then has its width.
+// the order of the text, but a subquery in one of the conditions that is in ON after all others. It
+// fails with SQLite's `no such table` for one that does not exist, or with its `too many columns in
+// result set` for a select list of more than 2,000 columns, as [inner.find] says. Each then has its
+// width.
 func (s *subqueries) tables(ctx context.Context, r reader, outer *s4qlpb.CreateTable, conditions []Condition) error {
 	if s == nil {
 		return nil
@@ -196,9 +197,9 @@ func (s *subqueries) tables(ctx context.Context, r reader, outer *s4qlpb.CreateT
 		if in.set == nil || in.set.star == nil {
 			continue
 		}
-		// After an error of a *, SQLite looks at the first table of the next subquery, and at nothing else.
+		// After an error of a *, SQLite looks at the tables of the next subquery, and at nothing else.
 		if i+1 < len(list) {
-			if err := list[i+1].firstTable(ctx, r); err != nil {
+			if err := list[i+1].itsTables(ctx, r); err != nil {
 				return err
 			}
 		}
@@ -207,14 +208,18 @@ func (s *subqueries) tables(ctx context.Context, r reader, outer *s4qlpb.CreateT
 	return nil
 }
 
-// firstTable of the subquery exists, or SQLite's `no such table`.
-func (in *inner) firstTable(ctx context.Context, r reader) error {
-	name := in.table.Table.Value
-	t, err := r.table(ctx, name)
-	if err == nil && t == nil {
-		err = noSuchTable(name)
+// itsTables gives SQLite's `no such table` for the first table of the subquery that does not exist, or nil.
+func (in *inner) itsTables(ctx context.Context, r reader) error {
+	for s := in.table; s != nil; s = s.Inner {
+		t, err := r.table(ctx, s.Table.Value)
+		if err != nil {
+			return err
+		}
+		if t == nil {
+			return noSuchTable(s.Table.Value)
+		}
 	}
-	return err
+	return nil
 }
 
 // from the table outer of an update or a delete, which its subqueries are correlated with.
@@ -910,6 +915,9 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 		}
 		if later[in.number] {
 			// Inside an OR of HAVING, for the first group that reaches it.
+			if err := b.atStart(in); err != nil {
+				return err
+			}
 			at := len(s.subqueries)
 			s.subqueries = append(s.subqueries, subqueryRead{access: "skipped"})
 			in.set.first = func() (err error) {

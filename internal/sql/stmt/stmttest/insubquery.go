@@ -79,7 +79,7 @@ func (d *setDraw) integers() joinTerm {
 		return joinTerm{text: "select " + d.pick("k", "g", "h") + " from " + d.pick("posts", "authors") + d.pick("", " where g is not null") +
 			" order by " + d.pick("k", "k desc", "h desc, k", "g, k desc", "g desc, k") + fmt.Sprint(" limit ", 1+d.r.IntN(4))}
 	case 17:
-		return text("select k from posts order by h", "select g from authors order by g desc", "select h from posts order by k desc")
+		return text("select k from posts order by h", "select g from authors order by g desc", "select h from posts order by k desc", "select k + 1 as x from posts order by x", "select h - 1 as x from authors order by x desc, k", "select distinct k * 2 as x from authors order by x")
 	case 18:
 		return text("select m.k from authors m join posts n on n.p = m.k", "select n.g from posts n join authors m on m.k = n.p where m.h < 5", "select n.k from authors m left join posts n on n.p = m.k",
 			"select m.k from authors m left join posts n on n.p = m.k where n.k is null", "select count(*) from authors m join posts n on n.p = m.k group by m.k", "select n.p from posts n join posts m on m.k = n.h order by n.k, m.k limit 2")
@@ -214,6 +214,10 @@ func (d *setDraw) grouped() Call {
 	c := Call{Query: true, Supported: true}
 	group := d.pick(d.a.column("g"), d.a.column("g"), d.a.column("s"), "")
 	list := d.pick("count(*)", "count(*), max("+k+")", "min("+d.a.column("s")+"), sum("+k+")")
+	if d.r.IntN(6) == 0 {
+		// It overflows for a group of two such values, also one that HAVING leaves out.
+		list = "sum(" + h + " - " + h + " + 9223372036854775807)"
+	}
 	if group != "" {
 		list = group + ", " + list
 	}
@@ -332,8 +336,8 @@ func (d *setDraw) refused() Call {
 		return refuse("join the table of a correlated IN", "correlated subquery in IN; join its table with the conditions of the subquery and the equality in ON, and write SELECT DISTINCT with the primary key in the list",
 			"select k from authors where g in (select g from posts where posts.k = authors.h)", "select distinct authors.k from authors join posts on posts.k = authors.h and posts.g = authors.g")
 	case 1:
-		return refuse("write a left join for a correlated NOT IN", "correlated subquery in NOT IN; write a LEFT JOIN of its table with the conditions of the subquery and the equality in ON, and test the primary key of that table for NULL",
-			"select k from authors where h not in (select h from posts where posts.k = authors.g)", "select authors.k from authors left join posts on posts.k = authors.g and posts.h = authors.h where posts.k is null")
+		return refuse("write a left join for a correlated NOT IN", "correlated subquery in NOT IN; write a LEFT JOIN of its table with the conditions of the subquery and (x = c OR x IS NULL OR c IS NULL) in ON, for x NOT IN (SELECT c ...), and test the primary key of that table for NULL",
+			"select k from authors where h not in (select h from posts where posts.k = authors.g)", "select authors.k from authors left join posts on posts.k = authors.g and (authors.h = posts.h or authors.h is null or posts.h is null) where posts.k is null")
 	case 2:
 		return refuse("write one IN for each SELECT", "compound SELECT in a subquery of IN; write one IN for each SELECT, joined by OR",
 			"select k from posts where g in (select g from authors union select h from authors)", "select k from posts where g in (select g from authors) or g in (select h from authors)")

@@ -426,6 +426,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 		if a.InvalidHaving {
 			return nil, &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "HAVING clause on a non-aggregate query", Offset: -1}
 		}
+		b.subs.outerAliases(r.aliases)
 		// SQLite resolves HAVING before WHERE. A table column wins over
 		// a result alias. Refuse aliases that would require substitution.
 		lookup := func(name stmt.Name, allowAgg bool) error {
@@ -832,10 +833,12 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 	}
 	for _, e := range agg.Having {
 		// SQLite moves each deterministic condition on grouping columns
-		// and constants into WHERE. Bind it against input rows so a group
-		// it discards cannot fail while evaluating an aggregate.
-		// The planted bug groupHavingLate keeps key predicates on the finished group.
-		if len(r.group) > 0 && !e.HasAggregate() && !e.Random() && (!r.bugs.groupHavingLate || !e.HasColumn()) {
+		// and constants into WHERE, but none with a subquery. Bind it
+		// against input rows so a group it discards cannot fail while
+		// evaluating an aggregate.
+		// The planted bug groupHavingLate keeps key predicates on the finished group, and inHavingEarly tests
+		// those with a subquery on the rows.
+		if len(r.group) > 0 && !e.HasAggregate() && !e.Random() && (!e.HasSet() || r.bugs.inHavingEarly) && (!r.bugs.groupHavingLate || !e.HasColumn()) {
 			bound, err := bindExpression(t, e, b.args, b.limit, b.env)
 			if err != nil {
 				return err

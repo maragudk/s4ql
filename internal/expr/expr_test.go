@@ -791,9 +791,13 @@ type listSet struct {
 	null   bool
 	err    error
 	opened *int
+	// arithmetic is set where the values are NULL of arithmetic.
+	arithmetic bool
 }
 
 func (s listSet) Type() expr.Type { return s.typ }
+
+func (s listSet) Arithmetic() bool { return s.arithmetic }
 
 func (s listSet) Open() error {
 	if s.opened != nil {
@@ -896,6 +900,12 @@ func TestBound_Eval_inSubquery(t *testing.T) {
 		is.Equal(t, strings.Index(full, "a in"), refused.Offset)
 		_, _, err = bind(t, "a in (select null from t)", of(allNull))
 		is.NotError(t, err)
+		sum := of(listSet{typ: expr.TypeNull, null: true, arithmetic: true})
+		_, _, err = bind(t, "a in (select ? + 1 from t)", sum)
+		is.NotError(t, err)
+		_, _, err = bind(t, "lower('x') in (select ? + 1 from t)", sum)
+		is.True(t, errors.As(err, &refused), "a *stmt.NotSupportedError")
+		is.Equal(t, "text compared with arithmetic of NULL"+expr.ConvertSet, refused.What)
 	})
 
 	t.Run("should give the error of the values that cannot be bound, and an internal one without any", func(t *testing.T) {

@@ -35,6 +35,9 @@ func (r *recognizer) checkInSelect(e *ast.InSelect) {
 		r.reject("IN of VALUES; write the values in the list, as in x IN (1, 2)")
 	case *ast.SimpleSelect:
 		if core.From == nil && s.With == nil {
+			if core.Where != nil || core.GroupBy != nil || core.Having != nil || core.Limit != nil {
+				r.reject("IN of a SELECT without FROM and with WHERE, GROUP BY, HAVING, or LIMIT; decide in the application whether it gives its value, and write the value, if it does, in the list, as in x IN (1)")
+			}
 			r.reject("IN of a SELECT without FROM; write the value in the list, as in x IN (1)")
 		}
 	}
@@ -64,14 +67,18 @@ func (r *recognizer) inTable(e *ast.InTable) {
 	if e.LParen.Present() {
 		r.reject("IN of a table-valued function; write its values in the list, as in x IN (?, ?)")
 	}
+	if r.inSubquery() || r.doUpdate || r.inResult && !r.inHaving {
+		// IN of a subquery is refused there too.
+		r.reject("IN of a table; run a SELECT of its column as a statement of its own first, and write the values in the list")
+	}
 	r.reject("IN of a table; write IN (SELECT ... FROM ...) with the column of the table")
 }
 
 // inSelect of e, after its operand of the height x: NOT if it has one, IN, and a select in parentheses,
 // which [recognizer.selectOf] reads as it reads a statement, but without a subquery of its own. It
 // adds the select to the subqueries of the statement, and gives the operator, [OpIn] or [OpNotIn], the
-// term that names the select, and the height of the condition as SQLite counts it. deep names what is
-// deeper than SQLite's limit there.
+// term that names the select, and the height of the condition as SQLite counts it when it parses, without
+// the ON of the select. deep names what is deeper than SQLite's limit there.
 func (r *recognizer) inSelect(e *ast.InSelect, x int, deep string) (Operator, Term, int) {
 	op := OpIn
 	if e.Not.Present() {
@@ -98,7 +105,7 @@ func (r *recognizer) inSelect(e *ast.InSelect, x int, deep string) (Operator, Te
 	}
 	r.take(e.RParen)
 	r.subqueries = append(r.subqueries, *s)
-	r.heights = append(r.heights, height)
+	r.heights = append(r.heights, max(height, r.whereHeight))
 	return op, Term{Subquery: len(r.subqueries), Span: Span{Start: start, End: e.RParen.End()}}, total
 }
 

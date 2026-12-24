@@ -6772,6 +6772,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"inKept", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("without some rows"), setDrift)},
 		{"inLimitDropped", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("without some rows"), setDrift)},
 		{"inErrorLost", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("with another error"), setDrift)},
+		{"inHavingEarly", defaultWorkload, "default", stmttest.InSubquery, setFinds("with another error")},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.

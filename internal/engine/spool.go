@@ -640,7 +640,7 @@ func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[
 		}
 	}
 	for _, e := range a.Having {
-		if e.HasAggregate() || e.Random() {
+		if e.HasAggregate() || e.Random() || e.HasSet() {
 			need(e)
 		}
 	}

@@ -422,7 +422,7 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slo
 	case stmt.ExprIn:
 		// The pass gives IN as the whole value of a result column, or as a condition, only, with one
 		// element or more, or a subquery.
-		if !condition || e.Operator != stmt.OpIn && e.Operator != stmt.OpNotIn || (e.Subquery > 0) != (len(e.Operands) == 1) {
+		if !condition || e.Operator != stmt.OpIn && e.Operator != stmt.OpNotIn || len(e.Operands) == 0 || (e.Subquery > 0) != (len(e.Operands) == 1) {
 			return 0, internalError("%v of the operator %v with %v operands %v", e.Kind, int(e.Operator), len(e.Operands), p)
 		}
 		n.op, n.set = e.Operator, e.Subquery
@@ -627,7 +627,11 @@ func (x *Program) typeOf(args []*s4qlpb.Value, sets map[int]Set) (Type, error) {
 		case stmt.ExprIn:
 			l := x.sortOf(n.left, types)
 			if n.set > 0 {
-				if r := sortOfType(sets[n.set].Type()); !l.meets(r) {
+				r := sortOfType(sets[n.set].Type())
+				if sets[n.set].Arithmetic() {
+					r = sortNumber
+				}
+				if !l.meets(r) {
 					return 0, &stmt.NotSupportedError{What: fmt.Sprintf("%v compared with %v%v", l, r, ConvertSet), Offset: n.span.Start}
 				}
 				types[i] = TypeInteger
@@ -753,12 +757,14 @@ type Env struct {
 
 // ConvertSet is what the refusal of IN of a subquery ends with where its values are of another type than
 // the side on the left: what to write instead.
-const ConvertSet = "; run the subquery as a statement of its own first, convert its values to the type of the other side in the application, and write them in the list"
+const ConvertSet = "; run the subquery as a statement of its own first, convert its values to the type of the other side in the application, for a number in text to each spelling that the text has, and write them in the list"
 
 // Set is the values of a subquery of IN or NOT IN.
 type Set interface {
-	// Type of the values, or [TypeNull] where every one is NULL.
+	// Type of the values, or [TypeNull] where every one is NULL. Arithmetic reports whether they are
+	// then values of arithmetic, which meets numbers alone.
 	Type() Type
+	Arithmetic() bool
 	// Open the set, before the operand on the left of IN is computed, each time that it is. It gives
 	// the error of the subquery where it runs only now.
 	Open() error

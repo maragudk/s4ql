@@ -155,7 +155,7 @@ func (b build) sideLater(ctx context.Context, s *scan, fcs []Condition, side []c
 		}
 		for _, p := range places {
 			reads[p.in.number] = -1
-			if err := p.in.atStart(); err != nil {
+			if err := b.atStart(p.in); err != nil {
 				return err
 			}
 			if p.in.filter != nil && p.in.set == nil {

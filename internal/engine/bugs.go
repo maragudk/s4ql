@@ -586,6 +586,8 @@ type setBugs struct {
 	inLimitDropped bool
 	// inErrorLost ends the values at a row that fails, and drops its error.
 	inErrorLost bool
+	// inHavingEarly tests a condition of HAVING with IN of a subquery on each row, and not on each group.
+	inHavingEarly bool
 }
 
 // rowBugs are the planted bugs of an insert of several rows, which change nothing for one row.

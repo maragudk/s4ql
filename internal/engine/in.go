@@ -42,18 +42,42 @@ type inSet struct {
 	values *valueSet
 	// first reads the values for the first row or group that needs them, or is nil.
 	first func() error
+	// joins is set where a join of the table of the statement with that of the subquery gives the rows
+	// that the condition keeps, if it is correlated.
+	joins bool
 }
 
-// atStart gives the error of a text of the subquery of IN in, if it is one, that SQLite computes when the
-// statement starts, or nil. It is nil for another subquery.
-func (in *inner) atStart() error {
+// atStart gives the error of a text in the conditions of the subquery of IN in that SQLite computes when the
+// statement starts, as [textsAtStart] says of the conditions of a statement, or nil. It is nil for another
+// subquery.
+func (b build) atStart(in *inner) error {
 	if in.set == nil {
 		return nil
 	}
-	if _, text := errors.AsType[*stepError](in.set.failed); !text {
-		return nil
+	var conditions []Condition
+	if in.filter != nil {
+		conditions = in.filter.Conditions
 	}
-	return in.set.failed
+	if j := in.table.Inner; j != nil && !j.Left {
+		conditions = slices.Concat(conditions, j.On)
+	}
+	for _, c := range leaves(conditions) {
+		for _, e := range append([]Expr{c.Tested, c.Value}, c.List...) {
+			a, ok := e.(*Arithmetic)
+			if !ok || a.Expression.Kind != stmt.ExprConcat || !plainText(a.Expression) {
+				continue
+			}
+			bound, err := bindExpression(in.s.table, a.Expression, b.args, b.limit, b.env)
+			if err != nil {
+				// A refusal, which the build of the subquery has given.
+				continue
+			}
+			if err := evalTexts([]*expr.Bound{bound}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // keep the error err of the build of the query for its time, or give it if that is now.
@@ -81,8 +105,8 @@ type firstColumn struct {
 	name  string
 }
 
-// typed records the first column of the query n of the table t, whose select list is list, or whose
-// columns are at the positions.
+// typed records the first column of a query of the table t, whose select list is list, or whose columns
+// are at the positions.
 func (b build) typed(t *s4qlpb.CreateTable, list *resultList, positions []int) {
 	if b.first == nil {
 		return
@@ -164,6 +188,9 @@ func (s *subqueries) setNames(ctx context.Context, b build, in *inner) error {
 	if correlated != nil {
 		// At once, and not with the refusals that wait for every name: a name of the subquery that no
 		// table has would come first, and it is not looked up here.
+		if _, inOuter := outer[correlated.Fold()]; !inOuter {
+			in.set.joins = false
+		}
 		return s.correlatedSet(in.set, *correlated)
 	}
 	first := &firstColumn{}
@@ -281,16 +308,39 @@ func namesOf(q *Query, found func(n stmt.Name, listed bool)) {
 // correlatedSet refuses the subquery of IN set for its name n, which only the statement around it has, with
 // what to write instead.
 func (s *subqueries) correlatedSet(set *inSet, n stmt.Name) error {
+	const equality = "(x = c OR x IS NULL OR c IS NULL) in ON, for x NOT IN (SELECT c ...)"
 	what := "correlated subquery in IN; join its table with the conditions of the subquery and the equality in ON, and write SELECT DISTINCT with the primary key in the list"
 	switch {
+	case !set.joins:
+		kind := map[bool]string{true: "NOT IN", false: "IN"}[set.not]
+		what = "correlated subquery in " + kind + "; select the rows without this condition first, run the subquery as a statement of its own for each of them, with the values of the row as arguments, and "
+		if s.changes {
+			what += "write the primary keys of the rows to change in the list"
+		} else {
+			what += "test the condition in the application"
+		}
 	case s.changes && set.not:
-		what = "correlated subquery in NOT IN; select the keys of the rows to change first, with a LEFT JOIN of the two tables, and write them in the list"
+		what = "correlated subquery in NOT IN; select the keys of the rows to change first, with a LEFT JOIN of the two tables and " + equality + ", and write them in the list"
 	case s.changes:
 		what = "correlated subquery in IN; select the keys of the rows to change first, with a join of the two tables, and write them in the list"
 	case set.not:
-		what = "correlated subquery in NOT IN; write a LEFT JOIN of its table with the conditions of the subquery and the equality in ON, and test the primary key of that table for NULL, where neither side of the equality is NULL"
+		what = "correlated subquery in NOT IN; write a LEFT JOIN of its table with the conditions of the subquery and " + equality + ", and test the primary key of that table for NULL"
 	}
 	return &stmt.NotSupportedError{What: what, Offset: n.Offset}
+}
+
+// joining marks the subqueries of IN of the conditions of a statement of one table without groups that a
+// join can replace: one of one table without an aggregate or a LIMIT, in a condition outside an OR.
+func (s *subqueries) joining(conditions []Condition) {
+	for _, c := range conditions {
+		sub, ok := c.Value.(*Subquery)
+		if !ok || c.Sides != nil {
+			continue
+		}
+		if in, err := s.at(sub, nil); err == nil && in.set != nil {
+			in.set.joins = in.agg == nil && in.limit == nil && in.table.Inner == nil
+		}
+	}
 }
 
 // setsOf the condition e of a HAVING: found gets each [stmt.ExprIn] of a subquery, with whether it is
@@ -379,6 +429,9 @@ func (s *inSet) Type() expr.Type {
 	return expr.TypeNull
 }
 
+// Arithmetic reports whether every value is NULL of arithmetic, as [expr.Set] says.
+func (s *inSet) Arithmetic() bool { return s.class == classNumber }
+
 // Open the values, as [expr.Set] says: read them if they are left for the first group that needs them.
 func (s *inSet) Open() error {
 	if s.first == nil {
@@ -420,7 +473,17 @@ func (b build) readSet(ctx context.Context, in *inner) (subqueryRead, error) {
 	}
 	from := s.rows.scanned()
 	read := readOf(from.access)
-	if j := from.join; j != nil {
+	none := false
+	if in.limit != nil {
+		count, err := eval(in.limit.Count, b.args)
+		if err != nil {
+			return subqueryRead{}, err
+		}
+		none = count.GetInteger() == 0
+	}
+	if j := from.join; none {
+		read = subqueryRead{access: "none"}
+	} else if j != nil {
 		read = readOf(j.outer.access)
 		with := readOf(j.inner.access)
 		read.access += "+" + with.access
