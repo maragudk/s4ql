@@ -251,7 +251,7 @@ func (d *displaced) displace(t *table, row []*s4qlpb.Value) error {
 	name, ok := d.tables[fold(t.name)]
 	if !ok {
 		d.temps++
-		name = fmt.Sprint("s4ql_displaced_", d.temps)
+		name = fmt.Sprint("s4ql_aside_", d.temps)
 		if err := d.c.createKeyTable(t, name, nil); err != nil {
 			return err
 		}

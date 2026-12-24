@@ -112,13 +112,13 @@ func (c *updateCollision) later() error {
 	e := *c.failed
 	e.Advice = "the UPDATE changes the row that has these values after this one; write one in a transaction that gives each row values that no row has, and then one for each row, by its key, with its new values"
 	if c.integers {
-		e.Advice = "the UPDATE changes the row that has these values after this one; write two in one transaction, the first to values that no row has, as in SET n = -1 - (n + 1) for SET n = n + 1, and the second to the new ones, as in SET n = -1 - n"
+		e.Advice = "the UPDATE changes the row that has these values after this one; write two in one transaction, the first to values that no row has, as in SET n = -1 - (n + 1) for SET n = n + 1, and the second to the new ones, as in SET n = -1 - n WHERE n < 0"
 	}
 	return &e
 }
 
 // collision of err, an error of the write of the new row of an update, as an [updateCollision] if it
-// is one of uniqueness that another order of the rows can avoid, and err as it is otherwise: also where
+// is one of uniqueness that another order of the rows may avoid, and err as it is otherwise: also where
 // the update gives the row that has the values the same ones, so that the two collide in every order, and
 // for an update that draws, since the values of that row would be another draw.
 func (u *update) collision(ctx context.Context, row []*s4qlpb.Value, err error) error {
@@ -138,7 +138,11 @@ func (u *update) collision(ctx context.Context, row []*s4qlpb.Value, err error) 
 			return err
 		}
 		moved, moveErr := u.newRow(holder)
-		if moveErr != nil || slices.EqualFunc(valuesAt(moved, s.columns), valuesAt(row, s.columns), equalValues) {
+		if moveErr != nil {
+			return err
+		}
+		// A NULL is no value that two rows share.
+		if after := valuesAt(moved, s.columns); !slices.ContainsFunc(after, (*s4qlpb.Value).HasNull) && slices.EqualFunc(after, valuesAt(row, s.columns), equalValues) {
 			return err
 		}
 		integers := slices.ContainsFunc(s.columns, func(position int) bool {

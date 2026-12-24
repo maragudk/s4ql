@@ -315,7 +315,8 @@ func TestTx_Commit_unique(t *testing.T) {
 		d := w.serve(t, "a", o)
 		ct := withUnique(typedTable("t", s4qlpb.Type_TYPE_BLOB, s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_INT), 0, []uint32{2})
 		ct.SetPrimaryKey([]uint32{0, 1})
-		// The record of the key is 1000 bytes long with the real as the table holds it, in one byte or none, and longer with its eight.
+		// The table keeps a real of an integer value in fewer bytes than what RETURNING gives: a row of the second
+		// key fits the limit, and the key that RETURNING gives does not.
 		short, long := make([]byte, 4), make([]byte, 993)
 		transact(t, d, createWith(ct), upsert("t", short, 1.0, 1), upsert("t", long, 1.0, 2))
 		transact(t, d, upsert("t", short, 1.0, 3), upsert("t", long, 1.0, 1), upsert("t", short, 1.0, 2))
@@ -564,15 +565,27 @@ func TestTx_Commit_unique_random(t *testing.T) {
 		is.True(t, all.refused > 0 && all.swapped > 2*seeds)
 	})
 
-	for _, bug := range []struct{ name, symptom string }{
-		{"deletesLast", "the log is broken: it deletes a row of the table"},
-		{"swapRefused", "the log is broken: UNIQUE constraint failed"},
-		{"uniqueForgotten", ") unique["},
+	contains := func(symptom string) func(fault string) bool {
+		return func(fault string) bool { return strings.Contains(fault, symptom) }
+	}
+	for _, bug := range []struct {
+		name string
+		// shows reports whether a fault is one that the bug causes.
+		shows func(fault string) bool
+	}{
+		{"deletesLast", contains("the log is broken: it deletes a row of the table")},
+		{"swapRefused", contains("the log is broken: UNIQUE constraint failed")},
+		{"uniqueForgotten", func(fault string) bool {
+			// The table of a replay has fewer constraints and unique indexes than that of the model.
+			got, want, ok := strings.Cut(fault, "\nand the model\n")
+			uniques := func(state string) int { return strings.Count(state, " unique[") + strings.Count(state, " ++") }
+			return ok && strings.Contains(got, " after a replay is\n") && uniques(got) < uniques(want)
+		}},
 	} {
 		t.Run("should find the planted bug "+bug.name, func(t *testing.T) {
 			for seed := range uint64(20) {
 				if fault := randomUnique(t, seed, bug.name).fault; fault != "" {
-					is.True(t, strings.Contains(fault, bug.symptom), fault)
+					is.True(t, bug.shows(fault), fault)
 					is.Equal(t, "", randomUnique(t, seed, "").fault)
 					return
 				}

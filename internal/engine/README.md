@@ -1949,6 +1949,23 @@ The layers:
    | `keyNullTaken` | `NOT NULL` is checked on the first column of a primary key alone. | Default, `keys` |
    | `keyDistinctPart` | A `select distinct` that holds the first column of a primary key drops no row. | Default, `keys` |
    | `replayFirstColumn` | The replay of the log takes rows with the same first column of their primary key for one row. | Default, `keys` |
+   | `uniquePlain` | `create unique index` creates an index that is not unique. | Default, `unique` |
+   | `uniqueBuildBlind` | `create unique index` on a table with two rows of the same values succeeds, with an index that is not unique. | Default, `unique` |
+   | `uniqueInsertReplaces` | An insert of a row with the unique values of another row deletes that one. | Default, `unique` |
+   | `uniqueUpdateReplaces` | An update that gives a row the unique values of another deletes that one. | Default, `unique` |
+   | `uniqueStatementBlind` | A row of an insert with the unique values of an earlier row of the same statement deletes that one. | Default, `unique` |
+   | `uniqueNullsEqual` | Two NULLs are the same unique value. | Default, `unique` |
+   | `uniqueFirstColumn` | Of several unique columns, the first is compared alone. | Default, `unique` |
+   | `uniqueSelfCollides` | An update that sets the unique columns of a row to the values that they have fails. | Default, `unique` |
+   | `uniqueAsKey` | The error of a unique column has the result code of a primary key. | Default, `unique` |
+   | `uniqueOldestFirst` | Of several broken constraints, the one made first gives the error, and the key before all others. | Default, `unique` |
+   | `uniqueKeyOrder` | An update of a unique column changes its rows in the order of the primary key, also where the rule gives the order of an index. | Default, `unique` |
+   | `uniqueTargetIsKey` | `do update` changes the row with the key of the proposed row, whatever its target. | Default, `unique` |
+   | `uniqueAnyIsKey` | `on conflict do nothing` without a target answers a conflict of the primary key alone. | Default, `unique` |
+   | `uniqueOrderTotal` | An `order by` that holds the columns of a unique index counts as total, also for the rows with NULL there. | Default, `unique` |
+   | `deletesLast` | A commit object holds the deleted rows of a table after its upserts. | Default, `unique` |
+   | `swapRefused` | The replay of the log takes no row out of the way of one with its unique values. | Default, `unique` |
+   | `uniqueForgotten` | The commit object of a `create unique index` or a `create table` leaves out that it is unique. | Default, `unique` |
    | `defaultKept` | The engine reuses a default expression by table and column name until it creates or drops the table itself. After its peer recreates the table, the insert can compute a value of the wrong type or log a row that differs from SQLite's. | Turns, `computed` |
    | `leaseKept` | The reader trusts the holder flag after the lease expires. After its peer commits, the spare returns rows or reports a missing table instead of refusing the read. | Turns, `computed` |
    | `positionKept` | The core remembers the previous lease's cache position after catching up. The first read stops the instance because the file appears to have moved. | Turns, `computed` |

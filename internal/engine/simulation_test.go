@@ -7226,6 +7226,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// scoped to what the bug can affect.
 	must := map[string]string{
 		"columnsKept":             "from relay where v >= 0",
+		"uniqueTargetIsKey":       " do update ",
 		"countBackward":           "aggregate query",
 		"timePerSubquery":         "(select ",
 		"countOutsideTx":          "aggregate query in a write transaction: ",

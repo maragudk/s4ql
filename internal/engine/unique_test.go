@@ -149,11 +149,11 @@ func TestEngine_uniqueLength(t *testing.T) {
 				"insert into t values (3, 1, ?)", "insert into t values (3, 4, ?)", "insert into t values (1, 1, ?)", "insert into t values (1, 4, ?)",
 				"insert into t values (3, 1, ?) on conflict do nothing", "insert into t values (1, 4, ?) on conflict do nothing", "insert into t values (3, 1, ?) on conflict (k) do nothing",
 				"insert into t values (3, 1, ?) on conflict (u) do nothing", "insert into t values (3, 1, ?) on conflict (u) do update set b = null", "insert into t values (1, 4, ?) on conflict (k) do update set b = null",
-				"insert into t values (3, 1, ?) on conflict (k) do update set b = null", "insert into t values (3, 4, 1), (4, 1, ?)",
+				"insert into t values (3, 1, ?) on conflict (k) do update set b = null", "insert into t values (3, 4, null), (4, 1, ?)", "insert into t values (3, 4, null), (4, 5, ?)",
 				"update t set u = 1, b = ? where k = 2", "update t set u = 4, b = ? where k = 2", "update t set k = 1, b = ? where k = 2", "update t set k = 1, u = 1, b = ? where k = 2",
 				"update t set k = 5, u = 1, b = ? where k = 2",
 			} {
-				d.run(src, make([]byte, 997))
+				is.True(t, d.run(src, make([]byte, 997)).got.err != "not supported", src)
 				d.same()
 			}
 		}
@@ -191,7 +191,7 @@ func TestEngine_updateUnique(t *testing.T) {
 	}
 
 	t.Run("should change the rows in its own order, which is that of the access, and give the error and the advice that hold for it", func(t *testing.T) {
-		const advice = "; the UPDATE changes the row that has these values after this one; write two in one transaction, the first to values that no row has, as in SET n = -1 - (n + 1) for SET n = n + 1, and the second to the new ones, as in SET n = -1 - n"
+		const advice = "; the UPDATE changes the row that has these values after this one; write two in one transaction, the first to values that no row has, as in SET n = -1 - (n + 1) for SET n = n + 1, and the second to the new ones, as in SET n = -1 - n WHERE n < 0"
 		d := newDuo(t, 0, "create table t (k int primary key, n int, v int) strict, without rowid", "create unique index tn on t (n)", "create index tv on t (v desc)",
 			"insert into t values (1, 1, 1), (2, 2, 2), (3, 3, 3)")
 		got := d.i.exec("update t set n = n + 1")
@@ -220,6 +220,8 @@ func TestEngine_updateUnique(t *testing.T) {
 			is.True(t, strings.HasPrefix(got.message, "UNIQUE constraint failed: "), src)
 			is.True(t, !strings.Contains(got.message, ";"), src+": "+got.message)
 		}
+		// The row in the way moves to NULL, which no other row has.
+		is.True(t, strings.HasPrefix(d.i.exec("update t set n = case k when 1 then 5 end").message, "UNIQUE constraint failed: t.n; the UPDATE changes "))
 		// Where the values are no integers, the advice does without arithmetic.
 		is.Equal(t, "UNIQUE constraint failed: t.s; the UPDATE changes the row that has these values after this one; "+
 			"write one in a transaction that gives each row values that no row has, and then one for each row, by its key, with its new values", d.i.exec(texts).message)
@@ -231,21 +233,24 @@ func TestEngine_updateUnique(t *testing.T) {
 		d.run("update t set s = 'ab' where k = 1").ok()
 		d.run("update t set s = 'abb' where k = 2").ok()
 		d.end(true)
-		is.EqualSlice(t, want.i.query("select * from t order by k").rows, d.i.query("select * from t order by k").rows)
+		is.EqualSlice(t, want.o.run(t, "select * from t order by k").rows, d.i.query("select * from t order by k").rows)
 	})
 
 	t.Run("should run the two updates that the advice names, in one transaction, for the rows that the one gives without the constraint", func(t *testing.T) {
-		const src, rows = "update t set n = n + 1", "insert into t values (1, 1), (2, 2), (3, 3), (4, null)"
-		d, want := newDuo(t, 0, "create table t (k int primary key, n int unique) strict, without rowid", rows), newDuo(t, 0, "create table t (k int primary key, n int) strict, without rowid", rows)
-		want.run(src).ok()
-		is.True(t, strings.Contains(d.i.exec(src).message, "SET n = -1 - (n + 1) for SET n = n + 1, and the second to the new ones, as in SET n = -1 - n"))
-		d.begin()
-		d.run("update t set n = -1 - (n + 1)").ok()
-		d.run("update t set n = -1 - n").ok()
-		d.end(true)
-		is.EqualSlice(t, want.i.query("select * from t order by k").rows, d.i.query("select * from t order by k").rows)
-		d.i.restart(true, engine.Options{})
-		d.same()
+		const rows = "insert into t values (1, 1), (2, 2), (3, 3), (4, null)"
+		for _, where := range []string{"", " where n >= 2"} {
+			d, want := newDuo(t, 0, "create table t (k int primary key, n int unique) strict, without rowid", rows), newDuo(t, 0, "create table t (k int primary key, n int) strict, without rowid", rows)
+			src := "update t set n = n + 1" + where
+			want.run(src).ok()
+			is.True(t, strings.Contains(d.i.exec(src).message, "SET n = -1 - (n + 1) for SET n = n + 1, and the second to the new ones, as in SET n = -1 - n WHERE n < 0"))
+			d.begin()
+			d.run("update t set n = -1 - (n + 1)" + where).ok()
+			d.run("update t set n = -1 - n where n < 0").ok()
+			d.end(true)
+			is.EqualSlice(t, want.o.run(t, "select * from t order by k").rows, d.i.query("select * from t order by k").rows)
+			d.i.restart(true, engine.Options{})
+			d.same()
+		}
 	})
 }
 
@@ -334,8 +339,8 @@ func TestEngine_uniqueAdvice(t *testing.T) {
 	const t2 = "create table t (k int primary key, a int, b int" + tail
 	const rows = "insert into t values (1, 1, 1), (2, 2, 2), (3, null, 3)"
 	const target = "DO UPDATE without a conflict target; name the columns of one key or constraint of uniqueness, as in ON CONFLICT (email) DO UPDATE"
-	const second = "second ON CONFLICT clause; write one ON CONFLICT DO NOTHING if every clause does nothing and together they name the key and every UNIQUE of the table, and otherwise run the change of a row that has the values as an UPDATE before the INSERT, in the same transaction"
-	const replace = "INSERT OR REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and first delete every row with another key that has unique values of it, " +
+	const second = "second ON CONFLICT clause; write one ON CONFLICT DO NOTHING if every clause does nothing and together they name the key and every other unique set of the table, and otherwise keep one clause and look for the row with the values of the others before the INSERT, in the same transaction, and if there is one, run its change as an UPDATE in place of the INSERT, or nothing for DO NOTHING"
+	const replace = "INSERT OR REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete every row with another key that has unique values of it, " +
 		"since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL"
 	const duplicate = "insert into t values (4, 1, 4)"
 	const failed = "19/2067: UNIQUE constraint failed: t.a"
@@ -392,7 +397,7 @@ func TestEngine_uniqueAdvice(t *testing.T) {
 		{second, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (4, 1, 4), (2, 5, 5), (6, 6, 6) on conflict (k) do nothing on conflict (a) do nothing"}, nil,
 			[]string{"insert into t values (4, 1, 4), (2, 5, 5), (6, 6, 6) on conflict do nothing"}, "", "select * from t order by k", ""},
 		{second, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (4, 1, 4) on conflict (k) do update set b = 7 on conflict (a) do update set b = excluded.b"}, nil,
-			[]string{"update t set b = 4 where a = 1", "insert into t values (4, 1, 4) on conflict do nothing"}, "", "select * from t order by k", ""},
+			[]string{"update t set b = 4 where a = 1"}, "", "select * from t order by k", ""},
 		{replace, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert or replace into t values (2, 1, 9)"}, nil,
 			[]string{"delete from t where a = 1", "insert into t values (2, 1, 9) on conflict (k) do update set a = excluded.a, b = excluded.b"}, "", "select * from t order by k", ""},
 		{"INSERT OR IGNORE; write ON CONFLICT DO NOTHING, which skips a row for its key and its other unique values, while OR IGNORE also skips a row that has NULL in a NOT NULL column",

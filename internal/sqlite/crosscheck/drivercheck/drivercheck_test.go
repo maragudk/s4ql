@@ -5724,7 +5724,7 @@ var sequences = map[string][]step{
 		{callExec, "drop index if exists t4", "exec: 1 affected, last insert id 0"},
 		{callExec, "create index if not exists i1 on t9 (v2)", "exec: exec failed with 1/1: no such table: main.t9"},
 		// What slice 9 does not support.
-		{callExec, "create unique index i2 on t4 (v2) where v2 > 0", "exec: exec failed with s4ql: not supported: partial index (at offset 34)"},
+		{callExec, "create unique index i2 on t4 (v2) where v2 > 0", "exec: exec failed with s4ql: not supported: partial UNIQUE INDEX; add a column that has the value where the WHERE holds and NULL elsewhere, and make the unique index on it, since NULLs are never equal (at offset 34)"},
 		{callExec, "create index i2 on t4 (v2) where v2 is not null", "exec: exec failed with s4ql: not supported: partial index (at offset 27)"},
 		{callExec, "create index i2 on t4 (v2, V2)", "exec: exec failed with s4ql: not supported: column named twice (at offset 27)"},
 		{callExec, "create index i2 on t4 ()", `exec: exec failed with 1/1: near ")": syntax error`},

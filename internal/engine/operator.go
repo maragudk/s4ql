@@ -1658,7 +1658,7 @@ func (r *replaceTable) run(ctx context.Context) (int64, error) {
 // set of unique columns, another row has, also one that an earlier row of the statement wrote. Where
 // SQLite changes the rows in the order of an index, as [changeOrder] says, the update changes them in the
 // order of the key, and replays a run that fails for a row in SQLite's order, as [replayer] says, for
-// SQLite's error. An update that draws or that sets a unique column runs once, in SQLite's order.
+// SQLite's error. An update that draws or that sets a unique column runs once, in the order of [changeOrder].
 type update struct {
 	w     writer
 	table *s4qlpb.CreateTable
@@ -1686,7 +1686,7 @@ type update struct {
 	// would draw other values.
 	draws bool
 	// unique holds the sets of unique columns of the table. An update that sets a column of one runs
-	// once, in SQLite's order, as one that draws does, since a row can have the values of another in one
+	// once, in the order of changes, as one that draws does, since a row can have the values of another in one
 	// order and not in the other.
 	unique []uniqueSet
 	// ret holds the rows of its RETURNING, or is nil for an update without one.
@@ -1836,7 +1836,7 @@ func (u *update) checkNotNull(row []*s4qlpb.Value) error {
 // run the update in the order of the key, or in SQLite's order where that is the order of the key
 // too. Which rows fail does not depend on the order, so a run that changes every row is SQLite's,
 // and one that fails for a row is replayed in SQLite's order, as [update.replays] says. An update
-// that draws, or that sets a unique column, runs in SQLite's order, and is never replayed.
+// that draws, or that sets a unique column, runs in the order of its changes, and is never replayed.
 func (u *update) run(ctx context.Context) (int64, error) {
 	o := u.changes
 	if u.mayReplay() || u.bugs.uniqueKeyOrder {

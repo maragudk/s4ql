@@ -403,7 +403,7 @@ func (d *uniqueDraw) swap() Call {
 		srcs = []string{"delete from " + t.name + " where " + name + " = " + x, "insert into " + t.name + " values " + row(name, x)}
 	case 3:
 		name := d.integer()
-		srcs = []string{"update " + t.name + " set " + name + " = -1 - (" + name + " + 1)", "update " + t.name + " set " + name + " = -1 - " + name}
+		srcs = []string{"update " + t.name + " set " + name + " = -1 - (" + name + " + 1)", "update " + t.name + " set " + name + " = -1 - " + name + " where " + name + " < 0"}
 	default:
 		srcs = []string{"insert into " + t.name + " values " + row(name, x) + " on conflict do nothing",
 			"delete from " + t.name + " where " + name + " = " + x, "insert into " + t.name + " values " + row(name, x) + " on conflict do nothing"}
@@ -418,14 +418,14 @@ func (d *uniqueDraw) swap() Call {
 func (d *uniqueDraw) chain() Call {
 	t := d.t
 	// The set whose values collide, and its column that the update sets: without a column of the key, and
-	// with no other set of the other columns, which both rows would have the same values of.
+	// with no other set of the columns that both rows have the same values of, l among them.
 	var set []string
 	name := ""
 	for _, s := range t.sets {
 		for _, column := range s {
 			inKey := slices.ContainsFunc(s, func(name string) bool { return slices.Contains(t.key, name) })
 			same := slices.ContainsFunc(t.sets, func(other []string) bool {
-				return !slices.ContainsFunc(other, func(name string) bool { return name == column || !slices.Contains(s, name) })
+				return !slices.ContainsFunc(other, func(name string) bool { return name == column || name != "l" && !slices.Contains(s, name) })
 			})
 			if !inKey && !same && !t.isText(column) {
 				set, name = s, column

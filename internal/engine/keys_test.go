@@ -149,12 +149,17 @@ func TestEngine_createTableWithKeyOfSeveralColumns(t *testing.T) {
 		d.refused("ON CONFLICT IGNORE in a PRIMARY KEY; leave it out, and write ON CONFLICT (key) DO NOTHING in the INSERT", "on conflict",
 			"create table h (a int, b int, primary key (a, b) on conflict ignore) strict, without rowid", "create table h (a int, b int, primary key (a, b)) strict, without rowid",
 			"insert into h values (1, 1)", "insert into h values (1, 1) on conflict (a, b) do nothing")
-		d.refused("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column, and first delete every row with another key that has unique values of it", "on conflict",
+		d.refused("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column", "on conflict",
 			"create table o (a int, b int, v int, primary key (a, b) on conflict replace) strict, without rowid", "create table o (a int, b int, v int, primary key (a, b)) strict, without rowid",
 			"insert into o values (1, 1, 1)", "insert into o values (1, 1, 2) on conflict (a, b) do update set v = excluded.v")
-		d.refused("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column, and first delete every row with another key that has unique values of it", "on conflict",
+		d.refused("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column", "on conflict",
 			"create table l2 (a int, b int, primary key (a, b) on conflict replace) strict, without rowid", "create table l2 (a int, b int, primary key (a, b)) strict, without rowid",
 			"insert into l2 values (1, 1)", "insert into l2 values (1, 1) on conflict (a, b) do nothing")
+		// The clause of the key says nothing of the other unique columns, which fail as without it.
+		d.refused("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column", "on conflict",
+			"create table o2 (a int, b int, u int unique, primary key (a, b) on conflict replace) strict, without rowid", "create table o2 (a int, b int, u int unique, primary key (a, b)) strict, without rowid",
+			"insert into o2 values (1, 1, 10), (2, 2, 20)")
+		is.Equal(t, "19/2067: UNIQUE constraint failed: o2.u", d.run("insert into o2 values (1, 1, 20) on conflict (a, b) do update set u = excluded.u").got.err)
 		d.refused("ON CONFLICT ABORT in a PRIMARY KEY; leave it out, since it changes nothing", "on conflict",
 			"create table u (a int, b int, primary key (a, b) on conflict abort) strict, without rowid", "create table u (a int, b int, primary key (a, b)) strict, without rowid")
 		d.refused("ON CONFLICT FAIL in a PRIMARY KEY; leave it out, and insert each row in a statement of its own and stop at the first error, which keeps the rows before it", "on conflict",

@@ -135,8 +135,12 @@ func uniqueOutcome(got outcome) string {
 // error, which is the message and after it the advice for an update whose own order of rows made it fail, and nothing
 // else.
 func advised(err error, e *s4ql.Error) bool {
-	return err.Error() == e.Message || slices.Contains([]int{1555, 2067}, e.ExtendedCode) && slices.Contains([]string{
-		"write two in one transaction, the first to values that no row has, as in SET n = -1 - (n + 1) for SET n = n + 1, and the second to the new ones, as in SET n = -1 - n",
+	if err.Error() == e.Message {
+		return true
+	}
+	advice, ok := strings.CutPrefix(err.Error(), e.Message+"; the UPDATE changes the row that has these values after this one; ")
+	return ok && slices.Contains([]int{1555, 2067}, e.ExtendedCode) && slices.Contains([]string{
+		"write two in one transaction, the first to values that no row has, as in SET n = -1 - (n + 1) for SET n = n + 1, and the second to the new ones, as in SET n = -1 - n WHERE n < 0",
 		"write one in a transaction that gives each row values that no row has, and then one for each row, by its key, with its new values",
-	}, strings.TrimPrefix(err.Error(), e.Message+"; the UPDATE changes the row that has these values after this one; "))
+	}, advice)
 }
