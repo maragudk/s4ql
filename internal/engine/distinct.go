@@ -54,8 +54,11 @@ type distinct struct {
 	// ungrouped is whether GROUP BY does not take the list as it stands: it has a *, a value without a
 	// column, a parameter, a column that an alias hides, or one in two spellings.
 	ungrouped bool
-	// limited is whether a LIMIT counts the rows, and scalar whether they are those of a scalar subquery.
-	limited, scalar bool
+	// limited is whether a LIMIT counts the rows, scalar whether they are those of a subquery, which has one
+	// column, and set whether that is one of IN.
+	limited, scalar, set bool
+	// unkeyed is whether the rows come from a body that does not show what tells them apart.
+	unkeyed bool
 	// terms of the ORDER BY as written, also those that order nothing, for the length of a record.
 	terms []distinctKey
 	// sources are the columns that the expressions of the list read, or none where the ORDER BY is not the
@@ -260,6 +263,9 @@ func (d *distinct) advice(o *Order, position int) string {
 		}
 	}
 	switch {
+	case d.set:
+		// The value of the row that SQLite visits first decides, which the groups do not have.
+		return what + "read the values in a statement of its own, and write them in the list"
 	case d.scalar && outside > 1:
 		return what + "read the value in a statement of its own, and bind it"
 	case d.ungrouped || d.repeats(of) || outside > 1:
@@ -342,11 +348,14 @@ func (d *distinct) names(c OrderColumn, k distinctKey, of map[string]int) bool {
 }
 
 // name of the column at the position of the table as an ORDER BY can write it: with its table in a join,
-// and where an alias of the select list has its name.
+// and where an alias of the select list has its name. A subquery in FROM without an alias is x.
 func (d *distinct) name(position int) string {
 	table, column, joined := strings.Cut(d.table.GetColumns()[position].GetName(), "\x00")
 	if !joined {
 		if at, ok := d.aliases[fold(table)]; ok && (at >= d.starred || d.items[at].position != position) {
+			if d.from == "" {
+				return "x." + identifier(table)
+			}
 			return identifier(d.from) + "." + identifier(table)
 		}
 		return identifier(table)
@@ -428,7 +437,7 @@ func (d *distinct) total(l *Limit) error {
 			read = expressionPositions(d.items[k.item].arithmetic.Expression, of)
 		}
 		var primary []int
-		listed := true
+		listed := !d.unkeyed
 		for _, position := range read {
 			for _, key := range d.primaryOf(position) {
 				if !ordered(key) {
@@ -457,6 +466,9 @@ func (d *distinct) total(l *Limit) error {
 	}
 	if moved != nil {
 		first = "write " + strings.Join(moved, ", ") + " before the *, and "
+	}
+	if d.from == "" && slices.ContainsFunc(missing, func(name string) bool { return strings.HasPrefix(name, "x.") }) {
+		rest += ", with x as the alias of the subquery"
 	}
 	return &stmt.NotSupportedError{What: what + first + rest, Offset: l.Offset}
 }
