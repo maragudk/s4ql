@@ -1238,6 +1238,15 @@ func (r *recognizer) sortExpression(x ast.Expr) (Expression, int) {
 	return r.expression(x, "expression deeper than SQLite's limit", anywhere)
 }
 
+// sameColumn reports whether a and b, two names in the select list of one select, are of one column,
+// where each names one: k and t.k are, since a k beside the k of t is ambiguous if it can be another.
+func sameColumn(a, b Name) bool {
+	if a.Qualifier == "" || b.Qualifier == "" {
+		return asciiLower(a.Value) == asciiLower(b.Value)
+	}
+	return a.Fold() == b.Fold()
+}
+
 func (r *recognizer) matchGroup(keys []Expression, e Expression) int {
 	for i, key := range keys {
 		if e.Equal(key) && r.sameSortLiterals(e, key) {
@@ -1345,7 +1354,8 @@ func (r *recognizer) checkGroupColumns(s *Select) {
 		if e.Kind == ExprAggregate {
 			// SQLite analyzes the select list, ORDER BY, then HAVING.
 			// Only a new min or max can change which row it retains.
-			if len(s.GroupBy) > 0 && (e.Aggregate == AggMin || e.Aggregate == AggMax) && r.matchGroup(extrema, *e) == 0 {
+			seen := func(x Expression) bool { return e.equalBy(x, sameColumn) && r.sameSortLiterals(*e, x) }
+			if len(s.GroupBy) > 0 && (e.Aggregate == AggMin || e.Aggregate == AggMax) && !slices.ContainsFunc(extrema, seen) {
 				extrema = append(extrema, *e)
 				s.GroupExtremum = *e
 			}

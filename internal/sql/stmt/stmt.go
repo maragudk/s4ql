@@ -877,6 +877,11 @@ func (e Expression) HasAggregate() bool {
 // and name casing. For real literals, equality compares IEEE 754 bit patterns so -0.0 and +0.0
 // stay distinct.
 func (e Expression) Equal(other Expression) bool {
+	return e.equalBy(other, func(a, b Name) bool { return a.Fold() == b.Fold() })
+}
+
+// equalBy is [Expression.Equal] where same tells whether two names are of one column.
+func (e Expression) equalBy(other Expression, same func(a, b Name) bool) bool {
 	if e.Kind != other.Kind || e.Parameter != other.Parameter || e.Function != other.Function ||
 		e.Aggregate != other.Aggregate || e.Operator != other.Operator || e.Subquery != other.Subquery ||
 		len(e.Operands) != len(other.Operands) {
@@ -886,10 +891,10 @@ func (e Expression) Equal(other Expression) bool {
 	case ExprValue:
 		return sameValue(e.Value, other.Value)
 	case ExprColumn, ExprExcluded:
-		return e.Column.Fold() == other.Column.Fold()
+		return same(e.Column, other.Column)
 	}
 	for i := range e.Operands {
-		if !e.Operands[i].Equal(other.Operands[i]) {
+		if !e.Operands[i].equalBy(other.Operands[i], same) {
 			return false
 		}
 	}
