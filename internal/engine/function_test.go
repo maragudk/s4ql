@@ -9,6 +9,7 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/expr"
 )
 
 // functionSetUp has texts of one to four bytes for a character, with spaces at their ends, that begin with
@@ -497,6 +498,25 @@ func TestEngine_functionsBesideOthers(t *testing.T) {
 		is.Equal(t, want.String(), d.i.queryValues(test.src, values(test.args)).String(), test.src)
 	}
 
+	t.Run("should name what to write for a column of a CTE whose values are of several types", func(t *testing.T) {
+		const with = "with x as (select k, coalesce(i, %v) as n from t) select k, %v from x order by k"
+		for _, test := range []struct{ other, call, written, refusal string }{
+			{"1.5", "length(n)", "length(cast(n as text))", "length; write CAST(... AS TEXT)"},
+			{"'a'", "upper(n)", "upper(cast(n as text))", "upper; write CAST(... AS TEXT)"},
+			{"'2'", "substr('abc', n)", "substr('abc', cast(n as integer))", "substr; write CAST(... AS INTEGER)"},
+			{"'a'", "length(n)", "", "length" + expr.OneType},
+			{"'a'", "abs(n)", "", "abs" + expr.OneType},
+		} {
+			src := fmt.Sprintf(with, test.other, test.call)
+			at := strings.Index(src, test.call) + strings.Index(test.call, "n)")
+			is.Equal(t, fmt.Sprintf("s4ql: not supported: column of values of several types in a call of %v (at offset %v)", test.refusal, at), d.i.queryValues(src, nil).message)
+			if test.written != "" {
+				is.EqualSlice(t, d.o.run(t, src).rows, d.i.queryValues(fmt.Sprintf(with, test.other, test.written), nil).rows)
+			}
+		}
+	})
+
+	// Known, a fault of #389 that the branch hunt-fixes corrects.
 	t.Run("should give a real where SQLite gives the integer of a whole REAL column that RETURNING chooses", func(t *testing.T) {
 		const src = "update t set i = 1 where k = 4 returning typeof(min(r, 200.0)), min(r, 200.0), max(r, 1.0), coalesce(r, 1.0)"
 		is.Equal(t, `"real",100,100,100`, d.o.run(t, src).rows[0])

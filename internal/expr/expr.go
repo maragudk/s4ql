@@ -472,7 +472,12 @@ func (x *Program) addNode(e stmt.Expression, p place, chosen bool, columns map[s
 		case !p.takes(n.typ):
 			what := fmt.Sprintf("column of type %v %v%v", strings.TrimPrefix(c.Type.String(), "TYPE_"), p, p.advice())
 			if n.typ == TypeMixed || n.typ == TypeNumber {
-				what = fmt.Sprintf("column of values of several types %v%v", p, OneType)
+				advice := OneType
+				if a := p.argument(); a == stmt.ArgText || a == stmt.ArgInteger || a != 0 && n.typ == TypeNumber {
+					// The CAST converts each value as SQLite does, which it does not for a blob that length takes.
+					advice = p.advice()
+				}
+				what = fmt.Sprintf("column of values of several types %v%v", p, advice)
 			}
 			return 0, &stmt.NotSupportedError{What: what, Offset: e.Span.Start}
 		case c.Position < 0:
