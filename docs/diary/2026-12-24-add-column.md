@@ -66,3 +66,172 @@ The brief:
 **Interpretation:** Build one form of `alter table` through every layer (format, storage core, statement pass, engine, generated checks), with the design of `docs/research/add-column-2026-12-23.md`, and close every sequence in one transaction whose commit would not replay.
 
 **Inferred intent:** 18 of 24 sampled applications use `add column` in migrations. A commit that is acknowledged and cannot be replayed loses the database, so the replay is what has to be trusted.
+
+### What I did
+
+Read the brief, the study, and the spec, and copied the brief here.
+
+### Why
+
+The diary holds the requirements that the later steps are measured by.
+
+### What worked
+
+The study had already measured SQLite's errors and their order, so little of the behaviour was left to decide.
+
+### What didn't work
+
+Nothing failed in this step.
+
+### What I learned
+
+SQLite pads the rows that are older than a column when it reads them, so a comparison of two databases that both pad would agree on a wrong default.
+
+### What was tricky
+
+Nothing yet.
+
+### What warrants review
+
+Whether the brief is carried out point by point, in the steps below.
+
+### Future work
+
+None from this step.
+
+## Step 2: The format, the storage core, the statement, and the engine
+
+**Author:** add-column builder
+
+### Prompt Context
+
+**Verbatim prompt:** The prompt of step 1.
+**Interpretation:** Points 1 to 6 of the brief.
+**Inferred intent:** A form that applications use in migrations, whose every acknowledged commit replays.
+
+### What I did
+
+- The format: the change `AddColumn` in `/internal/format`, before the deletes and upserts of its table.
+- The core: `core.Tx.AddColumn` in `/internal/core/column.go` runs SQLite's `alter table ... add column` on the cache, and so does the replay in `/internal/core/replay.go`. The text of the cache's table must be the one that the core writes for a table created with the column.
+- The statement: `stmt.AddColumn` in `/internal/sql/stmt`, and a refusal for each other form of `alter table` that names its rewrite.
+- The engine: `buildAddColumn` in `/internal/engine/operator.go`, with SQLite's errors in SQLite's order.
+
+### Why
+
+One path through SQLite for the live transaction and for the replay leaves nothing for the replay to compute.
+
+### What worked
+
+Running SQLite's own statement on the cache gives the older rows their default without a value in the log.
+
+### What didn't work
+
+The first length check looked only at the statement of the cache. SQLite writes statements of its own around the text of the column, and refuses some that s4ql took, which the first review found. `conn.addColumn` and `columnTooBig` measure those too.
+
+### What I learned
+
+`pragma table_info` and the table's text are both exactly those of a table created with the column, also where the key is a `primary key (a, b)`, before which SQLite puts the column.
+
+### What was tricky
+
+The emptied table. SQLite takes `alter table t add c int not null` after `delete from t`, but the replay adds the column before it deletes the rows. The core tells the two empty tables apart by the state that the transaction began from.
+
+### What warrants review
+
+`Tx.addColumn` and `Tx.widen` in `/internal/core/column.go`: they decide which rows the commit could hold and the replay could not write.
+
+### Future work
+
+The open points are in `/docs/todo/schema.md`.
+
+## Step 3: The generated checks, and the merge of keys of several columns
+
+**Author:** add-column builder
+
+### Prompt Context
+
+**Verbatim prompt:** The prompt of step 1.
+**Interpretation:** Point 7 of the brief: a model, a twin table, a profile, and planted bugs.
+**Inferred intent:** Checks that do not trust SQLite's padding on both sides.
+
+### What I did
+
+Added the profile `addcolumn`, the model `stmttest.RuleOfAdd`, the twin of the oracle in `/internal/engine/addcolumn_test.go`, and ten planted bugs (four in the engine, six in the core). Merged `main` when keys of several columns landed there, which moved the profile to the last place and its seeds to those of `main`. Ran a search of 1,500 sequences outside the tests: 67,500 statements, 25,788 of them `alter table`, with 2,475 replays that were all equal.
+
+### Why
+
+A twin that is created with every column from the start, and filled again, holds the values that padding would hide.
+
+### What worked
+
+Each planted fault of the oracle's own model was caught by at least one of the three generated tests.
+
+### What didn't work
+
+Runs of the planted bugs at 1,000 seeds stopped at seeds with a true symptom that the list of accepted symptoms lacked, such as
+
+> seed 4611686018427415876 finds the bug by another violation: [the statement 97, "select /* id 97 */  r, s from E where \"s \"\"3\" is null", ...
+
+The added name `"s ""3"` is escaped once or twice in a message, and the pattern took only one form. Each was widened to exactly that symptom.
+
+### What I learned
+
+`TestDifferential` runs no transactions, so it cannot see the refusal of an emptied table. `TestSimulation` and `TestConn_differential` do.
+
+### What was tricky
+
+Conflicts in the numbers that several builders pin: digests of the generator, counts of near misses, and the floors of what the tests reach.
+
+### What warrants review
+
+The accepted symptoms of the ten bugs in `/internal/engine/simulation_test.go`, and the excuses in `/internal/engine/addcolumn_test.go`.
+
+### Future work
+
+None beyond the open points.
+
+## Step 4: The self-review
+
+**Author:** add-column builder
+
+### Prompt Context
+
+**Verbatim prompt:** Lead here, a correction, no reply needed: I was wrong about Gemini. Its quota is still spent (agy answers 429 until 31 December). Review as your brief says: a second, independent OpenAI reviewer in place of Gemini. Carry on.
+**Interpretation:** A panel of Claude on Opus and two OpenAI reviewers, one on correctness against SQLite, and one on the tests and the oracle.
+**Inferred intent:** Independent readers before the merge, without waiting for Gemini.
+
+### What I did
+
+Ran the panel three times: on the whole branch, on the fixes of the first round, and on the fixes of the second. Acted on each finding that held, and recorded the others in `/docs/todo/schema.md`.
+
+### Why
+
+The engine and the core changed after each round.
+
+### What worked
+
+One OpenAI reviewer found, by reading SQLite's `OP_MakeRecord`, a commit that did not replay. SQLite checks the length of a record only when the buffer of the record before it is too small, so an update of two rows took a second one that was a byte too long. The new test failed with
+
+> the instance has stopped: commit object 4c33bc9c84f2dfb7557f2103ea34b3f836acf54a321572c6eee9821c52ae58c5: the log is broken: sqlite: string or blob too big (code 18)
+
+`Tx.widen` now writes each such row by itself, as the replay does.
+
+### What didn't work
+
+My search had not found that fault, since its rows were never within a few bytes of the limit. Two rewrites that the refusal of `unique` named did not run in every case: the first gave each older row the same value, and the second left `not null` without a default on a table with rows.
+
+### What I learned
+
+A check of a limit needs rows on both sides of it, a byte apart, and more than one row in the statement.
+
+### What was tricky
+
+A multi-statement text in the driver's check: the tables that a transaction emptied have to follow a `drop table` within the text.
+
+### What warrants review
+
+The last round of fixes changed messages, comments, and tests after the third panel, and no logic of the engine or the core.
+
+### Future work
+
+`pragma quick_check` swallows a failed read, and an older s4ql can serve from a cache that has the column. Both are open in `/docs/todo/schema.md`.
