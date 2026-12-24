@@ -5858,16 +5858,18 @@ func TestSimulation(t *testing.T) {
 			if whole {
 				checked = append(checked, c.name)
 			}
-			seeds := 0
+			var seqs []sequenceRun
+			// twice are the seeds that run twice, for the same trace.
+			twice := map[uint64]bool{}
+			of := map[string]tally{}
 			for i, cell := range c.cells {
 				if !holds(cell) {
 					continue
 				}
-				start := time.Now()
 				if !whole {
 					checked = append(checked, c.name+"/"+cell.profile.Name)
 				}
-				of := runs[c.name+"/"+cell.profile.Name]
+				of[cell.profile.Name] = tally{}
 				n := simSeeds(t, cell.seeds)
 				if slow() {
 					n = max(n/10, 1)
@@ -5880,21 +5882,31 @@ func TestSimulation(t *testing.T) {
 				}
 				for k := range n {
 					seed := cell.profile.Seed(c.first + k)
-					seeds++
-					s := simulate(t, seed, c.w)
-					if v := s.violations(); len(v) > 0 {
-						t.Fatalf("seed %v: %v\nreplay it with: %v", seed, strings.Join(v, "\n"), replayCommand(seed, "-workload", c.name))
-					}
-					for kind, v := range tallyOf(s) {
-						counts[kind] += v
-						of[kind] += v
-					}
-					if k == 0 && (i < 3 || !slow()) {
-						again := simulate(t, seed, c.w)
-						is.True(t, slices.Equal(s.lines, again.lines), fmt.Sprint("seed ", seed, " gives two traces; replay it with: ", replayCommand(seed, "-workload", c.name)))
-					}
+					seqs = append(seqs, sequenceRun{run: cell.profile.Name, seed: seed})
+					twice[seed] = k == 0 && (i < 3 || !slow())
 				}
-				t.Logf("%v: %v seeds in %v", cell.profile.Name, n, time.Since(start).Round(time.Millisecond))
+			}
+			seeds := len(seqs)
+			runSequences(t, seqs, of, func(t *testing.T, seed uint64, y tally) string {
+				s := simulate(t, seed, c.w)
+				if v := s.violations(); len(v) > 0 {
+					return fmt.Sprintf("seed %v: %v\nreplay it with: %v", seed, strings.Join(v, "\n"), replayCommand(seed, "-workload", c.name))
+				}
+				maps.Copy(y, tallyOf(s))
+				if twice[seed] {
+					again := simulate(t, seed, c.w)
+					is.True(t, slices.Equal(s.lines, again.lines), fmt.Sprint("seed ", seed, " gives two traces; replay it with: ", replayCommand(seed, "-workload", c.name)))
+				}
+				return ""
+			})
+			if t.Failed() {
+				return
+			}
+			for name, y := range of {
+				for kind, v := range y {
+					counts[kind] += v
+					runs[c.name+"/"+name][kind] += v
+				}
 			}
 			t.Logf("%v seeds: %v", seeds, counts)
 			if slow() || !whole {

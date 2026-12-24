@@ -3364,16 +3364,12 @@ func TestDifferential_defaults(t *testing.T) {
 		n /= 10
 	}
 	runs := map[string]tally{"default limit": {}, "lowered limit": {}}
-	failed := 0
+	var seqs []sequenceRun
 	for s := range uint64(n) {
 		s += *defaultSeed
-		if failure := differentialDefaults(t, s, runs[map[bool]string{false: "default limit", true: "lowered limit"}[s%2 == 1]]); failure != "" {
-			t.Error(failure)
-			if failed++; failed == 10 {
-				t.Fatal("ten seeds failed, and the run stops")
-			}
-		}
+		seqs = append(seqs, sequenceRun{run: map[bool]string{false: "default limit", true: "lowered limit"}[s%2 == 1], seed: s})
 	}
+	runSequences(t, seqs, runs, differentialDefaults)
 	for name, y := range runs {
 		var lines []string
 		for kind, count := range y {
@@ -3382,7 +3378,7 @@ func TestDifferential_defaults(t *testing.T) {
 		slices.Sort(lines)
 		t.Logf("%v:\n%v", name, strings.Join(lines, "\n"))
 	}
-	if failed > 0 {
+	if t.Failed() {
 		return
 	}
 	const doc = "What TestDifferential_defaults of the engine reaches in its full run, by the length limit."
