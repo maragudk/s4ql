@@ -2,6 +2,7 @@ package stmt
 
 import (
 	"slices"
+	"strconv"
 
 	"maragu.dev/s4ql/internal/sql/ast"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
@@ -272,7 +273,7 @@ func bodyInJoin(core *ast.SimpleSelect, i int, around *scope, sel *ast.Select, c
 		first  = "run its SELECT in a statement of its own, and give what it reads as arguments, as in k IN (?, ?), then put the rows of the two together in the application"
 		one    = "run its SELECT in a statement of its own, and give the values of its one row as arguments"
 		groups = "join its table to the other, with its WHERE and HAVING, and GROUP BY the primary key of the other, the columns that it groups by, and those of the other that any clause names"
-		list   = "; write what its list has for each of its columns, also those that * shows, in every clause, with AS and its name in the SELECT, and name an alias of either SELECT only alone in ORDER BY: elsewhere write its value, or in GROUP BY its position"
+		list   = "; write what its list has for each of its columns, also those that * shows, in every clause, with AS and its name in the SELECT, and the value of an alias where a clause before ORDER BY names one that is no column of the FROM of its SELECT"
 	)
 	two := "run its SELECT and the rest as two statements, and put their rows together in the application"
 	total := core.GroupBy != nil || core.Distinct.Kind == token.Distinct || aggregatesIn(core)
@@ -280,7 +281,7 @@ func bodyInJoin(core *ast.SimpleSelect, i int, around *scope, sel *ast.Select, c
 		two = "run its SELECT and one of the rows of the other tables as two statements, and join the rows in the application, with the aggregates, GROUP BY, DISTINCT, and LIMIT there too"
 	}
 	noOne := "no general rewrite as one SELECT gives these rows; " + two
-	in := "where no two of its rows have the same value there, leave it out of FROM and write k IN (SELECT that value ...) with its FROM and the clauses after it, and k for that value elsewhere; and otherwise " + two
+	in := "where no two of its rows have the same value there, leave it out of FROM and write k IN (SELECT that value ...) with its FROM and the clauses after it, and k, with AS and its name in the SELECT, for that value elsewhere; and otherwise " + two
 	items := core.From.Items
 	// optional is that a row of the join can lack one of the body.
 	optional, anyLeft := leftJoin(items[i].Join), false
@@ -318,7 +319,11 @@ func bodyInJoin(core *ast.SimpleSelect, i int, around *scope, sel *ast.Select, c
 		return what + two
 	case shape.kind == bodyGrouped && (optional || parted || len(items) > 2 || total):
 		return what + two
-	case use.equal && !use.lookup && !use.constant && !optional && !anyLeft && use.names == 1 && len(items) == 2 && !namesList(sel):
+	case use.equal && !use.lookup && !use.constant && !optional && !anyLeft && use.names == 1 && len(items) == 2:
+		if shape.aliased || namesList(sel) {
+			// A term that stands for a column of its list has another meaning where the list is one value.
+			return what + two
+		}
 		return what + in
 	case use.equal && !use.lookup && !use.constant, optional && use.subquery:
 		return what + noOne
@@ -338,6 +343,9 @@ func bodyInJoin(core *ast.SimpleSelect, i int, around *scope, sel *ast.Select, c
 		return what + place
 	}
 	place += list
+	if optional && use.null && !use.value {
+		place += ", and test a column of the primary key of that table for NULL in place of a value that it computes"
+	}
 	if optional && use.value {
 		place += ", and a value that it computes as CASE WHEN k IS NOT NULL THEN the value END, with a column k of the primary key of that table"
 		if use.null {
@@ -355,7 +363,8 @@ const (
 	bodyPlain bodyKind = iota
 	// bodyGrouped has GROUP BY over one table.
 	bodyGrouped
-	// bodyJoined is over more than one table, or a body over another that is not plain.
+	// bodyJoined is over more than one table, a body over another that is not plain, or one with GROUP BY and a
+	// column outside it, whose value SQLite can take from the row of a max.
 	bodyJoined
 	// bodyRows has DISTINCT, LIMIT, an aggregate without GROUP BY, or no FROM.
 	bodyRows
@@ -363,7 +372,8 @@ const (
 
 // bodyColumn is a result column of a body.
 type bodyColumn struct {
-	// name of the column in lower case.
+	// name of the column in lower case, "" for a value without an alias, and "*" for one whose alias names a
+	// column before it.
 	name string
 	// renamed is that it is a column of the table under another name, computed that it is another value, and
 	// aggregate that an aggregate is in it.
@@ -423,7 +433,7 @@ func shapeOf(sel *ast.Select, columns *ast.ColumnNames, s *scope, seen []*ast.CT
 	switch {
 	case single, core.Limit != nil, core.Distinct.Kind == token.Distinct:
 		shape.kind = bodyRows
-	case several, inner.kind != bodyPlain && (grouped || inner.kind != bodyRows):
+	case several, inner.kind != bodyPlain && (grouped || inner.kind != bodyRows), grouped && namesOutsideGroups(core):
 		shape.kind = bodyJoined
 	case grouped:
 		shape.kind = bodyGrouped
@@ -454,7 +464,7 @@ func shapeOf(sel *ast.Select, columns *ast.ColumnNames, s *scope, seen []*ast.CT
 			// SQLite takes the first column of a name, which the * before it can show.
 			column.present = false
 			if readsName(c.Expr, column.name) {
-				column.name = ""
+				column.name = "*"
 			}
 		}
 		shape.columns = append(shape.columns, column)
@@ -541,8 +551,8 @@ func aliasIn(core *ast.SimpleSelect, e ast.Node) *ast.ResultColumn {
 	return core.Columns[i]
 }
 
-// clausesNameAlias reports whether WHERE, GROUP BY, or HAVING of core names an alias of its list. An alias whose value
-// reads a column of its name is hidden by that column there.
+// clausesNameAlias reports whether WHERE, GROUP BY, or HAVING of core names an alias of its list. An alias
+// whose value reads a column of its name is hidden by that column there.
 func clausesNameAlias(core *ast.SimpleSelect) bool {
 	found := false
 	see := func(n ast.Node) {
@@ -565,6 +575,50 @@ func clausesNameAlias(core *ast.SimpleSelect) bool {
 		see(core.Having)
 	}
 	return found
+}
+
+// namesOutsideGroups reports whether the list of core, which has GROUP BY, has a column outside its aggregates
+// that no term of GROUP BY is or, in another value, has.
+func namesOutsideGroups(core *ast.SimpleSelect) bool {
+	columns, terms := map[string]bool{}, map[string]bool{}
+	for i, e := range core.GroupBy.Exprs {
+		if l, ok := e.(*ast.Literal); ok {
+			// The column at the position is that term.
+			if n, err := strconv.Atoi(l.Value.Text); err == nil && n >= 1 && n <= len(core.Columns) && core.Columns[n-1].Expr != nil {
+				e = core.Columns[n-1].Expr
+			}
+		} else if c := aliasIn(core, e); c != nil {
+			e = c.Expr
+			terms[nameKey(core.GroupBy.Exprs[i].(*ast.ColumnRef).Column)] = true
+		}
+		if ref, ok := e.(*ast.ColumnRef); ok {
+			terms[nameKey(ref.Column)] = true
+		}
+		ast.Walk(e, func(n ast.Node) bool {
+			if ref, ok := n.(*ast.ColumnRef); ok {
+				columns[nameKey(ref.Column)] = true
+			}
+			return true
+		})
+	}
+	return slices.ContainsFunc(core.Columns, func(c *ast.ResultColumn) bool {
+		if ref, ok := c.Expr.(*ast.ColumnRef); ok {
+			return !terms[nameKey(ref.Column)] && !isTrueOrFalse(ref)
+		}
+		if c.Expr == nil {
+			return true
+		}
+		outside := false
+		ast.Walk(c.Expr, func(n ast.Node) bool {
+			if e, ok := n.(*ast.FuncCall); ok && aggregateResult(e) {
+				return false
+			}
+			ref, ok := n.(*ast.ColumnRef)
+			outside = outside || ok && !columns[nameKey(ref.Column)]
+			return !outside
+		})
+		return outside
+	})
 }
 
 // hasWindow reports whether a function in sel has OVER, which is refused wherever it is.
@@ -625,7 +679,7 @@ type bodyUse struct {
 	// is or tests any other of the values without a comparison, which takes no CASE and no other expression.
 	null, tested bool
 	// position is that GROUP BY or ORDER BY has a literal of the body as a term, which would be a position
-	// in its place, or that GROUP BY has a column of the body that is also an alias of another value.
+	// in its place.
 	position bool
 	// lookup is that an equality of two columns names no computed value, so that it can find the rows of a
 	// table, constant that one with a constant does, and equal that one of two columns names such a value.
@@ -678,6 +732,7 @@ func (b bodyShape) usedIn(core *ast.SimpleSelect, i int, optional bool) bodyUse 
 		}
 	}
 	seen := map[string]bool{}
+	unaliased := slices.ContainsFunc(b.columns, func(c bodyColumn) bool { return c.computed && c.name == "" })
 	join, _ := items[max(i, min(1, len(items)-1))].Constraint.(*ast.JoinOn)
 	var names func(n ast.Node)
 	names = func(n ast.Node) {
@@ -699,6 +754,8 @@ func (b bodyShape) usedIn(core *ast.SimpleSelect, i int, optional bool) bodyUse 
 					seen[name] = true
 				}
 				use.other = use.other || !known && aliasIn(core, n) != nil
+				// A value without an alias has its text as its name.
+				use.other = use.other || !known && n.Table.Present() && asciiLower(unquote(n.Table)) == table && unaliased
 				see(named(n))
 			}
 			return true
@@ -709,11 +766,6 @@ func (b bodyShape) usedIn(core *ast.SimpleSelect, i int, optional bool) bodyUse 
 	if core.GroupBy != nil {
 		for _, e := range core.GroupBy.Exprs {
 			use.position = use.position || named(e).literal
-			ref, ok := e.(*ast.ColumnRef)
-			if c := aliasIn(core, e); ok && c != nil && slices.ContainsFunc(b.columns, func(c bodyColumn) bool { return c.name == asciiLower(unquote(ref.Column)) }) {
-				value, ok := c.Expr.(*ast.ColumnRef)
-				use.position = use.position || !ok || nameKey(value.Column) != nameKey(ref.Column)
-			}
 		}
 	}
 	if core.OrderBy != nil {
@@ -722,9 +774,17 @@ func (b bodyShape) usedIn(core *ast.SimpleSelect, i int, optional bool) bodyUse 
 		}
 	}
 
+	// through gives the value of the alias that e is, and otherwise e.
+	through := func(e ast.Node) ast.Node {
+		c := aliasIn(core, e)
+		if c == nil || slices.ContainsFunc(b.columns, func(b bodyColumn) bool { return b.name == asciiLower(unquote(c.Alias)) }) {
+			return e
+		}
+		return c.Expr
+	}
 	// test of the operand e, for NULL or not.
 	test := func(e ast.Expr, null bool) {
-		c := named(e)
+		c := named(through(e))
 		byKey := null && c.present
 		use.null = use.null || c.computed && byKey
 		use.tested = use.tested || c.computed && !byKey
@@ -744,8 +804,11 @@ func (b bodyShape) usedIn(core *ast.SimpleSelect, i int, optional bool) bodyUse 
 					test(n.Y, false)
 				}
 			}
-			c := named(n)
-			found.computed, found.aggregate = found.computed || c.computed, found.aggregate || c.aggregate
+			ast.Walk(through(n), func(n ast.Node) bool {
+				c := named(n)
+				found.computed, found.aggregate = found.computed || c.computed, found.aggregate || c.aggregate
+				return true
+			})
 			return true
 		})
 		return found

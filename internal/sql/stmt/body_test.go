@@ -321,7 +321,7 @@ func TestBody_refusals(t *testing.T) {
 		groupsOn  = beside + "run its SELECT and the rest as two statements, and put their rows together in the application"
 		rows      = beside + "run its SELECT in a statement of its own, and give what it reads as arguments, as in k IN (?, ?), then put the rows of the two together in the application"
 		oneRow    = beside + "run its SELECT in a statement of its own, and give the values of its one row as arguments"
-		list      = "; write what its list has for each of its columns, also those that * shows, in every clause, with AS and its name in the SELECT, and name an alias of either SELECT only alone in ORDER BY: elsewhere write its value, or in GROUP BY its position"
+		list      = "; write what its list has for each of its columns, also those that * shows, in every clause, with AS and its name in the SELECT, and the value of an alias where a clause before ORDER BY names one that is no column of the FROM of its SELECT"
 		around    = beside + "run its SELECT and one of the rows of the other tables as two statements, and join the rows in the application, with the aggregates, GROUP BY, DISTINCT, and LIMIT there too"
 		inCTE     = "CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and give its value as an argument"
 		inFrom    = "subquery in FROM of a subquery; run the outer subquery in a statement of its own, and give its value as an argument"

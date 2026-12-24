@@ -728,7 +728,7 @@ func (s *cteSequence) refused(r Rand) Call {
 			"with x as (select k from items"+where+") select k from x")
 	case 6:
 		if s.form(2) == 0 {
-			return same("write the table of the body beside another", "with x as (select k, g from items where h > 1) select * from x join owners as o on o.k = x.g", "with its conditions in WHERE; write what its list has for each of its columns, also those that * shows, in every clause, with AS and its name in the SELECT, and name an alias of either SELECT only alone in ORDER BY: elsewhere write its value, or in GROUP BY its position",
+			return same("write the table of the body beside another", "with x as (select k, g from items where h > 1) select * from x join owners as o on o.k = x.g", "with its conditions in WHERE; write what its list has for each of its columns, also those that * shows, in every clause, with AS and its name in the SELECT, and the value of an alias where a clause before ORDER BY names one that is no column of the FROM of its SELECT",
 				"select x.k, x.g, o.* from items as x join owners as o on o.k = x.g where x.h > 1")
 		}
 		return same("write the table of the body beside another", "with x as (select k, g from items where h > 1) select x.k, o.s from x join owners as o on o.k = x.g", "write its table in its place, with its conditions in WHERE",
