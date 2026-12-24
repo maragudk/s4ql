@@ -473,6 +473,20 @@ func (o *oracle) named(t testing.TB, q *stmt.Select) *stmt.Select {
 	return stmttest.Named(q, o.joinTable(t, q.Table).Columns, o.joinTable(t, q.Join.Table).Columns)
 }
 
+func TestPair_checkJoinModel_longKey(t *testing.T) {
+	t.Run("should sort one table by a text of more than half of the length limit as SQLite does", func(t *testing.T) {
+		p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, 1000), nil)
+		p.joins = true
+		for _, src := range []string{"create table t (k int primary key, g int, s text) strict, without rowid", "insert into t values (1, 1, 'y')", "insert into t values (2, 1, '" + strings.Repeat("x", 640) + "')", "insert into t values (3, 2, 'a')"} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src}))
+		}
+		for _, src := range []string{"select * from t order by 3 desc, 1", "select g as h, *, k as n from t order by 4 desc", "select * from t where g + k > 2 order by s desc, k limit 1"} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true}))
+			is.Equal(t, "", p.last.err)
+		}
+	})
+}
+
 // ordersStar reports whether s is a select of one table with a * and an ORDER BY, of which only the table
 // tells what a term stands for.
 func ordersStar(s stmt.Statement) bool {

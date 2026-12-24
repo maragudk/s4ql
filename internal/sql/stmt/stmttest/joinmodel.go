@@ -1152,6 +1152,11 @@ func (m *JoinModel) loops(backward [2]bool, on, where []string) (string, []any) 
 			// The rows that tie come by the primary key, whatever the access.
 			_, _, outer, _ = AccessText(m.tables[0].Columns, nil, Access{Full: true}, backward[0])
 			outer = " order by " + strings.Join(by, ", ") + strings.Replace(outer, " order by ", ", ", 1)
+			// SQLite would keep a term twice in a sorted subquery of every column, and find a wide row too
+			// long: the keys are sorted alone, and each then reads its row.
+			table, key := Quote(m.q.Table.Value), Quote(m.tables[0].Columns[m.key(0)].Name)
+			sorted := "select " + key + " as k from " + table + read + outer + " limit -1"
+			return " from (select r.* from (" + sorted + ") as o cross join " + table + " as r on r." + key + " = o.k limit -1) as a" + clause("where", shield(where)), args
 		}
 		return " from (select * from " + Quote(m.q.Table.Value) + read + outer + " limit -1) as a" + clause("where", shield(where)), args
 	}
