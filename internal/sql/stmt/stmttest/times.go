@@ -418,7 +418,7 @@ func TimeKinds(s stmt.Statement) []string {
 		for _, r := range s.Results {
 			walk("the select list", r.Value.Expression)
 		}
-		conditions("ON", s.Join.On)
+		conditions("ON", s.On())
 		for _, e := range s.Having {
 			walk("HAVING", e)
 		}

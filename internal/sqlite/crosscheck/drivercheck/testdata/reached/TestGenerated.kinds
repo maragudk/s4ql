@@ -1348,6 +1348,87 @@
 10	reached: or: update with or that computes a value
 16	reached: or: update with or that fails
 30	reached: or: write in a read-only transaction
+# Joins of three tables or more, of the profile joins3: a third of what it reaches.
+6	reached: joins: advice followed: chain: compare the key with a column alone
+5	reached: joins: advice followed: chain: join the first tables alone
+3	reached: joins: advice followed: chain: join the later table first
+1	reached: joins: advice followed: chain: join the later table of an inner ON first
+3	reached: joins: advice followed: chain: move the condition into WHERE
+12	reached: joins: advice followed: chain: move the equality into its own ON
+3	reached: joins: advice followed: chain: order by every key
+2	reached: joins: advice followed: chain: pin the first column of a key
+11	reached: joins: advice followed: chain: write JOIN for the same rows
+6	reached: joins: advice followed: chain: write the first two tables in the other order
+4	reached: joins: advice followed: chain: write the tables without parentheses
+33	reached: joins: chain emptied by a condition
+208	reached: joins: chain of 3 tables
+53	reached: joins: chain of 4 tables
+26	reached: joins: chain of five or more tables
+2	reached: joins: chain that fails: 1/1: integer overflow
+5	reached: joins: chain that fails: s4ql: division by zero
+6	reached: joins: chain that fails: s4ql: integer overflow
+29	reached: joins: chain with GROUP BY
+165	reached: joins: chain with a table more than once
+22	reached: joins: chain with an aggregate
+4	reached: joins: chain: LIMIT 0
+77	reached: joins: chain: ON of inner join with a condition on the tables before it alone
+69	reached: joins: chain: ON of left join with a condition on the tables before it alone
+71	reached: joins: chain: WHERE on a table in the middle
+86	reached: joins: chain: a row of NULLs that a later join meets
+13	reached: joins: chain: a row of NULLs that inner join gives a match
+36	reached: joins: chain: a row of NULLs that inner join removes
+41	reached: joins: chain: a row of NULLs that left join gives NULLs again
+12	reached: joins: chain: a row of NULLs that left join gives a match
+2	reached: joins: chain: condition between values in a later ON that is NULL
+3	reached: joins: chain: condition between values in a later ON that is false
+9	reached: joins: chain: condition between values in a later ON that is true
+40	reached: joins: chain: condition on three tables
+4	reached: joins: chain: delivered order
+9	reached: joins: chain: delivered order of every key
+5	reached: joins: chain: delivered order of every key with LIMIT
+3	reached: joins: chain: delivered order of some keys
+15	reached: joins: chain: first table backward
+17	reached: joins: chain: first table forward
+96	reached: joins: chain: inner join after inner join
+102	reached: joins: chain: inner join after left join
+66	reached: joins: chain: inner join after the first with a match
+137	reached: joins: chain: inner join with a lookup by an index
+218	reached: joins: chain: inner join with a lookup by the primary key
+16	reached: joins: chain: later tables in one direction
+16	reached: joins: chain: later tables in two directions
+121	reached: joins: chain: left join after inner join
+87	reached: joins: chain: left join after left join
+75	reached: joins: chain: left join after the first with a match
+88	reached: joins: chain: left join after the first without a match
+143	reached: joins: chain: left join with a lookup by an index
+196	reached: joins: chain: left join with a lookup by the primary key
+141	reached: joins: chain: lookup by a column of a table before the last one
+15	reached: joins: chain: lookup by a condition outside its own ON
+64	reached: joins: chain: lookup by a constant after the first join
+6	reached: joins: chain: lookup by columns of two tables
+2	reached: joins: chain: rows before its error
+17	reached: joins: chain: second table backward
+15	reached: joins: chain: second table forward
+18	reached: joins: chain: several matches of one row of a table in the middle
+21	reached: joins: chain: sorted order
+6	reached: joins: chain: sorted order with LIMIT
+18	reached: joins: chain: third table backward
+14	reached: joins: chain: third table forward
+6	reached: joins: refused by the rules: ON
+2	reached: joins: refused by the rules: ON of a left join
+8	reached: joins: refused: chain: RIGHT join
+6	reached: joins: refused: chain: compare the key with a column alone
+4	reached: joins: refused: chain: create an index
+6	reached: joins: refused: chain: join the first tables alone
+2	reached: joins: refused: chain: join the later table first
+2	reached: joins: refused: chain: join the later table of an inner ON first
+4	reached: joins: refused: chain: move the condition into WHERE
+10	reached: joins: refused: chain: move the equality of WHERE into ON, or write JOIN
+5	reached: joins: refused: chain: move the equality of a later ON into its own, or write JOIN
+3	reached: joins: refused: chain: order by every key
+3	reached: joins: refused: chain: pin the first column of a key
+8	reached: joins: refused: chain: write the first two tables in the other order
+7	reached: joins: refused: chain: write the tables without parentheses
 
 # CASE and the functions that give one of their arguments, of the profile conditional: a third of what it reaches.
 86	reached: case: - before a choice
