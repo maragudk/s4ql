@@ -416,6 +416,14 @@ func tooLongForCache(what, name string) error {
 	return fmt.Errorf("%w: the %v %v, whose statement in the cache is longer than the length limit", stmt.ErrNotSupported, what, name)
 }
 
+// columnOfEmptied is s4ql's "not supported" for a column that only a table without rows takes, on a
+// table whose rows the transaction deleted. SQLite adds it. The commit would hold the column before
+// the deletes, and a replay of it would add the column to a table with rows.
+func columnOfEmptied(table, column string) error {
+	return fmt.Errorf("%w: the column %v, which only a table without rows takes, on the table %v, whose rows the transaction deleted; add the column in a transaction of its own after this one, or give it a constant default other than NULL",
+		stmt.ErrNotSupported, column, table)
+}
+
 // readOnlyDatabase is `attempt to write a readonly database`, which SQLite gives for a statement that
 // would write on a connection under `pragma query_only = 1`, when it steps the statement.
 func readOnlyDatabase() error {

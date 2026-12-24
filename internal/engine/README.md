@@ -1413,7 +1413,7 @@ On an engine with a tracer, each of these events has a span of OpenTelemetry, `s
 
 | Attribute | Value | Present |
 | --- | --- | --- |
-| `statement.kind` | `create_table`, `drop_table`, `create_index`, `drop_index`, `insert`, `update`, `delete`, or `select`. | When the text is a supported statement. |
+| `statement.kind` | `create_table`, `drop_table`, `create_index`, `drop_index`, `add_column`, `insert`, `update`, `delete`, or `select`. | When the text is a supported statement. |
 | `statement.table` | The name of the table, as its value. For a join this is the outer table. A drop index names no table, and has the empty name. | When the text is a supported statement. |
 | `statement.sql` | The text that the call was given. | When the level of the event is Debug. |
 | `transaction.kind` | The kind of the transaction that spans statements: `write` or `read_only`. | For a statement that the connection is given while such a transaction is open. |

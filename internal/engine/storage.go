@@ -43,6 +43,10 @@ type writer interface {
 	createIndex(ctx context.Context, ci *s4qlpb.CreateIndex) error
 	// dropIndex with the name, which exists.
 	dropIndex(ctx context.Context, name string) error
+	// addColumn c to the table with the name, which exists and has no column of the name of c, after
+	// its last column. It fails with withRows if the table has a row and c is a column that only a
+	// table without rows takes, and with "not supported" if the transaction deleted the rows.
+	addColumn(ctx context.Context, name string, c *s4qlpb.Column, withRows error) error
 	// upsert the row into the table with the name: insert it, or replace the row with its key. It
 	// fails with SQLite's `string or blob too big` for a row whose record is too long.
 	upsert(ctx context.Context, name string, row []*s4qlpb.Value) error
@@ -199,7 +203,7 @@ func fromCore(err error) error {
 	if errors.Is(err, core.ErrTooBig) {
 		return tooBig()
 	}
-	for _, r := range []error{core.ErrTableExists, core.ErrNoTable, core.ErrIndexExists, core.ErrNoIndex, core.ErrReservedName, core.ErrInvalid, core.ErrTxDone, core.ErrReaderClosed} {
+	for _, r := range []error{core.ErrTableExists, core.ErrNoTable, core.ErrColumnExists, core.ErrTableHasRows, core.ErrIndexExists, core.ErrNoIndex, core.ErrReservedName, core.ErrInvalid, core.ErrTxDone, core.ErrReaderClosed} {
 		if errors.Is(err, r) {
 			return internalError("the storage core refused a call that the engine had checked: %v", err)
 		}
@@ -320,6 +324,19 @@ func (c coreTx) createIndex(ctx context.Context, ci *s4qlpb.CreateIndex) error {
 
 func (c coreTx) dropIndex(ctx context.Context, name string) error {
 	return fromCore(c.tx.DropIndex(ctx, name))
+}
+
+func (c coreTx) addColumn(ctx context.Context, name string, column *s4qlpb.Column, withRows error) error {
+	err := c.tx.AddColumn(ctx, s4qlpb.AddColumn_builder{Table: new(name), Column: column}.Build())
+	switch {
+	case errors.Is(err, core.ErrTableHasRows) && withRows != nil:
+		return withRows
+	case errors.Is(err, core.ErrTableEmptied):
+		return columnOfEmptied(name, column.GetName())
+	case errors.Is(err, core.ErrTooLongForCache):
+		return tooLongForCache("table", name)
+	}
+	return fromCore(err)
 }
 
 func (c coreTx) createTable(ctx context.Context, ct *s4qlpb.CreateTable) error {

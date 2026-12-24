@@ -48,7 +48,7 @@ const eventStatement = "statement"
 // and underscores inside words.
 const (
 	// attrKind is the kind of the statement: create_table, drop_table, create_index, drop_index,
-	// insert, update, delete, or select.
+	// add_column, insert, update, delete, or select.
 	attrKind = "statement.kind"
 	// attrTable is the name of the table that the statement names, as its value. A drop index and a
 	// select without FROM name none, and have the empty name.
@@ -325,6 +325,8 @@ func (r *report) of(s stmt.Statement) {
 		r.kind, r.table, r.index, r.clause = "create_index", s.Table.Value, s.Index.Value, s.IfNotExists
 	case *stmt.DropIndex:
 		r.kind, r.index, r.clause = "drop_index", s.Index.Value, s.IfExists
+	case *stmt.AddColumn:
+		r.kind, r.table = "add_column", s.Table.Value
 	case *stmt.Insert:
 		r.kind, r.table, r.given, r.upserts = "insert", s.Table.Value, 1+len(s.More), s.Conflict.Present()
 	case *stmt.Update:
