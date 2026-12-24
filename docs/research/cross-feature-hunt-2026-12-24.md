@@ -66,13 +66,14 @@ At `47fa0feb`, which brought primary keys of several columns, about 124,000 stat
 | Theme | Statements |
 | --- | --- |
 | By hand: joins on parts of a key, groups and `distinct` over its columns, upserts with computed keys and the target in another order, declarations and their refusals, keys of a real, a blob, or a long text, rewrites of refusals, a job queue, permissions, a tree, and a time series | 396 |
+| By hand, second round: a key of 250 columns, which error comes first, defaults of key columns under a clock that moves, 3,000 rows under small spools, and joins, upserts, and transactions over one another | 145 |
 | Every one of 15 updates of key columns with 27 conditions, about half of the pairs for each of two orders of the key and nine layouts of indexes, in transactions that roll back | 3,756 |
 | Orders with limits, `distinct`, groups, and joins on every part of a key of three columns, over three orders of the key and six layouts of indexes | 3,438 |
 | Generated: the themes of the table above, with keys of two and three columns of every class of type in most tables | 73,689 |
 | Generated: `create`, `drop`, and indexes in transactions, where a table comes back with another key | 29,385 |
 | Through the public package beside mattn's driver, where a prepared statement meets a table with another key | about 13,000 |
 
-The evaluation errors among the generated statements were counted and not proved against the rows.
+Of the 29 statements that divide by zero among the generated ones, SQLite confirms 28 when a divisor of zero is made to fail. The other is in a subquery that SQLite skips and s4ql computes, by its rule. The 55 overflows were not proved.
 
 ## Blind spots of the generated checks
 
