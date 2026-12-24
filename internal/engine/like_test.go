@@ -730,3 +730,29 @@ func TestJudgeValues_like(t *testing.T) {
 		})
 	}
 }
+
+// LIKE in RETURNING, in a group that is named by its alias, in the ON of three tables, and on the
+// columns of a key of several, gives what SQLite gives.
+func TestEngine_likeBesideOthers(t *testing.T) {
+	d := newDuo(t, 0, append(slices.Clone(likeSetUp),
+		"create table w (a int, c text, q text, primary key (a, c)) strict, without rowid",
+		"insert into w values (1, 'abc', 'a%'), (1, 'ABC', '%C'), (1, 'b', null), (2, 'abd', '_b_'), (3, 'æ', 'Æ')")...)
+	for _, test := range []struct {
+		src  string
+		args []any
+	}{
+		{"select a, c from w where c like 'AB%' order by a, c", nil},
+		{"select a, c from w where a = 1 and c like 'ab%' order by a desc, c desc", nil},
+		{"select c like q as m, count(*) from w group by m order by m", nil},
+		{"select c like ? as m, max(c) from w group by 1 having max(c) not like 'b%' order by m", []any{"ab%"}},
+		{"select t.k, w.c, v.c from t join w on w.a = t.k and w.c = t.s left join w as v on v.a = w.a and v.c not like w.c order by t.k, w.a, w.c, v.a, v.c", nil},
+		{"insert into w values (4, 'x' || 'Y', coalesce(null, 'X%')) returning c like q, c like ?, q like null", []any{"xy"}},
+		{"update w set q = 'æ' where a = 3 returning c like q as m, c not like '_'", nil},
+		{"delete from w where a = 2 returning a, c like ? escape '!'", []any{"!abd"}},
+		{"select * from w order by a, c", nil},
+	} {
+		want := d.o.run(t, test.src, oracleArgs(test.args)...)
+		is.Equal(t, "", want.err, test.src)
+		is.Equal(t, want.String(), d.i.queryValues(test.src, values(test.args)).String(), test.src)
+	}
+}
