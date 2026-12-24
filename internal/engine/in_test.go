@@ -760,19 +760,20 @@ func TestEngine_inSubqueryErrors(t *testing.T) {
 	t.Run("should give SQLite's errors of the tables, the names, and the columns, where SQLite gives them", func(t *testing.T) {
 		d := newDuo(t, 0, inSubquerySetUp...)
 		for _, src := range []string{
-			// The tables of a select come first, those of ON last.
+			// The tables of a select come first, then those of ON, and those of HAVING last.
 			"select nosuch from t where k in (select k from missing)",
 			"select k from t where k in (select nosuch from u) and a in (select a from missing)",
 			"select t.k from t join u on u.k = t.k and t.k in (select k from missing1) where t.k in (select k from missing2)",
 			"select t.k from t join u on u.k = t.k and t.k = (select k from missing1) where t.k = (select k from missing2)",
 			"select t.k from t join u on u.k = t.k and exists (select k from missing1) where exists (select k from missing2)",
 			"select k from t where k in (select x.k from u x join missing y on y.k = x.k)",
-			// Those of HAVING come after them.
 			"select t.k, count(*) from t join u on u.k = t.k and t.k in (select k from missing1) group by t.k having t.k in (select k from missing2)",
 			"select t.k, count(*) from t left join u on u.k = t.k and t.k in (select k from missing1) group by t.k having t.k in (select k from missing2)",
 			"select t.k, count(*) from t join u on u.k = t.k and t.k in (select k from missing1) where t.k in (select k from missing3) group by t.k having t.k in (select k from missing2)",
 			"select k from t where k in (select z.* from u) and a in (select k from missing)",
 			"select k from t where k in (select z.* from u) and nosuch = 1",
+			"select z.* from t where k in (select x.k from u x join missing y on y.k = x.k)",
+			"select z.*, t.k from t join u on u.k = t.k and t.k in (select x.k from u x join e y on y.k = x.k join missing w on w.k = x.k)",
 			"select k from t where k in (select t.* from u)",
 			// A subquery before the side on the left, and NOT before both.
 			"select k from t where nosuch in (select nosuch2 from u)",

@@ -151,7 +151,7 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 	return &resultRows{src: oneRow{twice: b.how.bugs.noFromTwice}, list: list}, nil
 }
 
-// firstSubqueryTable gives SQLite's `no such table` for the table of the first subquery of a statement
+// firstSubqueryTable gives SQLite's `no such table` for the tables of the first subquery of a statement
 // with the conditions of its WHERE and ON. After an error of a `*`, SQLite looks at no other subquery,
 // and at nothing else of this one. The order is that of [subqueries.tables].
 func (b build) firstSubqueryTable(ctx context.Context, conditions []Condition) error {
@@ -160,15 +160,7 @@ func (b build) firstSubqueryTable(ctx context.Context, conditions []Condition) e
 	}
 	late := lateSubqueries(conditions, nil)
 	first := slices.MinFunc(b.subs.list, func(a, b *inner) int { return late[a.number] - late[b.number] })
-	name := first.table.Table.Value
-	t, err := b.r.table(ctx, name)
-	if err != nil {
-		return err
-	}
-	if t == nil {
-		return noSuchTable(name)
-	}
-	return nil
+	return first.itsTables(ctx, b.r)
 }
 
 // lateSubqueries gives the subqueries whose tables SQLite looks up after all others, by their number: 1 for
