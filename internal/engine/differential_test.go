@@ -1644,6 +1644,12 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	if s, err := stmt.Check(src); err == nil && returnsMore(s) {
 		return p.checkReturning(c, s)
 	}
+	if s, err := stmt.Check(src); err == nil && hasWindow(s) {
+		if p.windows {
+			return p.checkWindowModel(c, s.(*stmt.Select))
+		}
+		return p.checkWindow(c, s.(*stmt.Select))
+	}
 	if s, err := stmt.Check(src); err == nil && stmttest.HasOr(s) && !distincts(s) {
 		return p.checkOr(c, s)
 	}
@@ -1652,9 +1658,6 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	}
 	if s, err := stmt.Check(src); err == nil && p.countDistinct && countsDistinct(s) {
 		return p.checkCountDistinctModel(c, s.(*stmt.Select))
-	}
-	if s, err := stmt.Check(src); err == nil && p.windows && hasWindow(s) {
-		return p.checkWindowModel(c, s.(*stmt.Select))
 	}
 	if s, err := stmt.Check(src); err == nil && distincts(s) {
 		if p.distinct {
@@ -6125,6 +6128,19 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select count(distinct s, nosuch), count(distinct s, k) from ts",
 		"select count(distinct s, k) from ts",
 		"select distinct v1 from t1 group by v1",
+		// Window functions, over a table, a join, and groups, with orders that tie, terms that fail or that
+		// are over the length limit, and names that no table has.
+		"select v1, count(*) over () from t1",
+		"select k, s, count(*) over () as n, row_number() over (partition by s order by k desc) from ts where k > 0 order by k limit 1",
+		"select s, row_number() over (order by s || ?, k), row_number() over (order by s desc, k) as n from ts order by n",
+		"select s, count(*), count(*) over () from ts group by s having count(*) > 0 order by s",
+		"select x.k, y.s, row_number() over (partition by y.s order by x.k, y.k) from ts x left join ts y on y.k = x.k and y.k > 1",
+		"select k, row_number() over (order by 6 / (k - 2), k) from ts",
+		"select k, row_number() over (order by s) from ts",
+		"select k, row_number() over (order by nosuch, k) from ts",
+		"select k, row_number() over (order by k) as n from ts where n = 1",
+		"select k, sum(k) over () from ts",
+		"delete from t1 returning count(*) over ()",
 		// Names with the table or the alias of a select of one table.
 		"select x.k from ts x where x.k = (select k from ts)",
 		"select x.k from ts x where x.s = (select k from ts)",

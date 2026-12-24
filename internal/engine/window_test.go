@@ -676,3 +676,91 @@ func (p *pair) checkWindowModel(c stmttest.Call, s *stmt.Select) string {
 		return judgeWindow(p.t, p.o, c, s, got, event, forced, count)
 	})
 }
+
+// checkWindow runs the call c of the select s with a window function, which no profile wrote for the
+// model. The model judges it if it holds it. Otherwise its rows are compared with SQLite's, as a multiset
+// where no LIMIT makes their order total, and an error that s4ql has alone with what the text can fail by.
+func (p *pair) checkWindow(c stmttest.Call, s *stmt.Select) string {
+	t := p.t
+	t.Helper()
+	run := p.i.execValues
+	if c.Query {
+		run = p.i.queryValues
+	}
+	got := run(c.Src, values(c.Args))
+	p.last = got
+	args := oracleArgs(c.Args)
+	kind, failure := checkArguments(c, got)
+	want := p.o.run(t, c.Src, args...)
+	if kind == "" && c.Query && (got.err != "not supported" || stmttest.WindowRefusal(got.message)) && (want.err == "" || got.err != want.err) {
+		if _, err := stmttest.PlanWindow(s, args, p.o.joinTables(t, s), nil, p.o.joinRows(t)); err == nil {
+			return p.checkWindowModel(c, s)
+		}
+	}
+	p.y.add(c.Src, got)
+	if kind != "" {
+		if failure == "" {
+			p.y.excused(kind)
+		}
+		return failure
+	}
+	p.y.compared()
+	p.prev, _ = p.o.changes(t)
+	evaluated := func(err string) bool { return err == tooBig || err == "1/1: integer overflow" }
+	rows := func(a answer) []string {
+		if s.Limited() {
+			return a.rows
+		}
+		return slices.Sorted(slices.Values(a.rows))
+	}
+	switch {
+	case got.err == "not supported":
+		p.y.excused("a refusal of a window function that the model does not hold")
+	case got.err == want.err && got.err != "":
+	case got.err == evaluationError, got.err == "1/1: integer overflow" && (want.err == "" || evaluated(want.err)):
+		return p.unmodelled(c, got, false)
+	case got.err != "" || want.err != "" && (!evaluated(want.err) || conditionsOf(s) < 2):
+		return fmt.Sprintf("%q with %#v: the engine gives %v (%v), and SQLite %v", c.Src, c.Args, got, got.message, want)
+	case want.err != "":
+		p.y.excused("SQLite's error in a select with a window function and several conditions")
+	case c.Query && (got.String() != want.String() || !slices.Equal(rows(got), rows(want))):
+		return fmt.Sprintf("%q with %#v: the engine gives %v %q, and SQLite %v %q", c.Src, c.Args, got, got.rows, want, want.rows)
+	}
+	return ""
+}
+
+func TestPair_checkWindow(t *testing.T) {
+	setUp := func(t *testing.T, i *instance, y tally) *pair {
+		t.Helper()
+		p := newPair(t, i, y)
+		is.Equal(t, "", p.step(stmttest.Call{Src: "create table w (k integer primary key, r real) strict, without rowid"}))
+		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into w values (1, 1.5), (2, 0.0), (3, 1.5)"}))
+		is.Equal(t, "", p.step(stmttest.Call{Src: "create table v (k int primary key, g int) strict, without rowid"}))
+		return p
+	}
+
+	t.Run("should compare a statement that the model does not hold with SQLite, and excuse a refusal", func(t *testing.T) {
+		y := tally{}
+		p := setUp(t, newInstance(t, engine.Options{}), y)
+		for _, src := range []string{
+			"select r, count(*) over () from w",
+			"select r, row_number() over (partition by r order by k) from w order by k limit 2",
+			"select r, row_number() over (order by 1 / (k - 2), k) from w",
+			"select r, row_number() over (order by nosuch, k) from w",
+			"select r, row_number() over (order by r) from w",
+			"select k, count(*) over () from v",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true}), src)
+		}
+		is.Equal(t, 1, y["excused: a refusal of a window function that the model does not hold"])
+		is.Equal(t, 1, y["reached: windows: window function over no row"])
+	})
+
+	t.Run("should find a wrong number where the model does not hold the statement", func(t *testing.T) {
+		var options engine.Options
+		options.Plant("windowPartitionLost")
+		p := setUp(t, newInstance(t, options), nil)
+		got := p.step(stmttest.Call{Src: "select r, row_number() over (partition by r order by k) from w order by k limit 2", Query: true})
+		is.True(t, strings.Contains(got, "and SQLite"), got)
+	})
+}

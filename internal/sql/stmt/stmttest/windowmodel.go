@@ -220,6 +220,11 @@ func (w *WindowModel) order() error {
 
 const refusedWindow = "row_number under an ORDER BY that can tie; "
 
+// WindowRefusal reports whether a refusal with the message is one that a [WindowModel] decides.
+func WindowRefusal(message string) bool {
+	return strings.Contains(message, refusedWindow) || JoinRefusal(message)
+}
+
 // refuse decides whether s4ql refuses the statement: a window or a LIMIT whose order can tie, or a join
 // without a lookup.
 func (w *WindowModel) refuse() {
