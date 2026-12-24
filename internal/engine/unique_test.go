@@ -1,7 +1,9 @@
 package engine_test
 
 import (
+	"cmp"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -273,6 +275,164 @@ func TestEngine_queryUnique(t *testing.T) {
 		is.Equal(t, "sqlite_autoindex_u_1", got.access.Index)
 		got = d.i.queryValues("select k from u where x = 10", nil)
 		is.Equal(t, "ux", got.access.Index)
+	})
+}
+
+// TestEngine_uniqueAdvice follows the advice of each refusal that has to do with uniqueness, and requires that s4ql
+// then has the rows that SQLite has after the refused form.
+func TestEngine_uniqueAdvice(t *testing.T) {
+	const tail = ") strict, without rowid"
+	const t2 = "create table t (k int primary key, a int, b int" + tail
+	const rows = "insert into t values (1, 1, 1), (2, 2, 2), (3, null, 3)"
+	const target = "DO UPDATE without a conflict target; name the columns of one key or constraint of uniqueness, as in ON CONFLICT (email) DO UPDATE"
+	const second = "second ON CONFLICT clause; write one ON CONFLICT DO NOTHING if every clause does nothing, and otherwise run the change of a row that has the values as an UPDATE before the INSERT, in the same transaction"
+	const replace = "INSERT OR REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and first delete a row that has other unique values of it, " +
+		"since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL"
+	const duplicate = "insert into t values (4, 1, 4)"
+	const failed = "19/2067: UNIQUE constraint failed: t.a"
+	for _, c := range []struct {
+		// message refuses the last of the statements refused, which SQLite runs, and then those of rest, where s4ql runs
+		// those of instead. The error of the last is fails on both sides.
+		message                string
+		refused, rest, instead []string
+		fails                  string
+		// query reads the rows of SQLite, and ours those of s4ql if it is not empty.
+		query, ours string
+	}{
+		{"UNIQUE on the columns of the PRIMARY KEY; leave it out, since the key is unique", []string{"create table t (k int primary key, a int, b int, unique (k)" + tail},
+			[]string{rows, "insert into t values (1, 9, 9)"}, []string{t2, rows, "insert into t values (1, 9, 9)"}, "19/1555: UNIQUE constraint failed: t.k", "select * from t order by k", ""},
+		{"PRIMARY KEY on the columns of a UNIQUE; leave the UNIQUE out, since the key is unique", []string{"create table t (k int unique, a int, b int, primary key (k)" + tail},
+			[]string{rows, "insert into t values (1, 9, 9)"}, []string{t2, rows, "insert into t values (1, 9, 9)"}, "19/1555: UNIQUE constraint failed: t.k", "select * from t order by k", ""},
+		{"second UNIQUE on the same columns; leave it out, since it changes nothing", []string{"create table t (k int primary key, a int unique, b int, unique (a)" + tail},
+			[]string{rows, duplicate}, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, duplicate}, failed, "select * from t order by k", ""},
+		{"CONSTRAINT name of a UNIQUE; leave it out, since a name changes nothing", []string{"create table t (k int primary key, a int, b int, constraint one unique (a)" + tail},
+			[]string{rows, duplicate}, []string{"create table t (k int primary key, a int, b int, unique (a)" + tail, rows, duplicate}, failed, "select * from t order by k", ""},
+		{"ON CONFLICT ABORT in a UNIQUE; leave it out, since it changes nothing", []string{"create table t (k int primary key, a int unique on conflict abort, b int" + tail},
+			[]string{rows, duplicate}, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, duplicate}, failed, "select * from t order by k", ""},
+		{"ON CONFLICT IGNORE in a UNIQUE; leave it out, and write ON CONFLICT DO NOTHING in the INSERT", []string{"create table t (k int primary key, a int unique on conflict ignore, b int" + tail},
+			[]string{rows, "insert into t values (4, 1, 4), (5, 5, 5)"}, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (4, 1, 4), (5, 5, 5) on conflict do nothing"}, "", "select * from t order by k", ""},
+		{"ON CONFLICT REPLACE in a UNIQUE; leave it out, and delete the row that has the values before the INSERT, in the same transaction", []string{"create table t (k int primary key, a int unique on conflict replace, b int" + tail},
+			[]string{rows, duplicate}, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "delete from t where a = 1", duplicate}, "", "select * from t order by k", ""},
+		{"ON CONFLICT FAIL in a UNIQUE; leave it out, and insert each row in a statement of its own and stop at the first error, which keeps the rows before it",
+			[]string{"create table t (k int primary key, a int unique on conflict fail, b int" + tail},
+			[]string{rows, "insert into t values (5, 5, 5), (4, 1, 4), (6, 6, 6)"}, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (5, 5, 5)", duplicate}, failed, "select * from t order by k", ""},
+		{"DESC in a UNIQUE; leave it out, since the same values are unique, and write CREATE UNIQUE INDEX for an index in that order", []string{"create table t (k int primary key, a int, b int, unique (a desc)" + tail},
+			[]string{rows, duplicate}, []string{t2, "create unique index ta on t (a desc)", rows, duplicate}, failed, "select * from t order by a desc, k", ""},
+		{"ASC in a UNIQUE; leave it out, since it changes nothing", []string{"create table t (k int primary key, a int, b int, unique (a asc)" + tail},
+			[]string{rows, duplicate}, []string{"create table t (k int primary key, a int, b int, unique (a)" + tail, rows, duplicate}, failed, "select * from t order by k", ""},
+		{"column named twice in a UNIQUE; name it once", []string{"create table t (k int primary key, a int, b int, unique (a, a)" + tail},
+			[]string{rows, "insert into t values (4, 4, 4)"}, []string{"create table t (k int primary key, a int, b int, unique (a)" + tail, rows, "insert into t values (4, 4, 4)"}, "", "select * from t order by k", ""},
+		{"COLLATE NOCASE in a UNIQUE; leave it out, and write lower(?) for every value of the column, with the text as written in another column if you need it", []string{"create table t (k int primary key, a text, unique (a collate nocase)" + tail},
+			[]string{"insert into t values (1, 'Ab')", "insert into t values (2, 'aB') on conflict do nothing"},
+			[]string{"create table t (k int primary key, a text, name text, unique (a)" + tail, "insert into t values (1, lower('Ab'), 'Ab')", "insert into t values (2, lower('aB'), 'aB') on conflict do nothing"}, "", "select k, a from t order by k", "select k, name from t order by k"},
+		{"partial UNIQUE INDEX; add a column that has the value where the WHERE holds and NULL elsewhere, and make the unique index on it, since NULLs are never equal", []string{t2, "create unique index ta on t (a) where b > 0"},
+			[]string{"insert into t values (1, 1, 0), (2, 1, 0), (3, 1, 1)", "insert into t values (4, 1, 2), (5, 1, 0) on conflict do nothing"},
+			[]string{"create table t (k int primary key, a int, b int, live int" + tail, "create unique index ta on t (live)", "insert into t values (1, 1, 0, null), (2, 1, 0, null), (3, 1, 1, 1)", "insert into t values (4, 1, 2, 1), (5, 1, 0, null) on conflict do nothing"},
+			"", "select k, a, b from t order by k", ""},
+		{"UNIQUE INDEX on an expression; store the value of the expression in a column of its own, and make the unique index on that", []string{t2, "create unique index ta on t (a + b)"},
+			[]string{"insert into t values (1, 1, 2)", "insert into t values (2, 2, 1), (3, 2, 2) on conflict do nothing"},
+			[]string{"create table t (k int primary key, a int, b int, total int" + tail, "create unique index ta on t (total)", "insert into t values (1, 1, 2, 1 + 2)", "insert into t values (2, 2, 1, 2 + 1), (3, 2, 2, 2 + 2) on conflict do nothing"},
+			"", "select k, a, b from t order by k", ""},
+		{"COLLATE in a UNIQUE INDEX; leave it out, and for one that ignores case store lower(?) in a column of its own, and make the unique index on that",
+			[]string{"create table t (k int primary key, a text" + tail, "create unique index ta on t (a collate nocase)"},
+			[]string{"insert into t values (1, 'Ab')", "insert into t values (2, 'aB'), (3, 'c') on conflict do nothing"},
+			[]string{"create table t (k int primary key, a text, l text" + tail, "create unique index ta on t (l)", "insert into t values (1, 'Ab', lower('Ab'))", "insert into t values (2, 'aB', lower('aB')), (3, 'c', lower('c')) on conflict do nothing"},
+			"", "select k, a from t order by k", ""},
+		{target, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (4, 1, 4), (5, 5, 5) on conflict do update set b = excluded.b"}, nil,
+			[]string{"insert into t values (4, 1, 4), (5, 5, 5) on conflict (a) do update set b = excluded.b"}, "", "select * from t order by k", ""},
+		{second, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (4, 1, 4), (2, 5, 5), (6, 6, 6) on conflict (k) do nothing on conflict (a) do nothing"}, nil,
+			[]string{"insert into t values (4, 1, 4), (2, 5, 5), (6, 6, 6) on conflict do nothing"}, "", "select * from t order by k", ""},
+		{second, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (4, 1, 4) on conflict (k) do update set b = 7 on conflict (a) do update set b = excluded.b"}, nil,
+			[]string{"update t set b = 4 where a = 1", "insert into t values (4, 1, 4) on conflict do nothing"}, "", "select * from t order by k", ""},
+		{replace, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert or replace into t values (2, 1, 9)"}, nil,
+			[]string{"delete from t where a = 1", "insert into t values (2, 1, 9) on conflict (k) do update set a = excluded.a, b = excluded.b"}, "", "select * from t order by k", ""},
+		{"INSERT OR IGNORE; write ON CONFLICT DO NOTHING, which skips a row for its key and its other unique values, while OR IGNORE also skips a row that has NULL in a NOT NULL column",
+			[]string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert or ignore into t values (4, 1, 4), (5, 5, 5)"}, nil,
+			[]string{"insert into t values (4, 1, 4), (5, 5, 5) on conflict do nothing"}, "", "select * from t order by k", ""},
+	} {
+		last := c.refused[len(c.refused)-1]
+		t.Run("should follow the advice for "+last, func(t *testing.T) {
+			i, o := newInstance(t, engine.Options{}), newOracle(t)
+			fresh := len(c.rest) > 0
+			for _, src := range c.refused[:len(c.refused)-1] {
+				is.Equal(t, "", o.run(t, src).err, src)
+				is.Equal(t, "", i.exec(src).err, src)
+			}
+			message, _, _ := strings.Cut(i.exec(last).message, " (at offset ")
+			is.Equal(t, "s4ql: not supported: "+c.message, message)
+			if fresh && len(c.refused) > 1 {
+				// The advice changes the table too.
+				is.Equal(t, "", i.exec("drop table t").err)
+			}
+			run := func(srcs []string, exec func(src string) string) {
+				for n, src := range srcs {
+					want := ""
+					if n == len(srcs)-1 {
+						want = c.fails
+					}
+					is.Equal(t, want, exec(src), src)
+				}
+			}
+			run(append([]string{last}, c.rest...), func(src string) string { return o.run(t, src).err })
+			run(c.instead, func(src string) string { return i.exec(src).err })
+			want, got := o.run(t, c.query), i.query(cmp.Or(c.ours, c.query))
+			is.Equal(t, "", want.err+got.err)
+			is.EqualSlice(t, want.rows, got.rows)
+			is.True(t, len(want.rows) > 0)
+		})
+	}
+
+	t.Run("should roll the transaction back when an insert fails, as ON CONFLICT ROLLBACK does", func(t *testing.T) {
+		i, o := newInstance(t, engine.Options{}), newOracle(t)
+		const setup, first = "create table t (k int primary key, a int unique%v" + tail, "insert into t values (1, 1)"
+		message, _, _ := strings.Cut(i.exec(fmt.Sprintf(setup, " on conflict rollback")).message, " (at offset ")
+		is.Equal(t, "s4ql: not supported: ON CONFLICT ROLLBACK in a UNIQUE; leave it out, and roll the transaction back when an INSERT or UPDATE fails for the constraint", message)
+		for _, src := range []string{fmt.Sprintf(setup, " on conflict rollback"), first, "begin", "insert into t values (2, 2)"} {
+			is.Equal(t, "", o.run(t, src).err, src)
+		}
+		is.Equal(t, failed, o.run(t, "insert into t values (3, 1)").err)
+		is.Equal(t, "", i.exec(fmt.Sprintf(setup, "")).err)
+		is.Equal(t, "", i.exec(first).err)
+		is.NotError(t, i.c.Begin(t.Context()))
+		is.Equal(t, "", i.exec("insert into t values (2, 2)").err)
+		is.Equal(t, failed, i.exec("insert into t values (3, 1)").err)
+		is.NotError(t, i.c.Rollback(t.Context()))
+		is.EqualSlice(t, o.run(t, "select * from t").rows, i.query("select * from t").rows)
+	})
+}
+
+func TestEngine_uniqueEvents(t *testing.T) {
+	t.Run("should say whether a create index is of a unique index, which columns an upsert takes for a conflict, and which code a broken constraint has", func(t *testing.T) {
+		h := &events{}
+		options := forward()
+		options.Logger = slog.New(h)
+		i := newInstance(t, options)
+		is.Equal(t, "", i.exec("create table t (k int primary key, a int, b int, unique (a, b)) strict, without rowid").err)
+		none := "<none>"
+		for _, c := range []struct{ src, unique, target, code string }{
+			{"create unique index tb on t (b)", "true", none, none},
+			{"create unique index tb on t (b)", "true", none, "1"},
+			{"create index ta on t (a)", "false", none, none},
+			{"drop index ta", none, none, none},
+			{"insert into t values (1, 1, 1)", none, none, none},
+			{"insert into t values (2, 1, 1)", none, none, "2067"},
+			{"insert into t values (1, 2, 2)", none, none, "1555"},
+			{"insert into t values (2, 1, 1) on conflict (B, a) do nothing", none, "B,a", none},
+			{"insert into t values (2, 1, 1) on conflict (k) do update set a = 1", none, "k", "2067"},
+			{"insert into t values (2, 1, 1) on conflict do nothing", none, "", none},
+		} {
+			_, _ = i.c.Exec(t.Context(), c.src)
+			e, _ := h.last(t)
+			got := []string{}
+			for _, name := range []string{"statement.index.unique", "statement.insert.conflict", "sqlite.extended_code"} {
+				v, ok := e[name]
+				if !ok {
+					v = none
+				}
+				got = append(got, v)
+			}
+			is.EqualSlice(t, []string{c.unique, c.target, c.code}, got, c.src)
+		}
 	})
 }
 

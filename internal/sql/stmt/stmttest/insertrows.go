@@ -188,7 +188,7 @@ func InsertShape(s *stmt.Insert) string {
 // SQLite takes: the name of the form, a part of the advice of its message, and its text with the name
 // of a table and that of a column.
 var InsertRefused = []struct{ Form, Advice, Src string }{
-	{"INSERT OR IGNORE", "write ON CONFLICT (key) DO NOTHING", "insert or ignore into %[1]v (%[2]v) values (1), (2)"},
+	{"INSERT OR IGNORE", "write ON CONFLICT DO NOTHING", "insert or ignore into %[1]v (%[2]v) values (1), (2)"},
 	{"INSERT OR REPLACE", "write ON CONFLICT (key) DO UPDATE SET", "insert or replace into %[1]v (%[2]v) values (1), (2)"},
 	{"INSERT OR ABORT", "leave OR ABORT out", "insert or abort into %[1]v (%[2]v) values (1), (2)"},
 	{"INSERT OR FAIL", "insert each row in a statement of its own", "insert or fail into %[1]v (%[2]v) values (1), (2)"},

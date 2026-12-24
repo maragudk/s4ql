@@ -149,10 +149,10 @@ func TestEngine_createTableWithKeyOfSeveralColumns(t *testing.T) {
 		d.refused("ON CONFLICT IGNORE in a PRIMARY KEY; leave it out, and write ON CONFLICT (key) DO NOTHING in the INSERT", "on conflict",
 			"create table h (a int, b int, primary key (a, b) on conflict ignore) strict, without rowid", "create table h (a int, b int, primary key (a, b)) strict, without rowid",
 			"insert into h values (1, 1)", "insert into h values (1, 1) on conflict (a, b) do nothing")
-		d.refused("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column", "on conflict",
+		d.refused("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column, and first delete a row that has other unique values of it", "on conflict",
 			"create table o (a int, b int, v int, primary key (a, b) on conflict replace) strict, without rowid", "create table o (a int, b int, v int, primary key (a, b)) strict, without rowid",
 			"insert into o values (1, 1, 1)", "insert into o values (1, 1, 2) on conflict (a, b) do update set v = excluded.v")
-		d.refused("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column", "on conflict",
+		d.refused("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column, and first delete a row that has other unique values of it", "on conflict",
 			"create table l2 (a int, b int, primary key (a, b) on conflict replace) strict, without rowid", "create table l2 (a int, b int, primary key (a, b)) strict, without rowid",
 			"insert into l2 values (1, 1)", "insert into l2 values (1, 1) on conflict (a, b) do nothing")
 		d.refused("ON CONFLICT ABORT in a PRIMARY KEY; leave it out, since it changes nothing", "on conflict",
