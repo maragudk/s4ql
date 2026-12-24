@@ -31,7 +31,7 @@ Three refusals did not say what to write. `TestEngine_rewrites` follows each adv
 | `where v = (select unixepoch() + 1 from u)` | `...; write max() of the value, which is the same for every row, without DISTINCT, ORDER BY, and LIMIT` | `where v = (select max(unixepoch() + 1) from u)` |
 | `where v = (select 1 limit 0)` | `...; pass its value as a ?, or NULL where its WHERE or LIMIT leaves no row` | `where v = ?` |
 | `where v = (select w + 1 from u)`, `where v = (select 1 from u limit 0)` | `...; read the value in a statement of its own, and bind it` | Two statements |
-| `where v = (select w + 1 from u where u.k = t.k)` | `...; read the rows of the outer table, and then the value for each of them, in statements of one transaction` | A statement, and one for each of its rows |
+| `where v = (select w + 1 from u where u.k = t.k)`, `where v = (select 5 where k = 1)` | `...; read the rows of the outer table, and then the value for each of them, in statements of one transaction` | A statement, and one for each of its rows |
 | `select (v) from t`, `where v = (1)` | `parentheses; leave them out, which gives the same value` | `select v from t` |
 | `select ((v + 1)) * 2 from t` | `parentheses; keep one pair around an operator ...` | `select (v + 1) * 2 from t` |
 | `select 2 - (-3)` | `parentheses; write + for the two signs between two values, and no sign elsewhere` | `select 2 + 3` |
@@ -39,7 +39,7 @@ Three refusals did not say what to write. `TestEngine_rewrites` follows each adv
 | `select lower((v = 1)) from t`, `(v = 1) \|\| 'x'` | `value of a condition in parentheses; write CASE WHEN ...` with texts | `lower(case when v = 1 then '1' when v <> 1 then '0' end)` |
 | `select lower((s like 'a')) from t`, `(randomblob(1) < x'80') + 1` | `value of a condition in parentheses; select each condition as a result column of its own` | `select s like 'a' from t` |
 | `where (v) is null` | `parentheses; leave them out, which gives the same value` | `where v is null` |
-| `where (v + 1) is null` | `parentheses; select the value in them as a result column, without LIMIT, and test it for NULL outside the statement` | `select k, v + 1 from t` |
+| `where (v + 1) is null` | `parentheses; select the value in them as a result column, without LIMIT, and test it for NULL outside the statement` | `select k, v + 1 from t`. In the `on` of a `left join`, and before `is 6`, the message is `parentheses` alone |
 
 A column with the name of another table, as in `update t set v = u.v`, has no advice, since SQLite gives an error for it too, but for `update ... from`. In a subquery that names a table around it, as in `exists (select 1 from u where u.k = t.k)`, the message is `column with the name of a table; read the rows of the outer table, and then the subquery for each of them, in statements of one transaction`.
 

@@ -3995,6 +3995,10 @@ func accessOf(a engine.Access) stmttest.Access {
 func checkChoice(t testing.TB, o *oracle, s *stmt.Select, args []any, c stmttest.Call, table string, columns []stmttest.TableColumn, count func(string)) {
 	t.Helper()
 	cis, indexes := o.tableIndexes(t, table, columns)
+	if ordersStar(s) {
+		// A column that * gives comes before a later alias of its name.
+		s = o.named(t, s)
+	}
 	want, ok := stmttest.ChosenAccess(columns, indexes, s, args)
 	if !ok {
 		return

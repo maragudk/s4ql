@@ -5066,6 +5066,23 @@ func TestEngine_rewrites(t *testing.T) {
 		{refused: orNull, src: "select k from t where n = (select 5 where 0 = 1)", rewrite: "select k from t where n = ?", rewriteArgs: []any{nil}},
 		{refused: orNull, src: "select k from t where n = (select 5 limit 0)", rewrite: "select k from t where n = ?", rewriteArgs: []any{nil}},
 		{refused: orNull, src: "select k from t where n = (select 5 where 1 = 1 limit 1)", rewrite: "select k from t where n = ?", rewriteArgs: []any{int64(5)}},
+		// Without FROM, a column of the subquery is one of the statement around it.
+		{refused: eachRow, src: "select k from t where n = (select 5 where k = 1)"},
+		{refused: eachRow, src: "delete from t where n = (select 5 where k = 1)"},
+		{refused: itsOwn, src: "select k from t where n = (select 5 where exists (select * from u where v = 7))"},
+		// A test for another value, and a condition of a join that keeps rows without it.
+		{refused: "parentheses", src: "select k from t where (n + 1) is 6"},
+		{refused: "parentheses", src: "select t.k from t left join u on t.k = u.k and (u.v + 1) is null"},
+		{refused: "LIMIT of an expression", src: "select k from t order by k limit (1.0)"},
+		{refused: out, src: "select k from t order by k limit (2)", rewrite: "select k from t order by k limit 2"},
+		{refused: quoted, src: "update x set k = x.cast", rewrite: "update x set k = \"cast\""},
+		{refused: onePair, src: "select -((-5 & 3)) from t"},
+		{refused: "parentheses; write 9223372036854775808.0 in place of the two signs and the value", src: "select all -(-9223372036854775808) from t", rewrite: "select all 9223372036854775808.0 from t"},
+		{refused: "COLLATE", src: "select k in ((k collate binary), 5) from t"},
+		{refused: text, src: "select k from t where s in ((k = 1), 'a')", rewrite: "select k from t where s in (case when k = 1 then '1' when k <> 1 then '0' end, 'a')"},
+		// Where a statement has no result column to add.
+		{refused: "condition as a value of CASE or a function; select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction", src: "update t set n = coalesce(randomblob(1) < x'80', 2)"},
+		{refused: "condition as a value of CASE or a function; write it as a condition of its own, or its opposite where the comparison needs it false", src: "select k from t where coalesce(randomblob(1) < x'80', 0) = 5"},
 		{refused: maximum, src: "select k from t where n = (select distinct 5 from u)", rewrite: "select k from t where n = (select max(5) from u)"},
 		// Alone, a name in single quotes is a value.
 		{refused: quoted, src: "update t set s = t.'s'", rewrite: "update t set s = \"s\""},
@@ -5179,7 +5196,9 @@ func TestEngine_rewrites(t *testing.T) {
 			"insert into t values (1, 5, 'a', 0.5), (2, null, 'B', 2.0), (7, 8, null, null)",
 			"insert into u values (1, 7), (2, 8)",
 			"create table w (k int primary key, s text, \"current_date\" text, \"true\" int) strict, without rowid",
-			"insert into w values (1, 'a', 'today', 5), (2, 'b', 'never', 0)")
+			"insert into w values (1, 'a', 'today', 5), (2, 'b', 'never', 0)",
+			"create table x (k int primary key, \"cast\" int not null) strict, without rowid",
+			"insert into x values (1, 5)")
 		if step.refused != "" {
 			step.refused += " (at offset "
 		}

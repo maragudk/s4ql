@@ -117,7 +117,9 @@ func (r *recognizer) join(from *ast.From, item *ast.FromItem, n int) (Join, int)
 	case *ast.JoinOn:
 		r.accept(c)
 		r.take(c.On)
+		r.inLeft = left
 		j.On, depth = r.conditions(c.X)
+		r.inLeft = false
 		r.checkWhereDepth(j.On, depth)
 	default:
 		r.reject("join without ON")
@@ -285,8 +287,8 @@ func (r *recognizer) withoutTable(x *ast.ColumnRef) string {
 		return ""
 	}
 	switch text := asciiLower(x.Column.Text); {
-	case strings.HasPrefix(text, "'"), slices.Contains([]string{"current_date", "current_time", "current_timestamp", "true", "false"}, text):
-		// Alone and without double quotes, it is a value.
+	case strings.HasPrefix(text, "'"), slices.Contains([]string{"current_date", "current_time", "current_timestamp", "true", "false", "cast", "raise"}, text):
+		// Alone and without double quotes, it is a value, or begins one.
 		return "; write the name of the column alone, in double quotes"
 	}
 	return "; write the name of the column alone"

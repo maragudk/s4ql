@@ -96,6 +96,8 @@ type recognizer struct {
 	own string
 	// correlated is set in a subquery with a column that has the name of a table around it.
 	correlated bool
+	// inLeft is set in the conditions of the ON of a LEFT JOIN, which keeps rows for which they are false.
+	inLeft bool
 }
 
 // stop is the panic with which the recognizer unwinds when the statement is not supported.
@@ -876,8 +878,12 @@ func (r *recognizer) isOneValue(at, pairs int) bool {
 
 // startsValue reports whether a value starts after the token of the number at, so that a - there is its sign.
 func (r *recognizer) startsValue(at int) bool {
+	if at > 0 && r.tokens[at-1].Kind == token.Dot {
+		// A name.
+		return false
+	}
 	switch t := r.tokens[at]; t.Kind {
-	case token.LP, token.Comma, token.And, token.Or, token.Select, token.Distinct, token.Where, token.Having, token.By, token.Set, token.Returning,
+	case token.LP, token.Comma, token.All, token.And, token.Or, token.Select, token.Distinct, token.Where, token.Having, token.By, token.Set, token.Returning,
 		token.Case, token.When, token.Then, token.Else, token.On:
 		return true
 	default:
@@ -895,7 +901,7 @@ const (
 // [recognizer.insteadInValues] has the advice in VALUES.
 func (r *recognizer) rejectParentheses(p *ast.Paren) {
 	inner := withoutParentheses(p)
-	if !r.inValues && r.isNext(p.LParen) && isCondition(inner) && (r.isOperand(p) || isBinary(inner, token.And) || isBinary(inner, token.Or)) {
+	if !r.inValues && r.isNext(p.LParen) && hasTruth(inner) && (r.isOperand(p) || isBinary(inner, token.And) || isBinary(inner, token.Or)) {
 		r.rejectValue(p, false)
 	}
 	r.rejectNeedless(p)
@@ -948,7 +954,7 @@ func (r *recognizer) isOperand(p *ast.Paren) bool {
 // isOperator reports whether t is an operator between values, or a word of one, but for AND and OR.
 func isOperator(t ast.Token) bool {
 	switch t.Kind {
-	case token.Plus, token.Minus, token.Star, token.Slash, token.Concat, token.Is, token.IsNull, token.NotNull, token.In, token.Not, token.LikeKw, token.Escape, token.Between:
+	case token.Plus, token.Minus, token.Star, token.Slash, token.Rem, token.Concat, token.Ptr, token.BitAnd, token.BitOr, token.LShift, token.RShift, token.Is, token.IsNull, token.NotNull, token.In, token.Not, token.LikeKw, token.Escape, token.Between:
 		return true
 	}
 	return comparisons[t.Kind] != 0
@@ -2189,9 +2195,14 @@ func (r *recognizer) limitCount(x ast.Expr) Term {
 			r.reject("TRUE or FALSE")
 		}
 	case *ast.Paren:
-		switch withoutParentheses(x).(type) {
-		case *ast.Literal, *ast.Variable:
-			r.rejectParentheses(x)
+		p := x
+		switch x := withoutParentheses(x).(type) {
+		case *ast.Literal:
+			if x.Value.Kind == token.Integer {
+				r.rejectParentheses(p)
+			}
+		case *ast.Variable:
+			r.rejectParentheses(p)
 		}
 	}
 	r.reject("LIMIT of an expression")
@@ -2436,6 +2447,21 @@ func isCondition(e ast.Expr) bool {
 		return x.Op.Kind == token.And || x.Op.Kind == token.Or || comparisons[x.Op.Kind] != 0
 	}
 	return true
+}
+
+// hasTruth reports whether e is a condition, whose value is 1, 0, or NULL.
+func hasTruth(e ast.Expr) bool {
+	switch e.(type) {
+	case *ast.Like, *ast.Exists, *ast.InSelect, *ast.InTable:
+		return true
+	}
+	return isTest(e)
+}
+
+// isString reports whether e is a text in quotes.
+func isString(e ast.Expr) bool {
+	x, ok := e.(*ast.Literal)
+	return ok && x.Value.Kind == token.String
 }
 
 // truth reports whether e is an OR, a NOT, or a LIKE, whose value is 1, 0, or NULL.
@@ -2747,8 +2773,8 @@ func (r *recognizer) inList(e *ast.InList, element func(ast.Expr) (Term, int)) (
 			}
 			r.reject("subquery in an IN list")
 		}
-		if p, ok := x.(*ast.Paren); ok && !r.inValues && isCondition(p) && r.isNext(p.LParen) {
-			r.rejectValue(p, false)
+		if p, ok := x.(*ast.Paren); ok && !r.inValues && hasTruth(withoutParentheses(p)) && r.isNext(p.LParen) {
+			r.rejectValue(p, slices.ContainsFunc(e.List, isString))
 		}
 		t, height := element(e.List[i])
 		list, heights = append(list, t), append(heights, height)
@@ -2813,7 +2839,7 @@ func (r *recognizer) operand(e ast.Expr) comparand {
 			ex, height := r.excludedColumn(x)
 			return comparand{term: Term{Expression: ex, Span: spanOf(e)}, height: height}
 		}
-		return comparand{column: true, name: r.conditionColumn(x, ""), height: referenceHeight(x)}
+		return comparand{column: true, name: r.conditionColumn(x, "", false), height: referenceHeight(x)}
 	case *ast.Subquery:
 		if r.doUpdate {
 			// SQLite takes a subquery there, which can name the columns of both rows.
@@ -3627,8 +3653,17 @@ func (r *recognizer) caseOf(c *ast.Case, deep string, p place) (Expression, int)
 // rejectChosen refuses the condition e as a value of a CASE or of a function that gives one of its arguments.
 func (r *recognizer) rejectChosen(e ast.Expr) {
 	instead := "; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END"
-	if !inCase(e) {
+	switch {
+	case inCase(e):
+	case r.inValues, r.inDefault:
+		// The row has the advice.
+		instead = ""
+	case r.inResult, r.inReturning, r.inAgg, r.inHaving, r.inGroupBy, r.inSort:
 		instead = r.insteadOfValue()
+	case r.perValue != "":
+		instead = r.perValue
+	default:
+		instead = asCondition
 	}
 	r.reject("condition as a value of CASE or a function" + instead)
 }
@@ -4129,7 +4164,7 @@ func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 			}
 			r.reject("LIKE tested for NULL; test each operand, the escape character too, as in v IS NULL OR p IS NULL, or v IS NOT NULL AND p IS NOT NULL")
 		}
-		c.Column = r.conditionColumn(e.X, "value before IS")
+		c.Column = r.conditionColumn(e.X, "value before IS", isNull(e.Y) && !r.inLeft)
 	}
 	c.Operator = OpIsNull
 	r.take(e.Is)
@@ -4165,13 +4200,18 @@ func testedForNull(x ast.Expr) bool {
 // token: the bare name of a column. A literal or a parameter there, with a sign or without one, is
 // not supported as value, the name of that form. Where the caller reads a value on the left as the
 // value of the condition, it calls this only for a left side that is no value, with value "".
-func (r *recognizer) conditionColumn(x ast.Expr, value string) Name {
+//
+// tested is set for a test for NULL that an application can make on the rows without it.
+func (r *recognizer) conditionColumn(x ast.Expr, value string, tested bool) Name {
 	ref, ok := x.(*ast.ColumnRef)
 	p, parenthesized := x.(*ast.Paren)
 	switch {
 	case parenthesized && r.isNext(p.LParen):
 		if _, ok := withoutParentheses(p).(*ast.ColumnRef); ok || testedForNull(withoutParentheses(p)) {
 			r.rejectNeedless(p)
+		}
+		if !tested {
+			r.reject("parentheses")
 		}
 		r.reject("parentheses; select the value in them as a result column, without LIMIT, and test it for NULL outside the statement")
 	case ok && isTrueOrFalse(ref):
@@ -4254,12 +4294,37 @@ func (r *recognizer) insteadOfResult(e ast.Expr, sel *ast.Select) string {
 		return "; read the rows of the outer table, and then the value for each of them, in statements of one transaction"
 	case constant && core.From == nil && core.Where == nil && core.Limit == nil:
 		return "; write the value in place of the subquery"
-	case constant && core.From == nil:
+	case constant && core.From == nil && core.Where != nil && readsColumn(core.Where.X):
+		return "; read the rows of the outer table, and then the value for each of them, in statements of one transaction"
+	case constant && core.From == nil && (core.Where == nil || !hasSubquery(core.Where.X)):
 		return "; pass its value as a ?, or NULL where its WHERE or LIMIT leaves no row"
 	case constant && core.From != nil && (core.Limit == nil || takesFirst(core.Limit)):
 		return "; write max() of the value, which is the same for every row, without DISTINCT, ORDER BY, and LIMIT"
 	}
 	return "; read the value in a statement of its own, and bind it"
+}
+
+// readsColumn reports whether e has a column outside its subqueries.
+func readsColumn(e ast.Expr) bool {
+	found := false
+	ast.Walk(e, func(n ast.Node) bool {
+		ref, ok := n.(*ast.ColumnRef)
+		found = found || ok && !isTrueOrFalse(ref)
+		_, inner := n.(*ast.Select)
+		return !inner
+	})
+	return found
+}
+
+// hasSubquery reports whether e has a subquery.
+func hasSubquery(e ast.Expr) bool {
+	found := false
+	ast.Walk(e, func(n ast.Node) bool {
+		_, ok := n.(*ast.Select)
+		found = found || ok
+		return !found
+	})
+	return found
 }
 
 // takesFirst reports whether l is a literal of 1 or more, without an OFFSET.

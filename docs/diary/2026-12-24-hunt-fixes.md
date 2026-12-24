@@ -168,6 +168,7 @@ Each run of the counts found a gap of the tests, and none found a fault in the e
 - A `group by` with two repeated terms has two refusals, in seed 9600596. The generator now draws at most one.
 - The generator quoted the column `without` as `"with"out`, in seed 2321, and wrote `casT.REName`, which is a syntax error, in seed 9600113. It now asks the parser whether a name can begin a term without quotes.
 - At 400 sequences, five sequences of `selectlist` grouped by a text of about 1,000 bytes under the lowered length limit, such as seed 10225: `the engine gives not supported (s4ql: not supported: grouping record over the length limit within SQLite lookaside (at offset 93)), and the rules []`. The model does not measure records. `pair.groupTooBig` excuses it now, where SQLite gives the error too, or a row is long enough for the refusal.
+- The same run failed on seed 15473: `the engine chooses a scan of every row, sorted, and the model a scan of every row`. In `select *, -? as a from t order by a`, the `a` of the `*` comes first, and `checkChoice` took the alias. It reads the names as the other checks do now.
 - Three kinds of the count files came up fewer than three times, because the new draws took the place of others, such as `no run reaches "reached: returning: insert or nothing that fails"`. Their draws are more frequent now.
 
 ### What I learned
@@ -205,6 +206,8 @@ Both reviewers found that `select distinct v + 1 from t order by x.v + 1` gave r
 Both also found advice that gave other rows, or that did not run. `limit 0` and `where` make a constant subquery empty, `-((-2 + 1))` is not `2 + 1`, `current_date` without quotes is the date, two calls of `randomblob` are two draws, and a `like` is not taken by a CASE. Each has its own message now, and `TestEngine_rewrites` follows each that names one statement.
 
 The second round, on commit f8678fb2, found no row that differs. The Claude reviewer ran 48,000 grouped statements of its own. Both found more advice to correct: for `update t set s = t.'s'` it led to `'s'`, a text, and so to other data. In `update ... from` the bare name can be ambiguous. In a correlated subquery, leaving out both tables gives other rows. The two signs of `-(((-2) + 1))` are not two signs of one value. A test for NULL in the application needs the `limit` there too.
+
+The third round read only those corrections, on commit ea9d994c, and found two more of the same kind: `(select 5 where k = 1)` reads the outer table without a name of a table, and a test for NULL in the `on` of a `left join` cannot move to the application. The new excuse for a long grouping record accepted both instances of the test where one was too long, and measured columns that the statement does not name.
 
 ### Why
 
