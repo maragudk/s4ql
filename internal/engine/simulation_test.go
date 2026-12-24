@@ -7186,12 +7186,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"replayFirstColumn", defaultWorkload, "default", stmttest.Keys, slices.Concat([]string{"the replay of the log holds", ": the log is broken: it deletes a row of the table "}, misread, miswritten)},
 		// The bugs of LIKE, on the profile that has one in most statements.
 		{"likeCase", defaultWorkload, "default", stmttest.Like, likeFinds},
-		{"likeFoldsAll", defaultWorkload, "default", stmttest.Like, likeFinds},
-		{"likeByte", defaultWorkload, "default", stmttest.Like, likeFinds},
+		// This one, likeByte, and likeNullFalse run in the hammer environment, as turnMixed does. In the
+		// default one, without crashes, as under the address sanitizer, one of the first 100 seeds at most
+		// found each by its own violation. In this one, 126, 54, and 87 of 1000 seeds do.
+		{"likeFoldsAll", hammerWorkload, "hammer", stmttest.Like, likeFinds},
+		// The bug makes a constant escape character of two bytes an error before any row, where another
+		// escape character gives the same error at a row: then only the access of the event differs.
+		{"likeByte", hammerWorkload, "hammer", stmttest.Like, append(slices.Clone(likeFinds), `the event of the join has statement.access "", and the model "`)},
 		{"likePercentOne", defaultWorkload, "default", stmttest.Like, likeFinds},
 		{"likeEscapeIgnored", defaultWorkload, "default", stmttest.Like, likeFinds},
 		{"likeEscapeAny", defaultWorkload, "default", stmttest.Like, append(orFinds("with another error", "with other rows before its error"), writeSucceeds)},
-		{"likeNullFalse", defaultWorkload, "default", stmttest.Like, likeFinds},
+		{"likeNullFalse", hammerWorkload, "hammer", stmttest.Like, likeFinds},
 		{"likeSwapped", defaultWorkload, "default", stmttest.Like, likeFinds},
 		{"likeNumber", defaultWorkload, "default", stmttest.Like, likeFinds},
 		{"likePrefix", defaultWorkload, "default", stmttest.Like, likeFinds},

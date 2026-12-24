@@ -1961,12 +1961,12 @@ The layers:
    | `keyDistinctPart` | A `select distinct` that holds the first column of a primary key drops no row. | Default, `keys` |
    | `replayFirstColumn` | The replay of the log takes rows with the same first column of their primary key for one row. | Default, `keys` |
    | `likeCase` | LIKE matches a letter only in its own case. | Default, `like` |
-   | `likeFoldsAll` | LIKE matches the two cases of every letter, where only those of the ASCII letters match. | Default, `like` |
-   | `likeByte` | A `_` of LIKE matches a byte, and so only a part of a character of several bytes. | Default, `like` |
+   | `likeFoldsAll` | LIKE matches the two cases of every letter, where only those of the ASCII letters match. | Hammer, which has no crashes for the address sanitizer to leave out; `like` |
+   | `likeByte` | A `_` of LIKE matches a byte, and so only a part of a character of several bytes. | Hammer, which has no crashes for the address sanitizer to leave out; `like` |
    | `likePercentOne` | A `%` of LIKE matches one character at least. | Default, `like` |
    | `likeEscapeIgnored` | ESCAPE is ignored. | Default, `like` |
    | `likeEscapeAny` | An ESCAPE that is not one character is ignored, where it is an error. | Default, `like` |
-   | `likeNullFalse` | LIKE is false where an operand is NULL, so NOT LIKE is true there. | Default, `like` |
+   | `likeNullFalse` | LIKE is false where an operand is NULL, so NOT LIKE is true there. | Hammer, which has no crashes for the address sanitizer to leave out; `like` |
    | `likeSwapped` | The operand before LIKE is taken as the pattern, and the pattern as the text. | Default, `like` |
    | `likeNumber` | LIKE is false where the operand before it or the pattern is a number. | Default, `like` |
    | `likePrefix` | A pattern matches every text that starts with a match of it. | Default, `like` |
@@ -2516,12 +2516,12 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `keyDistinctPart` | 187 of 1,000, 111 of them by its own violation, "DISTINCT over a table in delivered order with rows too many" | none, a bug of keys of several columns | 0 |
 | `replayFirstColumn` | 828 of 1,000, 490 of them by its own violation, "the replay of the log holds" | none, a bug of keys of several columns | 0 |
 | `likeCase` | 819 of 1,000, 338 of them by its own violation, "select of one table in the drawn order without some rows: the engine gives" | none, a bug of `like` | 0 |
-| `likeFoldsAll` | 500 of 1,000, 50 of them by its own violation, "select of one table in the drawn order without some rows: the engine gives" | none, a bug of `like` | 0 |
-| `likeByte` | 598 of 1,000, 32 of them by its own violation, "select of one table in the drawn order without some rows: the engine gives" | none, a bug of `like` | 0 |
+| `likeFoldsAll` | 695 of 1,000, 126 of them by its own violation, "select of one table in the drawn order without some rows: the engine gives" | none, a bug of `like` | 0 |
+| `likeByte` | 877 of 1,000, 54 of them by its own violation, "select of one table in the drawn order without some rows: the engine gives" | none, a bug of `like` | 0 |
 | `likePercentOne` | 793 of 1,000, 264 of them by its own violation, "select of one table in the drawn order without some rows: the engine gives" | none, a bug of `like` | 0 |
 | `likeEscapeIgnored` | 810 of 1,000, 184 of them by its own violation, "select of one table in the drawn order without some rows: the engine gives" | none, a bug of `like` | 0 |
 | `likeEscapeAny` | 459 of 1,000, 126 of them by its own violation, "select of one table in the drawn order with another error: the engine gives" | none, a bug of `like` | 0 |
-| `likeNullFalse` | 874 of 1,000, 24 of them by its own violation, "select of one table in the drawn order without some rows: the engine gives" | none, a bug of `like` | 0 |
+| `likeNullFalse` | 961 of 1,000, 87 of them by its own violation, "select of one table in the drawn order without some rows: the engine gives" | none, a bug of `like` | 0 |
 | `likeSwapped` | 922 of 1,000, 631 of them by its own violation, "select of one table in the drawn order without some rows: the engine gives" | none, a bug of `like` | 0 |
 | `likeNumber` | 384 of 1,000, 37 of them by its own violation, "select of one table in the drawn order without some rows: the engine gives" | none, a bug of `like` | 0 |
 | `likePrefix` | 768 of 1,000, 115 of them by its own violation, "select of one table in the drawn order without some rows: the engine gives" | none, a bug of `like` | 0 |
