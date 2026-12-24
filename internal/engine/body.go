@@ -800,7 +800,7 @@ func typeOf(it resultItem, t *s4qlpb.CreateTable) s4qlpb.Type {
 	switch {
 	case it.resultClass != classAny:
 		c = it.resultClass
-	case it.exists != nil:
+	case it.subquery != nil:
 	case it.plain != nil:
 		c = valueClass(it.value)
 	case it.bound != nil:

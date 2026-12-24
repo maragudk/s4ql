@@ -772,6 +772,11 @@ type condition struct {
 	list []condition
 	// set of IN and NOT IN of a subquery, or nil. The list is nil then.
 	set *inSet
+	// not is set for NOT EXISTS.
+	not bool
+	// lateral and testedLateral give, for each row, the value of the condition and what it tests, where that
+	// is a correlated subquery; nil otherwise. One of IN is in set.
+	lateral, testedLateral *lateral
 	// matcher gives LIKE for [stmt.OpLike] and [stmt.OpNotLike].
 	matcher expr.LikeFunc
 	// sides of [stmt.OpOr], each the conditions that AND joins, in the order of the text; nil for every
@@ -792,7 +797,12 @@ type condition struct {
 // OR, which serves no access.
 func (c condition) perRow() bool {
 	// With the planted bug constantsServeNothing, unserved is set for a constant.
-	return c.fixed || c.test != nil || c.per != nil || c.paired || c.unserved || c.list != nil || c.set != nil || c.sides != nil
+	return c.fixed || c.test != nil || c.per != nil || c.paired || c.unserved || c.list != nil || c.set != nil || c.sides != nil || c.correlated()
+}
+
+// correlated reports whether the condition has a correlated subquery.
+func (c condition) correlated() bool {
+	return c.lateral != nil || c.testedLateral != nil || c.set != nil && c.set.lateral != nil
 }
 
 // bounds of the conditions: those that may serve the access, which are those that compare a column
@@ -854,8 +864,15 @@ func (c condition) holds(row []*s4qlpb.Value, limit int) (bool, error) {
 		return c.either(row, limit)
 	}
 	if c.op == stmt.OpExists {
-		// The value of EXISTS, 1 or 0, which the statement computes once.
-		return c.value.HasInteger() && c.value.GetInteger() == 1, nil
+		// The value of EXISTS, 1 or 0, which the statement computes once, or, for a correlated subquery, for
+		// each row.
+		if c.lateral != nil {
+			var err error
+			if c.value, err = c.lateral.value(row); err != nil {
+				return false, err
+			}
+		}
+		return c.exists(), nil
 	}
 	if isLike(c.op) {
 		return c.like(row)
@@ -863,7 +880,11 @@ func (c condition) holds(row []*s4qlpb.Value, limit int) (bool, error) {
 	if c.list != nil || c.set != nil {
 		return c.in(row, limit)
 	}
-	if c.test != nil || c.per != nil || c.fixed {
+	if c.testedLateral != nil && (c.op == stmt.OpIsNull || c.op == stmt.OpIsNotNull) {
+		v, err := c.testedLateral.value(row)
+		return err == nil && v.HasNull() == (c.op == stmt.OpIsNull), err
+	}
+	if c.test != nil || c.per != nil || c.fixed || c.lateral != nil {
 		ok, err := c.computed(row)
 		if err != nil && c.errorSkipsRow && errors.Is(err, expr.ErrEvaluation) {
 			// The planted bug: the row is left out.
@@ -915,6 +936,11 @@ func (c condition) holds(row []*s4qlpb.Value, limit int) (bool, error) {
 	return false, internalError("a condition with the operator %v", int(c.op))
 }
 
+// exists reports whether the EXISTS or the NOT EXISTS of the value 1 or 0 is true. No value is true of neither.
+func (c condition) exists() bool {
+	return c.value.HasInteger() && (c.value.GetInteger() == 1) == !c.not
+}
+
 // computed reports whether the condition, whose side that it tests or whose value is computed for
 // each row, is true of the row. It computes both sides, in the order of the text, also where the
 // first is NULL, so that an error of the second comes, as an operator of arithmetic computes both its
@@ -938,12 +964,17 @@ func (c condition) computed(row []*s4qlpb.Value) (bool, error) {
 			return false, err
 		}
 	}
+	if c.testedLateral != nil {
+		if tested, err = c.testedOf(row); err != nil {
+			return false, err
+		}
+	}
 	if !c.valueFirst {
 		if value, err = c.valueOf(row); err != nil {
 			return false, err
 		}
 	}
-	if c.test == nil {
+	if c.test == nil && c.testedLateral == nil {
 		if tested, err = c.testedOf(row); err != nil {
 			return false, err
 		}
@@ -997,6 +1028,9 @@ func (c condition) in(row []*s4qlpb.Value, limit int) (bool, error) {
 		return false, err
 	}
 	if c.set != nil {
+		if c.set.lateral != nil {
+			return c.set.lateral.holds(tested, row)
+		}
 		return c.set.holds(tested)
 	}
 	found, null := false, tested.class == classAny
@@ -1028,6 +1062,13 @@ func (c condition) in(row []*s4qlpb.Value, limit int) (bool, error) {
 // testedOf the row: the value of the side that the condition tests, where it is no expression that is
 // computed for each row: the one value of a side without a column, or else that of its column.
 func (c condition) testedOf(row []*s4qlpb.Value) (scalar, error) {
+	if c.testedLateral != nil {
+		v, err := c.testedLateral.value(row)
+		if err != nil {
+			return scalar{}, err
+		}
+		return protoScalar(v)
+	}
 	if c.fixed {
 		return protoScalar(c.tested)
 	}
@@ -1059,7 +1100,7 @@ func (b build) test(conditions []condition, inLoop bool) error {
 	reached := func(i int) bool {
 		for j, o := range conditions {
 			before := j < i && (inLoop || !o.inLoop) || inLoop && !o.inLoop && !conditions[i].match
-			never := o.once && !o.outcome || conditions[i].match && o.op == stmt.OpExists && o.value != nil && o.value.GetInteger() == 0
+			never := o.once && !o.outcome || conditions[i].match && o.op == stmt.OpExists && o.value != nil && !o.exists()
 			if before && never && (!o.match || o.on == conditions[i].on) {
 				return false
 			}
@@ -1117,7 +1158,7 @@ func emptied(conditions []condition) bool {
 // computes reports whether the condition may fail for a row, because it computes a value for it, or one
 // for the first row that reaches it.
 func (c condition) computes() bool {
-	return c.test != nil || c.per != nil || c.list != nil || c.first != nil ||
+	return c.test != nil || c.per != nil || c.list != nil || c.first != nil || c.correlated() ||
 		slices.ContainsFunc(c.sides, func(side []condition) bool { return slices.ContainsFunc(side, condition.computes) })
 }
 
@@ -1145,8 +1186,16 @@ func elements(fc Condition) []Condition {
 	return es
 }
 
-// valueOf the condition for the row: the value of per, or the value of the condition.
+// valueOf the condition for the row: the value of per or of a correlated subquery, or the value of the
+// condition.
 func (c condition) valueOf(row []*s4qlpb.Value) (scalar, error) {
+	if c.lateral != nil {
+		v, err := c.lateral.value(row)
+		if err != nil {
+			return scalar{}, err
+		}
+		return protoScalar(v)
+	}
 	if c.per == nil {
 		return protoScalar(c.value)
 	}
@@ -1702,6 +1751,8 @@ type update struct {
 	exprs     []Expr
 	computed  []*expr.Bound
 	copied    []int
+	// subqueries are the subqueries among the values, by the index of the value, or nil.
+	subqueries map[int]*setSubquery
 	// order holds the indexes of positions in the order of the table.
 	order []int
 	// changes is the order in which SQLite changes the rows, as [changeOrder] says, which the update
@@ -1775,6 +1826,10 @@ func (u *update) checkTypes() error {
 			if c := expressionClass(arithmetic.Expression, u.computed[i]); !comparable(into, c) {
 				return unmet(fmt.Sprintf("%v for %v", expressionName(c), columnName(u.table, position)), c, into)
 			}
+		case u.subqueries[i] != nil:
+			if sub := u.subqueries[i]; !comparable(into, sub.class) {
+				return unmet(fmt.Sprintf("%v for %v", sub.name, columnName(u.table, position)), sub.class, into)
+			}
 		default:
 			if err := checkType(u.table, position, u.values[i], u.exprs[i], "for"); err != nil {
 				return err
@@ -1830,6 +1885,12 @@ func (u *update) newRow(old []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 				return nil, fromExpr(err)
 			}
 			row[position], perRow = v.Proto(), true
+		case u.subqueries[i] != nil && u.subqueries[i].lateral != nil:
+			v, err := u.subqueries[i].lateral.value(old)
+			if err != nil {
+				return nil, err
+			}
+			row[position], perRow = v, true
 		default:
 			return nil, internalError("an assignment of no value")
 		}
@@ -2251,14 +2312,13 @@ type build struct {
 	order orderBy
 	// subs are the subqueries of the statement, scalar or of EXISTS, or nil for a statement without one.
 	subs *subqueries
+	// assigned are those of them that are the values of SET.
+	assigned []assigned
 	// list is the select list of a query of [Project.Results], once its names are resolved, or nil.
 	list *resultList
 	// agg is the [Aggregate] node of an aggregate query, whose WHERE resolves names with
 	// aggregates allowed before failing with `misuse of aggregate`, or nil.
 	agg *Aggregate
-	// aggRefusal, when non-nil, aborts WHERE name resolution at the first aggregate expression, as
-	// [resolver] says.
-	aggRefusal error
 	// none reports whether the statement reads nothing whatever its conditions, as with LIMIT 0.
 	none bool
 	// first gets the class of the first column of the subquery of IN that is built, whose ORDER BY
@@ -2380,15 +2440,6 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			return nil, missing
 		}
 		b.subs.called(table)
-		if table.Inner == nil && !aggregated && !n.Distinct && !src.(*scan).streams {
-			// No join reads a body beside another table.
-			b.subs.joining(conditions)
-		}
-		for in := table.Inner; in != nil; in = in.Inner {
-			if in.Left {
-				b.subs.leftJoined(in.On, table.Inner.Inner != nil)
-			}
-		}
 		if err := b.subs.tables(ctx, b.r, src.(*scan).table, conditions, agg); err != nil {
 			return nil, err
 		}
@@ -2825,10 +2876,8 @@ func (b build) walk(ctx context.Context, f *Filter, t, outer *s4qlpb.CreateTable
 	})
 }
 
-// refusedNames refuses the first unsupported alias or correlated name
-// in text order, once SQLite has resolved the names of the statement. A correlated name in any
-// subquery comes before the refused ORDER BY of one, whose rewrite for a DISTINCT can be to take the
-// subquery out of the statement.
+// refusedNames refuses the first unsupported alias, ORDER BY, or use of a name of the statement in a
+// subquery in text order, once SQLite has resolved the names of the statement.
 func (b build) refusedNames() error {
 	var first *stmt.NotSupportedError
 	if b.list != nil {
@@ -2838,16 +2887,21 @@ func (b build) refusedNames() error {
 		if in.list != nil && in.list.aliasRefusal != nil && (first == nil || in.list.aliasRefusal.Offset < first.Offset) {
 			first = in.list.aliasRefusal
 		}
-		if in.outside != nil && b.subs.correlated == nil && (first == nil || in.outside.Offset < first.Offset) {
+		if in.outside != nil && (first == nil || in.outside.Offset < first.Offset) {
 			first = in.outside
+		}
+		if l := in.lateral; l != nil && l.refused != nil && (first == nil || l.refused.Offset < first.Offset) {
+			first = l.refused
 		}
 	}
 	if b.list != nil && b.list.outside != nil && (first == nil || b.list.outside.Offset < first.Offset) {
 		first = b.list.outside
 	}
-	if b.subs != nil && b.subs.correlated != nil && (first == nil || b.subs.correlated.Offset < first.Offset) {
-		return &stmt.NotSupportedError{What: "correlated subquery", Offset: b.subs.correlated.Offset}
-	}
+	b.refuseLaterals(func(what string, offset int) {
+		if first == nil || offset < first.Offset {
+			first = &stmt.NotSupportedError{What: what, Offset: offset}
+		}
+	})
 	if first != nil {
 		return first
 	}
@@ -2866,8 +2920,7 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 			_, err := lookup(name, allowAgg)
 			return err
 		},
-		allowAgg:   b.agg != nil,
-		aggRefusal: b.aggRefusal,
+		allowAgg: b.agg != nil,
 	}
 	where, back := b.how.bugs.onFirst(where)
 	conditions, err := b.walkSide(ctx, n, where, outer, lookup)
@@ -2942,6 +2995,8 @@ func (b build) walkSide(ctx context.Context, n *resolver, where []Condition, out
 			if err := b.subs.names(ctx, b, in); err != nil {
 				return nil, err
 			}
+			conditions[i] = condition{position: position, op: c.Operator, not: c.Not, lateral: in.lateral}
+			continue
 		case stmt.OpIsNull, stmt.OpIsNotNull:
 			if c.Value != nil {
 				return nil, internalError("a test for NULL with a value")
@@ -2950,9 +3005,6 @@ func (b build) walkSide(ctx context.Context, n *resolver, where []Condition, out
 			case c.Tested != nil:
 			case c.Expression.Present():
 				if err := n.resolve(c.Expression); err != nil {
-					if err == n.aggRefusal {
-						return nil, err
-					}
 					n.pending = err
 				}
 			case colErr != nil:
@@ -3074,7 +3126,7 @@ func (b build) walkSide(ctx context.Context, n *resolver, where []Condition, out
 				if colErr != nil {
 					return nil, colErr
 				}
-				conditions[i] = condition{position: position, op: c.Operator, fixed: c.Tested != nil, set: in.set}
+				conditions[i] = condition{position: position, op: c.Operator, fixed: c.Tested != nil, set: in.set, testedLateral: b.subs.lateralOf(c.Tested)}
 				continue
 			}
 			if c.Value != nil || len(c.List) == 0 || c.ValueFirst {
@@ -3110,12 +3162,13 @@ func (b build) walkSide(ctx context.Context, n *resolver, where []Condition, out
 				}
 				list[j] = condition{position: position, op: stmt.OpEqual}
 			}
-			conditions[i] = condition{position: position, op: c.Operator, fixed: c.Tested != nil, list: list}
+			conditions[i] = condition{position: position, op: c.Operator, fixed: c.Tested != nil, list: list, testedLateral: b.subs.lateralOf(c.Tested)}
 			continue
 		default:
 			return nil, internalError("a condition with the operator %v", int(c.Operator))
 		}
 		conditions[i] = condition{position: position, op: c.Operator, fixed: c.Tested != nil, valueFirst: c.ValueFirst}
+		conditions[i].lateral, conditions[i].testedLateral = b.subs.lateralOf(c.Value), b.subs.lateralOf(c.Tested)
 	}
 	return conditions, nil
 }
@@ -3584,7 +3637,7 @@ func (b build) fixedTypes(fc Condition, t *s4qlpb.CreateTable, c *condition) err
 		return err
 	}
 	_, c.inLoop = fc.Tested.(*Subquery)
-	c.once, c.matcher = true, b.env.Matcher()
+	c.once, c.matcher = !c.correlated(), b.env.Matcher()
 	meet := func(e Expr, into *condition) error {
 		class, what, err := b.side(e, t, into, &into.constant)
 		if err != nil {
@@ -4257,28 +4310,34 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		return nil, internalError("a change of a table of %v columns with the key %v", len(t.GetColumns()), key)
 	}
 	of := columnPositions(t)
-	positions, err := checkSetNames(t, of, set)
+	b.subs.from(t)
+	positions, err := checkSetNames(t, of, set, func(sub *Subquery) error {
+		in, err := b.subs.at(sub, nil)
+		if err != nil {
+			return err
+		}
+		return b.subs.names(ctx, b, in)
+	})
 	if err != nil {
 		return nil, err
 	}
 	var conditions []condition
 	if filtered {
-		b.subs.from(t)
-		b.subs.joining(f.Conditions)
 		if _, conditions, err = b.conditions(ctx, f, s); err != nil {
 			return nil, err
 		}
-		if err := b.subs.aggregateMisuse(f); err != nil {
-			if !errors.Is(err, stmt.ErrNotSupported) && b.subs.correlated != nil {
-				return nil, b.refusedNames()
-			}
-			return nil, err
-		}
-		if err := b.subs.widths(f); err != nil {
-			return nil, err
-		}
+	}
+	if b.subs != nil {
 		if b.subs.mayMisuseAggregate() {
-			return nil, b.refusedNames()
+			if err := b.refusedNames(); err != nil {
+				return nil, err
+			}
+		}
+		if err := b.subs.aggregateMisuse(f); err != nil {
+			return nil, err
+		}
+		if err := b.subs.widths(f, set); err != nil {
+			return nil, err
 		}
 	}
 	ret, err := buildReturning(ctx, b, t, returning)
@@ -4286,6 +4345,9 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		return nil, err
 	}
 	if err := b.refusedNames(); err != nil {
+		return nil, err
+	}
+	if err := b.subs.ownRows(set, t); err != nil {
 		return nil, err
 	}
 	u, err := b.newUpdate(w, t, key, positions, set, ret)
@@ -4310,6 +4372,9 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		if err := u.bind(of, set, b.args, b.limit, b.env); err != nil {
 			return nil, err
 		}
+		if err := u.bindSubqueries(b); err != nil {
+			return nil, err
+		}
 		if err := u.checkTypes(); err != nil {
 			return nil, err
 		}
@@ -4324,18 +4389,21 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 			return nil, err
 		}
 	}
-	if filtered {
-		if err := b.subs.total(); err != nil {
-			return nil, err
-		}
+	if err := b.subs.total(); err != nil {
+		return nil, err
 	}
 	// The expressions without a column of SET are computed once, after the checks, as those of WHERE
 	// are, and before them. In a read-only transaction none is bound, and none is computed.
 	if err := u.evalConstants(); err != nil {
 		return nil, err
 	}
+	b.assigned = u.assigned()
 	if filtered {
 		if src, err = b.computeAndReach(ctx, f, s, conditions); err != nil {
+			return nil, err
+		}
+	} else if b.subs != nil {
+		if err := b.compute(ctx, nil, s, nil, false); err != nil {
 			return nil, err
 		}
 	}
@@ -4360,8 +4428,8 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 
 // checkSetNames resolves the column names of set against the table t whose columns are in of, in
 // SQLite's order (each assignment's value before its column), returning the position of each
-// assigned column.
-func checkSetNames(t *s4qlpb.CreateTable, of map[string]int, set []Assignment) ([]int, error) {
+// assigned column. subquery resolves those of a subquery that is a value.
+func checkSetNames(t *s4qlpb.CreateTable, of map[string]int, set []Assignment, subquery func(*Subquery) error) ([]int, error) {
 	columns := t.GetColumns()
 	positions := make([]int, len(set))
 	named := make([]bool, len(columns))
@@ -4372,6 +4440,14 @@ func checkSetNames(t *s4qlpb.CreateTable, of map[string]int, set []Assignment) (
 		if arithmetic, ok := a.Value.(*Arithmetic); ok {
 			n := &resolver{lookup: columnLookup(found)}
 			if err := n.all(arithmetic.Expression); err != nil {
+				return nil, err
+			}
+		}
+		if sub, ok := a.Value.(*Subquery); ok {
+			if subquery == nil {
+				return nil, internalError("a subquery as the value of an assignment")
+			}
+			if err := subquery(sub); err != nil {
 				return nil, err
 			}
 		}
@@ -4401,6 +4477,13 @@ func (b build) newUpdate(w writer, t *s4qlpb.CreateTable, key, positions []int, 
 		if arithmetic, ok := a.Value.(*Arithmetic); ok {
 			// An expression is computed later, but the arguments of its parameters are checked here.
 			if err := argumentLengths(arithmetic.Expression, b.args, b.limit); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if sub, ok := a.Value.(*Subquery); ok {
+			// It is computed later too.
+			if err := b.subs.lengths(b, sub); err != nil {
 				return nil, err
 			}
 			continue

@@ -147,6 +147,9 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 	if b.level.reached(stagePrepared, none, list) {
 		return nil, errStage
 	}
+	if err := b.subs.aggregateMisuse(nil); err != nil {
+		return nil, err
+	}
 	if err := b.unreadLengths(); err != nil {
 		return nil, err
 	}
@@ -162,9 +165,14 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 	if b.level.reached(stageChecks, none, list) || b.level.reached(stagePlanned, none, list) {
 		return nil, errStage
 	}
-	for _, it := range list.existsItems() {
+	for _, it := range list.subqueryItems() {
 		var err error
-		if it.value, _, err = b.exists(ctx, it.exists); err != nil {
+		if it.scalar {
+			it.value, _, err = b.value(ctx, it.subquery, it.offset)
+		} else {
+			it.value, _, err = b.exists(ctx, it.subquery)
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -325,8 +333,8 @@ func aliasScope(e stmt.Expression, of map[string]int, aliases map[string]resultA
 
 // resultItem gives a column of the rows of a [resultList]: the column of the table at position, or
 // else the value of plain, a literal or a parameter, which the build evaluates, or else the value of
-// arithmetic, which it binds as bound, or else the value of the subquery of EXISTS exists, which the
-// build computes. key is the position in a row of a [spooledRows] of the value of the item, which the
+// arithmetic, which it binds as bound, or else the value of subquery, one of EXISTS or, if scalar, one that
+// stands at the offset, which the build computes, or each row if it is correlated. key is the position in a row of a [spooledRows] of the value of the item, which the
 // sort computes, or -1.
 type resultItem struct {
 	position int
@@ -336,7 +344,9 @@ type resultItem struct {
 	value       *s4qlpb.Value
 	arithmetic  *Arithmetic
 	bound       *expr.Bound
-	exists      *inner
+	subquery    *inner
+	scalar      bool
+	offset      int
 	key         int
 }
 
@@ -409,6 +419,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 			r.columns = append(r.columns, column)
 		default:
 			item := resultItem{position: -1, key: -1}
+			var declared string
 			switch v := c.Value.(type) {
 			case *Arithmetic:
 				if b.agg == nil && !b.returning && v.Expression.HasAggregate() {
@@ -432,7 +443,18 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 				if err := b.subs.names(ctx, b, in); err != nil {
 					return nil, err
 				}
-				item.exists = in
+				item.subquery, item.offset = in, v.Offset
+			case *Subquery:
+				in, err := b.subs.at(v, nil)
+				if err != nil {
+					return nil, err
+				}
+				if err := b.subs.names(ctx, b, in); err != nil {
+					return nil, err
+				}
+				in.value = v
+				item.subquery, item.scalar, item.offset = in, true, v.Offset
+				declared = in.declType(b.subs.outer)
 			default:
 				return nil, internalError("a result column of a value of type %T", c.Value)
 			}
@@ -441,7 +463,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 				name = c.Text
 			}
 			r.items = append(r.items, item)
-			r.columns = append(r.columns, Column{Name: name})
+			r.columns = append(r.columns, Column{Name: name, DeclType: declared})
 		}
 		r.scope.include(scope)
 		if c.Alias != (stmt.Name{}) {
@@ -499,14 +521,14 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 	return r, nil
 }
 
-// existsItems of the list: the items of EXISTS, in the order of the text, or none for a nil list.
-func (r *resultList) existsItems() []*resultItem {
+// subqueryItems of the list: the items of a subquery, in the order of the text, or none for a nil list.
+func (r *resultList) subqueryItems() []*resultItem {
 	if r == nil {
 		return nil
 	}
 	var items []*resultItem
 	for i := range r.items {
-		if r.items[i].exists != nil {
+		if r.items[i].subquery != nil {
 			items = append(items, &r.items[i])
 		}
 	}
@@ -603,7 +625,7 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 			switch it := &r.items[i]; {
 			case it.position >= 0:
 				position = it.position
-			case it.arithmetic != nil:
+			case it.arithmetic != nil, it.lateral() != nil:
 				position, item = computed, it
 				computed++
 			default:
@@ -671,8 +693,12 @@ func (r *resultList) valueLengths(b build) error {
 			if err := expressionLengths(it.arithmetic.Expression, args, limit); err != nil {
 				return err
 			}
-		case it.exists != nil:
-			if err := b.subs.existsLengths(b, it.exists); err != nil {
+		case it.scalar:
+			if err := b.subs.lengths(b, it.subquery.value); err != nil {
+				return err
+			}
+		case it.subquery != nil:
+			if err := b.subs.existsLengths(b, it.subquery); err != nil {
 				return err
 			}
 		}
@@ -739,8 +765,8 @@ func expressionLengths(e stmt.Expression, args []*s4qlpb.Value, limit int) error
 func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 	for i := range r.items {
 		it := &r.items[i]
-		if it.exists != nil {
-			if err := b.subs.existsTypes(b, it.exists); err != nil {
+		if it.subquery != nil {
+			if err := it.bindSubquery(b); err != nil {
 				return err
 			}
 			continue
@@ -833,8 +859,8 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 	}
 	for i := range r.items {
 		it := &r.items[i]
-		if it.exists != nil {
-			if err := b.subs.existsTypes(b, it.exists); err != nil {
+		if it.subquery != nil {
+			if err := it.bindSubquery(b); err != nil {
 				return err
 			}
 			continue
@@ -1107,10 +1133,62 @@ func (r *resultList) valueOf(it resultItem, row []*s4qlpb.Value) (*s4qlpb.Value,
 			out = truth(false)
 		}
 		return out, nil
+	case it.lateral() != nil:
+		return it.lateral().value(row)
 	case it.value != nil:
 		return it.value, nil
 	}
 	return nil, internalError("a result column without a value")
+}
+
+// lateral of the correlated subquery of the item, or nil.
+func (it *resultItem) lateral() *lateral {
+	if it.subquery == nil {
+		return nil
+	}
+	return it.subquery.lateral
+}
+
+// bindSubquery checks the types of the subquery of the item, as [subqueries.bind] and
+// [subqueries.existsTypes] do.
+func (it *resultItem) bindSubquery(b build) error {
+	if !it.scalar {
+		return b.subs.existsTypes(b, it.subquery)
+	}
+	class, _, err := b.subs.bind(b, it.subquery.value)
+	it.resultClass = class
+	if err == nil && it.key >= 0 && class.several() {
+		return severalIn("ORDER BY", it.offset)
+	}
+	return err
+}
+
+// declType of the value of the scalar subquery, whose names are looked up, in a select list of the table
+// outer: that of its column, or "" for any other value, as SQLite gives it.
+func (in *inner) declType(outer *s4qlpb.CreateTable) string {
+	columns := in.s.table.GetColumns()
+	switch {
+	case in.agg != nil:
+		return ""
+	case in.lateral != nil && in.lateral.result >= 0:
+		columns = outer.GetColumns()
+		return typeName(columns[in.lateral.result].GetType())
+	case in.position >= 0 && in.position < len(columns):
+		return typeName(columns[in.position].GetType())
+	}
+	return ""
+}
+
+// compute the value of the item for the row, which a sort takes for its key.
+func (it *resultItem) compute(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
+	if l := it.lateral(); l != nil {
+		return l.value(row)
+	}
+	v, err := it.bound.Eval(row)
+	if err != nil {
+		return nil, fromExpr(err)
+	}
+	return v.Proto(), nil
 }
 
 // sortKey of a [spooledRows]: the column of the row at position, or the expression of item, whose value

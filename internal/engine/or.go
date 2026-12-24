@@ -69,7 +69,7 @@ func (b build) orTypes(fc Condition, s *scan, c *condition) error {
 				inside.atStart = textsAtStart(side[j:j+1], c.sides[i][j:j+1])
 			}
 			exists := inside.op == stmt.OpExists
-			c.once = c.once && (inside.once || exists)
+			c.once = c.once && (inside.once || exists) && !inside.correlated()
 			c.inLoop = c.inLoop || inside.inLoop || exists
 		}
 	}
@@ -150,6 +150,14 @@ func (b build) sideLater(ctx context.Context, s *scan, fcs []Condition, side []c
 			}
 			places = append(places, place{in: in, offset: sub.Offset, at: subqueryPlace{condition: &side[i], tested: Expr(sub) == fc.Tested}})
 		}
+		places = slices.DeleteFunc(places, func(p place) bool {
+			if p.in.lateral == nil {
+				return false
+			}
+			// It runs for each row that reaches it.
+			reads[p.in.number] = -1
+			return true
+		})
 		if places == nil {
 			continue
 		}

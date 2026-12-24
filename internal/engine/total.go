@@ -103,6 +103,12 @@ func (s *subqueries) total() error {
 			// The build of the subquery of IN has checked it.
 			continue
 		}
+		if in.lateral != nil {
+			if err := in.lateral.checked.subs.total(); err != nil {
+				return err
+			}
+			continue
+		}
 		if d := in.by.distinct; d != nil {
 			if err := d.total(in.limit); err != nil {
 				return err

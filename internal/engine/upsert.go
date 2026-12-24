@@ -126,7 +126,7 @@ func conflictNames(ctx context.Context, t *s4qlpb.CreateTable, key []int, c *Con
 	if !sameColumns(target, key) && !b.anyTarget {
 		return nil, conflictTarget()
 	}
-	positions, err := checkSetNames(t, of, c.Set)
+	positions, err := checkSetNames(t, of, c.Set, nil)
 	if err != nil {
 		return nil, err
 	}

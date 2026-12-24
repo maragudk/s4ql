@@ -1,0 +1,580 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/stmt"
+)
+
+// A correlated subquery names columns of the statement around it, and so has a value for each row of
+// that statement. It runs as the same subquery with a ? in place of each of those columns, with the
+// values of the row as the arguments, whenever a row reaches the condition, the result column, or the
+// assignment that has it. So its keys and its indexes serve those values as they serve any argument,
+// and each run has the access, the order, and the errors of [build.value], [build.exists], or
+// [build.readSet].
+//
+// The names are resolved once, as the text has them, by [subqueries.names]. The build of the statement
+// then checks the subquery with the parameters, each with a value of the type of its column that is not
+// NULL, so that every refusal comes before any row is read and does not depend on a row.
+
+// lateral is a correlated subquery.
+type lateral struct {
+	in *inner
+	// query is the subquery with a parameter for each of columns, which are the positions of the columns of
+	// the statement that it names, in the order of their parameters after those of the statement.
+	query   *Query
+	columns []int
+	// result is the position of the column of the statement that is the one result column of a scalar
+	// subquery, or -1. The query then gives a column of the key of its table in its place.
+	result int
+	// class and name of its values, as [subqueries.bind] gives them.
+	class class
+	name  string
+	// refused is what is not supported in how the subquery names a column of the statement, or nil.
+	refused *stmt.NotSupportedError
+	// checked is the build of the subquery with the values that stand for any row.
+	checked build
+	// run of the subquery reads in the context of the statement, records what it reads in the reads of the scan,
+	// at the place at, and gives an error of its rows the offset.
+	ctx    context.Context
+	scan   *scan
+	at     int
+	offset int
+	// tables of the subquery, which no run looks up again.
+	tables *tableCache
+	// usage of the spools of the runs, or nil before the first.
+	usage *core.SpoolUsage
+}
+
+// outsideName is a name in a subquery that the statement around it has, the column at position, or an
+// alias of its select list, for a position of -1.
+type outsideName struct {
+	name     stmt.Name
+	at       clause
+	position int
+}
+
+// outside gives the names of the subquery in that only the statement around it has, in the order of their
+// clauses, and those that are ambiguous there. A name that is an alias of the subquery itself is one
+// of the statement only in its select list.
+func (s *subqueries) outside(in *inner, of map[string]int) (names []outsideName, ambiguous []stmt.Name) {
+	if s.outer == nil {
+		return nil, nil
+	}
+	outer := columnPositions(s.outer)
+	own := in.aliases()
+	namesOf(in.query, func(n stmt.Name, at clause) {
+		if _, local := of[n.Fold()]; local || ambiguousColumn(of, n) || at != inList && own[n.Fold()] {
+			return
+		}
+		position, found := outer[n.Fold()]
+		switch _, alias := s.aliases[n.Fold()]; {
+		case ambiguousColumn(outer, n):
+			ambiguous = append(ambiguous, n)
+		case found:
+			names = append(names, outsideName{name: n, at: at, position: position})
+		case alias:
+			names = append(names, outsideName{name: n, at: at, position: -1})
+		}
+	})
+	return names, ambiguous
+}
+
+// aliases of the select list of the subquery, by their folds.
+func (in *inner) aliases() map[string]bool {
+	aliases := map[string]bool{}
+	for _, c := range in.project.Results {
+		if c.Alias != (stmt.Name{}) {
+			aliases[c.Alias.Fold()] = true
+		}
+	}
+	return aliases
+}
+
+// refuse the subquery for what the text has at the offset, unless it is refused for something before it.
+func (l *lateral) refuse(what string, offset int) {
+	if l.refused == nil || offset < l.refused.Offset {
+		l.refused = &stmt.NotSupportedError{What: what, Offset: offset}
+	}
+}
+
+// correlate the subquery in, whose names are resolved, with the statement around it, where names are those
+// that only the statement has: it plans the subquery with parameters, and builds it with the values that
+// stand for any row.
+func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[string]int, names []outsideName) error {
+	l := &lateral{in: in, result: -1}
+	in.lateral = l
+	outer := columnPositions(s.outer)
+	own, listed, numbers := in.aliases(), map[string]bool{}, map[int]int{}
+	// alias refuses the first alias of the statement. SQLite looks every other name up before that.
+	var alias *stmt.NotSupportedError
+	for _, n := range names {
+		listed[n.name.Fold()] = listed[n.name.Fold()] || n.at == inList
+		if n.position < 0 {
+			if alias == nil || n.name.Offset < alias.Offset {
+				alias = &stmt.NotSupportedError{What: "alias of the select list in a subquery; write the column or the expression that it names in its place", Offset: n.name.Offset}
+			}
+		} else if columnClass(s.outer.GetColumns()[n.position].GetType()).several() {
+			l.refused = severalIn("a column outside a subquery", n.name.Offset).(*stmt.NotSupportedError)
+		}
+		if numbers[n.position] == 0 {
+			l.columns = append(l.columns, n.position)
+			numbers[n.position] = len(b.args) + len(l.columns)
+		}
+	}
+	namesOf(in.query, func(n stmt.Name, at clause) {
+		if at != inList && own[n.Fold()] && listed[n.Fold()] {
+			l.refuse("column outside a subquery that has the name of an alias in it; write its table before it", n.Offset)
+		}
+	})
+	if in.order != nil {
+		for _, c := range in.order.Columns {
+			if _, local := of[c.Column.Fold()]; c.Result == 0 && c.Position == 0 && c.Column != (stmt.Name{}) && !local && !own[c.Column.Fold()] {
+				l.refuse("column outside a subquery in its ORDER BY; leave it out, as it orders nothing", c.Column.Offset)
+			}
+		}
+	}
+	if in.agg != nil {
+		for _, e := range in.agg.GroupBy {
+			if _, local := of[e.Column.Fold()]; e.Kind == stmt.ExprColumn && !local {
+				l.refuse("column outside a subquery in its GROUP BY; leave it out, or write HAVING count(*) > 0 in place of a GROUP BY of nothing else", e.Column.Offset)
+			}
+		}
+		if in.list != nil && in.list.scope.outerAgg {
+			l.refuse("aggregate of columns outside a subquery alone, which is one of the rows of the statement around it; select it there", names[0].name.Offset)
+		}
+	}
+
+	selected := in.query.Select
+	if in.set == nil && !in.exists && in.agg == nil && len(in.project.Columns) == 1 {
+		if name := in.project.Columns[0]; in.position < 0 {
+			if in.project.Distinct {
+				l.refuse("DISTINCT of a column outside a subquery; leave DISTINCT out, and write ORDER BY with the primary key of the table of the subquery and LIMIT 1", in.project.DistinctAt)
+			}
+			if l.refused == nil {
+				l.result = outer[name.Fold()]
+			}
+			// The key is not NULL, and has a value in every row.
+			key := displayName(in.s.table.GetColumns()[primaryKey(in.s.table)[0]].GetName())
+			selected = new(*selected)
+			selected.Columns = []stmt.Name{{Raw: identifier(key), Value: key}}
+		}
+	}
+	if l.refused != nil {
+		return nil
+	}
+	l.refused = alias
+	selected = selected.WithArguments(func(n stmt.Name) int {
+		if _, local := of[n.Fold()]; local || own[n.Fold()] && !listed[n.Fold()] {
+			return 0
+		}
+		position, ok := outer[n.Fold()]
+		if !ok {
+			if _, alias := s.aliases[n.Fold()]; !alias {
+				return 0
+			}
+			position = -1
+		}
+		return numbers[position]
+	})
+	l.query = queryOf(selected)
+	l.query.Set, l.query.Select = in.query.Set, selected
+	l.query.nameParameters(func(number int) string {
+		if at := number - len(b.args) - 1; at >= 0 && at < len(l.columns) {
+			return l.nameOf(s.outer, at)
+		}
+		return ""
+	})
+
+	l.tables = &tableCache{reader: b.r}
+	values := make([]*s4qlpb.Value, len(s.outer.GetColumns()))
+	for _, position := range l.columns {
+		if position >= 0 {
+			values[position] = anyValue(s.outer.GetColumns()[position].GetType())
+		}
+	}
+	l.checked = l.build(b, values)
+	in = l.checked.subs.list[0]
+	if err := l.checked.subs.names(ctx, l.checked, in); err != nil {
+		return l.keep(err)
+	}
+	if err := l.checked.refusedNames(); err != nil {
+		return l.keep(err)
+	}
+	if in.set != nil {
+		// An error of the values that stand for any row is none of a row.
+		set := l.in.set
+		set.lateral, set.class, set.name = l, in.set.class, in.set.name
+		set.misuse, set.long, set.refused = in.set.misuse, in.set.long, l.named(b, s.outer, in.set.refused)
+	}
+	return nil
+}
+
+// nameOf the column of the statement, whose table is outer, that the parameter at i stands for, in a message.
+func (l *lateral) nameOf(outer *s4qlpb.CreateTable, i int) string {
+	if l.columns[i] < 0 {
+		return "an alias"
+	}
+	return columnName(outer, l.columns[i])
+}
+
+// refuseLaterals refuses the correlated subqueries that would run on groups or on the rows of a DISTINCT: those
+// of the select list, and those of IN in HAVING.
+func (b build) refuseLaterals(refuse func(what string, offset int)) {
+	if b.agg == nil && b.order.distinct == nil || b.list == nil {
+		return
+	}
+	for _, it := range b.list.subqueryItems() {
+		switch {
+		case it.subquery.lateral == nil:
+		case b.agg != nil:
+			refuse("correlated subquery in the select list beside an aggregate or a GROUP BY; write the SELECT without it as a subquery in FROM, as in SELECT x.g, x.n, (SELECT ... = x.g) FROM (SELECT g, count(*) AS n ... GROUP BY g) AS x", it.offset)
+		default:
+			refuse("correlated subquery in the select list of a SELECT DISTINCT; write the SELECT without DISTINCT as a subquery in FROM, with an alias for the subquery, as in SELECT DISTINCT * FROM (SELECT ..., (SELECT ...) AS v FROM ...) AS x", it.offset)
+		}
+	}
+	b.list.sets(func(e stmt.Expression, _ bool) {
+		if b.subs.list[e.Subquery-1].lateral != nil {
+			refuse("correlated subquery in HAVING; write the SELECT with its GROUP BY, without this condition, as a subquery in FROM, as in SELECT * FROM (SELECT ... GROUP BY ...) AS x WHERE x.v IN (SELECT ...)", e.Span.Start)
+		}
+	})
+}
+
+// keep the refusal err of the checked subquery for its time, or give any other error, which its names have
+// had already.
+func (l *lateral) keep(err error) error {
+	if refused, ok := errors.AsType[*stmt.NotSupportedError](err); ok {
+		l.refuse(refused.What, refused.Offset)
+		return nil
+	}
+	return err
+}
+
+// anyValue is a value of the type of a column that is not NULL.
+func anyValue(t s4qlpb.Type) *s4qlpb.Value {
+	switch t {
+	case s4qlpb.Type_TYPE_REAL:
+		return s4qlpb.Value_builder{Real: new(1.0)}.Build()
+	case s4qlpb.Type_TYPE_TEXT:
+		return s4qlpb.Value_builder{Text: new("")}.Build()
+	case s4qlpb.Type_TYPE_BLOB:
+		return s4qlpb.Value_builder{Blob: []byte{}}.Build()
+	}
+	return s4qlpb.Value_builder{Integer: new(int64(1))}.Build()
+}
+
+// nameParameters names each parameter of the query that name gives a name for.
+func (q *Query) nameParameters(name func(number int) string) {
+	named := func(e Expr) {
+		if p, ok := e.(*Parameter); ok {
+			p.column = name(p.Number)
+		}
+	}
+	conditions := func(cs []Condition) {
+		for _, c := range leaves(cs) {
+			named(c.Tested)
+			named(c.Value)
+			for _, e := range c.List {
+				named(e)
+			}
+		}
+	}
+	n := q.Root
+	for n != nil {
+		switch at := n.(type) {
+		case *Project:
+			n = at.Source
+		case *Limit:
+			n = at.Source
+		case *Order:
+			n = at.Source
+		case *Aggregate:
+			n = at.Source
+		case *Filter:
+			conditions(at.Conditions)
+			n = at.Source
+		case *Scan:
+			for ; at != nil; at = at.Inner {
+				conditions(at.On)
+			}
+			n = nil
+		default:
+			n = nil
+		}
+	}
+}
+
+// named gives the refusal err of the checked subquery with the name of the column of the statement, whose
+// table is outer, in place of the argument that its message names.
+func (l *lateral) named(b build, outer *s4qlpb.CreateTable, err error) error {
+	refused, ok := errors.AsType[*stmt.NotSupportedError](err)
+	if !ok {
+		return err
+	}
+	for i := range l.columns {
+		if rest, ok := strings.CutPrefix(refused.What, fmt.Sprintf("argument %v ", len(b.args)+i+1)); ok {
+			return &stmt.NotSupportedError{What: l.nameOf(outer, i) + " " + rest, Offset: refused.Offset}
+		}
+	}
+	return err
+}
+
+// build of the subquery for the row, whose plan and names it does not look at yet.
+func (l *lateral) build(b build, row []*s4qlpb.Value) build {
+	args := slices.Clip(b.args)
+	for _, position := range l.columns {
+		if position < 0 {
+			// An alias, which is refused.
+			args = append(args, null())
+			continue
+		}
+		args = append(args, row[position])
+	}
+	r := build{r: l.tables, args: args, limit: b.limit, env: b.env, how: b.how, subs: newSubqueries([]*Query{l.query})}
+	r.env.Set = nil
+	// The set of a run is closed after it.
+	r.how.sets = nil
+	r.subs.outer = &s4qlpb.CreateTable{}
+	in := r.subs.list[0]
+	in.number, in.exists = l.in.number, l.in.exists
+	if in.set != nil {
+		in.set.not = l.in.set.not
+	}
+	return r
+}
+
+// lengths of the values of the subquery, as [subqueries.lengths] and [subqueries.existsLengths] check them.
+func (l *lateral) lengths() error {
+	b := l.checked
+	if in := b.subs.list[0]; in.exists {
+		return b.subs.existsLengths(b, in)
+	}
+	return b.subs.lengths(b, &Subquery{Number: 1})
+}
+
+// bind the subquery for its refusals, and give the class and the name of its values, as [subqueries.bind]
+// does and [subqueries.existsTypes].
+func (l *lateral) bind(b build, outer *s4qlpb.CreateTable) (class, string, error) {
+	c := l.checked
+	if in := c.subs.list[0]; in.exists {
+		return classInteger, "", l.named(b, outer, c.subs.existsTypes(c, in))
+	}
+	class, name, err := c.subs.bind(c, &Subquery{Number: 1})
+	if l.result >= 0 {
+		class = columnClass(outer.GetColumns()[l.result].GetType())
+		name = fmt.Sprintf("subquery %v, of %v,", l.in.number, columnName(outer, l.result))
+	}
+	return class, name, l.named(b, outer, err)
+}
+
+// start of the statement: the subquery reads nothing yet, and has its place in the reads of the scan s.
+func (l *lateral) start(ctx context.Context, b build, s *scan) {
+	l.ctx, l.scan, l.at = ctx, s, len(s.subqueries)
+	l.checked.args, l.checked.how = b.args, b.how
+	s.subqueries = append(s.subqueries, subqueryRead{access: "skipped", correlated: true})
+	if b.how.usage != nil {
+		l.usage = b.how.usage.Repeated()
+	}
+}
+
+// prepared gives the build of the subquery for the row, with its names and values.
+func (l *lateral) prepared(row []*s4qlpb.Value) (build, *inner, error) {
+	if l.ctx == nil {
+		return build{}, nil, internalError("a run of the subquery %v before the statement starts", l.in.number)
+	}
+	b := l.build(l.checked, row)
+	b.how.usage = l.usage
+	in := b.subs.list[0]
+	err := b.subs.names(l.ctx, b, in)
+	switch {
+	case err != nil:
+	case in.set != nil:
+		err = errors.Join(in.set.misuse, in.set.long, in.set.refused)
+	case in.exists:
+		if err = b.subs.existsLengths(b, in); err == nil {
+			err = b.subs.existsTypes(b, in)
+		}
+	default:
+		if err = b.subs.lengths(b, &Subquery{Number: 1}); err == nil {
+			_, _, err = b.subs.bind(b, &Subquery{Number: 1})
+		}
+	}
+	if errors.Is(err, stmt.ErrNotSupported) {
+		// The check of the statement has given every refusal.
+		return b, in, internalError("a run of the subquery %v: %v", l.in.number, err)
+	}
+	return b, in, err
+}
+
+// value of the subquery for the row: that of a scalar one, or 1 or 0 for EXISTS.
+func (l *lateral) value(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
+	b, in, err := l.prepared(row)
+	if err != nil {
+		return nil, err
+	}
+	var v *s4qlpb.Value
+	var read subqueryRead
+	if in.exists {
+		v, read, err = b.exists(l.ctx, in)
+	} else {
+		v, read, err = b.value(l.ctx, in, l.offset)
+	}
+	l.record(read)
+	l.endRun()
+	if err == nil && l.result >= 0 && read.found {
+		v = row[l.result]
+	}
+	return v, err
+}
+
+// holds reports whether the value x is in the values of the subquery of IN for the row, or, for NOT IN, not in
+// them.
+func (l *lateral) holds(x scalar, row []*s4qlpb.Value) (bool, error) {
+	b, in, err := l.prepared(row)
+	if err != nil {
+		return false, err
+	}
+	read, err := b.readSet(l.ctx, in)
+	l.record(read)
+	var ok bool
+	if err == nil {
+		ok, err = in.set.holds(x)
+	}
+	if values := in.set.values; values != nil && values.held != nil {
+		err = errors.Join(err, values.close(l.ctx))
+	}
+	l.endRun()
+	return ok, err
+}
+
+// endRun of the subquery, whose spools are closed.
+func (l *lateral) endRun() {
+	if l.usage != nil {
+		l.usage.EndRun()
+	}
+}
+
+// record what a run read.
+func (l *lateral) record(read subqueryRead) {
+	all := &l.scan.subqueries[l.at]
+	rows, runs, found := all.rows+read.rows, all.runs+1, all.found || read.found
+	values, null, set := all.values+read.values, all.null || read.null, all.set || read.set
+	if all.access != "skipped" && read.access == "none" {
+		// A run that reads nothing does not hide how the others read.
+		read = *all
+	}
+	*all = read
+	all.rows, all.runs, all.found, all.correlated = rows, runs, found, true
+	all.values, all.null, all.set = values, null, set
+}
+
+// uses reports whether the subquery has a column of the statement at a position that in accepts; false for nil.
+func (l *lateral) uses(in func(position int) bool) bool {
+	return l != nil && slices.ContainsFunc(l.columns, in)
+}
+
+// lateralOf gives the lateral of the scalar subquery e, whose names are looked up, or nil for any other
+// expression and for a subquery that is not correlated.
+func (s *subqueries) lateralOf(e Expr) *lateral {
+	if sub, ok := e.(*Subquery); ok && s != nil && sub.Number >= 1 && sub.Number <= len(s.list) {
+		return s.list[sub.Number-1].lateral
+	}
+	return nil
+}
+
+// ownRows refuses a correlated subquery of the assignments set that reads the table t, which the update
+// changes. SQLite runs it for each row in turn, on the rows as the update has left them by then.
+func (s *subqueries) ownRows(set []Assignment, t *s4qlpb.CreateTable) error {
+	for _, a := range set {
+		sub, ok := a.Value.(*Subquery)
+		if !ok || s.list[sub.Number-1].lateral == nil {
+			continue
+		}
+		for n := s.list[sub.Number-1].table; n != nil; n = n.Inner {
+			if fold(n.Table.Value) == fold(t.GetTable()) {
+				return &stmt.NotSupportedError{What: "correlated subquery in SET that reads the table of the update; select the primary keys and the values first, and write SET c = CASE k WHEN ? THEN ? ... END WHERE k IN (?, ...)", Offset: sub.Offset}
+			}
+		}
+	}
+	return nil
+}
+
+// setSubquery is a subquery that is the value of an assignment, with the class and the name in a message of
+// its value, and its lateral where it is correlated.
+type setSubquery struct {
+	sub     *Subquery
+	class   class
+	name    string
+	lateral *lateral
+}
+
+// bindSubqueries of SET, in the order of the text, as [subqueries.bind] does.
+func (u *update) bindSubqueries(b build) error {
+	for i, e := range u.exprs {
+		sub, ok := e.(*Subquery)
+		if !ok {
+			continue
+		}
+		class, name, err := b.subs.bind(b, sub)
+		if err != nil {
+			return err
+		}
+		if u.subqueries == nil {
+			u.subqueries = map[int]*setSubquery{}
+		}
+		u.subqueries[i] = &setSubquery{sub: sub, class: class, name: strings.TrimSuffix(name, ","), lateral: b.subs.lateralOf(sub)}
+	}
+	return nil
+}
+
+// assigned gives the subqueries of SET that [build.compute] computes, or leaves for each row.
+func (u *update) assigned() []assigned {
+	var all []assigned
+	for i, sub := range u.subqueries {
+		all = append(all, assigned{number: sub.sub.Number, offset: sub.sub.Offset, into: func(v *s4qlpb.Value) { u.values[i] = v }})
+	}
+	return all
+}
+
+// tableCache gives the tables and the indexes of a transaction as they were when first asked for.
+type tableCache struct {
+	reader
+	tables map[string]*s4qlpb.CreateTable
+	lists  map[string][]*s4qlpb.CreateIndex
+}
+
+func (c *tableCache) table(ctx context.Context, name string) (*s4qlpb.CreateTable, error) {
+	if t, ok := c.tables[name]; ok {
+		return t, nil
+	}
+	t, err := c.reader.table(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if c.tables == nil {
+		c.tables = map[string]*s4qlpb.CreateTable{}
+	}
+	c.tables[name] = t
+	return t, nil
+}
+
+func (c *tableCache) indexes(ctx context.Context, name string) ([]*s4qlpb.CreateIndex, error) {
+	if ixs, ok := c.lists[name]; ok {
+		return ixs, nil
+	}
+	ixs, err := c.reader.indexes(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if c.lists == nil {
+		c.lists = map[string][]*s4qlpb.CreateIndex{}
+	}
+	c.lists[name] = ixs
+	return ixs, nil
+}
