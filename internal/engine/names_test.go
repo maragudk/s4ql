@@ -109,6 +109,93 @@ func TestNameOrder(t *testing.T) {
 	})
 }
 
+func TestNameOrder_chain(t *testing.T) {
+	// c shares k with a and b, and h with b alone.
+	chained := func(t *testing.T) *duo {
+		d := named(t)
+		for _, src := range []string{"create table c (k int primary key, h int, z int) strict, without rowid", "insert into c values (1, 5, 1)", "insert into c values (3, 1, null)"} {
+			d.run(src).ok()
+		}
+		return d
+	}
+
+	t.Run("should resolve the ONs of a join of several tables after WHERE and in the order of the text, inner and left", func(t *testing.T) {
+		d := chained(t)
+		clauses := []string{"list", "having", "where", "on1", "on2", "on3", "order", "group"}
+		for _, joins := range [][3]string{{"join", "join", "join"}, {"left join", "left join", "left join"}, {"left join", "join", "left join"}, {"join", "left join", "join"}} {
+			for _, test := range []string{" = 1", " is null"} {
+				for first, clause := range clauses {
+					// Every clause from this one on has a wrong name: a column or a table that is missing, or one that is ambiguous.
+					name := func(clause string) string {
+						at := slices.Index(clauses, clause)
+						return map[bool]string{true: []string{"no_" + clause, "x.no_" + clause, "no_" + clause + ".k", "k", "h"}[at%5], false: "x.k"}[at >= first]
+					}
+					src := "select max(" + name("list") + ") from a x " + joins[0] + " b y on y.k = x.k and " + name("on1") + test + " " + joins[1] + " c z on z.k = y.k and " + name("on2") + test +
+						" " + joins[2] + " e w on w.k = x.k and " + name("on3") + test + " where " + name("where") + test + " group by " + name("group") + " having max(" + name("having") + ") = 1 order by max(" + name("order") + ")"
+					checkNamed(t, d, true, src)
+					is.True(t, strings.HasSuffix(d.o.runAsWritten(t, src).err, ": "+name(clause)), src)
+				}
+			}
+		}
+	})
+
+	t.Run("should stop at the operator that joins the conditions of a later ON after a missing name in a test for NULL", func(t *testing.T) {
+		checkNamed(t, chained(t), true,
+			"select x.k from a x join b y on n1 is null join c z on n2 is null",
+			"select x.k from a x join b y on n1 is null join c z on n2 is null and n3 is null",
+			"select x.k from a x left join b y on n1 is null left join c z on n2 is null and n3 is null",
+			"select x.k from a x join b y on n1 is null left join c z on n2 is null or n3 is null",
+			"select x.k from a x left join b y on n1 is null join c z on (n2 is null and n3 is null)",
+			"select x.k from a x join b y on n1 is null and n4 is null join c z on n2 is null and n3 is null",
+			"select x.k from a x join b y on n1 is null and n4 is null left join c z on n2 is null",
+			"select x.k from a x left join b y on n1 is null join c z on y.k = x.k left join e w on n2 is null and n3 is null",
+			"select x.k from a x join b y on n1 is null and y.k = x.k join c z on n2 is null where n0 is null",
+			"select x.k from a x join b y on n1 is null left join c z on n2 is null where n0 is null",
+		)
+	})
+
+	t.Run("should look up the tables of FROM first, then those of the subqueries of WHERE, and then those of each ON", func(t *testing.T) {
+		checkNamed(t, chained(t), true,
+			"select x.k from t0 x join b y on y.k = x.k join t1 z on z.k = no",
+			"select no from a x join b y on y.k = x.k join t1 z on z.k = no",
+			"select x.k, q.* from a x join b y on y.k = x.k join c z on z.k = no",
+			"select x.k from a x join b y on y.k = x.k and exists (select m from t2) join c z on z.k = y.k and exists (select m from t3) where exists (select m from t1)",
+			"select x.k from a x left join b y on y.k = x.k and exists (select m from t2) left join c z on z.k = y.k and exists (select m from t3)",
+			"select x.k from a x left join b y on y.k = x.k and exists (select n1 from one) left join c z on z.k = y.k and exists (select n2 from one)",
+		)
+	})
+
+	t.Run("should take a bare name that one table has, and give SQLite's error for one that two or all have", func(t *testing.T) {
+		d := chained(t)
+		const from = " from a join b on b.k = a.k left join c on c.k = b.k"
+		checkNamed(t, d, false,
+			"select g, x, z"+from+" where x > 1 order by z, g, a.k",
+			"select z, count(*)"+from+" group by z order by z",
+			"select a.k from a join b on b.k = a.k left join c on c.k = b.k and x > 4 and z = 1 order by g, a.k",
+		)
+		checkNamed(t, d, true,
+			"select h"+from, "select k"+from, "select a.k"+from+" and h = 1", "select a.k"+from+" and k = 1", "select a.k"+from+" where h = 1", "select a.k"+from+" order by h",
+			"select count(*)"+from+" group by h", "select c.z as h, count(*)"+from+" group by h order by h", "select a.k from a join b on b.k = a.k and h = 1 join c on c.k = a.k",
+		)
+	})
+
+	t.Run("should count the columns of the * of each table in a position, and find an alias before a column", func(t *testing.T) {
+		d := chained(t)
+		const from = " from a join b on b.k = a.k left join c on c.k = b.k"
+		checkNamed(t, d, false,
+			"select *"+from+" order by 6 desc, 1", "select *"+from+" order by 10, 8 desc, 1", "select *"+from+" order by h, k desc",
+			"select a.*, c.*, b.*"+from+" order by 7, k", "select c.*, b.*, a.*"+from+" order by k, h desc, 4",
+			"select b.*, 0 - a.k as z, c.*"+from+" order by z, 1", "select c.*, 0 - a.k as z, b.*"+from+" order by z, 5", "select a.k, c.*, b.h + 1 as n"+from+" order by n desc, 1",
+			"select c.z as n, count(*)"+from+" group by n order by n", "select b.h + 1 as n, c.z, count(*)"+from+" group by 2, n order by 1 desc, c.z", "select c.z, max(b.h) as m"+from+" group by 1 order by m, 1",
+			"select a.v as x, b.x as v, c.z as g"+from+" order by x, v, g, a.k",
+			"select a.k as n, b.k as m, c.k as l from a left join b on b.k = a.k left join c on c.k = b.k join e on e.k = a.k order by l, 1",
+		)
+		checkNamed(t, d, true,
+			"select *"+from+" order by 11", "select a.*, c.*"+from+" order by 8", "select b.*, c.*, a.k"+from+" order by 7, 8", "select c.z, count(*)"+from+" group by 3", "select c.z, count(*)"+from+" group by 0, no order by 3",
+		)
+	})
+}
+
 func TestOrderByPosition(t *testing.T) {
 	t.Run("should order by the result column at the position, over every kind of select list", func(t *testing.T) {
 		checkNamed(t, named(t), false,
