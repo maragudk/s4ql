@@ -236,4 +236,54 @@ The two reasons for a refusal of types meet at one place in the engine and one i
 
 ### Future work
 
-No profile draws `case` and `in (select ...)` in one statement. Tests by hand, a search of my own, and that of a reviewer cover the two together.
+None from the merge.
+
+## Step 6: What the final runs found
+
+**Author:** in-subquery builder
+
+### Prompt Context
+
+**Verbatim prompt:** as in step 1.
+
+**Interpretation:** the brief's runs on the final code.
+
+**Inferred intent:** as in step 1.
+
+### What I did
+
+The short suite and the differential test at 400 sequences failed, and I fixed each cause:
+
+- `inHavingEarly` was found by 3 of 100 seeds. The profile had drawn a sum that overflows beside any `having`. Now a fifth of the grouped selects have it with `in (select ...)` alone on the grouping column, and 37 of 200 seeds find the bug.
+- The differential test reported `the engine gives columns "k INT", rows ["3" "4"], and SQLite for the text 18/18: string or blob too big` for three seeds of 400. That is the known difference inside an `or`, which `judgeJoin` now accepts for that error alone, with an `or` in the statement.
+- `TestIn` in `/conn_test.go` had the old text for an empty list, and a plan in `/internal/engine/results_test.go` lacked the aggregates that `main` now writes.
+
+As the profile's sequences changed anyway, it also draws `case` and its functions on both sides of `in` now. That found a rule of the driver's check that took `select -k from posts` for `select *`.
+
+### Why
+
+A bug that few seeds find means that the profile is too weak, by the brief.
+
+### What worked
+
+Running at the nightly's size. The default size had passed.
+
+### What didn't work
+
+I had started the planted bugs at 1,000 seeds three times on a state that then changed.
+
+### What I learned
+
+The 100 seeds of the default run come first, and only then the 1,000.
+
+### What was tricky
+
+`update posts set g = ? where h in (select * from authors) and h in (select -k from posts where k < 4)`: s4ql gave SQLite's error, and the check expected a refusal.
+
+### What warrants review
+
+The exception in `judgeJoin` in `/internal/engine/join_test.go`.
+
+### Future work
+
+None.
