@@ -493,9 +493,13 @@ func (m *JoinModel) lateralEvent(want map[string]string) error {
 			// The sides before the subquery decide.
 			return nil
 		}
-		for _, t := range []stmt.Term{c.Tested, c.Value} {
+		for i, t := range []stmt.Term{c.Tested, c.Value} {
 			if m.lateralOf(t) != nil {
-				n, err := m.numberOf(1, "count(*)", nil, before)
+				reach := before
+				if c.first != "" && (i == 1 || subqueryOf(c.Value) == 0) {
+					reach = append(slices.Clone(before), "("+c.first+") is not null")
+				}
+				n, err := m.numberOf(1, "count(*)", nil, reach)
 				if err != nil {
 					return err
 				}

@@ -50,6 +50,9 @@ type lateral struct {
 	tables *tableCache
 	// usage of the spools of the runs, or nil before the first.
 	usage *core.SpoolUsage
+	// kept is the row of the planted bugs of [lateral.lateralRow], and last the value of lateralRowKept.
+	kept []*s4qlpb.Value
+	last *s4qlpb.Value
 }
 
 // outsideName is a name in a subquery that the statement around it has, the column at position, or an
@@ -70,7 +73,7 @@ func (s *subqueries) outside(in *inner, of map[string]int) (names []outsideName,
 	outer := columnPositions(s.outer)
 	own := in.aliases()
 	namesOf(in.query, func(n stmt.Name, at clause) {
-		if _, local := of[n.Fold()]; local || ambiguousColumn(of, n) || at != inList && own[n.Fold()] {
+		if _, local := of[n.Fold()]; local && !s.bugs.outward(in, n, outer) || ambiguousColumn(of, n) || at != inList && own[n.Fold()] {
 			return
 		}
 		position, found := outer[n.Fold()]
@@ -184,7 +187,7 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 	}
 	l.refused = alias
 	selected = selected.WithArguments(func(n stmt.Name) int {
-		if _, local := of[n.Fold()]; local || own[n.Fold()] && !listed[n.Fold()] {
+		if _, local := of[n.Fold()]; local && !s.bugs.outward(in, n, outer) || own[n.Fold()] && !listed[n.Fold()] {
 			return 0
 		}
 		position, ok := outer[n.Fold()]
@@ -196,6 +199,10 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 		}
 		return numbers[position]
 	})
+	if b.how.bugs.lateralTurned && !in.exists && len(selected.OrderBy) > 0 {
+		selected.OrderBy = slices.Clone(selected.OrderBy)
+		selected.OrderBy[0].Descending = !selected.OrderBy[0].Descending
+	}
 	l.query = queryOf(selected)
 	l.query.Set, l.query.Select = in.query.Set, selected
 	l.query.nameParameters(func(number int) string {
@@ -206,6 +213,9 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 	})
 
 	l.tables = &tableCache{reader: b.r}
+	if _, writes := b.r.(writer); writes && b.how.bugs.lateralCommitted {
+		l.tables.reader = committedReader{reader: b.r, db: b.how.e.db}
+	}
 	values := make([]*s4qlpb.Value, len(s.outer.GetColumns()))
 	for _, position := range l.columns {
 		if position >= 0 {
@@ -349,7 +359,11 @@ func (l *lateral) build(b build, row []*s4qlpb.Value) build {
 		}
 		args = append(args, row[position])
 	}
-	r := build{r: l.tables, args: args, limit: b.limit, env: b.env, how: b.how, subs: newSubqueries([]*Query{l.query})}
+	query := l.query
+	if b.how.bugs.lateralNullMatches {
+		query = nullMatched(query, args)
+	}
+	r := build{r: l.tables, args: args, limit: b.limit, env: b.env, how: b.how, subs: newSubqueries([]*Query{query})}
 	r.env.Set = nil
 	// The set of a run is closed after it.
 	r.how.sets = nil
@@ -391,7 +405,13 @@ func (l *lateral) start(ctx context.Context, b build, s *scan) {
 	l.ctx, l.scan, l.at = ctx, s, len(s.subqueries)
 	l.checked.args, l.checked.how = b.args, b.how
 	s.subqueries = append(s.subqueries, subqueryRead{access: "skipped", correlated: true})
-	if b.how.usage != nil {
+	switch {
+	case b.how.usage == nil:
+	case b.how.bugs.lateralUncharged:
+		l.usage = (&core.SpoolUsage{}).Repeated()
+	case b.how.bugs.lateralKeepsCharge:
+		l.usage = b.how.usage
+	default:
 		l.usage = b.how.usage.Repeated()
 	}
 }
@@ -401,8 +421,9 @@ func (l *lateral) prepared(row []*s4qlpb.Value) (build, *inner, error) {
 	if l.ctx == nil {
 		return build{}, nil, internalError("a run of the subquery %v before the statement starts", l.in.number)
 	}
-	b := l.build(l.checked, row)
+	b := l.build(l.checked, l.lateralRow(row))
 	b.how.usage = l.usage
+	b.how.bugs.firstOfSeveral = b.how.bugs.firstOfSeveral || b.how.bugs.lateralFirstTaken
 	in := b.subs.list[0]
 	err := b.subs.names(l.ctx, b, in)
 	switch {
@@ -443,6 +464,12 @@ func (l *lateral) value(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
 	if err == nil && l.result >= 0 && read.found {
 		v = row[l.result]
 	}
+	if b.how.bugs.lateralRowKept && err == nil && !in.exists {
+		if !read.found && l.last != nil {
+			v = l.last
+		}
+		l.last = v
+	}
 	return v, err
 }
 
@@ -468,7 +495,7 @@ func (l *lateral) holds(x scalar, row []*s4qlpb.Value) (bool, error) {
 
 // endRun of the subquery, whose spools are closed.
 func (l *lateral) endRun() {
-	if l.usage != nil {
+	if l.usage != nil && !l.checked.how.bugs.lateralKeepsCharge {
 		l.usage.EndRun()
 	}
 }

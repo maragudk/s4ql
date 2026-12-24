@@ -392,8 +392,8 @@ func (g *bodySegment) add(s *stmt.Select, from []bodyColumn, innermost bool) ([]
 		switch e.Kind {
 		case stmt.ExprColumn:
 			return from[lookup(e.Column)].value
-		case stmt.ExprExists:
-			failed = errors.Join(failed, errors.New("EXISTS in the select list"))
+		case stmt.ExprExists, stmt.ExprSubquery:
+			failed = errors.Join(failed, errors.New("a subquery in the select list"))
 		}
 		e.Operands = slices.Clone(e.Operands)
 		for i, o := range e.Operands {

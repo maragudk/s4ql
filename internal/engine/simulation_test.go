@@ -2525,7 +2525,7 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 	switch r.q.Profile() {
 	case stmttest.Aggregates:
 		r.budget = drawSpoolSample(seed)
-	case stmttest.Joins, stmttest.Joins3, stmttest.Distinct, stmttest.CountDistinct, stmttest.CTE:
+	case stmttest.Joins, stmttest.Joins3, stmttest.Distinct, stmttest.CountDistinct, stmttest.CTE, stmttest.CorrelatedSubqueries:
 		// The probes of these have no use for the sample of the sorter. A sort of their rows takes more
 		// space than one of the rows of a table, so that the ordinary calls need wider rows here to fit.
 		if s := drawSpoolSample(seed); !s.sorter {
@@ -2641,7 +2641,7 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 	d, _ := n.current()
 	var options engine.Options
 	options.Seed(r.seed)
-	for _, bug := range []string{"joinUncharged", "distinctEveryRow", "bodyUncharged"} {
+	for _, bug := range []string{"joinUncharged", "distinctEveryRow", "bodyUncharged", "lateralUncharged", "lateralKeepsCharge"} {
 		// The planted bugs of the engine that break nothing but the budget.
 		if slices.Contains(r.w.bugs, bug) {
 			options.Plant(bug)
@@ -2764,6 +2764,8 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 		checkCountDistinctSpools(check)
 	} else if r.q.Profile() == stmttest.CTE {
 		checkBodySpools(check)
+	} else if r.q.Profile() == stmttest.CorrelatedSubqueries {
+		checkLateralSpools(check)
 	} else if s.sorter {
 		// The cache sorts g while the rank spool keeps one copy
 		// of g as a tie-breaker. An index removes only the sort.
@@ -2919,6 +2921,20 @@ func checkBodySpools(check func(src, kind string, refuse bool)) {
 	check("select n from "+groups+" order by m", "spools of a body and around it", true)
 	check("select n from "+groups+" order by m, n limit 2", "spool of a body and winners around it", false)
 	check("with x as (select k, g from spool_probe order by k limit 100) select k from x order by g, k", "sort of the rows of a body", false)
+}
+
+// checkLateralSpools probes the spools of correlated subqueries. Those of one run count with those of the
+// statement, and give their space back to the next run.
+func checkLateralSpools(check func(src, kind string, refuse bool)) {
+	const others = "g || 'x' not in (select b.g from spool_probe as b where b.k <> a.k)"
+	check("select k from spool_probe as a where g in (select b.g || '' from spool_probe as b where b.k = a.k) order by k", "a text of each run of a subquery", false)
+	check("select k from spool_probe as a where "+others+" order by k", "the texts of each run of a subquery", false)
+	check("select k from spool_probe as a where k not in (select b.k from spool_probe as b where b.k <> a.k group by b.k order by max(b.g) desc, b.k limit 5) order by k", "the sort of each run of a subquery", false)
+	check("select k from spool_probe as a where g || g not in (select b.g || b.g from spool_probe as b where b.k <> a.k) order by k", "two copies of the texts of a run of a subquery", true)
+	const ranked = " group by k order by max(g) desc, k"
+	check("select k from spool_probe as a"+ranked, "the texts of the statement around a subquery", false)
+	check("select k from spool_probe as a where "+others+ranked, "spools of a run of a subquery and of the statement", true)
+	check("select k, (select count(distinct b.g) from spool_probe as b where b.k <= a.k) as n from spool_probe as a order by k", "the texts of a count(distinct x) in a subquery", false)
 }
 
 // readsFree requires of each live instance that no statement of the workload left a read
@@ -4762,6 +4778,9 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 		}
 		if beyond {
 			r.event("correlated: select beyond the model")
+			if a.answer.err == "" && a.call.Follows != "" {
+				r.event("correlated: advice followed: " + a.call.Follows)
+			}
 			return p.unmodelled(a.call, a.answer, o.prepare(r.t, a.src) == nil && !s.Distinct && s.Body == nil && stmttest.TotalJoinOrder(s, o.joinTables(r.t, s)))
 		}
 		return p.unmodelled(a.call, a.answer, s.OrderBy != nil)
@@ -6429,6 +6448,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// condition holds decides whether the statement reads its table at all.
 	setAccess := []string{`the event of the join has statement.access "`, `the event of the DISTINCT has statement.access "`, "the write reads its rows by the access "}
 
+	// lateralFinds are the setFinds, and the drift that follows a write with a correlated subquery.
+	lateralFinds := func(differences ...string) []string {
+		return slices.Concat(setFinds(differences...), []string{"]: the engine gives\n", `the event of the join has statement.subqueries.runs "`}, setAccess, setDrift)
+	}
+
 	// What an insert with expressions in VALUES gives against its rules, and stored is what shows that a
 	// commit or the cache holds other rows than SQLite.
 	const (
@@ -7255,6 +7279,19 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"inLimitDropped", hammerWorkload, "hammer", stmttest.InSubquery, slices.Concat(setFinds("without some rows"), setAccess, setDrift)},
 		{"inErrorLost", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("with another error"), setDrift)},
 		{"inHavingEarly", defaultWorkload, "default", stmttest.InSubquery, append([]string{"select of one table with aggregates with another error: the engine gives"}, setFinds("with another error", "with other rows before its error")...)},
+		// The bugs of correlated subqueries, on their profile.
+		{"lateralOnce", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("with other rows", "with rows too many", "without some rows")},
+		{"lateralPrevious", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("with other rows", "with rows too many", "without some rows")},
+		{"lateralNullMatches", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("with rows too many", "with other rows", "without some rows")},
+		{"lateralNullExists", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("without some rows", "with other rows", "with rows too many")},
+		{"lateralTurned", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("with other rows", "with rows too many", "without some rows")},
+		{"lateralOutward", defaultWorkload, "default", stmttest.CorrelatedSubqueries, append([]string{`the event of the join has statement.access "`}, lateralFinds("with other rows", "with rows too many", "without some rows")...)},
+		{"lateralCommitted", hammerWorkload, "hammer", stmttest.CorrelatedSubqueries, lateralFinds("with other rows", "with rows too many", "without some rows")},
+		{"lateralUncharged", hammerWorkload, "hammer", stmttest.CorrelatedSubqueries, []string{"spools of a run of a subquery and of the statement exceeded "}},
+		{"lateralKeepsCharge", hammerWorkload, "hammer", stmttest.CorrelatedSubqueries, []string{"the sort of each run of a subquery fits but was refused: "}},
+		{"lateralRowKept", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("with other rows", "with rows too many", "without some rows")},
+		{"lateralFirstTaken", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("with another error")},
+		{"lateralEager", defaultWorkload, "default", stmttest.CorrelatedSubqueries, append([]string{`the event of the join has statement.subqueries.runs "`}, lateralFinds("with another error", "with other rows before its error")...)},
 		// The bugs of CASE and the functions that give one of their arguments. An operand that no choice takes
 		// changes nothing but an error, which comes where none is due, or before another.
 		{"choiceEager", defaultWorkload, "default", stmttest.Conditional, append([]string{"by the rules of order"}, append(joinFinds(both, "with another error", "with other rows before its error"),

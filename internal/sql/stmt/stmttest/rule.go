@@ -797,6 +797,8 @@ func TermText(t stmt.Term, subs []stmt.Select, args []any) (string, []any) {
 	case t.Expression.Kind == stmt.ExprExists:
 		text, bound := subqueryText(subs[t.Expression.Subquery-1], args)
 		return "exists " + text, bound
+	case t.Expression.Kind == stmt.ExprSubquery:
+		return subqueryText(subs[t.Expression.Subquery-1], args)
 	case t.Expression.Present():
 		return ExpressionText(t.Expression, args)
 	case t.Subquery > 0:

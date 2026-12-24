@@ -65,6 +65,16 @@ type subqueries struct {
 	// aliases of the select list of the statement, by their folds, which SQLite takes in a subquery
 	// for the values of their result columns, or nil.
 	aliases map[string]resultAlias
+	// bugs planted in the names of the subqueries, for the tests of this package.
+	bugs bugs
+}
+
+// plant the bugs b in the names of the subqueries.
+func (s *subqueries) plant(b bugs) *subqueries {
+	if s != nil {
+		s.bugs = b
+	}
+	return s
 }
 
 // outerAliases are the aliases of the select list of the statement, by their folds.

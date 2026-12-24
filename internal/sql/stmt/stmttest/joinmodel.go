@@ -146,6 +146,9 @@ type joinCondition struct {
 	outcome string
 	// text of the condition for SQLite, which raises the errors of s4ql.
 	text string
+	// first is the text of the side of a comparison with a correlated subquery that is computed first; the
+	// subquery on the other side runs only where it is not NULL. "" for any other condition.
+	first string
 	// sides of an OR, each the conditions that AND joins.
 	sides [][]joinCondition
 	// settled is set once the outcome of a condition between values is known.
@@ -1179,6 +1182,12 @@ func (m *JoinModel) write(c *joinCondition) error {
 		c.text = term(c.Value, c.value) + " " + c.Operator.Swapped().String() + " " + left
 	default:
 		c.text = left + " " + c.Operator.String() + " " + term(c.Value, c.value)
+	}
+	if m.ofLateral(c.Condition) && !isIn(c.Condition) && !isLike(c.Operator) && c.Operator != stmt.OpIsNull && c.Operator != stmt.OpIsNotNull {
+		if c.first = left; m.lateralOf(c.Tested) != nil && subqueryOf(c.Value) == 0 {
+			c.first = term(c.Value, c.value)
+		}
+		c.text = fmt.Sprintf("case when (%v) is null then null else %v end", c.first, c.text)
 	}
 	return nil
 }

@@ -777,6 +777,8 @@ type condition struct {
 	// lateral and testedLateral give, for each row, the value of the condition and what it tests, where that
 	// is a correlated subquery; nil otherwise. One of IN is in set.
 	lateral, testedLateral *lateral
+	// subqueries is set where both sides are scalar subqueries, of which one at least is correlated.
+	subqueries bool
 	// matcher gives LIKE for [stmt.OpLike] and [stmt.OpNotLike].
 	matcher expr.LikeFunc
 	// sides of [stmt.OpOr], each the conditions that AND joins, in the order of the text; nil for every
@@ -871,6 +873,9 @@ func (c condition) holds(row []*s4qlpb.Value, limit int) (bool, error) {
 			if c.value, err = c.lateral.value(row); err != nil {
 				return false, err
 			}
+			if c.not && c.lateral.checked.how.bugs.lateralNullExists && c.lateral.nullArgument(row) {
+				return false, nil
+			}
 		}
 		return c.exists(), nil
 	}
@@ -946,10 +951,16 @@ func (c condition) exists() bool {
 // first is NULL, so that an error of the second comes, as an operator of arithmetic computes both its
 // operands; the first error ends it. A side that is NULL makes the comparison neither true nor false,
 // and it gives false. The types of the two sides are one, which the checks of the statement made
-// sure of.
+// sure of. One beside a correlated subquery is computed as [condition.beside] says.
 func (c condition) computed(row []*s4qlpb.Value) (bool, error) {
 	var tested, value scalar
 	var err error
+	if c.lateral != nil || c.testedLateral != nil {
+		if tested, value, err = c.beside(row); err != nil {
+			return false, err
+		}
+		return c.compares(tested, value)
+	}
 	if c.valueFirst {
 		if value, err = c.valueOf(row); err != nil {
 			return false, err
@@ -964,21 +975,48 @@ func (c condition) computed(row []*s4qlpb.Value) (bool, error) {
 			return false, err
 		}
 	}
-	if c.testedLateral != nil {
-		if tested, err = c.testedOf(row); err != nil {
-			return false, err
-		}
-	}
 	if !c.valueFirst {
 		if value, err = c.valueOf(row); err != nil {
 			return false, err
 		}
 	}
-	if c.test == nil && c.testedLateral == nil {
+	if c.test == nil {
 		if tested, err = c.testedOf(row); err != nil {
 			return false, err
 		}
 	}
+	return c.compares(tested, value)
+}
+
+// beside gives the sides of a comparison with a correlated subquery for the row. As SQLite does, it computes the
+// other side first, or, of two subqueries, the first in the text, and leaves the second side NULL where the first
+// is, without a run of its subquery.
+func (c condition) beside(row []*s4qlpb.Value) (tested, value scalar, err error) {
+	if c.testedLateral != nil && !c.subqueries {
+		if value, err = c.valueOf(row); err == nil && value.class != classAny {
+			tested, err = c.testedOf(row)
+		}
+		return tested, value, err
+	}
+	if c.test != nil {
+		v, err := c.test.Eval(row)
+		if err != nil {
+			return tested, value, fromExpr(err)
+		}
+		if tested, err = scalarOf(v); err != nil {
+			return tested, value, err
+		}
+	} else if tested, err = c.testedOf(row); err != nil {
+		return tested, value, err
+	}
+	if tested.class != classAny {
+		value, err = c.valueOf(row)
+	}
+	return tested, value, err
+}
+
+// compares reports whether the comparison of the condition is true of the two sides.
+func (c condition) compares(tested, value scalar) (bool, error) {
 	if tested.class == classAny || value.class == classAny {
 		// With the planted bug nullCompares, true.
 		return c.nullCompares, nil
@@ -2282,7 +2320,7 @@ func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, l
 	if err != nil {
 		return nil, err
 	}
-	b := build{r: r, args: args, limit: limit, env: env, how: how, subs: newSubqueries(q.Subqueries), unread: q.Unread}
+	b := build{r: r, args: args, limit: limit, env: env, how: how, subs: newSubqueries(q.Subqueries).plant(how.bugs), unread: q.Unread}
 	b.env.Set = b.boundSet
 	if q.Body != nil {
 		return b.buildBodies(ctx, q)
@@ -2745,7 +2783,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 	}
 	if f != nil && s.join == nil && !s.streams {
-		src = &filter{src: s, conditions: b.how.bugs.unserved(s, conditions), limit: b.limit, bugs: b.how.bugs.ofRepeated()}
+		src = &filter{src: s, conditions: b.how.bugs.eagerly(b.how.bugs.unserved(s, conditions)), limit: b.limit, bugs: b.how.bugs.ofRepeated()}
 	}
 	if d != nil {
 		var err error
@@ -3175,6 +3213,9 @@ func (b build) walkSide(ctx context.Context, n *resolver, where []Condition, out
 		}
 		conditions[i] = condition{position: position, op: c.Operator, fixed: c.Tested != nil, valueFirst: c.ValueFirst}
 		conditions[i].lateral, conditions[i].testedLateral = b.subs.lateralOf(c.Value), b.subs.lateralOf(c.Tested)
+		_, tested := c.Tested.(*Subquery)
+		_, value := c.Value.(*Subquery)
+		conditions[i].subqueries = tested && value
 	}
 	return conditions, nil
 }
@@ -3359,7 +3400,7 @@ func (b build) computeAndReach(ctx context.Context, f *Filter, s *scan, conditio
 	if err := b.reach(ctx, s, conditions); err != nil {
 		return nil, err
 	}
-	filtered := &filter{src: s, conditions: conditions, limit: b.limit}
+	filtered := &filter{src: s, conditions: b.how.bugs.eagerly(conditions), limit: b.limit}
 	if b.how.bugs.ownChanges && b.subs != nil || b.how.bugs.inOwnChanges && b.subs.ofSets() || b.how.bugs.existsAgain && b.subs.ofExists() || b.how.bugs.aggSubqueryOwnChanges && b.subs.ofAggregate() {
 		// The planted bug: the subqueries are computed again, on the rows as the statement left them.
 		filtered.again = func(ctx context.Context) error {
@@ -3958,13 +3999,13 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		if err != nil {
 			return nil, err
 		}
-		return build{r: w, args: args, limit: limit, env: env, how: how, bugs: b, subs: newSubqueries(subqueries)}.change(ctx, w, p.Source, p.Set, p.Returning, true)
+		return build{r: w, args: args, limit: limit, env: env, how: how, bugs: b, subs: newSubqueries(subqueries).plant(how.bugs)}.change(ctx, w, p.Source, p.Set, p.Returning, true)
 	case *Delete:
 		subqueries, err := resolvedSubqueries(ctx, w, p.Subqueries, b.nameBugs)
 		if err != nil {
 			return nil, err
 		}
-		return build{r: w, args: args, limit: limit, env: env, how: how, bugs: b, subs: newSubqueries(subqueries)}.change(ctx, w, p.Source, nil, p.Returning, false)
+		return build{r: w, args: args, limit: limit, env: env, how: how, bugs: b, subs: newSubqueries(subqueries).plant(how.bugs)}.change(ctx, w, p.Source, nil, p.Returning, false)
 	case *CreateIndex:
 		return buildCreateIndex(ctx, w, p, limit)
 	case *DropIndex:

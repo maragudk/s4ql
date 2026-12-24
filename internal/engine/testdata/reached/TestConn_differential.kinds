@@ -804,7 +804,6 @@
 25	reached: or: or with a LIMIT that ends it
 24	reached: or: refused by the rules: join without a lookup
 18	reached: or: refused by the rules: left join without a lookup
-12	reached: or: refused: count the rows of NOT EXISTS
 12	reached: or: refused: write OR as a condition of its own
 9	reached: or: refused: write one join for each side of the OR
 12	reached: or: refused: write the opposite of each condition
@@ -1542,13 +1541,10 @@
 13	reached: in: in under LIMIT 0
 18	reached: in: in with a LIMIT that ends it
 137	reached: in: in with an aggregate or GROUP BY
-21	reached: in: refused by the rules: correlated subquery in 
 4	reached: in: refused by the rules: join without a lookup
 3	reached: in: refused by the rules: left join without a lookup
-10	reached: in: refused: join the table of a correlated IN
 16	reached: in: refused: leave out an ORDER BY that decides nothing
 12	reached: in: refused: name the column of the table
-11	reached: in: refused: write a left join for a correlated NOT IN
 12	reached: in: refused: write one IN for each SELECT
 11	reached: in: refused: write one NOT IN for each SELECT
 15	reached: in: refused: write the value in the list

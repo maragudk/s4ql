@@ -585,11 +585,17 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 	if w.model, err = planJoin(sel, args, []JoinTable{table}, forced, query, HasLike(s)); err != nil {
 		return nil, err
 	}
+	if w.model.correlated {
+		w.write = strings.Replace(w.write, " with "+word, " with a correlated subquery", 1)
+	}
 	if slices.ContainsFunc(set, func(r stmt.ResultColumn) bool { return r.Value.Subquery > 0 }) {
 		all := *sel
 		all.Columns, all.Results = nil, set
 		if w.sets, err = planJoin(&all, args, []JoinTable{table}, forced, query, HasLike(s)); err != nil {
 			return nil, err
+		}
+		if w.sets.correlated && !w.model.correlated {
+			w.write = strings.Replace(w.write, " with "+word, " with a correlated subquery", 1)
 		}
 		reads := func(n stmt.Name) bool { return asciiFold(n.Value) == asciiFold(sel.Table.Value) }
 		for _, r := range set {
@@ -604,9 +610,6 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 		if w.refusal = w.sets.Refusal(); w.refusal != "" {
 			return w, nil
 		}
-	}
-	if w.model.correlated || w.sets != nil && w.sets.correlated {
-		w.write = strings.Replace(w.write, " with "+word, " with a correlated subquery", 1)
 	}
 	if w.refusal = w.model.Refusal(); w.refusal != "" {
 		return w, nil

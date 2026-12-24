@@ -6035,7 +6035,7 @@ func FuzzSQL_core(f *testing.F) {
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
 // and texts with arithmetic, with text, of upserts, of inserts of several rows, of common table
 // expressions, of expressions in VALUES, of strftime, of the current time, of randomblob, and of a
-// primary key of several columns. The clock of the instance moves
+// primary key of several columns, and with correlated subqueries. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
@@ -6543,6 +6543,27 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select date('now', '+1 day'), unixepoch(at), time('12:00') from d4",
 		"select k from d4 where at <= (select current_timestamp)",
 		"select unixepoch() || 'x', current_date + 1, julianday() = 'x' from d4",
+	} {
+		add(src, false)
+		add(src, true)
+	}
+	// Correlated subqueries, at every place, and their refusals.
+	for _, src := range []string{
+		"select k from ts where exists (select 1 from t1 where t1.v1 = ts.k)",
+		"select k, s from ts as x where not exists (select 1 from ts as y where y.k > x.k and y.s <> x.s) order by k desc",
+		"select k, (select count(*) from t1 where v1 >= ts.k) as n, exists (select 1 from m2 where m2.a = k) from ts order by n, k",
+		"select a, b, (select x.b from m2 as x where x.a = m2.a and x.v is not null order by x.v desc, x.b limit 1) from m2",
+		"select k from ts where k = (select v from m2 where m2.a = ts.k)",
+		"select v1 from t1 where v1 in (select a from m2 where m2.v = t1.v1) or v1 not in (select v from m2 where a > t1.v1)",
+		"select x.k, y.k from ts as x left join ts as y on y.k = x.k and exists (select 1 from t1 where v1 = y.k) where (select max(v) from m2 where a = x.k) = 3",
+		"select k from ts where 0 < (select max(1 / (a - ts.k)) from m2)",
+		"with x as (select k, s from ts) select k, (select min(b) from m2 where a = x.k) from x where not exists (select 1 from t1 where v1 = x.k)",
+		"update ts set s = (select max(b) from m2 where m2.a = ts.k) where exists (select 1 from m2 where m2.a = ts.k) returning *",
+		"update m2 set v = (select count(*) from m2 as x where x.a = m2.a)",
+		"delete from ts where not exists (select 1 from t1 where t1.v1 = ts.k) returning k",
+		"select s, (select count(*) from t1 where v1 = max(ts.k)) from ts group by s",
+		"select k as n from ts where exists (select 1 from t1 where v1 = n)",
+		"select k, (select ts.s from t1 where v1 = 1) from ts",
 	} {
 		add(src, false)
 		add(src, true)

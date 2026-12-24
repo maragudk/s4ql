@@ -57,6 +57,9 @@ func (p *pair) checkLateral(c stmttest.Call, s stmt.Statement) string {
 			p.count("correlated: select beyond the model")
 		}
 	}
+	if failure == "" && p.last.err == "" && p.correlated && c.Follows != "" {
+		p.count("correlated: advice followed: " + c.Follows)
+	}
 	if failure == "" && p.last.err == "not supported" && p.correlated {
 		failure = judgeLateralAdvice(c, p.last, func(kind string) { p.count("correlated: " + kind) })
 	}
@@ -259,7 +262,11 @@ func TestEngine_correlated(t *testing.T) {
 			{"select k, (select count(*) from u where u.k = t.k) from t order by k limit 0", "", "", "", "", ""},
 			{"select k, (select u.s from u where u.t = t.n) from t where k > 5", "", "0", "skipped", "", "0"},
 			{"select k from t where k = 1 and s = (select s from u where u.a = t.a)", evaluationError, "1", "full_scan", "", "2"},
-			{"select k from t where k = 3 and s = (select s from u where u.a = t.a)", "", "1", "none", "", "0"},
+			{"select k from t where k = 3 and n = (select u.t from u where u.a = t.a)", "", "1", "none", "", "0"},
+			// A comparison whose other side is NULL runs none.
+			{"select k from t where k = 3 and s = (select s from u where u.a = t.a)", "", "0", "skipped", "", "0"},
+			{"select k from t where 1 = (select u.t from u where u.k = t.k and u.a = t.a) and k < 4", "", "3", "primary_key", "", "2"},
+			{"select k from t where (select max(u.k) from u where u.k = t.k) < a", "", "4", "primary_key", "", "2"},
 		} {
 			got := i.query(c.src)
 			is.Equal(t, c.err, got.err, c.src)
@@ -286,6 +293,30 @@ func TestEngine_correlated(t *testing.T) {
 			got := d.i.query(c.src)
 			is.Equal(t, c.err, got.err, c.src)
 			is.Equal(t, c.rows, strings.Join(got.before, " "), c.src)
+		}
+		// The other side of a comparison comes first, or the first of two subqueries, and the subquery does not run
+		// where it is NULL. IN runs it for every row.
+		for _, c := range []struct{ src, err, rows string }{
+			{"select k from t where k = 3 and a = (select sum(u.a) from u where u.t = t.n + 1)", "", ""},
+			{"select k from t where k = 3 and (select sum(u.a) from u where u.t = t.n + 1) < a + 1", "", ""},
+			{"select k from t where null = (select sum(u.a) from u where u.t = t.n)", "", ""},
+			{"select k from t where (select sum(u.a) from u where u.t = t.n) = ?", "", ""},
+			{"select k from t where k = 3 and (select max(u.a) from u where u.k = t.a) = (select sum(u.a) from u where u.t = t.n + 1)", "", ""},
+			{"select k from t where k = 3 and (select sum(u.a) from u where u.t = t.n + 1) = (select max(u.a) from u where u.k = t.a)", "1/1: integer overflow", ""},
+			{"select k from t where k = 3 and a in (select sum(u.a) from u where u.t = t.n + 1)", "1/1: integer overflow", ""},
+			{"select k from t where k = 3 and a <> (select max(u.a / (u.k - 9)) from u where u.t = t.n + 1)", "", ""},
+			{"select k from t where k = 3 and n / (n - 2) = (select sum(u.a) from u where u.t = t.n + 1)", evaluationError, ""},
+		} {
+			var args []any
+			if strings.Contains(c.src, "?") {
+				args = []any{nil}
+			}
+			got := d.i.queryValues(c.src, values(args))
+			is.Equal(t, c.err, got.err, c.src)
+			is.Equal(t, c.rows, strings.Join(got.before, " "), c.src)
+			if c.err != evaluationError {
+				is.Equal(t, c.err, d.o.run(t, c.src, args...).err, c.src)
+			}
 		}
 		before := d.i.state()
 		for _, src := range []string{

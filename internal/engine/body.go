@@ -319,7 +319,7 @@ func (l *level) reached(at stage, t *s4qlpb.CreateTable, list *resultList) bool 
 // check the level up to the stage at.
 func (b build) check(ctx context.Context, l *level, at stage) error {
 	l.stage = at
-	b.level, b.subs = l, newSubqueries(l.query.Subqueries)
+	b.level, b.subs = l, newSubqueries(l.query.Subqueries).plant(b.how.bugs)
 	b.env.Set = b.boundSet
 	_, err := b.node(ctx, l.query.Root)
 	l.stage = stageAll
@@ -472,7 +472,7 @@ func (b build) stream(ctx context.Context, segments []*level) (source, error) {
 			}
 		}
 	}
-	b.level, b.subs = l, newSubqueries(l.query.Subqueries)
+	b.level, b.subs = l, newSubqueries(l.query.Subqueries).plant(b.how.bugs)
 	b.env.Set = b.boundSet
 	src, err := b.node(ctx, l.query.Root)
 	if err != nil || l.hidden == 0 {
