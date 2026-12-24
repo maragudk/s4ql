@@ -2050,3 +2050,256 @@ countdistinct	397	132	reached: upsert in a read-only transaction attempt to writ
 countdistinct	1155	385	reached: upsert on a conflict ok
 countdistinct	1503	501	reached: upsert without a conflict ok
 countdistinct	20	6	update with a parameter attempt to write a readonly database
+textfns	14	4	delete attempt to write a readonly database
+textfns	161	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+textfns	3	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
+textfns	32	=	excused: arithmetic refused by the rule of exact types
+textfns	13	=	excused: evaluation error that SQLite's result of its operator justifies
+textfns	15	=	excused: insert that computes a default, checked against s4ql's rule
+textfns	64	21	reached: LIMIT that cuts
+textfns	104	34	reached: NULL given for a column with a default, which takes NULL ok in a write transaction
+textfns	120	40	reached: ORDER BY that gives rows in a write transaction after a change of rows
+textfns	9	3	reached: aggregates: avg after own writes
+textfns	3	1	reached: aggregates: avg all NULL
+textfns	24	8	reached: aggregates: avg by full table scan
+textfns	3	1	reached: aggregates: avg by primary key range
+textfns	18	6	reached: aggregates: avg integer
+textfns	7	2	reached: aggregates: avg no rows
+textfns	6	2	reached: aggregates: avg with NULL left out
+textfns	6	2	reached: aggregates: count(x) integer
+textfns	10	3	reached: aggregates: count(x) no rows
+textfns	6	2	reached: aggregates: count(x) real
+textfns	8	2	reached: aggregates: count(x) text
+textfns	9	3	reached: aggregates: count(x) with NULL left out
+textfns	157	52	reached: aggregates: expression over results
+textfns	29	9	reached: aggregates: expression over sum
+textfns	28	9	reached: aggregates: max(x) integer
+textfns	33	11	reached: aggregates: max(x) no rows
+textfns	41	13	reached: aggregates: max(x) text
+textfns	23	7	reached: aggregates: max(x) with NULL left out
+textfns	21	7	reached: aggregates: min(x) integer
+textfns	26	8	reached: aggregates: min(x) no rows
+textfns	29	9	reached: aggregates: min(x) text
+textfns	9	3	reached: aggregates: min(x) with NULL left out
+textfns	28	9	reached: aggregates: min/max tie at winner
+textfns	8	2	reached: aggregates: min/max winner first
+textfns	48	16	reached: aggregates: min/max winner in the middle
+textfns	7	2	reached: aggregates: min/max winner last
+textfns	40	13	reached: aggregates: ok in a write transaction after its own writes
+textfns	13	4	reached: aggregates: repeated aggregate
+textfns	10	3	reached: aggregates: sum after own writes
+textfns	71	23	reached: aggregates: sum by full table scan
+textfns	3	1	reached: aggregates: sum by primary key range
+textfns	55	18	reached: aggregates: sum integer
+textfns	20	6	reached: aggregates: sum no rows
+textfns	26	8	reached: aggregates: sum with NULL left out
+textfns	392	130	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+textfns	272	90	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+textfns	13	4	reached: arithmetic: evaluation error in a write transaction
+textfns	644	214	reached: arithmetic: expression compared with a plain value, ok
+textfns	4	1	reached: arithmetic: refused a plain value compared with an expression
+textfns	4	1	reached: arithmetic: s4ql: integer overflow in WHERE
+textfns	4	1	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
+textfns	3	1	reached: arithmetic: select with LIMIT that failed on a row
+textfns	41	13	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
+textfns	23	7	reached: arithmetic: table read back after an evaluation error in a write transaction
+textfns	42	14	reached: arithmetic: update that sets a column from itself that changed rows
+textfns	431	143	reached: changed both ways
+textfns	118	39	reached: changed both ways in a read-only transaction
+textfns	58	19	reached: chosen every row, sorted
+textfns	51	17	reached: commit of a transaction whose update or delete changed rows
+textfns	31	10	reached: commit of a transaction with a create index or a drop index
+textfns	18	6	reached: commit of a transaction with an evaluation error
+textfns	169	56	reached: count(*): by full table scan
+textfns	4	1	reached: count(*): by index equality
+textfns	12	4	reached: count(*): by primary key range
+textfns	48	16	reached: count(*): ok in a read-only transaction
+textfns	40	13	reached: count(*): ok in a write transaction after its own writes
+textfns	38	12	reached: count(*): ok in a write transaction before writes
+textfns	5	1	reached: count(*): ok, 0 rows on an empty table
+textfns	12	4	reached: count(*): ok, 0 rows with WHERE filtering all rows
+textfns	3	1	reached: count(*): ok, all rows with WHERE
+textfns	24	8	reached: count(*): ok, all rows without WHERE
+textfns	13	4	reached: count(*): ok, some rows
+textfns	25	8	reached: create index attempt to write a readonly database
+textfns	25	8	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+textfns	87	29	reached: create index if not exists did its work in a write transaction
+textfns	39	13	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
+textfns	84	28	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+textfns	148	49	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+textfns	200	66	reached: create table if not exists did its work in a write transaction
+textfns	113	37	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+textfns	168	56	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+textfns	30	10	reached: drop table if exists attempt to write a readonly database in a read-only transaction
+textfns	101	33	reached: drop table if exists did its work in a write transaction
+textfns	38	12	reached: drop table if exists did nothing: no table of the name exists in a read-only transaction
+textfns	9	3	reached: drop table if exists did nothing: no table of the name exists in a write transaction
+textfns	275	91	reached: exact write errors: an update or a delete judged by the rules of order
+textfns	5	1	reached: exact write errors: the first failure by the rules of order, due and given
+textfns	1229	409	reached: functions: a function in DEFAULT
+textfns	223	74	reached: functions: a function in DO UPDATE
+textfns	456	152	reached: functions: a function in GROUP BY
+textfns	146	48	reached: functions: a function in HAVING
+textfns	478	159	reached: functions: a function in ON
+textfns	857	285	reached: functions: a function in ORDER BY
+textfns	401	133	reached: functions: a function in SET
+textfns	2657	885	reached: functions: a function in WHERE
+textfns	733	244	reached: functions: a function in an aggregate
+textfns	6682	2227	reached: functions: a function in the select list
+textfns	716	238	reached: functions: a function of an aggregate
+textfns	524	174	reached: functions: abs
+textfns	21	7	reached: functions: advice followed: CAST to numeric
+textfns	17	5	reached: functions: advice followed: NULL as the replacement
+textfns	16	5	reached: functions: advice followed: NULL for a text
+textfns	30	10	reached: functions: advice followed: a blob for a text
+textfns	12	4	reached: functions: advice followed: a column of numbers for a text
+textfns	15	5	reached: functions: advice followed: a column of numbers for a text in WHERE
+textfns	13	4	reached: functions: advice followed: a column of reals for an integer
+textfns	20	6	reached: functions: advice followed: a number for a text
+textfns	12	4	reached: functions: advice followed: a number for a text in SET
+textfns	18	6	reached: functions: advice followed: a text and a blob in instr
+textfns	22	7	reached: functions: advice followed: a text for a number
+textfns	24	8	reached: functions: advice followed: a text for an integer
+textfns	19	6	reached: functions: advice followed: another type of CAST for integers
+textfns	20	6	reached: functions: advice followed: another type of CAST for text
+textfns	12	4	reached: functions: advice followed: arithmetic of reals for an integer
+textfns	17	5	reached: functions: advice followed: char without an argument
+textfns	18	6	reached: functions: advice followed: several types in max
+textfns	713	237	reached: functions: cast as BLOB
+textfns	697	232	reached: functions: cast as INTEGER
+textfns	481	160	reached: functions: cast as REAL
+textfns	530	176	reached: functions: cast as TEXT
+textfns	291	97	reached: functions: char
+textfns	16	5	reached: functions: error of cast as REAL
+textfns	12	4	reached: functions: error of cast as TEXT
+textfns	25	8	reached: functions: error of char
+textfns	653	217	reached: functions: instr
+textfns	1418	472	reached: functions: length
+textfns	367	122	reached: functions: ltrim
+textfns	575	191	reached: functions: max
+textfns	520	173	reached: functions: min
+textfns	314	104	reached: functions: octet_length
+textfns	23	7	reached: functions: refused: CAST to numeric
+textfns	22	7	reached: functions: refused: NULL as the replacement
+textfns	18	6	reached: functions: refused: NULL for a text
+textfns	30	10	reached: functions: refused: a blob for a text
+textfns	12	4	reached: functions: refused: a column of numbers for a text
+textfns	15	5	reached: functions: refused: a column of numbers for a text in WHERE
+textfns	13	4	reached: functions: refused: a column of reals for an integer
+textfns	24	8	reached: functions: refused: a number for a text
+textfns	12	4	reached: functions: refused: a number for a text in SET
+textfns	18	6	reached: functions: refused: a text and a blob in instr
+textfns	22	7	reached: functions: refused: a text for a number
+textfns	27	9	reached: functions: refused: a text for an integer
+textfns	20	6	reached: functions: refused: another type of CAST for integers
+textfns	22	7	reached: functions: refused: another type of CAST for text
+textfns	12	4	reached: functions: refused: arithmetic of reals for an integer
+textfns	18	6	reached: functions: refused: char without an argument
+textfns	19	6	reached: functions: refused: several types in max
+textfns	890	296	reached: functions: replace
+textfns	795	265	reached: functions: round
+textfns	345	115	reached: functions: rtrim
+textfns	1698	566	reached: functions: substr
+textfns	642	214	reached: functions: substring
+textfns	532	177	reached: functions: trim
+textfns	488	162	reached: functions: typeof
+textfns	348	116	reached: functions: unicode
+textfns	1041	347	reached: functions: upper
+textfns	6	2	reached: groups: HAVING keeps all
+textfns	15	5	reached: groups: HAVING keeps some
+textfns	6	2	reached: groups: NULL aggregate HAVING rejects a group
+textfns	37	12	reached: groups: NULL expression key
+textfns	23	7	reached: groups: NULL key
+textfns	9	3	reached: groups: after own writes
+textfns	19	6	reached: groups: aggregate HAVING on expression groups
+textfns	7	2	reached: groups: aggregate HAVING on ranked column groups
+textfns	26	8	reached: groups: aggregate HAVING rejects a group
+textfns	22	7	reached: groups: aggregate and key order
+textfns	31	10	reached: groups: aggregate ascending
+textfns	8	2	reached: groups: aggregate descending
+textfns	39	13	reached: groups: aggregate order without LIMIT
+textfns	22	7	reached: groups: expression ordered by aggregate
+textfns	46	15	reached: groups: expression total order
+textfns	25	8	reached: groups: expression unordered
+textfns	3	1	reached: groups: key arithmetic
+textfns	4	1	reached: groups: key hex
+textfns	7	2	reached: groups: no result
+textfns	90	30	reached: groups: one expression
+textfns	3	1	reached: groups: one result
+textfns	39	13	reached: groups: order by aggregate alias
+textfns	35	11	reached: groups: order by expression key
+textfns	48	16	reached: groups: result alias
+textfns	45	15	reached: groups: several results
+textfns	8	2	reached: groups: shared NULL key
+textfns	7	2	reached: groups: sort backward
+textfns	7	2	reached: groups: sort forward
+textfns	44	14	reached: insert that computes a default expression in a read-only transaction: fails with attempt to write a readonly database
+textfns	210	70	reached: insert that computes a default expression in a write transaction: ok
+textfns	44	14	reached: insert that leaves out a column with a default of integer attempt to write a readonly database in a read-only transaction
+textfns	210	70	reached: insert that leaves out a column with a default of integer ok in a write transaction
+textfns	23	7	reached: joins: condition of ON on the left table alone that decides a match
+textfns	152	50	reached: joins: inner join
+textfns	30	10	reached: joins: inner join with GROUP BY
+textfns	31	10	reached: joins: inner join with an aggregate
+textfns	18	6	reached: joins: inner join: a NULL that supplies the lookup
+textfns	96	32	reached: joins: inner join: lookup by an index
+textfns	56	18	reached: joins: inner join: lookup by the primary key
+textfns	31	10	reached: joins: inner join: several matches of one row
+textfns	122	40	reached: joins: join in a read-only transaction
+textfns	96	32	reached: joins: join in a write transaction
+textfns	86	28	reached: joins: join in a write transaction after a change of rows
+textfns	308	102	reached: joins: left join
+textfns	57	19	reached: joins: left join with GROUP BY
+textfns	54	18	reached: joins: left join with an aggregate
+textfns	57	19	reached: joins: left join: a NULL that supplies the lookup
+textfns	202	67	reached: joins: left join: lookup by an index
+textfns	106	35	reached: joins: left join: lookup by the primary key
+textfns	84	28	reached: joins: left join: several matches of one row
+textfns	185	61	reached: joins: left row with a match
+textfns	219	73	reached: joins: left row without a match
+textfns	26	8	reached: joins: loops backward and backward
+textfns	37	12	reached: joins: loops backward and forward
+textfns	25	8	reached: joins: loops forward and backward
+textfns	26	8	reached: joins: loops forward and forward
+textfns	14	4	reached: joins: refused by the rules: join without a lookup
+textfns	19	6	reached: joins: refused by the rules: left join without a lookup
+textfns	3	1	reached: joins: row of NULLs that WHERE keeps
+textfns	72	24	reached: joins: row of NULLs that WHERE rejects
+textfns	29	9	reached: joins: sorted order
+textfns	28	9	reached: joins: sorted order with LIMIT
+textfns	205	68	reached: path that delivers the order
+textfns	410	136	reached: path that sorts
+textfns	338	112	reached: read both ways
+textfns	92	30	reached: read both ways in a read-only transaction
+textfns	16	5	reached: roll back of a transaction whose update or delete changed rows
+textfns	16	5	reached: roll back of a transaction with a create index or a drop index
+textfns	9	3	reached: roll back of a transaction with an evaluation error
+textfns	18	6	reached: rows: do nothing that writes some of its rows
+textfns	506	168	reached: rows: do nothing: ok
+textfns	89	29	reached: rows: fails before its rows: attempt to write a readonly database
+textfns	85	28	reached: rows: fails before its rows: no such table
+textfns	89	29	reached: rows: insert in a read-only transaction: attempt to write a readonly database
+textfns	46	15	reached: rows: insert in a read-only transaction: no such table
+textfns	12	4	reached: rows: insert in a write transaction: no such table
+textfns	307	102	reached: rows: insert in a write transaction: ok
+textfns	2127	709	reached: select read by the access that the model chooses
+textfns	1402	467	reached: select with arithmetic read by the access that the model chooses
+textfns	15	5	reached: select without ORDER BY whose rows came in the order of the key of its access
+textfns	15	5	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+textfns	15	5	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+textfns	297	99	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+textfns	47	15	reached: several statements: a text in a read-only transaction
+textfns	63	21	reached: several statements: a text in a write transaction
+textfns	36	12	reached: several statements: commit of a read-only transaction in which a text failed
+textfns	4	1	reached: several statements: one commit of a text outside a transaction
+textfns	8	2	reached: several statements: roll back of a read-only transaction in which a text failed
+textfns	41	13	reached: several statements: stopped after a statement ran, in a read-only transaction
+textfns	41	13	reached: several statements: stopped at a middle statement: SQLite's error
+textfns	6	2	reached: several statements: stopped at the first statement: SQLite's error
+textfns	10	3	reached: statement that succeeded in a write transaction after an evaluation error in it
+textfns	38	12	reached: upsert do update on a conflict in a write transaction ok
+textfns	94	31	reached: upsert in a read-only transaction attempt to write a readonly database
+textfns	142	47	reached: upsert on a conflict ok
+textfns	80	26	reached: upsert without a conflict ok
+textfns	71	23	update attempt to write a readonly database
+textfns	18	6	update with a parameter attempt to write a readonly database
