@@ -3132,10 +3132,10 @@ func isZero(e Expression) bool {
 
 // isCondition: a column, excluded.c (in DO UPDATE), an aggregate, a parameter, or a scalar subquery IS
 // NULL or IS NOT NULL, and its height as SQLite counts it: the column, count(*), the parameter, and
-// NULL are 1 deep, excluded.c and a column with the name of its table 2, a 1-argument aggregate one more than its argument, a subquery one
-// more than its select, and IS one deeper. excluded.c and aggregates are the Expression of the
-// condition, and a parameter or a subquery its Tested; other aggregate forms are refused with the
-// same error as beside any other operator.
+// NULL are 1 deep, excluded.c and a column with the name of its table 2, a 1-argument aggregate one
+// more than its argument, a subquery one more than its select, and IS one deeper. excluded.c and
+// aggregates are the Expression of the condition, and a parameter or a subquery its Tested; other
+// aggregate forms are refused with the same error as beside any other operator.
 //
 // A literal before IS is not supported: SQLite replaces `5 is null` by 0 while it parses, and then
 // the conditions that AND joins it with, so that a name in them that no table has is no error there.
