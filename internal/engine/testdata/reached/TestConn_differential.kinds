@@ -1344,3 +1344,133 @@
 26	reached: keys: upsert that fails: 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
 11	reached: keys: upsert that fails: NOT NULL constraint failed
 183	reached: keys: upsert that fails: attempt to write a readonly database
+# Constraints of uniqueness and unique indexes, of the profile unique: a third of what it reaches.
+4	reached: unique: advice followed: add the key to the ORDER BY of a unique column
+167	reached: unique: create unique index
+8	reached: unique: create unique index that fails: UNIQUE constraint failed of a unique set
+8	reached: unique: create unique index that fails: already exists
+20	reached: unique: create unique index that fails: attempt to write a readonly database
+38	reached: unique: create unique index that fails: no such table
+32	reached: unique: delete that changes no row
+59	reached: unique: delete that changes rows
+16	reached: unique: delete that fails: attempt to write a readonly database
+4	reached: unique: delivered order
+3	reached: unique: do nothing on the columns of a unique set of several rows that changes rows
+2	reached: unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
+4	reached: unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
+3	reached: unique: do nothing on the columns of a unique set of several rows that fails: attempt to write a readonly database
+3	reached: unique: do nothing on the columns of a unique set that changes no row
+5	reached: unique: do nothing on the columns of a unique set that changes rows
+1	reached: unique: do nothing on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
+2	reached: unique: do nothing on the columns of a unique set that fails: UNIQUE constraint failed of the key
+5	reached: unique: do nothing on the columns of a unique set that fails: attempt to write a readonly database
+3	reached: unique: do nothing on the columns of no set of several rows that fails: ON CONFLICT clause does not match
+2	reached: unique: do nothing on the columns of no set that fails: ON CONFLICT clause does not match
+1	reached: unique: do nothing on the columns of the key of several rows that changes rows
+2	reached: unique: do nothing on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
+2	reached: unique: do nothing on the columns of the key of several rows that fails: attempt to write a readonly database
+2	reached: unique: do nothing on the columns of the key that changes no row
+1	reached: unique: do nothing on the columns of the key that fails: attempt to write a readonly database
+16	reached: unique: do nothing without a target of several rows that changes no row
+64	reached: unique: do nothing without a target of several rows that changes rows
+37	reached: unique: do nothing without a target of several rows that fails: attempt to write a readonly database
+281	reached: unique: do nothing without a target that changes no row
+302	reached: unique: do nothing without a target that changes rows
+103	reached: unique: do nothing without a target that fails: attempt to write a readonly database
+14	reached: unique: do update on the columns of a unique set of several rows that changes rows
+8	reached: unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
+8	reached: unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
+13	reached: unique: do update on the columns of a unique set of several rows that fails: attempt to write a readonly database
+1	reached: unique: do update on the columns of a unique set that changes no row
+8	reached: unique: do update on the columns of a unique set that changes rows
+4	reached: unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
+4	reached: unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of the key
+7	reached: unique: do update on the columns of a unique set that fails: attempt to write a readonly database
+7	reached: unique: do update on the columns of no set of several rows that fails: ON CONFLICT clause does not match
+7	reached: unique: do update on the columns of no set that fails: ON CONFLICT clause does not match
+4	reached: unique: do update on the columns of the key of several rows that changes rows
+6	reached: unique: do update on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
+3	reached: unique: do update on the columns of the key of several rows that fails: attempt to write a readonly database
+8	reached: unique: do update on the columns of the key that changes rows
+1	reached: unique: do update on the columns of the key that fails: UNIQUE constraint failed of a unique set
+5	reached: unique: do update on the columns of the key that fails: attempt to write a readonly database
+38	reached: unique: drop index
+2	reached: unique: drop index that fails: attempt to write a readonly database
+4	reached: unique: drop index that fails: index of a constraint cannot be dropped
+14	reached: unique: drop index that fails: no such index
+10	reached: unique: inner join
+1	reached: unique: inner join in sorted order
+17	reached: unique: inner join that looks up by an index
+5	reached: unique: inner join with rows
+10	reached: unique: inner join without a row
+5	reached: unique: inner join: a NULL that supplies the lookup
+9	reached: unique: inner join: lookup by an index
+1	reached: unique: inner join: lookup by the primary key
+5	reached: unique: insert of several rows that changes rows
+33	reached: unique: insert of several rows that fails: UNIQUE constraint failed of a unique set
+18	reached: unique: insert of several rows that fails: UNIQUE constraint failed of the key
+25	reached: unique: insert of several rows that fails: attempt to write a readonly database
+22	reached: unique: insert that changes rows
+20	reached: unique: insert that fails: UNIQUE constraint failed of a unique set
+14	reached: unique: insert that fails: UNIQUE constraint failed of the key
+18	reached: unique: insert that fails: attempt to write a readonly database
+13	reached: unique: left join
+5	reached: unique: left join in delivered order
+1	reached: unique: left join in sorted order
+1	reached: unique: left join that looks up by a key of one column
+13	reached: unique: left join that looks up by an index
+7	reached: unique: left join with rows
+1	reached: unique: left join without a row
+7	reached: unique: left join: a NULL that supplies the lookup
+12	reached: unique: left join: lookup by an index
+1	reached: unique: left join: lookup by the primary key
+4	reached: unique: left row with a match
+26	reached: unique: left row without a match
+6	reached: unique: lookup by two columns
+2	reached: unique: loops backward and forward
+3	reached: unique: loops forward and backward
+1	reached: unique: loops forward and forward
+4	reached: unique: refused by the rules: LIMIT under an ORDER BY that can tie
+1	reached: unique: refused by the rules: left join without a lookup
+4	reached: unique: refused: add the key to the ORDER BY of a unique column
+5	reached: unique: refused: leave DESC out of a UNIQUE
+7	reached: unique: refused: leave UNIQUE out on the key
+3	reached: unique: refused: leave a second UNIQUE out
+8	reached: unique: refused: leave the name of a UNIQUE out
+4	reached: unique: refused: name the target of DO UPDATE
+5	reached: unique: refused: write one ON CONFLICT DO NOTHING
+54	reached: unique: select by a key of one column
+2	reached: unique: select by a range of the first column of the key
+56	reached: unique: select by an index
+17	reached: unique: select by an index and a range
+13	reached: unique: select by every row
+67	reached: unique: select in a read-only transaction
+34	reached: unique: select in a write transaction
+48	reached: unique: select in a write transaction after a change of rows
+11	reached: unique: select in delivered order
+2	reached: unique: select in delivered order backward
+7	reached: unique: select in delivered order with LIMIT
+12	reached: unique: select in sorted order
+7	reached: unique: select in sorted order with LIMIT
+20	reached: unique: select with GROUP BY
+21	reached: unique: select with an aggregate
+25	reached: unique: select with rows
+37	reached: unique: select without a row
+80	reached: unique: update of a unique column that changes no row
+107	reached: unique: update of a unique column that changes rows
+2	reached: unique: update of a unique column that fails: NOT NULL constraint failed
+52	reached: unique: update of a unique column that fails: UNIQUE constraint failed of a unique set
+62	reached: unique: update of a unique column that fails: attempt to write a readonly database
+6	reached: unique: update of no unique column that changes no row
+11	reached: unique: update of no unique column that changes rows
+8	reached: unique: update of no unique column that fails: attempt to write a readonly database
+12	reached: unique: update of the key and of a unique column that changes no row
+14	reached: unique: update of the key and of a unique column that changes rows
+4	reached: unique: update of the key and of a unique column that fails: UNIQUE constraint failed of a unique set
+5	reached: unique: update of the key and of a unique column that fails: UNIQUE constraint failed of the key
+12	reached: unique: update of the key and of a unique column that fails: attempt to write a readonly database
+10	reached: unique: update of the key that changes no row
+13	reached: unique: update of the key that changes rows
+6	reached: unique: update of the key that fails: UNIQUE constraint failed of the key
+11	reached: unique: update of the key that fails: attempt to write a readonly database
+31	reached: unique: update that fails for its own order of rows, with the advice

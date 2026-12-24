@@ -2219,3 +2219,115 @@
 759	reached: keys: upsert that changes rows
 21	reached: keys: upsert that fails: 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
 10	reached: keys: upsert that fails: NOT NULL constraint failed
+# Constraints of uniqueness and unique indexes, of the profile unique: a third of what it reaches.
+4	reached: unique: advice followed: add the key to the ORDER BY of a unique column
+190	reached: unique: create unique index
+7	reached: unique: create unique index that fails: UNIQUE constraint failed of a unique set
+9	reached: unique: create unique index that fails: already exists
+35	reached: unique: delete that changes no row
+76	reached: unique: delete that changes rows
+6	reached: unique: delivered order
+2	reached: unique: do nothing on the columns of a unique set of several rows that changes rows
+3	reached: unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
+5	reached: unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
+2	reached: unique: do nothing on the columns of a unique set that changes no row
+4	reached: unique: do nothing on the columns of a unique set that changes rows
+3	reached: unique: do nothing on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
+2	reached: unique: do nothing on the columns of a unique set that fails: UNIQUE constraint failed of the key
+1	reached: unique: do nothing on the columns of no set of several rows that fails: ON CONFLICT clause does not match
+2	reached: unique: do nothing on the columns of no set that fails: ON CONFLICT clause does not match
+1	reached: unique: do nothing on the columns of the key of several rows that changes no row
+2	reached: unique: do nothing on the columns of the key of several rows that changes rows
+3	reached: unique: do nothing on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
+2	reached: unique: do nothing on the columns of the key that changes no row
+2	reached: unique: do nothing on the columns of the key that fails: UNIQUE constraint failed of a unique set
+26	reached: unique: do nothing without a target of several rows that changes no row
+82	reached: unique: do nothing without a target of several rows that changes rows
+441	reached: unique: do nothing without a target that changes no row
+384	reached: unique: do nothing without a target that changes rows
+19	reached: unique: do update on the columns of a unique set of several rows that changes rows
+12	reached: unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
+9	reached: unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
+1	reached: unique: do update on the columns of a unique set that changes no row
+12	reached: unique: do update on the columns of a unique set that changes rows
+6	reached: unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
+7	reached: unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of the key
+5	reached: unique: do update on the columns of no set of several rows that fails: ON CONFLICT clause does not match
+5	reached: unique: do update on the columns of no set that fails: ON CONFLICT clause does not match
+3	reached: unique: do update on the columns of the key of several rows that changes rows
+6	reached: unique: do update on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
+5	reached: unique: do update on the columns of the key that changes rows
+5	reached: unique: do update on the columns of the key that fails: UNIQUE constraint failed of a unique set
+25	reached: unique: drop index
+8	reached: unique: drop index that fails: index of a constraint cannot be dropped
+4	reached: unique: drop index that fails: no such index
+10	reached: unique: inner join
+3	reached: unique: inner join in delivered order
+21	reached: unique: inner join that looks up by an index
+7	reached: unique: inner join with rows
+11	reached: unique: inner join without a row
+9	reached: unique: inner join: a NULL that supplies the lookup
+8	reached: unique: inner join: lookup by an index
+1	reached: unique: inner join: lookup by the primary key
+2	reached: unique: insert of several rows that changes rows
+69	reached: unique: insert of several rows that fails: UNIQUE constraint failed of a unique set
+17	reached: unique: insert of several rows that fails: UNIQUE constraint failed of the key
+21	reached: unique: insert that changes rows
+29	reached: unique: insert that fails: UNIQUE constraint failed of a unique set
+18	reached: unique: insert that fails: UNIQUE constraint failed of the key
+16	reached: unique: left join
+6	reached: unique: left join in delivered order
+2	reached: unique: left join in sorted order
+1	reached: unique: left join that looks up by a key of one column
+19	reached: unique: left join that looks up by an index
+10	reached: unique: left join with rows
+15	reached: unique: left join: a NULL that supplies the lookup
+15	reached: unique: left join: lookup by an index
+1	reached: unique: left join: lookup by the primary key
+9	reached: unique: left row with a match
+36	reached: unique: left row without a match
+8	reached: unique: lookup by two columns
+3	reached: unique: loops backward and backward
+1	reached: unique: loops backward and forward
+3	reached: unique: loops forward and backward
+2	reached: unique: loops forward and forward
+4	reached: unique: refused by the rules: LIMIT under an ORDER BY that can tie
+4	reached: unique: refused: add the key to the ORDER BY of a unique column
+3	reached: unique: refused: leave DESC out of a UNIQUE
+3	reached: unique: refused: leave UNIQUE out on the key
+5	reached: unique: refused: leave a second UNIQUE out
+4	reached: unique: refused: leave the name of a UNIQUE out
+2	reached: unique: refused: name the target of DO UPDATE
+4	reached: unique: refused: write one ON CONFLICT DO NOTHING
+1	reached: unique: select by 1 of 2 columns of the key and a range
+40	reached: unique: select by a key of one column
+4	reached: unique: select by a range of the first column of the key
+63	reached: unique: select by an index
+15	reached: unique: select by an index and a range
+2	reached: unique: select by every column of the key
+18	reached: unique: select by every row
+1	reached: unique: select by no row
+11	reached: unique: select in delivered order
+1	reached: unique: select in delivered order backward
+8	reached: unique: select in delivered order with LIMIT
+10	reached: unique: select in sorted order
+9	reached: unique: select in sorted order with LIMIT
+32	reached: unique: select with GROUP BY
+19	reached: unique: select with an aggregate
+26	reached: unique: select with rows
+27	reached: unique: select without a row
+3	reached: unique: sorted order
+93	reached: unique: update of a unique column that changes no row
+144	reached: unique: update of a unique column that changes rows
+3	reached: unique: update of a unique column that fails: NOT NULL constraint failed
+76	reached: unique: update of a unique column that fails: UNIQUE constraint failed of a unique set
+9	reached: unique: update of no unique column that changes no row
+13	reached: unique: update of no unique column that changes rows
+15	reached: unique: update of the key and of a unique column that changes no row
+17	reached: unique: update of the key and of a unique column that changes rows
+5	reached: unique: update of the key and of a unique column that fails: UNIQUE constraint failed of a unique set
+8	reached: unique: update of the key and of a unique column that fails: UNIQUE constraint failed of the key
+10	reached: unique: update of the key that changes no row
+13	reached: unique: update of the key that changes rows
+15	reached: unique: update of the key that fails: UNIQUE constraint failed of the key
+50	reached: unique: update that fails for its own order of rows, with the advice

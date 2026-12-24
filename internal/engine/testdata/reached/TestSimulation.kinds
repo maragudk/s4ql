@@ -1464,3 +1464,135 @@
 71	keys: select with rows
 5	keys: select with rows before its error
 98	keys: select without a row
+# Constraints of uniqueness and unique indexes, of the profile unique: a third of what it reaches.
+3	unique: advice followed: add the key to the ORDER BY of a unique column
+235	unique: create unique index
+27	unique: create unique index that fails: UNIQUE constraint failed of a unique set
+9	unique: create unique index that fails: already exists
+14	unique: create unique index that fails: attempt to write a readonly database
+79	unique: create unique index that fails: no such table
+75	unique: delete that changes no row
+151	unique: delete that changes rows
+23	unique: delete that fails: attempt to write a readonly database
+5	unique: delivered order
+1	unique: do nothing on the columns of a unique set of several rows that changes no row
+5	unique: do nothing on the columns of a unique set of several rows that changes rows
+6	unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
+6	unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
+4	unique: do nothing on the columns of a unique set of several rows that fails: attempt to write a readonly database
+4	unique: do nothing on the columns of a unique set that changes no row
+8	unique: do nothing on the columns of a unique set that changes rows
+4	unique: do nothing on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
+4	unique: do nothing on the columns of a unique set that fails: UNIQUE constraint failed of the key
+5	unique: do nothing on the columns of a unique set that fails: attempt to write a readonly database
+4	unique: do nothing on the columns of no set of several rows that fails: ON CONFLICT clause does not match
+7	unique: do nothing on the columns of no set that fails: ON CONFLICT clause does not match
+1	unique: do nothing on the columns of the key of several rows that changes no row
+1	unique: do nothing on the columns of the key of several rows that changes rows
+3	unique: do nothing on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
+2	unique: do nothing on the columns of the key that changes no row
+2	unique: do nothing on the columns of the key that changes rows
+3	unique: do nothing on the columns of the key that fails: UNIQUE constraint failed of a unique set
+2	unique: do nothing on the columns of the key that fails: attempt to write a readonly database
+68	unique: do nothing without a target of several rows that changes no row
+151	unique: do nothing without a target of several rows that changes rows
+39	unique: do nothing without a target of several rows that fails: attempt to write a readonly database
+488	unique: do nothing without a target that changes no row
+433	unique: do nothing without a target that changes rows
+29	unique: do nothing without a target that fails: attempt to write a readonly database
+38	unique: do update on the columns of a unique set of several rows that changes rows
+15	unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
+21	unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
+14	unique: do update on the columns of a unique set of several rows that fails: attempt to write a readonly database
+3	unique: do update on the columns of a unique set that changes no row
+26	unique: do update on the columns of a unique set that changes rows
+7	unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
+9	unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of the key
+9	unique: do update on the columns of a unique set that fails: attempt to write a readonly database
+16	unique: do update on the columns of no set of several rows that fails: ON CONFLICT clause does not match
+11	unique: do update on the columns of no set that fails: ON CONFLICT clause does not match
+5	unique: do update on the columns of the key of several rows that changes rows
+9	unique: do update on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
+3	unique: do update on the columns of the key of several rows that fails: attempt to write a readonly database
+23	unique: do update on the columns of the key that changes rows
+6	unique: do update on the columns of the key that fails: UNIQUE constraint failed of a unique set
+2	unique: do update on the columns of the key that fails: attempt to write a readonly database
+99	unique: drop index
+3	unique: drop index that fails: attempt to write a readonly database
+49	unique: drop index that fails: index of a constraint cannot be dropped
+28	unique: drop index that fails: no such index
+17	unique: inner join
+2	unique: inner join in delivered order
+13	unique: inner join that looks up by an index
+5	unique: inner join with rows
+6	unique: inner join without a row
+10	unique: inner join: a NULL that supplies the lookup
+17	unique: inner join: lookup by an index
+1	unique: inner join: several matches of one row by an index
+16	unique: insert of several rows that changes rows
+76	unique: insert of several rows that fails: UNIQUE constraint failed of a unique set
+32	unique: insert of several rows that fails: UNIQUE constraint failed of the key
+30	unique: insert of several rows that fails: attempt to write a readonly database
+58	unique: insert that changes rows
+30	unique: insert that fails: UNIQUE constraint failed of a unique set
+27	unique: insert that fails: UNIQUE constraint failed of the key
+20	unique: insert that fails: attempt to write a readonly database
+14	unique: left join
+4	unique: left join in delivered order
+1	unique: left join in sorted order
+2	unique: left join that looks up by a key of one column
+18	unique: left join that looks up by an index
+15	unique: left join with rows
+9	unique: left join: a NULL that supplies the lookup
+13	unique: left join: lookup by an index
+1	unique: left join: several matches of one row
+7	unique: left row with a match
+33	unique: left row without a match
+11	unique: lookup by two columns
+2	unique: loops backward and backward
+4	unique: loops backward and forward
+2	unique: loops forward and backward
+2	unique: loops forward and forward
+5	unique: refused by the rules: LIMIT under an ORDER BY that can tie
+2	unique: refused by the rules: join without a lookup
+5	unique: refused: add the key to the ORDER BY of a unique column
+13	unique: refused: leave DESC out of a UNIQUE
+8	unique: refused: leave UNIQUE out on the key
+13	unique: refused: leave a second UNIQUE out
+10	unique: refused: leave the name of a UNIQUE out
+11	unique: refused: name the target of DO UPDATE
+12	unique: refused: write one ON CONFLICT DO NOTHING
+1	unique: select by 1 of 2 columns of the key and a range
+76	unique: select by a key of one column
+3	unique: select by a range of the first column of the key
+79	unique: select by an index
+17	unique: select by an index and a range
+23	unique: select by every row
+16	unique: select in delivered order
+1	unique: select in delivered order backward with LIMIT
+8	unique: select in delivered order with LIMIT
+13	unique: select in sorted order
+10	unique: select in sorted order with LIMIT
+40	unique: select with GROUP BY
+29	unique: select with an aggregate
+35	unique: select with rows
+46	unique: select without a row
+2	unique: sorted order
+170	unique: update of a unique column that changes no row
+262	unique: update of a unique column that changes rows
+4	unique: update of a unique column that fails: NOT NULL constraint failed
+95	unique: update of a unique column that fails: UNIQUE constraint failed of a unique set
+53	unique: update of a unique column that fails: attempt to write a readonly database
+26	unique: update of no unique column that changes no row
+32	unique: update of no unique column that changes rows
+8	unique: update of no unique column that fails: attempt to write a readonly database
+34	unique: update of the key and of a unique column that changes no row
+40	unique: update of the key and of a unique column that changes rows
+10	unique: update of the key and of a unique column that fails: UNIQUE constraint failed of a unique set
+14	unique: update of the key and of a unique column that fails: UNIQUE constraint failed of the key
+16	unique: update of the key and of a unique column that fails: attempt to write a readonly database
+19	unique: update of the key that changes no row
+24	unique: update of the key that changes rows
+10	unique: update of the key that fails: UNIQUE constraint failed of the key
+10	unique: update of the key that fails: attempt to write a readonly database
+1	unique: update that the order of its rows decides, which fails
