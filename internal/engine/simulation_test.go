@@ -7221,7 +7221,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"emptiedTakes", defaultWorkload, "default", stmttest.AddColumns, []string{"and the rules not supported (", "the column is in the log, and the rules give not supported (", "whose rows have no value for it"}},
 		// The columns of a read, or what it computes from the wrong one.
 		{"addedEarly", defaultWorkload, "default", stmttest.AddColumns, append([]string{differs, "internal error: a comparison of a value of kind "}, olderRow...)},
-		{"addedUnseen", defaultWorkload, "default", stmttest.AddColumns, []string{" values were supplied, and in SQLite ", " has no column named ", " values for the table "}},
+		{"addedUnseen", defaultWorkload, "default", stmttest.AddColumns, []string{" values were supplied, and in SQLite ", " has no column named ", " no such column: ", " values for the table "}},
 		{"addedNullable", defaultWorkload, "default", stmttest.AddColumns, append([]string{"Cannot add a NOT NULL column with default value NULL (", "NOT NULL constraint failed: ", "and the rules not supported (", differs}, olderRow...)},
 		{"addedDefaultLost", defaultWorkload, "default", stmttest.AddColumns, append([]string{"Cannot add a column with non-constant default (", "the table has rows, which the column has no value for", "which only a table without rows takes, on the table ", "and the rules not supported (", differs}, olderRow...)},
 		// The commit of a writer that another instance has taken over from lands on the log of the other.

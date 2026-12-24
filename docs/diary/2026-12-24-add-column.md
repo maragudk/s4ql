@@ -220,6 +220,8 @@ One OpenAI reviewer found, by reading SQLite's `OP_MakeRecord`, a commit that di
 
 My search had not found that fault, since its rows were never within a few bytes of the limit. Two rewrites that the refusal of `unique` named did not run in every case: the first gave each older row the same value, and the second left `not null` without a default on a table with rows.
 
+The first round gave `stmt.AddColumn` the field `SQL`, and `TestGenerate` then failed in the last run of the suites, since the generator's statement had none. I had rerun `TestCheck` after that change and not the whole package.
+
 ### What I learned
 
 A check of a limit needs rows on both sides of it, a byte apart, and more than one row in the statement.
