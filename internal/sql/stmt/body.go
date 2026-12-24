@@ -3,6 +3,7 @@ package stmt
 import (
 	"slices"
 	"strconv"
+	"strings"
 
 	"maragu.dev/s4ql/internal/sql/ast"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
@@ -272,8 +273,8 @@ func bodyInJoin(core *ast.SimpleSelect, i int, around *scope, sel *ast.Select, c
 		what   = "CTE or subquery in FROM beside another table; "
 		first  = "run its SELECT in a statement of its own, and give what it reads as arguments, as in k IN (?, ?), then put the rows of the two together in the application"
 		one    = "run its SELECT in a statement of its own, and give the values of its one row as arguments"
-		groups = "join its table to the other, with its WHERE and HAVING, and GROUP BY the primary key of the other, the columns that it groups by, and those of the other that any clause names"
-		list   = "; write what its list has for each of its columns, also those that * shows, in every clause, with AS and its name in the SELECT, and the value of an alias where a clause before ORDER BY names one that is no column of the FROM of its SELECT"
+		groups = "join its table to the other, with its WHERE and HAVING, and GROUP BY the primary key of the other, each expression that it groups by, and the columns of the other that any clause names"
+		list   = "; write what its list has for each of its columns, also those that * shows, in every clause, with AS and its name in the SELECT, and the value of an alias where anything but a lone term of ORDER BY names one that is no column of the FROM of its SELECT"
 	)
 	two := "run its SELECT and the rest as two statements, and put their rows together in the application"
 	total := core.GroupBy != nil || core.Distinct.Kind == token.Distinct || aggregatesIn(core)
@@ -761,7 +762,8 @@ func (b bodyShape) usedIn(core *ast.SimpleSelect, i int, optional bool) bodyUse 
 				}
 				use.other = use.other || !known && aliasIn(core, n) != nil
 				// A value without an alias has its text as its name.
-				if !known && n.Table.Present() && asciiLower(unquote(n.Table)) == table && unaliased {
+				// The text of a value has a sign that no name without quotes has.
+				if of := n.Table.Present() && asciiLower(unquote(n.Table)) == table || !n.Table.Present() && strings.ContainsAny(name, " ()+-*/%|<>='"); of && unaliased && !known {
 					see(bodyColumn{computed: true})
 				}
 				see(named(n))
