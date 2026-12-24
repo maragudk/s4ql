@@ -1768,5 +1768,11 @@ func (g *Generator) statement(k Kind) (string, stmt.Statement, []any) {
 		}
 		c.SQL = "CREATE INDEX " + src[c.Index.Offset:kept]
 	}
+	if c, ok := s.(*stmt.AddColumn); ok {
+		if kept < 0 {
+			kept = len(src)
+		}
+		c.SQL = strings.TrimRight(src[c.Column.Name.Offset:kept], " \t\n\v\f\r")
+	}
 	return src, s, args
 }
