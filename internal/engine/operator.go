@@ -3761,6 +3761,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			kept, _ := how.e.kept.LoadOrStore(keptTable(p.Table.Fold()), t)
 			t = kept.(*s4qlpb.CreateTable)
 		}
+		t = how.bugs.sameColumns(how.e, t)
 		var positions []int
 		if p.Columns != nil {
 			var names []string
@@ -4348,6 +4349,14 @@ func buildAddColumn(ctx context.Context, w writer, p *AddColumn, b bugs, limit i
 	column, err := storedColumn(p.Column, b, limit, env)
 	if err != nil {
 		return nil, err
+	}
+	if b.addedNullable {
+		// The planted bug.
+		column.SetNullable(true)
+	}
+	if b.addedDefaultLost {
+		// The planted bug.
+		column.ClearDefault()
 	}
 	return &addColumn{w: w, table: t.GetTable(), column: column, withRows: p.WithRows}, nil
 }

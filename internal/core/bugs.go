@@ -116,6 +116,9 @@ type bugs struct {
 	// emptiedTakes makes [Tx.AddColumn] take a column that only a table without rows takes on a table
 	// whose rows the transaction deleted.
 	emptiedTakes bool
+	// staleSwap makes a commit whose swap is refused, since another instance has replaced the manifest,
+	// replace the one that is there.
+	staleSwap bool
 	// skipUnreadable makes a catch-up skip a commit object whose bytes do not match its name.
 	skipUnreadable bool
 	// resendTake makes an instance send a take of the lease that got no answer again with the same
@@ -241,7 +244,7 @@ func PlantHandover(o *Options, name string, _ testonly.Key) bool {
 }
 
 // PlantColumn sets a fault of [Tx.AddColumn], of its commit, or of its replay, for tests with the
-// package key.
+// package key, or that of a commit from a state that another has replaced.
 func PlantColumn(o *Options, name string, _ testonly.Key) bool {
 	switch name {
 	case "addedAfterRows":
@@ -254,6 +257,8 @@ func PlantColumn(o *Options, name string, _ testonly.Key) bool {
 		o.bugs.addedRecomputed = true
 	case "emptiedTakes":
 		o.bugs.emptiedTakes = true
+	case "staleSwap":
+		o.bugs.staleSwap = true
 	default:
 		return false
 	}

@@ -345,7 +345,7 @@ func TestTx_AddColumn(t *testing.T) {
 		is.Equal(t, t0+"\nt1(k*0,v,w=7) +i1(1): 1,11,8 | 2,20,7\n"+t2, read(t, d))
 	})
 
-	t.Run("should not commit a write transaction that began before another instance added a column, and give the instance the column when it serves again", func(t *testing.T) {
+	t.Run("should not commit a write transaction that began before another instance added a column, replay the column under a read that is open, and give the instance the column when it serves again", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world) {
 			s := newScriptStore(w.client())
 			a := w.openOn(t, "a", s, core.Options{})
@@ -354,6 +354,8 @@ func TestTx_AddColumn(t *testing.T) {
 			tx, err := a.Begin(t.Context())
 			is.NotError(t, err)
 			upsert("t1", 3, 30)(t, tx)
+			r, err := startRead(t, a)
+			is.NotError(t, err)
 
 			// The holder is cut off until the other instance has the lease and has added the column.
 			s.on("swap", "", drop, -1)
@@ -370,6 +372,11 @@ func TestTx_AddColumn(t *testing.T) {
 			is.NotError(t, a.Wait(t.Context()))
 			const want = t0 + "\nt1(k*0,v,w=7) +i1(1): 1,10,7 | 2,20,7\n" + t2
 			is.Equal(t, want, read(t, a))
+			// The read that began before still has the rows and the columns of its beginning.
+			state, err := dump(t.Context(), r)
+			is.NotError(t, err)
+			is.Equal(t, t0+"\nt1(k*0,v) +i1(1): 1,10 | 2,20\n"+t2, show(state))
+			is.NotError(t, r.Close(t.Context()))
 			// The instance writes with the column that it replayed into its cache.
 			transact(t, a, upsert("t1", 3, 30, 8))
 			is.Equal(t, strings.Replace(want, "2,20,7", "2,20,7 | 3,30,8", 1), read(t, a))

@@ -1246,6 +1246,12 @@ func rowsText(t *testing.T, db querier, src string, args ...any) string {
 	t.Helper()
 	rows, err := db.QueryContext(t.Context(), src, args...)
 	is.NotError(t, err, src)
+	return textOf(t, rows)
+}
+
+// textOf rows is their text as [rowsText] gives it. It closes them.
+func textOf(t *testing.T, rows *sql.Rows) string {
+	t.Helper()
 	columns, err := rows.Columns()
 	is.NotError(t, err)
 	types, err := rows.ColumnTypes()
@@ -1852,6 +1858,90 @@ func TestIndexes(t *testing.T) {
 		_, err = db.ExecContext(t.Context(), "drop index kept")
 		sqliteError(t, 1, 1, "no such index: kept", err)
 		is.Equal(t, "k INT: 1; 3", rowsText(t, db, "select k from x where s >= 'a'"))
+	})
+}
+
+func TestAddColumn(t *testing.T) {
+	const create = "create table x (k int primary key, s text) strict, without rowid"
+
+	t.Run("should run statements that were prepared before a column was added with the column, on their connection and on another, and after a roll back without it", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, create, "insert into x values (1, 'a')")
+		prepare := func(src string) *sql.Stmt {
+			t.Helper()
+			p, err := db.PrepareContext(t.Context(), src)
+			is.NotError(t, err)
+			t.Cleanup(func() { is.NotError(t, p.Close()) })
+			return p
+		}
+		read := func(p *sql.Stmt, args ...any) string {
+			t.Helper()
+			rows, err := p.QueryContext(t.Context(), args...)
+			is.NotError(t, err)
+			return textOf(t, rows)
+		}
+		all, named, every := prepare("select * from x"), prepare("insert into x (s, k) values (?, ?)"), prepare("insert into x values (?, ?)")
+		add, back := prepare("alter table x add column n int not null default 7"), prepare("insert into x (k) values (?) returning *")
+		_, err := every.ExecContext(t.Context(), 2, "b")
+		is.NotError(t, err)
+		is.Equal(t, "k INT, s TEXT: 1 a; 2 b", read(all))
+
+		tx, err := db.BeginTx(t.Context(), nil)
+		is.NotError(t, err)
+		_, err = tx.StmtContext(t.Context(), add).ExecContext(t.Context())
+		is.NotError(t, err)
+		rows, err := tx.StmtContext(t.Context(), all).QueryContext(t.Context())
+		is.NotError(t, err)
+		is.Equal(t, "k INT, s TEXT, n INT: 1 a 7; 2 b 7", textOf(t, rows))
+		is.Equal(t, "k INT, s TEXT: 1 a; 2 b", read(all))
+		is.NotError(t, tx.Rollback())
+		is.Equal(t, "k INT, s TEXT: 1 a; 2 b", read(all))
+
+		_, err = add.ExecContext(t.Context())
+		is.NotError(t, err)
+		is.Equal(t, "k INT, s TEXT, n INT: 1 a 7; 2 b 7", read(all))
+		_, err = named.ExecContext(t.Context(), "c", 3)
+		is.NotError(t, err)
+		_, err = every.ExecContext(t.Context(), 4, "d")
+		sqliteError(t, 1, 1, "table x has 3 columns but 2 values were supplied", err)
+		is.Equal(t, "k INT, s TEXT, n INT: 5 <nil> 7", read(back, 5))
+		_, err = add.ExecContext(t.Context())
+		sqliteError(t, 1, 1, "duplicate column name: n", err)
+
+		// Another instance replays the column.
+		want := "k INT, s TEXT, n INT: 1 a 7; 2 b 7; 3 c 7; 5 <nil> 7"
+		is.Equal(t, want, read(all))
+		is.NotError(t, db.Close())
+		is.Equal(t, want, rowsText(t, w.serve(t, "b"), "select * from x"))
+	})
+
+	t.Run("should give SQLite's errors, and refuse the other forms of alter table when they are prepared", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, create, "insert into x values (1, 'a')")
+		for src, want := range map[string]string{
+			"alter table nosuch add n int":                    "no such table: nosuch",
+			"alter table x add S int":                         "duplicate column name: S",
+			"alter table x add n int primary key":             "Cannot add a PRIMARY KEY column",
+			"alter table x add n int not null":                "Cannot add a NOT NULL column with default value NULL",
+			"alter table x add n text default current_date":   "Cannot add a column with non-constant default",
+			"alter table x add n int not null default (s)":    "default value of column [n] is not constant",
+			"alter table x add n int default (1) not null, m": "near \",\": syntax error",
+		} {
+			_, err := db.ExecContext(t.Context(), src)
+			sqliteError(t, 1, 1, want, err)
+		}
+		for src, want := range map[string]string{
+			"alter table x rename to y":      "ALTER TABLE RENAME TO; in one transaction, ",
+			"alter table x rename s to z":    "ALTER TABLE RENAME COLUMN; in one transaction, ",
+			"alter table x drop column s":    "ALTER TABLE DROP COLUMN; in one transaction, ",
+			"alter table x add n int unique": "UNIQUE on an added column; ",
+		} {
+			_, err := db.PrepareContext(t.Context(), src)
+			is.True(t, strings.HasPrefix(notSupported(t, err), want), fmt.Sprint(src, ": ", err))
+		}
+		is.Equal(t, "k INT, s TEXT: 1 a", rowsText(t, db, "select * from x"))
 	})
 }
 

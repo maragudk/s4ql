@@ -214,13 +214,24 @@ type Profile struct {
 	// ValuesExprs makes every call one of [valuesSequence]: an insert with expressions in VALUES, or a
 	// statement on its tables. The area of VALUES is off without it.
 	ValuesExprs bool
+	// AddColumns makes every call one of [addSequence]: an ALTER TABLE ADD COLUMN, or a statement on its
+	// tables. The area of the columns that are added is off without it.
+	AddColumns bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one at
 // the slot of the seed modulo Slots. It is more than the profiles, so that a profile that is added
 // takes a slot of its own, and the seeds of the others keep their profiles. A seed of a slot that
 // no profile has is of [Mixed], until a profile takes the slot.
+//
+// A profile of a slot from Slots on has the seeds from [later] on that are at its slot, less Slots,
+// modulo Slots, so that the profiles after the first Slots move no seed of another one, but for the
+// seeds from later to twice later of the slots that they take.
 const Slots = 32
+
+// later is the first of the seeds of the profiles whose slot is Slots or more. It is more than any seed
+// that a test runs of another profile.
+const later = 1 << 40
 
 // The profiles. See [Profiles].
 var (
@@ -435,6 +446,13 @@ var (
 	// names and numbers of values that SQLite refuses; and the forms that s4ql refuses with advice, each
 	// followed by the statement that the advice leads to. Each call has a time of its own, as in Time.
 	ValuesExprs = &Profile{Name: "valuesexprs", slot: 29, Weights: weights(1, 18, 3, 0, 1, 2, 0, 0), Transactions: 4, Parameters: 1, ValuesExprs: true}
+	// AddColumns writes ALTER TABLE ADD COLUMN on two tables of its own, of every class of column, with each
+	// form of a default and with NOT NULL, on tables with rows, without, and whose rows the transaction
+	// deleted, with a name that the table has, as a key, and with a default that is not constant; beside
+	// them every kind of statement on the columns that were added, whose older rows hold the default, on
+	// tables with indexes, also of such a column; and the other forms of ALTER TABLE, which s4ql refuses
+	// with advice. Its test begins transactions more often.
+	AddColumns = &Profile{Name: "addcolumn", slot: 36, Weights: weights(2, 8, 8, 1, 5, 3, 0, 0), Transactions: 2, Parameters: 1, AddColumns: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -456,17 +474,17 @@ func (p *Profile) AdviceKind() string {
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
-// that it names, which leaves the slots before it to profiles to come: slots 28 and 31 are reserved. A
+// that it names, which leaves the slots before it to profiles to come: slots 28, 31, and 32 to 35 are reserved. A
 // profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, ValuesExprs, ReturningExprs}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, ValuesExprs, ReturningExprs, AddColumns}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
 			p.slot = next
 		}
-		if p.slot < next || p.slot >= Slots {
+		if p.slot < next || p.slot >= 2*Slots {
 			panic("stmttest: the slot of the profile " + p.Name)
 		}
 		next = p.slot + 1
@@ -482,8 +500,14 @@ func weights(createTable, insert, selects, dropTable, update, del, createIndex, 
 }
 
 // ProfileOf the seed: the profile at the slot of the seed modulo [Slots], and [Mixed] for a slot
-// that no profile has yet.
+// that no profile has yet. A seed from [later] to twice later is of the profile at the slot Slots
+// further on, if there is one.
 func ProfileOf(seed uint64) *Profile {
+	for _, p := range Profiles {
+		if p.slot >= Slots && seed/later == 1 && p.slot-Slots == seed%Slots {
+			return p
+		}
+	}
 	for _, p := range Profiles {
 		if p.slot == seed%Slots {
 			return p
@@ -495,6 +519,9 @@ func ProfileOf(seed uint64) *Profile {
 // Seed number k, from 0, of the profile: the seeds of a profile are those of its slot, so a test
 // that runs the first seeds of each profile runs the same seeds of each when a profile is added.
 func (p *Profile) Seed(k uint64) uint64 {
+	if p.slot >= Slots {
+		return later + k*Slots + p.slot - Slots
+	}
 	return k*Slots + p.slot
 }
 
@@ -576,6 +603,8 @@ const (
 	areaReturningExprs = "returningexprs"
 	// areaValuesExprs draws the tables and the calls of [valuesSequence].
 	areaValuesExprs = "valuesexprs"
+	// areaAddColumns draws the tables and the calls of [addSequence].
+	areaAddColumns = "addcolumn"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -644,6 +673,8 @@ func (p *Profile) on(area string) bool {
 		return p.ReturningExprs
 	case areaValuesExprs:
 		return p.ValuesExprs
+	case areaAddColumns:
+		return p.AddColumns
 	}
 	return true
 }

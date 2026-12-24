@@ -1570,7 +1570,7 @@ func messageKind(err string) string {
 		"wrong number of arguments", "attempt to write a readonly database", "there is already a table named", "there is already an index named",
 		"no such index", "row value misused", "sub-select returns", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified",
 		"too many columns in result set", "misuse of aggregate function", "misuse of aggregate:", "misuse of aliased aggregate",
-		"all VALUES must have the same number of terms",
+		"all VALUES must have the same number of terms", "default value of column", "Cannot add a PRIMARY KEY column",
 		"s4ql: integer overflow", "s4ql: division by zero", "s4ql: real result that is not finite", "s4ql: subquery used as a value gave more than one row",
 	} {
 		if strings.Contains(err, kind) {
@@ -1587,7 +1587,7 @@ var prepareKinds = []string{
 	"no such table", "already exists", "has no column named", "no such column", "values were supplied", " values for ", "duplicate column name", "too many columns on",
 	"there is already a table named", "there is already an index named", "no such index", "row value misused", "sub-select returns",
 	"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified", "too many columns in result set", "misuse of aggregate function",
-	"all VALUES must have the same number of terms",
+	"all VALUES must have the same number of terms", "default value of column", "Cannot add a PRIMARY KEY column",
 }
 
 // The kinds of the texts that the comparison excuses, under which [tally.excused] counts them.
@@ -1619,6 +1619,10 @@ const (
 	// type: it is checked against s4ql's rules by [pair.checkRefused], as [stmttest.UpsertRefusals]
 	// gives them, and not run in SQLite.
 	excusedUpsert = "an upsert refused by the rules of its types, checked against s4ql's rules"
+	// excusedAdd is a column that is added to a table whose rows the transaction deleted, and that has no
+	// value for them, which SQLite takes: it is checked against [stmttest.RuleOfAdd] by
+	// [pair.checkRefused], and not run in SQLite.
+	excusedAdd = "a column for a table that the transaction emptied, checked against s4ql's rule"
 	// excusedLevel is a begin with another isolation level than the default and serializable, which
 	// s4ql refuses by its rule, where mattn ignores the level: it is checked against the rule by
 	// [pair.begin], and nothing is begun in SQLite.
@@ -1792,6 +1796,9 @@ type transaction struct {
 	// table or a drop table succeeded in it, and returned once an insert, an update, or a delete
 	// with RETURNING, of slice 14, succeeded in it.
 	wrote, written, failed, created, dropped, returned bool
+	// filled are the tables, folded, that held a row when the transaction began, but for those that it has
+	// dropped since.
+	filled map[string]bool
 }
 
 // kind of the transaction, as the tally names it.
@@ -2047,6 +2054,7 @@ func (p *pair) note(src string, got outcome, o runner) {
 			t.created = true
 		case kind == "droptable":
 			t.dropped = true
+			delete(t.filled, st.(*stmt.DropTable).Table.Fold())
 		case kind == "select" && t.wrote && len(runOut.rows) > 0 && p.y != nil:
 			p.y[t.kind()+": select ok with rows after a write of the transaction"]++
 		}
@@ -2468,7 +2476,7 @@ func (p *pair) begin(src string, c call) (outcome, string) {
 		_, err := oTx.ExecContext(ctx, "pragma query_only = 1")
 		is.NotError(tb, err)
 	}
-	p.tx = &transaction{s: sTx, o: oTx, readOnly: opts.ReadOnly}
+	p.tx = &transaction{s: sTx, o: oTx, readOnly: opts.ReadOnly, filled: p.filledTables(oTx)}
 	if p.y != nil {
 		p.y[p.tx.kind()+" begin ok"]++
 		p.y["begin ok"]++
@@ -3265,6 +3273,8 @@ func (p *pair) checkRefused(src string, s stmt.Statement, runs [][]any, got outc
 		switch {
 		case want != "":
 			kind = excusedArgument
+		case addOf(s) != nil:
+			want, kind = p.addRefusal(addOf(s), o), excusedAdd
 		case len(args) == s.Parameters() && upsertOf(s) != nil:
 			// The engine gives the refusals of an upsert in an order of its own too.
 			refusals := p.upsertRefusals(src, upsertOf(s), boundArgs(args), o)
@@ -3299,6 +3309,59 @@ func (p *pair) checkRefused(src string, s stmt.Statement, runs [][]any, got outc
 	}
 	p.y.excused(kind)
 	return ""
+}
+
+// addOf the statement s, if it is an ALTER TABLE ADD COLUMN, or nil.
+func addOf(s stmt.Statement) *stmt.AddColumn {
+	add, _ := s.(*stmt.AddColumn)
+	return add
+}
+
+// addRefusal is the refusal of s by [stmttest.RuleOfAdd], on the table that SQLite has on o, or "".
+func (p *pair) addRefusal(s *stmt.AddColumn, o runner) string {
+	p.tb.Helper()
+	name, columns := p.columnsIn(o, s.Table.Value)
+	st := stmttest.AddState{Table: name}
+	for _, c := range columns {
+		st.Columns = append(st.Columns, c.Name)
+	}
+	if p.tx != nil && name != "" {
+		st.Rows, st.ReadOnly = p.hasRows(o, name), p.tx.readOnly
+		st.Emptied = p.tx.filled[s.Table.Fold()] && !st.Rows
+	}
+	return stmttest.RuleOfAdd(s, st).Refusal
+}
+
+// filledTables are the tables that hold a row on o, by their names folded.
+func (p *pair) filledTables(o runner) map[string]bool {
+	tb := p.tb
+	tb.Helper()
+	rows, err := o.QueryContext(tb.Context(), "select name from sqlite_schema where type = 'table'")
+	is.NotError(tb, err)
+	var names []string
+	for rows.Next() {
+		var name string
+		is.NotError(tb, rows.Scan(&name))
+		names = append(names, name)
+	}
+	is.NotError(tb, rows.Err())
+	is.NotError(tb, rows.Close())
+	filled := map[string]bool{}
+	for _, name := range names {
+		filled[stmt.Name{Value: name}.Fold()] = p.hasRows(o, name)
+	}
+	return filled
+}
+
+// hasRows reports whether the table of the name holds a row on o.
+func (p *pair) hasRows(o runner, name string) bool {
+	p.tb.Helper()
+	rows, err := o.QueryContext(p.tb.Context(), "select 1 from "+stmttest.Quote(name)+" limit 1")
+	is.NotError(p.tb, err)
+	found := rows.Next()
+	is.NotError(p.tb, rows.Err())
+	is.NotError(p.tb, rows.Close())
+	return found
 }
 
 // argumentRefusal is the "not supported" of the first argument of args that s4ql does not support,
@@ -8257,7 +8320,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Time:
 		// Include each form in each place, and each advice that is followed.
 		return 80
-	case stmttest.Or, stmttest.ValuesExprs:
+	case stmttest.Or, stmttest.ValuesExprs, stmttest.AddColumns:
 		// Include each advice that is followed, and a write that fails.
 		return 200
 	case stmttest.Conditional, stmttest.ReturningExprs:

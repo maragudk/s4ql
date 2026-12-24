@@ -2090,3 +2090,91 @@
 48	reached: values: the first row fails: UNIQUE constraint failed
 21	reached: values: the first row fails: evaluation error
 6	reached: values: the first row fails: string or blob too big
+# ALTER TABLE ADD COLUMN, of the profile addcolumn: a third of what it reaches.
+29	addcolumn 1/1: Cannot add a NOT NULL column with default value NULL
+15	addcolumn 1/1: Cannot add a PRIMARY KEY column
+36	addcolumn 1/1: Cannot add a column with non-constant default
+58	addcolumn duplicate column name
+293	addcolumn ok
+7	reached: addcolumn: advice followed: add the column without UNIQUE
+6	reached: addcolumn: advice followed: put the comment after a semicolon
+10	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
+4	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: added
+12	reached: addcolumn: column with DEFAULT NULL, on a table with rows: added
+2	reached: addcolumn: column with DEFAULT NULL, on a table without rows: added
+9	reached: addcolumn: column with a default of a column, on a table with rows: default value is not constant
+2	reached: addcolumn: column with a default of a column, on a table without rows: default value is not constant
+8	reached: addcolumn: column with a default of blob and NOT NULL, on a table with rows: added
+3	reached: addcolumn: column with a default of blob and NOT NULL, on a table without rows: added
+2	reached: addcolumn: column with a default of blob and NOT NULL, on a table without rows: duplicate column name
+7	reached: addcolumn: column with a default of blob, on a table with rows: added
+3	reached: addcolumn: column with a default of blob, on a table without rows: added
+1	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: Cannot add a PRIMARY KEY column
+22	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: added
+4	reached: addcolumn: column with a default of integer and NOT NULL, on a table with rows: duplicate column name
+1	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
+10	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: added
+4	reached: addcolumn: column with a default of integer and NOT NULL, on a table without rows: duplicate column name
+20	reached: addcolumn: column with a default of integer, on a table with rows: added
+2	reached: addcolumn: column with a default of integer, on a table with rows: duplicate column name
+1	reached: addcolumn: column with a default of integer, on a table without rows: Cannot add a PRIMARY KEY column
+7	reached: addcolumn: column with a default of integer, on a table without rows: added
+6	reached: addcolumn: column with a default of real and NOT NULL, on a table with rows: added
+1	reached: addcolumn: column with a default of real and NOT NULL, on a table with rows: duplicate column name
+2	reached: addcolumn: column with a default of real and NOT NULL, on a table without rows: added
+2	reached: addcolumn: column with a default of real and NOT NULL, on a table without rows: duplicate column name
+1	reached: addcolumn: column with a default of real, on a table with rows: Cannot add a PRIMARY KEY column
+7	reached: addcolumn: column with a default of real, on a table with rows: added
+2	reached: addcolumn: column with a default of real, on a table without rows: added
+1	reached: addcolumn: column with a default of real, on a table without rows: duplicate column name
+1	reached: addcolumn: column with a default of text and NOT NULL, on a table with rows: Cannot add a PRIMARY KEY column
+24	reached: addcolumn: column with a default of text and NOT NULL, on a table with rows: added
+1	reached: addcolumn: column with a default of text and NOT NULL, on a table with rows: duplicate column name
+10	reached: addcolumn: column with a default of text and NOT NULL, on a table without rows: added
+8	reached: addcolumn: column with a default of text and NOT NULL, on a table without rows: duplicate column name
+1	reached: addcolumn: column with a default of text, on a table with rows: Cannot add a PRIMARY KEY column
+15	reached: addcolumn: column with a default of text, on a table with rows: added
+1	reached: addcolumn: column with a default of text, on a table with rows: duplicate column name
+7	reached: addcolumn: column with a default of text, on a table without rows: added
+19	reached: addcolumn: column with an expression for a default and NOT NULL, on a table with rows: Cannot add a column with non-constant default
+1	reached: addcolumn: column with an expression for a default and NOT NULL, on a table with rows: duplicate column name
+19	reached: addcolumn: column with an expression for a default and NOT NULL, on a table without rows: added
+2	reached: addcolumn: column with an expression for a default and NOT NULL, on a table without rows: duplicate column name
+17	reached: addcolumn: column with an expression for a default, on a table with rows: Cannot add a column with non-constant default
+1	reached: addcolumn: column with an expression for a default, on a table with rows: duplicate column name
+15	reached: addcolumn: column with an expression for a default, on a table without rows: added
+3	reached: addcolumn: column with an expression for a default, on a table without rows: duplicate column name
+19	reached: addcolumn: column without a default and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
+1	reached: addcolumn: column without a default and NOT NULL, on a table with rows: Cannot add a PRIMARY KEY column
+3	reached: addcolumn: column without a default and NOT NULL, on a table with rows: duplicate column name
+14	reached: addcolumn: column without a default and NOT NULL, on a table without rows: added
+3	reached: addcolumn: column without a default and NOT NULL, on a table without rows: duplicate column name
+1	reached: addcolumn: column without a default, on a table with rows: Cannot add a PRIMARY KEY column
+52	reached: addcolumn: column without a default, on a table with rows: added
+5	reached: addcolumn: column without a default, on a table with rows: duplicate column name
+15	reached: addcolumn: column without a default, on a table without rows: added
+2	reached: addcolumn: column without a default, on a table without rows: duplicate column name
+4	reached: addcolumn: createindex that names an added column: no such column
+28	reached: addcolumn: createindex that names an added column: ok
+8	reached: addcolumn: delete that names an added column: no such column
+45	reached: addcolumn: delete that names an added column: ok
+18	reached: addcolumn: insert that names an added column: NOT NULL constraint failed
+7	reached: addcolumn: insert that names an added column: UNIQUE constraint failed
+20	reached: addcolumn: insert that names an added column: has no column named
+11	reached: addcolumn: insert that names an added column: no such column
+82	reached: addcolumn: insert that names an added column: ok
+14	reached: addcolumn: insert that names an added column: values were supplied
+9	reached: addcolumn: refused: add the column without UNIQUE
+5	reached: addcolumn: refused: check the values in the application
+10	reached: addcolumn: refused: drop no constraint
+8	reached: addcolumn: refused: make the table under the new name
+9	reached: addcolumn: refused: make the table with NOT NULL
+6	reached: addcolumn: refused: make the table with the new name of the column
+12	reached: addcolumn: refused: make the table without NOT NULL
+4	reached: addcolumn: refused: make the table without the column
+9	reached: addcolumn: refused: put the comment after a semicolon
+18	reached: addcolumn: select that names an added column: no such column
+93	reached: addcolumn: select that names an added column: ok
+1	reached: addcolumn: update that names an added column: NOT NULL constraint failed
+22	reached: addcolumn: update that names an added column: no such column
+96	reached: addcolumn: update that names an added column: ok
