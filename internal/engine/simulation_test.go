@@ -7206,6 +7206,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"returningNothing":        " do nothing returning ",
 		"returningUncharged":      "update spool_probe set g = g || 'y' returning g, g",
 	}
+	number := regexp.MustCompile(`row_number\(\) over \(([^()]|\([^()]*\))*\)`)
+	oneWindow := func(v string) bool {
+		all := number.FindAllString(v, -1)
+		return !slices.ContainsFunc(all, func(w string) bool { return w != all[0] })
+	}
 	// byNumber is a select in the order of a row_number, whose alias is n1 in the profile [stmttest.Windows].
 	byNumber := regexp.MustCompile(` from .* order by .*\bn1\b`)
 	clean := cleanRuns{simulate: simulate}
@@ -7258,7 +7263,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 					// Another error comes from terms that are not computed or in another order, which takes a second
 					// window where the sort alone is wrong. These bugs only number the rows wrong.
 					only := bug == "windowPartitionNull" || bug == "windowRestartAlways"
-					one := (bug == "windowDescAscends" || bug == "windowNullsLast") && strings.Count(v, "row_number()") < 2
+					one := (bug == "windowDescAscends" || bug == "windowNullsLast") && oneWindow(v)
 					if strings.Contains(v, " with another error: ") && (only || one) {
 						return false
 					}

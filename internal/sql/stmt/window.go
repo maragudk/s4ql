@@ -81,7 +81,7 @@ const besideAggregate = "window function beside an aggregate without GROUP BY; l
 
 // overAggregate refuses a window function other than those of [WindowFunction] over the one row of an
 // aggregate.
-const overAggregate = "window function over an aggregate without GROUP BY; select the aggregate without OVER, and compute the value in the application from the one row"
+const overAggregate = "window function over an aggregate without GROUP BY; select the aggregate, and a column beside it, each in a statement of its own without LIMIT, and compute the value in the application"
 
 // windowInReturning refuses a window function in a RETURNING, an error in SQLite too.
 const windowInReturning = "window function in RETURNING; leave it out, and count or number the rows that come back in the application"
@@ -194,11 +194,10 @@ func (r *recognizer) noWindowOrder(x ast.Expr) {
 	if !ok || !callsWindow(c) || !r.isNext(c.Name) {
 		return
 	}
-	switch what := windowForm(c, r.core); what {
-	case "":
-	case overAggregate:
+	if oneRow(r.core) {
 		r.reject(besideAggregate)
-	default:
+	}
+	if what := windowForm(c, r.core); what != "" {
 		r.reject(what)
 	}
 	if asciiLower(dequote(c.Name)) == "count" {
@@ -244,9 +243,9 @@ func distinctWindow(core *ast.SimpleSelect, x ast.Expr) string {
 	case core.GroupBy != nil:
 		return ""
 	case oneRow(core):
-		return "DISTINCT with a window function beside an aggregate; leave out both, since there is one row"
+		return "DISTINCT with a window function beside an aggregate; leave out both, and a LIMIT, since there is one row"
 	case asciiLower(dequote(c.Name)) != "row_number" && len(core.Columns) == 1 && core.Limit != nil:
-		return "DISTINCT with count(*) over () alone; select count(*) without OVER and without LIMIT, and leave the row out in the application if the count or the LIMIT is 0"
+		return "DISTINCT with count(*) over () alone; select count(*) without OVER and without LIMIT, and leave the row out in the application if the count is 0 or the LIMIT leaves it out"
 	case asciiLower(dequote(c.Name)) != "row_number" && len(core.Columns) == 1:
 		return "DISTINCT with count(*) over () alone; select count(*) without OVER, which gives 0 where this gives no row"
 	case asciiLower(dequote(c.Name)) != "row_number":

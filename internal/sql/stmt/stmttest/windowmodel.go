@@ -122,6 +122,9 @@ func PlanWindow(q *stmt.Select, args []any, tables []JoinTable, forced *Access, 
 func (w *WindowModel) planGroups(tables []JoinTable, forced *Access, query JoinQuery) error {
 	for _, g := range w.q.GroupBy {
 		if g.Kind != stmt.ExprColumn && computesReal(g, tables) {
+			if extremumDecides(w.q, g, newJoinModel(w.q, tables)) {
+				return errors.New("a term of GROUP BY that computes a real")
+			}
 			return ErrZeros
 		}
 	}
@@ -162,6 +165,28 @@ func (w *WindowModel) planGroups(tables []JoinTable, forced *Access, query JoinQ
 		w.before.by[i].descending = w.compute.by[i].descending
 	}
 	return nil
+}
+
+// extremumDecides reports whether the last min or max of the select q is of the primary key of the table
+// that every column of the term g of its GROUP BY is of. Its row then decides g in a group, whatever the
+// access.
+func extremumDecides(q *stmt.Select, g stmt.Expression, m *JoinModel) bool {
+	if !q.GroupExtremum.Present() || q.GroupExtremum.Operands[0].Kind != stmt.ExprColumn {
+		return false
+	}
+	of, position, err := m.resolve(q.GroupExtremum.Operands[0].Column)
+	if err != nil || !m.tables[of].Columns[position].PrimaryKey {
+		return false
+	}
+	var same func(e stmt.Expression) bool
+	same = func(e stmt.Expression) bool {
+		if e.Kind == stmt.ExprColumn {
+			side, _, err := m.resolve(e.Column)
+			return err == nil && side == of
+		}
+		return !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return !same(o) })
+	}
+	return same(g)
 }
 
 // computesReal reports whether e can compute a real: it has a literal, a parameter, or a column of the
@@ -228,8 +253,8 @@ func (w *WindowModel) keyed(es []stmt.Expression) bool {
 	return true
 }
 
-// order gives the terms of the ORDER BY, also with an error, and whether they are a total order: they have each primary key, or
-// a number with each term of its PARTITION BY, a column.
+// order finds the terms of the ORDER BY and whether they are a total order, also where it gives an error:
+// they have each primary key, or a number with each term of its PARTITION BY, a column.
 func (w *WindowModel) order() error {
 	var es []stmt.Expression
 	var err error

@@ -237,16 +237,20 @@ func TestEngine_window(t *testing.T) {
 			got := d.i.query(src)
 			is.Equal(t, fmt.Sprintf("s4ql: not supported: window function over a row over the length limit; leave out a long column (at offset %v)", max(strings.Index(src, "row_number"), strings.Index(src, "count"))), got.message, src)
 		}
-		// The random bytes choose the long value for a row that is given.
+		// The random bytes choose the long value: for a row that is given, one that a LIMIT drops, a sort, and a group.
 		for _, src := range []string{
 			"select k, s, case when hex(randomblob(1)) = '00' then '' else s end, row_number() over (order by k) from t order by k desc",
 			"select k, case when hex(randomblob(1)) = '00' then '' else s || '" + strings.Repeat("z", 399) + "' end as r, row_number() over (order by k) from t order by r, k",
+			"select k, s, case when hex(randomblob(1)) = '00' then '' else s end, row_number() over (order by k) from t order by k desc limit 1",
+			"select k, strftime('%' || hex(randomblob(2))) is null, case hex(randomblob(1)) when '00' then '' else s || s end, count(*) over () from t order by k desc limit 1",
+			"select k, hex(randomblob(300)), case when hex(randomblob(1)) = '00' then '' else hex(randomblob(300)) end, count(*) over () from t group by k order by k desc",
 		} {
 			is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, src).err, src)
 			got := d.i.query(src)
 			is.True(t, strings.Contains(got.message, "window function over a row over the length limit; leave out a long column"), src, got.message)
+			is.Equal(t, 0, len(got.before), src)
 		}
-		ordered(t, d, "select k, coalesce(hex(randomblob(k)), ''), count(*) over () from t order by k")
+		ordered(t, d, "select k, coalesce(hex(randomblob(2)), 1), count(*) over () from t where k = 2 order by k")
 		ordered(t, d, "select k, s, row_number() over (order by k) from t order by k", "select k, s, count(*) over () from t order by k",
 			"select k, row_number() over (order by k) from t order by k", "select k, count(*) over () from t group by k order by k")
 	})
@@ -624,11 +628,13 @@ func TestEngine_windowAdvice(t *testing.T) {
 			rewrite: "select k, count(*) over () from p where k = 1"},
 		{refused: "select max(k), count(*) over (partition by g) from p", what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row", at: "count",
 			rewrite: "select max(k) from p", apply: each(func(_ int, row []string) []string { return append(row, "1") })},
-		{refused: "select 42, sum(max(k)) over () from p", what: "window function over an aggregate without GROUP BY; select the aggregate without OVER, and compute the value in the application from the one row", at: "sum",
+		{refused: "select 42, sum(max(k)) over () from p", what: "window function over an aggregate without GROUP BY; select the aggregate, and a column beside it, each in a statement of its own without LIMIT, and compute the value in the application", at: "sum",
 			rewrite: "select 42, max(k) from p"},
+		{refused: "select max(k) from p order by row_number() over (order by k)", what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row", at: "row",
+			rewrite: "select max(k) from p"},
 		{refused: "select max(k) from p order by sum(max(k)) over ()", what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row", at: "sum",
 			rewrite: "select max(k) from p"},
-		{refused: "select distinct count(*) over (), max(k) from p", what: "DISTINCT with a window function beside an aggregate; leave out both, since there is one row", at: "distinct",
+		{refused: "select distinct count(*) over (), max(k) from p", what: "DISTINCT with a window function beside an aggregate; leave out both, and a LIMIT, since there is one row", at: "distinct",
 			rewrite: "select max(k) from p", apply: each(func(_ int, row []string) []string { return append([]string{"1"}, row...) })},
 		{refused: "select g, row_number() over (order by count(*), g) from p group by g order by g limit 2",
 			what: "row_number with GROUP BY; leave out LIMIT, put the terms of its window in ORDER BY, and number and limit the groups in the application", at: "row",
@@ -641,9 +647,9 @@ func TestEngine_windowAdvice(t *testing.T) {
 			}},
 		{refused: "select distinct count(*) over () from p", what: "DISTINCT with count(*) over () alone; select count(*) without OVER, which gives 0 where this gives no row", at: "distinct",
 			rewrite: "select count(*) from p"},
-		{refused: "select distinct count(*) over () from p limit 1", what: "DISTINCT with count(*) over () alone; select count(*) without OVER and without LIMIT, and leave the row out in the application if the count or the LIMIT is 0", at: "distinct",
+		{refused: "select distinct count(*) over () from p limit 1", what: "DISTINCT with count(*) over () alone; select count(*) without OVER and without LIMIT, and leave the row out in the application if the count is 0 or the LIMIT leaves it out", at: "distinct",
 			rewrite: "select count(*) from p"},
-		{refused: "select distinct count(*) over () from p limit 0", what: "DISTINCT with count(*) over () alone; select count(*) without OVER and without LIMIT, and leave the row out in the application if the count or the LIMIT is 0", at: "distinct",
+		{refused: "select distinct count(*) over () from p limit 0", what: "DISTINCT with count(*) over () alone; select count(*) without OVER and without LIMIT, and leave the row out in the application if the count is 0 or the LIMIT leaves it out", at: "distinct",
 			rewrite: "select count(*) from p", apply: func([]string) []string { return nil }},
 		{refused: "select distinct count(*) over () from p where k > 99", what: "DISTINCT with count(*) over () alone; select count(*) without OVER, which gives 0 where this gives no row", at: "distinct",
 			rewrite: "select count(*) from p where k > 99", apply: func([]string) []string { return nil }},
@@ -847,10 +853,7 @@ func (p *pair) checkWindow(c stmttest.Call, s *stmt.Select) string {
 	zeros := false
 	if kind == "" && c.Query && (got.err != "not supported" || stmttest.WindowRefusal(got.message)) && (want.err == "" || got.err != want.err || evaluated(want.err)) {
 		m, err := stmttest.PlanWindow(s, args, p.o.joinTables(t, s), nil, p.o.joinRows(t))
-		// The row of the largest or the smallest key stands for its group, whatever the access.
-		zeros = errors.Is(err, stmttest.ErrZeros) && (len(s.Joins) > 0 || !s.GroupExtremum.Present() || !slices.ContainsFunc(p.o.joinTables(t, s)[0].Columns, func(c stmttest.TableColumn) bool {
-			return c.PrimaryKey && strings.EqualFold(c.Name, s.GroupExtremum.Operands[0].Column.Value)
-		}))
+		zeros = errors.Is(err, stmttest.ErrZeros)
 		if err == nil {
 			// The model can also find while it computes that it does not hold the statement.
 			_, forward := m.Failure(false)
@@ -971,6 +974,7 @@ func TestPair_checkWindow(t *testing.T) {
 			"select (k - 2) * 0.0, max(k), count(*) over () from u group by (k - 2) * 0.0",
 			"select (k - 2) * 0.0, max(k) + 0, count(*) over () from u group by (k - 2) * 0.0",
 			"select (k - 2) * 0.0, count(*) over () from u group by (k - 2) * 0.0 having max(k) > 0",
+			"select (a.k - 2) * 0.0, max(a.k), count(*) over () from u as a join u as b on b.k = a.k group by (a.k - 2) * 0.0",
 		} {
 			out = p.step(stmttest.Call{Src: src, Query: true})
 			is.True(t, strings.Contains(out, "and SQLite"), out)

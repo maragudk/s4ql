@@ -259,10 +259,6 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 		// The planted bug descAscends takes descending keys ascending.
 		dirs[i] = k.descending && !how.bugs.descAscends
 	}
-	if slices.ContainsFunc(r.items, func(it resultItem) bool { return it.arithmetic != nil && it.arithmetic.Expression.Random() }) {
-		length.keys, length.computed = last, width+len(r.windows)+1
-		r.length = length
-	}
 	src = &windowTotals{source: &spooledRows{source: src, keys: last, dirs: dirs, n: n, how: charge(), check: func(key, row []*s4qlpb.Value) error {
 		return length.results(key, columns(row), row)
 	}}, list: r, counts: at.windows, limited: limited, n: n}
@@ -304,23 +300,39 @@ type windowLength struct {
 	list *resultList
 	// limit is the length limit, and beside the most bytes of the numbers and other values beside a row.
 	limit, beside int64
-	// growth is how many times longer than the columns that it reads the select list is at most, and
-	// growths has that of each result column.
-	growth  int64
-	growths []int64
+	// growths bounds each result column, and growth all of them.
+	growths []windowGrowth
+	growth  windowGrowth
 	// limited reports whether the statement has a LIMIT, which can drop a row that SQLite computed the
 	// select list of.
 	limited bool
-	// keys are those of the last sort, whose computed values stand in a row from computed.
-	keys     []sortKey
-	computed int
+}
+
+// windowGrowth bounds the bytes of a value, with every value that is computed for it, by those of the
+// columns that it is computed from: times as many, and more.
+type windowGrowth struct {
+	times, more int64
+}
+
+// of bounds the value for columns of size bytes.
+func (g windowGrowth) of(size int64) int64 {
+	return size*g.times + g.more
 }
 
 func (b build) windowLength(limited bool) *windowLength {
 	// A number takes at most nine bytes, for each function and for the sequence of the row.
-	l := &windowLength{list: b.list, limit: int64(b.limit), beside: int64(9 * (len(b.list.windows) + 1)), growth: 1, growths: b.windowGrowths(), limited: limited}
-	for _, n := range l.growths {
-		l.growth += n
+	l := &windowLength{list: b.list, limit: int64(b.limit), beside: int64(9 * (len(b.list.windows) + 1)), limited: limited}
+	for _, it := range b.list.items {
+		g := windowGrowth{times: 1}
+		switch {
+		case it.plain != nil:
+			g = windowGrowth{more: int64(len(it.value.GetText()) + len(it.value.GetBlob()))}
+		case it.arithmetic != nil:
+			g = b.windowGrowth(it.arithmetic.Expression)
+		}
+		l.growths = append(l.growths, g)
+		l.growth.times += g.times
+		l.growth.more += g.more
 	}
 	return l
 }
@@ -336,18 +348,25 @@ func (l *windowLength) columns(key, columns []*s4qlpb.Value) error {
 
 // results refuses a row by the record of columns, as [windowLength.columns] does, and by that of key with
 // the select list of row. It computes the list, without the bytes of a randomblob, only for a row that is
-// long enough. A value that s4ql has no answer for counts as the longest that it can be.
+// long enough. A value whose length that does not tell counts as the longest that it can be: one whose
+// length the random bytes can decide, and one that s4ql has no answer for.
 func (l *windowLength) results(key, columns, row []*s4qlpb.Value) error {
 	if err := l.columns(key, columns); err != nil {
 		return err
 	}
 	size := l.size(slices.Concat(key, key), columns)
-	if size <= l.limit/l.growth {
+	if size+l.growth.of(size) <= l.limit {
 		return nil
 	}
 	var list []*s4qlpb.Value
 	unknown := int64(0)
 	for i, it := range l.list.items {
+		if it.arithmetic != nil && !fixedLength(it.arithmetic.Expression) {
+			if unknown += l.growths[i].of(size); l.size(key, list)+unknown > l.limit {
+				return l.refusal()
+			}
+			continue
+		}
 		v, err := it.withoutRandom().groupValue(row)
 		switch {
 		case err == nil:
@@ -357,32 +376,13 @@ func (l *windowLength) results(key, columns, row []*s4qlpb.Value) error {
 			return l.refusal()
 		case l.limited:
 			// SQLite can go on after an error of s4ql, such as a division by zero, which gives NULL.
-			unknown += size * l.growths[i]
+			unknown += l.growths[i].of(size)
 		default:
 			// The error comes with the row.
 		}
-		if unknown > l.limit || l.size(key, list)+unknown > l.limit {
+		if l.size(key, list)+unknown > l.limit {
 			return l.refusal()
 		}
-	}
-	return nil
-}
-
-// given refuses the row by the record of its keys with its select list out, whose lengths random bytes
-// can decide.
-func (l *windowLength) given(row, out []*s4qlpb.Value) error {
-	var key []*s4qlpb.Value
-	computed := l.computed
-	for _, k := range l.keys {
-		if k.item == nil {
-			key = append(key, row[k.position])
-			continue
-		}
-		key = append(key, row[computed])
-		computed++
-	}
-	if l.size(key, out) > l.limit {
-		return l.refusal()
 	}
 	return nil
 }
@@ -392,7 +392,7 @@ func (l *windowLength) size(key, columns []*s4qlpb.Value) int64 {
 }
 
 // withoutRandom gives a copy of the result column with zeros for the bytes of a randomblob, so that it
-// can be computed without a draw. SQLite could draw them too.
+// can be computed without a draw.
 func (it *resultItem) withoutRandom() *resultItem {
 	if it.bound == nil {
 		return it
@@ -406,12 +406,22 @@ func (l *windowLength) refusal() error {
 	return &stmt.NotSupportedError{What: "window function over a row over the length limit; leave out a long column", Offset: l.list.windows[0].expression.Span.Start}
 }
 
-// windowGrowths bounds, for each result column, how many times longer than the columns that it reads it
-// is, with every value that is computed for it.
-func (b build) windowGrowths() []int64 {
-	const most = 1 << 30
-	// text is the most bytes that a function of date and time gives, and those of a specifier of strftime.
-	const text = 64
+// fixedLength reports whether the length of the value of e is the same with other bytes of its randomblobs.
+func fixedLength(e stmt.Expression) bool {
+	switch {
+	case !e.Random():
+		return true
+	case e.Kind == stmt.ExprConcat, e.Function == stmt.FuncHex, e.Function == stmt.FuncLower:
+		return !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return !fixedLength(o) })
+	}
+	return e.Function == stmt.FuncRandomblob && !e.Operands[0].Random()
+}
+
+// windowGrowth bounds the value of e.
+func (b build) windowGrowth(e stmt.Expression) windowGrowth {
+	// number is the most bytes of the text of a number, and of what a function of date and time or a
+	// specifier of strftime gives.
+	const most, number = 1 << 30, 64
 	value := func(e stmt.Expression) *s4qlpb.Value {
 		if e.Kind != stmt.ExprValue && e.Kind != stmt.ExprParameter {
 			return nil
@@ -422,44 +432,32 @@ func (b build) windowGrowths() []int64 {
 		}
 		return v
 	}
-	var of func(e stmt.Expression) int64
-	of = func(e stmt.Expression) int64 {
-		n := int64(1)
-		if v := value(e); v != nil {
-			n += int64(len(v.GetText()) + len(v.GetBlob()))
-		}
-		for _, o := range e.Operands {
-			n = min(n+of(o), most)
-		}
-		if e.Kind != stmt.ExprCall {
-			return n
-		}
-		switch e.Function {
-		case stmt.FuncHex:
-			return min(2*n, most)
-		case stmt.FuncStrftime:
-			return min(text*n, most)
-		case stmt.FuncRandomblob:
-			v := value(e.Operands[0])
-			if v == nil || !v.HasInteger() || v.GetInteger() > most {
-				return most
-			}
-			return min(n+max(v.GetInteger(), 0), most)
-		}
-		return min(n+text, most)
+	g := windowGrowth{more: number}
+	if v := value(e); v != nil {
+		g.more += int64(len(v.GetText()) + len(v.GetBlob()))
 	}
-	var growths []int64
-	for _, it := range b.list.items {
-		n := int64(1)
-		switch {
-		case it.plain != nil:
-			n += int64(len(it.value.GetText()) + len(it.value.GetBlob()))
-		case it.arithmetic != nil:
-			n = of(it.arithmetic.Expression)
-		}
-		growths = append(growths, n)
+	if e.Kind == stmt.ExprColumn || e.Kind == stmt.ExprAggregate {
+		g.times = 1
 	}
-	return growths
+	for _, o := range e.Operands {
+		of := b.windowGrowth(o)
+		g.times += of.times
+		g.more += of.more
+	}
+	factor := int64(1)
+	switch {
+	case e.Function == stmt.FuncHex:
+		factor = 2
+	case e.Function == stmt.FuncStrftime:
+		factor = number
+	case e.Function == stmt.FuncRandomblob:
+		n := int64(most)
+		if v := value(e.Operands[0]); v != nil && v.HasInteger() {
+			n = min(max(v.GetInteger(), 0), most)
+		}
+		g.more += n
+	}
+	return windowGrowth{times: min(g.times*factor, most), more: min(g.more*factor, most)}
 }
 
 // windowInput counts the rows of its source, and gives each with room for the values of the window

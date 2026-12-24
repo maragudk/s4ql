@@ -191,3 +191,53 @@ The kinds: a floor is a third of what a full run reaches, and a kind that a run 
 ### Future work
 
 None beyond the open points of step 2.
+
+## Step 4: The reviews and the final checks
+
+**Author:** window-functions builder
+
+### Prompt Context
+
+**Verbatim prompt:** "Lead here, a note for your self-review, no reply needed: Gemini quota is back (aiusage shows 0% used), so run the code-review panel with all three families (Claude on Opus, OpenAI, Gemini) instead of a second OpenAI reviewer in place of Gemini. Carry on." Later: "Lead here, a correction, no reply needed: I was wrong about Gemini. Its quota is still spent (agy answers 429 until 31 December). Review as your brief says: a second, independent OpenAI reviewer in place of Gemini. Carry on."
+
+**Interpretation:** review the branch with a panel, fix what holds, and review the fixes again.
+
+**Inferred intent:** no wrong answer and no weak check reaches the lead.
+
+### What I did
+
+Five rounds of review. The first read the whole branch with Claude on Opus and two OpenAI reviewers, the second the whole branch with all three families, and the third the fixes with all three. When the second message came, both rounds with `agy` had already finished with full reviews. The rounds after that had two OpenAI reviewers with different focus and Claude on Opus.
+
+The fixes are in the check of the length limit (`/internal/engine/window.go`), in the messages of `/internal/sql/stmt/window.go`, and in the oracle: `/internal/sql/stmt/stmttest/windowmodel.go` and `checkWindow` in `/internal/engine/window_test.go`. Beside the tests I ran an own search of generated statements against SQLite, which is not committed.
+
+### Why
+
+A sort of SQLite holds a record that s4ql does not build, so SQLite can fail with `string or blob too big` where s4ql would give rows. s4ql refuses such a row, and most findings were about how long that record can be.
+
+### What worked
+
+Following each finding with a statement that shows it. Two reviewers reasoned about the same check from opposite sides: one that it refused too little, one that it refused too much.
+
+### What didn't work
+
+- I removed the bound for a value that random bytes choose, since it refused `coalesce(hex(randomblob(k)), '')` on tiny rows. All three reviewers of the next round then showed that a long value could be given: `select k, s, case when hex(randomblob(1)) = '00' then '' else s end, row_number() over (order by k) from t order by k desc`, where SQLite gives `string or blob too big`. A row with random bytes is now measured again as it is given.
+- The fallback of the oracle excused a different sign of a zero before it compared the order of the rows, so a wrong order passed with it.
+- The model compared the message of a refusal with an unquoted, unqualified name, and called correct refusals of `x.k` and `"a.b"` faults.
+- Several rewrites led to a second refusal, or to another value: `select distinct count(*) over () from p limit 0`, `sum(max(k)) over ()`, and `select distinct count(*) over (), max(k) from p`.
+- My search reported a wrong sign of a zero that was its own mistake. SQLite reads an index for the order of `group by` also with `not indexed`, so a scan in the order of the key has to be a subquery with `order by k limit -1`.
+
+### What I learned
+
+The sign of a zero that a term of `group by` computes is that of the first row that the access reads, in both engines, and is the same with and without the window function.
+
+### What was tricky
+
+An excuse in an oracle has to say exactly what it excuses. Each of the three that I wrote too wide hid another fault: the zeros, the errors of evaluation, and the symptom "another error" of planted bugs that only number rows.
+
+### What warrants review
+
+`windowLength` in `/internal/engine/window.go`. It is the one place where s4ql refuses something that SQLite may run, on purpose, for rows near the length limit.
+
+### Future work
+
+`JoinModel` and the fallback compare rows as a multiset where the `order by` can tie, so an order between unequal keys is checked there only by the model.
