@@ -1,0 +1,406 @@
+# What each seed of TestDifferential_choice of the evaluator reaches.
+# A row is a run, what the run reached when this file was written, the least number that is
+# required of it, a third, or = for a count that is pinned exactly, and the kind. The kinds are
+# those of testdata/reached/TestDifferential_choice.kinds. Written with S4QL_RECOUNT=1 in a full run: see stmttest.Reached.
+# Do not edit a number by hand.
+seed 1	1181	393	AND: NULL
+seed 1	41	13	AND: an operand that is not computed would fail
+seed 1	631	210	AND: false
+seed 1	50	16	AND: true
+seed 1	1042	347	CASE of a value: ELSE
+seed 1	109	36	CASE of a value: a later WHEN
+seed 1	38	12	CASE of a value: an operand that is not computed would fail
+seed 1	539	179	CASE of a value: no ELSE
+seed 1	171	57	CASE of a value: the first WHEN
+seed 1	2178	726	CASE of a value: with NULL
+seed 1	840	280	CASE: ELSE
+seed 1	913	304	CASE: a condition that is NULL
+seed 1	233	77	CASE: a later WHEN
+seed 1	33	11	CASE: an operand that is not computed would fail
+seed 1	407	135	CASE: no ELSE
+seed 1	309	103	CASE: the first WHEN
+seed 1	327	109	case: blob
+seed 1	58	19	case: division by zero
+seed 1	5	1	case: element of IN longer than the record limit
+seed 1	298	99	case: integer
+seed 1	55	18	case: integer overflow
+seed 1	968	322	case: null
+seed 1	173	57	case: real
+seed 1	19	6	case: real result that is not finite
+seed 1	413	137	case: text
+seed 1	19	6	case: text or blob longer than the length limit
+seed 1	422	140	case: types refused
+seed 1	389	129	coalesce: a later argument
+seed 1	20	6	coalesce: an operand that is not computed would fail
+seed 1	112	37	coalesce: every argument NULL
+seed 1	777	259	coalesce: the first argument
+seed 1	301	100	if: ELSE
+seed 1	254	84	if: a condition that is NULL
+seed 1	35	11	if: a later WHEN
+seed 1	7	2	if: an operand that is not computed would fail
+seed 1	152	50	if: no ELSE
+seed 1	99	33	if: the first WHEN
+seed 1	312	104	ifnull: a later argument
+seed 1	9	3	ifnull: an operand that is not computed would fail
+seed 1	190	63	ifnull: every argument NULL
+seed 1	823	274	ifnull: the first argument
+seed 1	301	100	iif: ELSE
+seed 1	261	87	iif: a condition that is NULL
+seed 1	41	13	iif: a later WHEN
+seed 1	10	3	iif: an operand that is not computed would fail
+seed 1	169	56	iif: no ELSE
+seed 1	108	36	iif: the first WHEN
+seed 1	131	43	nullif: equal
+seed 1	384	128	nullif: not equal
+seed 1	821	273	nullif: with NULL
+seed 2	1126	375	AND: NULL
+seed 2	40	13	AND: an operand that is not computed would fail
+seed 2	614	204	AND: false
+seed 2	83	27	AND: true
+seed 2	949	316	CASE of a value: ELSE
+seed 2	125	41	CASE of a value: a later WHEN
+seed 2	26	8	CASE of a value: an operand that is not computed would fail
+seed 2	489	163	CASE of a value: no ELSE
+seed 2	173	57	CASE of a value: the first WHEN
+seed 2	2054	684	CASE of a value: with NULL
+seed 2	747	249	CASE: ELSE
+seed 2	853	284	CASE: a condition that is NULL
+seed 2	211	70	CASE: a later WHEN
+seed 2	37	12	CASE: an operand that is not computed would fail
+seed 2	415	138	CASE: no ELSE
+seed 2	287	95	CASE: the first WHEN
+seed 2	317	105	case: blob
+seed 2	62	20	case: division by zero
+seed 2	5	1	case: element of IN longer than the record limit
+seed 2	306	102	case: integer
+seed 2	61	20	case: integer overflow
+seed 2	938	312	case: null
+seed 2	189	63	case: real
+seed 2	21	7	case: real result that is not finite
+seed 2	371	123	case: text
+seed 2	13	4	case: text or blob longer than the length limit
+seed 2	466	155	case: types refused
+seed 2	355	118	coalesce: a later argument
+seed 2	10	3	coalesce: an operand that is not computed would fail
+seed 2	96	32	coalesce: every argument NULL
+seed 2	799	266	coalesce: the first argument
+seed 2	323	107	if: ELSE
+seed 2	263	87	if: a condition that is NULL
+seed 2	32	10	if: a later WHEN
+seed 2	10	3	if: an operand that is not computed would fail
+seed 2	149	49	if: no ELSE
+seed 2	114	38	if: the first WHEN
+seed 2	269	89	ifnull: a later argument
+seed 2	7	2	ifnull: an operand that is not computed would fail
+seed 2	197	65	ifnull: every argument NULL
+seed 2	785	261	ifnull: the first argument
+seed 2	312	104	iif: ELSE
+seed 2	246	82	iif: a condition that is NULL
+seed 2	38	12	iif: a later WHEN
+seed 2	5	1	iif: an operand that is not computed would fail
+seed 2	154	51	iif: no ELSE
+seed 2	116	38	iif: the first WHEN
+seed 2	120	40	nullif: equal
+seed 2	376	125	nullif: not equal
+seed 2	759	253	nullif: with NULL
+seed 3	1114	371	AND: NULL
+seed 3	52	17	AND: an operand that is not computed would fail
+seed 3	601	200	AND: false
+seed 3	80	26	AND: true
+seed 3	1021	340	CASE of a value: ELSE
+seed 3	115	38	CASE of a value: a later WHEN
+seed 3	29	9	CASE of a value: an operand that is not computed would fail
+seed 3	524	174	CASE of a value: no ELSE
+seed 3	179	59	CASE of a value: the first WHEN
+seed 3	2177	725	CASE of a value: with NULL
+seed 3	792	264	CASE: ELSE
+seed 3	914	304	CASE: a condition that is NULL
+seed 3	221	73	CASE: a later WHEN
+seed 3	35	11	CASE: an operand that is not computed would fail
+seed 3	411	137	CASE: no ELSE
+seed 3	284	94	CASE: the first WHEN
+seed 3	3	1	case: SQLite fails for an operand that is not taken
+seed 3	341	113	case: blob
+seed 3	48	16	case: division by zero
+seed 3	7	2	case: element of IN longer than the record limit
+seed 3	289	96	case: integer
+seed 3	59	19	case: integer overflow
+seed 3	971	323	case: null
+seed 3	200	66	case: real
+seed 3	17	5	case: real result that is not finite
+seed 3	351	117	case: text
+seed 3	19	6	case: text or blob longer than the length limit
+seed 3	458	152	case: types refused
+seed 3	379	126	coalesce: a later argument
+seed 3	20	6	coalesce: an operand that is not computed would fail
+seed 3	114	38	coalesce: every argument NULL
+seed 3	775	258	coalesce: the first argument
+seed 3	302	100	if: ELSE
+seed 3	268	89	if: a condition that is NULL
+seed 3	33	11	if: a later WHEN
+seed 3	4	1	if: an operand that is not computed would fail
+seed 3	134	44	if: no ELSE
+seed 3	102	34	if: the first WHEN
+seed 3	350	116	ifnull: a later argument
+seed 3	8	2	ifnull: an operand that is not computed would fail
+seed 3	223	74	ifnull: every argument NULL
+seed 3	862	287	ifnull: the first argument
+seed 3	303	101	iif: ELSE
+seed 3	252	84	iif: a condition that is NULL
+seed 3	51	17	iif: a later WHEN
+seed 3	16	5	iif: an operand that is not computed would fail
+seed 3	160	53	iif: no ELSE
+seed 3	111	37	iif: the first WHEN
+seed 3	122	40	nullif: equal
+seed 3	368	122	nullif: not equal
+seed 3	777	259	nullif: with NULL
+seed 4	1089	363	AND: NULL
+seed 4	24	8	AND: an operand that is not computed would fail
+seed 4	589	196	AND: false
+seed 4	76	25	AND: true
+seed 4	963	321	CASE of a value: ELSE
+seed 4	102	34	CASE of a value: a later WHEN
+seed 4	29	9	CASE of a value: an operand that is not computed would fail
+seed 4	516	172	CASE of a value: no ELSE
+seed 4	157	52	CASE of a value: the first WHEN
+seed 4	2027	675	CASE of a value: with NULL
+seed 4	786	262	CASE: ELSE
+seed 4	825	275	CASE: a condition that is NULL
+seed 4	209	69	CASE: a later WHEN
+seed 4	25	8	CASE: an operand that is not computed would fail
+seed 4	365	121	CASE: no ELSE
+seed 4	259	86	CASE: the first WHEN
+seed 4	297	99	case: blob
+seed 4	67	22	case: division by zero
+seed 4	9	3	case: element of IN longer than the record limit
+seed 4	298	99	case: integer
+seed 4	60	20	case: integer overflow
+seed 4	980	326	case: null
+seed 4	185	61	case: real
+seed 4	19	6	case: real result that is not finite
+seed 4	376	125	case: text
+seed 4	12	4	case: text or blob longer than the length limit
+seed 4	451	150	case: types refused
+seed 4	387	129	coalesce: a later argument
+seed 4	16	5	coalesce: an operand that is not computed would fail
+seed 4	130	43	coalesce: every argument NULL
+seed 4	774	258	coalesce: the first argument
+seed 4	296	98	if: ELSE
+seed 4	253	84	if: a condition that is NULL
+seed 4	38	12	if: a later WHEN
+seed 4	9	3	if: an operand that is not computed would fail
+seed 4	140	46	if: no ELSE
+seed 4	93	31	if: the first WHEN
+seed 4	296	98	ifnull: a later argument
+seed 4	8	2	ifnull: an operand that is not computed would fail
+seed 4	216	72	ifnull: every argument NULL
+seed 4	807	269	ifnull: the first argument
+seed 4	292	97	iif: ELSE
+seed 4	243	81	iif: a condition that is NULL
+seed 4	32	10	iif: a later WHEN
+seed 4	9	3	iif: an operand that is not computed would fail
+seed 4	161	53	iif: no ELSE
+seed 4	98	32	iif: the first WHEN
+seed 4	124	41	nullif: equal
+seed 4	395	131	nullif: not equal
+seed 4	759	253	nullif: with NULL
+seed 5	1124	374	AND: NULL
+seed 5	36	12	AND: an operand that is not computed would fail
+seed 5	593	197	AND: false
+seed 5	87	29	AND: true
+seed 5	1055	351	CASE of a value: ELSE
+seed 5	122	40	CASE of a value: a later WHEN
+seed 5	28	9	CASE of a value: an operand that is not computed would fail
+seed 5	481	160	CASE of a value: no ELSE
+seed 5	169	56	CASE of a value: the first WHEN
+seed 5	2079	693	CASE of a value: with NULL
+seed 5	791	263	CASE: ELSE
+seed 5	988	329	CASE: a condition that is NULL
+seed 5	234	78	CASE: a later WHEN
+seed 5	32	10	CASE: an operand that is not computed would fail
+seed 5	430	143	CASE: no ELSE
+seed 5	280	93	CASE: the first WHEN
+seed 5	345	115	case: blob
+seed 5	46	15	case: division by zero
+seed 5	8	2	case: element of IN longer than the record limit
+seed 5	299	99	case: integer
+seed 5	51	17	case: integer overflow
+seed 5	968	322	case: null
+seed 5	209	69	case: real
+seed 5	23	7	case: real result that is not finite
+seed 5	370	123	case: text
+seed 5	19	6	case: text or blob longer than the length limit
+seed 5	423	141	case: types refused
+seed 5	397	132	coalesce: a later argument
+seed 5	17	5	coalesce: an operand that is not computed would fail
+seed 5	121	40	coalesce: every argument NULL
+seed 5	798	266	coalesce: the first argument
+seed 5	300	100	if: ELSE
+seed 5	249	83	if: a condition that is NULL
+seed 5	43	14	if: a later WHEN
+seed 5	8	2	if: an operand that is not computed would fail
+seed 5	154	51	if: no ELSE
+seed 5	125	41	if: the first WHEN
+seed 5	303	101	ifnull: a later argument
+seed 5	4	1	ifnull: an operand that is not computed would fail
+seed 5	220	73	ifnull: every argument NULL
+seed 5	796	265	ifnull: the first argument
+seed 5	294	98	iif: ELSE
+seed 5	260	86	iif: a condition that is NULL
+seed 5	47	15	iif: a later WHEN
+seed 5	6	2	iif: an operand that is not computed would fail
+seed 5	188	62	iif: no ELSE
+seed 5	113	37	iif: the first WHEN
+seed 5	155	51	nullif: equal
+seed 5	384	128	nullif: not equal
+seed 5	803	267	nullif: with NULL
+seed 6	1161	387	AND: NULL
+seed 6	35	11	AND: an operand that is not computed would fail
+seed 6	608	202	AND: false
+seed 6	76	25	AND: true
+seed 6	1022	340	CASE of a value: ELSE
+seed 6	131	43	CASE of a value: a later WHEN
+seed 6	39	13	CASE of a value: an operand that is not computed would fail
+seed 6	535	178	CASE of a value: no ELSE
+seed 6	180	60	CASE of a value: the first WHEN
+seed 6	2221	740	CASE of a value: with NULL
+seed 6	776	258	CASE: ELSE
+seed 6	900	300	CASE: a condition that is NULL
+seed 6	189	63	CASE: a later WHEN
+seed 6	20	6	CASE: an operand that is not computed would fail
+seed 6	437	145	CASE: no ELSE
+seed 6	329	109	CASE: the first WHEN
+seed 6	302	100	case: blob
+seed 6	57	19	case: division by zero
+seed 6	8	2	case: element of IN longer than the record limit
+seed 6	296	98	case: integer
+seed 6	53	17	case: integer overflow
+seed 6	1012	337	case: null
+seed 6	192	64	case: real
+seed 6	26	8	case: real result that is not finite
+seed 6	391	130	case: text
+seed 6	16	5	case: text or blob longer than the length limit
+seed 6	403	134	case: types refused
+seed 6	380	126	coalesce: a later argument
+seed 6	17	5	coalesce: an operand that is not computed would fail
+seed 6	111	37	coalesce: every argument NULL
+seed 6	809	269	coalesce: the first argument
+seed 6	295	98	if: ELSE
+seed 6	263	87	if: a condition that is NULL
+seed 6	37	12	if: a later WHEN
+seed 6	12	4	if: an operand that is not computed would fail
+seed 6	172	57	if: no ELSE
+seed 6	111	37	if: the first WHEN
+seed 6	329	109	ifnull: a later argument
+seed 6	6	2	ifnull: an operand that is not computed would fail
+seed 6	220	73	ifnull: every argument NULL
+seed 6	784	261	ifnull: the first argument
+seed 6	313	104	iif: ELSE
+seed 6	286	95	iif: a condition that is NULL
+seed 6	36	12	iif: a later WHEN
+seed 6	8	2	iif: an operand that is not computed would fail
+seed 6	182	60	iif: no ELSE
+seed 6	107	35	iif: the first WHEN
+seed 6	113	37	nullif: equal
+seed 6	379	126	nullif: not equal
+seed 6	829	276	nullif: with NULL
+seed 7	1089	363	AND: NULL
+seed 7	35	11	AND: an operand that is not computed would fail
+seed 7	599	199	AND: false
+seed 7	80	26	AND: true
+seed 7	1029	343	CASE of a value: ELSE
+seed 7	114	38	CASE of a value: a later WHEN
+seed 7	33	11	CASE of a value: an operand that is not computed would fail
+seed 7	515	171	CASE of a value: no ELSE
+seed 7	172	57	CASE of a value: the first WHEN
+seed 7	2165	721	CASE of a value: with NULL
+seed 7	760	253	CASE: ELSE
+seed 7	872	290	CASE: a condition that is NULL
+seed 7	223	74	CASE: a later WHEN
+seed 7	29	9	CASE: an operand that is not computed would fail
+seed 7	420	140	CASE: no ELSE
+seed 7	296	98	CASE: the first WHEN
+seed 7	287	95	case: blob
+seed 7	60	20	case: division by zero
+seed 7	5	1	case: element of IN longer than the record limit
+seed 7	293	97	case: integer
+seed 7	49	16	case: integer overflow
+seed 7	1008	336	case: null
+seed 7	191	63	case: real
+seed 7	28	9	case: real result that is not finite
+seed 7	376	125	case: text
+seed 7	17	5	case: text or blob longer than the length limit
+seed 7	444	148	case: types refused
+seed 7	386	128	coalesce: a later argument
+seed 7	18	6	coalesce: an operand that is not computed would fail
+seed 7	109	36	coalesce: every argument NULL
+seed 7	816	272	coalesce: the first argument
+seed 7	258	86	if: ELSE
+seed 7	216	72	if: a condition that is NULL
+seed 7	44	14	if: a later WHEN
+seed 7	7	2	if: an operand that is not computed would fail
+seed 7	149	49	if: no ELSE
+seed 7	96	32	if: the first WHEN
+seed 7	286	95	ifnull: a later argument
+seed 7	7	2	ifnull: an operand that is not computed would fail
+seed 7	206	68	ifnull: every argument NULL
+seed 7	842	280	ifnull: the first argument
+seed 7	308	102	iif: ELSE
+seed 7	251	83	iif: a condition that is NULL
+seed 7	36	12	iif: a later WHEN
+seed 7	11	3	iif: an operand that is not computed would fail
+seed 7	142	47	iif: no ELSE
+seed 7	120	40	iif: the first WHEN
+seed 7	111	37	nullif: equal
+seed 7	393	131	nullif: not equal
+seed 7	806	268	nullif: with NULL
+seed 8	1233	411	AND: NULL
+seed 8	23	7	AND: an operand that is not computed would fail
+seed 8	618	206	AND: false
+seed 8	60	20	AND: true
+seed 8	1067	355	CASE of a value: ELSE
+seed 8	131	43	CASE of a value: a later WHEN
+seed 8	40	13	CASE of a value: an operand that is not computed would fail
+seed 8	508	169	CASE of a value: no ELSE
+seed 8	144	48	CASE of a value: the first WHEN
+seed 8	2134	711	CASE of a value: with NULL
+seed 8	855	285	CASE: ELSE
+seed 8	892	297	CASE: a condition that is NULL
+seed 8	219	73	CASE: a later WHEN
+seed 8	34	11	CASE: an operand that is not computed would fail
+seed 8	387	129	CASE: no ELSE
+seed 8	282	94	CASE: the first WHEN
+seed 8	326	108	case: blob
+seed 8	55	18	case: division by zero
+seed 8	11	3	case: element of IN longer than the record limit
+seed 8	299	99	case: integer
+seed 8	43	14	case: integer overflow
+seed 8	983	327	case: null
+seed 8	211	70	case: real
+seed 8	21	7	case: real result that is not finite
+seed 8	382	127	case: text
+seed 8	11	3	case: text or blob longer than the length limit
+seed 8	406	135	case: types refused
+seed 8	395	131	coalesce: a later argument
+seed 8	19	6	coalesce: an operand that is not computed would fail
+seed 8	120	40	coalesce: every argument NULL
+seed 8	839	279	coalesce: the first argument
+seed 8	315	105	if: ELSE
+seed 8	276	92	if: a condition that is NULL
+seed 8	44	14	if: a later WHEN
+seed 8	8	2	if: an operand that is not computed would fail
+seed 8	172	57	if: no ELSE
+seed 8	94	31	if: the first WHEN
+seed 8	294	98	ifnull: a later argument
+seed 8	4	1	ifnull: an operand that is not computed would fail
+seed 8	231	77	ifnull: every argument NULL
+seed 8	851	283	ifnull: the first argument
+seed 8	337	112	iif: ELSE
+seed 8	253	84	iif: a condition that is NULL
+seed 8	29	9	iif: a later WHEN
+seed 8	8	2	iif: an operand that is not computed would fail
+seed 8	132	44	iif: no ELSE
+seed 8	111	37	iif: the first WHEN
+seed 8	125	41	nullif: equal
+seed 8	396	132	nullif: not equal
+seed 8	845	281	nullif: with NULL

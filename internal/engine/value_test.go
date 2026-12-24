@@ -811,7 +811,7 @@ func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.S
 	counted := func() { o.setChanges(t, i.changes) }
 	if got.err == "not supported" {
 		counted()
-		for _, part := range []string{" compared with ", "correlated subquery", " beside a value ", " for the column ", ": alias in WHERE "} {
+		for _, part := range []string{" compared with ", "correlated subquery", " beside a value ", " for the column ", ": alias in WHERE ", ": values of several types in "} {
 			if strings.Contains(got.message, part) {
 				return excusedValueClass, ""
 			}

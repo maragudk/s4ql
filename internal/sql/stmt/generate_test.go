@@ -1186,7 +1186,7 @@ var nearMisses = map[string][]string{
 		"update %[1]v set %[2]v = cast(%[3]v as int)",
 		"update %[1]v set %[2]v = %[3]v || null",
 		"update %[1]v set %[2]v = %[3]v is null",
-		"update %[1]v set %[2]v = coalesce(%[3]v, 1)",
+		"update %[1]v set %[2]v = max(%[3]v, 1)",
 		"update %[1]v set %[2]v = (select 1)",
 		"update %[1]v set %[2]v = (select %[2]v from %[1]v)",
 		"update %[1]v set %[2]v = %[3]v where %[2]v = (select %[2]v from %[1]v where %[2]v = (select 1))",

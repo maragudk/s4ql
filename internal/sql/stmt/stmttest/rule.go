@@ -170,7 +170,8 @@ func DefaultMessage(table, column string, f Failure) string {
 //     quirk of the operator of f, which SQLite showed on e, justifies any value of such a default,
 //     and, for an overflow, SQLite's `string or blob too big` in place of the query, where the real
 //     of the overflow is too long a length; a default of text or a blob without randomblob has no
-//     evaluation error of its operators.
+//     evaluation error of its operators. A default with a CASE or a function that gives one of its
+//     arguments can have such an operator in a condition, so any value of it is justified in the same way.
 //
 // Two readings that SQLite computes to NULL are the same value, so a misreading that only changes
 // which error comes first, where both give NULL, is not found here.
@@ -204,7 +205,8 @@ func JustifyDefault(c TableColumn, e stmt.Expression, f Failure, query func(src 
 			return "", nil
 		}
 	}
-	if random {
+	// A default that chooses can compare the result of the operator, and then give any value.
+	if random || hasChoice(e) {
 		return "", nil
 	}
 	what := map[string]string{"1": "NULL", "2": "a real", "3": "a value that is neither NULL nor a real"}[rows[0]]
@@ -744,6 +746,14 @@ func TermText(t stmt.Term, subs []stmt.Select, args []any) (string, []any) {
 // operator, also a comparison, in parentheses, so that SQLite reads the tree of e, and the arguments of its ?, each literal as SQLite binds it, in the
 // order of the text.
 func ExpressionText(e stmt.Expression, args []any) (string, []any) {
+	if e.Chooses() || e.Kind == stmt.ExprAnd {
+		var bound []any
+		return choiceText(e, func(o stmt.Expression) string {
+			text, textArgs := ExpressionText(o, args)
+			bound = append(bound, textArgs...)
+			return text
+		}), bound
+	}
 	switch e.Kind {
 	case stmt.ExprCall:
 		if e.Function.Current() {
@@ -756,7 +766,7 @@ func ExpressionText(e stmt.Expression, args []any) (string, []any) {
 			return e.Aggregate.String(), nil
 		}
 		text, bound := ExpressionText(e.Operands[0], args)
-		return e.Aggregate.String() + "(" + text + ")", bound
+		return e.Aggregate.Call(text), bound
 	case stmt.ExprValue:
 		return "?", []any{BoundValue(stmt.Term{Value: e.Value}, args)}
 	case stmt.ExprParameter:
