@@ -1040,14 +1040,14 @@ func (e Expression) Always() int {
 	return len(e.Operands)
 }
 
-// HasSpelledLiteral reports whether e holds a real, a blob, or an integer beyond 32 bits, which GROUP BY and
-// ORDER BY match by its text, so that 1.0 and 1.00 are two.
+// HasSpelledLiteral reports whether e holds a real, a blob, an integer beyond 32 bits, or 0, which GROUP BY and
+// ORDER BY match by its text, so that 1.0 and 1.00 are two, and 0 and -0.
 func (e Expression) HasSpelledLiteral() bool {
 	switch v := e.Value.(type) {
 	case Real, Blob:
 		return true
 	case Integer:
-		return v < -math.MaxInt32 || v > math.MaxInt32
+		return v == 0 || v < -math.MaxInt32 || v > math.MaxInt32
 	}
 	return slices.ContainsFunc(e.Operands, Expression.HasSpelledLiteral)
 }

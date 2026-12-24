@@ -3050,7 +3050,7 @@ var checkCases = []checkCase{
 	{name: "a subquery of a table with a schema", src: "select * from t where k = (select k from main.u)", err: "s4ql: not supported: schema name (at offset 41)"},
 	{name: "a subquery of two tables", src: "select * from t where k = (select k from u, w)", err: "s4ql: not supported: join in a subquery; run the subquery first as a SELECT of its own in the same transaction, and write a parameter for the value of its only row, NULL without a row, or ? = 1 for EXISTS (at offset 42)"},
 	{name: "a subquery with offset", src: "select * from t where k = (select k from u limit 1 offset 1)", err: "s4ql: not supported: OFFSET (at offset 51)"},
-	{name: "a subquery with a column of the table of the statement", src: "select * from t where k = (select k from u where t.v = x)", err: "s4ql: not supported: column with the name of a table (at offset 49)"},
+	{name: "a subquery with a column of the table of the statement", src: "select * from t where k = (select k from u where t.v = x)", err: "s4ql: not supported: column with the name of a table; read the rows of the outer table, and then the subquery for each of them, in statements of one transaction (at offset 49)"},
 	{name: "a subquery with a numbered parameter", src: "select * from t where k = (select k from u where x = ?1)", err: "s4ql: not supported: numbered parameter (at offset 53)"},
 	{name: "a subquery without its closing parenthesis", src: "select * from t where k = (select k from u", err: "incomplete input"},
 	{name: "a subquery with a closing parenthesis too many", src: "select * from t where k = (select k from u))", err: `near ")": syntax error`},

@@ -6737,7 +6737,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"tiesForward", hammerWorkload, "hammer", stmttest.SelectList, sortedFinds},
 		// The select list of every row computed before the LIMIT cuts the rows: 151 seeds, 105 of them by its
 		// own violation, by a failure of a row that the LIMIT leaves out, before the rows that the rules give.
-		{"listBeforeLimit", hammerWorkload, "hammer", stmttest.SelectList, []string{"before its failure, and the rules", "by the rules of order the select fails nowhere", "internal error: the column at"}},
+		{"listBeforeLimit", hammerWorkload, "hammer", stmttest.SelectList, []string{"before its failure, and the rules", "by the rules of order the select fails nowhere", "internal error: the column at", "internal error: a value of type"}},
 		// A key error reported after the partial spool drains. Of 93 detections, 65 name this violation.
 		{"keyFailsLate", hammerWorkload, "hammer", stmttest.SelectList, []string{"before a key of the sort fails", "by the rules of order a key of the sort fails first"}},
 		// A comparison with NULL as a result column that gives 0: 271 seeds, 249 of them by its own violation,

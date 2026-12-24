@@ -1209,6 +1209,9 @@ const (
 	// that of the first row that fails in its order, changed one at a time. See
 	// [pair.checkUpdateOrder] and docs/todo/update-order.md.
 	excusedPlannerOrder = "an update whose rows SQLite's planner reads by another access than the rules, checked row by row in each order"
+	// excusedGroupTooBig is a grouped select whose record of a row is longer than the lowered length limit.
+	// See [pair.groupTooBig].
+	excusedGroupTooBig = "a grouped select whose record is longer than the length limit, checked against SQLite and the length of the rows"
 	// excusedReturningTooBig is an insert, an update, or a delete with RETURNING, which SQLite refuses
 	// with `string or blob too big` under a lowered length limit, where s4ql gives the rows: SQLite
 	// writes each row of RETURNING into a record of its own, which can be longer than the row's record

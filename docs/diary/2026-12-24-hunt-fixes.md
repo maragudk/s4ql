@@ -166,7 +166,8 @@ Each run of the counts found a gap of the tests, and none found a fault in the e
 - Its model of `count(distinct x)` knew no alias of a join, in seed 84 of `joins`.
 - The test compared the name of a forced index by its exact letters, and the engine in any case, in seed 3200177.
 - A `group by` with two repeated terms has two refusals, in seed 9600596. The generator now draws at most one.
-- The generator quoted the column `without` as `"with"out`, in seed 2321.
+- The generator quoted the column `without` as `"with"out`, in seed 2321, and wrote `casT.REName`, which is a syntax error, in seed 9600113. It now asks the parser whether a name can begin a term without quotes.
+- At 400 sequences, five sequences of `selectlist` grouped by a text of about 1,000 bytes under the lowered length limit, such as seed 10225: `the engine gives not supported (s4ql: not supported: grouping record over the length limit within SQLite lookaside (at offset 93)), and the rules []`. The model does not measure records. `pair.groupTooBig` excuses it now, where SQLite gives the error too, or a row is long enough for the refusal.
 - Three kinds of the count files came up fewer than three times, because the new draws took the place of others, such as `no run reaches "reached: returning: insert or nothing that fails"`. Their draws are more frequent now.
 
 ### What I learned
@@ -193,7 +194,7 @@ The profile `distinct` draws no `order by` with a wrong table, which would have 
 
 **Verbatim prompt:** Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-hunt-fixes/brief.md and carry it out.
 
-**Interpretation:** One Claude reviewer on Opus and one codex reviewer read the diff, and I fix what is right, with a failing test first.
+**Interpretation:** One Claude reviewer on Opus and one codex reviewer read the diff, and I fix what is right, with a failing test first. The engine changed after the first round, so there was a second.
 
 **Inferred intent:** A second look at a change to what names mean.
 
@@ -202,6 +203,8 @@ The profile `distinct` draws no `order by` with a wrong table, which would have 
 Both reviewers found that `select distinct v + 1 from t order by x.v + 1` gave rows where SQLite gives `no such column: x.v`. My change had made the statement pass take the two for one expression, and the engine ordered by the result column without a look at the names in `order by`. `orderKeys` in `/internal/engine/results.go` now looks them up as a grouped select does.
 
 Both also found advice that gave other rows, or that did not run. `limit 0` and `where` make a constant subquery empty, `-((-2 + 1))` is not `2 + 1`, `current_date` without quotes is the date, two calls of `randomblob` are two draws, and a `like` is not taken by a CASE. Each has its own message now, and `TestEngine_rewrites` follows each that names one statement.
+
+The second round, on commit f8678fb2, found no row that differs. The Claude reviewer ran 48,000 grouped statements of its own. Both found more advice to correct: for `update t set s = t.'s'` it led to `'s'`, a text, and so to other data. In `update ... from` the bare name can be ambiguous. In a correlated subquery, leaving out both tables gives other rows. The two signs of `-(((-2) + 1))` are not two signs of one value. A test for NULL in the application needs the `limit` there too.
 
 ### Why
 

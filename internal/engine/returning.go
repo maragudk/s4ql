@@ -198,11 +198,9 @@ func (r *returning) bind(b build, writes bool) error {
 }
 
 // wholeReal refuses the value e of a RETURNING of an insert or an update of the table t that is that of a
-// column of type REAL, as a CASE or a function that gives one of its arguments chose it. SQLite takes the
-// row from what it writes, in which a whole number of up to 48 bits is an integer, and turns it back into a
-// real only for a column alone: `returning r` gives 3.0, and `returning coalesce(r, 0.5)` gives 3. The two
-// differ in the type of one value and not in the next row, so neither is what the statement asks for. A
-// delete reads the row, and arithmetic gives a real.
+// column of type REAL, as a CASE or a function that gives one of its arguments chose it. There SQLite gives a
+// whole number of up to 48 bits as an integer: `returning r` gives 3.0, and `returning coalesce(r, 0.5)` gives
+// 3. A delete gives a real for both, and so does arithmetic.
 func wholeReal(t *s4qlpb.CreateTable, e stmt.Expression) error {
 	if !e.Chooses() {
 		return nil

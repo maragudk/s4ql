@@ -3,6 +3,7 @@ package stmt
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"maragu.dev/s4ql/internal/sql/ast"
 )
@@ -274,14 +275,18 @@ func (r *recognizer) reference(x *ast.ColumnRef) Name {
 }
 
 // withoutTable says to write the column x, which is not supported with the name of its table, without it,
-// where that is the same column: where the table is that of [recognizer.own].
+// where that is the same column: where the table is that of [recognizer.own]. In a subquery that names a table
+// around it, that would leave the other column.
 func (r *recognizer) withoutTable(x *ast.ColumnRef) string {
+	if r.correlated && !x.Schema.Present() {
+		return "; read the rows of the outer table, and then the subquery for each of them, in statements of one transaction"
+	}
 	if r.own == "" || x.Schema.Present() || asciiLower(dequote(x.Table)) != r.own {
 		return ""
 	}
-	switch asciiLower(x.Column.Text) {
-	case "current_date", "current_time", "current_timestamp", "true", "false":
-		// Alone and without quotes, the word is a value.
+	switch text := asciiLower(x.Column.Text); {
+	case strings.HasPrefix(text, "'"), slices.Contains([]string{"current_date", "current_time", "current_timestamp", "true", "false"}, text):
+		// Alone and without double quotes, it is a value.
 		return "; write the name of the column alone, in double quotes"
 	}
 	return "; write the name of the column alone"

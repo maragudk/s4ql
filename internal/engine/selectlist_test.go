@@ -59,6 +59,27 @@ func listedStatement(s stmt.Statement) bool {
 	return ok && sel.Results != nil || hasExists(s) || hasAggregateSubquery(s)
 }
 
+// groupTooBig reports whether the answer a to the grouped select q of the text src, with the arguments args,
+// is that a record of its groups is longer than a lowered length limit, which the model of the groups does
+// not measure: `string or blob too big`, which SQLite must give too, or, for a record that SQLite may still
+// build, a refusal. A row of the table must then have values whose record can be longer than the limit: each
+// column once, and as each grouping term, of which hex gives twice the length.
+func (p *pair) groupTooBig(src string, q *stmt.Select, args []any, a answer) bool {
+	t, o := p.t, p.o
+	t.Helper()
+	refused := strings.HasPrefix(a.message, "s4ql: not supported: grouping record over the length limit within SQLite lookaside")
+	if p.i.limit == 0 || !refused && (a.err != tooBig || o.run(t, src, args...).err != tooBig) {
+		return false
+	}
+	var bytes []string
+	_, columns := o.columns(t, q.Table.Value)
+	for _, c := range columns {
+		bytes = append(bytes, "coalesce(length(cast(\""+strings.ReplaceAll(c.Name, "\"", "\"\"")+"\" as blob)), 0) + 9")
+	}
+	longest := o.unlimited(t, fmt.Sprintf("select max((%v) * %v) > %v from %v", strings.Join(bytes, " + "), 1+2*len(q.GroupBy), p.i.limit, q.Table.Raw))
+	return slices.Equal(longest.rows, []string{"1"})
+}
+
 // checkListed runs the call c of the statement s, as [listedStatement] says, on the instance, by its
 // path, and on the other instance, by the rules' path, and judges each by s4ql's rules,
 // independently of the engine, with what SQLite gives on the state before the call:
@@ -135,6 +156,14 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 		return p.listedAsSQLite(c, args, got, all)
 	}
 	refusals := slices.Concat(arithmeticRefusals(t, o, s, args, p.readOnly), listedRefusals(t, o, s, args))
+	if len(refusals) == 0 && grouped {
+		for _, a := range []answer{got, all} {
+			if a.err == "not supported" && p.groupTooBig(c.Src, sel, args, a) {
+				p.y.excused(excusedGroupTooBig)
+				return ""
+			}
+		}
+	}
 	if len(refusals) > 0 || got.err == "not supported" || all.err == "not supported" {
 		for _, a := range []answer{got, all} {
 			switch {
@@ -171,6 +200,10 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 		other    bool
 	}{{got, computed, false}, {all, allComputed, true}} {
 		if why := p.listedOutcome(c, s, args, a.a, a.computed, a.other); why != "" {
+			if grouped && p.groupTooBig(c.Src, sel, args, a.a) {
+				p.y.excused(excusedGroupTooBig)
+				return ""
+			}
 			if !isSelect {
 				is.Equal(t, "", o.run(t, "rollback to s4ql_listed").err)
 				is.Equal(t, "", o.run(t, "release s4ql_listed").err)
@@ -2135,5 +2168,36 @@ func TestPair_selectList(t *testing.T) {
 		indepColStmt, err := stmt.Check(indepColSrc)
 		is.NotError(t, err)
 		is.Equal(t, 0, len(prepareRefusals(t, p.o, indepColStmt, nil, false, "no such column: nope")))
+	})
+}
+
+func TestPair_groupTooBig(t *testing.T) {
+	newSetUp := func(t *testing.T, length int) (*pair, tally) {
+		t.Helper()
+		y := tally{}
+		p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, 1000), y)
+		for _, src := range []string{"create table g (k int primary key, a text, b text, n int) strict, without rowid", "insert into g values (1, '" + strings.Repeat("x", length) + "', 'y', 3)"} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+		return p, y
+	}
+
+	t.Run("should excuse a grouped select whose record is longer than the limit, refused or with SQLite's error, and count it", func(t *testing.T) {
+		p, y := newSetUp(t, 610)
+		// A record of 1,000 to 1,200 bytes, and a longer one.
+		for i, src := range []string{"select lower(b), a from g group by lower(b), a", "select hex(b), a, lower(a) from g group by hex(b), a, lower(a)"} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true, Supported: true}), src)
+			is.Equal(t, i, y["excused: "+excusedGroupTooBig], src)
+		}
+	})
+
+	t.Run("should not excuse a refusal where every row is short, nor an error that SQLite does not give", func(t *testing.T) {
+		p, _ := newSetUp(t, 10)
+		const src = "select a, count(*) from g group by a"
+		s, err := stmt.Check(src)
+		is.NotError(t, err)
+		q := s.(*stmt.Select)
+		is.True(t, !p.groupTooBig(src, q, nil, answer{err: "not supported", message: "s4ql: not supported: grouping record over the length limit within SQLite lookaside (at offset 30)"}))
+		is.True(t, !p.groupTooBig(src, q, nil, answer{err: tooBig}))
 	})
 }

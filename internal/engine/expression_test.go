@@ -5042,18 +5042,20 @@ func TestEngine_rewrites(t *testing.T) {
 		comment  = "parentheses; write the sign and then the value, without a comment between them"
 		operand  = "value of a condition in parentheses; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END in their place"
 		length   = "value of a condition in parentheses; write a length of 1 or more in their place"
-		tested   = "parentheses; select the value in them as a result column, and test it for NULL outside the statement"
+		tested   = "parentheses; select the value in them as a result column, without LIMIT, and test it for NULL outside the statement"
 		chosen   = "condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END"
 		inPlace  = "result column other than a column or *; write the value in place of the subquery"
-		maximum  = "result column other than a column or *; write max() of the value, which is the same for every row, without ORDER BY and LIMIT"
+		maximum  = "result column other than a column or *; write max() of the value, which is the same for every row, without DISTINCT, ORDER BY, and LIMIT"
+		orNull   = "result column other than a column or *; pass its value as a ?, or NULL where its WHERE or LIMIT leaves no row"
 		itsOwn   = "result column other than a column or *; read the value in a statement of its own, and bind it"
 		upserted = "insert into t values (1, 10, 'x', 0.5), (7, 1, 'y', 1.5) on conflict (k) do update "
 		quoted   = "column with the name of a table; write the name of the column alone, in double quotes"
 		eachRow  = "result column other than a column or *; read the rows of the outer table, and then the value for each of them, in statements of one transaction"
+		outer    = "column with the name of a table; read the rows of the outer table, and then the subquery for each of them, in statements of one transaction"
 		bound    = "parentheses; pass -9223372036854775808 as a ?"
 		text     = "value of a condition in parentheses; write CASE WHEN it is true THEN '1' WHEN its opposite is true THEN '0' END in their place"
 		apart    = "value of a condition in parentheses; select each condition as a result column of its own"
-		counted  = "value of a condition in parentheses; in a statement of its own, count the rows with the condition in WHERE"
+		counted  = "value of a condition in parentheses; in a statement of its own, count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row"
 		eitherOf = "OR in a condition of CASE or iif; write a WHEN for each side, with the same THEN"
 	)
 	for _, step := range []huntStep{
@@ -5061,14 +5063,36 @@ func TestEngine_rewrites(t *testing.T) {
 		{refused: quoted, src: "update w set s = 'x' where w.true = 5", rewrite: "update w set s = 'x' where \"true\" = 5"},
 		{refused: alone, src: "update w set s = w.\"current_date\"", rewrite: "update w set s = \"current_date\""},
 		// A value of a subquery that can have no row, or that one part of it does not decide.
-		{refused: itsOwn, src: "select k from t where n = (select 5 where 0 = 1)"},
-		{refused: itsOwn, src: "select k from t where n = (select 5 limit 0)"},
+		{refused: orNull, src: "select k from t where n = (select 5 where 0 = 1)", rewrite: "select k from t where n = ?", rewriteArgs: []any{nil}},
+		{refused: orNull, src: "select k from t where n = (select 5 limit 0)", rewrite: "select k from t where n = ?", rewriteArgs: []any{nil}},
+		{refused: orNull, src: "select k from t where n = (select 5 where 1 = 1 limit 1)", rewrite: "select k from t where n = ?", rewriteArgs: []any{int64(5)}},
+		{refused: maximum, src: "select k from t where n = (select distinct 5 from u)", rewrite: "select k from t where n = (select max(5) from u)"},
+		// Alone, a name in single quotes is a value.
+		{refused: quoted, src: "update t set s = t.'s'", rewrite: "update t set s = \"s\""},
+		// A sign before several values.
+		{refused: onePair, src: "select -(((-2) + 1)) from t", rewrite: "select -(-2 + 1) from t"},
+		{refused: "parentheses; write 9223372036854775808.0 in place of the two signs and the value", src: "select -(-9223372036854775808) from t", rewrite: "select 9223372036854775808.0 from t"},
+		{refused: "condition as a value of CASE or a function; select each condition as a result column of its own", src: "select coalesce((randomblob(1) < x'80'), 2) from t"},
+		{refused: "condition as a value of CASE or a function; select each condition as a result column of its own", src: "select case when k = 1 then randomblob(1) < x'80' else 2 end from t"},
 		{refused: itsOwn, src: "select k from t where n = (select 5 from u limit 0)"},
 		{refused: itsOwn, src: "select k from t where n = (select 5 from u limit 1 offset 5)"},
 		{refused: itsOwn, src: "select k from t where n = (select 5 from u limit ?)", args: []any{int64(0)}},
 		{refused: itsOwn, src: "select k from t where n = (select 8 union select 5)"},
 		{refused: maximum, src: "select k from t where n = (select 5 from u limit 2)", rewrite: "select k from t where n = (select max(5) from u)"},
 		{refused: eachRow, src: "select k from t where n < (select v + 1 from u where u.k = t.k)"},
+		// A column of the subquery and one of the table around it, both with their tables.
+		{refused: outer, src: "select k from t where exists (select 1 from u where u.k = t.k)"},
+		{refused: outer, src: "select k from t where exists (select 1 from u where k = t.k)"},
+		{refused: outer, src: "delete from t where n < (select v from u where t.k = k)"},
+		// Beside FROM, a column without a table can be one of two.
+		{refused: "column with the name of a table", src: "update t set n = t.k from u where u.k = t.k"},
+		// Parentheses around what the place does not take in any case.
+		{refused: "LIMIT of an expression", src: "select k from t order by k limit (1 + 1)"},
+		{refused: "index on an expression", src: "create index tn on t ((n + 1))"},
+		{refused: "conflict target other than a column", src: "insert into t values (1, 10, 'x', 0.5) on conflict ((k + 1)) do nothing"},
+		{refused: out, src: "create index tn on t ((n))", rewrite: "create index tn on t (n)"},
+		// A condition in a list of IN.
+		{refused: operand, src: "select n in ((k = 1), 5) from t", rewrite: "select n in (case when k = 1 then 1 when k <> 1 then 0 end, 5) from t"},
 		// Signs that are not of the whole value in the parentheses, or whose value has no literal.
 		{refused: onePair, src: "select -((-2 + n)) from t", rewrite: "select -(-2 + n) from t"},
 		{refused: onePair, src: "select -((-n * 2)) from t", rewrite: "select -(-n * 2) from t"},
@@ -5147,7 +5171,7 @@ func TestEngine_rewrites(t *testing.T) {
 		{refused: operand, src: "select max((n = 5 and k = 2)) from t", rewrite: "select max(case when n = 5 and k = 2 then 1 when n <> 5 then 0 when k <> 2 then 0 end) from t"},
 		// CASE names what to write in place of a subquery.
 		{refused: apart, src: "select (exists (select * from u)) + 1 from t"},
-		{refused: "subquery in CASE or a function; run it on its own and pass its value as an argument", src: "select case when exists (select * from u) then 1 end + 1 from t"},
+		{refused: "subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN", src: "select case when exists (select * from u) then 1 end + 1 from t"},
 	} {
 		d := newDuo(t, 0,
 			"create table t (k int primary key, n int, s text, r real) strict, without rowid",
@@ -5156,6 +5180,9 @@ func TestEngine_rewrites(t *testing.T) {
 			"insert into u values (1, 7), (2, 8)",
 			"create table w (k int primary key, s text, \"current_date\" text, \"true\" int) strict, without rowid",
 			"insert into w values (1, 'a', 'today', 5), (2, 'b', 'never', 0)")
+		if step.refused != "" {
+			step.refused += " (at offset "
+		}
 		is.Equal(t, "", d.hunt(step), step.src)
 	}
 }

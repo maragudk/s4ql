@@ -22,6 +22,8 @@ type huntStep struct {
 	// for src.
 	refused string
 	rewrite string
+	// rewriteArgs are the arguments of rewrite, where they are not args.
+	rewriteArgs []any
 }
 
 // huntCase is a series of statements in which several features meet, run on tables of its own.
@@ -65,13 +67,13 @@ func (d *duo) hunt(s huntStep) string {
 	if strings.HasPrefix(s.src, "select") || strings.HasPrefix(s.src, "with") {
 		runs = 4 // in several directions
 	}
+	src, args := s.src, s.args
 	engineRuns := func(src string) answer {
 		if query {
-			return d.i.queryValues(src, values(s.args))
+			return d.i.queryValues(src, values(args))
 		}
-		return d.i.execValues(src, values(s.args))
+		return d.i.execValues(src, values(args))
 	}
-	src := s.src
 	if s.refused != "" {
 		got := engineRuns(s.src)
 		if got.err != "not supported" || !strings.HasPrefix(got.message, "s4ql: not supported: "+s.refused) {
@@ -81,6 +83,9 @@ func (d *duo) hunt(s huntStep) string {
 			return ""
 		}
 		src = s.rewrite
+		if s.rewriteArgs != nil {
+			args = s.rewriteArgs
+		}
 	}
 	want := d.o.run(d.t, s.src, oracleArgs(s.args)...)
 	if !query {

@@ -2058,14 +2058,14 @@ func ExistsRule(tables map[string][]TableColumn, indexes map[string]bool, s stmt
 }
 
 // oneSpelling is what the refusal of a repeated term of GROUP BY adds where SQLite tells two spellings of
-// one of its literals apart, such as 1.0 and 1.00, or "".
+// one of its literals apart, such as 1.0 and 1.00, and 0 and -0, or "".
 func oneSpelling(term stmt.Expression) string {
 	const why = ", and write its literals everywhere as the first one does"
 	switch v := term.Value.(type) {
 	case stmt.Real, stmt.Blob:
 		return why
 	case stmt.Integer:
-		if v != stmt.Integer(int32(v)) || v == math.MinInt32 {
+		if v == 0 || v != stmt.Integer(int32(v)) || v == math.MinInt32 {
 			return why
 		}
 	}
