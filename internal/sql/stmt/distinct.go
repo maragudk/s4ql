@@ -134,7 +134,7 @@ func (r *recognizer) distinctOrder(o *ast.OrderBy, s *Select, limited bool) ([]O
 			r.reject("ORDER BY an aggregate with DISTINCT; write GROUP BY in place of DISTINCT")
 		}
 		if c := windowIn(term.X); c != nil && !r.inSubquery() && !oneRow(r.core) && windowForm(c, r.core) == "" {
-			r.reject(distinctByWindow(r.core, c))
+			r.reject(distinctByWindow)
 		}
 		e, h := r.sortExpression(term.X)
 		height = max(height, h)

@@ -98,6 +98,8 @@ type reading struct {
 	inGroupBy, inHaving bool
 	// core is that of the select that it reads, the inner one in a subquery, or nil outside a select.
 	core *ast.SimpleSelect
+	// compound reports whether it is one of the selects of a compound.
+	compound bool
 	// inSort reports whether it reads a term of GROUP BY or ORDER BY.
 	inSort bool
 	// scalarAggregate permits aggregates and a result alias in this scalar subquery only.
@@ -1355,8 +1357,9 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	exists := r.exists
 	r.exists = false
 	outer := r.core
-	r.core = core
-	defer func() { r.core = outer }()
+	around := r.compound
+	r.core, r.compound = core, len(sel.Compounds) > 0
+	defer func() { r.core, r.compound = outer, around }()
 	distinct, distinctAt := r.distinct(core, exists)
 	if r.inner.Present() {
 		// A subquery of several columns has a refusal of its own.
@@ -2391,6 +2394,24 @@ func limitsToNone(l *ast.Limit) bool {
 	return !ok || n < 1 || l.Y != nil
 }
 
+// runFirst says how to run the subquery of an EXISTS before the statement, where it is a compound, or can give
+// one row at most, whose window function its aggregates refuse. What follows it is the condition to write.
+func runFirst(compound, one bool) string {
+	switch {
+	case compound:
+		return "run each SELECT of the subquery first as a statement of its own in the same transaction, combine their rows in the application as the compound does, with any LIMIT and OFFSET, and "
+	case one:
+		return "run the subquery first as a SELECT of its own in the same transaction, without a window function, LIMIT, and OFFSET, and "
+	}
+	return "run the subquery first as a SELECT of its own in the same transaction, without LIMIT and OFFSET, and "
+}
+
+// ifRowLeft says what to bind to the parameter of the condition after [runFirst].
+const ifRowLeft = ", with 1 for the parameter if these leave a row of it, and 0 if not; where the subquery has a column of the statement around it, do so" + forEachRow
+
+// forEachRow says how to test a subquery that reads a column of the statement around it.
+const forEachRow = " for each row of that, with its value bound, and test it in the application, before any LIMIT"
+
 // notRefusal names NOT of the condition or the value x, and what to write in its place: a condition
 // that is true, false, and NULL where NOT of x is.
 func notRefusal(x ast.Expr) string {
@@ -2416,8 +2437,9 @@ func notRefusal(x ast.Expr) string {
 	case *ast.Exists:
 		core, ok := x.Select.First.(*ast.SimpleSelect)
 		one := ok && oneRow(core)
-		if ok && (len(x.Select.Compounds) > 0 || limitsToNone(core.Limit) || one && core.Having != nil) {
-			return name + "; run the subquery first as a SELECT of its own in the same transaction, without LIMIT and OFFSET, and write ? = 0, with 1 for the parameter if these leave a row of it, and 0 if not"
+		compound := len(x.Select.Compounds) > 0
+		if ok && (compound || limitsToNone(core.Limit) || one && core.Having != nil) {
+			return name + "; " + runFirst(compound, one) + "write ? = 0" + ifRowLeft
 		}
 		if one {
 			return name + "; write 1 = 0 in its place, since an aggregate without GROUP BY always gives a row"
