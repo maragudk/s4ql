@@ -162,7 +162,7 @@ default	19	6	aggregates: avg subquery in SELECT
 default	17	5	aggregates: avg subquery in UPDATE
 default	47	15	aggregates: avg with NULL left out
 default	10	3	aggregates: count(x) all NULL
-default	4	1	aggregates: count(x) blob
+default	5	1	aggregates: count(x) blob
 default	27	9	aggregates: count(x) integer
 default	102	34	aggregates: count(x) no rows
 default	8	2	aggregates: count(x) real
@@ -189,7 +189,7 @@ default	44	14	aggregates: min(x) real
 default	83	27	aggregates: min(x) text
 default	21	7	aggregates: min(x) with NULL left out
 default	112	37	aggregates: min/max tie at winner
-default	15	5	aggregates: min/max winner first
+default	16	5	aggregates: min/max winner first
 default	74	24	aggregates: min/max winner in the middle
 default	37	12	aggregates: min/max winner last
 default	101	33	aggregates: ok in a write transaction after its own writes
@@ -370,7 +370,7 @@ default	1173	391	commits of an insert that computed a default expression
 default	2360	786	commits of more than one statement
 default	3985	1328	commits with a parameter
 default	26912	8970	committed writes
-default	497	165	count(*) selects by full table scan
+default	545	181	count(*) selects by full table scan
 default	17	5	count(*) selects by index equality
 default	24	8	count(*) selects by index range
 default	75	25	count(*) selects by no-row access
@@ -674,10 +674,10 @@ default	21	7	groups: LIMIT cuts groups
 default	18	6	groups: NULL HAVING comparison
 default	10	3	groups: NULL aggregate HAVING rejects a group
 default	109	36	groups: NULL expression key
-default	258	86	groups: NULL key
+default	265	88	groups: NULL key
 default	31	10	groups: ORDER BY key alias
 default	112	37	groups: WHERE rejects an input
-default	54	18	groups: after own writes
+default	55	18	groups: after own writes
 default	12	4	groups: aggregate HAVING before aggregate LIMIT
 default	50	16	groups: aggregate HAVING on expression groups
 default	14	4	groups: aggregate HAVING on ranked column groups
@@ -767,7 +767,7 @@ default	49	16	groups: scalar in UPDATE one group
 default	4	1	groups: scalar in UPDATE one group after own writes
 default	24	8	groups: several expressions
 default	322	107	groups: several results
-default	174	58	groups: shared NULL key
+default	177	59	groups: shared NULL key
 default	44	14	groups: sort backward
 default	58	19	groups: sort forward
 default	25	8	groups: sort inside a group
@@ -1812,7 +1812,7 @@ default	85	28	upserts judged by the rules: an upsert refused by the rule of exac
 default	22	7	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
 default	2589	863	upserts of their own in the log, checked by the rules
 default	2516	838	upserts of their own whose count of changes is compared with SQLite
-default	154	51	upserts refused by s4ql's rules
+default	155	51	upserts refused by s4ql's rules
 default	3111	1037	upserts that change no row, compared with SQLite
 default	7940	2646	upserts with DO NOTHING that succeeded and changed a row
 default	7846	2615	upserts with DO NOTHING that succeeded and changed no row
@@ -8154,9 +8154,9 @@ hammer	25	8	aggregates: count(x) all NULL
 hammer	28	9	aggregates: count(x) blob
 hammer	88	29	aggregates: count(x) integer
 hammer	319	106	aggregates: count(x) no rows
-hammer	21	7	aggregates: count(x) real
+hammer	22	7	aggregates: count(x) real
 hammer	58	19	aggregates: count(x) text
-hammer	35	11	aggregates: count(x) with NULL left out
+hammer	36	12	aggregates: count(x) with NULL left out
 hammer	116	38	aggregates: evaluation error in argument
 hammer	157	52	aggregates: evaluation error over results
 hammer	1065	355	aggregates: expression over results
@@ -9592,7 +9592,7 @@ hammer	681	227	statements with arithmetic refused or failed in a transaction, ch
 hammer	332	110	statements with arithmetic that failed: s4ql: division by zero in a transaction
 hammer	196	65	statements with arithmetic that failed: s4ql: division by zero of their own
 hammer	271	90	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-hammer	136	45	statements with arithmetic that failed: s4ql: integer overflow of their own
+hammer	137	45	statements with arithmetic that failed: s4ql: integer overflow of their own
 hammer	67	22	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
 hammer	31	10	statements with arithmetic that failed: s4ql: real result that is not finite of their own
 hammer	11500	3833	statements with arithmetic with SQLite's error
