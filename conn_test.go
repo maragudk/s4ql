@@ -6796,6 +6796,36 @@ func TestCountDistinct(t *testing.T) {
 	is.EqualSlice(t, []int64{4}, values(t, db, "select count(*) from t"))
 }
 
+func TestKeyOfSeveralColumns(t *testing.T) {
+	t.Run("should find, join, page, change, and upsert rows by a key of two columns, and replay them into an empty cache", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, "create table members (role text not null, person int, team text, primary key (team, person)) strict, without rowid",
+			"create table teams (name text primary key) strict, without rowid", "insert into teams values ('red'), ('blue')")
+		const set = "insert into members (team, person, role) values (?, ?, ?) on conflict (person, team) do update set role = excluded.role returning role"
+		for _, m := range [][]any{{"red", 2, "guest"}, {"blue", 1, "owner"}, {"red", 1, "owner"}, {"red", 3, "guest"}, {"red", 2, "admin"}} {
+			is.Equal(t, fmt.Sprint("role TEXT: ", m[2]), rowsText(t, db, set, m...))
+		}
+		_, err := db.ExecContext(t.Context(), "insert into members (team, person, role) values ('red', 1, 'x')")
+		is.Equal(t, "UNIQUE constraint failed: members.team, members.person", fmt.Sprint(err))
+		_, err = db.ExecContext(t.Context(), "insert into members (team, role) values ('red', 'x')")
+		is.Equal(t, "NOT NULL constraint failed: members.person", fmt.Sprint(err))
+
+		is.Equal(t, "role TEXT: admin", rowsText(t, db, "select role from members where person = ? and team = ?", 2, "red"))
+		is.Equal(t, "person INT: 2; 3", rowsText(t, db, "select person from members where team = ? and person > ? order by team, person limit 2", "red", 1))
+		is.Equal(t, "name TEXT, person INT: blue 1; red 1; red 2; red 3", rowsText(t, db, "select t.name, m.person from teams t join members m on m.team = t.name order by t.name, m.team, m.person"))
+		res, err := db.ExecContext(t.Context(), "update members set person = person + 10 where team = 'red' and person >= 2")
+		is.Equal(t, int64(2), affected(t, res, err))
+		res, err = db.ExecContext(t.Context(), "delete from members where team = 'red' and person = 13")
+		is.Equal(t, int64(1), affected(t, res, err))
+
+		const want = "role TEXT, person INT, team TEXT: admin 12 red; owner 1 blue; owner 1 red"
+		is.Equal(t, want, rowsText(t, db, "select * from members order by team, person"))
+		is.NotError(t, db.Close())
+		is.Equal(t, want, rowsText(t, w.serve(t, "b"), "select * from members order by team, person"))
+	})
+}
+
 func TestReadSpoolAlias(t *testing.T) {
 	w := newWorld(t)
 	o := w.options("a")
