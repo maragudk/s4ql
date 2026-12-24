@@ -287,3 +287,55 @@ The exception in `judgeJoin` in `/internal/engine/join_test.go`.
 ### Future work
 
 None.
+
+## Step 7: The merge with joins of three tables, and the last review
+
+**Author:** in-subquery builder
+
+### Prompt Context
+
+**Verbatim prompt:** as in step 1.
+
+**Interpretation:** #384 on `main` changed `stmt.Select.Join` into `Joins`, and conflicted with this branch in 16 files. The brief also asks for another review of engine code that changed after the panel.
+
+**Inferred intent:** a branch that the lead can merge as it is.
+
+### What I did
+
+I merged `main`, and gave `insubquery` bodies that join three tables, and joins of three tables around the subquery. Claude and OpenAI reviewed the resolution. I fixed what they found, each with a test:
+
+- `namesOf` in `/internal/engine/in.go` read the `on` of the first join of a subquery only, so a correlated name in a later one gave `1/1: no such column: t.n` where SQLite runs the statement.
+- The advice for a correlated `in` in the `on` of a left join adds rows with NULL in the application. The joins after it would not have seen them, so a longer join gets advice of its own: write the keys that pass into `on`. The first text of it dropped a `where` that an earlier join looks up by, and did not ask for the columns that the condition names.
+- `no such table` named the table of a subquery in `having` before one in `on`. SQLite looks them up in the other order, also for two tables.
+- `statement.subqueries.access` said `full_scan+primary_key` for three lookups by primary key.
+- The refusal inside `case` gave no way for a correlated subquery, or where the `in` is a value.
+- `stmttest.JoinModel.Judge` would have panicked on a join of three tables with `in (select ...)` in `on`. Nothing drew one until then.
+- The exception of step 6 took every select with an `or`. `stmttest.HasSetInOr` narrows it.
+
+### Why
+
+`main` had moved under the final runs, and the feature touches the same loops.
+
+### What worked
+
+Both reviewers looked at the merge alone. The search of my own, with joins of three tables added, found no difference in 26,766 statements that both ran or refused alike.
+
+### What didn't work
+
+At 1,000 seeds seven of the twelve planted bugs failed on symptoms that their lists did not name, such as `finds the bug by another violation: [... the event of the DISTINCT has statement.access "none", and the model "full_scan"]`. Each run stops at the first such seed, so it took several. I replayed each seed without its bug, where it passed, before I named the symptom.
+
+### What I learned
+
+A profile that draws only what one branch knows hides what a merge creates.
+
+### What was tricky
+
+`inOwnChanges` was once found only by the replay of the log at the end: the last write was a `delete` whose commit had an unknown outcome, and it deleted other rows.
+
+### What warrants review
+
+`lateSubqueries` in `/internal/engine/results.go`, `readSet` and `correlatedSet` in `/internal/engine/in.go`.
+
+### Future work
+
+None beyond the open points in `/docs/todo/in-list.md`.
