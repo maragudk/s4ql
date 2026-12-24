@@ -21,15 +21,23 @@ type Error struct {
 	// Code is SQLite's primary result code, such as 19 for SQLITE_CONSTRAINT.
 	Code int
 
-	// ExtendedCode is SQLite's extended result code, such as 1555 for SQLITE_CONSTRAINT_PRIMARYKEY.
+	// ExtendedCode is SQLite's extended result code, such as 1555 for SQLITE_CONSTRAINT_PRIMARYKEY
+	// and 2067 for SQLITE_CONSTRAINT_UNIQUE.
 	ExtendedCode int
 
 	// Message of SQLite, such as `no such table: t1`.
 	Message string
+
+	// advice is what to write instead, or empty.
+	advice string
 }
 
-// Error gives SQLite's message.
+// Error gives SQLite's message, and after it, for a statement that another can replace, s4ql's own
+// advice on what to write instead. [Error.Message] is SQLite's alone.
 func (e *Error) Error() string {
+	if e.advice != "" {
+		return e.Message + "; " + e.advice
+	}
 	return e.Message
 }
 
@@ -156,7 +164,7 @@ func publicError(err error) error {
 		return nil
 	}
 	if se, ok := errors.AsType[*sqlerr.Error](err); ok {
-		return &Error{Code: se.Code, ExtendedCode: se.ExtendedCode, Message: se.Message}
+		return &Error{Code: se.Code, ExtendedCode: se.ExtendedCode, Message: se.Message, advice: se.Advice}
 	}
 	if ns, ok := errors.AsType[*stmt.NotSupportedError](err); ok {
 		// The message of the error itself, which starts with "s4ql: not supported: ".

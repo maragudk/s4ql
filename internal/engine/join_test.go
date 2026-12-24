@@ -1528,6 +1528,8 @@ func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 	prefix, what := "joins: ", "join"
 	if stmttest.HasOr(s) {
 		prefix, what = "or: ", "select"
+	} else if p.uniques {
+		prefix, what = "unique: ", "select"
 	} else if p.keys {
 		prefix, what = "keys: ", "select"
 	}

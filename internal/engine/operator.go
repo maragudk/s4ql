@@ -1334,7 +1334,7 @@ func (i *insert) check(ctx context.Context) error {
 			return err
 		}
 		if old != nil {
-			return uniqueFailed(i.table, i.key)
+			return uniqueFailed(&core.UniqueError{PrimaryKey: true, Message: uniqueSet{columns: i.key}.failure(i.table)})
 		}
 	}
 	if err := i.computeFirst(); err != nil {
@@ -1560,21 +1560,15 @@ func (i *insert) run(ctx context.Context) (n int64, err error) {
 		}
 		// SQLite builds the record of the row before it looks for its key, so a row whose record is
 		// too long gets `string or blob too big` before `UNIQUE constraint failed`. The storage
-		// measures the row as SQLite does, and inserts nothing for a key that the table has, also one
+		// measures the row as SQLite does, and fails for the unique values of another row, also one
 		// that an earlier row of the source wrote.
-		inserted, err := i.w.insertNew(ctx, name, row)
+		_, err = i.w.insertNew(ctx, name, row, core.Conflict{})
+		if met := i.met(row); met && i.planted.rowsBlind && collided(err) != nil {
+			// The planted bug.
+			err = i.w.upsert(ctx, name, row)
+		}
 		if err != nil {
 			return n, err
-		}
-		if met := i.met(row); met && !inserted && i.planted.rowsBlind {
-			// The planted bug.
-			inserted = true
-			if err := i.w.upsert(ctx, name, row); err != nil {
-				return n, err
-			}
-		}
-		if !inserted {
-			return n, uniqueFailed(i.table, i.key)
 		}
 		if err := i.ret.add(ctx, row); err != nil {
 			return n, err
@@ -1660,8 +1654,8 @@ func (r *replaceTable) run(ctx context.Context) (int64, error) {
 // update sets columns of each row of its source: the rows that the statement finds, by a scan of a
 // table, below a filter if the statement has a WHERE. It changes them as [changeRows] says, and fails,
 // as SQLite fails the row that it changes, with `string or blob too big` for a row whose record is too
-// long, and with SQLite's error of a key that exists for a row whose new key another row has, also one
-// that an earlier row of the statement wrote. Where SQLite changes the rows in the order of an index, as
+// long, and with SQLite's error of uniqueness for a row whose new key, or whose new values of another
+// set of unique columns, another row has, also one that an earlier row of the statement wrote. Where SQLite changes the rows in the order of an index, as
 // [changeOrder] says, the update changes them in the order of the key, and replays a run that fails for
 // a row in SQLite's order, as [replayer] says, for SQLite's error.
 type update struct {
@@ -1690,6 +1684,10 @@ type update struct {
 	// at each call: it reads its rows once, in SQLite's order, and never again, since another read
 	// would draw other values.
 	draws bool
+	// unique holds the sets of unique columns of the table. An update that sets a column of one runs
+	// once, in SQLite's order, as one that draws does, since a row can have the values of another in one
+	// order and not in the other.
+	unique []uniqueSet
 	// ret holds the rows of its RETURNING, or is nil for an update without one.
 	ret *returning
 	// bugs planted in the update, for the tests of this package, and the clock and the binding of the
@@ -1837,10 +1835,11 @@ func (u *update) checkNotNull(row []*s4qlpb.Value) error {
 // run the update in the order of the key, or in SQLite's order where that is the order of the key
 // too. Which rows fail does not depend on the order, so a run that changes every row is SQLite's,
 // and one that fails for a row is replayed in SQLite's order, as [update.replays] says. An update
-// that draws runs in SQLite's order, and is never replayed.
+// that draws, or that sets a unique column, runs in SQLite's order, and is never replayed.
 func (u *update) run(ctx context.Context) (int64, error) {
 	o := u.changes
-	if o.by != nil && !u.draws {
+	if u.mayReplay() || u.bugs.uniqueKeyOrder {
+		// With the planted bug uniqueKeyOrder, an update never runs in the order of an index.
 		o = changeOrder{}
 	}
 	n, err := u.runIn(ctx, o)
@@ -1850,7 +1849,7 @@ func (u *update) run(ctx context.Context) (int64, error) {
 	return n, err
 }
 
-func (u *update) mayReplay() bool { return u.changes.by != nil && !u.draws }
+func (u *update) mayReplay() bool { return u.changes.by != nil && !u.draws && !u.setsUnique() }
 
 // replays reports whether the update, whose run failed with err, changes its rows in SQLite's order
 // in another order than its run, and whether err is that of a row, as [failsRow] says: then another
@@ -1912,7 +1911,7 @@ func (u *update) runIn(ctx context.Context, o changeOrder) (int64, error) {
 		}
 		if same {
 			if err := u.w.upsert(ctx, name, row); err != nil {
-				return err
+				return u.collision(ctx, row, err)
 			}
 			return u.ret.add(ctx, given)
 		}
@@ -1925,12 +1924,8 @@ func (u *update) runIn(ctx context.Context, o changeOrder) (int64, error) {
 			}
 		}
 		// Else a planted bug: the row of the old key stays.
-		inserted, err := u.w.insertNew(ctx, name, row)
-		if err != nil {
-			return err
-		}
-		if !inserted {
-			return uniqueFailed(u.table, u.key)
+		if _, err := u.w.insertNew(ctx, name, row, core.Conflict{}); err != nil {
+			return u.collision(ctx, row, err)
 		}
 		return u.ret.add(ctx, given)
 	})
@@ -2056,6 +2051,9 @@ func finds(ctx context.Context, src source) (bool, error) {
 // that fails, or else that of src. Where the tests force a path whose scan finds the rows in another
 // order than o, the rows before that row are those of the path, as the rows whose conditions are
 // evaluated at all are.
+//
+// Where change fails with an [updateCollision], changeRows looks among the keys that are left for the
+// one of the row that has the values, and gives the error with the advice if it finds it.
 func changeRows(ctx context.Context, w writer, name string, key []int, src source, o changeOrder, b bugs, updatesKey bool, change func(key []*s4qlpb.Value) error) (int64, error) {
 	if b.changeNothing {
 		// The planted bug: the statement finds no row.
@@ -2065,6 +2063,7 @@ func changeRows(ctx context.Context, w writer, name string, key []int, src sourc
 		return changedOneByOne(ctx, key, f, updatesKey, change)
 	}
 	var n int64
+	var failed *updateCollision
 	err := w.keys(ctx, name, o.by, func(k keySet) error {
 		var found error
 		for row, err := range src.rows(ctx) {
@@ -2086,10 +2085,23 @@ func changeRows(ctx context.Context, w writer, name string, key []int, src sourc
 			if err != nil {
 				return err
 			}
+			if failed != nil {
+				// Only whether the statement changes the row that made it fail is still open.
+				if slices.EqualFunc(key, failed.holder, equalValues) {
+					return failed.later()
+				}
+				continue
+			}
 			if err := change(key); err != nil {
+				if errors.As(err, &failed) {
+					continue
+				}
 				return err
 			}
 			n++
+		}
+		if failed != nil {
+			return failed.failed
 		}
 		return found
 	})
@@ -3570,6 +3582,11 @@ func (b build) access(ctx context.Context, t *s4qlpb.CreateTable, conditions []c
 		indexes = slices.Clone(indexes)
 		slices.Reverse(indexes)
 	}
+	if b.how.bugs.uniqueOrderTotal && !p.sort {
+		// The planted bug.
+		o.columns = b.how.bugs.totalAfter(indexes, o.columns)
+		rules = o
+	}
 	if p.kind == pathIndex {
 		if a, ok, err := forcedAccess(t, indexes, conditions, o, p, b.how.bugs); err != nil || ok {
 			return a, err
@@ -3676,13 +3693,15 @@ func null() *s4qlpb.Value {
 // DELETE, see [build.change]; their scan reads the rows as [build.access] says, by the reading how.
 // For CREATE INDEX and DROP INDEX, see [buildCreateIndex] and [buildDropIndex].
 func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bugs, limit int, env expr.Env, how reading) (sink, error) {
+	_, updates := p.(*Update)
+	w = b.plantUnique(w, updates)
 	switch p := p.(type) {
 	case *Update:
 		return build{r: w, args: args, limit: limit, env: env, how: how, bugs: b, subs: newSubqueries(p.Subqueries)}.change(ctx, w, p.Source, p.Set, p.Returning, true)
 	case *Delete:
 		return build{r: w, args: args, limit: limit, env: env, how: how, bugs: b, subs: newSubqueries(p.Subqueries)}.change(ctx, w, p.Source, nil, p.Returning, false)
 	case *CreateIndex:
-		return buildCreateIndex(ctx, w, p, limit)
+		return buildCreateIndex(ctx, w, p, limit, b)
 	case *DropIndex:
 		return buildDropIndex(ctx, w, p)
 	case *CreateTable:
@@ -3723,6 +3742,9 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			return nil, internalError("a table of %v columns with the key []", len(p.Columns))
 		}
 		ct := s4qlpb.CreateTable_builder{Table: new(p.Table.Value)}
+		if ct.Unique, ct.UniqueBeforePrimaryKey, err = uniqueConstraints(p); err != nil {
+			return nil, err
+		}
 		for _, position := range p.PrimaryKey {
 			if position < 0 || position >= len(p.Columns) {
 				return nil, internalError("a table of %v columns with the key %v", len(p.Columns), p.PrimaryKey)
@@ -3862,9 +3884,10 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			return nil, valuesForColumns(n, len(p.Columns))
 		}
 		var conflictPositions []int
+		var target uniqueSet
 		if p.Conflict != nil {
 			var err error
-			if conflictPositions, err = conflictNames(ctx, t, key, p.Conflict, b); err != nil {
+			if conflictPositions, target, err = conflictNames(ctx, w, t, p.Conflict, b); err != nil {
 				return nil, err
 			}
 		}
@@ -3963,7 +3986,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		if p.Conflict == nil {
 			return &i, bind()
 		}
-		u := &upsert{insert: i, nothing: p.Conflict.Action == stmt.DoNothing, bugs: b}
+		u := &upsert{insert: i, target: target, nothing: p.Conflict.Action == stmt.DoNothing, bugs: b}
 		if !u.nothing {
 			// The rows that the upsert proposes: their types, those of RETURNING, and then the expressions
 			// and the defaults of the first, which SQLite computes before the parts of DO UPDATE too.
@@ -4067,6 +4090,11 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		return nil, err
 	}
 	u.draws = draws(set, f)
+	if isUpdate {
+		if u.unique, err = uniqueSets(ctx, w, t); err != nil {
+			return nil, err
+		}
+	}
 	if filtered {
 		if err := b.values(f, conditions); err != nil {
 			return nil, err
@@ -4262,8 +4290,9 @@ func (u *update) bind(of map[string]int, set []Assignment, args []*s4qlpb.Value,
 // [core.MaxIndexColumns] columns, which is what the storage holds where SQLite takes 2,000, at the
 // first column beyond them. With IF NOT EXISTS and an index of the name, the sink is [nothing], after
 // the errors of the table, as SQLite does nothing there, so none of the later errors and refusals is
-// given.
-func buildCreateIndex(ctx context.Context, w writer, p *CreateIndex, limit int) (sink, error) {
+// given. The run of the sink of a unique index fails for a table with two rows of the same values. The
+// bugs b are those planted in it.
+func buildCreateIndex(ctx context.Context, w writer, p *CreateIndex, limit int, b bugs) (sink, error) {
 	t, err := w.table(ctx, p.Table.Value)
 	if err != nil {
 		return nil, err
@@ -4296,6 +4325,11 @@ func buildCreateIndex(ctx context.Context, w writer, p *CreateIndex, limit int) 
 	}
 	of := positionsOf(names)
 	ci := s4qlpb.CreateIndex_builder{Index: new(p.Index.Value), Table: new(t.GetTable())}
+	if p.Unique && !b.uniquePlain {
+		// Only when it is true, as the storage gives the index back. The planted bug uniquePlain makes a
+		// plain index.
+		ci.Unique = new(true)
+	}
 	held := make([]bool, len(names))
 	for _, c := range p.Columns {
 		position, ok := of[c.Name.Fold()]
@@ -4324,11 +4358,21 @@ func buildCreateIndex(ctx context.Context, w writer, p *CreateIndex, limit int) 
 
 // buildDropIndex is the sink of the plan p of a DROP INDEX, in the transaction of w. It fails with
 // SQLite's error for no index of the name, also when a table has the name, or, with IF EXISTS, is
-// [nothing] there.
+// [nothing] there. For the index of the primary key or of a constraint of uniqueness it fails with
+// SQLite's error in both cases.
 func buildDropIndex(ctx context.Context, w writer, p *DropIndex) (sink, error) {
 	ix, err := w.index(ctx, p.Index.Value)
 	if err != nil {
 		return nil, err
+	}
+	if ix == nil {
+		constraint, err := constraintIndex(ctx, w, p.Index.Value)
+		if err != nil {
+			return nil, err
+		}
+		if constraint {
+			return nil, constraintIndexDropped()
+		}
 	}
 	switch {
 	case ix == nil && p.IfExists:
@@ -4341,10 +4385,10 @@ func buildDropIndex(ctx context.Context, w writer, p *DropIndex) (sink, error) {
 }
 
 // columnsError of the plan p of a table that does not exist: SQLite's error for a column named twice,
-// for more columns than SQLite allows, or for a default that is not constant, as
-// [stmt.CreateTable.ColumnsError] gives it, or nil.
+// for more columns than SQLite allows, for a default that is not constant, or for a constraint of a
+// column that the table does not have, as [stmt.CreateTable.ColumnsError] gives it, or nil.
 func columnsError(p *CreateTable) error {
-	s := &stmt.CreateTable{Table: p.Table, PrimaryKey: p.Key}
+	s := &stmt.CreateTable{Table: p.Table, PrimaryKey: p.Key, Unique: p.Unique}
 	for _, c := range p.Columns {
 		s.Columns = append(s.Columns, stmt.Column{Name: c.Name, Default: stmt.Default{NotConstant: c.NotConstant}})
 	}

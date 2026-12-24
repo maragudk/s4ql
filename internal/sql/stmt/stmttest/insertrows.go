@@ -155,7 +155,8 @@ func WalkInsert(rows []InsertRow, key []string, run func(src string, args []any)
 	return w, must("release s4ql_rows")
 }
 
-// InsertConflictQuery is [UpsertConflictQuery] of the row r, also for an insert without ON CONFLICT.
+// InsertConflictQuery is [UpsertConflictQuery] of the row r, also for an insert without ON CONFLICT, whose
+// target is then the key.
 func InsertConflictQuery(r InsertRow, key []string) (string, []any) {
 	n := 0
 	for _, v := range r.S.Values {
@@ -164,7 +165,7 @@ func InsertConflictQuery(r InsertRow, key []string) (string, []any) {
 		}
 	}
 	end := r.S.Values[len(r.S.Values)-1].Span.End
-	return r.Src[:end] + ") on conflict (" + quotedList(key) + ") do nothing", r.Args[:n]
+	return r.Src[:end] + ") " + conflictClause(r.S.Conflict, key), r.Args[:n]
 }
 
 // InsertShape names the shape of an insert of several rows for a count of what a test reaches: its

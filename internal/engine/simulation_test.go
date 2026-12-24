@@ -3480,7 +3480,7 @@ func (r *run) verify(ctx context.Context) {
 					r.violate(ctx, "the statement %v at commit %v: %v", a.id, k, failure)
 				}
 			}
-			want := o.run(r.t, src, args...)
+			want := r.runWrite(ctx, o, src, args, false)
 			changes, _ := o.changes(r.t)
 			if a.nothing {
 				if after := o.state(r.t); want.err == "" && after != before {
@@ -3667,7 +3667,7 @@ func (r *run) verify(ctx context.Context) {
 						r.violate(ctx, "commit %v: %v", k+1, failure)
 					}
 				}
-				ran := o.run(r.t, src, args...)
+				ran := r.runWrite(ctx, o, src, args, false)
 				if ran.err != "" {
 					r.violate(ctx, "commit %v, %q, fails in SQLite: %v", k+1, note, ran.err)
 				}
@@ -3744,6 +3744,35 @@ func (r *run) verify(ctx context.Context) {
 	if indexesAtEnd(log) > 0 {
 		r.event("replays of a log with an index")
 	}
+}
+
+// runWrite runs the text src with the arguments args on the database of o, in a read-only transaction if
+// readOnly, and gives SQLite's answer, or for an update of the profile of uniqueness that of s4ql's order of
+// rows, as [pair.runUpdate] says.
+func (r *run) runWrite(ctx context.Context, o *oracle, src string, args []any, readOnly bool) answer {
+	r.t.Helper()
+	if r.q.Profile() != stmttest.Unique {
+		return o.run(r.t, src, args...)
+	}
+	s, _ := stmt.Check(src)
+	var want answer
+	if u, ok := s.(*stmt.Update); ok {
+		var failure string
+		var byRule bool
+		if want, byRule, failure = (&pair{t: r.t, i: &instance{}, o: o, readOnly: readOnly}).runUpdate(u, src, args); failure != "" {
+			r.violate(ctx, "%v", failure)
+		}
+		if byRule {
+			r.event("unique: update that the order of its rows decides, " + map[bool]string{true: "which succeeds", false: "which fails"}[want.err == ""])
+		}
+	} else {
+		want = o.run(r.t, src, args...)
+	}
+	changes, _ := o.changes(r.t)
+	if what := o.uniqueWrite(r.t, s, want, changes); what != "" {
+		r.event("unique: " + what)
+	}
+	return want
 }
 
 // verifyTexts checks the statements of each text of several statements outside a transaction in the
@@ -3839,7 +3868,7 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 				} else {
 					src, args, _ = r.flattened(o, of, note, args, "")
 				}
-				o.run(r.t, src, args...)
+				r.runWrite(ctx, o, src, args, false)
 			}
 		}
 		if tx.readOnly {
@@ -3984,7 +4013,7 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 					r.violate(ctx, "the statement %v of the transaction %v (%v), which began at commit %v: %v", a.id, tx.id, kind, at, failure)
 				}
 			}
-			want := o.run(r.t, src, args...)
+			want := r.runWrite(ctx, o, src, args, tx.readOnly)
 			changes, _ := o.changes(r.t)
 			if a.nothing {
 				if after := o.state(r.t); want.err == "" && after != stateBefore {
@@ -4427,7 +4456,7 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 // modelled reports whether s is a join of a profile whose joins have a model, a select with an OR of the
 // profile of OR, a SELECT DISTINCT of the profile of DISTINCT, a count(distinct x) of its own or a SELECT
 // DISTINCT beside those, a join or a select with a condition between values of that of the time, or a select
-// of a table of that of keys of several columns, which [run.model] judges.
+// of a table of that of keys of several columns or of that of uniqueness, which [run.model] judges.
 func (r *run) modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
 	switch r.q.Profile() {
@@ -4442,7 +4471,7 @@ func (r *run) modelled(s stmt.Statement) bool {
 		return countsDistinct(s) || distincts(s)
 	case stmttest.Time:
 		return ok && (joins(s) || testsValue(s))
-	case stmttest.Keys:
+	case stmttest.Keys, stmttest.Unique:
 		return ok && sel.HasTable()
 	}
 	return false
@@ -4676,14 +4705,14 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 		return modelNames{"join", "joins", "time: "}
 	case stmttest.Or:
 		return modelNames{"join", "joins", "or: "}
-	case stmttest.Keys:
+	case stmttest.Keys, stmttest.Unique:
 		switch {
 		case distincts(s):
 			return modelNames{"DISTINCT", "DISTINCTs", "distinct: "}
 		case countsDistinct(s):
 			return modelNames{"count(distinct x)", "count(distinct x)s", "countdistinct: "}
 		}
-		return modelNames{"select", "selects", "keys: "}
+		return modelNames{"select", "selects", r.q.Profile().AdviceKind()}
 	case stmttest.ReturningExprs:
 		return modelNames{"join", "joins", "returning: "}
 	case stmttest.ValuesExprs:
@@ -5685,11 +5714,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.ReturningExprs, 40}, {stmttest.ValuesExprs, 40}, {stmttest.Keys, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.ReturningExprs, 40}, {stmttest.ValuesExprs, 40}, {stmttest.Keys, 40}, {stmttest.Unique, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.ReturningExprs, 40}, {stmttest.ValuesExprs, 40}, {stmttest.Keys, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.ReturningExprs, 40}, {stmttest.ValuesExprs, 40}, {stmttest.Keys, 40}, {stmttest.Unique, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}}, 0.25},
 }
 

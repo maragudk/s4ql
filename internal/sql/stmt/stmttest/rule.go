@@ -1978,6 +1978,9 @@ func IndexRule(tables map[string][]TableColumn, indexes map[string]bool, s stmt.
 		if !indexes[s.Index.Fold()] {
 			return "no such index: " + s.Index.Value
 		}
+		if strings.HasPrefix(s.Index.Fold(), "sqlite_autoindex_") {
+			return "index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped"
+		}
 	}
 	return ""
 }

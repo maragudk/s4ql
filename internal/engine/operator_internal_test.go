@@ -361,7 +361,7 @@ func (x fakeTx) upsert(_ context.Context, name string, row []*s4qlpb.Value) erro
 
 // insertNew inserts the row if the table has no row with its key. It does not measure the row, and
 // fails with insertFails before it looks for the key, as the core fails for a row that is too big.
-func (x fakeTx) insertNew(_ context.Context, name string, row []*s4qlpb.Value) (bool, error) {
+func (x fakeTx) insertNew(_ context.Context, name string, row []*s4qlpb.Value, on core.Conflict) (bool, error) {
 	if x.f.insertPanics {
 		panic("the insert panics")
 	}
@@ -372,6 +372,9 @@ func (x fakeTx) insertNew(_ context.Context, name string, row []*s4qlpb.Value) (
 	t := x.f.tables[fold(name)]
 	k := t.ct.GetPrimaryKey()[0]
 	if slices.ContainsFunc(t.rows, func(r []*s4qlpb.Value) bool { return r[k].GetInteger() == row[k].GetInteger() }) {
+		if !on.Any && len(on.Target) == 0 {
+			return false, uniqueFailed(&core.UniqueError{PrimaryKey: true, Message: uniqueSet{columns: primaryKey(t.ct)}.failure(t.ct)})
+		}
 		return false, nil
 	}
 	t.rows = append(t.rows, row)
@@ -1246,11 +1249,16 @@ func TestChangeRows(t *testing.T) {
 		}
 		return strings.Replace(calls, "[table t", "[table t indexes t", 1)
 	}
+	// ofUpdate gives the calls of an update, which looks the indexes of the table up once more, for its
+	// unique columns.
+	ofUpdate := func(calls string) string {
+		return strings.Replace(calls, "[table t", "[table t indexes t", 1)
+	}
 	// byUpdate gives the calls of an update on w that sets no column of the key: the rules look the
 	// indexes of the table up once also under a scan of every row, for the order of its changes, as
 	// [build.changeOrder] says.
 	byUpdate := func(calls string) string {
-		return strings.Replace(calls, "[table t", "[table t indexes t", 1)
+		return ofUpdate(strings.Replace(calls, "[table t", "[table t indexes t", 1))
 	}
 
 	cases := []struct {
@@ -1264,7 +1272,7 @@ func TestChangeRows(t *testing.T) {
 		// that reads neither the row of the key nor no row, since only then the access depends on
 		// them, and none without WHERE. allIndexes is the number with a scan of every row, which is
 		// one only for an update that the rules then choose an access for, for the order of its
-		// changes.
+		// changes. Neither they nor the calls hold the look-up of every update for its unique columns.
 		indexes, allIndexes int
 	}{
 		{src: "update t set w = 25 where k = 2", n: 1,
@@ -1276,9 +1284,10 @@ func TestChangeRows(t *testing.T) {
 		{src: "update t set k = 5, w = 50 where k > 3", n: 1, indexes: 1,
 			byKey: "[table t indexes t keys t range t > 3 add 4 key 4 get t 4 delete t 4 insert t 50,5]",
 			all:   "[table t keys t add 4 key 4 get t 4 delete t 4 insert t 50,5]"},
+		// It reads the row that has the values of the one that fails, for whether it changes that one later.
 		{src: "update t set k = 9 where k >= 3", err: "UNIQUE constraint failed: t.k", n: 1, indexes: 1,
-			byKey: "[table t indexes t keys t range t >= 3 add 3 add 4 key 3 get t 3 delete t 3 insert t 30,9 key 4 get t 4 delete t 4 insert t 40,9]",
-			all:   "[table t keys t add 3 add 4 key 3 get t 3 delete t 3 insert t 30,9 key 4 get t 4 delete t 4 insert t 40,9]"},
+			byKey: "[table t indexes t keys t range t >= 3 add 3 add 4 key 3 get t 3 delete t 3 insert t 30,9 key 4 get t 4 delete t 4 insert t 40,9 get t 9]",
+			all:   "[table t keys t add 3 add 4 key 3 get t 3 delete t 3 insert t 30,9 key 4 get t 4 delete t 4 insert t 40,9 get t 9]"},
 		{src: "update t set k = 2 where k = 2", n: 1,
 			byKey: "[table t keys t get t 2 add 2 key 2 get t 2 upsert t 20,2]",
 			all:   "[table t keys t add 2 key 2 get t 2 upsert t 20,2]"},
@@ -1323,10 +1332,15 @@ func TestChangeRows(t *testing.T) {
 				err, n, calls := change(t, newTable(), c.src, scanAll)
 				is.Equal(t, c.err, err)
 				is.Equal(t, c.n, n)
+				lookups := map[bool]int{false: c.indexes, true: c.allIndexes}[scanAll]
+				if strings.HasPrefix(c.src, "update ") {
+					want = ofUpdate(want)
+					lookups++
+				}
 				is.Equal(t, want, calls, fmt.Sprint("scan all: ", scanAll))
 				// A scan of every row that the test forces chooses nothing, so it looks no index up, but for
 				// the order of the changes of an update.
-				is.Equal(t, map[bool]int{false: c.indexes, true: c.allIndexes}[scanAll], strings.Count(calls, "indexes "), fmt.Sprint("scan all: ", scanAll))
+				is.Equal(t, lookups, strings.Count(calls, "indexes "), fmt.Sprint("scan all: ", scanAll))
 			}
 		})
 	}
@@ -1387,7 +1401,11 @@ func TestChangeRows(t *testing.T) {
 				err, n, calls := change(t, f, src, scanAll)
 				is.Equal(t, "the delete fails", err, src)
 				is.Equal(t, int64(0), n, src)
-				is.Equal(t, byRules(want, scanAll), calls, fmt.Sprint(src, ", scan all: ", scanAll))
+				want = byRules(want, scanAll)
+				if strings.HasPrefix(src, "update ") {
+					want = ofUpdate(want)
+				}
+				is.Equal(t, want, calls, fmt.Sprint(src, ", scan all: ", scanAll))
 			}
 		}
 	})
@@ -1431,9 +1449,9 @@ func TestChangeRows(t *testing.T) {
 			n     int64
 			calls string
 		}{
-			{src: "update t set w = 5 where k = 2", bugs: bugs{changeNothing: true}, calls: "[table t]"},
+			{src: "update t set w = 5 where k = 2", bugs: bugs{changeNothing: true}, calls: "[table t indexes t]"},
 			{src: "delete from t", bugs: bugs{changeNothing: true}, calls: "[table t]"},
-			{src: "update t set k = 5 where k = 2", bugs: bugs{keepOldKey: true}, n: 1, calls: "[table t keys t get t 2 add 2 key 2 get t 2 insert t 20,5]"},
+			{src: "update t set k = 5 where k = 2", bugs: bugs{keepOldKey: true}, n: 1, calls: "[table t indexes t keys t get t 2 add 2 key 2 get t 2 insert t 20,5]"},
 		} {
 			f := newTable()
 			s, err := stmt.Check(c.src)

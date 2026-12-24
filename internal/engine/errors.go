@@ -285,6 +285,13 @@ func noSuchIndex(value string) error {
 	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "no such index: " + value, Offset: -1}
 }
 
+// constraintIndexDropped is `index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped`,
+// for a drop index of the index that SQLite makes for a constraint of a table.
+func constraintIndexDropped() error {
+	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError,
+		Message: "index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped", Offset: -1}
+}
+
 // noSuchColumn is `table %s has no column named %s`, with the values of the names that the statement
 // writes.
 func noSuchColumn(table, column string) error {
@@ -327,18 +334,6 @@ func valuesForColumns(values, columns int) error {
 func notNullFailed(table, column string) error {
 	return &sqlerr.Error{Code: sqlerr.CodeConstraint, ExtendedCode: sqlerr.CodeConstraintNotNull,
 		Message: "NOT NULL constraint failed: " + table + "." + column, Offset: -1}
-}
-
-// uniqueFailed is `UNIQUE constraint failed: %s.%s, %s.%s`, for the primary key of the table t, which
-// is the columns at the positions key, in the order of the key and with the names as the table stores
-// them.
-func uniqueFailed(t *s4qlpb.CreateTable, key []int) error {
-	names := make([]string, len(key))
-	for i, position := range key {
-		names[i] = t.GetTable() + "." + t.GetColumns()[position].GetName()
-	}
-	return &sqlerr.Error{Code: sqlerr.CodeConstraint, ExtendedCode: sqlerr.CodeConstraintPrimaryKey,
-		Message: "UNIQUE constraint failed: " + strings.Join(names, ", "), Offset: -1}
 }
 
 // tooBig is `string or blob too big`, which SQLite gives for a text or a blob, and a row, that is

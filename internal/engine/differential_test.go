@@ -1209,6 +1209,9 @@ const (
 	// that of the first row that fails in its order, changed one at a time. See
 	// [pair.checkUpdateOrder] and docs/todo/update-order.md.
 	excusedPlannerOrder = "an update whose rows SQLite's planner reads by another access than the rules, checked row by row in each order"
+	// excusedUniqueOrder is an update of a unique column whose order of rows decides whether it fails, or
+	// with which error, and which SQLite changes in another order than s4ql, as [pair.runUpdate] says.
+	excusedUniqueOrder = "an update of a unique column that the order of its rows decides, checked row by row in each order"
 	// excusedReturningTooBig is an insert, an update, or a delete with RETURNING, which SQLite refuses
 	// with `string or blob too big` under a lowered length limit, where s4ql gives the rows: SQLite
 	// writes each row of RETURNING into a record of its own, which can be longer than the row's record
@@ -1305,7 +1308,8 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
 	p.joins, p.ors, p.advice = q.Profile().DrawsJoins(), q.Profile() == stmttest.Or, q.Profile().AdviceKind()
 	p.distinct, p.countDistinct = q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CountDistinct
-	p.keys = q.Profile() == stmttest.Keys
+	p.uniques = q.Profile() == stmttest.Unique
+	p.keys = q.Profile() == stmttest.Keys || p.uniques
 	p.returnings = q.Profile() == stmttest.ReturningExprs
 	p.exprs = q.Profile() == stmttest.ValuesExprs
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
@@ -1469,8 +1473,9 @@ type pair struct {
 	distinct bool
 	// countDistinct is set for a sequence of [stmttest.CountDistinct], for [pair.checkCountDistinctModel].
 	countDistinct bool
-	// keys is set for a sequence of [stmttest.Keys], each select of which a model judges.
-	keys bool
+	// keys is set for a sequence of [stmttest.Keys] or [stmttest.Unique], each select of which a model
+	// judges, and uniques for one of the second, whose updates [pair.runUpdate] runs in SQLite.
+	keys, uniques bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
 	exprs bool
 }
@@ -1627,6 +1632,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "time: "
 	case p.ors:
 		return "or: "
+	case p.uniques:
+		return "unique: "
 	case p.keys:
 		return "keys: "
 	}
@@ -1837,7 +1844,16 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	}
 	p.y.compared()
 	inOrder := p.returnedInOrder(u, args)
-	want := o.run(t, src, args...)
+	var want answer
+	byRule := false
+	if update != nil && p.uniques {
+		var failure string
+		if want, byRule, failure = p.runUpdate(update, src, args); failure != "" {
+			return failure
+		}
+	} else {
+		want = o.run(t, src, args...)
+	}
 	if want.err == tooBig && got.err != tooBig {
 		// The engine succeeds, or fails as SQLite does without RETURNING; see [pair.returningTooBig].
 		if unlimited, ok := p.returningTooBig(u, src, args); ok {
@@ -1865,7 +1881,7 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	if !c.Query {
 		want.columns, want.rows = "", nil
 	}
-	plannerOrder := update != nil && rowFailure(want.err) && p.checkUpdateOrder(update, args, p.computed != nil, got, want)
+	plannerOrder := update != nil && !byRule && rowFailure(want.err) && p.checkUpdateOrder(update, args, p.computed != nil, got, want)
 	if p.longCondition(src) && want.err == "" && got.err != tooBig {
 		// Where SQLite gives rows, as it does for a blob literal, which it turns into NULL, the rule
 		// decides alone.
@@ -1902,6 +1918,9 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 			}
 		}
 		differs = false
+	}
+	if byRule && !differs {
+		p.y.excused(excusedUniqueOrder)
 	}
 	if differs {
 		gap := knownGap(src, got, want)
@@ -1947,8 +1966,9 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	changes, rowid := o.changes(t)
 	p.prev = changes
 	recordTooBig := want.err == tooBig && changesRows(src) && !slices.ContainsFunc(args, func(a any) bool { return byteLength(a) > p.i.limit })
+	// A create of a unique index that rows break leaves the count, as every statement that writes no rows does.
 	switch {
-	case strings.HasPrefix(want.err, fmt.Sprint(sqlerr.CodeConstraint, "/")), strings.HasPrefix(want.err, fmt.Sprint(sqlerr.CodeReadOnly, "/")) && changesRows(src), recordTooBig:
+	case changesRows(src) && strings.HasPrefix(want.err, fmt.Sprint(sqlerr.CodeConstraint, "/")), strings.HasPrefix(want.err, fmt.Sprint(sqlerr.CodeReadOnly, "/")) && changesRows(src), recordTooBig:
 		if changes != 0 {
 			return fmt.Sprintf("%q: SQLite counts %v changes after a broken constraint, a refused change, or a record that is too long", src, changes)
 		}
@@ -2873,7 +2893,7 @@ func wantPlan(a engine.Access, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex
 // they were created: as the engine's definitions, and as those of [stmttest.ChosenAccess].
 func (o *oracle) tableIndexes(t testing.TB, table string, columns []stmttest.TableColumn) ([]*s4qlpb.CreateIndex, []stmttest.TableIndex) {
 	t.Helper()
-	list := o.run(t, "select name from sqlite_schema where type = 'index' and tbl_name = ? and sql is not null order by rowid", table)
+	list := o.run(t, `select m.name from sqlite_schema m join pragma_index_list(?) l on l.name = m.name where l.origin <> 'pk' order by m.rowid`, table)
 	is.Equal(t, "", list.err)
 	var cis []*s4qlpb.CreateIndex
 	var model []stmttest.TableIndex
@@ -2882,6 +2902,9 @@ func (o *oracle) tableIndexes(t testing.TB, table string, columns []stmttest.Tab
 		xinfo := o.run(t, `select cid, "desc" from pragma_index_xinfo(?) where key = 1 order by seqno`, name)
 		is.Equal(t, "", xinfo.err)
 		ci := s4qlpb.CreateIndex_builder{Index: new(name), Table: new(table)}
+		if o.run(t, `select "unique" from pragma_index_list(?) where name = ?`, table, name).rows[0] == "1" {
+			ci.Unique = new(true)
+		}
 		ix := stmttest.TableIndex{Name: name}
 		for _, row := range xinfo.rows {
 			cid, desc, _ := strings.Cut(row, ",")
@@ -3106,7 +3129,9 @@ func (p *pair) reach(c stmttest.Call, got answer) {
 		p.evaluatedInTx = false
 	}
 	s, _ := stmt.Check(c.Src)
-	if p.y != nil && p.keys {
+	if p.y != nil && p.uniques {
+		p.reachUnique(s, got)
+	} else if p.y != nil && p.keys {
 		p.reachKeyWrite(s, got)
 	}
 	if p.y != nil {
@@ -3844,7 +3869,8 @@ func reachIndex(t testing.TB, o *oracle, s stmt.Statement, c stmttest.Call, got 
 		kind = "create index"
 	}
 	switch {
-	case rule == "" && (strings.Contains(got.err, "attempt to write a readonly database") || got.err == tooBig || got.err == "not supported"):
+	case rule == "" && (strings.Contains(got.err, "attempt to write a readonly database") || got.err == tooBig || got.err == "not supported" || strings.HasPrefix(got.err, "19/2067: ")):
+		// A unique index over rows that have the same values fails after the names.
 		count(kind + " " + messageKind(got.err))
 		return
 	case rule == "" && got.err != "":
@@ -3895,7 +3921,8 @@ func (o *oracle) schema(t testing.TB) (map[string][]stmttest.TableColumn, map[st
 		_, tables[fold(name)] = o.columns(t, name)
 	}
 	indexes := map[string]bool{}
-	for _, quoted := range o.run(t, "select name from sqlite_schema where type = 'index' and sql is not null").rows {
+	// Those of the primary keys too, which the schema does not hold.
+	for _, quoted := range o.run(t, "select l.name from sqlite_schema m, pragma_index_list(m.name) l where m.type = 'table'").rows {
 		indexes[fold(unquoted(t, quoted))] = true
 	}
 	return tables, indexes
@@ -5103,7 +5130,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Conditional:
 		// Include each form in each place, and each advice that is followed.
 		n *= 3
-	case stmttest.Keys:
+	case stmttest.Keys, stmttest.Unique:
 		// Include each advice that is followed.
 		n *= 3
 	}

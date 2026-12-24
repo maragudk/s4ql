@@ -181,6 +181,8 @@ type Sequence struct {
 	conditional *conditionalSequence
 	// keys draws the calls of [Profile.KeyColumns], or is nil.
 	keys *keySequence
+	// uniques draws the calls of [Profile.Uniques], or is nil.
+	uniques *uniqueSequence
 	// returnings draws every call of a sequence of [Profile.ReturningExprs], or is nil.
 	returnings *returningSequence
 	// values draws every call of a profile of expressions in VALUES, or is nil.
@@ -246,6 +248,9 @@ func (q *Sequence) IndexNames() []string {
 	}
 	if q.keys != nil {
 		names = append(names, q.keys.indexes...)
+	}
+	if q.uniques != nil {
+		names = append(names, q.uniques.indexes...)
 	}
 	if q.countDistinct != nil {
 		names = append(names, q.countDistinct.indexes...)
@@ -496,6 +501,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaKeys) {
 		q.keys = newKeySequence(q.entity(areaKeys, "tables"))
+	}
+	if p.on(areaUniques) {
+		q.uniques = newUniqueSequence(q.entity(areaUniques, "tables"))
 	}
 	if p.on(areaValuesExprs) {
 		q.values = newValuesSequence(q.entity(areaValuesExprs, "tables"))
@@ -2601,6 +2609,9 @@ func (q *Sequence) OpeningLen() int {
 	if q.keys != nil {
 		return len(q.keys.queue)
 	}
+	if q.uniques != nil {
+		return len(q.uniques.queue)
+	}
 	if q.countDistinct != nil {
 		return len(q.countDistinct.queue)
 	}
@@ -2825,6 +2836,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.keys != nil {
 		return q.keys.next(q.stream(areaKeys))
+	}
+	if q.uniques != nil {
+		return q.uniques.next(q.stream(areaUniques))
 	}
 	if q.returnings != nil {
 		return q.returnings.next(q.stream(areaReturningExprs))

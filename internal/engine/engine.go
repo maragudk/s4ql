@@ -902,7 +902,7 @@ func (c *Conn) checkOutside(ctx context.Context, r *report, p Plan, args []*s4ql
 			return err
 		}
 		if existing != nil {
-			return uniqueFailed(i.table, i.key)
+			return uniqueFailed(&core.UniqueError{PrimaryKey: true, Message: uniqueSet{columns: i.key}.failure(i.table)})
 		}
 	}
 	return nil
@@ -920,7 +920,7 @@ func (readOnly) dropTable(context.Context, string) error                { return
 func (readOnly) createIndex(context.Context, *s4qlpb.CreateIndex) error { return nil }
 func (readOnly) dropIndex(context.Context, string) error                { return nil }
 func (readOnly) upsert(context.Context, string, []*s4qlpb.Value) error  { return nil }
-func (readOnly) insertNew(context.Context, string, []*s4qlpb.Value) (bool, error) {
+func (readOnly) insertNew(context.Context, string, []*s4qlpb.Value, core.Conflict) (bool, error) {
 	return false, nil
 }
 func (readOnly) delete(context.Context, string, []*s4qlpb.Value) (bool, error)            { return false, nil }
