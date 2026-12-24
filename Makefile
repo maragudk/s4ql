@@ -246,13 +246,14 @@ test-changes:
 # first. So n is 1, which runs every test, or one more than the number of groups; anything else
 # fails. A name in RACEGROUPS that the package does not have fails, and so does a name given twice,
 # so that a stale name can neither run nothing nor leave a test out of the first shard. The groups
-# were chosen by the times of the tests under the race detector on 2026-12-20, so that each shard
+# were chosen by the times of the tests under the race detector on 2026-12-20 and 24, so that each shard
 # takes about as long: see docs/todo/ci.md. A heavy new test may need to move into a group.
 ENGINE ?= ./internal/engine
 RACESHARD ?= 1/1
 RACEGROUPS ?= \
-	FuzzSQL_core|TestSimulation|TestDifferential_plantedBugs|TestEngine_paths|FuzzTypes|TestConn_differential|FuzzSQL|TestPair_orderBy \
-	FuzzTypes_core|TestDifferential|TestEngine_selectList|TestHegel_series|FuzzChanges_core|TestEngine_update|FuzzWhere_core|TestEngine_orderBy_paths|TestEngine_valueFirst|TestEngine_where|TestEngine_indexes|TestEngine_namesOfTheCore
+	FuzzSQL_core|TestSimulation|TestEngine_paths|FuzzTypes|FuzzSQL|TestEngine_selectList \
+	TestDifferential_plantedBugs|TestConn_differential|TestPair_orderBy|TestHegel_series|TestEngine_where|TestEngine_indexes|TestEngine_valueFirst \
+	FuzzTypes_core|TestDifferential|FuzzChanges_core|TestEngine_update|FuzzWhere_core|TestEngine_orderBy_paths|TestEngine_namesOfTheCore
 .PHONY: test-engine-race
 test-engine-race:
 	shard='$(RACESHARD)'; i=$${shard%/*}; n=$${shard#*/}; \

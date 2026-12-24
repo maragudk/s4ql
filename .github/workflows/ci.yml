@@ -179,10 +179,9 @@ jobs:
   # assigns planted bugs by index, with the shard count from the matrix. Each shard runs its share
   # of them, and then, in a second go test, its group of the other tests, whole: the first shard
   # every test in no group of RACEGROUPS in the Makefile, and shard k+1 its k-th group, so the
-  # matrix has one shard more than RACEGROUPS has groups, which the Makefile checks. On #355 the
-  # planted bugs took 303, 189, and 182 s, and the other tests 480 s, all in the first shard, which
-  # took 14.3 minutes. The groups split those 480 s by the times of the tests locally into about 82,
-  # 200, and 197 s, for about 7.5 minutes per job. The job allows for two 20-minute timeouts.
+  # matrix has one shard more than RACEGROUPS has groups, which the Makefile checks. With three
+  # shards, the planted bugs of one took 929 s on 2026-12-24, so there are four: see docs/todo/ci.md.
+  # The job allows for two 20-minute timeouts.
   test-engine:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
@@ -191,7 +190,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
 
     steps:
       - uses: actions/checkout@v7
