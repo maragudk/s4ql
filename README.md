@@ -22,6 +22,7 @@ As of 2026-12-24:
   - `create table` and `drop table` of a strict table with a primary key of one or more columns, and a `default` on a column that is a literal or an expression in parentheses, computed for each row: literals, arithmetic, `||`, `lower`, `hex`, the current time, and `randomblob`.
   - The column types `int`, `integer`, `real`, `text`, and `blob`. A value must have the exact type of its column.
   - Columns that are `not null`, and columns that take null.
+  - `unique` constraints on one or more columns, and unique indexes. An `update` checks each row as it changes it, in s4ql's own order of rows.
   - `insert` of one or more rows, with literals, arguments, and expressions, with or without a list of columns. A column that the list leaves out gets its default.
   - `select` of named columns, `*`, and expressions, each with an optional `as` alias, with a `where` of comparisons, of `is null` and `is not null`, of `in` and `not in` of a list or of a subquery that is not correlated, of `like` and `not like` with an optional `escape`, and of `exists (select ...)`, joined by `and` and `or`, with parentheses. A comparison, `is null`, `is not null`, `in`, `like`, and `exists (select ...)` may also be result columns. A comparison may have a value on either side, or on both. Rows without `order by` come in a varying order. A `select` without `from` gives one row of values. A `select` from one table takes `count(*)`, `count(x)`, `count(distinct x)`, `min(x)`, `max(x)`, `sum(x)`, and `avg(x)`, one or more, also inside expressions, with a `where`, and gives one row, or one row per group with `group by` on table columns and on expressions over them, alone or beside plain columns, and `having`, with `order by` and `limit` over the groups, where `order by` may name an aggregate, its alias, or an expression over aggregates and grouping columns or expressions.
   - `coalesce`, `ifnull`, `nullif`, `iif`, and `case`, also in a default, in `values`, and in `returning`.
@@ -34,10 +35,10 @@ As of 2026-12-24:
   - Text: `||`, `lower`, and `hex`, where arithmetic runs.
   - The current time, read once for each statement: `current_timestamp`, `current_date`, `current_time`, and `strftime`, `date`, `time`, `datetime`, `unixepoch`, and `julianday` of `'now'`.
   - `randomblob` of the host's random bytes, which are new for each row and each call.
-  - Upserts: `insert ... on conflict (key) do nothing` and `do update set ... [where ...]`, with `excluded.<column>`, also in arithmetic and text.
+  - Upserts: `insert ... on conflict (key) do nothing` and `do update set ... [where ...]`, on the primary key or other unique columns, with `excluded.<column>`, also in arithmetic and text.
   - `update` and `delete`, with or without that `where`. An update may change the primary key, and `RowsAffected` is what SQLite reports.
   - `returning` at the end of an `insert`, an `update`, and a `delete`, with column names, `*`, and expressions with an optional `as` alias. Outside a transaction, the statement commits before it gives its first row.
-  - `create index` and `drop index`, on one or more columns, each ascending or descending, not unique. The engine picks the index for a `where` by fixed rules.
+  - `create index`, `create unique index`, and `drop index`, on one or more columns, each ascending or descending. The engine picks the index for a `where` by fixed rules.
   - `if not exists` on `create table` and `create index`, and `if exists` on `drop table` and `drop index`.
   - Arguments for a plain `?`, directly and through prepared statements.
   - Transactions, also read-only ones.
