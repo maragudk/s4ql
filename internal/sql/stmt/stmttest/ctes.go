@@ -104,6 +104,8 @@ type cteColumn struct {
 	text, real bool
 	// key reports whether it is one of the columns that tell the rows apart.
 	key bool
+	// divides reports whether a select below leaves out the rows where it is 0.
+	divides bool
 }
 
 // cteFrom is what a select reads.
@@ -114,6 +116,8 @@ type cteFrom struct {
 	columns   []cteColumn
 	// keyed reports whether the columns have the whole key, and one whether there is one row.
 	keyed, one bool
+	// limited reports whether it is a plain select with a LIMIT, whose order a select around it shows.
+	limited bool
 	// qualified reports whether each column has the name of its table before it.
 	qualified bool
 }
@@ -265,7 +269,10 @@ func (l *cteLevel) expression() (joinTerm, cteColumn) {
 	d := l.d
 	c := l.column()
 	n := l.ref(c)
-	c.key = false
+	c.key, c.divides = false, false
+	if !c.real && d.one(4) {
+		return l.choice(c, n), c
+	}
 	switch {
 	case c.text:
 		return joinTerm{text: d.pick("lower("+n+")", n+" || 'x'", "hex("+n+")", n+" || "+n)}, c
@@ -287,6 +294,36 @@ func (l *cteLevel) expression() (joinTerm, cteColumn) {
 		return joinTerm{text: "6 / (" + n + " - 2)"}, c
 	}
 	return joinTerm{text: n + d.pick(" + 1", " - 1", " + 2")}, c
+}
+
+// choice of one of several values of the type of the column c, which the text n names.
+func (l *cteLevel) choice(c cteColumn, n string) joinTerm {
+	d := l.d
+	constant := d.pick("0", "1", "2")
+	if c.text {
+		constant = d.pick("'a'", "'q'")
+	}
+	other := constant
+	if o := l.column(); o.text == c.text && !o.real {
+		other = l.ref(o)
+	}
+	switch d.r.IntN(6) {
+	case 0:
+		return joinTerm{text: "coalesce(" + n + ", " + constant + ")"}
+	case 1:
+		return joinTerm{text: "coalesce(" + n + ", " + other + ", " + constant + ")"}
+	case 2:
+		return joinTerm{text: "nullif(" + n + ", " + constant + ")"}
+	case 3:
+		return joinTerm{text: "case " + n + " when " + constant + " then " + other + " end"}
+	}
+	t := l.test()
+	if d.one(2) {
+		t.text = "iif(" + t.text + ", " + constant + ", " + n + ")"
+	} else {
+		t.text = "case when " + t.text + " then " + n + " else " + other + " end"
+	}
+	return t
 }
 
 // test of a row: a comparison, a test for NULL, or IN.
@@ -314,8 +351,29 @@ func (l *cteLevel) test() joinTerm {
 	return joinTerm{text: n + d.pick(" = ", " = ", " = ", " > ", " >= ", " < ", " <> ") + d.pick("1", "1", "2", "3")}
 }
 
-// condition of WHERE.
+// condition of WHERE: one, or an OR of two or three sides.
 func (l *cteLevel) condition() joinTerm {
+	d := l.d
+	if !d.one(5) {
+		return l.single()
+	}
+	or := joinTerm{text: "("}
+	add := func(between string) {
+		c := l.single()
+		or.text, or.args = or.text+between+c.text, append(or.args, c.args...)
+	}
+	add("")
+	for range 1 + d.r.IntN(2) {
+		if add(" or "); d.one(4) {
+			add(" and ")
+		}
+	}
+	or.text += ")"
+	return or
+}
+
+// single condition, without an OR.
+func (l *cteLevel) single() joinTerm {
 	d := l.d
 	switch n := d.r.IntN(16); {
 	case n < 3:
@@ -367,6 +425,13 @@ func (d *cteDraw) level(from cteFrom, inner bool) (joinTerm, cteFrom) {
 	limit := ""
 	for range []int{0, 0, 1, 1, 1, 2}[r.IntN(6)] {
 		where = append(where, l.condition())
+	}
+	if i := slices.IndexFunc(from.columns, func(c cteColumn) bool { return c.divides }); i >= 0 && !d.one(3) {
+		// It fails on no row if the condition below is tested first.
+		where = append(where, joinTerm{text: "6 / " + l.ref(from.columns[i]) + d.pick(" < 7", " <> 2", " > 1")})
+	} else if i := slices.IndexFunc(from.columns, func(c cteColumn) bool { return c.name == "h" || strings.HasSuffix(c.name, ".h") }); i >= 0 && !from.columns[i].text && !from.columns[i].real && inner && d.one(3) {
+		where = append(where, joinTerm{text: l.ref(from.columns[i]) + " <> 0"})
+		from.columns[i].divides = true
 	}
 	limits := func() { limit = d.pick("0", "1", "2", "2", "3", "3", "4", "50") }
 	kind := r.IntN(16)
@@ -421,7 +486,8 @@ func (d *cteDraw) level(from cteFrom, inner bool) (joinTerm, cteFrom) {
 			}
 			total()
 			limits()
-		case inner || n == 3:
+			out.limited = true
+		case inner || n == 3 || from.limited:
 		default:
 			if d.one(3) && len(l.list) > 1 && l.aliases[len(l.aliases)-1] != "" {
 				by = append(by, joinTerm{text: l.aliases[len(l.aliases)-1] + down()})
@@ -568,12 +634,12 @@ func (l *cteLevel) aggregate() (joinTerm, cteColumn, bool) {
 	d := l.d
 	c := l.column()
 	n := l.ref(c)
-	c.key = false
+	c.key, c.divides = false, false
 	switch d.r.IntN(8) {
 	case 0, 1, 2:
 		return joinTerm{text: "count(*)"}, cteColumn{}, false
 	case 3:
-		return joinTerm{text: "count(" + n + ")"}, cteColumn{}, false
+		return joinTerm{text: d.pick("count(", "count(distinct ") + n + ")"}, cteColumn{}, false
 	case 4, 5:
 		if o, ok := l.number(); ok {
 			f := d.pick("sum", "sum", "avg")

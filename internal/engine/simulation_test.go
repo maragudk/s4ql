@@ -6816,7 +6816,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"caseFirstType", defaultWorkload, "default", stmttest.Conditional, chosen},
 		// The bugs of a common table expression and of a subquery in FROM, by the difference from the model, as
 		// [stmttest.BodyModel] names it.
-		{"bodyConditionDropped", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(holding, "with rows too many", "with other rows", "with another error", "with other rows before its error"), bodyEvents("access", "index", "bodies.rows", "direction"), []string{`the engine refuses the select with "join without a lookup on `})},
+		// With more rows a group can fail a count(*) = 1 in HAVING.
+		{"bodyConditionDropped", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(holding, "with rows too many", "with other rows", "without some rows", "with another error", "with other rows before its error"), bodyEvents("access", "index", "bodies.rows", "direction"), []string{`the engine refuses the select with "join without a lookup on `})},
 		// The two conditions fail on one row, or the later fails on a row that the earlier leaves out.
 		{"bodyConditionLast", defaultWorkload, "default", stmttest.CTE, bodyFinds(holding, "with another error", "with other rows before its error")},
 		{"bodyConditionBeforeLimit", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(running, "with rows too many", "with other rows", "without some rows", "with another error"), bodyEvents("bodies.rows", "access", "index"))},

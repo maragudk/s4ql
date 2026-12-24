@@ -1504,7 +1504,6 @@
 3	reached: cte: error over a merged body: s4ql: division by zero
 1	reached: cte: error over a merged body: s4ql: integer overflow
 7	reached: cte: error over a streamed body: s4ql: division by zero
-1	reached: cte: error over a streamed body: s4ql: integer overflow
 178	reached: cte: first row over a body
 110	reached: cte: list of names that gives a column the name of another
 18	reached: cte: refused by the rules: LIMIT over a body whose rows can tie

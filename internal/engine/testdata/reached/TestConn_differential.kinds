@@ -978,12 +978,10 @@
 6	reached: cte: condition over a merged body: index
 14	reached: cte: condition over a merged body: none
 14	reached: cte: condition over a merged body: primary key
-2	reached: cte: condition that drops rows of a streamed body with DISTINCT
 1	reached: cte: condition that drops rows of a streamed body with DISTINCT and LIMIT
 5	reached: cte: condition that drops rows of a streamed body with GROUP BY
 7	reached: cte: condition that drops rows of a streamed body with ORDER BY and LIMIT
 12	reached: cte: condition that drops rows of a streamed body with an aggregate
-1	reached: cte: condition that drops rows of a streamed body with no clause
 3	reached: cte: condition that drops rows of a streamed body with no table
 4	reached: cte: error of a streamed body that is not run
 26	reached: cte: error of a streamed body: s4ql: division by zero

@@ -7294,248 +7294,246 @@ countdistinct	10	3	write transaction: reached: several statements: ok
 countdistinct	123	41	write transaction: rows left open
 countdistinct	75	25	write transaction: select ok with rows after a write of the transaction
 countdistinct	61	20	write transaction: select while rows are open
-cte	449	149	begin ok
-cte	9	3	beside a write transaction: select ok with rows
-cte	356	118	call begin
+cte	453	151	begin ok
+cte	10	3	beside a write transaction: select ok with rows
+cte	359	119	call begin
 cte	15	5	call begin in a transaction
 cte	12	4	call begin read-only in a transaction
-cte	1735	578	call exec
-cte	171	57	call exec with arguments
+cte	1739	579	call exec
+cte	175	58	call exec with arguments
 cte	687	229	call prepare, exec
-cte	366	122	call prepare, exec several times
+cte	364	121	call prepare, exec several times
 cte	30	10	call prepare, exec several times with arguments
-cte	74	24	call prepare, exec with arguments
-cte	692	230	call prepare, query
-cte	206	68	call prepare, query with arguments
-cte	1278	426	call query
-cte	668	222	call query row
-cte	214	71	call query row with arguments
-cte	358	119	call query with arguments
+cte	73	24	call prepare, exec with arguments
+cte	685	228	call prepare, query
+cte	220	73	call prepare, query with arguments
+cte	1238	412	call query
+cte	680	226	call query row
+cte	201	67	call query row with arguments
+cte	386	128	call query with arguments
 cte	17	5	createindex attempt to write a readonly database
 cte	39	13	createindex no such table
 cte	407	135	createindex ok
 cte	346	115	createtable ok
-cte	111	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
-cte	25	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+cte	112	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+cte	24	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 cte	12	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-cte	92	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-cte	66	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
-cte	82	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+cte	98	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+cte	65	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+cte	79	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 cte	245	81	insert no such table
 cte	1837	612	insert ok
 cte	13	4	insert with a parameter no such table
-cte	146	48	insert with a parameter ok
-cte	243	81	other not supported
+cte	139	46	insert with a parameter ok
+cte	245	81	other not supported
 cte	6	2	reached: > on another column ok
 cte	7	2	reached: IS NOT NULL on another column ok
 cte	94	31	reached: NULL argument into a column that takes NULL ok
 cte	121	40	reached: NULL literal into a column that takes NULL attempt to write a readonly database
 cte	884	294	reached: NULL literal into a column that takes NULL ok
-cte	20	6	reached: SET with argument nil ok, no row found
-cte	9	3	reached: WHERE that gives some rows of a table
+cte	21	7	reached: SET with argument nil ok, no row found
+cte	8	2	reached: WHERE that gives some rows of a table
 cte	15	5	reached: WHERE that reads a scan of every row ok
-cte	13	4	reached: argument NULL as *[]uint8
-cte	10	3	reached: argument NULL as *float64
-cte	14	4	reached: argument NULL as *int64
-cte	12	4	reached: argument NULL as *sql.NullString
+cte	14	4	reached: argument NULL as *[]uint8
+cte	14	4	reached: argument NULL as *float64
+cte	12	4	reached: argument NULL as *int64
+cte	10	3	reached: argument NULL as *sql.NullString
 cte	16	5	reached: argument NULL as *string
-cte	8	2	reached: argument NULL as sql.NullFloat64
-cte	10	3	reached: argument NULL as sql.NullInt64
+cte	10	3	reached: argument NULL as sql.NullFloat64
+cte	11	3	reached: argument NULL as sql.NullInt64
 cte	7	2	reached: argument NULL as sql.NullString
-cte	9	3	reached: argument NULL as sql.Null[[]uint8]
-cte	3	1	reached: argument empty string
-cte	442	147	reached: argument int64
-cte	12	4	reached: argument nil
-cte	124	41	reached: argument string
+cte	7	2	reached: argument NULL as sql.Null[[]uint8]
+cte	421	140	reached: argument int64
+cte	11	3	reached: argument nil
+cte	121	40	reached: argument string
 cte	8	2	reached: comparison with literal integer ok
 cte	14	4	reached: create index if not exists attempt to write a readonly database
 cte	311	103	reached: create index if not exists did its work
 cte	36	12	reached: create index if not exists no such table
 cte	3	1	reached: create table if not exists attempt to write a readonly database
 cte	271	90	reached: create table if not exists did its work
-cte	258	86	reached: cte: CTE that shadows a table for a later one
-cte	12	4	reached: cte: a merged body under DISTINCT
-cte	17	5	reached: cte: a merged body under DISTINCT and LIMIT
-cte	58	19	reached: cte: a merged body under GROUP BY
-cte	19	6	reached: cte: a merged body under GROUP BY and LIMIT
-cte	97	32	reached: cte: a merged body under ORDER BY
-cte	97	32	reached: cte: a merged body under ORDER BY and LIMIT
-cte	56	18	reached: cte: a merged body under an aggregate
+cte	228	76	reached: cte: CTE that shadows a table for a later one
+cte	23	7	reached: cte: a merged body under DISTINCT
+cte	26	8	reached: cte: a merged body under DISTINCT and LIMIT
+cte	55	18	reached: cte: a merged body under GROUP BY
+cte	13	4	reached: cte: a merged body under GROUP BY and LIMIT
+cte	86	28	reached: cte: a merged body under ORDER BY
+cte	99	33	reached: cte: a merged body under ORDER BY and LIMIT
+cte	48	16	reached: cte: a merged body under an aggregate
 cte	73	24	reached: cte: a merged body under no clause
-cte	87	29	reached: cte: a streamed body under DISTINCT
-cte	71	23	reached: cte: a streamed body under DISTINCT and LIMIT
-cte	244	81	reached: cte: a streamed body under GROUP BY
-cte	85	28	reached: cte: a streamed body under GROUP BY and LIMIT
-cte	64	21	reached: cte: a streamed body under LIMIT alone
-cte	312	104	reached: cte: a streamed body under ORDER BY
-cte	311	103	reached: cte: a streamed body under ORDER BY and LIMIT
-cte	80	26	reached: cte: a streamed body under an aggregate
-cte	109	36	reached: cte: a streamed body under no clause
+cte	66	22	reached: cte: a streamed body under DISTINCT
+cte	83	27	reached: cte: a streamed body under DISTINCT and LIMIT
+cte	235	78	reached: cte: a streamed body under GROUP BY
+cte	74	24	reached: cte: a streamed body under GROUP BY and LIMIT
+cte	72	24	reached: cte: a streamed body under LIMIT alone
+cte	196	65	reached: cte: a streamed body under ORDER BY
+cte	308	102	reached: cte: a streamed body under ORDER BY and LIMIT
+cte	85	28	reached: cte: a streamed body under an aggregate
+cte	238	79	reached: cte: a streamed body under no clause
 cte	26	8	reached: cte: advice followed: leave out RECURSIVE
 cte	25	8	reached: cte: advice followed: leave out the hint
 cte	29	9	reached: cte: advice followed: move the order out of the body
 cte	17	5	reached: cte: advice followed: order by the groups of the body
 cte	22	7	reached: cte: advice followed: order by the key of the body
 cte	34	11	reached: cte: advice followed: run the subquery alone
-cte	18	6	reached: cte: advice followed: show the key of the body
-cte	33	11	reached: cte: bodies of both kinds under DISTINCT
-cte	28	9	reached: cte: bodies of both kinds under DISTINCT and LIMIT
-cte	64	21	reached: cte: bodies of both kinds under GROUP BY
-cte	23	7	reached: cte: bodies of both kinds under GROUP BY and LIMIT
-cte	27	9	reached: cte: bodies of both kinds under LIMIT alone
-cte	90	30	reached: cte: bodies of both kinds under ORDER BY
-cte	91	30	reached: cte: bodies of both kinds under ORDER BY and LIMIT
-cte	15	5	reached: cte: bodies of both kinds under an aggregate
-cte	52	17	reached: cte: bodies of both kinds under no clause
-cte	946	315	reached: cte: body merged
-cte	2540	846	reached: cte: body streamed
-cte	60	20	reached: cte: condition over a merged body: full scan
-cte	22	7	reached: cte: condition over a merged body: index
-cte	43	14	reached: cte: condition over a merged body: none
-cte	46	15	reached: cte: condition over a merged body: primary key
-cte	3	1	reached: cte: condition that drops rows of a streamed body with DISTINCT
-cte	3	1	reached: cte: condition that drops rows of a streamed body with DISTINCT and LIMIT
+cte	17	5	reached: cte: advice followed: show the key of the body
+cte	31	10	reached: cte: bodies of both kinds under DISTINCT
+cte	22	7	reached: cte: bodies of both kinds under DISTINCT and LIMIT
+cte	92	30	reached: cte: bodies of both kinds under GROUP BY
+cte	26	8	reached: cte: bodies of both kinds under GROUP BY and LIMIT
+cte	15	5	reached: cte: bodies of both kinds under LIMIT alone
+cte	97	32	reached: cte: bodies of both kinds under ORDER BY
+cte	75	25	reached: cte: bodies of both kinds under ORDER BY and LIMIT
+cte	26	8	reached: cte: bodies of both kinds under an aggregate
+cte	41	13	reached: cte: bodies of both kinds under no clause
+cte	960	320	reached: cte: body merged
+cte	2514	838	reached: cte: body streamed
+cte	93	31	reached: cte: condition over a merged body: full scan
+cte	29	9	reached: cte: condition over a merged body: index
+cte	38	12	reached: cte: condition over a merged body: none
+cte	34	11	reached: cte: condition over a merged body: primary key
+cte	7	2	reached: cte: condition that drops rows of a streamed body with DISTINCT
+cte	9	3	reached: cte: condition that drops rows of a streamed body with DISTINCT and LIMIT
 cte	14	4	reached: cte: condition that drops rows of a streamed body with GROUP BY
-cte	8	2	reached: cte: condition that drops rows of a streamed body with GROUP BY and LIMIT
-cte	18	6	reached: cte: condition that drops rows of a streamed body with ORDER BY and LIMIT
-cte	32	10	reached: cte: condition that drops rows of a streamed body with an aggregate
-cte	4	1	reached: cte: condition that drops rows of a streamed body with no clause
-cte	6	2	reached: cte: condition that drops rows of a streamed body with no table
-cte	17	5	reached: cte: error of a streamed body that is not run
+cte	3	1	reached: cte: condition that drops rows of a streamed body with GROUP BY and LIMIT
+cte	40	13	reached: cte: condition that drops rows of a streamed body with ORDER BY and LIMIT
+cte	35	11	reached: cte: condition that drops rows of a streamed body with an aggregate
+cte	3	1	reached: cte: condition that drops rows of a streamed body with no clause
+cte	10	3	reached: cte: condition that drops rows of a streamed body with no table
+cte	20	6	reached: cte: error of a streamed body that is not run
 cte	57	19	reached: cte: error of a streamed body: s4ql: division by zero
-cte	14	4	reached: cte: error of a streamed body: s4ql: integer overflow
+cte	7	2	reached: cte: error of a streamed body: s4ql: integer overflow
 cte	9	3	reached: cte: error over a merged body: s4ql: division by zero
-cte	4	1	reached: cte: error over a merged body: s4ql: integer overflow
-cte	20	6	reached: cte: error over a streamed body: s4ql: division by zero
-cte	5	1	reached: cte: error over a streamed body: s4ql: integer overflow
-cte	535	178	reached: cte: first row over a body
-cte	331	110	reached: cte: list of names that gives a column the name of another
-cte	56	18	reached: cte: refused by the rules: LIMIT over a body whose rows can tie
-cte	10	3	reached: cte: refused by the rules: join without a lookup in a body
+cte	3	1	reached: cte: error over a merged body: s4ql: integer overflow
+cte	18	6	reached: cte: error over a streamed body: s4ql: division by zero
+cte	541	180	reached: cte: first row over a body
+cte	267	89	reached: cte: list of names that gives a column the name of another
+cte	54	18	reached: cte: refused by the rules: LIMIT over a body whose rows can tie
+cte	11	3	reached: cte: refused by the rules: join without a lookup in a body
 cte	24	8	reached: cte: refused: join and group
-cte	24	8	reached: cte: refused: leave out RECURSIVE
-cte	23	7	reached: cte: refused: leave out the CTE that nothing reads
-cte	25	8	reached: cte: refused: leave out the hint
+cte	23	7	reached: cte: refused: leave out RECURSIVE
+cte	25	8	reached: cte: refused: leave out the CTE that nothing reads
+cte	27	9	reached: cte: refused: leave out the hint
 cte	32	10	reached: cte: refused: move the order out of the body
 cte	16	5	reached: cte: refused: order by the groups of the body
 cte	21	7	reached: cte: refused: order by the key of the body
-cte	24	8	reached: cte: refused: run the parts of a compound alone
-cte	35	11	reached: cte: refused: run the subquery alone
-cte	19	6	reached: cte: refused: show the key of the body
+cte	23	7	reached: cte: refused: run the parts of a compound alone
+cte	36	12	reached: cte: refused: run the subquery alone
+cte	17	5	reached: cte: refused: show the key of the body
 cte	25	8	reached: cte: refused: write the table of the body beside another
-cte	20	6	reached: cte: refused: write the table of the body in a left join
-cte	23	7	reached: cte: rows that tie in the order of a streamed body
-cte	1187	395	reached: cte: selects in a chain: 2
-cte	785	261	reached: cte: selects in a chain: 3
-cte	243	81	reached: cte: selects in a chain: 4
-cte	348	116	reached: cte: streamed body in a drawn direction
-cte	277	92	reached: cte: streamed body that is not run
-cte	186	62	reached: cte: streamed body with DISTINCT
-cte	225	75	reached: cte: streamed body with DISTINCT and LIMIT
-cte	584	194	reached: cte: streamed body with GROUP BY
+cte	23	7	reached: cte: refused: write the table of the body in a left join
+cte	26	8	reached: cte: rows that tie in the order of a streamed body
+cte	1175	391	reached: cte: selects in a chain: 2
+cte	791	263	reached: cte: selects in a chain: 3
+cte	239	79	reached: cte: selects in a chain: 4
+cte	353	117	reached: cte: streamed body in a drawn direction
+cte	245	81	reached: cte: streamed body that is not run
+cte	187	62	reached: cte: streamed body with DISTINCT
+cte	196	65	reached: cte: streamed body with DISTINCT and LIMIT
+cte	585	195	reached: cte: streamed body with GROUP BY
 cte	189	63	reached: cte: streamed body with GROUP BY and LIMIT
-cte	48	16	reached: cte: streamed body with LIMIT alone
-cte	832	277	reached: cte: streamed body with ORDER BY and LIMIT
-cte	216	72	reached: cte: streamed body with an aggregate
-cte	150	50	reached: cte: streamed body with no clause
-cte	110	36	reached: cte: streamed body with no table
-cte	30	10	reached: delete WHERE that reads a get of one key ok, rows changed
-cte	4	1	reached: delete with WHERE attempt to write a readonly database
-cte	34	11	reached: delete with WHERE ok, no row found
-cte	30	10	reached: delete with WHERE ok, rows changed
-cte	246	82	reached: insert into INT attempt to write a readonly database
-cte	1983	661	reached: insert into INT ok
-cte	246	82	reached: insert without a list attempt to write a readonly database
-cte	1983	661	reached: insert without a list ok
-cte	12	4	reached: joins: first row of a join
-cte	39	13	reached: joins: inner join
-cte	17	5	reached: joins: inner join with GROUP BY
-cte	19	6	reached: joins: inner join: a NULL that supplies the lookup
-cte	39	13	reached: joins: inner join: lookup by the primary key
-cte	20	6	reached: joins: left join
-cte	16	5	reached: joins: left join: a NULL that supplies the lookup
-cte	20	6	reached: joins: left join: lookup by the primary key
+cte	41	13	reached: cte: streamed body with LIMIT alone
+cte	854	284	reached: cte: streamed body with ORDER BY and LIMIT
+cte	193	64	reached: cte: streamed body with an aggregate
+cte	162	54	reached: cte: streamed body with no clause
+cte	107	35	reached: cte: streamed body with no table
+cte	31	10	reached: delete WHERE that reads a get of one key ok, rows changed
+cte	5	1	reached: delete with WHERE attempt to write a readonly database
+cte	35	11	reached: delete with WHERE ok, no row found
+cte	31	10	reached: delete with WHERE ok, rows changed
+cte	247	82	reached: insert into INT attempt to write a readonly database
+cte	1976	658	reached: insert into INT ok
+cte	247	82	reached: insert without a list attempt to write a readonly database
+cte	1976	658	reached: insert without a list ok
+cte	10	3	reached: joins: first row of a join
+cte	42	14	reached: joins: inner join
+cte	18	6	reached: joins: inner join with GROUP BY
+cte	20	6	reached: joins: inner join: a NULL that supplies the lookup
+cte	42	14	reached: joins: inner join: lookup by the primary key
+cte	19	6	reached: joins: left join
+cte	15	5	reached: joins: left join: a NULL that supplies the lookup
+cte	19	6	reached: joins: left join: lookup by the primary key
 cte	12	4	reached: joins: left row with a match
-cte	20	6	reached: joins: left row without a match
-cte	14	4	reached: joins: loops backward and backward
-cte	7	2	reached: joins: loops backward and forward
-cte	9	3	reached: joins: loops forward and backward
-cte	6	2	reached: joins: loops forward and forward
-cte	263	87	reached: listed: SQLite's error when it prepares the text
-cte	273	91	reached: listed: in a read-only transaction
-cte	569	189	reached: listed: in a write transaction
+cte	19	6	reached: joins: left row without a match
+cte	8	2	reached: joins: loops backward and backward
+cte	9	3	reached: joins: loops backward and forward
+cte	7	2	reached: joins: loops forward and backward
+cte	13	4	reached: joins: loops forward and forward
+cte	264	88	reached: listed: SQLite's error when it prepares the text
+cte	309	103	reached: listed: in a read-only transaction
+cte	573	191	reached: listed: in a write transaction
 cte	5109	1703	reached: literal integer
 cte	890	296	reached: literal null
 cte	1345	448	reached: literal text
 cte	20	6	reached: select of names ok
 cte	6	2	reached: select of names with NULL ok
-cte	9	3	reached: several statements through prepare, exec not supported
-cte	9	3	reached: several statements through prepare, exec several times not supported
-cte	9	3	reached: several statements: 5 statements failed
-cte	103	34	reached: several statements: 5 statements ok
+cte	11	3	reached: several statements through prepare, exec not supported
+cte	8	2	reached: several statements through prepare, exec several times not supported
+cte	11	3	reached: several statements: 5 statements failed
+cte	101	33	reached: several statements: 5 statements ok
 cte	294	98	reached: several statements: createindex that ran
 cte	224	74	reached: several statements: createtable that ran
-cte	9	3	reached: several statements: failed
-cte	9	3	reached: several statements: failed after a statement ran: attempt to write a readonly database
-cte	1435	478	reached: several statements: insert that ran
-cte	103	34	reached: several statements: ok
+cte	11	3	reached: several statements: failed
+cte	11	3	reached: several statements: failed after a statement ran: attempt to write a readonly database
+cte	1407	469	reached: several statements: insert that ran
+cte	101	33	reached: several statements: ok
 cte	112	37	reached: several statements: statements that depend on each other first
-cte	135	45	reached: table read back after an update or a delete
-cte	27	9	reached: update WHERE that reads a get of one key ok, rows changed
+cte	138	46	reached: table read back after an update or a delete
+cte	31	10	reached: update WHERE that reads a get of one key ok, rows changed
 cte	8	2	reached: update with WHERE attempt to write a readonly database
-cte	52	17	reached: update with WHERE ok, no row found
-cte	27	9	reached: update with WHERE ok, rows changed
-cte	64	21	reached: upsert do nothing on a conflict ok
+cte	50	16	reached: update with WHERE ok, no row found
+cte	31	10	reached: update with WHERE ok, rows changed
+cte	61	20	reached: upsert do nothing on a conflict ok
 cte	1496	498	reached: upsert do nothing without a conflict ok
-cte	212	70	reached: upsert in a read-only transaction attempt to write a readonly database
-cte	423	141	reached: upsert prepared and run again ok
-cte	147	49	read-only transaction begin ok
-cte	41	13	read-only transaction commit ok on a pinned connection
+cte	213	71	reached: upsert in a read-only transaction attempt to write a readonly database
+cte	419	139	reached: upsert prepared and run again ok
+cte	144	48	read-only transaction begin ok
+cte	37	12	read-only transaction commit ok on a pinned connection
 cte	62	20	read-only transaction commit ok through the pool
-cte	26	8	read-only transaction rollback ok on a pinned connection
-cte	18	6	read-only transaction rollback ok through the pool
+cte	28	9	read-only transaction rollback ok on a pinned connection
+cte	17	5	read-only transaction rollback ok through the pool
 cte	33	11	read-only transaction: call prepare outside, exec in the transaction
-cte	25	8	read-only transaction: call prepare outside, query in the transaction
+cte	29	9	read-only transaction: call prepare outside, query in the transaction
 cte	4	1	read-only transaction: call prepare, exec several times with arguments
 cte	3	1	read-only transaction: createtable attempt to write a readonly database
 cte	235	78	read-only transaction: insert attempt to write a readonly database
 cte	31	10	read-only transaction: insert no such table
-cte	11	3	read-only transaction: insert with a parameter attempt to write a readonly database
-cte	9	3	read-only transaction: reached: several statements: failed
-cte	53	17	read-only transaction: rows left open
-cte	71	23	read-only transaction: select ok with rows
-cte	175	58	select no rows
-cte	168	56	select no such table
-cte	1605	535	select ok
-cte	689	229	select ok with rows
-cte	302	100	write transaction begin ok
+cte	12	4	read-only transaction: insert with a parameter attempt to write a readonly database
+cte	11	3	read-only transaction: reached: several statements: failed
+cte	52	17	read-only transaction: rows left open
+cte	62	20	read-only transaction: select ok with rows
+cte	187	62	select no rows
+cte	186	62	select no such table
+cte	1530	510	select ok
+cte	671	223	select ok with rows
+cte	309	103	write transaction begin ok
 cte	20	6	write transaction commit ok after a create table
-cte	71	23	write transaction commit ok after a failed call
-cte	94	31	write transaction commit ok after an insert
-cte	95	31	write transaction commit ok on a pinned connection
-cte	111	37	write transaction commit ok through the pool
-cte	17	5	write transaction commit ok while rows are open
-cte	9	3	write transaction rollback ok after a create table
-cte	31	10	write transaction rollback ok after a failed call
-cte	41	13	write transaction rollback ok after an insert
-cte	58	19	write transaction rollback ok on a pinned connection
+cte	77	25	write transaction commit ok after a failed call
+cte	99	33	write transaction commit ok after an insert
+cte	102	34	write transaction commit ok on a pinned connection
+cte	117	39	write transaction commit ok through the pool
+cte	18	6	write transaction commit ok while rows are open
+cte	10	3	write transaction rollback ok after a create table
+cte	32	10	write transaction rollback ok after a failed call
+cte	37	12	write transaction rollback ok after an insert
+cte	52	17	write transaction rollback ok on a pinned connection
 cte	38	12	write transaction rollback ok through the pool
-cte	19	6	write transaction rollback ok while rows are open
-cte	31	10	write transaction: call exec with arguments
+cte	16	5	write transaction rollback ok while rows are open
+cte	36	12	write transaction: call exec with arguments
 cte	12	4	write transaction: call prepare outside, exec in the transaction with arguments
-cte	27	9	write transaction: call prepare outside, query in the transaction with arguments
-cte	6	2	write transaction: call prepare, exec several times with arguments
-cte	17	5	write transaction: call prepare, exec with arguments
-cte	21	7	write transaction: call prepare, query with arguments
-cte	41	13	write transaction: call query beside the transaction
+cte	15	5	write transaction: call prepare outside, query in the transaction with arguments
+cte	7	2	write transaction: call prepare, exec several times with arguments
+cte	18	6	write transaction: call prepare, exec with arguments
+cte	19	6	write transaction: call prepare, query with arguments
+cte	39	13	write transaction: call query beside the transaction
 cte	15	5	write transaction: call query row with arguments
-cte	22	7	write transaction: call query with arguments
-cte	369	123	write transaction: call query, rows left open
+cte	23	7	write transaction: call query with arguments
+cte	371	123	write transaction: call query, rows left open
 cte	11	3	write transaction: createtable ok
 cte	77	25	write transaction: insert no such table
 cte	489	163	write transaction: insert ok
-cte	43	14	write transaction: insert with a parameter ok
-cte	21	7	write transaction: reached: several statements: ok
-cte	122	40	write transaction: rows left open
-cte	66	22	write transaction: select ok with rows after a write of the transaction
-cte	41	13	write transaction: select while rows are open
+cte	47	15	write transaction: insert with a parameter ok
+cte	23	7	write transaction: reached: several statements: ok
+cte	116	38	write transaction: rows left open
+cte	54	18	write transaction: select ok with rows after a write of the transaction
+cte	40	13	write transaction: select while rows are open

@@ -23,7 +23,7 @@ So one number replays a run. The flags `-seed` and `-replay` of the engine's tes
 
 ### The profiles by slot
 
-`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, `or`, `conditional`, `countdistinct`, and `cte` profiles generate aggregate queries, only `joins`, `distinct`, `time`, `or`, `conditional`, `countdistinct`, and `cte` generate joins, only `inserts` generates inserts of several rows, only `or` writes an OR, and only `cte` generates a CTE or a subquery in FROM.
+`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, `or`, `conditional`, `countdistinct`, and `cte` profiles generate aggregate queries, only `joins`, `distinct`, `time`, `or`, `conditional`, `countdistinct`, and `cte` generate joins, only `inserts` generates inserts of several rows, only `or` and `cte` write an OR, and only `cte` generates a CTE or a subquery in FROM.
 
 Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `text`. The table gives the other areas that each profile has on. `Profile.on` decides it from the fields of the profile.
 
@@ -305,7 +305,9 @@ A sequence of `cte` does not go through the `Generator` either. `cteSequence` in
 - **Tables.** `items` and `owners`, each with the integers `k`, its primary key, `g`, and `h`, which takes no NULL, and the text `s`. The setup inserts 7 to 12 items and 3 to 6 owners. The columns hold few values, so groups have several rows. An `h` is now and then 0, so that `6 / h` fails, or the largest integer, so that `h + 1` does.
 - **Calls.** After the setup, one call in 24 is the setup again in one text, two are writes, two are refusals, and the rest are selects (`cteDraw`).
 - **Chains.** A select has one to three bodies, each a CTE or a subquery. The innermost select reads a join one time in eight, and no table one time in 16. One CTE in three has a list of names, some with the names of its columns moved one place on. A CTE that another body reads can have the name of the other table.
-- **Levels.** Each select of a chain (`cteDraw.level`) is plain in 9 draws of 16, has GROUP BY in four, DISTINCT in two, and an aggregate alone in one. It has conditions, expressions, and values of its own, some of which fail. A LIMIT comes only with a total order.
+- **Levels.** Each select of a chain (`cteDraw.level`) is plain in 9 draws of 16, has GROUP BY in four, DISTINCT in two, and an aggregate alone in one. It has conditions, expressions, and values of its own, some of which fail. A LIMIT comes only with a total order. A select around a body with a LIMIT has no ORDER BY of its own in half of the draws, so that the order of the body shows.
+- **Forms of other profiles.** One condition in five is an OR of two or three sides (`cteLevel.condition`), one expression in four is a CASE, `coalesce`, `nullif`, or `iif` (`cteLevel.choice`), and half of the `count` of a column has DISTINCT.
+- **A division behind a condition.** One body in three that has the column `h` leaves out the rows where it is 0, and most selects around it then divide by it, so that the order of the two conditions shows.
 - **Refusals.** `cteSequence.refused` has twelve kinds, with `Refusal` and `Advice`: a LIMIT under an order that can tie, with the key shown, not shown, and of groups; an ORDER BY without LIMIT in a body; RECURSIVE; a hint of MATERIALIZED; a body in an inner join, in a left join, and with groups in a join; a CTE that nothing reads; a compound; and a CTE in a subquery. The call that the advice leads to comes next, with `Follows`, but for the compound.
 
 To add a shape, draw it in `cteDraw.level`, and make the model below hold it: in this profile, each check fails on a statement that `PlanBody` does not model.
@@ -495,6 +497,8 @@ The driver check, `TestGenerated`, runs as many sequences of each profile as `ge
 `TestGenerated` requires each of the two once over all profiles. `TestDifferential` of the engine requires both by profile.
 
 A third kind left the file with the generated checks of arithmetic of 2026-11-25: "reached: insert of NULL beside a value of another type NOT NULL constraint failed". `mixed` reached it three times before them and reaches it once since. `TestGenerated` no longer requires it, and `TestDifferential` does.
+
+Three kinds of `cte` left the files when the profile began to draw OR, CASE, and `coalesce`, which made them rarer. `TestConn_differential` no longer requires "reached: cte: condition that drops rows of a streamed body with DISTINCT" and the same with "no clause", and `TestGenerated` no longer requires "reached: cte: error over a streamed body: s4ql: integer overflow". `TestDifferential` requires all three.
 
 A fourth kind left the file with the workload of text of 2026-11-26: "reached: insert with two faults: a value of another type". The texts of `mixed` move its inserts, so `mixed` reaches the kind twice, as `order`, `arithmetic`, and `several` do, and no profile reaches it three times. `TestGenerated` requires it once over all profiles, and `TestDifferential` by profile.
 

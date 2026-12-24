@@ -931,6 +931,9 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		return fail("the model of bodies fails: %v", err)
 	case failure != "":
 		return fail("%v", failure)
+	case got.err == "" && text.err == "1/1: integer overflow" && limitsSums(s):
+		// SQLite sums groups that the LIMIT leaves out where it sorts them after it has formed them, also
+		// over a table. The model has the rows.
 	case got.err == "" && c.Query && (text.err != "" || unsigned(text) != unsigned(got)):
 		return fail("the engine gives %v, and SQLite for the text %v", got, text)
 	}
@@ -938,6 +941,24 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		count("advice followed: " + c.Follows)
 	}
 	return ""
+}
+
+// limitsSums reports whether the select s, or a body in it, has a LIMIT on groups with a sum.
+func limitsSums(s *stmt.Select) bool {
+	for ; s != nil; s = s.Body.Select {
+		if s.GroupBy != nil && s.Limited() && slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return sums(r.Value.Expression) }) {
+			return true
+		}
+		if s.Body == nil {
+			return false
+		}
+	}
+	return false
+}
+
+// sums reports whether the expression e calls sum.
+func sums(e stmt.Expression) bool {
+	return e.Aggregate == stmt.AggSum || slices.ContainsFunc(e.Operands, sums)
 }
 
 // checkBodyModel runs the call c of the select s over a body on both instances of the pair and compares
