@@ -236,3 +236,51 @@ The engine refuses `group by r * 1.0, t.r * 1.00` as one term twice, and leaving
 ### Future work
 
 The open points of `/docs/todo/names.md`, and a merge with `main` at f231dc9f, which has conflicts in `/internal/sql/stmt/recognize.go`, the README and the digests of `stmttest`.
+
+## Step 6: What a refusal of a body beside another table says to write
+
+**Author:** hunt-fixes builder
+
+### Prompt Context
+
+**Verbatim prompt:** Lead here, one more item for your brief (number 7), no reply needed: the hunt has a finding 3 on main since #394 (merge origin/main; read it in the hunt report, section Findings, and the case in hunt:internal/engine/hunt_test.go). A CTE or subquery in from as the right side of a left join, whose select list computes a value (coalesce, a literal, iif, case, is null, exists), is refused with the advice "write its table in its place, with its conditions in ON"; written that way the statement gives the computed value for unmatched rows where SQLite gives NULL: the advice is wrong. And for a grouped body joined on its aggregate the advised join-and-group cannot be written. Fix the advice: say only what gives SQLite rows (follow each by test against SQLite), and where no exact rewrite exists the message says so plainly instead of naming one.
+
+**Interpretation:** The statement stays refused. Only its message changes, and the generated checks compare the statement of the advice with the refused one.
+
+**Inferred intent:** An agent follows the message without a second look, so a wrong rewrite is a wrong answer that nothing reports.
+
+### What I did
+
+I merged `main` at 95a47694. `bodyInJoin` in `/internal/sql/stmt/body.go` now reads what the body gives and how the `select` around it uses that, and chooses the message. A value that the body computes becomes `case when k is not null then ... end` after a `left join`. A body of one row gives its values as arguments. A join on an aggregate gets `k in (select max(k) ...)` where the `select` names no other column of the body, and otherwise "no general rewrite as one SELECT gives these rows" with two statements. The section on this in `/docs/todo/cte.md` has the rules.
+
+A generated call that follows such advice holds the refused text in `Call.Rewrites`, and `pair.step` compares the rows that SQLite gives for the two.
+
+### Why
+
+The profile `cte` had followed the wrong advice for days. It compared s4ql with SQLite on the rewritten statement alone, and there the two agree.
+
+### What worked
+
+A search that applies the advice by rule and not by hand. On 36,000 drawn joins, 13,890 rewrites ran, each with SQLite's rows for the refused statement.
+
+### What didn't work
+
+The first version, commit b3598719, was wrong in many ways that its tests could not see, because I had written the rewrites of the tests by hand and with what I knew. The reviewers followed the words. A name such as `x.v` can be another column of the table, a total over two statements cannot be put together with `k in (?, ?)`, and a literal in `order by` becomes a position. The first check of `Rewrites` was also behind a `return`, so it never ran, and `TestPair_step_rewrites` now holds it. The second round found more: two grouped bodies side by side, the `where` of a grouped body, and an alias in `group by` that the table has as a column. The third found an alias in `where`, of the body or of the `select` around it, and a body of one row before a `left join`. The search had drawn none of these, and now draws the aliases.
+
+`S4QL_RECOUNT=1` failed for `TestSimulation`: `the runs reach "cte: refused: write the table of the body in a left join" 8 times in all, and testdata/reached/TestSimulation.kinds requires 11 of them`. I had given each piece of advice a kind of its own, and the draws are too few for that. The kinds are those of `main` again, and a counter picks the form in turn, so that it draws nothing. `TestConn_differential` failed where a rolled-back transaction had left no tables and SQLite named a different one for each of the two statements.
+
+### What I learned
+
+Advice about a statement is a claim about all statements that get it. It can be tested only by something that writes the rewrite from the message.
+
+### What was tricky
+
+The message must hold for tables that the statement pass does not know. So it asks to write each name of the list out wherever the names could mean something else.
+
+### What warrants review
+
+The order of the cases in `bodyInJoin`, and `TestEngine_bodyRefusals` in `/internal/engine/body_test.go`.
+
+### Future work
+
+The open points at the end of the section in `/docs/todo/cte.md`.
