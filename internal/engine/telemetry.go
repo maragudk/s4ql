@@ -3,7 +3,9 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -75,7 +77,9 @@ const (
 	// of rows or groups, or the storage sorted the whole access first.
 	// A delivered order of groups can still sort within each group.
 	attrOrder = "statement.order"
-	// attrJoinKind is the kind of a join, inner or left.
+	// attrJoinKind is the kind of a join, inner or left. A statement with several joins has the word of
+	// each in this attribute and in the other texts beside it here, in the order of the text, joined by
+	// commas. The counts are those of all its joins together.
 	attrJoinKind = "statement.join.kind"
 	// attrJoinTable is the name of the inner table of a join, as it was created. Only a join has it
 	// and the attributes beside it here.
@@ -87,6 +91,9 @@ const (
 	// attrJoinLookups is the number of lookups in the inner table that the join ran. An outer row
 	// that fails its own conditions, or gives NULL to the lookup, runs none.
 	attrJoinLookups = "statement.join.lookups"
+	// attrJoinTableLookups is the number of lookups of each join of several, in the order of the text,
+	// joined by commas. It tells which join gives the rows that the next one looks up.
+	attrJoinTableLookups = "statement.join.table_lookups"
 	// attrJoinUnmatched is the number of outer rows of a left join that no inner row matched, whether or
 	// not WHERE left out the row of NULLs. An inner join has none.
 	attrJoinUnmatched = "statement.join.unmatched"
@@ -337,7 +344,7 @@ func (r *report) of(s stmt.Statement) {
 	case *stmt.Select:
 		r.kind, r.table, r.subqueries = "select", s.Table.Value, len(s.Subqueries)
 		r.grouped = len(s.GroupBy) > 0
-		r.ors = orsOf(s.Join.On) + orsOf(s.Where) + orsIn(s.Having) + orsOfSubqueries(s.Subqueries)
+		r.ors = orsOf(s.On()) + orsOf(s.Where) + orsIn(s.Having) + orsOfSubqueries(s.Subqueries)
 	}
 }
 
@@ -370,7 +377,7 @@ func orsIn(having []stmt.Expression) int {
 func orsOfSubqueries(subqueries []stmt.Select) int {
 	n := 0
 	for _, s := range subqueries {
-		n += orsOf(s.Where) + orsOf(s.Join.On) + orsIn(s.Having)
+		n += orsOf(s.Where) + orsOf(s.On()) + orsIn(s.Having)
 	}
 	return n
 }
@@ -457,6 +464,48 @@ func scanOf(built any) *scan {
 		return o.src.scanned()
 	}
 	return nil
+}
+
+// attrs of the joins of a statement: the words of each in the order of the text, joined by commas, and
+// their counts in sum. A word that a join does not have is empty, and an attribute that none has is left out.
+func (j *nestedLoop) attrs() []slog.Attr {
+	var kinds, tables, accesses, indexes, directions, each []string
+	var lookups, unmatched int64
+	left := false
+	for _, l := range j.loops() {
+		access, index, _ := l.inner.access.describe()
+		kind, direction := "inner", ""
+		if l.leftJoin {
+			kind, left = "left", true
+		}
+		switch {
+		case !l.drawn:
+		case l.inner.access.backward:
+			direction = "backward"
+		default:
+			direction = "forward"
+		}
+		kinds, tables, accesses = append(kinds, kind), append(tables, l.inner.table.GetTable()), append(accesses, access)
+		indexes, directions, each = append(indexes, index), append(directions, direction), append(each, fmt.Sprint(l.lookups))
+		lookups, unmatched = lookups+l.lookups, unmatched+l.unmatched
+	}
+	var attrs []slog.Attr
+	if left {
+		attrs = append(attrs, slog.Int64(attrJoinUnmatched, unmatched))
+	}
+	attrs = append(attrs, slog.String(attrJoinKind, strings.Join(kinds, ",")), slog.String(attrJoinTable, strings.Join(tables, ",")),
+		slog.String(attrJoinAccess, strings.Join(accesses, ",")), slog.Int64(attrJoinLookups, lookups))
+	if len(each) > 1 {
+		attrs = append(attrs, slog.String(attrJoinTableLookups, strings.Join(each, ",")))
+	}
+	some := func(words []string) bool { return slices.ContainsFunc(words, func(w string) bool { return w != "" }) }
+	if some(indexes) {
+		attrs = append(attrs, slog.String(attrJoinIndex, strings.Join(indexes, ",")))
+	}
+	if some(directions) {
+		attrs = append(attrs, slog.String(attrJoinDirection, strings.Join(directions, ",")))
+	}
+	return attrs
 }
 
 // subqueryAttrs of what the subqueries of the statement read: [attrSubqueriesFound],
@@ -571,24 +620,8 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 			attrs = append(attrs, slog.String(attrParent, r.position.String()))
 		}
 	}
-	if j := r.join; j != nil {
-		kind, index, _ := j.inner.access.describe()
-		joined := "inner"
-		if j.leftJoin {
-			joined = "left"
-			attrs = append(attrs, slog.Int64(attrJoinUnmatched, j.unmatched))
-		}
-		attrs = append(attrs, slog.String(attrJoinKind, joined), slog.String(attrJoinTable, j.inner.table.GetTable()), slog.String(attrJoinAccess, kind), slog.Int64(attrJoinLookups, j.lookups))
-		if index != "" {
-			attrs = append(attrs, slog.String(attrJoinIndex, index))
-		}
-		if j.drawn {
-			d := "forward"
-			if j.inner.access.backward {
-				d = "backward"
-			}
-			attrs = append(attrs, slog.String(attrJoinDirection, d))
-		}
+	if r.join != nil {
+		attrs = append(attrs, r.join.attrs()...)
 	}
 	if r.access != "" {
 		attrs = append(attrs, slog.String(attrAccess, r.access))

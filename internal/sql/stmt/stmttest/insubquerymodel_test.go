@@ -28,7 +28,11 @@ func planSets(t *testing.T, src string, args ...any) *stmttest.JoinModel {
 	s, err := stmt.Check(src)
 	is.NotError(t, err)
 	sel := s.(*stmt.Select)
-	m, err := stmttest.PlanJoin(sel, args, setTable(sel.Table), setTable(sel.Join.Table), nil, joinQuery(t))
+	tables := []stmttest.JoinTable{setTable(sel.Table)}
+	for _, j := range sel.Joins {
+		tables = append(tables, setTable(j.Table))
+	}
+	m, err := stmttest.PlanJoin(sel, args, tables, nil, joinQuery(t))
 	is.NotError(t, err)
 	return m
 }
@@ -44,6 +48,7 @@ func TestJoinModel_Outcome_sets(t *testing.T) {
 		{name: "should compute the left side also beside no value", src: "select k from a where 6 / h not in (select g from b where k > 9)", rows: "1", err: stmttest.JoinDivision},
 		{name: "should compute a subquery with groups, and one with DISTINCT", src: "select k from a where k in (select count(*) from b group by g) and h in (select distinct h - 4 from b)", rows: "1"},
 		{name: "should compute a subquery that is a join", src: "select k from a where k in (select x.k from a x left join b y on y.k = x.g where y.k is null)", rows: "2 3"},
+		{name: "should compute a subquery that is a join of three tables", src: "select k from a where k in (select x.k from a x join b y on y.k = x.k left join b z on z.k = y.g where z.k is null)", rows: "3"},
 		{name: "should take the order and the LIMIT of the subquery", src: "select k from a where k in (select k from b order by h desc, k limit 2)", rows: "3 4"},
 		{name: "should give the error of a subquery before any row", src: "select k from a where k in (select 6 / h from b)", err: stmttest.JoinDivision},
 		{name: "should not give the error of a subquery that no row reaches", src: "select k from a where k < 9 or k in (select 6 / h from b)", rows: "1 2 3 4"},
@@ -60,7 +65,7 @@ func TestJoinModel_Outcome_sets(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			m := planSets(t, test.src)
 			is.Equal(t, "", m.Refusal())
-			got, err := m.Outcome([2]bool{})
+			got, err := m.Outcome(nil)
 			is.NotError(t, err)
 			is.Equal(t, test.rows, strings.Join(got.Rows, " "))
 			is.Equal(t, test.err, kindOfError(got.Err))
@@ -107,7 +112,7 @@ func TestDistinctModel_Judge_setRefusals(t *testing.T) {
 		s, err := stmt.Check(`select distinct k from a where k in (select k from b limit 1) and k in (select distinct g from b as "q x" order by "q x".k limit 1)`)
 		is.NotError(t, err)
 		sel := s.(*stmt.Select)
-		m, err := stmttest.PlanDistinct(sel, nil, setTable(sel.Table), nil, nil, joinQuery(t))
+		m, err := stmttest.PlanDistinct(sel, nil, []stmttest.JoinTable{setTable(sel.Table)}, nil, joinQuery(t))
 		is.NotError(t, err)
 		got, err := m.Judge(stmttest.JoinOutcome{Refused: `ORDER BY "q x".k outside the list of SELECT DISTINCT; read`}, nil)
 		is.NotError(t, err)

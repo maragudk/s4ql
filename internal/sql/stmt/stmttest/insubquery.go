@@ -82,7 +82,8 @@ func (d *setDraw) integers() joinTerm {
 		return text("select k from posts order by h", "select g from authors order by g desc", "select h from posts order by k desc", "select k + 1 as x from posts order by x", "select h - 1 as x from authors order by x desc, k", "select distinct k * 2 as x from authors order by x")
 	case 18:
 		return text("select m.k from authors m join posts n on n.p = m.k", "select n.g from posts n join authors m on m.k = n.p where m.h < 5", "select n.k from authors m left join posts n on n.p = m.k",
-			"select m.k from authors m left join posts n on n.p = m.k where n.k is null", "select count(*) from authors m join posts n on n.p = m.k group by m.k", "select n.p from posts n join posts m on m.k = n.h order by n.k, m.k limit 2")
+			"select m.k from authors m left join posts n on n.p = m.k where n.k is null", "select count(*) from authors m join posts n on n.p = m.k group by m.k", "select n.p from posts n join posts m on m.k = n.h order by n.k, m.k limit 2",
+			"select n.k from authors m join posts n on n.p = m.k left join posts o on o.k = n.h where o.k is null", "select o.g from authors m join posts n on n.p = m.k join posts o on o.k = n.k and o.h > m.h")
 	case 19:
 		return text("select h - 1 from posts", "select k + 1 from authors", "select k from posts where g = 1 or h > 2", "select k from posts where lower(s) = 'b'", "select -k from posts where k < 4", "select k * 2 from authors")
 	case 20, 21:

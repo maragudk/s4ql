@@ -992,6 +992,7 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 		return "(" + strings.Join(keys, ", ") + ")"
 	}
 	const alone = "; select the rows without this condition first, without an OR around it, and without DISTINCT, LIMIT, and, unless it is in HAVING, groups, run the subquery as a statement of its own for each of them, with the values of the row as arguments, and "
+	const chained = "; select the primary keys of the tables up to this join first, without this condition or an OR around it, and without WHERE, DISTINCT, LIMIT, groups, and the joins after it, run the subquery as a statement of its own for each row, with the values of the row as arguments, and in place of the condition write the keys of the rows where it is true, such as (a.k = 1 AND b.k = 2 OR a.k = 3 AND b.k IS NULL), or 1 = 0 without one"
 	const first = "run the subquery as a statement of its own first, and "
 	const inner = "run the inner SELECT as a statement of its own first, and "
 	for _, c := range []struct {
@@ -1219,6 +1220,46 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 					}
 				}
 				return rows
+			}},
+		// In a chain of joins the keys go into ON, where the joins after it see the rows of NULLs too.
+		{"select t.k, u.k, w.k from t left join u on u.t = t.n and u.a in (select a from e where e.k = t.k) left join t w on w.k = u.k where w.k is null or t.k > 0", "correlated subquery in IN" + chained,
+			func(t *testing.T, d *duo) []string {
+				for _, src := range []string{"create index u_t on u (t)", "insert into u values (8, 11, null, null, null, 1)", "insert into e values (1, 11, null)"} {
+					is.Equal(t, "", d.i.exec(src).err)
+					is.Equal(t, "", d.o.run(t, src).err)
+				}
+				var keys []string
+				for _, v := range d.i.query("select t.k, u.k, u.a from t join u on u.t = t.n").rows {
+					c := strings.Split(v, ",")
+					if c[2] != "null" && slices.Contains(d.i.query("select a from e where k = "+c[0]).rows, c[2]) {
+						keys = append(keys, "t.k = "+c[0]+" and u.k = "+c[1])
+					}
+				}
+				is.True(t, len(keys) > 0)
+				return []string{"select t.k, u.k, w.k from t left join u on u.t = t.n and (" + strings.Join(keys, " or ") + ") left join t w on w.k = u.k where w.k is null or t.k > 0"}
+			}},
+		// The key of a row of NULLs is NULL, and no row that passes leaves 1 = 0.
+		{"select t.k, u.k, w.k from t left join u on u.k = t.k left join t w on w.k = t.k and w.k not in (select a from e where e.k = u.k or e.a = 77)", "correlated subquery in NOT IN" + chained,
+			func(t *testing.T, d *duo) []string {
+				var keys []string
+				for _, v := range d.i.query("select t.k, u.k, w.k from t left join u on u.k = t.k join t w on w.k = t.k").rows {
+					c := strings.Split(v, ",")
+					values := d.i.query("select a from e where k = " + c[1] + " or a = 77").rows
+					if len(values) == 0 || !slices.Contains(values, "null") && !slices.Contains(values, c[2]) {
+						keys = append(keys, strings.ReplaceAll("t.k = "+c[0]+" and u.k = "+c[1], "= null", "is null")+" and w.k = "+c[2])
+					}
+				}
+				is.True(t, strings.Contains(strings.Join(keys, " "), "is null"))
+				return []string{"select t.k, u.k, w.k from t left join u on u.k = t.k left join t w on w.k = t.k and (" + strings.Join(keys, " or ") + ")"}
+			}},
+		{"select t.k, u.k, w.k from t left join u on u.k = t.k and u.k in (select k from e where e.k = t.k + 99) left join t w on w.k = u.k", "correlated subquery in IN" + chained,
+			func(*testing.T, *duo) []string {
+				return []string{"select t.k, u.k, w.k from t left join u on u.k = t.k and 1 = 0 left join t w on w.k = u.k"}
+			}},
+		// A name in the ON of each join of the subquery counts.
+		{"select k from t where k in (select u.k from u left join e on e.k = u.k left join u w on w.k = u.k and w.k > t.n)", "correlated subquery in IN" + alone + "test the condition in the application",
+			func(t *testing.T, d *duo) []string {
+				return []string{"select k from t where k in " + each(t, d, "select k, k, n from t", "select u.k from u left join e on e.k = u.k left join u w on w.k = u.k and w.k > ?", false)}
 			}},
 		{"select k from t where k in (select v from i where i.v = t.n)", "correlated subquery in IN; join its table with the conditions of the subquery and the equality in ON, and write SELECT DISTINCT with the primary key in the list",
 			func(*testing.T, *duo) []string {

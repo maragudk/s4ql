@@ -45,8 +45,9 @@ type inSet struct {
 	// joins is set where a join of the table of the statement with that of the subquery gives the rows
 	// that the condition keeps, if it is correlated.
 	joins bool
-	// leftOn is set where the condition is in the ON of a left join.
-	leftOn bool
+	// leftOn is set where the condition is in the ON of a left join, and chained where the statement has
+	// another join too.
+	leftOn, chained bool
 	// left and right are the columns on both sides of IN, each the zero Name for a side that is no column.
 	left, right stmt.Name
 }
@@ -61,9 +62,6 @@ func (b build) atStart(in *inner) error {
 	var conditions []Condition
 	if in.filter != nil {
 		conditions = in.filter.Conditions
-	}
-	if j := in.table.Inner; j != nil && !j.Left {
-		conditions = slices.Concat(conditions, j.On)
 	}
 	for _, c := range leaves(conditions) {
 		values := []Expr{c.Tested, c.Value}
@@ -335,8 +333,8 @@ func namesOf(q *Query, found func(n stmt.Name, at clause)) {
 			conditions(n.Conditions)
 			node(n.Source)
 		case *Scan:
-			if n.Inner != nil {
-				conditions(n.Inner.On)
+			for j := n.Inner; j != nil; j = j.Inner {
+				conditions(j.On)
 			}
 		}
 	}
@@ -348,9 +346,12 @@ func namesOf(q *Query, found func(n stmt.Name, at clause)) {
 func (s *subqueries) correlatedSet(set *inSet, n stmt.Name) error {
 	const equality = "(x = c OR x IS NULL OR c IS NULL) in ON, for x NOT IN (SELECT c ...)"
 	what := "correlated subquery in IN; join its table with the conditions of the subquery and the equality in ON, and write SELECT DISTINCT with the primary key in the list"
+	kind := map[bool]string{true: "NOT IN", false: "IN"}[set.not]
 	switch {
+	case set.chained:
+		// The joins after it take the row of NULLs that comes where the condition is true for no row.
+		what = "correlated subquery in " + kind + "; select the primary keys of the tables up to this join first, without this condition or an OR around it, and without WHERE, DISTINCT, LIMIT, groups, and the joins after it, run the subquery as a statement of its own for each row, with the values of the row as arguments, and in place of the condition write the keys of the rows where it is true, such as (a.k = 1 AND b.k = 2 OR a.k = 3 AND b.k IS NULL), or 1 = 0 without one"
 	case !set.joins:
-		kind := map[bool]string{true: "NOT IN", false: "IN"}[set.not]
 		what = "correlated subquery in " + kind + "; select the rows without this condition first, without an OR around it"
 		if !s.changes {
 			what += ", and without DISTINCT, LIMIT, and, unless it is in HAVING, groups"
@@ -425,12 +426,13 @@ func (s *subqueries) joining(conditions []Condition) {
 	}
 }
 
-// leftJoined marks the subqueries of IN of the ON of a left join, for the advice.
-func (s *subqueries) leftJoined(on []Condition) {
+// leftJoined marks the subqueries of IN of the ON of a left join, for the advice. chained is whether the
+// statement has another join.
+func (s *subqueries) leftJoined(on []Condition, chained bool) {
 	for _, c := range leaves(on) {
 		if sub, ok := c.Value.(*Subquery); ok {
 			if in, err := s.at(sub, nil); err == nil && in.set != nil {
-				in.set.leftOn = true
+				in.set.leftOn, in.set.chained = true, chained
 			}
 		}
 	}

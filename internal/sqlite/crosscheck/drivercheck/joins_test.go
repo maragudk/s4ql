@@ -15,11 +15,11 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// joined reports whether s is a select from two tables, or one with an OR or with IN of a subquery, which [pair.joinOutcome]
+// joined reports whether s is a select from two tables or more, or one with an OR or with IN of a subquery, which [pair.joinOutcome]
 // judges.
 func joined(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && (sel.Join.On != nil || stmttest.FormOf(sel) != "")
+	return ok && (sel.Joins != nil || stmttest.FormOf(sel) != "")
 }
 
 // valued reports whether s is a select of the profile of the time with a condition between values or with
@@ -202,7 +202,7 @@ func (p *pair) timeQuirk(src string, s *stmt.Select, args []any, e *expr.Error, 
 	var roots []stmt.Expression
 	var walk func(q *stmt.Select)
 	walk = func(q *stmt.Select) {
-		for _, c := range slices.Concat(q.Where, q.Join.On) {
+		for _, c := range slices.Concat(q.Where, q.On()) {
 			roots = append(roots, c.Expression, c.Tested.Expression, c.Value.Expression)
 			for _, t := range c.List {
 				roots = append(roots, t.Expression)
@@ -267,22 +267,19 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		return p.timeJoinOutcome(src, c, s, args, raw, r, o)
 	}
 	side := func(n stmt.Name) stmttest.JoinTable {
-		if n.Raw == "" {
-			return stmttest.JoinTable{}
-		}
 		columns, indexes := p.tableOf(n.Value, o)
 		return stmttest.JoinTable{Columns: columns, Indexes: indexes, Others: p.tablesOf(o)}
+	}
+	tables := []stmttest.JoinTable{side(s.Table)}
+	for _, j := range s.Joins {
+		tables = append(tables, side(j.Table))
 	}
 	var m interface {
 		Judge(got stmttest.JoinOutcome, count func(kind string)) (string, error)
 	}
 	var early bool
 	if s.Distinct {
-		var inner *stmttest.JoinTable
-		if s.Join.On != nil {
-			inner = new(side(s.Join.Table))
-		}
-		d, err := stmttest.PlanDistinct(s, args, side(s.Table), inner, nil, p.joinQuery(o))
+		d, err := stmttest.PlanDistinct(s, args, tables, nil, p.joinQuery(o))
 		if err != nil && p.distinct {
 			return fmt.Sprintf("the model of DISTINCT does not hold it: %v", err)
 		}
@@ -304,11 +301,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		}
 		m, early = d, d.Early()
 	} else if p.countDistinct && stmttest.CountsDistinct(s) {
-		var inner *stmttest.JoinTable
-		if joined(s) {
-			inner = new(side(s.Join.Table))
-		}
-		d, err := stmttest.PlanCountDistinct(s, args, side(s.Table), inner, nil, p.joinQuery(o))
+		d, err := stmttest.PlanCountDistinct(s, args, tables, nil, p.joinQuery(o))
 		if err != nil {
 			return fmt.Sprintf("the model of count(distinct x) does not hold it: %v", err)
 		}
@@ -327,7 +320,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		}
 		m, early = d, d.Early()
 	} else {
-		j, err := stmttest.PlanJoin(s, args, side(s.Table), side(s.Join.Table), nil, p.joinQuery(o))
+		j, err := stmttest.PlanJoin(s, args, tables, nil, p.joinQuery(o))
 		if err != nil {
 			return fmt.Sprintf("the model of joins does not hold it: %v", err)
 		}

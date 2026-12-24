@@ -1,7 +1,6 @@
 package stmttest
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -64,7 +63,7 @@ type setModel interface {
 	setOutcome() (JoinOutcome, error)
 }
 
-func (m *JoinModel) setOutcome() (JoinOutcome, error) { return m.Outcome([2]bool{}) }
+func (m *JoinModel) setOutcome() (JoinOutcome, error) { return m.Outcome(nil) }
 
 func (d *DistinctModel) setOutcome() (JoinOutcome, error) {
 	o, _, _, err := d.Outcome(false)
@@ -81,19 +80,15 @@ func (m *JoinModel) plans() error {
 		if !q.Set {
 			continue
 		}
-		outer, inner := m.tables[0].Others(q.Table), JoinTable{}
-		if q.Join.On != nil {
-			inner = m.tables[0].Others(q.Join.Table)
+		tables := []JoinTable{m.tables[0].Others(q.Table)}
+		for _, j := range q.Joins {
+			tables = append(tables, m.tables[0].Others(j.Table))
 		}
-		if n := setWidth(q, len(outer.Columns), len(inner.Columns)); n != 1 {
+		if n := setWidth(q, tables); n != 1 {
 			m.wide, m.Failed = true, fmt.Sprintf("1/1: sub-select returns %v columns - expected 1", n)
 			continue
 		}
-		var joined *JoinTable
-		if q.Join.On != nil {
-			joined = &inner
-		}
-		if newJoinModel(q, outer, inner).conditions() != nil {
+		if newJoinModel(q, tables).conditions() != nil {
 			m.refusals = []string{refusedCorrelated}
 			return nil
 		}
@@ -105,9 +100,9 @@ func (m *JoinModel) plans() error {
 		}
 		var err error
 		if q.Distinct {
-			m.planned[i], err = PlanDistinct(q, m.args, outer, joined, nil, m.query)
+			m.planned[i], err = PlanDistinct(q, m.args, tables, nil, m.query)
 		} else {
-			m.planned[i], err = PlanJoin(q, m.args, outer, inner, nil, m.query)
+			m.planned[i], err = PlanJoin(q, m.args, tables, nil, m.query)
 		}
 		if err != nil {
 			return fmt.Errorf("the subquery %v of IN: %w", i+1, err)
@@ -139,11 +134,25 @@ func (m *JoinModel) setRefusal(refusal, got string) string {
 	return refusal
 }
 
-// setWidth gives the number of columns of the subquery q of IN, of a table of outer columns and, for a join,
-// one of inner columns.
-func setWidth(q *stmt.Select, outer, inner int) int {
+// setWidth gives the number of columns of the subquery q of IN, of the tables of its FROM.
+func setWidth(q *stmt.Select, tables []JoinTable) int {
+	names := []stmt.Name{q.Alias}
+	if q.Alias.Raw == "" {
+		names[0] = q.Table
+	}
+	for _, j := range q.Joins {
+		name := j.Alias
+		if name.Raw == "" {
+			name = j.Table
+		}
+		names = append(names, name)
+	}
+	all := 0
+	for _, t := range tables {
+		all += len(t.Columns)
+	}
 	if q.Columns == nil && q.Results == nil {
-		return outer + inner
+		return all
 	}
 	n := len(q.Columns)
 	for _, c := range q.Results {
@@ -151,11 +160,13 @@ func setWidth(q *stmt.Select, outer, inner int) int {
 		case !c.Star:
 			n++
 		case c.StarTable == (stmt.Name{}):
-			n += outer + inner
-		case strings.EqualFold(c.StarTable.Value, cmp.Or(q.Alias.Value, q.Table.Value)):
-			n += outer
+			n += all
 		default:
-			n += inner
+			for i, name := range names {
+				if strings.EqualFold(c.StarTable.Value, name.Value) {
+					n += len(tables[i].Columns)
+				}
+			}
 		}
 	}
 	return n
@@ -193,7 +204,7 @@ func (m *JoinModel) set(i int, later map[int]bool, values []*string) error {
 			m.Failed = got.Err
 			return nil
 		}
-		s.failed, s.text = got.Err, m.raiseText(got.Err, false)
+		s.failed, s.text = got.Err, m.raiseText(got.Err, 0)
 		return nil
 	}
 	var list []string
@@ -327,7 +338,7 @@ func (m *JoinModel) setKinds(o JoinOutcome, count func(string)) error {
 		}
 		name := setName(c.Operator)
 		count(name + " in " + m.place(c))
-		if !c.left && !c.right {
+		if c.constant() {
 			count(name + " of a value that is " + c.outcome)
 			continue
 		}
@@ -398,9 +409,9 @@ func (m *JoinModel) bodies(count func(string)) {
 		switch {
 		case q.Distinct:
 			form = "a subquery with DISTINCT"
-		case q.Join.Left:
+		case len(q.Joins) == 1 && q.Joins[0].Left:
 			form = "a subquery of a left join"
-		case q.Join.On != nil:
+		case q.Joins != nil:
 			form = "a subquery of an inner join"
 		case q.GroupBy != nil:
 			form = "a subquery with GROUP BY"

@@ -595,7 +595,7 @@ func canonical(s stmt.Statement) string {
 		if s.Alias.Raw != "" {
 			from += " as " + quote(s.Alias.Value)
 		}
-		if j := s.Join; j.On != nil {
+		for _, j := range s.Joins {
 			if j.Left {
 				from += " left"
 			}
@@ -1119,7 +1119,7 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 		t.Fatalf("%q: the canonical text %q gives %q", src, canonical(s), canonical(c))
 	}
 
-	if sel, ok := s.(*stmt.Select); ok && (sel.Join.On != nil || sel.Qualified || sel.Alias.Raw != "") {
+	if sel, ok := s.(*stmt.Select); ok && (sel.Joins != nil || sel.Qualified || sel.Alias.Raw != "") {
 		// The single-table fixture below makes a column for each name. For
 		// joins the same name can occur on either or both sides. Check the
 		// round trip here. The engine tests compare rows on concrete schemas.
@@ -1127,7 +1127,7 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 		return
 	}
 	if _, _, subqueries := statementParts(s); slices.ContainsFunc(subqueries, func(q stmt.Select) bool {
-		return q.Set && (q.Join.On != nil || q.Qualified || q.Alias.Raw != "" || len(q.Columns) > 1 || len(q.Results) > 1)
+		return q.Set && (q.Joins != nil || q.Qualified || q.Alias.Raw != "" || len(q.Columns) > 1 || len(q.Results) > 1)
 	}) {
 		// The same holds for a join in the subquery of IN. SQLite refuses one of several columns.
 		is.Equal(t, s.Parameters(), c.Parameters(), src)
@@ -4700,7 +4700,7 @@ func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 	if s.Alias.Raw != "" {
 		names = append(names, s.Alias)
 	}
-	if j := s.Join; j.On != nil {
+	for _, j := range s.Joins {
 		names = append(names, j.Table)
 		if j.Alias.Raw != "" {
 			names = append(names, j.Alias)

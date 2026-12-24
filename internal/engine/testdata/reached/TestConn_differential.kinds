@@ -834,6 +834,86 @@
 51	reached: or: update with or that changes no row
 10	reached: or: update with or that computes a value
 15	reached: or: update with or that fails
+# Joins of three tables or more, of the profile joins3: a third of what it reaches.
+6	reached: joins: advice followed: chain: compare the key with a column alone
+8	reached: joins: advice followed: chain: join the first tables alone
+2	reached: joins: advice followed: chain: join the later table first
+1	reached: joins: advice followed: chain: join the later table of an inner ON first
+7	reached: joins: advice followed: chain: move the condition into WHERE
+12	reached: joins: advice followed: chain: move the equality into its own ON
+6	reached: joins: advice followed: chain: order by every key
+7	reached: joins: advice followed: chain: pin the first column of a key
+12	reached: joins: advice followed: chain: write JOIN for the same rows
+3	reached: joins: advice followed: chain: write the first two tables in the other order
+5	reached: joins: advice followed: chain: write the tables without parentheses
+42	reached: joins: chain emptied by a condition
+295	reached: joins: chain of 3 tables
+82	reached: joins: chain of 4 tables
+38	reached: joins: chain of five or more tables
+6	reached: joins: chain that fails: s4ql: division by zero
+9	reached: joins: chain that fails: s4ql: integer overflow
+49	reached: joins: chain with GROUP BY
+253	reached: joins: chain with a table more than once
+25	reached: joins: chain with an aggregate
+5	reached: joins: chain: LIMIT 0
+110	reached: joins: chain: ON of inner join with a condition on the tables before it alone
+92	reached: joins: chain: ON of left join with a condition on the tables before it alone
+113	reached: joins: chain: WHERE on a table in the middle
+113	reached: joins: chain: a row of NULLs that a later join meets
+18	reached: joins: chain: a row of NULLs that inner join gives a match
+42	reached: joins: chain: a row of NULLs that inner join removes
+55	reached: joins: chain: a row of NULLs that left join gives NULLs again
+19	reached: joins: chain: a row of NULLs that left join gives a match
+4	reached: joins: chain: condition between values in a later ON that is NULL
+6	reached: joins: chain: condition between values in a later ON that is false
+11	reached: joins: chain: condition between values in a later ON that is true
+54	reached: joins: chain: condition on three tables
+9	reached: joins: chain: delivered order
+8	reached: joins: chain: delivered order of every key
+8	reached: joins: chain: delivered order of every key with LIMIT
+7	reached: joins: chain: delivered order of some keys
+22	reached: joins: chain: first table backward
+18	reached: joins: chain: first table forward
+149	reached: joins: chain: inner join after inner join
+141	reached: joins: chain: inner join after left join
+101	reached: joins: chain: inner join after the first with a match
+213	reached: joins: chain: inner join with a lookup by an index
+302	reached: joins: chain: inner join with a lookup by the primary key
+16	reached: joins: chain: later tables in one direction
+24	reached: joins: chain: later tables in two directions
+162	reached: joins: chain: left join after inner join
+146	reached: joins: chain: left join after left join
+112	reached: joins: chain: left join after the first with a match
+117	reached: joins: chain: left join after the first without a match
+201	reached: joins: chain: left join with a lookup by an index
+298	reached: joins: chain: left join with a lookup by the primary key
+217	reached: joins: chain: lookup by a column of a table before the last one
+24	reached: joins: chain: lookup by a condition outside its own ON
+104	reached: joins: chain: lookup by a constant after the first join
+6	reached: joins: chain: lookup by columns of two tables
+2	reached: joins: chain: rows before its error
+20	reached: joins: chain: second table backward
+20	reached: joins: chain: second table forward
+28	reached: joins: chain: several matches of one row of a table in the middle
+30	reached: joins: chain: sorted order
+10	reached: joins: chain: sorted order with LIMIT
+18	reached: joins: chain: third table backward
+22	reached: joins: chain: third table forward
+8	reached: joins: refused by the rules: ON
+2	reached: joins: refused by the rules: ON of a left join
+10	reached: joins: refused: chain: RIGHT join
+6	reached: joins: refused: chain: compare the key with a column alone
+6	reached: joins: refused: chain: create an index
+8	reached: joins: refused: chain: join the first tables alone
+2	reached: joins: refused: chain: join the later table first
+1	reached: joins: refused: chain: join the later table of an inner ON first
+7	reached: joins: refused: chain: move the condition into WHERE
+6	reached: joins: refused: chain: move the equality of WHERE into ON, or write JOIN
+5	reached: joins: refused: chain: move the equality of a later ON into its own, or write JOIN
+6	reached: joins: refused: chain: order by every key
+7	reached: joins: refused: chain: pin the first column of a key
+4	reached: joins: refused: chain: write the first two tables in the other order
+10	reached: joins: refused: chain: write the tables without parentheses
 
 # CASE and the functions that give one of their arguments, of the profile conditional: a third of what it reaches.
 207	reached: case: - before a choice
@@ -945,25 +1025,25 @@
 238	reached: in: IN in WHERE
 11	reached: in: IN in an OR of ON of a left join
 7	reached: in: IN in an OR of ON of an inner join
-107	reached: in: IN in an OR of WHERE
+108	reached: in: IN in an OR of WHERE
 12	reached: in: IN of a value that is NULL
-18	reached: in: IN of a value that is false
+17	reached: in: IN of a value that is false
 9	reached: in: IN of a value that is true
 22	reached: in: NOT IN in HAVING
 5	reached: in: NOT IN in HAVING in an OR
 18	reached: in: NOT IN in ON of a left join
 14	reached: in: NOT IN in ON of an inner join
-168	reached: in: NOT IN in WHERE
+167	reached: in: NOT IN in WHERE
 8	reached: in: NOT IN in an OR of ON of a left join
 4	reached: in: NOT IN in an OR of ON of an inner join
 56	reached: in: NOT IN in an OR of WHERE
 12	reached: in: NOT IN of a value that is NULL
 3	reached: in: NOT IN of a value that is false
-13	reached: in: NOT IN of a value that is true
+14	reached: in: NOT IN of a value that is true
 4	reached: in: NULL that NOT IN beside no value lets through
 648	reached: in: a plain subquery
-8	reached: in: a subquery of a left join
-42	reached: in: a subquery of an inner join
+9	reached: in: a subquery of a left join
+40	reached: in: a subquery of an inner join
 53	reached: in: a subquery with DISTINCT
 137	reached: in: a subquery with GROUP BY
 21	reached: in: a subquery with ORDER BY alone
@@ -987,16 +1067,16 @@
 7	reached: in: in beside an error: s4ql: division by zero
 2	reached: in: in beside an error: s4ql: integer overflow
 210	reached: in: in beside or
-86	reached: in: in in a select of a left join
+85	reached: in: in in a select of a left join
 66	reached: in: in in a select of an inner join
 529	reached: in: in in a select of one table
 27	reached: in: in in delivered order
-33	reached: in: in in sorted order
+34	reached: in: in in sorted order
 8	reached: in: in under LIMIT 0
 16	reached: in: in with a LIMIT that ends it
-155	reached: in: in with an aggregate or GROUP BY
+156	reached: in: in with an aggregate or GROUP BY
 21	reached: in: refused by the rules: correlated subquery in 
-4	reached: in: refused by the rules: join without a lookup
+5	reached: in: refused by the rules: join without a lookup
 7	reached: in: refused by the rules: left join without a lookup
 9	reached: in: refused: join the table of a correlated IN
 13	reached: in: refused: leave out an ORDER BY that decides nothing
@@ -1006,27 +1086,28 @@
 14	reached: in: refused: write one NOT IN for each SELECT
 11	reached: in: refused: write the value in the list
 12	reached: in: refused: write the values of VALUES in the list
-43	reached: in: row that IN beside a NULL leaves out
+44	reached: in: row that IN beside a NULL leaves out
 30	reached: in: row that IN beside a NULL lets through
 19	reached: in: row that IN beside no value leaves out
 69	reached: in: row that IN beside values leaves out
 54	reached: in: row that IN beside values lets through
 27	reached: in: row that NOT IN beside a NULL leaves out
 14	reached: in: row that NOT IN beside no value lets through
-46	reached: in: row that NOT IN beside values leaves out
+45	reached: in: row that NOT IN beside values leaves out
 53	reached: in: row that NOT IN beside values lets through
 3	reached: in: rows before the error of a select with in
-169	reached: in: select in a read-only transaction
-122	reached: in: select in a write transaction
+168	reached: in: select in a read-only transaction
+121	reached: in: select in a write transaction
 153	reached: in: select in a write transaction after a change of rows
-61	reached: in: subquery of NULL alone
-631	reached: in: subquery of the table of the statement
+60	reached: in: subquery of NULL alone
+632	reached: in: subquery of the table of the statement
 5	reached: in: subquery that fails in an OR that no row reaches
-211	reached: in: subquery with a NULL
-342	reached: in: subquery with a value twice
-220	reached: in: subquery without a row
+213	reached: in: subquery with a NULL
+343	reached: in: subquery with a value twice
+221	reached: in: subquery without a row
 54	reached: in: update with in
 15	reached: in: update with in and RETURNING
 70	reached: in: update with in that changes no row
 7	reached: in: update with in that computes a value
 11	reached: in: update with in that fails
+1	reached: in: update with in that the rules refuse

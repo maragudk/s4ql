@@ -735,15 +735,11 @@ func judgeDistinct(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 		}
 		return ""
 	}
-	outer := o.joinTable(t, s.Table)
-	var inner *stmttest.JoinTable
-	if joins(s) {
-		inner = new(o.joinTable(t, s.Join.Table))
-	}
-	if forced != nil && forced.Index != "" && !slices.ContainsFunc(outer.Indexes, func(ix stmttest.TableIndex) bool { return ix.Name == forced.Index }) {
+	tables := o.joinTables(t, s)
+	if forced != nil && forced.Index != "" && !slices.ContainsFunc(tables[0].Indexes, func(ix stmttest.TableIndex) bool { return ix.Name == forced.Index }) {
 		forced = nil
 	}
-	m, err := stmttest.PlanDistinct(s, args, outer, inner, forced, o.joinRows(t))
+	m, err := stmttest.PlanDistinct(s, args, tables, forced, o.joinRows(t))
 	if err != nil {
 		return fail("the model of DISTINCT does not hold the statement: %v", err)
 	}
@@ -815,11 +811,7 @@ func (p *pair) checkDistinct(c stmttest.Call, s *stmt.Select) string {
 	if kind == "" && c.Query && (a.err != "not supported" || stmttest.DistinctRefusal(a.message) || stmttest.JoinRefusal(a.message) || columnsAlone(s) && !strings.Contains(a.message, "over the length limit") && !strings.Contains(a.message, "more than 999 columns") && a.message != stmttest.TwiceRule(tableColumns, s)) {
 		// The model has no refusal of a type, which a statement of columns alone does not get either.
 		if want := p.o.run(t, c.Src, args...); want.err == "" || a.err != want.err {
-			var inner *stmttest.JoinTable
-			if joins(s) {
-				inner = new(p.o.joinTable(t, s.Join.Table))
-			}
-			if _, err := stmttest.PlanDistinct(s, args, p.o.joinTable(t, s.Table), inner, nil, p.o.joinRows(t)); err == nil {
+			if _, err := stmttest.PlanDistinct(s, args, p.o.joinTables(t, s), nil, p.o.joinRows(t)); err == nil {
 				return p.checkDistinctModel(c, s)
 			}
 		}
