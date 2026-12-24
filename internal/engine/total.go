@@ -110,7 +110,8 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 		return nil
 	}
 	of := columnPositions(t)
-	var outerAggregateAlias bool
+	// aggregateAlias reports whether a term is an alias of an aggregate. Inside a larger term, SQLite lets one pass here.
+	var aggregateAlias bool
 	values := b.subs.values(outer)
 	aliases := maps.Clone(values)
 	maps.Copy(aliases, list.aliases)
@@ -130,14 +131,14 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 					return misuseAliasedAggregate(alias.name)
 				}
 				list.aggregateAliasMisused = list.aggregateAliasMisused || alias.agg
+				aggregateAlias = aggregateAlias || alias.agg && e.Kind == stmt.ExprColumn
 				if a.Refused == nil {
 					list.refuseAlias(n, "GROUP BY")
 				}
 				return nil
 			}
 			if alias, found := b.subs.lookupOuter(outer, n); found {
-				// Part of a larger term, SQLite lets it pass here.
-				outerAggregateAlias = outerAggregateAlias || alias.agg && e.Kind == stmt.ExprColumn
+				aggregateAlias = aggregateAlias || alias.agg && e.Kind == stmt.ExprColumn
 				return nil
 			}
 			return missingScopedColumn(of, outer, n)
@@ -213,7 +214,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	}
 	// SQLite rejects an aggregate in GROUP BY after resolving every
 	// grouping term, before returning to the outer name walk.
-	if outerAggregateAlias {
+	if aggregateAlias {
 		return aggregateInGroupBy()
 	}
 	return nil

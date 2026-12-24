@@ -276,6 +276,7 @@ func TestGroupByName(t *testing.T) {
 			"select count(*) as m from a where k = (select m + 1 as n from b group by n) and no = 1", "select count(*) as m from a where k = (select m as n from b group by n) and no = 1",
 			"select 1 as m from a where k = (select m + 1 as n from b group by max(n)) and no = 1", "select 1 as m from a where k = (select m as n from b group by max(n) + 1) and no = 1",
 			"select k as m from a where k = (select m as n from b group by max(n)) and no = 1",
+			"select count(*) as m from a where k = (select m as n from b group by n, n) and no = 1",
 			"select g as n, count(*) from a group by sum(n)", "select k from a where k = (select x as n from b group by max(n)) and no = 1",
 			"select k from a where k = (select x as n from b group by n, max(n)) order by no",
 			"select k from a where g = (select max(h) as z from b group by z)", "select k from a where g = (select max(h) from b group by 1)",
