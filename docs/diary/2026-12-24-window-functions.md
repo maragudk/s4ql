@@ -63,3 +63,131 @@ The brief:
 **Interpretation:** number rows and count them in the engine, with the statement's spool and budget; demand a total order for the window, as `limit` does; refuse every other window form with advice that runs; and check it by hand-written tests, a search against SQLite, a generated profile, planted bugs, and broken oracles.
 
 **Inferred intent:** the two forms cover most of what sampled applications do with window functions: the total beside a page of rows, and the latest row of each group.
+
+### What I did
+
+I read the spec, the roadmap, the notes on operators, and the code of `count(distinct x)` and of DISTINCT, and then probed SQLite 3.54.1 through a small program outside the tree for what it does with every form near the two: names, aliases, errors and their offsets, frames, `NULLS LAST`, windows in conditions, in RETURNING, and in subqueries. The statement pass came first: `/internal/sql/stmt/window.go` parses the two forms to an `ExprWindow`, and refuses every other form with a message that says what to write.
+
+### Why
+
+The refusals are half of the feature. A form that the pass does not name would reach the engine as something else, or give a message that helps nobody.
+
+### What worked
+
+Writing the table of refusals as a test before the code, `/internal/sql/stmt/window_test.go`, and near misses of each form in `/internal/sql/stmt/generate_test.go`.
+
+### What didn't work
+
+My first messages for a window in RETURNING advised to select the column on its own there, which is refused too. The message now says to leave it out and to count or number the rows that come back.
+
+### What I learned
+
+SQLite numbers the rows of a `row_number()` without ORDER BY as its plan visits them. It gives `misuse of window function` for a window outside the select list, but `misuse of aliased window function n` for its alias there, and reads a NULLS FIRST in a window that it refuses nowhere else.
+
+### What was tricky
+
+The order of the errors: a refusal by the pass comes before SQLite's errors of names, which only the engine can give. The pass therefore refuses only what it can judge from the text.
+
+### What warrants review
+
+`windowForm`, `windowTerm`, `noWindow`, and `windowPlace` in `/internal/sql/stmt/window.go`, and the wording of the messages.
+
+### Future work
+
+`row_number()` over groups and aggregates over partitions, which are listed as open in `/docs/todo/aggregates.md`.
+
+## Step 2: The engine, and a fault in the names of a join's ORDER BY
+
+**Author:** window-functions builder
+
+### Prompt Context
+
+**Verbatim prompt:** as in step 1.
+
+**Interpretation:** the brief's rule: rows after WHERE and before LIMIT, a total order for the window, and every held row charged.
+
+**Inferred intent:** numbers and counts that no index and no plan can change.
+
+### What I did
+
+`/internal/engine/window.go` runs the windows. Each different window of a `row_number()` has a spool that sorts the rows by its terms, and a last spool holds them in the order of the statement, at most LIMIT of them. `count(*) over ()` is the number of rows that went in. For groups, `windowGroups` holds the groups that pass HAVING and counts them. The statement event has `statement.windows` and `statement.windows.rows`.
+
+My search against SQLite found a fault that was there before: `select lower(a.v) as x from a join b on b.k = a.k order by x, a.v, v` gave the error `column named twice` with the offset of the wrong term, because `checkResolvedKeys` in `/internal/engine/join.go` numbered the terms without those that an alias of an expression names. It is fixed with a test in a commit of its own.
+
+### Why
+
+One spool for each window is the simplest thing that gives numbers in one order and rows in another, and the spools already sort, charge, and move to disk.
+
+### What worked
+
+A search of my own from the first day, thousands of statements against SQLite in both directions of the draw. It found the fault above and most of the mistakes below.
+
+### What didn't work
+
+- The engine had no limit on the terms of a window. SQLite gives `too many terms in ORDER BY clause` for more than 2,000 terms of PARTITION BY and ORDER BY together. It comes after the errors of names, and before s4ql's refusals.
+- `select min(g) as x0, b as x1, b as x2, min(g), count(*) over () from p group by b order by x0, x1` ran where SQLite gives `string or blob too big`, at a length limit of 1,000 and a text of 480 bytes. SQLite copies an aggregate for each place that names it, also in ORDER BY. The check of the length now counts the sort keys of the groups. A late run of the search with a new seed found it, after 40,000 statements with other seeds had not.
+
+### What I learned
+
+SQLite makes records of a row in several sorters for one window, and which ones it makes depends on the plan. So the engine refuses a row whose longest possible record is over the limit, which is conservative, and says so.
+
+### What was tricky
+
+The direction of the draw. It must decide the order of rows that tie, never a number, and the event must name it exactly where it decides something.
+
+### What warrants review
+
+`build.windowRows`, `build.lengthOf`, and `resultList.numbersRows`, which decides whether an ORDER BY by the alias of a number is total.
+
+### Future work
+
+The last spool can be skipped where the statement has the order of its window.
+
+## Step 3: The generated checks
+
+**Author:** window-functions builder
+
+### Prompt Context
+
+**Verbatim prompt:** as in step 1.
+
+**Interpretation:** a profile in slot 35 with a model, drawn by the four generated tests, `FuzzSQL`, planted bugs, and broken oracles.
+
+**Inferred intent:** checks that report a wrong number, count, or event by themselves, without moving any other profile.
+
+### What I did
+
+`stmttest.Windows` has the slot 35, which is over the 32 that a seed divides by. Raising `Slots` would have moved every seed of every profile, so a slot from 32 on has its seeds from `1<<32` on. `stmttest.WindowModel` computes the numbers and counts in Go from the rows that SQLite gives for the WHERE. Thirteen planted bugs are found by the violations that the model names.
+
+After merging `main`, which had brought another profile, I recounted the four files of `testdata/reached`. A recount draws the directions anew, so 7 rows of other profiles came out one to three higher or lower. A script put `main`'s rows back for every other profile, so that only rows of `windows` are new.
+
+### Why
+
+A model that shares nothing with SQLite's window functions or with the engine's is a second opinion beside the direct comparison, and it can judge the event.
+
+### What worked
+
+Copying the shape of the model of `count(distinct x)`, down to the names of its violations, which the planted bugs match.
+
+### What didn't work
+
+- In the simulation the model predicted another access than the engine for a grouped select with ORDER BY, since it asked for the access of the grouped statement.
+- `windowUncharged` first showed as other violations than its own. Each spool now has a budget of its own while the event keeps the sum, so only a probe of the budget finds it.
+- In the driver's test, an advice that followed a rolled-back `create table` failed with `no such table`, which is right and is now accepted.
+- `FuzzSQL` judged a windowed select by the models of other forms. It now has `pair.checkWindow`.
+
+### What I learned
+
+The profile's tables need keys in the order of no column, so that a number in the order of the key, of a column, and of arrival are three different numbers. Otherwise several planted bugs give the right rows.
+
+### What was tricky
+
+The kinds: a floor is a third of what a full run reaches, and a kind that a run reaches fewer than three times checks nothing and must go.
+
+### What warrants review
+
+`WindowModel.order` against `resultList.numbersRows`: both decide what is total, each on its own.
+
+### Future work
+
+None beyond the open points of step 2.

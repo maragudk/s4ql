@@ -164,3 +164,58 @@ In 1,000 seeds each, 162 found reversed ties in the read spool, 140 found lost d
 Two [grouped queries](../../internal/sql/stmt/stmttest/README.md#grouped-queries) rank groups in reverse arrival order, one ascending and one descending. All four checks require a group that arrived after the first N to appear in the first N results, and a group that displaced another by a later sort term, after a tie on the first. `spoolEvictBest` now runs within the usual 100 seeds, and `spoolFirstTerm` compares candidates by the first term alone.
 
 The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small spool limits from the seed. An input spool and a result spool each fit alone but exceed the limit together. The same holds for a cache sort and a result spool. A last, wide winner of `limit 1` must be refused after every narrow one was evicted. A sort by an expression's alias and an update with `returning` are probed on both sides of the size at which their rows leave Go, each with a statement that must fit and one that must be refused. Six planted bugs give each spool its own budget, give the cache sort a separate budget, keep charging for an evicted row, free an evicted row twice, or charge nothing for the rows of a sort or of a `returning` while they are in Go.
+
+## Window functions (2026-12-24)
+
+`count(*) over ()` and `row_number() over ([partition by ...] order by ...)` run as whole result columns of a `select` from one table or a join, and `count(*) over ()` also with `group by`. The rule is in the [roadmap](../roadmap.md#reading), the operator in the [engine's README](../../internal/engine/README.md#window-functions), the forms in the [README of the statement pass](../../internal/sql/stmt/README.md#window-functions), and the checks in the [generator's README](../../internal/sql/stmt/stmttest/README.md#window-functions).
+
+### Decisions of window functions
+
+- **Two functions only.** `count(*) over ()` gives the total beside a page, and `row_number()` a number in a partition. The application computes every other window function from the rows in the order of its window.
+- **A `row_number()` whose order can tie is refused.** SQLite numbers rows that tie by its plan, so a new index can change the numbers. `partition by` and `order by` must therefore include the primary key of every table as plain columns, as a `limit` requires of `order by`. The refusal names the columns to add.
+- **Every row is held before the first is given.** The count needs the last row, and a number needs the sort. One spool for each different window and a last one in the order of the statement do both. All count against `Options.SpoolLimit`, so a `select` with one `row_number()` and no `limit` holds each row twice. Columns that the statement does not use are left out, but for the primary keys.
+- **The access is that of the `where` alone,** read forward. An index that holds the order of the window saves no sort.
+- **The draw decides the order of the rows and never a number.** Rows without a total `order by` come in either direction.
+- **The alias of a number orders the rows,** also under a `limit` if every term of its `partition by` is in the `order by` too, as in `order by g, rn limit 10`.
+- **An error comes where s4ql's rules put it.** One in the `where` or in a term of a window comes before any row. One in the select list comes after the rows before it, and only for a row that the `limit` leaves.
+- **The event has two attributes of its own,** `statement.windows` and `statement.windows.rows`. The second beside `statement.rows` shows a page that costs a whole table.
+
+### Refusals of window functions
+
+`TestEngine_windowAdvice` runs the rewrites, and compares what they lead to with SQLite's result for the refused statement, where SQLite gives one. The [README of the statement pass](../../internal/sql/stmt/README.md#names-of-the-checks) has every message.
+
+| Form | Write instead |
+| --- | --- |
+| `lag`, `rank`, and every other window function, and an aggregate over a window with `order by` or a frame, such as a running sum | The rows with the terms of the window in `order by`, and the value in the application |
+| `count(*) over (partition by g)`, `sum(n) over ()`, and other aggregates over a window without `order by` | The aggregate in a statement of its own, in the same transaction, with `group by g` |
+| `filter (where ...)` beside `over` | The condition in the `where` of a statement of its own |
+| `over w` and `window w as (...)` | The window in the parentheses of `over` |
+| `row_number()` without `over` or without `order by` in its window, or with an `order by` that can tie | An `order by` that ends with the primary key of each table |
+| A frame, a constant term, and `row_number(*)` | The same without it |
+| `nulls last` and `nulls first` in a window | `n is null, n` and `n is not null, n` |
+| A term with `randomblob` | The value as a column, and the number in the application |
+| `row_number() over (...) - 1`, and in `where`, `having`, `set`, and other places outside the select list | The number as a column of its own, and the computation or the filter in the application |
+| A window function in `returning` | The statement without it, and the count or the number in the application |
+| `order by row_number() over (...)` | The number with an alias in the select list, and `order by` the alias |
+| `order by` the alias of a `count(*) over ()` | The same without that term |
+| `select max(k), count(*) over ()` without `group by` | The same without the window function, since there is one row |
+| `row_number()` with `group by` | The terms of its window in `order by`, and the number in the application |
+| `select distinct` with `count(*) over ()` | The count in a statement of its own, in the same transaction |
+| `select distinct` with `row_number()` | The same without `distinct`; with `partition by`, the duplicates are dropped in the application |
+| A window function in a scalar subquery | A statement of its own, whose value is bound |
+| A window function in the list of `exists`, and in a `select` without `from` | 1 in its place |
+| A row over the length limit | The same without a long column |
+
+### Known differences of window functions from SQLite
+
+- **The order without `order by`.** For `select k, row_number() over (order by n, k) from p`, SQLite happens to give the rows in the order of the window. s4ql gives them in the order that it drew. The numbers are the same.
+- **A window function outside the select list.** For `select k from p where row_number() over (order by k) = 1`, SQLite gives `misuse of window function row_number()`, and for `count(*) over ()` in a `returning`, `misuse of window function count()`. s4ql refuses both with what to write instead.
+- **An order that can tie.** For `select row_number() over (order by n) from p`, SQLite numbers the rows with one `n` by its plan. s4ql refuses it.
+- **A row near the length limit.** SQLite's sorters make a record of a row, which holds a long value once or more, by its plan. For `select k, s, row_number() over (order by s, k) from p`, s4ql refuses a row whose longest possible record is over the limit, also where SQLite's plan makes none that long. It can do so from an `s` of a third of the limit on. The limit is a billion bytes unless `sqlite3_limit` lowers it.
+
+### Open for window functions
+
+- **Open: the last spool where the statement has the order of its window.** For `select k, row_number() over (order by k) from p order by k`, the rows come out of the first spool in the order of the statement, so the last one could be left out unless a `count(*) over ()` needs it.
+- **Open: `row_number()` over groups,** as `select g, row_number() over (order by count(*) desc, g) from p group by g`.
+- **Open: aggregates over partitions,** as `sum(n) over (partition by g)`.
+- **Open: a window function in a subquery.** It waits for subqueries in `from` and for [CTEs](cte.md). Until then the latest row of each group, `where rn = 1`, is filtered in the application.
