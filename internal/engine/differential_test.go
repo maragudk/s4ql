@@ -1618,7 +1618,7 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	if s, err := stmt.Check(src); err == nil && stmttest.HasOr(s) && !distincts(s) {
 		return p.checkOr(c, s)
 	}
-	if s, err := stmt.Check(src); err == nil && p.joins && (joins(s) || !p.ors && ordersStar(s)) {
+	if s, err := stmt.Check(src); err == nil && p.joins && (joins(s) || !p.ors && p.advice != stmttest.Conditional.AdviceKind() && ordersStar(s)) {
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	}
 	if s, err := stmt.Check(src); err == nil && p.countDistinct && countsDistinct(s) {
