@@ -77,7 +77,7 @@ func TestJoinRefusals(t *testing.T) {
 	const nestedFirst = "join in parentheses; write the tables one after another without them"
 	const nestedLeft = "LEFT JOIN of a join in parentheses; read the tables in parentheses in a second SELECT of the same transaction, by the keys that this one gives"
 	const outside = " that names a table outside it; read the keys of the outer rows first by a SELECT of the same transaction that joins the tables, with LEFT JOIN where a row without a match counts, and write them as parameters"
-	const exists = " that names a table outside it; for a condition c = x of the subquery, whose x is outside it and which no OR holds, write x IN (SELECT c ...) in place of EXISTS, without that condition and any LIMIT above zero, and x IS NULL OR x NOT IN (SELECT c ...) with c IS NOT NULL in its WHERE in place of NOT EXISTS"
+	const exists = " that names a table outside it; write 1 IN (SELECT 1 FROM ...) in place of EXISTS, and 1 NOT IN (SELECT 1 FROM ...) in place of NOT EXISTS, with the rest of the subquery without any ORDER BY and LIMIT above zero"
 	const rightAfter = "RIGHT join after another join; read its table in a SELECT of its own, and the others in a second SELECT of the same transaction, by the keys that this one gives"
 	for _, tc := range []struct{ sql, what string }{
 		{"select * from (a left join (b join c on b.k=c.k) on a.k=b.k)", nestedLeft},
@@ -105,9 +105,8 @@ func TestJoinRefusals(t *testing.T) {
 		{"select * from a where exists (select b.k from b join c on b.k=c.k where b.g=a.g)", "join in a subquery" + exists},
 		{"select * from a where exists (select * from (b join c on b.k=c.k and c.g=a.g))", "join in a subquery" + exists},
 		{"select * from a where exists (select json_group_array(b.k) from b join c on c.k=b.k where b.g=a.g)", "join in a subquery" + outside},
-		// The ON of a left join leaves no row out, so its condition is none of IN.
-		{"select * from a where exists (select 1 from b left join c on c.k=a.k)", "join in a subquery" + outside},
-		{"select * from a where exists (select 1 from (b left join c on c.k=a.k))", "join in a subquery" + outside},
+		{"select * from a where exists (select (select max(b.k) from d) from b join c on c.k=b.k where b.g=a.g)", "join in a subquery" + outside},
+		{"select * from a where exists (select 1 from b left join c on c.k=a.k)", "join in a subquery" + exists},
 		{"select * from a where exists (select 1 from b join c on c.k=b.k where b.g=a.g and b.k in (select k from d left join e on e.k=d.k))", "join in a subquery" + exists},
 		{"select * from a where k=(select a.k from a as x join c on x.k=c.k)", "join in a subquery" + outside},
 		{"delete from a where exists (select * from b join c on b.k=c.k where b.k=a.k)", "join in DELETE by a subquery" + exists},

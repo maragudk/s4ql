@@ -4801,7 +4801,7 @@ func (r *run) strayed(o *oracle, a *attempt, s stmt.Statement, src string, args 
 	call.Query = a.query && !a.partial
 	if !isSelect {
 		// The model of a write knows no constraint, whose error is SQLite's.
-		if w, err := orWriteOf(r.t, o, src, args, s, r.forcedIndex(o, a, s)); err == nil && a.state != sqliteFailed {
+		if w, err := orWriteOf(r.t, o, src, args, s, r.forcedIndex(o, a, s)); err == nil && !strings.HasPrefix(got.err, "19/") {
 			if failure := judgeOrWrite(w, got, event); failure != "" {
 				return failure
 			}

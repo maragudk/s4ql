@@ -1716,6 +1716,8 @@ func (s *Select) namesOutside(n Name) bool {
 // extends the duplicate check for random aggregates across HAVING and ORDER BY.
 func (r *recognizer) checkGroupColumns(s *Select) {
 	var random, extrema []Expression
+	// aliased are the results whose aliases an expression can name: none in the select list itself.
+	var aliased []ResultColumn
 	var walk func(*Expression)
 	walk = func(e *Expression) {
 		if e.Kind == ExprAggregate {
@@ -1738,7 +1740,7 @@ func (r *recognizer) checkGroupColumns(s *Select) {
 				// It has one value for all groups.
 				return
 			}
-			panic(stop{&NotSupportedError{What: r.besideColumn("column outside GROUP BY", e.Column, s.Results), Offset: e.Column.Offset}})
+			panic(stop{&NotSupportedError{What: r.besideColumn("column outside GROUP BY", e.Column, aliased), Offset: e.Column.Offset}})
 		}
 		if e.Kind == ExprLike {
 			// SQLite analyzes the pattern before the operand that LIKE tests.
@@ -1765,6 +1767,7 @@ func (r *recognizer) checkGroupColumns(s *Select) {
 		walk(&c.Value.Expression)
 		duplicateRandomAggregate(c.Value.Expression, &random)
 	}
+	aliased = s.Results
 	for i := range s.OrderBy {
 		c := &s.OrderBy[i]
 		if c.Expression.Present() {
@@ -1858,7 +1861,7 @@ func (r *recognizer) existsSubquery(e *ast.Exists, deep string) (int, Span, int)
 }
 
 // nestedSubquery refuses a subquery of a subquery, with what to write instead.
-const nestedSubquery = "subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column of the SELECT around it, write that SELECT as x IN (SELECT ...) with a join of the two tables"
+const nestedSubquery = "subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column of the SELECT around it, join its table there, by JOIN with its conditions in ON for EXISTS, and by LEFT JOIN with them in ON and a column of its primary key IS NULL in WHERE for NOT EXISTS, and write 1 IN (SELECT 1 FROM ...) in place of the outer EXISTS, or 1 NOT IN (SELECT 1 FROM ...) in place of the outer NOT EXISTS"
 
 // subquery sq, the value of a comparison, of a result column, or of an assignment: SELECT and its clauses
 // in parentheses, as [recognizer.selectOf] reads them, in a statement and not in a subquery. It

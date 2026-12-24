@@ -171,8 +171,7 @@ func hasWord(op *ast.JoinOp, text string) bool {
 // statement around it gives the same alone. A column of that statement without its table is not told apart
 // here, since the tables are not known: the subquery alone then fails for that name. existsCondition is whether
 // the subquery is that of EXISTS as a condition, in whose place IN can stand, which takes a join, but where the
-// subquery has a function in its list, which can be an aggregate, groups, or an OFFSET, which each row around it
-// has of its own, or a LEFT JOIN, whose ON leaves no row out.
+// subquery has a function in its list, which can be an aggregate, groups, or an OFFSET.
 func (r *recognizer) rejectJoinIn(core *ast.SimpleSelect, existsCondition bool) {
 	if core.From == nil {
 		return
@@ -197,8 +196,8 @@ func (r *recognizer) rejectJoinIn(core *ast.SimpleSelect, existsCondition bool) 
 	if r.inDefault {
 		what = "join in DEFAULT"
 	} else if existsCondition && core.GroupBy == nil && core.Having == nil && (core.Limit == nil || !core.Limit.Sep.Present()) &&
-		!slices.ContainsFunc(core.Columns, func(c *ast.ResultColumn) bool { return calls(c.Expr) }) && !leftJoined(core.From) && namesOutside(core, nil) {
-		what += by + " that names a table outside it; for a condition c = x of the subquery, whose x is outside it and which no OR holds, write x IN (SELECT c ...) in place of EXISTS, without that condition and any LIMIT above zero, and x IS NULL OR x NOT IN (SELECT c ...) with c IS NOT NULL in its WHERE in place of NOT EXISTS"
+		!slices.ContainsFunc(core.Columns, func(c *ast.ResultColumn) bool { return calls(c.Expr) }) && namesOutside(core, nil) {
+		what += by + " that names a table outside it; write 1 IN (SELECT 1 FROM ...) in place of EXISTS, and 1 NOT IN (SELECT 1 FROM ...) in place of NOT EXISTS, with the rest of the subquery without any ORDER BY and LIMIT above zero"
 	} else if namesOutside(core, nil) {
 		what += by + " that names a table outside it; read the keys of the outer rows first by a SELECT of the same transaction that joins the tables, with LEFT JOIN where a row without a match counts, and write them as parameters"
 	} else {
@@ -207,29 +206,16 @@ func (r *recognizer) rejectJoinIn(core *ast.SimpleSelect, existsCondition bool) 
 	panic(stop{&NotSupportedError{What: what, Offset: at}})
 }
 
-// calls reports whether the expression has a call of a function, but for those in a subquery.
+// calls reports whether the expression has a call of a function, also in a subquery, since an aggregate there can
+// be one of the select around it.
 func calls(e ast.Expr) bool {
 	found := false
 	ast.Walk(e, func(n ast.Node) bool {
 		_, call := n.(*ast.FuncCall)
-		_, sub := n.(*ast.Select)
 		found = found || call
-		return !found && !sub
+		return !found
 	})
 	return found
-}
-
-// leftJoined reports whether the FROM has a LEFT JOIN, but for those in a subquery in it.
-func leftJoined(from *ast.From) bool {
-	left := false
-	ast.Walk(from, func(n ast.Node) bool {
-		if op, ok := n.(*ast.JoinOp); ok {
-			left = left || hasWord(op, "left")
-		}
-		_, sub := n.(*ast.Select)
-		return !sub
-	})
-	return left
 }
 
 // namesOutside reports whether a column of the select has a table that is neither in its FROM nor among the

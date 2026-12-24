@@ -473,14 +473,14 @@ func (d *correlatedDraw) refused() Call {
 	}
 	switch d.r.IntN(14) {
 	case 0:
-		return refuse("write the inner of two levels as IN with a join", "subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column of the SELECT around it, write that SELECT as x IN (SELECT ...) with a join of the two tables",
-			"select k from authors x where exists (select 1 from posts q where q.p = x.k and exists (select 1 from authors r where r.k = q.g))", "select k from authors x where k in (select q.p from posts q join authors r on r.k = q.g)")
+		return refuse("write the inner of two levels as IN with a join", "subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column of the SELECT around it, join its table there, by JOIN with its conditions in ON for EXISTS, and by LEFT JOIN with them in ON and a column of its primary key IS NULL in WHERE for NOT EXISTS, and write 1 IN (SELECT 1 FROM ...) in place of the outer EXISTS, or 1 NOT IN (SELECT 1 FROM ...) in place of the outer NOT EXISTS",
+			"select k from authors x where exists (select 1 from posts q where q.p = x.k and exists (select 1 from authors r where r.k = q.g))", "select k from authors x where 1 in (select 1 from posts q join authors r on r.k = q.g where q.p = x.k)")
 	case 1:
-		return refuse("write IN for EXISTS of a join", "join in a subquery that names a table outside it; for a condition c = x of the subquery, whose x is outside it and which no OR holds, write x IN (SELECT c ...) in place of EXISTS",
-			"select k from authors x where exists (select 1 from posts q join authors r on r.k = q.g where q.p = x.k)", "select k from authors x where k in (select q.p from posts q join authors r on r.k = q.g)")
+		return refuse("write IN for EXISTS of a join", "join in a subquery that names a table outside it; write 1 IN (SELECT 1 FROM ...) in place of EXISTS",
+			"select k from authors x where exists (select 1 from posts q join authors r on r.k = q.g where q.p = x.k)", "select k from authors x where 1 in (select 1 from posts q join authors r on r.k = q.g where q.p = x.k)")
 	case 2:
-		return refuse("write NOT IN for NOT EXISTS of a join", "and x IS NULL OR x NOT IN (SELECT c ...) with c IS NOT NULL in its WHERE in place of NOT EXISTS",
-			"select k from authors x where not exists (select 1 from posts q join authors r on r.k = q.g where q.p = x.g)", "select k from authors x where g is null or g not in (select q.p from posts q join authors r on r.k = q.g where q.p is not null)")
+		return refuse("write NOT IN for NOT EXISTS of a join", "and 1 NOT IN (SELECT 1 FROM ...) in place of NOT EXISTS",
+			"select k from authors x where not exists (select 1 from posts q join authors r on r.k = q.g where q.p = x.g)", "select k from authors x where 1 not in (select 1 from posts q join authors r on r.k = q.g where q.p = x.g)")
 	case 3:
 		return refuse("compute with the alias of a subquery in FROM", "subquery in an expression; select it alone, with an alias, in a subquery in FROM, and compute with the alias, as in SELECT v + 1 FROM (SELECT (SELECT ...) AS v FROM ...) AS x",
 			"select x.k, (select count(*) from posts q where q.p = x.k) + 1 from authors x", "select v.k, v.n + 1 from (select x.k as k, (select count(*) from posts q where q.p = x.k) as n from authors x) as v")

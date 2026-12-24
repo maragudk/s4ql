@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/token"
 )
 
 // Leaves gives the conditions of where, in the order of the text, with the conditions of the sides of an
@@ -669,21 +670,13 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 			where = len(src)
 		}
 	}
-	// A mark in quotes is no parameter, and one with a number can stand twice.
-	parameters, quote := 0, rune(0)
-	for _, c := range src[:where] {
-		switch {
-		case quote != 0:
-			if c == quote {
-				quote = 0
-			}
-		case c == '\'' || c == '"':
-			quote = c
-		case c == '?':
+	parameters := 0
+	for _, tok := range token.Tokens(src[:where]) {
+		if tok.Kind == token.Variable {
 			parameters++
 		}
 	}
-	w.Args = args[:min(parameters, len(args))]
+	w.Args = args[:parameters]
 	w.Keyed = src[:where] + " where " + Quote(key) + " in (" + strings.Join(w.keys, ", ") + ")"
 	if len(w.keys) == 0 {
 		w.Keyed = src[:where] + " where 1 = 0"

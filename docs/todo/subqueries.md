@@ -41,9 +41,10 @@ delete from users where k not in (select orders.user from orders where orders.da
 
 | Form | Write instead |
 | --- | --- |
-| `select k from t where exists (select 1 from u where u.t = t.n and exists (select 1 from t as o where o.a = u.a))`, a subquery in a subquery | `select k from t where n in (select u.t from u join t as o on o.a = u.a)` |
-| `select k from t where exists (select 1 from u join t as o on o.a = u.a where u.t = t.n)`, a join | `select k from t where n in (select u.t from u join t as o on o.a = u.a)` |
-| `select k from t where not exists (select 1 from u join t as o on o.a = u.a where u.t = t.a)` | `select k from t where a is null or a not in (select u.t from u join t as o on o.a = u.a where u.t is not null)` |
+| `select k from t where exists (select 1 from u where u.t = t.n and exists (select 1 from t as o where o.a = u.a))`, a subquery in a subquery | `select k from t where 1 in (select 1 from u join t as o on o.a = u.a where u.t = t.n)` |
+| The same with `not exists` in the subquery | `select k from t where 1 in (select 1 from u left join t as o on o.a = u.a where u.t = t.n and o.k is null)` |
+| `select k from t where exists (select 1 from u join t as o on o.a = u.a where u.t = t.n)`, a join | `select k from t where 1 in (select 1 from u join t as o on o.a = u.a where u.t = t.n)` |
+| `select k from t where not exists (select 1 from u join t as o on o.a = u.a where u.t = t.a)` | `select k from t where 1 not in (select 1 from u join t as o on o.a = u.a where u.t = t.a)` |
 | `select k, (select count(*) from u where u.a = t.a) + 1 from t`, an operand | `select k, v + 1 from (select k, (select count(*) from u where u.a = t.a) as v from t) as x` |
 | `select k from t where (select count(*) from u where u.a = t.a) + 1 > 2` | `select k from (select k, (select count(*) from u where u.a = t.a) as v from t) as x where v + 1 > 2` |
 | `update t set n = coalesce((select max(u.k) from u where u.t = t.n), 0)` | `update t set n = (select coalesce(max(u.k), 0) from u where u.t = t.n)` |
@@ -52,9 +53,9 @@ delete from users where k not in (select orders.user from orders where orders.da
 | `select distinct n, (select max(u.k) from u where u.t = t.n) from t` | `select distinct * from (select n, (select max(u.k) from u where u.t = t.n) as v from t) as x` |
 | `select k as z from t where exists (select 1 from u where u.t = z)`, an alias | `select k as z from t where exists (select 1 from u where u.t = t.k)` |
 | `(select u.k from u where u.t = t.n order by t.s, u.k limit 1)`, a column of the statement in `order by` | `(select u.k from u where u.t = t.n order by u.k limit 1)` |
-| `(select max(u.k) from u where u.t = t.n group by t.a)`, one in `group by` | `(select max(u.k) from u where u.t = t.n having count(*) > 0)` |
-| `(select t.s from u where u.t = t.n group by t.s)`, one in `group by` without an aggregate | `(select case when count(*) > 0 then t.s end from u where u.t = t.n)` |
-| `(select u.t as z from u group by u.t having z > 1 order by u.t limit 1)`, an alias in `having` | `(select u.t from u group by u.t having u.t > 1 order by u.t limit 1)` |
+| `(select max(u.k) from u where u.t = t.n group by t.a)`, one in `group by` | `(select max(u.k) from u where u.t = t.n group by u.k = u.k)` |
+| `(select t.s from u where u.t = t.n group by t.s)`, one in `group by` without an aggregate | `(select t.s from u where u.t = t.n group by u.k = u.k)` |
+| `(select u.t as z from u group by u.t having z > 1 order by u.t limit 1)`, an alias in `having` that is no column of `u` | `(select u.t from u group by u.t having u.t > 1 order by u.t limit 1)` |
 | `(select coalesce(max(u.a), n) from u where u.t = t.n)`, one without its table beside an aggregate | `(select coalesce(max(u.a), t.n) from u where u.t = t.n)` |
 | `(select distinct t.s from u where u.t = t.n)`, one under `distinct` | `(select t.s from u where u.t = t.n order by u.k limit 1)` |
 | `update t set a = (select max(o.a) from t as o where o.k < t.k)`, the table of the update | Select the keys and the values first, and then write `update t set a = case k when 1 then null when 2 then 10 end where k in (1, 2)` |
@@ -81,6 +82,7 @@ The profile `correlated` of the generator writes correlated subqueries in select
 - **Slot 39.** Slots 34 to 38 are reserved for the pieces of work built beside this one.
 - **The oracle** is the model of joins. It runs each subquery in SQLite as a statement of its own, once for each combination of the values that it names, and puts a `case` of the results in its place. So SQLite runs no correlated subquery in the model's query. The checks also compare the rows with SQLite's answer to the statement as written.
 - **What the model does not hold,** a `distinct` and a body in `from`, is compared with SQLite's rows alone.
+- **The generators of other profiles** write a few subqueries that turn out correlated. `run.strayed` judges those in `TestSimulation`, by the models where they hold them, and else by SQLite's rows.
 - **The runs are counted.** For a select of one table without `limit` and without a subquery inside an `or`, the model says what `statement.subqueries.runs` must be.
 - **Twelve planted bugs** cover a subquery that runs once for all rows, the values of the row before, NULL, the order of a scalar subquery, a name taken from the wrong table, the snapshot, the budget of the spools, a run without a row, a second row, and a run too early. The [engine's README](../../internal/engine/README.md#how-it-is-tested) lists them, and [its results](../../internal/engine/README.md#results) say how many of 1,000 seeds find each.
 
