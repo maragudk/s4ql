@@ -132,10 +132,14 @@ type Update struct {
 
 // Returning of an [Insert], an [Update], or a [Delete]: the columns of each row that the statement
 // gives, Columns, in their order, each as often as it is named, or, if Star, `*`: every column, in
-// the order of the table, as a [Project] gives the columns of a query.
+// the order of the table, as a [Project] gives the columns of a query. Results holds any other list,
+// as [Project.Results] does, and none of its values has a subquery. Qualified reports whether a column
+// names its table, as [Scan.Qualified] does.
 type Returning struct {
-	Star    bool
-	Columns []stmt.Name
+	Star      bool
+	Columns   []stmt.Name
+	Results   []ResultColumn
+	Qualified bool
 }
 
 // Assignment of an [Update]: the column of the name, as the statement writes it, gets Value.
@@ -564,15 +568,7 @@ func queryOf(s *stmt.Select) *Query {
 		source = &Limit{Source: source, Count: term(s.Limit), Offset: s.Limit.Span.Start}
 	}
 	if s.Results != nil {
-		p := &Project{Source: source, Stars: s.Stars, Distinct: s.Distinct, DistinctAt: s.DistinctAt}
-		for _, r := range s.Results {
-			c := ResultColumn{Star: r.Star, StarTable: r.StarTable, Column: r.Column, Alias: r.Alias, Text: r.Text}
-			if !r.Star && r.Column == (stmt.Name{}) {
-				c.Value = term(r.Value)
-			}
-			p.Results = append(p.Results, c)
-		}
-		return &Query{Root: p}
+		return &Query{Root: &Project{Source: source, Stars: s.Stars, Results: resultColumnsOf(s.Results), Distinct: s.Distinct, DistinctAt: s.DistinctAt}}
 	}
 	return &Query{Root: &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns, Stars: s.Stars, Distinct: s.Distinct, DistinctAt: s.DistinctAt}}
 }
@@ -685,7 +681,20 @@ func returningOf(r stmt.Returning) *Returning {
 	if !r.Present() {
 		return nil
 	}
-	return &Returning{Star: r.Columns == nil, Columns: r.Columns}
+	return &Returning{Star: r.Columns == nil && r.Results == nil, Columns: r.Columns, Results: resultColumnsOf(r.Results), Qualified: r.Qualified}
+}
+
+// resultColumnsOf the result columns of a select list or of a RETURNING, in their order, or nil for none.
+func resultColumnsOf(results []stmt.ResultColumn) []ResultColumn {
+	var columns []ResultColumn
+	for _, r := range results {
+		c := ResultColumn{Star: r.Star, StarTable: r.StarTable, Column: r.Column, Alias: r.Alias, Text: r.Text}
+		if !r.Star && r.Column == (stmt.Name{}) {
+			c.Value = term(r.Value)
+		}
+		columns = append(columns, c)
+	}
+	return columns
 }
 
 // rowsOf the table that the conditions of a WHERE hold for: a [*Scan] of the table, or a [*Filter]
@@ -949,26 +958,7 @@ func formatNode(b *strings.Builder, n Node, depth int) {
 		case len(n.Columns) > 0:
 			b.WriteString(" " + names(n.Columns))
 		case n.Results != nil:
-			for i, r := range n.Results {
-				if i > 0 {
-					b.WriteString(",")
-				}
-				switch {
-				case r.Star:
-					b.WriteString(" ")
-					if r.StarTable.Raw != "" {
-						b.WriteString(r.StarTable.Raw + ".")
-					}
-					b.WriteString("*")
-				case r.Value == nil:
-					b.WriteString(" " + r.Column.Raw)
-				default:
-					b.WriteString(" " + formatExpr(r.Value))
-				}
-				if r.Alias != (stmt.Name{}) {
-					b.WriteString(" as " + r.Alias.Raw)
-				}
-			}
+			b.WriteString(" " + formatResults(n.Results))
 		}
 		b.WriteString("\n")
 		formatNode(b, n.Source, depth+1)
@@ -1045,6 +1035,32 @@ func formatSubqueries(b *strings.Builder, qs []*Query) {
 	}
 }
 
+// formatResults of a select list or of a RETURNING: each result column with its alias, and a comma
+// between two.
+func formatResults(results []ResultColumn) string {
+	var b strings.Builder
+	for i, r := range results {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		switch {
+		case r.Star:
+			if r.StarTable.Raw != "" {
+				b.WriteString(r.StarTable.Raw + ".")
+			}
+			b.WriteString("*")
+		case r.Value == nil:
+			b.WriteString(r.Column.Raw)
+		default:
+			b.WriteString(formatExpr(r.Value))
+		}
+		if r.Alias != (stmt.Name{}) {
+			b.WriteString(" as " + r.Alias.Raw)
+		}
+	}
+	return b.String()
+}
+
 // formatReturning of an insert, an update, or a delete: " returning" and its columns, or "" for a
 // statement without RETURNING.
 func formatReturning(r *Returning) string {
@@ -1053,6 +1069,8 @@ func formatReturning(r *Returning) string {
 		return ""
 	case r.Star:
 		return " returning *"
+	case r.Results != nil:
+		return " returning " + formatResults(r.Results)
 	}
 	return " returning " + names(r.Columns)
 }

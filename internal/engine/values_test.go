@@ -112,6 +112,70 @@ func TestEngine_valuesExpressions(t *testing.T) {
 		is.Equal(t, 9, len(seen), fmt.Sprint(a.rows))
 	})
 
+	t.Run("should read the clock once for the rows, their defaults, and RETURNING, and draw for each place of both", func(t *testing.T) {
+		i := newInstance(t, forward())
+		is.Equal(t, "", i.exec("create table c (k int primary key, a text, b text default (strftime('%f')), r blob, d blob default (randomblob(8))) strict, without rowid").err)
+		i.clock.tick(time.Second)
+		i.random.count()
+		reads := i.clock.count()
+		drawn, _ := i.random.drawn()
+		a := i.query("insert into c (k, a, r) values (1, strftime('%f'), randomblob(8)), (2, strftime('%f'), randomblob(8)) returning a = b, b = strftime('%f'), r, d, randomblob(8)")
+		is.Equal(t, "", a.err)
+		is.Equal(t, reads+1, i.clock.count())
+		after, _ := i.random.drawn()
+		is.Equal(t, drawn+6, after)
+		seen := map[string]bool{}
+		for _, row := range a.rows {
+			values := strings.Split(row, ",")
+			is.EqualSlice(t, []string{"1", "1"}, values[:2])
+			for _, v := range values[2:] {
+				seen[v] = true
+			}
+		}
+		is.Equal(t, 6, len(seen), fmt.Sprint(a.rows))
+	})
+
+	t.Run("should compute the rows of VALUES before any row is written, and so before RETURNING of the first, but for the parts of RETURNING that come before the first row", func(t *testing.T) {
+		long := strings.Repeat("y", 600)
+		// raise is a division in SQLite that fails with the tag where s4ql's does.
+		raise := func(tag, dividend, divisor string) string {
+			return fmt.Sprintf("case when %[3]v = 0 then json_extract('{}', '%[1]v') else %[2]v / %[3]v end", tag, dividend, divisor)
+		}
+		second, returned := raise("second", "6", "?1"), raise("returned", "12", "n")
+		const division = "s4ql: division by zero in / (at offset %v)"
+		for _, c := range []struct {
+			src, oracle string
+			args        []any
+			// at is the place of the division that fails, or "" for SQLite's string or blob too big.
+			at, tag, failed string
+		}{
+			{"insert into t (k, n) values (5, 0), (6, 6 / ?) returning 12 / n", "insert into t (k, n) values (5, 0), (6, " + second + ") returning " + returned, []any{int64(0)}, "6 / ?", "second", "2"},
+			{"insert into t (k, n) values (1, 0), (6, 6 / ?) returning 12 / n", "insert into t (k, n) values (1, 0), (6, " + second + ") returning " + returned, []any{int64(0)}, "6 / ?", "second", "2"},
+			{"insert into t (k, n) values (5, 0), (6, 6 / ?) on conflict (k) do nothing returning 12 / n", "insert into t (k, n) values (5, 0), (6, " + second + ") on conflict (k) do nothing returning " + returned, []any{int64(0)}, "6 / ?", "second", "2"},
+			{"insert into t (k, n) values (5, 1), (6, 6 / ?) returning lower(? || ?)", "insert into t (k, n) values (5, 1), (6, " + second + ") returning lower(?2 || ?3)", []any{int64(0), long, long}, "6 / ?", "second", "2"},
+			{"insert into t (k, n) values (5, 1), (6, 6 / ?) returning ? || ?", "insert into t (k, n) values (5, 1), (6, " + second + ") returning ?2 || ?3", []any{int64(0), long, long}, "", "", ""},
+			{"insert into t (k, n) values (5, 1 - ?), (1, 2) returning 12 / n", "insert into t (k, n) values (5, 1 - ?1), (1, 2) returning " + returned, []any{int64(1)}, "12 / n", "returned", "1"},
+			{"insert into t (k, n) values (5, 1 - ?), (6, ? + 1) returning 12 / n", "insert into t (k, n) values (5, 1 - ?1), (6, ?2 + 1) returning " + returned, []any{int64(1), nil}, "12 / n", "returned", "1"},
+		} {
+			d := newDuo(t, 1000, "create table t (k int primary key, n int not null) strict, without rowid", "insert into t (k, n) values (1, 5)")
+			before := d.same()
+			d.i.events.keep(true)
+			got := d.i.queryValues(c.src, values(c.args))
+			event := d.i.events.keep(false)
+			want := d.o.run(t, c.oracle, c.args...)
+			if c.at == "" {
+				is.Equal(t, tooBig, got.err, c.src)
+				is.Equal(t, tooBig, want.err, c.oracle)
+			} else {
+				is.True(t, got.eval != nil, c.src)
+				is.Equal(t, fmt.Sprintf(division, strings.Index(c.src, c.at)), got.eval.Error(), c.src)
+				is.True(t, strings.Contains(want.err, "'"+c.tag+"'"), want.err)
+			}
+			is.Equal(t, c.failed, event["statement.insert.failed_row"], c.src)
+			is.Equal(t, before, d.same())
+		}
+	})
+
 	t.Run("should give excluded the computed value", func(t *testing.T) {
 		checkRowsSteps(t, newInstance(t, forward()), newOracle(t), computedSetUp, []rowsStep{
 			{"insert into t (k, n, s) values (0 + 1, 2 * 3, lower('X') || 'y') on conflict (k) do update set n = n + excluded.n, s = excluded.s || s returning n, s", nil, `16,"xya"; 1`},

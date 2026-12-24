@@ -440,8 +440,8 @@ func TestPrepare(t *testing.T) {
 		p, err := db.PrepareContext(t.Context(), "insert into t1 (v1) values (?) returning v1")
 		is.NotError(t, err)
 		is.NotError(t, p.Close())
-		_, err = db.PrepareContext(t.Context(), "delete from t1 returning v1 + 1")
-		is.Equal(t, "result column other than a column or * (at offset 25)", notSupported(t, err))
+		_, err = db.PrepareContext(t.Context(), "delete from t1 returning t1.*")
+		is.Equal(t, "* of a table in RETURNING; write * (at offset 25)", notSupported(t, err))
 		// A statement with an arithmetic expression is prepared, and one with a token of an expression
 		// that the pass does not support is refused for that token.
 		for _, src := range []string{"update t1 set v1 = v1 + 1", "select * from t1 where v1 * 2 = ?"} {
@@ -1694,8 +1694,8 @@ func TestUpdateDelete(t *testing.T) {
 		}
 		_, err := db.ExecContext(t.Context(), "update u set s = ? where k = ?", "x")
 		is.Equal(t, "s4ql: wrong number of arguments: 1 for a statement with 2 parameters", fmt.Sprint(err))
-		_, err = db.PrepareContext(t.Context(), "update u set s = 'x' returning s as x")
-		is.Equal(t, "alias (at offset 33)", notSupported(t, err))
+		_, err = db.PrepareContext(t.Context(), "update u set s = 'x' returning s x")
+		is.Equal(t, "alias without AS in RETURNING; write AS before it (at offset 33)", notSupported(t, err))
 		is.Equal(t, "k INT, s TEXT, r REAL: 1 a 1.5; 2 <nil> 2.5; 3 c 3.5", rowsText(t, db, "select * from u"))
 	})
 
@@ -5165,7 +5165,7 @@ func TestSelectList(t *testing.T) {
 		is.NotError(t, rows.Close())
 	})
 
-	t.Run("should refuse an alias in WHERE, an alias without AS, an alias as a string, an aggregate, DISTINCT, and an expression in RETURNING, after SQLite's errors of names", func(t *testing.T) {
+	t.Run("should refuse an alias in WHERE, an alias without AS, an alias as a string, an aggregate, DISTINCT, and a subquery in RETURNING, after SQLite's errors of names", func(t *testing.T) {
 		w := newWorld(t)
 		db := w.serve(t, "a")
 		exec(t, db, table, one)
@@ -5175,7 +5175,7 @@ func TestSelectList(t *testing.T) {
 			{"select n + 1 as 'm' from items", "single-quoted name (at offset 16)"},
 			{"select total(n) from items", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
 			{"select distinct n from items order by k", "ORDER BY k outside the list of SELECT DISTINCT; add k to the list, and drop the duplicates in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(k) (at offset 38)"},
-			{"delete from items returning k + 1", "result column other than a column or * (at offset 28)"},
+			{"delete from items returning (select k from items)", "subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed, and return each column of the changed row that it names, to pass the value as a ? (at offset 28)"},
 		} {
 			_, err := db.QueryContext(t.Context(), c.src)
 			is.Equal(t, c.want, notSupported(t, err), c.src)
@@ -6029,7 +6029,6 @@ func TestCountStar(t *testing.T) {
 			{"select count(*) from users limit 1", "LIMIT with an aggregate (at offset 27)"},
 			{"select count(*) as n from users where n > 0", "alias in WHERE (at offset 38)"},
 			{"insert into empty values (1, count(*))", "aggregate in VALUES; select it from its table in a statement of its own, in the same transaction, and pass the value as a ? (at offset 29)"},
-			{"delete from empty returning count(*)", "result column other than a column or * (at offset 28)"},
 			{"create table w (k int primary key, v int default (count(*))) strict, without rowid", "function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time (at offset 50)"},
 		} {
 			_, err := db.ExecContext(t.Context(), c.src)

@@ -509,12 +509,13 @@ type insertWalk struct {
 	long bool
 }
 
-// walkInsert of the call c, before the pair runs it: nil for every call but an insert of several rows.
+// walkInsert of the call c, before the pair runs it: nil for every call but an insert of several rows. It
+// is nil too for one with a RETURNING that [pair.checkReturning] judges, which names the row that fails.
 func (p *pair) walkInsert(c stmttest.Call) *insertWalk {
 	p.t.Helper()
 	parsed, _ := stmt.Check(c.Src)
 	s, ok := parsed.(*stmt.Insert)
-	if !ok || s.More == nil {
+	if !ok || s.More == nil || returnsMore(s) {
 		return nil
 	}
 	w := p.newInsertWalk(c.Src, s, oracleArgs(c.Args))

@@ -155,7 +155,7 @@ func TestSequence_computed(t *testing.T) {
 		for _, form := range RandomRefused {
 			src := fmt.Sprintf(form, "t", "a")
 			_, err := stmt.Check(src)
-			is.True(t, errors.Is(err, stmt.ErrNotSupported), src)
+			is.Equal(t, !returnsValue(src), errors.Is(err, stmt.ErrNotSupported), src)
 		}
 	})
 }
