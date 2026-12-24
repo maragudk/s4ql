@@ -37,6 +37,8 @@ func TestBodyModel_Outcome(t *testing.T) {
 		{name: "should give the rows of a merged body", src: "with x as (select k, h from a where h > 0) select k from x where h < 3", rows: "1 3"},
 		{name: "should turn the table of a merged body", src: "select k from (select k from a) as x", event: backward, rows: "4 3 2 1"},
 		{name: "should turn the table of a streamed body", src: "select k from (select distinct k from a) as x", event: backward, rows: "4 3 2 1"},
+		{name: "should give the row of a DISTINCT in the order of a condition before the error of a later row", src: "select distinct h from (select k, h from a where 6 / (k - 4) < 7) as x where h = 1 order by h limit 2", rows: "1", err: stmttest.JoinDivision},
+		{name: "should turn the table of a DISTINCT in the order of a condition, whose first row then fails", src: "select distinct h from (select k, h from a where 6 / (k - 4) < 7) as x where h = 1 order by h limit 2", event: backward, err: stmttest.JoinDivision},
 		{name: "should test the conditions around a body after its LIMIT", src: "select k from (select k, h from a order by k limit 2) as x where h <> 1", rows: "2"},
 		{name: "should test the conditions around a body after its groups", src: "select g, n from (select g, count(*) as n from a group by g) as x where n > 1", rows: "1,2"},
 		{name: "should name the columns by their place", src: "with x(h, k) as (select k, h from a) select h, k from x where k = 0", rows: "2,0"},

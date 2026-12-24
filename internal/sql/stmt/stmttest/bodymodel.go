@@ -687,7 +687,8 @@ func (b *BodyModel) run(g *bodySegment, before *bodyRows, backward bool, inner [
 		if access, err = b.access(g, m); err != nil {
 			return nil, err
 		}
-		if access.Delivered && !aggregated {
+		if access.Delivered && !aggregated && !g.sel.Distinct {
+			// A DISTINCT has its own rule for the direction: it is drawn where no term of ORDER BY needs one.
 			backward = access.Backward
 		}
 		read, bound, order, ok := AccessText(g.tables[0].Columns, g.tables[0].Indexes, access, backward && !aggregated)
