@@ -78,6 +78,8 @@ message Change {
     CreateIndex create_index = 5;
     // Drops an index.
     DropIndex drop_index = 6;
+    // Adds a column to a table that is there.
+    AddColumn add_column = 7;
   }
 }
 
@@ -121,9 +123,10 @@ message Column {
   //
   // The text that the statement wrote for the default is not here: it is in
   // the annotation of the commit, with the statement, and nothing reads it to
-  // learn what the default means. The storage core stores nothing by a
-  // default: the rows of a commit object hold every value, so replay never
-  // computes one.
+  // learn what the default means. The rows of a commit object hold
+  // every value, so replay never computes a default: the only value that no
+  // row lists is that of a column that is added to a table with rows, whose
+  // default is a literal. See AddColumn.
   Expression default = 5;
 }
 
@@ -391,6 +394,29 @@ enum Type {
 message DropTable {
   // The name of the table.
   string table = 1;
+}
+
+// Adds a column to a table that is there, after its last column, so that the
+// position of no other column changes. The rest of the log lists the columns
+// of the table with it.
+//
+// Every row that the table holds at this point has the column's default as
+// its value there, or NULL if the column has none. The commit object lists no
+// row for that. The default is then a literal alone: it is fixed when the
+// column is added, and never changes after it. A default that is an operation
+// or a call, and a column that does not take NULL without a default other than
+// NULL, are only for a table that holds no row at this point; a commit object
+// that adds one to a table with rows does not fit its log.
+//
+// Within a commit object, a table's AddColumn changes come before the rows
+// that it upserts into the table and deletes from it, so that each of those
+// batches is of the table with every column.
+message AddColumn {
+  // The name of the table.
+  string table = 1;
+  // The column. The table has no column of its name, and it is no column of
+  // the primary key.
+  Column column = 2;
 }
 
 // Creates an index on a table that is there. The commit object holds the
