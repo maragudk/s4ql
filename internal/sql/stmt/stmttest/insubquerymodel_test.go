@@ -90,6 +90,11 @@ func TestJoinModel_Judge_setRefusals(t *testing.T) {
 			is.Equal(t, "", got)
 		})
 	}
+	t.Run("should take the refusal of the second subquery with a name in quotes", func(t *testing.T) {
+		got, err := planSets(t, `select k from a where k in (select k from b limit 1) and k in (select distinct g from b as "q x" order by "q x".k limit 1)`).Judge(stmttest.JoinOutcome{Refused: `ORDER BY "q x".k outside the list of SELECT DISTINCT; read`}, nil)
+		is.NotError(t, err)
+		is.Equal(t, "", got)
+	})
 	t.Run("should take no other refusal", func(t *testing.T) {
 		got, err := planSets(t, src).Judge(stmttest.JoinOutcome{Refused: "join without a lookup on a; "}, nil)
 		is.NotError(t, err)

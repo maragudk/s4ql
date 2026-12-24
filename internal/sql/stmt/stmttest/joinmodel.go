@@ -1393,7 +1393,7 @@ func JoinRefusal(message string) bool {
 func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, error) {
 	if want := m.setRefusal(m.Refusal(), got.Refused); want != "" || got.Refused != "" {
 		switch {
-		case want == "" || !strings.HasPrefix(asciiFold(got.Refused), asciiFold(want)):
+		case want == "" || !refusedWith(got.Refused, want):
 			return fmt.Sprintf("the engine refuses the join with %q, and the rules with %q", got.Refused, want), nil
 		case len(got.Rows) > 0:
 			return fmt.Sprintf("the engine refuses the join after the rows %v, and the rules before any", got.Rows), nil

@@ -7465,8 +7465,8 @@ insubquery	36	12	reached: or: or beside the access full_scan
 insubquery	36	12	reached: or: or in ON of a left join
 insubquery	36	12	reached: or: or in a select of a left join
 insubquery	36	12	reached: or: or over both tables
-insubquery	13	4	reached: or: or read backward
-insubquery	18	6	reached: or: or read forward
+insubquery	17	5	reached: or: or read backward
+insubquery	14	4	reached: or: or read forward
 insubquery	29	9	reached: or: row that no side lets through, in ON of a left join
 insubquery	13	4	reached: or: row that the first side lets through
 insubquery	72	24	reached: or: side with IS NULL

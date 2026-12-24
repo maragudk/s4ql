@@ -136,7 +136,7 @@ Python's `splitlines` splits a line of `testdata/reached` that holds a control c
 
 The simulation could compare the rows that SQLite changes with those of the commit also for a write of unknown outcome. That holds for every profile.
 
-## Step 4: The review, in five rounds
+## Step 4: The review, in seven rounds
 
 **Author:** in-subquery builder
 
@@ -150,7 +150,7 @@ The simulation could compare the rows that SQLite changes with those of the comm
 
 ### What I did
 
-A Claude reviewer on Opus, OpenAI, and Gemini reviewed the whole branch. Later rounds reviewed each round's fixes. Gemini stopped in round 2 with `RESOURCE_EXHAUSTED (code 429): Individual quota reached`, so a second Opus reviewer took its place in round 3, on the diff of rounds 2 and 3 together. Rounds 4 and 5 had Claude and OpenAI alone.
+A Claude reviewer on Opus, OpenAI, and Gemini reviewed the whole branch. Later rounds reviewed each round's fixes. Gemini stopped in round 2 with `RESOURCE_EXHAUSTED (code 429): Individual quota reached`, so a second Opus reviewer took its place in round 3, on the diff of rounds 2 and 3 together. Rounds 4 to 7 had Claude and OpenAI alone.
 
 The faults in the engine that they found, and that are fixed:
 
@@ -171,6 +171,8 @@ A run of each claim through SQLite and the engine before a fix. Some were differ
 
 - The first advice for a correlated `not in` was a left join on the equality alone. It gives other rows where either side is NULL.
 - Its second form, with `or x is null or c is null`, was refused where a side is no column, where no equality gives a lookup, and where two types meet. Each round found the next such case. I had tested the advice only with `u.k = t.k` and bare columns.
+- For `in (select distinct a ... order by k desc limit 1)` I advised a `group by` with `max(k) desc`, first for every descending key, then only for the first term. Each version gave other rows in the next plan that a reviewer tried. The advice is now to read the values first, and the advice for a `distinct` outside `in` is again that of `main`.
+- The planted bugs at 1,000 seeds stopped at seed 1099511657888, which found something without a bug: `the engine refuses the join with "join without a lookup on posts; ...", and the rules with "left join without a lookup on posts; "`. The statement has two refused subqueries, and the model knew only the first in the text. Both refusals are right, so the model now takes either.
 - `TestConn_differential` failed with `distinctmodel.go:801: SQLite does not prepare the model of a join, ... no such column: "x"`. A count of the model of `distinct` took the subquery of an `in` for a scalar one.
 
 ### What I learned
@@ -189,3 +191,49 @@ For `distinct` with an `order by` outside its list, SQLite's answer follows the 
 
 - In a join, SQLite counts the depth of `having` one higher than the pass does.
 - For a list of three constants or more inside an `or`, `textsAtStart` in `/internal/engine/or.go` computes a long text at the start, where SQLite waits. That is older than this work.
+
+## Step 5: The merge with `case` and its functions
+
+**Author:** in-subquery builder
+
+### Prompt Context
+
+**Verbatim prompt:** as in step 1.
+
+**Interpretation:** `main` moved by #383 before the final runs, so merge it first and run everything on the result.
+
+**Inferred intent:** as in step 1.
+
+### What I did
+
+I merged `main`, which brought `case`, `coalesce`, `ifnull`, `nullif`, and `iif`. Twenty files conflicted. In `/internal/expr/expr.go` both sides had changed `Program.typeOf` and split `sortOf`. A subquery of `in` can now have values of several types, as in `r in (select case when a > 5 then r else 0 end from u)`, so `inSet.Type` gives `expr.TypeNumber` or `expr.TypeMixed` for it. The refusal then says to give the values one type, and not to convert them in the application.
+
+`stmttest.Conditional` was my function and became `main`'s profile, so the function is `stmttest.FormOf`.
+
+### Why
+
+The final runs count only on the state that the lead merges.
+
+### What worked
+
+A merge of the documents word by word. Their paragraphs are single lines, so git reported whole paragraphs where a word had changed on each side.
+
+### What didn't work
+
+`sed 's/\bstmttest...'` on macOS knows no `\b` and changed nothing, which `go vet` showed.
+
+### What I learned
+
+`main`'s `Profile.DrawsJoins` is what the checks ask now, so a new profile with joins sets it there.
+
+### What was tricky
+
+The two reasons for a refusal of types meet at one place in the engine and one in the evaluator, and each needs its own advice.
+
+### What warrants review
+
+`unmet` with `subqueries.convert` in `/internal/engine/operator.go` and `/internal/engine/subquery.go`, and the case `stmt.ExprIn` of `Program.typeOf` in `/internal/expr/expr.go`.
+
+### Future work
+
+The refusal of a subquery in `case` says to pass "its value as an argument", also for `in (select ...)`, which has several values.

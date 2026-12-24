@@ -552,7 +552,7 @@ func (d *DistinctModel) Judge(got JoinOutcome, count func(kind string)) (string,
 	}
 	if want := d.visits.setRefusal(d.refusal, got.Refused); want != "" || got.Refused != "" {
 		switch {
-		case want == "" || !strings.HasPrefix(asciiFold(strings.ReplaceAll(got.Refused, `"`, "")), asciiFold(strings.ReplaceAll(want, `"`, ""))):
+		case want == "" || !refusedWith(got.Refused, want):
 			return fmt.Sprintf("the engine refuses the DISTINCT with %q, and the rules with %q", got.Refused, want), nil
 		case d.refusedAt > 0 && !strings.HasSuffix(got.Refused, fmt.Sprintf(" (at offset %v)", d.refusedAt)):
 			return fmt.Sprintf("the engine refuses the DISTINCT with %q, and the rules at offset %v", got.Refused, d.refusedAt), nil
