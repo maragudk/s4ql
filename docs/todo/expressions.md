@@ -107,7 +107,7 @@ Built on 2026-12-23 on branch `case-coalesce`, in the commit format, the stateme
 | `select iif(true, 1, 0)` | `TRUE or FALSE as a condition of CASE or iif; write 1 = 1 or 1 = 0, or "true" <> 0 for a column of that name` |
 | `select iif(1 is null, 1, 0)` | `literal before IS in a condition of CASE or iif; write 1 = 1 if it is true, or 1 = 0 if it is false` |
 | `select coalesce(g = 1, 0) from t`, `select case g when g = 1 then 2 end from t` | `condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END` |
-| `select coalesce((select max(g) from t), 0)` | `subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN` |
+| `select coalesce((select max(g) from t), 0)` | `subquery in an expression; select it alone, with an alias, in a subquery in FROM, and compute with the alias, as in SELECT v + 1 FROM (SELECT (SELECT ...) AS v FROM ...) AS x` |
 | `select k from t where coalesce(r, 0) > 1.0`, with `r real` | `a real literal compared with an expression of type integer or real; write every value ...` |
 | `select min(coalesce(r, 0)) from t` | `values of several types in min; write every value ...`; also in `max`, `ORDER BY`, `GROUP BY`, and `DISTINCT` |
 | `create table t (k int primary key, v real default (coalesce(1.0, 0)))` | `DEFAULT of values of several types; write every one with the type of the column, such as 0.0 instead of 0 for a REAL column` |

@@ -661,7 +661,10 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 	w.computes = set != nil
 	where := outsideSubqueries(src, " where ")
 	if where < 0 {
-		return nil, errors.New("a write without its WHERE")
+		// The write has none, and changes every row.
+		if where = outsideSubqueries(src, " returning "); where < 0 {
+			where = len(src)
+		}
 	}
 	w.Args = args[:strings.Count(src[:where], "?")]
 	w.Keyed = src[:where] + " where " + Quote(key) + " in (" + strings.Join(w.keys, ", ") + ")"

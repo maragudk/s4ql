@@ -2,9 +2,15 @@ package engine_test
 
 import (
 	"fmt"
+	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 
+	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
@@ -89,4 +95,315 @@ func (p *pair) typeRefused(c stmttest.Call, s stmt.Statement) bool {
 	}
 	a := p.i.queryValues(c.Src, values(c.Args))
 	return a.err == "not supported"
+}
+
+func TestEngine_correlated(t *testing.T) {
+	t.Run("should give SQLite's answer in each place of a select", func(t *testing.T) {
+		d := newDuo(t, 0, append(slices.Clone(inSubquerySetUp), "create index u_t on u (t)")...)
+		for _, c := range []struct {
+			src  string
+			args []any
+		}{
+			// EXISTS and NOT EXISTS in WHERE, beside other conditions, and where the compared column is NULL.
+			{"select k from t where exists (select 1 from u where u.t = t.k)", nil},
+			{"select k from t where not exists (select 1 from u where u.t = t.k)", nil},
+			{"select k from t where exists (select * from u where u.a = t.a)", nil},
+			{"select k from t where not exists (select * from u where u.a = t.a)", nil},
+			{"select k from t where n > 1 and not exists (select u.k from u where u.t = t.n and u.k > ?) and k < ?", []any{int64(1), int64(9)}},
+			{"select k from t where n = 3 or exists (select 1 from u where u.s = t.s and u.t = t.n)", nil},
+			{"select k from t where not exists (select 1 from u where u.s = t.s) or a is null", nil},
+			{"select k from t where exists (select t.s from u)", nil},
+			{"select k from t where exists (select 1 from e where e.k = t.k)", nil},
+			{"select k from t where not exists (select 1 from e where e.k = t.k)", nil},
+			{"select k from t where exists (select 1 from u where u.r = t.r)", nil},
+			{"select k from t where exists (select 1 from u where u.b = t.b)", nil},
+			{"select k from t where exists (select 1 from u where u.s like t.s)", nil},
+			{"select k from t where exists (select 1 from u where case when u.t = t.n then 1 else 0 end = 1)", nil},
+			// A scalar subquery as a value of WHERE, on both sides, and without a row.
+			{"select k from t where 1 < (select count(*) from u where u.a = t.a)", nil},
+			{"select k from t where (select count(*) from u where u.a = t.a) = 0", nil},
+			{"select k from t where a = (select max(a) from u where u.t = t.n)", nil},
+			{"select k from t where (select max(k) from u where u.t = t.n) is null", nil},
+			{"select k from t where (select max(k) from u where u.t = t.n) in (2, 3)", nil},
+			{"select k from t where s = (select s from u where u.a = t.a order by k desc limit 1)", nil},
+			{"select k from t where (select u.k from u where u.k = t.k) = k", nil},
+			{"select k from t where n < (select count(distinct a) from u where u.t <= t.n)", nil},
+			// A result column.
+			{"select k, (select count(*) from u where u.a = t.a) from t", nil},
+			{"select k, (select u.s from u where u.t = t.n order by u.r, u.k limit 1) as first from t", nil},
+			{"select k, (select u.s from u where u.t = t.n order by u.k desc limit 1) as last from t order by last, k", nil},
+			{"select k, exists (select 1 from u where u.t = t.k) from t", nil},
+			{"select k, (select t.s from u where u.t = t.n order by u.k limit 1) from t", nil},
+			{"select (select sum(u.a + t.k) from u where u.t = t.n), (select min(r) from u where u.k < t.k) from t", nil},
+			{"select k, (select u.a from u where u.t = t.n group by u.a having count(*) > 1 order by u.a limit 1) from t", nil},
+			// IN and NOT IN.
+			{"select k from t where a in (select a from u where u.k = t.k)", nil},
+			{"select k from t where a not in (select a from u where u.k = t.k)", nil},
+			{"select k from t where a in (select a as z from u where u.k = t.k order by z)", nil},
+			{"select k from t where a in (select max(a) from u where u.t = t.n)", nil},
+			{"select k from t where a not in (select max(a) from u where u.t = t.n)", nil},
+			{"select k from t where a in (select a from u where u.k >= t.k order by u.k limit 1)", nil},
+			{"select k from t where a in (select x.a from u x join u z on z.k = x.k where x.k = t.k)", nil},
+			{"select k from t where n > 1 or a in (select a from u where u.k = t.k)", nil},
+			{"select k from t where 10 not in (select a from u where u.k = t.k)", nil},
+			{"select k from t where a + 1 not in (select a + 1 from u where u.k = t.k)", nil},
+			{"select k from t where n in (select t.k from u)", nil},
+			{"select k from t where n in (select k in (1, 2) from u where u.k = t.k)", nil},
+			{"select k from t where a not in (select u.t from u where u.k = t.k)", nil},
+			{"select x.k from t x join u y on y.k = x.k and x.a in (select a from u where u.k = x.k)", nil},
+			{"select k from t where a in (select max(a) from u where u.k > t.k) order by k desc limit 1", nil},
+			{"select count(*) from t where a in (select a from u where u.k = t.k)", nil},
+			{"select k from t where a not in (select a from u where u.k > t.k)", nil},
+			{"select k from t where a not in (select a from u where t.n = 1)", nil},
+			{"select k from t where k not in (select k from u where u.k = t.k) order by k limit 1", nil},
+			{"select t.k, u.k from t left join u on u.t = t.n and u.a in (select a from e where e.k = t.k) where u.k is null", nil},
+			{"select t.k, u.k, w.k from t left join u on u.t = t.n and u.a in (select a from e where e.k = t.k) left join t w on w.k = u.k where w.k is null or t.k > 0", nil},
+			{"select t.k, x.k, u.k from t join t x on x.k > 0 left join u on u.k = x.k and u.k in (select e.k from e where e.k = t.k) where x.k = t.k and (u.k is null or x.k > 0)", nil},
+			{"select t.k, u.k, w.k from t left join u on u.k = t.k left join t w on w.k = t.k and w.k not in (select a from e where e.k = u.k or e.a = 77)", nil},
+			{"select t.k, u.k, w.k from t left join u on u.k = t.k and u.k in (select k from e where e.k = t.k + 99) left join t w on w.k = u.k", nil},
+			{"select k from t where k in (select u.k from u left join e on e.k = u.k left join u w on w.k = u.k and w.k > t.n)", nil},
+			{"select k from t where a in (select a from u where u.k = t.k and (u.t > t.k or u.k = 1))", nil},
+			{"select k from t where a * 2 in (select a * 2 from u where u.k >= t.k)", nil},
+			// A join, whose rows name both tables, and the two places of a condition of a left join.
+			{"select x.k, y.k from t x join u y on y.t = x.n where exists (select 1 from u where u.k = y.k and u.a = x.a)", nil},
+			{"select x.k, y.k from t x join u y on y.t = x.n and not exists (select 1 from u where u.k > y.k and u.a = x.a)", nil},
+			{"select x.k, y.k from t x left join u y on y.t = x.n and y.a in (select a from u where u.k < x.k)", nil},
+			{"select x.k, y.k from t x left join u y on y.t = x.n where not exists (select 1 from u where u.t = y.k)", nil},
+			{"select x.k, y.k, (select count(*) from u where u.a = x.a and u.k <> y.k) from t x left join u y on y.t = x.n", nil},
+			{"select x.k, y.k, z.k from t x join u y on y.t = x.n join t z on z.k = y.k and z.a = (select max(a) from u where u.t = x.n)", nil},
+			// Beside an aggregate and GROUP BY, and DISTINCT, in WHERE.
+			{"select count(*), sum(k) from t where not exists (select 1 from u where u.t = t.k)", nil},
+			{"select n, count(*) from t where exists (select 1 from u where u.a = t.a) group by n", nil},
+			{"select distinct n from t where not exists (select 1 from u where u.a = t.a)", nil},
+			// A body as the table around the subquery.
+			{"with x as (select k, a from t where n < 3) select k, (select count(*) from u where u.a = x.a) from x where not exists (select 1 from u where u.k = x.k)", nil},
+			{"select x.k from (select k as k, (select max(u.k) from u where u.a = t.a) as m from t) as x where x.m > 1", nil},
+		} {
+			d.draws(false, c.src, c.args...)
+		}
+	})
+
+	t.Run("should keep the order of the statement, which the subqueries do not change", func(t *testing.T) {
+		d := newDuo(t, 0, append(slices.Clone(inSubquerySetUp), "create index u_t on u (t)")...)
+		for _, src := range []string{
+			"select k from t where not exists (select 1 from u where u.t = t.k) order by k desc",
+			"select k from t where exists (select 1 from u where u.a = t.a) order by a, k desc limit 2",
+			"select k, (select count(*) from u where u.a = t.a) as c from t order by c desc, k",
+			"select k, (select max(s) from u where u.t = t.n) as c from t order by c, k desc limit 3",
+			"select x.k, y.k from t x join u y on y.t = x.n where exists (select 1 from u where u.k = y.k) order by y.k, x.k desc",
+		} {
+			d.draws(true, src)
+		}
+	})
+
+	t.Run("should change the rows that SQLite changes, whose subqueries of WHERE see the table as it was before", func(t *testing.T) {
+		for _, src := range []string{
+			"update t set a = (select count(*) from u where u.a = t.a)",
+			"update t set a = (select max(a) from u where u.t = t.n), s = 'z' where k > 1",
+			"update t set s = (select s from u where u.t = t.n order by k desc limit 1) where exists (select 1 from u where u.t = t.n)",
+			"update t set a = (select t.k from u where u.k = t.k), n = n + 1",
+			"update t set k = k + 10 where not exists (select 1 from t as o where o.k = t.k + 1)",
+			"update t set n = 9 where a in (select a from u where u.k = t.k)",
+			"update t set n = 9 where a not in (select max(a) from u where u.t = t.n)",
+			"update t set a = (select max(a) from t), n = 7 where 1 < (select count(*) from t as o where o.n = t.n)",
+			"delete from t where not exists (select 1 from u where u.t = t.k)",
+			"delete from t where exists (select 1 from t as o where o.a = t.a and o.k < t.k)",
+			"delete from t where a not in (select u.a from u where u.k = t.k)",
+			"delete from t where 1 = (select count(*) from t as o where o.n = t.n)",
+		} {
+			for _, returning := range []string{"", " returning *", " returning k, a + 1"} {
+				d := newDuo(t, 0, inSubquerySetUp...)
+				d.run(src + returning).ok()
+				d.same()
+			}
+		}
+	})
+
+	t.Run("should take a name for a column of the subquery first, and then for one of the statement, with SQLite's errors", func(t *testing.T) {
+		d := newDuo(t, 0, inSubquerySetUp...)
+		for _, src := range []string{
+			"select k from t where exists (select 1 from u where k = 7)",
+			"select k from t where exists (select 1 from u where n = u.k)",
+			"select k from t where (select count(*) from u where a = t.a and n < 3) > 0",
+			"select k from t as u where exists (select 1 from t where t.k = u.k + 1)",
+			"select k from t where exists (select 1 from t where t.k = 9)",
+			"select x.k from t x where exists (select 1 from t where t.k = x.n and n = x.n)",
+			"select k from t where exists (select n from u where a = 10)",
+			"select k from t where exists (select 1 from u where nope = t.k)",
+			"select k from t where exists (select 1 from u where t.nope = u.k)",
+			"select k from t where exists (select 1 from u where x.k = u.k)",
+			"select t.k from t join e on e.k = t.k where exists (select 1 from u where u.k = t.k and u.t = n)",
+			"select x.k from t x join t y on y.k = x.k where exists (select 1 from u where u.t = n)",
+			"select k from t where exists (select 1 from nope where nope.k = t.k)",
+			"update t set a = (select count(*) from u where u.a = nope)",
+			"update t set nope = (select count(*) from u where u.a = t.a)",
+			"delete from t where exists (select 1 from u where u.a = t.nope)",
+		} {
+			d.draws(false, src)
+		}
+		d.same()
+	})
+
+	t.Run("should run the subquery for each row that reaches it, and for no other", func(t *testing.T) {
+		h := &events{}
+		i := newInstance(t, engine.Options{Logger: slog.New(h)})
+		for _, src := range inSubquerySetUp {
+			is.Equal(t, "", i.exec(src).err, src)
+		}
+		for _, c := range []struct{ src, err, runs, access, index, rows string }{
+			{"select k from t where exists (select 1 from u where u.k = t.k)", "", "5", "primary_key", "", "3"},
+			{"select k from t where k < 3 and exists (select 1 from u where u.k = t.k)", "", "2", "primary_key", "", "2"},
+			{"select k from t where n = 1 and exists (select 1 from u where u.s = t.s)", "", "2", "index", "u_s", "1"},
+			{"select k from t where n = 1 or exists (select 1 from u where u.t = t.n)", "", "3", "full_scan", "", "10"},
+			{"select k, (select count(*) from u where u.k = t.k) from t where n = 1", "", "2", "primary_key", "", "2"},
+			{"select k, (select count(*) from u where u.k = t.k) from t order by k limit 0", "", "", "", "", ""},
+			{"select k, (select u.s from u where u.t = t.n) from t where k > 5", "", "0", "skipped", "", "0"},
+			{"select k from t where k = 1 and s = (select s from u where u.a = t.a)", evaluationError, "1", "full_scan", "", "2"},
+			{"select k from t where k = 3 and s = (select s from u where u.a = t.a)", "", "1", "none", "", "0"},
+		} {
+			got := i.query(c.src)
+			is.Equal(t, c.err, got.err, c.src)
+			e, _ := h.last(t)
+			is.Equal(t, c.runs, e["statement.subqueries.runs"], c.src)
+			is.Equal(t, c.access, e["statement.subqueries.access"], c.src)
+			is.Equal(t, c.index, e["statement.subqueries.index"], c.src)
+			is.Equal(t, c.rows, e["statement.subqueries.rows_read"], c.src)
+		}
+	})
+
+	t.Run("should give the rows before the row whose subquery fails, and write nothing where one fails", func(t *testing.T) {
+		d := newDuo(t, 0, inSubquerySetUp...)
+		d.run("insert into u values (8, 9223372036854775807, 'w', null, null, 3)").ok()
+		d.run("insert into u values (9, 1, 'w', null, null, 3)").ok()
+		// SQLite gives the first of two rows, NULL for a division by zero, and a real for an overflow.
+		for _, c := range []struct{ src, err, rows string }{
+			{"select k, (select u.k from u where u.t = t.n) from t order by k", evaluationError, ""},
+			{"select k, (select u.k from u where u.t = t.n) from t where n > 1 order by k", evaluationError, "3,3 4,3"},
+			{"select k, (select max(u.k / (t.k - 4)) from u where u.k = 1) from t order by k", evaluationError, "1,0 2,0 3,-1"},
+			{"select k, (select sum(u.a) from u where u.t = t.n) from t order by k", "1/1: integer overflow", "1,20 2,20 3,null 4,null"},
+			{"select k from t where 0 <= (select max(u.a + t.k) from u where u.t = t.n and u.s = 'w') order by k", evaluationError, ""},
+		} {
+			got := d.i.query(c.src)
+			is.Equal(t, c.err, got.err, c.src)
+			is.Equal(t, c.rows, strings.Join(got.before, " "), c.src)
+		}
+		before := d.i.state()
+		for _, src := range []string{
+			"update t set a = (select u.k from u where u.t = t.n)",
+			"update t set a = (select sum(u.a) from u where u.t = t.n)",
+			"delete from t where 0 < (select max(1 / (t.k - 5)) from u)",
+		} {
+			is.True(t, d.i.exec(src).err != "", src)
+			is.Equal(t, before, d.i.state(), src)
+		}
+	})
+
+	t.Run("should keep the spools of one run at a time in the budget of the statement, and fail with ErrSpoolLimit above it", func(t *testing.T) {
+		h := &events{}
+		i := newInstance(t, engine.Options{Logger: slog.New(h)})
+		i.spoolLimit = 4096
+		i.restart(false, engine.Options{Logger: slog.New(h)})
+		for _, src := range []string{"create table t (k int primary key, s text) strict, without rowid", "create table u (k int primary key, g int, v text) strict, without rowid"} {
+			is.Equal(t, "", i.exec(src).err, src)
+		}
+		for k := range 64 {
+			is.Equal(t, "", i.exec(fmt.Sprintf("insert into t values (%v, 'a')", k)).err)
+			is.Equal(t, "", i.exec(fmt.Sprintf("insert into u values (%v, %v, '%v%v')", k, k%8, strings.Repeat("v", 200), k)).err)
+		}
+		for _, buffer := range []int64{0, 1 << 20} {
+			i.e.SetSortBuffer(buffer)
+			// Eight values of 200 bytes for a row of t, and 512 for its 64 rows.
+			for _, src := range []string{
+				"select k from t where s not in (select v from u where u.g = t.k % 8)", "select k from t where s not in (select v from u where u.g <= t.k)",
+			} {
+				rows, err := i.c.Query(t.Context(), strings.ReplaceAll(src, "t.k % 8", "t.k"))
+				is.NotError(t, err)
+				n := 0
+				for _, rowErr := range rows.All() {
+					if err = rowErr; err == nil {
+						n++
+					}
+				}
+				if strings.Contains(src, "%") {
+					is.NotError(t, err)
+					is.Equal(t, 64, n)
+				} else {
+					is.Error(t, core.ErrSpoolLimit, err)
+				}
+			}
+			_, err := i.c.Exec(t.Context(), "delete from t where s not in (select v from u where u.g <= t.k)")
+			is.Error(t, core.ErrSpoolLimit, err)
+			is.EqualSlice(t, []string{"64"}, i.query("select count(*) from t").rows)
+		}
+	})
+
+	t.Run("should read the snapshot of the statement, with the writes of its own transaction", func(t *testing.T) {
+		pinTx(t, []string{"create table p (k int primary key, n int) strict, without rowid", "create table q (k int primary key, p int) strict, without rowid", "insert into p values (1, 0)", "insert into p values (2, 0)"}, false, []txStep{
+			{src: "select k from p where not exists (select 1 from q where q.p = p.k)", want: "rows 1 2"},
+			{src: "insert into q values (1, 2)"},
+			{src: "select k from p where not exists (select 1 from q where q.p = p.k)", want: "rows 1"},
+			{src: "insert into q values (2, 2)"},
+			{src: "update p set n = (select count(*) from q where q.p = p.k)", want: "rows"},
+			{src: "select k, n, (select max(q.k) from q where q.p = p.k) from p", want: "rows 1,0,null 2,2,2"},
+			{src: "delete from q where not exists (select 1 from p where p.k = q.p and p.n = q.k)", want: "rows"},
+			{src: "select k from q", want: "rows 2"},
+		}, true, "p (k INT, n INT NULL): 1,0 2,2\nq (k INT, p INT NULL): 2,2\n")
+	})
+}
+
+func TestEngine_correlatedRefusals(t *testing.T) {
+	t.Run("should say what to write, which gives SQLite's rows of the refused statement", func(t *testing.T) {
+		const (
+			from    = "; write the SELECT with its GROUP BY, without this condition, as a subquery in FROM, as in SELECT * FROM (SELECT ... GROUP BY ...) AS x WHERE "
+			nested  = "subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column of the SELECT around it, write that SELECT as x IN (SELECT ...) with a join of the two tables"
+			joined  = "join in a subquery that names a table outside it; for a condition c = x of the subquery, whose x is outside it, write x IN (SELECT c ...) in place of EXISTS, without that condition, and x IS NULL OR x NOT IN (SELECT c ...) with c IS NOT NULL in its WHERE in place of NOT EXISTS"
+			compute = "subquery in an expression; select it alone, with an alias, in a subquery in FROM, and compute with the alias, as in SELECT v + 1 FROM (SELECT (SELECT ...) AS v FROM ...) AS x"
+		)
+		for _, c := range []struct{ src, what, at, rewrite string }{
+			{"select k from t where exists (select 1 from u where u.t = t.n and exists (select 1 from t as o where o.a = u.a))", nested, "exists (select 1 from t as o",
+				"select k from t where n in (select u.t from u join t as o on o.a = u.a)"},
+			{"select k from t where exists (select 1 from u join t as o on o.a = u.a where u.t = t.n)", joined, "join", "select k from t where n in (select u.t from u join t as o on o.a = u.a)"},
+			{"select k from t where not exists (select 1 from u join t as o on o.a = u.a where u.t = t.a)", joined, "join",
+				"select k from t where a is null or a not in (select u.t from u join t as o on o.a = u.a where u.t is not null)"},
+			{"select k, (select count(*) from u where u.a = t.a) + 1 from t", compute, "(select count", "select k, v + 1 from (select k, (select count(*) from u where u.a = t.a) as v from t) as x"},
+			{"select k from t where (select count(*) from u where u.a = t.a) + 1 > 2", compute, "(select count", "select k from (select k, (select count(*) from u where u.a = t.a) as v from t) as x where v + 1 > 2"},
+			{"select n, count(*) from t group by n having n in (select u.t from u where u.k = t.n)", "correlated subquery in HAVING" + from + "x.v IN (SELECT ...)", "n in (select",
+				"select * from (select n, count(*) from t group by n) as x where x.n in (select u.t from u where u.k = x.n)"},
+			{"select n, count(*) from t group by n having exists (select 1 from u where u.t = t.n)", "EXISTS in HAVING" + from + "EXISTS (...)", "exists",
+				"select * from (select n, count(*) from t group by n) as x where exists (select 1 from u where u.t = x.n)"},
+			{"select n, count(*) from t group by n having not exists (select 1 from u where u.t = t.n)", "NOT EXISTS in HAVING" + from + "NOT EXISTS (...)", "not exists",
+				"select * from (select n, count(*) from t group by n) as x where not exists (select 1 from u where u.t = x.n)"},
+			{"select n, count(*) from t group by n having (select max(u.k) from u where u.t = t.n) > 2", "subquery in HAVING" + from + "x.v = (SELECT ...)", "(select max",
+				"select * from (select n, count(*) from t group by n) as x where (select max(u.k) from u where u.t = x.n) > 2"},
+			{"select n, count(*) as c, (select max(u.k) from u where u.t = t.n) from t group by n", "correlated subquery in the select list beside an aggregate or a GROUP BY; write the SELECT without it as a subquery in FROM, as in SELECT x.g, x.n, (SELECT ... = x.g) FROM (SELECT g, count(*) AS n ... GROUP BY g) AS x", "(select max",
+				"select x.n, x.c, (select max(u.k) from u where u.t = x.n) from (select n, count(*) as c from t group by n) as x"},
+			{"select distinct n, (select max(u.k) from u where u.t = t.n) from t", "correlated subquery in the select list of a SELECT DISTINCT; write the SELECT without DISTINCT as a subquery in FROM, with an alias for the subquery, as in SELECT DISTINCT * FROM (SELECT ..., (SELECT ...) AS v FROM ...) AS x", "(select max",
+				"select distinct * from (select n, (select max(u.k) from u where u.t = t.n) as v from t) as x"},
+			{"select k as z from t where exists (select 1 from u where u.t = z)", "alias of the select list in a subquery; write the column or the expression that it names in its place", "z)", "select k as z from t where exists (select 1 from u where u.t = t.k)"},
+			{"select k, (select u.k from u where u.t = t.n order by t.s, u.k limit 1) from t", "column outside a subquery in its ORDER BY; leave it out, as it orders nothing", "t.s, ", "select k, (select u.k from u where u.t = t.n order by u.k limit 1) from t"},
+			{"select k, (select max(u.k) from u where u.t = t.n group by t.a) from t", "column outside a subquery in its GROUP BY; leave it out, or write HAVING count(*) > 0 in place of a GROUP BY of nothing else", "t.a)", "select k, (select max(u.k) from u where u.t = t.n having count(*) > 0) from t"},
+			{"select k, (select distinct t.s from u where u.t = t.n) from t", "DISTINCT of a column outside a subquery; leave DISTINCT out, and write ORDER BY with the primary key of the table of the subquery and LIMIT 1", "distinct", "select k, (select t.s from u where u.t = t.n order by u.k limit 1) from t"},
+		} {
+			d := newDuo(t, 0, inSubquerySetUp...)
+			want := d.o.runAsWritten(t, c.src)
+			is.Equal(t, "", want.err, c.src)
+			got := d.i.query(c.src)
+			is.Equal(t, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", c.what, strings.Index(c.src, c.at)), got.message, c.src)
+			rewritten := d.i.query(c.rewrite)
+			is.Equal(t, "", rewritten.err, c.rewrite, rewritten.message)
+			slices.Sort(want.rows)
+			slices.Sort(rewritten.rows)
+			is.EqualSlice(t, want.rows, rewritten.rows, c.rewrite)
+		}
+	})
+
+	t.Run("should refuse a subquery of SET that reads the table that the update changes, whose rows SQLite takes from it as changed so far, and the rewrite gives them as they were", func(t *testing.T) {
+		d := newDuo(t, 0, inSubquerySetUp...)
+		const own = "correlated subquery in SET that reads the table of the update; select the primary keys and the values first, and write SET c = CASE k WHEN ? THEN ? ... END WHERE k IN (?, ...)"
+		d.refused(own, "(select", "update t set a = (select max(o.a) from t as o where o.k < t.k)",
+			"select k, (select max(o.a) from t as o where o.k < t.k) from t",
+			"update t set a = case k when 1 then null when 2 then 10 when 3 then 20 when 4 then 20 when 5 then 20 end where k in (1, 2, 3, 4, 5)")
+		d.refused("subquery in an expression; compute the value in the list of the subquery, as in (SELECT coalesce(max(c), 0) + 1 FROM ...), where max(c) is the c of its only row", "(select",
+			"update t set n = coalesce((select max(u.k) from u where u.t = t.n), 0)", "update t set n = (select coalesce(max(u.k), 0) from u where u.t = t.n)")
+	})
 }
