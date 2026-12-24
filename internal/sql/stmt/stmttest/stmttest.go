@@ -35,7 +35,7 @@ type Rand interface {
 	Uint64() uint64
 }
 
-// Position of a name in the statements of slices 1, 5, 8, and 9. The column of a condition of WHERE,
+// Position of a name in the statements of slices 1, 5, 8, and 9, and of ALTER TABLE ADD COLUMN. The column of a condition of WHERE,
 // in a select, an update, or a delete, is from the pool of SelectColumn.
 type Position int
 
@@ -54,9 +54,11 @@ const (
 	IndexTable
 	IndexColumn
 	DropIndex
+	AlterTable
+	AddedColumn
 )
 
-// PositionTexts give, for each position, a statement of slice 1, 5, 8, or 9 with %v in that position.
+// PositionTexts give, for each position, a statement with %v in that position.
 var PositionTexts = []string{
 	CreateTable:  "create table %v (v int primary key) strict, without rowid",
 	CreateColumn: "create table t (%v int primary key) strict, without rowid",
@@ -72,6 +74,8 @@ var PositionTexts = []string{
 	IndexTable:   "create index i on %v (v)",
 	IndexColumn:  "create index i on t (%v)",
 	DropIndex:    "drop index %v",
+	AlterTable:   "alter table %v add v int",
+	AddedColumn:  "alter table t add column %v int",
 }
 
 // BasePool of names: plain names, names in double quotes with odd content, names that differ only in
@@ -154,6 +158,7 @@ const (
 	KindDelete
 	KindCreateIndex
 	KindDropIndex
+	KindAddColumn
 )
 
 // Generator of random statements of slices 1, 2, and 4 to 15.
@@ -270,6 +275,15 @@ type Generator struct {
 	// place of columns at random, one or more: the raw text of the name of each, and whether it is
 	// Descending. The generator writes ASC or nothing for a column that is not descending.
 	CreateIndex func(index, table stmt.Name) []stmt.IndexColumn
+	// Adds, if not 0, makes one statement in Adds of a kind at random an ALTER TABLE ADD COLUMN, after
+	// [Generator.Indexes] has drawn: of a table from the pool of [AlterTable], and a column from that of
+	// [AddedColumn] that [Generator.Added] does not give, of a type at random, with NOT NULL one time
+	// in two, a DEFAULT as [Generator.Defaults] says, and PRIMARY KEY one time in eight. With 0 the
+	// generator draws nothing for it.
+	Adds int
+	// Added, if not nil, gives the column of an add column of the table, in place of one at random:
+	// the raw text of its name, its type, and its constraints, as [Generator.Create] gives one.
+	Added func(table stmt.Name) stmt.Column
 	// Exists, if not 0, makes the generator write the IF NOT EXISTS and IF EXISTS of slice 10: one
 	// create table or create index in Exists says IF NOT EXISTS, and one drop table or drop index in
 	// Exists says IF EXISTS, each with its keywords in any case and gaps between them. With 0 the
@@ -551,6 +565,56 @@ func (g *Generator) columns(table stmt.Name) []stmt.Column {
 		columns = append(columns, c)
 	}
 	return columns
+}
+
+// addedColumn of an add column of the table, with COLUMN before it one time in two, and always before
+// a column of that name.
+func (g *Generator) addedColumn(table stmt.Name) stmt.Column {
+	var c, given stmt.Column
+	var raw string
+	if g.Added != nil {
+		given = g.Added(table)
+		raw = given.Name.Raw
+	} else {
+		raw = g.pick(AddedColumn)
+		given = stmt.Column{Type: g.columnType(table), NotNull: g.r.IntN(2) == 0, PrimaryKey: g.r.IntN(8) == 0}
+	}
+	if strings.EqualFold(raw, "column") || g.r.IntN(2) == 0 {
+		g.keyword("column")
+		g.gap(true)
+	}
+	c.Name = g.write(raw)
+	c.Type = given.Type
+	g.gap(true)
+	g.keyword(strings.ToLower(c.Type.String()))
+	var constraints []func()
+	if given.NotNull {
+		constraints = append(constraints, func() {
+			g.gap(true)
+			g.keyword("not")
+			g.gap(true)
+			g.keyword("null")
+			c.NotNull = true
+		})
+	}
+	if given.PrimaryKey {
+		constraints = append(constraints, func() {
+			g.gap(true)
+			g.keyword("primary")
+			g.gap(true)
+			g.keyword("key")
+			c.PrimaryKey = true
+		})
+	}
+	if given.Default.Expression.Present() {
+		constraints = g.withDefaultExpression(&c, given.Default.Expression, constraints)
+	} else {
+		constraints = g.withDefault(&c, given.Default.Value, constraints)
+	}
+	for _, f := range constraints {
+		f()
+	}
+	return c
 }
 
 // withDefault gives the constraints of the column c with its DEFAULT among them, at a place at
@@ -1382,6 +1446,9 @@ func (g *Generator) statement(k Kind) (string, stmt.Statement, []any) {
 		if g.Indexes > 0 && g.r.IntN(g.Indexes) == 0 {
 			k = KindCreateIndex + Kind(g.r.IntN(2))
 		}
+		if g.Adds > 0 && g.r.IntN(g.Adds) == 0 {
+			k = KindAddColumn
+		}
 	}
 	var s stmt.Statement
 	var span *stmt.Span
@@ -1634,6 +1701,18 @@ func (g *Generator) statement(k Kind) (string, stmt.Statement, []any) {
 		c.IfExists = g.exists(false)
 		c.Index = g.name(DropIndex)
 		s, span = c, &c.Span
+	case KindAddColumn:
+		c := &stmt.AddColumn{}
+		g.keyword("alter")
+		g.gap(true)
+		g.keyword("table")
+		g.gap(true)
+		c.Table = g.name(AlterTable)
+		g.gap(true)
+		g.keyword("add")
+		g.gap(true)
+		c.Column = g.addedColumn(c.Table)
+		s, span = c, &c.Span
 	default:
 		c := &stmt.DropTable{}
 		g.keyword("drop")
@@ -1645,11 +1724,16 @@ func (g *Generator) statement(k Kind) (string, stmt.Statement, []any) {
 		s, span = c, &c.Span
 	}
 	*span = stmt.Span{Start: start, End: g.b.Len()}
+	gap := g.gap
+	if k == KindAddColumn {
+		// A comment that is open where the text of the column ends is not supported.
+		gap = func(bool) { g.b.WriteString([]string{" ", "\n\t", "/* a\nb */", " -- c\n/**/ "}[g.r.IntN(4)]) }
+	}
 	// kept is where the text that SQLite keeps for a table or an index ends: at the semicolon, or at
 	// the end of the text.
 	kept := -1
 	if g.r.IntN(2) == 0 {
-		g.gap(false)
+		gap(false)
 		kept = g.b.Len()
 		g.punct(";")
 		span.End = g.b.Len()
@@ -1661,7 +1745,7 @@ func (g *Generator) statement(k Kind) (string, stmt.Statement, []any) {
 			g.b.WriteString(" -- end")
 		}
 	} else if g.r.IntN(2) == 0 {
-		g.gap(true)
+		gap(true)
 	}
 	src := g.b.String()
 	if c, ok := s.(*stmt.Select); ok && !c.HasTable() && g.last >= 0 {

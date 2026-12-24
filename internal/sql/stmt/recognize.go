@@ -74,6 +74,8 @@ type recognizer struct {
 	// inDefault reports whether the recognizer reads the expression of a DEFAULT, which calls only the
 	// functions of [defaultFunctions].
 	inDefault bool
+	// inAdd reports whether the recognizer reads the column of an ALTER TABLE ADD COLUMN.
+	inAdd bool
 	// aggregates is the number of aggregates recognized in the statement so far, counted as they
 	// stand in the text.
 	aggregates int
@@ -184,6 +186,8 @@ func (r *recognizer) statement() Statement {
 		s = r.drop(c)
 	case *ast.CreateIndex:
 		s = r.createIndex(c)
+	case *ast.AlterTable:
+		s = r.alterTable(c)
 	}
 	if r.tree.Semi.Present() {
 		r.take(r.tree.Semi)
@@ -294,6 +298,12 @@ func (r *recognizer) column(d *ast.ColumnDef, key bool) Column {
 			r.accept(k)
 			r.take(k.Default)
 			c.Default = r.defaultValue(k, c.Type)
+		case *ast.UniqueConstraint:
+			if r.inAdd && r.isNext(k.Unique) {
+				// SQLite gives `Cannot add a UNIQUE column`.
+				r.reject("UNIQUE on an added column; add the column without it, and before each write of a value, look for a row that has it, in the same transaction")
+			}
+			r.unexpected()
 		default:
 			r.unexpected()
 		}
@@ -4016,6 +4026,83 @@ func (r *recognizer) drop(c *ast.Drop) Statement {
 	}
 	r.reject("DROP " + strings.ToUpper(c.Object.Text))
 	return nil
+}
+
+// rebuild is what to write in place of a change of a table that no statement of s4ql makes, which
+// makes the table again. The rows are read in full before the table is dropped, since the
+// application holds them in between.
+const rebuild = "; in one transaction, read all rows, drop the table, create it "
+
+// alterTable: ALTER TABLE name ADD, an optional COLUMN, and a column, as CREATE TABLE declares one.
+// Every other action is not supported, by its own name and with what to write in its place, at the
+// first token of the statement.
+//
+// PRIMARY KEY and a default that is not constant are part of the form, since SQLite gives them an
+// error of its own once it has found the table: see [AddColumn.ColumnError].
+func (r *recognizer) alterTable(c *ast.AlterTable) *AddColumn {
+	switch a := c.Action.(type) {
+	case *ast.RenameTable:
+		r.reject("ALTER TABLE RENAME TO; in one transaction, create the table under the new name, insert the rows that a SELECT of the old one gives, drop the old one, and create its indexes on the new one")
+	case *ast.RenameColumn:
+		r.reject("ALTER TABLE RENAME COLUMN" + rebuild + "with the new name of the column, insert the rows, and create its indexes again")
+	case *ast.DropColumn:
+		r.reject("ALTER TABLE DROP COLUMN" + rebuild + "without the column, insert the rows without its value, and create its indexes again")
+	case *ast.AlterColumnNotNull:
+		if a.Set.Present() {
+			r.reject("ALTER TABLE ALTER COLUMN SET NOT NULL" + rebuild + "with NOT NULL on the column, insert the rows, and create its indexes again")
+		}
+		r.reject("ALTER TABLE ALTER COLUMN DROP NOT NULL" + rebuild + "without NOT NULL on the column, insert the rows, and create its indexes again")
+	case *ast.AddCheck:
+		r.reject("ALTER TABLE ADD CHECK; check the values in the application before each write")
+	case *ast.DropConstraint:
+		r.reject("ALTER TABLE DROP CONSTRAINT, since no table has a constraint with a name")
+	}
+	r.accept(c)
+	r.take(c.Alter)
+	r.take(c.Table)
+	s := &AddColumn{Table: r.tableName(c.Name)}
+	a := c.Action.(*ast.AddColumn)
+	r.accept(a)
+	r.take(a.Add)
+	if a.Column.Present() {
+		r.take(a.Column)
+	}
+	r.inAdd = true
+	s.Column = r.column(a.Def, false)
+	r.inAdd = false
+	end := len(r.src)
+	if r.tree.Semi.Present() {
+		end = r.tree.Semi.Offset
+	}
+	if offset, ok := openComment(r.src, s.Column.Name.Offset, end); ok {
+		panic(stop{&NotSupportedError{What: "comment at the end of ALTER TABLE ADD COLUMN; put it after a semicolon", Offset: offset}})
+	}
+	return s
+}
+
+// openComment reports whether the text of the column that src holds from one offset to another ends
+// in a comment that is open without what follows it, and gives the offset of the comment. SQLite
+// writes the text into the statement that it keeps for the table, without the spaces and semicolons at
+// its end, and with the rest of that statement after it on the same line, which such a comment
+// swallows: SQLite then gives `error in table t after add column: incomplete input`, and adds
+// nothing.
+func openComment(src string, from, end int) (int, bool) {
+	kept := from + len(strings.TrimRight(src[from:end], "; \t\n\v\f\r"))
+	last, comment := from, false
+	for pos := from; pos < kept; {
+		kind, n := token.Next(src[pos:])
+		if n == 0 {
+			break
+		}
+		last, comment = pos, kind == token.Comment
+		pos += n
+	}
+	if !comment {
+		return 0, false
+	}
+	text := src[last:kept]
+	closed := strings.HasPrefix(text, "/*") && len(text) >= len("/**/") && strings.HasSuffix(text, "*/")
+	return last, !closed
 }
 
 // createIndex: CREATE INDEX, an optional IF NOT EXISTS, index ON table and, in parentheses, one or

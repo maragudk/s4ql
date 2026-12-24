@@ -11,7 +11,7 @@ The function is `stmt.Check(src) (stmt.Statement, error)`. The rule of the proje
 
 ## The typed form
 
-A supported statement is one of eight types. The engine is built on them and never reads the syntax tree.
+A supported statement is one of nine types. The engine is built on them and never reads the syntax tree.
 
 | Type | Fields | Meaning |
 | --- | --- | --- |
@@ -23,6 +23,7 @@ A supported statement is one of eight types. The engine is built on them and nev
 | `DropTable` | `IfExists`, `Table` | Drop one table. `IfExists` reports whether the statement says IF EXISTS. With it, SQLite does nothing and gives no error when no table of the name exists, also when an index has the name. |
 | `CreateIndex` | `IfNotExists`, `Index`, `Table`, `Columns []stmt.IndexColumn`, `SQL` | Create one index, which is not unique, on one table. `IfNotExists` reports whether the statement says IF NOT EXISTS. With it, SQLite does nothing and gives no error when an index of the name exists, on any table, whatever its columns are, also when the table after ON lacks a column of the statement. The errors that SQLite gives before it looks for the index stay: `no such table` and `there is already a table named i`. `Index` is the name of the index, and `Table` the name of the table after ON. `Columns` holds the columns of the index, in the order of the text, from 1 to 2,000. No two of them have one name, as `Name.Fold` compares names. `SQL` is the text that SQLite keeps for the index in `sqlite_schema`: `CREATE INDEX `, and the text from the name of the index to the semicolon, or to the end of the text, dropping one final `;` byte when no semicolon token ends the statement (as in `/*x;` or `--;`), with its spaces and comments; the tests compare it with SQLite's. It never holds IF NOT EXISTS, which comes before the name. |
 | `DropIndex` | `IfExists`, `Index` | Drop one index. `IfExists` reports whether the statement says IF EXISTS. With it, SQLite does nothing and gives no error when no index of the name exists, also when a table has the name. |
+| `AddColumn` | `Table`, `Column stmt.Column` | Add one column to one table, after its last one. Every row that the table has then reads the default of the column there, or NULL. `Column` is as in `CreateTable`, and can be one that SQLite refuses: `ColumnError(table, columns)` gives the error of the column beside those of the table, and `RowsError()` that on a table with a row. |
 
 Every type has `Span`, the bytes of the statement from its first token to the end of its semicolon, or of its last token if it has none.
 
@@ -1361,6 +1362,32 @@ Not supported, with IF EXISTS as without it:
 
 Syntax errors, which the pass gives as SQLite gives them: a second index, `drop index i, j`, which is `near ",": syntax error`; a table after the name, `drop index i on t`, which is `near "on": syntax error`; IF EXISTS after the name, `drop index i if exists`, which is `near "if": syntax error`; IF NOT EXISTS in place of IF EXISTS, which is `near "not": syntax error`; IF alone before the name, `drop index if i`, which is `near "i": syntax error`; and IF EXISTS twice, and an index named `exists` after the clause, which are `near "exists": syntax error`.
 
+### ALTER TABLE ADD COLUMN
+
+```
+ALTER TABLE table ADD [COLUMN] column type [NOT NULL] [DEFAULT ...]
+```
+
+- The column is one of [CREATE TABLE](#create-table): the same names, types, and defaults, with NOT NULL and DEFAULT in either order.
+- PRIMARY KEY on the column, and a default that is not constant, are part of the form, since SQLite refuses them with errors of its own, after it has looked for the table and the column.
+- COLUMN after ADD can be left out. A bare word `column` after ADD is that keyword, so a column named `column` needs both: `alter table t add column column int`.
+
+These facts of SQLite are for the engine, and `checkAddColumn` in the tests checks them against SQLite. Each error has the result code 1 and the offset -1.
+
+- SQLite gives these when it prepares the statement, in this order: `no such table: t`, with the value of the name; `too many columns on sqlite_altertab_T`, with the name that the table was created with, for the 2,001st column; `duplicate column name: c`; `default value of column [c] is not constant`; and `Cannot add a PRIMARY KEY column`. `AddColumn.ColumnError` gives the last four.
+- It gives these when it runs the statement, only if the table has a row: `Cannot add a NOT NULL column with default value NULL`, for a NOT NULL column without a default or with DEFAULT NULL, also as `default (null)`; and then `Cannot add a column with non-constant default`, for every default that is an expression, also one without a call, such as `(1 + 2)`, and for `current_timestamp`, `current_date`, and `current_time`. `AddColumn.RowsError` gives them. In a read-only transaction, `attempt to write a readonly database` comes before them.
+- The statement leaves SQLite's count of changes as it was.
+
+Not supported:
+
+- UNIQUE on the column, with what to write in its place, at UNIQUE. SQLite gives `Cannot add a UNIQUE column`.
+- A comment that is open at the end of the column, as in `alter table t add c int -- why` and with the semicolon on the next line, at the comment. SQLite's own answer is an error that does not name the comment.
+- What CREATE TABLE does not support on a column, by the same names.
+- A schema on the name of the table, as `schema name`, and EXPLAIN before the statement.
+- Every other form of ALTER TABLE, each by its own name, with the statements that do the same, at ALTER. The engine's tests run these statements and compare the table with the one that SQLite's form makes.
+
+SQLite has no IF NOT EXISTS here: `alter table t add column if not exists c int` is `near "exists": syntax error`.
+
 ### Names
 
 `table`, `column`, and `index` are names:
@@ -1503,6 +1530,15 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `name of a virtual table of SQLite` | A table name is that of an eponymous virtual table. |
 | `bare name IF after IF NOT EXISTS` | CREATE TABLE IF NOT EXISTS or CREATE INDEX IF NOT EXISTS names the table or the index `if`, bare, in any case of its letters. SQLite keeps the text from the name on, `CREATE TABLE if (...`, which it cannot parse again: it gives `malformed database schema (if) - near "(": syntax error`, or near `"on"` for an index, and creates nothing. The offset is that of the name. |
 | `comment /*; at the end of CREATE INDEX` | CREATE INDEX without a semicolon token ends in the three-byte comment `/*;`. SQLite drops one final `;` byte from the kept text, turning `/*;` into an unclosed `/*` that it cannot parse again: it gives `malformed database schema (i) - near "/": syntax error` (code 11) and creates nothing. The offset is the start of that comment. |
+| `UNIQUE on an added column; add the column without it, and before each write of a value, look for a row that has it, in the same transaction` | The column of ALTER TABLE ADD COLUMN is UNIQUE. SQLite gives `Cannot add a UNIQUE column`, and s4ql has no unique index yet. The offset is that of UNIQUE. |
+| `comment at the end of ALTER TABLE ADD COLUMN; put it after a semicolon` | The text of the added column ends in a comment that is not closed there: `--` with nothing but spaces after its line, before the semicolon or the end of the text, or a `/*` without its `*/`. SQLite writes the text into the statement that it keeps for the table, without the spaces at its end, so the comment swallows the rest of that statement: it gives `error in table t after add column: incomplete input` when it runs the statement, and adds nothing. The offset is that of the comment. |
+| `ALTER TABLE RENAME TO; in one transaction, create the table under the new name, insert the rows that a SELECT of the old one gives, drop the old one, and create its indexes on the new one` | ALTER TABLE with RENAME TO. The offset of this name and of the next seven is that of ALTER. |
+| `ALTER TABLE RENAME COLUMN; in one transaction, read all rows, drop the table, create it with the new name of the column, insert the rows, and create its indexes again` | ALTER TABLE with RENAME COLUMN, or RENAME and a column. |
+| `ALTER TABLE DROP COLUMN; in one transaction, read all rows, drop the table, create it without the column, insert the rows without its value, and create its indexes again` | ALTER TABLE with DROP COLUMN, or DROP and a column. |
+| `ALTER TABLE ALTER COLUMN SET NOT NULL; in one transaction, read all rows, drop the table, create it with NOT NULL on the column, insert the rows, and create its indexes again` | ALTER TABLE with ALTER COLUMN and SET NOT NULL. |
+| `ALTER TABLE ALTER COLUMN DROP NOT NULL; in one transaction, read all rows, drop the table, create it without NOT NULL on the column, insert the rows, and create its indexes again` | ALTER TABLE with ALTER COLUMN and DROP NOT NULL. |
+| `ALTER TABLE ADD CHECK; check the values in the application before each write` | ALTER TABLE with ADD CHECK, or ADD CONSTRAINT and a name before CHECK. |
+| `ALTER TABLE DROP CONSTRAINT, since no table has a constraint with a name` | ALTER TABLE with DROP CONSTRAINT. |
 | `reserved index name` | An index name starts with `sqlite_` or `s4ql_`. SQLite gives `object name reserved for internal use` for `sqlite_` in CREATE INDEX, and `index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped` for the index of a primary key in DROP INDEX. |
 | `table constraint` | CREATE TABLE has a table constraint. |
 | `column without a type` | The column has no type. |
@@ -2075,11 +2111,11 @@ On the code as it is now, with the default flags:
 
 | Layer | Texts | Rejected before parsing | Syntax error | Syntax error where SQLite does not say | Not supported | Not supported where SQLite does not say | No statement | Supported |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Corpus, and the parts before a byte rejected before parsing | 183,694 | 44,460 | 52,938 | 62 | 54,953 | 232 | 6,437 | 24,612 |
-| One mutant of each corpus entry, and the parts before such a byte | 168,292 | 29,535 | 120,774 | 78 | 10,365 | 178 | 5,995 | 1,367 |
-| 20,000 sentences of the grammar and a mutant of each | 40,000 | 0 | 12,996 | 2,356 | 20,175 | 1,479 | 2,895 | 99 |
-| Five mutants of each of 20,000 statements of the generator | 100,000 | 0 | 82,701 | 34 | 6,361 | 165 | 0 | 10,739 |
-| Near misses of 2,000 statements of the generator | 155,080 | 0 | 25,006 | 0 | 127,799 | 2,275 | 0 | 0 |
+| Corpus, and the parts before a byte rejected before parsing | 183,694 | 44,460 | 52,958 | 42 | 53,960 | 189 | 6,437 | 25,648 |
+| One mutant of each corpus entry, and the parts before such a byte | 168,292 | 29,535 | 120,795 | 57 | 10,016 | 170 | 5,995 | 1,724 |
+| 20,000 sentences of the grammar and a mutant of each | 40,000 | 0 | 12,996 | 2,356 | 20,173 | 1,479 | 2,895 | 101 |
+| Five mutants of each of 20,000 statements of the generator | 100,000 | 0 | 81,639 | 41 | 6,958 | 158 | 0 | 11,204 |
+| Near misses of 2,000 statements of the generator | 149,305 | 0 | 25,452 | 0 | 121,891 | 1,962 | 0 | 0 |
 
 The two columns "where SQLite does not say" are the texts that the oracle excuses from the comparison with SQLite: SQLite stopped before the end of the statement for a reason that is not the grammar, so nothing holds the pass's answer to SQLite's there. With the default flags and all the texts, the tests require the numbers of both columns exactly, each on its own (`excused` in `check_test.go`). A change of the oracle or of the pass that excuses more texts, or that moves a text from one column to the other, fails them, and the numbers may be changed only on purpose, with the reason.
 
@@ -2193,6 +2229,8 @@ The piece of work arithmetic moved the pinned numbers of the generated tests aga
 - The mutants not supported where SQLite does not say went from 139 to 165: 143 with `unknown table option`, 21 with `duplicate column name`, and 1 with `no such collation sequence`.
 - The excused near misses stayed at 2,275: the near misses write no expression, so their statements are those of before, with the same 258 CREATE TABLE. The near misses went from 153,278 to 155,080: a select has 3 forms more, on each of its 222 statements, and an update has 4, on each of its 284. The 11 forms that the pass now supports were replaced by forms that it refuses, which add none.
 - In the corpus, 205 texts went from not supported to supported: 13 SELECT, 191 UPDATE, and 1 DELETE with an expression. So did 31 of its mutants and 14 of the sentences of the grammar and their mutants. The excused numbers of all three did not move. The numbers of `TestCheck_reals` did not move.
+
+ALTER TABLE ADD COLUMN moved the pinned numbers again, on 2026-12-24. The generator writes one in twelve statements as an ADD COLUMN, with `Generator.Adds`, so its statements, their mutants, and their near misses are others, and fewer of them are CREATE TABLE, whose texts are most of the excused ones. `oracle.Judge` settles more ALTER TABLE texts: it creates a table whose quoted name holds a dot, and gives its table another column where the statement adds one named `c`. So the excused texts of the corpus went from 62 to 42 and from 232 to 189, and those of its mutants from 78 to 57 and from 178 to 170. The supported texts of the corpus include 21 ADD COLUMN; the other supported texts that the table has more than before are of the pieces of work since its last count.
 
 `TestCheck_reals` checks 100,000 texts of real literals: SQLite reads 81,351 as reals and 18,649 as infinities, and the pass answers every one as SQLite gives it. For 6,998 of the texts Go's `strconv.ParseFloat` gives another float than SQLite.
 

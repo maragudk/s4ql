@@ -407,24 +407,29 @@ func createTyped(table, column string, typ stmt.Type) string {
 func createColumns(table string, columns []stmt.Column) string {
 	var defs []string
 	for _, c := range columns {
-		def := quote(c.Name.Value) + " " + c.Type.String()
-		if c.PrimaryKey {
-			def += " primary key"
-		}
-		if c.NotNull {
-			def += " not null"
-		}
-		switch {
-		case c.Default.Value != nil:
-			def += " default " + literal(c.Default.Value)
-		case c.Default.Expression.Present():
-			def += " default (" + canonicalExpression(c.Default.Expression) + ")"
-		case c.Default.NotConstant:
-			def += ` default ("s4ql no column"` + strings.Repeat(" || ?", c.Default.Parameters) + ")"
-		}
-		defs = append(defs, def)
+		defs = append(defs, columnText(c))
 	}
 	return fmt.Sprintf("create table %v (%v) strict, without rowid", quote(table), strings.Join(defs, ", "))
+}
+
+// columnText of the column c in the canonical form, as [createColumns] says.
+func columnText(c stmt.Column) string {
+	def := quote(c.Name.Value) + " " + c.Type.String()
+	if c.PrimaryKey {
+		def += " primary key"
+	}
+	if c.NotNull {
+		def += " not null"
+	}
+	switch {
+	case c.Default.Value != nil:
+		def += " default " + literal(c.Default.Value)
+	case c.Default.Expression.Present():
+		def += " default (" + canonicalExpression(c.Default.Expression) + ")"
+	case c.Default.NotConstant:
+		def += ` default ("s4ql no column"` + strings.Repeat(" || ?", c.Default.Parameters) + ")"
+	}
+	return def
 }
 
 // quoteColumn of the name n by its value in double quotes, after its qualifier if it has one.
@@ -624,6 +629,8 @@ func canonical(s stmt.Statement) string {
 			return "drop index if exists " + quote(s.Index.Value)
 		}
 		return "drop index " + quote(s.Index.Value)
+	case *stmt.AddColumn:
+		return "alter table " + quote(s.Table.Value) + " add column " + columnText(s.Column)
 	}
 	panic(fmt.Sprintf("%T", s))
 }
@@ -1179,6 +1186,8 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 		checkCreateIndex(t, open, src, s)
 	case *stmt.DropIndex:
 		checkDropIndex(t, open, src, s)
+	case *stmt.AddColumn:
+		checkAddColumn(t, open, src, s)
 	}
 }
 
@@ -1445,6 +1454,76 @@ func checkDropIndex(t testing.TB, open func(testing.TB) *db, src string, s *stmt
 	d := open(t)
 	d.must(createFor(swapCase(s.Index.Value), "v"))
 	missing(d)
+}
+
+// checkAddColumn is [checkMeaning] of an ALTER TABLE ADD COLUMN, for src and for the canonical text:
+// without the table, SQLite gives `no such table: <Value>`; on a table with the name, also in another
+// case, the error of [stmt.AddColumn.ColumnError], with its offset, also for a column of the name;
+// on such a table with a row, that of [stmt.AddColumn.RowsError]; and otherwise it makes the schema
+// of a table that was created with the column after its last one, whose row then holds the default.
+func checkAddColumn(t testing.TB, open func(testing.TB) *db, src string, s *stmt.AddColumn) {
+	t.Helper()
+	c := s.Column
+	key := stmt.Column{Name: stmt.Name{Value: "s4ql k"}, Type: stmt.TypeInt, PrimaryKey: true}
+	other := stmt.Column{Name: stmt.Name{Value: swapCase(c.Name.Value) + " x"}, Type: stmt.TypeText}
+	table := swapCase(s.Table.Value)
+	// with gives a database that has the table with the columns, and a row in it if row.
+	with := func(row bool, columns ...stmt.Column) *db {
+		d := open(t)
+		d.must(createColumns(table, columns))
+		if row {
+			d.must("insert into " + quote(table) + " (" + quote(key.Name.Value) + ") values (1)")
+		}
+		return d
+	}
+	fails := func(src string, err error, want *sqlerr.Error) {
+		t.Helper()
+		is.Equal(t, sqlerr.CodeError, want.Code, src)
+		is.Equal(t, sqlerr.CodeError, want.ExtendedCode, src)
+		sqliteError(t, src, err, 1, want.Message)
+		if se, _ := errors.AsType[*sqlite.Error](err); se.Offset != want.Offset {
+			t.Fatalf("%q: SQLite gives the offset %v, and the statement %v", src, se.Offset, want.Offset)
+		}
+	}
+	names := []string{key.Name.Value, other.Name.Value}
+	for _, sql := range []string{src, canonical(s)} {
+		sqliteError(t, sql, open(t).exec(sql), 1, "no such table: "+s.Table.Value)
+		taken := c
+		taken.Name = stmt.Name{Value: swapCase(c.Name.Value)}
+		taken.PrimaryKey, taken.NotNull, taken.Default = false, false, stmt.Default{}
+		fails(sql, with(true, key, taken).exec(sql), s.ColumnError(table, []string{key.Name.Value, taken.Name.Value}))
+		if e := s.ColumnError(table, names); e != nil {
+			fails(sql, with(false, key, other).exec(sql), e)
+			fails(sql, with(true, key, other).exec(sql), e)
+			continue
+		}
+		d := with(false, key, other)
+		is.Equal(t, 0, d.parameters(sql), sql)
+		d.must(sql)
+		if got, want := d.schema(), with(false, key, other, c).schema(); got != want && !c.Default.Expression.Random() {
+			t.Fatalf("%q: SQLite records\n%v\nbut for a table that was created with the column\n%v", sql, got, want)
+		}
+		d = with(true, key, other)
+		if e := s.RowsError(); e != nil {
+			fails(sql, d.exec(sql), e)
+			continue
+		}
+		d.must(sql)
+		var want stmt.Value = stmt.Null{}
+		if c.Default.Value != nil {
+			want = c.Default.Value
+		}
+		is.Equal(t, show(withoutNegativeZero(want)), show(d.value("select "+quote(c.Name.Value)+" from "+quote(table))), sql)
+	}
+	is.Equal(t, c.Default.Parameters, s.Parameters(), src)
+}
+
+// withoutNegativeZero is v, or 0.0 for a -0.0, which SQLite stores as 0.0.
+func withoutNegativeZero(v stmt.Value) stmt.Value {
+	if r, ok := v.(stmt.Real); ok && r == 0 {
+		return stmt.Real(0)
+	}
+	return v
 }
 
 // checkCreateTable is [checkMeaning] of a CREATE TABLE: the schema that SQLite records for src is
@@ -4891,6 +4970,12 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 		}
 	case *stmt.DropIndex:
 		names = []stmt.Name{s.Index}
+	case *stmt.AddColumn:
+		names = []stmt.Name{s.Table, s.Column.Name}
+		if s.Column.Name.Offset < s.Table.Offset+len(s.Table.Raw) {
+			t.Fatalf("%q: column %q at %v", src, s.Column.Name.Raw, s.Column.Name.Offset)
+		}
+		checkDefault(t, src, b, s.Column)
 	}
 	for _, n := range names {
 		if n.Offset < b.Start || n.Offset+len(n.Raw) > b.End || src[n.Offset:n.Offset+len(n.Raw)] != n.Raw {
