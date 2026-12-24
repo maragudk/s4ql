@@ -9296,3 +9296,228 @@ keys	72	24	write transaction: rows left open
 keys	6	2	write transaction: rows of RETURNING left open
 keys	36	12	write transaction: select ok with rows after a write of the transaction
 keys	17	5	write transaction: select while rows are open
+union	459	153	begin ok
+union	23	7	beside a write transaction: select ok with rows
+union	363	121	call begin
+union	23	7	call begin in a transaction
+union	11	3	call begin read-only in a transaction
+union	1482	494	call exec
+union	176	58	call exec with arguments
+union	568	189	call prepare, exec
+union	273	91	call prepare, exec several times
+union	36	12	call prepare, exec several times with arguments
+union	72	24	call prepare, exec with arguments
+union	800	266	call prepare, query
+union	182	60	call prepare, query with arguments
+union	1388	462	call query
+union	775	258	call query row
+union	170	56	call query row with arguments
+union	329	109	call query with arguments
+union	13	4	createindex attempt to write a readonly database
+union	29	9	createindex no such table
+union	383	127	createindex ok
+union	339	113	createtable ok
+union	63	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+union	28	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+union	5	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+union	183	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+union	150	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+union	77	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+union	117	39	insert no such table
+union	1312	437	insert ok
+union	4	1	insert with a parameter no such table
+union	149	49	insert with a parameter ok
+union	190	63	other not supported
+union	107	35	reached: NULL argument into a column that takes NULL ok
+union	81	27	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+union	532	177	reached: NULL literal into a column that takes NULL ok
+union	23	7	reached: SET with argument nil ok, no row found
+union	13	4	reached: argument NULL as *[]uint8
+union	10	3	reached: argument NULL as *float64
+union	19	6	reached: argument NULL as *int64
+union	12	4	reached: argument NULL as *sql.NullString
+union	12	4	reached: argument NULL as *string
+union	13	4	reached: argument NULL as sql.NullFloat64
+union	14	4	reached: argument NULL as sql.NullInt64
+union	8	2	reached: argument NULL as sql.NullString
+union	14	4	reached: argument NULL as sql.Null[[]uint8]
+union	6	2	reached: argument empty string
+union	472	157	reached: argument int64
+union	9	3	reached: argument nil
+union	122	40	reached: argument string
+union	12	4	reached: create index if not exists attempt to write a readonly database
+union	309	103	reached: create index if not exists did its work
+union	26	8	reached: create index if not exists no such table
+union	277	92	reached: create table if not exists did its work
+union	33	11	reached: delete WHERE that reads a get of one key ok, rows changed
+union	4	1	reached: delete with WHERE attempt to write a readonly database
+union	43	14	reached: delete with WHERE ok, no row found
+union	33	11	reached: delete with WHERE ok, rows changed
+union	49	16	reached: distinct: DISTINCT over a table
+union	23	7	reached: distinct: DISTINCT over a table: duplicates dropped
+union	24	8	reached: distinct: advice followed: write IN for INTERSECT
+union	22	7	reached: distinct: advice followed: write NOT IN for EXCEPT
+union	4	1	reached: distinct: delivered backward
+union	10	3	reached: distinct: delivered order
+union	21	7	reached: distinct: duplicate next to its first row
+union	8	2	reached: distinct: first row of a DISTINCT
+union	13	4	reached: distinct: sorted order
+union	216	72	reached: insert into INT attempt to write a readonly database
+union	1461	487	reached: insert into INT ok
+union	216	72	reached: insert without a list attempt to write a readonly database
+union	1461	487	reached: insert without a list ok
+union	502	167	reached: listed: SQLite's error when it prepares the text
+union	318	106	reached: listed: in a read-only transaction
+union	621	207	reached: listed: in a write transaction
+union	3722	1240	reached: literal integer
+union	537	179	reached: literal null
+union	1065	355	reached: literal text
+union	23	7	reached: or: advice followed: write an EXISTS for each select
+union	3	1	reached: or: first row of a join
+union	22	7	reached: or: or beside the access full_scan
+union	21	7	reached: or: or between values that is true
+union	22	7	reached: or: or in WHERE
+union	22	7	reached: or: or in a select of one table
+union	9	3	reached: or: or read backward
+union	7	2	reached: or: or read forward
+union	44	14	reached: or: side with EXISTS
+union	14	4	reached: several statements through prepare, exec not supported
+union	7	2	reached: several statements through prepare, exec several times not supported
+union	15	5	reached: several statements: 5 statements failed
+union	106	35	reached: several statements: 5 statements ok
+union	296	98	reached: several statements: createindex that ran
+union	240	80	reached: several statements: createtable that ran
+union	15	5	reached: several statements: failed
+union	14	4	reached: several statements: failed after a statement ran: attempt to write a readonly database
+union	1051	350	reached: several statements: insert that ran
+union	106	35	reached: several statements: ok
+union	121	40	reached: several statements: statements that depend on each other first
+union	146	48	reached: table read back after an update or a delete
+union	282	94	reached: union: LIMIT that cuts a compound
+union	67	22	reached: union: ORDER BY of a name of a later arm
+union	100	33	reached: union: ORDER BY of a name with its table
+union	63	21	reached: union: UNION ALL and UNION as a body
+union	70	23	reached: union: UNION ALL and UNION as a statement
+union	713	237	reached: union: UNION ALL as a body
+union	706	235	reached: union: UNION ALL as a statement
+union	440	146	reached: union: UNION as a body
+union	415	138	reached: union: UNION as a statement
+union	30	10	reached: union: advice followed: group for EXCEPT
+union	27	9	reached: union: advice followed: group for INTERSECT
+union	20	6	reached: union: advice followed: move the order out of the compound
+union	20	6	reached: union: advice followed: order by every column for a LIMIT
+union	21	7	reached: union: advice followed: order the compound for a LIMIT
+union	20	6	reached: union: advice followed: write a select for the row of VALUES
+union	25	8	reached: union: advice followed: write one type for ORDER BY
+union	19	6	reached: union: advice followed: write one type for UNION
+union	13	4	reached: union: advice followed: write one type in a body
+union	7	2	reached: union: advice followed: write one type in an arm of a body
+union	509	169	reached: union: arm with DISTINCT
+union	738	246	reached: union: arm with GROUP BY
+union	773	257	reached: union: arm with a body
+union	429	143	reached: union: arm with a join
+union	237	79	reached: union: arm with a join of three tables
+union	346	115	reached: union: arm with an aggregate
+union	2813	937	reached: union: arm with no clause
+union	380	126	reached: union: arm with no table
+union	280	93	reached: union: common table expression that several arms read
+union	230	76	reached: union: compound in an arm of another
+union	1519	506	reached: union: compound of 2 arms
+union	626	208	reached: union: compound of 3 arms
+union	262	87	reached: union: compound of 4 arms
+union	139	46	reached: union: compound that is not run
+union	807	269	reached: union: compound whose rows can come in several orders
+union	323	107	reached: union: compound with ORDER BY
+union	579	193	reached: union: compound with ORDER BY and LIMIT
+union	1505	501	reached: union: compound with no ORDER BY
+union	669	223	reached: union: condition over a compound
+union	75	25	reached: union: duplicates that a UNION drops: across arms
+union	31	10	reached: union: duplicates that a UNION drops: across arms, with NULL
+union	538	179	reached: union: duplicates that a UNION drops: none
+union	115	38	reached: union: duplicates that a UNION drops: within an arm
+union	59	19	reached: union: duplicates that a UNION drops: within an arm and across arms
+union	47	15	reached: union: duplicates that a UNION drops: within an arm and across arms, with NULL
+union	56	18	reached: union: duplicates that a UNION drops: within an arm, with NULL
+union	153	51	reached: union: error in a compound: s4ql: division by zero
+union	36	12	reached: union: error of the last arm of a UNION
+union	563	187	reached: union: first row over a compound
+union	101	33	reached: union: integers and reals in a column of a compound
+union	9	3	reached: union: refused by the rules: join without a lookup on notes
+union	11	3	reached: union: refused by the rules: left join without a lookup on notes
+union	11	3	reached: union: refused by the rules: left join without a lookup on tags
+union	36	12	reached: union: refused: group for EXCEPT
+union	30	10	reached: union: refused: group for INTERSECT
+union	22	7	reached: union: refused: move the order out of the compound
+union	50	16	reached: union: refused: order by every column for a LIMIT
+union	46	15	reached: union: refused: order the compound for a LIMIT
+union	21	7	reached: union: refused: write IN for INTERSECT
+union	23	7	reached: union: refused: write NOT IN for EXCEPT
+union	18	6	reached: union: refused: write a select for the row of VALUES
+union	28	9	reached: union: refused: write an EXISTS for each select
+union	48	16	reached: union: refused: write one type for ORDER BY
+union	44	14	reached: union: refused: write one type for UNION
+union	32	10	reached: union: refused: write one type in a body
+union	18	6	reached: union: refused: write one type in an arm of a body
+union	85	28	reached: union: rows before the error of a compound
+union	119	39	reached: union: select over a compound with DISTINCT
+union	291	97	reached: union: select over a compound with GROUP BY
+union	103	34	reached: union: select over a compound with ORDER BY and LIMIT
+union	168	56	reached: union: select over a compound with an aggregate
+union	535	178	reached: union: select over a compound with no clause
+union	33	11	reached: update WHERE that reads a get of one key ok, rows changed
+union	11	3	reached: update with WHERE attempt to write a readonly database
+union	41	13	reached: update with WHERE ok, no row found
+union	33	11	reached: update with WHERE ok, rows changed
+union	60	20	reached: upsert do nothing on a conflict ok
+union	1144	381	reached: upsert do nothing without a conflict ok
+union	169	56	reached: upsert in a read-only transaction attempt to write a readonly database
+union	257	85	reached: upsert prepared and run again ok
+union	147	49	read-only transaction begin ok
+union	47	15	read-only transaction commit ok on a pinned connection
+union	54	18	read-only transaction commit ok through the pool
+union	24	8	read-only transaction rollback ok on a pinned connection
+union	22	7	read-only transaction rollback ok through the pool
+union	35	11	read-only transaction: call prepare outside, exec in the transaction
+union	37	12	read-only transaction: call prepare outside, query in the transaction
+union	5	1	read-only transaction: call prepare, exec several times with arguments
+union	188	62	read-only transaction: insert attempt to write a readonly database
+union	27	9	read-only transaction: insert no such table
+union	28	9	read-only transaction: insert with a parameter attempt to write a readonly database
+union	15	5	read-only transaction: reached: several statements: failed
+union	93	31	read-only transaction: rows left open
+union	118	39	read-only transaction: select ok with rows
+union	79	26	select no rows
+union	278	92	select no such table
+union	1878	626	select ok
+union	1224	408	select ok with rows
+union	312	104	write transaction begin ok
+union	18	6	write transaction commit ok after a create table
+union	74	24	write transaction commit ok after a failed call
+union	66	22	write transaction commit ok after an insert
+union	84	28	write transaction commit ok on a pinned connection
+union	110	36	write transaction commit ok through the pool
+union	35	11	write transaction commit ok while rows are open
+union	11	3	write transaction rollback ok after a create table
+union	40	13	write transaction rollback ok after a failed call
+union	46	15	write transaction rollback ok after an insert
+union	61	20	write transaction rollback ok on a pinned connection
+union	57	19	write transaction rollback ok through the pool
+union	32	10	write transaction rollback ok while rows are open
+union	31	10	write transaction: call exec with arguments
+union	16	5	write transaction: call prepare outside, exec in the transaction with arguments
+union	18	6	write transaction: call prepare outside, query in the transaction with arguments
+union	11	3	write transaction: call prepare, exec several times with arguments
+union	17	5	write transaction: call prepare, exec with arguments
+union	15	5	write transaction: call prepare, query with arguments
+union	33	11	write transaction: call query beside the transaction
+union	29	9	write transaction: call query row with arguments
+union	21	7	write transaction: call query with arguments
+union	440	146	write transaction: call query, rows left open
+union	4	1	write transaction: createtable ok
+union	33	11	write transaction: insert no such table
+union	267	89	write transaction: insert ok
+union	43	14	write transaction: insert with a parameter ok
+union	28	9	write transaction: reached: several statements: ok
+union	222	74	write transaction: rows left open
+union	89	29	write transaction: select ok with rows after a write of the transaction
+union	83	27	write transaction: select while rows are open
