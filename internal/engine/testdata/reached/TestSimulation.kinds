@@ -1510,3 +1510,117 @@
 71	keys: select with rows
 5	keys: select with rows before its error
 98	keys: select without a row
+# Common table expressions and subqueries in FROM, of the profile cte: a third of what it reaches.
+4	budget: input spool of a body
+4	budget: sort in a body
+4	budget: sort of the rows of a body
+4	budget: spool of a body and winners around it
+4	budget: spools of a body and around it
+4	budget: winners in a body
+102	cte: CTE that shadows a table for a later one
+6	cte: a merged body under DISTINCT
+8	cte: a merged body under DISTINCT and LIMIT
+22	cte: a merged body under GROUP BY
+6	cte: a merged body under GROUP BY and LIMIT
+40	cte: a merged body under ORDER BY
+47	cte: a merged body under ORDER BY and LIMIT
+19	cte: a merged body under an aggregate
+25	cte: a merged body under no clause
+34	cte: a streamed body under DISTINCT
+41	cte: a streamed body under DISTINCT and LIMIT
+102	cte: a streamed body under GROUP BY
+34	cte: a streamed body under GROUP BY and LIMIT
+28	cte: a streamed body under LIMIT alone
+120	cte: a streamed body under ORDER BY
+123	cte: a streamed body under ORDER BY and LIMIT
+34	cte: a streamed body under an aggregate
+50	cte: a streamed body under no clause
+8	cte: advice followed: join and group
+3	cte: advice followed: leave out RECURSIVE
+6	cte: advice followed: leave out the hint
+9	cte: advice followed: move the order out of the body
+7	cte: advice followed: order by the groups of the body
+9	cte: advice followed: order by the key of the body
+8	cte: advice followed: run the subquery alone
+8	cte: advice followed: show the key of the body
+7	cte: advice followed: write the table of the body beside another
+5	cte: advice followed: write the table of the body in a left join
+10	cte: bodies of both kinds under DISTINCT
+13	cte: bodies of both kinds under DISTINCT and LIMIT
+32	cte: bodies of both kinds under GROUP BY
+11	cte: bodies of both kinds under GROUP BY and LIMIT
+6	cte: bodies of both kinds under LIMIT alone
+42	cte: bodies of both kinds under ORDER BY
+32	cte: bodies of both kinds under ORDER BY and LIMIT
+8	cte: bodies of both kinds under an aggregate
+23	cte: bodies of both kinds under no clause
+398	cte: body merged
+1068	cte: body streamed
+33	cte: condition over a merged body: full scan
+8	cte: condition over a merged body: index
+23	cte: condition over a merged body: none
+17	cte: condition over a merged body: primary key
+1	cte: condition that drops rows of a streamed body with DISTINCT
+1	cte: condition that drops rows of a streamed body with DISTINCT and LIMIT
+6	cte: condition that drops rows of a streamed body with GROUP BY
+1	cte: condition that drops rows of a streamed body with GROUP BY and LIMIT
+3	cte: condition that drops rows of a streamed body with ORDER BY and LIMIT
+11	cte: condition that drops rows of a streamed body with an aggregate
+1	cte: condition that drops rows of a streamed body with no clause
+6	cte: condition that drops rows of a streamed body with no table
+5	cte: error of a streamed body that is not run
+26	cte: error of a streamed body: s4ql: division by zero
+4	cte: error of a streamed body: s4ql: integer overflow
+5	cte: error over a merged body: s4ql: division by zero
+1	cte: error over a merged body: s4ql: integer overflow
+11	cte: error over a streamed body: s4ql: division by zero
+16	cte: inner join
+8	cte: inner join with GROUP BY
+11	cte: inner join: a NULL that supplies the lookup
+16	cte: inner join: lookup by the primary key
+5	cte: left join
+3	cte: left join: a NULL that supplies the lookup
+5	cte: left join: lookup by the primary key
+2	cte: left row with a match
+4	cte: left row without a match
+129	cte: list of names that gives a column the name of another
+2	cte: loops backward and backward
+3	cte: loops backward and forward
+1	cte: loops forward and backward
+2	cte: loops forward and forward
+31	cte: refused by the rules: LIMIT over a body whose rows can tie
+8	cte: refused by the rules: join without a lookup in a body
+13	cte: refused: join and group
+12	cte: refused: leave out RECURSIVE
+16	cte: refused: leave out the CTE that nothing reads
+15	cte: refused: leave out the hint
+16	cte: refused: move the order out of the body
+8	cte: refused: order by the groups of the body
+11	cte: refused: order by the key of the body
+17	cte: refused: run the parts of a compound alone
+15	cte: refused: run the subquery alone
+11	cte: refused: show the key of the body
+17	cte: refused: write the table of the body beside another
+11	cte: refused: write the table of the body in a left join
+12	cte: rows that tie in the order of a streamed body
+487	cte: selects in a chain: 2
+336	cte: selects in a chain: 3
+102	cte: selects in a chain: 4
+133	cte: streamed body in a drawn direction
+160	cte: streamed body that is not run
+81	cte: streamed body with DISTINCT
+76	cte: streamed body with DISTINCT and LIMIT
+272	cte: streamed body with GROUP BY
+85	cte: streamed body with GROUP BY and LIMIT
+19	cte: streamed body with LIMIT alone
+334	cte: streamed body with ORDER BY and LIMIT
+75	cte: streamed body with an aggregate
+67	cte: streamed body with no clause
+57	cte: streamed body with no table
+239	selects over a body in a read-only transaction compared with SQLite
+529	selects over a body in a write transaction compared with SQLite
+677	selects over a body of their own compared with SQLite
+43	selects over a body of their own refused or failed, checked by the rules
+13	cte: join of three tables or more in a merged body
+52	cte: join of three tables or more in a streamed body
+17	cte: join of three tables or more in bodies of both kinds

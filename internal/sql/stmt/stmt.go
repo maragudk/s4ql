@@ -1175,6 +1175,14 @@ type Select struct {
 	// SQLite gives `no tables specified` for a * in it, and `no such column` for a name, which the pass
 	// does not decide.
 	Table Name
+	// Body that the select reads in place of a table, or nil. Table is then the name of the common
+	// table expression, or the zero Name for a subquery in FROM, and Alias the name after either. A
+	// select with a body has no Join, and is no subquery of a condition or of EXISTS.
+	Body *Body
+	// Unread holds the numbers of the parameters in the common table expressions that nothing reads,
+	// which are else no part of the statement, or of all of them where [Select.WithError] gives an error.
+	// Only the select that is the statement has them.
+	Unread []int
 	// Columns that the select list names, in the order of the text, each as often as the list names
 	// it, or nil for *, which is every column in the order of the table. This holds for a select list
 	// of * alone or of columns alone, none with an alias, without GROUP BY or HAVING. Any other list is in Results, and
@@ -1250,11 +1258,13 @@ type Select struct {
 	// which SQLite takes it for when its own table does not have it, depends on the tables, so it is
 	// not decided here.
 	Subqueries []Select
+	// withError is what [Select.WithError] gives.
+	withError *sqlerr.Error
 }
 
-// HasTable reports whether the select has a FROM clause, and so a table.
+// HasTable reports whether the select has a FROM clause, and so a table or a [Select.Body].
 func (s *Select) HasTable() bool {
-	return s.Table.Raw != ""
+	return s.Table.Raw != "" || s.Body != nil
 }
 
 // Limited reports whether the statement has a LIMIT clause.
@@ -1738,7 +1748,8 @@ func (s *Insert) Parameters() int {
 
 // Parameters of the statement: the number of the parameters of its select list, with those of the
 // subqueries of its EXISTS, then of the values of its conditions that are a parameter, with those of
-// its subqueries, then of GROUP BY, HAVING, and ORDER BY, and one more if its LIMIT is a parameter.
+// its subqueries, then of GROUP BY, HAVING, and ORDER BY, and one more if its LIMIT is a parameter; and
+// those of its [Select.Body] and of the common table expressions that nothing reads.
 func (s *Select) Parameters() int {
 	n := conditionParameters(s.Where, s.Subqueries) + conditionParameters(s.On(), s.Subqueries)
 	for _, c := range s.OrderBy {
@@ -1761,6 +1772,10 @@ func (s *Select) Parameters() int {
 	}
 	if s.Limit.Parameter > 0 {
 		n++
+	}
+	n += len(s.Unread)
+	if s.Body != nil {
+		n += s.Body.Select.Parameters()
 	}
 	return n
 }

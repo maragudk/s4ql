@@ -797,7 +797,7 @@ func statementKind(src string) string {
 // and of * and of names with NULL among the values of its rows, or, for a QueryRow, of the row that
 // SQLite gives. For every statement, each run that s4ql refuses for a LIMIT, of the statement or of a
 // subquery, as [stmttest.OrderRefusal] tells, by which of the two refusals it is. A join, a SELECT DISTINCT,
-// or a select with an OR is left to [pair.joinOutcome], and an update or a delete with an OR to [pair.orOutcome].
+// a select over a body, or a select with an OR is left to [pair.joinOutcome], and an update or a delete with an OR to [pair.orOutcome].
 func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	tb := p.tb
 	tb.Helper()
@@ -1740,6 +1740,8 @@ type pair struct {
 	distinct bool
 	// countDistinct is whether the pair runs a sequence of the profile of count(distinct x).
 	countDistinct bool
+	// body is whether it is one of the profile of common table expressions.
+	body bool
 	// timed is set for a sequence of [stmttest.Time].
 	timed bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
@@ -8007,10 +8009,10 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		}
 		log = append(log, fmt.Sprintf("%v: %v -- with %#v", c, src, runs))
 		if src == next.Src {
-			p.join, p.distinct, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile().AdviceKind()
+			p.join, p.distinct, p.body, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE, q.Profile().AdviceKind()
 		}
 		_, failure := p.stepRuns(src, c, supported, runs)
-		p.supports, p.join, p.distinct = nil, stmttest.Call{}, false
+		p.supports, p.join, p.distinct, p.body = nil, stmttest.Call{}, false, false
 		if failure != "" {
 			fail(failure)
 		}
@@ -8258,6 +8260,9 @@ func generatedOf(p *stmttest.Profile) uint64 {
 		return 100
 	case stmttest.Keys:
 		// Include each advice that is followed.
+		return 150
+	case stmttest.CTE:
+		// Include each error, and each advice that is followed.
 		return 150
 	}
 	return 13

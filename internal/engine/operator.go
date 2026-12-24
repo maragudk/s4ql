@@ -92,8 +92,12 @@ type replayer interface {
 type scan struct {
 	join     *nestedLoop
 	distinct *distinct
-	r        reader
-	table    *s4qlpb.CreateTable
+	// streams is whether the rows are those of a body, which body gives unless the names of the scan
+	// are only checked. The scan has no access then but one of no row.
+	streams bool
+	body    *lazy
+	r       reader
+	table   *s4qlpb.CreateTable
 	// name of the table in the statement: its alias, or the name that it was created with.
 	name string
 	// access is how the scan reads the rows of the table.
@@ -130,6 +134,9 @@ func (s *scan) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 		name, a := s.table.GetTable(), s.access
 		switch {
 		case a.none:
+			return
+		case s.streams:
+			s.body.rows(ctx)(yield)
 			return
 		case a.point != nil:
 			row, err := s.r.get(ctx, name, a.point)
@@ -2192,17 +2199,28 @@ func (b build) changeOrder(ctx context.Context, t *s4qlpb.CreateTable, s *scan, 
 // value of each is computed after every check, before the access of the query is chosen; see
 // [subqueries].
 func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, limit int, env expr.Env, how reading) (source, error) {
+	if q.WithError != nil {
+		return nil, q.WithError
+	}
 	q, err := q.resolved(ctx, r, how.bugs.nameBugs)
 	if err != nil {
 		return nil, err
 	}
-	b := build{r: r, args: args, limit: limit, env: env, how: how, subs: newSubqueries(q.Subqueries)}
+	b := build{r: r, args: args, limit: limit, env: env, how: how, subs: newSubqueries(q.Subqueries), unread: q.Unread}
+	if q.Body != nil {
+		return b.buildBodies(ctx, q)
+	}
 	return b.node(ctx, q.Root)
 }
 
 // build of the operators of a query, in the transaction of r, as [buildQuery] says.
 type build struct {
+	// joined is whether the rows are those of a join or of a body, which no key delivers in groups.
 	joined bool
+	// level of a query with a body, or of a body, that is built, or nil, and unread the parameters of
+	// [Query.Unread].
+	level  *level
+	unread []int
 	r      reader
 	args   []*s4qlpb.Value
 	limit  int
@@ -2236,14 +2254,20 @@ type build struct {
 func (b build) node(ctx context.Context, n Node) (source, error) {
 	switch n := n.(type) {
 	case *Scan:
-		t, err := b.r.table(ctx, n.Table.Value)
-		if err != nil {
-			return nil, err
+		s := &scan{r: b.r}
+		if b.level != nil && b.level.from != nil {
+			s.table, s.body, s.streams = b.level.from, b.level.body, true
+		} else {
+			t, err := b.r.table(ctx, n.Table.Value)
+			if err != nil {
+				return nil, err
+			}
+			if t == nil {
+				return nil, noSuchTable(n.Table.Value)
+			}
+			s.table, s.access = t, access{backward: b.how.backward}
 		}
-		if t == nil {
-			return nil, noSuchTable(n.Table.Value)
-		}
-		s := &scan{r: b.r, table: t, name: t.GetTable(), access: access{backward: b.how.backward}}
+		s.name = s.table.GetTable()
 		if n.Alias.Raw != "" {
 			s.name = n.Alias.Value
 		}
@@ -2340,13 +2364,16 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		if err := b.subs.tables(ctx, b.r, src.(*scan).table); err != nil {
 			return nil, err
 		}
+		if b.level.reached(stageTables, src.(*scan).table, nil) {
+			return nil, errStage
+		}
 		if aggregated {
 			if n.Results == nil {
 				return nil, internalError("an aggregate projection without results")
 			}
 			b.agg = agg
 		}
-		if n.Distinct {
+		if n.Distinct || b.level != nil {
 			n = n.listed()
 		}
 		if n.Results != nil {
@@ -2358,13 +2385,14 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			if n.Distinct {
 				b.order.distinct = newDistinct(n.DistinctAt, table, src.(*scan).table, list)
 				b.order.distinct.limited = l != nil
+				b.order.distinct.unkeyed = b.level != nil && b.level.unkeyed != nil
 			}
 			b.subs.outerAliases(list.aliases)
 			rows, err := b.ordered(ctx, src.(*scan), f, o, l)
 			if err != nil {
 				return nil, err
 			}
-			if !n.Distinct && (list.spooling() || src.(*scan).join != nil && src.(*scan).join.first().outer.access.order == sorted) {
+			if !n.Distinct && (list.spooling() || src.(*scan).join != nil && src.(*scan).join.first().outer.access.order == sorted || src.(*scan).streams && src.(*scan).access.order == sorted) {
 				return rows, nil
 			}
 			return &resultRows{src: rows, list: list}, nil
@@ -2456,7 +2484,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		b.order.columns, keys = nil, nil
 	}
 	b.order.limited = l != nil
-	b.joined = s.join != nil
+	b.joined = s.join != nil || s.streams
 	if err := b.order.group(s.table, b.agg, b.list, nil, b); err != nil {
 		return nil, err
 	}
@@ -2464,6 +2492,9 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		if err := orderedTwice(s.table, o, b.list); err != nil {
 			return nil, err
 		}
+	}
+	if b.level.reached(stageNames, s.table, b.list) {
+		return nil, errStage
 	}
 	if b.agg != nil && b.agg.Refused == nil {
 		if err := checkResolvedKeys(s.table, b.agg); err != nil {
@@ -2483,7 +2514,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		return nil, err
 	}
 
-	if b.list != nil {
+	if b.list != nil && (b.level == nil || b.level.last) {
 		if err := b.list.columnLengths(b.limit); err != nil {
 			return nil, err
 		}
@@ -2494,6 +2525,12 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 	}
 	if err := b.subs.aggregateMisuse(f); err != nil {
+		return nil, err
+	}
+	if b.level.reached(stagePrepared, s.table, b.list) {
+		return nil, errStage
+	}
+	if err := b.unreadLengths(); err != nil {
 		return nil, err
 	}
 	if b.list != nil {
@@ -2543,6 +2580,13 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		if err := d.total(l); err != nil {
 			return nil, err
 		}
+	} else if s.streams && !b.order.grouped {
+		if err := b.level.total(total, l); err != nil {
+			return nil, err
+		}
+		if max(len(keys), len(b.order.columns)) > core.MaxSpoolKeys {
+			return nil, &stmt.NotSupportedError{What: "more than 999 sort keys over a CTE or a subquery in FROM", Offset: 0}
+		}
 	} else {
 		var results []ResultColumn
 		if b.list != nil {
@@ -2552,12 +2596,23 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			return nil, err
 		}
 	}
+	if s.streams && !b.order.grouped {
+		if err := oneType(s.table, b.list, d, o); err != nil {
+			return nil, err
+		}
+	}
+	if b.level.reached(stageChecks, s.table, b.list) {
+		return nil, errStage
+	}
 	var places []place
 	if s.join != nil {
 		var err error
 		if places, err = s.join.plan(ctx, s.table, f, conditions, b.order, keys); err != nil {
 			return nil, err
 		}
+	}
+	if b.level.reached(stagePlanned, s.table, b.list) {
+		return nil, errStage
 	}
 	if f != nil || b.list.existsItems() != nil {
 		// The planted bug limitZeroComputes computes them also with LIMIT 0.
@@ -2577,12 +2632,18 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			return nil, err
 		}
 		keys = nil
+	} else if s.streams {
+		var err error
+		if src, err = b.bodyRows(s, conditions, keys, n); err != nil {
+			return nil, err
+		}
+		keys = nil
 	} else if f != nil || o != nil || b.order.grouped || d != nil {
 		if err := b.reach(ctx, s, conditions); err != nil {
 			return nil, err
 		}
 	}
-	if f != nil && s.join == nil {
+	if f != nil && s.join == nil && !s.streams {
 		src = &filter{src: s, conditions: b.how.bugs.unserved(s, conditions), limit: b.limit}
 	}
 	if d != nil {
@@ -3350,8 +3411,9 @@ func (b build) types(f *Filter, s *scan, conditions []condition) error {
 				return internalError("a comparison with the column %v of a condition of no column", arithmetic.Expression.Column.Value)
 			}
 			columns := s.table.GetColumns()
-			if columnClass(columns[pair].GetType()) != columnClass(columns[c.position].GetType()) {
-				return fmt.Errorf("%w: %v compared with %v", stmt.ErrNotSupported, columnName(s.table, pair), columnName(s.table, c.position))
+			value, tested := columnClass(columns[pair].GetType()), columnClass(columns[c.position].GetType())
+			if value != tested || value.several() {
+				return unmet(fmt.Sprintf("%v compared with %v", columnName(s.table, pair), columnName(s.table, c.position)), tested, value)
 			}
 			c.paired, c.pair, c.nullCompares = true, pair, b.how.bugs.nullCompares
 			continue

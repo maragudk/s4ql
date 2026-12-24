@@ -1388,3 +1388,93 @@
 26	reached: keys: upsert that fails: 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
 11	reached: keys: upsert that fails: NOT NULL constraint failed
 183	reached: keys: upsert that fails: attempt to write a readonly database
+# Common table expressions and subqueries in FROM, of the profile cte: a third of what it reaches.
+184	reached: cte: CTE that shadows a table for a later one
+9	reached: cte: a merged body under DISTINCT
+10	reached: cte: a merged body under DISTINCT and LIMIT
+28	reached: cte: a merged body under GROUP BY
+20	reached: cte: a merged body under GROUP BY and LIMIT
+53	reached: cte: a merged body under ORDER BY
+68	reached: cte: a merged body under ORDER BY and LIMIT
+25	reached: cte: a merged body under an aggregate
+43	reached: cte: a merged body under no clause
+68	reached: cte: a streamed body under DISTINCT
+64	reached: cte: a streamed body under DISTINCT and LIMIT
+138	reached: cte: a streamed body under GROUP BY
+102	reached: cte: a streamed body under GROUP BY and LIMIT
+59	reached: cte: a streamed body under LIMIT alone
+134	reached: cte: a streamed body under ORDER BY
+199	reached: cte: a streamed body under ORDER BY and LIMIT
+62	reached: cte: a streamed body under an aggregate
+157	reached: cte: a streamed body under no clause
+11	reached: cte: advice followed: leave out RECURSIVE
+10	reached: cte: advice followed: leave out the hint
+13	reached: cte: advice followed: move the order out of the body
+10	reached: cte: advice followed: order by the groups of the body
+10	reached: cte: advice followed: order by the key of the body
+14	reached: cte: advice followed: run the subquery alone
+13	reached: cte: advice followed: show the key of the body
+19	reached: cte: bodies of both kinds under DISTINCT
+14	reached: cte: bodies of both kinds under DISTINCT and LIMIT
+33	reached: cte: bodies of both kinds under GROUP BY
+40	reached: cte: bodies of both kinds under GROUP BY and LIMIT
+13	reached: cte: bodies of both kinds under LIMIT alone
+66	reached: cte: bodies of both kinds under ORDER BY
+52	reached: cte: bodies of both kinds under ORDER BY and LIMIT
+17	reached: cte: bodies of both kinds under an aggregate
+39	reached: cte: bodies of both kinds under no clause
+618	reached: cte: body merged
+1833	reached: cte: body streamed
+61	reached: cte: condition over a merged body: full scan
+20	reached: cte: condition over a merged body: index
+28	reached: cte: condition over a merged body: none
+29	reached: cte: condition over a merged body: primary key
+2	reached: cte: condition that drops rows of a streamed body with DISTINCT and LIMIT
+8	reached: cte: condition that drops rows of a streamed body with GROUP BY
+32	reached: cte: condition that drops rows of a streamed body with ORDER BY and LIMIT
+25	reached: cte: condition that drops rows of a streamed body with an aggregate
+18	reached: cte: condition that drops rows of a streamed body with no table
+7	reached: cte: error of a streamed body that is not run
+35	reached: cte: error of a streamed body: s4ql: division by zero
+15	reached: cte: error of a streamed body: s4ql: integer overflow
+# 6 until 2026-12-24, a third of the 18 of an earlier generator in 80 sequences. That generator, the one with OR
+# and CASE, and the one with joins of three tables each reach it 107 to 122 times in 1,000 sequences, so the
+# number fell with the sample alone. It is a third of what the first 160 sequences reach.
+3	reached: cte: error over a merged body: s4ql: division by zero
+13	reached: cte: error over a streamed body: s4ql: division by zero
+215	reached: cte: list of names that gives a column the name of another
+34	reached: cte: refused by the rules: LIMIT over a body whose rows can tie
+7	reached: cte: refused by the rules: join without a lookup in a body
+13	reached: cte: refused: join and group
+13	reached: cte: refused: leave out RECURSIVE
+15	reached: cte: refused: leave out the CTE that nothing reads
+13	reached: cte: refused: leave out the hint
+15	reached: cte: refused: move the order out of the body
+10	reached: cte: refused: order by the groups of the body
+10	reached: cte: refused: order by the key of the body
+8	reached: cte: refused: run the parts of a compound alone
+16	reached: cte: refused: run the subquery alone
+14	reached: cte: refused: show the key of the body
+16	reached: cte: refused: write the table of the body beside another
+15	reached: cte: refused: write the table of the body in a left join
+11	reached: cte: rows that tie in the order of a streamed body
+395	reached: cte: select over a body in a read-only transaction
+416	reached: cte: select over a body in a write transaction
+189	reached: cte: select over a body in a write transaction after a change of rows
+811	reached: cte: selects in a chain: 2
+549	reached: cte: selects in a chain: 3
+181	reached: cte: selects in a chain: 4
+196	reached: cte: streamed body in a drawn direction
+217	reached: cte: streamed body that is not run
+148	reached: cte: streamed body with DISTINCT
+132	reached: cte: streamed body with DISTINCT and LIMIT
+336	reached: cte: streamed body with GROUP BY
+232	reached: cte: streamed body with GROUP BY and LIMIT
+37	reached: cte: streamed body with LIMIT alone
+555	reached: cte: streamed body with ORDER BY and LIMIT
+141	reached: cte: streamed body with an aggregate
+125	reached: cte: streamed body with no clause
+125	reached: cte: streamed body with no table
+19	reached: cte: join of three tables or more in a merged body
+71	reached: cte: join of three tables or more in a streamed body
+20	reached: cte: join of three tables or more in bodies of both kinds

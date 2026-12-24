@@ -187,9 +187,30 @@ func (e *Engine) reading(query bool) reading {
 
 // queryReading draws for an aggregate only if ORDER BY omits grouping
 // terms. Only distinct grouping terms count, including their aliases.
-// An ungrouped aggregate also reads forward without a draw.
+// An ungrouped aggregate also reads forward without a draw. A query that streams a body takes its
+// rows as they come, and draws only for the order of the groups or of the distinct rows that it
+// leaves open; the body draws after it, as the same select does as a statement.
 func (e *Engine) queryReading(q *Query) reading {
+	base := q
+	for base.Body != nil && base.Body.Merged {
+		base = base.Body.Query
+	}
+	how := e.levelReading(q, base.Joins, base.Body != nil)
+	if base.Body != nil {
+		how.body = new(e.queryReading(base.Body.Query))
+	}
+	return how
+}
+
+// levelReading is that of the query q alone, whose FROM joins that many tables to the first, and is a
+// streamed body if streams.
+func (e *Engine) levelReading(q *Query, joins int, streams bool) reading {
 	a, ordered := q.aggregate()
+	if p, ok := q.Root.(*Project); streams && a == nil && ok && !p.Distinct {
+		how := e.reading(false)
+		how.backward = false
+		return how
+	}
 	if a != nil && len(a.GroupBy) == ordered && !e.bugs.countBackward {
 		how := e.reading(false)
 		how.backward = false
@@ -197,7 +218,7 @@ func (e *Engine) queryReading(q *Query) reading {
 	}
 	how := e.reading(true)
 	if p, ok := q.Root.(*Project); a == nil && (!ok || !p.Distinct) {
-		for range q.Joins {
+		for range joins {
 			how.innerBackward = append(how.innerBackward, e.reading(true).backward)
 		}
 	}

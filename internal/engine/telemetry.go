@@ -104,6 +104,19 @@ const (
 	// the conditions, of which [attrRows] are left. Only a select with DISTINCT over a table has it.
 	// Its [attrOrder] says how equal rows came together: delivered by a key, or sorted in a spool.
 	attrDistinctRows = "statement.distinct.rows"
+	// attrBodies is how each common table expression and each subquery in FROM of a select ran, merged
+	// into the select around it or streamed, the innermost first, joined by commas. Only a select with
+	// one has it. [attrTable], [attrAccess], [attrIndex], and the attributes of a join are then those of
+	// the innermost select, which is the one that reads a table, and the others those of the select
+	// that gives the rows. The access is none also where no row of a body was asked for.
+	attrBodies = "statement.bodies"
+	// attrBodiesRows is the number of rows that the streamed bodies gave, together. The difference
+	// from [attrRows] tells how much the selects around them left out.
+	attrBodiesRows = "statement.bodies.rows"
+	// attrBodiesDirection is the direction that the engine drew for each streamed body, as
+	// [attrDirection], the innermost first, joined by commas, and empty for one whose order no draw
+	// decides. A statement without a draw for one has none.
+	attrBodiesDirection = "statement.bodies.direction"
 	// attrRowsRead is the number of rows that the statement read from the cache, whether or not its
 	// conditions held for them: by its scan or its get, by its subqueries, and, for an update, also
 	// the row that it reads to check a NULL for a column that does not take it, and each row again that
@@ -257,6 +270,12 @@ type report struct {
 	// its rows.
 	distinct *distinct
 	drawn    bool
+	// bodies says how each body of a select ran, as [attrBodies] says, and source is the scan of the
+	// select that gives the rows, once the access is chosen, which leads to those of the bodies.
+	bodies []string
+	source *scan
+	// ofBodies are the attributes that [report.readsBodies] gives once the statement has ended.
+	ofBodies []slog.Attr
 
 	spool core.SpoolUsage
 	e     *Engine
@@ -334,9 +353,16 @@ func (r *report) of(s stmt.Statement) {
 		r.kind, r.table, r.subqueries = "delete", s.Table.Value, len(s.Subqueries)
 		r.ors = orsOf(s.Where) + orsOfSubqueries(s.Subqueries)
 	case *stmt.Select:
-		r.kind, r.table, r.subqueries = "select", s.Table.Value, len(s.Subqueries)
-		r.grouped = len(s.GroupBy) > 0
-		r.ors = orsOf(s.On()) + orsOf(s.Where) + orsIn(s.Having) + orsOfSubqueries(s.Subqueries)
+		r.kind, r.grouped = "select", len(s.GroupBy) > 0
+		for {
+			r.subqueries += len(s.Subqueries)
+			r.ors += orsOf(s.On()) + orsOf(s.Where) + orsIn(s.Having) + orsOfSubqueries(s.Subqueries)
+			if s.Body == nil {
+				break
+			}
+			s = s.Body.Select
+		}
+		r.table = s.Table.Value
 	}
 }
 
@@ -382,12 +408,71 @@ func (r *report) reads(rd reader, built any) {
 	if s == nil {
 		return
 	}
+	if q, ok := built.(*named); ok {
+		r.bodies = q.bodies
+	}
+	r.source = s
 	r.join, r.distinct, r.drawn = s.join, s.distinct, s.distinct.drawn(s.access)
 	r.access, r.index, r.order = s.access.describe()
 	r.reader, r.before, r.read = rd, rd.rowsRead(), s.subqueries
 	for _, sub := range s.subqueries {
 		r.before -= sub.rows
 	}
+}
+
+// readsBodies records, at the end of a select that streams a body, what the bodies read: how the innermost
+// reads its table, and what the subqueries of each read. It gives the attributes of the bodies.
+func (r *report) readsBodies() []slog.Attr {
+	if r.bodies == nil {
+		return nil
+	}
+	attrs := []slog.Attr{slog.String(attrBodies, strings.Join(r.bodies, ","))}
+	s := r.source
+	if s == nil || !s.streams {
+		return attrs
+	}
+	var rows int64
+	var directions []string
+	drawn, streamed := false, 0
+	for s != nil && s.streams {
+		body := s.body
+		rows += body.given
+		s = body.scanned()
+		direction := ""
+		if s != nil && body.how.drawn && (body.grouped || s.access.order != delivered || s.distinct.drawn(s.access)) && (s.distinct == nil || s.distinct.drawn(s.access)) {
+			drawn, direction = true, "forward"
+			if body.how.backward {
+				direction = "backward"
+			}
+		}
+		directions = append(directions, direction)
+		if s != nil {
+			r.read = slices.Concat(s.subqueries, r.read)
+		}
+		r.access, r.index = "none", ""
+		if s != nil && !s.streams {
+			r.access, r.index, _ = s.access.describe()
+			r.join = s.join
+		} else if body.src != nil && s == nil {
+			// The innermost has no FROM.
+			r.access = ""
+		}
+	}
+	attrs = append(attrs, slog.Int64(attrBodiesRows, rows))
+	if drawn {
+		for _, how := range r.bodies {
+			// A body around the innermost that is not run hides those in it.
+			if how == "streamed" {
+				streamed++
+			}
+		}
+		for len(directions) < streamed {
+			directions = append(directions, "")
+		}
+		slices.Reverse(directions)
+		attrs = append(attrs, slog.String(attrBodiesDirection, strings.Join(directions, ",")))
+	}
+	return attrs
 }
 
 // describe the access as the event of a statement names it: its kind as [attrAccess] says, the name
@@ -563,7 +648,7 @@ func (r *report) end(ctx context.Context, err error) {
 	if r.ended {
 		return
 	}
-	r.ended = true
+	r.ended, r.ofBodies = true, r.readsBodies()
 	ctx = r.trace(ctx)
 	if r.span == nil {
 		// The engine has no tracer: the event alone, with nothing built for a span.
@@ -590,6 +675,7 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	if r.kind != "" {
 		attrs = append(attrs, slog.String(attrKind, r.kind), slog.String(attrTable, r.table))
 	}
+	attrs = append(attrs, r.ofBodies...)
 	if level == slog.LevelDebug {
 		attrs = append(attrs, slog.String(attrSQL, r.sql))
 	}

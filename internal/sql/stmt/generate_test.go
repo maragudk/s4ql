@@ -955,7 +955,7 @@ var nearMisses = map[string][]string{
 	},
 	"*stmt.Select": {
 		"explain select * from %[1]v",
-		"with x as (select 1) select * from %[1]v",
+		"with recursive x as (select 1) select * from %[1]v",
 		"select distinct count(*) from %[1]v",
 		"select count(all %[2]v) from %[1]v",
 		"select %[2]v x from %[1]v",
@@ -979,7 +979,7 @@ var nearMisses = map[string][]string{
 		"select * from %[1]v indexed by i",
 		"select * from %[1]v not indexed",
 		"select * from (%[1]v)",
-		"select * from (select * from %[1]v)",
+		"select * from (select * from %[1]v order by %[2]v)",
 		"select * from %[1]v, u",
 		"select * from %[1]v join u",
 		"select * from %[1]v natural join u",

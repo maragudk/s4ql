@@ -1169,6 +1169,55 @@ func TestProgram_Type(t *testing.T) {
 	}
 }
 
+func TestCheck_severalTypes(t *testing.T) {
+	column := func(typ s4qlpb.Type) func(stmt.Name) (expr.Column, error) {
+		return func(stmt.Name) (expr.Column, error) { return expr.Column{Type: typ}, nil }
+	}
+	t.Run("should read a column of integers and reals as a number", func(t *testing.T) {
+		e, _, err := parse("a + 1")
+		is.NotError(t, err)
+		x, err := expr.Check(e, column(expr.ColumnNumber))
+		is.NotError(t, err)
+		typ, _ := x.Type()
+		is.Equal(t, expr.TypeNumber, typ)
+		b, err := x.Bind(nil, maxLength, expr.Env{})
+		is.NotError(t, err)
+		for _, tc := range []struct {
+			value *s4qlpb.Value
+			want  expr.Value
+		}{{integer(1), expr.IntegerValue(2)}, {float(1.5), expr.RealValue(2.5)}} {
+			got, err := b.Eval([]*s4qlpb.Value{tc.value})
+			is.NotError(t, err)
+			is.Equal(t, tc.want, got)
+		}
+	})
+
+	t.Run("should read a column of values of several types, and compare and add none of them", func(t *testing.T) {
+		e, _, err := parse("coalesce(a, 'none')")
+		is.NotError(t, err)
+		x, err := expr.Check(e, column(expr.ColumnMixed))
+		is.NotError(t, err)
+		b, err := x.Bind(nil, maxLength, expr.Env{})
+		is.NotError(t, err)
+		for _, tc := range []struct {
+			value *s4qlpb.Value
+			want  expr.Value
+		}{{integer(1), expr.IntegerValue(1)}, {text("x"), expr.TextValue("x")}, {null(), expr.TextValue("none")}} {
+			got, err := b.Eval([]*s4qlpb.Value{tc.value})
+			is.NotError(t, err)
+			is.Equal(t, tc.want, got)
+		}
+		for src, what := range map[string]string{"a + 1": "column of values of several types in arithmetic", "case when a = 'x' then 1 end": "values of several types compared with text"} {
+			e, _, err := parse(src)
+			is.NotError(t, err)
+			_, err = expr.Check(e, column(expr.ColumnMixed))
+			var ns *stmt.NotSupportedError
+			is.True(t, errors.As(err, &ns), src)
+			is.Equal(t, what+expr.OneType, ns.What)
+		}
+	})
+}
+
 func TestProgram_Bind(t *testing.T) {
 	t.Run("should take the arguments of the whole statement, by the numbers of the parameters", func(t *testing.T) {
 		e, _, err := parse("? - ?")

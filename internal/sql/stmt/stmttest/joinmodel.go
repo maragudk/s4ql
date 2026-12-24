@@ -79,6 +79,9 @@ type JoinModel struct {
 	only string
 	late bool
 	keep []string
+	// ranks reports whether one statement of SQLite gives the groups under a LIMIT, in the order of an
+	// aggregate, and not one for each group.
+	ranks bool
 	// reals is set where a value may be a real.
 	reals bool
 }
@@ -265,7 +268,7 @@ func (m *JoinModel) holds() error {
 	for _, sub := range m.q.Subqueries {
 		failed = errors.Join(failed, holdsSubquery(sub))
 	}
-	if m.one && m.grouped() && m.limit >= 0 && slices.ContainsFunc(m.q.OrderBy, func(o stmt.OrderColumn) bool { return o.Group == 0 }) &&
+	if !m.ranks && m.one && m.grouped() && m.limit >= 0 && slices.ContainsFunc(m.q.OrderBy, func(o stmt.OrderColumn) bool { return o.Group == 0 }) &&
 		slices.ContainsFunc(m.q.Results, func(r stmt.ResultColumn) bool {
 			e := r.Value.Expression
 			return computed(e) && (e.Kind != stmt.ExprAggregate || e.Aggregate == stmt.AggSum || computed(e.Operands[0]))
@@ -305,8 +308,9 @@ func holdsSubquery(sub stmt.Select) error {
 }
 
 // maxLeaves is how many values the model writes for one expression. The operators of the profile
-// [Joins] stay below it.
-const maxLeaves = 1000
+// [Joins] stay below it, and so do those of [CTE] that merges put into one another: 6 / (n - 2) of one
+// of a level before writes about twelve times the values of that.
+const maxLeaves = 20_000
 
 // leaves gives how many values [JoinModel.expression] writes for e, which has each operand of an integer
 // operator several times, or more than [maxLeaves] once there are more.
@@ -1351,7 +1355,8 @@ func (m *JoinModel) list() (string, error) {
 					return "", err
 				}
 			case r.Value.Expression.Present():
-				out = append(out, m.expression(r.Value.Expression))
+				// Without an alias, SQLite names the column by the text, which can be over a limit on its length.
+				out = append(out, fmt.Sprintf(`%v as "r%v"`, m.expression(r.Value.Expression), len(out)))
 			default:
 				out = append(out, valueSQL(BoundValue(r.Value, m.args)))
 			}
@@ -1388,13 +1393,26 @@ func (m *JoinModel) Query(drawn []bool) (string, []any, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	from, args := m.nest(len(m.tables), backward, m.on(), m.wheres())
-	src := "select " + list + from
-	down := map[bool]string{true: " desc"}
+	on, where := m.on(), m.wheres()
+	// after are the conditions that each joined row meets last.
+	var after []string
 	var having []string
 	for _, h := range m.q.Having {
+		if m.grouped() && h.HasColumn() && !h.HasAggregate() && !h.Random() {
+			// A condition on the terms of the groups alone is tested for each pair that passes the others,
+			// before its terms are computed. SQLite would test it in an earlier loop if it named the tables of that alone.
+			text := m.expression(h)
+			if !m.one {
+				text = "case when typeof(" + m.keyColumn(len(m.tables)-1) + ") <> '' then " + text + " end"
+			}
+			after = append(after, text)
+			continue
+		}
 		having = append(having, m.expression(h))
 	}
+	from, args := m.nest(len(m.tables), backward, on, where, after...)
+	src := "select " + list + from
+	down := map[bool]string{true: " desc"}
 	switch {
 	case m.grouped():
 		group, by := m.groups(len(drawn) > 0 && drawn[0])

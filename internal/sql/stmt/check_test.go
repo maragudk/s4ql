@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -61,6 +62,23 @@ func (o outcome) String() string {
 		"syntax error where SQLite does not say", "not supported where SQLite does not say"}[o]
 }
 
+// aliasedGroups reports whether a select of s names an alias in its GROUP BY.
+func aliasedGroups(s stmt.Statement) bool {
+	var within func(s *stmt.Select) bool
+	within = func(s *stmt.Select) bool {
+		return s.AliasedGroups() || s.Body != nil && within(s.Body.Select) || slices.ContainsFunc(s.Subqueries, func(s stmt.Select) bool { return within(&s) })
+	}
+	switch s := s.(type) {
+	case *stmt.Select:
+		return within(s)
+	case *stmt.Update:
+		return slices.ContainsFunc(s.Subqueries, func(s stmt.Select) bool { return within(&s) })
+	case *stmt.Delete:
+		return slices.ContainsFunc(s.Subqueries, func(s stmt.Select) bool { return within(&s) })
+	}
+	return false
+}
+
 // verify the answer of [stmt.Check] on src against SQLite: text that is not UTF-8 or that has a NUL
 // byte is not supported, at its first such byte; a syntax error of SQLite is given exactly, with its
 // result codes; a text that SQLite parses is never a syntax error; a "not supported" error has the
@@ -69,11 +87,11 @@ func (o outcome) String() string {
 func verify(t testing.TB, src string) (outcome, stmt.Statement) {
 	t.Helper()
 	s, err := stmt.Check(src)
-	// A select whose GROUP BY names an alias holds a pointer to what is left to do.
+	// A select whose GROUP BY names an alias holds a pointer to what is left to do, and a body is one.
 	shown := func(s stmt.Statement, err error) string {
 		return regexp.MustCompile(`0x[0-9a-f]{6,}`).ReplaceAllString(fmt.Sprint(s, err), "pointer")
 	}
-	if s2, err2 := stmt.Check(src); shown(s2, err2) != shown(s, err) {
+	if s2, err2 := stmt.Check(src); shown(s2, err2) != shown(s, err) || !aliasedGroups(s) && !reflect.DeepEqual(s2, s) {
 		t.Fatalf("%q: two calls give %v %v and %v %v", src, s, err, s2, err2)
 	}
 	var se *sqlerr.Error
@@ -133,6 +151,11 @@ func verify(t testing.TB, src string) (outcome, stmt.Statement) {
 		// SQLite counts the values of rows of literals while it parses, which stops it early too.
 		if v.Message != i.RowsError().Message {
 			t.Fatalf("%q: is supported with the error %q of its rows, SQLite gives %+v", src, i.RowsError(), v)
+		}
+	} else if sel, ok := s.(*stmt.Select); ok && sel.WithError() != nil && v.Kind == oracle.NotSaid && v.Reason == oracle.StoppedEarly {
+		// SQLite finds two common table expressions of one name while it parses, which stops it early too.
+		if v.Message != sel.WithError().Message {
+			t.Fatalf("%q: is supported with the error %q of its WITH, SQLite gives %+v", src, sel.WithError(), v)
 		}
 	} else if v.Kind != oracle.Parses {
 		t.Fatalf("%q: is supported, SQLite gives %+v", src, v)
@@ -327,7 +350,7 @@ func TestCheck_corpus(t *testing.T) {
 	if slow() {
 		sqls = every(sqls, 10)
 	}
-	excused(t, verifyAll(t, sqls), 62, 232)
+	excused(t, verifyAll(t, sqls), 62, 231)
 }
 
 // TestCheck_corpusMutants checks the pass against SQLite on one-token mutants of the corpus.
@@ -340,7 +363,7 @@ func TestCheck_corpusMutants(t *testing.T) {
 	for i, sql := range entries {
 		sqls = append(sqls, parsetest.Mutants(sql, *seed+uint64(i), 1)...)
 	}
-	excused(t, verifyAll(t, sqls), 78, 178)
+	excused(t, verifyAll(t, sqls), 78, 177)
 }
 
 var grammarCount = flag.Int("grammar", 20000, "sentences of the grammar in TestCheck_grammar")
@@ -1078,11 +1101,11 @@ var checkCases = []checkCase{
 	{name: "indexed by", src: "select * from t indexed by i", err: "s4ql: not supported: INDEXED BY (at offset 16)"},
 	{name: "not indexed", src: "select * from t not indexed", err: "s4ql: not supported: NOT INDEXED (at offset 16)"},
 	{name: "a table in parentheses", src: "select * from (t)", err: "s4ql: not supported: join in parentheses; write the tables one after another without them (at offset 14)"},
-	{name: "a subquery", src: "select * from (select 1)", err: "s4ql: not supported: subquery in FROM (at offset 14)"},
+	{name: "a subquery", src: "select * from (select 1)", want: &stmt.Select{Span: stmt.Span{Start: 0, End: 24}, Body: &stmt.Body{Select: &stmt.Select{Span: stmt.Span{Start: 15, End: 23}, Results: []stmt.ResultColumn{{Value: lit(stmt.Integer(1), 22, 23), Text: "1"}}}}}},
 	{name: "a table-valued function", src: "select * from json_each('[]')", err: "s4ql: not supported: table-valued function (at offset 14)"},
 	{name: "a compound", src: "select * from t union select * from t", err: "s4ql: not supported: compound SELECT (at offset 16)"},
 	{name: "values", src: "values (1)", err: "s4ql: not supported: VALUES as a statement; write SELECT with the values of one row, without FROM, once for each row (at offset 0)"},
-	{name: "with", src: "with c as (select 1) select * from c", err: "s4ql: not supported: WITH clause; run its SELECT as a statement of its own and give what it reads as arguments (at offset 0)"},
+	{name: "with", src: "with c as (select 1) select * from c", want: &stmt.Select{Span: stmt.Span{Start: 0, End: 36}, Table: name("c", "c", 35), Body: &stmt.Body{Name: name("c", "c", 5), Select: &stmt.Select{Span: stmt.Span{Start: 11, End: 19}, Results: []stmt.ResultColumn{{Value: lit(stmt.Integer(1), 18, 19), Text: "1"}}}}}},
 	{name: "on after the table", src: "select * from t on 1", err: "s4ql: not supported: ON clause (at offset 16)"},
 
 	// DROP.
@@ -2098,7 +2121,8 @@ var checkCases = []checkCase{
 	{name: "two operators", src: "select * from t where v == == 1", err: `near "==": syntax error`},
 	{name: "a join before where", src: "select * from t, u where v = 1", err: "s4ql: not supported: comma join (at offset 15)"},
 	{name: "indexed by before where", src: "select * from t indexed by i where v = 1", err: "s4ql: not supported: INDEXED BY (at offset 16)"},
-	{name: "a where in a subquery in FROM", src: "select * from (select * from u where v = 1)", err: "s4ql: not supported: subquery in FROM (at offset 14)"},
+	{name: "a where in a subquery in FROM", src: "select * from (select * from u where v = 1)", want: &stmt.Select{Span: stmt.Span{Start: 0, End: 43},
+		Body: &stmt.Body{Select: &stmt.Select{Span: stmt.Span{Start: 15, End: 42}, Table: name("u", "u", 29), Where: []stmt.Condition{{Column: name("v", "v", 37), Operator: stmt.OpEqual, Value: lit(stmt.Integer(1), 41, 42)}}}}}},
 	{name: "a where in an insert", src: "insert into t select * from u where v = 1", err: "s4ql: not supported: INSERT with SELECT; read the rows with SELECT and insert them with one INSERT of several rows (at offset 14)"},
 	{name: "a where in create table as", src: "create table t as select * from u where v = 1", err: "s4ql: not supported: CREATE TABLE AS (at offset 15)"},
 
@@ -2937,7 +2961,7 @@ var checkCases = []checkCase{
 	{name: "a subquery on the left in the where of a subquery", src: "select * from t where k = (select k from u where (select x from w) < x)", err: "s4ql: not supported: subquery in a subquery (at offset 49)"},
 	{name: "a subquery after a sign in the where of a subquery", src: "select * from t where k = (select k from u where x = -(select x from w))", err: "s4ql: not supported: subquery after a sign (at offset 54)"},
 	{name: "a subquery after is in the where of a subquery", src: "select * from t where k = (select k from u where x is (select x from w))", err: "s4ql: not supported: IS with a value other than NULL (at offset 54)"},
-	{name: "a subquery in from in a subquery", src: "select * from t where k = (select k from (select k from u))", err: "s4ql: not supported: subquery in FROM (at offset 41)"},
+	{name: "a subquery in from in a subquery", src: "select * from t where k = (select k from (select k from u))", err: "s4ql: not supported: subquery in FROM of a subquery; run the outer subquery in a statement of its own, and give its value as an argument (at offset 41)"},
 	{name: "in with a subquery", src: "select * from t where k in (select k from u)", err: "s4ql: not supported: IN of a subquery (at offset 22)"},
 	{name: "not in with a subquery", src: "select * from t where k not in (select k from u)", err: "s4ql: not supported: IN of a subquery (at offset 22)"},
 	{name: "not exists", src: "select * from t where not exists (select k from u)", err: "s4ql: not supported: NOT operator; write (SELECT count(*) FROM ... WHERE ...) = 0 (at offset 22)"},
@@ -4034,7 +4058,7 @@ func TestCheck(t *testing.T) {
 				copied.SQL = s.(*stmt.CreateIndex).SQL
 				want = &copied
 			}
-			is.Equal(t, fmt.Sprintf("%#v", want), fmt.Sprintf("%#v", s))
+			is.True(t, reflect.DeepEqual(want, s), fmt.Sprintf("want %#v, got %#v", want, s))
 			verify(t, c.src)
 		})
 	}

@@ -7,7 +7,9 @@ import (
 	"strconv"
 	"strings"
 
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
@@ -179,6 +181,15 @@ type Query struct {
 	// aliased is the select of a query whose GROUP BY names an alias of its select list, which
 	// [Query.resolved] resolves before the query is built, or nil.
 	aliased *stmt.Select
+
+	// Body is what the scan of the query reads in place of a table, or nil. The query of a body, and a
+	// query with one, has the Select that it is planned from.
+	Body   *Body
+	Select *stmt.Select
+	// Unread holds the numbers of the parameters of the common table expressions that nothing reads,
+	// and WithError is SQLite's error for the names of those of the statement, or nil.
+	Unread    []int
+	WithError *sqlerr.Error
 }
 
 // Scan reads one table and, with Inner, looks up the next table for each row.
@@ -534,12 +545,22 @@ func NewPlan(s stmt.Statement) Plan {
 	case *stmt.Delete:
 		return &Delete{Table: s.Table, Source: rowsOf(s.Table, s.Where), Returning: returningOf(s.Returning), Subqueries: subqueriesOf(s.Subqueries)}
 	case *stmt.Select:
-		q := queryOf(s)
-		q.Joins = len(s.Joins)
-		q.Subqueries = subqueriesOf(s.Subqueries)
+		q := selectOf(s)
+		q.Unread, q.WithError = s.Unread, s.WithError()
 		return q
 	}
 	panic(fmt.Sprintf("engine: a statement of type %T", s))
+}
+
+// selectOf is the plan of the select s, with its subqueries and its body.
+func selectOf(s *stmt.Select) *Query {
+	q := queryOf(s)
+	q.Joins = len(s.Joins)
+	q.Subqueries = subqueriesOf(s.Subqueries)
+	if s.Body != nil {
+		q.Body, q.Select = bodyOf(s), s
+	}
+	return q
 }
 
 // queryOf the select s, without its subqueries. A select without FROM projects one row of no values,
@@ -884,6 +905,18 @@ func Format(p Plan) string {
 		b.WriteString("query\n")
 		formatNode(&b, p.Root, 1)
 		formatSubqueries(&b, p.Subqueries)
+		for in := p.Body; in != nil; in = in.Query.Body {
+			b.WriteString(ifClause(in.Merged, "merged ") + ifClause(!in.Merged, "streamed ") + "body")
+			if in.Name.Raw != "" {
+				fmt.Fprint(&b, " ", in.Name.Raw)
+			}
+			if in.Columns != nil {
+				fmt.Fprint(&b, " (", names(in.Columns), ")")
+			}
+			b.WriteString("\n")
+			formatNode(&b, in.Query.Root, 1)
+			formatSubqueries(&b, in.Query.Subqueries)
+		}
 	default:
 		panic(fmt.Sprintf("engine: a plan of type %T", p))
 	}
@@ -894,7 +927,7 @@ func formatNode(b *strings.Builder, n Node, depth int) {
 	b.WriteString(strings.Repeat("  ", depth))
 	switch n := n.(type) {
 	case *Scan:
-		fmt.Fprint(b, "scan ", n.Table.Raw)
+		fmt.Fprint(b, "scan ", ifClause(n.Table.Raw == "", "body"), n.Table.Raw)
 		if n.Alias.Raw != "" {
 			fmt.Fprint(b, " as ", n.Alias.Raw)
 		}
@@ -1232,6 +1265,9 @@ func typeName(t s4qlpb.Type) string {
 		return "TEXT"
 	case s4qlpb.Type_TYPE_BLOB:
 		return "BLOB"
+	case expr.ColumnNumber, expr.ColumnMixed:
+		// Only a column of a body has one, which a message names.
+		return columnClass(t).String()
 	}
 	panic(fmt.Sprintf("engine: a column of type %v", t))
 }

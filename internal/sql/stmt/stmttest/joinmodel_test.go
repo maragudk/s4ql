@@ -49,6 +49,24 @@ func kindOfError(err string) string {
 	return kind
 }
 
+func TestJoinModel_Outcome_having(t *testing.T) {
+	const src = "select count(*) from a join b on b.k = a.k where b.k > ? group by 6 / a.h having 6 / a.h is not null"
+	for _, test := range []struct {
+		name  string
+		above int64
+		want  string
+	}{
+		{"should fail first in HAVING on a term of the groups", 1, fmt.Sprintf("%v in / (at offset %v)", stmttest.JoinDivision, strings.LastIndex(src, "6 / "))},
+		{"should test HAVING on a term of the groups after the conditions of the join", 2, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := planJoin(t, src, nil, joinQuery(t), test.above).Outcome(make([]bool, 2))
+			is.NotError(t, err)
+			is.Equal(t, test.want, got.Err)
+		})
+	}
+}
+
 func TestJoinModel_Outcome(t *testing.T) {
 	const drawn, sorted = "1,1 1,2 2,null 3,null 4,1 4,2", " order by b.h desc, a.k, b.k"
 	tests := []struct {
@@ -59,6 +77,7 @@ func TestJoinModel_Outcome(t *testing.T) {
 		{name: "should give the pairs of a left join and a row of NULLs for each row without one", src: "select a.k, b.k from a left join b on b.g = a.g", rows: drawn},
 		{name: "should turn the outer loop alone", src: "select a.k, b.k from a left join b on b.g = a.g", backward: []bool{true, false}, rows: "4,1 4,2 3,null 2,null 1,1 1,2"},
 		{name: "should turn the inner loop alone", src: "select a.k, b.k from a left join b on b.g = a.g", backward: []bool{false, true}, rows: "1,2 1,1 2,null 3,null 4,2 4,1"},
+		{name: "should give the one row of an aggregate with HAVING over no pair", src: "select count(*) from a join b on b.k = a.k where b.k > 99 having count(*) = 0", rows: "0"},
 		{name: "should give the pairs alone of an inner join", src: "select a.k, b.k from a join b on b.g = a.g", rows: "1,1 1,2 4,1 4,2"},
 		{name: "should keep the order of the loops where the terms of ORDER BY tie", src: "select a.k, b.k from a join b on b.g = a.g order by a.g", backward: []bool{true, true}, rows: "4,2 4,1 1,2 1,1"},
 		{name: "should not turn a delivered order", src: "select a.k, b.k from a join b on b.k = a.k order by a.k", backward: []bool{true, true}, rows: "1,1 2,2 3,3 4,4"},

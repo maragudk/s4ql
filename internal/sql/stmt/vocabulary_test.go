@@ -84,6 +84,12 @@ var allowed = map[string]bool{
 	"InList": true, "InList.X": true, "InList.Not": true, "InList.In": true, "InList.LParen": true, "InList.List": true,
 	"InList.Commas": true, "InList.RParen": true,
 
+	"Select.With": true, "With": true, "With.With": true, "With.CTEs": true, "With.Commas": true,
+	"CTE": true, "CTE.Name": true, "CTE.Columns": true, "CTE.As": true, "CTE.LParen": true, "CTE.Select": true, "CTE.RParen": true,
+	"ColumnNames": true, "ColumnNames.LParen": true, "ColumnNames.Columns": true, "ColumnNames.Commas": true, "ColumnNames.RParen": true,
+	"ColumnName": true, "ColumnName.Name": true,
+	"SubquerySource": true, "SubquerySource.LParen": true, "SubquerySource.Select": true, "SubquerySource.RParen": true,
+
 	"Paren": true, "Paren.LParen": true, "Paren.X": true, "Paren.RParen": true,
 
 	"FuncCall": true, "FuncCall.Name": true, "FuncCall.LParen": true, "FuncCall.Distinct": true, "FuncCall.Star": true, "FuncCall.Args": true, "FuncCall.Commas": true, "FuncCall.RParen": true,
@@ -167,6 +173,8 @@ var neverPresent = map[string]bool{"Drop.IfExists.Not": true}
 
 // allowListExtra holds statements for the fields that the corpus and the generators use too rarely.
 var allowListExtra = []string{
+	"with recursive c as not materialized (select 1), d(a collate nocase desc) as materialized (select 1) select * from c",
+	"with c(a, b) as (select 1, 2), d as (select a from c) select * from d",
 	"select a.* from t as a inner join u b on a.k=b.k",
 	"explain query plan select * from t",
 	"create table t (v int primary key autoincrement) strict, without rowid",
