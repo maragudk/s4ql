@@ -6073,9 +6073,16 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		writeFails    = "the write fails with "
 		writeSucceeds = "], and the rows of its condition the error "
 	)
-	// setFinds are the orFinds, and those of a DISTINCT of one table, whose event counts the rows that passed.
+	// setFinds are the orFinds, those of a DISTINCT of one table, whose event counts the rows that passed, and
+	// those of a join of three tables.
 	setFinds := func(differences ...string) []string {
-		return append(slices.Concat(orFinds(differences...), distinctFinds(table, anyOrder, differences...)), compared)
+		finds := append(slices.Concat(orFinds(differences...), distinctFinds(table, anyOrder, differences...)), compared)
+		for _, difference := range differences {
+			for _, order := range []string{"in the drawn order", "in sorted order", "in delivered order", "with aggregates"} {
+				finds = append(finds, "chain of joins "+order+" "+difference+": the engine gives")
+			}
+		}
+		return finds
 	}
 	// setDrift are the differences that follow a write with IN of a subquery that changes other rows, in
 	// its own commit and in every statement after it. Of a write whose caller never learned what became of
