@@ -7074,10 +7074,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"windowPartitionNull", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowRestartAlways", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowStatementOrder", defaultWorkload, "default", stmttest.Windows, numbered},
+		// The rows before the error of a later one have the wrong numbers too, as in seed 4611686018427400387.
 		{"windowOutputOrder", defaultWorkload, "default", stmttest.Windows, windowFinds(anywhere, "with other numbers", "with other rows before its error")},
 		{"windowDescAscends", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowNullsLast", defaultWorkload, "default", stmttest.Windows, numbered},
-		// It saves the sort of the window.
+		// It saves the sort of the window, and that alone where two windows differ only in the parameter that a
+		// ? of each is, with one value, as in seed 4611686018427387939.
 		{"windowSecondShared", defaultWorkload, "default", stmttest.Windows, append(slices.Clone(numbered), `the event of the window function has statement.spool_rows "`)},
 		{"windowUncharged", hammerWorkload, "hammer", stmttest.Windows, []string{"texts of a window and of its statement exceeded", "texts of two windows exceeded"}},
 		// The bugs of the time of a statement, by what [shiftOf] says of the values.
