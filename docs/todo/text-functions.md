@@ -241,7 +241,7 @@ Built on 2026-12-24 on branch `text-functions2`, in the commit format, the state
 | `select round(2.345, k / 2.0) from t` | `real in a call of round; write CAST(... AS INTEGER)` |
 | `select abs('-5')` | `text as an argument; write CAST(... AS REAL)` |
 | `select instr(s, b) from t` | `text and a blob in a call of instr; write CAST(... AS TEXT) for the blob` |
-| `select length(max(n, m)) from t`, with two integers | `column of type INTEGER in a call of length; write CAST(... AS TEXT) around the min, max, or nullif`, since a CAST of one value changes what it compares as |
+| `select length(max(n, m)) from t`, with two integers | `column of type INTEGER in a call of length; write CAST(... AS TEXT) around the outermost min, max, or nullif`, since a CAST of one value changes what it compares as |
 | `select length(null)` | `NULL as an argument; write CAST(NULL AS TEXT)`, and `INTEGER` or `REAL` where the argument is one |
 | `update t set i = abs(null)` | `NULL as an argument; write CAST(NULL AS REAL), or CAST(NULL AS INTEGER) beside an integer` |
 | `select instr(b, null) from t`, and `substr(null, 1)` | `NULL as an argument; write CAST(NULL AS TEXT), or CAST(NULL AS BLOB) beside a blob` |
@@ -250,7 +250,7 @@ Built on 2026-12-24 on branch `text-functions2`, in the commit format, the state
 | `select char()` | `char without an argument; write ''` |
 | `select max(r, 0) from t`, with `r real` | `a real compared with an integer in a call of max; write every argument with one type, such as 0.0 instead of 0 beside a real`. Where the 0 is the greatest, SQLite gives an integer, and the rewrite a real. |
 | `select cast(s as bigint) from t` | `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER` |
-| `select cast('1.5' as decimal(10, 2))`, and `numeric` | `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER for digits alone that fit 64 bits, or REAL`. SQLite gives an integer or a real, whichever the text is, and the CAST always the one that it names. |
+| `select cast('1.5' as decimal(10, 2))`, and `numeric` | `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER for digits alone that fit 64 bits, or REAL`. SQLite gives an integer or a real, whichever the text is, and the CAST always the one that it names. A real loses the digits of a number from 2^53 on. |
 | `select quote(?)` | `function that s4ql does not have; compute the value in the application and pass it as a ?`; with a column, `select the column and compute the value in the application` |
 | `create table t (k int primary key, v text default (quote('a')))` | `function that s4ql does not have; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT` |
 

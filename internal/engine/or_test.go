@@ -260,6 +260,13 @@ func TestEngine_or(t *testing.T) {
 			{"n >= 0 or cast(? || ? as text) not in ('a', s)", []any{long, long}, ""},
 			{"n = 1 or ? || ? in ('a', 'b')", []any{long, long}, failed},
 			{"n >= 0 or ? || ? in ('a')", []any{long, long}, failed},
+			{"n >= 0 or ? || ? in (s)", []any{long, long}, ""},
+			{"n >= 0 or cast(? || ? as blob) in (randomblob(4))", []any{long, long}, ""},
+			// An error of s4ql's own beside it, which waits for a row.
+			{"n >= 0 or n = 100 / cast('0' || '' as integer)", nil, ""},
+			{"n >= 0 or n = 9223372036854775807 + cast('1' || '2' as integer)", nil, ""},
+			{"n >= 0 or s = cast(cast(x'ff' as text) || ? as text)", []any{long}, ""},
+			{"n >= 0 or n = 1 / ? + cast(? || ? as integer)", []any{int64(0), long, long}, failed},
 			// One with a column, for each row.
 			{"n >= 0 or s || ? || ? = 'x'", []any{long, long}, ""},
 			{"n = 1 or s || ? || ? = 'x'", []any{long, long}, failed},

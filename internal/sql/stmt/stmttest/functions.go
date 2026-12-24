@@ -82,7 +82,8 @@ func (k *choices) computedRefusals(e stmt.Expression, p choicePlace, of []choice
 		default:
 			at = placeOf("")
 		}
-		if set, _ := k.kinds(o); at.takes == typeInteger && o.Function.Computes() && set&typeReal != 0 {
+		if set, _ := k.kinds(o); at.takes == typeInteger && (o.Function.Computes() || o.Chooses()) && set&typeReal != 0 {
+			// The evaluator refuses the value of the whole argument.
 			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: real %v%v (at offset %v)", name, at.advice, o.Span.Start))
 		}
 		of[i] = at

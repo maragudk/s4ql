@@ -907,6 +907,12 @@ func (f Function) Chooses() bool {
 	return f >= FuncCoalesce && f <= FuncIf || f == FuncMin || f == FuncMax
 }
 
+// Compares reports whether the function gives one of its arguments by what they compare as: [FuncNullif],
+// [FuncMin], or [FuncMax].
+func (f Function) Compares() bool {
+	return f == FuncNullif || f == FuncMin || f == FuncMax
+}
+
 // String of the function: its name as SQL writes it, such as lower, which is cast for every
 // [Function.Cast], or "" for no function.
 func (f Function) String() string {

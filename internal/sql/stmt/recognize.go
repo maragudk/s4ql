@@ -2381,8 +2381,8 @@ const (
 	// [argumentPlace] gives it, which has an [Argument] added to it, and the function above its lowest
 	// byte.
 	inFunction
-	// inCompared is added to the place of an argument for a value in a nullif, min, or max there, which
-	// compares it.
+	// inCompared is added to the place of an argument for a value of a call there that
+	// [Function.Compares].
 	inCompared place = 1 << 16
 )
 
@@ -2401,7 +2401,7 @@ func (p place) argument() Argument {
 
 // compared gives p for the values that a call of f at p compares and gives one of.
 func (p place) compared(f Function) place {
-	if p.argument() != 0 && (f == FuncNullif || f == FuncMin || f == FuncMax) {
+	if p.argument() != 0 && f.Compares() {
 		return p | inCompared
 	}
 	return p
@@ -2426,7 +2426,7 @@ func (p place) refusal(what string) string {
 		refusal := argumentRefusal(Function(p&^inCompared>>8), a, what)
 		if refusal != "" && p&inCompared != 0 {
 			// A CAST of one value changes what it compares as.
-			refusal += " around the min, max, or nullif"
+			refusal += " around the outermost min, max, or nullif"
 		}
 		return refusal
 	}

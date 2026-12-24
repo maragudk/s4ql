@@ -195,10 +195,10 @@ func (b build) sideLater(ctx context.Context, s *scan, fcs []Condition, side []c
 // that SQLite computes when a statement starts, whatever a row reaches and also where the table has no
 // row. Those are the sides of a comparison and the elements of IN that have a concatenation, of
 // literals and arguments alone, also in a CAST or arithmetic, which are no calls in SQLite. SQLite
-// computes an element where a row reaches it if the list has three or more and none has a column, and
-// the operand before a list of two or more. One with a call SQLite computes where a row reaches it, and
-// so it does every expression in ON of a left join, but for those in a subquery there, unless WHERE
-// rejects the row of NULLs.
+// computes an element where a row reaches it if the list has three or more and none has a column. So it
+// does the operand before a list, but a list of one constant, which it reads as =; one with a call; and
+// every expression in ON of a left join, but for those in a subquery there, unless WHERE rejects the row
+// of NULLs.
 func textsAtStart(fcs []Condition, conditions []condition) []*expr.Bound {
 	var texts []*expr.Bound
 	add := func(e Expr, bound *expr.Bound) {
@@ -211,7 +211,7 @@ func textsAtStart(fcs []Condition, conditions []condition) []*expr.Bound {
 		for j, side := range fc.Sides {
 			texts = append(texts, textsAtStart(side, c.sides[j])...)
 		}
-		if len(fc.List) < 2 {
+		if len(fc.List) == 0 || len(fc.List) == 1 && !perRow(fc.List[0]) {
 			add(fc.Tested, c.testedConstant)
 		}
 		add(fc.Value, c.constant)
@@ -220,6 +220,12 @@ func textsAtStart(fcs []Condition, conditions []condition) []*expr.Bound {
 		}
 	}
 	return texts
+}
+
+// perRow reports whether e has a value for each row, as [stmt.Expression.PerRow] says.
+func perRow(e Expr) bool {
+	a, ok := e.(*Arithmetic)
+	return ok && a.Expression.PerRow()
 }
 
 // hasConcat reports whether a node of the expression e is a concatenation.
@@ -242,11 +248,11 @@ func plain(e stmt.Expression) bool {
 	return !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return !plain(o) })
 }
 
-// evalTexts computes the texts for their errors. An evaluation error of s4ql's own, as of a cast in one,
-// comes here too, since a concatenation after it may be too long, for which SQLite fails.
+// evalTexts computes the texts for a length above the limit, as [expr.Bound.Long] does. Any other error
+// comes where a row reaches it.
 func evalTexts(texts []*expr.Bound) error {
 	for _, bound := range texts {
-		if _, err := bound.Eval(nil); err != nil {
+		if err := bound.Long(); err != nil {
 			return fromExpr(err)
 		}
 	}

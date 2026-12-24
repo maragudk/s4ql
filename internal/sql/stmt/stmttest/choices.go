@@ -369,7 +369,7 @@ type choicePlace struct {
 // compared gives p for the values that a nullif, min, or max at p compares: a CAST of one alone would
 // change what it compares as, so it goes around the call.
 func (p choicePlace) compared() choicePlace {
-	const around = " around the min, max, or nullif"
+	const around = " around the outermost min, max, or nullif"
 	if p.advice != "" && !strings.HasSuffix(p.advice, around) {
 		p.advice += around
 	}

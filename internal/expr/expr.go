@@ -142,8 +142,8 @@ const (
 	// placeArgument is less than the place of every argument, which has a [stmt.Argument] added to it, and
 	// the function in its upper byte.
 	placeArgument
-	// placeCompared is added to the place of an argument for a value in a nullif, min, or max there, which
-	// compares it.
+	// placeCompared is added to the place of an argument for a value of a call there that
+	// [stmt.Function.Compares].
 	placeCompared place = 1 << 15
 )
 
@@ -179,7 +179,7 @@ func (p place) advice() string {
 	}
 	if advice != "" && p&placeCompared != 0 {
 		// A CAST of one value changes what it compares as.
-		advice += " around the min, max, or nullif"
+		advice += " around the outermost min, max, or nullif"
 	}
 	return advice
 }
@@ -683,7 +683,7 @@ func (x *Program) addChoice(e stmt.Expression, p place, columns map[string]Colum
 		at, chosen := other, len(next) > 0 && next[0] == i
 		if chosen {
 			at, next = p, next[1:]
-			if p.argument() != 0 && (e.Function == stmt.FuncNullif || e.Function == stmt.FuncMin || e.Function == stmt.FuncMax) {
+			if p.argument() != 0 && e.Function.Compares() {
 				at |= placeCompared
 			}
 		}
@@ -1288,6 +1288,43 @@ func (b Bound) Eval(row []*s4qlpb.Value) (Value, error) {
 		return Value{}, internalError("an expression that is not bound")
 	}
 	return b.evalNode(int32(len(b.x.nodes)-1), row)
+}
+
+// Long computes the concatenations of b, which has no column, for one that is too long, and gives its
+// [ErrTooLong], also where [Bound.Eval] gives an evaluation error before it, since SQLite goes on past
+// that. A concatenation that such an error leaves without a value gives the error if its text could be
+// too long. Long is nil where no concatenation is.
+func (b Bound) Long() error {
+	if _, err := b.Eval(nil); err == nil || errors.Is(err, ErrTooLong) {
+		return err
+	}
+	for i := range b.x.nodes {
+		if b.x.nodes[i].kind != stmt.ExprConcat {
+			continue
+		}
+		if _, err := b.evalNode(int32(i), nil); err != nil && (errors.Is(err, ErrTooLong) || b.most(int32(i)) > b.limit) {
+			return err
+		}
+	}
+	return nil
+}
+
+// most bytes that the text of the node at the index i of b, which has no column, has in SQLite, for a
+// literal, a parameter, a concatenation, a CAST, or arithmetic.
+func (b Bound) most(i int32) int {
+	// The text of a number has fewer.
+	const number = 30
+	n := &b.x.nodes[i]
+	switch {
+	case n.kind == stmt.ExprConcat:
+		return b.most(n.left) + b.most(n.right)
+	case n.function.Cast() != 0:
+		return max(number, b.most(n.list[0]))
+	}
+	if v, err := b.evalNode(i, nil); err == nil {
+		return max(number, len(v.text))
+	}
+	return number
 }
 
 // evalNode of the nodes at the index i on the row.

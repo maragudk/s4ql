@@ -80,23 +80,54 @@ func (m *JoinModel) put(c *joinCondition, values []*string) {
 	}
 }
 
-// early computes the operands and the elements of IN of the OR c that concatenate literals and arguments
-// alone, whose error comes before any row but in ON of a left join. It sets m.Failed for an error.
+// early computes the concatenations of literals and arguments alone that are an operand or an element of
+// IN of the OR c, or stand in a CAST or arithmetic of such alone there, whose error comes before any row
+// but in ON of a left join. The operand before IN waits for a row, but before one constant, since SQLite
+// reads that as =. It sets m.Failed for an error.
 func (m *JoinModel) early(c *joinCondition) error {
 	if m.matches() && c.on {
 		return nil
 	}
 	for _, leaf := range Leaves([]stmt.Condition{c.Condition}) {
-		for _, t := range append([]stmt.Term{leaf.Tested, leaf.Value}, leaf.List...) {
-			if t.Expression.Kind != stmt.ExprConcat || !concatenates(t.Expression) {
-				continue
-			}
-			if _, err := m.evaluate(m.expression(t.Expression)); err != nil || m.Failed != "" {
-				return err
+		terms := append([]stmt.Term{leaf.Value}, leaf.List...)
+		if len(leaf.List) == 0 || len(leaf.List) == 1 && !leaf.List[0].Expression.PerRow() {
+			terms = append(terms, leaf.Tested)
+		}
+		for _, t := range terms {
+			for _, e := range concatenations(t.Expression) {
+				if _, err := m.evaluate(m.expression(e)); err != nil || m.Failed != "" {
+					return err
+				}
 			}
 		}
 	}
 	return nil
+}
+
+// concatenations of literals and parameters alone that are e, or that e holds in a CAST or in arithmetic
+// of such alone, each without those inside it, or none for any other e.
+func concatenations(e stmt.Expression) []stmt.Expression {
+	switch {
+	case e.Kind == stmt.ExprValue || e.Kind == stmt.ExprParameter:
+		return nil
+	case e.Kind == stmt.ExprConcat && concatenates(e):
+		return []stmt.Expression{e}
+	case e.Function.Cast() == 0 && !slices.Contains([]stmt.ExpressionKind{stmt.ExprNegate, stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide}, e.Kind):
+		return nil
+	}
+	if e.PerRow() || hasOtherCall(e) {
+		return nil
+	}
+	var found []stmt.Expression
+	for _, o := range e.Operands {
+		found = append(found, concatenations(o)...)
+	}
+	return found
+}
+
+// hasOtherCall reports whether a node of e is a call that is no CAST, or a CASE.
+func hasOtherCall(e stmt.Expression) bool {
+	return e.Kind == stmt.ExprCall && e.Function.Cast() == 0 || e.Chooses() || slices.ContainsFunc(e.Operands, hasOtherCall)
 }
 
 // concatenates reports whether e is a literal, a parameter, or a concatenation of those.

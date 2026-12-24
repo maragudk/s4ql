@@ -320,10 +320,11 @@ func TestEngine_functionAdvice(t *testing.T) {
 		{src: "select upper(substr(x'c3a961', 3, 1))", message: "blob as an argument; write CAST(... AS TEXT) (at offset 13)", follows: "select upper(cast(substr(x'c3a961', 3, 1) as text))"},
 		{src: "select k, upper(substr(b, 1)) from t where k = 1", message: "blob in a call of upper; write CAST(... AS TEXT) (at offset 16)", follows: "select k, upper(cast(substr(b, 1) as text)) from t where k = 1"},
 		// A value that is compared, whose CAST goes around the comparison.
-		{src: "select k, length(max(n, i)) from t order by k", message: "column of type INT in a call of length; write CAST(... AS TEXT) around the min, max, or nullif (at offset 21)", follows: "select k, length(cast(max(n, i) as text)) from t order by k"},
-		{src: "select length(max(9, 10))", message: "number as an argument; write CAST(... AS TEXT) around the min, max, or nullif (at offset 18)", follows: "select length(cast(max(9, 10) as text))"},
-		{src: "select upper(nullif(substr(x'61', 1), x'62'))", message: "blob as an argument; write CAST(... AS TEXT) around the min, max, or nullif (at offset 20)", follows: "select upper(cast(nullif(substr(x'61', 1), x'62') as text))"},
-		{src: "select substr('abc', min(?, 2.9))", message: "real as an argument; write CAST(... AS INTEGER) around the min, max, or nullif (at offset 28)", follows: "select substr('abc', cast(min(?, 2.9) as integer))", args: []any{2.5}},
+		{src: "select k, length(max(n, i)) from t order by k", message: "column of type INT in a call of length; write CAST(... AS TEXT) around the outermost min, max, or nullif (at offset 21)", follows: "select k, length(cast(max(n, i) as text)) from t order by k"},
+		{src: "select length(max(max(9, 5), min(10, 200)))", message: "number as an argument; write CAST(... AS TEXT) around the outermost min, max, or nullif (at offset 22)", follows: "select length(cast(max(max(9, 5), min(10, 200)) as text))"},
+		{src: "select length(max(9, 10))", message: "number as an argument; write CAST(... AS TEXT) around the outermost min, max, or nullif (at offset 18)", follows: "select length(cast(max(9, 10) as text))"},
+		{src: "select upper(nullif(substr(x'61', 1), x'62'))", message: "blob as an argument; write CAST(... AS TEXT) around the outermost min, max, or nullif (at offset 20)", follows: "select upper(cast(nullif(substr(x'61', 1), x'62') as text))"},
+		{src: "select substr('abc', min(?, 2.9))", message: "real as an argument; write CAST(... AS INTEGER) around the outermost min, max, or nullif (at offset 28)", follows: "select substr('abc', cast(min(?, 2.9) as integer))", args: []any{2.5}},
 		{src: "select abs(coalesce(nullif(?, 'b'), '-3'))", message: "text as an argument; write CAST(... AS REAL) (at offset 36)", follows: "select abs(cast(coalesce(nullif(?, 'b'), '-3') as real))", args: []any{"-2"}},
 		// A number.
 		{src: "select abs('-5')", message: "text as an argument; write CAST(... AS REAL) (at offset 11)", follows: "select abs(cast('-5' as real))"},
@@ -364,7 +365,21 @@ func TestEngine_functionAdvice(t *testing.T) {
 		follow.ok()
 		if strings.HasPrefix(c.src, "select") {
 			is.Equal(t, fmt.Sprint(d.o.run(t, c.src, oracleArgs(c.args)...).rows), fmt.Sprint(follow.got.rows), c.src)
+			continue
 		}
+		// The refused form in SQLite and the one that follows the advice end with the same rows, each on
+		// tables of its own.
+		refused, followed := newDuo(t, 0, functionSetUp...).o, newDuo(t, 0, functionSetUp...)
+		followed.run(c.follows, c.args...).ok()
+		is.Equal(t, "", refused.run(t, c.src, oracleArgs(c.args)...).err, c.src)
+		rows := "select * from t order by k"
+		if strings.HasPrefix(c.src, "create table w ") {
+			const insert = "insert into w (k) values (1)"
+			followed.run(insert).ok()
+			is.Equal(t, "", refused.run(t, insert).err)
+			rows = "select * from w"
+		}
+		is.Equal(t, fmt.Sprint(refused.run(t, rows).rows), fmt.Sprint(followed.run(rows).got.rows), c.src)
 	}
 	d.same()
 }
