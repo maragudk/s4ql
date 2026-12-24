@@ -225,3 +225,49 @@ The symptoms of `lateralFinds` in `/internal/engine/simulation_test.go`.
 ### Future work
 
 None.
+
+## Step 5: The reviews, and advice that holds in every place
+
+**Author:** correlated subqueries builder
+
+### Prompt Context
+
+**Verbatim prompt:** The same brief as step 1.
+**Interpretation:** A panel of one Claude reviewer on Opus and one of codex over the branch, and again over each change of the engine that follows from it.
+**Inferred intent:** Independent readers for the rows, and for what a refusal tells its reader to write.
+
+### What I did
+
+Five rounds, on 3acfb39e, 00d11fb0, 57e1f7f9, 7b73b4b2, and ccf8f3ce. The first found the internal error of a subquery with `randomblob` in an update that reads its rows again, the aggregate of outer columns in IN, and columns of the statement beside an aggregate. Every later round found faults of advice only: no statement that ran gave other rows than SQLite.
+
+`TestSimulation` of the other profiles then panicked, since a few subqueries of their generators, which the engine refused before, now run as correlated ones. `run.strayed` in `/internal/engine/simulation_test.go` judges those, and counts them.
+
+### Why
+
+The refusals are part of the interface. An agent follows them without a person, so a rewrite that runs and gives other rows is worse than none.
+
+### What worked
+
+Two forms that need no exception replaced two that needed a list of them. `1 in (select 1 from ...)` and `1 not in (select 1 from ...)` stand for `exists` and `not exists` of a join. `group by u.k = u.k`, over a key, stands for `group by` of an outer column, and keeps `having`, `in`, and the absence of a group for no rows.
+
+### What didn't work
+
+The first advice for `exists` of a join, `x in (select c ...)`, was amended three times: for an aggregate and an `offset`, for a left join, and for an `or`. Each round found the next exception, the last one a missing pair of parentheses around `x is null or x not in (...)` beside `and`, with which a `delete` takes rows that it should keep. The advice for `group by` first said to put the `having` into a `case`, which gives a value for no rows with `having count(*) < 2`.
+
+`TestSimulation -short` failed with `panic: runtime error: index out of range [-1]` in `subqueryRule`, and later in `WhereRule`. Both look up the column of a subquery in its own table, where a correlated one has none.
+
+### What I learned
+
+When a rewrite needs a second exception, look for another rewrite.
+
+### What was tricky
+
+The judging of the strays: a write in the log, one of a transaction, one refused, and one read only in part each reach the judges by another way.
+
+### What warrants review
+
+The messages of `rejectJoinIn` and `nestedSubquery` in `/internal/sql/stmt`, and the table of rewrites in `/docs/todo/subqueries.md`, whose rows `TestEngine_correlatedRefusals` runs.
+
+### Future work
+
+`in` of a subquery inside a subquery is still told to run alone, also where it names a column of the subquery around it. It then fails with `no such column`.

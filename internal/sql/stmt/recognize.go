@@ -1861,7 +1861,7 @@ func (r *recognizer) existsSubquery(e *ast.Exists, deep string) (int, Span, int)
 }
 
 // nestedSubquery refuses a subquery of a subquery, with what to write instead.
-const nestedSubquery = "subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column of the SELECT around it, join its table there, by JOIN with its conditions in ON for EXISTS, and by LEFT JOIN with them in ON and a column of its primary key IS NULL in WHERE for NOT EXISTS, and write 1 IN (SELECT 1 FROM ...) in place of the outer EXISTS, or 1 NOT IN (SELECT 1 FROM ...) in place of the outer NOT EXISTS"
+const nestedSubquery = "subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column outside it, and both are conditions EXISTS or NOT EXISTS without an OR, an aggregate, a GROUP BY, or an OFFSET, join its table in the outer one, by JOIN with its conditions in ON for EXISTS, and by LEFT JOIN with them in ON and a column of its primary key IS NULL in WHERE for NOT EXISTS, and write 1 IN (SELECT 1 FROM ...) in place of the outer EXISTS, or 1 NOT IN (SELECT 1 FROM ...) in place of the outer NOT EXISTS, each column with its table before it, and without any ORDER BY and LIMIT above zero"
 
 // subquery sq, the value of a comparison, of a result column, or of an assignment: SELECT and its clauses
 // in parentheses, as [recognizer.selectOf] reads them, in a statement and not in a subquery. It

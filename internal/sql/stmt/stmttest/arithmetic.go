@@ -183,7 +183,7 @@ func CorrelatedRefusals(s stmt.Statement, columns []TableColumn, columnsOf func(
 		}
 		for _, g := range q.GroupBy {
 			if g.Kind == stmt.ExprColumn && outside(g.Column) {
-				refuse("column outside a subquery in its GROUP BY; leave it out, or, in place of a GROUP BY of nothing else, write GROUP BY c = c with a column c of the primary key of the table of the subquery, without any ORDER BY and LIMIT above zero", g.Column.Offset)
+				refuse("column outside a subquery in its GROUP BY; leave it out, or, in place of a GROUP BY of nothing else, write GROUP BY c = c with a column c of the primary key of the first table of the subquery, without any ORDER BY and LIMIT above zero", g.Column.Offset)
 			}
 		}
 		if q.Distinct && len(q.Columns) == 1 && outside(q.Columns[0]) {
