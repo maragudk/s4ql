@@ -179,7 +179,7 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 		}
 		return ""
 	}
-	if modelled(s) || p.valued(s) {
+	if p.modelled(s) || p.valued(s) {
 		return p.joinOutcome(src, c, s.(*stmt.Select), bound, args, r, o)
 	}
 	if orChange(s) {

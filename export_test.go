@@ -38,7 +38,7 @@ func OpenStoreConnector(ctx context.Context, h host.Host, s store.Store, o Optio
 	var c *connector
 	db, err := (&opener{connect: func(ctx context.Context, d driver.Driver, maxOpen int) (*connector, error) {
 		var err error
-		c, err = newConnector(ctx, h, s, o, co, d, maxOpen)
+		c, err = newConnector(ctx, h, s, o, co, nil, d, maxOpen)
 		return c, err
 	}}).openDB(ctx)
 	return db, c, err
@@ -58,7 +58,7 @@ func OpenOwnedStore(ctx context.Context, h host.Host, s interface {
 	io.Closer
 }, o Options, co core.Options) (*sql.DB, error) {
 	return (&opener{connect: func(ctx context.Context, d driver.Driver, maxOpen int) (*connector, error) {
-		return ownedConnector(ctx, h, s, o, co, d, maxOpen)
+		return ownedConnector(ctx, h, s, o, co, nil, d, maxOpen)
 	}}).openDB(ctx)
 }
 
@@ -70,6 +70,6 @@ func RegisterStore(name string, h host.Host, s store.Store, o Options, co core.O
 
 func storeOpener(h host.Host, s store.Store, o Options, co core.Options) *opener {
 	return &opener{connect: func(ctx context.Context, d driver.Driver, maxOpen int) (*connector, error) {
-		return newConnector(ctx, h, s, o, co, d, maxOpen)
+		return newConnector(ctx, h, s, o, co, nil, d, maxOpen)
 	}}
 }

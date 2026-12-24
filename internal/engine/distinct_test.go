@@ -294,9 +294,6 @@ func TestEngine_distinctAdvice(t *testing.T) {
 		{"select k from p where a = (select distinct a from p order by s, r limit 1) order by k", "ORDER BY s outside the list of SELECT DISTINCT; read the value in a statement of its own, and bind it", "s, r", "", nil},
 		{"select k from p where a = (select distinct a from p order by s desc limit 1) order by k", "ORDER BY s outside the list of SELECT DISTINCT; write GROUP BY in place of DISTINCT and ORDER BY min(s) desc, a", "s desc", "select k from p where a = (select a from p group by a order by min(s) desc, a limit 1) order by k", nil},
 		{"select distinct c.*, p.a + 1 as x from p join c on c.p = p.k limit 9", "LIMIT on SELECT DISTINCT without ORDER BY; write result column 4 before the *, and add ORDER BY c.k, x", "9", "select distinct p.a + 1 as x, c.* from p join c on c.p = p.k order by c.k, x limit 9", lastFirst},
-		{"select count(distinct a) from p", "DISTINCT in count; select the values with SELECT DISTINCT where they are not NULL, and count the rows", "distinct", "select distinct a from p where a is not null", func(rows []string) []string { return []string{fmt.Sprint(len(rows))} }},
-		{"select sum(distinct a) from p", "DISTINCT in sum or avg; select the values with SELECT DISTINCT, and add or average them in the application", "distinct", "select distinct a from p where a is not null", sumOf},
-		{"select min(distinct a) from p", "DISTINCT in a call; leave out DISTINCT", "distinct", "select min(a) from p", nil},
 		{"select max(all a) from p", "ALL in a call; leave out ALL", "all", "select max(a) from p", nil},
 	} {
 		t.Run(tc.refused, func(t *testing.T) {

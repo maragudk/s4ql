@@ -147,7 +147,7 @@ func UpsertSites(c stmt.Conflict) []ArithmeticSite {
 // a table whose key is the column of the name key, of the kind, with the arguments args: a statement
 // that gives a row where SQLite shows the quirk of n, as [Quirk] says, and its arguments. For an
 // operator that names no column, of the table or of excluded, a whole expression without a column or
-// a part without a column of one with a column, it is a select of the one value of n, which needs no
+// a part without a column of one with a column that computes it once, as [Once] says, it is a select of the one value of n, which needs no
 // row, since the documented rule computes every such part before the insert, whatever the key and
 // the WHERE. Otherwise it is the upsert of the row of s, with a DO UPDATE that sets the key
 // to itself where every condition holds that the documented rule evaluates the site after, those of
@@ -158,7 +158,9 @@ func UpsertSites(c stmt.Conflict) []ArithmeticSite {
 // it in a savepoint that it rolls back.
 func UpsertQuirkQuery(s *stmt.Insert, src, key string, site ArithmeticSite, n stmt.Expression, kind error, args []any) (string, []any) {
 	condition, bound := Quirk(n, kind, args)
-	if !n.PerRow() {
+	reached, reachedArgs := ComputedWhere(site.Root, n, args)
+	condition, bound = condition+reached, append(bound, reachedArgs...)
+	if Once(site.Root, n) {
 		return "select 1 where " + condition, bound
 	}
 	guard := s.Conflict.Where

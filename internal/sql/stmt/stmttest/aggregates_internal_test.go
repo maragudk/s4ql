@@ -124,6 +124,10 @@ func TestAggregates(t *testing.T) {
 				src = fmt.Sprintf(form, "t1", "v1")
 			}
 			_, err := stmt.Check(src)
+			if form == "select count(distinct %[2]v) from %[1]v" {
+				is.NotError(t, err, src)
+				continue
+			}
 			is.True(t, err != nil, src)
 			is.True(t, strings.HasPrefix(err.Error(), "s4ql: not supported:"), fmt.Sprintf("%q: %v", src, err))
 			is.True(t, IsAggregateRefused(src), src)
@@ -244,6 +248,10 @@ func TestAggregates(t *testing.T) {
 				c := q.Next()
 				s, err := stmt.Check(c.Src)
 				if !c.Supported {
+					if IsAggregateRefused(c.Src) && strings.HasPrefix(c.Src, "select count(distinct ") {
+						is.NotError(t, err, c.Src)
+						continue
+					}
 					is.True(t, err != nil, c.Src)
 					if IsAggregateRefused(c.Src) {
 						refused++

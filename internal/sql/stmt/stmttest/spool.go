@@ -244,7 +244,7 @@ func (r *GroupResult) displacements(groups []groupArrival, n int) {
 
 // checkGroupKeys looks for a strict error in the generated division keys.
 func (r *GroupResult) checkGroupKeys(q *stmt.Select, args []any, input string, query groupQuery) error {
-	if slices.ContainsFunc(q.GroupBy, func(e stmt.Expression) bool { return e.Kind == stmt.ExprDivide }) {
+	if slices.ContainsFunc(q.GroupBy, func(e stmt.Expression) bool { return e.Kind == stmt.ExprDivide || hasChoice(e) }) {
 		rw := NewRowWalk(1_000_000_000)
 		code, params := rw.Values(q.GroupBy, args)
 		where, values := whereText(q.Where, nil, args)

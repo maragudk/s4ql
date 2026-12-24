@@ -49,9 +49,6 @@
 | `select distinct c.*, p.a + 1 as x from p join c on c.p = p.k limit 2` | `LIMIT on SELECT DISTINCT without ORDER BY; write result column 4 before the *, and add ORDER BY c.k, x` | `select distinct p.a + 1 as x, c.* from p join c on c.p = p.k order by c.k, x limit 2` |
 | More than 999 different columns and expressions | `SELECT DISTINCT of more than 999 columns; leave out columns that the others decide` | A shorter list |
 | A row over the length limit | `SELECT DISTINCT of a row over the length limit; leave out a long column` | A shorter list |
-| `select count(distinct a) from p` | `DISTINCT in count; select the values with SELECT DISTINCT where they are not NULL, and count the rows` | `select distinct a from p where a is not null` |
-| `select sum(distinct a) from p`, and `avg` | `DISTINCT in sum or avg; select the values with SELECT DISTINCT, and add or average them in the application` | `select distinct a from p` |
-| `select min(distinct a) from p`, and in `max`, `lower`, and `hex` | `DISTINCT in a call; leave out DISTINCT` | `select min(a) from p` |
 | `select max(all a) from p`, and in every call | `ALL in a call; leave out ALL` | `select max(a) from p` |
 
 The engine gives the messages that need the table: the one that names `k` outside the list, the two of `limit`, that of 999 columns, and that of a long row. The [statement pass](../../internal/sql/stmt/README.md#not-supported) gives the others. The one of a long row comes while the rows are read, once the row is computed, and every other before anything is computed.
@@ -64,9 +61,46 @@ The engine gives the messages that need the table: the one that names `k` outsid
 - **The sign of a zero.** The row shown is the first that the scan visits, so it follows the access. For `select distinct x * 0.0 from t` with an `x` of -1.0 in the first row and 1.0 in the second, s4ql gives -0.0. SQLite gives 0.0 once an index on `x desc` serves its scan. The draw decides no sign: where duplicates can differ in it, a spool sorts, and the scan runs forward.
 - **A scalar subquery with several distinct values.** `where a = (select distinct a from p)` fails in s4ql at the second value, as [every scalar subquery](subquery-rows.md) does at its second row. SQLite takes the first.
 
+## `count(distinct x)` (2026-12-23)
+
+`count(distinct x)` runs wherever `count(x)` does. The rule is in the [roadmap](../roadmap.md#reading), the operator in the [engine's README](../../internal/engine/README.md#countdistinct-x), the set of values in the [core's README](../../internal/core/README.md#a-set-of-values), and the checks in the [generator's README](../../internal/sql/stmt/stmttest/README.md#countdistinct-x).
+
+### Decisions of `count(distinct x)`
+
+- **The values are kept, and the rows are not sorted.** To sort the input by `x` after the grouping terms would need nothing kept, but it holds every row, serves one argument only, and moves the errors and the input order of `sum` and `avg` beside it. A set holds each different value once, serves any number of arguments, and leaves the scan as it is.
+- **The set is in Go up to 1 MiB and in a temporary database after that,** as the spools are. Every `count(distinct x)` of a query shares it, each with its values apart, so they share the 1 MiB and one database.
+- **A value costs its bytes and 18 more,** which is 26 for a number. A repeated value costs nothing. The bytes come back when the group ends, before its row takes room in a sort. A statement over the limit fails with `ErrSpoolLimit`.
+- **What it costs in time.** Over 200,000 rows on a busy Mac Mini, `count(x)` takes 0.16 seconds, `count(distinct x)` of ten values 0.27, and of 200,000 different integers, which no longer fit in Go, 0.72. That is 5.2 MB of the limit.
+- **A distinct count in both the list and `order by` is computed once,** as every repeated aggregate is. As for those, that goes by the text: `count(distinct a)` and `count(distinct p.a)` are two aggregates, and each takes its bytes.
+- **The event needs no attribute of its own.** `statement.spool_rows` and `statement.spool_bytes` say how many values and bytes the statement held at the most, also when none of them left Go. With `statement.rows_read` they tell an operator what they need: whether a count is slow for its rows or for its values, and roughly how near it is to the limit. As for spools, what each set and each spool held at the most is added, also where the statement did not hold them at once, so the sum can be over the limit.
+
+### Refusals of `distinct` in an aggregate
+
+`TestEngine_countDistinctAdvice` runs each rewrite, and compares what it leads to with SQLite's result for the refused statement.
+
+| Form | Message | Write instead |
+| --- | --- | --- |
+| `select sum(distinct a) from p`, and `avg` | `DISTINCT in sum or avg; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add or average those that are not NULL in the application` | `select distinct a from p`, and with `group by s`, `select distinct s, a from p` |
+| `select total(distinct a) from p` | `DISTINCT in total; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add those that are not NULL in the application` | The same |
+| `select group_concat(distinct s) from p`, and `string_agg` | `DISTINCT in group_concat or string_agg; select the values with SELECT DISTINCT, beside any GROUP BY terms, and join those that are not NULL in the application` | `select distinct s from p` |
+| `select min(distinct a) from p`, and in `max`, `lower`, and `hex` | `DISTINCT in a call; leave out DISTINCT` | `select min(a) from p` |
+| `select distinct count(distinct a) from p` | `DISTINCT with an aggregate; leave out DISTINCT` | `select count(distinct a) from p` |
+| `select count(distinct a, s) from p` | SQLite's `wrong number of arguments to function count()`, after the errors of names. With more than 1,000 arguments, s4ql's `wrong number of arguments`, where SQLite's parser gives `too many arguments on function count` | |
+| `select count(distinct *) from p` | SQLite's `near "*": syntax error` | |
+| `count(distinct x)` of a value over the length limit | `count(DISTINCT) of a value over the length limit; leave the value out with WHERE, and count it in the application` | A `where` without the value, and one more in the application |
+
+### Known differences of `count(distinct x)` from SQLite
+
+- **A value near the length limit.** SQLite makes a record of the value to compare it, unless its plan reads one row by a key. A value of a column is in the record of its row, which is longer, so only a computed one can be too long. Where the record of `s || 'x'` is over the limit, `select count(distinct s || 'x') from p` gives `string or blob too big` in SQLite, and with `where k = 1` it gives 1. s4ql gives its own refusal for both. The limit is a billion bytes unless `sqlite3_limit` lowers it.
+
+Everything else that differs does so for every aggregate, such as the refusals of a [column beside an aggregate](aggregates.md) and of a `limit` without `group by`.
+
 ## Next and open
 
-- **Next: `count(distinct x)`,** decided by the lead. It is common, no single statement replaces it, and its result does not depend on the order. `sum(distinct x)` and `avg(distinct x)` come after it: the order of the values decides their overflow and their last bits.
+- **Open: `sum(distinct x)` and `avg(distinct x)`.** The order of the values decides their overflow and their last bits, and SQLite's order is that of its scan. The set tells which value is new, so they could add it as it comes, which is SQLite's result for the same scan.
+- **Open: `count(a, b)` without `distinct`,** and `sum`, `avg`, and `randomblob` with a wrong number of arguments, give s4ql's `wrong number of arguments` from the statement pass. `count(distinct a, b)` gives SQLite's error, and the others could in the same way.
+- **Open: values of both kinds at once.** A bound argument has one type for a statement, so 1 and 1.0, or a text and a blob of the same bytes, never meet in one count. The set tells them apart as SQLite does, and `TestValueSet_Add` in the core checks it, but no statement reaches it.
+
 - **Open: each value is in the spool twice.** The spool holds the key that it sorts by and the row that it gives, which has the same values, so a text counts twice against `SpoolLimit`. A spool that gives its key back would need half the space. It must keep the sign of a zero.
 - **Open: `group by` without aggregates keeps every row in its spool.** It needs only the first row of each group, and could look a key up as `distinct` does.
 - **Open: a `distinct` over a join always sorts in a spool,** unless its list holds values alone. Where the list starts with the primary key of the outer table and the outer loop reads by it, the rows could stream one outer row at a time.

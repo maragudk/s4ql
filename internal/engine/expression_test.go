@@ -929,6 +929,8 @@ func (p *pair) changedBefore(u *stmt.Update, args []any, ee *expr.Error) bool {
 			}
 			for _, kind := range stmttest.EvaluationKinds {
 				quirk, bound := stmttest.Quirk(n, kind, args)
+				reached, reachedArgs := stmttest.ComputedWhere(site.Root, n, args)
+				quirk, bound = quirk+reached, append(bound, reachedArgs...)
 				if p.rows("select 1 from ("+first+") where "+quirk, append(slices.Clone(firstArgs), bound...)) {
 					return false
 				}

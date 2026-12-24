@@ -370,8 +370,9 @@ func (s *distinctSequence) refused(r Rand) Call {
 	case 6:
 		return refuse("leave out DISTINCT beside an aggregate", "select distinct count(*) from items"+where, "DISTINCT with an aggregate; leave out DISTINCT", "select count(*) from items"+where)
 	case 7:
-		return refuse("count the rows of a DISTINCT", "select count(distinct "+a+") from items", "select the values with SELECT DISTINCT where they are not NULL",
-			fmt.Sprintf("select distinct %v from items where %[1]v is not null", a))
+		// Both run: the count of the values, whose rules [Profile.CountDistinct] checks, and the values.
+		s.queue = append(s.queue, Call{Src: fmt.Sprintf("select distinct %v from items where %[1]v is not null", a), Query: true, Supported: true})
+		return Call{Src: "select count(distinct " + a + ") from items", Query: true}
 	}
 	return refuse("leave out DISTINCT beside randomblob", "select distinct randomblob(1) from items"+where, "DISTINCT with randomblob; leave out DISTINCT", "")
 }

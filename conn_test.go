@@ -2003,7 +2003,7 @@ func TestDefaults(t *testing.T) {
 		for src, want := range map[string]string{
 			"create table d (k int primary key, v real default 1) strict, without rowid":                              "DEFAULT of another type than its column (at offset 50)",
 			"create table d (k int primary key, v real default (1 + 1)) strict, without rowid":                        "DEFAULT of another type than its column (at offset 50)",
-			"create table d (k int primary key, v int default (abs(1))) strict, without rowid":                        "function other than lower, hex, randomblob, and those of date and time (at offset 50)",
+			"create table d (k int primary key, v int default (abs(1))) strict, without rowid":                        "function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time (at offset 50)",
 			"create table d (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid": "modifier of a date and time function; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT (at offset 73)",
 			"create table d (k int primary key, v int default (random())) strict, without rowid":                      "random other than randomblob (at offset 50)",
 			"create table d (k int primary key, v int default (1 = 1)) strict, without rowid":                         "comparison in a DEFAULT (at offset 50)",
@@ -5911,7 +5911,7 @@ func TestCountStar(t *testing.T) {
 			{"select count(*), * from users", "* beside an aggregate (at offset 17)"},
 			{"select count() from users", "count without * (at offset 13)"},
 			{"select count(id, grp) from users", "wrong number of arguments (at offset 15)"},
-			{"select count(distinct id) from users", "DISTINCT in count; select the values with SELECT DISTINCT where they are not NULL, and count the rows (at offset 13)"},
+			{"select sum(distinct id) from users", "DISTINCT in sum or avg; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add or average those that are not NULL in the application (at offset 11)"},
 			{"select count(*) filter (where id > 0) from users", "FILTER clause (at offset 16)"},
 			{"select count(*) over () from users", "OVER clause (at offset 16)"},
 			{"select total(id) from users", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
@@ -5925,7 +5925,7 @@ func TestCountStar(t *testing.T) {
 			{"select count(*) as n from users where n > 0", "alias in WHERE (at offset 38)"},
 			{"insert into empty values (1, count(*))", "function call (at offset 29)"},
 			{"delete from empty returning count(*)", "result column other than a column or * (at offset 28)"},
-			{"create table w (k int primary key, v int default (count(*))) strict, without rowid", "function other than lower, hex, randomblob, and those of date and time (at offset 50)"},
+			{"create table w (k int primary key, v int default (count(*))) strict, without rowid", "function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time (at offset 50)"},
 		} {
 			_, err := db.ExecContext(t.Context(), c.src)
 			is.Equal(t, c.want, notSupported(t, err), c.src)
@@ -6764,6 +6764,36 @@ func TestJoinSpoolLimit(t *testing.T) {
 	is.EqualSlice(t, []int64{1, 2, 3}, values(t, tx, "select a.k"+from+" order by a.k,b.k"))
 	is.NotError(t, tx.Commit())
 	is.EqualSlice(t, []int64{3}, values(t, db, "select count(*)"+from))
+}
+
+func TestCountDistinct(t *testing.T) {
+	w := newWorld(t)
+	o := w.options("a")
+	// Three numbers fit, and the 20 of the table do not.
+	o.SpoolLimit = 100
+	db, err := s4ql.OpenStore(t.Context(), w.host, w.client(), o, coreOptions())
+	is.NotError(t, err)
+	defer func() { is.NotError(t, db.Close()) }()
+	is.NotError(t, db.PingContext(t.Context()))
+	exec(t, db, "create table t (k int primary key, g int) strict, without rowid")
+	for k := range 20 {
+		exec(t, db, fmt.Sprintf("insert into t values (%v, %v)", k, k%3))
+	}
+	tx := begin(t, db, nil)
+	for _, r := range []querier{db, tx} {
+		is.EqualSlice(t, []int64{3}, values(t, r, "select count(distinct g) from t"))
+		is.EqualSlice(t, []int64{3}, values(t, r, "select count(distinct k) from t where k < 3"))
+		_, err = query(t.Context(), r, "select count(distinct k) from t")
+		is.Error(t, s4ql.ErrSpoolLimit, err)
+	}
+	// The transaction goes on after the refusal.
+	res, err := tx.ExecContext(t.Context(), "delete from t where k > (select count(distinct g) from t)")
+	is.NotError(t, err)
+	n, err := res.RowsAffected()
+	is.NotError(t, err)
+	is.Equal(t, int64(16), n)
+	is.NotError(t, tx.Commit())
+	is.EqualSlice(t, []int64{4}, values(t, db, "select count(*) from t"))
 }
 
 func TestReadSpoolAlias(t *testing.T) {

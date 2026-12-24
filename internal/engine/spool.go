@@ -606,6 +606,9 @@ func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[
 		if err != nil {
 			return err
 		}
+		if expressionClass(key, bound).several() {
+			return severalIn("GROUP BY", key.Span.Start)
+		}
 		g.bound = append(g.bound, bound)
 		if key.Kind == stmt.ExprColumn {
 			g.restore[of[key.Column.Fold()]] = i
@@ -662,7 +665,7 @@ func (b build) groupedRows(src source) *aggregate {
 	r := b.list
 	g := r.inputs
 	if g == nil {
-		return r.aggregate(src, b.how.bugs)
+		return b.countingDistinct(r.aggregate(src, b.how.bugs))
 	}
 	g.source, g.engine, g.usage, g.limit = src, b.how.e, b.how.usage, b.limit
 	if b.joined && b.how.bugs.joinUncharged {
@@ -683,7 +686,7 @@ func (b build) groupedRows(src source) *aggregate {
 		// The planted bug adds a descending arrival number to the key.
 		g.dirs = append(g.dirs, true)
 	}
-	a := r.aggregate(g, b.how.bugs)
+	a := b.countingDistinct(r.aggregate(g, b.how.bugs))
 	if r.bugs.groupHavingIgnored {
 		// The planted bug loses the predicate on the completed group.
 		a.having.group = nil

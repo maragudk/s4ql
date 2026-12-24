@@ -536,7 +536,6 @@
 6	reached: distinct: advice followed: add the key to the order
 6	reached: distinct: advice followed: add the rest to the order
 9	reached: distinct: advice followed: add the term to the list
-10	reached: distinct: advice followed: count the rows of a DISTINCT
 9	reached: distinct: advice followed: order by the whole list
 17	reached: distinct: delivered backward
 15	reached: distinct: delivered forward
@@ -556,7 +555,6 @@
 6	reached: distinct: refused: add the key to the order
 6	reached: distinct: refused: add the rest to the order
 10	reached: distinct: refused: add the term to the list
-10	reached: distinct: refused: count the rows of a DISTINCT
 8	reached: distinct: refused: group and order by min
 11	reached: distinct: refused: leave out DISTINCT beside GROUP BY
 8	reached: distinct: refused: leave out DISTINCT beside an aggregate
@@ -643,6 +641,56 @@
 110	reached: time: unixepoch in the select list
 38	reached: time: unixepoch in the WHERE of DO UPDATE
 163	reached: time: unixepoch in WHERE
+
+# count(distinct x), of the profile countdistinct: a third of what it reaches.
+16	reached: countdistinct: LIMIT 0
+125	reached: countdistinct: NULL that does not count
+4	reached: countdistinct: advice followed: leave out DISTINCT before a count
+4	reached: countdistinct: advice followed: leave out DISTINCT before a count of groups
+2	reached: countdistinct: advice followed: leave out DISTINCT in min and max
+64	reached: countdistinct: count(distinct x) in HAVING
+164	reached: countdistinct: count(distinct x) in a read-only transaction
+114	reached: countdistinct: count(distinct x) in a scalar subquery
+123	reached: countdistinct: count(distinct x) in a write transaction
+67	reached: countdistinct: count(distinct x) in a write transaction after a change of rows
+306	reached: countdistinct: count(distinct x) of duplicates beside another aggregate
+32	reached: countdistinct: count(distinct x) over a left join
+19	reached: countdistinct: count(distinct x) over a left join: duplicate dropped
+187	reached: countdistinct: count(distinct x) over a table
+122	reached: countdistinct: count(distinct x) over a table: duplicate dropped
+21	reached: countdistinct: count(distinct x) over an inner join
+10	reached: countdistinct: count(distinct x) over an inner join: duplicate dropped
+42	reached: countdistinct: count(distinct x) over groups of a left join
+20	reached: countdistinct: count(distinct x) over groups of a left join: duplicate dropped
+292	reached: countdistinct: count(distinct x) over groups of a table
+135	reached: countdistinct: count(distinct x) over groups of a table: duplicate dropped
+32	reached: countdistinct: count(distinct x) over groups of an inner join
+13	reached: countdistinct: count(distinct x) over groups of an inner join: duplicate dropped
+49	reached: countdistinct: count(distinct x) that fails: s4ql: division by zero
+12	reached: countdistinct: count(distinct x) that fails: s4ql: integer overflow
+34	reached: countdistinct: duplicate after more than five values
+146	reached: countdistinct: duplicate apart from its like
+50	reached: countdistinct: duplicate with a zero of the other sign
+53	reached: countdistinct: groups in delivered order
+82	reached: countdistinct: groups in sorted order
+50	reached: countdistinct: groups in the order of an aggregate
+79	reached: countdistinct: groups with LIMIT
+119	reached: countdistinct: groups with different counts
+5	reached: countdistinct: refused: add the values
+8	reached: countdistinct: refused: add the values of total
+5	reached: countdistinct: refused: average the values of a group
+2	reached: countdistinct: refused: join the values
+5	reached: countdistinct: refused: leave out DISTINCT before a count
+4	reached: countdistinct: refused: leave out DISTINCT before a count of groups
+3	reached: countdistinct: refused: leave out DISTINCT in min and max
+9	reached: countdistinct: rows before the error of a count(distinct x)
+122	reached: countdistinct: several count(distinct x)
+35	reached: countdistinct: value of another count(distinct x)
+131	reached: countdistinct: value of the group before
+4	reached: distinct: advice followed: add the values
+6	reached: distinct: advice followed: add the values of total
+3	reached: distinct: advice followed: average the values of a group
+2	reached: distinct: advice followed: join the values
 # Inserts of several rows, of the profile inserts, and the forms beside them that s4ql refuses: a
 # third of what it reaches.
 21	reached: rows: RETURNING in the order of the text
@@ -819,3 +867,106 @@
 13	reached: joins: names: error: an ambiguous name in WHERE
 9	reached: joins: names: error: an ambiguous name in the select list
 9	reached: joins: names: error: a position out of range in ORDER BY
+
+# CASE and the functions that give one of their arguments, of the profile conditional: a third of what it reaches.
+207	reached: case: - before a choice
+29	reached: case: a term of GROUP BY in a choice
+5	reached: case: advice followed: a condition as a value
+6	reached: case: advice followed: a condition beside the operand of CASE
+7	reached: case: advice followed: a condition without a comparison
+5	reached: case: advice followed: a literal before IS in CASE
+4	reached: case: advice followed: a subquery in a function
+4	reached: case: advice followed: BETWEEN in CASE
+6	reached: case: advice followed: NOT BETWEEN in CASE
+6	reached: case: advice followed: NOT in CASE
+7	reached: case: advice followed: OR in CASE
+5	reached: case: advice followed: several types beside NULL
+7	reached: case: advice followed: several types in GROUP BY
+4	reached: case: advice followed: several types in max
+3	reached: case: advice followed: several types in ORDER BY
+6	reached: case: advice followed: several types in SET
+5	reached: case: advice followed: several types in WHERE
+5	reached: case: an operand that would fail, and that no choice takes
+80	reached: case: CASE in an aggregate
+134	reached: case: CASE in DEFAULT
+27	reached: case: CASE in DO UPDATE
+21	reached: case: CASE in GROUP BY
+14	reached: case: CASE in HAVING
+46	reached: case: CASE in ON
+75	reached: case: CASE in ORDER BY
+36	reached: case: CASE in SET
+506	reached: case: CASE in the select list
+180	reached: case: CASE in WHERE
+15	reached: case: CASE of a value in an aggregate
+73	reached: case: CASE of a value in DEFAULT
+7	reached: case: CASE of a value in DO UPDATE
+9	reached: case: CASE of a value in GROUP BY
+22	reached: case: CASE of a value in ON
+32	reached: case: CASE of a value in ORDER BY
+17	reached: case: CASE of a value in SET
+227	reached: case: CASE of a value in the select list
+96	reached: case: CASE of a value in WHERE
+97	reached: case: coalesce in an aggregate
+110	reached: case: coalesce in DEFAULT
+21	reached: case: coalesce in DO UPDATE
+43	reached: case: coalesce in GROUP BY
+7	reached: case: coalesce in HAVING
+30	reached: case: coalesce in ON
+77	reached: case: coalesce in ORDER BY
+33	reached: case: coalesce in SET
+412	reached: case: coalesce in the select list
+159	reached: case: coalesce in WHERE
+7	reached: case: error in an operand that is taken
+11	reached: case: if in an aggregate
+59	reached: case: if in DEFAULT
+6	reached: case: if in DO UPDATE
+7	reached: case: if in GROUP BY
+13	reached: case: if in ON
+28	reached: case: if in ORDER BY
+14	reached: case: if in SET
+166	reached: case: if in the select list
+71	reached: case: if in WHERE
+11	reached: case: ifnull in an aggregate
+57	reached: case: ifnull in DEFAULT
+6	reached: case: ifnull in DO UPDATE
+8	reached: case: ifnull in GROUP BY
+16	reached: case: ifnull in ON
+29	reached: case: ifnull in ORDER BY
+11	reached: case: ifnull in SET
+179	reached: case: ifnull in the select list
+69	reached: case: ifnull in WHERE
+46	reached: case: iif in an aggregate
+51	reached: case: iif in DEFAULT
+8	reached: case: iif in DO UPDATE
+7	reached: case: iif in GROUP BY
+6	reached: case: iif in HAVING
+10	reached: case: iif in ON
+30	reached: case: iif in ORDER BY
+14	reached: case: iif in SET
+192	reached: case: iif in the select list
+59	reached: case: iif in WHERE
+39	reached: case: nullif in an aggregate
+55	reached: case: nullif in DEFAULT
+7	reached: case: nullif in DO UPDATE
+4	reached: case: nullif in GROUP BY
+4	reached: case: nullif in HAVING
+17	reached: case: nullif in ON
+24	reached: case: nullif in ORDER BY
+25	reached: case: nullif in SET
+159	reached: case: nullif in the select list
+81	reached: case: nullif in WHERE
+6	reached: case: refused: a condition as a value
+7	reached: case: refused: a condition beside the operand of CASE
+7	reached: case: refused: a condition without a comparison
+6	reached: case: refused: a literal before IS in CASE
+4	reached: case: refused: a subquery in a function
+4	reached: case: refused: BETWEEN in CASE
+8	reached: case: refused: NOT BETWEEN in CASE
+6	reached: case: refused: NOT in CASE
+8	reached: case: refused: OR in CASE
+5	reached: case: refused: several types beside NULL
+7	reached: case: refused: several types in GROUP BY
+4	reached: case: refused: several types in max
+3	reached: case: refused: several types in ORDER BY
+5	reached: case: refused: several types in SET
+5	reached: case: refused: several types in WHERE

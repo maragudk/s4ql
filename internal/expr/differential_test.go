@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"math/rand/v2"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -330,6 +331,10 @@ type reference struct {
 	// text of each specifier of strftime alone at that time, as [oracle.specifier] does.
 	at   int64
 	spec func(c byte) string
+	// untaken reports whether an operand that is not taken makes a text longer than the limit.
+	untaken bool
+	// stopped reports whether the error is that of an element of IN after one that is equal.
+	stopped bool
 	// models holds the outcome of [modelStrftime] of each call of strftime that has one, by its span.
 	models map[stmt.Span]strftimeModel
 }
@@ -356,6 +361,8 @@ func (r *reference) compute(e stmt.Expression) (expr.Value, *refError) {
 			return expr.TextValue(string(v)), nil
 		case stmt.Blob:
 			return expr.BlobValue(v), nil
+		case stmt.Null:
+			return expr.Value{}, nil
 		}
 		panic(fmt.Sprintf("a literal %#v", e.Value))
 	case stmt.ExprParameter:
@@ -391,7 +398,12 @@ func (r *reference) compute(e stmt.Expression) (expr.Value, *refError) {
 		}
 		r.tally("- of real")
 		return expr.RealValue(-f), nil
+	case stmt.ExprCase, stmt.ExprMatch, stmt.ExprAnd, stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn:
+		return r.choice(e)
 	case stmt.ExprConcat, stmt.ExprCall:
+		if e.Chooses() {
+			return r.choice(e)
+		}
 		if e.Function.Current() {
 			return r.current(e)
 		}
@@ -925,6 +937,9 @@ func (k *checker) check(c exprCase) string {
 			return ""
 		}
 	}
+	if chooses(e) {
+		return k.checkChoice(c, e, full, limit, clock)
+	}
 	refusal, atCheck := refusalOf(e, c)
 	x, err := expr.Check(e, resolve)
 	if atCheck {
@@ -972,6 +987,12 @@ func (k *checker) check(c exprCase) string {
 	if typ, ok := x.Type(); ok != (len(parametersOf(e)) == 0) || ok && typ != b.Type() {
 		return fmt.Sprintf("%v: the program has the type %v, %v, and the bound one %v", c, typ, ok, b.Type())
 	}
+	return k.compare(c, e, full, limit, b)
+}
+
+// compare the value of b, the tree e of the case c in the statement full, bound to its arguments, with
+// that of [reference] and of SQLite under the limit, and give what differs, or "".
+func (k *checker) compare(c exprCase, e stmt.Expression, full string, limit int, b expr.Bound) string {
 	got, gotErr := b.Eval(c.row)
 
 	ref := &reference{row: c.row, args: c.args, limit: limit, tally: func(kind string) { k.tally[kind]++ }, computed: map[stmt.Span]expr.Value{},
@@ -1000,8 +1021,17 @@ func (k *checker) check(c exprCase) string {
 			return ""
 		}
 		oneArgAfter9999 := wantErr.kind == expr.ErrTimeRange && c.at > 464269060799999 && !hasNow(full, node)
+		if node.Kind == stmt.ExprIn {
+			// SQLite fails only where it keeps the elements in an index, which its planner chooses.
+			k.tally["case: element of IN longer than the record limit"]++
+			return ""
+		}
 		if wantErr.kind == expr.ErrTooLong {
 			whole, wholeErr := k.o.value(full[e.Span.Start:e.Span.End], c.row, argumentsOf(e, c.args), limit)
+			if err == errTooBig && wholeErr == nil && ref.stopped {
+				k.tally["case: an element of IN after an equal one fails"]++
+				return ""
+			}
 			if err != errTooBig || wholeErr != errTooBig {
 				return fmt.Sprintf("%v: SQLite gives %v and %v for %q, and %v and %v for the whole, which fails with %v in s4ql", c,
 					short(quirk.String()), err, short(full[node.Span.Start:node.Span.End]), short(whole.String()), wholeErr, wantErr.kind)
@@ -1036,6 +1066,11 @@ func (k *checker) check(c exprCase) string {
 		return ""
 	}
 	sqliteValue, err := k.o.value(full[e.Span.Start:e.Span.End], c.row, argumentsOf(e, c.args), limit)
+	if err == errTooBig && ref.untaken {
+		// SQLite computes a constant part of an operand before it tests what decides whether it is taken.
+		k.tally["case: SQLite fails for an operand that is not taken"]++
+		sqliteValue, err = k.o.value(full[e.Span.Start:e.Span.End], c.row, argumentsOf(e, c.args), maxLength)
+	}
 	if err != nil {
 		return fmt.Sprintf("%v: %v", c, err)
 	}
@@ -1045,7 +1080,8 @@ func (k *checker) check(c exprCase) string {
 	if gotErr != nil || got != want {
 		return fmt.Sprintf("%v: s4ql gives %v and %v, and SQLite %v", c, short(got.String()), gotErr, short(want.String()))
 	}
-	if !got.Null() && got.Type() != b.Type() || b.Type() == expr.TypeNull && !got.Null() {
+	several := b.Type() == expr.TypeMixed || b.Type() == expr.TypeNumber && (got.Type() == expr.TypeInteger || got.Type() == expr.TypeReal)
+	if !got.Null() && got.Type() != b.Type() && !several {
 		return fmt.Sprintf("%v: s4ql gives %v of the type %v", c, got, b.Type())
 	}
 	kind := "case: " + got.Type().String()
@@ -1187,6 +1223,16 @@ func FuzzExpr(f *testing.F) {
 			limit = uint16(1 + c.limit - 30)
 		}
 		f.Add(c.src, encode(c.row), encode(c.args), limit, c.at)
+	}
+	w := &choiceWriter{r: rand.New(rand.NewPCG(1, 0xf022))}
+	for range 100 {
+		if c := w.next(); len(c.src) < 1000 {
+			limit := uint16(0)
+			if c.limit > 0 {
+				limit = uint16(1 + c.limit - 30)
+			}
+			f.Add(c.src, encode(c.row), encode(c.args), limit, c.at)
+		}
 	}
 	for range 60 {
 		c := g.currentCase()

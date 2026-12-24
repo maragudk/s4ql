@@ -171,10 +171,14 @@ type Sequence struct {
 	joins *joinSequence
 	// distinct draws every call of a profile of DISTINCT, or is nil.
 	distinct *distinctSequence
+	// countDistinct draws every call of a profile of count(distinct x), or is nil.
+	countDistinct *countDistinctSequence
 	// times draws every call of a sequence of [Profile.Time], or is nil.
 	times *timeSequence
 	// ors draws every call of a profile of conditions with OR, on the tables of joins, or is nil.
 	ors *orSequence
+	// conditional draws the calls of [Profile.Conditional], or is nil.
+	conditional *conditionalSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
 	// since then no drop table, whether SQLite took the statement or not. The texts of [Others] are
 	// not followed, of which one creates a table and one drops one.
@@ -230,6 +234,12 @@ func (q *Sequence) IndexNames() []string {
 	}
 	if q.distinct != nil {
 		names = append(names, q.distinct.indexes...)
+	}
+	if q.conditional != nil {
+		names = append(names, "goods_g", "parts_g")
+	}
+	if q.countDistinct != nil {
+		names = append(names, q.countDistinct.indexes...)
 	}
 	return names
 }
@@ -456,12 +466,18 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaDistinct) {
 		q.distinct = newDistinctSequence(q.entity(areaDistinct, "tables"))
 	}
+	if p.on(areaCountDistinct) {
+		q.countDistinct = newCountDistinctSequence(q.entity(areaCountDistinct, "tables"))
+	}
 	if p.on(areaTime) {
 		q.times = newTimeSequence(q.entity(areaTime, "tables"))
 	}
 	if p.on(areaOrs) {
 		q.ors = newOrSequence(q.entity(areaOrs, "tables"))
 		q.joins = q.ors.tables
+	}
+	if p.on(areaConditional) {
+		q.conditional = newConditionalSequence(q.entity(areaConditional, "tables"))
 	}
 	return q, nil
 }
@@ -2561,6 +2577,12 @@ func (q *Sequence) OpeningLen() int {
 	if q.distinct != nil {
 		return len(q.distinct.queue)
 	}
+	if q.conditional != nil {
+		return len(q.conditional.queue)
+	}
+	if q.countDistinct != nil {
+		return len(q.countDistinct.queue)
+	}
 	return len(q.aggregateCalls)
 }
 
@@ -2574,6 +2596,36 @@ func (q *Sequence) Next() Call {
 		c.Args = q.around(c.Args)
 	}
 	return c
+}
+
+// NextOfColumns is [Sequence.Next], but of [Conditional] without a statement of one table that has a
+// condition on a value without a column, as [stmt.Condition.TestsValue] says: s4ql settles such a condition
+// before it reads a row, and the rules of an access of this package do not know it. Every other profile that
+// draws such a statement has rules for it.
+func (q *Sequence) NextOfColumns() Call {
+	for {
+		c := q.Next()
+		if q.conditional == nil {
+			return c
+		}
+		s, _ := stmt.Check(c.Src)
+		where, subs := whereOf(s)
+		switch s := s.(type) {
+		case *stmt.Select:
+			if s.Join.On != nil {
+				return c
+			}
+		case *stmt.Insert:
+			where = s.Conflict.Where
+		}
+		tests := slices.ContainsFunc(where, stmt.Condition.TestsValue)
+		for _, sub := range subs {
+			tests = tests || slices.ContainsFunc(sub.Where, stmt.Condition.TestsValue)
+		}
+		if !tests {
+			return c
+		}
+	}
 }
 
 // aim gives the generator its pools of names for the statement of the kind k, and the kind of the
@@ -2736,8 +2788,14 @@ func (q *Sequence) next() Call {
 	if q.distinct != nil {
 		return q.distinct.next(q.stream(areaDistinct))
 	}
+	if q.countDistinct != nil {
+		return q.countDistinct.next(q.stream(areaCountDistinct))
+	}
 	if q.times != nil {
 		return q.times.next(q.stream(areaTime))
+	}
+	if q.conditional != nil {
+		return q.conditional.next(q.stream(areaConditional))
 	}
 	if len(q.aggregateCalls) > 0 {
 		c := q.aggregateCalls[0]
@@ -3613,7 +3671,7 @@ var ArithmeticRefused = []string{
 	"update %[1]v set %[2]v = +%[2]v",                                // + sign
 	"select * from %[1]v where %[2]v = ~1 + %[2]v",                   // ~ operator
 	"delete from %[1]v where %[2]v = %[2]v %% 2",                     // binary operator
-	"update %[1]v set %[2]v = abs(%[2]v) + 1",                        // function other than lower, hex, randomblob, and those of date and time
+	"update %[1]v set %[2]v = abs(%[2]v) + 1",                        // function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time
 	"select * from %[1]v where %[2]v = (1) + %[2]v",                  // parentheses
 	"select * from %[1]v where %[2]v = " + deepParentheses + "%[2]v", // parentheses deeper than 100
 	"delete from %[1]v returning %[2]v + 1",                          // result column other than a column or *

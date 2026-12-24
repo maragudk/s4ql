@@ -196,7 +196,7 @@ func (m *JoinModel) holds() error {
 		case stmt.ExprParameter:
 			return value(stmt.Term{Parameter: e.Parameter})
 		case stmt.ExprCall:
-			if !slices.Contains([]stmt.Function{stmt.FuncHex, stmt.FuncLower}, e.Function) {
+			if !e.Chooses() && !slices.Contains([]stmt.Function{stmt.FuncHex, stmt.FuncLower}, e.Function) {
 				return fmt.Errorf("the function %v", e.Function)
 			}
 		case stmt.ExprExists, stmt.ExprExcluded:
@@ -839,6 +839,9 @@ func valueSQL(v any) string {
 // expression writes e for SQLite, where an integer operator that overflows and a division by zero
 // raise an error, as they fail in s4ql.
 func (m *JoinModel) expression(e stmt.Expression) string {
+	if e.Chooses() {
+		return choiceText(e, m.expression)
+	}
 	switch e.Kind {
 	case stmt.ExprValue:
 		return valueSQL(BoundValue(stmt.Term{Value: e.Value}, m.args))
@@ -854,7 +857,7 @@ func (m *JoinModel) expression(e stmt.Expression) string {
 		if e.Aggregate == stmt.AggCountStar {
 			return "count(*)"
 		}
-		return e.Aggregate.String() + "(" + m.expression(e.Operands[0]) + ")"
+		return e.Aggregate.Call(m.expression(e.Operands[0]))
 	case stmt.ExprCall:
 		return e.Function.String() + "(" + m.expression(e.Operands[0]) + ")"
 	case stmt.ExprIsNull:

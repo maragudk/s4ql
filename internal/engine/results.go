@@ -715,6 +715,13 @@ func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 		if err != nil {
 			return err
 		}
+		if it.key >= 0 && expressionClass(e, bound).several() {
+			// The rows of a DISTINCT have a key for each value of the list that depends on the row.
+			if b.order.distinct != nil {
+				return severalIn("DISTINCT", e.Span.Start)
+			}
+			return severalIn("ORDER BY", e.Span.Start)
+		}
 		it.bound = bound
 	}
 	return nil
@@ -818,7 +825,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 				return err
 			}
 			it.position = s.Position
-			it.resultClass = boundClass(e, s.Type)
+			it.resultClass = slotClass(e, s)
 			continue
 		}
 		if r.bugs.notNullIsNull && e.Kind == stmt.ExprIsNull {
@@ -862,7 +869,13 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			if err != nil {
 				return err
 			}
+			if expressionClass(*k.expression, bound).several() {
+				return severalIn("ORDER BY", k.expression.Span.Start)
+			}
 			k.bound = bound
+		}
+		if k.result > 0 && r.items[k.result-1].resultClass.several() {
+			return severalIn("ORDER BY", r.items[k.result-1].arithmetic.Expression.Span.Start)
 		}
 	}
 	for i := range agg.Aggregates {
@@ -882,7 +895,7 @@ func bindAggregateTerm(b build, t *s4qlpb.CreateTable, of map[string]int, at Agg
 			return aggInput{}, expr.Slot{}, internalError("count(*) with an argument")
 		}
 		return aggInput{agg: stmt.AggCountStar, col: -1}, expr.Slot{Position: slot, Type: expr.TypeInteger}, nil
-	case stmt.AggCount, stmt.AggMin, stmt.AggMax, stmt.AggSum, stmt.AggAvg:
+	case stmt.AggCount, stmt.AggCountDistinct, stmt.AggMin, stmt.AggMax, stmt.AggSum, stmt.AggAvg:
 		if !at.Argument.Present() {
 			return aggInput{}, expr.Slot{}, internalError("aggregate %v without an argument", at.Aggregate)
 		}
@@ -922,12 +935,12 @@ func bindAggregateTerm(b build, t *s4qlpb.CreateTable, of map[string]int, at Agg
 		s = bound.Slot(slot)
 	}
 	switch at.Aggregate {
-	case stmt.AggCount:
+	case stmt.AggCount, stmt.AggCountDistinct:
 		s = expr.Slot{Position: slot, Type: expr.TypeInteger}
 	case stmt.AggSum, stmt.AggAvg:
-		typ := s.Type
-		if typ == expr.TypeNull && isText(arg) {
-			typ = expr.TypeText
+		typ, _ := s.Values()
+		if typ == expr.TypeMixed {
+			return aggInput{}, expr.Slot{}, severalIn(at.Aggregate.String(), at.Span.Start)
 		}
 		if typ == expr.TypeText || typ == expr.TypeBlob {
 			return aggInput{}, expr.Slot{}, &stmt.NotSupportedError{What: typ.String() + " in " + at.Aggregate.String(), Offset: at.Span.Start}
@@ -935,8 +948,18 @@ func bindAggregateTerm(b build, t *s4qlpb.CreateTable, of map[string]int, at Agg
 		if at.Aggregate == stmt.AggAvg {
 			s = expr.Slot{Position: slot, Type: expr.TypeReal}
 		}
+	case stmt.AggMin, stmt.AggMax:
+		if typ, _ := s.Values(); typ == expr.TypeNumber || typ == expr.TypeMixed {
+			return aggInput{}, expr.Slot{}, severalIn(at.Aggregate.String(), at.Span.Start)
+		}
 	}
 	return in, s, nil
+}
+
+// severalIn is "not supported" for values of several types in what compares, orders, or groups by them, at the
+// offset.
+func severalIn(what string, offset int) error {
+	return &stmt.NotSupportedError{What: "values of several types in " + what + expr.OneType, Offset: offset}
 }
 
 // exprTypeOfValue maps a bound [*s4qlpb.Value] to its [expr.Type].

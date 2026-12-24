@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
@@ -54,6 +55,14 @@ func SelectListRefusals(table string, columns []TableColumn, s stmt.Statement, a
 					refusals = append(refusals, fmt.Sprintf("s4ql: not supported: alias in an expression of GROUP BY; write the expression that it names in its place (at offset %v)", n.Offset))
 				}
 			}
+			refusals = append(refusals, severalIn("GROUP BY", key, columns, args)...)
+		}
+		for _, o := range sel.OrderBy {
+			e := o.Expression
+			if o.Result > 0 {
+				e = sel.Results[o.Result-1].Value.Expression
+			}
+			refusals = append(refusals, severalIn("ORDER BY", e, columns, args)...)
 		}
 		for _, c := range where {
 			if c.Operator == stmt.OpExists {
@@ -197,6 +206,10 @@ func compareRefusals(e stmt.Expression, columns []TableColumn, args []any) []str
 	if refusals = append(refusals, more...); len(refusals) > 0 {
 		return refusals
 	}
+	mixed := left == "integers and reals" || left == "values of several types" || right == "integers and reals" || right == "values of several types"
+	if mixed {
+		return []string{fmt.Sprintf("s4ql: not supported: %v compared with %v%v (at offset %v)", left, right, expr.OneType, e.Span.Start)}
+	}
 	number := func(s string) bool { return s == "an integer" || s == "a real" || s == "arithmetic of NULL" }
 	if left == right || left == "NULL" || right == "NULL" || left == "arithmetic of NULL" && number(right) || right == "arithmetic of NULL" && number(left) {
 		return nil
@@ -234,7 +247,15 @@ func inRefusals(e stmt.Expression, columns []TableColumn, args []any) []string {
 // argument that is NULL; text, a concatenation or a call, is "text" also where it is NULL. It also
 // gives the refusals of the operands of e, as [expressionClass] gives them.
 func operandSort(e stmt.Expression, columns []TableColumn, args []any) (string, []string) {
-	names := map[string]string{"integer": "an integer", "real": "a real", "text": "text", "blob": "a blob", "null": "arithmetic of NULL"}
+	names := map[string]string{"integer": "an integer", "real": "a real", "text": "text", "blob": "a blob", "null": "arithmetic of NULL",
+		"integer or real": "integers and reals", severalKinds: "values of several types"}
+	if hasChoice(e) {
+		class, refusals := choiceClass(e, "", columns, args)
+		if class == "null" && !arithmeticOf(e, class) {
+			return "NULL", refusals
+		}
+		return names[class], refusals
+	}
 	switch e.Kind {
 	case stmt.ExprValue:
 		if _, ok := e.Value.(stmt.Null); ok {
@@ -304,7 +325,7 @@ func aggregateClass(e stmt.Expression, columns []TableColumn, args []any) (class
 	if len(argRefusals) > 0 {
 		return "", "", argRefusals
 	}
-	if e.Aggregate == stmt.AggCount {
+	if e.Aggregate == stmt.AggCount || e.Aggregate == stmt.AggCountDistinct {
 		return "integer", "an integer", nil
 	}
 	classes := map[string]string{
@@ -314,8 +335,14 @@ func aggregateClass(e stmt.Expression, columns []TableColumn, args []any) (class
 		"a blob":             "blob",
 		"arithmetic of NULL": "null",
 		"NULL":               "null",
+
+		"integers and reals":      "integer or real",
+		"values of several types": severalKinds,
 	}
 	argClass := classes[argSort]
+	if argClass == severalKinds || argClass == "integer or real" && e.Aggregate != stmt.AggSum && e.Aggregate != stmt.AggAvg {
+		return "", "", []string{fmt.Sprintf("s4ql: not supported: values of several types in %v%v (at offset %v)", e.Aggregate, expr.OneType, e.Span.Start)}
+	}
 	if e.Aggregate == stmt.AggSum || e.Aggregate == stmt.AggAvg {
 		if argClass == "text" || argClass == "blob" {
 			return "", "", []string{fmt.Sprintf("s4ql: not supported: %s in %s (at offset %d)", argClass, e.Aggregate, e.Span.Start)}
@@ -339,7 +366,7 @@ var SelectListRefused = []string{
 	"select 1 limit 1",                                               // LIMIT without FROM
 	"select (%[2]v) from %[1]v",                                      // parentheses
 	"select (%[2]v = 1) from %[1]v",                                  // parentheses
-	"select upper(%[2]v) from %[1]v",                                 // function other than lower, hex, randomblob, and those of date and time
+	"select upper(%[2]v) from %[1]v",                                 // function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time
 	"select distinct %[2]v from %[1]v",                               // runs
 	"select not exists (select * from %[1]v)",                        // NOT operator
 	"select %[2]v = 1 and %[2]v = 2 from %[1]v",                      // AND as a value
