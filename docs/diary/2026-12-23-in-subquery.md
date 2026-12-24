@@ -435,3 +435,51 @@ Nothing in the resolution: the lists of both sides are whole, and `ProfileOf` lo
 ### Future work
 
 Seed the second instance of a pair from the sequence (`/docs/todo/generated-workload.md`).
+
+## Step 10: Merge with a CTE or a subquery in `from`, names of `order by`, and keys of several columns
+
+**Author:** a third builder
+
+### Prompt Context
+
+**Verbatim prompt:** a brief of the lead: merge `cte-from` and then `in-subquery` onto `names-order`, which holds keys of several columns, keep one mapping of the later seeds, and test the features where they meet.
+
+**Interpretation:** the lists of every side stay whole, and each statement that two features make possible gives SQLite's answer or a refusal that runs.
+
+**Inferred intent:** the three land together, and none is weaker for it.
+
+### What I did
+
+- **The stages of a statement.** `buildQuery` in `/internal/engine/operator.go` runs the checks of names, bodies, and subqueries of IN as one sequence, and a body gets its sets in `/internal/engine/body.go`.
+- **The seeds.** `insubquery` takes its seeds from `1 << 62`, as `keys` does, so its counts are new. Its floors are a third of the new counts.
+- **Messages.** A CTE or a subquery in the `from` of a subquery of IN says to write the values in the list. A correlated IN in a write of a table with a key of several columns says to write the keys in the `where`, since IN takes no row value.
+
+### Why
+
+A message that tells to write such keys in a list gives advice that s4ql then refuses.
+
+### What worked
+
+Generated statements over keys of two and three columns, with `in (select ...)` in a body and around one, `group by` and `order by` by alias and position, and writes with `returning`. Each gave SQLite's answer, or a refusal that the documents have.
+
+### What didn't work
+
+The recount found that no run reached `sub-select returns 2 columns - expected 1` any more. `judgeJoin` had learned from the names to return early for a statement that SQLite does not prepare, so the model of IN no longer saw one.
+
+Five floors of kinds that few sequences reach fell out with the new seeds, such as `delete with in that the rules refuse`, which had three in one environment.
+
+### What I learned
+
+A count of zero for a kind that a third of the sequences used to reach is a fault of the harness, and not chance.
+
+### What was tricky
+
+`JoinModel.Query` moves a condition of HAVING on the grouping terms alone to the rows. An IN of a subquery has to stay on the groups.
+
+### What warrants review
+
+`check` and `stream` in `/internal/engine/body.go`, and `judgeJoin` in `/internal/engine/join_test.go`.
+
+### Future work
+
+None.

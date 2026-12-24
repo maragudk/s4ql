@@ -2353,94 +2353,93 @@
 52	reached: cte: join of three tables or more in a streamed body
 12	reached: cte: join of three tables or more in bodies of both kinds
 # IN of a subquery, of the profile insubquery: a third of what it reaches.
-32	reached: in: IN in HAVING
-10	reached: in: IN in HAVING in an OR
-18	reached: in: IN in ON of a left join
+33	reached: in: IN in HAVING
+9	reached: in: IN in HAVING in an OR
+17	reached: in: IN in ON of a left join
 11	reached: in: IN in ON of an inner join
-185	reached: in: IN in WHERE
-4	reached: in: IN in an OR of ON of a left join
-5	reached: in: IN in an OR of ON of an inner join
-84	reached: in: IN in an OR of WHERE
-9	reached: in: IN of a value that is NULL
-15	reached: in: IN of a value that is false
-6	reached: in: IN of a value that is true
-14	reached: in: NOT IN in HAVING
-5	reached: in: NOT IN in HAVING in an OR
-14	reached: in: NOT IN in ON of a left join
-6	reached: in: NOT IN in ON of an inner join
+195	reached: in: IN in WHERE
+3	reached: in: IN in an OR of ON of a left join
+2	reached: in: IN in an OR of ON of an inner join
+96	reached: in: IN in an OR of WHERE
+13	reached: in: IN of a value that is NULL
+13	reached: in: IN of a value that is false
+5	reached: in: IN of a value that is true
+21	reached: in: NOT IN in HAVING
+6	reached: in: NOT IN in HAVING in an OR
+10	reached: in: NOT IN in ON of a left join
+9	reached: in: NOT IN in ON of an inner join
 121	reached: in: NOT IN in WHERE
-4	reached: in: NOT IN in an OR of ON of a left join
-1	reached: in: NOT IN in an OR of ON of an inner join
-38	reached: in: NOT IN in an OR of WHERE
-8	reached: in: NOT IN of a value that is NULL
+3	reached: in: NOT IN in an OR of ON of a left join
+3	reached: in: NOT IN in an OR of ON of an inner join
+32	reached: in: NOT IN in an OR of WHERE
+11	reached: in: NOT IN of a value that is NULL
 3	reached: in: NOT IN of a value that is false
-10	reached: in: NOT IN of a value that is true
+7	reached: in: NOT IN of a value that is true
 3	reached: in: NULL that NOT IN beside no value lets through
-595	reached: in: a plain subquery
+585	reached: in: a plain subquery
 8	reached: in: a subquery of a join of three tables
-5	reached: in: a subquery of a left join
-26	reached: in: a subquery of an inner join
-45	reached: in: a subquery with DISTINCT
-116	reached: in: a subquery with GROUP BY
-24	reached: in: a subquery with ORDER BY alone
-75	reached: in: a subquery with ORDER BY and LIMIT
-126	reached: in: a subquery with an aggregate
-8	reached: in: advice followed: leave out an ORDER BY that decides nothing
-8	reached: in: advice followed: name the column of the table
-7	reached: in: advice followed: write one IN for each SELECT
-5	reached: in: advice followed: write one NOT IN for each SELECT
-6	reached: in: advice followed: write the value in the list
-12	reached: in: advice followed: write the values of VALUES in the list
-34	reached: in: delete with in
-14	reached: in: delete with in and RETURNING
-40	reached: in: delete with in that changes no row
+10	reached: in: a subquery of a left join
+28	reached: in: a subquery of an inner join
+49	reached: in: a subquery with DISTINCT
+121	reached: in: a subquery with GROUP BY
+19	reached: in: a subquery with ORDER BY alone
+78	reached: in: a subquery with ORDER BY and LIMIT
+118	reached: in: a subquery with an aggregate
+7	reached: in: advice followed: leave out an ORDER BY that decides nothing
+11	reached: in: advice followed: name the column of the table
+8	reached: in: advice followed: write one IN for each SELECT
+7	reached: in: advice followed: write one NOT IN for each SELECT
+8	reached: in: advice followed: write the value in the list
+8	reached: in: advice followed: write the values of VALUES in the list
+29	reached: in: delete with in
+10	reached: in: delete with in and RETURNING
+42	reached: in: delete with in that changes no row
 4	reached: in: delete with in that fails
-4	reached: in: error before any row: 1/1: sub-select returns 2 columns - expected 1
-2	reached: in: error before any row: 1/1: sub-select returns 5 columns - expected 1
+8	reached: in: error before any row: 1/1: sub-select returns 2 columns - expected 1
+1	reached: in: error before any row: 1/1: sub-select returns 5 columns - expected 1
 14	reached: in: error before any row: s4ql: division by zero
-4	reached: in: error before any row: s4ql: integer overflow
-17	reached: in: in beside an error: 1/1: integer overflow
-1	reached: in: in beside an error: 18/18: string or blob too big
-5	reached: in: in beside an error: s4ql: division by zero
-177	reached: in: in beside or
-41	reached: in: in in ON of a left join of a join of three tables
-25	reached: in: in in ON of an inner join of a join of three tables
-35	reached: in: in in WHERE of a join of three tables
-83	reached: in: in in a select of a left join
-61	reached: in: in in a select of an inner join
-421	reached: in: in in a select of one table
-33	reached: in: in in delivered order
-32	reached: in: in in sorted order
-11	reached: in: in under LIMIT 0
-21	reached: in: in with a LIMIT that ends it
-114	reached: in: in with an aggregate or GROUP BY
-17	reached: in: refused by the rules: correlated subquery in 
-6	reached: in: refused: join the table of a correlated IN
-9	reached: in: refused: leave out an ORDER BY that decides nothing
-8	reached: in: refused: name the column of the table
-10	reached: in: refused: write a left join for a correlated NOT IN
+3	reached: in: error before any row: s4ql: integer overflow
+22	reached: in: in beside an error: 1/1: integer overflow
+6	reached: in: in beside an error: s4ql: division by zero
+180	reached: in: in beside or
+36	reached: in: in in ON of a left join of a join of three tables
+26	reached: in: in in ON of an inner join of a join of three tables
+30	reached: in: in in WHERE of a join of three tables
+74	reached: in: in in a select of a left join
+60	reached: in: in in a select of an inner join
+444	reached: in: in in a select of one table
+26	reached: in: in in delivered order
+34	reached: in: in in sorted order
+12	reached: in: in under LIMIT 0
+23	reached: in: in with a LIMIT that ends it
+117	reached: in: in with an aggregate or GROUP BY
+15	reached: in: refused by the rules: correlated subquery in 
+8	reached: in: refused: join the table of a correlated IN
+7	reached: in: refused: leave out an ORDER BY that decides nothing
+12	reached: in: refused: name the column of the table
+7	reached: in: refused: write a left join for a correlated NOT IN
 8	reached: in: refused: write one IN for each SELECT
-5	reached: in: refused: write one NOT IN for each SELECT
-6	reached: in: refused: write the value in the list
-12	reached: in: refused: write the values of VALUES in the list
-34	reached: in: row that IN beside a NULL leaves out
-22	reached: in: row that IN beside a NULL lets through
-12	reached: in: row that IN beside no value leaves out
-76	reached: in: row that IN beside values leaves out
-54	reached: in: row that IN beside values lets through
-20	reached: in: row that NOT IN beside a NULL leaves out
-10	reached: in: row that NOT IN beside no value lets through
-35	reached: in: row that NOT IN beside values leaves out
-42	reached: in: row that NOT IN beside values lets through
-5	reached: in: rows before the error of a select with in
-42	reached: in: subquery of NULL alone
-564	reached: in: subquery of the table of the statement
-3	reached: in: subquery that fails in an OR that no row reaches
-197	reached: in: subquery with a NULL
-376	reached: in: subquery with a value twice
-140	reached: in: subquery without a row
-66	reached: in: update with in
-22	reached: in: update with in and RETURNING
-58	reached: in: update with in that changes no row
-8	reached: in: update with in that computes a value
-14	reached: in: update with in that fails
+8	reached: in: refused: write one NOT IN for each SELECT
+9	reached: in: refused: write the value in the list
+8	reached: in: refused: write the values of VALUES in the list
+37	reached: in: row that IN beside a NULL leaves out
+27	reached: in: row that IN beside a NULL lets through
+14	reached: in: row that IN beside no value leaves out
+75	reached: in: row that IN beside values leaves out
+55	reached: in: row that IN beside values lets through
+17	reached: in: row that NOT IN beside a NULL leaves out
+8	reached: in: row that NOT IN beside no value lets through
+39	reached: in: row that NOT IN beside values leaves out
+43	reached: in: row that NOT IN beside values lets through
+6	reached: in: rows before the error of a select with in
+36	reached: in: subquery of NULL alone
+556	reached: in: subquery of the table of the statement
+4	reached: in: subquery that fails in an OR that no row reaches
+215	reached: in: subquery with a NULL
+377	reached: in: subquery with a value twice
+135	reached: in: subquery without a row
+72	reached: in: update with in
+26	reached: in: update with in and RETURNING
+54	reached: in: update with in that changes no row
+7	reached: in: update with in that computes a value
+17	reached: in: update with in that fails
