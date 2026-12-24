@@ -47,7 +47,7 @@ No generated check draws it: each profile writes a grouping term with one spelli
 
 ## What was searched
 
-About 455,000 statements at `a1ecb239`, by theme, and about 124,000 more over [keys of several columns](#keys-of-several-columns), and about 123,000 over [names, aliases, and positions](#names-aliases-and-positions). s4ql refused 1 to 6 in a hundred of the generated ones, and about half of those through the public package, whose arguments often have another type than the column.
+About 455,000 statements at `a1ecb239`, by theme, and about 124,000 more over [keys of several columns](#keys-of-several-columns), and about 123,000 over [names, aliases, and positions](#names-aliases-and-positions), and about 83,000 over [`like`](#like). s4ql refused 1 to 6 in a hundred of the generated ones, and about half of those through the public package, whose arguments often have another type than the column.
 
 | Theme | Statements |
 | --- | --- |
@@ -99,6 +99,22 @@ At `d8ad150a`, which brought `group by` and `order by` by alias or position and 
 | Through the public package beside mattn's driver: prepared statements whose position counts the columns of a `*`, or whose alias is also a column, over tables that change | about 14,600 |
 
 Of 27 statements that divide by zero, SQLite confirms 25. One of the others is in a subquery that SQLite skips, and one in an `on` whose row SQLite's `where` drops first; s4ql computes both by its rules. The 24 overflows were not proved.
+
+### `like`
+
+At `334649c2`, which brought `like` and `not like`, about 83,000 statements met them with everything older. No row differed, apart from finding 1 and the recorded sign of a zero. Errors differed only by the recorded rule that a constant escape character of more than one character fails before any row.
+
+| Theme | Statements |
+| --- | --- |
+| By hand: escape characters that are `%`, `_`, a letter of the pattern, a number, a blob, several bytes, empty, or NULL; patterns of every type; letters outside ASCII; parentheses and `or`; `on`, `having`, aliases, keys of several columns, subqueries, and writes; wrong names; spellings; patterns of 50,000 bytes; each refusal and most of the rewrites | 489 |
+| About 700 reals against patterns of their length, their digits, and their usual spellings, which pin the text that `like` reads | 837 |
+| Signs of zero that `like` shows, in groups, extremes, joins, and lookups, over five layouts of indexes | 270 |
+| Generated texts, patterns, and escape characters of ASCII, other letters, and invalid UTF-8, as columns, arguments, and blobs | 12,500 |
+| Every pair and some triples of 25 conditions, joined by `and` and `or`, over two keys and six layouts of indexes, in selects, groups, left joins, updates, and deletes | 6,506 |
+| Generated: the themes of the first table, with `like` in a third of the conditions, in the select list, in groups, and in `having` | 47,976 |
+| Through the public package beside mattn's driver, with patterns and escape characters of changing types | about 14,400 |
+
+`like` does not widen finding 1. `returning coalesce(r, 0.5) like '3.0'` gives 1 in both, since SQLite reads the text of that value as a real's. SQLite confirms the 20 divisions by zero. The 17 overflows were not proved.
 
 ## Blind spots of the generated checks
 
