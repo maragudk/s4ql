@@ -265,6 +265,7 @@ import (
 	"path/filepath"
 	"runtime/cgo"
 	"strings"
+	"sync/atomic"
 	"unsafe"
 )
 
@@ -452,6 +453,9 @@ func (c *Conn) PrepareFirst(sql string) (*Stmt, int, error) {
 	var tail C.int
 	rc := C.s4ql_prepare(c.db, (*C.char)(unsafe.Pointer(unsafe.StringData(sql))), C.int(len(sql)), &stmt, &tail)
 	if rc != C.SQLITE_OK {
+		if err := unreported(c.temp, rc); err != nil {
+			return nil, int(tail), err
+		}
 		return nil, int(tail), errorFromConn(c.db, rc)
 	}
 	if stmt == nil {
@@ -691,6 +695,12 @@ func (s *Stmt) BindNull(i int) error {
 // SQLITE_LOCKED, fails with SQLITE_MISUSE, so a statement runs once until it is reset with
 // [Stmt.Reset]. After SQLITE_BUSY or SQLITE_LOCKED, SQLite starts the statement again from the
 // beginning. It fails with SQLITE_MISUSE on a finalized statement.
+//
+// It also fails, whatever SQLite's result is, if a read, a write, or a sync of a file of the
+// connection failed and SQLite did not report it, as SQLite does not for a read of its rollback or of
+// `pragma quick_check`. The error has the result code of the failure. The statement has then still
+// done what SQLite's result says, so a COMMIT may have committed. A failure that an earlier call met,
+// such as [Stmt.Reset], and gave no error for, fails the next step on the connection.
 func (s *Stmt) Step() (bool, error) {
 	if s.stmt == nil {
 		return false, errorFromConn(nil, C.SQLITE_MISUSE)
@@ -756,6 +766,9 @@ func (s *Stmt) StepContext(ctx context.Context) (bool, error) {
 	// explicit transaction does, gives SQLite's error, so that it is not taken for a stop that left
 	// the transaction as it was.
 	if rc == C.SQLITE_INTERRUPT && left == 0 {
+		if err := unreported(s.temp, rc); err != nil {
+			return false, err
+		}
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
@@ -763,8 +776,26 @@ func (s *Stmt) StepContext(ctx context.Context) (bool, error) {
 	return s.result(rc)
 }
 
+// unreported is the error of a failure of the disk on a file of the connection whose VFS is temp,
+// if one is recorded, for a call of SQLite that gave rc and so did not report it: see
+// [Stmt.Step]. It takes the record, also if rc itself is such a failure, which is then reported.
+func unreported(temp *C.s4ql_temp_vfs, rc C.int) error {
+	if temp == nil {
+		return nil
+	}
+	failed := (*int32)(unsafe.Pointer(&temp.failed))
+	// Nearly every step finds no failure, so it only loads.
+	if atomic.LoadInt32(failed) == 0 {
+		return nil
+	}
+	return unreportedError(ResultCode(atomic.SwapInt32(failed, 0)), ResultCode(rc))
+}
+
 // result of a step that gave rc.
 func (s *Stmt) result(rc C.int) (bool, error) {
+	if err := unreported(s.temp, rc); err != nil {
+		return false, err
+	}
 	switch rc {
 	case C.SQLITE_ROW:
 		s.row = true

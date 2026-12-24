@@ -63,10 +63,11 @@ var (
 	// is not a local I/O failure, and the instance goes on.
 	ErrBusy = errors.New("the cache is busy")
 
-	// ErrTooLongForCache is wrapped, beside [ErrInvalid], by the error of [Tx.CreateTable] and of
-	// [Tx.CreateIndex] for a table or an index whose statement in the cache is longer than the length
-	// limit. The cache writes every name in double quotes and each default in its canonical form, so
-	// its statement can be longer than a text that SQLite takes under the same limit.
+	// ErrTooLongForCache is wrapped, beside [ErrInvalid], by the error of [Tx.CreateTable], of
+	// [Tx.AddColumn], and of [Tx.CreateIndex] for a table or an index whose statement in the cache is
+	// longer than the length limit, or for an added column too long to write there. The cache writes
+	// every name in double quotes and each default in its canonical form, so its statement can be longer
+	// than a text that SQLite takes under the same limit.
 	ErrTooLongForCache = errors.New("the statement in the cache is longer than the length limit")
 
 	// ErrReservedName is wrapped by the error of [Tx.CreateTable] and of [Tx.CreateIndex] for a
@@ -84,6 +85,20 @@ var (
 	// ErrNoIndex is wrapped by the error of a call that names an index that does not exist, or that
 	// the table of the call does not have.
 	ErrNoIndex = errors.New("no such index")
+
+	// ErrColumnExists is wrapped by the error of [Tx.AddColumn] for a column whose name the table has.
+	ErrColumnExists = errors.New("the column exists")
+
+	// ErrTableHasRows is wrapped by the error of [Tx.AddColumn] for a column that only a table
+	// without rows takes, since it says of no row what the row holds: one that does not take NULL and
+	// has no default other than NULL, or one whose default is computed.
+	ErrTableHasRows = errors.New("the table has rows, which the column has no value for")
+
+	// ErrTableEmptied is wrapped by the error of [Tx.AddColumn] for a column that only a table
+	// without rows takes, on a table that holds none now and held some when the transaction began.
+	// The log could not hold the transaction: a commit object adds a column to a table before it
+	// deletes rows of it.
+	ErrTableEmptied = errors.New("the transaction deleted rows of the table, which the column has no value for")
 
 	// ErrNoTable is wrapped by the error of a call that names a table that does not exist.
 	ErrNoTable = errors.New("no such table")
@@ -196,6 +211,13 @@ func (b bugs) classify(err error) errorKind {
 		return kindLocal
 	}
 	return kindOther
+}
+
+// mustStop reports whether the error of a rollback of the cache stops the instance, whatever the
+// transaction was rolled back for: a transaction that stayed open, or a local I/O failure. Any other
+// is SQLite's "no transaction is active", after an error for which SQLite had ended the transaction.
+func mustStop(rollbackErr error) bool {
+	return errors.Is(rollbackErr, errRollbackOpen) || classify(rollbackErr) == kindLocal
 }
 
 // ended reports whether err is the error of ctx, which has ended, as a step of the cache that SQLite

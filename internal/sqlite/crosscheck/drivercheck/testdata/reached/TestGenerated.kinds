@@ -2130,3 +2130,14 @@
 16	reached: like: update with like that computes a value
 4	reached: like: update with like that fails
 27	reached: like: write in a read-only transaction
+# ALTER TABLE ADD COLUMN, of the profile addcolumn: a third of what it reaches.
+29	addcolumn 1/1: Cannot add a NOT NULL column with default value NULL
+40	addcolumn 1/1: Cannot add a column with non-constant default
+19	addcolumn Cannot add a PRIMARY KEY column
+92	addcolumn attempt to write a readonly database
+25	addcolumn default value of column
+159	addcolumn duplicate column name
+82	addcolumn no such table
+8	addcolumn not supported
+312	addcolumn ok
+14	addcolumn while rows are open

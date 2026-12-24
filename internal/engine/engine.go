@@ -608,7 +608,7 @@ func planOf(s stmt.Statement, src string) (Plan, string) {
 func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []*s4qlpb.Value, returns bool) (_ Result, _ *returned, err error) {
 	if b := &c.e.bugs; b.tableKept || b.accessKept || b.indexesKept || b.columnsKept {
 		switch p.(type) {
-		case *CreateTable, *DropTable, *CreateIndex, *DropIndex:
+		case *CreateTable, *DropTable, *CreateIndex, *DropIndex, *AddColumn:
 			// The planted bugs miss DDL by a peer. A failed statement
 			// or a no-op leaves the local schema unchanged.
 			defer func() {
@@ -936,11 +936,12 @@ type readOnly struct {
 	readTx
 }
 
-func (readOnly) createTable(context.Context, *s4qlpb.CreateTable) error { return nil }
-func (readOnly) dropTable(context.Context, string) error                { return nil }
-func (readOnly) createIndex(context.Context, *s4qlpb.CreateIndex) error { return nil }
-func (readOnly) dropIndex(context.Context, string) error                { return nil }
-func (readOnly) upsert(context.Context, string, []*s4qlpb.Value) error  { return nil }
+func (readOnly) createTable(context.Context, *s4qlpb.CreateTable) error         { return nil }
+func (readOnly) dropTable(context.Context, string) error                        { return nil }
+func (readOnly) createIndex(context.Context, *s4qlpb.CreateIndex) error         { return nil }
+func (readOnly) dropIndex(context.Context, string) error                        { return nil }
+func (readOnly) addColumn(context.Context, string, *s4qlpb.Column, error) error { return nil }
+func (readOnly) upsert(context.Context, string, []*s4qlpb.Value) error          { return nil }
 func (readOnly) insertNew(context.Context, string, []*s4qlpb.Value) (bool, error) {
 	return false, nil
 }

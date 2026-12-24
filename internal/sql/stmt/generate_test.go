@@ -40,8 +40,8 @@ var positionTexts = stmttest.PositionTexts
 // columns, those of slice 6, with a column that takes NULL and a NULL one time in five, those of
 // slice 7, with a WHERE of up to four conditions in one select in two, those of slice 8, an update
 // or a delete in one statement in three, with a WHERE as a select has one, those of slice 9, a
-// create index or a drop index in one statement in four, with up to three columns, those of slice
-// 10, IF NOT EXISTS or IF EXISTS in one create or drop in three, those of slice 11, a DEFAULT on
+// create index or a drop index in one statement in four, with up to three columns, an add column in
+// one statement in twelve, those of slice 10, IF NOT EXISTS or IF EXISTS in one create or drop in three, those of slice 11, a DEFAULT on
 // one column in three of a create table, those of slice 12, the value on the left of one
 // comparison in three, those of slice 13, an ORDER BY on one select in three and a LIMIT on one in
 // three, those of slice 14, a RETURNING on one insert, update, or delete in three, and those of
@@ -54,6 +54,7 @@ func newGenerator(t testing.TB, seed uint64) *stmttest.Generator {
 	g.Conditions = 4
 	g.Changes = 3
 	g.Indexes = 4
+	g.Adds = 12
 	g.Exists = 3
 	g.Defaults = 3
 	g.ValueFirst = 3
@@ -149,7 +150,7 @@ func TestGenerate_mutants(t *testing.T) {
 		}
 	}
 	t.Logf("%v mutants: %v", n**mutantsEach, c)
-	excused(t, c, 34, 165)
+	excused(t, c, 41, 158)
 	var names []string
 	for k := range kinds {
 		names = append(names, k)
@@ -466,6 +467,21 @@ func difference(a, b stmt.Statement) string {
 		if a.Index.Value != b.Index.Value {
 			diffs = append(diffs, "index name")
 		}
+	case *stmt.AddColumn:
+		b := b.(*stmt.AddColumn)
+		if a.Table.Value != b.Table.Value {
+			diffs = append(diffs, "table name")
+		}
+		names([]stmt.Name{a.Column.Name}, []stmt.Name{b.Column.Name}, "column")
+		if a.Column.Type != b.Column.Type {
+			diffs = append(diffs, "type")
+		}
+		if a.Column.PrimaryKey != b.Column.PrimaryKey || a.Column.NotNull != b.Column.NotNull {
+			diffs = append(diffs, "constraint")
+		}
+		if columnText(a.Column) != columnText(b.Column) {
+			diffs = append(diffs, "column")
+		}
 	}
 	if diffs == nil {
 		return fmt.Sprintf("the same %T", a)
@@ -554,6 +570,36 @@ func TestDifference(t *testing.T) {
 			name: "DropIndex.IfExists",
 			a:    "drop index i",
 			b:    "drop index if exists i",
+		},
+		{
+			name: "AddColumn.Table",
+			a:    "alter table t add v int",
+			b:    "alter table u add v int",
+		},
+		{
+			name: "AddColumn.Column name",
+			a:    "alter table t add v int",
+			b:    "alter table t add w int",
+		},
+		{
+			name: "AddColumn.Column type",
+			a:    "alter table t add v int",
+			b:    "alter table t add v integer",
+		},
+		{
+			name: "AddColumn.Column not null",
+			a:    "alter table t add v int",
+			b:    "alter table t add v int not null",
+		},
+		{
+			name: "AddColumn.Column primary key",
+			a:    "alter table t add v int",
+			b:    "alter table t add v int primary key",
+		},
+		{
+			name: "AddColumn.Column default",
+			a:    "alter table t add v int default 1",
+			b:    "alter table t add v int default (1 + 0)",
 		},
 		{
 			name: "Insert.Conflict presence",
@@ -1359,6 +1405,63 @@ var nearMisses = map[string][]string{
 		"analyze %[3]v",
 		"drop index %[3]v; select 1",
 	},
+	"*stmt.AddColumn": {
+		"explain alter table %[1]v add %[2]v int",
+		"explain query plan alter table %[1]v add %[2]v int",
+		"alter table main.%[1]v add %[2]v int",
+		"alter table temp.%[1]v add column %[2]v int",
+		"alter table if exists %[1]v add %[2]v int",
+		"alter table %[1]v add column if not exists %[2]v int",
+		"alter table %[1]v add column %[2]v",
+		"alter table %[1]v add column %[2]v any",
+		"alter table %[1]v add column %[2]v varchar(10)",
+		"alter table %[1]v add column '%[2]v' int",
+		"alter table %[1]v add column [%[2]v] int",
+		"alter table %[1]v add column %[2]v int unique",
+		"alter table %[1]v add column %[2]v int not null unique default 1",
+		"alter table %[1]v add column %[2]v int check (%[2]v > 0)",
+		"alter table %[1]v add column %[2]v int references %[1]v",
+		"alter table %[1]v add column %[2]v int as (1)",
+		"alter table %[1]v add column %[2]v int generated always as (1) stored",
+		"alter table %[1]v add column %[2]v text collate nocase",
+		"alter table %[1]v add column %[2]v int null",
+		"alter table %[1]v add column %[2]v int constraint c not null",
+		"alter table %[1]v add column %[2]v int not null on conflict ignore",
+		"alter table %[1]v add column %[2]v int primary key autoincrement",
+		"alter table %[1]v add column %[2]v int primary key desc",
+		"alter table %[1]v add column %[2]v int default 'x'",
+		"alter table %[1]v add column %[2]v int default +1",
+		"alter table %[1]v add column %[2]v int default (- -1)",
+		"alter table %[1]v add column %[2]v int default",
+		"alter table %[1]v add column %[2]v int, w int",
+		"alter table %[1]v add column %[2]v int, add column w int",
+		"alter table %[1]v add (%[2]v int)",
+		"alter table %[1]v add column",
+		"alter table %[1]v add",
+		"alter table %[1]v",
+		"alter table %[1]v add column %[2]v int -- x",
+		"alter table %[1]v add column %[2]v int /* x",
+		"alter table %[1]v add column %[2]v int /*;",
+		"alter table %[1]v add column %[2]v int -- x\n;",
+		"alter table %[1]v add column %[2]v int /* x */ --\n ; ",
+		"alter table %[1]v rename to u",
+		"alter table %[1]v rename to %[1]v",
+		"alter table %[1]v rename column %[2]v to w",
+		"alter table %[1]v rename %[2]v to w",
+		"alter table %[1]v drop column %[2]v",
+		"alter table %[1]v drop %[2]v",
+		"alter table %[1]v drop constraint c",
+		"alter table %[1]v alter column %[2]v set not null",
+		"alter table %[1]v alter %[2]v drop not null",
+		"alter table %[1]v alter column %[2]v set default 1",
+		"alter table %[1]v alter column %[2]v type text",
+		"alter table %[1]v add constraint c check (%[2]v > 0)",
+		"alter table %[1]v add check (%[2]v > 0)",
+		"alter table %[1]v add primary key (%[2]v)",
+		"alter table %[1]v add constraint c unique (%[2]v)",
+		"alter table %[1]v add foreign key (%[2]v) references %[1]v",
+		"alter table %[1]v add column %[2]v int; select 1",
+	},
 }
 
 // TestGenerate_nearMisses checks that no near miss of a statement of the generator of slice 1 is
@@ -1407,6 +1510,8 @@ func TestGenerate_nearMisses(t *testing.T) {
 			table, column, value = s.Table.Raw, s.Columns[0].Name.Raw, s.Index.Raw
 		case *stmt.DropIndex:
 			table, value = "t", s.Index.Raw
+		case *stmt.AddColumn:
+			table, column = s.Table.Raw, s.Column.Name.Raw
 		}
 		for _, form := range nearMisses[fmt.Sprintf("%T", s)] {
 			src := fmt.Sprintf(form, table, column, value, typ)
@@ -1418,5 +1523,5 @@ func TestGenerate_nearMisses(t *testing.T) {
 		}
 	}
 	t.Logf("%v near misses: %v", c[syntaxError]+c[notSupported]+c[syntaxNotSaid]+c[notSupportedNotSaid], c)
-	excused(t, c, 0, 2291)
+	excused(t, c, 0, 1970)
 }

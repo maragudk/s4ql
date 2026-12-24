@@ -130,7 +130,9 @@ func (c *conn) forget() {
 
 // rollback the transaction. SQLite can end a transaction itself after a failed step, in which
 // case ROLLBACK fails because there is nothing to roll back. A rollback that leaves the
-// transaction open makes the connection unusable, since even the next BEGIN would fail.
+// transaction open makes the connection unusable, since even the next BEGIN would fail. A rollback
+// that ended the transaction can still give an error that [mustStop] reports, which the caller must
+// not drop: SQLite can read the cache during a rollback, and a read that fails is a local failure.
 func (c *conn) rollback() error {
 	sql := "rollback"
 	if c.rollbackSQL != "" {
@@ -703,17 +705,23 @@ type column struct {
 	dflt *s4qlpb.Expression
 }
 
+// data of the column, as a commit object holds it: without a field that is set to its zero value,
+// and with a copy of the default.
+func (c column) data() *s4qlpb.Column {
+	column := s4qlpb.Column_builder{Name: new(c.name), Type: new(c.typ)}
+	if c.nullable {
+		column.Nullable = new(true)
+	}
+	// The clone of no default is none.
+	column.Default = proto.CloneOf(c.dflt)
+	return column.Build()
+}
+
 // createTable that describes t.
 func (t *table) createTable() *s4qlpb.CreateTable {
 	ct := s4qlpb.CreateTable_builder{Table: new(t.name)}
 	for _, c := range t.columns {
-		column := s4qlpb.Column_builder{Name: new(c.name), Type: new(c.typ)}
-		if c.nullable {
-			column.Nullable = new(true)
-		}
-		// The clone of no default is none.
-		column.Default = proto.CloneOf(c.dflt)
-		ct.Columns = append(ct.Columns, column.Build())
+		ct.Columns = append(ct.Columns, c.data())
 	}
 	for _, position := range t.key {
 		ct.PrimaryKey = append(ct.PrimaryKey, uint32(position))
@@ -721,14 +729,18 @@ func (t *table) createTable() *s4qlpb.CreateTable {
 	return ct.Build()
 }
 
+// newColumn from the data of a column of a table, with a copy of its default.
+func newColumn(c *s4qlpb.Column) column {
+	// The clone of no default is none.
+	return column{name: c.GetName(), typ: c.GetType(), nullable: c.GetNullable(), dflt: proto.CloneOf(c.GetDefault())}
+}
+
 // newTable from the data of a create table, which [checkCreateTable] or [format.CommitReader] has
 // accepted. It copies the defaults, so that a later change of ct does not change the table.
 func newTable(ct *s4qlpb.CreateTable) *table {
 	t := &table{name: ct.GetTable(), inKey: make([]bool, len(ct.GetColumns()))}
 	for _, c := range ct.GetColumns() {
-		// The clone of no default is none.
-		dflt := proto.CloneOf(c.GetDefault())
-		t.columns = append(t.columns, column{name: c.GetName(), typ: c.GetType(), nullable: c.GetNullable(), dflt: dflt})
+		t.columns = append(t.columns, newColumn(c))
 	}
 	for _, position := range ct.GetPrimaryKey() {
 		t.key = append(t.key, int(position))
@@ -809,29 +821,11 @@ func (t *table) createSQL() (string, error) {
 	b.WriteString(quote(t.name))
 	b.WriteString(" (")
 	for i, c := range t.columns {
-		typ, err := typeSQL(c.typ)
-		if err != nil {
-			return "", err
-		}
 		if i > 0 {
 			b.WriteString(", ")
 		}
-		b.WriteString(quote(c.name))
-		b.WriteString(" ")
-		b.WriteString(typ)
-		switch {
-		case len(t.key) == 1 && t.inKey[i]:
-			b.WriteString(" primary key")
-		case !c.nullable && !t.inKey[i]:
-			b.WriteString(" not null")
-		}
-		if c.dflt != nil {
-			dflt, err := declaredDefault(c.dflt)
-			if err != nil {
-				return "", err
-			}
-			b.WriteString(" default ")
-			b.WriteString(dflt)
+		if err := c.declare(&b, t.inKey[i], len(t.key) == 1); err != nil {
+			return "", err
 		}
 	}
 	if len(t.key) > 1 {
@@ -841,6 +835,33 @@ func (t *table) createSQL() (string, error) {
 	}
 	b.WriteString(") strict, without rowid")
 	return b.String(), nil
+}
+
+// declare the column in b, as [table.createSQL] says: inKey is whether it is in the primary key of its
+// table, and alone whether that key has one column.
+func (c column) declare(b *strings.Builder, inKey, alone bool) error {
+	typ, err := typeSQL(c.typ)
+	if err != nil {
+		return err
+	}
+	b.WriteString(quote(c.name))
+	b.WriteString(" ")
+	b.WriteString(typ)
+	switch {
+	case inKey && alone:
+		b.WriteString(" primary key")
+	case !c.nullable && !inKey:
+		b.WriteString(" not null")
+	}
+	if c.dflt != nil {
+		dflt, err := declaredDefault(c.dflt)
+		if err != nil {
+			return err
+		}
+		b.WriteString(" default ")
+		b.WriteString(dflt)
+	}
+	return nil
 }
 
 // columnList of the columns at positions, quoted and separated by commas.
@@ -1038,9 +1059,9 @@ func (c *conn) lookUpWithoutIndexes(name string) (*table, error) {
 // collation, a check, a foreign key, a constraint of uniqueness, the conflict clause of a key, and
 // whether the table has a rowid or is strict. So it then compares the text that SQLite keeps for
 // the table in sqlite_schema with the text that createSQL writes for what it read. SQLite keeps the
-// statement from the name of the table on, as it was written, and this package never alters a
-// table, so a table that this package made always has that text, and anything else that a
-// statement declares changes it.
+// statement from the name of the table on, as it was written, and puts a column that is added to
+// the table into it as [conn.addColumn] writes the column, so a table that this package made always
+// has that text, and anything else that a statement declares changes it.
 func (c *conn) load(name string) (*table, error) {
 	if reserved(name) {
 		return nil, nil

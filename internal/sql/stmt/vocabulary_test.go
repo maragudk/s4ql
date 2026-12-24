@@ -73,6 +73,9 @@ var allowed = map[string]bool{
 	"CreateIndex.Commas": true, "CreateIndex.RParen": true,
 	"OrderingTerm": true, "OrderingTerm.X": true, "OrderingTerm.Order": true,
 
+	"AlterTable": true, "AlterTable.Alter": true, "AlterTable.Table": true, "AlterTable.Name.Name": true,
+	"AlterTable.Action": true, "AddColumn": true, "AddColumn.Add": true, "AddColumn.Column": true, "AddColumn.Def": true,
+
 	"SimpleSelect.OrderBy": true, "OrderBy": true, "OrderBy.Order": true, "OrderBy.By": true, "OrderBy.Terms": true,
 	"OrderBy.Commas": true, "SimpleSelect.Limit": true, "Limit": true, "Limit.Limit": true, "Limit.X": true,
 

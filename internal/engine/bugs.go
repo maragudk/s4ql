@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
@@ -619,6 +621,7 @@ type bugs struct {
 
 	rowBugs
 	nameBugs
+	columnBugs
 	keyBugs
 	bodyBugs
 	setBugs
@@ -989,6 +992,20 @@ func (b bugs) fault() expr.Fault {
 	return 0
 }
 
+// columnBugs are the planted bugs of ALTER TABLE ADD COLUMN.
+type columnBugs struct {
+	// addedEarly makes a query read a table of four columns or more with its last two columns in the
+	// other order, as one does that puts a column that was added in another position.
+	addedEarly bool
+	// addedUnseen makes an insert bind its values against the columns that its table had at the first
+	// insert of the engine, also after a column was added.
+	addedUnseen bool
+	// addedNullable makes the column take NULL also where it says NOT NULL.
+	addedNullable bool
+	// addedDefaultLost adds the column without its default.
+	addedDefaultLost bool
+}
+
 // rowBugs are the planted bugs of an insert of several rows, which change nothing for one row.
 type rowBugs struct {
 	// rowsDefaultOnce computes a default that is an expression once for the statement and gives every
@@ -1270,9 +1287,12 @@ type keptAccess string
 type keptIndexes string
 type keptColumns string
 
-// reader of a query on r: r, or with the planted bug openBound r as [openBounds] reads it, or with those of
-// [partKeys] as that does.
+// reader of a query on r: r, or with the planted bugs openBound and addedEarly r as [openBounds] and
+// [earlyColumns] read it, or with those of [partKeys] as that does.
 func (b bugs) reader(r reader) reader {
+	if b.addedEarly {
+		return earlyColumns{r}
+	}
 	if b.keyFirstFinds || b.keyRangePast {
 		return partKeys{r, b.keyBugs}
 	}
@@ -1292,6 +1312,39 @@ func (o openBounds) scan(ctx context.Context, name string, s core.IndexScan) ite
 	s.Lower.Open = s.Lower.Open || s.Lower.Value != nil
 	s.Upper.Open = s.Upper.Open || s.Upper.Value != nil
 	return o.reader.scan(ctx, name, s)
+}
+
+// earlyColumns gives the tables of its reader as the planted bug addedEarly does.
+type earlyColumns struct {
+	reader
+}
+
+func (e earlyColumns) table(ctx context.Context, name string) (*s4qlpb.CreateTable, error) {
+	t, err := e.reader.table(ctx, name)
+	if n := len(t.GetColumns()); n > 3 {
+		t = proto.CloneOf(t)
+		cs := t.GetColumns()
+		cs[n-2], cs[n-1] = cs[n-1], cs[n-2]
+	}
+	return t, err
+}
+
+// sameColumns gives the table t as an insert of the engine e knows it: with the planted bug addedUnseen
+// without the columns that were added since the first insert.
+func (b bugs) sameColumns(e *Engine, t *s4qlpb.CreateTable) *s4qlpb.CreateTable {
+	if !b.addedUnseen {
+		return t
+	}
+	key := keptTable(stmt.Name{Value: t.GetTable()}.Fold())
+	kept, ok := e.kept.Load(key)
+	if ok {
+		first := kept.(*s4qlpb.CreateTable)
+		if n := len(first.GetColumns()); n < len(t.GetColumns()) && slices.EqualFunc(first.GetColumns(), t.GetColumns()[:n], func(a, b *s4qlpb.Column) bool { return proto.Equal(a, b) }) {
+			return first
+		}
+	}
+	e.kept.Store(key, t)
+	return t
 }
 
 // turnedLike is the ORDER BY by with each column that the key holds in the direction of the first
