@@ -357,7 +357,7 @@ func (r *recognizer) matchOrder(s *Select, check groupsCheck) {
 			n, key = res.Column, res.Value.Expression
 		}
 		if c.Expression.Present() && r.readsWindow(s, c.Expression) {
-			panic(stop{&NotSupportedError{What: windowAliasInOrder, Offset: c.Expression.Span.Start}})
+			panic(stop{&NotSupportedError{What: WindowAliasInOrder, Offset: c.Expression.Span.Start}})
 		}
 		if key.HasAggregate() {
 			if check.scalar && (!check.grouped || !check.limited) {
@@ -415,17 +415,21 @@ func aliasedTerms(g *ast.GroupBy, keys []Expression, results []ResultColumn) map
 	return aliases
 }
 
-// namesAlias reports whether a name in x, outside its subqueries, is an alias of the result columns results.
-func namesAlias(results []ResultColumn, x ast.Expr) bool {
-	found := false
+// namesAlias reports whether a name in x, outside its subqueries, is an alias of the result columns results,
+// and whether one is that of a window function.
+func namesAlias(results []ResultColumn, x ast.Expr) (alias, window bool) {
 	ast.Walk(x, func(n ast.Node) bool {
 		switch c := n.(type) {
 		case *ast.ColumnRef:
-			found = found || !c.Table.Present() && aliasOf(results, asciiLower(dequote(c.Column))) > 0
+			if c.Table.Present() {
+				return true
+			}
+			k := aliasOf(results, asciiLower(dequote(c.Column)))
+			alias, window = alias || k > 0, window || isWindow(results, k)
 		case *ast.Subquery, *ast.Exists:
 			return false
 		}
 		return true
 	})
-	return found
+	return alias, window
 }

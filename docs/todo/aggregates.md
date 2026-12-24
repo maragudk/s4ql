@@ -202,7 +202,7 @@ The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small s
 | A window function in `returning` | The statement without it, and the count or the number in the application |
 | `order by row_number() over (...)` | The number with an alias in the select list, and `order by` the alias |
 | `order by count(*) over ()`, or its alias or position | The same without that term |
-| A larger term with a window function in `order by`, such as `order by 0 - row_number() over (...)`, or `order by 0 - rn` with its alias | The same without that term and any `limit`, and the order in the application |
+| A larger term with a window function in `order by`, such as `order by 0 - row_number() over (...)`, or `order by 0 - rn` with its alias | The same without that term and any `limit`, with the columns and aggregates that it reads, and the order in the application |
 | The position of a `count(*) over ()` in `group by`, which SQLite refuses too | The same without that term |
 | `select max(k), count(*) over ()` without `group by` | The same without the window function, since there is one row |
 | `row_number()` with `group by`, also in `order by` | The terms of its window in `order by`, and the number in the application |

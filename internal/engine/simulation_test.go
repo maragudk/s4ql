@@ -7066,7 +7066,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"windowPartitionNull", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowRestartAlways", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowStatementOrder", defaultWorkload, "default", stmttest.Windows, numbered},
-		{"windowOutputOrder", defaultWorkload, "default", stmttest.Windows, windowFinds(anywhere, "with other numbers")},
+		{"windowOutputOrder", defaultWorkload, "default", stmttest.Windows, windowFinds(anywhere, "with other numbers", "with other rows before its error")},
 		{"windowDescAscends", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowNullsLast", defaultWorkload, "default", stmttest.Windows, numbered},
 		// It saves the sort of the window.
@@ -7304,7 +7304,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	number := regexp.MustCompile(`row_number\(\) over \(([^()]|\([^()]*\))*\)`)
 	oneWindow := func(v string) bool {
 		all := number.FindAllString(v, -1)
-		return !slices.ContainsFunc(all, func(w string) bool { return w != all[0] })
+		// Each ? is a parameter of its own, so windows of one text with one are two.
+		return !slices.ContainsFunc(all, func(w string) bool { return w != all[0] || len(all) > 1 && strings.Contains(w, "?") })
 	}
 	// byNumber reports whether the violation v is of a select in the order of a row_number, or of a position after
 	// a *, which can be one.

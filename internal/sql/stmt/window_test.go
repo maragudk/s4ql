@@ -86,7 +86,7 @@ func TestExpression_Window(t *testing.T) {
 }
 
 func TestExpression_Window_refusals(t *testing.T) {
-	const sorted = "expression with a window function in ORDER BY; leave out the term, with any LIMIT, and order and limit the rows in the application"
+	const sorted = "expression with a window function in ORDER BY; leave out the term, with any LIMIT, select the columns and aggregates that it reads, and order and limit the rows in the application"
 	const (
 		returning = "window function in RETURNING; leave it out, and count or number the rows that come back in the application"
 		other     = "window function other than row_number and count(*) over (); select the rows with the terms of the window in ORDER BY, and compute the value in the application"
@@ -94,7 +94,7 @@ func TestExpression_Window_refusals(t *testing.T) {
 		filter    = "FILTER beside OVER; write the condition in the WHERE of a statement of its own"
 		named     = "named window; write its PARTITION BY, ORDER BY, and frame in the parentheses of OVER"
 		outside   = "window function outside the select list; select it as a column of its own, and filter or compute with it in the application"
-		aliased   = "expression with the alias of a window function in ORDER BY; leave out the term, with any LIMIT, and order and limit the rows in the application, or give the function another alias if the name is that of a column"
+		aliased   = "expression with the alias of a window function in ORDER BY; leave out the term, with any LIMIT, select the columns and aggregates that it reads, and order and limit the rows in the application, or give the function another alias if the name is that of a column"
 		operand   = "window function in an expression; select it as a column of its own, and compute with it in the application"
 		groups    = "aggregate over a window with GROUP BY; compute the value in the application, from the groups that come back"
 		inWindow  = "aggregate in a window; write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row, and apply a LIMIT in the application"
@@ -200,6 +200,7 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"select k, row_number() over (order by k) as n from t order by n, 2", "column named twice in ORDER BY; leave out the later one", 65},
 		{"select k, row_number() over (order by k) as n from t order by n + 1", aliased, 62},
 		{"select a, count(*) over () as n from t group by a order by n * 2", aliased, 59},
+		{"select k as n, row_number() over (order by k desc) as n from t order by 0 - n limit 2", "expression in ORDER BY; add it, with the expression in place of each alias that is no column, to the select list with an alias that is no column, and order by the alias", 72},
 		{"select a, count(*) over () as n from t group by a order by a, max(b) + n", aliased, 62},
 		{"select k from t order by row_number() over (order by k) + 1", sorted, 25},
 		{"select a, count(*) over () as n from t group by a order by count(*) over () * 2", sorted, 59},

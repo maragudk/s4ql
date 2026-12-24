@@ -525,7 +525,7 @@ func TestEngine_windowAdvice(t *testing.T) {
 		other     = "window function other than row_number and count(*) over (); select the rows with the terms of the window in ORDER BY, and compute the value in the application"
 		aggregate = "aggregate over a window; select it in a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY"
 		filter    = "FILTER beside OVER; write the condition in the WHERE of a statement of its own"
-		aliased   = "expression with the alias of a window function in ORDER BY; leave out the term, with any LIMIT, and order and limit the rows in the application, or give the function another alias if the name is that of a column"
+		aliased   = "expression with the alias of a window function in ORDER BY; leave out the term, with any LIMIT, select the columns and aggregates that it reads, and order and limit the rows in the application, or give the function another alias if the name is that of a column"
 		operand   = "window function in an expression; select it as a column of its own, and compute with it in the application"
 		outside   = "window function outside the select list; select it as a column of its own, and filter or compute with it in the application"
 	)
@@ -791,6 +791,9 @@ func TestEngine_windowAdvice(t *testing.T) {
 				slices.SortFunc(rows, func(a, b string) int { return strings.Compare(a[len(a)-1:], b[len(b)-1:]) })
 				return withoutLast(rows)
 			}},
+		{refused: "select g as x, count(*) over () as z from p group by x order by z + 1, x", what: aliased, at: "z + 1",
+			// Every row has the same count, so the term orders nothing.
+			rewrite: "select g as x, count(*) over () as z from p group by x order by x"},
 		{refused: "select *, count(*) over () as total from p order by total, k",
 			what: "count(*) over () in ORDER BY; leave it out, since every row has the same count", at: "total,",
 			rewrite: "select *, count(*) over () as total from p order by k"},
@@ -798,7 +801,7 @@ func TestEngine_windowAdvice(t *testing.T) {
 			what: "count(*) over () in ORDER BY; leave it out, since every row has the same count", at: "4,",
 			rewrite: "select c.*, count(*) over () from p join c on c.p = p.k order by c.k"},
 		{refused: "select k, row_number() over (order by k) as rn from p order by 0 - row_number() over (order by k) limit 3",
-			what: "expression with a window function in ORDER BY; leave out the term, with any LIMIT, and order and limit the rows in the application", at: "0 - row",
+			what: "expression with a window function in ORDER BY; leave out the term, with any LIMIT, select the columns and aggregates that it reads, and order and limit the rows in the application", at: "0 - row",
 			rewrite: "select k, row_number() over (order by k) as rn from p", apply: func(rows []string) []string {
 				// p has eight rows, whose numbers sort as text.
 				rows = slices.Sorted(slices.Values(rows))

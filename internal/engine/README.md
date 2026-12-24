@@ -2506,19 +2506,19 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `valueSetForgotten` | 274 of 1,000, 202 of them by its own violation, "count(distinct x) over a table with a higher count: the engine gives" | none, a bug of `count(distinct x)` | 0 |
 | `valueSetUncharged` | 251 of 1,000, 251 of them by its own violation, "two copies of the texts of a count(distinct x) exceeded" | none, a bug of `count(distinct x)` | 0 |
 | `valueSetKept` | 251 of 1,000, 251 of them by its own violation, "two copies of the texts of a count(distinct x) in groups fits but was refused" | none, a bug of `count(distinct x)` | 0 |
-| `windowCountAfterLimit` | TODO-COUNT of 1,000, TODO-COUNT of them by its own violation, "window function over a table with a lower count: the engine gives" | none, a bug of window functions | TODO-COUNT |
-| `windowCountUnfiltered` | TODO-COUNT of 1,000, TODO-COUNT of them by its own violation, "window function over a table with a higher count: the engine gives" | none, a bug of window functions | TODO-COUNT |
-| `windowCountRunning` | TODO-COUNT of 1,000, TODO-COUNT of them by its own violation, "window function over a table with a lower count: the engine gives" | none, a bug of window functions | TODO-COUNT |
-| `windowCountGroupRows` | TODO-COUNT of 1,000, TODO-COUNT of them by its own violation, "window function over groups of a table with a higher count: the engine gives" | none, a bug of window functions | TODO-COUNT |
-| `windowPartitionLost` | TODO-COUNT of 1,000, TODO-COUNT of them by its own violation, "window function over a table with other numbers: the engine gives" | none, a bug of window functions | TODO-COUNT |
-| `windowPartitionNull` | TODO-COUNT of 1,000, TODO-COUNT of them by its own violation, "window function over a table with other numbers: the engine gives" | none, a bug of window functions | TODO-COUNT |
-| `windowRestartAlways` | TODO-COUNT of 1,000, TODO-COUNT of them by its own violation, "window function over a table with other numbers: the engine gives" | none, a bug of window functions | TODO-COUNT |
-| `windowStatementOrder` | TODO-COUNT of 1,000, TODO-COUNT of them by its own violation, "window function over a table with other numbers: the engine gives" | none, a bug of window functions | TODO-COUNT |
-| `windowOutputOrder` | TODO-COUNT of 1,000, TODO-COUNT of them by its own violation, "window function over a table with other numbers: the engine gives" | none, a bug of window functions | TODO-COUNT |
-| `windowDescAscends` | TODO-COUNT of 1,000, TODO-COUNT of them by its own violation, "window function over a table with other numbers: the engine gives" | none, a bug of window functions | TODO-COUNT |
-| `windowNullsLast` | TODO-COUNT of 1,000, TODO-COUNT of them by its own violation, "window function over a table with other numbers: the engine gives" | none, a bug of window functions | TODO-COUNT |
-| `windowSecondShared` | TODO-COUNT of 1,000, TODO-COUNT of them by its own violation, "window function over a table with other numbers: the engine gives" | none, a bug of window functions | TODO-COUNT |
-| `windowUncharged` | TODO-COUNT of 1,000, TODO-COUNT of them by its own violation, "texts of a window and of its statement exceeded" | none, a bug of window functions | TODO-COUNT |
+| `windowCountAfterLimit` | 624 of 1,000, 579 of them by its own violation, "window function over a table with a lower count: the engine gives" | none, a bug of window functions | 0 |
+| `windowCountUnfiltered` | 825 of 1,000, 640 of them by its own violation, "window function over a table with a higher count: the engine gives" | none, a bug of window functions | 0 |
+| `windowCountRunning` | 821 of 1,000, 803 of them by its own violation, "window function over a table with a lower count: the engine gives" | none, a bug of window functions | 0 |
+| `windowCountGroupRows` | 708 of 1,000, 664 of them by its own violation, "window function over groups of a table with a higher count: the engine gives" | none, a bug of window functions | 0 |
+| `windowPartitionLost` | 841 of 1,000, 818 of them by its own violation, "window function over a table with other numbers: the engine gives" | none, a bug of window functions | 0 |
+| `windowPartitionNull` | 720 of 1,000, 637 of them by its own violation, "window function over a table with other numbers: the engine gives" | none, a bug of window functions | 0 |
+| `windowRestartAlways` | 858 of 1,000, 834 of them by its own violation, "window function over a table with other numbers: the engine gives" | none, a bug of window functions | 0 |
+| `windowStatementOrder` | 841 of 1,000, 792 of them by its own violation, "window function over a table with other numbers: the engine gives" | none, a bug of window functions | 0 |
+| `windowOutputOrder` | 854 of 1,000, 845 of them by its own violation, "window function over a table with other numbers: the engine gives" | none, a bug of window functions | 0 |
+| `windowDescAscends` | 837 of 1,000, 814 of them by its own violation, "window function over a table with other numbers: the engine gives" | none, a bug of window functions | 0 |
+| `windowNullsLast` | 320 of 1,000, 299 of them by its own violation, "window function over a table with other numbers: the engine gives" | none, a bug of window functions | 0 |
+| `windowSecondShared` | 821 of 1,000, 744 of them by its own violation, "window function over a table with other numbers: the engine gives" | none, a bug of window functions | 0 |
+| `windowUncharged` | 259 of 1,000, 259 of them by its own violation, "texts of a window and of its statement exceeded" | none, a bug of window functions | 0 |
 | `valuesTimePerRow` | 809 of 1,000, 620 of them by its own violation, "insert: a moment later" | none, a bug of expressions in `values` | 0 |
 | `valuesTimeApart` | 751 of 1,000, 521 of them by its own violation, "insert: a moment later" | none, a bug of expressions in `values` | 0 |
 | `valuesRandomOnce` | 568 of 1,000, 242 of them by its own violation, "the insert gives the rows [" | none, a bug of expressions in `values` | 0 |

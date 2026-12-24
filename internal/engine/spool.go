@@ -250,6 +250,10 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 					if !allowAgg && alias.agg {
 						return misuseAliasedAggregate(alias.name)
 					}
+					if alias.window {
+						r.refuse(&stmt.NotSupportedError{What: stmt.WindowAliasInOrder, Offset: n.Offset})
+						return nil
+					}
 					r.refuseAlias(n, "ORDER BY")
 					return nil
 				}
