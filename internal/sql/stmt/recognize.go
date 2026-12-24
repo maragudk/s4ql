@@ -431,7 +431,7 @@ func (r *recognizer) column(d *ast.ColumnDef, key bool) Column {
 		case *ast.UniqueConstraint:
 			if r.inAdd && r.isNext(k.Unique) {
 				// SQLite gives `Cannot add a UNIQUE column`.
-				r.reject("UNIQUE on an added column; add the column without it and without a default, and before each write of a value, look for another row that has it, in the same transaction")
+				r.reject("UNIQUE on an added column; add the column without it, without NOT NULL, and without a default, and before each write of a value, look for another row that has it, in the same transaction")
 			}
 			r.unexpected()
 		default:

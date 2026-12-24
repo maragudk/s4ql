@@ -4372,8 +4372,8 @@ func storedColumn(c ColumnDef, b bugs, limit int, env expr.Env) (*s4qlpb.Column,
 // buildAddColumn is the sink of the plan p of an ALTER TABLE ADD COLUMN, in the transaction of w. It
 // fails with SQLite's errors in SQLite's order: for a table that does not exist, and for the column
 // beside those that the table has, as [stmt.AddColumn.ColumnError] gives it, and then as [columnTooBig]
-// says. The errors of the rows of
-// the table come when the sink runs, as SQLite gives them when it steps the statement.
+// says. The errors of the rows of the table come when the sink runs, as SQLite gives them when it steps
+// the statement.
 func buildAddColumn(ctx context.Context, w writer, p *AddColumn, b bugs, limit int, env expr.Env) (sink, error) {
 	t, err := w.table(ctx, p.Table.Value)
 	if err != nil {

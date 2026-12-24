@@ -219,9 +219,8 @@ func (tx *Tx) addColumn(ctx context.Context, operation string, t *table, col col
 // without this a commit could not be replayed. Every other row of the table is in the log as it was
 // before the column, and SQLite reads it whatever its size with the column is.
 //
-// Each row is written by an execution of its own, as a replay writes it. Within one, SQLite checks the
-// size of a row only when the buffer of the row before it is too small for it, so an update of several
-// can take a row that is some bytes too large.
+// Each row is written by an execution of its own, as a replay writes it, since an update of several rows
+// can take one that is some bytes larger than the limit, which SQLite refuses when it is written alone.
 func (tx *Tx) widen(e *txTable, t *table) error {
 	where := ""
 	switch {

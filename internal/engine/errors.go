@@ -433,10 +433,11 @@ func columnTooBig(table, column, sql string, limit int) error {
 	return tooBig()
 }
 
-// columnTooLong is s4ql's "not supported" for a column whose text, or that of its table with it, is
-// longer than the length limit, or so near it that s4ql cannot tell whether SQLite takes it.
+// columnTooLong is s4ql's "not supported" for a column for which the statement that SQLite writes to
+// add it, or that of the table in the cache, is longer than the length limit, or so near it that s4ql
+// cannot tell whether SQLite takes it.
 func columnTooLong(table, column string) error {
-	return fmt.Errorf("%w: the column %v, with which the text of the table %v is longer than the length limit, or a few bytes shorter", stmt.ErrNotSupported, column, table)
+	return fmt.Errorf("%w: the column %v of the table %v, for which the cache or SQLite writes a statement that may be longer than the length limit", stmt.ErrNotSupported, column, table)
 }
 
 // tooLongForCache is s4ql's "not supported" for a table or an index, what, of the name, that SQLite

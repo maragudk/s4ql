@@ -311,7 +311,7 @@ func TestEngine_addColumn(t *testing.T) {
 		const limit = 1000
 		const short = "create table t (k int primary key) strict, without rowid"
 		var added, tooBig, refused int
-		for _, table := range []struct{ name, create string }{
+		for i, table := range []struct{ name, create string }{
 			{"t", short},
 			{"t", "create table t (k int primary key, a text default '" + strings.Repeat("a", 300) + "') strict, without rowid"},
 			{`"a 'b' ""c"""`, `create table "a 'b' ""c""" (k int primary key, a text default '` + strings.Repeat("a", 500) + "') strict, without rowid"},
@@ -322,15 +322,15 @@ func TestEngine_addColumn(t *testing.T) {
 			}
 			from := 760 - (len(table.create) - len(short))
 			for n := from; n <= from+250; n += 3 {
-				for _, column := range columns {
-					t.Run(fmt.Sprint(table.name, " ", column[:7], " ", n), func(t *testing.T) {
+				for j, column := range columns {
+					t.Run(fmt.Sprintf("table %v, column %v, %v bytes", i, j, n), func(t *testing.T) {
 						d := newDuo(t, limit, table.create, "insert into "+table.name+" (k) values (1)")
 						switch r := d.run("alter table " + table.name + " add " + fmt.Sprintf(column, strings.Repeat("x", n))); r.got.err {
 						case "":
 							added++
 						case "not supported":
 							refused++
-							is.True(t, strings.Contains(r.got.message, "the column c, with which the text of the table "), r.got.message)
+							is.True(t, strings.Contains(r.got.message, "the column c of the table "), r.got.message)
 						default:
 							tooBig++
 							r.is("18/18: string or blob too big")
@@ -475,9 +475,10 @@ func TestEngine_alterRewrites(t *testing.T) {
 	t.Run("should keep a value of a column once by the statements that the refusal of UNIQUE says, and add no check or constraint", func(t *testing.T) {
 		p := newIndexPair(t, 0, addSetup...)
 		for src, message := range map[string]string{
-			"alter table t add c int unique":               "UNIQUE on an added column; add the column without it and without a default, and before each write of a value, look for another row that has it, in the same transaction",
-			"alter table t add constraint x check (a > 0)": "ALTER TABLE ADD CHECK; check the values in the application, those of the rows that the table has and those of each later write",
-			"alter table t drop constraint x":              "ALTER TABLE DROP CONSTRAINT, since no table has a constraint with a name",
+			"alter table t add c int unique":                    "UNIQUE on an added column; add the column without it, without NOT NULL, and without a default, and before each write of a value, look for another row that has it, in the same transaction",
+			"alter table t add c int not null unique default 1": "UNIQUE on an added column; add the column without it, without NOT NULL, and without a default, and before each write of a value, look for another row that has it, in the same transaction",
+			"alter table t add constraint x check (a > 0)":      "ALTER TABLE ADD CHECK; check the values in the application, those of the rows that the table has and those of each later write",
+			"alter table t drop constraint x":                   "ALTER TABLE DROP CONSTRAINT, since no table has a constraint with a name",
 		} {
 			_, err := p.i.c.Exec(t.Context(), src)
 			ns, ok := errors.AsType[*stmt.NotSupportedError](err)
@@ -489,14 +490,14 @@ func TestEngine_alterRewrites(t *testing.T) {
 		// SQLite holds the column unique by an index, and an application on s4ql by looking.
 		is.Equal(t, "", p.run("alter table t add c int").err)
 		is.Equal(t, "", p.o.run(t, "create unique index u on t (c)").err)
-		for i, v := range []int64{7, 8, 7, 9, 8} {
+		for _, w := range [][2]int64{{1, 7}, {2, 8}, {3, 7}, {1, 7}, {4, 9}, {5, 8}} {
+			k, v := w[0], w[1]
 			src := "update t set c = ? where k = ?"
-			if i > 2 {
+			if k > 3 {
 				src = "insert into t (c, k, a) values (?, ?, 1)"
 			}
-			k := int64(i + 1)
 			is.NotError(t, p.i.c.Begin(t.Context()))
-			taken := len(p.i.query("select k from t where c = ?", v).rows) > 0
+			taken := len(p.i.query("select k from t where c = ? and k <> ?", v, k).rows) > 0
 			if !taken {
 				is.Equal(t, "", p.i.exec(src, v, k).err)
 			}

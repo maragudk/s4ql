@@ -5224,6 +5224,18 @@ var sequences = map[string][]step{
 		{callBeside, "select 4 as n", `query beside the transaction: columns "n" of types "", rows ["int64:4"]`},
 		{callRollback, "", `rollback`},
 	},
+	// A column that only a table without rows takes, on a table that the same text drops and creates
+	// again, in a transaction that began when the table had a row, and on one that the text empties.
+	"a column on a table that the text makes again": {
+		{callExec, "create table t3 (k int primary key) strict, without rowid", ""},
+		{callExec, "insert into t3 values (1)", ""},
+		{callBegin, "", ""},
+		{callExec, "drop table t3; create table t3 (k int primary key) strict, without rowid; alter table t3 add c int not null", `exec: 1 affected, last insert id 0`},
+		{callRollback, "", `rollback`},
+		{callBegin, "", ""},
+		{callExec, "delete from t3; alter table t3 add c int not null", ""},
+		{callRollback, "", `rollback`},
+	},
 	// A comparison, a test for NULL, and EXISTS as result columns, and EXISTS as a condition of a
 	// select, an update, and a delete: SQLite's 1, 0, and NULL, read once before the first row, in the
 	// transaction, also by a prepared statement run several times.
@@ -7550,6 +7562,19 @@ func TestPair(t *testing.T) {
 				is.True(t, failure != "", src)
 			}
 
+			// Negative: s4ql wrongly adding a column to a table that the transaction emptied must fail.
+			_, failure = p.step("insert into t4 (v1) values (100)", callExec, false)
+			is.Equal(t, "", failure)
+			_, failure = p.step("", callBegin, false)
+			is.Equal(t, "", failure)
+			emptied := "delete from t4; alter table t4 add v9 int not null"
+			emptiedParts, splitErr := stmt.Split(emptied)
+			is.NotError(t, splitErr)
+			_, _, failure = p.severalWalk(emptied, false, emptiedParts, splitErr, nil, outcome{call: callExec, affected: "1", lastID: "0"}, p.tx.o)
+			is.True(t, strings.Contains(failure, "which its rules for a statement alone refuse with"), failure)
+			_, failure = p.step("", callRollback, false)
+			is.Equal(t, "", failure)
+
 			// Negative: wrong error on select "nope"; select 1 must fail.
 			src := `select "nope"; select 1`
 			parts, splitErr := stmt.Split(src)
@@ -8860,6 +8885,15 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 			if failure := sub.judge(p, got); failure != "" {
 				return i, outcome{}, failure
 			}
+			if s, err := stmt.Check(text); err == nil && p.tx != nil {
+				if drop, ok := s.(*stmt.DropTable); ok {
+					// A table that a later part creates is not one that the transaction emptied.
+					filled := p.tx.filled
+					p.tx.filled = maps.Clone(filled)
+					delete(p.tx.filled, drop.Table.Fold())
+					defer func() { p.tx.filled = filled }()
+				}
+			}
 			continue
 		}
 		switch {
@@ -8894,7 +8928,8 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 // the tables there before the part runs, or "" if they give none: the check of the text, an
 // argument that s4ql does not support, as [argumentRefusal] gives it, and, as [pair.checkRefused]
 // judges a statement alone, that of a column that is added, as [pair.addRefusal] gives it, one of the
-// refusals of an upsert, as [pair.upsertRefusals] gives them, one of the refusals of its arithmetic, as [pair.arithmeticRefusals] gives them, or of the type of
+// refusals of an upsert, as [pair.upsertRefusals] gives them,
+// one of the refusals of its arithmetic, as [pair.arithmeticRefusals] gives them, or of the type of
 // a value, as [pair.typeRefusal] gives it.
 func (p *pair) refusedAlone(src string, args []any, o runner) string {
 	s, err := stmt.Check(src)

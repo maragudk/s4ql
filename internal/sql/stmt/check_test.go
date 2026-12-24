@@ -2245,7 +2245,7 @@ var checkCases = []checkCase{
 	{name: "add column that ends in a line comment before a semicolon on the next line", src: "alter table t add c int -- why\n ;", err: "s4ql: not supported: comment at the end of ALTER TABLE ADD COLUMN; put it after a semicolon (at offset 24)"},
 	{name: "add column that ends in an open comment", src: "alter table t add c int /* why", err: "s4ql: not supported: comment at the end of ALTER TABLE ADD COLUMN; put it after a semicolon (at offset 24)"},
 	{name: "add column that ends in the three-byte comment /*;", src: "alter table t add c int /*;", err: "s4ql: not supported: comment at the end of ALTER TABLE ADD COLUMN; put it after a semicolon (at offset 24)"},
-	{name: "add column that is unique", src: "alter table t add c int not null unique default 1", err: "s4ql: not supported: UNIQUE on an added column; add the column without it and without a default, and before each write of a value, look for another row that has it, in the same transaction (at offset 33)"},
+	{name: "add column that is unique", src: "alter table t add c int not null unique default 1", err: "s4ql: not supported: UNIQUE on an added column; add the column without it, without NOT NULL, and without a default, and before each write of a value, look for another row that has it, in the same transaction (at offset 33)"},
 	{name: "add column with CONSTRAINT", src: "alter table t add c int constraint n unique", err: "s4ql: not supported: CONSTRAINT name (at offset 24)"},
 	{name: "add column with IF NOT EXISTS, which SQLite does not have", src: "alter table t add column if not exists c int", err: "near \"exists\": syntax error"},
 	{name: "add column of two columns", src: "alter table t add c int, add d int", err: "near \",\": syntax error"},

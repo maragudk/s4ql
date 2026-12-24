@@ -453,26 +453,25 @@ func TestTx_AddColumn_limit(t *testing.T) {
 	}
 
 	t.Run("should refuse a column that makes a later row larger than the limit where an earlier one is as large as the limit, and replay each commit that it takes", func(t *testing.T) {
-		refused, taken := 0, 0
-		for n := 680; n < 700; n++ {
+		// Beside its two texts, the second row takes 6 bytes of header and 2 of its key.
+		const largest = 1000 - 300 - 6 - 2
+		for n := largest - 5; n < largest+10; n++ {
 			t.Run(fmt.Sprint(n), func(t *testing.T) {
 				w := newWorld(t)
 				d := w.serve(t, "a", options)
 				transact(t, d, createWith(typedTable("t", wide...)), upsert("t", 1, strings.Repeat("x", n)), upsert("t", 1000, strings.Repeat("x", n)), func(t *testing.T, tx *core.Tx) {
 					err := tx.AddColumn(t.Context(), addColumnOf("t", textColumn("w", 300)))
-					if err != nil {
+					if n > largest {
 						is.Error(t, core.ErrTooBig, err)
-						refused++
 						return
 					}
-					taken++
+					is.NotError(t, err)
 				})
 				state := read(t, d)
 				is.NotError(t, d.Close(t.Context()))
 				is.Equal(t, state, read(t, w.serve(t, "b", options)))
 			})
 		}
-		is.True(t, refused > 0 && taken > 0)
 	})
 
 	t.Run("should add a column that makes a row of an earlier commit larger than the limit, which the log holds without it, and read it", func(t *testing.T) {

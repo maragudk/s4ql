@@ -7295,7 +7295,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			}
 			if b.profile == stmttest.AddColumns && bug != "staleSwap" {
 				// A column that the profile adds, in a statement or in the columns of an answer, or a log that is wrong.
-				form = regexp.MustCompile(`\b[nNrsb][123]\b|\bs \\?""?3|the log is broken: | columns in their order`)
+				form = regexp.MustCompile(`\b[nNrsb][123]\b|\bs (\\?"){1,2}3|the log is broken: | columns in their order`)
 			}
 			grouped := strings.HasPrefix(bug, "group") || strings.HasPrefix(bug, "spool")
 			// The probes of the spools that start in Go name no aggregate.
