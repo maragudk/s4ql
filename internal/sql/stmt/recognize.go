@@ -2866,7 +2866,9 @@ func (r *recognizer) inList(e *ast.InList, element func(ast.Expr) (Term, int)) (
 			r.reject("subquery in an IN list")
 		}
 		if p, ok := x.(*ast.Paren); ok && !r.inValues && hasTruth(withoutParentheses(p)) && r.isNext(p.LParen) {
-			r.rejectValue(p, slices.ContainsFunc(e.List, isString))
+			// SQLite compares the value as a text with a column of texts, and as a number with any other value.
+			_, column := e.X.(*ast.ColumnRef)
+			r.rejectValue(p, column && slices.ContainsFunc(e.List, isString))
 		}
 		t, height := element(e.List[i])
 		list, heights = append(list, t), append(heights, height)
@@ -3784,7 +3786,7 @@ func (r *recognizer) rejectChosen(e ast.Expr) {
 	case r.perValue != "":
 		instead = r.perValue
 	default:
-		instead = asCondition
+		instead = asCondition + ", and where NULL counts as true, OR with a test of each operand for NULL"
 	}
 	r.reject("condition as a value of CASE or a function" + instead)
 }

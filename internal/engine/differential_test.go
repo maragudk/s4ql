@@ -1688,11 +1688,20 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 // SQLite either, and must be refused as s4ql's rule says, which [checkArguments] checks. A text of
 // several statements through Exec runs as [pair.several] says. step gives what differs, or "".
 //
+// A query that follows the advice of a refusal, with c.Rewrites, must give the rows of the refused one in SQLite.
 // An insert of several rows must also do what the inserts of its rows do, as [pair.checkWalk] says.
 func (p *pair) step(c stmttest.Call) string {
 	p.t.Helper()
 	if s, err := stmt.Check(c.Src); err == nil && stmttest.HasValueExpressions(s) {
 		return p.checkInsertValues(c, s.(*stmt.Insert))
+	}
+	if c.Rewrites != "" {
+		want, follows := p.o.run(p.t, c.Rewrites), p.o.run(p.t, c.Src)
+		slices.Sort(want.rows)
+		slices.Sort(follows.rows)
+		if want.err != follows.err || !slices.Equal(want.rows, follows.rows) {
+			return fmt.Sprintf("%q: SQLite gives %v for the statement of the advice, and %v for the refused one %q", c.Src, follows, want, c.Rewrites)
+		}
 	}
 	walk := p.walkInsert(c)
 	failure := p.stepAlone(c)
@@ -1775,14 +1784,6 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	if p.advice != stmttest.Conditional.AdviceKind() {
 		if failure := judgeAdvice(c, got, func(kind string) { p.count(c.AdviceKind(p.adviceOf(c), kind)) }); failure != "" {
 			return fmt.Sprintf("%q: %v", src, failure)
-		}
-	}
-	if c.Rewrites != "" {
-		want, follows := p.o.run(t, c.Rewrites), p.o.run(t, src)
-		slices.Sort(want.rows)
-		slices.Sort(follows.rows)
-		if want.err != follows.err || !slices.Equal(want.rows, follows.rows) {
-			return fmt.Sprintf("%q: SQLite gives %v for the statement of the advice, and %v for the refused one %q", src, follows, want, c.Rewrites)
 		}
 	}
 	if p.filters != "" && c.Follows != "" && got.err == "" {

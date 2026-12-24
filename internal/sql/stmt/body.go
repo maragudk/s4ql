@@ -269,11 +269,16 @@ func names(tree ast.Node, except *ast.CTE, name string) bool {
 func bodyInJoin(core *ast.SimpleSelect, i int, sel *ast.Select, columns *ast.ColumnNames, s *scope) string {
 	const (
 		what   = "CTE or subquery in FROM beside another table; "
-		two    = "run its SELECT and the rest as two statements, and put their rows together in the application"
-		noOne  = "no one SELECT that s4ql runs gives these rows; " + two
 		first  = "run its SELECT in a statement of its own, and give what it reads as arguments, as in k IN (?, ?), then put the rows of the two together in the application"
-		groups = "join its table to the other, and GROUP BY the primary key of the other, the columns that it groups by, and those that the SELECT names"
+		groups = "join its table to the other, and GROUP BY the primary key of the other, the columns that it groups by, and those of the other that the SELECT names"
+		list   = "; for each column of its list, also those that * shows, write what the list has for it, in every clause"
 	)
+	two := "run its SELECT and the rest as two statements, and put their rows together in the application"
+	total := core.GroupBy != nil || core.Distinct.Kind == token.Distinct || aggregatesIn(core)
+	if total || core.Limit != nil {
+		two = "run its SELECT and one of the rows of the other tables as two statements, and join the rows in the application, with the aggregates, GROUP BY, DISTINCT, and LIMIT there too"
+	}
+	noOne := "no general rewrite as one SELECT gives these rows; " + two
 	items := core.From.Items
 	// optional is that a row of the join can lack one of the body.
 	optional, anyLeft := leftJoin(items[i].Join), false
@@ -288,36 +293,39 @@ func bodyInJoin(core *ast.SimpleSelect, i int, sel *ast.Select, columns *ast.Col
 		optional = optional || j > i && hasWord(item.Join, "right")
 	}
 	shape := shapeOf(sel, columns, s, nil)
-	use := shape.usedIn(core, i, anyLeft)
-	star := ""
-	if !shape.whole && slices.ContainsFunc(core.Columns, func(c *ast.ResultColumn) bool { return c.Star.Present() }) {
-		star = ", and name the columns that it shows in place of *"
-	}
+	use := shape.usedIn(core, i, optional)
 	switch {
-	case shape.kind == bodyRows && !optional:
+	case shape.kind == bodyRows && !optional && !total && core.Limit == nil && (use.lookup || use.equal || shape.oneRow):
 		return what + first
 	case shape.kind == bodyRows, shape.kind == bodyJoined:
 		return what + two
-	case shape.kind == bodyGrouped && (optional || len(items) > 2 || core.GroupBy != nil || core.Distinct.Kind == token.Distinct || aggregatesIn(core)):
+	case shape.kind == bodyGrouped && (optional || len(items) > 2 || total):
 		return what + two
-	case use.joins, optional && shape.subquery:
+	case use.equal && !use.lookup && !use.constant, optional && use.subquery:
 		return what + noOne
-	case use.tested, use.null && !optional, use.computed && !use.lookup, use.aggregateInOn && anyLeft:
+	case use.tested, use.null && !optional, use.computed && !use.lookup, use.equal && len(items) > 2, use.position && !optional, use.like && optional, use.aggregateInOn && anyLeft:
 		return what + two
-	case shape.kind == bodyGrouped && use.aggregate:
-		return what + groups + ", with the conditions on an aggregate in HAVING" + star
-	case shape.kind == bodyGrouped:
-		return what + groups + star
-	case optional && shape.computes():
-		null := ""
-		if use.null {
-			null = ", and test k for NULL in its place"
-		}
-		return what + "write its table in its place, with its conditions in ON, and each value that it computes as CASE WHEN k IS NOT NULL THEN the value END, with a column k of the primary key of that table" + null + star
-	case optional:
-		return what + "write its table in its place, with its conditions in ON" + star
 	}
-	return what + "write its table in its place, with its conditions in WHERE" + star
+	place := "write its table in its place, with its conditions in WHERE"
+	switch {
+	case shape.kind == bodyGrouped && use.aggregate:
+		place = groups + ", with the conditions on an aggregate in HAVING"
+	case shape.kind == bodyGrouped:
+		place = groups
+	case optional:
+		place = "write its table in its place, with its conditions in ON"
+	}
+	if !use.other {
+		return what + place
+	}
+	place += list
+	if optional && use.value {
+		place += ", and a value that it computes as CASE WHEN k IS NOT NULL THEN the value END, with a column k of the primary key of that table"
+		if use.null {
+			place += ", and test k for NULL in its place"
+		}
+	}
+	return what + place
 }
 
 // bodyKind is what a body is for one that would write it as a part of the select around it.
@@ -338,10 +346,12 @@ const (
 type bodyColumn struct {
 	// name of the column in lower case.
 	name string
-	// computed is that it is a value other than a column of a table, and aggregate that an aggregate is in it.
-	computed, aggregate bool
-	// present is that it is NULL in no row of the body.
-	present bool
+	// renamed is that it is a column of the table under another name, computed that it is another value, and
+	// aggregate that an aggregate is in it.
+	renamed, computed, aggregate bool
+	// present is that it is NULL in no row of the body, literal that it is a literal or a parameter, and
+	// subquery and like that one is in it.
+	present, literal, subquery, like bool
 }
 
 // bodyShape is what the advice on a body beside another table depends on.
@@ -352,8 +362,8 @@ type bodyShape struct {
 	unnamed bool
 	// whole is that it shows every column of its table under its own name, and nothing else.
 	whole bool
-	// subquery is that a result column has one.
-	subquery bool
+	// oneRow is that it has an aggregate without GROUP BY, or no FROM, and so gives no more than a row.
+	oneRow bool
 }
 
 // shapeOf the body sel, whose common table expression lists the names of columns, which can be nil. s is the
@@ -361,31 +371,37 @@ type bodyShape struct {
 // nothing has refused that yet.
 func shapeOf(sel *ast.Select, columns *ast.ColumnNames, s *scope, seen []*ast.CTE) bodyShape {
 	core, ok := sel.First.(*ast.SimpleSelect)
-	if !ok || len(sel.Compounds) > 0 || core.From == nil {
+	if !ok || len(sel.Compounds) > 0 {
 		return bodyShape{kind: bodyRows}
 	}
 	s = s.inner(sel)
 	inner := bodyShape{unnamed: true, whole: true}
-	switch source := core.From.Items[0].Source.(type) {
-	case *ast.SubquerySource:
-		inner = shapeOf(source.Select, nil, s, seen)
-	case *ast.TableSource:
-		if c, outer := s.find(source.Name); c != nil && !slices.Contains(seen, c) {
-			inner = shapeOf(c.Select, c.Columns, outer, append(slices.Clip(seen), c))
+	several := false
+	if core.From != nil {
+		several = len(core.From.Items) > 1
+		switch source := core.From.Items[0].Source.(type) {
+		case *ast.SubquerySource:
+			inner = shapeOf(source.Select, nil, s, seen)
+		case *ast.TableSource:
+			if c, outer := s.find(source.Name); c != nil && !slices.Contains(seen, c) {
+				inner = shapeOf(c.Select, c.Columns, outer, append(slices.Clip(seen), c))
+			}
+		case *ast.NestedFrom:
+			inner.kind = bodyJoined
 		}
-	case *ast.NestedFrom:
-		inner.kind = bodyJoined
 	}
-	shape := bodyShape{kind: bodyPlain, subquery: inner.subquery}
-	switch grouped := core.GroupBy != nil; {
-	case core.Limit != nil, core.Distinct.Kind == token.Distinct, !grouped && (core.Having != nil || aggregatesIn(core)):
+	var shape bodyShape
+	grouped := core.GroupBy != nil
+	shape.oneRow = core.From == nil || !grouped && (core.Having != nil || aggregatesIn(core))
+	switch {
+	case shape.oneRow, core.Limit != nil, core.Distinct.Kind == token.Distinct:
 		shape.kind = bodyRows
-	case len(core.From.Items) > 1, inner.kind != bodyPlain && (grouped || inner.kind != bodyRows):
+	case several, inner.kind != bodyPlain && (grouped || inner.kind != bodyRows):
 		shape.kind = bodyJoined
 	case grouped:
 		shape.kind = bodyGrouped
 	default:
-		shape.kind = inner.kind
+		shape.kind, shape.oneRow = inner.kind, inner.oneRow
 	}
 	for _, c := range core.Columns {
 		if c.Star.Present() {
@@ -393,30 +409,37 @@ func shapeOf(sel *ast.Select, columns *ast.ColumnNames, s *scope, seen []*ast.CT
 			shape.unnamed = shape.unnamed || inner.unnamed
 			continue
 		}
-		var column bodyColumn
+		column, source := bodyColumn{}, ""
 		if ref, ok := c.Expr.(*ast.ColumnRef); ok && !isTrueOrFalse(ref) {
-			column.name = asciiLower(dequote(ref.Column))
-			if i := slices.IndexFunc(inner.columns, func(c bodyColumn) bool { return c.name == column.name }); i >= 0 {
+			source = asciiLower(dequote(ref.Column))
+			if i := slices.IndexFunc(inner.columns, func(c bodyColumn) bool { return c.name == source }); i >= 0 {
 				column = inner.columns[i]
 			}
 		} else {
-			column = bodyColumn{computed: true, aggregate: aggregateResult(c.Expr), present: isPresent(c.Expr)}
-			shape.subquery = shape.subquery || hasSubquery(c.Expr)
+			column = bodyColumn{computed: true, aggregate: aggregateResult(c.Expr), present: isPresent(c.Expr), literal: isLiteral(c.Expr), subquery: hasSubquery(c.Expr), like: isLike(c.Expr)}
 		}
+		column.name = source
 		if c.Alias.Present() {
 			column.name = asciiLower(dequote(c.Alias))
+			column.renamed = column.renamed || source != "" && source != column.name
+		}
+		if shape.unnamed && column.computed && readsName(c.Expr, column.name) {
+			// The * before it shows the column of that name, which SQLite takes for the name.
+			column.name = ""
 		}
 		shape.columns = append(shape.columns, column)
 	}
 	shape.whole = len(core.Columns) == 1 && core.Columns[0].Star.Present() && inner.whole && columns == nil
 	if columns != nil {
-		computes, known := shape.computes(), shape.columns
+		known := shape.columns
+		value := bodyColumn{renamed: true, computed: slices.ContainsFunc(known, func(c bodyColumn) bool { return c.computed }), aggregate: shape.kind == bodyGrouped}
 		shape.columns = nil
 		for i, n := range columns.Columns {
 			// After a * over a table, any of the names can be that of a computed value.
-			column := bodyColumn{computed: computes, aggregate: computes && shape.kind == bodyGrouped}
+			column := value
 			if !shape.unnamed && i < len(known) {
 				column = known[i]
+				column.renamed = column.renamed || column.name != asciiLower(dequote(n.Name))
 			}
 			column.name = asciiLower(dequote(n.Name))
 			shape.columns = append(shape.columns, column)
@@ -439,56 +462,124 @@ func isPresent(e ast.Expr) bool {
 	return false
 }
 
-// computes reports whether a result column is a value other than a column of a table.
-func (b bodyShape) computes() bool {
-	return slices.ContainsFunc(b.columns, func(c bodyColumn) bool { return c.computed })
+// isLiteral reports whether e is a literal or a parameter, also after a sign.
+func isLiteral(e ast.Expr) bool {
+	if u, ok := e.(*ast.Unary); ok && (u.Op.Kind == token.Minus || u.Op.Kind == token.Plus) {
+		e = u.X
+	}
+	switch e.(type) {
+	case *ast.Literal, *ast.Variable:
+		return true
+	}
+	return false
 }
 
-// bodyUse is how the conditions of a join name the values that a body computes.
+// isLike reports whether e is a condition with a LIKE, which no CASE takes as its value.
+func isLike(e ast.Expr) bool {
+	switch e := withoutParentheses(e).(type) {
+	case *ast.Like:
+		return true
+	case *ast.Binary:
+		return (e.Op.Kind == token.And || e.Op.Kind == token.Or) && (isLike(e.X) || isLike(e.Y))
+	}
+	return false
+}
+
+// readsName reports whether a column of the name, in lower case, is in e.
+func readsName(e ast.Expr, name string) bool {
+	found := false
+	ast.Walk(e, func(n ast.Node) bool {
+		ref, ok := n.(*ast.ColumnRef)
+		found = found || ok && asciiLower(dequote(ref.Column)) == name
+		return !found
+	})
+	return found
+}
+
+// bodyUse is how a select names the columns of a body in its FROM.
 type bodyUse struct {
-	// computed is that one names such a value, aggregate that it names an aggregate, and aggregateInOn that
-	// one of an ON does.
+	// other is that it names one, itself or by a *, that is no column of the table of that name, value that
+	// one of these is computed, and subquery and like that one of these has one.
+	other, value, subquery, like bool
+	// computed is that a condition of WHERE or an ON names such a value, aggregate that one names an
+	// aggregate, and aggregateInOn that one of an ON does.
 	computed, aggregate, aggregateInOn bool
-	// null is that one tests a value for NULL that is NULL in no row of the body, and tested that one is or
-	// tests any other of the values without a comparison, which takes no CASE and no other expression.
+	// null is that a condition tests a value for NULL that is NULL in no row of the body, and tested that one
+	// is or tests any other of the values without a comparison, which takes no CASE and no other expression.
 	null, tested bool
-	// lookup is that an equality of two columns names none, so that it can find the rows of a table.
-	lookup bool
-	// joins is that the only equality of columns has such a value on a side, where no equality with
-	// a constant could find the rows of a table either.
-	joins bool
+	// position is that GROUP BY or ORDER BY has a literal of the body as a term, which would be a position
+	// in its place.
+	position bool
+	// lookup is that an equality of two columns names no computed value, so that it can find the rows of a
+	// table, constant that one with a constant does, and equal that one of two columns names such a value.
+	lookup, constant, equal bool
 }
 
-// usedIn gives how the ONs and the WHERE of core name the values that the body b computes, the i-th of the
-// items of its FROM. anyLeft is that a LEFT JOIN is among them, so that WHERE finds no rows.
-func (b bodyShape) usedIn(core *ast.SimpleSelect, i int, anyLeft bool) bodyUse {
+// usedIn gives how the select core names the columns of the body b, the i-th of the items of its FROM.
+// optional is that a row of the join can lack one of the body.
+func (b bodyShape) usedIn(core *ast.SimpleSelect, i int, optional bool) bodyUse {
 	var use bodyUse
-	item := core.From.Items[i]
+	items := core.From.Items
 	table := ""
-	if source, ok := item.Source.(*ast.TableSource); ok {
+	if source, ok := items[i].Source.(*ast.TableSource); ok {
 		table = asciiLower(dequote(source.Name.Name))
 	}
-	if item.Alias.Present() {
-		table = asciiLower(dequote(item.Alias))
+	if items[i].Alias.Present() {
+		table = asciiLower(dequote(items[i].Alias))
 	}
-	// named gives the computed column of the body that e is, if any.
-	named := func(e ast.Node) (bodyColumn, bool) {
+	see := func(c bodyColumn) {
+		use.other = use.other || c.renamed || c.computed
+		use.value = use.value || c.computed
+		use.subquery = use.subquery || c.subquery
+		use.like = use.like || c.like
+	}
+	// named gives the column of the body that e is, or one that is neither computed nor renamed.
+	named := func(e ast.Node) bodyColumn {
 		ref, ok := e.(*ast.ColumnRef)
 		if !ok || ref.Table.Present() && asciiLower(dequote(ref.Table)) != table {
-			return bodyColumn{}, false
+			return bodyColumn{}
 		}
-		i := slices.IndexFunc(b.columns, func(c bodyColumn) bool { return c.computed && c.name == asciiLower(dequote(ref.Column)) })
-		if i < 0 {
-			return bodyColumn{}, false
+		// SQLite takes the first of several columns of a name.
+		if i := slices.IndexFunc(b.columns, func(c bodyColumn) bool { return c.name == asciiLower(dequote(ref.Column)) }); i >= 0 {
+			return b.columns[i]
 		}
-		return b.columns[i], true
+		return bodyColumn{}
 	}
+	for _, c := range core.Columns {
+		if c.Star.Present() && (!c.Table.Present() || asciiLower(dequote(c.Table)) == table) {
+			use.other = use.other || !b.whole
+			for _, c := range b.columns {
+				see(c)
+			}
+		}
+	}
+	names := func(n ast.Node) {
+		ast.Walk(n, func(n ast.Node) bool {
+			if _, ok := n.(ast.FromSource); ok {
+				return false
+			}
+			see(named(n))
+			return true
+		})
+	}
+	names(core)
+	if core.GroupBy != nil {
+		for _, e := range core.GroupBy.Exprs {
+			use.position = use.position || named(e).literal
+		}
+	}
+	if core.OrderBy != nil {
+		for _, t := range core.OrderBy.Terms {
+			use.position = use.position || named(t.X).literal
+		}
+	}
+
 	// test of the operand e, for NULL or not.
 	test := func(e ast.Expr, null bool) {
-		c, ok := named(e)
+		c := named(e)
 		byKey := null && c.present
-		use.null = use.null || ok && byKey
-		use.tested = use.tested || ok && !byKey
+		use.null = use.null || c.computed && byKey
+		use.tested = use.tested || c.computed && !byKey
 	}
 	// of gives what e names of the computed columns of the body.
 	of := func(e ast.Expr) bodyColumn {
@@ -505,9 +596,8 @@ func (b bodyShape) usedIn(core *ast.SimpleSelect, i int, anyLeft bool) bodyUse {
 					test(n.Y, false)
 				}
 			}
-			if c, ok := named(n); ok {
-				found.computed, found.aggregate = true, found.aggregate || c.aggregate
-			}
+			c := named(n)
+			found.computed, found.aggregate = found.computed || c.computed, found.aggregate || c.aggregate
 			return true
 		})
 		return found
@@ -516,13 +606,12 @@ func (b bodyShape) usedIn(core *ast.SimpleSelect, i int, anyLeft bool) bodyUse {
 		ref, ok := e.(*ast.ColumnRef)
 		return ok && !isTrueOrFalse(ref)
 	}
-	var constant, equal bool
-	var read func(e ast.Expr, on bool)
-	read = func(e ast.Expr, on bool) {
+	var read func(e ast.Expr, on, finds bool)
+	read = func(e ast.Expr, on, finds bool) {
 		x, ok := e.(*ast.Binary)
 		if ok && x.Op.Kind == token.And {
-			read(x.X, on)
-			read(x.Y, on)
+			read(x.X, on, finds)
+			read(x.Y, on, finds)
 			return
 		}
 		test(e, false)
@@ -530,23 +619,31 @@ func (b bodyShape) usedIn(core *ast.SimpleSelect, i int, anyLeft bool) bodyUse {
 		use.computed = use.computed || c.computed
 		use.aggregate = use.aggregate || c.aggregate
 		use.aggregateInOn = use.aggregateInOn || c.aggregate && on
-		if !ok || x.Op.Kind != token.EQ || !on && anyLeft {
+		if !ok || x.Op.Kind != token.EQ || !finds {
 			return
 		}
-		columns := isColumn(x.X) && isColumn(x.Y)
-		equal = equal || columns && c.computed
-		use.lookup = use.lookup || columns && !c.computed
-		constant = constant || !columns && !c.computed
+		switch columns := isColumn(x.X) && isColumn(x.Y); {
+		case columns && (named(x.X).literal || named(x.Y).literal):
+			// The rows of the table after it are then found by the constant.
+			use.constant = true
+			use.lookup = use.lookup || i == 0 && len(items) == 2 && !optional
+		case columns:
+			use.equal = use.equal || c.computed
+			use.lookup = use.lookup || !c.computed
+		case !c.computed:
+			use.constant = true
+		}
 	}
-	for _, item := range core.From.Items {
+	anyLeft := slices.ContainsFunc(items, func(item *ast.FromItem) bool { return leftJoin(item.Join) })
+	for _, item := range items {
 		if on, ok := item.Constraint.(*ast.JoinOn); ok {
-			read(on.X, true)
+			read(on.X, true, true)
 		}
 	}
 	if core.Where != nil {
-		read(core.Where.X, false)
+		// WHERE finds no rows of the table after a LEFT JOIN.
+		read(core.Where.X, false, !anyLeft)
 	}
-	use.joins = equal && !use.lookup && !constant
 	return use
 }
 

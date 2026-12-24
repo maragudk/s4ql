@@ -64,3 +64,19 @@ A syntax error after two names of one `with` comes before `duplicate WITH table 
 - `pair.checkBody`, which judges the bodies of `FuzzSQL` that no profile wrote, compares the rows without their order and takes any overflow or `string or blob too big` that SQLite alone gives.
 - Mutation testing of the new code, in the workflow in CI.
 - **The advice for a left join without a lookup in a merged body.** Where the equality that would find the right table is in the `on` of a later inner join of the body, the refusal calls it the `WHERE`, because a merge moves that `on` there. If it is the only condition of that `on`, moving it as the advice says leaves the later join without one. The other rewrite of the same message, `JOIN`, works.
+
+## What a refusal beside another table says to write, 2026-12-24
+
+The hunt for faults across features found that the advice for a body after a `left join` gave other rows than SQLite (finding 3): `write its table in its place` puts `coalesce(title, '-')` in the place of the name, and it is then computed in a row without a match too. `stmt.bodyInJoin` now reads what the body shows and how the join names it. The [names of the checks](../../internal/sql/stmt/README.md#names-of-the-checks) have each message.
+
+- **After a `left join`,** each value that the body computes is to be written as `case when x.k is not null then ... end`, with a column `k` of the table's primary key. SQLite gives NULL for it in a row without a match. A `where` or an `on` that tests such a value for NULL is to test the key, if the value is a literal or a `coalesce` with one: no `is null` in a `where` takes a `case`.
+- **A name can stand for another value in the table.** For `(select p, coalesce(v, '-') as v from c) as x`, `x.v` is another column once the table is in the place of the body, and no error says so. So the advice says to write what the list has for each name, in every clause, wherever the `select` around it names such a column or has a `*` that shows it.
+- **A literal of the list in `order by` or `group by`** would be a position there, so the advice is two statements.
+- **A body with `group by`** is to be joined and grouped, with a condition on its aggregate in `having`. After a `left join`, with a third table, and where the `on` of a `left join` names the aggregate, the advice is two statements.
+- **A join on the aggregate or on another computed value alone** has no general rewrite, since the engine finds no rows by such a value, and the message says so. So it does for an `exists` or another subquery of a body after a `left join`, which no `case` takes. One statement can have a rewrite of its own, such as an `in` where the `select` names no other column of the table.
+- **`k in (?, ?)` for a body with a `limit` or a `distinct`** gives each row of the other table once, so the message now says to put the rows of the two together in the application, and comes only for a join by an equality. Under an aggregate, `group by`, `distinct`, or `limit`, the advice is to do that in the application too.
+- **The rule errs on the side of two statements.** The pass knows no tables, so it takes a bare name for the body's column of that name.
+
+The profile `cte` draws the new forms. A statement that follows the advice on a body beside another table has the refused one in `Call.Rewrites`, and `TestDifferential` compares the rows that SQLite gives for the two. Before, no check did. A search of 36,000 drawn joins followed the advice by rule: 14,370 rewrites ran, each with SQLite's rows for the refused statement, 5,082 were refused for another reason, mostly a missing lookup, and 16,548 were two statements.
+
+**Open:** after `right join`, `select *` shows the columns in another order once the tables are swapped, as in [joins.md](joins.md). A bare name that only the body has can be ambiguous once the table is there, which SQLite and s4ql report as an error.

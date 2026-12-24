@@ -411,7 +411,7 @@ func TestHunt(t *testing.T) {
 		)},
 		{name: "a value that is not NULL without its row, of a body after a left join", steps: hunted(
 			huntStep{src: "with x as (select id, coalesce(title, '-') as title from p) select u.id, x.title from u left join x on x.id = u.id",
-				refused: "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON, and each value that it computes as CASE WHEN k IS NOT NULL THEN the value END, with a column k of the primary key of that table",
+				refused: "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON; for each column of its list, also those that * shows, write what the list has for it, in every clause, and a value that it computes as CASE WHEN k IS NOT NULL THEN the value END, with a column k of the primary key of that table",
 				rewrite: "select u.id, case when x.id is not null then coalesce(x.title, '-') end as title from u left join p as x on x.id = u.id"},
 		)},
 		{name: "a whole real of a column through a function in returning", steps: []huntStep{

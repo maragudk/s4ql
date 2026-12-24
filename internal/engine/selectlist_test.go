@@ -65,8 +65,8 @@ func listedStatement(s stmt.Statement) bool {
 // is that a record of its groups is longer than a lowered length limit, which the model of the groups does
 // not measure: `string or blob too big`, which SQLite must give too, or, for a record that SQLite may still
 // build, a refusal. The columns that src names must then be long enough in a row of the table: each once
-// alone, and once for each node of the grouping terms, of which hex gives twice the length, with the text and
-// the arguments of the statement.
+// alone, and once for each node of the grouping terms, twice within a hex, with the text and the arguments of the
+// statement.
 func (p *pair) groupTooBig(src string, q *stmt.Select, args []any, a answer) bool {
 	t, o := p.t, p.o
 	t.Helper()
@@ -101,12 +101,16 @@ func (p *pair) groupTooBig(src string, q *stmt.Select, args []any, a answer) boo
 	return slices.Equal(longest.rows, []string{"1"})
 }
 
+// nodesOf the expression e, with those of the argument of a hex, which gives twice its length, counted twice.
 func nodesOf(e stmt.Expression) int {
-	n := 1
+	n := 0
 	for _, o := range e.Operands {
 		n += nodesOf(o)
 	}
-	return n
+	if e.Function == stmt.FuncHex {
+		n *= 2
+	}
+	return n + 1
 }
 
 // checkListed runs the call c of the statement s, as [listedStatement] says, on the instance, by its
@@ -2222,6 +2226,7 @@ func TestPair_groupTooBig(t *testing.T) {
 		}{
 			{350, "select a || a, count(*) from g group by a || a", "not supported"},
 			{280, "select a || a || a, count(*) from g group by a || a || a", "not supported"},
+			{210, "select min(a) from g group by hex(hex(a))", "not supported"},
 			{360, "select hex(a), a, lower(a) from g group by hex(a), a, lower(a)", tooBig},
 			{110, "select count(*), min(a) from g group by a || '" + strings.Repeat("z", 850) + "'", "not supported"},
 		} {
