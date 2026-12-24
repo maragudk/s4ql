@@ -1453,6 +1453,10 @@
 10	reached: joins: names: ORDER BY a position of an expression
 5	reached: joins: names: ORDER BY an alias after *
 6	reached: joins: names: ORDER BY an alias before a column
+22	reached: joins: chain: names: ORDER BY a position
+3	reached: joins: chain: names: ORDER BY a position after *
+3	reached: joins: chain: names: ORDER BY a position of a column of *
+3	reached: joins: chain: names: ORDER BY a position of an expression
 193	reached: names: an error of SQLite
 
 # CASE and the functions that give one of their arguments, of the profile conditional: a third of what it reaches.

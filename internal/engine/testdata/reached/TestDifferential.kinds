@@ -1827,6 +1827,15 @@
 13	reached: joins: names: error: an ambiguous name in WHERE
 6	reached: joins: names: error: an ambiguous name in the select list
 5	reached: joins: names: error: a position out of range in ORDER BY
+29	reached: joins: chain: names: ORDER BY a position
+5	reached: joins: chain: names: ORDER BY a position after *
+4	reached: joins: chain: names: ORDER BY a position of a column of *
+3	reached: joins: chain: names: ORDER BY a position of an expression
+3	reached: joins: chain: names: error: a missing name in ON
+7	reached: joins: chain: names: error: a missing name in WHERE
+4	reached: joins: chain: names: error: a missing name in the select list
+8	reached: joins: chain: names: error: an ambiguous name in WHERE
+4	reached: joins: chain: names: error: an ambiguous name in the select list
 
 # CASE and the functions that give one of their arguments, of the profile conditional: a third of what it reaches.
 141	reached: case: - before a choice
