@@ -236,7 +236,7 @@ After the last review only two comments and the check of the driver changed. The
 
 ### Future work
 
-`pragma quick_check` swallows a failed read, and an older s4ql can serve from a cache that has the column. Both are open in `/docs/todo/schema.md`.
+An older s4ql can serve from a cache that has the column, which is open in `/docs/todo/schema.md`. `pragma quick_check` swallows a failed read, which step 6 fixes.
 
 ## Step 5: The merges of the names of `group by` and `order by`, and of `like`
 
@@ -279,3 +279,49 @@ The resolutions in `/internal/engine/tx.go` and `/internal/engine/bugs.go`.
 ### Future work
 
 None beyond the open points.
+
+## Step 6: Stop for a failed read that SQLite does not report
+
+The lead turned down the proposal to accept a failed read of `pragma quick_check`, and asked what seed 383 of the workload `disk-idle` was. The instance now stops for every failed read, write, and sync of its files, whether SQLite reports it or not.
+
+**Author:** disk failure builder
+
+### Prompt Context
+
+**Verbatim prompt:** (excerpt from the lead's brief) "`pragma quick_check`, which SQLite runs after the change [inside `alter table ... add column`], swallows a failed read of the cache, where the spec says a local I/O failure stops the instance. [...] The lead does not accept that proposal as it stands: the spec's rule holds, and the simulation is right to check it. [...] The natural shape: the layer that sees the I/O failure records it, and the statement (or the transaction's end) checks the record and stops the instance even when SQLite returned success. Apply it to the live transaction and to replay. Look for the same hole elsewhere while you are there"
+**Interpretation:** Find what seed 383 met, close the hole of the check, and close any other hole of the same kind.
+**Inferred intent:** The spec's rule without exceptions, so that the simulation needs no excuses.
+
+### What I did
+
+A backtrace at each failure of the disk in seed 383 showed the failed read under `pagerUndoCallback`, `sqlite3BtreeRollback`, and `sqlite3RollbackAll`, inside `Tx.endForLease`. So the seed met SQLite's rollback, and not the check of an added column. Both are holes of the same kind.
+
+The VFS wrapper of the binding (`/internal/sqlite/tempvfs.h`, `/internal/sqlite/tempfile.h`, and `/internal/sqlite/browser/vfs.js`) now records failures, and `Stmt.Step` fails for one that SQLite did not report. `DB.Begin` and `replay` in the core no longer drop a local failure of their rollback. The three excuses of the simulation and the hook `alter` of the core's options are gone.
+
+### Why
+
+At the step, the failure takes the path that every other I/O error takes, in a transaction, a replay, a read, and a spool, so no statement needs a check of its own.
+
+### What worked
+
+A sweep of one fault over each read, write, truncate, sync, and look at the size of 25 statements showed which ones SQLite is silent about: the added column, the rollback, and `pragma integrity_check`.
+
+### What didn't work
+
+My first run of 1,000 seeds had a filter that matched no subtest, and passed with "no tests to run".
+
+### What I learned
+
+The excuses had grown from one place to three, each with its own bookkeeping, for one cause.
+
+### What was tricky
+
+The record is taken when a step gives it. If it stayed, a planted bug that drops a reported error would still stop the instance at the next step, and the simulation would no longer find it.
+
+### What warrants review
+
+`s4ql_file_note` and `s4ql_file_forward` in `/internal/sqlite/tempfile.h`, and `unreported` in `/internal/sqlite/sqlite.go`.
+
+### Future work
+
+None.

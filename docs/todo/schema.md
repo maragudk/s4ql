@@ -99,10 +99,13 @@ Decided by the lead: a transaction that empties a table and then adds a `not nul
 - `alter table t add c int default (?)` without an argument gives the driver's wrong number of arguments, as `create table` does. SQLite gives `default value of column [c] is not constant`, and so does s4ql with the argument.
 - The forms that `create table` refuses in a column are refused here, with the same messages: `check`, `references`, `collate`, `constraint nn not null`, `null`, `not null on conflict`, generated columns, and types other than the five.
 
+### A failed read of the check that SQLite makes
+
+SQLite checks a strict table with `pragma quick_check` after it adds a column, and does not report a read of the cache that fails there. The instance stops for it, in the transaction and at replay, since the binding records failures of the disk below SQLite: see [storage-core-tests.md](storage-core-tests.md#a-failure-of-the-disk-that-sqlite-does-not-report-2026-12-24).
+
 ### Open for add column
 
 - An older s4ql that opens a cache in which the column is already added serves from it, since it does not read that commit object again. It refuses the log only when it builds a cache. A new version of the cache closes this, and has every instance delete its cache by hand; the piece of work `unique` raises that version anyway.
-- SQLite checks a strict table with `pragma quick_check` after it adds a column, and a read of the cache that fails there gives no error. So the instance goes on, where [the spec](../spec.md) says that a local I/O failure stops it. The check decides nothing about the column, and any later read of the page fails and stops the instance.
 - `unique` on an added column names `create unique index` once that runs.
 - Mutation testing of the new code, in the workflow in CI.
 
