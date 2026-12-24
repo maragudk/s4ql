@@ -153,7 +153,7 @@ func (r *resultList) orderWindows(s *scan, l *level) error {
 
 // numbersRows reports whether the ORDER BY o leaves no two rows of the table t tied because it has the
 // alias of a row_number, whose numbers differ within a partition, and each term of its PARTITION BY: a
-// column in total, or an expression that a result column has too, by whose alias it orders.
+// column in total, or an expression that o has too, by an alias or a column of a merged body.
 func (r *resultList) numbersRows(t *s4qlpb.CreateTable, o *Order, total []core.KeyColumn) bool {
 	if !r.windowed() || o == nil {
 		return false

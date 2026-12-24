@@ -2416,8 +2416,8 @@ func notRefusal(x ast.Expr) string {
 	case *ast.Exists:
 		core, ok := x.Select.First.(*ast.SimpleSelect)
 		one := ok && oneRow(core)
-		if ok && (limitsToNone(core.Limit) || one && core.Having != nil) {
-			return name + "; run the subquery first as a SELECT of its own in the same transaction, with the primary key or the terms of GROUP BY at the end of its ORDER BY if it has a LIMIT, and write ? = 0, with 1 for the parameter if it gives a row, and 0 if not"
+		if ok && (len(x.Select.Compounds) > 0 || limitsToNone(core.Limit) || one && core.Having != nil) {
+			return name + "; run the subquery first as a SELECT of its own in the same transaction, without LIMIT and OFFSET, and write ? = 0, with 1 for the parameter if these leave a row of it, and 0 if not"
 		}
 		if one {
 			return name + "; write 1 = 0 in its place, since an aggregate without GROUP BY always gives a row"

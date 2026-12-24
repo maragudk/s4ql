@@ -77,7 +77,7 @@ func callsWindow(c *ast.FuncCall) bool {
 }
 
 // rowOfAggregate says how to read the row that SQLite takes a column from beside a min or a max.
-const rowOfAggregate = "its row with LIMIT 1 and ORDER BY x DESC for max(x), or, with x IS NULL AS n in the list, ORDER BY n, x for min(x), then the primary key, which picks one of the rows that tie, and where no row stands for NULL"
+const rowOfAggregate = "its row with LIMIT 1 and ORDER BY x DESC for max(x), or, with x IS NULL in the list under an alias that is no column, ORDER BY the alias, x for min(x), then the primary key, which picks one of the rows that tie, and where no row stands for NULL"
 
 // besideAggregate refuses a window function in the select core, or in one without a column of its own if nil,
 // which has an aggregate and no GROUP BY.
@@ -292,6 +292,9 @@ func (r *recognizer) noWindowOrder(x ast.Expr) {
 				r.reject(what)
 			}
 			r.noWindowInSubquery(true)
+			if r.core != nil && r.core.Distinct.Kind == token.Distinct {
+				r.reject(distinctByWindow(r.core, c))
+			}
 			if r.core != nil && r.core.GroupBy != nil && asciiLower(dequote(c.Name)) == "row_number" {
 				r.reject(numberedGroups)
 			}
@@ -309,6 +312,9 @@ func (r *recognizer) noWindowOrder(x ast.Expr) {
 		r.reject(WindowCountInOrder)
 	}
 	r.noWindowInSubquery(true)
+	if r.core != nil && r.core.Distinct.Kind == token.Distinct {
+		r.reject(distinctByWindow(r.core, c))
+	}
 	if r.core != nil && r.core.GroupBy != nil {
 		r.windowPlace(r.core, false, WindowRowNumber)
 	}
@@ -365,7 +371,16 @@ func (r *recognizer) windowPlace(core *ast.SimpleSelect, exists bool, f WindowFu
 	case r.inReturning:
 		r.reject(windowInReturning)
 	case r.inner.Present() && exists:
-		r.reject("window function in the list of EXISTS; write 1 in place of it, since the list is not computed, and in a WHERE, where the subquery has a column of the statement around it and no LIMIT of 0, write IN without the LIMIT, as in x IN (SELECT c FROM ...) for EXISTS (SELECT ... FROM ... WHERE c = x)")
+		const list = "window function in the list of EXISTS; "
+		switch {
+		case oneRow(core) && (core.Having != nil || limitsToNone(core.Limit)):
+			r.reject(list + "run the subquery first as a SELECT of its own in the same transaction, without LIMIT and OFFSET, and write ? = 1, with 1 for the parameter if these leave a row of it, and 0 if not")
+		case oneRow(core):
+			r.reject(list + "write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row")
+		case limitsToNone(core.Limit):
+			r.reject(list + "write 1 in place of it, since the list is not computed")
+		}
+		r.reject(list + "write 1 in place of it, since the list is not computed, and in a WHERE, where the subquery has a column of the statement around it, write IN without the LIMIT, as in x IN (SELECT c FROM ...) for EXISTS (SELECT ... FROM ... WHERE c = x)")
 	case r.inSubquery():
 		r.noWindowInSubquery(false)
 	case core.From == nil:
@@ -378,7 +393,7 @@ func (r *recognizer) windowPlace(core *ast.SimpleSelect, exists bool, f WindowFu
 // noWindowInSubquery refuses a window function in a subquery that is a value or the values of IN. read
 // reports whether an expression or ORDER BY reads the function there.
 func (r *recognizer) noWindowInSubquery(read bool) {
-	alone := " a statement of its own, with the primary key at the end of its ORDER BY if it has a LIMIT, "
+	alone := " a statement of its own, with the primary key or the terms of GROUP BY at the end of its ORDER BY if it has a LIMIT, "
 	if read {
 		alone += "where a SELECT around a subquery in FROM reads the window function, "
 	}
@@ -390,6 +405,15 @@ func (r *recognizer) noWindowInSubquery(read bool) {
 	}
 }
 
+// distinctByWindow refuses the window function c in the ORDER BY of the select core with DISTINCT. SQLite
+// numbers the rows, drops the duplicates in the order of the window, and then sorts.
+func distinctByWindow(core *ast.SimpleSelect, c *ast.FuncCall) string {
+	if core.GroupBy != nil || asciiLower(dequote(c.Name)) != "row_number" || c.Over.Window.Partition.Present() {
+		return "window function in the ORDER BY of SELECT DISTINCT; order by the list, since the number of a set of duplicates is that of the one that the plan of SQLite meets first"
+	}
+	return "window function in the ORDER BY of SELECT DISTINCT; number the rows in a subquery in FROM, and in a SELECT around it write GROUP BY of the list in place of DISTINCT, and an ORDER BY with min() of the number in place of the number, each expression by an alias, and then the list"
+}
+
 // distinctWindow names the DISTINCT of the select core beside the result column x, a call over a window,
 // with what to write instead, or gives "" if x is another expression, or a count of groups, which
 // [recognizer.distinctGroups] names.
@@ -398,12 +422,13 @@ func distinctWindow(core *ast.SimpleSelect, x ast.Expr) string {
 	if !ok || !callsWindow(c) || windowForm(c, core) != "" {
 		return ""
 	}
+	numbers := asciiLower(dequote(c.Name)) == "row_number"
 	switch {
-	case core.GroupBy != nil:
+	case core.GroupBy != nil && !numbers:
 		return ""
 	case oneRow(core):
 		return "DISTINCT with a window function beside an aggregate; leave out both, since there is one row, and apply a LIMIT in the application"
-	case asciiLower(dequote(c.Name)) == "row_number" && !c.Over.Window.Partition.Present():
+	case numbers && !c.Over.Window.Partition.Present():
 		return "DISTINCT with row_number; leave out DISTINCT, since no two rows have the same number"
 	}
 	return "DISTINCT with a window function; put the SELECT, without DISTINCT, ORDER BY, and LIMIT, " + inFrom + "write DISTINCT and those clauses in a SELECT around it, whose ORDER BY has its whole list if it has a LIMIT"
