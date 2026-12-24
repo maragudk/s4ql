@@ -672,16 +672,16 @@ func (m *JoinModel) compute() error {
 			m.Unsure = true
 			continue
 		}
-		if !sub.Limited() {
+		if !sub.Limited() || exists[i] {
 			// The order counts for nothing then, not even for the first row that fails.
 			sub.OrderBy = nil
 		}
 		text, bound := subqueryText(sub, m.args)
-		if !sub.Limited() && likesAlone(sub.Where) {
-			// The engine reads every row by the primary key then, where SQLite takes an index that has the
-			// columns.
-			table := " from " + Quote(sub.Table.Value)
-			text = strings.Replace(text, table, table+" indexed by "+Quote("sqlite_autoindex_"+sub.Table.Value+"_1"), 1)
+		if sub.OrderBy == nil && scansByKey(sub) {
+			// SQLite would take an index that has the columns, or read one end of it for min and max. The
+			// LIMIT keeps the conditions outside.
+			table := Quote(sub.Table.Value)
+			text = strings.Replace(text, " from "+table, " from (select * from "+table+" indexed by "+Quote("sqlite_autoindex_"+sub.Table.Value+"_1")+" limit -1) as "+table, 1)
 		}
 		// The engine computes its constants first, and stops at the second row.
 		src, failure := "select * from "+text+" limit 2", ""

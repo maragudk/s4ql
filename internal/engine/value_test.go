@@ -854,6 +854,7 @@ func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.S
 		return want
 	}
 	want := run()
+	sel, isSelect := s.(*stmt.Select)
 	if got.err != "" {
 		counted()
 		switch {
@@ -861,6 +862,9 @@ func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.S
 			return "", ""
 		case want.err == "" && computed == nil && subqueries && evaluated(got.err) && (!strict || subqueryFails(t, o, src, args, s, got.err)):
 			// s4ql computes every subquery, also behind a condition that is not true.
+			return excusedValueError, ""
+		case want.err == "" && computed == nil && subqueries && likeFailed(got.err) && !(isSelect && limitZero(sel.Limit, c.Args)) && subqueryFails(t, o, src, args, s, got.err):
+			// An error of LIKE is one of a row of the subquery, or of all.
 			return excusedValueError, ""
 		case got.err == tooBig:
 			return excusedValueError, ""
@@ -879,13 +883,12 @@ func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.S
 	}
 	if want.err != "" && computed == nil && subqueries {
 		counted()
-		_, ok := s.(*stmt.Select)
-		if ok && evaluated(want.err) && stmttest.HasOr(s) || likeFailed(want.err) && got.result.Changes == 0 && stmttest.SubqueriesInOr(s) {
+		if isSelect && evaluated(want.err) && stmttest.HasOr(s) || likeFailed(want.err) && got.result.Changes == 0 && stmttest.LikeInOr(s) {
 			// SQLite tests a side with a subquery after the others. [stmttest.JoinModel] judges the order of
 			// the sides for each select that it holds, before this one.
 			return "SQLite's error of a side of an OR that s4ql does not reach", ""
 		}
-		if sel, ok := s.(*stmt.Select); !ok || !limitZero(sel.Limit, c.Args) || !evaluated(want.err) && want.err != evaluationError {
+		if !isSelect || !limitZero(sel.Limit, c.Args) || !evaluated(want.err) && want.err != evaluationError {
 			return differs("the engine gives %v without computing its subqueries, and SQLite %v", got, want)
 		}
 		return "SQLite's error in a subquery that s4ql does not compute for LIMIT 0", ""

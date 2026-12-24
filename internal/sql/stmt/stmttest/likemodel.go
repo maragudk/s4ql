@@ -166,16 +166,21 @@ func likeConstants(c stmt.Condition, args []any) (string, []any) {
 	return text, bound
 }
 
-// likesAlone reports whether where has a LIKE or a NOT LIKE and no other condition.
-func likesAlone(where []stmt.Condition) bool {
-	return len(where) > 0 && !slices.ContainsFunc(where, func(c stmt.Condition) bool { return !isLike(c.Operator) })
+// scansByKey reports whether the engine reads the table of the subquery q by its primary key, for a
+// WHERE with a LIKE whose other conditions are LIKEs too or have no column, in an OR or outside one.
+func scansByKey(q stmt.Select) bool {
+	where := Leaves(q.Where)
+	return slices.ContainsFunc(where, func(c stmt.Condition) bool { return isLike(c.Operator) }) &&
+		!slices.ContainsFunc(where, func(c stmt.Condition) bool {
+			return !isLike(c.Operator) && !c.TestsValue()
+		})
 }
 
 // LikeConstants gives a condition of SQLite, and its arguments, for each LIKE and NOT LIKE of s that s4ql
 // checks whatever the rows are, with the arguments args of s: it fails where the pattern or the escape
 // character fails for every row. Such a LIKE is in a WHERE or an ON and in no OR, and the subquery that has
-// it is there too or in the select list, unless that or s gives no row by its LIMIT. If later, it gives instead those of the subqueries
-// in an OR, which s4ql checks when the first row reaches the subquery.
+// it is there too or in the select list, unless that or s gives no row by its LIMIT. If later, it gives
+// instead those of the subqueries in an OR, which s4ql checks when it computes the subquery.
 func LikeConstants(s stmt.Statement, args []any, later bool) (texts []string, bound [][]any) {
 	add := func(cs []stmt.Condition) {
 		for _, c := range cs {
@@ -227,9 +232,10 @@ func usesSubquery(conditions []stmt.Condition, n int) bool {
 	})
 }
 
-// SubqueriesInOr reports whether every subquery of s is in an OR, so that s4ql computes none that no row
-// reaches.
-func SubqueriesInOr(s stmt.Statement) bool {
+// LikeInOr reports whether s has a LIKE in an OR, or in a subquery of one, and no other whose escape
+// character can differ from row to row. An error of LIKE that SQLite gives and s4ql does not is then of a
+// side of an OR, if no text of [LikeConstants] fails.
+func LikeInOr(s stmt.Statement) bool {
 	var where []stmt.Condition
 	var subqueries []stmt.Select
 	switch s := s.(type) {
@@ -240,12 +246,19 @@ func SubqueriesInOr(s stmt.Statement) bool {
 	case *stmt.Delete:
 		where, subqueries = s.Where, s.Subqueries
 	}
-	for i := range subqueries {
-		if !usesSubquery(insideOr(where), i+1) {
-			return false
+	inside, outside := insideOr(where), slices.DeleteFunc(slices.Clone(where), func(c stmt.Condition) bool { return c.Sides != nil })
+	conditions := slices.Clone(inside)
+	for i, q := range subqueries {
+		if usesSubquery(conditions, i+1) {
+			inside = append(inside, Leaves(q.Where)...)
+		} else {
+			outside = append(outside, Leaves(q.Where)...)
 		}
 	}
-	return true
+	return slices.ContainsFunc(inside, func(c stmt.Condition) bool { return isLike(c.Operator) }) &&
+		!slices.ContainsFunc(outside, func(c stmt.Condition) bool {
+			return isLike(c.Operator) && len(c.List) == 2 && c.List[1].Expression.PerRow()
+		})
 }
 
 // likeKinds counts what the LIKEs of the select, whose rows are known, reached.

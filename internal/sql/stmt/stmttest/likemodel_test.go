@@ -87,19 +87,25 @@ func TestLikeConstants_later(t *testing.T) {
 	})
 }
 
-func TestSubqueriesInOr(t *testing.T) {
-	for src, want := range map[string]bool{
-		"select k from a where k = 1 or exists (select * from b)":                                true,
-		"delete from a where k = 1 or k = (select max(k) from b)":                                true,
-		"update a set g = 1 where (k = 1 or k = 2) and k = (select max(k) from b)":               false,
-		"select k from a where (k = 1 or exists (select * from b)) and exists (select * from a)": false,
-		"select k, exists (select * from b) from a where k = 1 or k = 2":                         false,
-		"select k from a": true,
+func TestLikeInOr(t *testing.T) {
+	for _, test := range []struct {
+		src  string
+		want bool
+	}{
+		{"select k from a where k = 1 or exists (select * from b where g like '1')", true},
+		{"delete from a where k = 1 or g like h", true},
+		{"delete from a where (k = 1 or k = (select max(k) from b where g like '1')) and exists (select * from b)", true},
+		{"select k from a where (k = 1 or g like '1') and g like '1' escape 'a'", true},
+		{"select k from a where (k = 1 or g like '1') and g like '1' escape h", false},
+		{"update a set g = 1 where (k = 1 or k = 2) and k = (select max(k) from b where g like '1' escape h)", false},
+		{"delete from a where k = 1 and g like '1' escape h and (k = 1 or exists (select * from b))", false},
+		{"select k from a where k = 1 or exists (select * from b)", false},
+		{"select k from a", false},
 	} {
-		t.Run("should tell whether every subquery is in an OR: "+src, func(t *testing.T) {
-			s, err := stmt.Check(src)
+		t.Run("should tell whether an error of LIKE can be of an OR alone: "+test.src, func(t *testing.T) {
+			s, err := stmt.Check(test.src)
 			is.NotError(t, err)
-			is.Equal(t, want, stmttest.SubqueriesInOr(s))
+			is.Equal(t, test.want, stmttest.LikeInOr(s))
 		})
 	}
 }
@@ -172,11 +178,22 @@ func TestJoinModel_Judge_like(t *testing.T) {
 
 	t.Run("should take the rows of a subquery by the primary key where an index has its columns", func(t *testing.T) {
 		query := joinQuery(t, "update b set g = -1 where k = 3")
-		for _, order := range []string{"", " order by k"} {
-			m := planJoin(t, "select k from a where k = (select k from b where g like '%' escape g"+order+")", nil, query)
-			failure, err := m.Judge(stmttest.JoinOutcome{Err: stmttest.JoinTwoRows + " (at offset 26)"}, nil)
+		const notOneCharacter = "sqlite: ESCAPE expression must be a single character (code 1)"
+		for _, test := range []struct {
+			src, err string
+			rows     []string
+		}{
+			{"select k from a where k = (select k from b where g like '%' escape g)", stmttest.JoinTwoRows + " (at offset 26)", nil},
+			{"select k from a where k = (select k from b where g like '%' escape g order by k)", stmttest.JoinTwoRows + " (at offset 26)", nil},
+			{"select k from a where k = (select k from b where g like '%' escape g and 1 = 1)", stmttest.JoinTwoRows + " (at offset 26)", nil},
+			{"select k from a where k = (select k from b where g like '%' escape g or g like '1')", stmttest.JoinTwoRows + " (at offset 26)", nil},
+			{"select k from a where k = (select max(k) from b where g like '%' escape g)", notOneCharacter, nil},
+			{"select k from a where exists (select k from b where g like '%' escape g order by k limit 1)", "", []string{"1", "2", "3", "4"}},
+		} {
+			m := planJoin(t, test.src, nil, query)
+			failure, err := m.Judge(stmttest.JoinOutcome{Err: test.err, Rows: test.rows}, nil)
 			is.NotError(t, err)
-			is.Equal(t, "", failure)
+			is.Equal(t, "", failure, test.src)
 		}
 	})
 
