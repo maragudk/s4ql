@@ -335,6 +335,8 @@ func TestEngine_compoundRefusals(t *testing.T) {
 		{"should say to write the integers as reals beside a text too", "select v from (select s as v from p union all select a from p union all select r from p)",
 			"integers and reals in result column 1 of a compound SELECT in a CTE or a subquery in FROM; write the integers as reals, as in a * 1.0",
 			"select v from (select s as v from p union all select a * 1.0 from p union all select r from p)"},
+		{"should say to give each type a column where a later arm needs it", "select v from (select r as v from p union all select a from p union all select coalesce(r, 'n/a') from p)",
+			"values of several types beside reals in result column 1 of a compound SELECT in a CTE or a subquery in FROM; give each type a column of its own, with NULL in the SELECTs without it", ""},
 		{"should say to give each type a column beside reals", "select v from (select coalesce(r, 'n/a') as v from p union all select r from p)",
 			"values of several types beside reals in result column 1 of a compound SELECT in a CTE or a subquery in FROM; give each type a column of its own, with NULL in the SELECTs without it", ""},
 		{"should say to order by the position of a value", "select 'b' union all select 'a' order by 'b' limit 1", "expression in ORDER BY; write the position of the result column that holds it, as in ORDER BY 2, and add it to the list of each SELECT where none does",

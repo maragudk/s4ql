@@ -232,11 +232,13 @@ func (l *level) joinArms() error {
 	for i, c := range l.from.GetColumns() {
 		var all columnTypes
 		// among is whether an arm has integers among texts or blobs, which no * 1.0 makes one type.
-		ofReals, among := false, false
+		among := slices.ContainsFunc(l.in, func(arm *level) bool {
+			return arm.types[i]&integers != 0 && arm.types[i]&(texts|blobs) != 0
+		})
+		ofReals := false
 		for n, arm := range l.in {
 			all |= arm.types[i]
 			ofReals = ofReals || arm.types[i] == reals || arm.types[i] == reals|blobs
-			among = among || arm.types[i]&integers != 0 && arm.types[i]&(texts|blobs) != 0
 			if n == 0 || l.inStatement() || !ofReals || all&integers == 0 {
 				continue
 			}
