@@ -206,7 +206,7 @@ func JustifyDefault(c TableColumn, e stmt.Expression, f Failure, query func(src 
 		}
 	}
 	// A default that chooses can compare the result of the operator, and then give any value.
-	if random || hasChoice(e) {
+	if random || typedBySets(e) {
 		return "", nil
 	}
 	what := map[string]string{"1": "NULL", "2": "a real", "3": "a value that is neither NULL nor a real"}[rows[0]]
@@ -742,9 +742,9 @@ func TermText(t stmt.Term, subs []stmt.Select, args []any) (string, []any) {
 
 // ExpressionText of the expression e with the arguments args of the statement that holds it: every
 // column in double quotes, excluded.c with its column so, a ? for every literal and parameter, a
-// negation as -( ), a call with its argument, a test for NULL, IN of a list, and every binary
+// negation as -( ), a call with its arguments, a test for NULL, IN of a list, and every binary
 // operator, also a comparison, in parentheses, so that SQLite reads the tree of e, and the arguments of its ?, each literal as SQLite binds it, in the
-// order of the text.
+// order of the text. For abs of the smallest integer, which SQLite fails for, the text gives NULL.
 func ExpressionText(e stmt.Expression, args []any) (string, []any) {
 	if e.Chooses() || e.Kind == stmt.ExprAnd {
 		var bound []any
@@ -759,8 +759,17 @@ func ExpressionText(e stmt.Expression, args []any) (string, []any) {
 		if e.Function.Current() {
 			return e.Function.String() + "('now')", nil
 		}
-		text, bound := ExpressionText(e.Operands[0], args)
-		return e.Function.String() + "(" + text + ")", bound
+		var texts []string
+		var bound []any
+		for _, o := range e.Operands {
+			text, textArgs := ExpressionText(o, args)
+			texts, bound = append(texts, text), append(bound, textArgs...)
+		}
+		if e.Function == stmt.FuncAbs {
+			// SQLite fails for the smallest integer, also on a row that it sorts and does not give.
+			return fmt.Sprintf("abs(case when typeof(%[1]v) <> 'integer' or %[1]v > -9223372036854775808 then %[1]v end)", texts[0]), slices.Concat(bound, bound, bound)
+		}
+		return e.Function.Call(strings.Join(texts, ", ")), bound
 	case stmt.ExprAggregate:
 		if e.Aggregate == stmt.AggCountStar {
 			return e.Aggregate.String(), nil

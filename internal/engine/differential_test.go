@@ -561,7 +561,7 @@ func expressionTree(t testing.TB, e stmt.Expression) string {
 		if e.Function.Current() {
 			return e.Function.String() + "()"
 		}
-		return e.Function.String() + "(" + strings.Join(of, ", ") + ")"
+		return e.Function.Call(strings.Join(of, ", "))
 	case stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat:
 		return "(" + of[0] + " " + e.Kind.String() + " " + of[1] + ")"
 	case stmt.ExprCompare:
@@ -1307,7 +1307,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 		if failure := p.stepAt(c); failure != "" {
 			return fail("%v", failure)
 		}
-		if failure := p.reachChoices(c); failure != "" {
+		if failure := p.reachForms(c); failure != "" {
 			return fail("%v", failure)
 		}
 	}
@@ -1321,12 +1321,13 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	return ""
 }
 
-// reachChoices counts what the call c, whose answer of the engine is that of the last step, reaches of CASE
-// and the functions that give one of their arguments, for the sequences that are of them, and gives what
-// is wrong with the advice of a refusal, as [judgeAdvice] says, or "".
-func (p *pair) reachChoices(c stmttest.Call) string {
+// reachForms counts what the call c, whose answer of the engine is that of the last step, reaches of CASE
+// and the functions that give one of their arguments, or of the functions that compute their value from
+// all of them, for the sequences that are of either, as [stmttest.FormsOf] says, and gives what is wrong with the advice of a refusal, as [judgeAdvice] says, or "".
+func (p *pair) reachForms(c stmttest.Call) string {
 	p.t.Helper()
-	if p.advice != stmttest.Conditional.AdviceKind() || c.Statements > 0 {
+	forms := stmttest.FormsOf(p.advice)
+	if forms == nil || c.Statements > 0 {
 		return ""
 	}
 	if p.readOnly && strings.Contains(p.last.err, "attempt to write a readonly database") || strings.Contains(p.last.err, "no such table") {
@@ -1347,9 +1348,9 @@ func (p *pair) reachChoices(c stmttest.Call) string {
 	}
 	switch got := p.last; {
 	case got.eval != nil:
-		stmttest.CountChoices(s, got.eval.Span.Start, count)
+		forms(s, got.eval.Span.Start, count)
 	case got.err == "":
-		stmttest.CountChoices(s, -1, count)
+		forms(s, -1, count)
 		if sel, ok := s.(*stmt.Select); ok && !joins(s) && sel.HasTable() && slices.ContainsFunc(stmttest.UntakenFailures(s), func(q stmttest.GroupRow) bool { return p.rows(q.SQL, q.Args) }) {
 			count("an operand that would fail, and that no choice takes")
 		}
@@ -1662,8 +1663,8 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	p.last = got
 	p.y.add(src, got)
 	p.reach(c, got)
-	// [pair.reachChoices] judges the advice of the profile conditional.
-	if p.advice != stmttest.Conditional.AdviceKind() {
+	// [pair.reachForms] judges the advice of the profiles of forms.
+	if stmttest.FormsOf(p.advice) == nil {
 		if failure := judgeAdvice(c, got, func(kind string) { p.count(c.AdviceKind(p.adviceOf(c), kind)) }); failure != "" {
 			return fmt.Sprintf("%q: %v", src, failure)
 		}
@@ -1891,15 +1892,17 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	}
 	// SQLite's count of changes: the engine's result sets it, and a statement that fails keeps it,
 	// except one that fails while SQLite steps it, which sets it to 0: a broken constraint, an insert,
-	// an update, or a delete in a read-only transaction, and an insert or an update of a row whose
-	// record is too long, while its value, which SQLite would refuse when it binds it, is not.
+	// an update, or a delete in a read-only transaction, a change that computes abs of the smallest
+	// integer, and an insert or an update of a row whose record is too long, while its value, which
+	// SQLite would refuse when it binds it, is not.
 	changes, rowid := o.changes(t)
 	p.prev = changes
 	recordTooBig := want.err == tooBig && changesRows(src) && !slices.ContainsFunc(args, func(a any) bool { return byteLength(a) > p.i.limit })
 	switch {
-	case strings.HasPrefix(want.err, fmt.Sprint(sqlerr.CodeConstraint, "/")), strings.HasPrefix(want.err, fmt.Sprint(sqlerr.CodeReadOnly, "/")) && changesRows(src), recordTooBig:
+	case strings.HasPrefix(want.err, fmt.Sprint(sqlerr.CodeConstraint, "/")), strings.HasPrefix(want.err, fmt.Sprint(sqlerr.CodeReadOnly, "/")) && changesRows(src),
+		want.err == "1/1: integer overflow" && changesRows(src), recordTooBig:
 		if changes != 0 {
-			return fmt.Sprintf("%q: SQLite counts %v changes after a broken constraint, a refused change, or a record that is too long", src, changes)
+			return fmt.Sprintf("%q: SQLite counts %v changes after a broken constraint, a refused change, an overflow, or a record that is too long", src, changes)
 		}
 	case want.err != "" && changes != before:
 		return fmt.Sprintf("%q: SQLite counts %v changes after its error, and %v before", src, changes, before)
@@ -2376,6 +2379,16 @@ func treeOf(e stmt.Expression) *s4qlpb.Expression {
 		return call(s4qlpb.Function_FUNCTION_IIF)
 	case e.Kind == stmt.ExprCall && e.Function == stmt.FuncIf:
 		return call(s4qlpb.Function_FUNCTION_IF)
+	case e.Function.Computes() || e.Function == stmt.FuncMin || e.Function == stmt.FuncMax:
+		name := strings.ToUpper(e.Function.String())
+		if e.Function.Cast() != 0 {
+			name = map[stmt.Type]string{stmt.TypeInteger: "CAST_INTEGER", stmt.TypeReal: "CAST_REAL", stmt.TypeText: "CAST_TEXT", stmt.TypeBlob: "CAST_BLOB"}[e.Function.Cast()]
+		}
+		f, ok := s4qlpb.Function_value["FUNCTION_"+name]
+		if !ok {
+			panic("a default with a call of " + e.Function.String())
+		}
+		return call(s4qlpb.Function(f))
 	case e.Kind == stmt.ExprCompare && e.Operator >= stmt.OpEqual && e.Operator <= stmt.OpGreaterOrEqual:
 		return operation(map[stmt.Operator]s4qlpb.Operator{
 			stmt.OpEqual:          s4qlpb.Operator_OPERATOR_EQUAL,
@@ -4966,7 +4979,7 @@ func syntaxOfNotSupported(t testing.TB, empty *oracle, src string) string {
 // come from the number of the seed among the seeds of its profile, so that each profile runs with
 // every pair of them.
 func variantOf(seed uint64) (restarts bool, limit int) {
-	k := seed / stmttest.Slots
+	k := stmttest.SeedNumber(seed)
 	return k%2 == 1, map[bool]int{true: stmttest.LengthLimit}[k%4 >= 2]
 }
 
@@ -4997,7 +5010,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Time:
 		// Include each form in each place.
 		n *= 2
-	case stmttest.Conditional:
+	case stmttest.Conditional, stmttest.TextFns:
 		// Include each form in each place, and each advice that is followed.
 		n *= 3
 	}
@@ -5906,8 +5919,8 @@ func FuzzSQL_core(f *testing.F) {
 
 // fuzzSQL is [FuzzSQL] on the instances of newInstance. Its seeds are statements of a sequence of
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
-// and texts with arithmetic, with text, of upserts, of inserts of several rows, of strftime, of the
-// current time, and of randomblob. The clock of the instance moves
+// and texts with arithmetic, with text, of upserts, of inserts of several rows, of functions and CAST, of
+// strftime, of the current time, and of randomblob. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
@@ -6176,6 +6189,36 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"create table d (k int primary key, v int default (coalesce(1, 'a'))) strict, without rowid",
 		"select case when k = 1 or k = 2 then 1 end from ts",
 		"select coalesce(k), ifnull(k), nullif(k, 1, 2), iif(k) from ts",
+	} {
+		add(src, i%2 == 1 && !strings.Contains(src, " join "))
+	}
+	// The functions that compute a value from their arguments, CAST, and min and max of several arguments,
+	// in each place, with traps of texts and numbers, errors, and refused forms.
+	for i, src := range []string{
+		"select k, length(s), octet_length(s), upper(s), substr(s, -2, 1), substring(s, 0, 3), replace(s, '.', ''), instr(s, '6'), unicode(s) from ts",
+		"select trim(' é ') || '|', ltrim('xéx', 'x'), rtrim('xéx', 'éx'), trim(x'41'), trim('a', '') from ts",
+		"select length('é😀'), length(x'c3a9'), instr('aéb', 'b'), instr(x'61c3a962', x'62'), substr(x'0102', -1), upper('é') from ts",
+		"select cast(s as integer), cast(s as real), cast(s as blob), cast(cast(s as blob) as text), cast(k as text), typeof(cast(k as real)) from ts",
+		"select cast('0x1F' as int), cast(' -12.9e1x' as integer), cast('9223372036854775808' as int), cast(-1e30 as int), cast(1e15 as text), cast(0.1 as text)",
+		"select cast(x'ff' as text), k from ts",
+		"select cast('1e999' as real)",
+		"select char(65, 8364, 1114112, -1), char(k + 55294) from ts",
+		"select abs(k), abs(-1.5), round(2.5), round(k), round(-0.5), round(1.005, 2), round(1e300, 3), round(12.3, -1) from ts",
+		"select k, abs(-9223372036854775807 - k) from ts order by k",
+		"update ts set k = abs(-9223372036854775807 - k)",
+		"select min(k, 2), max(k, 2, null), min(s, 'a'), max(length(s), k) from ts",
+		"select k from ts where length(s) > 2 and cast(s as real) = 56.789 order by k",
+		"select sum(length(s)), max(upper(s)), count(cast(s as int)), min(max(k, 2)) from ts",
+		"select length(s) as n, count(*) from ts group by length(s) having max(k, 1) > 0 order by n",
+		"select length(s) as n, count(*) from ts group by length(s) having abs(length(s)) > 0 order by n",
+		"select x.k, y.k from ts as x left join ts as y on y.k = x.k and substr(y.s, 1, 1) = '5'",
+		"update ts set s = replace(s, '%', 'pct') || cast(k as text) where typeof(s) = 'text' returning s, k",
+		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = upper(excluded.s) || substr(ts.s, 1, 2) returning s",
+		"create table d (k int primary key, a text default (upper(substr('abc', 2)) || cast(1.5 as text)), b int default (cast('12x' as integer)), c real default (round(2.345, 2)), e blob default (cast('a' as blob))) strict, without rowid",
+		"create table d (k int primary key, v int default (abs(-9223372036854775807 - 1))) strict, without rowid",
+		"create table d (k int primary key, v text default (quote('a'))) strict, without rowid",
+		"select length(1), upper(x'41'), substr('a', 1.5), abs('1'), max(1, 'a'), instr('a', x'61')",
+		"select cast(k as numeric), cast(k as varchar(10)), quote(k) from ts",
 	} {
 		add(src, i%2 == 1 && !strings.Contains(src, " join "))
 	}

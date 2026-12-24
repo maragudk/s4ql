@@ -3,6 +3,8 @@ package stmttest
 import (
 	"hash/fnv"
 	"math/bits"
+
+	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
 // Profile of a [Sequence]: how often it writes each kind of statement, and the odds of each area
@@ -204,13 +206,21 @@ type Profile struct {
 	// Conditional makes every call one of [conditionalSequence]: a statement with CASE or a function that
 	// gives one of its arguments, or a write to its tables. The area of these is off without it.
 	Conditional bool
+	// TextFns makes every call one of [textFnsSequence]: a statement with a function of
+	// [stmt.Function.Computes], or a write to its tables. The area of these is off without it.
+	TextFns bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one at
 // the slot of the seed modulo Slots. It is more than the profiles, so that a profile that is added
 // takes a slot of its own, and the seeds of the others keep their profiles. A seed of a slot that
-// no profile has is of [Mixed], until a profile takes the slot.
+// no profile has is of [Mixed], until a profile takes the slot. A slot from Slots on has the seeds from
+// laterSeeds on in the same way, so that a profile more than Slots moves no seed of the others.
 const Slots = 32
+
+// laterSeeds is the first seed of the profiles with a slot from [Slots] on, above every seed that a
+// profile with a slot below it has in a test.
+const laterSeeds = 1_000_000_000
 
 // The profiles. See [Profiles].
 var (
@@ -407,10 +417,16 @@ var (
 	// upsert, and a default; with operators that fail in a branch that is taken for some rows; and the
 	// forms that s4ql refuses with advice, each followed by the statement that the advice leads to.
 	Conditional = &Profile{Name: "conditional", Weights: weights(2, 5, 16, 1, 4, 1, 0, 0), Transactions: 4, Parameters: 1, Conditional: true}
+	// TextFns writes length, upper, substr, replace, trim, instr, abs, round, unicode, char, typeof,
+	// octet_length, min and max of several arguments, and CAST on a table of every type and on a join of two others: in the
+	// select list, WHERE, ON, GROUP BY, HAVING, ORDER BY, the arguments of aggregates, SET, an upsert, and a default; with
+	// bytes that are no text, texts near the length limit, and the forms that s4ql refuses with advice, each
+	// followed by the statement that the advice leads to.
+	TextFns = &Profile{Name: "textfns", Weights: weights(2, 5, 16, 1, 4, 1, 0, 0), Transactions: 4, Parameters: 1, TextFns: true}
 )
 
 // DrawsJoins reports whether p draws joins that [JoinModel] judges against SQLite.
-func (p *Profile) DrawsJoins() bool { return p.Joins || p.Ors || p.Conditional }
+func (p *Profile) DrawsJoins() bool { return p.Joins || p.Ors || p.Conditional || p.TextFns }
 
 // AdviceKind is the start of the kinds of what the advice of the refusals of p reaches, as
 // [Call.JudgeAdvice] counts them.
@@ -418,19 +434,35 @@ func (p *Profile) AdviceKind() string {
 	if p.Conditional {
 		return "case: "
 	}
+	if p.TextFns {
+		return "functions: "
+	}
 	return "joins: "
+}
+
+// FormsOf gives what counts the forms of expressions that the profile whose [Profile.AdviceKind] is advice
+// weighs, each in the place that it stands in, [CountChoices] or [CountFunctions], or nil for another profile.
+func FormsOf(advice string) func(s stmt.Statement, at int, count func(kind string)) {
+	switch advice {
+	case Conditional.AdviceKind():
+		return CountChoices
+	case TextFns.AdviceKind():
+		return CountFunctions
+	}
+	return nil
 }
 
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
-// Profiles, each at the slot of its place in the list, but for [Conditional] at slot 26 and [CountDistinct]
-// at slot 27: slot 25 is reserved, for a profile that comes before them. Another is added at the end. While a
-// slot below that of a profile is free, it sets its slot, as these two do. None is taken out or moved, since
+// Profiles, each at the slot of its place in the list, but for [Conditional] at slot 26, [CountDistinct]
+// at slot 27, and [TextFns] at slot 34: slots 25 and 28 to 33 are reserved, for profiles that come before
+// them. Another is added at the end. While a
+// slot below that of a profile is free, it sets its slot, as these do. None is taken out or moved, since
 // the seeds of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Conditional, CountDistinct}
-	if len(ps) > Slots {
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Conditional, CountDistinct, TextFns}
+	if len(ps) > 2*Slots {
 		panic("stmttest: more profiles than slots")
 	}
 	for i, p := range ps {
@@ -438,6 +470,7 @@ var Profiles = func() []*Profile {
 	}
 	Conditional.slot = 26
 	CountDistinct.slot = 27
+	TextFns.slot = 34
 	return ps
 }()
 
@@ -449,10 +482,14 @@ func weights(createTable, insert, selects, dropTable, update, del, createIndex, 
 }
 
 // ProfileOf the seed: the profile at the slot of the seed modulo [Slots], and [Mixed] for a slot
-// that no profile has yet.
+// that no profile has yet. The seeds from [laterSeeds] on are those of the slots from Slots on.
 func ProfileOf(seed uint64) *Profile {
+	slot := seed % Slots
+	if seed >= laterSeeds {
+		slot = Slots + (seed-laterSeeds)%Slots
+	}
 	for _, p := range Profiles {
-		if p.slot == seed%Slots {
+		if p.slot == slot {
 			return p
 		}
 	}
@@ -462,7 +499,18 @@ func ProfileOf(seed uint64) *Profile {
 // Seed number k, from 0, of the profile: the seeds of a profile are those of its slot, so a test
 // that runs the first seeds of each profile runs the same seeds of each when a profile is added.
 func (p *Profile) Seed(k uint64) uint64 {
+	if p.slot >= Slots {
+		return laterSeeds + k*Slots + p.slot - Slots
+	}
 	return k*Slots + p.slot
+}
+
+// SeedNumber of the seed among the seeds of its profile, which [Profile.Seed] gives the seed for.
+func SeedNumber(seed uint64) uint64 {
+	if seed >= laterSeeds {
+		seed -= laterSeeds
+	}
+	return seed / Slots
 }
 
 // The areas of the generator of a [Sequence]. Each draws its random numbers from a stream of its
@@ -537,6 +585,8 @@ const (
 	areaOrs = "ors"
 	// areaConditional draws the calls of [conditionalSequence].
 	areaConditional = "conditional"
+	// areaTextFns draws the calls of [textFnsSequence].
+	areaTextFns = "textfns"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -599,6 +649,8 @@ func (p *Profile) on(area string) bool {
 		return p.Ors
 	case areaConditional:
 		return p.Conditional
+	case areaTextFns:
+		return p.TextFns
 	}
 	return true
 }

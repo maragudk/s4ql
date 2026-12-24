@@ -3292,7 +3292,7 @@ func (r *run) verify(ctx context.Context) {
 		if s, _ := stmt.Check(a.src); s == nil && (a.state == skipped || a.state == succeeded || a.state == sqliteFailed) {
 			// [run.model] judges the advice of a statement that the pass supports.
 			prefix := r.modelNames(nil).prefix
-			if p := r.q.Profile(); p == stmttest.Conditional {
+			if p := r.q.Profile(); stmttest.FormsOf(p.AdviceKind()) != nil {
 				prefix = p.AdviceKind()
 			}
 			if failure := judgeAdvice(a.call, a.answer, func(kind string) { r.event(a.call.AdviceKind(prefix, kind)) }); failure != "" {
@@ -4335,7 +4335,7 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 func (r *run) modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
 	switch r.q.Profile() {
-	case stmttest.Joins, stmttest.Conditional:
+	case stmttest.Joins, stmttest.Conditional, stmttest.TextFns:
 		return ok && sel.Join.On != nil
 	case stmttest.Or:
 		return ok && (sel.Join.On != nil || stmttest.HasOr(sel))
@@ -5011,12 +5011,13 @@ func tallyOf(s simulation) map[string]int {
 			counts["refused for the type"]++
 		}
 		s, _ := stmt.Check(a.src)
-		if advice := r.q.Profile().AdviceKind(); s != nil && r.q.Profile() == stmttest.Conditional && (a.state == succeeded || a.answer.eval != nil) {
+		advice := r.q.Profile().AdviceKind()
+		if forms := stmttest.FormsOf(advice); s != nil && forms != nil && (a.state == succeeded || a.answer.eval != nil) {
 			at := -1
 			if a.answer.eval != nil {
 				at = a.answer.eval.Span.Start
 			}
-			stmttest.CountChoices(s, at, func(kind string) { counts[advice+kind]++ })
+			forms(s, at, func(kind string) { counts[advice+kind]++ })
 		}
 		var kind string
 		switch s.(type) {
@@ -5453,11 +5454,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}}, 0.25},
 }
 
@@ -6775,13 +6776,30 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"caseElseZero", defaultWorkload, "default", stmttest.Conditional, chosen},
 		{"caseNullsEqual", defaultWorkload, "default", stmttest.Conditional, chosen},
 		{"caseFirstType", defaultWorkload, "default", stmttest.Conditional, chosen},
+		// The bugs of the functions, of CAST, and of min and max of several arguments. Each gives a wrong value.
+		{"lengthBytes", defaultWorkload, "default", stmttest.TextFns, chosen},
+		{"substrZero", defaultWorkload, "default", stmttest.TextFns, chosen},
+		{"substrStart", defaultWorkload, "default", stmttest.TextFns, chosen},
+		{"upperUnicode", defaultWorkload, "default", stmttest.TextFns, chosen},
+		{"trimSpaces", defaultWorkload, "default", stmttest.TextFns, chosen},
+		{"replaceEmpty", defaultWorkload, "default", stmttest.TextFns, chosen},
+		{"castRounds", defaultWorkload, "default", stmttest.TextFns, chosen},
+		{"castHex", defaultWorkload, "default", stmttest.TextFns, chosen},
+		{"instrBytes", defaultWorkload, "default", stmttest.TextFns, chosen},
+		{"nullArgument", defaultWorkload, "default", stmttest.TextFns, chosen},
+		{"extremeNull", defaultWorkload, "default", stmttest.TextFns, chosen},
+		{"roundEven", defaultWorkload, "default", stmttest.TextFns, chosen},
 	}
-	// forms match the text of a violation that names what a bug of the profile conditional can affect: its
-	// form in the statement, or a table that the profile writes with one.
+	// forms match the text of a violation that names what a bug of the profile conditional or of textfns can
+	// affect: its form in the statement, or a table that the profile writes with one.
 	const anyCase = `\bcase\b|\bi?if\(`
 	forms := map[string]string{
 		"choiceEager": anyCase + `|coalesce\(|ifnull\(|nullif\(`, "coalesceLast": `coalesce\(|ifnull\(`, "ifnullTurned": `ifnull\(`, "nullifSecond": `nullif\(`,
 		"caseLastTrue": anyCase, "caseNullTrue": anyCase, "caseElseZero": anyCase, "caseNullsEqual": `\bcase\b`, "caseFirstType": anyCase + `|coalesce\(|ifnull\(`,
+		"lengthBytes": `\blength\(`, "substrZero": `substr(ing)?\(`, "substrStart": `substr(ing)?\(`, "upperUnicode": `upper\(`, "trimSpaces": `trim\(`,
+		"replaceEmpty": `replace\(`, "castRounds": ` as int(eger)?\)`, "castHex": ` as int(eger)?\)`, "instrBytes": `instr\(`,
+		"nullArgument": `\b(length|octet_length|upper|substr|substring|replace|l?trim|rtrim|instr|round|unicode|char)\(| as (int|integer|real|text|blob)\)`,
+		"extremeNull":  `\b(min|max)\(`, "roundEven": `round\(`,
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
@@ -6829,11 +6847,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			w.bugs = []string{bug}
 			scope := must[bug]
 			form := regexp.MustCompile(forms[bug])
-			if b.profile == stmttest.Conditional {
+			tables := map[*stmttest.Profile]string{stmttest.Conditional: "goods|parts", stmttest.TextFns: "texts|words|marks"}[b.profile]
+			if tables != "" {
 				// A wrong default or a wrong write shows in a later read, or in the rows after a commit, whose
 				// violation names the table and not the form. A wrong write that is not committed yet shows only
 				// in a later read of its transaction.
-				form = regexp.MustCompile(forms[bug] + `|of the (table|column) (filled|goods|parts)\b|from filled\b|from (goods|parts)\b.*, of the transaction \d+ \(write\)`)
+				form = regexp.MustCompile(forms[bug] + `|of the (table|column) (filled|` + tables + `)\b|from filled\b|from (` + tables + `)\b.*, of the transaction \d+ \(write\)`)
 			}
 			grouped := strings.HasPrefix(bug, "group") || strings.HasPrefix(bug, "spool")
 			// The probes of the spools that start in Go name no aggregate.

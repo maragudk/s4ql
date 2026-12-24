@@ -794,10 +794,10 @@ func statementKind(src string) string {
 func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	tb := p.tb
 	tb.Helper()
-	if p.advice == stmttest.Conditional.AdviceKind() {
-		// The models of what a statement reaches do not know a CASE.
+	if forms := stmttest.FormsOf(p.advice); forms != nil {
+		// The models of what a statement reaches do not know a CASE or these functions.
 		if s, _ := stmt.Check(src); p.y != nil && s != nil && got.failed == "" {
-			stmttest.CountChoices(s, -1, func(kind string) { p.y.reached(p.advice + kind) })
+			forms(s, -1, func(kind string) { p.y.reached(p.advice + kind) })
 			if p.join.Follows != "" {
 				p.y.reached(p.advice + "advice followed: " + p.join.Follows)
 			}
@@ -2689,6 +2689,11 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	}
 	if failure := p.matchQueryRow(src, c, s, first, runs, mattnRuns, got, &want, o); failure != "" {
 		return failure
+	}
+	if got.failed == "rows" && want.failed == "query" && len(got.before) == 0 && got.err == want.err && want.err == "1/1: integer overflow" {
+		// mattn's Query steps SQLite to the first row, so an error of that step comes from it, where s4ql's
+		// comes from the first Next.
+		want.failed = "rows"
 	}
 	if got.full() == want.full() {
 		if ct, ok := s.(*stmt.CreateTable); ok && got.failed == "" {
@@ -7951,7 +7956,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	r := q.Stream("calls")
 	// The variant of the sequence, its pinned connections and its restart, comes from the number of
 	// the seed among the seeds of its profile, so that each profile runs with every variant.
-	k := seed / stmttest.Slots
+	k := stmttest.SeedNumber(seed)
 	p := newDirectedPair(t, w, k%2 == 0, &seed, y)
 	p.timed = q.Profile() == stmttest.Time
 	p.ors = q.Profile() == stmttest.Or
@@ -8242,7 +8247,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Or:
 		// Include each advice that is followed, and a write that fails.
 		return 200
-	case stmttest.Conditional:
+	case stmttest.Conditional, stmttest.TextFns:
 		// Include each advice that is followed, and an upsert that chooses.
 		return 100
 	}

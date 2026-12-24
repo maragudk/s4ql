@@ -937,3 +937,73 @@
 3	reached: case: refused: several types in ORDER BY
 5	reached: case: refused: several types in SET
 5	reached: case: refused: several types in WHERE
+# The functions of text and numbers and CAST, of the profile textfns: a third of what it reaches.
+244	reached: functions: a function in an aggregate
+410	reached: functions: a function in DEFAULT
+75	reached: functions: a function in DO UPDATE
+152	reached: functions: a function in GROUP BY
+55	reached: functions: a function in HAVING
+159	reached: functions: a function in ON
+287	reached: functions: a function in ORDER BY
+134	reached: functions: a function in SET
+2202	reached: functions: a function in the select list
+889	reached: functions: a function in WHERE
+241	reached: functions: a function of an aggregate
+176	reached: functions: abs
+11	reached: functions: advice followed: a blob for a text
+4	reached: functions: advice followed: a column of numbers for a text
+6	reached: functions: advice followed: a column of numbers for a text in WHERE
+3	reached: functions: advice followed: a column of reals for an integer
+6	reached: functions: advice followed: a number for a text
+4	reached: functions: advice followed: a number for a text in SET
+7	reached: functions: advice followed: a text and a blob in instr
+5	reached: functions: advice followed: a text for a number
+6	reached: functions: advice followed: a text for an integer
+4	reached: functions: advice followed: another type of CAST for integers
+7	reached: functions: advice followed: another type of CAST for text
+8	reached: functions: advice followed: arithmetic of reals for an integer
+8	reached: functions: advice followed: CAST to numeric
+7	reached: functions: advice followed: char without an argument
+5	reached: functions: advice followed: NULL as the replacement
+6	reached: functions: advice followed: NULL for a text
+6	reached: functions: advice followed: several types in max
+242	reached: functions: cast as BLOB
+224	reached: functions: cast as INTEGER
+157	reached: functions: cast as REAL
+170	reached: functions: cast as TEXT
+101	reached: functions: char
+4	reached: functions: error of cast as REAL
+2	reached: functions: error of cast as TEXT
+8	reached: functions: error of char
+222	reached: functions: instr
+479	reached: functions: length
+123	reached: functions: ltrim
+182	reached: functions: max
+173	reached: functions: min
+96	reached: functions: octet_length
+11	reached: functions: refused: a blob for a text
+4	reached: functions: refused: a column of numbers for a text
+6	reached: functions: refused: a column of numbers for a text in WHERE
+3	reached: functions: refused: a column of reals for an integer
+8	reached: functions: refused: a number for a text
+4	reached: functions: refused: a number for a text in SET
+7	reached: functions: refused: a text and a blob in instr
+5	reached: functions: refused: a text for a number
+7	reached: functions: refused: a text for an integer
+5	reached: functions: refused: another type of CAST for integers
+8	reached: functions: refused: another type of CAST for text
+8	reached: functions: refused: arithmetic of reals for an integer
+9	reached: functions: refused: CAST to numeric
+8	reached: functions: refused: char without an argument
+7	reached: functions: refused: NULL as the replacement
+7	reached: functions: refused: NULL for a text
+6	reached: functions: refused: several types in max
+286	reached: functions: replace
+270	reached: functions: round
+112	reached: functions: rtrim
+566	reached: functions: substr
+223	reached: functions: substring
+176	reached: functions: trim
+178	reached: functions: typeof
+115	reached: functions: unicode
+331	reached: functions: upper

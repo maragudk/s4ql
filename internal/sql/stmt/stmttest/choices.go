@@ -25,10 +25,13 @@ type choiceSite struct {
 }
 
 // choiceSites of the statement s, outside its subqueries.
-func choiceSites(s stmt.Statement) []choiceSite {
+func choiceSites(s stmt.Statement) []choiceSite { return expressionSites(s, hasChoice) }
+
+// expressionSites of the statement s, outside its subqueries, of the expressions that holds takes.
+func expressionSites(s stmt.Statement, holds func(stmt.Expression) bool) []choiceSite {
 	var sites []choiceSite
 	add := func(place string, e stmt.Expression) {
-		if hasChoice(e) {
+		if holds(e) {
 			sites = append(sites, choiceSite{place, e})
 		}
 	}
@@ -162,7 +165,7 @@ func choiceText(e stmt.Expression, write func(stmt.Expression) string) string {
 	case stmt.ExprAnd:
 		return "(" + strings.Join(texts, " and ") + ")"
 	case stmt.ExprCall:
-		return e.Function.String() + "(" + strings.Join(texts, ", ") + ")"
+		return e.Function.Call(strings.Join(texts, ", "))
 	}
 	text := "(case"
 	if e.Kind == stmt.ExprMatch {
@@ -235,7 +238,7 @@ func oneType(classes ...string) string {
 
 // severalIn is the refusal of the expression e of several types in what orders or groups by it, or none.
 func severalIn(what string, e stmt.Expression, columns []TableColumn, args []any) []string {
-	if !hasChoice(e) {
+	if !typedBySets(e) {
 		return nil
 	}
 	if class, _ := choiceClass(e, "", columns, args); !several(class) {
@@ -271,7 +274,12 @@ func (k *choices) kinds(e stmt.Expression) (set typeSet, null bool) {
 			return typeArithmetic, true
 		}
 		return typesOf(class), class == "null"
+	case e.Function.Computes():
+		return k.computed(e)
 	case e.Chooses():
+		if e.Function == stmt.FuncMin || e.Function == stmt.FuncMax {
+			return k.extreme(e)
+		}
 		null = true
 		for _, i := range e.Choices() {
 			s, n := k.kinds(e.Operands[i])
@@ -347,7 +355,20 @@ func (k *choices) unmet(a, b stmt.Expression, offset int) []string {
 // operand as a message names it. They are those of each column, argument, and aggregate of a type that
 // its place does not take, and of values of two types that are compared.
 func (k *choices) refusals(e stmt.Expression, place string) []string {
-	takes := map[string]typeSet{
+	return k.refusalsAt(e, placeOf(place))
+}
+
+// choicePlace is a place of an expression: its name in a message, the types that it takes, and the advice
+// of a refusal of another.
+type choicePlace struct {
+	name   string
+	takes  typeSet
+	advice string
+}
+
+// placeOf the name of a place without an advice.
+func placeOf(name string) choicePlace {
+	return choicePlace{name: name, takes: map[string]typeSet{
 		"in arithmetic":               typeNumber,
 		"in a concatenation":          typeText,
 		"in a call of lower":          typeText,
@@ -355,9 +376,14 @@ func (k *choices) refusals(e stmt.Expression, place string) []string {
 		"in a call of strftime":       typeText,
 		"as the length of randomblob": typeInteger,
 		"":                            ^typeSet(0),
-	}[place]
+	}[name]}
+}
+
+// refusalsAt is [choices.refusals] of e in the place p.
+func (k *choices) refusalsAt(e stmt.Expression, p choicePlace) []string {
+	place, takes := p.name, p.takes
 	refuse := func(format string, args ...any) []string {
-		return []string{"s4ql: not supported: " + fmt.Sprintf(format, args...) + fmt.Sprintf(" (at offset %v)", e.Span.Start)}
+		return []string{"s4ql: not supported: " + fmt.Sprintf(format, args...) + fmt.Sprintf("%v (at offset %v)", p.advice, e.Span.Start)}
 	}
 	switch e.Kind {
 	case stmt.ExprValue:
@@ -383,12 +409,22 @@ func (k *choices) refusals(e stmt.Expression, place string) []string {
 		}
 		return refusals
 	}
-	of := make([]string, len(e.Operands))
+	of := make([]choicePlace, len(e.Operands))
+	for i := range of {
+		of[i] = placeOf("")
+	}
 	var refusals []string
 	switch {
+	case e.Function.Computes():
+		refusals = k.computedRefusals(e, p, of)
+	case e.Function == stmt.FuncMin || e.Function == stmt.FuncMax:
+		for i := range of {
+			of[i] = p
+		}
+		refusals = k.extremeRefusals(e)
 	case e.Chooses():
 		for _, i := range e.Choices() {
-			of[i] = place
+			of[i] = p
 		}
 		if e.Function == stmt.FuncNullif {
 			refusals = k.unmet(e.Operands[0], e.Operands[1], e.Span.Start)
@@ -404,26 +440,26 @@ func (k *choices) refusals(e stmt.Expression, place string) []string {
 		}
 	case e.Kind == stmt.ExprIsNull, e.Kind == stmt.ExprAnd:
 	case e.Kind == stmt.ExprConcat:
-		of[0], of[1] = "in a concatenation", "in a concatenation"
+		of[0], of[1] = placeOf("in a concatenation"), placeOf("in a concatenation")
 	case e.Kind == stmt.ExprCall && e.Function == stmt.FuncRandomblob:
-		of[0] = "as the length of randomblob"
+		of[0] = placeOf("as the length of randomblob")
 	case e.Kind == stmt.ExprCall:
-		of[0] = "in a call of " + e.Function.String()
+		of[0] = placeOf("in a call of " + e.Function.String())
 	default:
 		for i := range of {
-			of[i] = "in arithmetic"
+			of[i] = placeOf("in arithmetic")
 		}
-		if set, _ := k.kinds(e); place == "as the length of randomblob" && set&typeReal != 0 {
+		if set, _ := k.kinds(e); takes == typeInteger && set&typeReal != 0 {
 			refusals = refuse("real %v", place)
 		}
 	}
 	for i, o := range e.Operands {
-		refusals = append(refusals, k.refusals(o, of[i])...)
+		refusals = append(refusals, k.refusalsAt(o, of[i])...)
 	}
 	return refusals
 }
 
-// choiceClass of the expression e, which has a CASE or a function that gives one of its arguments, in the
+// choiceClass of the expression e, which has a node of [typedBySets], in the
 // place, over the columns, with the arguments args: the class of its values, or "" with its refusals or
 // for a column that is none of columns.
 func choiceClass(e stmt.Expression, place string, columns []TableColumn, args []any) (string, []string) {
@@ -442,7 +478,7 @@ func arithmeticOf(e stmt.Expression, class string) bool {
 	if e.Chooses() {
 		return class == "null" && slices.ContainsFunc(e.Choices(), func(i int) bool { return arithmeticOf(e.Operands[i], class) && len(e.Operands[i].Operands) > 0 })
 	}
-	return isArithmetic(e)
+	return isArithmetic(e) || e.Function == stmt.FuncAbs && class == "null"
 }
 
 // Once reports whether the rule computes the operator n of the expression root once for the statement,
@@ -556,9 +592,11 @@ func (w *walk) lazyOperators(e stmt.Expression, args []any, text *strings.Builde
 			computes(o)
 			add(" when (%v) is not 1 then null", o)
 		}
-	case e.Function == stmt.FuncNullif:
-		computes(operands[0])
-		computes(operands[1])
+	case e.Kind == stmt.ExprCall && e.Always() == len(operands):
+		// nullif, min, and max.
+		for _, o := range operands {
+			computes(o)
+		}
 	case e.Kind == stmt.ExprCall && (e.Function == stmt.FuncCoalesce || e.Function == stmt.FuncIfnull):
 		for _, o := range operands {
 			computes(o)

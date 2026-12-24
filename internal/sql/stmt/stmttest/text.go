@@ -32,12 +32,15 @@ func hasText(s stmt.Statement) bool {
 			es = append(es, e.Expression)
 		}
 	}
-	return slices.ContainsFunc(es, isText)
+	return slices.ContainsFunc(es, func(e stmt.Expression) bool { return isText(e) || hasComputed(e) })
 }
 
-// isText reports whether e is text: a concatenation or a call at its root, but of unixepoch or
-// julianday.
+// isText reports whether e is text: a concatenation or a call at its root, but of unixepoch,
+// julianday, or a function that computes a number.
 func isText(e stmt.Expression) bool {
+	if e.Function.Computes() {
+		return e.Function != stmt.FuncAbs && (e.Function.Result() == 0 || e.Function.Result() == stmt.TypeText || e.Function.Result() == stmt.TypeBlob)
+	}
 	return e.Kind == stmt.ExprConcat || e.Kind == stmt.ExprCall && e.Function != stmt.FuncUnixepoch && e.Function != stmt.FuncJulianday
 }
 
@@ -707,7 +710,7 @@ var TextRefused = []string{
 	"update %[1]v set %[2]v = lower(1)",                               // number as an argument
 	"update %[1]v set %[2]v = hex(null)",                              // NULL as an argument
 	"select * from %[1]v where lower(x'41') = %[2]v",                  // blob as an argument
-	"update %[1]v set %[2]v = upper(%[2]v)",                           // function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time
+	"update %[1]v set %[2]v = quote(%[2]v)",                           // function that s4ql does not have
 	"select * from %[1]v where %[2]v = lower()",                       // wrong number of arguments
 	"delete from %[1]v where %[2]v = hex(%[2]v, %[2]v)",               // wrong number of arguments
 	"select * from %[1]v where %[2]v = hex(*)",                        // * as an argument
