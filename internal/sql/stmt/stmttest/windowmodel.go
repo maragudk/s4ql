@@ -30,7 +30,10 @@ type WindowModel struct {
 	// total is whether the ORDER BY leaves no two rows tied.
 	total   bool
 	refusal string
-	limit   int64 // -1 for none
+	// missing are the columns of the keys, each after the name of its table, that the window at the offset refusedAt lacks, if it is refused.
+	missing   []string
+	refusedAt int
+	limit     int64 // -1 for none
 }
 
 // windowTerm is a term of an order: the result column of the number result, from 1, or the expression.
@@ -40,8 +43,24 @@ type windowTerm struct {
 	descending bool
 }
 
+// refusalNames reports whether the refusal got names the column of each key that the window lacks, in
+// their order, quoted or not, and stands at the window.
+func (w *WindowModel) refusalNames(got string) bool {
+	rest, ok := strings.CutPrefix(got, refusedWindow+"add ")
+	columns, at, ok2 := strings.Cut(rest, " to the ORDER BY of its window")
+	if !ok || !ok2 || at != fmt.Sprintf(" (at offset %v)", w.refusedAt) {
+		return false
+	}
+	plain := func(name string) string { return asciiFold(strings.ReplaceAll(name, `"`, "")) }
+	return slices.EqualFunc(strings.Split(columns, ", "), w.missing, func(name, key string) bool {
+		// A select of one table can leave its columns unqualified.
+		_, column, _ := strings.Cut(key, ".")
+		return plain(name) == plain(key) || len(w.visits.tables) == 1 && plain(name) == plain(column)
+	})
+}
+
 // ErrZeros is the error of [PlanWindow] for a select whose GROUP BY computes a real. The sign of a zero is
-// then that of the first row that the access reads, in SQLite too.
+// then that of the first row that the access reads, in SQLite too, unless a min or a max picks the row.
 var ErrZeros = errors.New("a term of GROUP BY whose zeros can have two signs")
 
 // HasWindow reports whether the select q has a window function.
@@ -146,10 +165,10 @@ func (w *WindowModel) planGroups(tables []JoinTable, forced *Access, query JoinQ
 }
 
 // computesReal reports whether e can compute a real: it has a literal, a parameter, or a column of the
-// tables that is one, or that has the name of one.
+// tables that is one, or that has the name of one, or a julianday.
 func computesReal(e stmt.Expression, tables []JoinTable) bool {
 	_, isReal := e.Value.(stmt.Real)
-	return isReal || e.Kind == stmt.ExprParameter ||
+	return isReal || e.Kind == stmt.ExprParameter || e.Function == stmt.FuncJulianday ||
 		e.Kind == stmt.ExprColumn && slices.ContainsFunc(tables, func(t JoinTable) bool {
 			return slices.ContainsFunc(t.Columns, func(c TableColumn) bool {
 				return c.Type == "REAL" && strings.EqualFold(c.Name, e.Column.Value)
@@ -255,15 +274,11 @@ func (w *WindowModel) refuse() {
 		for side, t := range w.visits.tables {
 			key := w.visits.key(side)
 			if !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return w.column(o) == w.at(side, key) }) {
-				name := t.Columns[key].Name
-				if len(w.visits.tables) > 1 {
-					name = w.visits.names[side] + "." + name
-				}
-				missing = append(missing, name)
+				missing = append(missing, w.visits.names[side]+"."+t.Columns[key].Name)
 			}
 		}
 		if missing != nil {
-			w.refusal = fmt.Sprintf("%vadd %v to the ORDER BY of its window (at offset %v)", refusedWindow, strings.Join(missing, ", "), e.Span.Start)
+			w.refusal, w.missing, w.refusedAt = refusedWindow, missing, e.Span.Start
 			return
 		}
 	}
@@ -283,6 +298,14 @@ func (w *WindowModel) Early() bool { return w.visits.Failed != "" }
 // Total reports whether the ORDER BY alone decides the order of the rows: by its terms, or as a LIMIT
 // requires.
 func (w *WindowModel) Total() bool { return w.limit >= 0 || w.before == nil && w.total }
+
+// TotalWindowOrder reports whether the ORDER BY of the select q of the tables, whose names SQLite resolves,
+// leaves no two rows without an order, by the terms that [TotalJoinOrder] says or by the alias of a
+// number. It needs no model that holds q.
+func TotalWindowOrder(q *stmt.Select, tables []JoinTable) bool {
+	w := &WindowModel{q: q, visits: newJoinModel(q, tables)}
+	return TotalJoinOrder(q, tables) || q.GroupBy == nil && w.order() == nil && w.total
+}
 
 // Failure is the refusal or the error with which the statement ends where the engine drew backward, or "".
 func (w *WindowModel) Failure(backward bool) (string, error) {
@@ -526,8 +549,8 @@ func (w *WindowModel) Judge(got JoinOutcome, count func(kind string)) (string, e
 	}
 	if w.refusal != "" || got.Refused != "" {
 		switch {
-		case w.refusal == "" || !strings.HasPrefix(asciiFold(got.Refused), asciiFold(w.refusal)):
-			return fmt.Sprintf("the engine refuses the window function with %q, and the rules with %q", got.Refused, w.refusal), nil
+		case w.refusal == "" || !strings.HasPrefix(asciiFold(got.Refused), asciiFold(w.refusal)) || w.missing != nil && !w.refusalNames(got.Refused):
+			return fmt.Sprintf("the engine refuses the window function with %q, and the rules with %q for the columns %q", got.Refused, w.refusal, w.missing), nil
 		case len(got.Rows) > 0:
 			return fmt.Sprintf("the engine refuses the window function after the rows %v", got.Rows), nil
 		}

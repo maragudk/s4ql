@@ -446,7 +446,7 @@ var (
 	// with another, and count(*) over () on their groups: windows by columns and expressions, ascending and
 	// descending, with NULL and with ties before the key that ends them, with and without PARTITION BY, one
 	// or several in a list, of which some are equal; with the ORDER BY of the window, another, one of the
-	// alias of a number, and none; with a LIMIT that leaves rows out of the list and not of the count; over
+	// alias of a number, n1, and none; with a LIMIT that leaves rows out of the list and not of the count; over
 	// no row; expressions that fail in WHERE, in a window, and in the list; and the forms that s4ql refuses
 	// with advice, each followed by the statement that the advice leads to.
 	Windows = &Profile{Name: "windows", slot: 35, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Windows: true}

@@ -329,7 +329,7 @@ func (l *windowLength) columns(key, columns []*s4qlpb.Value) error {
 
 // results refuses a row by the record of columns, as [windowLength.columns] does, and by that of key with
 // the select list of row. It computes the list, without the bytes of a randomblob, only for a row that is
-// long enough. A value whose length it cannot know counts as the longest that it can be.
+// long enough. A value that s4ql has no answer for counts as the longest that it can be.
 func (l *windowLength) results(key, columns, row []*s4qlpb.Value) error {
 	if err := l.columns(key, columns); err != nil {
 		return err
@@ -343,9 +343,6 @@ func (l *windowLength) results(key, columns, row []*s4qlpb.Value) error {
 	for i, it := range l.list.items {
 		v, err := it.withoutRandom().groupValue(row)
 		switch {
-		case it.arithmetic != nil && it.arithmetic.Expression.Random() && chooses(it.arithmetic.Expression):
-			// The random bytes can decide which value it is.
-			unknown += size * l.growths[i]
 		case err == nil:
 			list = append(list, v)
 		case l.limited && isTooBig(err):
@@ -369,7 +366,7 @@ func (l *windowLength) size(key, columns []*s4qlpb.Value) int64 {
 }
 
 // withoutRandom gives a copy of the result column with zeros for the bytes of a randomblob, so that it
-// can be computed without a draw.
+// can be computed without a draw. SQLite could draw them too.
 func (it *resultItem) withoutRandom() *resultItem {
 	if it.bound == nil {
 		return it
@@ -377,11 +374,6 @@ func (it *resultItem) withoutRandom() *resultItem {
 	other := *it
 	other.bound = new(it.bound.WithRandom(func([]byte) {}))
 	return &other
-}
-
-// chooses reports whether a value within e decides which other one e gives.
-func chooses(e stmt.Expression) bool {
-	return e.Chooses() || slices.ContainsFunc(e.Operands, chooses)
 }
 
 func (l *windowLength) refusal() error {
