@@ -19,7 +19,7 @@ Made with ✨sparkles✨ by [maragu](https://www.maragu.dev/): independent softw
 As of 2026-12-24:
 
 - **Works now,** through `database/sql`, with the package `maragu.dev/s4ql` as the driver:
-  - `create table` and `drop table` of a strict table with a primary key of one or more columns, and a `default` on a column that is a literal or an expression in parentheses, computed for each row: literals, arithmetic, `||`, `lower`, `hex`, the current time, and `randomblob`.
+  - `create table` and `drop table` of a strict table with a primary key of one or more columns, and a `default` on a column that is a literal or an expression in parentheses, computed for each row: literals, arithmetic, the functions of text and numbers, `cast`, the current time, and `randomblob`.
   - The column types `int`, `integer`, `real`, `text`, and `blob`. A value must have the exact type of its column.
   - Columns that are `not null`, and columns that take null.
   - `insert` of one or more rows, with literals, arguments, and expressions, with or without a list of columns. A column that the list leaves out gets its default.
@@ -30,7 +30,7 @@ As of 2026-12-24:
   - `order by` of one or more columns or aliases, each ascending or descending, and `limit` with a number or `?`, on `select`. A `limit` needs an `order by` that holds the primary key, so that it gives the same rows every time.
   - A scalar subquery in a `where`, on the right or the left of a comparison, in a `select`, an `update`, and a `delete`. It is not correlated, and runs once before the statement changes anything. It fails when it finds more than one row.
   - Arithmetic: `+`, `-`, `*`, `/`, and a unary `-` on integers and reals, in `values`, in the `set` of an `update`, in a `where`, and in `returning`. An overflow, a division by zero, and an infinite result are errors. A column may be compared with a column of the same type.
-  - Text: `||`, `lower`, and `hex`, where arithmetic runs.
+  - Text: `||`, `lower`, `upper`, `hex`, `length`, `octet_length`, `substr`, `replace`, `trim`, `ltrim`, `rtrim`, `instr`, `unicode`, and `char`, where arithmetic runs. There too: `abs`, `round`, `typeof`, `min` and `max` of two values or more, and `cast` to `int`, `integer`, `real`, `text`, or `blob`. A function takes only the types of its arguments, and the refusal of another type names the `cast` to write.
   - The current time, read once for each statement: `current_timestamp`, `current_date`, `current_time`, and `strftime`, `date`, `time`, `datetime`, `unixepoch`, and `julianday` of `'now'`.
   - `randomblob` of the host's random bytes, which are new for each row and each call.
   - Upserts: `insert ... on conflict (key) do nothing` and `do update set ... [where ...]`, with `excluded.<column>`, also in arithmetic and text.
@@ -44,7 +44,7 @@ As of 2026-12-24:
   - Storage: a database is a log of commits in S3, with a local SQLite cache. One instance at a time holds a lease on it. Commits, recovery after a crash, and replay of the log work.
   - Observability: structured log events through `log/slog`, and, if the caller passes a tracer provider in the options, OpenTelemetry spans for statements, transactions, commits, the lease, and each request to S3.
 - **How it is checked:** against SQLite with generated statements, in the engine and through `database/sql`, in a deterministic simulation with planted bugs, and with mutation testing and fuzzing. The storage is also tested against a real S3-compatible bucket in CI.
-- **Not built:** `not` of a condition, other functions and operators in a `where`, bare columns beside aggregates, `group by` a position or an alias, `total`, and `distinct` in other aggregates, `offset`, `right` and `full join`, `using`, joins in parentheses or in subqueries and writes, comma joins, and a statement while rows of the same transaction are open.
+- **Not built:** `not` of a condition, other functions, such as `quote`, and other operators, bare columns beside aggregates, `group by` a position or an alias, `total`, and `distinct` in other aggregates, `offset`, `right` and `full join`, `using`, joins in parentheses or in subqueries and writes, comma joins, and a statement while rows of the same transaction are open.
 - **Next:** what is decided next is in the [roadmap](docs/roadmap.md#at-a-glance) by area: more operators and functions, and expressions in more places, `using`, and a limit on the memory of an operator.
 
 The roadmap by area, and the slices that were built with how each is checked, are in [docs/roadmap.md](docs/roadmap.md). What is open in detail is in [docs/todo.md](docs/todo.md).
