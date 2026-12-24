@@ -147,12 +147,12 @@ The advice that names the terms to add to an `order by` under a `limit` held eac
 
 ### Added columns
 
-At `95a47694`, which brought `alter table ... add column`, about 166,000 statements ran before, between, and after added columns. No answer differed from SQLite's but in the ways that are recorded. After each series the tables were compared again after a replay of the log from empty, row for row, and with 2,616 more reopenings of the same cache, most of them right after a column was added.
+At `95a47694`, which brought `alter table ... add column`, about 166,000 statements ran before, between, and after added columns. No answer differed from SQLite's but in the ways that are recorded. After each series the tables were compared again after a replay of the log from empty, row for row, and with 2,616 more reopenings of the same cache, some of them right after a column was added.
 
 | Theme | Statements |
 | --- | --- |
 | By hand: a new column in `select *`, inserts without a list, joins that it makes ambiguous, `like`, groups by position, `in` of a subquery, CTE bodies, upserts, `returning`, indexes, and keys of several columns; several columns in a transaction between writes of the same rows; roll backs; a table that the transaction emptied or created again; names, comments, and read-only transactions | about 190 |
-| Every type with every kind of default, 60 refused forms among them, on tables with and without rows: signs and whole numbers of a real, the ends of an integer, NULL, expressions, the time, other types | 5,456 |
+| Every type with every kind of default, on tables with and without rows: signs and whole numbers of a real, the ends of an integer, NULL, expressions, the time, other types | 5,456 |
 | Defaults of 100 to 1,001 bytes beside rows of 0 to 999, under a length limit of 1,000 | 1,344 |
 | A table that grows to 2,000 columns, in transactions of 331 | 2,031 |
 | Generated: `create`, `drop`, `alter`, and indexes of the same names, with writes, roll backs, and replays | 31,114 |
