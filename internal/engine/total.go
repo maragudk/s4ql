@@ -71,7 +71,8 @@ func holdsPrimaryKey(t *s4qlpb.CreateTable, by []core.KeyColumn) bool {
 // as [totalOrder] says, once the names of each are looked up.
 func (s *subqueries) total() error {
 	for _, in := range s.all() {
-		if in.s == nil {
+		if in.s == nil || in.set != nil {
+			// The build of the subquery of IN has checked it.
 			continue
 		}
 		if d := in.by.distinct; d != nil {

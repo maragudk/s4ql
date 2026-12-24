@@ -198,13 +198,21 @@ type Profile struct {
 	// Ors makes every call one of [orSequence]: a statement with an OR, or a write to its tables. The
 	// area of OR is off without it.
 	Ors bool
+	// Sets makes every call one of [setSequence]: a statement with IN of a subquery, or a write to its
+	// tables. The area of IN of a subquery is off without it.
+	Sets bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one at
 // the slot of the seed modulo Slots. It is more than the profiles, so that a profile that is added
 // takes a slot of its own, and the seeds of the others keep their profiles. A seed of a slot that
-// no profile has is of [Mixed], until a profile takes the slot.
+// no profile has is of [Mixed], until a profile takes the slot. The slots from Slots up are those of
+// the seeds from [laterSeeds].
 const Slots = 32
+
+// laterSeeds is the first seed of the slots from [Slots] to twice that, a multiple of Slots whose
+// seeds run on in the same way, so that a profile that takes such a slot moves no seed of another.
+const laterSeeds = uint64(1) << 40
 
 // The profiles. See [Profiles].
 var (
@@ -390,13 +398,21 @@ var (
 	// and the forms that s4ql refuses with advice, each followed by the statement that the advice leads
 	// to. Its tables are those of Joins.
 	Or = &Profile{Name: "or", Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Ors: true}
+	// InSubquery writes IN and NOT IN of a subquery in WHERE of a select, an update, and a delete, in ON
+	// of an inner and of a left join, and in HAVING, alone, beside other conditions, and in the sides of
+	// an OR. The subquery reads the table of the statement or another one, or joins two, with conditions,
+	// aggregates, GROUP BY, HAVING, DISTINCT, ORDER BY, and LIMIT, and gives NULL, duplicates, no row, and
+	// errors; and it writes the forms that s4ql refuses with advice, each followed by the statement that
+	// the advice leads to. Its tables are those of Joins.
+	InSubquery = &Profile{Name: "insubquery", slot: Slots, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Sets: true}
 )
 
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
 // Profiles, each at the slot of its place in the list. A profile is added at the end, and none is
-// taken out or moved, since the seeds of each profile are those of its slot: see [Profile.Seed].
+// taken out or moved, since the seeds of each profile are those of its slot: see [Profile.Seed]. Those
+// after them, from [InSubquery], have the slots from [Slots], which they name.
 var Profiles = func() []*Profile {
 	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or}
 	if len(ps) > Slots {
@@ -405,7 +421,7 @@ var Profiles = func() []*Profile {
 	for i, p := range ps {
 		p.slot = uint64(i)
 	}
-	return ps
+	return append(ps, InSubquery)
 }()
 
 // weights of the kinds of statement of a [Profile]: create table, insert, select, drop table,
@@ -418,8 +434,14 @@ func weights(createTable, insert, selects, dropTable, update, del, createIndex, 
 // ProfileOf the seed: the profile at the slot of the seed modulo [Slots], and [Mixed] for a slot
 // that no profile has yet.
 func ProfileOf(seed uint64) *Profile {
-	if slot := seed % Slots; slot < uint64(len(Profiles)) {
-		return Profiles[slot]
+	slot := seed % Slots
+	if seed/laterSeeds == 1 {
+		slot += Slots
+	}
+	for _, p := range Profiles {
+		if p.slot == slot {
+			return p
+		}
 	}
 	return Mixed
 }
@@ -427,7 +449,7 @@ func ProfileOf(seed uint64) *Profile {
 // Seed number k, from 0, of the profile: the seeds of a profile are those of its slot, so a test
 // that runs the first seeds of each profile runs the same seeds of each when a profile is added.
 func (p *Profile) Seed(k uint64) uint64 {
-	return k*Slots + p.slot
+	return p.slot/Slots*laterSeeds + k*Slots + p.slot%Slots
 }
 
 // The areas of the generator of a [Sequence]. Each draws its random numbers from a stream of its
@@ -498,6 +520,8 @@ const (
 	areaRows = "rows"
 	// areaOrs draws the tables and the calls of [orSequence].
 	areaOrs = "ors"
+	// areaSets draws the tables and the calls of [setSequence].
+	areaSets = "sets"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -556,6 +580,8 @@ func (p *Profile) on(area string) bool {
 		return p.Rows > 0
 	case areaOrs:
 		return p.Ors
+	case areaSets:
+		return p.Sets
 	}
 	return true
 }

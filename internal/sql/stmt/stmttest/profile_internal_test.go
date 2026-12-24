@@ -20,14 +20,21 @@ func TestProfileOf(t *testing.T) {
 		for i, p := range Profiles {
 			is.True(t, !names[p.Name], p.Name)
 			names[p.Name] = true
+			first := uint64(i)
+			if p == InSubquery {
+				first = laterSeeds
+			}
 			for k := range uint64(5) {
-				is.Equal(t, uint64(i)+k*Slots, p.Seed(k))
+				is.Equal(t, first+k*Slots, p.Seed(k))
 				is.Equal(t, p, ProfileOf(p.Seed(k)))
 			}
 		}
-		for slot := uint64(len(Profiles)); slot < Slots; slot++ {
+		for slot := uint64(len(Profiles)) - 1; slot < Slots; slot++ {
 			is.Equal(t, Mixed, ProfileOf(slot+7*Slots))
+			is.Equal(t, Mixed, ProfileOf(laterSeeds+slot+7*Slots))
 		}
+		// Seeds beyond those of the later slots are of the slots below them, as they were.
+		is.Equal(t, Joins, ProfileOf(2*laterSeeds+Joins.slot))
 	})
 
 	t.Run("should have no weight for a create index or a drop index in a profile without indexes, odds of a transaction in each, and every area on in the mixed profile", func(t *testing.T) {

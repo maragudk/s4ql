@@ -60,6 +60,9 @@ type resolver struct {
 	// aggregate scope is indeterminate without imitating SQLite's correlation rules.
 	aggRefusal error
 	pending    error
+	// set looks the names of the subquery of IN of an expression up, given the pending error, which it
+	// gives back where nothing comes before it; nil where no expression has one.
+	set func(e stmt.Expression, pending error) error
 	// on reports whether the names are those of a condition of ON.
 	on bool
 }
@@ -127,6 +130,19 @@ func (n *resolver) resolve(e stmt.Expression) error {
 			}
 		}
 		return nil
+	}
+	if e.Kind == stmt.ExprIn && e.Subquery > 0 {
+		// SQLite walks the subquery before the operand on the left.
+		if n.set == nil {
+			return internalError("IN of a subquery in an expression that takes none")
+		}
+		if e.Operator == stmt.OpNotIn && n.pending != nil {
+			// NOT is a node of its own, which ends the walk.
+			return n.pending
+		}
+		if err := n.set(e, n.pending); err != nil {
+			return err
+		}
 	}
 	if n.pending != nil {
 		return n.pending

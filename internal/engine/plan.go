@@ -165,7 +165,11 @@ type Delete struct {
 // or a subquery of EXISTS, which an [*Exists] names. A scalar subquery gives its only value,
 // NULL without a row, or an error at its second row. A subquery reads the state that
 // the statement reads, once, before the statement gives or changes any row.
+//
+// Set reports whether the query is the subquery of IN, whose rows are the elements. It is a query of any
+// shape of its own but with no subquery.
 type Query struct {
+	Set        bool
 	Joined     bool // The outer scan has an inner lookup.
 	Root       Node
 	Subqueries []*Query
@@ -281,8 +285,8 @@ type Condition struct {
 	Operator stmt.Operator
 	Value    Expr
 	// List holds the elements of [stmt.OpIn] and [stmt.OpNotIn], in the order of the text, each a
-	// literal, a [*Parameter], or an [*Arithmetic], and Value is nil then. It is nil for every other
-	// operator.
+	// literal, a [*Parameter], or an [*Arithmetic], and Value is nil then. It is nil for IN of a
+	// subquery, which Value names, and for every other operator.
 	List       []Expr
 	ValueFirst bool
 	// On reports whether the condition is one of ON, for the messages that name its clause.
@@ -664,7 +668,9 @@ func subqueriesOf(ss []stmt.Select) []*Query {
 		if ss[i].Subqueries != nil {
 			panic("engine: a subquery with subqueries")
 		}
-		qs = append(qs, queryOf(&ss[i]))
+		q := queryOf(&ss[i])
+		q.Set = ss[i].Set
+		qs = append(qs, q)
 	}
 	return qs
 }
@@ -708,6 +714,9 @@ func conditionsOf(where []stmt.Condition) []Condition {
 		case stmt.OpExists:
 			condition.Value = &Exists{Number: c.Value.Subquery, Offset: c.Value.Span.Start}
 		case stmt.OpIn, stmt.OpNotIn:
+			if c.Value.Subquery > 0 {
+				condition.Value = term(c.Value)
+			}
 			for _, e := range c.List {
 				condition.List = append(condition.List, term(e))
 			}

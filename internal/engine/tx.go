@@ -466,7 +466,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	planted.rowBugs = c.e.bugs.rowBugs
 	order := c.e.order(p)
 	how := c.e.reading(false)
-	how.usage = &r.spool
+	how.usage, how.sets = &r.spool, &r.sets
 	ctx = r.spool.Context(ctx)
 	if c.e.bugs.outsideTx || c.e.bugs.aggSubqueryOutsideTx || c.e.bugs.groupScalarOutside {
 		// The planted bug: subqueries (or aggregate subqueries) read the newest committed state on a
@@ -546,7 +546,7 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 		return nil, err
 	}
 	how := c.e.queryReading(q)
-	how.usage = &r.spool
+	how.usage, how.sets = &r.spool, &r.sets
 	ctx = r.spool.Context(ctx)
 	rd := t.reader()
 	var endTx interface{ end(context.Context) error } = inTx{}

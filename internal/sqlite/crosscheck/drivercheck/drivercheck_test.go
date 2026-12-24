@@ -1718,8 +1718,9 @@ type pair struct {
 	distinct bool
 	// timed is set for a sequence of [stmttest.Time].
 	timed bool
-	// ors reports whether the profile of OR generates the calls.
-	ors bool
+	// ors reports whether the profile of OR or that of IN of a subquery generates the calls, and sets whether
+	// the latter does.
+	ors, sets bool
 	// created are the names of the tables that a text created, as their values, so that the
 	// comparison of the tables also asks for those that SQLite no longer has.
 	created map[string]bool
@@ -7917,7 +7918,8 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	k := seed / stmttest.Slots
 	p := newPair(t, w, k%2 == 0, y)
 	p.timed = q.Profile() == stmttest.Time
-	p.ors = q.Profile() == stmttest.Or
+	p.ors = q.Profile() == stmttest.Or || q.Profile() == stmttest.InSubquery
+	p.sets = q.Profile() == stmttest.InSubquery
 	var log []string
 	fail := func(failure string) {
 		t.Helper()
@@ -8184,7 +8186,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Time:
 		// Include each form in each place, and each advice that is followed.
 		return 80
-	case stmttest.Or:
+	case stmttest.Or, stmttest.InSubquery:
 		// Include each advice that is followed, and a write that fails.
 		return 200
 	}

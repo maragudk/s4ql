@@ -381,27 +381,6 @@ func (m *JoinModel) orKinds(o JoinOutcome, drawn [2]bool, count func(string)) er
 		// The questions below read rows that the statement does not.
 		return nil
 	}
-	on, where := m.texts((*joinCondition).inOn), m.texts((*joinCondition).inWhere)
-	// passes reports whether a pair, or a row of one table, passes all conditions and test.
-	passes := func(c *joinCondition, test string) (bool, error) {
-		// SQLite would test a condition on the outer table alone before it reads the inner one.
-		key := m.column(0, m.key(0))
-		if !m.one {
-			key = m.column(1, m.key(1))
-		}
-		test = "case when typeof(" + key + ") = '' then 0 else " + test + " end"
-		if m.matches() && c.on {
-			n, err := m.number("count("+m.column(1, m.key(1))+")", append(slices.Clone(on), test), m.read())
-			return n > 0, err
-		}
-		// ON of an inner join comes after WHERE.
-		tested, last := append(slices.Clone(on), test), where
-		if m.one || !c.on {
-			tested, last = on, append(slices.Clone(where), test)
-		}
-		n, err := m.number("count(*)", tested, last)
-		return n > 0, err
-	}
 	for _, c := range ors {
 		if !c.left && !c.right {
 			continue
@@ -419,7 +398,7 @@ func (m *JoinModel) orKinds(o JoinOutcome, drawn [2]bool, count func(string)) er
 			{"row that a later side alone lets through", "coalesce(" + texts[0] + ", 0) = 0"},
 			{"row that a later side lets through beside a NULL of the first", "(" + texts[0] + ") is null"},
 		} {
-			ok, err := passes(c, q.test)
+			ok, err := m.passes(c, q.test)
 			if err != nil {
 				return err
 			}
@@ -428,7 +407,7 @@ func (m *JoinModel) orKinds(o JoinOutcome, drawn [2]bool, count func(string)) er
 			}
 		}
 		for _, text := range texts[1:] {
-			if ok, err := passes(c, "coalesce("+text+", 1) in (0, 1)"); err != nil && !ok {
+			if ok, err := m.passes(c, "coalesce("+text+", 1) in (0, 1)"); err != nil && !ok {
 				count("error of a later side that a true one hides")
 			}
 		}
@@ -437,6 +416,29 @@ func (m *JoinModel) orKinds(o JoinOutcome, drawn [2]bool, count func(string)) er
 		}
 	}
 	return nil
+}
+
+// passes reports whether a pair, or a row of one table, passes all conditions and test, at the place of the
+// condition c.
+func (m *JoinModel) passes(c *joinCondition, test string) (bool, error) {
+	on, where := m.texts((*joinCondition).inOn), m.texts((*joinCondition).inWhere)
+	// SQLite would test a condition on the outer table alone before it reads the inner one.
+	key := m.column(0, m.key(0))
+	if !m.one {
+		key = m.column(1, m.key(1))
+	}
+	test = "case when typeof(" + key + ") = '' then 0 else " + test + " end"
+	if m.matches() && c.on {
+		n, err := m.number("count("+m.column(1, m.key(1))+")", append(slices.Clone(on), test), m.read())
+		return n > 0, err
+	}
+	// ON of an inner join comes after WHERE.
+	tested, last := append(slices.Clone(on), test), where
+	if m.one || !c.on {
+		tested, last = on, append(slices.Clone(where), test)
+	}
+	n, err := m.number("count(*)", tested, last)
+	return n > 0, err
 }
 
 // place names where the condition c is.
@@ -503,7 +505,7 @@ func (m *JoinModel) shapes(c *joinCondition, count func(string)) {
 	}
 }
 
-// OrWrite is an update or a delete with an OR: what [JoinModel] says of the select of the keys of the rows
+// OrWrite is an update or a delete with an OR or with IN of a subquery: what [JoinModel] says of the select of the keys of the rows
 // with its condition.
 type OrWrite struct {
 	model *JoinModel
@@ -513,8 +515,10 @@ type OrWrite struct {
 	Keyed string
 	Args  []any
 	// Err is the error of the first row that fails, or "".
-	Err  string
-	keys []string
+	Err string
+	// refusal is that of a subquery of IN, or "".
+	refusal string
+	keys    []string
 	// computes reports whether SET has an expression.
 	computes bool
 }
@@ -536,6 +540,10 @@ func OrTable(s stmt.Statement) stmt.Name {
 func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forced *Access, query JoinQuery) (*OrWrite, error) {
 	sel := &stmt.Select{Table: OrTable(s)}
 	w := &OrWrite{}
+	form := " with or"
+	if HasSet(s) {
+		form = " with in"
+	}
 	var set []stmt.ResultColumn
 	switch s := s.(type) {
 	case *stmt.Update:
@@ -547,12 +555,12 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 				set = append(set, stmt.ResultColumn{Value: a.Value})
 			}
 		}
-		sel.Where, sel.Subqueries, w.write = s.Where, s.Subqueries, "update with or"
+		sel.Where, sel.Subqueries, w.write = s.Where, s.Subqueries, "update"+form
 		if s.Returning.Present() {
 			w.write += " and RETURNING"
 		}
 	case *stmt.Delete:
-		sel.Where, sel.Subqueries, w.write = s.Where, s.Subqueries, "delete with or"
+		sel.Where, sel.Subqueries, w.write = s.Where, s.Subqueries, "delete"+form
 		if s.Returning.Present() {
 			w.write += " and RETURNING"
 		}
@@ -562,6 +570,9 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 	var err error
 	if w.model, err = PlanJoin(sel, args, table, JoinTable{}, forced, query); err != nil {
 		return nil, err
+	}
+	if w.refusal = w.model.Refusal(); w.refusal != "" {
+		return w, nil
 	}
 	got, err := w.model.Outcome([2]bool{})
 	if err != nil {
@@ -657,7 +668,13 @@ func (m *JoinModel) onePass(s *stmt.Update) bool {
 // Judge the error of the engine for the write, or "", its refusal, or "", and the event of the write, or
 // nil, before SQLite runs it. It gives what differs, or "".
 func (w *OrWrite) Judge(err, refused string, event map[string]string) string {
-	if refused != "" || err != w.Err {
+	if w.refusal != "" || refused != "" {
+		if w.refusal == "" || !strings.HasPrefix(asciiFold(strings.TrimPrefix(refused, "s4ql: not supported: ")), asciiFold(w.refusal)) {
+			return fmt.Sprintf("the rules refuse it with %q", w.refusal)
+		}
+		return ""
+	}
+	if err != w.Err {
 		return fmt.Sprintf("the rows of its condition the error %q", w.Err)
 	}
 	if err != "" {
@@ -674,6 +691,13 @@ func (w *OrWrite) Judge(err, refused string, event map[string]string) string {
 
 // Kinds counts with count what the write reached.
 func (w *OrWrite) Kinds(count func(string)) {
+	if w.refusal != "" {
+		count(w.write + " that the rules refuse")
+		return
+	}
+	if HasSet(w.model.q) && w.Err == "" {
+		w.model.bodies(count)
+	}
 	kind := strings.TrimSuffix(w.write, " and RETURNING")
 	switch {
 	case w.Err != "":

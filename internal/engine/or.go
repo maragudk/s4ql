@@ -155,7 +155,10 @@ func (b build) sideLater(ctx context.Context, s *scan, fcs []Condition, side []c
 		}
 		for _, p := range places {
 			reads[p.in.number] = -1
-			if p.in.filter != nil {
+			if err := p.in.atStart(); err != nil {
+				return err
+			}
+			if p.in.filter != nil && p.in.set == nil {
 				if err := evalTexts(textsAtStart(p.in.filter.Conditions, p.in.conditions)); err != nil {
 					return err
 				}
@@ -172,9 +175,12 @@ func (b build) sideLater(ctx context.Context, s *scan, fcs []Condition, side []c
 				var v *s4qlpb.Value
 				var read subqueryRead
 				var err error
-				if p.in.exists {
+				switch {
+				case p.in.set != nil:
+					read, err = b.readSet(ctx, p.in)
+				case p.in.exists:
 					v, read, err = b.exists(ctx, p.in)
-				} else {
+				default:
 					v, read, err = b.value(ctx, p.in, p.offset)
 				}
 				// A subquery that fails before it reads has no access yet.
@@ -183,7 +189,9 @@ func (b build) sideLater(ctx context.Context, s *scan, fcs []Condition, side []c
 				if err != nil {
 					return err
 				}
-				p.at.set(v)
+				if p.in.set == nil {
+					p.at.set(v)
+				}
 			}
 			return b.settle(side[i : i+1])
 		}

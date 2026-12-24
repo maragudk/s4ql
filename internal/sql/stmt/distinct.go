@@ -27,7 +27,7 @@ func (r *recognizer) distinct(core *ast.SimpleSelect, exists bool) (bool, int) {
 				refuse("DISTINCT with an aggregate; leave out DISTINCT")
 			}
 			if callsRandomblob(c.Expr) {
-				if r.inner.Present() {
+				if r.inSubquery() {
 					refuse("DISTINCT with randomblob; read the value in a statement of its own, and bind it")
 				}
 				if core.Limit != nil {
@@ -81,7 +81,9 @@ func (r *recognizer) distinctGroups(s *Select, limited bool) {
 		switch {
 		case bare && !s.HasAggregate() && s.Having == nil && !slices.ContainsFunc(s.OrderBy, func(c OrderColumn) bool { return c.Expression.HasAggregate() }):
 			what = "DISTINCT with GROUP BY; leave out GROUP BY"
-		case r.inner.Present():
+		case r.inBody && !limited:
+			what = "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT, which decides nothing in a subquery of IN without LIMIT"
+		case r.inSubquery():
 			// A second row is an error there, also one with the value of the first, so DISTINCT cannot go.
 			what = "DISTINCT with GROUP BY that the select list does not repeat; read the value in a statement of its own, and bind it"
 		case limited:
@@ -152,12 +154,12 @@ func (r *recognizer) distinctAdvice(s *Select, e Expression, alone, limited bool
 	switch {
 	case !varies:
 		return "leave out ORDER BY, which decides nothing for one row"
-	case r.inner.Present() && !limited:
+	case r.inSubquery() && !limited:
 		return "leave out ORDER BY, which decides nothing in a subquery without LIMIT"
-	case r.inner.Present() && (!alone || s.Columns == nil || !e.HasColumn() || slices.Contains([]ExpressionKind{ExprCompare, ExprIsNull, ExprIn}, e.Kind)):
+	case r.inSubquery() && (!alone || s.Columns == nil || !e.HasColumn() || slices.Contains([]ExpressionKind{ExprCompare, ExprIsNull, ExprIn}, e.Kind)):
 		// The least values of two terms can be of two rows, the groups have no *, and min takes no comparison.
 		return "read the value in a statement of its own, and bind it"
-	case r.inner.Present():
+	case r.inSubquery():
 		return "write GROUP BY in place of DISTINCT and ORDER BY min() of the term and then the column of the list"
 	}
 	add := "add the term to the list, before any *, with an alias to order by"

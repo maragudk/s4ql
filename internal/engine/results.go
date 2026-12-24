@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"iter"
 
@@ -63,6 +64,14 @@ func tooManyOrderTerms() error {
 // width. SQLite gives it once it has found the table of the select, before the tables of its
 // subqueries and before any name.
 func tooManyResults(p *Project, width int) error {
+	if resultWidth(p, width) > maxResultColumns {
+		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "too many columns in result set", Offset: -1}
+	}
+	return nil
+}
+
+// resultWidth is the number of columns of p, on a table of width columns.
+func resultWidth(p *Project, width int) int {
 	n := len(p.Columns)
 	switch {
 	case p.Results != nil:
@@ -77,10 +86,7 @@ func tooManyResults(p *Project, width int) error {
 	case p.Star:
 		n = width
 	}
-	if n > maxResultColumns {
-		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "too many columns in result set", Offset: -1}
-	}
-	return nil
+	return n
 }
 
 // withoutTable: the rows of the projection n of the rows of v, which are one row of no values, of a
@@ -112,7 +118,7 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 		}
 		return nil, noTablesSpecified()
 	}
-	if err := b.subs.tables(ctx, b.r, nil); err != nil {
+	if err := b.subs.tables(ctx, b.r, nil, nil); err != nil {
 		return nil, err
 	}
 	switch {
@@ -151,17 +157,7 @@ func (b build) firstSubqueryTable(ctx context.Context, conditions []Condition) e
 	if b.subs.count() == 0 {
 		return nil
 	}
-	on := map[int]bool{}
-	for _, c := range leaves(conditions) {
-		for _, e := range append([]Expr{c.Tested, c.Value}, c.List...) {
-			switch e := e.(type) {
-			case *Subquery:
-				on[e.Number] = c.On
-			case *Exists:
-				on[e.Number] = c.On
-			}
-		}
-	}
+	on := inOn(conditions)
 	first := 0
 	for i := range b.subs.list {
 		if !on[i+1] {
@@ -178,6 +174,22 @@ func (b build) firstSubqueryTable(ctx context.Context, conditions []Condition) e
 		return noSuchTable(name)
 	}
 	return nil
+}
+
+// inOn gives the subqueries of the conditions that are in ON, by their number.
+func inOn(conditions []Condition) map[int]bool {
+	on := map[int]bool{}
+	for _, c := range leaves(conditions) {
+		for _, e := range []Expr{c.Tested, c.Value} {
+			switch e := e.(type) {
+			case *Subquery:
+				on[e.Number] = c.On
+			case *Exists:
+				on[e.Number] = c.On
+			}
+		}
+	}
+	return on
 }
 
 // oneRow gives one row of no values, the row of a select without FROM, unless the context has ended.
@@ -432,7 +444,13 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 			}
 			return lookupColumn(name, allowAgg)
 		}
-		names := &resolver{lookup: lookup, allowAgg: true}
+		names := &resolver{lookup: lookup, allowAgg: true, set: func(e stmt.Expression, pending error) error {
+			in, err := b.subs.setAt(e.Subquery, e.Operator)
+			if err != nil {
+				return err
+			}
+			return b.subs.reach(ctx, b, in, pending)
+		}}
 		for _, e := range a.Having {
 			if err := names.resolve(e); err != nil {
 				return nil, err
@@ -637,6 +655,11 @@ func (r *resultList) valueLengths(b build) error {
 	for _, e := range r.predicates {
 		if err := expressionLengths(e, args, limit); err != nil {
 			return err
+		}
+		var long error
+		setsOf(e, false, func(e stmt.Expression, _ bool) { long = cmp.Or(long, b.subs.list[e.Subquery-1].set.long) })
+		if long != nil {
+			return long
 		}
 	}
 	return nil

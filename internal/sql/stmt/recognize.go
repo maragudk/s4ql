@@ -49,6 +49,9 @@ type recognizer struct {
 	// inner is the closing parenthesis of the subquery whose select the recognizer reads, or the
 	// absent token outside a subquery.
 	inner ast.Token
+	// inBody reports whether the recognizer reads the subquery of IN, which is a select as a statement
+	// has it, and inner is absent there.
+	inBody bool
 	// exists reports whether the select that the recognizer is about to read is the subquery of
 	// EXISTS, whose select list is any that a select takes, and inResult whether it reads a result
 	// column of a select list, where a condition gives a value, as [recognizer.result] says.
@@ -1109,6 +1112,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 				r.checkWhereDepth(s.Join.On, depth)
 			}
 			r.checkWhereDepth(s.Where, depth)
+			height = max(height, depth)
 			r.inAggWhere = false
 		}
 	}
@@ -1144,6 +1148,9 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 					n, key = res.Column, res.Value.Expression
 				}
 				if key.HasAggregate() {
+					if r.inBody && core.Limit == nil {
+						panic(stop{&NotSupportedError{What: "ORDER BY an aggregate in a subquery of IN without LIMIT; leave out ORDER BY, which decides nothing there", Offset: core.OrderBy.Order.Offset}})
+					}
 					if r.inner.Present() && (!grouped || core.Limit == nil) {
 						at := c.Name.Offset
 						if c.Expression.Present() {
@@ -1183,8 +1190,10 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 		height = max(height, 2)
 	}
 	if !r.inner.Present() {
-		// Those of EXISTS in the select list too, also without a WHERE.
-		s.Subqueries = r.subqueries
+		// Those of EXISTS in the select list too, also without a WHERE. The subquery of IN has none.
+		if !r.inBody {
+			s.Subqueries = r.subqueries
+		}
 		s.Qualified = r.hasQualifier
 	}
 	s.Span = Span{Start: start, End: r.tokens[r.next-1].End()}
@@ -1250,7 +1259,9 @@ func (r *recognizer) matchGroup(keys []Expression, e Expression) int {
 func (r *recognizer) having(e ast.Expr, keys []Expression) ([]Expression, int) {
 	r.inResult, r.inHaving, r.keys = true, true, keys
 	defer func() { r.inResult, r.inHaving = false, false }()
-	return r.havingConditions(e)
+	having, height := r.havingConditions(e)
+	r.checkHavingDepth(having, height)
+	return having, height
 }
 
 // negatesKey reports whether e, or a condition that AND or OR joins in it, is a key of GROUP BY.
@@ -1438,6 +1449,9 @@ func hasAggregate(results []ResultColumn) bool {
 // and gives its number, its span from EXISTS to the closing parenthesis, and its height as SQLite
 // counts it, one more than that of its select. deep names what is deeper than SQLite's limit there.
 func (r *recognizer) existsSubquery(e *ast.Exists, deep string) (int, Span, int) {
+	if r.inBody {
+		r.reject("subquery in a subquery; run the inner SELECT as a statement of its own first, and write what it gives as arguments")
+	}
 	if r.inner.Present() {
 		r.reject("subquery in a subquery")
 	}
@@ -1463,6 +1477,9 @@ func (r *recognizer) existsSubquery(e *ast.Exists, deep string) (int, Span, int)
 // adds the select to the subqueries of the statement, and gives the term that names it, and its
 // height as SQLite counts it, one more than that of its select.
 func (r *recognizer) subquery(sq *ast.Subquery) (Term, int) {
+	if r.inBody {
+		r.reject("subquery in a subquery; run the inner SELECT as a statement of its own first, and write what it gives as arguments")
+	}
 	if r.inner.Present() {
 		r.reject("subquery in a subquery")
 	}
@@ -1954,7 +1971,7 @@ func notRefusal(x ast.Expr) string {
 		oppositeOperator = "; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites"
 	)
 	switch x := withoutParentheses(x).(type) {
-	case *ast.Is, *ast.InList:
+	case *ast.Is, *ast.InList, *ast.InSelect:
 		return name + oppositeOperator
 	case *ast.Binary:
 		switch {
@@ -2016,6 +2033,14 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 		return r.isCondition(e)
 	case *ast.InList:
 		return r.inCondition(e)
+	case *ast.InSelect:
+		r.checkInSelect(e)
+		r.accept(e)
+		x := r.operand(e.X)
+		op, value, height := r.inSelect(e, x.height, "WHERE deeper than SQLite's limit")
+		return x.tests(Condition{Operator: op, Value: value}), height
+	case *ast.InTable:
+		r.inTable(e)
 	case *ast.Exists:
 		if r.doUpdate {
 			// SQLite takes EXISTS there, whose subquery can name the columns of both rows.
@@ -2095,16 +2120,7 @@ func (r *recognizer) inCondition(e *ast.InList) (Condition, int) {
 		// SQLite refuses the condition once it has read it, at the token after it.
 		r.reject("WHERE deeper than SQLite's limit")
 	}
-	c := Condition{Operator: op, List: list}
-	switch {
-	case x.column:
-		c.Column = x.name
-	case x.hasColumnOrAggregate():
-		c.Expression = x.term.Expression
-	default:
-		c.Tested = x.term
-	}
-	return c, height
+	return x.tests(Condition{Operator: op, List: list}), height
 }
 
 // inList of e, after its operand: NOT if it has one, IN, and the elements in parentheses, separated by
@@ -2169,6 +2185,19 @@ type comparand struct {
 	name   Name
 	term   Term
 	height int
+}
+
+// tests gives the condition c of IN with the operand as the side that it tests.
+func (c comparand) tests(in Condition) Condition {
+	switch {
+	case c.column:
+		in.Column = c.name
+	case c.hasColumnOrAggregate():
+		in.Expression = c.term.Expression
+	default:
+		in.Tested = c.term
+	}
+	return in
 }
 
 // hasColumn reports whether the operand is a column or an expression with a column.
@@ -2255,7 +2284,9 @@ func (r *recognizer) setValue(e ast.Expr) Term {
 		return r.term(e)
 	}
 	switch e := e.(type) {
-	case *ast.InList, *ast.InSelect, *ast.InTable:
+	case *ast.InSelect:
+		r.reject("IN of a subquery in SET" + r.perValue)
+	case *ast.InList, *ast.InTable:
 		// IN as the whole value, which is no operand: named for what it is.
 		r.unexpected()
 	case *ast.Paren:
@@ -2265,6 +2296,9 @@ func (r *recognizer) setValue(e ast.Expr) Term {
 			// IS and EXISTS are.
 			r.accept(e)
 			r.take(e.LParen)
+			if _, ok := e.X.(*ast.InSelect); ok {
+				r.reject("IN of a subquery in SET" + r.perValue)
+			}
 			r.unexpected()
 		}
 	}
@@ -3500,8 +3534,14 @@ func (r *recognizer) conditionValue(e ast.Expr) (Expression, int, bool) {
 			r.reject(deep)
 		}
 		return Expression{Kind: ExprIn, Operator: op, Operands: operands, Span: spanOf(e)}, height, true
-	case *ast.InSelect, *ast.InTable:
-		r.unexpected()
+	case *ast.InSelect:
+		r.checkInSelect(x)
+		r.accept(x)
+		left, hl := r.comparisonOperand(x.X)
+		op, value, height := r.inSelect(x, hl, deep)
+		return Expression{Kind: ExprIn, Operator: op, Operands: []Expression{left}, Subquery: value.Subquery, Span: spanOf(e)}, height, true
+	case *ast.InTable:
+		r.inTable(x)
 	}
 	return Expression{}, 0, false
 }

@@ -1401,7 +1401,7 @@ func (o *oracle) joinTable(t testing.TB, n stmt.Name) stmttest.JoinTable {
 	}
 	table, columns := o.columns(t, n.Value)
 	_, indexes := o.tableIndexes(t, table, columns)
-	return stmttest.JoinTable{Columns: columns, Indexes: indexes}
+	return stmttest.JoinTable{Columns: columns, Indexes: indexes, Others: func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) }}
 }
 
 // modelled reports whether [stmttest.JoinModel] can judge the last answer of the pair, to the call c of
@@ -1508,8 +1508,8 @@ func judgeAdvice(c stmttest.Call, got answer, count func(string)) string {
 func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 	p.t.Helper()
 	prefix, what := "joins: ", "join"
-	if stmttest.HasOr(s) {
-		prefix, what = "or: ", "select"
+	if form := stmttest.Conditional(s); form != "" {
+		prefix, what = form, "select"
 	}
 	return p.checkModel(c, prefix, what, func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
 		return judgeJoin(p.t, p.o, c, s, got, event, forced, count)

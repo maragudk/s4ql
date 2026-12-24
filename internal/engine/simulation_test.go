@@ -562,7 +562,7 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	var nothing bool
 	var ev severalEvent
 	var event map[string]string
-	if p := h.r.q.Profile(); p == stmttest.Joins || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.Or {
+	if p := h.r.q.Profile(); p == stmttest.Joins || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.Or || p == stmttest.InSubquery {
 		event = map[string]string{}
 	}
 	rec.Attrs(func(a slog.Attr) bool {
@@ -1189,7 +1189,7 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 		s, _ := stmt.Check(a.src)
 		supported := call.Supported || s != nil
 		if kind == "" && supported && a.answer.err == "not supported" && (typeRefusal(a.src, a.answer.message) || strings.Contains(a.answer.message, ", for LIMIT, which takes ") || subqueryRefused(s, a.answer.message) ||
-			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || listedStatement(s) || r.modelled(s)) {
+			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || listedStatement(s) || r.modelled(s) || r.orChange(s) && stmttest.HasSet(s)) {
 			// The refusal of a value of another type than its column, after the insert or the select
 			// found its table and its columns, or of an argument of LIMIT, of slice 13, after those, or of
 			// a scalar subquery, of slice 15, as [subqueryRefused] says, or of a LIMIT whose ORDER BY can
@@ -1197,7 +1197,7 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 			// by [typeRule], or of the types of arithmetic, which it checks by [run.arithmetic], or any
 			// refusal of an upsert, which it checks against [stmttest.UpsertRefusals] by [run.upsert], or
 			// of a statement of the select list, which it checks by [run.listed], or of a join or a
-			// DISTINCT, which it checks by [run.model].
+			// DISTINCT, which it checks by [run.model], or of a subquery of IN in a write, by [run.orWrite].
 			kind, a.typeRefused = excusedType, true
 		}
 		if kind == "" && (supported || a.answer.err == wrongArguments) {
@@ -4316,8 +4316,8 @@ func (r *run) modelled(s stmt.Statement) bool {
 	switch r.q.Profile() {
 	case stmttest.Joins:
 		return ok && sel.Join.On != nil
-	case stmttest.Or:
-		return ok && (sel.Join.On != nil || stmttest.HasOr(sel))
+	case stmttest.Or, stmttest.InSubquery:
+		return ok && (sel.Distinct || sel.Join.On != nil || stmttest.Conditional(sel) != "")
 	case stmttest.Distinct:
 		return ok && sel.Distinct
 	case stmttest.Time:
@@ -4326,10 +4326,10 @@ func (r *run) modelled(s stmt.Statement) bool {
 	return false
 }
 
-// orChange reports whether s is an update or a delete with an OR of the profile of OR, which
+// orChange reports whether s is an update or a delete with an OR or with IN of a subquery, of their profiles, which
 // [run.orWrite] judges.
 func (r *run) orChange(s stmt.Statement) bool {
-	return isChange(s) && r.q.Profile() == stmttest.Or && stmttest.HasOr(s)
+	return isChange(s) && (r.q.Profile() == stmttest.Or || r.q.Profile() == stmttest.InSubquery) && stmttest.Conditional(s) != ""
 }
 
 // forced gives the access that the engine of the attempt a, which can be nil, is forced to, or nil.
@@ -4354,7 +4354,9 @@ func (r *run) forced(a *attempt) *stmttest.Access {
 func (r *run) orWrite(o *oracle, a *attempt, s stmt.Statement, src string, args []any, readOnly bool, where string) string {
 	r.t.Helper()
 	known := a != nil && (a.state == succeeded || a.state == sqliteFailed || a.typeRefused || a.answer.err == evaluationError)
-	if err := o.prepare(r.t, src); err != nil || readOnly {
+	// The refusal of a subquery of IN comes before the error of a write in a read-only transaction.
+	refused := known && a.answer.err == "not supported" && stmttest.HasSet(s)
+	if err := o.prepare(r.t, src); err != nil || readOnly && !refused {
 		if want := o.run(r.t, src, args...); !known || a.answer.err != want.err {
 			return fmt.Sprintf("the engine does not give the error of SQLite, %v", want)
 		}
@@ -4374,8 +4376,8 @@ func (r *run) orWrite(o *oracle, a *attempt, s stmt.Statement, src string, args 
 	if failure := judgeOrWrite(w, got, event); failure != "" {
 		return failure
 	}
-	w.Kinds(func(kind string) { r.event("or: " + kind) })
-	r.event("or: write " + where)
+	w.Kinds(func(kind string) { r.event(stmttest.Conditional(s) + kind) })
+	r.event(stmttest.Conditional(s) + "write " + where)
 	if got.err != "" {
 		return ""
 	}
@@ -4383,7 +4385,7 @@ func (r *run) orWrite(o *oracle, a *attempt, s stmt.Statement, src string, args 
 	want := o.run(r.t, src, args...)
 	if want.err != "" {
 		is.Equal(r.t, "", o.run(r.t, "rollback to s4ql_or").err)
-		r.event("or: write that SQLite fails in its own order")
+		r.event(stmttest.Conditional(s) + "write that SQLite fails in its own order")
 		want = o.run(r.t, w.Keyed, w.Args...)
 	}
 	is.Equal(r.t, "", o.run(r.t, "release s4ql_or").err)
@@ -4427,6 +4429,8 @@ func (r *run) modelNames() modelNames {
 		return modelNames{"join", "joins", "time: "}
 	case stmttest.Or:
 		return modelNames{"join", "joins", "or: "}
+	case stmttest.InSubquery:
+		return modelNames{"join", "joins", "in: "}
 	}
 	return modelNames{"join", "joins", "joins: "}
 }
@@ -4458,7 +4462,10 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	switch {
 	case s.Distinct:
 		judge = judgeDistinct
-	case r.q.Profile() == stmttest.Or && !stmttest.HasOr(s):
+		if r.q.Profile() == stmttest.InSubquery {
+			prefix = "distinct: "
+		}
+	case (r.q.Profile() == stmttest.Or || r.q.Profile() == stmttest.InSubquery) && stmttest.Conditional(s) == "":
 		prefix = "joins: "
 	}
 	return judge(r.t, o, call, s, a.answer, event, r.forced(a), func(kind string) { r.event(prefix + kind) })
@@ -5413,11 +5420,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.InSubquery, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.InSubquery, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}}, 0.25},
 }
 
@@ -5946,6 +5953,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// A scalar subquery without its DISTINCT finds a second row, in a select that the model checks and in a write.
 	severalRows := []string{`with another error: the engine gives the error "s4ql: subquery used as a value gave more than one row`, `gives "s4ql: subquery used as a value gave more than one row`}
 	const unmatched = `the event of the join has statement.join.unmatched "`
+	const spool = `the event of the join has statement.spool_rows "`
 	// orFinds are the joinFinds of both kinds, after those of a select of one table.
 	orFinds := func(differences ...string) []string {
 		var finds []string
@@ -5953,6 +5961,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			finds = append(finds, "select of one table"+strings.TrimPrefix(find, " join"))
 		}
 		return append(finds, joinFinds(both, differences...)...)
+	}
+	// setFinds are the orFinds, and those of a DISTINCT of one table, whose event counts the rows that passed.
+	setFinds := func(differences ...string) []string {
+		return append(slices.Concat(orFinds(differences...), distinctFinds(table, anyOrder, differences...)), compared)
 	}
 	// changed are the differences of a write with an OR that finds other rows, and writeFails and
 	// writeSucceeds those of one that fails where no row does or another does, and of one that succeeds
@@ -6682,6 +6694,19 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"orOuterLoop", defaultWorkload, "default", stmttest.Or, append([]string{unmatched}, joinFinds(both, "without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error")...)},
 		{"orOnWhere", defaultWorkload, "default", stmttest.Or, append(joinFinds(left, "without some rows", "with other rows", "with other rows before its error", "with another error"), unmatched)},
 		{"orEager", defaultWorkload, "default", stmttest.Or, append(orFinds("with another error", "with other rows before its error"), writeFails, `the event of the join has statement.access "none"`, `the event of the join has statement.access ""`)},
+		// The bugs of IN of a subquery, on the profile that has one in most statements.
+		{"inNullForgotten", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("with rows too many", "with other rows", "with other rows before its error", "with another error"), changed, []string{unmatched, writeFails})},
+		{"inNullFound", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("with rows too many", "with other rows", "with other rows before its error", "with another error"), changed, []string{unmatched, writeFails})},
+		// A condition between values that is not true leaves the statement without an access.
+		{"inEmptyNull", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("without some rows", "with other rows", "with other rows before its error", "with another error"), changed, []string{unmatched, writeSucceeds, `the event of the join has statement.access "none"`, "the write reads its rows by the access none"})},
+		{"inOwnChanges", hammerWorkload, "hammer", stmttest.InSubquery, slices.Concat(changed, []string{writeFails, writeSucceeds, " for its key after the statements of the commit"})},
+		{"inUncharged", defaultWorkload, "default", stmttest.InSubquery, []string{spool, spooled}},
+		{"inDuplicates", defaultWorkload, "default", stmttest.InSubquery, setFinds("with rows too many", "with other rows", "with other rows before its error")},
+		{"inValueOrder", defaultWorkload, "default", stmttest.InSubquery, setFinds("with its rows in another order", "with other rows", "with other rows before its error", "with another error")},
+		{"inFirstColumn", defaultWorkload, "default", stmttest.InSubquery, append(setFinds("with another error"), "the engine does not give the error of SQLite, 1/1: sub-select returns ")},
+		{"inKept", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), changed, []string{unmatched, writeFails, writeSucceeds})},
+		{"inLimitDropped", defaultWorkload, "default", stmttest.InSubquery, slices.Concat(setFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), changed, []string{unmatched, writeFails, writeSucceeds, `the event of the join has statement.in.values "`, `the event of the join has statement.in.null "`})},
+		{"inErrorLost", defaultWorkload, "default", stmttest.InSubquery, append(setFinds("with another error"), writeSucceeds)},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.

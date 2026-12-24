@@ -99,6 +99,16 @@ func PlanDistinct(q *stmt.Select, args []any, outer JoinTable, inner *JoinTable,
 			return nil, err
 		}
 	}
+	if err := m.plans(); err != nil {
+		return nil, err
+	}
+	if m.wide {
+		return d, nil
+	}
+	if m.refusals != nil {
+		d.refusal = m.refusals[0]
+		return d, nil
+	}
 	if d.refuse(); d.refusal == "" && d.joined && !m.Lookup {
 		// The message goes on with what to write instead, which depends on the indexes.
 		d.refusal = m.Refusal()
@@ -656,6 +666,9 @@ func (d *DistinctModel) judgeEvent(got JoinOutcome, compared, kept int) string {
 	if unsure {
 		// A subquery or LIMIT 0 decides whether anything is read, by which every order is delivered.
 		maps.DeleteFunc(want, func(k, _ string) bool { return k != "statement.distinct.rows" })
+	}
+	if got.Err == "" && !got.First && !unsure {
+		d.visits.setEvent(want)
 	}
 	for _, k := range slices.Sorted(maps.Keys(want)) {
 		if either := want[k] == "forward or backward" && (got.Event[k] == "forward" || got.Event[k] == "backward"); !either && got.Event[k] != want[k] {

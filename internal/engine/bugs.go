@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"fmt"
 	"iter"
 	"slices"
 	"strings"
@@ -542,6 +543,35 @@ type bugs struct {
 	orEager bool
 
 	rowBugs
+	setBugs
+}
+
+// setBugs are the planted bugs of IN and NOT IN of a subquery.
+type setBugs struct {
+	// inNullForgotten makes NOT IN beside a NULL among the values true of a value that is not one of them.
+	inNullForgotten bool
+	// inNullFound makes a NULL on the left equal to a NULL among the values.
+	inNullFound bool
+	// inEmptyNull makes NULL NOT IN no value NULL, and not true.
+	inEmptyNull bool
+	// inOwnChanges makes an update or a delete change the rows that it finds one at a time, and read its
+	// subqueries again after each change.
+	inOwnChanges bool
+	// inUncharged keeps the values outside the budget of the statement.
+	inUncharged bool
+	// inDuplicates gives a row once for each time that the subquery gives its value, as a join does.
+	inDuplicates bool
+	// inValueOrder gives the rows of one table in the order in which the subquery gives their values, as a
+	// lookup of each value does.
+	inValueOrder bool
+	// inFirstColumn takes the first column of a subquery of several.
+	inFirstColumn bool
+	// inKept keeps the values from the last run of a statement whose plan prints alike.
+	inKept bool
+	// inLimitDropped drops the ORDER BY and the LIMIT of the subquery.
+	inLimitDropped bool
+	// inErrorLost ends the values at a row that fails, and drops its error.
+	inErrorLost bool
 }
 
 // rowBugs are the planted bugs of an insert of several rows, which change nothing for one row.
@@ -1335,4 +1365,82 @@ func (b bugs) ofOr() *bugs {
 		return &b
 	}
 	return nil
+}
+
+// repeated gives the rows of the filter f as the planted bugs inDuplicates and inValueOrder do.
+func (b *bugs) repeated(f *filter, rows iter.Seq2[[]*s4qlpb.Value, error]) iter.Seq2[[]*s4qlpb.Value, error] {
+	if b == nil {
+		return rows
+	}
+	// given are the places at which the subquery of the condition c gives the value of the row.
+	given := func(c condition, row []*s4qlpb.Value) []int {
+		if c.set == nil || c.set.not || c.set.values == nil || c.position < 0 {
+			return nil
+		}
+		x, err := protoScalar(cloneValue(row[c.position]))
+		if err != nil {
+			return nil
+		}
+		return c.set.values.places[x]
+	}
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		type placed struct {
+			row []*s4qlpb.Value
+			at  int
+		}
+		var held []placed
+		var failed error
+		for row, err := range rows {
+			if err != nil {
+				failed = err
+				break
+			}
+			times, at := 1, 0
+			for _, c := range f.conditions {
+				if places := given(c, row); places != nil {
+					times, at = times*len(places), places[0]
+				}
+			}
+			if b.inValueOrder {
+				held = append(held, placed{row: slices.Clone(row), at: at})
+				continue
+			}
+			for range times {
+				if !yield(row, nil) {
+					return
+				}
+			}
+		}
+		slices.SortStableFunc(held, func(a, b placed) int { return cmp.Compare(a.at, b.at) })
+		for _, p := range held {
+			if !yield(p.row, nil) {
+				return
+			}
+		}
+		if failed != nil {
+			yield(nil, failed)
+		}
+	}
+}
+
+// ofRepeated gives b if a bug is planted that [bugs.repeated] knows, and nil otherwise.
+func (b bugs) ofRepeated() *bugs {
+	if b.inDuplicates || b.inValueOrder {
+		return &b
+	}
+	return nil
+}
+
+// keepSet gives the values of the subquery of IN in the last time that its text was run, for the planted bug
+// inKept, and keeps the values that it has now.
+func (b bugs) keepSet(e *Engine, in *inner) {
+	if !b.inKept || e == nil || in.set.values.held == nil && in.set.values.spool != nil {
+		return
+	}
+	key := fmt.Sprint(in.number, "\n", Format(in.query))
+	now := in.set.values
+	if kept, ok := e.kept.Load(key); ok {
+		in.set.values = kept.(*valueSet)
+	}
+	e.kept.Store(key, now)
 }

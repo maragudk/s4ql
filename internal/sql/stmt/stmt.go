@@ -594,14 +594,14 @@ type Expression struct {
 	// operand with the right one, of [ExprIsNull], [OpIsNull] or [OpIsNotNull], and of [ExprIn],
 	// [OpIn] or [OpNotIn]. 0 for every other kind.
 	Operator Operator
-	// Subquery of [ExprExists]: the number, from 1, of its select in the Subqueries of the statement.
-	// 0 for every other kind.
+	// Subquery of [ExprExists], and of [ExprIn] of a subquery in a [Select.Having]: the number, from 1, of
+	// its select in the Subqueries of the statement. 0 for every other kind.
 	Subquery int
 	// Operands of an operator or a call, in the order of the text: one for [ExprNegate] and
 	// [ExprIsNull], two, the left and the right, for [ExprAdd], [ExprSubtract], [ExprMultiply],
 	// [ExprDivide], [ExprConcat], and [ExprCompare], the one argument for [ExprCall] and for
 	// [ExprAggregate] of one argument, and for [ExprIn] the operand before IN
-	// and then the elements of its list, one or more. Nil for a literal, a parameter, a column,
+	// and then the elements of its list, one or more, or none for IN of a subquery. Nil for a literal, a parameter, a column,
 	// excluded.c, [ExprExists], [AggCountStar], and a call of a function of [Function.Current].
 	Operands []Expression
 	// Span of the node in the text, from its first token to the end of its last, without parentheses
@@ -922,6 +922,18 @@ func (e Expression) parameters() int {
 	return n
 }
 
+// setParameters of e: how many parameters the subqueries of its [ExprIn] have.
+func (e Expression) setParameters(subqueries []Select) int {
+	n := 0
+	if e.Kind == ExprIn && e.Subquery > 0 {
+		n = subqueries[e.Subquery-1].Parameters()
+	}
+	for _, o := range e.Operands {
+		n += o.setParameters(subqueries)
+	}
+	return n
+}
+
 // Select of the rows of one or two tables that meet the conditions of its WHERE clause, or of every row, with
 // the columns that it names, or every column, in the order of its ORDER BY clause, and at most as
 // many as its LIMIT clause says. A select without FROM has no table, and gives one row.
@@ -937,6 +949,8 @@ type Select struct {
 	Distinct   bool
 	DistinctAt int
 
+	// Set reports whether the select is the subquery of IN or NOT IN.
+	Set  bool
 	Span Span
 	// Table of the FROM clause, or the zero Name for a select without FROM, as [Select.HasTable]
 	// reports. A select without FROM has no later clauses and no subqueries but
@@ -1104,7 +1118,9 @@ type OrderColumn struct {
 // A condition of [OpIn] or [OpNotIn] is IN or NOT IN of a list: it tests Column, Expression,
 // or Tested, the operand before IN, against the elements of List; its Value is
 // the zero Term and ValueFirst is not set. IN holds where the tested side equals an element; NOT IN
-// holds where it equals none and neither it nor an element is NULL.
+// holds where it equals none and neither it nor an element is NULL. For IN of a subquery List is nil,
+// and Value names the subquery, whose rows are the elements. It can have none, and then NOT IN holds
+// for NULL too.
 //
 // A condition of [OpOr] is conditions joined by OR, its Sides, and tests nothing of its own. It is true
 // where a side is, else NULL where a side is, and else false. A side is conditions joined by AND.
@@ -1129,12 +1145,12 @@ type Condition struct {
 	Operator Operator
 	// Value that the column is compared with, a literal or a parameter, as a value of an insert is,
 	// or a scalar subquery, or an expression, with a column or without one, on either side
-	// of the column. For [OpIsNull], [OpIsNotNull], [OpIn], and [OpNotIn] it is the zero Term, which is
-	// none of them.
+	// of the column. For [OpIn] and [OpNotIn] of a subquery it names the subquery. For [OpIsNull],
+	// [OpIsNotNull], and IN of a list it is the zero Term, which is none of them.
 	Value Term
 	// List holds the elements of the list of [OpIn] and [OpNotIn], in the order of the text, one or
 	// more, each a literal, a parameter, or an expression, with a column or without one, as a Value of
-	// a comparison may be, but never a subquery. Nil for every other operator.
+	// a comparison may be, but never a subquery. Nil for IN of a subquery and for every other operator.
 	List []Term
 	// Sides of [OpOr], in the order of the text, two or more, each one condition or more. A side of one
 	// condition is never itself of [OpOr], whose sides are then those of the outer one. Nil for every
@@ -1167,7 +1183,7 @@ const (
 	OpIsNotNull
 	// OpExists is EXISTS of the subquery of the value of a condition.
 	OpExists
-	// OpIn is IN of a list, and OpNotIn NOT IN of one.
+	// OpIn is IN of a list or of a subquery, and OpNotIn NOT IN of one.
 	OpIn
 	OpNotIn
 	// OpOr is OR of the Sides of a condition.
@@ -1423,7 +1439,7 @@ func (s *Select) Parameters() int {
 		n += e.parameters()
 	}
 	for _, e := range s.Having {
-		n += e.parameters()
+		n += e.parameters() + e.setParameters(s.Subqueries)
 	}
 	for _, r := range s.Results {
 		n += parametersOf(r.Value, s.Subqueries)

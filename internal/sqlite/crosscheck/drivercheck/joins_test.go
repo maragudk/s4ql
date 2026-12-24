@@ -15,11 +15,11 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// joined reports whether s is a select from two tables, or one with an OR, which [pair.joinOutcome]
+// joined reports whether s is a select from two tables, or one with an OR or with IN of a subquery, which [pair.joinOutcome]
 // judges.
 func joined(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && (sel.Join.On != nil || stmttest.HasOr(sel))
+	return ok && (sel.Join.On != nil || stmttest.Conditional(sel) != "")
 }
 
 // valued reports whether s is a select of the profile of the time with a condition between values or with
@@ -44,6 +44,9 @@ func (p *pair) judgeAdvice(got outcome) string {
 	} else if p.join.Supported {
 		// An index may serve the join by now.
 		return ""
+	} else if p.sets && strings.HasPrefix(got.err, "1/1: no such table: ") {
+		// The rollback of a transaction took the table, and [pair.compare] compares the error with SQLite's.
+		return ""
 	}
 	reached := p.joinReached(p.join.Src)
 	switch {
@@ -62,8 +65,19 @@ func (p *pair) joinReached(src string) func(string) {
 	s, _ := stmt.Check(src)
 	sel, _ := s.(*stmt.Select)
 	what := prefixOf(sel != nil && sel.Distinct || s == nil && p.distinct)
-	if (sel == nil || !sel.Distinct) && (p.ors || s != nil && stmttest.HasOr(s)) {
-		what = "or: "
+	if sel == nil || !sel.Distinct || p.sets {
+		form := ""
+		if s != nil {
+			form = stmttest.Conditional(s)
+		}
+		switch {
+		case form != "":
+			what = form
+		case p.sets:
+			what = "in: "
+		case p.ors:
+			what = "or: "
+		}
 	}
 	return func(kind string) { p.y.reached(what + kind) }
 }
@@ -242,7 +256,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			return stmttest.JoinTable{}
 		}
 		columns, indexes := p.tableOf(n.Value, o)
-		return stmttest.JoinTable{Columns: columns, Indexes: indexes}
+		return stmttest.JoinTable{Columns: columns, Indexes: indexes, Others: p.tablesOf(o)}
 	}
 	var m interface {
 		Judge(got stmttest.JoinOutcome, count func(kind string)) (string, error)
@@ -250,7 +264,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 	var early bool
 	if s.Distinct {
 		var inner *stmttest.JoinTable
-		if joined(s) {
+		if s.Join.On != nil {
 			inner = new(side(s.Join.Table))
 		}
 		d, err := stmttest.PlanDistinct(s, args, side(s.Table), inner, nil, p.joinQuery(o))

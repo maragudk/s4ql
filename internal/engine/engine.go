@@ -624,7 +624,7 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 		args = nextArgs(args)
 	}
 	how := e.reading(false)
-	how.usage = &r.spool
+	how.usage, how.sets = &r.spool, &r.sets
 	ctx = r.spool.Context(ctx)
 	s, err := buildSink(ctx, tx, p, args, b, e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
@@ -945,7 +945,7 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 		}
 	}()
 	how := c.e.queryReading(q)
-	how.usage = &r.spool
+	how.usage, how.sets = &r.spool, &r.sets
 	ctx = r.spool.Context(ctx)
 	src, err := buildQuery(ctx, c.e.bugs.reader(tx), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
