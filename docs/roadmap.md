@@ -202,7 +202,7 @@ A milestone is a goal that several pieces of work lead to. It helps to choose wh
   - Checked against SQLite with generated expressions in the evaluator, and with the profile `conditional` in the engine's differential tests, the simulation, which finds nine planted bugs, and the driver's generated test.
 - No other function.
 - A comparison (`=`, `==`, `!=`, `<>`, `<`, `<=`, `>`, `>=`) and `is null` or `is not null` as a value of the select list (the select list, step 3, 2026-12-03), with the notes in [todo/select-list.md](todo/select-list.md). Its value is SQLite's 1, 0, or `null`: a `null` on either side of a comparison gives `null`, and `is null` and `is not null` never do. Two operands of different types are refused, as in a `where`, and a literal `null` meets every type.
-- [`like` and `not like`](todo/text-functions.md#like-and-not-like) as a value of the select list, 1, 0, or `null` (2026-12-24). Its operands may be of any type, since SQLite's `like` reads the text of each.
+- [`like` and `not like`](todo/text-functions.md#like-and-not-like) as a value of the select list and of `returning`, 1, 0, or `null` (2026-12-24). Its operands may be of any type, since SQLite's `like` reads the text of each.
 
 **Decided,** with the details in [todo/expressions.md](todo/expressions.md):
 
@@ -296,7 +296,7 @@ Refused beside `like`, each with a message that says what to write instead ([all
 - `collate` beside `like`. Leave it out, since SQLite's `like` compares the same under every collation.
 - A subquery as an operand. Run it first, and pass its value as a `?`.
 - `v like p is null`. Test each operand, `v is null or p is null`, and the escape character if there is one.
-- `like` as an operand, as in `(v like 'a') = 1`, and in `set`, `values`, and a `default`. In `returning` it is refused as every expression is.
+- `like` as an operand, as in `(v like 'a') = 1`, in a condition of a `case` or `iif`, and in `set`, `values`, and a `default`.
 
 ## Writing
 
