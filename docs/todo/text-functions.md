@@ -336,6 +336,23 @@ Each is an error of the evaluation, where SQLite gives a value that s4ql does no
 - **Planted bugs,** through `expr.Env.Fault`: `lengthBytes`, `substrZero`, `substrStart`, `upperUnicode`, `trimSpaces`, `replaceEmpty`, `castRounds`, `castHex`, `instrBytes`, `nullArgument`, `extremeNull`, and `roundEven`.
 - **The default:** vectors of the commit format in `internal/engine/testdata/default-vectors.txt` hold each function to the values that it gives now.
 
+### Beside a CTE, a subquery in FROM, and IN of a subquery
+
+After the merge with #394 on 2026-12-24, 5,450 generated statements and 134 by hand ran against SQLite 3.54.1, with the functions and `cast` in merged and streamed bodies, around them, and on both sides of `in (select ...)`. No row differs but by [the whole number of a `real` column that `returning` chooses](writing.md), and none met an internal error.
+
+- **A column of a body that has values of several types,** as in `length(n)` around `coalesce(i, 1.5) as n`, is refused with the CAST where that gives SQLite's answer, and else with the advice to give every value one type: for `length`, `octet_length`, `substr`, and `instr`, which take a blob as it is, and for `abs` and `round`, whose type follows the value, unless every value is a number.
+- **`in` of a subquery of another type names no CAST.** SQLite converts the text to a number there, or not, by the columns of both sides, and no CAST does the same. `s in (select h from u)` finds the text `1.0` for the integer 1, and `s in (select cast(h as text) from u)` does not. The refusal says to convert in the application ([in-list.md](in-list.md)).
+- **A long text without a column in the subquery of `in`** fails when the statement starts by the rule of a `where`, also in a CAST and in `like`. `TestEngine_castAtStart` pins it.
+
+### Followed advice that ends in an error
+
+A search before the merge followed 394 pieces of CAST advice of generated statements, and 7 ended in an error of s4ql. None needs another advice.
+
+- **Three are a part of a blob that cuts a character:** `trim(substr(x'c3a9', a, a))`, `trim(substr(?, h), ...)` with a blob, and `instr(substr(x'c3a9', k), h)`. The CAST around the `substr` is SQLite's own conversion. Its text is not valid UTF-8, which is the first of the [known differences](#known-differences-from-sqlite), so no rewrite gives SQLite's answer.
+- **Two are the same error of a CAST that the statement had already,** `cast(substr(?, abs(a)) as text)` and `cast(substr(x'c3a9', a) as text)`, beside the refused argument.
+- **One is an integer overflow of `octet_length(...) + ?`** elsewhere in the statement, where SQLite goes on with a real.
+- **One is `string or blob too big` of `upper(? || ?)`** in the `on` of a left join, which s4ql computes before the rows, and SQLite where a row reaches it.
+
 ### Open
 
 - **The older places name no CAST in their refusals:** `||`, `lower`, `hex`, `strftime`, arithmetic, and `randomblob`. Naming it changes what other profiles of the generated tests count.

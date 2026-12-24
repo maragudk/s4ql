@@ -148,3 +148,28 @@ SQLite's `returning coalesce(r, 1.0)` gives the integer 100 for a `real` column 
 ### Future work
 
 None from this step.
+
+## Step 4: The merge with common table expressions and `in` of a subquery
+
+**Author:** builder
+
+`main` had gained #394: a common table expression or a subquery in `from`, and `in (select ...)`.
+
+### What I did
+
+- `textfns` keeps slot 34, and slots 35 to 40 are reserved. The counts of the other profiles are those of `main`.
+- A long text without a column in the subquery of `in` fails at the start of the statement by the rule that `textsAtStart` has, also in a `cast`. `callsAlone` and `testedAtStart` in `/internal/engine/or.go` hold the rule for both places.
+- A function over a column of a body with values of several types names the CAST where it gives SQLite's answer, such as `upper(cast(n as text))`.
+- `/docs/todo/text-functions.md` lists the seven pieces of followed advice that ended in an error, and why none needs another advice.
+
+### What didn't work
+
+After the text merge, the build failed with `undefined: plainText`: `main` had a second caller, in `/internal/engine/in.go`, of the function that this branch had replaced.
+
+### What I learned
+
+No CAST gives what SQLite gives for `in` of a subquery of another type. `s in (select h from u)` finds the text `1.0` for the integer 1, and `s in (select cast(h as text) from u)` does not. So the refusal of #394 stays as it is.
+
+### Future work
+
+None from this step.
