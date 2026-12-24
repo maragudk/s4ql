@@ -309,11 +309,9 @@ type compoundTerm struct {
 	descending bool
 }
 
-// order gives the terms of the ORDER BY of the compound s, whose first arm has the names: a position, or the name
-// of a result column of the first arm that has it as an alias or from a *, or as the column that it is.
-func (m *CompoundModel) order(s *stmt.Select, names []string) ([]compoundTerm, error) {
-	var terms []compoundTerm
-	// The arms before the last UNION stand in one, and one that reads a compound has the names of its own list.
+// textArms gives the arms of the compound s as its text has them: those before the last UNION stand in one arm of it, and
+// one that reads a compound is an arm itself.
+func textArms(s *stmt.Select) []*stmt.Select {
 	var arms []*stmt.Select
 	for c := s; c.Compound; c = c.Body.Select {
 		var here []*stmt.Select
@@ -325,6 +323,14 @@ func (m *CompoundModel) order(s *stmt.Select, names []string) ([]compoundTerm, e
 		}
 		arms = append(here, arms...)
 	}
+	return arms
+}
+
+// order gives the terms of the ORDER BY of the compound s, whose first arm has the names: a position, or the name
+// of a result column of the first arm that has it as an alias or from a *, or as the column that it is.
+func (m *CompoundModel) order(s *stmt.Select, names []string) ([]compoundTerm, error) {
+	var terms []compoundTerm
+	arms := textArms(s)
 	for _, o := range s.OrderBy {
 		at := o.Position - 1
 		for n := 0; o.Position == 0 && at < 0 && n < len(arms); n++ {
@@ -663,7 +669,16 @@ func (m *CompoundModel) kinds(o compoundRows, a compoundAnswer, count func(strin
 			count("ORDER BY of a name with its table")
 			break
 		}
-		if t.Position == 0 && !slices.ContainsFunc(m.made[m.arms[0]].names, func(n string) bool { return asciiFold(n) == asciiFold(t.Name.Value) }) {
+	}
+	for _, t := range c.OrderBy {
+		if t.Position > 0 {
+			continue
+		}
+		at, err := m.resultNamed(textArms(c)[0], t.Name)
+		if err != nil {
+			return err
+		}
+		if at < 0 {
 			count("ORDER BY of a name of a later arm")
 			break
 		}
@@ -696,7 +711,7 @@ func (m *CompoundModel) kinds(o compoundRows, a compoundAnswer, count func(strin
 		count(m.duplicates(c))
 	}
 	for i := range m.made[c].names {
-		integer, real := false, false
+		integers, reals := false, false
 		for _, row := range m.made[c].outcomes[0].rows {
 			values, err := splitRow(row)
 			if err != nil {
@@ -704,12 +719,12 @@ func (m *CompoundModel) kinds(o compoundRows, a compoundAnswer, count func(strin
 			}
 			switch values[i].(type) {
 			case int64:
-				integer = true
+				integers = true
 			case float64:
-				real = true
+				reals = true
 			}
 		}
-		if integer && real {
+		if integers && reals {
 			count("integers and reals in a column of a compound")
 			break
 		}

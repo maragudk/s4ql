@@ -281,7 +281,7 @@ func (d *unionDraw) arm(types []unionType, named bool) (joinTerm, []unionColumn)
 		}
 		value, _, _ := strings.Cut(v.text, " as ")
 		source := ""
-		if plain {
+		if plain && !strings.Contains(value, "(") {
 			if source = value; !strings.Contains(source, ".") {
 				source = table + "." + source
 			}

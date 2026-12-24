@@ -186,7 +186,29 @@ func setRefusal(c *ast.Compound) string {
 	if c.Op.Kind == token.Except {
 		name, having, in = "EXCEPT", "max(select_no) = 1", "NOT IN"
 	}
-	return fmt.Sprintf("%v; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING %v, with each column of the list in place of a, or, for one column without NULL, SELECT DISTINCT a FROM ... WHERE a %v (SELECT a FROM ...)", name, having, in)
+	return fmt.Sprintf("%v; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING %v, with the name of each result column in place of a, or, for one column without NULL, SELECT DISTINCT a FROM ... WHERE a %v (SELECT a FROM ...)", name, having, in)
+}
+
+// existsTakes reports whether an EXISTS can have the select core: one that reads one table, without GROUP BY, an
+// aggregate, or a subquery.
+func (r *recognizer) existsTakes(core *ast.SimpleSelect) bool {
+	if core.From == nil || len(core.From.Items) > 1 || core.GroupBy != nil || core.Having != nil || aggregatesIn(core) {
+		return false
+	}
+	table, ok := core.From.Items[0].Source.(*ast.TableSource)
+	if !ok {
+		return false
+	}
+	if c, _ := r.scope.find(table.Name); c != nil {
+		return false
+	}
+	alone := true
+	ast.Walk(core, func(n ast.Node) bool {
+		_, within := n.(*ast.Select)
+		alone = alone && !within
+		return alone
+	})
+	return alone
 }
 
 // rejectCompound refuses the operator of the compound sel, a scalar subquery, or one of EXISTS.
@@ -194,11 +216,10 @@ func (r *recognizer) rejectCompound(sel *ast.Select, exists bool) {
 	if len(sel.Compounds) == 0 || !r.isNext(sel.Compounds[0].Op) {
 		return
 	}
-	// An EXISTS takes no select without FROM.
 	union := exists
 	for i := range len(sel.Compounds) + 1 {
 		core, ok := coreAt(sel, i).(*ast.SimpleSelect)
-		union = union && (i == 0 || sel.Compounds[i-1].Op.Kind == token.Union) && ok && core.Limit == nil && core.From != nil
+		union = union && (i == 0 || sel.Compounds[i-1].Op.Kind == token.Union) && ok && core.Limit == nil && r.existsTakes(core)
 	}
 	switch {
 	case union && r.inResult:

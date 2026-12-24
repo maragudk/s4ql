@@ -6297,6 +6297,8 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select k from ts union select nosuch from t1",
 		"select k from ts union all select v1 from t1 order by 2",
 		"select k from ts union all select r from d1",
+		"select s, k as n from ts union all select null, v1 from t1 order by ts.k, 1",
+		"select n from (select case when k = 1 then 1 else 2.5 end as n from ts union all select v1 from t1)",
 		"select k from ts intersect select v1 from t1",
 		"select k from ts except select v1 from t1",
 		"select k from ts order by k union select v1 from t1",

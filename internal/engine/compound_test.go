@@ -289,8 +289,8 @@ func TestEngine_compoundSpool(t *testing.T) {
 func TestEngine_compoundRefusals(t *testing.T) {
 	const (
 		types     = "values of several types in result column %v of a compound SELECT with %v; write them with one type in every SELECT, as in a * 1.0 for the integers beside reals, or give each type a column of its own, with NULL in the SELECTs without it"
-		intersect = "INTERSECT; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING count(*) = 2, with each column of the list in place of a, or, for one column without NULL, SELECT DISTINCT a FROM ... WHERE a IN (SELECT a FROM ...)"
-		except    = "EXCEPT; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING max(select_no) = 1, with each column of the list in place of a, or, for one column without NULL, SELECT DISTINCT a FROM ... WHERE a NOT IN (SELECT a FROM ...)"
+		intersect = "INTERSECT; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING count(*) = 2, with the name of each result column in place of a, or, for one column without NULL, SELECT DISTINCT a FROM ... WHERE a IN (SELECT a FROM ...)"
+		except    = "EXCEPT; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING max(select_no) = 1, with the name of each result column in place of a, or, for one column without NULL, SELECT DISTINCT a FROM ... WHERE a NOT IN (SELECT a FROM ...)"
 		values    = "VALUES in a compound SELECT; write SELECT with the values of one row, without FROM, once for each row, with the same operator before each"
 		order     = "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY"
 	)
@@ -329,6 +329,10 @@ func TestEngine_compoundRefusals(t *testing.T) {
 		{"should find the reals of an arm behind one of NULL", "select max(v) from (select null as v union all select case when k = 1 then 5 else 1.5 end from p union all select r from p)",
 			"integers and reals in result column 1 of a compound SELECT in a CTE or a subquery in FROM; write the integers as reals, as in a * 1.0",
 			"select max(v) from (select null as v union all select case when k = 1 then 5.0 else 1.5 end from p union all select r from p)"},
+		{"should find the reals of a compound in an arm, beside blobs", "select v from (select 9007199254740993 as v union all select * from (select r from p union all select x'41'))",
+			"values of several types beside reals in result column 1 of a compound SELECT in a CTE or a subquery in FROM; give each type a column of its own, with NULL in the SELECTs without it", ""},
+		{"should say to give each type a column beside reals", "select v from (select coalesce(r, 'n/a') as v from p union all select r from p)",
+			"values of several types beside reals in result column 1 of a compound SELECT in a CTE or a subquery in FROM; give each type a column of its own, with NULL in the SELECTs without it", ""},
 		{"should say to order by the position of a value", "select 'b' union all select 'a' order by 'b' limit 1", "expression in ORDER BY; write the position of the result column that holds it, as in ORDER BY 2, and add it to the list of each SELECT where none does",
 			"select 'b' union all select 'a' order by 1 limit 1"},
 		{"should say to move the ORDER BY of a body", "with x as (select k from p union all select k from c order by k) select k from x", order,

@@ -6302,7 +6302,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		return finds
 	}
 	const armRows = `the event of the compound select has statement.arms.rows "`
-	compoundRows := append(compoundFinds("with rows too many", "with other rows", "without some rows", "with another error"),
+	compoundRows := append(compoundFinds("with rows too many", "with other rows", "with other rows before its error", "without some rows", "with another error"),
 		armRows, `the event of the compound select has statement.distinct.rows "`)
 	const merged, streamed, mixed = "a merged body", "a streamed body", "bodies of both kinds"
 	holding, running, anyBody := []string{merged, mixed}, []string{streamed, mixed}, []string{streamed, merged, mixed}
@@ -7303,7 +7303,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"unionWithinArms", defaultWorkload, "default", stmttest.Union, compoundRows},
 		{"unionNulls", defaultWorkload, "default", stmttest.Union, compoundRows},
 		{"unionAllDrops", defaultWorkload, "default", stmttest.Union, append(compoundFinds("without some rows"), compoundRows...)},
-		{"unionLastNames", defaultWorkload, "default", stmttest.Union, []string{"the engine gives columns "}},
+		{"unionLastNames", defaultWorkload, "default", stmttest.Union, append([]string{"the engine gives columns "}, compoundFinds("with another error")...)},
 		{"unionTurned", defaultWorkload, "default", stmttest.Union, append(compoundFinds("with its rows in another order", "with other rows before its error", "with another error"), armRows)},
 		{"unionReadAhead", defaultWorkload, "default", stmttest.Union, append(compoundFinds("with other rows before its error"), armRows)},
 		{"unionErrorLost", defaultWorkload, "default", stmttest.Union, append(compoundFinds("with another error"), compoundRows...)},

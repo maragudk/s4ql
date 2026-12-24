@@ -1393,6 +1393,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 			if r.isNext(r.inner) {
 				r.reject("SELECT without FROM")
 			}
+			r.rejectCompound(sel, exists)
 			r.unexpected()
 		}
 		s := r.withoutFrom(core, start, columns, results)

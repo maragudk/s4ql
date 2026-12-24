@@ -223,21 +223,25 @@ func (c columnTypes) column() s4qlpb.Type {
 
 // joinArms gives the compound the types of its columns, those of its arms together, and every column as what tells
 // its rows apart. SQLite turns the integers of a column in a CTE or a subquery in FROM into reals where the first arm
-// with a column of a table there has a column of reals, but not where a value of the column can be a text. An arm
-// whose values are all reals is refused there beside one that can have an integer.
+// with a column of a table there has a column of reals, also beside a blob, but not where a value of the column can be
+// a text. So an arm with reals, and with blobs at most beside them, is refused there beside one that can have an integer.
 func (l *level) joinArms() error {
 	l.within = make([]columnTypes, len(l.from.GetColumns()))
 	var key []uint32
 	for i, c := range l.from.GetColumns() {
 		var all columnTypes
-		onlyReals := false
+		ofReals := false
 		for n, arm := range l.in {
 			all |= arm.types[i]
-			onlyReals = onlyReals || arm.types[i] == reals
-			if n > 0 && !l.inStatement() && onlyReals && all&integers != 0 {
-				return &stmt.NotSupportedError{Offset: l.offsetOf(n),
-					What: fmt.Sprintf("integers and reals in result column %v of a compound SELECT in a CTE or a subquery in FROM; write the integers as reals, as in a * 1.0", i+1)}
+			ofReals = ofReals || arm.types[i] == reals || arm.types[i] == reals|blobs
+			if n == 0 || l.inStatement() || !ofReals || all&integers == 0 {
+				continue
 			}
+			what, instead := "integers and reals", "write the integers as reals, as in a * 1.0"
+			if all&(texts|blobs) != 0 {
+				what, instead = "values of several types beside reals", "give each type a column of its own, with NULL in the SELECTs without it"
+			}
+			return &stmt.NotSupportedError{Offset: l.offsetOf(n), What: fmt.Sprintf("%v in result column %v of a compound SELECT in a CTE or a subquery in FROM; %v", what, i+1, instead)}
 		}
 		c.SetType(all.column())
 		l.within[i] = all
