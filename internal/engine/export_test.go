@@ -714,6 +714,18 @@ var plantable = map[string]func(b *bugs){
 	"valuesErrorNull":        func(b *bugs) { b.valuesErrorNull = true },
 	"valuesKeptOnError":      func(b *bugs) { b.valuesKeptOnError = true },
 	"valuesDefaultForNull":   func(b *bugs) { b.valuesDefaultForNull = true },
+
+	"nameOnFirst":       func(b *bugs) { b.nameOnFirst = true },
+	"nameGroupAlias":    func(b *bugs) { b.nameGroupAlias = true },
+	"nameOrderColumn":   func(b *bugs) { b.nameOrderColumn = true },
+	"nameFromZero":      func(b *bugs) { b.nameFromZero = true },
+	"nameValuePosition": func(b *bugs) { b.nameValuePosition = true },
+	"nameTableColumns":  func(b *bugs) { b.nameTableColumns = true },
+	"nameStarOne":       func(b *bugs) { b.nameStarOne = true },
+	"nameStarLast":      func(b *bugs) { b.nameStarLast = true },
+	"namePendingLost":   func(b *bugs) { b.namePendingLost = true },
+	"nameAmbiguous":     func(b *bugs) { b.nameAmbiguous = true },
+	"nameGroupRange":    func(b *bugs) { b.nameGroupRange = true },
 }
 
 // The names of the event and of its attributes, for the tests of the telemetry.

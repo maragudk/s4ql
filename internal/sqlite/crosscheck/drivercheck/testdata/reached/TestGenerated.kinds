@@ -1428,6 +1428,35 @@
 8	reached: joins: refused: chain: write the first two tables in the other order
 7	reached: joins: refused: chain: write the tables without parentheses
 
+# Names and positions of ORDER BY and GROUP BY, of the profiles aggregates and joins: a third of what
+# they reach.
+123	reached: names: GROUP BY a column before an alias
+97	reached: names: GROUP BY a position
+76	reached: names: GROUP BY a position of an expression
+118	reached: names: GROUP BY an alias
+137	reached: names: ORDER BY a position
+6	reached: names: ORDER BY a position after *
+23	reached: names: ORDER BY a position of a column of *
+80	reached: names: ORDER BY a position of an expression
+6	reached: names: ORDER BY an alias after *
+130	reached: names: ORDER BY an alias before a column
+1	reached: joins: names: GROUP BY a column before an alias
+7	reached: joins: names: GROUP BY a position
+2	reached: joins: names: GROUP BY a position of an expression
+14	reached: joins: names: GROUP BY an alias
+12	reached: joins: names: ORDER BY a column of * before an alias
+74	reached: joins: names: ORDER BY a position
+7	reached: joins: names: ORDER BY a position after *
+47	reached: joins: names: ORDER BY a position of a column of *
+10	reached: joins: names: ORDER BY a position of an expression
+5	reached: joins: names: ORDER BY an alias after *
+6	reached: joins: names: ORDER BY an alias before a column
+22	reached: joins: chain: names: ORDER BY a position
+3	reached: joins: chain: names: ORDER BY a position after *
+3	reached: joins: chain: names: ORDER BY a position of a column of *
+3	reached: joins: chain: names: ORDER BY a position of an expression
+193	reached: names: an error of SQLite
+
 # CASE and the functions that give one of their arguments, of the profile conditional: a third of what it reaches.
 86	reached: case: - before a choice
 11	reached: case: a term of GROUP BY in a choice

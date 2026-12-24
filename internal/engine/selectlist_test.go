@@ -314,6 +314,16 @@ func (p *pair) listedAsSQLite(c stmttest.Call, args []any, got, all answer) stri
 			return fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%v), and SQLite %v", c.Src, args, a, a.message, want)
 		}
 	}
+	if se := o.prepare(t, c.Src); se != nil && c.Names {
+		for _, a := range []answer{got, all} {
+			if a.offset != se.Offset {
+				return fmt.Sprintf("%q: the engine gives %v at the offset %v, and SQLite at %v", c.Src, a, a.offset, se.Offset)
+			}
+		}
+		if kind := stmttest.NameErrorKind(c.Src, se.Message, se.Offset); kind != "" {
+			p.count("names: " + kind)
+		}
+	}
 	changes, _ := o.changes(t)
 	p.prev = changes
 	if changes != p.i.changes {
@@ -443,6 +453,15 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 		p.count("listed: an expression without a column failed first")
 		return ""
 	}
+	if q, ok := s.(*stmt.Select); ok {
+		if c.Names && !other && a.err == "" {
+			_, columns := o.columns(t, q.Table.Value)
+			for _, kind := range stmttest.NameKinds(c.Src, q, columns) {
+				p.count("names: " + kind)
+			}
+		}
+		s = o.named(t, q)
+	}
 	subs := subqueriesIn(s)
 	if computesNone(s, args) {
 		if a.err != "" || len(a.rows) > 0 || computed != nil {
@@ -466,6 +485,7 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 	terms := make([]stmt.Term, len(subs))
 	scalars := 0
 	for j, q := range subs {
+		q = *o.named(t, &q)
 		values, failures, failurePhase, empty := p.subqueryOutcomes(c, s, j, q, args, other)
 		if (q.HasAggregate() || len(q.GroupBy) > 0) && empty {
 			aggSubEmpty = true

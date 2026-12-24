@@ -111,7 +111,7 @@ func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, ot
 			want.columns, want.rows = "", nil
 		}
 		switch {
-		case a.err == evaluationError && a.eval != nil && a.eval.Span.Start < q.GroupBy[0].Span.Start && a.eval.Span.Start > q.Table.Offset:
+		case a.err == evaluationError && a.eval != nil && a.eval.Span.Start < q.GroupOffsets[0] && a.eval.Span.Start > q.Table.Offset:
 			return p.justifyListed(&stmt.Select{Table: q.Table, Where: q.Where}, args, a.eval)
 		case a.err == evaluationError || a.err == tooBig || a.err == "1/1: integer overflow":
 			// The rows that reach the groups decide these errors, which the plan does not know here.
@@ -121,13 +121,14 @@ func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, ot
 			return "grouped query reported no access"
 		}
 		ordered := map[int]bool{}
-		for _, o := range q.OrderBy {
+		for _, o := range p.o.named(t, q).OrderBy {
 			ordered[o.Group] = o.Group > 0
 		}
 		delete(ordered, 0)
 		return p.unmodelled(c, a, len(ordered) == len(q.GroupBy))
 	}
 	path := p.i.e.ForcedPath()
+	q = p.o.named(t, q)
 	plan, cols := p.groupPlan(q, args, path)
 	if c.Query && a.access == nil {
 		return "grouped query reported no access"
@@ -212,6 +213,7 @@ func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select,
 	if computedWhere(&q) {
 		return nil, nil, "", false
 	}
+	q = *p.o.named(p.t, &q)
 	plan, cols := p.groupPlan(&q, args, e.ForcedPath())
 	result, err := plan.Groups(src, &q, args, cols, false, 2, p.walkQuery(nil))
 	is.NotError(p.t, err)
