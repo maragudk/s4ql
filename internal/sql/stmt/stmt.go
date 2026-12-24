@@ -150,11 +150,29 @@ type CreateTable struct {
 	// [Name.Fold] compares names, and there are at most 250. SQLite refuses a column that the table
 	// does not have after the errors of the columns, also in [CreateTable.ColumnsError].
 	PrimaryKey []Name
+	// Unique holds the constraints UNIQUE of the columns and of the table, in the order of the text, or
+	// nil if the table has none.
+	Unique []Unique
 	// SQL is the text that SQLite keeps for the table in sqlite_schema: "CREATE TABLE ", and the
 	// text from the name of the table up to the semicolon of the statement, or to the end of the
 	// text if it has none, with its spaces and comments. It never holds IF NOT EXISTS, which comes
 	// before the name.
 	SQL string
+}
+
+// Unique is a constraint UNIQUE of a table: no two rows have the same values in its columns, unless one
+// of the values is NULL.
+type Unique struct {
+	// Columns of the constraint: the column that says UNIQUE, or those of the table constraint, one or
+	// more and at most 250. No two have one name, as [Name.Fold] compares names, and no other constraint
+	// of the table, and not its primary key, has the same columns in the same order. SQLite refuses a
+	// column that the table does not have as [CreateTable.ColumnsError] says.
+	Columns []Name
+	// BeforePrimaryKey reports whether SQLite makes the index of the constraint before that of the
+	// primary key: where the constraint comes first in the text, and always where the key is one column
+	// of the type INTEGER, whose index SQLite makes last. SQLite checks a row against the index that it
+	// made last first, so this says which error a row gives that breaks both.
+	BeforePrimaryKey bool
 }
 
 // Column of a table, as CREATE TABLE declares it.
@@ -389,8 +407,9 @@ func (s *CreateTable) column(n Name) int {
 // of the later column. A column that it has added and whose default is not constant, as
 // [Default.NotConstant] says, it refuses with `default value of column [v1] is not constant`, before
 // it reads the next column. Each prints the value of the name, and has the offset -1, as SQLite gives
-// for all three. After the columns it refuses the first column of [CreateTable.PrimaryKey] that the
-// table does not have, with `no such column: v1`, at the name. When a table of the name exists, SQLite
+// for all three. After the columns it refuses the first column of [CreateTable.PrimaryKey] and of the
+// constraints UNIQUE, in the order of the text, that the table does not have, with `no such column: v1`,
+// at the name. When a table of the name exists, SQLite
 // gives `table t1 already exists` instead, with the name as written.
 func (s *CreateTable) ColumnsError() *sqlerr.Error {
 	seen := map[string]bool{}
@@ -409,7 +428,21 @@ func (s *CreateTable) ColumnsError() *sqlerr.Error {
 		}
 		seen[c.Name.Fold()] = true
 	}
-	for _, n := range s.PrimaryKey {
+	// The primary key comes after the constraints that say so. Those of a key of one INTEGER column
+	// say so too where they follow it in the text, but then the table has the column of the key.
+	var names []Name
+	for _, u := range s.Unique {
+		if u.BeforePrimaryKey {
+			names = append(names, u.Columns...)
+		}
+	}
+	names = append(names, s.PrimaryKey...)
+	for _, u := range s.Unique {
+		if !u.BeforePrimaryKey {
+			names = append(names, u.Columns...)
+		}
+	}
+	for _, n := range names {
 		if s.column(n) >= 0 {
 			continue
 		}
@@ -511,17 +544,18 @@ type Insert struct {
 
 // Conflict clause of an [Insert], an upsert: ON CONFLICT, the columns of its target in parentheses,
 // and DO NOTHING or DO UPDATE SET with assignments and an optional WHERE. When the row of the insert
-// has the values of the target of a row that the table holds, the statement does not insert it: with
+// has the values of the target of a row that the table holds, or without a target those of any key or
+// constraint of uniqueness of the table, the statement does not insert it: with
 // DO NOTHING it changes nothing, and with DO UPDATE it changes the row that the table holds, if the
 // conditions of the WHERE hold for it.
 type Conflict struct {
 	// Span of the clause in the text, from the keyword ON to the end of its last token, or the zero
 	// Span if the statement has no ON CONFLICT.
 	Span Span
-	// Target holds the columns of the conflict target, in the order of the text, one or more, each
-	// with its offset. No two of them have one name, as [Name.Fold] compares names. Whether they are
-	// the primary key of the table, which is the one constraint of uniqueness that a table of s4ql
-	// has, is not decided here.
+	// Target holds the columns of the conflict target, in the order of the text, each with its offset,
+	// or nil for DO NOTHING without a target. No two of them have one name, as [Name.Fold] compares
+	// names. Whether they are the primary key of the table, or the columns of a constraint of
+	// uniqueness or of a unique index, is not decided here.
 	Target []Name
 	// Action is [DoNothing] or [DoUpdate].
 	Action ConflictAction
@@ -1508,9 +1542,12 @@ type DropTable struct {
 	Table    Name
 }
 
-// CreateIndex of one index, which is not unique, on one table, by one or more of its columns.
+// CreateIndex of one index on one table, by one or more of its columns.
 type CreateIndex struct {
 	Span Span
+	// Unique reports whether the statement says UNIQUE: no two rows of the table have the same values in
+	// the columns, unless one of the values is NULL.
+	Unique bool
 	// IfNotExists reports whether the statement says IF NOT EXISTS. With it, SQLite does nothing and
 	// gives no error when an index of the name exists, on any table, whatever its columns are: not
 	// `no such column` either. The errors that come before SQLite looks for the index stay: `no such
@@ -1524,8 +1561,8 @@ type CreateIndex struct {
 	// allows in an index. No two of them have one name, as [Name.Fold] compares names. Whether the
 	// table has them is not decided here.
 	Columns []IndexColumn
-	// SQL is the text that SQLite keeps for the index in sqlite_schema: "CREATE INDEX ", and the
-	// text from the name of the index up to the semicolon of the statement, or to the end of the
+	// SQL is the text that SQLite keeps for the index in sqlite_schema: "CREATE INDEX " or
+	// "CREATE UNIQUE INDEX ", and the text from the name of the index up to the semicolon of the statement, or to the end of the
 	// text if it has none (dropping one final ';' byte when no semicolon token ends the statement),
 	// with its spaces and comments. It never holds IF NOT EXISTS, which comes before the name.
 	SQL string

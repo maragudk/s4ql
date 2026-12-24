@@ -117,7 +117,6 @@ var fieldNames = map[string]string{
 	"PrimaryKeyConstraint.Autoincrement": "AUTOINCREMENT",
 	"TablePrimaryKey.Autoincrement":      "AUTOINCREMENT",
 	"DefaultConstraint.Name":             "name after DEFAULT",
-	"CreateIndex.Unique":                 "UNIQUE INDEX",
 	"OrderingTerm.Nulls":                 "NULLS FIRST or NULLS LAST",
 	"TargetTable.As":                     "alias",
 	"Update.Or":                          "UPDATE OR",

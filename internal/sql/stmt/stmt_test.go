@@ -428,21 +428,37 @@ func createColumns(table string, columns []stmt.Column) string {
 }
 
 // createKeyed is the canonical text of s, as [createColumns] writes one whose key a column says. The names
-// of a table constraint PRIMARY KEY stay as they are written, since SQLite's error for one that the table
-// does not have says whether it has quotes.
+// of a table constraint PRIMARY KEY and of UNIQUE stay as they are written, since SQLite's error for one
+// that the table does not have says whether it has quotes. In a table with a constraint UNIQUE, the key
+// and every UNIQUE are constraints of the table, in the order of their indexes.
 func createKeyed(s *stmt.CreateTable) string {
-	if s.PrimaryKey == nil {
+	if s.PrimaryKey == nil && s.Unique == nil {
 		return createColumns(s.Table.Value, s.Columns)
 	}
 	columns := slices.Clone(s.Columns)
-	for i := range columns {
+	key := s.PrimaryKey
+	for i, c := range columns {
+		if c.PrimaryKey && s.PrimaryKey == nil {
+			key = []stmt.Name{c.Name}
+		}
 		columns[i].PrimaryKey = false
 	}
-	var names []string
-	for _, n := range s.PrimaryKey {
-		names = append(names, n.Raw)
+	var before, after string
+	constraint := func(what string, columns []stmt.Name) string {
+		var names []string
+		for _, n := range columns {
+			names = append(names, n.Raw)
+		}
+		return ", " + what + " (" + strings.Join(names, ", ") + ")"
 	}
-	return strings.TrimSuffix(createColumns(s.Table.Value, columns), ") strict, without rowid") + ", primary key (" + strings.Join(names, ", ") + ")) strict, without rowid"
+	for _, u := range s.Unique {
+		if u.BeforePrimaryKey {
+			before += constraint("unique", u.Columns)
+		} else {
+			after += constraint("unique", u.Columns)
+		}
+	}
+	return strings.TrimSuffix(createColumns(s.Table.Value, columns), ") strict, without rowid") + before + constraint("primary key", key) + after + ") strict, without rowid"
 }
 
 // quoteColumn of the name n by its value in double quotes, after its qualifier if it has one.
@@ -636,7 +652,11 @@ func canonical(s stmt.Statement) string {
 		if s.IfNotExists {
 			clause = "if not exists "
 		}
-		return fmt.Sprintf("create index %v%v on %v (%v)", clause, quote(s.Index.Value), quote(s.Table.Value), strings.Join(columns, ", "))
+		unique := ""
+		if s.Unique {
+			unique = "unique "
+		}
+		return fmt.Sprintf("create %vindex %v%v on %v (%v)", unique, clause, quote(s.Index.Value), quote(s.Table.Value), strings.Join(columns, ", "))
 	case *stmt.DropIndex:
 		if s.IfExists {
 			return "drop index if exists " + quote(s.Index.Value)
@@ -956,7 +976,10 @@ func canonicalConflict(c stmt.Conflict, expression func(stmt.Expression) string)
 	if !c.Present() {
 		return ""
 	}
-	text := " on conflict (" + quoteNames(c.Target) + ")"
+	text := " on conflict"
+	if c.Target != nil {
+		text += " (" + quoteNames(c.Target) + ")"
+	}
 	if c.Action == stmt.DoNothing {
 		return text + " do nothing"
 	}
@@ -1246,7 +1269,7 @@ func checkValues(t testing.TB, open func(testing.TB) *db, src string, s stmt.Sta
 			tables = append(tables, q.Table.Value)
 		}
 	case *stmt.Insert:
-		tables, key = append(tables, s.Table.Value), s.Conflict.Target[0].Value
+		tables, key = append(tables, s.Table.Value), conflictKey(s).Value
 	}
 	tableNames := map[string]int{}
 	for _, table := range tables {
@@ -1334,7 +1357,7 @@ func noSuchColumn(n stmt.Name) string {
 // checkCreateIndex is [checkMeaning] of a CREATE INDEX. The table has a column for each column of the
 // index, of its name with the case swapped, in the other order, and a primary key of its own, "s4ql
 // key", first. On it, src makes the index that the canonical text makes: of the name of s, on the
-// table, not unique and not partial, with the columns of s in their order, each descending if it says
+// table, unique if s is and not partial, with the columns of s in their order, each descending if it says
 // so, and then the primary key, as SQLite records it; a second run gives `index <Value> already
 // exists`, and so does an index of the name with the case swapped on another table. SQLite gives
 // `no such table: main.<Value>` without the table, also with a table of the name of the index; `there
@@ -1386,7 +1409,11 @@ func checkCreateIndex(t testing.TB, open func(testing.TB) *db, src string, s *st
 		is.Equal(t, fmt.Sprint([][]string{{"text:" + s.SQL}}), fmt.Sprint(kept), src)
 		// The index of the primary key, of the origin pk, is the table itself.
 		_, list := d.query(`select name, "unique", origin, partial from pragma_index_list(?) where origin <> 'pk'`, table)
-		is.Equal(t, fmt.Sprint([][]string{{"text:" + s.Index.Value, "integer:0", "text:c", "integer:0"}}), fmt.Sprint(list), src)
+		unique := "integer:0"
+		if s.Unique {
+			unique = "integer:1"
+		}
+		is.Equal(t, fmt.Sprint([][]string{{"text:" + s.Index.Value, unique, "text:c", "integer:0"}}), fmt.Sprint(list), src)
 		var key [][]string
 		for _, c := range s.Columns {
 			desc := "integer:0"
@@ -1436,9 +1463,26 @@ func checkCreateIndex(t testing.TB, open func(testing.TB) *db, src string, s *st
 // checkDropIndex is [checkMeaning] of a DROP INDEX: on a table with an index of the name of s, with
 // the case swapped, and another index, src drops the index of the name and leaves the other, as the
 // canonical text does. SQLite gives `no such index: <Value>` without the index, also with a table of
-// the name of the index. With IF EXISTS, SQLite does nothing there.
+// the name of the index. With IF EXISTS, SQLite does nothing there. For a name that starts with
+// sqlite_, which no statement gives an index, it gives `no such index` too, and the error of a
+// constraint for the index of the primary key of a table, sqlite_autoindex_t_1, also with IF EXISTS.
 func checkDropIndex(t testing.TB, open func(testing.TB) *db, src string, s *stmt.DropIndex) {
 	t.Helper()
+	if strings.HasPrefix(s.Index.Fold(), "sqlite_") {
+		d := open(t)
+		d.must(createFor("s4ql t", "v"))
+		if s.IfExists {
+			d.nothing(src)
+		} else {
+			sqliteError(t, src, d.exec(src), 1, "no such index: "+s.Index.Value)
+		}
+		if table, ok := strings.CutPrefix(s.Index.Fold(), "sqlite_autoindex_"); ok && strings.HasSuffix(table, "_1") && len(table) > 2 {
+			d.must(createFor(strings.TrimSuffix(table, "_1"), "v"))
+			sqliteError(t, src, d.exec(src), 1, "index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped")
+			sqliteError(t, src, d.exec(canonical(s)), 1, "index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped")
+		}
+		return
+	}
 	other := "other_" + s.Index.Value
 	drop := func(sql string) [][]string {
 		d := open(t)
@@ -2130,9 +2174,19 @@ func firstValueColumn(s *stmt.Insert) string {
 	return err.Error()
 }
 
+// conflictKey is the name of the column that the tables of the checks of s, an insert with ON CONFLICT,
+// have as their primary key: the first of its target, and without a target the first of its list, or the
+// zero Name without a list.
+func conflictKey(s *stmt.Insert) stmt.Name {
+	if named := slices.Concat(s.Conflict.Target, s.Columns); len(named) > 0 {
+		return named[0]
+	}
+	return stmt.Name{}
+}
+
 // checkUpsert is [checkMeaning] of an INSERT with ON CONFLICT. Each literal has the value that SQLite
 // gives its text, and SQLite gives `no such table` for src without the table. On a table of a column
-// of the type ANY for each name of the statement, with the column of the target as its primary key,
+// of the type ANY for each name of the statement, with the column of [conflictKey] as its primary key,
 // src does what its canonical text does, and what the text does in which every operator of the clause
 // has parentheses of its own, so that SQLite reads the clause with the tree of s: on the empty table,
 // which takes the row, and on tables with a row of the key of the row of the insert, with values from
@@ -2227,7 +2281,7 @@ func checkUpsert(t testing.TB, open func(testing.TB) *db, src string, s *stmt.In
 		key = 0
 	}
 	for i, c := range s.Columns {
-		if c.Fold() == s.Conflict.Target[0].Fold() {
+		if c.Fold() == conflictKey(s).Fold() {
 			key = i
 		}
 	}
@@ -5244,8 +5298,8 @@ func checkConflict(t testing.TB, src string, b stmt.Span, end, parameters *int, 
 	if sp.Start < *end || sp.End > b.End || sp.Start+len("on") > sp.End || !strings.EqualFold(src[sp.Start:sp.Start+len("on")], "on") {
 		t.Fatalf("%q: ON CONFLICT at %v, after %v", src, sp, *end)
 	}
-	if len(c.Target) == 0 {
-		t.Fatalf("%q: ON CONFLICT without a target", src)
+	if len(c.Target) == 0 && c.Action != stmt.DoNothing {
+		t.Fatalf("%q: %v without a target", src, c.Action)
 	}
 	checkOnce(t, src, c.Target)
 	names := slices.Clone(c.Target)
@@ -5266,7 +5320,11 @@ func checkConflict(t testing.TB, src string, b stmt.Span, end, parameters *int, 
 				words = append(words, strings.ToLower(tk.Text(src[at:sp.End])))
 			}
 		}
-		if c.Set != nil || c.Where != nil || fmt.Sprint(words) != "[) do nothing]" {
+		want := "[) do nothing]"
+		if c.Target == nil {
+			want = "[conflict do nothing]"
+		}
+		if c.Set != nil || c.Where != nil || fmt.Sprint(words) != want {
 			t.Fatalf("%q: DO NOTHING at %v, with %v after the target", src, sp, words)
 		}
 	case stmt.DoUpdate:

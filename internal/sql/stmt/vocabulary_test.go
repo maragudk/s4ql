@@ -27,6 +27,8 @@ var allowed = map[string]bool{
 	"PrimaryKeyConstraint": true, "PrimaryKeyConstraint.Primary": true, "PrimaryKeyConstraint.Key": true,
 	"CreateTable.Constraints": true, "TablePrimaryKey": true, "TablePrimaryKey.Primary": true, "TablePrimaryKey.Key": true,
 	"TablePrimaryKey.LParen": true, "TablePrimaryKey.Columns": true, "TablePrimaryKey.Commas": true, "TablePrimaryKey.RParen": true,
+	"UniqueConstraint": true, "UniqueConstraint.Unique": true,
+	"TableUnique": true, "TableUnique.Unique": true, "TableUnique.LParen": true, "TableUnique.Columns": true, "TableUnique.Commas": true, "TableUnique.RParen": true,
 	"NullConstraint": true, "NullConstraint.Not": true, "NullConstraint.Null": true,
 	"DefaultConstraint": true, "DefaultConstraint.Default": true, "DefaultConstraint.Sign": true, "DefaultConstraint.X": true,
 	"DefaultConstraint.LParen": true, "DefaultConstraint.RParen": true,
@@ -67,7 +69,7 @@ var allowed = map[string]bool{
 	"Drop": true, "Drop.Drop": true, "Drop.Object": true, "Drop.Name.Name": true, "Drop.IfExists.If": true,
 	"Drop.IfExists.Exists": true,
 
-	"CreateIndex": true, "CreateIndex.Create": true, "CreateIndex.Index": true, "CreateIndex.Name.Name": true,
+	"CreateIndex": true, "CreateIndex.Create": true, "CreateIndex.Unique": true, "CreateIndex.Index": true, "CreateIndex.Name.Name": true,
 	"CreateIndex.IfNotExists.If": true, "CreateIndex.IfNotExists.Not": true, "CreateIndex.IfNotExists.Exists": true,
 	"CreateIndex.On": true, "CreateIndex.Table": true, "CreateIndex.LParen": true, "CreateIndex.Columns": true,
 	"CreateIndex.Commas": true, "CreateIndex.RParen": true,

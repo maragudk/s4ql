@@ -153,6 +153,12 @@ func (r *recognizer) reject(what string) {
 	panic(stop{&NotSupportedError{What: what, Offset: r.at()}})
 }
 
+// rejectAt rejects the statement as not supported, with what, at the offset of a token that is taken
+// already.
+func (r *recognizer) rejectAt(what string, offset int) {
+	panic(stop{&NotSupportedError{What: what, Offset: offset}})
+}
+
 // unexpected next token: the statement is not supported, for what that token is part of.
 func (r *recognizer) unexpected() {
 	if r.next == len(r.tokens) {
@@ -212,7 +218,7 @@ func (r *recognizer) createTable(c *ast.CreateTable) *CreateTable {
 			// The commas between the columns come first, before those of the table constraints.
 			r.take(c.Commas[i-1])
 		}
-		column := r.column(d, key)
+		column := r.column(d, key, s)
 		key = key || column.PrimaryKey
 		s.Columns = append(s.Columns, column)
 	}
@@ -227,7 +233,9 @@ func (r *recognizer) createTable(c *ast.CreateTable) *CreateTable {
 				r.take(commas[0])
 				commas = commas[1:]
 			}
+			start := r.at()
 			s.PrimaryKey = r.tablePrimaryKey(pk, key)
+			r.notUnique(s, s.PrimaryKey, start)
 			key = true
 			for _, n := range s.PrimaryKey {
 				if i := s.column(n); i >= 0 {
@@ -236,12 +244,23 @@ func (r *recognizer) createTable(c *ast.CreateTable) *CreateTable {
 			}
 			continue
 		}
+		if u, ok := k.(*ast.TableUnique); ok {
+			if comma {
+				r.take(commas[0])
+				commas = commas[1:]
+			}
+			r.tableUnique(u, key, s)
+			continue
+		}
 		if !comma && r.at() != k.Bounds().Start {
 			break
 		}
 		if _, ok := k.(*ast.ConstraintName); ok && i+1 < len(c.Constraints) {
-			if _, ok := c.Constraints[i+1].(*ast.TablePrimaryKey); ok {
+			switch c.Constraints[i+1].(type) {
+			case *ast.TablePrimaryKey:
 				r.reject("CONSTRAINT name of a PRIMARY KEY; leave it out, since a name changes nothing")
+			case *ast.TableUnique:
+				r.reject("CONSTRAINT name of a UNIQUE; leave it out, since a name changes nothing")
 			}
 		}
 		r.reject("table constraint")
@@ -250,6 +269,11 @@ func (r *recognizer) createTable(c *ast.CreateTable) *CreateTable {
 		r.reject("table without PRIMARY KEY")
 	}
 	r.take(c.RParen)
+	if key := s.Key(); len(key) == 1 && s.Columns[key[0]].Type == TypeInteger {
+		for i := range s.Unique {
+			s.Unique[i].BeforePrimaryKey = true
+		}
+	}
 	r.tableOptions(c)
 	// SQLite keeps the text up to its last token when the table has no options; with them, which
 	// it always has here, up to the token that ends the statement: the semicolon, or the end of the
@@ -276,7 +300,7 @@ func (r *recognizer) tablePrimaryKey(k *ast.TablePrimaryKey, key bool) []Name {
 	r.take(k.Primary)
 	r.take(k.Key)
 	r.take(k.LParen)
-	names := r.keyColumns(k.Columns, k.Commas)
+	names := r.keyColumns(k.Columns, k.Commas, "PRIMARY KEY")
 	r.take(k.RParen)
 	if k.Conflict != nil && r.isNext(k.Conflict.On) {
 		switch asciiLower(k.Conflict.Resolution.Text) {
@@ -294,12 +318,80 @@ func (r *recognizer) tablePrimaryKey(k *ast.TablePrimaryKey, key bool) []Name {
 	return names
 }
 
-// keyColumns of a table constraint PRIMARY KEY: one or more bare names, or names in double quotes, of
+// tableUnique: UNIQUE (columns) as a constraint of the table s, which it adds to [CreateTable.Unique].
+// key reports whether an earlier column or constraint is the primary key of the table.
+func (r *recognizer) tableUnique(k *ast.TableUnique, key bool, s *CreateTable) {
+	r.accept(k)
+	start := r.at()
+	r.take(k.Unique)
+	r.take(k.LParen)
+	names := r.keyColumns(k.Columns, k.Commas, "UNIQUE")
+	r.take(k.RParen)
+	r.uniqueConflict(k.Conflict)
+	r.unique(s, names, key, start)
+}
+
+// uniqueConflict rejects the ON CONFLICT c of a constraint UNIQUE, if it has one.
+func (r *recognizer) uniqueConflict(c *ast.OnConflict) {
+	if c == nil || !r.isNext(c.On) {
+		return
+	}
+	switch asciiLower(c.Resolution.Text) {
+	case "abort":
+		r.reject("ON CONFLICT ABORT in a UNIQUE; leave it out, since it changes nothing")
+	case "ignore":
+		r.reject("ON CONFLICT IGNORE in a UNIQUE; leave it out, and write ON CONFLICT DO NOTHING in the INSERT")
+	case "replace":
+		r.reject("ON CONFLICT REPLACE in a UNIQUE; leave it out, and delete the row that has the values before the INSERT, in the same transaction")
+	case "fail":
+		r.reject("ON CONFLICT FAIL in a UNIQUE; leave it out, and insert each row in a statement of its own and stop at the first error, which keeps the rows before it")
+	}
+	r.reject("ON CONFLICT ROLLBACK in a UNIQUE; leave it out, and roll the transaction back when an INSERT or UPDATE fails for the constraint")
+}
+
+// unique adds a constraint UNIQUE of the columns with the given names, whose text starts at start, to the
+// table s, of which key reports whether an earlier column or constraint is its primary key. It rejects
+// one of the same columns in the same order as the key or as an earlier constraint, for which SQLite
+// makes no index, since that constraint does the same.
+func (r *recognizer) unique(s *CreateTable, names []Name, key bool, start int) {
+	if key {
+		primary := s.PrimaryKey
+		if primary == nil {
+			for _, c := range s.Columns {
+				if c.PrimaryKey {
+					primary = []Name{c.Name}
+				}
+			}
+		}
+		if sameNames(primary, names) {
+			r.rejectAt("UNIQUE on the columns of the PRIMARY KEY; leave it out, since the key is unique", start)
+		}
+	}
+	if slices.ContainsFunc(s.Unique, func(u Unique) bool { return sameNames(u.Columns, names) }) {
+		r.rejectAt("second UNIQUE on the same columns; leave it out, since it changes nothing", start)
+	}
+	s.Unique = append(s.Unique, Unique{Columns: names, BeforePrimaryKey: !key})
+}
+
+// notUnique rejects a PRIMARY KEY of the columns with the given names, whose text starts at start, if the
+// table s has a constraint UNIQUE of the same columns in the same order.
+func (r *recognizer) notUnique(s *CreateTable, names []Name, start int) {
+	if slices.ContainsFunc(s.Unique, func(u Unique) bool { return sameNames(u.Columns, names) }) {
+		r.rejectAt("PRIMARY KEY on the columns of a UNIQUE; leave the UNIQUE out, since the key is unique", start)
+	}
+}
+
+// sameNames reports whether a and b hold the same names in the same order, as [Name.Fold] compares names.
+func sameNames(a, b []Name) bool {
+	return slices.EqualFunc(a, b, func(a, b Name) bool { return a.Fold() == b.Fold() })
+}
+
+// keyColumns of a table constraint PRIMARY KEY or UNIQUE, whose name what is: one or more bare names, or names in double quotes, of
 // which no two are of one column, and at most 250. SQLite takes more, but it limits the depth of an
 // expression to 1,000, and a condition on the whole key has a term for each column. SQLite also takes a
 // string in single quotes as a name, parentheses and a collation around a name, and a column that the
 // list has already, which it leaves out; the pass supports none of them.
-func (r *recognizer) keyColumns(terms []*ast.OrderingTerm, commas []ast.Token) []Name {
+func (r *recognizer) keyColumns(terms []*ast.OrderingTerm, commas []ast.Token, what string) []Name {
 	var names []Name
 	seen := map[string]bool{}
 	for i, o := range terms {
@@ -307,7 +399,7 @@ func (r *recognizer) keyColumns(terms []*ast.OrderingTerm, commas []ast.Token) [
 			r.take(commas[i-1])
 		}
 		if i == 250 {
-			r.reject("more than 250 columns in a PRIMARY KEY")
+			r.reject("more than 250 columns in a " + what)
 		}
 		r.accept(o)
 		x, ok := o.X.(*ast.ColumnRef)
@@ -316,36 +408,39 @@ func (r *recognizer) keyColumns(terms []*ast.OrderingTerm, commas []ast.Token) [
 			case *ast.Collate:
 				switch asciiLower(strings.Trim(x.Name.Text, "\"'`[]")) {
 				case "binary":
-					r.reject("COLLATE BINARY in a PRIMARY KEY; leave it out, since it changes nothing")
+					r.reject("COLLATE BINARY in a " + what + "; leave it out, since it changes nothing")
 				case "nocase":
-					r.reject("COLLATE NOCASE in a PRIMARY KEY; leave it out, and write lower(?) for every value of the column, with the text as written in another column if you need it")
+					r.reject("COLLATE NOCASE in a " + what + "; leave it out, and write lower(?) for every value of the column, with the text as written in another column if you need it")
 				}
-				r.reject("COLLATE in a PRIMARY KEY")
+				r.reject("COLLATE in a " + what)
 			case *ast.Paren:
-				r.reject("parentheses around a column of a PRIMARY KEY; write the name without them")
+				r.reject("parentheses around a column of a " + what + "; write the name without them")
 			}
-			r.reject("single-quoted name in a PRIMARY KEY; write it bare or in double quotes")
+			r.reject("single-quoted name in a " + what + "; write it bare or in double quotes")
 		}
 		if !ok {
 			// SQLite gives `expressions prohibited in PRIMARY KEY and UNIQUE constraints`.
-			r.reject("expression in a PRIMARY KEY")
+			r.reject("expression in a " + what)
 		}
 		switch {
 		case x.Table.Present():
 			// SQLite gives `the "." operator prohibited in index expressions`.
 			r.reject("column with the name of a table")
 		case isTrueOrFalse(x):
-			r.reject("TRUE or FALSE in a PRIMARY KEY; write a column of that name in double quotes")
+			r.reject("TRUE or FALSE in a " + what + "; write a column of that name in double quotes")
 		case r.isNext(x.Column) && quotingName(x.Column) == "" && seen[asciiLower(dequote(x.Column))]:
-			r.reject("column named twice in a PRIMARY KEY; name it once")
+			r.reject("column named twice in a " + what + "; name it once")
 		}
 		r.accept(x)
 		n := r.name(x.Column)
 		if r.isNext(o.Order) {
 			if o.Order.Kind == token.Desc {
-				r.reject("DESC in a PRIMARY KEY; leave it out, since ORDER BY with DESC on every column reads the key backward, and create an index for an order of mixed directions")
+				if what == "UNIQUE" {
+					r.reject("DESC in a UNIQUE; leave it out, since the same values are unique, and write CREATE UNIQUE INDEX for an index in that order")
+				}
+				r.reject("DESC in a " + what + "; leave it out, since ORDER BY with DESC on every column reads the key backward, and create an index for an order of mixed directions")
 			}
-			r.reject("ASC in a PRIMARY KEY; leave it out, since it changes nothing")
+			r.reject("ASC in a " + what + "; leave it out, since it changes nothing")
 		}
 		names, seen[n.Fold()] = append(names, n), true
 	}
@@ -375,10 +470,10 @@ var columnTypes = map[string]Type{"int": TypeInt, "integer": TypeInteger, "real"
 const otherType = "column type other than INT, INTEGER, REAL, TEXT, or BLOB"
 
 // column: name type and its constraints, where the type is one bare word of [columnTypes], in any
-// case, and the constraints are PRIMARY KEY, NOT NULL, and DEFAULT, each at most once, in any order,
-// or none. key reports whether an earlier column of the table is its primary key, so that this one must
-// not be.
-func (r *recognizer) column(d *ast.ColumnDef, key bool) Column {
+// case, and the constraints are PRIMARY KEY, UNIQUE, NOT NULL, and DEFAULT, each at most once, in any
+// order, or none. key reports whether an earlier column of the table is its primary key, so that this
+// one must not be. A UNIQUE goes to [CreateTable.Unique] of the table s.
+func (r *recognizer) column(d *ast.ColumnDef, key bool, s *CreateTable) Column {
 	r.accept(d)
 	c := Column{Name: r.name(d.Name)}
 	if d.Type == nil {
@@ -394,11 +489,30 @@ func (r *recognizer) column(d *ast.ColumnDef, key bool) Column {
 		r.reject(otherType)
 	}
 	c.Type = typ
-	for _, k := range d.Constraints {
+	for i, k := range d.Constraints {
 		switch k := k.(type) {
+		case *ast.ConstraintName:
+			if i+1 < len(d.Constraints) && r.isNext(k.Constraint) {
+				if _, ok := d.Constraints[i+1].(*ast.UniqueConstraint); ok {
+					r.reject("CONSTRAINT name of a UNIQUE; leave it out, since a name changes nothing")
+				}
+			}
+			r.unexpected()
+		case *ast.UniqueConstraint:
+			start := r.at()
+			if c.PrimaryKey && r.isNext(k.Unique) {
+				r.reject("UNIQUE on the columns of the PRIMARY KEY; leave it out, since the key is unique")
+			}
+			r.accept(k)
+			r.take(k.Unique)
+			r.uniqueConflict(k.Conflict)
+			r.unique(s, []Name{c.Name}, key, start)
 		case *ast.PrimaryKeyConstraint:
 			if (key || c.PrimaryKey) && r.isNext(k.Primary) {
 				r.reject(secondPrimaryKey)
+			}
+			if r.isNext(k.Primary) {
+				r.notUnique(s, []Name{c.Name}, r.at())
 			}
 			r.accept(k)
 			r.take(k.Primary)
@@ -825,31 +939,32 @@ func (r *recognizer) insteadInValues(what string, offset int) string {
 }
 
 // conflict: the ON CONFLICT clauses us of an insert into table, of which one is supported: ON
-// CONFLICT, its target, a list of one or more columns in parentheses, and DO NOTHING, or DO UPDATE
-// SET and one or more assignments, as of an update, with an optional WHERE, as of an update without
-// subqueries. In DO UPDATE, excluded.c names the column c of the row that the insert proposes.
+// CONFLICT, its target, a list of one or more columns in parentheses, and DO NOTHING, which may stand
+// without a target, or DO UPDATE SET and one or more assignments, as of an update, with an optional
+// WHERE, as of an update without subqueries. In DO UPDATE, excluded.c names the column c of the row that the insert proposes.
 func (r *recognizer) conflict(table Name, us []*ast.Upsert) Conflict {
 	u := us[0]
 	r.accept(u)
 	start := r.take(u.On).Offset
 	r.take(u.Conflict)
-	if !u.LParen.Present() {
-		// SQLite takes a clause without a target for every constraint of uniqueness of the table, and
-		// only as the last clause. A target names the columns that the engine can check.
-		r.reject("ON CONFLICT without a target")
-	}
-	r.take(u.LParen)
 	c := Conflict{}
 	seen := map[string]bool{}
-	for i, o := range u.Target {
-		if i > 0 {
-			r.take(u.TargetCommas[i-1])
+	if u.LParen.Present() {
+		r.take(u.LParen)
+		for i, o := range u.Target {
+			if i > 0 {
+				r.take(u.TargetCommas[i-1])
+			}
+			n := r.targetColumn(o, seen)
+			seen[n.Fold()] = true
+			c.Target = append(c.Target, n)
 		}
-		n := r.targetColumn(o, seen)
-		seen[n.Fold()] = true
-		c.Target = append(c.Target, n)
+		r.take(u.RParen)
+	} else if !u.Nothing.Present() {
+		// SQLite takes such a clause for every constraint of uniqueness of the table, so which row it
+		// changes depends on the order in which SQLite made their indexes.
+		r.reject("DO UPDATE without a conflict target; name the columns of one key or constraint of uniqueness, as in ON CONFLICT (email) DO UPDATE")
 	}
-	r.take(u.RParen)
 	if u.TargetWhere != nil && r.isNext(u.TargetWhere.Where) {
 		// SQLite matches the target to a partial index of the WHERE, or to an index that is not
 		// partial, such as the primary key.
@@ -874,10 +989,13 @@ func (r *recognizer) conflict(table Name, us []*ast.Upsert) Conflict {
 	c.Span = Span{Start: start, End: r.tokens[r.next-1].End()}
 	if len(us) > 1 && r.isNext(us[1].On) {
 		// SQLite takes the first clause whose target the row of the insert meets.
-		r.reject("second ON CONFLICT clause")
+		r.reject(secondConflict)
 	}
 	return c
 }
+
+// secondConflict is the name of a reject for an insert with more than one ON CONFLICT clause.
+const secondConflict = "second ON CONFLICT clause; write one ON CONFLICT DO NOTHING if every clause does nothing, and otherwise run the change of a row that has the values as an UPDATE before the INSERT, in the same transaction"
 
 // targetColumn o of the target of an ON CONFLICT clause, after the columns of seen, by their folds:
 // the bare name of a column, or one in double quotes, that seen does not have, without ASC or DESC.
@@ -4142,23 +4260,32 @@ func (r *recognizer) drop(c *ast.Drop) Statement {
 	case token.Index:
 		r.take(c.Object)
 		ifExists := r.ifExists(c.IfExists)
+		// SQLite finds an index that it made itself by its name, sqlite_autoindex_ and more, and gives
+		// an error for it, so the name of a DROP INDEX may start with sqlite_.
+		if r.isNext(c.Name.Name) && strings.HasPrefix(asciiLower(dequote(c.Name.Name)), "sqlite_") {
+			return &DropIndex{IfExists: ifExists, Index: r.name(c.Name.Name)}
+		}
 		return &DropIndex{IfExists: ifExists, Index: r.indexName(c.Name)}
 	}
 	r.reject("DROP " + strings.ToUpper(c.Object.Text))
 	return nil
 }
 
-// createIndex: CREATE INDEX, an optional IF NOT EXISTS, index ON table and, in parentheses, one or
+// createIndex: CREATE INDEX or CREATE UNIQUE INDEX, an optional IF NOT EXISTS, index ON table and, in parentheses, one or
 // more columns of the index, separated by commas.
 func (r *recognizer) createIndex(c *ast.CreateIndex) *CreateIndex {
 	r.accept(c)
 	r.take(c.Create)
+	unique := c.Unique.Present()
+	if unique {
+		r.take(c.Unique)
+	}
 	r.take(c.Index)
 	ifNotExists := r.ifExists(c.IfNotExists)
 	if ifNotExists {
 		r.notIf(c.Name)
 	}
-	s := &CreateIndex{IfNotExists: ifNotExists, Index: r.indexName(c.Name)}
+	s := &CreateIndex{Unique: unique, IfNotExists: ifNotExists, Index: r.indexName(c.Name)}
 	r.take(c.On)
 	// The grammar takes one name after ON, without a schema.
 	s.Table = r.tableName(ast.QualifiedName{Name: c.Table})
@@ -4173,12 +4300,15 @@ func (r *recognizer) createIndex(c *ast.CreateIndex) *CreateIndex {
 			// the columns.
 			r.reject("index beyond SQLite's limit")
 		}
-		column := r.indexColumn(o, seen)
+		column := r.indexColumn(o, seen, unique)
 		seen[column.Name.Fold()] = true
 		s.Columns = append(s.Columns, column)
 	}
 	r.take(c.RParen)
 	if c.Where != nil && r.isNext(c.Where.Where) {
+		if unique {
+			r.reject("partial UNIQUE INDEX; add a column that has the value where the WHERE holds and NULL elsewhere, and make the unique index on it, since NULLs are never equal")
+		}
 		r.reject("partial index")
 	}
 	// SQLite keeps the text up to the semicolon, or to the end of the text, and without a semicolon
@@ -4194,6 +4324,9 @@ func (r *recognizer) createIndex(c *ast.CreateIndex) *CreateIndex {
 		}
 	}
 	s.SQL = "CREATE INDEX " + r.src[s.Index.Offset:end]
+	if unique {
+		s.SQL = "CREATE UNIQUE INDEX " + r.src[s.Index.Offset:end]
+	}
 	return s
 }
 
@@ -4222,8 +4355,13 @@ func trailingUnclosedComment(src string, from, end int) (int, bool) {
 // column, or one in double quotes, that seen does not have, and ASC, DESC, or neither. SQLite reads
 // a string in single quotes there as a name too, and parentheses around a name as the name; the pass
 // supports neither. Anything else is an expression, or a name with a COLLATE or with the name of its
-// table, which SQLite refuses.
-func (r *recognizer) indexColumn(o *ast.OrderingTerm, seen map[string]bool) IndexColumn {
+// table, which SQLite refuses. unique reports whether the index is unique.
+func (r *recognizer) indexColumn(o *ast.OrderingTerm, seen map[string]bool, unique bool) IndexColumn {
+	expression, collate := "index on an expression", "COLLATE"
+	if unique {
+		expression = "UNIQUE INDEX on an expression; store the value of the expression in a column of its own, and make the unique index on that"
+		collate = "COLLATE in a UNIQUE INDEX; leave it out, and for one that ignores case store lower(?) in a column of its own, and make the unique index on that"
+	}
 	r.accept(o)
 	switch x := o.X.(type) {
 	case *ast.ColumnRef:
@@ -4243,13 +4381,13 @@ func (r *recognizer) indexColumn(o *ast.OrderingTerm, seen map[string]bool) Inde
 		if x.Value.Kind == token.String {
 			r.reject("single-quoted name")
 		}
-		r.reject("index on an expression")
+		r.reject(expression)
 	case *ast.Collate:
-		r.reject("COLLATE")
+		r.reject(collate)
 	case *ast.Paren:
 		r.reject("parentheses")
 	default:
-		r.reject("index on an expression")
+		r.reject(expression)
 	}
 	c := IndexColumn{Name: r.name(o.X.(*ast.ColumnRef).Column)}
 	if o.Order.Present() {
@@ -4289,8 +4427,7 @@ func (r *recognizer) notIf(q ast.QualifiedName) {
 func (r *recognizer) indexName(q ast.QualifiedName) Name {
 	if r.isNext(q.Name) && reservedPrefix(dequote(q.Name)) {
 		// SQLite gives `object name reserved for internal use` for sqlite_ in CREATE INDEX, once it has
-		// found the table, and `index associated with UNIQUE or PRIMARY KEY constraint cannot be
-		// dropped` for the index of a primary key in DROP INDEX.
+		// found the table.
 		r.reject("reserved index name")
 	}
 	return r.name(q.Name)
