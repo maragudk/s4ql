@@ -45,7 +45,7 @@ func (p *pair) orOutcome(src string, c call, s stmt.Statement, args, raw []any, 
 	before, _ := stages(c)
 	first := firstStatement(src)
 	// The refusal of a subquery of IN comes before the error of a write in a read-only transaction.
-	if p.tx != nil && p.tx.readOnly && !(r.notSupported() && stmttest.HasSet(s)) {
+	if p.tx != nil && p.tx.readOnly && (!r.notSupported() || !stmttest.HasSet(s)) {
 		_, err := o.ExecContext(tb.Context(), first, raw...)
 		if err == nil || r.failed != before || r.err != mattnText(tb, err) {
 			return fmt.Sprintf("SQLite gives %v in the read-only transaction", err)
