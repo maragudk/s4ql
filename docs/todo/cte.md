@@ -25,13 +25,16 @@ A statement that joins two CTEs of one `with` comes with the last two steps. Mar
 - **A CTE that nothing reads is parsed and its arguments are measured,** but its names are not looked up, as in SQLite. A form in it that s4ql does not support is refused, with the advice to leave out the CTE.
 - **The event says how each body ran.** `statement.bodies` has `merged` or `streamed` for each, the innermost first; `statement.bodies.rows` has the rows that the streamed ones gave, and `statement.bodies.direction` the directions drawn for them. The attributes of the table and its access are those of the innermost `select`. A body has no span of its own.
 - **The profile `cte` has slot 28 of `stmttest.Slots`.** `Profiles` lists only the slots that are filled, so the shard of `cte` is 28/28 while slot 25 is empty.
+- **A body column can have values of several types,** such as `coalesce(i, 1.5)`, which no column of a table has. The engine gives it a type of its own (`expr.ColumnNumber` and `expr.ColumnMixed`), and refuses to compare, sort, or group by it, as for the expression itself, whether the body is merged or streamed.
+- **An `or` of a body stays one condition** when the body is merged, so `where (a or b) and c` keeps its parentheses. `or`, `case` and its functions, and `count(distinct x)` run in a body and around one, and change nothing about which bodies are merged.
 - **The text for `with` in `stmttest.InsertRefused` is now `with w as (select 1) insert ...`,** since a CTE before a `select` runs. This text alone moved the digest of the profile `inserts`.
 
 ### Known differences from SQLite
 
-In each but the first, s4ql gives an error where SQLite gives rows. In none does it give other rows. `t` has the columns `k`, its primary key, `g`, `h`, and `s`.
+In each but the first two, s4ql gives an error where SQLite gives rows. In none does it give other rows. `t` has the columns `k`, its primary key, `g`, `h`, and `s`.
 
 - **A `limit` on a `distinct` with an `order by` of its whole list, over a merged body,** as over a table: `select distinct 1 as x from (select s || s || s as w from t) as y where w <> 'q' order by x limit 1`, where a later `s` is too long. SQLite groups here, and reads the whole group before it gives its row, so it gives `string or blob too big`. s4ql gives the row and stops, as the [roadmap](../roadmap.md#reading) has it for `distinct`. The same holds for `select distinct g from t where s || s || s <> 'q' order by g limit 1` with an index on `g`, without a body. A streamed body is read whole.
+- **A `limit` on groups with a `sum`,** as over a table: `select g, sum(h) as n from t group by g order by g desc limit 1`, where the sum of a group behind the first overflows. SQLite can form every group and then sort them, and gives `integer overflow`. s4ql gives the row and stops.
 - **A sort around a body that has the order already.** `select w from (select k, s || s || s as w from t order by k limit 3) as x order by k limit 1`, where a later `s` is too long to repeat three times: SQLite leaves out the outer sort and gives the first row. s4ql reads the body whole and gives `string or blob too big`.
 - **A condition that SQLite moves into a body.** `select w from (select g, max(s || s || s) as w from t group by g) as x where g = 1`, where an `s` of another group is too long: SQLite reads the group 1 alone and gives its row. s4ql fails when it reaches the other group.
 - **A condition that SQLite finds false before it reads a row.** `select c from (select count(*) as c, sum(h) as n from t) as x where c = 1 and c < c`, where the sum overflows: SQLite puts 1 for `c` in the second condition and runs nothing. s4ql runs the body and gives SQLite's `integer overflow`.
@@ -51,6 +54,7 @@ A syntax error after two names of one `with` comes before `duplicate WITH table 
 
 ### Open
 
+- `hex(x)` of a body column of texts and blobs, such as `coalesce(s, b) as x`, is refused, where `hex(coalesce(s, b))` runs.
 - A CTE or a subquery in `from` inside a scalar subquery or `exists`.
 - A `with` before an `insert`, an `update`, or a `delete`.
 - What the model does not hold: columns of blobs in a body, `exists` in a list, two columns of one name, and an expression that a merge would make larger than 1,000 terms.
