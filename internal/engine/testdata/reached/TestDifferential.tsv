@@ -6880,8 +6880,8 @@ aggregates	8	2	reached: select with randomblob in WHERE: a value of another type
 aggregates	5	1	reached: select with randomblob in WHERE: evaluation error: length of randomblob that is NULL or below 1
 aggregates	11	3	reached: select with randomblob in WHERE: ok, with rows
 aggregates	16	5	reached: select with randomblob in WHERE: ok, without a row
-aggregates	28	9	reached: select without ORDER BY whose rows came in the order of the key of its access
-aggregates	26	8	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+aggregates	29	9	reached: select without ORDER BY whose rows came in the order of the key of its access
+aggregates	25	8	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 aggregates	83	27	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 aggregates	4032	1344	reached: several statements: a statement that ran on a table that an earlier statement of the text created
 aggregates	869	289	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
@@ -6931,7 +6931,7 @@ aggregates	3	1	reached: text with a column in WHERE of a update, string or blob 
 aggregates	4	1	reached: text with a column in WHERE of a update, wrong number of arguments
 aggregates	5	1	reached: text with a column in a subquery of a select, ok
 aggregates	7	2	reached: text with a column in a subquery of a update, ok
-aggregates	304	101	reached: text with aggregate that s4ql does not support
+aggregates	301	100	reached: text with aggregate that s4ql does not support
 aggregates	226	75	reached: text with random that s4ql does not support
 aggregates	8	2	reached: text without a column in SET of a update, no such column
 aggregates	9	3	reached: text without a column in SET of a update, no such table

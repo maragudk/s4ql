@@ -334,7 +334,7 @@ Forty statements that mix names, positions, and windows, run on both engines and
 
 ORDER BY takes an alias before a column where the name is the whole term, and a column before an alias inside a larger term.
 
-The profile `aggregates` had drawn `count(*) over ()` as an unsupported form all along, in about one of 2,000 statements. Its texts and digest did not move, but what its runs reach did, since those statements run now. Every count stayed above its floor, so its recorded rows are those of `main`.
+The profile `aggregates` had drawn `count(*) over ()` as an unsupported form all along, in about one of 2,000 statements. Its texts and digest did not move, but what its runs reach did, since those statements run now. Every count stayed above its floor, and at first I left the rows of `main` in the file. The independent verification recounted them: 29 of the 300 seeds of `aggregates` in `TestSimulation` draw the form, and 317 rows moved there and 19 in the other three files, all of `aggregates`. With only `count(*) over ()` refused again, the same seeds give each of the 886 rows of `main`.
 
 ### What was tricky
 

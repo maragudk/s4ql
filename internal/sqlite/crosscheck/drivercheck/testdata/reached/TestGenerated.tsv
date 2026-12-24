@@ -4968,7 +4968,7 @@ aggregates	1097	365	insert with a parameter no such table
 aggregates	1011	337	insert with a parameter ok
 aggregates	155	51	insert with a parameter wrong number of arguments
 aggregates	161	53	insert wrong number of arguments
-aggregates	2119	706	other not supported
+aggregates	2115	705	other not supported
 aggregates	24	8	reached: != on another column ok
 aggregates	30	10	reached: != on the key ok
 aggregates	91	30	reached: < on another column ok
@@ -5362,20 +5362,20 @@ aggregates	2305	768	reached: insert without a list ok
 aggregates	3	1	reached: listed: EXISTS failed before any row
 aggregates	88	29	reached: listed: EXISTS gave 0
 aggregates	47	15	reached: listed: EXISTS gave 1
-aggregates	3682	1227	reached: listed: SQLite's error when it prepares the text
+aggregates	3687	1229	reached: listed: SQLite's error when it prepares the text
 aggregates	153	51	reached: listed: a failure at the first row
-aggregates	732	244	reached: listed: a prepared statement run again
+aggregates	735	245	reached: listed: a prepared statement run again
 aggregates	675	225	reached: listed: a scalar subquery failed before any row
 aggregates	347	115	reached: listed: a select of LIMIT 0
 aggregates	130	43	reached: listed: a select sorted by an alias of an expression
-aggregates	152	50	reached: listed: a select through Exec
+aggregates	153	51	reached: listed: a select through Exec
 aggregates	1716	572	reached: listed: a write as SQLite runs it
 aggregates	408	136	reached: listed: a write in a read-only transaction
-aggregates	3167	1055	reached: listed: in a read-only transaction
-aggregates	6141	2047	reached: listed: in a write transaction
-aggregates	332	110	reached: listed: no row
+aggregates	3171	1057	reached: listed: in a read-only transaction
+aggregates	6142	2047	reached: listed: in a write transaction
+aggregates	333	111	reached: listed: no row
 aggregates	733	244	reached: listed: refused by the rules
-aggregates	3832	1277	reached: listed: rows
+aggregates	3833	1277	reached: listed: rows
 aggregates	2034	678	reached: literal blob
 aggregates	116	38	reached: literal empty blob
 aggregates	106	35	reached: literal empty text
@@ -5396,7 +5396,7 @@ aggregates	25	8	reached: names: ORDER BY an alias after *
 aggregates	391	130	reached: names: ORDER BY an alias before a column
 aggregates	334	111	reached: names: an error of SQLite
 aggregates	3	1	reached: returning: delete that returns no row
-aggregates	1032	344	reached: select * of 3 columns ok
+aggregates	1033	344	reached: select * of 3 columns ok
 aggregates	3736	1245	reached: select * with NULL ok
 aggregates	7	2	reached: select of a name that the table does not have no such column
 aggregates	1077	359	reached: select of names ok
@@ -5442,7 +5442,7 @@ aggregates	64	21	reached: subquery whose first row has a value
 aggregates	95	31	reached: table read back after an evaluation error of an update or a delete, in a transaction
 aggregates	152	50	reached: table read back after an evaluation error of an update or a delete, outside a transaction
 aggregates	3964	1321	reached: table read back after an update or a delete
-aggregates	458	152	reached: text with aggregate that s4ql does not support
+aggregates	454	151	reached: text with aggregate that s4ql does not support
 aggregates	15	5	reached: update WHERE that reads a get of one key ok, rows changed
 aggregates	3	1	reached: update WHERE that reads a scan of every row ok, rows changed
 aggregates	3	1	reached: update WHERE that reads no row ok, no row found
@@ -5523,9 +5523,9 @@ aggregates	5	1	read-only transaction: insert with a parameter while rows are ope
 aggregates	96	32	read-only transaction: reached: several statements: failed
 aggregates	619	206	read-only transaction: rows left open
 aggregates	983	327	read-only transaction: select ok with rows
-aggregates	292	97	select no rows
-aggregates	1740	580	select no such table
-aggregates	8890	2963	select ok
+aggregates	293	97	select no rows
+aggregates	1745	581	select no such table
+aggregates	8891	2963	select ok
 aggregates	6035	2011	select ok with rows
 aggregates	434	144	select wrong number of arguments
 aggregates	2449	816	write transaction begin ok

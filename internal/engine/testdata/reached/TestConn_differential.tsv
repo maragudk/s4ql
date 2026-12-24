@@ -1024,8 +1024,8 @@ aggregates	38	12	reached: select with a value on the left ok, rows found in a re
 aggregates	58	19	reached: select with a value on the left ok, rows found in a write transaction
 aggregates	888	296	reached: select with arithmetic read by the access that the model chooses
 aggregates	28	9	reached: select with randomblob in WHERE: ok, with rows
-aggregates	22	7	reached: select without ORDER BY whose rows came in the order of the key of its access
-aggregates	24	8	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+aggregates	21	7	reached: select without ORDER BY whose rows came in the order of the key of its access
+aggregates	25	8	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 aggregates	73	24	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 aggregates	4098	1366	reached: several statements: a statement that ran on a table that an earlier statement of the text created
 aggregates	1490	496	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
@@ -1043,7 +1043,7 @@ aggregates	75	25	reached: statement that succeeded in a write transaction after 
 aggregates	15	5	reached: subquery that gave ErrSubqueryRows
 aggregates	63	21	reached: subquery whose value was NULL
 aggregates	46	15	reached: subquery whose value was that of its one row
-aggregates	575	191	reached: text with aggregate that s4ql does not support
+aggregates	563	187	reached: text with aggregate that s4ql does not support
 aggregates	3	1	reached: update with a subquery attempt to write a readonly database in a read-only transaction
 aggregates	7	2	reached: update with a subquery ok in a write transaction
 aggregates	3	1	reached: update with a value on the left a value of another type in a write transaction
