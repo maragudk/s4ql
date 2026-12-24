@@ -1833,6 +1833,203 @@
 7	reached: keys: select with rows
 3	reached: keys: select with rows before its error
 5	reached: keys: select without a row
+# Common table expressions and subqueries in FROM, of the profile cte: a third of what it reaches.
+86	reached: cte: CTE that shadows a table for a later one
+4	reached: cte: a merged body under DISTINCT
+5	reached: cte: a merged body under DISTINCT and LIMIT
+19	reached: cte: a merged body under GROUP BY
+6	reached: cte: a merged body under GROUP BY and LIMIT
+32	reached: cte: a merged body under ORDER BY
+32	reached: cte: a merged body under ORDER BY and LIMIT
+18	reached: cte: a merged body under an aggregate
+24	reached: cte: a merged body under no clause
+29	reached: cte: a streamed body under DISTINCT
+23	reached: cte: a streamed body under DISTINCT and LIMIT
+81	reached: cte: a streamed body under GROUP BY
+28	reached: cte: a streamed body under GROUP BY and LIMIT
+21	reached: cte: a streamed body under LIMIT alone
+104	reached: cte: a streamed body under ORDER BY
+103	reached: cte: a streamed body under ORDER BY and LIMIT
+26	reached: cte: a streamed body under an aggregate
+36	reached: cte: a streamed body under no clause
+8	reached: cte: advice followed: leave out RECURSIVE
+8	reached: cte: advice followed: leave out the hint
+9	reached: cte: advice followed: move the order out of the body
+5	reached: cte: advice followed: order by the groups of the body
+7	reached: cte: advice followed: order by the key of the body
+11	reached: cte: advice followed: run the subquery alone
+6	reached: cte: advice followed: show the key of the body
+11	reached: cte: bodies of both kinds under DISTINCT
+9	reached: cte: bodies of both kinds under DISTINCT and LIMIT
+21	reached: cte: bodies of both kinds under GROUP BY
+7	reached: cte: bodies of both kinds under GROUP BY and LIMIT
+9	reached: cte: bodies of both kinds under LIMIT alone
+30	reached: cte: bodies of both kinds under ORDER BY
+30	reached: cte: bodies of both kinds under ORDER BY and LIMIT
+5	reached: cte: bodies of both kinds under an aggregate
+17	reached: cte: bodies of both kinds under no clause
+315	reached: cte: body merged
+846	reached: cte: body streamed
+20	reached: cte: condition over a merged body: full scan
+7	reached: cte: condition over a merged body: index
+14	reached: cte: condition over a merged body: none
+15	reached: cte: condition over a merged body: primary key
+1	reached: cte: condition that drops rows of a streamed body with DISTINCT
+1	reached: cte: condition that drops rows of a streamed body with DISTINCT and LIMIT
+4	reached: cte: condition that drops rows of a streamed body with GROUP BY
+2	reached: cte: condition that drops rows of a streamed body with GROUP BY and LIMIT
+6	reached: cte: condition that drops rows of a streamed body with ORDER BY and LIMIT
+10	reached: cte: condition that drops rows of a streamed body with an aggregate
+1	reached: cte: condition that drops rows of a streamed body with no clause
+2	reached: cte: condition that drops rows of a streamed body with no table
+7	reached: cte: error of a streamed body that is not run
+18	reached: cte: error of a streamed body: s4ql: division by zero
+4	reached: cte: error of a streamed body: s4ql: integer overflow
+3	reached: cte: error over a merged body: s4ql: division by zero
+1	reached: cte: error over a merged body: s4ql: integer overflow
+7	reached: cte: error over a streamed body: s4ql: division by zero
+178	reached: cte: first row over a body
+110	reached: cte: list of names that gives a column the name of another
+18	reached: cte: refused by the rules: LIMIT over a body whose rows can tie
+3	reached: cte: refused by the rules: join without a lookup in a body
+8	reached: cte: refused: join and group
+8	reached: cte: refused: leave out RECURSIVE
+7	reached: cte: refused: leave out the CTE that nothing reads
+8	reached: cte: refused: leave out the hint
+10	reached: cte: refused: move the order out of the body
+5	reached: cte: refused: order by the groups of the body
+7	reached: cte: refused: order by the key of the body
+8	reached: cte: refused: run the parts of a compound alone
+11	reached: cte: refused: run the subquery alone
+6	reached: cte: refused: show the key of the body
+8	reached: cte: refused: write the table of the body beside another
+6	reached: cte: refused: write the table of the body in a left join
+7	reached: cte: rows that tie in the order of a streamed body
+395	reached: cte: selects in a chain: 2
+261	reached: cte: selects in a chain: 3
+81	reached: cte: selects in a chain: 4
+113	reached: cte: streamed body in a drawn direction
+111	reached: cte: streamed body that is not run
+62	reached: cte: streamed body with DISTINCT
+75	reached: cte: streamed body with DISTINCT and LIMIT
+194	reached: cte: streamed body with GROUP BY
+63	reached: cte: streamed body with GROUP BY and LIMIT
+16	reached: cte: streamed body with LIMIT alone
+277	reached: cte: streamed body with ORDER BY and LIMIT
+72	reached: cte: streamed body with an aggregate
+50	reached: cte: streamed body with no clause
+36	reached: cte: streamed body with no table
+6	reached: cte: join of three tables or more in a merged body
+36	reached: cte: join of three tables or more in a streamed body
+10	reached: cte: join of three tables or more in bodies of both kinds
+# IN of a subquery, of the profile insubquery: a third of what it reaches.
+29	reached: in: DISTINCT over a table
+7	reached: in: DISTINCT over a table: duplicates dropped
+10	reached: in: DISTINCT over an inner join
+33	reached: in: IN in HAVING
+12	reached: in: IN in HAVING in an OR
+21	reached: in: IN in ON of a left join
+14	reached: in: IN in ON of an inner join
+194	reached: in: IN in WHERE
+6	reached: in: IN in an OR of ON of a left join
+2	reached: in: IN in an OR of ON of an inner join
+111	reached: in: IN in an OR of WHERE
+12	reached: in: IN of a value that is NULL
+11	reached: in: IN of a value that is false
+5	reached: in: IN of a value that is true
+20	reached: in: NOT IN in HAVING
+6	reached: in: NOT IN in HAVING in an OR
+11	reached: in: NOT IN in ON of a left join
+6	reached: in: NOT IN in ON of an inner join
+130	reached: in: NOT IN in WHERE
+3	reached: in: NOT IN in an OR of ON of a left join
+3	reached: in: NOT IN in an OR of ON of an inner join
+42	reached: in: NOT IN in an OR of WHERE
+9	reached: in: NOT IN of a value that is NULL
+4	reached: in: NOT IN of a value that is false
+5	reached: in: NOT IN of a value that is true
+3	reached: in: NULL that NOT IN beside no value lets through
+612	reached: in: a plain subquery
+8	reached: in: a subquery of a join of three tables
+7	reached: in: a subquery of a left join
+27	reached: in: a subquery of an inner join
+50	reached: in: a subquery with DISTINCT
+150	reached: in: a subquery with GROUP BY
+23	reached: in: a subquery with ORDER BY alone
+81	reached: in: a subquery with ORDER BY and LIMIT
+134	reached: in: a subquery with an aggregate
+9	reached: in: advice followed: join the table of a correlated IN
+12	reached: in: advice followed: leave out an ORDER BY that decides nothing
+9	reached: in: advice followed: name the column of the table
+10	reached: in: advice followed: write one IN for each SELECT
+11	reached: in: advice followed: write one NOT IN for each SELECT
+11	reached: in: advice followed: write the value in the list
+12	reached: in: advice followed: write the values of VALUES in the list
+29	reached: in: delete with in
+11	reached: in: delete with in and RETURNING
+2	reached: in: delete with in and RETURNING that the rules refuse
+59	reached: in: delete with in that changes no row
+3	reached: in: delete with in that fails
+4	reached: in: delete with in that the rules refuse
+1	reached: in: delivered order
+2	reached: in: duplicate apart from its first row
+6	reached: in: duplicate next to its first row
+1	reached: in: duplicate with a NULL
+13	reached: in: error before any row: s4ql: division by zero
+8	reached: in: error before any row: s4ql: integer overflow
+6	reached: in: first row of a DISTINCT
+148	reached: in: first row of a join
+21	reached: in: in beside an error: 1/1: integer overflow
+8	reached: in: in beside an error: s4ql: division by zero
+6	reached: in: in beside an error: s4ql: integer overflow
+213	reached: in: in beside or
+36	reached: in: in in ON of a left join of a join of three tables
+20	reached: in: in in ON of an inner join of a join of three tables
+29	reached: in: in in WHERE of a join of three tables
+78	reached: in: in in a select of a left join
+58	reached: in: in in a select of an inner join
+482	reached: in: in in a select of one table
+28	reached: in: in in delivered order
+33	reached: in: in in sorted order
+9	reached: in: in under LIMIT 0
+20	reached: in: in with a LIMIT that ends it
+125	reached: in: in with an aggregate or GROUP BY
+21	reached: in: refused by the rules: correlated subquery in 
+4	reached: in: refused by the rules: join without a lookup
+4	reached: in: refused by the rules: left join without a lookup
+11	reached: in: refused: join the table of a correlated IN
+11	reached: in: refused: leave out an ORDER BY that decides nothing
+16	reached: in: refused: name the column of the table
+9	reached: in: refused: write a left join for a correlated NOT IN
+13	reached: in: refused: write one IN for each SELECT
+12	reached: in: refused: write one NOT IN for each SELECT
+14	reached: in: refused: write the value in the list
+14	reached: in: refused: write the values of VALUES in the list
+40	reached: in: row that IN beside a NULL leaves out
+32	reached: in: row that IN beside a NULL lets through
+14	reached: in: row that IN beside no value leaves out
+70	reached: in: row that IN beside values leaves out
+57	reached: in: row that IN beside values lets through
+13	reached: in: row that NOT IN beside a NULL leaves out
+12	reached: in: row that NOT IN beside no value lets through
+39	reached: in: row that NOT IN beside values leaves out
+44	reached: in: row that NOT IN beside values lets through
+2	reached: in: rows before the error of a select with in
+4	reached: in: sorted order
+50	reached: in: subquery of NULL alone
+601	reached: in: subquery of the table of the statement
+26	reached: in: subquery that fails in an OR that no row reaches
+218	reached: in: subquery with a NULL
+342	reached: in: subquery with a value twice
+178	reached: in: subquery without a row
+89	reached: in: update with in
+27	reached: in: update with in and RETURNING
+4	reached: in: update with in and RETURNING that the rules refuse
+79	reached: in: update with in that changes no row
+10	reached: in: update with in that computes a value
+19	reached: in: update with in that fails
+11	reached: in: update with in that the rules refuse
+29	reached: in: write in a read-only transaction
 
 # Conditions with LIKE, of the profile like: a third of what it reaches.
 5	reached: like: NULL that like leaves out, in ON of a left join

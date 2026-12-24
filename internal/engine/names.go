@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -22,6 +23,9 @@ import (
 // supported then in [Aggregate.Refused]. A query of a table that does not exist stays as it is, since SQLite's `no such table`
 // comes before every name.
 func (q *Query) resolved(ctx context.Context, r reader, b nameBugs) (*Query, error) {
+	if q.Body != nil {
+		return q.resolvedBodies(ctx, r, b)
+	}
 	subqueries, err := resolvedSubqueries(ctx, r, q.Subqueries, b)
 	if err != nil {
 		return nil, err
@@ -42,6 +46,83 @@ func (q *Query) resolved(ctx context.Context, r reader, b nameBugs) (*Query, err
 		resolved.Root, resolved.aliased = rootOf(s), nil
 	}
 	return &resolved, nil
+}
+
+// resolvedBodies gives the query q with a body as [Query.resolved] does: each alias of a level resolved on
+// the columns of the body that the level reads. The query is planned again then, since the terms of a GROUP BY
+// decide with the others whether a level holds its body.
+func (q *Query) resolvedBodies(ctx context.Context, r reader, b nameBugs) (*Query, error) {
+	levels := []*level{{query: q, last: true}}
+	aliased := q.aliased != nil
+	for in := q.Body; in != nil; in = in.Query.Body {
+		levels = append(levels, &level{query: in.Query})
+		aliased = aliased || in.Query.aliased != nil
+	}
+	slices.Reverse(levels)
+	// refused holds what is not supported in the GROUP BY of each level.
+	refused := make([]*stmt.NotSupportedError, len(levels))
+	if aliased {
+		var inner *stmt.Select
+		for i, l := range levels {
+			if err := (build{r: r}).check(ctx, l, stageTables); err != nil {
+				// The build of the query gives the error.
+				return q, nil
+			}
+			s := *l.query.Select
+			if i > 0 {
+				body := *s.Body
+				body.Select = inner
+				s.Body = &body
+			}
+			of := columnPositions(l.table)
+			resolved, err := s.ResolveGroups(func(name stmt.Name) int {
+				switch _, ok := of[name.Fold()]; {
+				case b.nameGroupAlias:
+					// The planted bug: the alias wins.
+					return 0
+				case ok:
+					return 1
+				case ambiguousColumn(of, name):
+					return 2
+				}
+				return 0
+			})
+			if err != nil && !errors.As(err, &refused[i]) {
+				return nil, err
+			}
+			if inner = resolved; err != nil {
+				inner = &s
+			}
+			if !l.last {
+				if err := l.show(levels[i+1]); err != nil {
+					return q, nil
+				}
+			}
+		}
+		planned := selectOf(inner)
+		planned.Unread, planned.WithError, planned.Select = q.Unread, q.WithError, inner
+		q = planned
+	}
+
+	resolved := *q
+	at := &resolved
+	for i := len(levels) - 1; ; i-- {
+		var err error
+		if at.Subqueries, err = resolvedSubqueries(ctx, r, at.Subqueries, b); err != nil {
+			return nil, err
+		}
+		if at.aliased = nil; refused[i] != nil {
+			a, _ := at.aggregate()
+			a.Refused = refused[i]
+		}
+		if at.Body == nil {
+			return &resolved, nil
+		}
+		body := *at.Body
+		query := *body.Query
+		body.Query, at.Body = &query, &body
+		at = &query
+	}
 }
 
 // resolvedSubqueries gives the plans qs as [Query.resolved] does, for each its own table only.

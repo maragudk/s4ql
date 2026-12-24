@@ -173,6 +173,8 @@ type Sequence struct {
 	distinct *distinctSequence
 	// countDistinct draws every call of a profile of count(distinct x), or is nil.
 	countDistinct *countDistinctSequence
+	// cte draws every call of a profile of common table expressions, or is nil.
+	cte *cteSequence
 	// times draws every call of a sequence of [Profile.Time], or is nil.
 	times *timeSequence
 	// ors draws every call of a profile of conditions with OR, on the tables of joins, or is nil.
@@ -181,6 +183,8 @@ type Sequence struct {
 	conditional *conditionalSequence
 	// keys draws the calls of [Profile.KeyColumns], or is nil.
 	keys *keySequence
+	// sets draws every call of [InSubquery], on the tables of joins, or is nil.
+	sets *setSequence
 	// returnings draws every call of a sequence of [Profile.ReturningExprs], or is nil.
 	returnings *returningSequence
 	// values draws every call of a profile of expressions in VALUES, or is nil.
@@ -256,6 +260,9 @@ func (q *Sequence) IndexNames() []string {
 	}
 	if q.windows != nil {
 		names = append(names, q.windows.indexes...)
+	}
+	if q.cte != nil {
+		names = append(names, q.cte.indexes...)
 	}
 	return names
 }
@@ -485,6 +492,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaCountDistinct) {
 		q.countDistinct = newCountDistinctSequence(q.entity(areaCountDistinct, "tables"))
 	}
+	if p.on(areaCTE) {
+		q.cte = newCTESequence(q.entity(areaCTE, "tables"))
+	}
 	if p.on(areaTime) {
 		q.times = newTimeSequence(q.entity(areaTime, "tables"))
 	}
@@ -503,6 +513,10 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaKeys) {
 		q.keys = newKeySequence(q.entity(areaKeys, "tables"))
+	}
+	if p.on(areaSets) {
+		q.sets = newSetSequence(q.entity(areaSets, "tables"))
+		q.joins = q.sets.tables
 	}
 	if p.on(areaValuesExprs) {
 		q.values = newValuesSequence(q.entity(areaValuesExprs, "tables"))
@@ -2624,6 +2638,9 @@ func (q *Sequence) OpeningLen() int {
 	if q.windows != nil {
 		return len(q.windows.queue)
 	}
+	if q.cte != nil {
+		return len(q.cte.queue)
+	}
 	return len(q.aggregateCalls)
 }
 
@@ -2823,6 +2840,9 @@ func (q *Sequence) next() Call {
 	if q.ors != nil {
 		return q.ors.next(q.stream(areaOrs))
 	}
+	if q.sets != nil {
+		return q.sets.next(q.stream(areaSets))
+	}
 	if q.likes != nil {
 		return q.likes.next(q.stream(areaLikes))
 	}
@@ -2842,6 +2862,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.countDistinct != nil {
 		return q.countDistinct.next(q.stream(areaCountDistinct))
+	}
+	if q.cte != nil {
+		return q.cte.next(q.stream(areaCTE))
 	}
 	if q.times != nil {
 		return q.times.next(q.stream(areaTime))

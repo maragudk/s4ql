@@ -26,7 +26,7 @@ In `select a.k, b.k from a join b on b.parent = a.k where b.k > ?`, an index on 
 
 The [roadmap](../roadmap.md#order-of-rows-and-expressions) gives the order of conditions, rows, errors, and groups. A joined row needs both primary keys for a total order. A grouped join orders its inputs through the [read spool](operators.md#spooling-reads), even when it groups by columns alone.
 
-The [statement pass](../../internal/sql/stmt/README.md#select) refuses `right` and `full` joins, `natural`, `using`, comma joins, a third table, subqueries as tables, and joins inside subqueries or writes. All join operators require `on`. A bare `cross join` asks for the Cartesian product, which would scan the entire inner table for each outer row. The same syntax rule applies even if a later `where` could supply a lookup. [`distinct`](distinct.md) came later.
+The [statement pass](../../internal/sql/stmt/README.md#select) refuses `right` and `full` joins, `natural`, `using`, comma joins, a third table, subqueries as tables, and joins inside scalar subqueries, `exists`, or writes. The subquery of [`in`](in-list.md#step-4-x-in-select--and-x-not-in-select-) can join two tables since 2026-12-24. All join operators require `on`. A bare `cross join` asks for the Cartesian product, which would scan the entire inner table for each outer row. The same syntax rule applies even if a later `where` could supply a lookup. [`distinct`](distinct.md) came later.
 
 ## Step 2: fixes from the review
 
@@ -162,6 +162,6 @@ Built on 2026-12-23 on branch `names-order`. The [roadmap](../roadmap.md#order-o
 - **Open.** The tables of the profile `joins` have integer and text columns only, no real or blob.
 - **Open.** Where no model holds a join of `FuzzSQL`, an evaluation error is excused if the text has an operator that can fail, whether or not a row makes it fail, and so is a `string or blob too big`. The profile draws no such join.
 - **Open.** The model does not compare `statement.join.lookups` and `statement.spool_bytes`, and no `statement.spool_rows` of a grouped join. For three tables or more it compares the lookups of each join, in `statement.join.table_lookups`, but not their sum.
-- **Open.** Joins in subqueries and in parentheses stay refused. A `left join` of left joins in parentheses has a form without the parentheses when no `on` inside is true of a row of NULLs. The message does not offer it yet.
+- **Open.** Joins in scalar subqueries, in `exists`, and in parentheses stay refused. A `left join` of left joins in parentheses has a form without the parentheses when no `on` inside is true of a row of NULLs. The message does not offer it yet.
 - **Open.** The engine never changes the order of the loops. The caller chooses it by the order of the text.
-- **Open.** How should the engine handle an inner table without an index for the lookup? One option is a spool with a seek by key. When to work further on joins in subqueries is open.
+- **Open.** How should the engine handle an inner table without an index for the lookup? One option is a spool with a seek by key. When to work on joins in scalar subqueries and in `exists` is open.

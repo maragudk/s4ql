@@ -797,7 +797,7 @@ func statementKind(src string) string {
 // and of * and of names with NULL among the values of its rows, or, for a QueryRow, of the row that
 // SQLite gives. For every statement, each run that s4ql refuses for a LIMIT, of the statement or of a
 // subquery, as [stmttest.OrderRefusal] tells, by which of the two refusals it is. A join, a SELECT DISTINCT,
-// or a select with an OR or a LIKE is left to [pair.joinOutcome], and an update or a delete with one to
+// a select over a body, or a select with an OR or a LIKE is left to [pair.joinOutcome], and an update or a delete with one to
 // [pair.filterOutcome].
 func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	tb := p.tb
@@ -1741,14 +1741,18 @@ type pair struct {
 	distinct bool
 	// countDistinct is whether the pair runs a sequence of the profile of count(distinct x).
 	countDistinct bool
+	// body is whether it is one of the profile of common table expressions.
+	body bool
 	// timed is set for a sequence of [stmttest.Time].
 	timed bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
 	exprs bool
 	// windows is set for a sequence of [stmttest.Windows].
 	windows bool
-	// filters is the name of the profile of OR or of that of LIKE, if it generates the calls, or "".
+	// filters is the word before the kinds of the profile of OR, of that of LIKE, or of that of IN of a
+	// subquery, if it generates the calls, or "", and sets reports whether the last does.
 	filters string
+	sets    bool
 	// keys is set for a sequence of [stmttest.Keys].
 	keys bool
 	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
@@ -4515,7 +4519,7 @@ func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runne
 		var wide []stmt.Term
 		for _, c := range where {
 			if q := c.Value.Subquery; q > 0 && c.Operator != stmt.OpExists && !subs[q-1].HasAggregate() && len(subs[q-1].GroupBy) == 0 {
-				if _, columns := p.columnsIn(o, subs[q-1].Table.Value); subs[q-1].Columns == nil && len(columns) > 1 {
+				if _, columns := p.columnsIn(o, subs[q-1].Table.Value); subs[q-1].Columns == nil && subs[q-1].Results == nil && len(columns) > 1 {
 					wide = append(wide, c.Value)
 				}
 			}
@@ -6787,6 +6791,7 @@ func TestPair(t *testing.T) {
 				{src: "update t4 set v2 = 'z' where v4 = (select v1 from t1) and (select v3 from t3) > v1", want: "s4ql: not supported: subquery 2, of the column t3.v3 of type REAL, compared with the column t4.v1 of type INT", kind: excusedSubqueryType},
 				{src: "select v1 from t4 where v1 = (select v1 from t1 limit ?)", args: []any{int64(-1)}, want: "s4ql: not supported: argument 1, which is a negative integer, for LIMIT, which takes an integer from 0", kind: excusedSubqueryLimit},
 				{src: "delete from t4 where v1 = ? and v1 = (select v1 from t1 limit ?)", args: []any{int64(1), "1"}, want: "s4ql: not supported: argument 2, which is text, for LIMIT, which takes an integer from 0", kind: excusedSubqueryLimit},
+				{src: "update t4 set v2 = 'z' where v1 = (select * from t5) and v4 in (select -v1 from t3)", want: "1/1: sub-select returns 5 columns - expected 1"},
 				{src: "update t4 set v2 = 'z' where v1 = (select * from t5) and v4 = (select * from t3)", want: "s4ql: not supported: second subquery of * of more than one column (at offset " + at("update t4 set v2 = 'z' where v1 = (select * from t5) and v4 = (select * from t3)", "(select * from t3)") + ")", kind: excusedWideSubqueries},
 				{src: "select v1 from t4 where v1 = (select v1 from t1 where v1 = 'a')", want: "s4ql: not supported: a string literal compared with the column t1.v1 of type INT", kind: excusedType},
 				{src: `select v1 from t4 where v1 = (select v1 from t1 where "nope" = 1)`, want: `1/1: no such column: "nope" - should this be a string literal in single-quotes?`, kind: excusedQuotedSubquery},
@@ -7966,8 +7971,11 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	k := seed / stmttest.Slots
 	p := newDirectedPair(t, w, k%2 == 0, &seed, y)
 	p.timed = q.Profile() == stmttest.Time
-	if q.Profile() == stmttest.Or || q.Profile() == stmttest.Like {
+	switch q.Profile() {
+	case stmttest.Or, stmttest.Like:
 		p.filters = q.Profile().Name
+	case stmttest.InSubquery:
+		p.filters, p.sets = "in", true
 	}
 	p.exprs = q.Profile() == stmttest.ValuesExprs
 	p.returnings = q.Profile() == stmttest.ReturningExprs
@@ -8013,10 +8021,10 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		}
 		log = append(log, fmt.Sprintf("%v: %v -- with %#v", c, src, runs))
 		if src == next.Src {
-			p.join, p.distinct, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile().AdviceKind()
+			p.join, p.distinct, p.body, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE, q.Profile().AdviceKind()
 		}
 		_, failure := p.stepRuns(src, c, supported, runs)
-		p.supports, p.join, p.distinct = nil, stmttest.Call{}, false
+		p.supports, p.join, p.distinct, p.body = nil, stmttest.Call{}, false, false
 		if failure != "" {
 			fail(failure)
 		}
@@ -8256,7 +8264,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Time:
 		// Include each form in each place, and each advice that is followed.
 		return 80
-	case stmttest.Or, stmttest.Like, stmttest.ValuesExprs:
+	case stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs:
 		// Include each advice that is followed, and a write that fails.
 		return 200
 	case stmttest.Conditional, stmttest.ReturningExprs:
@@ -8264,6 +8272,9 @@ func generatedOf(p *stmttest.Profile) uint64 {
 		return 100
 	case stmttest.Keys:
 		// Include each advice that is followed.
+		return 150
+	case stmttest.CTE:
+		// Include each error, and each advice that is followed.
 		return 150
 	}
 	return 13

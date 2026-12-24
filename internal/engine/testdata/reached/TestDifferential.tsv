@@ -8660,6 +8660,174 @@ countdistinct	7	2	reached: update with WHERE ok, no row found
 countdistinct	34	11	reached: update with WHERE ok, rows changed
 countdistinct	1555	518	reached: upsert do nothing on a conflict ok
 countdistinct	1646	548	reached: upsert do nothing without a conflict ok
+cte	5	1	reached: = on another column ok
+cte	4	1	reached: > on another column ok
+cte	7	2	reached: IS NOT NULL on another column ok
+cte	29	9	reached: SET with argument int64 ok, rows changed
+cte	22	7	reached: SET with argument nil ok, rows changed
+cte	25	8	reached: SET with argument string ok, rows changed
+cte	141	47	reached: WHERE run by a sample of its paths
+cte	142	47	reached: WHERE run by every path
+cte	142	47	reached: WHERE run by every path on a table with an index
+cte	16	5	reached: WHERE that gives some rows of a table
+cte	16	5	reached: WHERE that reads a scan of every row ok
+cte	126	42	reached: changed both ways
+cte	63	21	reached: chosen a get
+cte	63	21	reached: chosen a get of a table of several indexes
+cte	3	1	reached: chosen an index with 1 pinned of a table of several indexes
+cte	6	2	reached: chosen every row of a table of several indexes
+cte	9	3	reached: comparison with literal integer ok
+cte	325	108	reached: create index if not exists did its work
+cte	359	119	reached: create index if not exists did nothing: an index of the name exists
+cte	180	60	reached: create index of 1 columns ok
+cte	145	48	reached: create index of 2 columns ok
+cte	416	138	reached: create index of a column of type INT ok
+cte	54	18	reached: create index of a column of type TEXT ok
+cte	326	108	reached: create index of a column that takes NULL ok
+cte	139	46	reached: create index of a descending column ok
+cte	325	108	reached: create index ok
+cte	30	10	reached: create index that holds the primary key ok
+cte	240	80	reached: create table if not exists did its work
+cte	264	88	reached: create table if not exists did nothing: a table of the name exists
+cte	240	80	reached: create table of mixed types ok
+cte	240	80	reached: create table of which some columns outside the key take NULL ok
+cte	240	80	reached: create table with the key at 0 ok
+cte	240	80	reached: create table with two columns of a type ok
+cte	314	104	reached: cte: CTE that shadows a table for a later one
+cte	23	7	reached: cte: a merged body under DISTINCT
+cte	16	5	reached: cte: a merged body under DISTINCT and LIMIT
+cte	41	13	reached: cte: a merged body under GROUP BY
+cte	45	15	reached: cte: a merged body under GROUP BY and LIMIT
+cte	102	34	reached: cte: a merged body under ORDER BY
+cte	122	40	reached: cte: a merged body under ORDER BY and LIMIT
+cte	56	18	reached: cte: a merged body under an aggregate
+cte	69	23	reached: cte: a merged body under no clause
+cte	94	31	reached: cte: a streamed body under DISTINCT
+cte	106	35	reached: cte: a streamed body under DISTINCT and LIMIT
+cte	242	80	reached: cte: a streamed body under GROUP BY
+cte	173	57	reached: cte: a streamed body under GROUP BY and LIMIT
+cte	98	32	reached: cte: a streamed body under LIMIT alone
+cte	258	86	reached: cte: a streamed body under ORDER BY
+cte	375	125	reached: cte: a streamed body under ORDER BY and LIMIT
+cte	102	34	reached: cte: a streamed body under an aggregate
+cte	283	94	reached: cte: a streamed body under no clause
+cte	24	8	reached: cte: advice followed: leave out RECURSIVE
+cte	23	7	reached: cte: advice followed: leave out the hint
+cte	21	7	reached: cte: advice followed: move the order out of the body
+cte	19	6	reached: cte: advice followed: order by the groups of the body
+cte	23	7	reached: cte: advice followed: order by the key of the body
+cte	34	11	reached: cte: advice followed: run the subquery alone
+cte	19	6	reached: cte: advice followed: show the key of the body
+cte	33	11	reached: cte: bodies of both kinds under DISTINCT
+cte	26	8	reached: cte: bodies of both kinds under DISTINCT and LIMIT
+cte	66	22	reached: cte: bodies of both kinds under GROUP BY
+cte	60	20	reached: cte: bodies of both kinds under GROUP BY and LIMIT
+cte	24	8	reached: cte: bodies of both kinds under LIMIT alone
+cte	121	40	reached: cte: bodies of both kinds under ORDER BY
+cte	93	31	reached: cte: bodies of both kinds under ORDER BY and LIMIT
+cte	25	8	reached: cte: bodies of both kinds under an aggregate
+cte	73	24	reached: cte: bodies of both kinds under no clause
+cte	1116	372	reached: cte: body merged
+cte	3206	1068	reached: cte: body streamed
+cte	116	38	reached: cte: condition over a merged body: full scan
+cte	40	13	reached: cte: condition over a merged body: index
+cte	58	19	reached: cte: condition over a merged body: none
+cte	38	12	reached: cte: condition over a merged body: primary key
+cte	6	2	reached: cte: condition that drops rows of a streamed body with DISTINCT
+cte	10	3	reached: cte: condition that drops rows of a streamed body with DISTINCT and LIMIT
+cte	15	5	reached: cte: condition that drops rows of a streamed body with GROUP BY
+cte	9	3	reached: cte: condition that drops rows of a streamed body with GROUP BY and LIMIT
+cte	6	2	reached: cte: condition that drops rows of a streamed body with LIMIT alone
+cte	70	23	reached: cte: condition that drops rows of a streamed body with ORDER BY and LIMIT
+cte	52	17	reached: cte: condition that drops rows of a streamed body with an aggregate
+cte	5	1	reached: cte: condition that drops rows of a streamed body with no clause
+cte	28	9	reached: cte: condition that drops rows of a streamed body with no table
+cte	19	6	reached: cte: error of a streamed body that is not run
+cte	9	3	reached: cte: error of a streamed body: 1/1: integer overflow
+cte	67	22	reached: cte: error of a streamed body: s4ql: division by zero
+cte	20	6	reached: cte: error of a streamed body: s4ql: integer overflow
+cte	12	4	reached: cte: error over a merged body: s4ql: division by zero
+cte	7	2	reached: cte: error over a merged body: s4ql: integer overflow
+cte	31	10	reached: cte: error over a streamed body: s4ql: division by zero
+cte	6	2	reached: cte: error over a streamed body: s4ql: integer overflow
+cte	24	8	reached: cte: join of three tables or more in a merged body
+cte	156	52	reached: cte: join of three tables or more in a streamed body
+cte	38	12	reached: cte: join of three tables or more in bodies of both kinds
+cte	351	117	reached: cte: list of names that gives a column the name of another
+cte	62	20	reached: cte: refused by the rules: LIMIT over a body whose rows can tie
+cte	20	6	reached: cte: refused: join and group
+cte	26	8	reached: cte: refused: leave out RECURSIVE
+cte	22	7	reached: cte: refused: leave out the CTE that nothing reads
+cte	23	7	reached: cte: refused: leave out the hint
+cte	21	7	reached: cte: refused: move the order out of the body
+cte	19	6	reached: cte: refused: order by the groups of the body
+cte	23	7	reached: cte: refused: order by the key of the body
+cte	21	7	reached: cte: refused: run the parts of a compound alone
+cte	35	11	reached: cte: refused: run the subquery alone
+cte	20	6	reached: cte: refused: show the key of the body
+cte	23	7	reached: cte: refused: write the table of the body beside another
+cte	24	8	reached: cte: refused: write the table of the body in a left join
+cte	28	9	reached: cte: rows that tie in the order of a streamed body
+cte	1450	483	reached: cte: selects in a chain: 2
+cte	956	318	reached: cte: selects in a chain: 3
+cte	320	106	reached: cte: selects in a chain: 4
+cte	396	132	reached: cte: streamed body in a drawn direction
+cte	382	127	reached: cte: streamed body that is not run
+cte	233	77	reached: cte: streamed body with DISTINCT
+cte	234	78	reached: cte: streamed body with DISTINCT and LIMIT
+cte	591	197	reached: cte: streamed body with GROUP BY
+cte	398	132	reached: cte: streamed body with GROUP BY and LIMIT
+cte	61	20	reached: cte: streamed body with LIMIT alone
+cte	987	329	reached: cte: streamed body with ORDER BY and LIMIT
+cte	251	83	reached: cte: streamed body with an aggregate
+cte	243	81	reached: cte: streamed body with no clause
+cte	208	69	reached: cte: streamed body with no table
+cte	36	12	reached: delete WHERE that reads a get of one key ok, rows changed
+cte	22	7	reached: delete that changes no row of a table with rows
+cte	36	12	reached: delete that changes some rows of a table
+cte	22	7	reached: delete with WHERE ok, no row found
+cte	36	12	reached: delete with WHERE ok, rows changed
+cte	42	14	reached: joins: inner join
+cte	19	6	reached: joins: inner join with GROUP BY
+cte	27	9	reached: joins: inner join: a NULL that supplies the lookup
+cte	42	14	reached: joins: inner join: lookup by the primary key
+cte	24	8	reached: joins: left join
+cte	19	6	reached: joins: left join: a NULL that supplies the lookup
+cte	24	8	reached: joins: left join: lookup by the primary key
+cte	18	6	reached: joins: left row with a match
+cte	24	8	reached: joins: left row without a match
+cte	7	2	reached: joins: loops backward and backward
+cte	11	3	reached: joins: loops backward and forward
+cte	13	4	reached: joins: loops forward and backward
+cte	14	4	reached: joins: loops forward and forward
+cte	266	88	reached: path backward
+cte	302	100	reached: path forward
+cte	102	34	reached: path of an index of a descending column
+cte	224	74	reached: path of an index with 0 pinned
+cte	7	2	reached: path of an index with 0 pinned and a range
+cte	6	2	reached: path of an index with 1 pinned
+cte	182	60	reached: path of every row
+cte	149	49	reached: path of the primary key with 1 pinned
+cte	4	1	reached: path with a range on a descending column
+cte	145	48	reached: plan of the cache checked
+cte	16	5	reached: read both ways
+cte	125	41	reached: replay of indexes into an empty cache
+cte	159	53	reached: restart with indexes in the cache
+cte	21	7	reached: select of names ok
+cte	9	3	reached: select of names with NULL ok
+cte	21	7	reached: select read by the access that the model chooses
+cte	8	2	reached: select without ORDER BY whose rows came in the order of the key of its access
+cte	13	4	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+cte	1846	615	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+cte	57	19	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+cte	11	3	reached: several statements: one commit of a text outside a transaction
+cte	38	12	reached: update WHERE that reads a get of one key ok, rows changed
+cte	30	10	reached: update that changes no row of a table with rows
+cte	38	12	reached: update that changes some rows of a table
+cte	30	10	reached: update with WHERE ok, no row found
+cte	38	12	reached: update with WHERE ok, rows changed
+cte	1920	640	reached: upsert do nothing on a conflict ok
+cte	1773	591	reached: upsert do nothing without a conflict ok
 valuesexprs	2	=	excused: arithmetic refused by the rule of exact types
 valuesexprs	11	=	excused: evaluation error that SQLite's result of its operator justifies
 valuesexprs	2	=	excused: insert that computes a default, checked against s4ql's rule
@@ -9256,6 +9424,171 @@ like	32	10	reached: update with WHERE ok, no row found
 like	70	23	reached: update with WHERE ok, rows changed
 like	2083	694	reached: upsert do nothing on a conflict ok
 like	2132	710	reached: upsert do nothing without a conflict ok
+insubquery	78	26	reached: SET with argument int64 ok, rows changed
+insubquery	22	7	reached: SET with argument nil ok, rows changed
+insubquery	191	63	reached: WHERE run by a sample of its paths
+insubquery	225	75	reached: WHERE run by every path
+insubquery	191	63	reached: WHERE run by every path on a table with an index
+insubquery	398	132	reached: changed both ways
+insubquery	91	30	reached: chosen a get
+insubquery	134	44	reached: chosen a get of a table of several indexes
+insubquery	376	125	reached: create index if not exists did its work
+insubquery	505	168	reached: create index if not exists did nothing: an index of the name exists
+insubquery	167	55	reached: create index of 1 columns ok
+insubquery	209	69	reached: create index of 2 columns ok
+insubquery	526	175	reached: create index of a column of type INT ok
+insubquery	59	19	reached: create index of a column of type TEXT ok
+insubquery	439	146	reached: create index of a column that takes NULL ok
+insubquery	174	58	reached: create index of a descending column ok
+insubquery	376	125	reached: create index ok
+insubquery	75	25	reached: create index that holds the primary key ok
+insubquery	240	80	reached: create table if not exists did its work
+insubquery	318	106	reached: create table if not exists did nothing: a table of the name exists
+insubquery	240	80	reached: create table of mixed types ok
+insubquery	240	80	reached: create table of which some columns outside the key take NULL ok
+insubquery	240	80	reached: create table with the key at 0 ok
+insubquery	240	80	reached: create table with two columns of a type ok
+insubquery	43	14	reached: delete WHERE that reads a get of one key ok, rows changed
+insubquery	30	10	reached: delete that changes no row of a table with rows
+insubquery	43	14	reached: delete that changes some rows of a table
+insubquery	31	10	reached: delete with WHERE ok, no row found
+insubquery	43	14	reached: delete with WHERE ok, rows changed
+insubquery	79	26	reached: distinct: DISTINCT over a table
+insubquery	14	4	reached: distinct: DISTINCT over a table: duplicates dropped
+insubquery	24	8	reached: distinct: DISTINCT over an inner join
+insubquery	3	1	reached: distinct: LIMIT 0
+insubquery	5	1	reached: distinct: duplicate apart from its first row
+insubquery	11	3	reached: distinct: duplicate next to its first row
+insubquery	3	1	reached: distinct: duplicate with a NULL
+insubquery	11	3	reached: distinct: sorted order
+insubquery	387	129	reached: exact write errors: an update or a delete judged by the rules of order
+insubquery	98	32	reached: in: IN in HAVING
+insubquery	27	9	reached: in: IN in HAVING in an OR
+insubquery	59	19	reached: in: IN in ON of a left join
+insubquery	35	11	reached: in: IN in ON of an inner join
+insubquery	569	189	reached: in: IN in WHERE
+insubquery	14	4	reached: in: IN in an OR of ON of a left join
+insubquery	9	3	reached: in: IN in an OR of ON of an inner join
+insubquery	291	97	reached: in: IN in an OR of WHERE
+insubquery	34	11	reached: in: IN of a value that is NULL
+insubquery	43	14	reached: in: IN of a value that is false
+insubquery	15	5	reached: in: IN of a value that is true
+insubquery	60	20	reached: in: NOT IN in HAVING
+insubquery	20	6	reached: in: NOT IN in HAVING in an OR
+insubquery	35	11	reached: in: NOT IN in ON of a left join
+insubquery	28	9	reached: in: NOT IN in ON of an inner join
+insubquery	352	117	reached: in: NOT IN in WHERE
+insubquery	9	3	reached: in: NOT IN in an OR of ON of a left join
+insubquery	9	3	reached: in: NOT IN in an OR of ON of an inner join
+insubquery	103	34	reached: in: NOT IN in an OR of WHERE
+insubquery	37	12	reached: in: NOT IN of a value that is NULL
+insubquery	14	4	reached: in: NOT IN of a value that is false
+insubquery	13	4	reached: in: NOT IN of a value that is true
+insubquery	11	3	reached: in: NULL that NOT IN beside no value lets through
+insubquery	1649	549	reached: in: a plain subquery
+insubquery	26	8	reached: in: a subquery of a join of three tables
+insubquery	28	9	reached: in: a subquery of a left join
+insubquery	85	28	reached: in: a subquery of an inner join
+insubquery	132	44	reached: in: a subquery with DISTINCT
+insubquery	363	121	reached: in: a subquery with GROUP BY
+insubquery	55	18	reached: in: a subquery with ORDER BY alone
+insubquery	225	75	reached: in: a subquery with ORDER BY and LIMIT
+insubquery	329	109	reached: in: a subquery with an aggregate
+insubquery	21	7	reached: in: advice followed: leave out an ORDER BY that decides nothing
+insubquery	33	11	reached: in: advice followed: name the column of the table
+insubquery	24	8	reached: in: advice followed: write one IN for each SELECT
+insubquery	23	7	reached: in: advice followed: write one NOT IN for each SELECT
+insubquery	26	8	reached: in: advice followed: write the value in the list
+insubquery	26	8	reached: in: advice followed: write the values of VALUES in the list
+insubquery	83	27	reached: in: delete with in
+insubquery	38	12	reached: in: delete with in and RETURNING
+insubquery	3	1	reached: in: delete with in and RETURNING that the rules refuse
+insubquery	118	39	reached: in: delete with in that changes no row
+insubquery	11	3	reached: in: delete with in that fails
+insubquery	11	3	reached: in: delete with in that the rules refuse
+insubquery	25	8	reached: in: error before any row: 1/1: sub-select returns 2 columns - expected 1
+insubquery	5	1	reached: in: error before any row: 1/1: sub-select returns 5 columns - expected 1
+insubquery	34	11	reached: in: error before any row: s4ql: division by zero
+insubquery	24	8	reached: in: error before any row: s4ql: integer overflow
+insubquery	73	24	reached: in: in beside an error: 1/1: integer overflow
+insubquery	6	2	reached: in: in beside an error: 18/18: string or blob too big
+insubquery	27	9	reached: in: in beside an error: s4ql: division by zero
+insubquery	15	5	reached: in: in beside an error: s4ql: integer overflow
+insubquery	586	195	reached: in: in beside or
+insubquery	101	33	reached: in: in in ON of a left join of a join of three tables
+insubquery	71	23	reached: in: in in ON of an inner join of a join of three tables
+insubquery	83	27	reached: in: in in WHERE of a join of three tables
+insubquery	229	76	reached: in: in in a select of a left join
+insubquery	181	60	reached: in: in in a select of an inner join
+insubquery	1321	440	reached: in: in in a select of one table
+insubquery	66	22	reached: in: in in delivered order
+insubquery	84	28	reached: in: in in sorted order
+insubquery	34	11	reached: in: in under LIMIT 0
+insubquery	61	20	reached: in: in with a LIMIT that ends it
+insubquery	349	116	reached: in: in with an aggregate or GROUP BY
+insubquery	45	15	reached: in: refused by the rules: correlated subquery in 
+insubquery	24	8	reached: in: refused: join the table of a correlated IN
+insubquery	21	7	reached: in: refused: leave out an ORDER BY that decides nothing
+insubquery	36	12	reached: in: refused: name the column of the table
+insubquery	21	7	reached: in: refused: write a left join for a correlated NOT IN
+insubquery	26	8	reached: in: refused: write one IN for each SELECT
+insubquery	24	8	reached: in: refused: write one NOT IN for each SELECT
+insubquery	28	9	reached: in: refused: write the value in the list
+insubquery	26	8	reached: in: refused: write the values of VALUES in the list
+insubquery	107	35	reached: in: row that IN beside a NULL leaves out
+insubquery	83	27	reached: in: row that IN beside a NULL lets through
+insubquery	43	14	reached: in: row that IN beside no value leaves out
+insubquery	212	70	reached: in: row that IN beside values leaves out
+insubquery	167	55	reached: in: row that IN beside values lets through
+insubquery	52	17	reached: in: row that NOT IN beside a NULL leaves out
+insubquery	31	10	reached: in: row that NOT IN beside no value lets through
+insubquery	99	33	reached: in: row that NOT IN beside values leaves out
+insubquery	116	38	reached: in: row that NOT IN beside values lets through
+insubquery	11	3	reached: in: rows before the error of a select with in
+insubquery	132	44	reached: in: subquery of NULL alone
+insubquery	1568	522	reached: in: subquery of the table of the statement
+insubquery	85	28	reached: in: subquery that fails in an OR that no row reaches
+insubquery	635	211	reached: in: subquery with a NULL
+insubquery	1051	350	reached: in: subquery with a value twice
+insubquery	379	126	reached: in: subquery without a row
+insubquery	205	68	reached: in: update with in
+insubquery	72	24	reached: in: update with in and RETURNING
+insubquery	8	2	reached: in: update with in and RETURNING that the rules refuse
+insubquery	153	51	reached: in: update with in that changes no row
+insubquery	26	8	reached: in: update with in that computes a value
+insubquery	46	15	reached: in: update with in that fails
+insubquery	19	6	reached: in: update with in that the rules refuse
+insubquery	21	7	reached: or: or beside the access full_scan
+insubquery	21	7	reached: or: or in ON of a left join
+insubquery	21	7	reached: or: or in a select of a left join
+insubquery	21	7	reached: or: or over both tables
+insubquery	8	2	reached: or: or read backward
+insubquery	13	4	reached: or: or read forward
+insubquery	18	6	reached: or: row that no side lets through, in ON of a left join
+insubquery	10	3	reached: or: row that the first side lets through
+insubquery	42	14	reached: or: side with IS NULL
+insubquery	457	152	reached: path backward
+insubquery	443	147	reached: path forward
+insubquery	144	48	reached: path of an index of a descending column
+insubquery	372	124	reached: path of an index with 0 pinned
+insubquery	262	87	reached: path of every row
+insubquery	266	88	reached: path of the primary key with 1 pinned
+insubquery	217	72	reached: plan of the cache checked
+insubquery	124	41	reached: replay of indexes into an empty cache
+insubquery	141	47	reached: restart with indexes in the cache
+insubquery	76	25	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+insubquery	2332	777	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+insubquery	205	68	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+insubquery	83	27	reached: several statements: one commit of a text outside a transaction
+insubquery	387	129	reached: text without a column in SET of a update, ok
+insubquery	54	18	reached: text: a text that runs again, ok
+insubquery	76	25	reached: update WHERE that reads a get of one key ok, rows changed
+insubquery	75	25	reached: update that changes no row of a table with rows
+insubquery	76	25	reached: update that changes some rows of a table
+insubquery	75	25	reached: update with WHERE ok, no row found
+insubquery	76	25	reached: update with WHERE ok, rows changed
+insubquery	2091	697	reached: upsert do nothing on a conflict ok
+insubquery	1788	596	reached: upsert do nothing without a conflict ok
 keys	42	14	insert with a parameter UNIQUE constraint failed
 keys	49	16	insert with a parameter ok
 keys	4	1	reached: NULL argument into a column that takes NULL UNIQUE constraint failed

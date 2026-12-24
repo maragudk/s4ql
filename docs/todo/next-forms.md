@@ -2,9 +2,9 @@
 
 **Agreed** with Markus on 2026-12-23. The forms are built in this order as builders are free. The first, second, and fourth started that day. The counts are of the 24 sampled applications in [next-forms-2026-12-23.md](../research/next-forms-2026-12-23.md).
 
-1. `in (select ...)` and `not in (select ...)`, uncorrelated. 19 applications, 11 in writes. Branch `in-subquery`.
+1. `in (select ...)` and `not in (select ...)`, uncorrelated. 19 applications, 11 in writes. Built on 2026-12-24 ([in-list.md](in-list.md#step-4-x-in-select--and-x-not-in-select-)).
 2. `like` and `not like`, with `escape`. 14. Branch `like`.
-3. Correlated subqueries: `exists`, `not exists`, and a scalar in the select list or in `set`. About 12.
+3. Correlated subqueries: `exists`, `not exists`, `in`, `not in`, and a scalar in the select list or in `set`. About 12.
 4. Text functions and `cast`: `length` first, then `substr`, `replace`, `trim`, `instr`, and `upper`. About 12.
 5. `union` and `union all`, after [CTEs](cte.md). 11.
 
