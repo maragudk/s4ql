@@ -3,9 +3,9 @@
 # required of it, a third, or = for a count that is pinned exactly, and the kind. The kinds are
 # those of testdata/reached/TestSimulation.kinds. Written with S4QL_RECOUNT=1 in a full run: see stmttest.Reached.
 # Do not edit a number by hand.
-default	7429	2476	NULL values in the log
-default	30503	10167	SQLite's error
-default	53	17	aggregate misuse in non-aggregate statements
+default	7706	2568	NULL values in the log
+default	31844	10614	SQLite's error
+default	54	18	aggregate misuse in non-aggregate statements
 default	37	12	aggregates: avg after own writes
 default	9	3	aggregates: avg all NULL
 default	129	43	aggregates: avg by full table scan
@@ -135,6 +135,7 @@ default	10	3	budget: spool of a body and winners around it
 default	10	3	budget: spools of a body and around it
 default	14	4	budget: texts of a DISTINCT
 default	10	3	budget: texts of a window and of its statement
+default	10	3	budget: texts of a window in a body and of the body
 default	10	3	budget: texts of one sort of a window
 default	10	3	budget: texts of two windows
 default	12	4	budget: two copies of the texts of a count(distinct x)
@@ -153,7 +154,7 @@ default	10	3	budget: winners of a left join
 default	56	18	budget: winners of an alias sort in Go
 default	56	18	budget: winners of an alias sort in a database
 default	56	18	budget: winners of an alias sort moved
-default	89	29	budget: write after refusal
+default	99	33	budget: write after refusal
 default	214	71	case: - before a choice
 default	233	77	case: CASE in DEFAULT
 default	41	13	case: CASE in DO UPDATE
@@ -232,23 +233,23 @@ default	4	1	case: refused: a condition beside the operand of CASE
 default	16	5	case: refused: a condition without a comparison
 default	14	4	case: refused: a literal before IS in CASE
 default	10	3	case: refused: a subquery in a function
-default	1052	350	close and open
-default	10393	3464	commits
+default	1102	367	close and open
+default	10784	3594	commits
 default	1100	366	commits of an insert that computed a default expression
-default	1966	655	commits of more than one statement
-default	3607	1202	commits with a parameter
-default	23637	7879	committed writes
-default	449	149	count(*) selects by full table scan
-default	16	5	count(*) selects by index equality
-default	24	8	count(*) selects by index range
-default	75	25	count(*) selects by no-row access
-default	30	10	count(*) selects by primary key get
+default	2017	672	commits of more than one statement
+default	3660	1220	commits with a parameter
+default	24704	8234	committed writes
+default	442	147	count(*) selects by full table scan
+default	17	5	count(*) selects by index equality
+default	25	8	count(*) selects by index range
+default	78	26	count(*) selects by no-row access
+default	31	10	count(*) selects by primary key get
 default	76	25	count(*) selects by primary key range
-default	144	48	count(*) selects in a read-only transaction
-default	87	29	count(*) selects in a write transaction after its own writes
-default	41	13	count(*) selects refused for alias in WHERE
-default	53	17	count(*) selects refused for second aggregate in WHERE
-default	322	107	count(*) selects that failed with an evaluation error
+default	142	47	count(*) selects in a read-only transaction
+default	89	29	count(*) selects in a write transaction after its own writes
+default	42	14	count(*) selects refused for alias in WHERE
+default	54	18	count(*) selects refused for second aggregate in WHERE
+default	326	108	count(*) selects that failed with an evaluation error
 default	78	26	count(*) selects that succeeded through Exec
 default	24	8	count(*) selects with SQLite misuse of aggregate in WHERE
 default	46	15	count(*) selects: 0 rows on an empty table
@@ -299,15 +300,15 @@ default	14	4	countdistinct: rows before the error of a count(distinct x)
 default	196	65	countdistinct: several count(distinct x)
 default	43	14	countdistinct: value of another count(distinct x)
 default	228	76	countdistinct: value of the group before
-default	374	124	crash, then a copy of the cache
-default	422	140	crash, then an empty cache
-default	174	58	crash, then an empty cache, of a log with an index
-default	270	90	create index: 1/1: index … already exists
+default	402	134	crash, then a copy of the cache
+default	434	144	crash, then an empty cache
+default	179	59	crash, then an empty cache, of a log with an index
+default	272	90	create index: 1/1: index … already exists
 default	40	13	create index: 1/1: no such column: …
-default	1198	399	create index: 1/1: no such table: …
+default	1224	408	create index: 1/1: no such table: …
 default	227	75	create index: 1/1: there is already a table named …
-default	244	81	create index: 8/8: attempt to write a readonly database
-default	3760	1253	create index: ok
+default	249	83	create index: 8/8: attempt to write a readonly database
+default	3907	1302	create index: ok
 default	276	92	create tables with a default expression in the log
 default	367	122	create tables with a default in the log
 default	114	38	cte: CTE that shadows a table for a later one
@@ -405,7 +406,7 @@ default	416	138	cte: streamed body with ORDER BY and LIMIT
 default	116	38	cte: streamed body with an aggregate
 default	82	27	cte: streamed body with no clause
 default	138	46	cte: streamed body with no table
-default	90	30	deletes read by an index
+default	92	30	deletes read by an index
 default	25	8	deletes with arithmetic that changed rows in a transaction
 default	17	5	deletes with arithmetic that changed rows of their own
 default	157	52	deletes with arithmetic that succeeded in a transaction
@@ -471,24 +472,24 @@ default	304	101	distinct: sorted order
 default	112	37	distinct: sorted order with LIMIT
 default	5	1	distinct: ties backward
 default	6	2	distinct: ties forward
-default	472	157	drop index: 1/1: no such index: …
+default	470	156	drop index: 1/1: no such index: …
 default	18	6	drop index: 8/8: attempt to write a readonly database
-default	702	234	drop index: ok
-default	91	30	evaluation errors that SQLite's result of their operator justifies
-default	2745	915	failed: no lease
-default	139	46	failed: stopped
-default	1000	333	failed: timeout
-default	901	300	fault: broken read
-default	267	89	fault: conflict
-default	410	136	fault: cut-off
-default	1483	494	fault: lost request
-default	1495	498	fault: lost response
-default	1316	438	fault: no answer
-default	171	57	fault: outage
-default	3196	1065	fault: slow way
-default	112	37	fault: write applied after a crash
-default	316	105	fault: write applied after its caller gave up
-default	934	311	fault: write stuck in the network
+default	735	245	drop index: ok
+default	92	30	evaluation errors that SQLite's result of their operator justifies
+default	2886	962	failed: no lease
+default	144	48	failed: stopped
+default	1060	353	failed: timeout
+default	946	315	fault: broken read
+default	273	91	fault: conflict
+default	429	143	fault: cut-off
+default	1574	524	fault: lost request
+default	1572	524	fault: lost response
+default	1380	460	fault: no answer
+default	179	59	fault: outage
+default	3352	1117	fault: slow way
+default	118	39	fault: write applied after a crash
+default	329	109	fault: write applied after its caller gave up
+default	975	325	fault: write stuck in the network
 default	9	3	groups: HAVING NOT IN
 default	87	29	groups: HAVING keeps all
 default	33	11	groups: HAVING keeps none
@@ -499,7 +500,7 @@ default	21	7	groups: LIMIT cuts groups
 default	18	6	groups: NULL HAVING comparison
 default	10	3	groups: NULL aggregate HAVING rejects a group
 default	99	33	groups: NULL expression key
-default	256	85	groups: NULL key
+default	253	84	groups: NULL key
 default	31	10	groups: ORDER BY key alias
 default	112	37	groups: WHERE rejects an input
 default	54	18	groups: after own writes
@@ -515,11 +516,11 @@ default	67	22	groups: aggregate descending
 default	100	33	groups: aggregate order without LIMIT
 default	15	5	groups: aggregate tie backward
 default	14	4	groups: aggregate tie forward
-default	9	3	groups: ascending index backward
+default	10	3	groups: ascending index backward
 default	6	2	groups: ascending index forward
 default	11	3	groups: both signs of zero
 default	5	1	groups: composite index backward
-default	3	1	groups: composite index forward
+default	4	1	groups: composite index forward
 default	7	2	groups: descending index backward
 default	5	1	groups: descending index forward
 default	4	1	groups: enumerate prefixes
@@ -543,14 +544,14 @@ default	34	11	groups: key comparison
 default	15	5	groups: key concatenation
 default	29	9	groups: key hex
 default	32	10	groups: key lower
-default	14	4	groups: key only
+default	9	3	groups: key only
 default	12	4	groups: key strftime
 default	29	9	groups: later group enters top N
 default	11	3	groups: later input key error
 default	13	4	groups: later term displaces a group
-default	76	25	groups: no result
+default	75	25	groups: no result
 default	155	51	groups: one expression
-default	108	36	groups: one result
+default	106	35	groups: one result
 default	46	15	groups: order by aggregate
 default	94	31	groups: order by aggregate alias
 default	11	3	groups: order by aggregate expression
@@ -591,11 +592,11 @@ default	3	1	groups: scalar in UPDATE ErrSubqueryRows after own writes
 default	49	16	groups: scalar in UPDATE one group
 default	4	1	groups: scalar in UPDATE one group after own writes
 default	24	8	groups: several expressions
-default	314	104	groups: several results
+default	309	103	groups: several results
 default	173	57	groups: shared NULL key
-default	47	15	groups: sort backward
+default	44	14	groups: sort backward
 default	53	17	groups: sort forward
-default	25	8	groups: sort inside a group
+default	26	8	groups: sort inside a group
 default	17	5	groups: text keys differing only in case
 default	42	14	in: IN in HAVING
 default	16	5	in: IN in HAVING in an OR
@@ -705,14 +706,14 @@ default	89	29	in: write of its own that changes nothing
 default	24	8	in: write of its own that fails
 default	121	40	in: write of the log
 default	578	192	in: write of the log before a transaction
-default	444	148	indexes dropped while the rows of a query that read by them were open
+default	477	159	indexes dropped while the rows of a query that read by them were open
 default	55	18	inserts that compute a default judged by the rules
 default	12	4	inserts with an evaluation error of a default: s4ql: division by zero
 default	59	19	inserts with an evaluation error of a default: s4ql: integer overflow
 default	8	2	inserts with an evaluation error of a default: s4ql: length of randomblob that is NULL or below 1
-default	796	=	integrity checks after a crash
-default	796	=	integrity checks after the replay
-default	1592	=	integrity checks at the end
+default	836	=	integrity checks after a crash
+default	836	=	integrity checks after the replay
+default	1672	=	integrity checks at the end
 default	1151	383	joins in a read-only transaction compared with SQLite
 default	3566	1188	joins in a write transaction compared with SQLite
 default	3011	1003	joins of their own compared with SQLite
@@ -1077,7 +1078,7 @@ default	7	2	names: ORDER BY an alias after *
 default	73	24	names: ORDER BY an alias before a column
 default	4	1	names: error: a position out of range in GROUP BY
 default	27	9	names: error: a position out of range in ORDER BY
-default	9167	3055	not run
+default	9681	3227	not run
 default	7	2	or: advice followed: count the rows of NOT EXISTS
 default	7	2	or: advice followed: write OR as a condition of its own
 default	11	3	or: advice followed: write the opposite operator
@@ -1143,11 +1144,11 @@ default	85	28	or: write of its own that changes nothing
 default	11	3	or: write of its own that fails
 default	98	32	or: write of the log
 default	433	144	or: write of the log before a transaction
-default	1086	362	pending
-default	4997	1665	query not read to its end
-default	3308	1102	read-only transactions
-default	3007	1002	refused for the type
-default	513	171	replays of a log with an index
+default	1122	374	pending
+default	5449	1816	query not read to its end
+default	3443	1147	read-only transactions
+default	3075	1025	refused for the type
+default	537	179	replays of a log with an index
 default	494	164	returning: * beside other result columns
 default	59	19	returning: SQLite's error: NOT NULL constraint failed
 default	35	11	returning: SQLite's error: UNIQUE constraint failed
@@ -1230,7 +1231,7 @@ default	728	242	returning: write of its own that changes nothing
 default	53	17	returning: write of its own that fails
 default	680	226	returning: write of the log
 default	3324	1108	returning: write of the log before a transaction
-default	12061	4020	rows of several columns
+default	12627	4209	rows of several columns
 default	23	7	rows: RETURNING in the order of the text
 default	20	6	rows: RETURNING in the reverse of the order of the text
 default	47	15	rows: a default with randomblob for each row
@@ -1304,28 +1305,28 @@ default	18	6	rows: refused: INSERT with SELECT
 default	18	6	rows: refused: REPLACE
 default	16	5	rows: refused: VALUES
 default	7	2	rows: refused: WITH
-default	281	93	selects over a body in a read-only transaction compared with SQLite
-default	774	258	selects over a body in a write transaction compared with SQLite
-default	752	250	selects over a body of their own compared with SQLite
-default	51	17	selects over a body of their own refused or failed, checked by the rules
-default	1743	581	selects read by an index
-default	72	24	selects refused for a LIMIT whose ORDER BY can tie
+default	365	121	selects over a body in a read-only transaction compared with SQLite
+default	1066	355	selects over a body in a write transaction compared with SQLite
+default	1000	333	selects over a body of their own compared with SQLite
+default	64	21	selects over a body of their own refused or failed, checked by the rules
+default	1934	644	selects read by an index
+default	80	26	selects refused for a LIMIT whose ORDER BY can tie
 default	40	13	selects with LIMIT and without ORDER BY with SQLite's error
-default	2853	951	selects with LIMIT that succeeded
-default	2005	668	selects with ORDER BY that gave rows
-default	3873	1291	selects with ORDER BY with SQLite's error
-default	3293	1097	selects with WHERE in a transaction compared with SQLite
-default	482	160	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
-default	772	257	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
-default	175	58	selects with WHERE in a transaction compared with SQLite, read by an index
-default	839	279	selects with WHERE in a transaction that give rows, compared with SQLite
-default	1322	440	selects with WHERE of their own compared with SQLite
-default	196	65	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
-default	323	107	selects with WHERE of their own compared with SQLite, on an engine that reads every row
-default	54	18	selects with WHERE of their own compared with SQLite, read by an index
-default	312	104	selects with WHERE of their own that give rows, compared with SQLite
-default	1484	494	selects with arithmetic that succeeded in a transaction
-default	885	295	selects with arithmetic that succeeded of their own
+default	3347	1115	selects with LIMIT that succeeded
+default	2565	855	selects with ORDER BY that gave rows
+default	4475	1491	selects with ORDER BY with SQLite's error
+default	3319	1106	selects with WHERE in a transaction compared with SQLite
+default	489	163	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
+default	762	254	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
+default	184	61	selects with WHERE in a transaction compared with SQLite, read by an index
+default	849	283	selects with WHERE in a transaction that give rows, compared with SQLite
+default	1334	444	selects with WHERE of their own compared with SQLite
+default	198	66	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
+default	319	106	selects with WHERE of their own compared with SQLite, on an engine that reads every row
+default	55	18	selects with WHERE of their own compared with SQLite, read by an index
+default	316	105	selects with WHERE of their own that give rows, compared with SQLite
+default	1503	501	selects with arithmetic that succeeded in a transaction
+default	896	298	selects with arithmetic that succeeded of their own
 default	78	26	selects with subqueries that failed with ErrSubqueryRows
 default	438	146	selects with subqueries that gave rows
 default	1306	435	selects with subqueries that succeeded
@@ -1333,13 +1334,13 @@ default	780	260	selects with subqueries that succeeded in a transaction
 default	526	175	selects with subqueries that succeeded of their own
 default	233	77	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	145	48	selects with subqueries that succeeded, whose subqueries the engine computed of their own
-default	944	314	selects with subqueries with SQLite's error
-default	9271	3090	skipped
-default	62229	20743	statements in a transaction
-default	4127	1375	statements of IF NOT EXISTS or IF EXISTS that did nothing
-default	3314	1104	statements of IF NOT EXISTS or IF EXISTS that did their work
-default	1098	366	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-default	206	68	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
+default	945	315	selects with subqueries with SQLite's error
+default	9557	3185	skipped
+default	65505	21835	statements in a transaction
+default	4281	1427	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default	3473	1157	statements of IF NOT EXISTS or IF EXISTS that did their work
+default	1140	380	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default	208	69	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 default	10	3	statements of the select list judged by the rules, listed: EXISTS failed before any row
 default	117	39	statements of the select list judged by the rules, listed: EXISTS gave 0
 default	90	30	statements of the select list judged by the rules, listed: EXISTS gave 1
@@ -1350,17 +1351,17 @@ default	141	47	statements of the select list judged by the rules, listed: a scal
 default	38	12	statements of the select list judged by the rules, listed: a select of LIMIT 0
 default	59	19	statements of the select list judged by the rules, listed: a select sorted by an alias of an expression
 default	72	24	statements of the select list judged by the rules, listed: a select without FROM
-default	179	59	statements of the select list judged by the rules, listed: no row
-default	1180	393	statements of the select list judged by the rules, listed: rows
-default	338	112	statements of the select list judged by the rules, refused by the rules
-default	710	236	statements of the select list judged by the rules, select read by the access that the model chooses
-default	54	18	statements of the select list of their own in the log, checked by the rules
-default	160	53	statements of the select list of their own refused or failed, checked by the rules
-default	543	181	statements of the select list refused or failed in a transaction, checked by the rules
-default	13294	4431	statements on an engine that forces an index path
-default	633	211	statements read by the index that their engine forces
-default	2433	811	statements that do nothing in a transaction, compared with SQLite
-default	1694	564	statements that do nothing, compared with SQLite
+default	181	60	statements of the select list judged by the rules, listed: no row
+default	1182	394	statements of the select list judged by the rules, listed: rows
+default	339	113	statements of the select list judged by the rules, refused by the rules
+default	721	240	statements of the select list judged by the rules, select read by the access that the model chooses
+default	53	17	statements of the select list of their own in the log, checked by the rules
+default	158	52	statements of the select list of their own refused or failed, checked by the rules
+default	544	181	statements of the select list refused or failed in a transaction, checked by the rules
+default	14166	4722	statements on an engine that forces an index path
+default	689	229	statements read by the index that their engine forces
+default	2542	847	statements that do nothing in a transaction, compared with SQLite
+default	1739	579	statements that do nothing, compared with SQLite
 default	7717	2572	statements with RETURNING
 default	386	128	statements with RETURNING in a transaction whose rows are compared with SQLite
 default	495	165	statements with RETURNING of their own that gave rows
@@ -1372,31 +1373,31 @@ default	188	62	statements with RETURNING that gave rows in a transaction that wa
 default	3427	1142	statements with RETURNING with SQLite's error
 default	32	10	statements with a correlated subquery, refused
 default	25	8	statements with a subquery of another type than its column, refused
-default	3124	1041	statements with a value on the left
-default	451	150	statements with a value on the left read by a key or an index
-default	305	101	statements with a value on the left that found rows
-default	1383	461	statements with a value on the left with SQLite's error
-default	9682	3227	statements with arithmetic
+default	3140	1046	statements with a value on the left
+default	465	155	statements with a value on the left read by a key or an index
+default	306	102	statements with a value on the left that found rows
+default	1390	463	statements with a value on the left with SQLite's error
+default	9768	3256	statements with arithmetic
 default	318	106	statements with arithmetic refused by the rules of its types
 default	406	135	statements with arithmetic refused for its types in a transaction
-default	222	74	statements with arithmetic refused for its types of their own
-default	279	93	statements with arithmetic refused or failed in a transaction, checked by the rules
-default	128	42	statements with arithmetic that failed: s4ql: division by zero in a transaction
-default	78	26	statements with arithmetic that failed: s4ql: division by zero of their own
+default	224	74	statements with arithmetic refused for its types of their own
+default	278	92	statements with arithmetic refused or failed in a transaction, checked by the rules
+default	137	45	statements with arithmetic that failed: s4ql: division by zero in a transaction
+default	81	27	statements with arithmetic that failed: s4ql: division by zero of their own
 default	71	23	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-default	43	14	statements with arithmetic that failed: s4ql: integer overflow of their own
+default	44	14	statements with arithmetic that failed: s4ql: integer overflow of their own
 default	26	8	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
 default	5	1	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-default	3442	1147	statements with arithmetic with SQLite's error
+default	3478	1159	statements with arithmetic with SQLite's error
 default	24	8	statements with randomblob in SET refused for the type
 default	4	1	statements with randomblob in SET that failed: s4ql: length of randomblob that is NULL or below 1
 default	45	15	statements with randomblob in SET that found no row
 default	28	9	statements with randomblob in SET that found rows
 default	29	9	statements with randomblob in WHERE refused for the type
-default	4	1	statements with randomblob in WHERE that failed: s4ql: length of randomblob that is NULL or below 1
-default	44	14	statements with randomblob in WHERE that found no row
-default	21	7	statements with randomblob in WHERE that found rows
-default	3841	1280	statements with subqueries
+default	5	1	statements with randomblob in WHERE that failed: s4ql: length of randomblob that is NULL or below 1
+default	42	14	statements with randomblob in WHERE that found no row
+default	22	7	statements with randomblob in WHERE that found rows
+default	3842	1280	statements with subqueries
 default	26	8	statements with subqueries and an argument of LIMIT that s4ql refuses
 default	202	67	statements with subqueries in a transaction whose values are checked against SQLite's
 default	88	29	statements with subqueries of the log whose values are checked against SQLite's
@@ -1405,7 +1406,7 @@ default	89	29	statements with subqueries that failed: no lease
 default	22	7	statements with subqueries that failed: timeout
 default	1137	379	statements with subqueries that succeeded, whose subqueries the engine did not compute
 default	383	127	statements with two subqueries or more that succeeded
-default	15	5	subqueries in a transaction: subquery that gave ErrSubqueryRows
+default	14	4	subqueries in a transaction: subquery that gave ErrSubqueryRows
 default	114	38	subqueries in a transaction: subquery whose value was NULL
 default	111	37	subqueries in a transaction: subquery whose value was that of its one row
 default	38	12	subqueries of the log: subquery whose value was NULL
@@ -1413,24 +1414,24 @@ default	61	20	subqueries of the log: subquery whose value was that of its one ro
 default	4	1	subqueries of their own: subquery that gave ErrSubqueryRows
 default	70	23	subqueries of their own: subquery whose value was NULL
 default	47	15	subqueries of their own: subquery whose value was that of its one row
-default	50635	16878	succeeded
-default	1602	534	texts of several statements in a transaction
-default	1008	336	texts of several statements of their own
+default	53810	17936	succeeded
+default	1650	550	texts of several statements in a transaction
+default	1033	344	texts of several statements of their own
 default	134	44	texts of several statements refused before any statement ran
-default	324	108	texts of several statements that failed after a statement succeeded in a transaction
-default	370	123	texts of several statements that failed after a statement succeeded of their own
-default	317	105	texts of several statements that failed after a statement succeeded, as SQLite's error
-default	175	58	texts of several statements that failed after a statement succeeded, as failed
+default	332	110	texts of several statements that failed after a statement succeeded in a transaction
+default	382	127	texts of several statements that failed after a statement succeeded of their own
+default	325	108	texts of several statements that failed after a statement succeeded, as SQLite's error
+default	181	60	texts of several statements that failed after a statement succeeded, as failed
 default	98	32	texts of several statements that failed after a statement succeeded, as skipped
-default	104	34	texts of several statements that failed after a statement succeeded, as unknown
-default	563	187	texts of several statements that failed at their first statement in a transaction
-default	326	108	texts of several statements that failed at their first statement of their own
-default	634	211	texts of several statements that ran to their end in a transaction
-default	218	72	texts of several statements that ran to their end of their own
+default	110	36	texts of several statements that failed after a statement succeeded, as unknown
+default	566	188	texts of several statements that failed at their first statement in a transaction
+default	331	110	texts of several statements that failed at their first statement of their own
+default	671	223	texts of several statements that ran to their end in a transaction
+default	226	75	texts of several statements that ran to their end of their own
 default	20	6	texts of several statements whose call did not return after a statement succeeded
-default	311	103	texts of several statements with a commit of each of two statements or more
-default	147	49	texts of several statements with one commit
-default	352	117	texts with aggregate that s4ql does not support
+default	322	107	texts of several statements with a commit of each of two statements or more
+default	151	50	texts of several statements with one commit
+default	346	115	texts with aggregate that s4ql does not support
 default	11	3	time: advice followed: leave the column out of an insert
 default	16	5	time: advice followed: leave the modifier out
 default	7	2	time: advice followed: select the column
@@ -1497,24 +1498,24 @@ default	39	13	time: unixepoch in a subquery
 default	49	16	time: unixepoch in the WHERE of DO UPDATE
 default	99	33	time: unixepoch in the argument of an aggregate
 default	116	38	time: unixepoch in the select list
-default	8247	2749	transactions committed
-default	265	88	transactions not committed
-default	2994	998	transactions rolled back
-default	214	71	transactions unknown
-default	529	176	unknown
-default	12952	4317	updates and deletes
-default	2601	867	updates and deletes in a transaction whose count of changes is compared with SQLite
-default	709	236	updates and deletes of their own whose count of changes is compared with SQLite
-default	914	304	updates and deletes that change no row, compared with SQLite
-default	2675	891	updates and deletes that succeeded and changed rows
-default	4759	1586	updates and deletes with SQLite's error
+default	8636	2878	transactions committed
+default	273	91	transactions not committed
+default	3136	1045	transactions rolled back
+default	221	73	transactions unknown
+default	556	185	unknown
+default	13008	4336	updates and deletes
+default	2616	872	updates and deletes in a transaction whose count of changes is compared with SQLite
+default	721	240	updates and deletes of their own whose count of changes is compared with SQLite
+default	922	307	updates and deletes that change no row, compared with SQLite
+default	2694	898	updates and deletes that succeeded and changed rows
+default	4777	1592	updates and deletes with SQLite's error
 default	277	92	updates read by an index
 default	616	205	updates with arithmetic that changed rows in a transaction
 default	330	110	updates with arithmetic that changed rows of their own
-default	980	326	updates with arithmetic that succeeded in a transaction
+default	979	326	updates with arithmetic that succeeded in a transaction
 default	614	204	updates with arithmetic that succeeded of their own
 default	20	6	updates with subqueries and RETURNING that gave rows
-default	55	18	updates with subqueries that changed rows in a transaction
+default	54	18	updates with subqueries that changed rows in a transaction
 default	42	14	updates with subqueries that changed rows of their own
 default	6	2	updates with subqueries that failed with ErrSubqueryRows
 default	292	97	updates with subqueries that succeeded
@@ -1523,19 +1524,19 @@ default	129	43	updates with subqueries that succeeded of their own
 default	83	27	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	68	22	updates with subqueries that succeeded, whose subqueries the engine computed of their own
 default	282	94	updates with subqueries with SQLite's error
-default	29451	9817	upserts
-default	9370	3123	upserts in a transaction whose count of changes is compared with SQLite
+default	31726	10575	upserts
+default	10271	3423	upserts in a transaction whose count of changes is compared with SQLite
 default	84	28	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 default	22	7	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-default	2308	769	upserts of their own in the log, checked by the rules
-default	2245	748	upserts of their own whose count of changes is compared with SQLite
+default	2498	832	upserts of their own in the log, checked by the rules
+default	2424	808	upserts of their own whose count of changes is compared with SQLite
 default	153	51	upserts refused by s4ql's rules
-default	2905	968	upserts that change no row, compared with SQLite
-default	7251	2417	upserts with DO NOTHING that succeeded and changed a row
-default	7287	2429	upserts with DO NOTHING that succeeded and changed no row
+default	3065	1021	upserts that change no row, compared with SQLite
+default	7938	2646	upserts with DO NOTHING that succeeded and changed a row
+default	7840	2613	upserts with DO NOTHING that succeeded and changed no row
 default	868	289	upserts with DO UPDATE that succeeded and changed a row
 default	51	17	upserts with DO UPDATE that succeeded and changed no row
-default	6264	2088	upserts with SQLite's error
+default	6739	2246	upserts with SQLite's error
 default	169	56	upserts with an evaluation error
 default	982	327	values of a default in the log
 default	206	68	values: NULL of an expression for a column with a default
@@ -1638,6 +1639,112 @@ default	15	5	values: refused: write a hex literal as a decimal
 default	65	21	values: the first row fails: NOT NULL constraint failed
 default	59	19	values: the first row fails: UNIQUE constraint failed
 default	31	10	values: the first row fails: evaluation error
+default	35	11	windows: LIMIT 0
+default	232	77	windows: NULL in the ORDER BY of a window
+default	17	5	windows: a merged body under a window function
+default	5	1	windows: a merged body under a window function and LIMIT
+default	10	3	windows: a streamed body under DISTINCT
+default	10	3	windows: a streamed body under DISTINCT and LIMIT
+default	16	5	windows: a streamed body under GROUP BY
+default	10	3	windows: a streamed body under GROUP BY and LIMIT
+default	101	33	windows: a streamed body under ORDER BY
+default	95	31	windows: a streamed body under ORDER BY and LIMIT
+default	61	20	windows: a streamed body under a window function
+default	13	4	windows: a streamed body under a window function and LIMIT
+default	4	1	windows: a streamed body under a window function over GROUP BY and LIMIT
+default	15	5	windows: a streamed body under an aggregate
+default	43	14	windows: a streamed body under no clause
+default	3	1	windows: advice followed: compute with the number around it
+default	6	2	windows: advice followed: drop the duplicates around a count
+default	5	1	windows: advice followed: end the ORDER BY of a LIMIT with the key
+default	7	2	windows: advice followed: end the ORDER BY of a window over a body with its key
+default	3	1	windows: advice followed: end the ORDER BY of the window with every column of the keys
+default	4	1	windows: advice followed: filter around a number
+default	5	1	windows: advice followed: give the window an ORDER BY
+default	10	3	windows: advice followed: leave out DISTINCT before a number
+default	7	2	windows: advice followed: leave the count out of ORDER BY
+default	5	1	windows: advice followed: list the key of a body for a window over it
+default	4	1	windows: advice followed: order by the alias of the number
+default	4	1	windows: advice followed: run a subquery of IN with a number first
+default	6	2	windows: advice followed: write the window in OVER
+default	22	7	windows: body merged
+default	402	134	windows: body streamed
+default	121	40	windows: condition on the number of a row in its partition
+default	6	2	windows: condition over a merged body: full scan
+default	13	4	windows: condition that drops rows of a streamed body with GROUP BY
+default	22	7	windows: condition that drops rows of a streamed body with a window function
+default	3	1	windows: condition that drops rows of a streamed body with a window function and LIMIT
+default	4	1	windows: condition that drops rows of a streamed body with a window function over GROUP BY
+default	56	18	windows: count beside a number
+default	36	12	windows: count of rows that the LIMIT leaves out
+default	19	6	windows: count(*) over () over a left join
+default	164	54	windows: count(*) over () over a table
+default	11	3	windows: count(*) over () over an inner join
+default	10	3	windows: count(*) over () over groups of a left join
+default	82	27	windows: count(*) over () over groups of a table
+default	6	2	windows: count(*) over () over groups of an inner join
+default	9	3	windows: error of a streamed body: s4ql: division by zero
+default	7	2	windows: error of a streamed body: s4ql: integer overflow
+default	78	26	windows: one window function twice
+default	99	33	windows: partition of NULL with several rows
+default	219	73	windows: partitions of several rows
+default	8	2	windows: refused by the rules: LIMIT under an ORDER BY that can tie
+default	14	4	windows: refused by the rules: join without a lookup
+default	19	6	windows: refused by the rules: left join without a lookup
+default	15	5	windows: refused by the rules: row_number over a body whose rows can tie
+default	11	3	windows: refused by the rules: row_number under an ORDER BY that can tie
+default	10	3	windows: refused: compute a running sum in the application
+default	15	5	windows: refused: compute another window function in the application
+default	7	2	windows: refused: compute with the number around it
+default	12	4	windows: refused: drop the duplicates around a count
+default	5	1	windows: refused: end the ORDER BY of a LIMIT with the key
+default	3	1	windows: refused: end the ORDER BY of a LIMIT with the rest of the key
+default	8	2	windows: refused: end the ORDER BY of a window over a body with its key
+default	5	1	windows: refused: end the ORDER BY of the window with every column of the keys
+default	3	1	windows: refused: end the ORDER BY of the window with the key
+default	3	1	windows: refused: end the ORDER BY of the window with the rest of the key
+default	12	4	windows: refused: filter around a number
+default	10	3	windows: refused: give the window an ORDER BY
+default	18	6	windows: refused: leave out DISTINCT before a number
+default	8	2	windows: refused: leave out the frame
+default	12	4	windows: refused: leave the count out of ORDER BY
+default	7	2	windows: refused: list the key of a body for a window over it
+default	3	1	windows: refused: number the groups around them
+default	3	1	windows: refused: number the groups, and compute with the number, around them
+default	5	1	windows: refused: order by the alias of the number
+default	11	3	windows: refused: put NULL last with a term
+default	7	2	windows: refused: run a subquery of IN with a number first
+default	6	2	windows: refused: select an aggregate over a partition with GROUP BY
+default	12	4	windows: refused: write the window in OVER
+default	44	14	windows: row_number over a left join
+default	421	140	windows: row_number over a table
+default	30	10	windows: row_number over an inner join
+default	3	1	windows: rows before the error of a window function
+default	74	24	windows: rows in the order of a number
+default	13	4	windows: rows in the order of the position of a number
+default	66	22	windows: rows that tie in the ORDER BY
+default	21	7	windows: rows that tie in the order of a streamed body
+default	103	34	windows: rows without an ORDER BY
+default	376	125	windows: selects in a chain: 2
+default	24	8	windows: selects in a chain: 3
+default	149	49	windows: several windows
+default	299	99	windows: streamed body in a drawn direction
+default	17	5	windows: streamed body that is not run
+default	71	23	windows: streamed body with GROUP BY
+default	27	9	windows: streamed body with ORDER BY and LIMIT
+default	279	93	windows: streamed body with a window function
+default	8	2	windows: streamed body with a window function and LIMIT
+default	17	5	windows: streamed body with a window function over GROUP BY
+default	44	14	windows: total of a body whose rows a LIMIT leaves out
+default	233	77	windows: window by an expression
+default	58	19	windows: window function beside a *
+default	98	32	windows: window function over no row
+default	33	11	windows: window function that fails: s4ql: division by zero
+default	7	2	windows: window function that fails: s4ql: integer overflow
+default	163	54	windows: window function with LIMIT
+default	395	131	windows: window in another order than that of the scan
+default	305	101	windows: window whose first term ties
+default	312	104	windows: window with a descending term
 default	724	241	writes with arithmetic in the log
 default/mixed	33	11	NULL values in the log
 default/mixed	1551	517	SQLite's error
@@ -6486,184 +6593,221 @@ default/keys	477	159	upserts with DO NOTHING that succeeded and changed no row
 default/keys	54	18	upserts with DO UPDATE that succeeded and changed a row
 default/keys	794	264	upserts with SQLite's error
 default/keys	19	6	writes with arithmetic in the log
-default/windows	273	91	NULL values in the log
-default/windows	1218	406	SQLite's error
+default/windows	271	90	NULL values in the log
+default/windows	1301	433	SQLite's error
 default/windows	10	3	budget: keys beside a count over a window
 default/windows	10	3	budget: rows of a LIMIT beside a count over a window
 default/windows	10	3	budget: texts of a window and of its statement
+default/windows	10	3	budget: texts of a window in a body and of the body
 default/windows	10	3	budget: texts of one sort of a window
 default/windows	10	3	budget: texts of two windows
 default/windows	10	3	budget: write after refusal
-default/windows	48	16	close and open
-default/windows	439	146	commits
-default/windows	58	19	commits of more than one statement
-default/windows	54	18	commits with a parameter
-default/windows	1266	422	committed writes
-default/windows	5	1	count(*) selects that failed with an evaluation error
-default/windows	27	9	crash, then a copy of the cache
-default/windows	13	4	crash, then an empty cache
-default/windows	6	2	crash, then an empty cache, of a log with an index
+default/windows	50	16	close and open
+default/windows	386	128	commits
+default/windows	56	18	commits of more than one statement
+default/windows	51	17	commits with a parameter
+default/windows	1072	357	committed writes
+default/windows	6	2	count(*) selects that failed with an evaluation error
+default/windows	28	9	crash, then a copy of the cache
+default/windows	12	4	crash, then an empty cache
+default/windows	5	1	crash, then an empty cache, of a log with an index
 default/windows	25	8	create index: 1/1: no such table: …
-default/windows	9	3	create index: 8/8: attempt to write a readonly database
-default/windows	214	71	create index: ok
-default/windows	6	2	distinct: DISTINCT over a table
-default/windows	4	1	distinct: DISTINCT over a table: duplicates dropped
-default/windows	38	12	drop index: ok
-default/windows	148	49	failed: no lease
-default/windows	3	1	failed: stopped
-default/windows	78	26	failed: timeout
-default/windows	41	13	fault: broken read
-default/windows	13	4	fault: conflict
-default/windows	30	10	fault: cut-off
-default/windows	85	28	fault: lost request
-default/windows	69	23	fault: lost response
-default/windows	81	27	fault: no answer
-default/windows	10	3	fault: outage
-default/windows	176	58	fault: slow way
+default/windows	8	2	create index: 8/8: attempt to write a readonly database
+default/windows	144	48	create index: ok
+default/windows	33	11	drop index: ok
+default/windows	143	47	failed: no lease
+default/windows	5	1	failed: stopped
+default/windows	54	18	failed: timeout
+default/windows	43	14	fault: broken read
+default/windows	7	2	fault: conflict
+default/windows	20	6	fault: cut-off
+default/windows	86	28	fault: lost request
+default/windows	79	26	fault: lost response
+default/windows	67	22	fault: no answer
+default/windows	8	2	fault: outage
+default/windows	155	51	fault: slow way
 default/windows	6	2	fault: write applied after a crash
-default/windows	14	4	fault: write applied after its caller gave up
-default/windows	57	19	fault: write stuck in the network
-default/windows	5	1	groups: NULL key
-default/windows	5	1	groups: key only
-default/windows	9	3	groups: several results
-default/windows	4	1	groups: sort backward
-default/windows	35	11	indexes dropped while the rows of a query that read by them were open
+default/windows	11	3	fault: write applied after its caller gave up
+default/windows	43	14	fault: write stuck in the network
+default/windows	4	1	groups: several results
+default/windows	32	10	indexes dropped while the rows of a query that read by them were open
 default/windows	40	=	integrity checks after a crash
 default/windows	40	=	integrity checks after the replay
 default/windows	80	=	integrity checks at the end
-default/windows	917	305	not run
+default/windows	514	171	not run
 default/windows	35	11	pending
-default/windows	384	128	query not read to its end
-default/windows	150	50	read-only transactions
-default/windows	87	29	refused for the type
-default/windows	24	8	replays of a log with an index
-default/windows	585	195	rows of several columns
-default/windows	137	45	selects read by an index
-default/windows	17	5	selects refused for a LIMIT whose ORDER BY can tie
-default/windows	444	148	selects with LIMIT that succeeded
-default/windows	536	178	selects with ORDER BY that gave rows
-default/windows	537	179	selects with ORDER BY with SQLite's error
-default/windows	14	4	selects with WHERE in a transaction compared with SQLite
-default/windows	3	1	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
-default/windows	3	1	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
-default/windows	3	1	selects with WHERE in a transaction compared with SQLite, read by an index
+default/windows	448	149	query not read to its end
+default/windows	135	45	read-only transactions
+default/windows	67	22	refused for the type
+default/windows	22	7	replays of a log with an index
+default/windows	561	187	rows of several columns
+default/windows	84	28	selects over a body in a read-only transaction compared with SQLite
+default/windows	292	97	selects over a body in a write transaction compared with SQLite
+default/windows	248	82	selects over a body of their own compared with SQLite
+default/windows	13	4	selects over a body of their own refused or failed, checked by the rules
+default/windows	183	61	selects read by an index
+default/windows	8	2	selects refused for a LIMIT whose ORDER BY can tie
+default/windows	494	164	selects with LIMIT that succeeded
+default/windows	560	186	selects with ORDER BY that gave rows
+default/windows	602	200	selects with ORDER BY with SQLite's error
+default/windows	11	3	selects with WHERE in a transaction compared with SQLite
+default/windows	4	1	selects with WHERE in a transaction compared with SQLite, read by an index
 default/windows	9	3	selects with WHERE in a transaction that give rows, compared with SQLite
-default/windows	10	3	selects with WHERE of their own compared with SQLite
-default/windows	4	1	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
-default/windows	9	3	selects with WHERE of their own that give rows, compared with SQLite
-default/windows	31	10	selects with arithmetic that succeeded in a transaction
-default/windows	12	4	selects with arithmetic that succeeded of their own
-default/windows	328	109	skipped
-default/windows	3642	1214	statements in a transaction
-default/windows	260	86	statements of IF NOT EXISTS or IF EXISTS that did nothing
-default/windows	198	66	statements of IF NOT EXISTS or IF EXISTS that did their work
+default/windows	4	1	selects with WHERE of their own compared with SQLite
+default/windows	19	6	selects with arithmetic that succeeded in a transaction
+default/windows	9	3	selects with arithmetic that succeeded of their own
+default/windows	274	91	skipped
+default/windows	3234	1078	statements in a transaction
+default/windows	154	51	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default/windows	159	53	statements of IF NOT EXISTS or IF EXISTS that did their work
 default/windows	42	14	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-default/windows	845	281	statements on an engine that forces an index path
-default/windows	34	11	statements read by the index that their engine forces
-default/windows	190	63	statements that do nothing in a transaction, compared with SQLite
-default/windows	70	23	statements that do nothing, compared with SQLite
-default/windows	96	32	statements with arithmetic
-default/windows	12	4	statements with arithmetic that failed: s4ql: division by zero in a transaction
-default/windows	4	1	statements with arithmetic that failed: s4ql: division by zero of their own
-default/windows	27	9	statements with arithmetic with SQLite's error
-default/windows	3501	1167	succeeded
-default/windows	69	23	texts of several statements in a transaction
-default/windows	39	13	texts of several statements of their own
-default/windows	17	5	texts of several statements that failed after a statement succeeded in a transaction
-default/windows	27	9	texts of several statements that failed after a statement succeeded of their own
-default/windows	17	5	texts of several statements that failed after a statement succeeded, as SQLite's error
-default/windows	16	5	texts of several statements that failed after a statement succeeded, as failed
-default/windows	11	3	texts of several statements that failed after a statement succeeded, as unknown
-default/windows	4	1	texts of several statements that failed at their first statement of their own
-default/windows	51	17	texts of several statements that ran to their end in a transaction
+default/windows	861	287	statements on an engine that forces an index path
+default/windows	54	18	statements read by the index that their engine forces
+default/windows	109	36	statements that do nothing in a transaction, compared with SQLite
+default/windows	45	15	statements that do nothing, compared with SQLite
+default/windows	73	24	statements with arithmetic
+default/windows	10	3	statements with arithmetic that failed: s4ql: division by zero in a transaction
+default/windows	3	1	statements with arithmetic that failed: s4ql: division by zero of their own
+default/windows	26	8	statements with arithmetic with SQLite's error
+default/windows	3154	1051	succeeded
+default/windows	48	16	texts of several statements in a transaction
+default/windows	25	8	texts of several statements of their own
+default/windows	8	2	texts of several statements that failed after a statement succeeded in a transaction
+default/windows	12	4	texts of several statements that failed after a statement succeeded of their own
+default/windows	8	2	texts of several statements that failed after a statement succeeded, as SQLite's error
+default/windows	6	2	texts of several statements that failed after a statement succeeded, as failed
+default/windows	6	2	texts of several statements that failed after a statement succeeded, as unknown
+default/windows	3	1	texts of several statements that failed at their first statement in a transaction
+default/windows	5	1	texts of several statements that failed at their first statement of their own
+default/windows	37	12	texts of several statements that ran to their end in a transaction
 default/windows	8	2	texts of several statements that ran to their end of their own
-default/windows	21	7	texts of several statements with a commit of each of two statements or more
-default/windows	5	1	texts of several statements with one commit
-default/windows	378	126	transactions committed
-default/windows	7	2	transactions not committed
-default/windows	137	45	transactions rolled back
-default/windows	4	1	transactions unknown
-default/windows	35	11	unknown
-default/windows	81	27	updates and deletes
-default/windows	28	9	updates and deletes in a transaction whose count of changes is compared with SQLite
-default/windows	7	2	updates and deletes of their own whose count of changes is compared with SQLite
-default/windows	16	5	updates and deletes that change no row, compared with SQLite
-default/windows	17	5	updates and deletes that succeeded and changed rows
-default/windows	27	9	updates and deletes with SQLite's error
-default/windows	2991	997	upserts
-default/windows	1169	389	upserts in a transaction whose count of changes is compared with SQLite
-default/windows	210	70	upserts of their own in the log, checked by the rules
-default/windows	197	65	upserts of their own whose count of changes is compared with SQLite
-default/windows	167	55	upserts that change no row, compared with SQLite
-default/windows	797	265	upserts with DO NOTHING that succeeded and changed a row
-default/windows	736	245	upserts with DO NOTHING that succeeded and changed no row
-default/windows	487	162	upserts with SQLite's error
-default/windows	42	14	windows: LIMIT 0
-default/windows	310	103	windows: NULL in the ORDER BY of a window
-default/windows	8	2	windows: advice followed: compute with the number in the application
-default/windows	10	3	windows: advice followed: end the ORDER BY of a LIMIT with the key
-default/windows	5	1	windows: advice followed: end the ORDER BY of a LIMIT with the rest of the key
+default/windows	11	3	texts of several statements with a commit of each of two statements or more
+default/windows	4	1	texts of several statements with one commit
+default/windows	383	127	transactions committed
+default/windows	6	2	transactions not committed
+default/windows	138	46	transactions rolled back
+default/windows	5	1	transactions unknown
+default/windows	27	9	unknown
+default/windows	54	18	updates and deletes
+default/windows	18	6	updates and deletes in a transaction whose count of changes is compared with SQLite
+default/windows	14	4	updates and deletes of their own whose count of changes is compared with SQLite
+default/windows	6	2	updates and deletes that change no row, compared with SQLite
+default/windows	21	7	updates and deletes that succeeded and changed rows
+default/windows	16	5	updates and deletes with SQLite's error
+default/windows	2275	758	upserts
+default/windows	901	300	upserts in a transaction whose count of changes is compared with SQLite
+default/windows	190	63	upserts of their own in the log, checked by the rules
+default/windows	179	59	upserts of their own whose count of changes is compared with SQLite
+default/windows	160	53	upserts that change no row, compared with SQLite
+default/windows	687	229	upserts with DO NOTHING that succeeded and changed a row
+default/windows	553	184	upserts with DO NOTHING that succeeded and changed no row
+default/windows	475	158	upserts with SQLite's error
+default/windows	35	11	windows: LIMIT 0
+default/windows	232	77	windows: NULL in the ORDER BY of a window
+default/windows	17	5	windows: a merged body under a window function
+default/windows	5	1	windows: a merged body under a window function and LIMIT
+default/windows	10	3	windows: a streamed body under DISTINCT
+default/windows	10	3	windows: a streamed body under DISTINCT and LIMIT
+default/windows	16	5	windows: a streamed body under GROUP BY
+default/windows	10	3	windows: a streamed body under GROUP BY and LIMIT
+default/windows	101	33	windows: a streamed body under ORDER BY
+default/windows	95	31	windows: a streamed body under ORDER BY and LIMIT
+default/windows	61	20	windows: a streamed body under a window function
+default/windows	13	4	windows: a streamed body under a window function and LIMIT
+default/windows	4	1	windows: a streamed body under a window function over GROUP BY and LIMIT
+default/windows	15	5	windows: a streamed body under an aggregate
+default/windows	43	14	windows: a streamed body under no clause
+default/windows	3	1	windows: advice followed: compute with the number around it
+default/windows	6	2	windows: advice followed: drop the duplicates around a count
+default/windows	5	1	windows: advice followed: end the ORDER BY of a LIMIT with the key
+default/windows	7	2	windows: advice followed: end the ORDER BY of a window over a body with its key
 default/windows	3	1	windows: advice followed: end the ORDER BY of the window with every column of the keys
-default/windows	3	1	windows: advice followed: end the ORDER BY of the window with the key
-default/windows	3	1	windows: advice followed: end the ORDER BY of the window with the rest of the key
-default/windows	6	2	windows: advice followed: give the window an ORDER BY
-default/windows	14	4	windows: advice followed: leave out DISTINCT before a number
-default/windows	4	1	windows: advice followed: leave out the frame
-default/windows	8	2	windows: advice followed: leave the count out of ORDER BY
-default/windows	9	3	windows: advice followed: order by the alias of the number
-default/windows	9	3	windows: advice followed: put NULL last with a term
-default/windows	7	2	windows: advice followed: write the window in OVER
-default/windows	89	29	windows: count beside a number
-default/windows	64	21	windows: count of rows that the LIMIT leaves out
-default/windows	38	12	windows: count(*) over () over a left join
-default/windows	220	73	windows: count(*) over () over a table
-default/windows	20	6	windows: count(*) over () over an inner join
-default/windows	14	4	windows: count(*) over () over groups of a left join
-default/windows	107	35	windows: count(*) over () over groups of a table
-default/windows	15	5	windows: count(*) over () over groups of an inner join
-default/windows	114	38	windows: one window function twice
-default/windows	151	50	windows: partition of NULL with several rows
-default/windows	329	109	windows: partitions of several rows
-default/windows	17	5	windows: refused by the rules: LIMIT under an ORDER BY that can tie
-default/windows	23	7	windows: refused by the rules: join without a lookup
-default/windows	29	9	windows: refused by the rules: left join without a lookup
-default/windows	18	6	windows: refused by the rules: row_number under an ORDER BY that can tie
+default/windows	4	1	windows: advice followed: filter around a number
+default/windows	5	1	windows: advice followed: give the window an ORDER BY
+default/windows	10	3	windows: advice followed: leave out DISTINCT before a number
+default/windows	7	2	windows: advice followed: leave the count out of ORDER BY
+default/windows	5	1	windows: advice followed: list the key of a body for a window over it
+default/windows	4	1	windows: advice followed: order by the alias of the number
+default/windows	4	1	windows: advice followed: run a subquery of IN with a number first
+default/windows	6	2	windows: advice followed: write the window in OVER
+default/windows	22	7	windows: body merged
+default/windows	402	134	windows: body streamed
+default/windows	121	40	windows: condition on the number of a row in its partition
+default/windows	6	2	windows: condition over a merged body: full scan
+default/windows	13	4	windows: condition that drops rows of a streamed body with GROUP BY
+default/windows	22	7	windows: condition that drops rows of a streamed body with a window function
+default/windows	3	1	windows: condition that drops rows of a streamed body with a window function and LIMIT
+default/windows	4	1	windows: condition that drops rows of a streamed body with a window function over GROUP BY
+default/windows	56	18	windows: count beside a number
+default/windows	36	12	windows: count of rows that the LIMIT leaves out
+default/windows	19	6	windows: count(*) over () over a left join
+default/windows	164	54	windows: count(*) over () over a table
+default/windows	11	3	windows: count(*) over () over an inner join
+default/windows	10	3	windows: count(*) over () over groups of a left join
+default/windows	82	27	windows: count(*) over () over groups of a table
+default/windows	6	2	windows: count(*) over () over groups of an inner join
+default/windows	9	3	windows: error of a streamed body: s4ql: division by zero
+default/windows	7	2	windows: error of a streamed body: s4ql: integer overflow
+default/windows	78	26	windows: one window function twice
+default/windows	99	33	windows: partition of NULL with several rows
+default/windows	219	73	windows: partitions of several rows
+default/windows	8	2	windows: refused by the rules: LIMIT under an ORDER BY that can tie
+default/windows	14	4	windows: refused by the rules: join without a lookup
+default/windows	19	6	windows: refused by the rules: left join without a lookup
+default/windows	15	5	windows: refused by the rules: row_number over a body whose rows can tie
+default/windows	11	3	windows: refused by the rules: row_number under an ORDER BY that can tie
 default/windows	10	3	windows: refused: compute a running sum in the application
-default/windows	17	5	windows: refused: compute another window function in the application
-default/windows	17	5	windows: refused: compute with the number in the application
-default/windows	15	5	windows: refused: count in a statement of its own
-default/windows	11	3	windows: refused: end the ORDER BY of a LIMIT with the key
-default/windows	6	2	windows: refused: end the ORDER BY of a LIMIT with the rest of the key
-default/windows	6	2	windows: refused: end the ORDER BY of the window with every column of the keys
-default/windows	7	2	windows: refused: end the ORDER BY of the window with the key
-default/windows	5	1	windows: refused: end the ORDER BY of the window with the rest of the key
-default/windows	14	4	windows: refused: give the window an ORDER BY
-default/windows	30	10	windows: refused: leave out DISTINCT before a number
-default/windows	14	4	windows: refused: leave out the frame
-default/windows	14	4	windows: refused: leave the count out of ORDER BY
-default/windows	7	2	windows: refused: number the groups in the application
-default/windows	14	4	windows: refused: order by the alias of the number
-default/windows	13	4	windows: refused: put NULL last with a term
-default/windows	10	3	windows: refused: select an aggregate over a partition with GROUP BY
-default/windows	10	3	windows: refused: write the window in OVER
-default/windows	81	27	windows: row_number over a left join
-default/windows	609	203	windows: row_number over a table
-default/windows	55	18	windows: row_number over an inner join
-default/windows	5	1	windows: rows before the error of a window function
-default/windows	106	35	windows: rows in the order of a number
-default/windows	23	7	windows: rows in the order of the position of a number
-default/windows	77	25	windows: rows that tie in the ORDER BY
-default/windows	156	52	windows: rows without an ORDER BY
-default/windows	208	69	windows: several windows
-default/windows	338	112	windows: window by an expression
-default/windows	87	29	windows: window function beside a *
-default/windows	170	56	windows: window function over no row
-default/windows	46	15	windows: window function that fails: s4ql: division by zero
-default/windows	10	3	windows: window function that fails: s4ql: integer overflow
-default/windows	252	84	windows: window function with LIMIT
-default/windows	574	191	windows: window in another order than that of the scan
-default/windows	477	159	windows: window whose first term ties
-default/windows	430	143	windows: window with a descending term
+default/windows	15	5	windows: refused: compute another window function in the application
+default/windows	7	2	windows: refused: compute with the number around it
+default/windows	12	4	windows: refused: drop the duplicates around a count
+default/windows	5	1	windows: refused: end the ORDER BY of a LIMIT with the key
+default/windows	3	1	windows: refused: end the ORDER BY of a LIMIT with the rest of the key
+default/windows	8	2	windows: refused: end the ORDER BY of a window over a body with its key
+default/windows	5	1	windows: refused: end the ORDER BY of the window with every column of the keys
+default/windows	3	1	windows: refused: end the ORDER BY of the window with the key
+default/windows	3	1	windows: refused: end the ORDER BY of the window with the rest of the key
+default/windows	12	4	windows: refused: filter around a number
+default/windows	10	3	windows: refused: give the window an ORDER BY
+default/windows	18	6	windows: refused: leave out DISTINCT before a number
+default/windows	8	2	windows: refused: leave out the frame
+default/windows	12	4	windows: refused: leave the count out of ORDER BY
+default/windows	7	2	windows: refused: list the key of a body for a window over it
+default/windows	3	1	windows: refused: number the groups around them
+default/windows	3	1	windows: refused: number the groups, and compute with the number, around them
+default/windows	5	1	windows: refused: order by the alias of the number
+default/windows	11	3	windows: refused: put NULL last with a term
+default/windows	7	2	windows: refused: run a subquery of IN with a number first
+default/windows	6	2	windows: refused: select an aggregate over a partition with GROUP BY
+default/windows	12	4	windows: refused: write the window in OVER
+default/windows	44	14	windows: row_number over a left join
+default/windows	421	140	windows: row_number over a table
+default/windows	30	10	windows: row_number over an inner join
+default/windows	3	1	windows: rows before the error of a window function
+default/windows	74	24	windows: rows in the order of a number
+default/windows	13	4	windows: rows in the order of the position of a number
+default/windows	66	22	windows: rows that tie in the ORDER BY
+default/windows	21	7	windows: rows that tie in the order of a streamed body
+default/windows	103	34	windows: rows without an ORDER BY
+default/windows	376	125	windows: selects in a chain: 2
+default/windows	24	8	windows: selects in a chain: 3
+default/windows	149	49	windows: several windows
+default/windows	299	99	windows: streamed body in a drawn direction
+default/windows	17	5	windows: streamed body that is not run
+default/windows	71	23	windows: streamed body with GROUP BY
+default/windows	27	9	windows: streamed body with ORDER BY and LIMIT
+default/windows	279	93	windows: streamed body with a window function
+default/windows	8	2	windows: streamed body with a window function and LIMIT
+default/windows	17	5	windows: streamed body with a window function over GROUP BY
+default/windows	44	14	windows: total of a body whose rows a LIMIT leaves out
+default/windows	233	77	windows: window by an expression
+default/windows	58	19	windows: window function beside a *
+default/windows	98	32	windows: window function over no row
+default/windows	33	11	windows: window function that fails: s4ql: division by zero
+default/windows	7	2	windows: window function that fails: s4ql: integer overflow
+default/windows	163	54	windows: window function with LIMIT
+default/windows	395	131	windows: window in another order than that of the scan
+default/windows	305	101	windows: window whose first term ties
+default/windows	312	104	windows: window with a descending term
 idle	10	3	NULL values in the log
 idle	1803	601	SQLite's error
 idle	95	31	close and open
@@ -7096,10 +7240,10 @@ idle/transactions	5	1	updates and deletes that change no row, compared with SQLi
 idle/transactions	17	5	updates and deletes that succeeded and changed rows
 idle/transactions	105	35	updates and deletes with SQLite's error
 idle/transactions	5	1	updates read by an index
-hammer	12589	4196	NULL values in the log
-hammer	78858	26286	SQLite's error
-hammer	168	56	aggregate misuse in non-aggregate statements
-hammer	110	36	aggregates: avg after own writes
+hammer	12896	4298	NULL values in the log
+hammer	81907	27302	SQLite's error
+hammer	169	56	aggregate misuse in non-aggregate statements
+hammer	109	36	aggregates: avg after own writes
 hammer	25	8	aggregates: avg all NULL
 hammer	343	114	aggregates: avg by full table scan
 hammer	38	12	aggregates: avg by index equality
@@ -7228,6 +7372,7 @@ hammer	12	4	budget: spool of a body and winners around it
 hammer	12	4	budget: spools of a body and around it
 hammer	12	4	budget: texts of a DISTINCT
 hammer	11	3	budget: texts of a window and of its statement
+hammer	11	3	budget: texts of a window in a body and of the body
 hammer	11	3	budget: texts of one sort of a window
 hammer	11	3	budget: texts of two windows
 hammer	7	2	budget: two copies of the texts of a count(distinct x)
@@ -7246,7 +7391,7 @@ hammer	9	3	budget: winners of a left join
 hammer	98	32	budget: winners of an alias sort in Go
 hammer	98	32	budget: winners of an alias sort in a database
 hammer	98	32	budget: winners of an alias sort moved
-hammer	106	35	budget: write after refusal
+hammer	117	39	budget: write after refusal
 hammer	425	141	case: - before a choice
 hammer	477	159	case: CASE in DEFAULT
 hammer	67	22	case: CASE in DO UPDATE
@@ -7326,12 +7471,12 @@ hammer	29	9	case: refused: a condition beside the operand of CASE
 hammer	15	5	case: refused: a condition without a comparison
 hammer	26	8	case: refused: a literal before IS in CASE
 hammer	22	7	case: refused: a subquery in a function
-hammer	16631	5543	commits
+hammer	16858	5619	commits
 hammer	1759	586	commits of an insert that computed a default expression
-hammer	3549	1183	commits of more than one statement
-hammer	7793	2597	commits with a parameter
-hammer	40211	13403	committed writes
-hammer	1315	438	count(*) selects by full table scan
+hammer	3583	1194	commits of more than one statement
+hammer	7817	2605	commits with a parameter
+hammer	41627	13875	committed writes
+hammer	1309	436	count(*) selects by full table scan
 hammer	64	21	count(*) selects by index equality
 hammer	74	24	count(*) selects by index range
 hammer	329	109	count(*) selects by no-row access
@@ -7341,8 +7486,8 @@ hammer	512	170	count(*) selects in a read-only transaction
 hammer	339	113	count(*) selects in a write transaction after its own writes
 hammer	190	63	count(*) selects refused for alias in WHERE
 hammer	247	82	count(*) selects refused for second aggregate in WHERE
-hammer	931	310	count(*) selects that failed with an evaluation error
-hammer	327	109	count(*) selects that succeeded through Exec
+hammer	943	314	count(*) selects that failed with an evaluation error
+hammer	323	107	count(*) selects that succeeded through Exec
 hammer	103	34	count(*) selects with SQLite misuse of aggregate in WHERE
 hammer	109	36	count(*) selects: 0 rows on an empty table
 hammer	191	63	count(*) selects: 0 rows with WHERE filtering all rows
@@ -7394,10 +7539,10 @@ hammer	94	31	countdistinct: value of another count(distinct x)
 hammer	423	141	countdistinct: value of the group before
 hammer	962	320	create index: 1/1: index … already exists
 hammer	97	32	create index: 1/1: no such column: …
-hammer	2909	969	create index: 1/1: no such table: …
-hammer	556	185	create index: 1/1: there is already a table named …
-hammer	500	166	create index: 8/8: attempt to write a readonly database
-hammer	6657	2219	create index: ok
+hammer	2953	984	create index: 1/1: no such table: …
+hammer	558	186	create index: 1/1: there is already a table named …
+hammer	511	170	create index: 8/8: attempt to write a readonly database
+hammer	6897	2299	create index: ok
 hammer	308	102	create tables with a default expression in the log
 hammer	470	156	create tables with a default in the log
 hammer	282	94	cte: CTE that shadows a table for a later one
@@ -7503,10 +7648,10 @@ hammer	1079	359	cte: streamed body with ORDER BY and LIMIT
 hammer	248	82	cte: streamed body with an aggregate
 hammer	196	65	cte: streamed body with no clause
 hammer	266	88	cte: streamed body with no table
-hammer	160	53	deletes read by an index
+hammer	161	53	deletes read by an index
 hammer	79	26	deletes with arithmetic that changed rows in a transaction
 hammer	53	17	deletes with arithmetic that changed rows of their own
-hammer	296	98	deletes with arithmetic that succeeded in a transaction
+hammer	298	99	deletes with arithmetic that succeeded in a transaction
 hammer	192	64	deletes with arithmetic that succeeded of their own
 hammer	21	7	deletes with subqueries and RETURNING that gave rows
 hammer	48	16	deletes with subqueries that changed rows in a transaction
@@ -7517,7 +7662,7 @@ hammer	320	106	deletes with subqueries that succeeded in a transaction
 hammer	198	66	deletes with subqueries that succeeded of their own
 hammer	213	71	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer	124	41	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer	611	203	deletes with subqueries with SQLite's error
+hammer	610	203	deletes with subqueries with SQLite's error
 hammer	129	43	distinct: DISTINCT in EXISTS
 hammer	424	141	distinct: DISTINCT in a scalar subquery
 hammer	276	92	distinct: DISTINCT over a left join
@@ -7570,22 +7715,22 @@ hammer	555	185	distinct: sorted order
 hammer	180	60	distinct: sorted order with LIMIT
 hammer	21	7	distinct: ties backward
 hammer	9	3	distinct: ties forward
-hammer	1306	435	drop index: 1/1: no such index: …
-hammer	83	27	drop index: 8/8: attempt to write a readonly database
-hammer	1364	454	drop index: ok
-hammer	230	76	evaluation errors that SQLite's result of their operator justifies
-hammer	4210	1403	failed: no lease
-hammer	10564	3521	failed: timeout
+hammer	1317	439	drop index: 1/1: no such index: …
+hammer	84	28	drop index: 8/8: attempt to write a readonly database
+hammer	1418	472	drop index: ok
+hammer	232	77	evaluation errors that SQLite's result of their operator justifies
+hammer	4338	1446	failed: no lease
+hammer	10844	3614	failed: timeout
 hammer	75	25	fault: broken read
-hammer	573	191	fault: conflict
-hammer	217	72	fault: cut-off
-hammer	879	293	fault: lost request
-hammer	882	294	fault: lost response
-hammer	951	317	fault: no answer
-hammer	98	32	fault: outage
-hammer	1763	587	fault: slow way
-hammer	362	120	fault: write applied after its caller gave up
-hammer	1553	517	fault: write stuck in the network
+hammer	580	193	fault: conflict
+hammer	225	75	fault: cut-off
+hammer	897	299	fault: lost request
+hammer	897	299	fault: lost response
+hammer	981	327	fault: no answer
+hammer	103	34	fault: outage
+hammer	1801	600	fault: slow way
+hammer	366	122	fault: write applied after its caller gave up
+hammer	1631	543	fault: write stuck in the network
 hammer	9	3	groups: HAVING NOT IN
 hammer	103	34	groups: HAVING keeps all
 hammer	41	13	groups: HAVING keeps none
@@ -7596,7 +7741,7 @@ hammer	28	9	groups: LIMIT cuts groups
 hammer	20	6	groups: NULL HAVING comparison
 hammer	19	6	groups: NULL aggregate HAVING rejects a group
 hammer	164	54	groups: NULL expression key
-hammer	317	105	groups: NULL key
+hammer	315	105	groups: NULL key
 hammer	55	18	groups: ORDER BY key alias
 hammer	198	66	groups: WHERE rejects an input
 hammer	59	19	groups: after own writes
@@ -7612,11 +7757,11 @@ hammer	126	42	groups: aggregate descending
 hammer	177	59	groups: aggregate order without LIMIT
 hammer	28	9	groups: aggregate tie backward
 hammer	24	8	groups: aggregate tie forward
-hammer	10	3	groups: ascending index backward
-hammer	11	3	groups: ascending index forward
+hammer	9	3	groups: ascending index backward
+hammer	12	4	groups: ascending index forward
 hammer	20	6	groups: both signs of zero
 hammer	17	5	groups: composite index backward
-hammer	10	3	groups: composite index forward
+hammer	9	3	groups: composite index forward
 hammer	4	1	groups: covering index backward
 hammer	6	2	groups: covering index forward
 hammer	9	3	groups: descending index backward
@@ -7643,14 +7788,14 @@ hammer	41	13	groups: key comparison
 hammer	25	8	groups: key concatenation
 hammer	39	13	groups: key hex
 hammer	46	15	groups: key lower
-hammer	31	10	groups: key only
+hammer	19	6	groups: key only
 hammer	26	8	groups: key strftime
 hammer	35	11	groups: later group enters top N
 hammer	20	6	groups: later input key error
 hammer	20	6	groups: later term displaces a group
-hammer	186	62	groups: no result
+hammer	185	61	groups: no result
 hammer	251	83	groups: one expression
-hammer	112	37	groups: one result
+hammer	114	38	groups: one result
 hammer	90	30	groups: order by aggregate
 hammer	144	48	groups: order by aggregate alias
 hammer	19	6	groups: order by aggregate expression
@@ -7693,12 +7838,12 @@ hammer	3	1	groups: scalar in UPDATE ErrSubqueryRows after own writes
 hammer	67	22	groups: scalar in UPDATE one group
 hammer	9	3	groups: scalar in UPDATE one group after own writes
 hammer	49	16	groups: several expressions
-hammer	370	123	groups: several results
-hammer	238	79	groups: shared NULL key
-hammer	53	17	groups: sort backward
-hammer	31	10	groups: sort forward
-hammer	60	20	groups: sort inside a group
-hammer	25	8	groups: text keys differing only in case
+hammer	380	126	groups: several results
+hammer	241	80	groups: shared NULL key
+hammer	56	18	groups: sort backward
+hammer	36	12	groups: sort forward
+hammer	61	20	groups: sort inside a group
+hammer	28	9	groups: text keys differing only in case
 hammer	124	41	in: IN in HAVING
 hammer	27	9	in: IN in HAVING in an OR
 hammer	39	13	in: IN in ON of a left join
@@ -7811,13 +7956,13 @@ hammer	178	59	in: write of its own that changes nothing
 hammer	44	14	in: write of its own that fails
 hammer	261	87	in: write of the log
 hammer	2572	857	in: write of the log before a transaction
-hammer	799	266	indexes dropped while the rows of a query that read by them were open
+hammer	852	284	indexes dropped while the rows of a query that read by them were open
 hammer	59	19	inserts that compute a default judged by the rules
 hammer	25	8	inserts with an evaluation error of a default: s4ql: division by zero
 hammer	110	36	inserts with an evaluation error of a default: s4ql: integer overflow
 hammer	4	1	inserts with an evaluation error of a default: s4ql: real result that is not finite
-hammer	943	=	integrity checks after the replay
-hammer	943	=	integrity checks at the end
+hammer	983	=	integrity checks after the replay
+hammer	983	=	integrity checks at the end
 hammer	3126	1042	joins in a read-only transaction compared with SQLite
 hammer	7208	2402	joins in a write transaction compared with SQLite
 hammer	7865	2621	joins of their own compared with SQLite
@@ -8218,7 +8363,7 @@ hammer	119	39	names: ORDER BY an alias before a column
 hammer	16	5	names: error: a position out of range in GROUP BY
 hammer	36	12	names: error: a position out of range in ORDER BY
 hammer	7	2	names: error: an aggregate in GROUP BY
-hammer	24976	8325	not run
+hammer	27004	9001	not run
 hammer	17	5	or: advice followed: count the rows of NOT EXISTS
 hammer	22	7	or: advice followed: write OR as a condition of its own
 hammer	20	6	or: advice followed: write the opposite operator
@@ -8284,10 +8429,10 @@ hammer	132	44	or: write of its own that changes nothing
 hammer	18	6	or: write of its own that fails
 hammer	163	54	or: write of the log
 hammer	1319	439	or: write of the log before a transaction
-hammer	11496	3832	query not read to its end
-hammer	8938	2979	read-only transactions
-hammer	7591	2530	refused for the type
-hammer	643	214	replays of a log with an index
+hammer	12324	4108	query not read to its end
+hammer	9248	3082	read-only transactions
+hammer	7730	2576	refused for the type
+hammer	666	222	replays of a log with an index
 hammer	1719	573	returning: * beside other result columns
 hammer	111	37	returning: SQLite's error: NOT NULL constraint failed
 hammer	87	29	returning: SQLite's error: UNIQUE constraint failed
@@ -8371,7 +8516,7 @@ hammer	1306	435	returning: write of its own that changes nothing
 hammer	117	39	returning: write of its own that fails
 hammer	1350	450	returning: write of the log
 hammer	12720	4240	returning: write of the log before a transaction
-hammer	21294	7098	rows of several columns
+hammer	21838	7279	rows of several columns
 hammer	55	18	rows: RETURNING in the order of the text
 hammer	46	15	rows: RETURNING in the reverse of the order of the text
 hammer	44	14	rows: a default with randomblob for each row
@@ -8444,40 +8589,40 @@ hammer	23	7	rows: refused: INSERT with SELECT
 hammer	20	6	rows: refused: REPLACE
 hammer	28	9	rows: refused: VALUES
 hammer	34	11	rows: refused: WITH
-hammer	737	245	selects over a body in a read-only transaction compared with SQLite
-hammer	1579	526	selects over a body in a write transaction compared with SQLite
-hammer	1996	665	selects over a body of their own compared with SQLite
-hammer	150	50	selects over a body of their own refused or failed, checked by the rules
-hammer	3892	1297	selects read by an index
-hammer	275	91	selects refused for a LIMIT whose ORDER BY can tie
+hammer	976	325	selects over a body in a read-only transaction compared with SQLite
+hammer	2168	722	selects over a body in a write transaction compared with SQLite
+hammer	2658	886	selects over a body of their own compared with SQLite
+hammer	183	61	selects over a body of their own refused or failed, checked by the rules
+hammer	4235	1411	selects read by an index
+hammer	295	98	selects refused for a LIMIT whose ORDER BY can tie
 hammer	153	51	selects with LIMIT and without ORDER BY with SQLite's error
-hammer	6810	2270	selects with LIMIT that succeeded
-hammer	4058	1352	selects with ORDER BY that gave rows
-hammer	10652	3550	selects with ORDER BY with SQLite's error
-hammer	10035	3345	selects with WHERE in a transaction compared with SQLite
-hammer	409	136	selects with WHERE in a transaction compared with SQLite, read by an index
-hammer	2020	673	selects with WHERE in a transaction that give rows, compared with SQLite
-hammer	4791	1597	selects with WHERE of their own compared with SQLite
-hammer	171	57	selects with WHERE of their own compared with SQLite, read by an index
-hammer	924	308	selects with WHERE of their own that give rows, compared with SQLite
-hammer	3467	1155	selects with arithmetic that succeeded in a transaction
-hammer	2391	797	selects with arithmetic that succeeded of their own
-hammer	176	58	selects with subqueries that failed with ErrSubqueryRows
-hammer	1038	346	selects with subqueries that gave rows
-hammer	25	8	selects with subqueries that gave rows in a read-only transaction after a write was committed
+hammer	7851	2617	selects with LIMIT that succeeded
+hammer	5103	1701	selects with ORDER BY that gave rows
+hammer	12356	4118	selects with ORDER BY with SQLite's error
+hammer	10023	3341	selects with WHERE in a transaction compared with SQLite
+hammer	410	136	selects with WHERE in a transaction compared with SQLite, read by an index
+hammer	2028	676	selects with WHERE in a transaction that give rows, compared with SQLite
+hammer	4828	1609	selects with WHERE of their own compared with SQLite
+hammer	172	57	selects with WHERE of their own compared with SQLite, read by an index
+hammer	931	310	selects with WHERE of their own that give rows, compared with SQLite
+hammer	3489	1163	selects with arithmetic that succeeded in a transaction
+hammer	2436	812	selects with arithmetic that succeeded of their own
+hammer	175	58	selects with subqueries that failed with ErrSubqueryRows
+hammer	1037	345	selects with subqueries that gave rows
+hammer	24	8	selects with subqueries that gave rows in a read-only transaction after a write was committed
 hammer	3405	1135	selects with subqueries that succeeded
-hammer	2024	674	selects with subqueries that succeeded in a transaction
-hammer	1381	460	selects with subqueries that succeeded of their own
-hammer	721	240	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
-hammer	434	144	selects with subqueries that succeeded, whose subqueries the engine computed of their own
+hammer	2025	675	selects with subqueries that succeeded in a transaction
+hammer	1380	460	selects with subqueries that succeeded of their own
+hammer	722	240	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
+hammer	433	144	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer	77	25	selects with subqueries that the engine computed in a read-only transaction after a write was committed
-hammer	2603	867	selects with subqueries with SQLite's error
-hammer	23800	7933	skipped
-hammer	140756	46918	statements in a transaction
-hammer	8498	2832	statements of IF NOT EXISTS or IF EXISTS that did nothing
-hammer	4278	1426	statements of IF NOT EXISTS or IF EXISTS that did their work
-hammer	1872	624	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-hammer	916	305	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
+hammer	2600	866	selects with subqueries with SQLite's error
+hammer	24395	8131	skipped
+hammer	146685	48895	statements in a transaction
+hammer	8870	2956	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer	4475	1491	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer	1945	648	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer	912	304	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 hammer	74	24	statements of the select list judged by the rules, listed: EXISTS failed before any row
 hammer	538	179	statements of the select list judged by the rules, listed: EXISTS gave 0
 hammer	476	158	statements of the select list judged by the rules, listed: EXISTS gave 1
@@ -8492,11 +8637,11 @@ hammer	728	242	statements of the select list judged by the rules, listed: no row
 hammer	3367	1122	statements of the select list judged by the rules, listed: rows
 hammer	1149	383	statements of the select list judged by the rules, refused by the rules
 hammer	3217	1072	statements of the select list judged by the rules, select read by the access that the model chooses
-hammer	106	35	statements of the select list of their own in the log, checked by the rules
-hammer	630	210	statements of the select list of their own refused or failed, checked by the rules
-hammer	1687	562	statements of the select list refused or failed in a transaction, checked by the rules
-hammer	4576	1525	statements that do nothing in a transaction, compared with SQLite
-hammer	3922	1307	statements that do nothing, compared with SQLite
+hammer	105	35	statements of the select list of their own in the log, checked by the rules
+hammer	638	212	statements of the select list of their own refused or failed, checked by the rules
+hammer	1672	557	statements of the select list refused or failed in a transaction, checked by the rules
+hammer	4761	1587	statements that do nothing in a transaction, compared with SQLite
+hammer	4109	1369	statements that do nothing, compared with SQLite
 hammer	17063	5687	statements with RETURNING
 hammer	962	320	statements with RETURNING in a transaction whose rows are compared with SQLite
 hammer	931	310	statements with RETURNING of their own that gave rows
@@ -8505,39 +8650,39 @@ hammer	85	28	statements with RETURNING of their own through Query whose outcome 
 hammer	357	119	statements with RETURNING of their own whose rows are compared with the log
 hammer	1040	346	statements with RETURNING that gave rows in a transaction
 hammer	339	113	statements with RETURNING that gave rows in a transaction that was rolled back
-hammer	7868	2622	statements with RETURNING with SQLite's error
+hammer	7866	2622	statements with RETURNING with SQLite's error
 hammer	111	37	statements with a correlated subquery, refused
 hammer	68	22	statements with a subquery of another type than its column, refused
-hammer	11563	3854	statements with a value on the left
-hammer	1865	621	statements with a value on the left read by a key or an index
-hammer	1013	337	statements with a value on the left that found rows
-hammer	5555	1851	statements with a value on the left with SQLite's error
-hammer	25266	8422	statements with arithmetic
-hammer	797	265	statements with arithmetic refused by the rules of its types
-hammer	1158	386	statements with arithmetic refused for its types in a transaction
-hammer	644	214	statements with arithmetic refused for its types of their own
-hammer	665	221	statements with arithmetic refused or failed in a transaction, checked by the rules
-hammer	332	110	statements with arithmetic that failed: s4ql: division by zero in a transaction
-hammer	196	65	statements with arithmetic that failed: s4ql: division by zero of their own
-hammer	268	89	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-hammer	135	45	statements with arithmetic that failed: s4ql: integer overflow of their own
-hammer	63	21	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
-hammer	30	10	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-hammer	9989	3329	statements with arithmetic with SQLite's error
+hammer	11546	3848	statements with a value on the left
+hammer	1868	622	statements with a value on the left read by a key or an index
+hammer	1014	338	statements with a value on the left that found rows
+hammer	5540	1846	statements with a value on the left with SQLite's error
+hammer	25460	8486	statements with arithmetic
+hammer	799	266	statements with arithmetic refused by the rules of its types
+hammer	1159	386	statements with arithmetic refused for its types in a transaction
+hammer	649	216	statements with arithmetic refused for its types of their own
+hammer	668	222	statements with arithmetic refused or failed in a transaction, checked by the rules
+hammer	354	118	statements with arithmetic that failed: s4ql: division by zero in a transaction
+hammer	205	68	statements with arithmetic that failed: s4ql: division by zero of their own
+hammer	270	90	statements with arithmetic that failed: s4ql: integer overflow in a transaction
+hammer	139	46	statements with arithmetic that failed: s4ql: integer overflow of their own
+hammer	64	21	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
+hammer	31	10	statements with arithmetic that failed: s4ql: real result that is not finite of their own
+hammer	10074	3358	statements with arithmetic with SQLite's error
 hammer	42	14	statements with randomblob in SET refused for the type
 hammer	9	3	statements with randomblob in SET that failed: s4ql: length of randomblob that is NULL or below 1
 hammer	106	35	statements with randomblob in SET that found no row
 hammer	76	25	statements with randomblob in SET that found rows
 hammer	118	39	statements with randomblob in WHERE refused for the type
 hammer	11	3	statements with randomblob in WHERE that failed: s4ql: length of randomblob that is NULL or below 1
-hammer	171	57	statements with randomblob in WHERE that found no row
-hammer	65	21	statements with randomblob in WHERE that found rows
-hammer	11190	3730	statements with subqueries
+hammer	173	57	statements with randomblob in WHERE that found no row
+hammer	63	21	statements with randomblob in WHERE that found rows
+hammer	11184	3728	statements with subqueries
 hammer	102	34	statements with subqueries and an argument of LIMIT that s4ql refuses
 hammer	847	282	statements with subqueries in a transaction whose values are checked against SQLite's
-hammer	283	94	statements with subqueries of the log whose values are checked against SQLite's
-hammer	387	129	statements with subqueries of their own whose values are checked against SQLite's
-hammer	141	47	statements with subqueries that failed: no lease
+hammer	285	95	statements with subqueries of the log whose values are checked against SQLite's
+hammer	389	129	statements with subqueries of their own whose values are checked against SQLite's
+hammer	140	46	statements with subqueries that failed: no lease
 hammer	403	134	statements with subqueries that failed: timeout
 hammer	2721	907	statements with subqueries that succeeded, whose subqueries the engine did not compute
 hammer	891	297	statements with two subqueries or more that succeeded
@@ -8549,23 +8694,23 @@ hammer	153	51	subqueries of the log: subquery whose value was that of its one ro
 hammer	36	12	subqueries of their own: subquery that gave ErrSubqueryRows
 hammer	289	96	subqueries of their own: subquery whose value was NULL
 hammer	136	45	subqueries of their own: subquery whose value was that of its one row
-hammer	100053	33351	succeeded
-hammer	2088	696	texts of several statements in a transaction
-hammer	1565	521	texts of several statements of their own
+hammer	105379	35126	succeeded
+hammer	2188	729	texts of several statements in a transaction
+hammer	1648	549	texts of several statements of their own
 hammer	134	44	texts of several statements refused before any statement ran
-hammer	404	134	texts of several statements that failed after a statement succeeded in a transaction
-hammer	937	312	texts of several statements that failed after a statement succeeded of their own
-hammer	405	135	texts of several statements that failed after a statement succeeded, as SQLite's error
-hammer	772	257	texts of several statements that failed after a statement succeeded, as failed
+hammer	430	143	texts of several statements that failed after a statement succeeded in a transaction
+hammer	996	332	texts of several statements that failed after a statement succeeded of their own
+hammer	431	143	texts of several statements that failed after a statement succeeded, as SQLite's error
+hammer	827	275	texts of several statements that failed after a statement succeeded, as failed
 hammer	55	18	texts of several statements that failed after a statement succeeded, as skipped
-hammer	109	36	texts of several statements that failed after a statement succeeded, as unknown
-hammer	557	185	texts of several statements that failed at their first statement in a transaction
-hammer	397	132	texts of several statements that failed at their first statement of their own
-hammer	1050	350	texts of several statements that ran to their end in a transaction
-hammer	174	58	texts of several statements that ran to their end of their own
-hammer	356	118	texts of several statements with a commit of each of two statements or more
-hammer	286	95	texts of several statements with one commit
-hammer	1474	491	texts with aggregate that s4ql does not support
+hammer	113	37	texts of several statements that failed after a statement succeeded, as unknown
+hammer	571	190	texts of several statements that failed at their first statement in a transaction
+hammer	406	135	texts of several statements that failed at their first statement of their own
+hammer	1110	370	texts of several statements that ran to their end in a transaction
+hammer	189	63	texts of several statements that ran to their end of their own
+hammer	373	124	texts of several statements with a commit of each of two statements or more
+hammer	304	101	texts of several statements with one commit
+hammer	1448	482	texts with aggregate that s4ql does not support
 hammer	6	2	time: advice followed: leave the column out of an insert
 hammer	25	8	time: advice followed: leave the modifier out
 hammer	15	5	time: advice followed: select the column
@@ -8632,45 +8777,45 @@ hammer	63	21	time: unixepoch in a subquery
 hammer	82	27	time: unixepoch in the WHERE of DO UPDATE
 hammer	255	85	time: unixepoch in the argument of an aggregate
 hammer	225	75	time: unixepoch in the select list
-hammer	19903	6634	transactions committed
-hammer	665	221	transactions not committed
-hammer	6923	2307	transactions rolled back
-hammer	425	141	transactions unknown
-hammer	813	271	unknown
-hammer	32262	10754	updates and deletes
-hammer	5403	1801	updates and deletes in a transaction whose count of changes is compared with SQLite
-hammer	1313	437	updates and deletes of their own whose count of changes is compared with SQLite
-hammer	1950	650	updates and deletes that change no row, compared with SQLite
-hammer	5145	1715	updates and deletes that succeeded and changed rows
-hammer	13233	4411	updates and deletes with SQLite's error
-hammer	381	127	updates read by an index
-hammer	1260	420	updates with arithmetic that changed rows in a transaction
+hammer	20584	6861	transactions committed
+hammer	681	227	transactions not committed
+hammer	7162	2387	transactions rolled back
+hammer	428	142	transactions unknown
+hammer	828	276	unknown
+hammer	32388	10796	updates and deletes
+hammer	5434	1811	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer	1322	440	updates and deletes of their own whose count of changes is compared with SQLite
+hammer	1972	657	updates and deletes that change no row, compared with SQLite
+hammer	5164	1721	updates and deletes that succeeded and changed rows
+hammer	13278	4426	updates and deletes with SQLite's error
+hammer	382	127	updates read by an index
+hammer	1259	419	updates with arithmetic that changed rows in a transaction
 hammer	516	172	updates with arithmetic that changed rows of their own
-hammer	2029	676	updates with arithmetic that succeeded in a transaction
-hammer	1103	367	updates with arithmetic that succeeded of their own
+hammer	2027	675	updates with arithmetic that succeeded in a transaction
+hammer	1107	369	updates with arithmetic that succeeded of their own
 hammer	74	24	updates with subqueries and RETURNING that gave rows
 hammer	124	41	updates with subqueries that changed rows in a transaction
 hammer	75	25	updates with subqueries that changed rows of their own
 hammer	26	8	updates with subqueries that failed with ErrSubqueryRows
-hammer	807	269	updates with subqueries that succeeded
-hammer	479	159	updates with subqueries that succeeded in a transaction
-hammer	328	109	updates with subqueries that succeeded of their own
-hammer	317	105	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
-hammer	200	66	updates with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer	1123	374	updates with subqueries with SQLite's error
-hammer	57869	19289	upserts
-hammer	16952	5650	upserts in a transaction whose count of changes is compared with SQLite
+hammer	810	270	updates with subqueries that succeeded
+hammer	481	160	updates with subqueries that succeeded in a transaction
+hammer	329	109	updates with subqueries that succeeded of their own
+hammer	319	106	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
+hammer	201	67	updates with subqueries that succeeded, whose subqueries the engine computed of their own
+hammer	1118	372	updates with subqueries with SQLite's error
+hammer	62269	20756	upserts
+hammer	18159	6053	upserts in a transaction whose count of changes is compared with SQLite
 hammer	227	75	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 hammer	32	10	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-hammer	1750	583	upserts of their own in the log, checked by the rules
-hammer	1677	559	upserts of their own whose count of changes is compared with SQLite
+hammer	1826	608	upserts of their own in the log, checked by the rules
+hammer	1750	583	upserts of their own whose count of changes is compared with SQLite
 hammer	373	124	upserts refused by s4ql's rules
-hammer	3879	1293	upserts that change no row, compared with SQLite
-hammer	10124	3374	upserts with DO NOTHING that succeeded and changed a row
-hammer	12193	4064	upserts with DO NOTHING that succeeded and changed no row
+hammer	4204	1401	upserts that change no row, compared with SQLite
+hammer	10938	3646	upserts with DO NOTHING that succeeded and changed a row
+hammer	12984	4328	upserts with DO NOTHING that succeeded and changed no row
 hammer	1642	547	upserts with DO UPDATE that succeeded and changed a row
 hammer	94	31	upserts with DO UPDATE that succeeded and changed no row
-hammer	10359	3453	upserts with SQLite's error
+hammer	11087	3695	upserts with SQLite's error
 hammer	361	120	upserts with an evaluation error
 hammer	2107	702	values of a default in the log
 hammer	474	158	values: NULL of an expression for a column with a default
@@ -8778,7 +8923,122 @@ hammer	36	12	values: refused: write a hex literal as a decimal
 hammer	122	40	values: the first row fails: NOT NULL constraint failed
 hammer	167	55	values: the first row fails: UNIQUE constraint failed
 hammer	50	16	values: the first row fails: evaluation error
-hammer	1368	456	writes with arithmetic in the log
+hammer	62	20	windows: LIMIT 0
+hammer	380	126	windows: NULL in the ORDER BY of a window
+hammer	24	8	windows: a merged body under a window function
+hammer	5	1	windows: a merged body under a window function and LIMIT
+hammer	23	7	windows: a streamed body under DISTINCT
+hammer	8	2	windows: a streamed body under DISTINCT and LIMIT
+hammer	13	4	windows: a streamed body under GROUP BY
+hammer	20	6	windows: a streamed body under GROUP BY and LIMIT
+hammer	252	84	windows: a streamed body under ORDER BY
+hammer	213	71	windows: a streamed body under ORDER BY and LIMIT
+hammer	74	24	windows: a streamed body under a window function
+hammer	35	11	windows: a streamed body under a window function and LIMIT
+hammer	5	1	windows: a streamed body under a window function over GROUP BY
+hammer	9	3	windows: a streamed body under a window function over GROUP BY and LIMIT
+hammer	18	6	windows: a streamed body under an aggregate
+hammer	134	44	windows: a streamed body under no clause
+hammer	13	4	windows: advice followed: compute with the number around it
+hammer	14	4	windows: advice followed: drop the duplicates around a count
+hammer	12	4	windows: advice followed: end the ORDER BY of a LIMIT with the key
+hammer	5	1	windows: advice followed: end the ORDER BY of a LIMIT with the rest of the key
+hammer	10	3	windows: advice followed: end the ORDER BY of a window over a body with its key
+hammer	5	1	windows: advice followed: end the ORDER BY of the window with every column of the keys
+hammer	6	2	windows: advice followed: end the ORDER BY of the window with the key
+hammer	6	2	windows: advice followed: end the ORDER BY of the window with the rest of the key
+hammer	18	6	windows: advice followed: filter around a number
+hammer	10	3	windows: advice followed: give the window an ORDER BY
+hammer	22	7	windows: advice followed: leave out DISTINCT before a number
+hammer	7	2	windows: advice followed: leave out the frame
+hammer	14	4	windows: advice followed: leave the count out of ORDER BY
+hammer	8	2	windows: advice followed: list the key of a body for a window over it
+hammer	3	1	windows: advice followed: number the groups around them
+hammer	3	1	windows: advice followed: number the groups, and compute with the number, around them
+hammer	9	3	windows: advice followed: order by the alias of the number
+hammer	11	3	windows: advice followed: put NULL last with a term
+hammer	6	2	windows: advice followed: run a subquery of IN with a number first
+hammer	9	3	windows: advice followed: write the window in OVER
+hammer	29	9	windows: body merged
+hammer	875	291	windows: body streamed
+hammer	264	88	windows: condition on the number of a row in its partition
+hammer	9	3	windows: condition over a merged body: full scan
+hammer	14	4	windows: condition that drops rows of a streamed body with GROUP BY
+hammer	57	19	windows: condition that drops rows of a streamed body with a window function
+hammer	10	3	windows: condition that drops rows of a streamed body with a window function and LIMIT
+hammer	109	36	windows: count beside a number
+hammer	108	36	windows: count of rows that the LIMIT leaves out
+hammer	49	16	windows: count(*) over () over a left join
+hammer	361	120	windows: count(*) over () over a table
+hammer	24	8	windows: count(*) over () over an inner join
+hammer	29	9	windows: count(*) over () over groups of a left join
+hammer	155	51	windows: count(*) over () over groups of a table
+hammer	19	6	windows: count(*) over () over groups of an inner join
+hammer	6	2	windows: error of a streamed body: s4ql: division by zero
+hammer	27	9	windows: error of a streamed body: s4ql: integer overflow
+hammer	3	1	windows: error over a merged body: s4ql: integer overflow
+hammer	158	52	windows: one window function twice
+hammer	193	64	windows: partition of NULL with several rows
+hammer	380	126	windows: partitions of several rows
+hammer	20	6	windows: refused by the rules: LIMIT under an ORDER BY that can tie
+hammer	28	9	windows: refused by the rules: join without a lookup
+hammer	37	12	windows: refused by the rules: left join without a lookup
+hammer	31	10	windows: refused by the rules: row_number over a body whose rows can tie
+hammer	26	8	windows: refused by the rules: row_number under an ORDER BY that can tie
+hammer	24	8	windows: refused: compute a running sum in the application
+hammer	17	5	windows: refused: compute another window function in the application
+hammer	27	9	windows: refused: compute with the number around it
+hammer	24	8	windows: refused: drop the duplicates around a count
+hammer	13	4	windows: refused: end the ORDER BY of a LIMIT with the key
+hammer	7	2	windows: refused: end the ORDER BY of a LIMIT with the rest of the key
+hammer	18	6	windows: refused: end the ORDER BY of a window over a body with its key
+hammer	9	3	windows: refused: end the ORDER BY of the window with every column of the keys
+hammer	10	3	windows: refused: end the ORDER BY of the window with the key
+hammer	7	2	windows: refused: end the ORDER BY of the window with the rest of the key
+hammer	27	9	windows: refused: filter around a number
+hammer	28	9	windows: refused: give the window an ORDER BY
+hammer	52	17	windows: refused: leave out DISTINCT before a number
+hammer	20	6	windows: refused: leave out the frame
+hammer	24	8	windows: refused: leave the count out of ORDER BY
+hammer	13	4	windows: refused: list the key of a body for a window over it
+hammer	7	2	windows: refused: number the groups around them
+hammer	13	4	windows: refused: number the groups, and compute with the number, around them
+hammer	23	7	windows: refused: order by the alias of the number
+hammer	21	7	windows: refused: put NULL last with a term
+hammer	19	6	windows: refused: run a subquery of IN with a number first
+hammer	34	11	windows: refused: select an aggregate over a partition with GROUP BY
+hammer	13	4	windows: refused: write the window in OVER
+hammer	116	38	windows: row_number over a left join
+hammer	825	275	windows: row_number over a table
+hammer	76	25	windows: row_number over an inner join
+hammer	8	2	windows: rows before the error of a window function
+hammer	144	48	windows: rows in the order of a number
+hammer	27	9	windows: rows in the order of the position of a number
+hammer	76	25	windows: rows that tie in the ORDER BY
+hammer	42	14	windows: rows that tie in the order of a streamed body
+hammer	231	77	windows: rows without an ORDER BY
+hammer	762	254	windows: selects in a chain: 2
+hammer	71	23	windows: selects in a chain: 3
+hammer	282	94	windows: several windows
+hammer	552	184	windows: streamed body in a drawn direction
+hammer	28	9	windows: streamed body that is not run
+hammer	108	36	windows: streamed body with GROUP BY
+hammer	72	24	windows: streamed body with ORDER BY and LIMIT
+hammer	631	210	windows: streamed body with a window function
+hammer	39	13	windows: streamed body with a window function and LIMIT
+hammer	25	8	windows: streamed body with a window function over GROUP BY
+hammer	84	28	windows: total of a body whose rows a LIMIT leaves out
+hammer	451	150	windows: window by an expression
+hammer	138	46	windows: window function beside a *
+hammer	316	105	windows: window function over no row
+hammer	3	1	windows: window function that fails: 1/1: integer overflow
+hammer	60	20	windows: window function that fails: s4ql: division by zero
+hammer	27	9	windows: window function that fails: s4ql: integer overflow
+hammer	376	125	windows: window function with LIMIT
+hammer	674	224	windows: window in another order than that of the scan
+hammer	532	177	windows: window whose first term ties
+hammer	558	186	windows: window with a descending term
+hammer	1370	456	writes with arithmetic in the log
 hammer/mixed	63	21	NULL values in the log
 hammer/mixed	2798	932	SQLite's error
 hammer/mixed	551	183	commits
@@ -13716,185 +13976,231 @@ hammer/keys	117	39	upserts with DO UPDATE that succeeded and changed a row
 hammer/keys	5	1	upserts with DO UPDATE that succeeded and changed no row
 hammer/keys	1281	427	upserts with SQLite's error
 hammer/keys	47	15	writes with arithmetic in the log
-hammer/windows	388	129	NULL values in the log
-hammer/windows	2506	835	SQLite's error
+hammer/windows	321	107	NULL values in the log
+hammer/windows	3043	1014	SQLite's error
 hammer/windows	11	3	budget: keys beside a count over a window
 hammer/windows	11	3	budget: rows of a LIMIT beside a count over a window
 hammer/windows	11	3	budget: texts of a window and of its statement
+hammer/windows	11	3	budget: texts of a window in a body and of the body
 hammer/windows	11	3	budget: texts of one sort of a window
 hammer/windows	11	3	budget: texts of two windows
 hammer/windows	11	3	budget: write after refusal
-hammer/windows	447	149	commits
-hammer/windows	64	21	commits of more than one statement
-hammer/windows	125	41	commits with a parameter
-hammer/windows	2187	729	committed writes
+hammer/windows	275	91	commits
+hammer/windows	45	15	commits of more than one statement
+hammer/windows	53	17	commits with a parameter
+hammer/windows	1473	491	committed writes
 hammer/windows	15	5	count(*) selects that failed with an evaluation error
 hammer/windows	44	14	create index: 1/1: no such table: …
-hammer/windows	12	4	create index: 8/8: attempt to write a readonly database
-hammer/windows	305	101	create index: ok
-hammer/windows	17	5	distinct: DISTINCT over a table
-hammer/windows	12	4	distinct: DISTINCT over a table: duplicates dropped
-hammer/windows	8	2	distinct: duplicate apart from its first row
-hammer/windows	9	3	distinct: duplicate next to its first row
-hammer/windows	6	2	distinct: duplicate with a NULL
-hammer/windows	10	3	distinct: sorted order
-hammer/windows	15	5	drop index: 1/1: no such index: …
-hammer/windows	85	28	drop index: ok
-hammer/windows	140	46	failed: no lease
-hammer/windows	287	95	failed: timeout
-hammer/windows	3	1	fault: broken read
-hammer/windows	11	3	fault: conflict
-hammer/windows	3	1	fault: cut-off
-hammer/windows	22	7	fault: lost request
-hammer/windows	20	6	fault: lost response
-hammer/windows	15	5	fault: no answer
-hammer/windows	40	13	fault: slow way
-hammer/windows	8	2	fault: write applied after its caller gave up
-hammer/windows	20	6	fault: write stuck in the network
-hammer/windows	5	1	groups: NULL key
-hammer/windows	12	4	groups: key only
-hammer/windows	5	1	groups: no result
-hammer/windows	3	1	groups: one result
-hammer/windows	17	5	groups: several results
-hammer/windows	4	1	groups: shared NULL key
-hammer/windows	6	2	groups: text keys differing only in case
-hammer/windows	81	27	indexes dropped while the rows of a query that read by them were open
+hammer/windows	13	4	create index: 8/8: attempt to write a readonly database
+hammer/windows	245	81	create index: ok
+hammer/windows	10	3	drop index: 1/1: no such index: …
+hammer/windows	55	18	drop index: ok
+hammer/windows	122	40	failed: no lease
+hammer/windows	277	92	failed: timeout
+hammer/windows	5	1	fault: conflict
+hammer/windows	5	1	fault: cut-off
+hammer/windows	19	6	fault: lost request
+hammer/windows	14	4	fault: lost response
+hammer/windows	21	7	fault: no answer
+hammer/windows	5	1	fault: outage
+hammer/windows	32	10	fault: slow way
+hammer/windows	5	1	fault: write applied after its caller gave up
+hammer/windows	43	14	fault: write stuck in the network
+hammer/windows	3	1	groups: NULL key
+hammer/windows	4	1	groups: no result
+hammer/windows	5	1	groups: one result
+hammer/windows	10	3	groups: several results
+hammer/windows	3	1	groups: shared NULL key
+hammer/windows	3	1	groups: sort backward
+hammer/windows	5	1	groups: sort forward
+hammer/windows	3	1	groups: text keys differing only in case
+hammer/windows	54	18	indexes dropped while the rows of a query that read by them were open
 hammer/windows	40	=	integrity checks after the replay
 hammer/windows	40	=	integrity checks at the end
-hammer/windows	2531	843	not run
-hammer/windows	834	278	query not read to its end
-hammer/windows	288	96	read-only transactions
-hammer/windows	239	79	refused for the type
+hammer/windows	2028	676	not run
+hammer/windows	824	274	query not read to its end
+hammer/windows	301	100	read-only transactions
+hammer/windows	142	47	refused for the type
 hammer/windows	22	7	replays of a log with an index
-hammer/windows	760	253	rows of several columns
-hammer/windows	303	101	selects read by an index
-hammer/windows	31	10	selects refused for a LIMIT whose ORDER BY can tie
-hammer/windows	1045	348	selects with LIMIT that succeeded
-hammer/windows	1158	386	selects with ORDER BY that gave rows
-hammer/windows	1316	438	selects with ORDER BY with SQLite's error
-hammer/windows	30	10	selects with WHERE in a transaction compared with SQLite
-hammer/windows	8	2	selects with WHERE in a transaction compared with SQLite, read by an index
-hammer/windows	21	7	selects with WHERE in a transaction that give rows, compared with SQLite
-hammer/windows	36	12	selects with WHERE of their own compared with SQLite
-hammer/windows	3	1	selects with WHERE of their own compared with SQLite, read by an index
-hammer/windows	18	6	selects with WHERE of their own that give rows, compared with SQLite
-hammer/windows	54	18	selects with arithmetic that succeeded in a transaction
-hammer/windows	70	23	selects with arithmetic that succeeded of their own
-hammer/windows	766	255	skipped
-hammer/windows	6487	2162	statements in a transaction
-hammer/windows	520	173	statements of IF NOT EXISTS or IF EXISTS that did nothing
-hammer/windows	230	76	statements of IF NOT EXISTS or IF EXISTS that did their work
-hammer/windows	67	22	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-hammer/windows	299	99	statements that do nothing in a transaction, compared with SQLite
-hammer/windows	221	73	statements that do nothing, compared with SQLite
-hammer/windows	290	96	statements with arithmetic
-hammer/windows	6	2	statements with arithmetic refused for its types in a transaction
-hammer/windows	4	1	statements with arithmetic refused for its types of their own
-hammer/windows	23	7	statements with arithmetic that failed: s4ql: division by zero in a transaction
-hammer/windows	27	9	statements with arithmetic that failed: s4ql: division by zero of their own
+hammer/windows	603	201	rows of several columns
+hammer/windows	239	79	selects over a body in a read-only transaction compared with SQLite
+hammer/windows	589	196	selects over a body in a write transaction compared with SQLite
+hammer/windows	662	220	selects over a body of their own compared with SQLite
+hammer/windows	33	11	selects over a body of their own refused or failed, checked by the rules
+hammer/windows	345	115	selects read by an index
+hammer/windows	20	6	selects refused for a LIMIT whose ORDER BY can tie
+hammer/windows	1041	347	selects with LIMIT that succeeded
+hammer/windows	1045	348	selects with ORDER BY that gave rows
+hammer/windows	1704	568	selects with ORDER BY with SQLite's error
+hammer/windows	23	7	selects with WHERE in a transaction compared with SQLite
+hammer/windows	5	1	selects with WHERE in a transaction compared with SQLite, read by an index
+hammer/windows	15	5	selects with WHERE in a transaction that give rows, compared with SQLite
+hammer/windows	19	6	selects with WHERE of their own compared with SQLite
+hammer/windows	7	2	selects with WHERE of their own that give rows, compared with SQLite
+hammer/windows	32	10	selects with arithmetic that succeeded in a transaction
+hammer/windows	44	14	selects with arithmetic that succeeded of their own
+hammer/windows	638	212	skipped
+hammer/windows	6015	2005	statements in a transaction
+hammer/windows	372	124	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer/windows	197	65	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer/windows	73	24	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer/windows	185	61	statements that do nothing in a transaction, compared with SQLite
+hammer/windows	187	62	statements that do nothing, compared with SQLite
+hammer/windows	204	68	statements with arithmetic
+hammer/windows	4	1	statements with arithmetic refused for its types in a transaction
+hammer/windows	19	6	statements with arithmetic that failed: s4ql: division by zero in a transaction
+hammer/windows	9	3	statements with arithmetic that failed: s4ql: division by zero of their own
 hammer/windows	5	1	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-hammer/windows	5	1	statements with arithmetic that failed: s4ql: integer overflow of their own
-hammer/windows	95	31	statements with arithmetic with SQLite's error
-hammer/windows	6501	2167	succeeded
-hammer/windows	130	43	texts of several statements in a transaction
-hammer/windows	114	38	texts of several statements of their own
-hammer/windows	25	8	texts of several statements that failed after a statement succeeded in a transaction
-hammer/windows	87	29	texts of several statements that failed after a statement succeeded of their own
-hammer/windows	25	8	texts of several statements that failed after a statement succeeded, as SQLite's error
-hammer/windows	80	26	texts of several statements that failed after a statement succeeded, as failed
-hammer/windows	7	2	texts of several statements that failed after a statement succeeded, as unknown
-hammer/windows	11	3	texts of several statements that failed at their first statement in a transaction
-hammer/windows	14	4	texts of several statements that failed at their first statement of their own
-hammer/windows	94	31	texts of several statements that ran to their end in a transaction
-hammer/windows	13	4	texts of several statements that ran to their end of their own
-hammer/windows	24	8	texts of several statements with a commit of each of two statements or more
-hammer/windows	27	9	texts of several statements with one commit
-hammer/windows	688	229	transactions committed
-hammer/windows	3	1	transactions not committed
-hammer/windows	234	78	transactions rolled back
-hammer/windows	9	3	transactions unknown
-hammer/windows	20	6	unknown
-hammer/windows	192	64	updates and deletes
-hammer/windows	56	18	updates and deletes in a transaction whose count of changes is compared with SQLite
-hammer/windows	22	7	updates and deletes of their own whose count of changes is compared with SQLite
-hammer/windows	24	8	updates and deletes that change no row, compared with SQLite
-hammer/windows	57	19	updates and deletes that succeeded and changed rows
-hammer/windows	62	20	updates and deletes with SQLite's error
-hammer/windows	5668	1889	upserts
-hammer/windows	1855	618	upserts in a transaction whose count of changes is compared with SQLite
-hammer/windows	155	51	upserts of their own in the log, checked by the rules
-hammer/windows	151	50	upserts of their own whose count of changes is compared with SQLite
-hammer/windows	355	118	upserts that change no row, compared with SQLite
-hammer/windows	930	310	upserts with DO NOTHING that succeeded and changed a row
-hammer/windows	1431	477	upserts with DO NOTHING that succeeded and changed no row
-hammer/windows	743	247	upserts with SQLite's error
-hammer/windows	103	34	windows: LIMIT 0
-hammer/windows	608	202	windows: NULL in the ORDER BY of a window
-hammer/windows	18	6	windows: advice followed: compute with the number in the application
-hammer/windows	14	4	windows: advice followed: end the ORDER BY of a LIMIT with the key
-hammer/windows	7	2	windows: advice followed: end the ORDER BY of a LIMIT with the rest of the key
-hammer/windows	15	5	windows: advice followed: end the ORDER BY of the window with every column of the keys
-hammer/windows	14	4	windows: advice followed: end the ORDER BY of the window with the key
-hammer/windows	8	2	windows: advice followed: end the ORDER BY of the window with the rest of the key
-hammer/windows	11	3	windows: advice followed: give the window an ORDER BY
-hammer/windows	24	8	windows: advice followed: leave out DISTINCT before a number
-hammer/windows	5	1	windows: advice followed: leave out the frame
-hammer/windows	12	4	windows: advice followed: leave the count out of ORDER BY
-hammer/windows	22	7	windows: advice followed: order by the alias of the number
-hammer/windows	14	4	windows: advice followed: put NULL last with a term
-hammer/windows	13	4	windows: advice followed: write the window in OVER
-hammer/windows	160	53	windows: count beside a number
-hammer/windows	139	46	windows: count of rows that the LIMIT leaves out
-hammer/windows	69	23	windows: count(*) over () over a left join
-hammer/windows	557	185	windows: count(*) over () over a table
-hammer/windows	56	18	windows: count(*) over () over an inner join
-hammer/windows	31	10	windows: count(*) over () over groups of a left join
-hammer/windows	274	91	windows: count(*) over () over groups of a table
-hammer/windows	24	8	windows: count(*) over () over groups of an inner join
-hammer/windows	240	80	windows: one window function twice
-hammer/windows	295	98	windows: partition of NULL with several rows
-hammer/windows	612	204	windows: partitions of several rows
-hammer/windows	31	10	windows: refused by the rules: LIMIT under an ORDER BY that can tie
-hammer/windows	86	28	windows: refused by the rules: join without a lookup
-hammer/windows	72	24	windows: refused by the rules: left join without a lookup
-hammer/windows	50	16	windows: refused by the rules: row_number under an ORDER BY that can tie
-hammer/windows	34	11	windows: refused: compute a running sum in the application
-hammer/windows	30	10	windows: refused: compute another window function in the application
-hammer/windows	30	10	windows: refused: compute with the number in the application
-hammer/windows	32	10	windows: refused: count in a statement of its own
-hammer/windows	19	6	windows: refused: end the ORDER BY of a LIMIT with the key
-hammer/windows	12	4	windows: refused: end the ORDER BY of a LIMIT with the rest of the key
-hammer/windows	22	7	windows: refused: end the ORDER BY of the window with every column of the keys
-hammer/windows	17	5	windows: refused: end the ORDER BY of the window with the key
-hammer/windows	11	3	windows: refused: end the ORDER BY of the window with the rest of the key
-hammer/windows	22	7	windows: refused: give the window an ORDER BY
-hammer/windows	46	15	windows: refused: leave out DISTINCT before a number
-hammer/windows	18	6	windows: refused: leave out the frame
-hammer/windows	22	7	windows: refused: leave the count out of ORDER BY
-hammer/windows	25	8	windows: refused: number the groups in the application
-hammer/windows	37	12	windows: refused: order by the alias of the number
-hammer/windows	27	9	windows: refused: put NULL last with a term
-hammer/windows	25	8	windows: refused: select an aggregate over a partition with GROUP BY
-hammer/windows	34	11	windows: refused: write the window in OVER
-hammer/windows	188	62	windows: row_number over a left join
-hammer/windows	1295	431	windows: row_number over a table
-hammer/windows	136	45	windows: row_number over an inner join
-hammer/windows	14	4	windows: rows before the error of a window function
-hammer/windows	238	79	windows: rows in the order of a number
-hammer/windows	61	20	windows: rows in the order of the position of a number
-hammer/windows	154	51	windows: rows that tie in the ORDER BY
-hammer/windows	366	122	windows: rows without an ORDER BY
-hammer/windows	438	146	windows: several windows
-hammer/windows	752	250	windows: window by an expression
-hammer/windows	229	76	windows: window function beside a *
-hammer/windows	468	156	windows: window function over no row
-hammer/windows	8	2	windows: window function that fails: 1/1: integer overflow
-hammer/windows	104	34	windows: window function that fails: s4ql: division by zero
-hammer/windows	41	13	windows: window function that fails: s4ql: integer overflow
-hammer/windows	570	190	windows: window function with LIMIT
-hammer/windows	1160	386	windows: window in another order than that of the scan
-hammer/windows	850	283	windows: window whose first term ties
-hammer/windows	902	300	windows: window with a descending term
+hammer/windows	4	1	statements with arithmetic that failed: s4ql: integer overflow of their own
+hammer/windows	86	28	statements with arithmetic with SQLite's error
+hammer/windows	5394	1798	succeeded
+hammer/windows	100	33	texts of several statements in a transaction
+hammer/windows	83	27	texts of several statements of their own
+hammer/windows	26	8	texts of several statements that failed after a statement succeeded in a transaction
+hammer/windows	59	19	texts of several statements that failed after a statement succeeded of their own
+hammer/windows	26	8	texts of several statements that failed after a statement succeeded, as SQLite's error
+hammer/windows	55	18	texts of several statements that failed after a statement succeeded, as failed
+hammer/windows	4	1	texts of several statements that failed after a statement succeeded, as unknown
+hammer/windows	14	4	texts of several statements that failed at their first statement in a transaction
+hammer/windows	9	3	texts of several statements that failed at their first statement of their own
+hammer/windows	60	20	texts of several statements that ran to their end in a transaction
+hammer/windows	15	5	texts of several statements that ran to their end of their own
+hammer/windows	17	5	texts of several statements with a commit of each of two statements or more
+hammer/windows	18	6	texts of several statements with one commit
+hammer/windows	708	236	transactions committed
+hammer/windows	7	2	transactions not committed
+hammer/windows	242	80	transactions rolled back
+hammer/windows	4	1	transactions unknown
+hammer/windows	12	4	unknown
+hammer/windows	137	45	updates and deletes
+hammer/windows	31	10	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer/windows	10	3	updates and deletes of their own whose count of changes is compared with SQLite
+hammer/windows	20	6	updates and deletes that change no row, compared with SQLite
+hammer/windows	21	7	updates and deletes that succeeded and changed rows
+hammer/windows	55	18	updates and deletes with SQLite's error
+hammer/windows	4400	1466	upserts
+hammer/windows	1207	402	upserts in a transaction whose count of changes is compared with SQLite
+hammer/windows	76	25	upserts of their own in the log, checked by the rules
+hammer/windows	73	24	upserts of their own whose count of changes is compared with SQLite
+hammer/windows	325	108	upserts that change no row, compared with SQLite
+hammer/windows	814	271	upserts with DO NOTHING that succeeded and changed a row
+hammer/windows	791	263	upserts with DO NOTHING that succeeded and changed no row
+hammer/windows	728	242	upserts with SQLite's error
+hammer/windows	62	20	windows: LIMIT 0
+hammer/windows	380	126	windows: NULL in the ORDER BY of a window
+hammer/windows	24	8	windows: a merged body under a window function
+hammer/windows	5	1	windows: a merged body under a window function and LIMIT
+hammer/windows	23	7	windows: a streamed body under DISTINCT
+hammer/windows	8	2	windows: a streamed body under DISTINCT and LIMIT
+hammer/windows	13	4	windows: a streamed body under GROUP BY
+hammer/windows	20	6	windows: a streamed body under GROUP BY and LIMIT
+hammer/windows	252	84	windows: a streamed body under ORDER BY
+hammer/windows	213	71	windows: a streamed body under ORDER BY and LIMIT
+hammer/windows	74	24	windows: a streamed body under a window function
+hammer/windows	35	11	windows: a streamed body under a window function and LIMIT
+hammer/windows	5	1	windows: a streamed body under a window function over GROUP BY
+hammer/windows	9	3	windows: a streamed body under a window function over GROUP BY and LIMIT
+hammer/windows	18	6	windows: a streamed body under an aggregate
+hammer/windows	134	44	windows: a streamed body under no clause
+hammer/windows	13	4	windows: advice followed: compute with the number around it
+hammer/windows	14	4	windows: advice followed: drop the duplicates around a count
+hammer/windows	12	4	windows: advice followed: end the ORDER BY of a LIMIT with the key
+hammer/windows	5	1	windows: advice followed: end the ORDER BY of a LIMIT with the rest of the key
+hammer/windows	10	3	windows: advice followed: end the ORDER BY of a window over a body with its key
+hammer/windows	5	1	windows: advice followed: end the ORDER BY of the window with every column of the keys
+hammer/windows	6	2	windows: advice followed: end the ORDER BY of the window with the key
+hammer/windows	6	2	windows: advice followed: end the ORDER BY of the window with the rest of the key
+hammer/windows	18	6	windows: advice followed: filter around a number
+hammer/windows	10	3	windows: advice followed: give the window an ORDER BY
+hammer/windows	22	7	windows: advice followed: leave out DISTINCT before a number
+hammer/windows	7	2	windows: advice followed: leave out the frame
+hammer/windows	14	4	windows: advice followed: leave the count out of ORDER BY
+hammer/windows	8	2	windows: advice followed: list the key of a body for a window over it
+hammer/windows	3	1	windows: advice followed: number the groups around them
+hammer/windows	3	1	windows: advice followed: number the groups, and compute with the number, around them
+hammer/windows	9	3	windows: advice followed: order by the alias of the number
+hammer/windows	11	3	windows: advice followed: put NULL last with a term
+hammer/windows	6	2	windows: advice followed: run a subquery of IN with a number first
+hammer/windows	9	3	windows: advice followed: write the window in OVER
+hammer/windows	29	9	windows: body merged
+hammer/windows	875	291	windows: body streamed
+hammer/windows	264	88	windows: condition on the number of a row in its partition
+hammer/windows	9	3	windows: condition over a merged body: full scan
+hammer/windows	14	4	windows: condition that drops rows of a streamed body with GROUP BY
+hammer/windows	57	19	windows: condition that drops rows of a streamed body with a window function
+hammer/windows	10	3	windows: condition that drops rows of a streamed body with a window function and LIMIT
+hammer/windows	109	36	windows: count beside a number
+hammer/windows	108	36	windows: count of rows that the LIMIT leaves out
+hammer/windows	49	16	windows: count(*) over () over a left join
+hammer/windows	361	120	windows: count(*) over () over a table
+hammer/windows	24	8	windows: count(*) over () over an inner join
+hammer/windows	29	9	windows: count(*) over () over groups of a left join
+hammer/windows	155	51	windows: count(*) over () over groups of a table
+hammer/windows	19	6	windows: count(*) over () over groups of an inner join
+hammer/windows	6	2	windows: error of a streamed body: s4ql: division by zero
+hammer/windows	27	9	windows: error of a streamed body: s4ql: integer overflow
+hammer/windows	3	1	windows: error over a merged body: s4ql: integer overflow
+hammer/windows	158	52	windows: one window function twice
+hammer/windows	193	64	windows: partition of NULL with several rows
+hammer/windows	380	126	windows: partitions of several rows
+hammer/windows	20	6	windows: refused by the rules: LIMIT under an ORDER BY that can tie
+hammer/windows	28	9	windows: refused by the rules: join without a lookup
+hammer/windows	37	12	windows: refused by the rules: left join without a lookup
+hammer/windows	31	10	windows: refused by the rules: row_number over a body whose rows can tie
+hammer/windows	26	8	windows: refused by the rules: row_number under an ORDER BY that can tie
+hammer/windows	24	8	windows: refused: compute a running sum in the application
+hammer/windows	17	5	windows: refused: compute another window function in the application
+hammer/windows	27	9	windows: refused: compute with the number around it
+hammer/windows	24	8	windows: refused: drop the duplicates around a count
+hammer/windows	13	4	windows: refused: end the ORDER BY of a LIMIT with the key
+hammer/windows	7	2	windows: refused: end the ORDER BY of a LIMIT with the rest of the key
+hammer/windows	18	6	windows: refused: end the ORDER BY of a window over a body with its key
+hammer/windows	9	3	windows: refused: end the ORDER BY of the window with every column of the keys
+hammer/windows	10	3	windows: refused: end the ORDER BY of the window with the key
+hammer/windows	7	2	windows: refused: end the ORDER BY of the window with the rest of the key
+hammer/windows	27	9	windows: refused: filter around a number
+hammer/windows	28	9	windows: refused: give the window an ORDER BY
+hammer/windows	52	17	windows: refused: leave out DISTINCT before a number
+hammer/windows	20	6	windows: refused: leave out the frame
+hammer/windows	24	8	windows: refused: leave the count out of ORDER BY
+hammer/windows	13	4	windows: refused: list the key of a body for a window over it
+hammer/windows	7	2	windows: refused: number the groups around them
+hammer/windows	13	4	windows: refused: number the groups, and compute with the number, around them
+hammer/windows	23	7	windows: refused: order by the alias of the number
+hammer/windows	21	7	windows: refused: put NULL last with a term
+hammer/windows	19	6	windows: refused: run a subquery of IN with a number first
+hammer/windows	34	11	windows: refused: select an aggregate over a partition with GROUP BY
+hammer/windows	13	4	windows: refused: write the window in OVER
+hammer/windows	116	38	windows: row_number over a left join
+hammer/windows	825	275	windows: row_number over a table
+hammer/windows	76	25	windows: row_number over an inner join
+hammer/windows	8	2	windows: rows before the error of a window function
+hammer/windows	144	48	windows: rows in the order of a number
+hammer/windows	27	9	windows: rows in the order of the position of a number
+hammer/windows	76	25	windows: rows that tie in the ORDER BY
+hammer/windows	42	14	windows: rows that tie in the order of a streamed body
+hammer/windows	231	77	windows: rows without an ORDER BY
+hammer/windows	762	254	windows: selects in a chain: 2
+hammer/windows	71	23	windows: selects in a chain: 3
+hammer/windows	282	94	windows: several windows
+hammer/windows	552	184	windows: streamed body in a drawn direction
+hammer/windows	28	9	windows: streamed body that is not run
+hammer/windows	108	36	windows: streamed body with GROUP BY
+hammer/windows	72	24	windows: streamed body with ORDER BY and LIMIT
+hammer/windows	631	210	windows: streamed body with a window function
+hammer/windows	39	13	windows: streamed body with a window function and LIMIT
+hammer/windows	25	8	windows: streamed body with a window function over GROUP BY
+hammer/windows	84	28	windows: total of a body whose rows a LIMIT leaves out
+hammer/windows	451	150	windows: window by an expression
+hammer/windows	138	46	windows: window function beside a *
+hammer/windows	316	105	windows: window function over no row
+hammer/windows	3	1	windows: window function that fails: 1/1: integer overflow
+hammer/windows	60	20	windows: window function that fails: s4ql: division by zero
+hammer/windows	27	9	windows: window function that fails: s4ql: integer overflow
+hammer/windows	376	125	windows: window function with LIMIT
+hammer/windows	674	224	windows: window in another order than that of the scan
+hammer/windows	532	177	windows: window whose first term ties
+hammer/windows	558	186	windows: window with a descending term
 turns	895	298	NULL values in the log
 turns	317	105	SQLite's error
 turns	1328	442	commits
@@ -14111,7 +14417,7 @@ all/aggregates	49	16	groups: LIMIT cuts groups
 all/aggregates	38	12	groups: NULL HAVING comparison
 all/aggregates	29	9	groups: NULL aggregate HAVING rejects a group
 all/aggregates	263	87	groups: NULL expression key
-all/aggregates	573	191	groups: NULL key
+all/aggregates	568	189	groups: NULL key
 all/aggregates	86	28	groups: ORDER BY key alias
 all/aggregates	310	103	groups: WHERE rejects an input
 all/aggregates	113	37	groups: after own writes
@@ -14128,7 +14434,7 @@ all/aggregates	277	92	groups: aggregate order without LIMIT
 all/aggregates	43	14	groups: aggregate tie backward
 all/aggregates	38	12	groups: aggregate tie forward
 all/aggregates	19	6	groups: ascending index backward
-all/aggregates	17	5	groups: ascending index forward
+all/aggregates	18	6	groups: ascending index forward
 all/aggregates	31	10	groups: both signs of zero
 all/aggregates	22	7	groups: composite index backward
 all/aggregates	13	4	groups: composite index forward
@@ -14158,12 +14464,12 @@ all/aggregates	75	25	groups: key comparison
 all/aggregates	40	13	groups: key concatenation
 all/aggregates	68	22	groups: key hex
 all/aggregates	78	26	groups: key lower
-all/aggregates	45	15	groups: key only
+all/aggregates	28	9	groups: key only
 all/aggregates	38	12	groups: key strftime
 all/aggregates	64	21	groups: later group enters top N
 all/aggregates	31	10	groups: later input key error
 all/aggregates	33	11	groups: later term displaces a group
-all/aggregates	262	87	groups: no result
+all/aggregates	260	86	groups: no result
 all/aggregates	406	135	groups: one expression
 all/aggregates	220	73	groups: one result
 all/aggregates	136	45	groups: order by aggregate
@@ -14208,9 +14514,9 @@ all/aggregates	6	2	groups: scalar in UPDATE ErrSubqueryRows after own writes
 all/aggregates	116	38	groups: scalar in UPDATE one group
 all/aggregates	13	4	groups: scalar in UPDATE one group after own writes
 all/aggregates	73	24	groups: several expressions
-all/aggregates	701	233	groups: several results
-all/aggregates	415	138	groups: shared NULL key
-all/aggregates	101	33	groups: sort backward
-all/aggregates	86	28	groups: sort forward
+all/aggregates	689	229	groups: several results
+all/aggregates	414	138	groups: shared NULL key
+all/aggregates	100	33	groups: sort backward
+all/aggregates	89	29	groups: sort forward
 all/aggregates	87	29	groups: sort inside a group
-all/aggregates	48	16	groups: text keys differing only in case
+all/aggregates	45	15	groups: text keys differing only in case
