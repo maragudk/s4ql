@@ -43,8 +43,8 @@ type inSet struct {
 	// first reads the values for the first row or group that needs them, or is nil.
 	first func() error
 	// joins is set where a join of the table of the statement with that of the subquery gives the rows
-	// that the condition keeps, if it is correlated.
-	joins bool
+	// that the condition keeps, if it is correlated, and columns where both sides of IN are columns.
+	joins, columns bool
 }
 
 // atStart gives the error of a text in the conditions of the subquery of IN in that SQLite computes when the
@@ -62,15 +62,23 @@ func (b build) atStart(in *inner) error {
 		conditions = slices.Concat(conditions, j.On)
 	}
 	for _, c := range leaves(conditions) {
-		for _, e := range append([]Expr{c.Tested, c.Value}, c.List...) {
+		values := []Expr{c.Tested, c.Value}
+		if len(c.List) <= 2 {
+			// SQLite computes a longer list when the subquery runs.
+			values = append(values, c.List...)
+		}
+		for _, e := range values {
 			a, ok := e.(*Arithmetic)
 			if !ok || a.Expression.Kind != stmt.ExprConcat || !plainText(a.Expression) {
 				continue
 			}
 			bound, err := bindExpression(in.s.table, a.Expression, b.args, b.limit, b.env)
-			if err != nil {
-				// A refusal, which the build of the subquery has given.
+			if errors.Is(err, stmt.ErrNotSupported) {
+				// The build of the subquery has given it.
 				continue
+			}
+			if err != nil {
+				return err
 			}
 			if err := evalTexts([]*expr.Bound{bound}); err != nil {
 				return err
@@ -188,9 +196,9 @@ func (s *subqueries) setNames(ctx context.Context, b build, in *inner) error {
 	if correlated != nil {
 		// At once, and not with the refusals that wait for every name: a name of the subquery that no
 		// table has would come first, and it is not looked up here.
-		if _, inOuter := outer[correlated.Fold()]; !inOuter {
-			in.set.joins = false
-		}
+		_, inOuter := outer[correlated.Fold()]
+		pinned := in.pinned(of, outer)
+		in.set.joins = in.set.joins && inOuter && (in.set.columns && pinned || !in.set.not && (in.set.columns || pinned))
 		return s.correlatedSet(in.set, *correlated)
 	}
 	first := &firstColumn{}
@@ -313,20 +321,44 @@ func (s *subqueries) correlatedSet(set *inSet, n stmt.Name) error {
 	switch {
 	case !set.joins:
 		kind := map[bool]string{true: "NOT IN", false: "IN"}[set.not]
-		what = "correlated subquery in " + kind + "; select the rows without this condition first, run the subquery as a statement of its own for each of them, with the values of the row as arguments, and "
+		what = "correlated subquery in " + kind + "; select the rows without this condition first"
+		if !s.changes {
+			what += ", and without what comes after it, such as groups, DISTINCT, and LIMIT"
+		}
+		what += ", run the subquery as a statement of its own for each of them, with the values of the row as arguments, and "
 		if s.changes {
 			what += "write the primary keys of the rows to change in the list"
 		} else {
 			what += "test the condition in the application"
 		}
 	case s.changes && set.not:
-		what = "correlated subquery in NOT IN; select the keys of the rows to change first, with a LEFT JOIN of the two tables and " + equality + ", and write them in the list"
+		what = "correlated subquery in NOT IN; select the keys of the rows to change first, with a LEFT JOIN of the two tables and " + equality + ", and the primary key of the table of the subquery IS NULL in WHERE, and write them in the list"
 	case s.changes:
 		what = "correlated subquery in IN; select the keys of the rows to change first, with a join of the two tables, and write them in the list"
 	case set.not:
 		what = "correlated subquery in NOT IN; write a LEFT JOIN of its table with the conditions of the subquery and " + equality + ", and test the primary key of that table for NULL"
 	}
 	return &stmt.NotSupportedError{What: what, Offset: n.Offset}
+}
+
+// pinned reports whether a condition of the subquery is an equality of a column of its table, whose columns
+// are of, with one of the statement's, whose columns are outer. A join looks a row up by it, or is refused
+// with the index to create.
+func (in *inner) pinned(of, outer map[string]int) bool {
+	return in.filter != nil && slices.ContainsFunc(in.filter.Conditions, func(c Condition) bool {
+		a, ok := c.Value.(*Arithmetic)
+		if !ok || c.Operator != stmt.OpEqual || c.Column == (stmt.Name{}) || a.Expression.Kind != stmt.ExprColumn {
+			return false
+		}
+		_, left := of[c.Column.Fold()]
+		_, right := of[a.Expression.Column.Fold()]
+		other := c.Column
+		if left {
+			other = a.Expression.Column
+		}
+		_, inOuter := outer[other.Fold()]
+		return left != right && inOuter
+	})
 }
 
 // joining marks the subqueries of IN of the conditions of a statement of one table without groups that a
@@ -339,6 +371,8 @@ func (s *subqueries) joining(conditions []Condition) {
 		}
 		if in, err := s.at(sub, nil); err == nil && in.set != nil {
 			in.set.joins = in.agg == nil && in.limit == nil && in.table.Inner == nil
+			p := in.project
+			in.set.columns = c.Column != (stmt.Name{}) && (len(p.Columns) == 1 || len(p.Results) == 1 && p.Results[0].Column != (stmt.Name{}))
 		}
 	}
 }

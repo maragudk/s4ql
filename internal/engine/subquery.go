@@ -895,6 +895,13 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 		}
 		return b.settle(conditions)
 	}
+	for _, in := range b.subs.all() {
+		if later[in.number] {
+			if err := b.atStart(in); err != nil {
+				return err
+			}
+		}
+	}
 	var values []*s4qlpb.Value
 	// scalars are the places of the scalar subqueries, in the order of the text, and matches those
 	// of the planted bug noRowMatches.
@@ -915,9 +922,6 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 		}
 		if later[in.number] {
 			// Inside an OR of HAVING, for the first group that reaches it.
-			if err := b.atStart(in); err != nil {
-				return err
-			}
 			at := len(s.subqueries)
 			s.subqueries = append(s.subqueries, subqueryRead{access: "skipped"})
 			in.set.first = func() (err error) {

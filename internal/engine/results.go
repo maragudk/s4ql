@@ -426,7 +426,9 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 		if a.InvalidHaving {
 			return nil, &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "HAVING clause on a non-aggregate query", Offset: -1}
 		}
-		b.subs.outerAliases(r.aliases)
+		if outer == nil {
+			b.subs.outerAliases(r.aliases)
+		}
 		// SQLite resolves HAVING before WHERE. A table column wins over
 		// a result alias. Refuse aliases that would require substitution.
 		lookup := func(name stmt.Name, allowAgg bool) error {

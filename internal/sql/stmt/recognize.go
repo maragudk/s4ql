@@ -3164,6 +3164,9 @@ func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 			// IN as the operand of IS, as of any other operator.
 			r.reject("IN as an operand")
 		}
+		if x, ok := e.X.(*ast.ColumnRef); ok {
+			height = referenceHeight(x) + 1
+		}
 		c.Column = r.conditionColumn(e.X, "value before IS")
 	}
 	c.Operator = OpIsNull
@@ -3408,7 +3411,8 @@ func duplicateRandomAggregate(e Expression, seen *[]Expression) (int, bool) {
 // is deeper than SQLite's limit on its own, as a value of SET is. A column and a value may have an
 // alias: AS and a bare name, or one in double quotes, that is not empty. SQLite takes an alias without
 // AS, and one in single quotes, brackets, or backticks, which the pass supports nowhere. It gives the
-// result column and its height as SQLite counts it: 1 for * and a column, and that of its value.
+// result column and its height as SQLite counts it: 1 for *, 2 for the * of a table, and that of its value,
+// where a column with the name of its table is higher than one without.
 func (r *recognizer) result(rc *ast.ResultColumn) (ResultColumn, int) {
 	if r.at() != rc.Bounds().Start {
 		// A token before the result column, such as DISTINCT, is next.

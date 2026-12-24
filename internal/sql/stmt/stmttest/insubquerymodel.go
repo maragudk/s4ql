@@ -98,7 +98,7 @@ func (m *JoinModel) plans() error {
 			return nil
 		}
 		if q.Limit.Span == (stmt.Span{}) {
-			// The order decides nothing, and the engine drops it.
+			// The order decides nothing.
 			ordered := *q
 			ordered.OrderBy = nil
 			q = &ordered
@@ -196,9 +196,9 @@ func (m *JoinModel) set(i int, later map[int]bool, values []*string) error {
 	return nil
 }
 
-// inSet writes the condition e of HAVING, an IN of a subquery, for SQLite. The engine computes the
-// subquery before it reads the left side. SQLite tests a condition with a subquery on the groups, and one
-// with a list alone on the rows, before it computes an aggregate, so the text has an aggregate.
+// inSet writes the condition e of HAVING, an IN of a subquery, for SQLite. The error of the
+// subquery comes before that of the left side. SQLite tests a condition with a subquery on the groups, and
+// one with a list alone on the rows, before it computes an aggregate, so the text has an aggregate.
 func (m *JoinModel) inSet(e stmt.Expression) string {
 	if m.wide {
 		// No set is computed, and the text shows the statement alone.

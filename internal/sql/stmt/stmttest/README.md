@@ -344,19 +344,19 @@ The conditions come from four functions:
 - **Nine are selects of one table.**
 - **Six are updates and deletes,** one in three of them a delete, and one in three with RETURNING. One in three has a subquery that reads the table that the write changes, and would find other rows if it were read again.
 - **Four are joins,** with the subquery in ON two times in three, in WHERE, or in both.
-- **Three are grouped,** two in three of them with the subquery in HAVING.
+- **Three are grouped,** two in three of them with the subquery in HAVING. One in six has a sum that overflows for a group of two values, also one that HAVING leaves out.
 - **Two are refused,** and the next call follows the advice.
 
 The parts come from three functions:
 
-- **`setDraw.integers` and `setDraw.texts` draw the subquery:** plain, with WHERE, without a row, of NULL alone, of aggregates, with GROUP BY and HAVING, with DISTINCT, with ORDER BY and LIMIT, with ORDER BY alone, of a join, and of expressions. One in five is of text. One statement in four may hold a subquery that fails. One in 60 has several columns.
+- **`setDraw.integers` and `setDraw.texts` draw the subquery:** plain, with WHERE, without a row, of NULL alone, of aggregates, with GROUP BY and HAVING, with DISTINCT, with ORDER BY and LIMIT, with ORDER BY alone, also by a result column, of a join, and of expressions. One in five is of text. One statement in four may hold a subquery that fails. One in 60 has several columns.
 - **`setDraw.set` draws the condition.** Two in five are NOT IN. The left side is a column, an expression, a `?`, a literal, or a scalar subquery.
 - **`setDraw.tested` leaves three conditions in four alone** and puts the others inside an OR.
 
 | `Refusal` | The call that follows |
 | --- | --- |
 | `join the table of a correlated IN` | `select distinct` of the key, over a join of the two tables |
-| `write a left join for a correlated NOT IN` | The left join, with a test of the inner key for NULL |
+| `write a left join for a correlated NOT IN` | The left join, whose ON also takes a pair with a NULL on either side, with a test of the inner key for NULL |
 | `write one IN for each SELECT` | Two INs joined by OR |
 | `write one NOT IN for each SELECT` | Two NOT INs joined by AND |
 | `write the values of VALUES in the list` | IN of the list, in an OR with a subquery of no row |
@@ -369,8 +369,8 @@ The parts come from three functions:
 [`JoinModel`](#the-model-of-joins) judges every generated select with IN of a subquery, [`DistinctModel`](#the-model-of-distinct) one with DISTINCT, and `OrWrite` every update and delete. The code is in `insubquerymodel.go`.
 
 - **Each subquery is planned as a statement of its own** (`JoinModel.plans`), by another `JoinModel` or `DistinctModel`. So its refusals, its errors, and its access are those that the statement would have.
-- **The values become a list.** `JoinModel.set` takes them from SQLite and writes them in place of the subquery, or `(select 1 where 0)` where there is none. In an OR, a subquery that fails becomes the `json_extract` that [an OR](#or-in-the-model) has for one.
-- **SQLite's own answer is compared too.** The verdict of the model does not use SQLite's IN of a subquery. The tests of the engine also run the statement as written in SQLite, and compare its rows and changes with the engine's where both succeed. So neither the model nor the text can drift from the other.
+- **The values become a list.** `JoinModel.set` takes them from SQLite and writes them in place of the subquery, or `(select 1 where 0)` where there is none. In an OR, a subquery that fails becomes the `json_extract` that [an OR](#or-in-the-model) has for one. In HAVING, `or count(*) < 0` follows the list: SQLite tests a condition with a list alone on the rows, and one with a subquery on the groups.
+- **SQLite's own answer is compared too.** The verdict of the model does not use SQLite's IN of a subquery. The tests of the engine also run the statement as written in SQLite, and compare its rows and changes with the engine's where both succeed. A select that succeeds in the engine and fails in SQLite is a difference too. So neither the model nor the text can drift from the other.
 - **Several columns** are SQLite's error, which the model holds in `JoinModel.wide`.
 - **`JoinModel.setEvent` checks the event:** `statement.in.values`, `statement.in.null`, and the values in `statement.spool_rows`.
 

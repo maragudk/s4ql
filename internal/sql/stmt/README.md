@@ -939,7 +939,7 @@ select_list_value += operand [NOT] IN ( operand { , operand } )
 - The parameters have their numbers in the order of the text: the operand's first, then those of the elements.
 - The height is one more than that of the deepest of the operand and the elements, and one more for NOT IN, which SQLite reads as NOT of IN. A list of one element without a column and without a call of randomblob, which SQLite takes for a constant, SQLite reads as `x == +element`, so that element counts one deeper. The longest list is that of SQLite's limits of parameters and of the length of the text; it has no limit of its own.
 
-Not supported, each at its first token unless the list says otherwise: `empty IN list`, `subquery in an IN list`, and `IN as an operand`, from [the names of the checks](#names-of-the-checks); a row value before IN or in the list, as `row value`; IN as the whole value of SET and of VALUES, as `IN`, in SET also in one pair of parentheses; and IN in parentheses otherwise, in the select list, in VALUES, and in two pairs in SET, as `parentheses`.
+Not supported, each at its first token unless the list says otherwise: `empty IN list; write 0 for IN and 1 for NOT IN, or as a condition 1 = 0 and 1 = 1`, `subquery in an IN list`, and `IN as an operand`, from [the names of the checks](#names-of-the-checks); a row value before IN or in the list, as `row value`; IN as the whole value of SET and of VALUES, as `IN`, in SET also in one pair of parentheses; and IN in parentheses otherwise, in the select list, in VALUES, and in two pairs in SET, as `parentheses`.
 
 ### IN of a subquery
 
@@ -952,7 +952,7 @@ It stands where IN of a list does as a condition: in ON, in the WHERE of a selec
 - In ON and WHERE it is a `Condition` of `OpIn` or `OpNotIn` whose `Value` names the subquery, with a nil `List`. In HAVING it is `ExprIn` with the operand before IN as its one operand, and `Subquery` names the subquery.
 - **The select is one of a statement.** The pass reads it as it reads a select on its own, with a join, DISTINCT, GROUP BY, HAVING, ORDER BY, and LIMIT, but without a subquery of its own. Its `Select.Set` is true, and it is one of the `Subqueries` of the statement around it, in the order of the text.
 - **More than one result column is supported by the pass.** SQLite gives `sub-select returns 2 columns - expected 1` once it has resolved the names, so the error is the engine's.
-- The height is one more than that of the deeper of the operand and the select, and one more for NOT IN. The height of the select counts a second time once SQLite resolves its names, as for a scalar subquery.
+- The height is one more than that of the deeper of the operand and the select, and one more for NOT IN. The height of the select counts a second time once SQLite resolves its names, as for a scalar subquery. SQLite makes the ON of a join a part of WHERE only then, so ON counts in the second height alone.
 
 What is not supported is in [the names of the checks](#names-of-the-checks), each with what to write instead. The engine's tests [follow each advice](../../engine/README.md#in-of-a-subquery).
 
@@ -1563,7 +1563,7 @@ A test checks that every name the pass gives in any test is in these tables.
 | `WHERE without FROM` | A select without FROM has a WHERE, as in `select 1 where ? > 0`. SQLite takes it. The offset is that of the WHERE. |
 | `ORDER BY without FROM` | A select without FROM has an ORDER BY, as in `select 1 as n order by n`. SQLite takes it. The offset is that of the ORDER. |
 | `LIMIT without FROM` | A select without FROM has a LIMIT, as in `select 1 limit 1`. SQLite takes it. The offset is that of the LIMIT. |
-| `empty IN list` | IN or NOT IN has an empty list, `in ()`. SQLite replaces `x IN ()` by 0 and `x NOT IN ()` by 1 while it parses, and drops x unless it calls a function, so that a name in it that no table has is no error. The offset is that of the closing parenthesis. |
+| `empty IN list; write 0 for IN and 1 for NOT IN, or as a condition 1 = 0 and 1 = 1` | IN or NOT IN has an empty list, `in ()`. SQLite replaces `x IN ()` by 0 and `x NOT IN ()` by 1 while it parses, and drops x unless it calls a function, so that a name in it that no table has is no error. The offset is that of the closing parenthesis. |
 | `subquery in an IN list` | An element of the list of IN or NOT IN is a subquery, also after a sign, as in `k in ((select x from u), 1)`. SQLite reads a list of one subquery as IN of that subquery, whose rows it all takes. The offset is that of the element. |
 | `row value before IN; run the subquery as a statement of its own first, and compare its columns with those of each row, as in (a = ? AND b = ?) OR (a = ? AND b = ?)` | A row value is before IN of a subquery, as in `(k, v) in (select k, v from u)`. The offset is that of the row value. Before IN of a list it is `row value`. |
 | `row value before IN; run the subquery as a statement of its own first, and compare its columns with those of each row, as in (a <> ? OR b <> ?) AND (a <> ? OR b <> ?)` | The same before NOT IN. |
@@ -1576,7 +1576,9 @@ A test checks that every name the pass gives in any test is in these tables.
 | `compound SELECT in a subquery of IN; run each SELECT as a statement of its own first, combine their rows in the application, and write the values in the list` | The subquery of IN or NOT IN is any other compound. |
 | `IN of VALUES; write the values in the list, as in x IN (1, 2)` | VALUES stands in place of the select of IN. |
 | `IN of a SELECT without FROM; write the value in the list, as in x IN (1)` | The subquery of IN reads no table, as in `k in (select 1)`. |
+| `IN of a SELECT without FROM and with WHERE, GROUP BY, HAVING, or LIMIT; decide in the application whether it gives its value, and write the value, if it does, in the list, as in x IN (1)` | The same with one of those clauses, as in `k in (select 1 where ?)`, which can give no value. |
 | `IN of a table; write IN (SELECT ... FROM ...) with the column of the table` | A table's name is after IN, as in `k in u`, which SQLite reads as IN of all of its columns. |
+| `IN of a table; run a SELECT of its column as a statement of its own first, and write the values in the list` | The same where IN of a subquery is refused too: as the value of a result column, in DO UPDATE, or in a subquery. |
 | `IN of a table-valued function; write its values in the list, as in x IN (?, ?)` | A call is after IN, as in `k in json_each(?)`. |
 | `ORDER BY an aggregate in a subquery of IN without LIMIT; leave out ORDER BY, which decides nothing there` | The offset is that of the ORDER. |
 | `IN as an operand` | IN or NOT IN, of a list, a subquery, or a table, is an operand of an operator, of a call, of a comparison, or of IS, in the select list, in WHERE, or in SET, as in `select k in (1) + 1 from t`, `where k in (1) = 1`, `where k in (1) is null`, `where (k in (1, 2)) + 1 = 3`, or `set v = (k in (1)) + 1`. In parentheses in the select list it is `parentheses`, as for a comparison. The offset is that of the IN's operand. |
@@ -1675,11 +1677,13 @@ A test checks that every name the pass gives in any test is in these tables.
 | `DISTINCT with randomblob; leave out DISTINCT, and drop the duplicates in the application` | A select with DISTINCT calls `randomblob` in its select list. The list of EXISTS takes it, since it is not computed. |
 | `DISTINCT with randomblob; leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application` | The same with a LIMIT. |
 | `DISTINCT with randomblob; read the value in a statement of its own, and bind it` | The same in a subquery used as a value. |
+| `DISTINCT with randomblob; read the values in a statement of its own, and write them in the list` | The same in a subquery of IN. |
 | `DISTINCT with GROUP BY; leave out DISTINCT` | A select with DISTINCT and GROUP BY repeats every grouping term in its select list, so no two of its rows are equal. |
 | `DISTINCT with GROUP BY; leave out GROUP BY` | A select with DISTINCT, GROUP BY, and neither an aggregate nor HAVING leaves a grouping term out of its select list. |
 | `DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT, and drop the duplicates in the application` | The same with an aggregate or HAVING. No single statement that the pass supports gives those rows. |
 | `DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application` | The same with a LIMIT, which counts the rows that are left. |
 | `DISTINCT with GROUP BY that the select list does not repeat; read the value in a statement of its own, and bind it` | The same in a subquery used as a value, where a second row is an error. |
+| `DISTINCT with GROUP BY that the select list does not repeat; read the values in a statement of its own, and write them in the list` | The same in a subquery of IN with LIMIT. |
 | `ORDER BY outside the list of SELECT DISTINCT; add the term to the list, before any *, with an alias to order by, and drop the duplicates in the application` | The ORDER BY of a select with DISTINCT has an expression that no result column repeats. The engine refuses a column outside the list with a message of its own, since a `*` may hold it. The offset of this name and of the next nine is that of the term. |
 | `ORDER BY outside the list of SELECT DISTINCT; add the term to the list, before any *, with an alias to order by, leave out LIMIT, and drop the duplicates and limit the rows in the application` | The same with a LIMIT. |
 | `ORDER BY outside the list of SELECT DISTINCT; add the term, with the expression in place of each alias that is no column, to the list, before any *, with an alias to order by, and drop the duplicates in the application` | The term has the name of an alias, as in `select distinct a as x from t order by x + 1`. A result column cannot read an alias. |
@@ -1688,6 +1692,7 @@ A test checks that every name the pass gives in any test is in these tables.
 | `ORDER BY outside the list of SELECT DISTINCT; leave out ORDER BY, which decides nothing in a subquery without LIMIT` | The same in a scalar subquery without a LIMIT, which must find one value. |
 | `ORDER BY outside the list of SELECT DISTINCT; write GROUP BY in place of DISTINCT and ORDER BY min() of the term and then the column of the list` | The same in a scalar subquery with a LIMIT. |
 | `ORDER BY outside the list of SELECT DISTINCT; read the value in a statement of its own, and bind it` | The same where the scalar subquery has a `*`, which GROUP BY does not take, where the ORDER BY has another term, or where the term is a comparison, a test for NULL, or an IN, which `min` does not take, or has no column. |
+| `ORDER BY outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list` | The same in a subquery of IN with LIMIT. |
 | `DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT, which decides nothing in a subquery of IN without LIMIT` | The subquery of IN has DISTINCT, and a GROUP BY of more than its select list. |
 | `ORDER BY an aggregate with DISTINCT; write GROUP BY in place of DISTINCT` | The ORDER BY of a select with DISTINCT has an aggregate. |
 | `ORDER BY an expression after * in the list of SELECT DISTINCT; write the expression before the *` | The ORDER BY of a select with DISTINCT repeats an expression that stands after a `*` in the select list, as `alias after * in ORDER BY` for an alias. |
