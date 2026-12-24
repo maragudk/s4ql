@@ -892,7 +892,7 @@ func TestBound_Eval_inSubquery(t *testing.T) {
 		_, full, err := bind(t, "a in (select s from t)", of(listSet{typ: expr.TypeText}))
 		var refused *stmt.NotSupportedError
 		is.True(t, errors.As(err, &refused), "a *stmt.NotSupportedError")
-		is.Equal(t, "an integer compared with text", refused.What)
+		is.Equal(t, "an integer compared with text"+expr.ConvertSet, refused.What)
 		is.Equal(t, strings.Index(full, "a in"), refused.Offset)
 		_, _, err = bind(t, "a in (select null from t)", of(allNull))
 		is.NotError(t, err)

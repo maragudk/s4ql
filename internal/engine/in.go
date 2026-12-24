@@ -326,6 +326,17 @@ func (s *subqueries) setAt(number int, op stmt.Operator) (*inner, error) {
 	return in, nil
 }
 
+// convert gives what to write instead of a comparison with e whose types do not meet, if e is the subquery
+// of IN, or "".
+func (s *subqueries) convert(e Expr) string {
+	if sub, ok := e.(*Subquery); ok {
+		if in, err := s.at(sub, nil); err == nil && in.set != nil {
+			return expr.ConvertSet
+		}
+	}
+	return ""
+}
+
 // setMisuse gives the error of the code generator of the subqueries of IN in the HAVING of the list.
 func (s *subqueries) setMisuse(list *resultList) error {
 	var misuse error

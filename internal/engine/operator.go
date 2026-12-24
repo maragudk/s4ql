@@ -3277,7 +3277,7 @@ func (b build) fixedTypes(fc Condition, t *s4qlpb.CreateTable, c *condition) err
 			return err
 		}
 		if !comparable(tested, class) {
-			return fmt.Errorf("%w: %v compared with %v", stmt.ErrNotSupported, what, strings.TrimSuffix(name, ","))
+			return fmt.Errorf("%w: %v compared with %v%v", stmt.ErrNotSupported, what, strings.TrimSuffix(name, ","), b.subs.convert(e))
 		}
 		if _, ok := e.(*Subquery); ok {
 			c.inLoop = true

@@ -628,7 +628,7 @@ func (x *Program) typeOf(args []*s4qlpb.Value, sets map[int]Set) (Type, error) {
 			l := x.sortOf(n.left, types)
 			if n.set > 0 {
 				if r := sortOfType(sets[n.set].Type()); !l.meets(r) {
-					return 0, &stmt.NotSupportedError{What: fmt.Sprintf("%v compared with %v", l, r), Offset: n.span.Start}
+					return 0, &stmt.NotSupportedError{What: fmt.Sprintf("%v compared with %v%v", l, r, ConvertSet), Offset: n.span.Start}
 				}
 				types[i] = TypeInteger
 				continue
@@ -750,6 +750,10 @@ type Env struct {
 	// Set gives the values of the subquery of IN or NOT IN of the number, or the refusal of it.
 	Set func(number int) (Set, error)
 }
+
+// ConvertSet is what the refusal of IN of a subquery ends with where its values are of another type than
+// the side on the left: what to write instead.
+const ConvertSet = "; run the subquery as a statement of its own first, convert its values to the type of the other side in the application, and write them in the list"
 
 // Set is the values of a subquery of IN or NOT IN.
 type Set interface {

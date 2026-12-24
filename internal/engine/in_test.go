@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -916,9 +918,9 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 			func(*testing.T, *duo) []string { return []string{"select k from t where k in (1)"} }},
 		{"select k from t where k in one", "IN of a table; write IN (SELECT ... FROM ...) with the column of the table",
 			func(*testing.T, *duo) []string { return []string{"select k from t where k in (select v from one)"} }},
-		{"select k from t where k in (select a from u group by a order by count(*))", "ORDER BY an aggregate in a subquery of IN without LIMIT; leave out ORDER BY, which decides nothing there",
+		{"select k from t where a in (select a from u group by a order by count(*))", "ORDER BY an aggregate in a subquery of IN without LIMIT; leave out ORDER BY, which decides nothing there",
 			func(*testing.T, *duo) []string {
-				return []string{"select k from t where k in (select a from u group by a)"}
+				return []string{"select k from t where a in (select a from u group by a)"}
 			}},
 		{"select k from t where a in (select distinct a from u group by a, k having count(*) > 0)", "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT, which decides nothing in a subquery of IN without LIMIT",
 			func(*testing.T, *duo) []string {
@@ -957,6 +959,7 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 			rewrite := c.rewrite(t, d)
 			want := d.o.run(t, c.refused)
 			is.Equal(t, "", want.err)
+			is.True(t, !query || len(want.rows) > 0, "rows of SQLite")
 			for _, src := range rewrite {
 				got = run(src)
 				is.Equal(t, "", got.err, src)
@@ -968,15 +971,55 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 		})
 	}
 
+	const convert = "; run the subquery as a statement of its own first, convert its values to the type of the other side in the application, and write them in the list"
+	t.Run("should give what SQLite gives for a value of another type, once the application has converted it", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, a int, s text, r real) strict, without rowid", "create table u (k int primary key, a int, s text, r real) strict, without rowid",
+			"insert into t values (1, 10, '10', 1.0), (2, 5, '5', 2.5), (3, null, null, null), (4, 7, '7', 7.0)", "insert into u values (1, 10, '5', 2.0), (2, 1, 'x', 2.5), (3, 2, '10', 1.0)")
+		// A text that is no number, and a real that is no integer, equal no integer.
+		number := func(v string) string {
+			f, err := strconv.ParseFloat(strings.Trim(strings.TrimPrefix(v, "real "), `"`), 64)
+			if err != nil || f != math.Trunc(f) {
+				return ""
+			}
+			return fmt.Sprint(int64(f))
+		}
+		for _, c := range []struct {
+			left, column string
+			convert      func(v string) string
+		}{
+			{"a", "s", number}, {"k", "r", number},
+			{"s", "a", func(v string) string { return "'" + v + "'" }},
+			{"r", "k", func(v string) string { return v + ".0" }},
+		} {
+			for _, op := range []string{" in ", " not in "} {
+				refused := "select k from t where " + c.left + op + "(select " + c.column + " from u)"
+				got := d.i.query(refused)
+				is.Equal(t, "not supported", got.err)
+				is.True(t, strings.HasSuffix(got.message, convert), got.message)
+				var values []string
+				for _, v := range d.i.query("select " + c.column + " from u").rows {
+					if v = c.convert(v); v != "" {
+						values = append(values, v)
+					}
+				}
+				want := d.o.run(t, refused)
+				is.True(t, len(want.rows) > 0, refused)
+				got = d.i.query("select k from t where " + c.left + op + "(" + strings.Join(values, ", ") + ")")
+				is.Equal(t, "", got.err, got.message)
+				is.EqualSlice(t, slices.Sorted(slices.Values(want.rows)), slices.Sorted(slices.Values(got.rows)), refused)
+			}
+		}
+	})
+
 	t.Run("should refuse a value of another type than the side on the left, which SQLite converts", func(t *testing.T) {
 		d := newDuo(t, 0, inSubquerySetUp...)
 		for _, c := range []struct{ src, want string }{
-			{"select k from t where a in (select s from u)", "subquery 1, of the column u.s of type TEXT, compared with the column t.a of type INT"},
-			{"select k from t where s in (select a from u)", "subquery 1, of the column u.a of type INT, compared with the column t.s of type TEXT"},
-			{"select k from t where k in (select r from u)", "subquery 1, of the column u.r of type REAL, compared with the column t.k of type INT"},
-			{"select k from t where k + 1 in (select count(*) * 1.5 from u)", "subquery 1, of an expression of type real, compared with an expression of type integer"},
-			{"select k from t where ? in (select s from u)", "subquery 1, of the column u.s of type TEXT, compared with argument 1, which is an integer"},
-			{"select n from t group by n having n in (select s from u)", "an integer compared with text (at offset 34)"},
+			{"select k from t where a in (select s from u)", "subquery 1, of the column u.s of type TEXT, compared with the column t.a of type INT" + convert},
+			{"select k from t where s in (select a from u)", "subquery 1, of the column u.a of type INT, compared with the column t.s of type TEXT" + convert},
+			{"select k from t where k in (select r from u)", "subquery 1, of the column u.r of type REAL, compared with the column t.k of type INT" + convert},
+			{"select k from t where k + 1 in (select count(*) * 1.5 from u)", "subquery 1, of an expression of type real, compared with an expression of type integer" + convert},
+			{"select k from t where ? in (select s from u)", "subquery 1, of the column u.s of type TEXT, compared with argument 1, which is an integer" + convert},
+			{"select n from t group by n having n in (select s from u)", "an integer compared with text" + convert + " (at offset 34)"},
 		} {
 			var got answer
 			if strings.Contains(c.src, "?") {

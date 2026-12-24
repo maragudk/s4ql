@@ -740,7 +740,7 @@ func (s *subqueries) types(b build, sub *Subquery, t *s4qlpb.CreateTable, positi
 	if comparable(result, tested) {
 		return nil
 	}
-	return fmt.Errorf("%w: %v compared with %v", stmt.ErrNotSupported, what, name)
+	return fmt.Errorf("%w: %v compared with %v%v", stmt.ErrNotSupported, what, name, s.convert(sub))
 }
 
 // existsTypes of the subquery of EXISTS in, of the statement of the build b, where the statement
