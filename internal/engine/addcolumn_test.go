@@ -323,17 +323,20 @@ func TestEngine_addColumn(t *testing.T) {
 			from := 760 - (len(table.create) - len(short))
 			for n := from; n <= from+250; n += 3 {
 				for _, column := range columns {
-					d := newDuo(t, limit, table.create, "insert into "+table.name+" (k) values (1)")
-					switch r := d.run("alter table " + table.name + " add " + fmt.Sprintf(column, strings.Repeat("x", n))); r.got.err {
-					case "":
-						added++
+					t.Run(fmt.Sprint(table.name, " ", column[:7], " ", n), func(t *testing.T) {
+						d := newDuo(t, limit, table.create, "insert into "+table.name+" (k) values (1)")
+						switch r := d.run("alter table " + table.name + " add " + fmt.Sprintf(column, strings.Repeat("x", n))); r.got.err {
+						case "":
+							added++
+						case "not supported":
+							refused++
+							is.True(t, strings.Contains(r.got.message, "the column c, with which the text of the table "), r.got.message)
+						default:
+							tooBig++
+							r.is("18/18: string or blob too big")
+						}
 						d.same()
-					case "not supported":
-						refused++
-					default:
-						tooBig++
-						r.is("18/18: string or blob too big")
-					}
+					})
 				}
 			}
 		}
@@ -472,7 +475,7 @@ func TestEngine_alterRewrites(t *testing.T) {
 	t.Run("should keep a value of a column once by the statements that the refusal of UNIQUE says, and add no check or constraint", func(t *testing.T) {
 		p := newIndexPair(t, 0, addSetup...)
 		for src, message := range map[string]string{
-			"alter table t add c int unique":               "UNIQUE on an added column; add the column without it, and before each write of a value, also to a row that the table has, look for a row that has it, in the same transaction",
+			"alter table t add c int unique":               "UNIQUE on an added column; add the column without it and without a default, and before each write of a value, look for another row that has it, in the same transaction",
 			"alter table t add constraint x check (a > 0)": "ALTER TABLE ADD CHECK; check the values in the application, those of the rows that the table has and those of each later write",
 			"alter table t drop constraint x":              "ALTER TABLE DROP CONSTRAINT, since no table has a constraint with a name",
 		} {
@@ -526,7 +529,7 @@ func (o *oracle) follow(t testing.TB, src string, args []any, a answer) {
 		return
 	}
 	if add, ok := stmtOf(src).(*stmt.AddColumn); ok && a.err == "" {
-		o.twin.createWith(t, src, add)
+		o.twin.createWith(t, add)
 		table := stmttest.Quote(add.Table.Value)
 		for _, q := range []struct {
 			src  string
@@ -557,9 +560,9 @@ func (o *oracle) fill(t testing.TB) {
 	}
 }
 
-// createWith makes the table of add, the statement of src, again: created with its columns and that of
+// createWith makes the table of add again: created with its columns and that of
 // add, and with its rows, each inserted without a value for that column, and its indexes.
-func (o *oracle) createWith(t testing.TB, src string, add *stmt.AddColumn) {
+func (o *oracle) createWith(t testing.TB, add *stmt.AddColumn) {
 	t.Helper()
 	name, columns := o.columns(t, add.Table.Value)
 	table := stmttest.Quote(name)
@@ -569,7 +572,6 @@ func (o *oracle) createWith(t testing.TB, src string, add *stmt.AddColumn) {
 	}
 	rows := o.rawRows(t, "select * from "+table)
 	texts := o.rawRows(t, "select sql from sqlite_schema where tbl_name = ? order by type = 'index', rowid", name)
-	column := strings.TrimRight(src[add.Column.Name.Offset:add.Bounds().End], "; \n\t")
 	limit := o.limit
 	o.lengthLimit(t, 0)
 	defer o.lengthLimit(t, limit)
@@ -577,7 +579,7 @@ func (o *oracle) createWith(t testing.TB, src string, add *stmt.AddColumn) {
 	for i, text := range texts {
 		create := text[0].(string)
 		if end := strings.LastIndex(create, ")"); i == 0 {
-			create = create[:end] + ", " + column + create[end:]
+			create = create[:end] + ", " + add.SQL + create[end:]
 		}
 		is.Equal(t, "", o.run(t, create).err, create)
 	}

@@ -334,7 +334,7 @@ func (c coreTx) addColumn(ctx context.Context, name string, column *s4qlpb.Colum
 	case errors.Is(err, core.ErrTableEmptied):
 		return columnOfEmptied(name, column.GetName())
 	case errors.Is(err, core.ErrTooLongForCache):
-		return tooLongForCache("table", name)
+		return columnTooLong(name, column.GetName())
 	}
 	return fromCore(err)
 }

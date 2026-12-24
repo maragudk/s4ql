@@ -8893,8 +8893,8 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 // of a text of several statements, with args, the arguments of its parameters, on o, as SQLite has
 // the tables there before the part runs, or "" if they give none: the check of the text, an
 // argument that s4ql does not support, as [argumentRefusal] gives it, and, as [pair.checkRefused]
-// judges a statement alone, one of the refusals of an upsert, as [pair.upsertRefusals] gives them,
-// one of the refusals of its arithmetic, as [pair.arithmeticRefusals] gives them, or of the type of
+// judges a statement alone, that of a column that is added, as [pair.addRefusal] gives it, one of the
+// refusals of an upsert, as [pair.upsertRefusals] gives them, one of the refusals of its arithmetic, as [pair.arithmeticRefusals] gives them, or of the type of
 // a value, as [pair.typeRefusal] gives it.
 func (p *pair) refusedAlone(src string, args []any, o runner) string {
 	s, err := stmt.Check(src)
@@ -8905,6 +8905,8 @@ func (p *pair) refusedAlone(src string, args []any, o runner) string {
 		return ""
 	case argumentRefusal(args) != "":
 		return argumentRefusal(args)
+	case addOf(s) != nil:
+		return p.addRefusal(addOf(s), o)
 	case upsertOf(s) != nil:
 		if refusals := p.upsertRefusals(src, upsertOf(s), boundArgs(args), o); len(refusals) > 0 {
 			return refusals[0]

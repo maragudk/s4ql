@@ -9,6 +9,7 @@ import (
 
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sqlite"
 )
 
 // maxColumns is SQLite's default limit for the number of columns of a table.
@@ -42,8 +43,8 @@ func (t *table) position(name string) int {
 // for a table that was created with the column. addColumn looks the table up again, which checks
 // that, and gives the table with the column.
 //
-// It fails as [conn.create] does for a table whose statement with the column is too long for the
-// length limit.
+// It fails with an error that wraps [ErrInvalid] and [ErrTooLongForCache] for a table whose statement
+// with the column is so long that SQLite refuses it under the length limit.
 //
 // Since the table is strict, SQLite then checks every row of it with `pragma quick_check`, so each
 // addition reads the whole table once, also at replay. A read that fails there gives no error, and the
@@ -54,9 +55,9 @@ func (c *conn) addColumn(t *table, col column) (*table, error) {
 	if err != nil {
 		return nil, err
 	}
-	// SQLite writes the statement into a row of sqlite_schema, beside `table`, the name twice, and the
-	// number of a page, and refuses a row longer than the limit. The rest of the row is at most 24 bytes
-	// and the names.
+	// Under the length limit, which [conn.changeSchema] lifts, SQLite refuses the row of sqlite_schema
+	// that it writes the statement into, beside `table`, the name twice, and the number of a page, if
+	// that is longer. The rest of the row is at most 24 bytes and the names.
 	if row := len(sql) - len("main.") + 2*len(t.name) + 24; row > c.limit {
 		return nil, fmt.Errorf("%w: %w: a table whose statement in the cache is %v bytes with the column, in a row of %v, where the limit is %v", ErrInvalid, ErrTooLongForCache, len(sql)-len("main."), row, c.limit)
 	}
@@ -106,7 +107,7 @@ func (c *conn) hasRows(t *table) (bool, error) {
 // [ErrColumnExists] if the table has a column of the name, compared as SQLite compares names,
 // [ErrTableHasRows] for a column that only a table without rows takes, [ErrTableEmptied] for such a
 // column on a table without rows that held some when the transaction began, and [ErrInvalid] and
-// [ErrTooLongForCache] for a table whose statement in the cache would be longer than the length
+// [ErrTooLongForCache] for a table whose statement in the cache would be too long for the length
 // limit. It fails with [ErrTooBig] if a row that the transaction wrote is larger than SQLite takes
 // with the default of the column. After each of these the transaction goes on without the column.
 func (tx *Tx) AddColumn(ctx context.Context, ac *s4qlpb.AddColumn) error {
@@ -217,6 +218,10 @@ func (tx *Tx) addColumn(ctx context.Context, operation string, t *table, col col
 // The cache holds it as it was written, without the column, so SQLite has not refused it, and
 // without this a commit could not be replayed. Every other row of the table is in the log as it was
 // before the column, and SQLite reads it whatever its size with the column is.
+//
+// Each row is written by an execution of its own, as a replay writes it. Within one, SQLite checks the
+// size of a row only when the buffer of the row before it is too small for it, so an update of several
+// can take a row that is some bytes too large.
 func (tx *Tx) widen(e *txTable, t *table) error {
 	where := ""
 	switch {
@@ -226,8 +231,21 @@ func (tx *Tx) widen(e *txTable, t *table) error {
 	default:
 		return nil
 	}
+	var keys [][]*s4qlpb.Value
+	if err := tx.c.query(fmt.Sprint("select ", t.columnList(t.key), " from main.", quote(t.name), " where ", where, t.sizeSQL(t.all()), " > ", tx.c.limit), func(s *sqlite.Stmt) error {
+		key, err := readRow(s, 0, len(t.key))
+		keys = append(keys, key)
+		return err
+	}); err != nil {
+		return err
+	}
 	name := quote(t.columns[len(t.columns)-1].name)
-	return tx.c.exec(fmt.Sprint("update main.", quote(t.name), " set ", name, " = ", name, " where ", where, t.sizeSQL(t.all()), " > ", tx.c.limit))
+	for _, key := range keys {
+		if err := tx.c.exec(fmt.Sprint("update main.", quote(t.name), " as t set ", name, " = ", name, " where ", t.keyCondition("t")), values(key)...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // sizeSQL is an expression of SQLite that is at least the size of the columns at positions in

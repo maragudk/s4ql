@@ -420,7 +420,7 @@ func indexTooBig(name, table, sql string, limit int) bool {
 // is of two digits or more, and only SQLite knows that statement as it was written. So a text that is
 // too long for some offset below the limit, and not for one of two digits, is not supported. Nor is one
 // that is longer than the limit by itself, for which SQLite can run out of memory first.
-func columnTooBig(table, sql string, limit int) error {
+func columnTooBig(table, column, sql string, limit int) error {
 	quoted := func(s string) int { return len(s) + strings.Count(s, "'") + 2 }
 	const rest = len(`UPDATE "main".sqlite_master SET sql = printf('%.s, ',sql) ||  || substr(sql,1+length(printf('%.s',sql))) WHERE type = 'table' AND name = `)
 	size := rest + quoted(table) + quoted(sql)
@@ -428,9 +428,15 @@ func columnTooBig(table, sql string, limit int) error {
 	case size+2*digits < limit:
 		return nil
 	case len(sql) > limit || size+2*2 < limit:
-		return tooLongForCache("table", table)
+		return columnTooLong(table, column)
 	}
 	return tooBig()
+}
+
+// columnTooLong is s4ql's "not supported" for a column whose text, or that of its table with it, is
+// longer than the length limit, or so near it that s4ql cannot tell whether SQLite takes it.
+func columnTooLong(table, column string) error {
+	return fmt.Errorf("%w: the column %v, with which the text of the table %v is longer than the length limit, or a few bytes shorter", stmt.ErrNotSupported, column, table)
 }
 
 // tooLongForCache is s4ql's "not supported" for a table or an index, what, of the name, that SQLite

@@ -431,7 +431,7 @@ func (r *recognizer) column(d *ast.ColumnDef, key bool) Column {
 		case *ast.UniqueConstraint:
 			if r.inAdd && r.isNext(k.Unique) {
 				// SQLite gives `Cannot add a UNIQUE column`.
-				r.reject("UNIQUE on an added column; add the column without it, and before each write of a value, also to a row that the table has, look for a row that has it, in the same transaction")
+				r.reject("UNIQUE on an added column; add the column without it and without a default, and before each write of a value, look for another row that has it, in the same transaction")
 			}
 			r.unexpected()
 		default:
@@ -4165,7 +4165,7 @@ func (r *recognizer) drop(c *ast.Drop) Statement {
 // PRIMARY KEY and a default that is not constant are part of the form, since SQLite gives them an
 // error of its own once it has found the table: see [AddColumn.ColumnError].
 func (r *recognizer) alterTable(c *ast.AlterTable) *AddColumn {
-	// The rows are read in full before the table is dropped, since the application holds them in between.
+	// The rows are read in full before the table is dropped, since the drop deletes them.
 	const rebuild = "; in one transaction, read all rows, drop the table, create it "
 	switch a := c.Action.(type) {
 	case *ast.RenameTable:
@@ -4212,8 +4212,8 @@ func (r *recognizer) alterTable(c *ast.AlterTable) *AddColumn {
 // openComment reports whether the text of an added column, [AddColumn.SQL], which src holds from one
 // offset to another, ends in a comment that is open without what follows it, and gives the offset of
 // the comment. SQLite writes the text into the statement that it keeps for the table, with the rest of
-// that statement after it on the same line, which such a comment swallows: SQLite then gives `error in table t after add column: incomplete input`, and adds
-// nothing.
+// that statement after it on the same line, which such a comment swallows: SQLite then gives
+// `error in table t after add column: incomplete input`, and adds nothing.
 func openComment(src string, from, end int) (int, bool) {
 	last, comment := from, false
 	for pos := from; pos < end; {

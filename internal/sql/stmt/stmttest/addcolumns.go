@@ -33,11 +33,8 @@ type addedTable struct {
 // [addDraw.class] reads it.
 var addedNames = []string{"n1", "n2", "r1", "s1", "s2", "b1", `"s ""3"`, "N3"}
 
-// addedName matches a name of [addedNames] in a text.
-var addedName = regexp.MustCompile(`(^|\W)(` + strings.Join(addedNames, "|") + `)(\W|$)`)
-
-// NamesAdded reports whether src names a column that a sequence of [Profile.AddColumns] adds.
-func NamesAdded(src string) bool { return addedName.MatchString(src) }
+// NamesAdded reports whether a text names a column that a sequence of [Profile.AddColumns] adds.
+var NamesAdded = regexp.MustCompile(`(^|\W)(` + strings.Join(addedNames, "|") + `)(\W|$)`).MatchString
 
 // addDraw draws the parts of one call. Every part writes its arguments in the order of the text.
 type addDraw struct {
