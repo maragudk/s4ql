@@ -37,7 +37,7 @@ No generated check draws it: each profile writes a grouping term with one spelli
 
 ## What was searched
 
-About 455,000 statements at `a1ecb239`, by theme. s4ql refused 1 to 6 in a hundred of the generated ones, and about half of those through the public package, whose arguments often have another type than the column.
+About 455,000 statements at `a1ecb239`, by theme, and about 124,000 more over [keys of several columns](#keys-of-several-columns). s4ql refused 1 to 6 in a hundred of the generated ones, and about half of those through the public package, whose arguments often have another type than the column.
 
 | Theme | Statements |
 | --- | --- |
@@ -58,6 +58,21 @@ Of the 109 evaluation errors under division, 96 divide by zero. SQLite was run a
 What else differed is recorded already: the sign of a zero under `distinct` and `group by`, the order in which a sum overflows, and errors for texts near the length limit.
 
 One difference is SQLite's allocator and not worth a rule. Under a limit of 1,000 bytes, SQLite stores a row of up to 1,200 bytes if the row before it in the same `insert` was longer than about 100 bytes, because it checks the limit only when it needs a larger buffer. s4ql refuses the row.
+
+### Keys of several columns
+
+At `47fa0feb`, which brought primary keys of several columns, about 124,000 statements met them with everything older. None gave another answer than SQLite, apart from finding 1 and the recorded differences.
+
+| Theme | Statements |
+| --- | --- |
+| By hand: joins on parts of a key, groups and `distinct` over its columns, upserts with computed keys and the target in another order, declarations and their refusals, keys of a real, a blob, or a long text, rewrites of refusals, a job queue, permissions, a tree, and a time series | 396 |
+| Every one of 15 updates of key columns with 27 conditions, about half of the pairs for each of two orders of the key and nine layouts of indexes, in transactions that roll back | 3,756 |
+| Orders with limits, `distinct`, groups, and joins on every part of a key of three columns, over three orders of the key and six layouts of indexes | 3,438 |
+| Generated: the themes of the table above, with keys of two and three columns of every class of type in most tables | 73,689 |
+| Generated: `create`, `drop`, and indexes in transactions, where a table comes back with another key | 29,385 |
+| Through the public package beside mattn's driver, where a prepared statement meets a table with another key | about 13,000 |
+
+The evaluation errors among the generated statements were counted and not proved against the rows.
 
 ## Blind spots of the generated checks
 
