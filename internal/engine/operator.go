@@ -4094,7 +4094,9 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		return nil, err
 	}
 	u.draws = draws(set, f)
-	if isUpdate {
+	// In a read-only transaction the update changes no row, whose unique values could meet another's.
+	_, lookups := w.(readOnly)
+	if isUpdate && !lookups {
 		if u.unique, err = uniqueSets(ctx, w, t); err != nil {
 			return nil, err
 		}
@@ -4111,7 +4113,6 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 	// the types of the values of SET, before those of WHERE, as DO UPDATE checks them: nothing is
 	// computed and no row is read before a refusal. In a read-only transaction, SQLite refuses the write
 	// before it looks at a value of SET, so the values of SET are neither checked nor computed there.
-	_, lookups := w.(readOnly)
 	if !lookups {
 		if err := u.bind(of, set, b.args, b.limit, b.env); err != nil {
 			return nil, err

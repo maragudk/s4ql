@@ -6358,12 +6358,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	stored := []string{" for its key after the statements of the commit", "the replay of the log holds", ` gives columns "`, ", and the rules, in their order, ", " rows in SQLite, and its caller was told ", "the insert is in the log, and by the rules it fails"}
 	// accepted is a commit that holds what SQLite refuses for its unique values, and refused a write that SQLite
 	// lets pass. collided are what every later statement can show of the rows that such a write left, or lost,
-	// where most of them collide again.
+	// where most of them collide again. An insert of several rows can fail for another row with the same error.
 	const (
 		accepted = "fails in SQLite: 19/2067: UNIQUE constraint failed: "
 		refused  = "gives 19/2067: UNIQUE constraint failed: "
 	)
-	collided := slices.Concat([]string{"the replay of the log holds", "UNIQUE constraint failed: ", "that an update found is gone", "for which an upsert did not insert its row is gone"}, miswritten, misread)
+	collided := slices.Concat([]string{"the replay of the log holds", "UNIQUE constraint failed: ", "that an update found is gone", "for which an upsert did not insert its row is gone", " as the one that failed, and by its rows it is "}, miswritten, misread)
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
 	// the profile found the bug on 2026-11-21, with S4QL_ENGINE_SIM_SEEDS=200. Count them again when
@@ -7260,7 +7260,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// witness holds a substring of the statement of the violations that count as a bug's own, where the text of
 	// the violation says nothing of the statement that the bug breaks.
 	witness := map[string]string{
-		"uniqueInsertReplaces": "insert ", "uniqueUpdateReplaces": "update ", "uniqueSelfCollides": "update ", "uniqueKeyOrder": "update ",
+		"uniqueSelfCollides": "update ", "uniqueKeyOrder": "update ",
 		"uniqueAnyIsKey": " on conflict do nothing", "uniqueStatementBlind": "insert ", "uniqueBuildBlind": "unique index ",
 	}
 	clean := cleanRuns{simulate: simulate}
