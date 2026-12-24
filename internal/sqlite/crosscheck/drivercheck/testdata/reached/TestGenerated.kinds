@@ -2130,3 +2130,74 @@
 16	reached: like: update with like that computes a value
 4	reached: like: update with like that fails
 27	reached: like: write in a read-only transaction
+# Compounds with UNION ALL and UNION, of the profile union: a third of what it reaches.
+9	reached: distinct: advice followed: write IN for INTERSECT
+8	reached: distinct: advice followed: write NOT IN for EXCEPT
+7	reached: or: advice followed: write an EXISTS for each select
+92	reached: union: LIMIT that cuts a compound
+26	reached: union: ORDER BY of a name of a later arm
+21	reached: union: UNION ALL and UNION as a body
+25	reached: union: UNION ALL and UNION as a statement
+210	reached: union: UNION ALL as a body
+228	reached: union: UNION ALL as a statement
+151	reached: union: UNION as a body
+148	reached: union: UNION as a statement
+11	reached: union: advice followed: group for EXCEPT
+8	reached: union: advice followed: group for INTERSECT
+8	reached: union: advice followed: move the order out of the compound
+7	reached: union: advice followed: order by every column for a LIMIT
+8	reached: union: advice followed: order the compound for a LIMIT
+7	reached: union: advice followed: write a select for the row of VALUES
+9	reached: union: advice followed: write one type for ORDER BY
+7	reached: union: advice followed: write one type for UNION
+7	reached: union: advice followed: write one type in a body
+177	reached: union: arm with DISTINCT
+251	reached: union: arm with GROUP BY
+271	reached: union: arm with a body
+145	reached: union: arm with a join
+83	reached: union: arm with a join of three tables
+118	reached: union: arm with an aggregate
+891	reached: union: arm with no clause
+119	reached: union: arm with no table
+98	reached: union: common table expression that several arms read
+81	reached: union: compound in an arm of another
+480	reached: union: compound of 2 arms
+216	reached: union: compound of 3 arms
+88	reached: union: compound of 4 arms
+46	reached: union: compound that is not run
+248	reached: union: compound whose rows can come in several orders
+116	reached: union: compound with ORDER BY
+197	reached: union: compound with ORDER BY and LIMIT
+471	reached: union: compound with no ORDER BY
+204	reached: union: condition over a compound
+25	reached: union: duplicates that a UNION drops: across arms
+9	reached: union: duplicates that a UNION drops: across arms, with NULL
+193	reached: union: duplicates that a UNION drops: none
+39	reached: union: duplicates that a UNION drops: within an arm
+21	reached: union: duplicates that a UNION drops: within an arm and across arms
+16	reached: union: duplicates that a UNION drops: within an arm and across arms, with NULL
+19	reached: union: duplicates that a UNION drops: within an arm, with NULL
+53	reached: union: error in a compound: s4ql: division by zero
+13	reached: union: error of the last arm of a UNION
+188	reached: union: first row over a compound
+3	reached: union: refused by the rules: join without a lookup on notes
+4	reached: union: refused by the rules: left join without a lookup on notes
+3	reached: union: refused by the rules: left join without a lookup on tags
+12	reached: union: refused: group for EXCEPT
+9	reached: union: refused: group for INTERSECT
+9	reached: union: refused: move the order out of the compound
+18	reached: union: refused: order by every column for a LIMIT
+19	reached: union: refused: order the compound for a LIMIT
+8	reached: union: refused: write IN for INTERSECT
+8	reached: union: refused: write NOT IN for EXCEPT
+6	reached: union: refused: write a select for the row of VALUES
+9	reached: union: refused: write an EXISTS for each select
+17	reached: union: refused: write one type for ORDER BY
+15	reached: union: refused: write one type for UNION
+16	reached: union: refused: write one type in a body
+27	reached: union: rows before the error of a compound
+41	reached: union: select over a compound with DISTINCT
+97	reached: union: select over a compound with GROUP BY
+33	reached: union: select over a compound with ORDER BY and LIMIT
+52	reached: union: select over a compound with an aggregate
+158	reached: union: select over a compound with no clause

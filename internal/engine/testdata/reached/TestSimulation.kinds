@@ -1840,3 +1840,89 @@
 110	like: write of its own that changes nothing
 86	like: write of the log
 629	like: write of the log before a transaction
+# Compounds with UNION ALL and UNION, of the profile union: a third of what it reaches.
+6	budget: UNION ALL that keeps nothing
+6	budget: distinct rows of a UNION
+6	budget: input spool of an arm
+6	budget: rows of a UNION
+6	budget: sort around the arms
+6	budget: sort of the rows of two arms
+6	budget: spools of an arm and around it
+6	budget: winners of the rows of two arms
+332	compound selects in a read-only transaction compared with SQLite
+921	compound selects in a write transaction compared with SQLite
+992	compound selects of their own compared with SQLite
+89	compound selects of their own refused or failed, checked by the rules
+6	distinct: advice followed: write IN for INTERSECT
+11	distinct: advice followed: write NOT IN for EXCEPT
+137	union: LIMIT that cuts a compound
+37	union: ORDER BY of a name of a later arm
+27	union: SQLite's error of a compound: do not have the same number of result columns
+14	union: SQLite's error of a compound: does not match any column
+823	union: SQLite's error of a compound: no such
+13	union: SQLite's error of a compound: term out of range
+32	union: UNION ALL and UNION as a body
+25	union: UNION ALL and UNION as a statement
+357	union: UNION ALL as a body
+396	union: UNION ALL as a statement
+250	union: UNION as a body
+251	union: UNION as a statement
+9	union: advice followed: group for EXCEPT
+8	union: advice followed: group for INTERSECT
+11	union: advice followed: move the order out of the compound
+11	union: advice followed: order by every column for a LIMIT
+13	union: advice followed: order the compound for a LIMIT
+12	union: advice followed: write a select for the row of VALUES
+9	union: advice followed: write an EXISTS for each select
+12	union: advice followed: write one type for ORDER BY
+8	union: advice followed: write one type for UNION
+5	union: advice followed: write one type in a body
+318	union: arm with DISTINCT
+405	union: arm with GROUP BY
+470	union: arm with a body
+220	union: arm with a join
+122	union: arm with a join of three tables
+180	union: arm with an aggregate
+1507	union: arm with no clause
+195	union: arm with no table
+174	union: common table expression that several arms read
+136	union: compound in an arm of another
+822	union: compound of 2 arms
+345	union: compound of 3 arms
+145	union: compound of 4 arms
+92	union: compound that is not run
+374	union: compound whose rows can come in several orders
+196	union: compound with ORDER BY
+332	union: compound with ORDER BY and LIMIT
+784	union: compound with no ORDER BY
+366	union: condition over a compound
+49	union: duplicates that a UNION drops: across arms
+14	union: duplicates that a UNION drops: across arms, with NULL
+317	union: duplicates that a UNION drops: none
+55	union: duplicates that a UNION drops: within an arm
+31	union: duplicates that a UNION drops: within an arm and across arms
+28	union: duplicates that a UNION drops: within an arm and across arms, with NULL
+34	union: duplicates that a UNION drops: within an arm, with NULL
+118	union: error in a compound: s4ql: division by zero
+27	union: error of the last arm of a UNION
+8	union: refused by the rules: join without a lookup on notes
+10	union: refused by the rules: left join without a lookup on notes
+10	union: refused by the rules: left join without a lookup on tags
+20	union: refused: group for EXCEPT
+22	union: refused: group for INTERSECT
+21	union: refused: move the order out of the compound
+14	union: refused: order by every column for a LIMIT
+16	union: refused: order the compound for a LIMIT
+19	union: refused: write IN for INTERSECT
+21	union: refused: write NOT IN for EXCEPT
+23	union: refused: write a select for the row of VALUES
+22	union: refused: write an EXISTS for each select
+15	union: refused: write one type for ORDER BY
+12	union: refused: write one type for UNION
+10	union: refused: write one type in a body
+64	union: rows before the error of a compound
+64	union: select over a compound with DISTINCT
+158	union: select over a compound with GROUP BY
+59	union: select over a compound with ORDER BY and LIMIT
+78	union: select over a compound with an aggregate
+279	union: select over a compound with no clause

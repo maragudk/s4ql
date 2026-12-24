@@ -2270,13 +2270,15 @@ On the code as it is now, with the default flags:
 
 | Layer | Texts | Rejected before parsing | Syntax error | Syntax error where SQLite does not say | Not supported | Not supported where SQLite does not say | No statement | Supported |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Corpus, and the parts before a byte rejected before parsing | 183,694 | 44,460 | 52,938 | 62 | 54,711 | 231 | 6,437 | 24,855 |
-| One mutant of each corpus entry, and the parts before such a byte | 168,292 | 29,535 | 120,774 | 78 | 10,319 | 177 | 5,995 | 1,414 |
-| 20,000 sentences of the grammar and a mutant of each | 40,000 | 0 | 12,996 | 2,356 | 20,175 | 1,479 | 2,895 | 99 |
-| Five mutants of each of 20,000 statements of the generator | 100,000 | 0 | 82,701 | 34 | 6,361 | 165 | 0 | 10,739 |
-| Near misses of 2,000 statements of the generator | 150,934 | 0 | 24,971 | 0 | 123,672 | 2,291 | 0 | 0 |
+| Corpus, and the parts before a byte rejected before parsing | 183,694 | 44,460 | 52,938 | 62 | 52,937 | 227 | 6,437 | 26,633 |
+| One mutant of each corpus entry, and the parts before such a byte | 168,292 | 29,535 | 120,774 | 78 | 9,924 | 177 | 5,995 | 1,809 |
+| 20,000 sentences of the grammar and a mutant of each | 40,000 | 0 | 12,996 | 2,356 | 20,173 | 1,479 | 2,895 | 101 |
+| Five mutants of each of 20,000 statements of the generator | 100,000 | 0 | 82,701 | 34 | 5,642 | 165 | 0 | 11,458 |
+| Near misses of 2,000 statements of the generator | 150,490 | 0 | 25,057 | 0 | 123,142 | 2,291 | 0 | 0 |
 
 The two columns "where SQLite does not say" are the texts that the oracle excuses from the comparison with SQLite: SQLite stopped before the end of the statement for a reason that is not the grammar, so nothing holds the pass's answer to SQLite's there. With the default flags and all the texts, the tests require the numbers of both columns exactly, each on its own (`excused` in `check_test.go`). A change of the oracle or of the pass that excuses more texts, or that moves a text from one column to the other, fails them, and the numbers may be changed only on purpose, with the reason.
+
+UNION ALL and UNION, of 2026-12-24, took four texts from the excused, 231 before. They are compounds, where SQLite can stop at an ORDER BY or a LIMIT before an operator while it parses, and the pass gives that error itself. The corpus has 249 different supported texts with a compound that runs. Of its 26,633 supported texts, 14,250 are INSERT and 9,226 are SELECT, and part of the growth since the count below is of the pieces of work before this one, which did not count again.
 
 A CTE or a subquery alone in FROM, of 2026-12-23, added 243 supported texts to the corpus, all SELECT, to 24,855, of which 13,697 are INSERT and 8,081 are SELECT. One of them has two CTEs of one name, which SQLite refuses while it parses, so it left the excused texts, 232 before: the pass gives that error itself.
 
