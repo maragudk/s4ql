@@ -143,7 +143,7 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 	}
 	for _, site := range stmttest.UpsertSites(s.Conflict) {
 		for _, n := range stmttest.Operators(site.Root) {
-			if !conflict && n.PerRow() {
+			if !conflict && !stmttest.Once(site.Root, n) {
 				continue
 			}
 			kinds := stmttest.EvaluationKinds

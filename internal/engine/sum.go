@@ -9,8 +9,8 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// sum follows SQLite's sumStep. Binding fixes the argument class for the
-// whole scan, so no real can come along and clear an integer overflow.
+// sum follows SQLite's sumStep, also for integers and reals in one scan,
+// which only a CASE or a function that gives one of several values has.
 type sum struct {
 	count, integer    int64
 	total, correction float64
@@ -23,7 +23,13 @@ func (s *sum) add(v *s4qlpb.Value) {
 	}
 	s.count++
 	if v.HasReal() {
-		s.approx = true
+		if s.approx {
+			// SQLite forgets an integer overflow at a real after it.
+			s.overflow = false
+		} else {
+			s.approx = true
+			s.total, s.correction = splitInteger(s.integer)
+		}
 		s.addReal(v.GetReal())
 		return
 	}

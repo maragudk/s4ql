@@ -89,4 +89,4 @@ The differences of several rows near the length limit, above, hold here too.
 ### Open
 
 - Mutation testing of the new code, in the workflow in CI.
-- `coalesce` and `case` come to `values` with `set`, once the branch that builds them and this one are both on `main`. Its generated checks do not draw them in `values`.
+- The profile `valuesexprs` does not draw `case`, `coalesce`, `ifnull`, `nullif`, and `iif`, which run in `values` as in `set`. `TestEngine_valuesChoices` compares them with SQLite, by hand and in a search.

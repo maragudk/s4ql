@@ -42,6 +42,12 @@ type bugs struct {
 	sortUncharged bool
 	// returningUncharged charges nothing for those of [DB.NewReturningSpool] while they are in Go.
 	returningUncharged bool
+	// valueSetUncharged charges nothing for the values of a [ValueSet].
+	valueSetUncharged bool
+	// valueSetKept keeps the charge of the values that [ValueSet.Reset] drops.
+	valueSetKept bool
+	// valueSetForgotten drops the values of a [ValueSet] that are in Go when it moves to its database.
+	valueSetForgotten bool
 	// renewOutsideLock makes the renewal read the manifest's version under the manifest lock and
 	// swap after releasing it, so that a renewal and a commit can be in flight from one version.
 	renewOutsideLock bool
@@ -243,6 +249,12 @@ func PlantReadSpool(o *Options, name string, _ testonly.Key) bool {
 		o.bugs.sortUncharged = true
 	case "returningUncharged":
 		o.bugs.returningUncharged = true
+	case "valueSetUncharged":
+		o.bugs.valueSetUncharged = true
+	case "valueSetKept":
+		o.bugs.valueSetKept = true
+	case "valueSetForgotten":
+		o.bugs.valueSetForgotten = true
 	default:
 		return false
 	}

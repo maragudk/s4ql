@@ -16,24 +16,28 @@ import (
 func TestProfileOf(t *testing.T) {
 	t.Run("should give each profile the seeds of its slot, and the mixed profile those of a slot that no profile has", func(t *testing.T) {
 		is.Equal(t, Mixed, Profiles[0])
-		names := map[string]bool{}
-		slots := map[uint64]bool{}
+		names, taken := map[string]bool{}, map[uint64]bool{}
 		for i, p := range Profiles {
-			is.True(t, !names[p.Name], p.Name)
-			names[p.Name] = true
 			slot := uint64(i)
-			if p == ValuesExprs {
+			switch p {
+			case Conditional:
+				slot = 26
+			case CountDistinct:
+				slot = 27
+			case ValuesExprs:
 				slot = 29
 			}
-			slots[slot] = true
+			taken[slot] = true
+			is.True(t, !names[p.Name], p.Name)
+			names[p.Name] = true
 			for k := range uint64(5) {
 				is.Equal(t, slot+k*Slots, p.Seed(k))
 				is.Equal(t, p, ProfileOf(p.Seed(k)))
 			}
 		}
-		is.Equal(t, len(Profiles), len(slots))
+		is.Equal(t, len(Profiles), len(taken))
 		for slot := range uint64(Slots) {
-			if !slots[slot] {
+			if !taken[slot] {
 				is.Equal(t, Mixed, ProfileOf(slot+7*Slots))
 			}
 		}
@@ -165,7 +169,7 @@ func TestNewSequence(t *testing.T) {
 			"indexes": "414a9a700d02c392", "exists": "2b60aa13e8d46150", "defaults": "7691b53223e1efdf", "valuefirst": "d395629f1c472444",
 			"transactions": "d131350fa1745ac7", "arguments": "1cd2f71d26f2d5ea", "order": "d4a45ffb8c202385",
 			"returning": "cd327a3fc439add9", "subquery": "310173b7635f1aa7", "arithmetic": "7a706f84f4ba9e8c", "several": "29506e661de20679", "textfunctions": "231291839bdea779",
-			"upserts": "00d660afc343f90c", "selectlist": "43c86bbe3bf65357", "computed": "c1db052cddd34358", "aggregates": "6c89d67aababee52", "joins": "38e1aac4495a6759", "distinct": "273bde3e144f3bfa", "time": "3e4425bc78e33c93", "inserts": "42c57ab2e7e1b839", "or": "595a64fb54f06c97", "valuesexprs": "dd43f61c6c977d2e",
+			"upserts": "00d660afc343f90c", "selectlist": "43c86bbe3bf65357", "computed": "c1db052cddd34358", "aggregates": "6c89d67aababee52", "joins": "38e1aac4495a6759", "distinct": "273bde3e144f3bfa", "time": "3e4425bc78e33c93", "inserts": "42c57ab2e7e1b839", "or": "595a64fb54f06c97", "conditional": "f9d6a12ec6a9a5de", "countdistinct": "67c18efea27cccc3", "valuesexprs": "dd43f61c6c977d2e",
 		}
 		is.Equal(t, len(Profiles), len(want))
 		for _, p := range Profiles {

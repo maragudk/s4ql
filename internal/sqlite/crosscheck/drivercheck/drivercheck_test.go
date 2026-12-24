@@ -686,10 +686,11 @@ func (w *world) options(prefix, cache string) s4ql.Options {
 }
 
 // open an instance of s4ql with the options, as [s4ql.Open] does but on the host h, and wait until it
-// serves. The test closes it, or the cleanup does when the test fails first.
-func open(tb testing.TB, h host.Host, o s4ql.Options) *sql.DB {
+// serves. Its queries read in the directions of the seed directions, or, if that is nil, in those that
+// each draws from the host. The test closes it, or the cleanup does when the test fails first.
+func open(tb testing.TB, h host.Host, directions *uint64, o s4ql.Options) *sql.DB {
 	tb.Helper()
-	db, err := hostopen.Open(tb.Context(), h, o)
+	db, err := hostopen.Open(tb.Context(), h, directions, o)
 	is.NotError(tb, err)
 	tb.Cleanup(func() { _ = db.Close() })
 	is.NotError(tb, db.PingContext(tb.Context()))
@@ -793,7 +794,17 @@ func statementKind(src string) string {
 func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	tb := p.tb
 	tb.Helper()
-	if s, _ := stmt.Check(src); p.y == nil || modelled(s) || p.valued(s) || orChange(s) {
+	if p.advice == stmttest.Conditional.AdviceKind() {
+		// The models of what a statement reaches do not know a CASE.
+		if s, _ := stmt.Check(src); p.y != nil && s != nil && got.failed == "" {
+			stmttest.CountChoices(s, -1, func(kind string) { p.y.reached(p.advice + kind) })
+			if p.join.Follows != "" {
+				p.y.reached(p.advice + "advice followed: " + p.join.Follows)
+			}
+		}
+		return
+	}
+	if s, _ := stmt.Check(src); p.y == nil || p.modelled(s) || p.valued(s) || orChange(s) {
 		return
 	}
 	count := func(what string) { p.y["reached: "+what]++ }
@@ -1715,8 +1726,12 @@ type pair struct {
 	supports []bool
 	// join is the generated call that runs, whose refusal and advice [pair.judgeAdvice] checks.
 	join stmttest.Call
+	// advice is the start of the kinds of that advice, as [stmttest.Profile.AdviceKind] gives it.
+	advice string
 	// distinct is whether that call is one of the profile of DISTINCT.
 	distinct bool
+	// countDistinct is whether the pair runs a sequence of the profile of count(distinct x).
+	countDistinct bool
 	// timed is set for a sequence of [stmttest.Time].
 	timed bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
@@ -1737,6 +1752,9 @@ type pair struct {
 	clock *clock
 	ticks uint64
 	still bool
+	// directions is the seed of the directions in which the queries of the next instance of s4ql
+	// read, or nil for a pair whose queries each draw one from the host.
+	directions *uint64
 }
 
 // transaction that is open on both sides of a pair, which the calls run in.
@@ -1778,9 +1796,16 @@ func (t *transaction) kind() string {
 // outcomes counted in y.
 func newPair(tb testing.TB, w *world, pinned bool, y tally) *pair {
 	tb.Helper()
-	p := &pair{tb: tb, w: w, prefix: fmt.Sprint("db", w.prefixes.Add(1)), cache: filepath.Join(tb.TempDir(), "cache"), pinned: pinned, created: map[string]bool{}, found: map[string]bool{}, y: y}
+	return newDirectedPair(tb, w, pinned, nil, y)
+}
+
+// newDirectedPair is [newPair], whose queries of s4ql read in the directions of the seed directions,
+// if it is not nil, so that the pair runs the same calls in the same directions again.
+func newDirectedPair(tb testing.TB, w *world, pinned bool, directions *uint64, y tally) *pair {
+	tb.Helper()
+	p := &pair{tb: tb, w: w, prefix: fmt.Sprint("db", w.prefixes.Add(1)), cache: filepath.Join(tb.TempDir(), "cache"), pinned: pinned, created: map[string]bool{}, found: map[string]bool{}, y: y, directions: directions}
 	p.clock = newClock(tb)
-	p.s4ql = open(tb, p.clock, w.options(p.prefix, p.cache))
+	p.s4ql = p.open()
 	var err error
 	// A file, so that every connection of the pool reaches the same database. Its transactions begin
 	// with `begin immediate`, so that they take the place of the writer when they begin, as those of
@@ -1799,6 +1824,17 @@ func newPair(tb testing.TB, w *world, pinned bool, y tally) *pair {
 		p.pin()
 	}
 	return p
+}
+
+// open the next instance of s4ql of the pair. Each instance of a pair with a seed of the directions has
+// a seed of its own, so that one after a restart does not repeat the directions of the one before.
+func (p *pair) open() *sql.DB {
+	p.tb.Helper()
+	db := open(p.tb, p.clock, p.directions, p.w.options(p.prefix, p.cache))
+	if p.directions != nil {
+		p.directions = new(*p.directions + 1)
+	}
+	return db
 }
 
 // pin a connection of each side, which the texts run on, until the test ends or the instance of
@@ -2045,7 +2081,7 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 	t := p.tx
 	st, _ := stmt.Check(src)
 	fails := func(err error, failed, where string) string {
-		if !modelled(st) {
+		if !p.modelled(st) {
 			return p.reopened(src, args, err, where)
 		}
 		// The directions that s4ql draws again decide which rows a join computes under a LIMIT, and which of
@@ -4102,7 +4138,7 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 				}
 				at, kinds = true, []error{e.Kind}
 			}
-			if !conflict && n.PerRow() {
+			if !conflict && !stmttest.Once(site.Root, n) {
 				continue
 			}
 			for _, kind := range kinds {
@@ -4878,7 +4914,7 @@ func (p *pair) restart(empty bool) {
 	if empty {
 		p.cache = filepath.Join(tb.TempDir(), "cache")
 	}
-	p.s4ql = open(tb, p.clock, p.w.options(p.prefix, p.cache))
+	p.s4ql = p.open()
 	p.s = p.s4ql
 	if p.pinned {
 		// SQLite's connection is pinned again too, so that both counts of changes start at 0.
@@ -7907,7 +7943,8 @@ func withNils(r stmttest.Rand, args []any) []any {
 // table is compared after each; one that is open at the end commits or rolls back. Of the seeds of
 // a profile, every second sequence runs on pinned connections, and every other one through the
 // pool, and half of them then restart the instance of s4ql, with an empty cache or with its own, and
-// compare every table again.
+// compare every table again. The queries of s4ql read in directions that follow from seed, so a
+// sequence gives y the same counts in every run.
 func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	t.Helper()
 	q, err := stmttest.NewSequence(seed)
@@ -7920,7 +7957,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	// The variant of the sequence, its pinned connections and its restart, comes from the number of
 	// the seed among the seeds of its profile, so that each profile runs with every variant.
 	k := seed / stmttest.Slots
-	p := newPair(t, w, k%2 == 0, y)
+	p := newDirectedPair(t, w, k%2 == 0, &seed, y)
 	p.timed = q.Profile() == stmttest.Time
 	p.ors, p.exprs = q.Profile() == stmttest.Or, q.Profile() == stmttest.ValuesExprs
 	var log []string
@@ -7931,9 +7968,10 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	// One call in begins outside a transaction is a begin: one in ten for the odds of most profiles,
 	// [stmttest.Profile.Transactions] 4, and one in five for 2.
 	begins := 5 * q.Profile().Transactions / 2
+	p.countDistinct = q.Profile() == stmttest.CountDistinct
 	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {
-		next := q.Next()
+		next := q.NextOfColumns()
 		c := pick(r, next.Query, p.tx != nil, p.tx != nil && p.tx.sRows != nil, begins)
 		if next.Statements > 0 && (c == callPrepareExec || c == callPrepareExecRuns || c == callStmtExec) && r.IntN(3) != 0 {
 			// A text of several statements runs through Exec, as glue's migrations do, two times in three of
@@ -7963,7 +8001,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		}
 		log = append(log, fmt.Sprintf("%v: %v -- with %#v", c, src, runs))
 		if src == next.Src {
-			p.join, p.distinct = next, q.Profile() == stmttest.Distinct
+			p.join, p.distinct, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile().AdviceKind()
 		}
 		_, failure := p.stepRuns(src, c, supported, runs)
 		p.supports, p.join, p.distinct = nil, stmttest.Call{}, false
@@ -8046,11 +8084,7 @@ func TestGenerated(t *testing.T) {
 		// in the profile of arithmetic: about 15 sequences in 1,000 write one outside a transaction and
 		// 7 in one, the first at the 202nd and the 233rd. The 400 first sequences hold 4 and 3, so the
 		// profile runs up to 400, and [pair.compareChanged] reads each table back. The sequences after
-		// those of [generatedOf] are compared as every other, and not counted: s4ql draws the
-		// directions of its scans from its host, a statement with arithmetic fails on a row or not by
-		// which rows a scan meets first, and the rest of its sequence then differs, its calls and its
-		// tables, so that the counts of 400 sequences, the excuses among them, differ by a few between
-		// two runs.
+		// those of [generatedOf] are compared as every other, and not counted.
 		for k := generatedOf(stmttest.Arithmetic); k < 400; k++ {
 			sequence(t, stmttest.Arithmetic, k, false)
 		}
@@ -8095,9 +8129,8 @@ func TestGenerated(t *testing.T) {
 	}
 
 	// The excuses are pinned exactly, since they tell how much of the test escapes the comparison with
-	// SQLite, but for that of an evaluation error: a QueryRow of a select with arithmetic and without
-	// ORDER BY reads up to its first row in the direction that s4ql draws from its host, and fails on a
-	// row or not by which rows it reads, so its count may differ between two runs.
+	// SQLite, but for that of an evaluation error, which the profiles are required to reach, with a floor
+	// in TestGenerated.kinds.
 	path := filepath.Join("testdata", "reached", t.Name())
 	reached := stmttest.Reached{Kinds: path + ".kinds", Counts: path + ".tsv", Doc: "What each profile of TestGenerated of the driver check reaches.",
 		Exact: func(kind string) bool {
@@ -8108,6 +8141,28 @@ func TestGenerated(t *testing.T) {
 	for _, failure := range failures {
 		t.Error(failure)
 	}
+}
+
+func TestGenerated_replay(t *testing.T) {
+	t.Run("should reach the same kinds as often when a sequence runs again", func(t *testing.T) {
+		w := newWorld(t)
+		// The tally of a join names the directions that s4ql draws for its loops.
+		directions := 0
+		for k := range uint64(6) {
+			var runs [2]tally
+			for i := range runs {
+				runs[i] = tally{}
+				generated(t, w, stmttest.Joins.Seed(k), 48, runs[i])
+			}
+			for kind, n := range runs[0] {
+				if strings.HasPrefix(kind, "reached: joins: loops ") {
+					directions += n
+				}
+			}
+			is.Equal(t, fmt.Sprint(runs[0]), fmt.Sprint(runs[1]), fmt.Sprint("joins-", k))
+		}
+		is.True(t, directions >= 3, fmt.Sprint("the sequences reach ", directions, " joins whose directions are drawn"))
+	})
 }
 
 // generatedOf the profile p: the number of sequences of it that [TestGenerated] runs. The mixed
@@ -8183,7 +8238,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Joins:
 		// Include each error of a join, and each advice that is followed.
 		return 200
-	case stmttest.Distinct:
+	case stmttest.Distinct, stmttest.CountDistinct:
 		// Include each error, and each advice that is followed.
 		return 100
 	case stmttest.Time:
@@ -8192,6 +8247,9 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Or, stmttest.ValuesExprs:
 		// Include each advice that is followed, and a write that fails.
 		return 200
+	case stmttest.Conditional:
+		// Include each advice that is followed, and an upsert that chooses.
+		return 100
 	}
 	return 13
 }

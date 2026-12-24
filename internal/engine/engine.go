@@ -100,7 +100,11 @@ type Engine struct {
 	newSpool func(context.Context, []bool, *core.SpoolUsage) (*core.ReadSpool, error)
 	// newBufferedSpool is newSpool with the rows in Go up to a limit of bytes.
 	newBufferedSpool func(ctx context.Context, descending []bool, usage *core.SpoolUsage, limit int64, compare func(a, b *s4qlpb.Value) (int, error)) (*core.ReadSpool, error)
-	// sortBuffer is the limit of newBufferedSpool for a sort by the alias of an expression.
+	// newValueSet makes the set of the values that a count(distinct x) has counted, with up to limit
+	// bytes of them in Go.
+	newValueSet func(usage *core.SpoolUsage, limit int64) (*core.ValueSet, error)
+	// sortBuffer is the limit of newBufferedSpool for a sort by the alias of an expression, and of
+	// newValueSet.
 	sortBuffer int64
 	// newReturning makes the spool of the rows of a RETURNING, or of the values that an insert computes
 	// before it writes its first row. The spool holds up to returningMemory bytes of them in memory, as
@@ -135,6 +139,7 @@ type Engine struct {
 func New(d *core.DB, h host.Host, options Options) *Engine {
 	e := newEngine(coreDB{d: d}, h, options)
 	e.newSpool, e.newBufferedSpool = d.NewReadSpool, d.NewBufferedReadSpool
+	e.newValueSet = d.NewValueSet
 	e.newReturning, e.returningMemory = d.NewReturningSpool, defaultReturningMemory
 	return e
 }

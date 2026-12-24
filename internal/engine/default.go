@@ -30,15 +30,35 @@ import (
 // new value of the enumeration, with a line of its own here, beside the old one, which keeps what it
 // computes.
 
+// passOperator is an operator of the statement pass: the kind of its node, and for a comparison, a test
+// for NULL, and IN the operator that the node has.
+type passOperator struct {
+	kind stmt.ExpressionKind
+	op   stmt.Operator
+}
+
 // storedOperators are the operators of an expression of a default as a commit object has them, by
-// the kind of the node of the statement pass. What each computes never changes; see above.
-var storedOperators = map[stmt.ExpressionKind]s4qlpb.Operator{
-	stmt.ExprNegate:   s4qlpb.Operator_OPERATOR_NEGATE,
-	stmt.ExprAdd:      s4qlpb.Operator_OPERATOR_ADD,
-	stmt.ExprSubtract: s4qlpb.Operator_OPERATOR_SUBTRACT,
-	stmt.ExprMultiply: s4qlpb.Operator_OPERATOR_MULTIPLY,
-	stmt.ExprDivide:   s4qlpb.Operator_OPERATOR_DIVIDE,
-	stmt.ExprConcat:   s4qlpb.Operator_OPERATOR_CONCATENATE,
+// the operator of the statement pass. What each computes never changes; see above.
+var storedOperators = map[passOperator]s4qlpb.Operator{
+	{kind: stmt.ExprNegate}:                             s4qlpb.Operator_OPERATOR_NEGATE,
+	{kind: stmt.ExprAdd}:                                s4qlpb.Operator_OPERATOR_ADD,
+	{kind: stmt.ExprSubtract}:                           s4qlpb.Operator_OPERATOR_SUBTRACT,
+	{kind: stmt.ExprMultiply}:                           s4qlpb.Operator_OPERATOR_MULTIPLY,
+	{kind: stmt.ExprDivide}:                             s4qlpb.Operator_OPERATOR_DIVIDE,
+	{kind: stmt.ExprConcat}:                             s4qlpb.Operator_OPERATOR_CONCATENATE,
+	{kind: stmt.ExprCompare, op: stmt.OpEqual}:          s4qlpb.Operator_OPERATOR_EQUAL,
+	{kind: stmt.ExprCompare, op: stmt.OpNotEqual}:       s4qlpb.Operator_OPERATOR_NOT_EQUAL,
+	{kind: stmt.ExprCompare, op: stmt.OpLess}:           s4qlpb.Operator_OPERATOR_LESS,
+	{kind: stmt.ExprCompare, op: stmt.OpLessOrEqual}:    s4qlpb.Operator_OPERATOR_LESS_OR_EQUAL,
+	{kind: stmt.ExprCompare, op: stmt.OpGreater}:        s4qlpb.Operator_OPERATOR_GREATER,
+	{kind: stmt.ExprCompare, op: stmt.OpGreaterOrEqual}: s4qlpb.Operator_OPERATOR_GREATER_OR_EQUAL,
+	{kind: stmt.ExprIsNull, op: stmt.OpIsNull}:          s4qlpb.Operator_OPERATOR_IS_NULL,
+	{kind: stmt.ExprIsNull, op: stmt.OpIsNotNull}:       s4qlpb.Operator_OPERATOR_IS_NOT_NULL,
+	{kind: stmt.ExprIn, op: stmt.OpIn}:                  s4qlpb.Operator_OPERATOR_IN,
+	{kind: stmt.ExprIn, op: stmt.OpNotIn}:               s4qlpb.Operator_OPERATOR_NOT_IN,
+	{kind: stmt.ExprAnd}:                                s4qlpb.Operator_OPERATOR_AND,
+	{kind: stmt.ExprCase}:                               s4qlpb.Operator_OPERATOR_CASE,
+	{kind: stmt.ExprMatch}:                              s4qlpb.Operator_OPERATOR_CASE_OF,
 }
 
 // storedFunctions are the functions of an expression of a default as a commit object has them, by
@@ -56,14 +76,19 @@ var storedFunctions = map[stmt.Function]s4qlpb.Function{
 	stmt.FuncDatetime:   s4qlpb.Function_FUNCTION_DATETIME,
 	stmt.FuncUnixepoch:  s4qlpb.Function_FUNCTION_UNIXEPOCH,
 	stmt.FuncJulianday:  s4qlpb.Function_FUNCTION_JULIANDAY,
+	stmt.FuncCoalesce:   s4qlpb.Function_FUNCTION_COALESCE,
+	stmt.FuncIfnull:     s4qlpb.Function_FUNCTION_IFNULL,
+	stmt.FuncNullif:     s4qlpb.Function_FUNCTION_NULLIF,
+	stmt.FuncIif:        s4qlpb.Function_FUNCTION_IIF,
+	stmt.FuncIf:         s4qlpb.Function_FUNCTION_IF,
 }
 
 // passOperators and passFunctions are [storedOperators] and [storedFunctions] the other way around.
 var (
-	passOperators = func() map[s4qlpb.Operator]stmt.ExpressionKind {
-		inverted := map[s4qlpb.Operator]stmt.ExpressionKind{}
-		for kind, operator := range storedOperators {
-			inverted[operator] = kind
+	passOperators = func() map[s4qlpb.Operator]passOperator {
+		inverted := map[s4qlpb.Operator]passOperator{}
+		for of, operator := range storedOperators {
+			inverted[operator] = of
 		}
 		return inverted
 	}()
@@ -79,10 +104,22 @@ var (
 // storedDefault of the expression e of the DEFAULT of a column, as the statement pass gives it: the
 // tree that a commit object holds for it, with a literal, an operation, or a call for each node, in
 // the order of the operands. It is an internal error for a node that the pass never gives in a
-// default, such as a column, a parameter, or a NULL.
+// default, such as a column, a parameter, or a NULL that is neither a value that a CASE or a function may
+// give nor compared.
 func storedDefault(e stmt.Expression) (*s4qlpb.Expression, error) {
+	return storedNode(e, false)
+}
+
+// takesNull reports whether an operand of e may be the literal NULL: of a CASE, a function that gives
+// one of its arguments, a comparison, a test for NULL, or IN.
+func takesNull(e stmt.Expression) bool {
+	return e.Chooses() || e.Kind == stmt.ExprCompare || e.Kind == stmt.ExprIsNull || e.Kind == stmt.ExprIn
+}
+
+// storedNode is [storedDefault] of an expression that may be the literal NULL, if null is set.
+func storedNode(e stmt.Expression, null bool) (*s4qlpb.Expression, error) {
 	if e.Kind == stmt.ExprValue {
-		if _, null := e.Value.(stmt.Null); null {
+		if _, isNull := e.Value.(stmt.Null); isNull && !null {
 			return nil, internalError("a NULL inside the expression of a default")
 		}
 		v, err := eval(term(stmt.Term{Value: e.Value}), nil)
@@ -93,7 +130,7 @@ func storedDefault(e stmt.Expression) (*s4qlpb.Expression, error) {
 	}
 	operands := make([]*s4qlpb.Expression, len(e.Operands))
 	for i, o := range e.Operands {
-		operand, err := storedDefault(o)
+		operand, err := storedNode(o, takesNull(e))
 		if err != nil {
 			return nil, err
 		}
@@ -106,7 +143,7 @@ func storedDefault(e stmt.Expression) (*s4qlpb.Expression, error) {
 		}
 		return s4qlpb.Expression_builder{Call: s4qlpb.Call_builder{Function: new(f), Arguments: operands}.Build()}.Build(), nil
 	}
-	operator, ok := storedOperators[e.Kind]
+	operator, ok := storedOperators[passOperator{kind: e.Kind, op: e.Operator}]
 	if !ok {
 		return nil, internalError("a default with a node of the kind %v, which a commit object has no value for", int(e.Kind))
 	}
@@ -117,18 +154,56 @@ func storedDefault(e stmt.Expression) (*s4qlpb.Expression, error) {
 // expression of the statement pass that [storedDefault] wrote it from, without its spans, for the
 // evaluator. A table holds only a tree that [storedDefault] gives, so every other tree is an internal
 // error: one with an operator or a function that the engine does not know, with another number of
-// operands or arguments than it takes, or with a NULL.
+// operands or arguments than it takes, or with a NULL where [takesNull] has none.
 func defaultExpression(e *s4qlpb.Expression) (stmt.Expression, error) {
+	x, err := passNode(e)
+	if _, null := x.Value.(stmt.Null); err == nil && null {
+		return stmt.Expression{}, internalError("a NULL as the expression of a default")
+	}
+	return x, err
+}
+
+// passNode is [defaultExpression] of a node, which may be the literal NULL.
+func passNode(e *s4qlpb.Expression) (stmt.Expression, error) {
 	operands := func(stored []*s4qlpb.Expression) ([]stmt.Expression, error) {
 		operands := make([]stmt.Expression, len(stored))
 		for i, o := range stored {
-			operand, err := defaultExpression(o)
+			operand, err := passNode(o)
 			if err != nil {
 				return nil, err
 			}
 			operands[i] = operand
 		}
 		return operands, nil
+	}
+	// whole is the node x if it has a number of operands that the pass gives it, and no NULL where it
+	// takes none.
+	whole := func(x stmt.Expression, of fmt.Stringer) (stmt.Expression, error) {
+		n, least, most := len(x.Operands), 2, 2
+		switch {
+		case x.Function.Current():
+			least, most = 0, 0
+		case x.Kind == stmt.ExprNegate, x.Kind == stmt.ExprIsNull, x.Kind == stmt.ExprCall && !x.Chooses():
+			least, most = 1, 1
+		case x.Kind == stmt.ExprMatch:
+			least, most = 3, n
+		case x.Function == stmt.FuncIfnull, x.Function == stmt.FuncNullif:
+		case x.Chooses(), x.Kind == stmt.ExprAnd, x.Kind == stmt.ExprIn:
+			most = n
+		}
+		if n < least || n > most {
+			return stmt.Expression{}, internalError("a default with %v operands of %v", n, of)
+		}
+		if n == 0 {
+			// As the pass gives it.
+			x.Operands = nil
+		}
+		for _, o := range x.Operands {
+			if _, null := o.Value.(stmt.Null); null && !takesNull(x) {
+				return stmt.Expression{}, internalError("a NULL as an operand of %v in the expression of a default", of)
+			}
+		}
+		return x, nil
 	}
 	switch e.WhichKind() {
 	case s4qlpb.Expression_Literal_case:
@@ -142,12 +217,14 @@ func defaultExpression(e *s4qlpb.Expression) (stmt.Expression, error) {
 			v = stmt.Text(l.GetText())
 		case s4qlpb.Value_Blob_case:
 			v = stmt.Blob(l.GetBlob())
+		case s4qlpb.Value_Null_case:
+			v = stmt.Null{}
 		default:
 			return stmt.Expression{}, internalError("a literal of the kind %v inside the expression of a default", l.WhichKind())
 		}
 		return stmt.Expression{Kind: stmt.ExprValue, Value: v}, nil
 	case s4qlpb.Expression_Operation_case:
-		kind, ok := passOperators[e.GetOperation().GetOperator()]
+		operator, ok := passOperators[e.GetOperation().GetOperator()]
 		if !ok {
 			return stmt.Expression{}, internalError("a default with the operator %v", e.GetOperation().GetOperator())
 		}
@@ -155,14 +232,7 @@ func defaultExpression(e *s4qlpb.Expression) (stmt.Expression, error) {
 		if err != nil {
 			return stmt.Expression{}, err
 		}
-		want := 2
-		if kind == stmt.ExprNegate {
-			want = 1
-		}
-		if len(of) != want {
-			return stmt.Expression{}, internalError("a default with %v operands of the operator %v", len(of), e.GetOperation().GetOperator())
-		}
-		return stmt.Expression{Kind: kind, Operands: of}, nil
+		return whole(stmt.Expression{Kind: operator.kind, Operator: operator.op, Operands: of}, e.GetOperation().GetOperator())
 	case s4qlpb.Expression_Call_case:
 		f, ok := passFunctions[e.GetCall().GetFunction()]
 		if !ok {
@@ -172,14 +242,7 @@ func defaultExpression(e *s4qlpb.Expression) (stmt.Expression, error) {
 		if err != nil {
 			return stmt.Expression{}, err
 		}
-		want := 1
-		if f.Current() {
-			want, of = 0, nil
-		}
-		if len(e.GetCall().GetArguments()) != want {
-			return stmt.Expression{}, internalError("a default with %v arguments of the function %v", len(e.GetCall().GetArguments()), e.GetCall().GetFunction())
-		}
-		return stmt.Expression{Kind: stmt.ExprCall, Function: f, Operands: of}, nil
+		return whole(stmt.Expression{Kind: stmt.ExprCall, Function: f, Operands: of}, e.GetCall().GetFunction())
 	}
 	return stmt.Expression{}, internalError("a default with a node of the kind %v", e.WhichKind())
 }
@@ -215,7 +278,7 @@ type defaultTable string
 // boundDefault is the default of a column, bound for the evaluator once a row has needed it.
 type boundDefault struct {
 	*expr.Bound
-	// nullable reports whether the default may give NULL, as one that calls strftime may.
+	// nullable reports whether the default may give NULL, as [givesNull] says.
 	nullable bool
 }
 
@@ -255,9 +318,10 @@ func (i *insert) computeFirst() error {
 // finite, a time outside the range of the functions of date and time, or a length of randomblob below
 // 1. Those functions see the time of the statement, the same in every row and in every other
 // expression of the statement, and randomblob draws anew at each computation, for each column and
-// each row. A value has the type of its column, or is NULL where the expression calls strftime, which gives NULL for a format that
-// SQLite gives NULL for, and which the NOT NULL of the row then judges; one of another type, and NULL
-// of an expression without strftime, is an internal error.
+// each row. A value has the type of its column, or is NULL where the expression calls strftime, which
+// gives NULL for a format that SQLite gives NULL for, or has a CASE or a function that chooses, and
+// which the NOT NULL of the row then judges; one of another type, and NULL of any other expression, is
+// an internal error.
 //
 // It runs after every refusal of the statement and before the NOT NULL of the row, as SQLite computes
 // the values of a row before it checks them; see [insert.check]. The row of the source stays as it
@@ -302,7 +366,7 @@ func (i *insert) compute(row []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 			if bound.Bound, err = bindExpression(i.table, e, nil, i.limit, i.env); err != nil {
 				return nil, i.defaultError(position, err)
 			}
-			bound.nullable = callsStrftime(e)
+			bound.nullable = givesNull(e)
 		}
 		v, err := bound.Eval(nil)
 		if err != nil && i.defaultErrorNull && errors.Is(err, expr.ErrEvaluation) && !errors.Is(err, expr.ErrTooLong) {
@@ -322,13 +386,13 @@ func (i *insert) compute(row []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 	return row, nil
 }
 
-// callsStrftime reports whether e or an operand below it is a call of strftime, the one function
-// that gives NULL of itself.
-func callsStrftime(e stmt.Expression) bool {
-	if e.Kind == stmt.ExprCall && e.Function == stmt.FuncStrftime {
+// givesNull reports whether e or an operand below it is one of those that give NULL of themselves: a
+// call of strftime, a CASE, or a function that gives one of its arguments.
+func givesNull(e stmt.Expression) bool {
+	if e.Kind == stmt.ExprCall && e.Function == stmt.FuncStrftime || e.Chooses() {
 		return true
 	}
-	return slices.ContainsFunc(e.Operands, callsStrftime)
+	return slices.ContainsFunc(e.Operands, givesNull)
 }
 
 // defaultError of the error err of the default of the column at position, as [fromExpr] gives it: an
