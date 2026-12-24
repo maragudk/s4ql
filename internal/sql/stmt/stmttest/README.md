@@ -15,7 +15,7 @@ A sequence is a function of its seed alone. `NewSequence(seed)` takes nothing el
 
 The seed names the profile of the sequence. A `Profile` gives a weight to each kind of statement, and odds to each area of the generator. An area whose odds are 0 is off.
 
-- **`Profiles` is the list of the profiles.** They are in the order of their slots. The place of a profile in the list is its slot, but that of `valuesexprs` is 29, that of `returningexprs` is 30, that of `keys` is 33, and that of `addcolumn` is 36. Slots 28, 31, 32, 34, and 35 are reserved for other profiles.
+- **`Profiles` is the list of the profiles.** They are in the order of their slots. The place of a profile in the list is its slot, but that of `valuesexprs` is 29, that of `returningexprs` is 30, that of `like` is 31, that of `keys` is 33, and that of `addcolumn` is 36. Slots 28, 32, 34, 35, and 37 are reserved for other profiles.
 - **`ProfileOf(seed)` gives the profile at the slot `seed % Slots`.** `Slots` is 32. A slot that no profile has gives `Mixed`.
 - **`Profile.Seed(k)` gives seed number `k` of a profile, from 0.** It is `k*Slots` plus the slot of the profile. A slot from 32 to 63 has no such seed. Its seeds are the same numbers from 2^62 on, less 32: `k*Slots + slot - Slots + 1<<62`. So the seeds of the slots below 32 stay what they are, and none of their counts moves.
 
@@ -23,7 +23,7 @@ So one number replays a run. The flags `-seed` and `-replay` of the engine's tes
 
 ### The profiles by slot
 
-`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, and `keys` profiles generate aggregate queries, only `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, and `keys` generate joins, only `inserts`, `valuesexprs`, `returningexprs`, and `keys` generate inserts of several rows, only `or` and `returningexprs` write an OR, and only `valuesexprs` writes an expression in VALUES that runs.
+`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `like`, and `keys` profiles generate aggregate queries, only `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `like`, and `keys` generate joins, only `inserts`, `valuesexprs`, `returningexprs`, and `keys` generate inserts of several rows, only `or`, `returningexprs`, and `like` write an OR, only `like` writes a LIKE, and only `valuesexprs` writes an expression in VALUES that runs.
 
 Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `text`. The table gives the other areas that each profile has on. `Profile.on` decides it from the fields of the profile.
 
@@ -58,10 +58,11 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | 26 | `conditional` | [CASE and the functions that give one of their arguments](#case-and-its-functions), `coalesce`, `ifnull`, `nullif`, `iif`, and `if`, in every place that takes an expression, on two tables of its own and on a join of two others. Also fifteen refusals with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `conditional` |
 | 27 | `countdistinct` | [`count(distinct x)`](#countdistinct-x) of two tables of its own, over one of them and over their joins, whose columns hold few values, side by side and apart, with NULL and with zeros of both signs. Alone, beside other aggregates and others of its kind, in groups, in HAVING and ORDER BY, and in a scalar subquery of a select and of a write. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to, and writes to the two tables. | `selects`, `changes`, `arguments`, `countdistinct` |
 | 29 | `valuesexprs` | [Expressions in VALUES](#expressions-in-values), of one row and of several, on two tables of its own with indexes and with defaults that are expressions: arithmetic, text, the current time, and `randomblob`, with parameters, NULL, and errors in every place, with RETURNING and both actions of ON CONFLICT, in and out of transactions. Also names that SQLite does not find, and the forms that s4ql refuses with advice, most of them followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `valuesexprs` |
+| 31 | `like` | [LIKE](#like) and NOT LIKE, with ESCAPE and without, in WHERE, ON, HAVING, GROUP BY, the select list, and subqueries, on two tables of its own: selects of one table, groups, joins, updates, and deletes. The operands are columns of every type, literals, arguments, and computed texts. The texts differ in the case of ASCII and of other letters and hold wildcards, and an escape fails before and after a condition that guards it. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `likes` |
 | 33 | `keys` | [Primary keys of several columns](#keys-of-several-columns), of two and three columns in another order than those of the table, on two tables of its own beside one with a key of one column. Inserts, upserts, updates of the key, and deletes by it, and queries and joins by the whole key, a part of it, and a range after such a part. Also nine refusals with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `keys` |
 | 36 | `addcolumn` | [ALTER TABLE ADD COLUMN](#added-columns) on two tables of its own, with rows, without, and emptied by the transaction, with every form of a default and with NOT NULL, beside inserts, upserts, updates, deletes, indexes, and queries of the columns that were added. Also the other forms of ALTER TABLE, which s4ql refuses with advice. | `selects`, `changes`, `arguments`, `addcolumns` |
 
-No profile has the slots 28, 31, 32, 34, and 35, which are kept for branches that are built at the same time as `valuesexprs`, `returningexprs`, `keys`, and `addcolumn`.
+No profile has the slots 28, 32, 34, 35, and 37, which are kept for branches that are built at the same time as `valuesexprs`, `returningexprs`, `like`, `keys`, and `addcolumn`.
 
 ### The fields of a profile
 
@@ -117,6 +118,7 @@ No profile has the slots 28, 31, 32, 34, and 35, which are kept for branches tha
 | `Chains` | The same as `Joins`, for [joins of three tables or more](#joins-of-three-tables-or-more), from the area `chains`. `Profile.OfJoins` reports whether a profile has either field, and `Profile.DrawsJoins` whether a sequence of it has joins that `JoinModel` judges. |
 | `Conditional` | With `true`, every call of the sequence comes from `conditionalSequence`, and the sequence draws from the area `conditional` alone. The area is off without it, and it is off in `mixed`. |
 | `KeyColumns` | With `true`, every call of the sequence comes from `keySequence`, and the sequence draws from the area `keys` alone. The area is off without it, and it is off in `mixed`. |
+| `Likes` | With `true`, every call of the sequence comes from `likeSequence`, as [LIKE](#like) says, and the sequence draws from the area `likes` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 for the reason that `Joins` has. |
 | `AddColumns` | With `true`, every call of the sequence comes from `addSequence`, and the sequence draws from the area `addcolumns` alone. The area is off without it, and it is off in `mixed`. |
 
 `Aim` and `Faults` are what make a focused profile work. Without them, many statements of a sequence meet a table that is not there, or fail for a fault. Focus alone then does not make a rare kind of outcome more frequent. To aim, the sequence keeps a model of its own statements: the tables that are live (`live`), the indexes that it keeps (`indexed`), and the values that it gave each column (`stored`). The model follows the statements as the sequence wrote them, whether SQLite takes them or not.
@@ -186,7 +188,7 @@ A sequence of `joins` does not go through the `Generator`. `joinSequence` in `jo
   | `compare the key with a column alone` | `b.k = a.k + 1` | `b.k = a.h` |
   | `order by both keys` | `limit 3` with no ORDER BY, or with one key | `order by a.k, b.k limit 3` |
 
-To add a shape of join, draw it in `joinDraw` from the stream that `next` is given. Only the digests of `joins` and `or` change, since `orDraw` holds a `joinDraw`. The model below must hold the shape: `PlanJoin` gives an error for a statement that it does not model, and each check fails on that error. To add a refusal, add a case to `joinDraw.refused` with its `Refusal`, its `Advice`, and the call that follows.
+To add a shape of join, draw it in `joinDraw` from the stream that `next` is given. Only the digests of `joins`, `or`, and `like` change, since `orDraw` and `likeDraw` each hold a `joinDraw`. The model below must hold the shape: `PlanJoin` gives an error for a statement that it does not model, and each check fails on that error. To add a refusal, add a case to `joinDraw.refused` with its `Refusal`, its `Advice`, and the call that follows.
 
 ### Joins of three tables or more
 
@@ -427,11 +429,58 @@ SQLite computes RETURNING row by row in the order of s4ql, so it is the oracle i
 
 The tests take an insert with an expression of any other profile to the model too, such as a text of `other` that SQLite takes.
 
+### LIKE
+
+`likeSequence` in `like.go` writes the calls of the profile `like`. It holds a [`joinSequence`](#joins) for its setup and its queue, with two tables of its own, `words` and `marks`. Each has an integer key `k`, the integers `g` and `h`, the texts `s` and `t`, a pattern `p`, an escape character `e`, a real `r`, and a blob `b`, in seven to ten rows. `g` has an index in each table, and `s` in half of the sequences. The texts and the patterns are few and made to meet: texts that differ in the case of an ASCII letter and of another one, that hold a wildcard, and that are empty, and patterns that tell them apart.
+
+Of 24 calls, one is the setup again, three are writes, and the rest are statements with a LIKE (`likeDraw`). Of 24 of those:
+
+- **Nine are selects of one table,** with a LIKE in WHERE, in the select list, or in both, some with an ORDER BY and a LIMIT.
+- **Five are joins,** inner and left, with a LIKE in ON, in WHERE, or in both, beside a condition that serves the lookup.
+- **Five are updates and deletes,** one in three of them a delete, and one in three with RETURNING.
+- **Four are grouped,** with a LIKE in WHERE, in HAVING, or as the key of GROUP BY.
+- **One is refused,** and the next call follows its advice.
+
+The conditions come from five functions:
+
+- **`likeDraw.like` draws one LIKE,** one time in three a NOT LIKE. The pattern is a literal or an argument, the column `p` of the row, with the column `e` as its escape character or without, a computed text, or a value of another type. Some patterns have a `\` with ESCAPE `'\'`, with another escape character, or with none, and some have an escape character that is a wildcard or a letter of the pattern. In a statement that is not calm, some have an escape that fails: the empty text, `'ab'`, a number, or the column `e`.
+- **`likeDraw.tested` draws what it tests:** most often the text `s`, and otherwise a column of another type, the pattern `p`, a call, a concatenation, or arithmetic.
+- **`likeDraw.constant` draws a LIKE between values,** which holds for every row or for none, or fails.
+- **`likeDraw.guarded` draws a LIKE whose escape fails for some rows,** beside a condition that leaves these rows out, joined by AND or by OR. The condition stands first, and no row fails. In a statement that is not calm it stands second one time in five, and a row can fail.
+- **`likeDraw.conditions` draws a WHERE or a part of ON:** one LIKE or two, one between values, a guarded one, one in an OR, or one in the WHERE of a scalar subquery or of an EXISTS, and beside them conditions that can serve an access.
+
+Three statements in four, and every grouped one, are calm (`likeDraw.calm`): no escape of theirs fails, so that most statements give rows.
+
+| `Refusal` | The call that follows |
+| --- | --- |
+| `write NOT LIKE` | `s not like 'a%'`, for `not s like 'a%'` |
+| `write LIKE as a condition of its own` | `s like 'a%'`, for `(s like 'a%') = 1` |
+| `write the operator for the function` | `s like 'a\%%' escape '\'`, for `like('a\%%', s, '\')` |
+| `write LIKE for GLOB` | `s like '_%b'`, for `s glob '?*b'` |
+| `write the range of a prefix` | `s >= 'ap' and s < 'aq'`, for `s glob 'ap*'` |
+| `leave COLLATE out` | `s like 'A%'`, for `s like 'A%' collate nocase` |
+| `give the value of a subquery as an argument` | `s like ?`, for `s like (select max(p) from marks)` |
+
+To add a shape, draw it in `likeDraw` from the stream that `next` is given. Only the digest of `like` changes.
+
+### LIKE in the model
+
+[`JoinModel`](#the-model-of-joins) judges every generated select with a LIKE, and `OrWrite` every update and delete, as for [OR](#or-in-the-model). The code is in `likemodel.go`.
+
+- **SQLite computes each LIKE itself.** The model writes the LIKE into its query as the statement has it, so the rows and the two errors of LIKE are SQLite's own.
+- **The order of the operands is the engine's.** SQLite computes the pattern before the operand before LIKE, and the engine computes them in the order of the text. Where the pattern or the escape character is computed, `likeText` writes a CASE over the `typeof` of each operand first, which is never NULL, so that SQLite computes them in the order of the text and the first error is the engine's.
+- **`likeConstants` checks a pattern and an escape character without a column** as the engine does, before the rows, or in an OR where a row reaches the LIKE. SQLite computes `null like p escape e` for it, with NULL for an operand of the row. `LikeConstants` gives the same texts for the checks that run without the model.
+- **An engine that succeeds where one of the texts of `LikeConstants` fails is wrong,** whatever SQLite gives for the statement. `judgeJoin`, `checkFilterWrite`, and `judgeValues` say so.
+- **`holdsLike` refuses what the model cannot hold:** a column of REAL or BLOB outside the operands of a LIKE and the select list. Elsewhere the model has the texts and the integers of joins alone.
+- **`likeKinds` and `likeShapes` count** what each LIKE reached and how it is written: the rows that it lets through, leaves out as NULL, or alone leaves out, its place, and the type of each operand.
+
+The same four tests use it. `HasLike`, `HasFilter`, and `FilterWord` are the helpers that tests outside the package need: a statement with an OR or a LIKE is one with a filter, and its kinds are counted under the word of its filter.
+
 ### Each profile runs on seeds of its own
 
 A test runs each profile on the seeds `p.Seed(0)`, `p.Seed(1)`, and so on, and keeps a tally for each profile. So a new profile runs on seeds that no other profile has. The other profiles write the same sequences as before, and their tallies do not move.
 
-A profile is only added at the end of `Profiles`, or at its place among the others for a slot that none has. No profile is removed or moved. The slot of a profile is its place in the list, but `ValuesExprs`, `ReturningExprs`, `Keys`, and `AddColumns` set their own, 29, 30, 33, and 36, since slots below them are free. The seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. `Slots` is more than the number of profiles, so a new profile takes a slot that is free.
+A profile is only added at the end of `Profiles`, or at its place among the others for a slot that none has. No profile is removed or moved. The slot of a profile is its place in the list, but `ValuesExprs`, `ReturningExprs`, `Like`, `Keys`, and `AddColumns` set their own, 29, 30, 31, 33, and 36, since slots below them are free. The seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. `Slots` is more than the number of profiles, so a new profile takes a slot that is free. Pieces of work that are built side by side each name a slot of their own, so that none takes the slot of another when they are merged in another order.
 
 A seed whose slot is free writes a sequence of `mixed`. When a profile takes the slot, the seed writes a sequence of that profile. The tests that pin numbers take their seeds from `Profile.Seed`, so they run no such seed.
 
@@ -507,6 +556,7 @@ Each area draws its random numbers from a stream of its own. The areas are const
 | `chains` | The same for a profile of [joins of three tables or more](#joins-of-three-tables-or-more). |
 | `conditional` | Every call of a profile of [CASE and its functions](#case-and-its-functions): the rows and the indexes of its tables, and each query, write, and refusal. |
 | `keys` | Every call of a profile of [keys of several columns](#keys-of-several-columns): the tables, their rows and indexes, and each query, write, and refusal. |
+| `likes` | Every call of the profile of [LIKE](#like), its two tables and the writes to them included. |
 | `addcolumns` | Every call of a profile of [added columns](#added-columns): the tables, their rows and indexes, and each ALTER TABLE, query, write, and refusal. |
 | `several` | Whether a call is a text of several statements, how many, which, and what stands before, between, and after them. |
 | `others` | The texts of `Others`. |
@@ -658,6 +708,8 @@ Never draw from the stream of another area. Such a draw moves the numbers of tha
 | `orSequence.next`, `orDraw` | `stream(areaOrs)`, also for the writes of the `joinSequence` that it holds |
 | `newChainSequence` | `entity(areaChains, "tables")` |
 | `chainDraw`, and in a sequence of `joins3` the three functions of `joins` above | `stream(areaChains)` |
+| `newLikeSequence` | `entity(areaLikes, "tables")` |
+| `likeSequence.next`, `likeSequence.write`, `likeDraw` | `stream(areaLikes)`, which `Sequence.next` gives `likeSequence.next` |
 | `aggregateHooks`, `aggregateResults`, `aggregateAlias`, `aggregateWhere`, `aggregateExists`, `misusedAggregateWhere` | `rAggregates`. `aggregateHooks` wraps `Results`, `Where`, `Update`, `Delete`, and `Order` after `existsHooks` has wrapped them. `newSequence` calls it if the profile has the area on. |
 | `defaultFor`, `defaultExpression` | The stream that the caller gives: `rDefaults`, or `entity(areaDefaults, name)` for a shape |
 | `shapeOf` | `entity(areaTables, name)`, also for the draws of `Profile.TextShapes`, and `entity(areaDefaults, name)` for the defaults, also for the draw of `Profile.DefaultFirst` |
@@ -684,6 +736,7 @@ Never draw from the stream of another area. Such a draw moves the numbers of tha
 - **OR** is counted by the same model, in `JoinModel.orKinds` and, for a write, in `OrWrite.Kinds`, under `or: ` in the tally.
 - **Expressions in RETURNING** are counted by [their model](#the-model-of-returning), in `ReturningWrite.Kinds`, and by the check that calls it, for the refusals and the advice that is followed, under `returning: ` in the tally.
 - **CASE and its functions** are counted by `CountChoices`: each form in each place of a statement that gives no error, and an error in an operand that is taken. `TestDifferential` also counts an operand that would fail and is not taken, by `UntakenFailures`, and every check counts the refusals and the advice that is followed. All are under `case: ` in the tally.
+- **LIKE** is counted by the same model, in `JoinModel.likeKinds` and `JoinModel.likeShapes` and, for a write, in `OrWrite.Kinds`, under `like: ` in the tally.
 
 To see what a run reaches, run the test with `-v`. Each test logs the tally of each run.
 
@@ -698,8 +751,8 @@ A `Generator` writes the clause where `Generator.OrderBy` is set, or where the h
    2. Add a field to `Profile` for the odds of the area. Slice 13 added two, `Order` and `Limit`.
    3. Add a case to `Profile.on`: the area is on if a field of it is not 0. Without a case, the area is on in every profile, and its stream never panics.
    4. If the statements of the area have faults, add the area to `allFaults`.
-   5. Add the new profile to `Profiles` in the order of the slots. It takes the slot after that of the profile before it, or the later one that `Profile.slot` names, so that no seed moves whichever branch is merged first. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, `time`, `inserts`, `or`, `joins3`, `conditional`, and `countdistinct` took slots 17 to 27, `valuesexprs` slot 29, and `returningexprs` slot 30. `keys` has slot 33, and `addcolumn` slot 36. Slots 28, 31, 32, 34, and 35 are reserved. No seed of another profile changes.
-   6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins`, `chains`, `distinct`, `time`, `or`, `conditional`, `countdistinct`, `valuesexprs`, `returningexprs`, `keys`, and `addcolumn` do, stays off in `Mixed`. The area `rows` is off there too, so that no digest of `mixed` moved.
+   5. Add the new profile to `Profiles` in the order of the slots. It takes the slot after that of the profile before it, or the later one that `Profile.slot` names, so that no seed moves whichever branch is merged first. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, `time`, `inserts`, `or`, `joins3`, `conditional`, and `countdistinct` took slots 17 to 27, `valuesexprs` slot 29, `returningexprs` slot 30, and `like` slot 31. `keys` has slot 33, and `addcolumn` slot 36. Slots 28, 32, 34, 35, and 37 are reserved. No seed of another profile changes.
+   6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins`, `chains`, `distinct`, `time`, `or`, `conditional`, `countdistinct`, `valuesexprs`, `returningexprs`, `like`, `keys`, and `addcolumn` do, stays off in `Mixed`. The area `rows` is off there too, so that no digest of `mixed` moved.
 2. **Add the stream and the hook in `sequence.go`.**
    1. Give `Sequence` a stream for the area, as `rOrder` is one. Set it in `newSequence`, as `q.stream(areaOrder)` sets that one.
    2. Write the hook. It draws from that stream only, and gives what the hook of the `Generator` asks for. `Sequence.order` gives `Generator.Order` the columns of the ORDER BY, and the LIMIT.

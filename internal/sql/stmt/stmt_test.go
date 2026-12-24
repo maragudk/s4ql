@@ -153,11 +153,11 @@ func isTooBig(err error) bool {
 	return ok && e.Code == 18 && e.Message == "string or blob too big"
 }
 
-// isSumOverflow reports the stepping error of an integer sum. The checks
+// isStepError reports the stepping error of an integer sum or of LIKE. The checks
 // still require the same error and rows from the text and the parsed tree.
-func isSumOverflow(err error) bool {
+func isStepError(err error) bool {
 	e, ok := errors.AsType[*sqlite.Error](err)
-	return ok && e.Code == 1 && e.Message == "integer overflow"
+	return ok && e.Code == 1 && slices.Contains([]string{"integer overflow", "ESCAPE expression must be a single character", "LIKE or GLOB pattern too complex"}, e.Message)
 }
 
 // withLimit sets SQLITE_LIMIT_LENGTH to limit for stepping, returning a function that restores
@@ -771,6 +771,8 @@ func canonicalExpression(e stmt.Expression) string {
 			list = append(list, canonicalExpression(x))
 		}
 		return canonicalExpression(e.Operands[0]) + " " + e.Operator.String() + " (" + strings.Join(list, ", ") + ")"
+	case stmt.ExprLike:
+		return likeText(e, canonicalExpression)
 	case stmt.ExprOr, stmt.ExprAnd:
 		var list []string
 		for _, x := range e.Operands {
@@ -816,6 +818,15 @@ func choiceText(e stmt.Expression, text func(stmt.Expression) string) string {
 		b += x
 	}
 	return b + " end"
+}
+
+// likeText of the LIKE e, with each operand as operand writes it.
+func likeText(e stmt.Expression, operand func(stmt.Expression) string) string {
+	text := operand(e.Operands[0]) + " " + e.Operator.String() + " " + operand(e.Operands[1])
+	if len(e.Operands) > 2 {
+		text += " escape " + operand(e.Operands[2])
+	}
+	return text
 }
 
 // precedence of the operator of the kind k, higher for one that binds more tightly: a negation more
@@ -864,6 +875,8 @@ func parenthesized(e stmt.Expression) string {
 			list = append(list, parenthesized(x))
 		}
 		return "(" + parenthesized(e.Operands[0]) + " " + e.Operator.String() + " (" + strings.Join(list, ", ") + "))"
+	case stmt.ExprLike:
+		return "(" + likeText(e, parenthesized) + ")"
 	case stmt.ExprOr, stmt.ExprAnd:
 		var list []string
 		for _, x := range e.Operands {
@@ -942,6 +955,14 @@ func conditionsText(where []stmt.Condition, subqueries []stmt.Select, expression
 				list = append(list, term(v))
 			}
 			conditions = append(conditions, tested+" "+c.Operator.String()+" ("+strings.Join(list, ", ")+")")
+			continue
+		}
+		if c.Operator == stmt.OpLike || c.Operator == stmt.OpNotLike {
+			text := tested + " " + c.Operator.String() + " " + term(c.List[0])
+			if len(c.List) > 1 {
+				text += " escape " + term(c.List[1])
+			}
+			conditions = append(conditions, text)
 			continue
 		}
 		value := side(c.Value)
@@ -3372,7 +3393,7 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 	if starScalar {
 		sqliteError(t, src, err, 1, "row value misused")
 	} else {
-		if err != nil && !isTooBig(err) && !isSumOverflow(err) && !errors.Is(err, errBudgetExceeded) {
+		if err != nil && !isTooBig(err) && !isStepError(err) && !errors.Is(err, errBudgetExceeded) {
 			is.NotError(t, err, src)
 		}
 		is.Equal(t, fmt.Sprint(wantNames), fmt.Sprint(gotNames), src)
@@ -3723,8 +3744,11 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 					}
 				}
 				return false
-			case stmt.ExprCall, stmt.ExprIsNull:
-				for _, o := range e.Operands {
+			case stmt.ExprCall, stmt.ExprIsNull, stmt.ExprLike:
+				if e.Operator == stmt.OpNotLike && pending != "" {
+					return true
+				}
+				for _, o := range likeOrder(e) {
 					if resolveExpr(o, allowAgg) {
 						break
 					}
@@ -3813,6 +3837,28 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 							return
 						}
 					}
+				case stmt.OpLike, stmt.OpNotLike:
+					// LIKE is a call, whose arguments are the pattern, the tested side, and the escape
+					// character, and NOT LIKE is NOT of it.
+					if c.Operator == stmt.OpNotLike && pending != "" {
+						return
+					}
+					tested := c.Expression
+					switch {
+					case c.TestsValue():
+						tested = c.Tested.Expression
+					case !tested.Present():
+						tested = stmt.Expression{Kind: stmt.ExprColumn, Column: c.Column}
+					}
+					arguments := []stmt.Expression{c.List[0].Expression, tested}
+					if len(c.List) > 1 {
+						arguments = append(arguments, c.List[1].Expression)
+					}
+					for _, e := range arguments {
+						if e.Present() && resolveExpr(e, whereAllowAgg) || !e.Present() && pending != "" {
+							break
+						}
+					}
 				case stmt.OpIn, stmt.OpNotIn:
 					if pending != "" {
 						return
@@ -3899,8 +3945,11 @@ func firstMissingColumn(results []stmt.ResultColumn) (stmt.Name, bool) {
 		switch e.Kind {
 		case stmt.ExprColumn:
 			return e.Column, true
-		case stmt.ExprCall, stmt.ExprIsNull:
-			for _, o := range e.Operands {
+		case stmt.ExprCall, stmt.ExprIsNull, stmt.ExprLike:
+			if e.Operator == stmt.OpNotLike && *pending != nil {
+				return **pending, true
+			}
+			for _, o := range likeOrder(e) {
 				if name, stop := resolve(o, pending); stop {
 					*pending = &name
 					break
@@ -4042,7 +4091,7 @@ func checkWithoutFrom(t testing.TB, open func(testing.TB) *db, src string, s *st
 		sqliteError(t, src, err, 1, noSuchColumn(missing))
 		return
 	}
-	if err != nil && !isTooBig(err) && !errors.Is(err, errBudgetExceeded) {
+	if err != nil && !isTooBig(err) && !isStepError(err) && !errors.Is(err, errBudgetExceeded) {
 		is.NotError(t, err, src)
 	}
 	var wantNames []string
@@ -5677,7 +5726,7 @@ func checkConditions(t testing.TB, src string, b stmt.Span, end int, parameters 
 			slices.Contains(tested[slices.Index(tested, true)+1:], true) || c.TestsValue() && c.ValueFirst {
 			t.Fatalf("%q: a condition that tests nothing, or more than one thing, or a value on the right: %+v", src, c)
 		}
-		if c.Operator != stmt.OpIn && c.Operator != stmt.OpNotIn && c.List != nil {
+		if c.Operator != stmt.OpIn && c.Operator != stmt.OpNotIn && c.Operator != stmt.OpLike && c.Operator != stmt.OpNotLike && c.List != nil {
 			t.Fatalf("%q: %v with the list %+v", src, c.Operator, c.List)
 		}
 		switch c.Operator {
@@ -5687,9 +5736,12 @@ func checkConditions(t testing.TB, src string, b stmt.Span, end int, parameters 
 				t.Fatalf("%q: %v with the value %+v, value first %v", src, c.Operator, v, c.ValueFirst)
 			}
 			continue
-		case stmt.OpIn, stmt.OpNotIn:
+		case stmt.OpIn, stmt.OpNotIn, stmt.OpLike, stmt.OpNotLike:
 			// The tested side, then the elements of the list, each after the one before it, none a
-			// subquery.
+			// subquery. That of LIKE holds the pattern, and the escape character if there is one.
+			if (c.Operator == stmt.OpLike || c.Operator == stmt.OpNotLike) && len(c.List) > 2 {
+				t.Fatalf("%q: %v with %v operands after it", src, c.Operator, len(c.List))
+			}
 			if v := c.Value; v.Value != nil || v.Parameter != 0 || v.Subquery != 0 || v.Expression.Present() || v.Span != (stmt.Span{}) || c.ValueFirst || len(c.List) == 0 {
 				t.Fatalf("%q: %v with the value %+v, value first %v, and %v elements", src, c.Operator, c.Value, c.ValueFirst, len(c.List))
 			}
@@ -5828,13 +5880,13 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 	if e.Kind != stmt.ExprAggregate && (e.Aggregate != 0 || e.Name != (stmt.Name{})) {
 		t.Fatalf("%q: the expression %v with the aggregate %v %+v", src, e.Kind, e.Aggregate, e.Name)
 	}
-	if e.Kind != stmt.ExprCompare && e.Kind != stmt.ExprIsNull && e.Kind != stmt.ExprIn && e.Operator != 0 || e.Subquery != 0 {
+	if e.Kind != stmt.ExprCompare && e.Kind != stmt.ExprIsNull && e.Kind != stmt.ExprIn && e.Kind != stmt.ExprLike && e.Operator != 0 || e.Subquery != 0 {
 		t.Fatalf("%q: the expression %v with the operator %v and the subquery %v", src, e.Kind, e.Operator, e.Subquery)
 	}
 	// operand of a comparison or of a test for NULL: any expression but a condition, or NULL.
 	operand := func(x stmt.Expression) []stmt.Name {
 		switch x.Kind {
-		case stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprExists, stmt.ExprIn, stmt.ExprAnd:
+		case stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprExists, stmt.ExprIn, stmt.ExprAnd, stmt.ExprLike:
 			t.Fatalf("%q: the operand %v of %v", src, x.Kind, e.Kind)
 		}
 		if _, ok := x.Value.(stmt.Null); ok && x.Kind == stmt.ExprValue {
@@ -5932,6 +5984,31 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 			}
 			names = append(names, operand(y)...)
 		}
+	case stmt.ExprLike:
+		if len(e.Operands) < 2 || len(e.Operands) > 3 || e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) || e.Function != 0 ||
+			e.Operator != stmt.OpLike && e.Operator != stmt.OpNotLike {
+			t.Fatalf("%q: LIKE %+v", src, e)
+		}
+		// The operand, LIKE or NOT LIKE, the pattern, and ESCAPE and the escape character.
+		*end = sp.Start
+		start := sp.Start
+		for i, y := range e.Operands {
+			between := src[start:y.Span.Start]
+			var words []string
+			for _, tk := range token.Tokens(between) {
+				if tk.Kind != token.Space && tk.Kind != token.Comment && tk.Kind != token.LP && tk.Kind != token.RP {
+					words = append(words, strings.ToUpper(tk.Text(between)))
+				}
+			}
+			if strings.Join(words, " ") != []string{"", e.Operator.String(), "ESCAPE"}[i] {
+				t.Fatalf("%q: %v at %v of the operand at %v", src, e.Operator, sp, y.Span)
+			}
+			names = append(names, operand(y)...)
+			start = y.Span.End
+		}
+		if !operatorsOnly(src[start:sp.End], "") {
+			t.Fatalf("%q: %v at %v", src, e.Operator, sp)
+		}
 	case stmt.ExprOr, stmt.ExprAnd:
 		if len(e.Operands) < 2 || e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) || e.Function != 0 {
 			t.Fatalf("%q: %v %+v", src, e.Kind, e)
@@ -5939,7 +6016,7 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 		*end = sp.Start
 		for i, y := range e.Operands {
 			switch y.Kind {
-			case stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn:
+			case stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn, stmt.ExprLike:
 			case stmt.ExprOr, stmt.ExprAnd:
 				if y.Kind == e.Kind {
 					t.Fatalf("%q: %v is an operand of itself", src, e.Kind)
@@ -6337,6 +6414,17 @@ func checkPlace(t testing.TB, src string, k stmt.ExpressionKind, f stmt.Function
 	}
 }
 
+// likeOrder of the operands of e as SQLite walks them: for LIKE, which is the call of a function, the
+// pattern before the operand that it tests, and in the order of the text otherwise.
+func likeOrder(e stmt.Expression) []stmt.Expression {
+	if e.Kind != stmt.ExprLike {
+		return e.Operands
+	}
+	order := slices.Clone(e.Operands)
+	order[0], order[1] = order[1], order[0]
+	return order
+}
+
 // operatorsOnly reports whether text, between two operands or around one, holds only parentheses,
 // spaces, and comments, and the one token op if it is not "".
 func operatorsOnly(text, op string) bool {
@@ -6548,7 +6636,7 @@ func checkExpressions(t testing.TB, open func(testing.TB) *db, src string, s stm
 		d.stepLimit = exprStepLimit(e.Random(), 2, len(byFold[tables[i].Fold()].rows), false)
 		sql := fmt.Sprintf("select %v as a, %v as b from %v", src[e.Span.Start:e.Span.End], parenthesized(e), from)
 		_, rows, err := d.run(sql, slices.Concat(own, own))
-		if isTooBig(err) || isSumOverflow(err) {
+		if isTooBig(err) || isStepError(err) {
 			_, textRows, textErr := d.run(fmt.Sprintf("select %v as a from %v", src[e.Span.Start:e.Span.End], from), own)
 			_, treeRows, treeErr := d.run(fmt.Sprintf("select %v as a from %v", parenthesized(e), from), own)
 			if fmt.Sprint(textErr) != fmt.Sprint(err) || fmt.Sprint(treeErr) != fmt.Sprint(err) {
@@ -6608,7 +6696,7 @@ func checkExpressions(t testing.TB, open func(testing.TB) *db, src string, s stm
 			// A subquery of * reads a table of more than one column here.
 			return err.Error()
 		}
-		if isTooBig(err) || isSumOverflow(err) || errors.Is(err, errBudgetExceeded) {
+		if isTooBig(err) || isStepError(err) || errors.Is(err, errBudgetExceeded) {
 			return fmt.Sprint(names, "\n", showRows(rows), err.Error())
 		}
 		if err != nil {
@@ -6660,10 +6748,10 @@ func TestName_Fold(t *testing.T) {
 func TestOperator_String(t *testing.T) {
 	t.Run("should give each operator as SQL writes it, and nothing for no operator", func(t *testing.T) {
 		var got []string
-		for o := stmt.Operator(0); o <= stmt.OpOr+1; o++ {
+		for o := stmt.Operator(0); o <= stmt.OpNotLike+1; o++ {
 			got = append(got, o.String())
 		}
-		is.Equal(t, fmt.Sprint([]string{"", "=", "!=", "<", "<=", ">", ">=", "IS NULL", "IS NOT NULL", "EXISTS", "IN", "NOT IN", "OR", ""}), fmt.Sprint(got))
+		is.Equal(t, fmt.Sprint([]string{"", "=", "!=", "<", "<=", ">", ">=", "IS NULL", "IS NOT NULL", "EXISTS", "IN", "NOT IN", "OR", "LIKE", "NOT LIKE", ""}), fmt.Sprint(got))
 	})
 }
 
@@ -6672,10 +6760,10 @@ func TestExpressionKind_String(t *testing.T) {
 		var got []string
 		for _, k := range []stmt.ExpressionKind{0, stmt.ExprValue, stmt.ExprParameter, stmt.ExprColumn, stmt.ExprNegate, stmt.ExprAdd,
 			stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat, stmt.ExprCall, stmt.ExprExcluded, stmt.ExprCompare,
-			stmt.ExprIsNull, stmt.ExprExists, stmt.ExprIn, stmt.ExprAggregate, stmt.ExprOr, stmt.ExprAnd, stmt.ExprCase, stmt.ExprMatch, stmt.ExprMatch + 1} {
+			stmt.ExprIsNull, stmt.ExprExists, stmt.ExprIn, stmt.ExprAggregate, stmt.ExprOr, stmt.ExprAnd, stmt.ExprCase, stmt.ExprMatch, stmt.ExprLike, stmt.ExprLike + 1} {
 			got = append(got, k.String())
 		}
-		is.Equal(t, fmt.Sprint([]string{"", "value", "parameter", "column", "-", "+", "-", "*", "/", "||", "call", "excluded", "comparison", "IS NULL", "EXISTS", "IN", "aggregate", "OR", "AND", "CASE", "CASE", ""}), fmt.Sprint(got))
+		is.Equal(t, fmt.Sprint([]string{"", "value", "parameter", "column", "-", "+", "-", "*", "/", "||", "call", "excluded", "comparison", "IS NULL", "EXISTS", "IN", "aggregate", "OR", "AND", "CASE", "CASE", "LIKE", ""}), fmt.Sprint(got))
 		is.True(t, !stmt.Expression{}.Present())
 	})
 }
@@ -6796,12 +6884,12 @@ func TestConflict_Present(t *testing.T) {
 }
 
 func TestOperator_Swapped(t *testing.T) {
-	t.Run("should swap < and >, <= and >=, keep = and !=, and give no operator for a test for NULL, EXISTS, IN, OR, or no operator", func(t *testing.T) {
+	t.Run("should swap < and >, <= and >=, keep = and !=, and give no operator for a test for NULL, EXISTS, IN, OR, LIKE, or no operator", func(t *testing.T) {
 		var got []string
-		for o := stmt.Operator(0); o <= stmt.OpOr+1; o++ {
+		for o := stmt.Operator(0); o <= stmt.OpNotLike+1; o++ {
 			got = append(got, o.Swapped().String())
 		}
-		is.Equal(t, fmt.Sprint([]string{"", "=", "!=", ">", ">=", "<", "<=", "", "", "", "", "", "", ""}), fmt.Sprint(got))
+		is.Equal(t, fmt.Sprint([]string{"", "=", "!=", ">", ">=", "<", "<=", "", "", "", "", "", "", "", "", ""}), fmt.Sprint(got))
 	})
 
 	t.Run("should give the operator back when swapped twice", func(t *testing.T) {

@@ -657,11 +657,11 @@ func parametersOf(t Term, subqueries []Select) int {
 // negation is never an [ExprConcat] or an [ExprCall], which give text, and an operand of || or the
 // argument of a function is never a number, an operator of arithmetic, or a negation.
 //
-// A comparison, [ExprCompare], a test for NULL, [ExprIsNull], IN or NOT IN of a list, [ExprIn], and
-// [ExprExists] give the integer 1 or 0, or NULL, and stand only as the whole value of a
-// [ResultColumn]: never as an operand, so that no operator computes with the value of a condition. An
-// operand of a comparison, of a test for NULL, or of IN is any other expression, and may be the
-// literal NULL, which is no operand elsewhere.
+// A comparison, [ExprCompare], a test for NULL, [ExprIsNull], IN or NOT IN of a list, [ExprIn], LIKE or
+// NOT LIKE, [ExprLike], and [ExprExists] give the integer 1 or 0, or NULL, and are never an operand of
+// arithmetic, text, or another such condition, so that no operator computes with the value of a
+// condition. An operand of a comparison, of a test for NULL, of IN, or of LIKE is any other expression,
+// and may be the literal NULL, which is no operand elsewhere.
 //
 // A CASE, [ExprCase] and [ExprMatch], and a call of [FuncCoalesce], [FuncIfnull], [FuncNullif],
 // [FuncIif], or [FuncIf] choose one of their operands, and stand wherever each value that they may give
@@ -683,7 +683,7 @@ type Expression struct {
 	// Value of the literal of [ExprValue]: an [Integer] or a [Real], with its sign, as an operand of
 	// arithmetic; a [Text] as an operand of || or the argument of a function; a [Blob] as the
 	// argument of [FuncHex]; or any of them or [Null] as an operand of [ExprCompare], [ExprIsNull],
-	// [ExprIn], or [ExprAggregate], or as a value that a CASE or a function chooses. [Null] nowhere
+	// [ExprIn], [ExprLike], or [ExprAggregate], or as a value that a CASE or a function chooses. [Null] nowhere
 	// else. Nil for every other kind.
 	Value Value
 	// Parameter of [ExprParameter]: its number, from 1, numbered with every other parameter of the
@@ -704,8 +704,8 @@ type Expression struct {
 	// zero Name for every other kind.
 	Name Name
 	// Operator of [ExprCompare], one of [OpEqual] to [OpGreaterOrEqual], as it compares the left
-	// operand with the right one, of [ExprIsNull], [OpIsNull] or [OpIsNotNull], and of [ExprIn],
-	// [OpIn] or [OpNotIn]. 0 for every other kind.
+	// operand with the right one, of [ExprIsNull], [OpIsNull] or [OpIsNotNull], of [ExprIn],
+	// [OpIn] or [OpNotIn], and of [ExprLike], [OpLike] or [OpNotLike]. 0 for every other kind.
 	Operator Operator
 	// Subquery of [ExprExists]: the number, from 1, of its select in the Subqueries of the statement.
 	// 0 for every other kind.
@@ -715,7 +715,8 @@ type Expression struct {
 	// [ExprDivide], [ExprConcat], and [ExprCompare], the one argument for [ExprCall] and for
 	// [ExprAggregate] of one argument, two or more for a count(distinct x, y), which SQLite refuses only
 	// after a name that it does not find, and for [ExprIn] the operand before IN and then the elements of
-	// its list, one or more. Two or more for [ExprOr] and [ExprAnd], and for a
+	// its list, one or more. For [ExprLike] the operand before LIKE, the pattern, and the escape character
+	// if it has one. Two or more for [ExprOr] and [ExprAnd], and for a
 	// call of [FuncCoalesce], two for one of [FuncIfnull] and [FuncNullif]. For [ExprCase], [FuncIif],
 	// and [FuncIf], a condition and its value for each WHEN, and then the value of ELSE if their number
 	// is odd; for [ExprMatch], the operand of CASE before these, with a value to compare it with in place
@@ -786,11 +787,16 @@ const (
 	// ExprMatch is CASE v WHEN w THEN x ... ELSE y END: [ExprCase] with the conditions v = w, but that v
 	// is computed once.
 	ExprMatch
+	// ExprLike is LIKE or NOT LIKE, by its Operator, of its first operand and the pattern, its second,
+	// with the escape character that its third gives, if it has one: for LIKE, 1 where the text of the
+	// first matches the pattern, 0 where it does not, and NULL where an operand is NULL; NOT LIKE gives 0
+	// for 1, 1 for 0, and NULL for NULL.
+	ExprLike
 )
 
 // String of the kind: the operator as SQL writes it, such as + or - for both a negation and a
 // subtraction, or "value", "parameter", "column", "call", "excluded", "comparison", "IS NULL",
-// "EXISTS", "IN", "aggregate", "OR", "AND", or "CASE" for both forms of it, or "" for no kind.
+// "EXISTS", "IN", "LIKE", "aggregate", "OR", "AND", or "CASE" for both forms of it, or "" for no kind.
 func (k ExpressionKind) String() string {
 	switch k {
 	case ExprCase, ExprMatch:
@@ -803,6 +809,8 @@ func (k ExpressionKind) String() string {
 		return "aggregate"
 	case ExprIn:
 		return "IN"
+	case ExprLike:
+		return "LIKE"
 	case ExprCompare:
 		return "comparison"
 	case ExprIsNull:
@@ -1285,7 +1293,8 @@ type ResultColumn struct {
 	Column Name
 	// Value of a result column that is neither * nor a column alone: a literal, a parameter, or an
 	// expression, as the value of an assignment is, or a comparison, a test for NULL, IN or NOT IN of a
-	// list, or EXISTS, as an [Expression] of [ExprCompare], [ExprIsNull], [ExprIn], or [ExprExists];
+	// list, LIKE or NOT LIKE, or EXISTS, as an [Expression] of [ExprCompare], [ExprIsNull], [ExprIn],
+	// [ExprLike], or [ExprExists];
 	// never a scalar subquery; or the zero Term. SQLite gives it no declared type.
 	Value Term
 	// Alias after AS, bare or in double quotes, and never empty, which SQLite names the result column
@@ -1355,6 +1364,11 @@ type OrderColumn struct {
 // the zero Term and ValueFirst is not set. IN holds where the tested side equals an element; NOT IN
 // holds where it equals none and neither it nor an element is NULL.
 //
+// A condition of [OpLike] or [OpNotLike] is LIKE or NOT LIKE: it tests Column, Expression, or Tested,
+// the operand before LIKE, against the pattern, the first element of List, with the escape character
+// that the second gives, if List has one. LIKE holds where the text of the tested side matches the
+// pattern, NOT LIKE where it does not, and neither where one of them is NULL.
+//
 // A condition of [OpOr] is conditions joined by OR, its Sides, and tests nothing of its own. It is true
 // where a side is, else NULL where a side is, and else false. A side is conditions joined by AND.
 type Condition struct {
@@ -1378,12 +1392,13 @@ type Condition struct {
 	Operator Operator
 	// Value that the column is compared with, a literal or a parameter, as a value of an insert is,
 	// or a scalar subquery, or an expression, with a column or without one, on either side
-	// of the column. For [OpIsNull], [OpIsNotNull], [OpIn], and [OpNotIn] it is the zero Term, which is
-	// none of them.
+	// of the column. For [OpIsNull], [OpIsNotNull], [OpIn], [OpNotIn], [OpLike], and [OpNotLike] it is
+	// the zero Term, which is none of them.
 	Value Term
 	// List holds the elements of the list of [OpIn] and [OpNotIn], in the order of the text, one or
 	// more, each a literal, a parameter, or an expression, with a column or without one, as a Value of
-	// a comparison may be, but never a subquery. Nil for every other operator.
+	// a comparison may be, but never a subquery; or the pattern of [OpLike] and [OpNotLike], and then
+	// the escape character if the text has ESCAPE, each such a term too. Nil for every other operator.
 	List []Term
 	// Sides of [OpOr], in the order of the text, two or more, each one condition or more. A side of one
 	// condition is never itself of [OpOr], whose sides are then those of the outer one. Nil for every
@@ -1426,6 +1441,9 @@ const (
 	OpNotIn
 	// OpOr is OR of the Sides of a condition.
 	OpOr
+	// OpLike is LIKE of a pattern, and OpNotLike NOT LIKE of one.
+	OpLike
+	OpNotLike
 )
 
 // String of the operator as SQL writes it, such as = or IS NOT NULL, or "" for no operator.
@@ -1455,12 +1473,16 @@ func (o Operator) String() string {
 		return "NOT IN"
 	case OpOr:
 		return "OR"
+	case OpLike:
+		return "LIKE"
+	case OpNotLike:
+		return "NOT LIKE"
 	}
 	return ""
 }
 
 // Swapped gives the operator that compares as o does with its two sides swapped: > for <, >= for
-// <=, and = and != themselves. A test for NULL, EXISTS, and IN have no two sides to swap, and give no
+// <=, and = and != themselves. A test for NULL, EXISTS, IN, and LIKE have no two sides to swap, and give no
 // operator, as no operator gives.
 func (o Operator) Swapped() Operator {
 	switch o {

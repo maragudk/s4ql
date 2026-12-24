@@ -1,6 +1,7 @@
 package stmttest
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"iter"
@@ -81,6 +82,9 @@ type JoinModel struct {
 	keep []string
 	// reals is set where a value may be a real.
 	reals bool
+	// likes is set where a table may have a column of REAL or BLOB, which only a LIKE and the select list
+	// then name.
+	likes bool
 }
 
 // joinLoop is one join of a [JoinModel]: the reads of its table for each row of the tables before it.
@@ -148,6 +152,12 @@ func newJoinModel(q *stmt.Select, tables []JoinTable) *JoinModel {
 // rules choose. It computes the constants and the subqueries of q with query. An error is a statement
 // that it does not model, or one of query.
 func PlanJoin(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery) (*JoinModel, error) {
+	return planJoin(q, args, tables, forced, query, HasLike(q))
+}
+
+// planJoin is [PlanJoin] for a statement whose tables can have columns of every type if likes, as one with
+// a LIKE can.
+func planJoin(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery, likes bool) (*JoinModel, error) {
 	// The alias of a value ties every row, and no sort reads it.
 	ordered := *q
 	ordered.OrderBy = slices.DeleteFunc(slices.Clone(q.OrderBy), func(o stmt.OrderColumn) bool {
@@ -159,7 +169,7 @@ func PlanJoin(q *stmt.Select, args []any, tables []JoinTable, forced *Access, qu
 	})
 	q = &ordered
 	m := newJoinModel(q, tables)
-	m.args, m.query, m.forced = args, query, forced != nil && forced.Full
+	m.args, m.query, m.forced, m.likes = args, query, forced != nil && forced.Full, likes
 	if q.Limited() {
 		n, ok := BoundValue(q.Limit, args).(int64)
 		if !ok {
@@ -195,11 +205,18 @@ func PlanJoin(q *stmt.Select, args []any, tables []JoinTable, forced *Access, qu
 func (m *JoinModel) holds() error {
 	for _, t := range m.tables {
 		for _, c := range t.Columns {
-			if !slices.Contains([]string{"INT", "INTEGER", "TEXT"}, strings.ToUpper(c.Type)) {
+			if !plainType(c.Type) && !m.likes {
 				return fmt.Errorf("a column of the type %v", c.Type)
 			}
 		}
 	}
+	var failed error
+	if m.likes {
+		failed = m.holdsLike()
+	}
+	// ofLike gives an error for an operand of LIKE that the model does not have. It has every literal and
+	// argument.
+	var ofLike func(e stmt.Expression) error
 	value := func(t stmt.Term) error {
 		switch v := BoundValue(t, m.args).(type) {
 		case nil, int64, string:
@@ -230,12 +247,22 @@ func (m *JoinModel) holds() error {
 		case stmt.ExprExists, stmt.ExprExcluded:
 			return errors.New("EXISTS or EXCLUDED in an expression")
 		}
+		check := expression
+		if e.Kind == stmt.ExprLike {
+			check = ofLike
+		}
 		for _, o := range e.Operands {
-			if err := expression(o); err != nil {
+			if err := check(o); err != nil {
 				return err
 			}
 		}
 		return nil
+	}
+	ofLike = func(e stmt.Expression) error {
+		if e.Kind == stmt.ExprValue || e.Kind == stmt.ExprParameter {
+			return nil
+		}
+		return expression(e)
 	}
 	term := func(t stmt.Term) error {
 		switch {
@@ -246,11 +273,17 @@ func (m *JoinModel) holds() error {
 		}
 		return value(t)
 	}
-	var failed error
 	for _, r := range m.q.Results {
 		failed = errors.Join(failed, term(r.Value))
 	}
 	for _, c := range Leaves(slices.Concat(m.q.Where, m.q.On())) {
+		if isLike(c.Operator) {
+			failed = errors.Join(failed, expression(c.Expression))
+			for _, t := range append([]stmt.Term{c.Tested}, c.List...) {
+				failed = errors.Join(failed, ofLike(t.Expression))
+			}
+			continue
+		}
 		failed = errors.Join(failed, term(c.Tested), expression(c.Expression), term(c.Value))
 		for _, t := range c.List {
 			failed = errors.Join(failed, term(t))
@@ -292,6 +325,12 @@ func holdsSubquery(sub stmt.Select) error {
 		}
 	}
 	for _, c := range Leaves(sub.Where) {
+		if isLike(c.Operator) && !c.Expression.Present() && !slices.ContainsFunc(append([]stmt.Term{c.Tested}, c.List...), func(t stmt.Term) bool {
+			return t.Expression.Present() && t.Expression.Kind != stmt.ExprColumn
+		}) {
+			// SQLite and s4ql compute nothing before a LIKE of columns and values.
+			continue
+		}
 		if c.Expression.Present() || slices.ContainsFunc(append([]stmt.Term{c.Tested, c.Value}, c.List...), func(t stmt.Term) bool { return t.Expression.Present() }) {
 			return errors.New("a subquery that computes a condition")
 		}
@@ -319,7 +358,7 @@ func leaves(e stmt.Expression) int {
 			times = 3
 		case stmt.ExprDivide:
 			times = 4
-		case stmt.ExprIn:
+		case stmt.ExprIn, stmt.ExprLike:
 			times = 2
 		}
 		if n += times * leaves(o); n > maxLeaves {
@@ -492,7 +531,7 @@ func (m *JoinModel) lookupOf(inner int) error {
 		if c.match != loop.Left || c.match && c.join != inner || c.last != inner {
 			continue
 		}
-		if c.Column.Raw == "" || isIn(c.Condition) {
+		if c.Column.Raw == "" || isIn(c.Condition) || isLike(c.Operator) {
 			continue
 		}
 		side, position, err := m.resolve(c.Column)
@@ -673,6 +712,14 @@ func (m *JoinModel) orderColumn(o stmt.OrderColumn) (side, position int, ok bool
 	return side, position, true, err
 }
 
+// sortsValue reports whether a term of ORDER BY is a value that the statement computes for each row.
+func (m *JoinModel) sortsValue() bool {
+	return slices.ContainsFunc(m.q.OrderBy, func(o stmt.OrderColumn) bool {
+		_, _, column, _ := m.orderColumn(o)
+		return !column
+	})
+}
+
 // compute the constants of WHERE and then of ON, the subqueries in the order of the text, and the
 // outcome of each condition between values.
 func (m *JoinModel) compute() error {
@@ -704,6 +751,9 @@ func (m *JoinModel) compute() error {
 			if c.list[i], err = constant(t); err != nil {
 				return err
 			}
+		}
+		if m.Failed == "" {
+			m.Failed = m.likeConstants(c.Condition)
 		}
 		return nil
 	})
@@ -741,12 +791,31 @@ func (m *JoinModel) compute() error {
 			m.Unsure = true
 			continue
 		}
+		if !sub.Limited() || exists[i] {
+			// The order counts for nothing then, not even for the first row that fails.
+			sub.OrderBy = nil
+		}
 		text, bound := subqueryText(sub, m.args)
-		src := "select * from " + text
+		if sub.OrderBy == nil && scansByKey(sub) {
+			// SQLite would take an index that has the columns, or read one end of it for min and max. The
+			// LIMIT keeps the conditions outside.
+			table := Quote(sub.Table.Value)
+			text = strings.Replace(text, " from "+table, " from (select * from "+table+" indexed by "+Quote("sqlite_autoindex_"+sub.Table.Value+"_1")+" limit -1) as "+table, 1)
+		}
+		// The engine computes its constants first, and stops at the second row.
+		src, failure := "select * from "+text+" limit 2", ""
+		if BoundValue(sub.Limit, m.args) != int64(0) {
+			for _, c := range sub.Where {
+				failure = cmp.Or(failure, m.likeConstants(c))
+			}
+		}
 		if exists[i] {
 			src = "select exists " + text
 		}
 		rows, err := m.query(src, bound)
+		if failure != "" {
+			err = errors.New(failure)
+		}
 		if err != nil {
 			if later[i] {
 				return fmt.Errorf("a subquery in an OR that fails: %w", err)
@@ -930,6 +999,12 @@ func (m *JoinModel) expression(e stmt.Expression) string {
 			list = append(list, m.expression(o))
 		}
 		return "(" + inList(m.expression(e.Operands[0]), e.Operator, list, slices.ContainsFunc(e.Operands[1:], computed)) + ")"
+	case stmt.ExprLike:
+		var list []string
+		for _, o := range e.Operands[1:] {
+			list = append(list, m.expression(o))
+		}
+		return likeText(m.expression(e.Operands[0]), e.Operator, list, slices.ContainsFunc(e.Operands[1:], computed))
 	case stmt.ExprOr:
 		// A condition, of which only its truth counts, as [JoinModel.writeSides] writes one.
 		text := "(case"
@@ -1014,12 +1089,16 @@ func (m *JoinModel) write(c *joinCondition) error {
 	switch {
 	case c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull:
 		c.text = left + " " + c.Operator.String()
-	case isIn(c.Condition):
+	case isIn(c.Condition), isLike(c.Operator):
 		var list []string
 		for i, t := range c.List {
 			list = append(list, term(t, c.list[i]))
 		}
-		c.text = inList(left, c.Operator, list, slices.ContainsFunc(c.List, func(t stmt.Term) bool { return computed(t.Expression) }))
+		text := inList
+		if isLike(c.Operator) {
+			text = likeText
+		}
+		c.text = text(left, c.Operator, list, slices.ContainsFunc(c.List, func(t stmt.Term) bool { return computed(t.Expression) }))
 	case c.ValueFirst:
 		c.text = term(c.Value, c.value) + " " + c.Operator.Swapped().String() + " " + left
 	default:
@@ -1033,7 +1112,7 @@ func (m *JoinModel) outerTerms() ([]stmt.Condition, error) {
 	columns := m.tables[0].Columns
 	var terms []stmt.Condition
 	for c := range m.each() {
-		if c.match || c.last > 0 || c.Column.Raw == "" || isIn(c.Condition) || c.Value.Expression.PerRow() {
+		if c.match || c.last > 0 || c.Column.Raw == "" || isIn(c.Condition) || isLike(c.Operator) || c.Value.Expression.PerRow() {
 			continue
 		}
 		_, position, err := m.resolve(c.Column)
@@ -1100,7 +1179,7 @@ func (m *JoinModel) access(forced *Access) error {
 	if m.one && forced != nil && !m.Outer.None && !m.Outer.Get {
 		m.Outer.Delivered, m.Outer.Backward = m.placed(terms)
 	}
-	if m.Order == "sorted" && m.delivers() {
+	if m.Order == "sorted" && (!m.one || !m.sortsValue()) && m.delivers() {
 		m.Order = "delivered"
 	}
 	return nil
@@ -1417,7 +1496,12 @@ func (m *JoinModel) Query(drawn []bool) (string, []any, error) {
 				by = append(by, m.expression(o.Expression)+down[o.Descending])
 			}
 		}
-		src += " order by " + strings.Join(append(by, m.arrival(backward)...), ", ")
+		ties := m.arrival(backward)
+		if m.one && m.sortsValue() {
+			// They come by the primary key, whatever index the scan reads.
+			ties = []string{"+" + m.column(0, m.key(0)) + down[backward[0]]}
+		}
+		src += " order by " + strings.Join(append(by, ties...), ", ")
 	}
 	if m.limit >= 0 {
 		src += fmt.Sprint(" limit ", m.limit)
@@ -1611,8 +1695,8 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 	if len(m.loops) > 1 && !m.keyed() {
 		return "", m.chainKinds(want, drawn, got.Event != nil, count)
 	}
-	if m.ors() {
-		return "", m.orKinds(want, drawn, count)
+	if HasFilter(m.q) {
+		return "", m.filterKinds(want, drawn, count)
 	}
 	if m.keyed() {
 		return "", m.keyKinds(want, count)
@@ -1853,6 +1937,10 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 		if m.Outer.kind() == "index" {
 			want["statement.index"] = m.Outer.Index
 		}
+	}
+	if m.one && m.sortsValue() {
+		// The spool sorts the rows by a value of the select list, and the scan has no order.
+		want["statement.order"] = ""
 	}
 	if m.aggregated() || m.Unsure {
 		// Loops that read nothing deliver every order.
