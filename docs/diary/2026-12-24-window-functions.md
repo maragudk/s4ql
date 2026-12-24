@@ -334,9 +334,13 @@ Forty statements that mix names, positions, and windows, run on both engines and
 
 ORDER BY takes an alias before a column where the name is the whole term, and a column before an alias inside a larger term.
 
+The profile `aggregates` had drawn `count(*) over ()` as an unsupported form all along, in about one of 2,000 statements. Its texts and digest did not move, but what its runs reach did, since those statements run now. Every count stayed above its floor, so its recorded rows are those of `main`.
+
 ### What was tricky
 
 Two reviews before this merge, the ninth and the tenth of the branch, found 23 points between them, all in the oracle, the tests, and the messages. Most of them were places where the oracle would have accepted a wrong answer, such as an excuse for the sign of a zero that covered every column and not only the grouped ones.
+
+Under the race detector, the shard 3/3 took 1,413 seconds on this branch and 1,034 on `main`, but at a load of 25 against 15, and the shard 1/3 took 1,005 seconds. The part of the planted bugs in 3/3 took 1,010 of the 1,200 seconds of its timeout at that load.
 
 ### What warrants review
 
