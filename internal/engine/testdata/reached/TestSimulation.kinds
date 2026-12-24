@@ -942,3 +942,36 @@
 9	or: write of its own that fails
 87	or: write of the log
 584	or: write of the log before a transaction
+# Names and positions of ORDER BY and GROUP BY, of the profiles aggregates and joins: a third of what
+# they reach.
+45	names: GROUP BY a column before an alias
+43	names: GROUP BY a position
+34	names: GROUP BY a position of an expression
+48	names: GROUP BY an alias
+71	names: ORDER BY a position
+3	names: ORDER BY a position after *
+11	names: ORDER BY a position of a column of *
+36	names: ORDER BY a position of an expression
+4	names: ORDER BY an alias after *
+42	names: ORDER BY an alias before a column
+6	names: error: a position out of range in GROUP BY
+4	names: error: a position out of range in ORDER BY
+4	names: error: an aggregate in GROUP BY
+3	joins: names: GROUP BY a column before an alias
+9	joins: names: GROUP BY a position
+2	joins: names: GROUP BY a position of an expression
+12	joins: names: GROUP BY an alias
+6	joins: names: ORDER BY a column of * before an alias
+80	joins: names: ORDER BY a position
+10	joins: names: ORDER BY a position after *
+67	joins: names: ORDER BY a position of a column of *
+9	joins: names: ORDER BY a position of an expression
+1	joins: names: ORDER BY an alias after *
+13	joins: names: ORDER BY an alias before a column
+6	joins: names: error: a missing name in ON
+27	joins: names: error: a missing name in WHERE
+12	joins: names: error: a missing name in the select list
+5	joins: names: error: an ambiguous name in ON
+25	joins: names: error: an ambiguous name in WHERE
+16	joins: names: error: an ambiguous name in the select list
+13	joins: names: error: a position out of range in ORDER BY

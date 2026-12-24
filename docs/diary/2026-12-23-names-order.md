@@ -14,3 +14,101 @@ Two small corrections of names. A join must give the error that SQLite gives whe
 
 **Inferred intent:** Applications and generated SQL write `group by 1` and `order by total desc` all the time, and a wrong statement should get the error that SQLite's users know.
 
+### What I did
+
+I measured SQLite 3.54.1 with small probes before writing code, since the order of names is written down nowhere. SQLite looks up the tables first (FROM, then those of the subqueries of the select list, of WHERE, and of ON), then the names of the select list, HAVING, WHERE, and ON, and then those of ORDER BY and GROUP BY. ON is the last condition of WHERE, so its names come after those of WHERE and have no offset. The rule is in `/docs/roadmap.md` under "Order of names".
+
+In the statement pass, `/internal/sql/stmt/names.go` takes the positions and aliases that the text alone tells, and leaves those that depend on the columns of a table: a position after a `*`, and an alias in GROUP BY, which a column of the table beats. `/internal/engine/names.go` resolves the rest against the tables, in SQLite's order, before the plan is built. So everything after it sees the column or the expression written out, and logs the same event.
+
+The generated checks draw the new forms in the profiles `joins` and `aggregates` (`/internal/sql/stmt/stmttest/names.go`), and `stmttest.Named` resolves them apart from the pass and the engine. Eleven bugs whose names start with `name` are planted in the engine.
+
+### Why
+
+A caller who gets SQLite's error for the first wrong name can fix the statement as with SQLite. Resolving names in one place, before the plan, means that no operator has to know what a position is.
+
+### What worked
+
+Asking SQLite before writing each rule. Three things that I had assumed were wrong: an alias of a column wins in ORDER BY but loses in GROUP BY, a position of zero fails before a missing name and a position beyond the list after it, and SQLite reports the terms of ORDER BY before those of GROUP BY.
+
+The search of my own, thousands of random statements run on both, found a fault that no check of the profiles had: `select hex(k), sum(k) as v from a group by v`, where `v` is a column of the table and the alias of an aggregate, gave the internal error `a column of type TYPE_UNSPECIFIED`. The refusal of the alias was recorded before the column had won. `TestGroupByName_refused` holds it.
+
+### What didn't work
+
+- `namePendingLost`, a planted bug, was found by no seed at first. SQLite keeps the error of a missing name in `is null` and goes on, and a comparison later in ON ends the walk with that same error, so the bug could not show. The generator now puts `is null` first in ON.
+- `nameOnFirst` turned the conditions around and left them so, which gave internal errors far from the names. It now restores their order (`nameBugs.onFirst`).
+- The run at 200 seeds failed seven bugs with `seed 4852 finds something without the bug`, on `select h + 1 as g, * from posts order by g`. The model of joins, which now also judges a select of one table, ordered the rows that tie by the index that was read, and the rule is the primary key. The model was wrong, and the engine right.
+- A recount failed with `no run reaches "reached: joins: names: error: a missing name in ORDER BY", which is required, three times`. My `sed` that should have removed the four rare kinds used `\|`, which the `sed` of macOS does not know, so it removed nothing and said nothing.
+- `TestCleanRuns/7795` failed with `Not true`: the statements of the profile `aggregates` have changed, so that seed no longer meets the bug. It uses 9619 now.
+
+### What I learned
+
+SQLite stops its walk of the names at an AND or an OR on the right of another condition, when a name before it is missing. That is why parentheses, which change no row, change which error comes (`Condition.Grouped`).
+
+A full recount writes the rows of every profile again, and the rows of the others move by a few, because `main` has not been recounted since inserts of several rows, and the directions of scans are drawn anew. The files here keep the rows of the other profiles as `main` has them.
+
+### What was tricky
+
+What a `*` hides. `order by 3` after a `*` can be a column of the table or a later result column, and an alias after a `*` loses to a column of the `*` with the same name. Only the engine can say, so refusals that the pass used to give, such as a column named twice, come from both places with one message.
+
+### What warrants review
+
+`Query.resolved` in `/internal/engine/names.go` holds SQLite's order, and `TestNameOrder` compares it with SQLite clause by clause. `Named` in `/internal/sql/stmt/stmttest/names.go` is the second implementation of the same rules: a fault that both share would be missed by the profiles, and only the hand-written tests, which ask SQLite, would show it.
+
+### Future work
+
+When joins of three tables are built, the names of each further ON come after those of the one before it, and the generator has to draw them. The note is in `/docs/todo/joins.md`.
+
+## Step 2: The self-review
+
+**Author:** names-order builder
+
+### Prompt Context
+
+**Verbatim prompt:** The brief of step 1, which asks for the `fabrik:code-review` panel of Claude, OpenAI, and Gemini, for a fix of what is right with a failing test first, and for the panel again if engine code changes after.
+
+**Interpretation:** Review the branch with the three families, fix, and repeat on the fixes until nothing is left that a caller could meet.
+
+**Inferred intent:** A reviewer that has not written the code finds what its author did not think of asking SQLite.
+
+### What I did
+
+I ran the panel six times, first on the whole branch and then on the fixes, each time with Claude (Opus), OpenAI through `codex`, and Gemini through `agy`. I checked each finding with a statement on SQLite 3.54.1 and on the engine before fixing it, and wrote the failing test first. The search of my own ran again after each round, 60,000 statements a seed.
+
+The findings that mattered to statements that somebody writes: the parameters of an expression that `group by 1` copies were counted twice, a position is one result column where an alias is the last equal one, a scalar subquery with a repeated term said so before the names after it, `min(k)` and `min(t.k)` counted as two aggregates and moved the row that a group shows, and `order by max(t.v)` was not taken for the result column `max(v)`. The last two were in the engine before this branch.
+
+The rest is which error comes first where a subquery groups by an alias of an aggregate. Each round found one more such case. `subqueries.values` in `/internal/engine/subquery.go` now says which aliases of the outer query hold no column, and where two misuses compete in a write, s4ql refuses.
+
+### Why
+
+Each fix is a new place for the same kind of fault, so the fixes were reviewed as the branch was.
+
+### What worked
+
+Reviewers who read the source of SQLite in the repository. They found by reading what no generated statement had met, such as the sorter that leaves out a result column which repeats a key.
+
+Widening the search after each round to the shape that a reviewer had found. With `returning no` added, it found `delete from a where g = (select sum(h) from b group by max(g)) returning no`, which three reviewers had passed by.
+
+### What didn't work
+
+- My fix of the parameters compared offsets with `!=`, which broke `group by (g + ?)`. It is `<` now.
+- My first `failedGroups` gave the scope of an aggregate without the aliases of the select, so `select g as n, count(*) from a group by sum(n)` lost its error. The next round found it.
+- The model of `distinct`, taught to refuse a term that ORDER BY names twice, also refused `order by n, 0 - g` for `0 - g as n`, which s4ql takes. A reviewer found it by reading and was right about its effect: the short suite failed with `the engine refuses the DISTINCT with "", and the rules with "column named twice in ORDER BY; leave out the later one"` in twelve planted bugs, `TestDifferential`, and `TestSimulation`.
+- `TestPrepare` failed with `Not true: no error`, since it had `order by 1` as its example of what is not supported. I had run the packages under `/internal` and not the one at the root.
+- At 1,000 seeds, `nameFromZero`, `nameTableColumns`, and `nameStarOne` failed with `finds the bug by another violation`: `with other rows before its error`. Another order gives other rows before an overflow, and the list of symptoms had only the other rows without an error.
+- A seed that I had added for `FuzzSQL` failed: `the engine gives not supported (s4ql: not supported: LIMIT without ORDER BY on every GROUP BY column (at offset 88)), and the rules []`. The rule compared the number of terms, and not whether they are those of GROUP BY. The engine was right.
+
+### What I learned
+
+A grouping term that decides nothing for the groups still decides which of their rows comes first. So advice to leave it out can change the sign of a zero, or whether a `sum` overflows. The note is in `/docs/todo/joins.md`.
+
+### What was tricky
+
+Knowing when to stop. From the fourth round on, most findings were statements that both databases refuse, with another of two errors.
+
+### What warrants review
+
+`orderBy.group` in `/internal/engine/total.go` and `aggregateMisuse` in `/internal/engine/subquery.go`, for the errors of grouped subqueries. `recognizer.checkGroupColumns` and `writtenAs` in `/internal/sql/stmt/recognize.go`, for names with and without their table.
+
+### Future work
+
+`main` has got `count(distinct x)` since this branch began, in the same functions. A merge has to run the tests of both.

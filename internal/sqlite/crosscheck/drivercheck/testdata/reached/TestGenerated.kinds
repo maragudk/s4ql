@@ -1304,25 +1304,25 @@
 30	reached: or: write in a read-only transaction
 # Names and positions of ORDER BY and GROUP BY, of the profiles aggregates and joins: a third of what
 # they reach.
-1	reached: names: GROUP BY a column before an alias
-1	reached: names: GROUP BY a position
-1	reached: names: GROUP BY a position of an expression
-1	reached: names: GROUP BY an alias
-1	reached: names: ORDER BY a position
-1	reached: names: ORDER BY a position after *
-1	reached: names: ORDER BY a position of a column of *
-1	reached: names: ORDER BY a position of an expression
-1	reached: names: ORDER BY an alias after *
-1	reached: names: ORDER BY an alias before a column
+123	reached: names: GROUP BY a column before an alias
+97	reached: names: GROUP BY a position
+76	reached: names: GROUP BY a position of an expression
+118	reached: names: GROUP BY an alias
+137	reached: names: ORDER BY a position
+6	reached: names: ORDER BY a position after *
+23	reached: names: ORDER BY a position of a column of *
+80	reached: names: ORDER BY a position of an expression
+6	reached: names: ORDER BY an alias after *
+89	reached: names: ORDER BY an alias before a column
 1	reached: joins: names: GROUP BY a column before an alias
-1	reached: joins: names: GROUP BY a position
-1	reached: joins: names: GROUP BY a position of an expression
-1	reached: joins: names: GROUP BY an alias
-1	reached: joins: names: ORDER BY a column of * before an alias
-1	reached: joins: names: ORDER BY a position
-1	reached: joins: names: ORDER BY a position after *
-1	reached: joins: names: ORDER BY a position of a column of *
-1	reached: joins: names: ORDER BY a position of an expression
+7	reached: joins: names: GROUP BY a position
+2	reached: joins: names: GROUP BY a position of an expression
+14	reached: joins: names: GROUP BY an alias
+6	reached: joins: names: ORDER BY a column of * before an alias
+74	reached: joins: names: ORDER BY a position
+7	reached: joins: names: ORDER BY a position after *
+47	reached: joins: names: ORDER BY a position of a column of *
+10	reached: joins: names: ORDER BY a position of an expression
 1	reached: joins: names: ORDER BY an alias after *
-1	reached: joins: names: ORDER BY an alias before a column
-1	reached: names: an error of SQLite
+6	reached: joins: names: ORDER BY an alias before a column
+193	reached: names: an error of SQLite
