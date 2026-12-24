@@ -428,12 +428,9 @@ type node struct {
 	// vfs that the node opens its cache through, with the workload's syncs, or nil. spools are the
 	// faults of its spool files, with the workload's disk faults, or nil. faultsAtOpen is the number
 	// of failures that both had made when the database that is current was opened: see [node.faults].
-	// swallowed is the number of failed reads since then that SQLite's rollback swallowed: the
-	// database need not stop for them, and may, when SQLite reports the failure at a later step.
 	vfs          *faultvfs.VFS
 	spools       *spoolFaults
 	faultsAtOpen atomic.Int64
-	swallowed    atomic.Int64
 	// arming is set while a task has a fault armed on the disk of n, so that one task arms at a
 	// time: [run.disk], or [run.diskIdler] when it stops the instance itself.
 	arming atomic.Bool
@@ -445,10 +442,7 @@ type node struct {
 	// armed is the kind of the last fault that a task armed on the vfs or the spools, as
 	// [diskFaultKinds] names it.
 	armed string
-	// excused are the numbers of the failures of the disk of n, from 1, that [run.swallowed] has
-	// excused.
-	excused map[int]bool
-	db      *core.DB
+	db    *core.DB
 	// kept is the write transaction that an idler left open, on the database keptOn, or nil.
 	kept   *core.Tx
 	keptOn *core.DB
@@ -629,6 +623,29 @@ func randomIndex(h host.Host, name string, ct *s4qlpb.CreateTable) *s4qlpb.Creat
 		ci.Columns = append(ci.Columns, column.Build())
 	}
 	return ci.Build()
+}
+
+// randomColumn to add to a table: of one of three names, each in two spellings that SQLite takes for
+// one, so that a table often has it, and of any type. It takes NULL or not, and has no default, NULL,
+// one of the [edges] of its type, mostly, or one of the [trees] of its type.
+func randomColumn(h host.Host) *s4qlpb.Column {
+	names := []string{"n0", "N0", `add "1`, `ADD "1`, "n2", "N2"}
+	c := column(names[intn(h, len(names))], types[intn(h, len(types))])
+	if intn(h, 3) == 0 {
+		c.ClearNullable()
+	}
+	switch pick := intn(h, 10); {
+	case pick < 2:
+	case pick < 3:
+		c.SetDefault(literal(row(nil)[0]))
+	case pick < 8:
+		pool := edges[c.GetType()]
+		c.SetDefault(literal(pool[intn(h, len(pool))]))
+	default:
+		pool := trees[c.GetType()]
+		c.SetDefault(pool[intn(h, len(pool))])
+	}
+	return c
 }
 
 // randomRow for the table, with small keys, so that callers meet at the same rows, and values of
@@ -895,6 +912,15 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 			return abandon(err)
 		}
 
+	case pick < 33:
+		// One column, or two, after which the commit object must list both in their order.
+		t := m.now.tables[existing[intn(h, len(existing))]]
+		for range 1 + intn(h, 2) {
+			if err := r.addColumn(ctx, n, tx, m, t, refused, abandon); err != nil {
+				return err
+			}
+		}
+
 	default:
 		t := m.now.tables[existing[intn(h, len(existing))]]
 		// Either spelling of the name finds the table.
@@ -1016,60 +1042,49 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 	return nil
 }
 
-// swallowed excuses the reads of the database d of n that failed since the disk of n had made the
-// given number of failures, in a call that rolled the transaction of the cache back and stopped
-// nothing, and reports whether it excused any. SQLite's rollback reads again pages that the
-// transaction changed, and gives no error when such a read fails, as TestTx_readFails shows: so such
-// a read needs no stop. Each failure is excused once, also by calls that overlap, such as a
-// replay's rollback while the writer is free in the middle of a caller's Tx.Rollback.
-func (r *run) swallowed(ctx context.Context, n *node, d *core.DB, faults int) bool {
-	now := n.faults()
-	if now <= faults || d != n.current() || isStopped(d) || n.armedKind() != "read" {
-		return false
-	}
-	var failed int64
-	n.mu.Lock()
-	for i := faults + 1; i <= now; i++ {
-		if !n.excused[i] {
-			n.excused[i] = true
-			failed++
+// addColumn adds a random column to the table t, in the core and in the model, for [run.statement],
+// whose refused and abandon it takes. It deletes the rows of the table first half of the time that
+// the table has rows and the column needs a table without, so that the transaction asks for a commit
+// that the log could not hold.
+func (r *run) addColumn(ctx context.Context, n *node, tx *core.Tx, m *mtx, t *mtable, refused func(what string, err error) error, abandon func(err error) error) error {
+	h := n.host
+	name := t.create.GetTable()
+	c := randomColumn(h)
+	if len(t.rows) > 0 && !filled(c) && !t.has(c.GetName()) && intn(h, 2) == 0 {
+		for _, values := range t.sorted() {
+			key := t.key(values)
+			m.remove(name, key)
+			if _, err := tx.Delete(ctx, name, key); err != nil {
+				return refused("delete", err)
+			}
 		}
 	}
-	n.mu.Unlock()
-	if failed == 0 {
-		return false
-	}
-	n.swallowed.Add(failed)
-	r.c.world.Trace(ctx, "the rollback of SQLite swallowed the failed read of %v", n.name)
-	return true
-}
-
-// replayRollback is the rollback of the transaction of the cache of n by a replay of its database d
-// that failed, as a catch-up does after a download of a commit object broke off. A read that fails
-// inside it is excused as [run.swallowed] excuses that of a caller's Tx.Rollback, when the rollback
-// gives no error, since SQLite reports no such read here either, as TestReplay shows. The cache as
-// committed must then be at a position that the log holds, with what the log holds there: nothing of
-// the commit object that broke off is kept. It is read through a connection of its own, which reads
-// past the fault of the disk; the pages of the write connection, whose read failed, are checked by
-// what follows on it, the replay of the commit object again, the reads, and [run.verify].
-func (r *run) replayRollback(ctx context.Context, n *node, d *core.DB, rollback func() error) {
-	faults := n.faults()
-	if err := rollback(); err != nil || !r.swallowed(ctx, n, d, faults) {
-		return
-	}
-	r.c.world.Trace(ctx, "the failed read of %v was in the rollback of a replay", n.name)
-	position, state, err := cacheDump(n.path)
-	if err != nil {
-		r.o.violate(ctx, r.c.world, "the cache of %v after a replay's rollback that swallowed a failed read: %v", n.name, err)
-		return
-	}
-	commit, want, ok := r.model.at(position)
+	older := len(t.rows)
+	ch := m.changed[foldName(name)]
+	changed := ch != nil && len(ch.touched) > 0
+	want := m.addColumn(name, c)
+	err := tx.AddColumn(ctx, addColumnOf(strings.ToUpper(name), c))
 	switch {
-	case !ok:
-		r.o.violate(ctx, r.c.world, "the cache of %v is at the position %v after a replay's rollback that swallowed a failed read, which the log does not hold", n.name, short(position))
-	case show(state) != want.text():
-		r.o.violate(ctx, r.c.world, "the cache of %v holds at commit %v the state %q after a replay's rollback that swallowed a failed read, and the log has %q", n.name, commit, show(state), want.text())
+	case want == nil && err == nil:
+		var marks string
+		if older > 0 && !isNull(t.sorted()[0][len(t.create.GetColumns())-1]) {
+			marks += " [older rows]"
+		}
+		if changed {
+			marks += " [changed rows]"
+		}
+		r.c.world.Trace(ctx, "added the column %v to %q%v", describeColumn(c), name, marks)
+	case want == nil:
+		return refused("add column", err)
+	case errors.Is(err, want):
+		r.c.world.Trace(ctx, "no column %v of %q: %v", describeColumn(c), name, err)
+	default:
+		if err == nil || !expected(err) {
+			r.o.violate(ctx, r.c.world, "add the column %v to %q: %v, and the model: %v", describeColumn(c), name, err, want)
+		}
+		return abandon(err)
 	}
+	return nil
 }
 
 // write runs one write transaction of a caller of n on d.
@@ -1088,18 +1103,13 @@ func (r *run) write(ctx context.Context, n *node, d *core.DB) {
 		}
 		return
 	}
-	swallowed := func(faults int) { r.swallowed(ctx, n, d, faults) }
 	rollback := func() {
-		faults := n.faults()
 		cause := d.Err()
 		err := tx.Rollback(ctx)
 		if err != nil && !expected(err) {
 			o.violate(ctx, world, "rollback: %v", err)
 		}
 		r.endsWithStop(ctx, "a rollback", cause, err)
-		if err == nil {
-			swallowed(faults)
-		}
 	}
 
 	_, before, ok := r.model.at(tx.Position())
@@ -1141,7 +1151,6 @@ func (r *run) write(ctx context.Context, n *node, d *core.DB) {
 	o.mu.Lock()
 	o.attempts = append(o.attempts, a)
 	o.mu.Unlock()
-	faults := n.faults()
 	cause := d.Err()
 	err = tx.Commit(ctx)
 	r.endsWithStop(ctx, "a commit", cause, err)
@@ -1152,14 +1161,6 @@ func (r *run) write(ctx context.Context, n *node, d *core.DB) {
 		state = acknowledged
 	case errors.Is(err, core.ErrOutcomeUnknown):
 		state = unknownState
-	}
-	// A commit of nothing, and one that is not acknowledged, roll the transaction of the cache back.
-	// A commit that is not acknowledged may have waited for the store first, while other tasks of n
-	// ran, so a read of one of them that failed and stopped nothing is excused too: a fault of the
-	// core that keeps a read transaction from stopping for a failed read is missed when it meets
-	// such a commit.
-	if state != acknowledged || len(a.effect) == 0 {
-		swallowed(faults)
 	}
 	o.mu.Lock()
 	a.state, a.returned = state, returned
@@ -1306,7 +1307,6 @@ func (r *run) open(ctx context.Context, n *node) (*core.DB, error) {
 		options.Logger = slog.New(traceHandler{h: r.c.world, o: r.o, releases: &n.releases})
 	}
 	n.faultsAtOpen.Store(int64(n.faults()))
-	n.swallowed.Store(0)
 	d, err := core.Open(ctx, n.host, n.client, n.path, prefix, options)
 	if err != nil {
 		return nil, err
@@ -1330,7 +1330,7 @@ func (r *run) close(ctx context.Context, n *node, d *core.DB) {
 	// open is a local I/O failure, which stops the instance at once, and no task arms a fault while
 	// it is stopped, so one open fails one operation at the most, and the stop is for it. The close
 	// itself may fail an operation too, which is not counted.
-	if failed := int64(n.faults()) - n.faultsAtOpen.Load() - n.swallowed.Load(); failed > 1 || (failed == 1 && !localFault(n.armedKind(), d.Err())) {
+	if failed := int64(n.faults()) - n.faultsAtOpen.Load(); failed > 1 || (failed == 1 && !localFault(n.armedKind(), d.Err())) {
 		r.o.violate(ctx, r.c.world, "the cache of %v failed %v %vs, and the instance did not stop for it: %v", n.name, failed, n.armedKind(), d.Err())
 	}
 	err := d.Close(ctx)
@@ -1410,7 +1410,7 @@ func (r *run) stopped(ctx context.Context, n *node, d *core.DB) {
 	}
 	// A local failure is never a commit object that does not fit the cache: the log is not broken
 	// because the disk failed.
-	if errors.Is(cause, core.ErrLogBroken) && int64(n.faults()) > n.faultsAtOpen.Load()+n.swallowed.Load() {
+	if errors.Is(cause, core.ErrLogBroken) && int64(n.faults()) > n.faultsAtOpen.Load() {
 		r.o.violate(ctx, r.c.world, "%v stopped for a broken log after its disk failed a %v: %v", n.name, n.armedKind(), cause)
 	}
 	explained := (errors.Is(cause, core.ErrLocal) && r.w.buggify && strings.Contains(cause.Error(), "injected")) ||
@@ -1534,7 +1534,7 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 	if inst, ok := h.(*sim.Instance); ok {
 		sender = inst
 	}
-	n := &node{name: name, host: h, path: path, options: w.options, excused: map[int]bool{}}
+	n := &node{name: name, host: h, path: path, options: w.options}
 	n.cut = r.store.Client(name, sender)
 	n.client = n.cut
 	if w.damaged > 0 {
@@ -1555,14 +1555,14 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 		n.options.SyncOn()
 		n.options.CheckpointAfter(4)
 	}
-	if w.syncs || w.failReplayRollback {
+	if w.failReplayRollback {
 		n.options.WrapReplayRollbacks(func(ctx context.Context, d *core.DB, rollback func() error) {
-			if w.failReplayRollback && n.failedRollback.CompareAndSwap(nil, d) {
+			if n.failedRollback.CompareAndSwap(nil, d) {
 				d.FailWriterRollback()
 				c.world.Trace(ctx, "the rollback of a replay on %v failed: %v", name, rollback())
 				return
 			}
-			r.replayRollback(ctx, n, d, rollback)
+			_ = rollback()
 		})
 	}
 	if w.diskFaults > 0 {
@@ -2038,7 +2038,6 @@ func (r *run) idleTx(ctx context.Context, n *node, d *core.DB, rt *core.ReadTx, 
 	// rollback the transaction, which sat idle if idle, and then met the stop from the idler's own
 	// read if own. Only the rollback of a transaction that sat idle is counted as one.
 	rollback := func(idle, own bool) {
-		faults := n.faults()
 		cause, lost := stopped(), tx.Lost() != nil
 		err := tx.Rollback(ctx)
 		if err != nil && !expected(err) {
@@ -2048,9 +2047,6 @@ func (r *run) idleTx(ctx context.Context, n *node, d *core.DB, rt *core.ReadTx, 
 			r.metStop(ctx, n, "rollback", cause, lost, own, err)
 		} else {
 			r.endsWithStop(ctx, "a rollback", cause, err)
-		}
-		if err == nil {
-			r.swallowed(ctx, n, d, faults)
 		}
 	}
 

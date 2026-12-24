@@ -423,6 +423,36 @@ func indexTooBig(name, table, sql string, limit int) bool {
 	return rest+quoted(name)+quoted(table)+quoted(sql) >= limit
 }
 
+// columnTooBig is the error of an ALTER TABLE ADD COLUMN whose text of the column, sql, is too long
+// for SQLite under the length limit, or nil. SQLite writes the column into its schema with an UPDATE of
+// sqlite_schema whose text it formats under the limit, with the name of the table and sql, each in
+// single quotes and with every single quote doubled, and it gives `string or blob too big` when it
+// prepares the statement if that text is limit bytes or longer.
+//
+// The text also has, twice, the offset in the statement of the table at which the column goes, which
+// is of two digits or more, and only SQLite knows that statement as it was written. So a text that is
+// too long for some offset below the limit, and not for one of two digits, is not supported. Nor is one
+// that is longer than the limit by itself, for which SQLite can run out of memory first.
+func columnTooBig(table, column, sql string, limit int) error {
+	quoted := func(s string) int { return len(s) + strings.Count(s, "'") + 2 }
+	const rest = len(`UPDATE "main".sqlite_master SET sql = printf('%.s, ',sql) ||  || substr(sql,1+length(printf('%.s',sql))) WHERE type = 'table' AND name = `)
+	size := rest + quoted(table) + quoted(sql)
+	switch digits := len(fmt.Sprint(limit)); {
+	case size+2*digits < limit:
+		return nil
+	case len(sql) > limit || size+2*2 < limit:
+		return columnTooLong(table, column)
+	}
+	return tooBig()
+}
+
+// columnTooLong is s4ql's "not supported" for a column for which the statement that SQLite writes to
+// add it, or that of the table in the cache, is longer than the length limit, or so near it that s4ql
+// cannot tell whether SQLite takes it.
+func columnTooLong(table, column string) error {
+	return fmt.Errorf("%w: the column %v of the table %v, for which the cache or SQLite writes a statement that may be longer than the length limit", stmt.ErrNotSupported, column, table)
+}
+
 // tooLongForCache is s4ql's "not supported" for a table or an index, what, of the name, that SQLite
 // takes under the length limit and whose statement in the cache is longer than the limit, which the
 // storage refuses. The cache writes every name in double quotes, NOT NULL after every column outside
@@ -432,6 +462,14 @@ func indexTooBig(name, table, sql string, limit int) bool {
 // the index.
 func tooLongForCache(what, name string) error {
 	return fmt.Errorf("%w: the %v %v, whose statement in the cache is longer than the length limit", stmt.ErrNotSupported, what, name)
+}
+
+// columnOfEmptied is s4ql's "not supported" for a column that only a table without rows takes, on a
+// table whose rows the transaction deleted. SQLite adds it, and the storage cannot record it: see
+// [core.ErrTableEmptied].
+func columnOfEmptied(table, column string) error {
+	return fmt.Errorf("%w: the column %v, which only a table without rows takes, on the table %v, whose rows the transaction deleted; add the column in a transaction of its own after this one, or give it a constant default other than NULL",
+		stmt.ErrNotSupported, column, table)
 }
 
 // readOnlyDatabase is `attempt to write a readonly database`, which SQLite gives for a statement that

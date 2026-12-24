@@ -335,6 +335,32 @@ func (x *memTx) dropIndex(_ context.Context, name string) error {
 	return nil
 }
 
+// addColumn writes the default of the column, or NULL, into every row. Its commit puts the tables in
+// place, so it takes every column that SQLite takes on a table whose rows the transaction deleted.
+func (x *memTx) addColumn(_ context.Context, name string, c *s4qlpb.Column, withRows error) error {
+	t := x.tables[fold(name)]
+	c = proto.CloneOf(c)
+	d := c.GetDefault().GetLiteral()
+	if d.HasReal() && d.GetReal() == 0 {
+		c.SetDefault(s4qlpb.Expression_builder{Literal: s4qlpb.Value_builder{Real: new(0.0)}.Build()}.Build())
+	}
+	if len(t.rows) > 0 && withRows != nil {
+		return withRows
+	}
+	ct := proto.CloneOf(t.ct)
+	ct.SetColumns(append(ct.GetColumns(), c))
+	rows := map[string][]*s4qlpb.Value{}
+	for k, row := range t.rows {
+		v := c.GetDefault().GetLiteral()
+		if v == nil {
+			v = null()
+		}
+		rows[k] = append(slices.Clone(row), v)
+	}
+	x.tables[fold(name)] = &memTable{ct: ct, rows: rows, indexes: t.indexes}
+	return nil
+}
+
 // createTable keeps a default of -0.0 as 0.0, as the core does, which is what SQLite stores for it.
 func (x *memTx) createTable(_ context.Context, ct *s4qlpb.CreateTable) error {
 	ct = proto.CloneOf(ct)

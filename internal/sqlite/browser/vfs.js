@@ -68,11 +68,30 @@
   // SQLite steps synchronously. A sleep may yield to another connection,
   // so restore the outer connection when a nested step returns.
   let current = null;
-  globalThis.s4qlBudgetStep = (step, stmt, conn, budget) => {
+  // s4qlConnCall calls f, a function of SQLite on the connection whose state is conn, so that the
+  // files that it opens know their connection. The state is an object that Go makes: refused is set
+  // when a file may not grow over its budget, and failed is the result code of the first failure of
+  // the disk on a file of the connection since Go last looked, or 0, as in tempvfs.h.
+  globalThis.s4qlConnCall = (conn, f, ...args) => {
     const outer = current;
     current = conn;
+    try { return f(...args); } finally { current = outer; }
+  };
+  // s4qlBudgetStep gives the result code of the step, negated if conn.failed is set.
+  globalThis.s4qlBudgetStep = (step, stmt, conn, budget) => {
     conn.budget = budget;
-    try { return step(stmt); } finally { conn.budget = null; current = outer; }
+    try {
+      const rc = globalThis.s4qlConnCall(conn, step, stmt);
+      return conn.failed ? -rc : rc;
+    } finally { conn.budget = null; }
+  };
+  // noted gives the method f of a file, which notes a failure of the disk as s4ql_file_note of
+  // tempfile.h does.
+  const noted = (f) => (pFile, ...args) => {
+    const rc = f(pFile, ...args), p = rc & 0xff;
+    const conn = handles.get(pFile)?.conn;
+    if (conn && !conn.failed && rc !== IOERR_SHORT_READ && (p === 10 || p === 13)) conn.failed = rc;
+    return rc;
   };
   const resizeBudget = (h, size) => {
     const b = h.budget;
@@ -261,7 +280,9 @@
         return OK;
       },
     };
-    sqlite3.vfs.installVfs({ io: { struct: io, methods: guarded(methods) } });
+    const all = guarded(methods);
+    for (const name of ['xRead', 'xWrite', 'xTruncate', 'xSync', 'xFileSize', 'xShmMap']) all[name] = noted(all[name]);
+    sqlite3.vfs.installVfs({ io: { struct: io, methods: all } });
   };
 
   globalThis.s4qlInstallVFS = function (sqlite3, name, asDefault) {

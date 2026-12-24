@@ -116,6 +116,12 @@ func (d *DB) send(ctx context.Context, f *flight, outside *locks) (sendResult, e
 	}
 	rctx, cancel := d.host.WithTimeout(ctx, d.options.StoreTimeout)
 	version, err := d.store.Swap(rctx, d.manifestKey, from, bytes.NewReader(f.data), &f.sum)
+	if d.bugs.staleSwap && f.isCommit && errors.Is(err, store.ErrChanged) {
+		// The planted bug.
+		if _, newest, found, _ := d.fetchManifest(rctx); found {
+			version, err = d.store.Swap(rctx, d.manifestKey, newest, bytes.NewReader(f.data), &f.sum)
+		}
+	}
 	cancel()
 	if outside != nil {
 		if lockErr := outside.acquireManifest(ctx); lockErr != nil {

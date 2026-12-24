@@ -238,6 +238,7 @@ func TestReport_span(t *testing.T) {
 			{src: "drop table t", text: "drop table t", kind: "drop_table", table: "t", outcome: "ok"},
 			{src: "create index j on t (w)", text: "create index j on t (w)", kind: "create_index", table: "t", outcome: "ok"},
 			{src: "drop index i", text: "drop index i", kind: "drop_index", outcome: "ok"},
+			{src: "alter table t add column c text not null default 'a secret'", text: "alter table t add column c text not null default ?", kind: "add_column", table: "t", outcome: "ok"},
 			{src: "insert into t values (5, 'a secret')", text: "insert into t values (?, ?)", kind: "insert", table: "t", outcome: "not_supported"},
 			{src: "insert into t values (5, 50) returning *", text: "insert into t values (?, ?) returning *", kind: "insert", table: "t", outcome: "ok", query: true},
 			{src: "insert into t values (1, 50)", text: "insert into t values (?, ?)", kind: "insert", table: "t", outcome: "sqlite_error"},

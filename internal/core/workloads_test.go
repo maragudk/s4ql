@@ -134,6 +134,12 @@ var (
 		"bounded scans on a descending column": 1,
 		"callers that gave up":                 25,
 		"calls with no answer":                 11,
+		"columns added":                        24,
+		"columns added after changed rows":     8,
+		"columns added with older rows":        12,
+		"columns refused for deleted rows":     4,
+		"columns refused for rows":             2,
+		"columns refused that the table has":   11,
 		"commits":                              149,
 		"commits of nothing":                   25,
 		"conflicts":                            3,
@@ -183,6 +189,11 @@ var (
 		"buggify points that fired":                19,
 		"callers that gave up":                     95,
 		"calls with no answer":                     31,
+		"columns added":                            15,
+		"columns added after changed rows":         4,
+		"columns added with older rows":            4,
+		"columns refused for deleted rows":         1,
+		"columns refused that the table has":       5,
 		"commits":                                  76,
 		"commits of nothing":                       15,
 		"conflicts":                                2,
@@ -256,6 +267,12 @@ var (
 		"broken reads":                               1,
 		"callers that gave up":                       71,
 		"calls with no answer":                       28,
+		"columns added":                              77,
+		"columns added after changed rows":           20,
+		"columns added with older rows":              36,
+		"columns refused for deleted rows":           13,
+		"columns refused for rows":                   12,
+		"columns refused that the table has":         58,
 		"commits":                                    485,
 		"commits of nothing":                         90,
 		"commits of unknown outcome":                 2,
@@ -315,6 +332,12 @@ var (
 		"broken reads":                                    7,
 		"callers that gave up":                            126,
 		"calls with no answer":                            94,
+		"columns added":                                   13,
+		"columns added after changed rows":                3,
+		"columns added with older rows":                   6,
+		"columns refused for deleted rows":                1,
+		"columns refused for rows":                        2,
+		"columns refused that the table has":              4,
 		"commits":                                         70,
 		"commits of nothing":                              11,
 		"commits of unknown outcome":                      1,
@@ -366,7 +389,7 @@ var (
 	// diskReaches is what the 20 seeds of the default run of [diskWorkload] must reach: a quarter of
 	// what they reached on 2026-12-01, when the workload came. Over 1000 seeds it then reached each
 	// kind of fault of the disk between 537 and 667 times, and a stop and an open again for nearly
-	// each; the rest of what fired was met by a close or an open, or swallowed by SQLite's rollback.
+	// each; the rest of what fired was met by a close or an open.
 	// On 2026-12-01 half of the new nodes got a small page cache, whose draw moved the draws after
 	// it, and the 20 seeds then reached 21 such nodes, 2 statements that failed for a failed write of
 	// the cache, and 1 delete of the key -0.0, which keep a minimum of 1; over 200 seeds they
@@ -376,18 +399,24 @@ var (
 	// [pageCachePragma]. The same day the workload began to wait for the lease task after each stop
 	// for the disk, and the 20 seeds reached 70 tries to release the lease after such a stop.
 	diskReaches = map[string]int64{
-		"bounded scans on a descending column": 1,
-		"broken reads":                         14,
-		"callers that gave up":                 38,
-		"calls with no answer":                 13,
-		"commits":                              76,
-		"commits of nothing":                   20,
-		"conflicts":                            2,
-		"crashes":                              5,
-		"cut-offs":                             3,
-		"deletes of a blob key":                15,
-		"deletes of a text key":                1,
-		"deletes of the key -0.0":              1,
+		"bounded scans on a descending column":                 1,
+		"broken reads":                                         14,
+		"callers that gave up":                                 38,
+		"calls with no answer":                                 13,
+		"columns added":                                        13,
+		"columns added after changed rows":                     4,
+		"columns added with older rows":                        6,
+		"columns refused for deleted rows":                     1,
+		"columns refused for rows":                             1,
+		"columns refused that the table has":                   6,
+		"commits":                                              76,
+		"commits of nothing":                                   20,
+		"conflicts":                                            2,
+		"crashes":                                              5,
+		"cut-offs":                                             3,
+		"deletes of a blob key":                                15,
+		"deletes of a text key":                                1,
+		"deletes of the key -0.0":                              1,
 		"errors of a transaction that SQLite ended":            2,
 		"event catch_up/caught_up":                             16,
 		"event catch_up/failed":                                2,
@@ -469,18 +498,27 @@ var (
 	// after both, which have no minimum: the planted bugs commitLeaseOverStop and scanLeaseOverStop,
 	// which only such calls find, must be found four times in 200 seeds. The transactions abandoned,
 	// which the 20 seeds reached 4 times, have no minimum, because a build of SQLite without the small
-	// page cache reaches none: see [pageCachePragma].
+	// page cache reaches none: see [pageCachePragma]. Such a build runs other traces of the same seeds,
+	// so a kind that the 20 seeds reach a few times may be missing from them: on 2026-12-24, when the
+	// workload began to add columns, they reached 5 scans after both with the small page cache and none
+	// without it, where 400 seeds reached 68 and 66. So only a build with the PRAGMA checks that minimum.
 	diskIdleReaches = map[string]int64{
-		"broken reads":          13,
-		"callers that gave up":  94,
-		"calls with no answer":  58,
-		"commits":               21,
-		"commits of nothing":    6,
-		"conflicts":             9,
-		"crashes":               5,
-		"cut-offs":              60,
-		"deletes of a blob key": 8,
-		"deletes of a text key": 4,
+		"broken reads":                                         13,
+		"callers that gave up":                                 94,
+		"calls with no answer":                                 58,
+		"columns added":                                        11,
+		"columns added after changed rows":                     1,
+		"columns added with older rows":                        3,
+		"columns refused for deleted rows":                     1,
+		"columns refused for rows":                             1,
+		"columns refused that the table has":                   3,
+		"commits":                                              21,
+		"commits of nothing":                                   6,
+		"conflicts":                                            9,
+		"crashes":                                              5,
+		"cut-offs":                                             60,
+		"deletes of a blob key":                                8,
+		"deletes of a text key":                                4,
 		"errors of a transaction that SQLite ended":            112,
 		"event catch_up/caught_up":                             14,
 		"event catch_up/failed":                                1,
@@ -580,6 +618,12 @@ var (
 		"broken reads":                             14,
 		"callers that gave up":                     192,
 		"calls with no answer":                     79,
+		"columns added":                            11,
+		"columns added after changed rows":         3,
+		"columns added with older rows":            6,
+		"columns refused for deleted rows":         1,
+		"columns refused for rows":                 2,
+		"columns refused that the table has":       6,
 		"commits":                                  72,
 		"commits of nothing":                       12,
 		"commits of unknown outcome":               3,
@@ -662,10 +706,19 @@ var markers = map[string]string{
 	"upserts with NULL":         "with NULL: <nil>",
 	"refused upserts of NULL":   "takes none: invalid",
 	"indexes created":           "created the index ",
-	"indexes dropped":           "dropped the index ",
-	"indexes refused":           "no index ",
-	"scans by an index":         "by its index ",
-	"scans by the primary key":  "by its primary key",
+	"columns added":             "added the column ",
+	// Those with a value other than NULL for the rows that the table held, those on a table of which
+	// the transaction had changed rows, and those that need a table without rows, on one that has some
+	// and on one that the transaction emptied.
+	"columns added with older rows":      "[older rows]",
+	"columns added after changed rows":   "[changed rows]",
+	"columns refused for rows":           core.ErrTableHasRows.Error(),
+	"columns refused for deleted rows":   core.ErrTableEmptied.Error(),
+	"columns refused that the table has": core.ErrColumnExists.Error(),
+	"indexes dropped":                    "dropped the index ",
+	"indexes refused":                    "no index ",
+	"scans by an index":                  "by its index ",
+	"scans by the primary key":           "by its primary key",
 	// The scans by a key that gave some rows of the table and not all, by what they exercised, and
 	// the pins to NULL that gave rows: see [scanMarks].
 	"pinned scans":                         "[pinned]",
@@ -710,7 +763,7 @@ var markers = map[string]string{
 	"opens after a failed spool write":          "open again after the failed spool write",
 	"opens that failed for the disk":            "failed for the failed ",
 	"faults of the disk that did not fire":      "did not fail the ",
-	"failed reads that a rollback swallowed":    "rollback of SQLite swallowed the failed read",
+	"failed reads that SQLite did not report":   "which SQLite did not report",
 	"errors of a transaction that SQLite ended": "the transaction of the cache has ended",
 	// The nodes with a small page cache, and the statements that failed for a failed write of the
 	// cache, which mostly they reach: see [workload.smallCaches].
@@ -927,6 +980,10 @@ func TestSimulation(t *testing.T) {
 				}
 				if name == "nodes with a small page cache" && !pageCachePragma {
 					t.Logf("NOT CHECKED: %q, because this build of SQLite has no PRAGMA to give a node a small page cache", name)
+					continue
+				}
+				if name == "idle scan after the lease and a stop" && !pageCachePragma {
+					t.Logf("NOT CHECKED: %q, reached %v times, because this build of SQLite has no small page cache, without which the seeds run other traces, and the few of the default run may miss this rare kind", name, reached[name])
 					continue
 				}
 				if least := test.reaches[name]; reached[name] < least {
@@ -1346,6 +1403,38 @@ var plantedBugs = []plantedBug{
 		name:     "a commit object that forgets a delete",
 		workload: plant(calm(singleWorkload), "forgetDelete"),
 		symptoms: []string{"with the changes", "a read saw at commit", "the cache of", "was acknowledged, and the log does not have it"},
+	},
+	{
+		bug:      "addedAfterRows",
+		name:     "a commit object that lists the columns that were added to a table after the rows that were changed in it",
+		workload: plant(calm(singleWorkload), "addedAfterRows"),
+		symptoms: []string{"is no net effect"},
+	},
+	{
+		bug:      "addedReversed",
+		name:     "a commit object that lists the columns that were added to a table from the last to the first",
+		workload: plant(calm(singleWorkload), "addedReversed"),
+		// Rows whose values do not fit the columns in the other order are no net effect.
+		symptoms: []string{"with the changes", "a read saw at commit", "the cache of", "is no net effect"},
+	},
+	{
+		bug:      "addedNull",
+		name:     "an added column that older rows hold NULL in, whatever its default",
+		workload: plant(calm(singleWorkload), "addedNull"),
+		symptoms: []string{"a read saw at commit", "the cache of", "a transaction scanned", "a transaction read the row", "with the changes"},
+	},
+	{
+		// Only a replay finds an added column, after a crash or on another instance.
+		bug:      "addedRecomputed",
+		name:     "a replay that computes the default of an added column again for the older rows",
+		workload: plant(competing(func(w *workload) { w.crashes = 1 }), "addedRecomputed"),
+		symptoms: []string{"a read saw at commit", "the cache of", "the replay of the whole log", "a transaction scanned", "a transaction read the row", "with the changes"},
+	},
+	{
+		bug:      "emptiedTakes",
+		name:     "a table that the transaction emptied and that takes a column that its rows had no value for",
+		workload: plant(calm(singleWorkload), "emptiedTakes"),
+		symptoms: []string{"and the model: the transaction deleted rows"},
 	},
 	{
 		// Only bytes that are damaged on their way give a commit object that cannot be read.

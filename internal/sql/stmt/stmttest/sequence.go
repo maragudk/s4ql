@@ -189,6 +189,8 @@ type Sequence struct {
 	returnings *returningSequence
 	// values draws every call of a profile of expressions in VALUES, or is nil.
 	values *valuesSequence
+	// adds draws every call of a sequence of [Profile.AddColumns], or is nil.
+	adds *addSequence
 	// likes draws every call of a profile of LIKE, whose setup and queue are those of joins, or is nil.
 	likes *likeSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
@@ -515,6 +517,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaValuesExprs) {
 		q.values = newValuesSequence(q.entity(areaValuesExprs, "tables"))
+	}
+	if p.on(areaAddColumns) {
+		q.adds = newAddSequence(q.entity(areaAddColumns, "tables"))
 	}
 	if p.on(areaLikes) {
 		q.likes = newLikeSequence(q.entity(areaLikes, "tables"))
@@ -2837,6 +2842,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.values != nil {
 		return q.values.next(q.stream(areaValuesExprs))
+	}
+	if q.adds != nil {
+		return q.adds.next(q.stream(areaAddColumns))
 	}
 	if q.joins != nil && q.joins.chained {
 		return q.joins.next(q.stream(areaChains))
