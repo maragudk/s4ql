@@ -6825,8 +6825,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"valuesErrorNull", defaultWorkload, "default", stmttest.ValuesExprs, append([]string{failsOther}, stored...)},
 		{"valuesKeptOnError", defaultWorkload, "default", stmttest.ValuesExprs, append([]string{failsOther}, stored...)},
 		{"valuesDefaultForNull", defaultWorkload, "default", stmttest.ValuesExprs, append([]string{returnedOther, countedOther, errorOther, failsOther, eventOther}, stored...)},
-		// The rows that an instance applies are not those of the log.
-		{"valuesRecomputed", defaultWorkload, "default", stmttest.ValuesExprs, append([]string{"the replay of the log holds"}, stored...)},
+		// The rows that an instance applies are not those of the log. A later commit may delete or change the
+		// row of a key that was computed again, which is then not there.
+		{"valuesRecomputed", defaultWorkload, "default", stmttest.ValuesExprs, append([]string{"the replay of the log holds", "the log is broken: it deletes a row", "the log is broken: it changes some columns of a row"}, stored...)},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
