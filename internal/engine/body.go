@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -780,9 +781,50 @@ func typeOf(it resultItem, t *s4qlpb.CreateTable) s4qlpb.Type {
 		return s4qlpb.Type_TYPE_TEXT
 	case classBlob:
 		return s4qlpb.Type_TYPE_BLOB
+	case classNumbers:
+		return expr.ColumnNumber
+	case classMixed:
+		return expr.ColumnMixed
 	}
 	// NULL alone has no type, and takes that of an integer.
 	return s4qlpb.Type_TYPE_INTEGER
+}
+
+// oneType refuses values of several types in a column of the table t of a body that the DISTINCT d compares, or
+// that the ORDER BY o of the select list names alone, as [resultList.bind] refuses those of an expression.
+func oneType(t *s4qlpb.CreateTable, list *resultList, d *distinct, o *Order) error {
+	several := func(position int) bool {
+		return position >= 0 && columnClass(t.GetColumns()[position].GetType()).several()
+	}
+	if d != nil {
+		for _, k := range d.keys {
+			if several(k.position) {
+				return severalIn("DISTINCT", d.offset)
+			}
+		}
+		return nil
+	}
+	if o == nil {
+		return nil
+	}
+	of := columnPositions(t)
+	for _, c := range o.Columns {
+		position, offset := -1, c.Column.Offset
+		switch {
+		case c.Result > 0:
+			i, err := list.item(c.Result)
+			if err != nil {
+				return err
+			}
+			position, offset = list.items[i].position, list.results[c.Result-1].Column.Offset
+		case c.Column != (stmt.Name{}):
+			position = of[c.Column.Fold()]
+		}
+		if several(position) {
+			return severalIn("ORDER BY", offset)
+		}
+	}
+	return nil
 }
 
 // total refuses the limit l of the level over the rows of a body whose ORDER BY by does not tell

@@ -320,7 +320,8 @@ func (c class) String() string {
 	return "null"
 }
 
-// columnClass of a column of the type typ: one for INT and INTEGER.
+// columnClass of a column of the type typ: one for INT and INTEGER. A column of a body can have values
+// of several types.
 func columnClass(typ s4qlpb.Type) class {
 	switch typ {
 	case s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INTEGER:
@@ -331,6 +332,10 @@ func columnClass(typ s4qlpb.Type) class {
 		return classText
 	case s4qlpb.Type_TYPE_BLOB:
 		return classBlob
+	case expr.ColumnNumber:
+		return classNumbers
+	case expr.ColumnMixed:
+		return classMixed
 	}
 	return classAny
 }

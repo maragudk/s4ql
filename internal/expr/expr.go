@@ -90,6 +90,15 @@ type Column struct {
 	Type     s4qlpb.Type
 }
 
+// The types of a [Column] of the rows of another select, whose values are of several types. No table has
+// a column of one, and the commit format has neither.
+const (
+	// ColumnNumber is a column of [TypeNumber].
+	ColumnNumber s4qlpb.Type = -1
+	// ColumnMixed is a column of [TypeMixed].
+	ColumnMixed s4qlpb.Type = -2
+)
+
 // Slot of an aggregate result in the row passed to [Bound.Eval]: its position in the row, from 0,
 // and its type, that of a sum of integers and reals being [TypeNumber]. For a compound
 // expression bound as a [Bound], [Bound.Slot] preserves the sort of a [TypeNull] result so that a
@@ -319,6 +328,10 @@ func typeOfColumn(t s4qlpb.Type) Type {
 		return TypeText
 	case s4qlpb.Type_TYPE_BLOB:
 		return TypeBlob
+	case ColumnNumber:
+		return TypeNumber
+	case ColumnMixed:
+		return TypeMixed
 	}
 	return 0
 }
@@ -394,6 +407,9 @@ func (x *Program) addNode(e stmt.Expression, p place, chosen bool, columns map[s
 			return 0, internalError("a column of type %v", c.Type)
 		case !p.takes(n.typ):
 			what := fmt.Sprintf("column of type %v %v", strings.TrimPrefix(c.Type.String(), "TYPE_"), p)
+			if n.typ == TypeMixed || n.typ == TypeNumber {
+				what = fmt.Sprintf("column of values of several types %v%v", p, OneType)
+			}
 			return 0, &stmt.NotSupportedError{What: what, Offset: e.Span.Start}
 		case c.Position < 0:
 			return 0, internalError("a column at position %v", c.Position)
@@ -887,6 +903,8 @@ func (x *Program) sortOf(i int32, types []Type) sort {
 		return sortBlob
 	case TypeNumber:
 		return sortNumbers
+	case TypeMixed:
+		return sortMixed
 	}
 	switch x.nodes[i].kind {
 	case stmt.ExprValue, stmt.ExprParameter:

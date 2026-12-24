@@ -125,6 +125,120 @@ func TestEngine_body(t *testing.T) {
 	})
 }
 
+// TestEngine_bodyForms runs OR, CASE and its functions, and count(distinct x) in a body and around one.
+func TestEngine_bodyForms(t *testing.T) {
+	for _, tc := range []struct {
+		src    string
+		merged bool
+	}{
+		// An OR stays one condition beside those of the select.
+		{"select k from (select k, a from p where a = 1 or k = 4) as x where k > 1", true},
+		{"select k from (select k, a from p where k > 2) as x where a = 2 or k = 6", true},
+		{"select k from (select k, a from p where a = 1 or k = 4) as x where k = 1 or k = 4 or k = 5", true},
+		{"select k from (select k, a from p where k > 1 and (a = 2 or s = 'x')) as x where (k = 2 or a = 2) and k < 7", true},
+		{"select k from (select k, a + 1 as w from p) as x where w = 2 or w is null and k = 5", true},
+		{"select k from (select k from p where k in (1, 2) or exists (select * from c where k = 99)) as x where k = 2 or k = (select max(n) from one)", true},
+		{"select k from (select k from p where k = (select max(p) from c) or k = 9) as x where k = (select min(n) from one) or exists (select * from c where k = 3)", true},
+		{"select k from (select p.k, c.v from p join c on c.p = p.k and (c.v = 'x' or p.a = 2)) as x where v = 'z' or k = 1", true},
+		{"select k from (select p.k, c.v from p left join c on c.p = p.k and (c.v = 'x' or p.a = 2) where p.a = 1 or c.v = 'z') as x where v is null or k = 4", true},
+		{"select k from (select k from (select k, a from p where a = 1 or a = 2) as x where k = 1 or k = 7) as y where k > 1 or k = 0", true},
+		{"select count(*), sum(k) from (select k, a from p where a = 1 or k = 4) as x where k = 1 or k = 4", true},
+		{"select distinct a from (select k, a from p where a = 1 or k = 4) as x where k = 1 or k = 4", true},
+		{"select k from (select k, a > 1 as w from p) as x where w = 1 or k = 1", false},
+		{"select k from (select k, 1 as one from p) as x where k = 2 or one = 2", false},
+		{"select k from (select k, a from p where a = 1 or k = 4 order by k limit 3) as x where k = 1 or a = 2", false},
+		{"select a from (select a, count(*) as n from p where k > 1 or s = 'x' group by a) as x where n = 1 or a = 1", false},
+		{"select a, n from (select a, count(*) as n from p group by a having count(*) > 1 or a = 2) as x where n = 3 or a is null", false},
+
+		// A CASE is an expression as any other.
+		{"select k, w from (select k, coalesce(a, 0) as w from p) as x where w = 0", true},
+		{"select k, w from (select k, case when a = 1 and k > 1 then 'one' when k = 4 then 'one' else s end as w from p) as x where w = 'one'", true},
+		{"select k, case when w = 2 then 'two' when w is null then 'none' end from (select k, a as w from p) as x", true},
+		{"select k, coalesce(w, k) + 1 as z from (select k, nullif(a, 1) as w from p) as x order by z, k", true},
+		{"select w, count(*) from (select case a when 1 then 'x' else 'y' end as w from p) as x group by w", true},
+		{"select distinct w from (select iif(a = 1, k, null) as w from p) as x", true},
+		{"select sum(w) from (select coalesce(r, 0.5) as w from p) as x", true},
+		{"select k from (select k, a > 1 as w from p) as x where case when w = 1 then 1 else 0 end = 1", false},
+		{"select case when w = 1 then k else 0 end from (select k, a > 1 as w from p) as x", false},
+		{"select k from (select k, coalesce(null, 1) as w from p) as x where w = 1", false},
+		{"select k, coalesce(n, 0) from (select a as k, sum(a) as n from p group by a) as x", false},
+		{"select w, k from (select k, coalesce(a, 0) as w from p order by k limit 4) as x where w = 0 or w = 1", false},
+
+		{"select count(distinct a) from (select a, k from p where k > 1) as x", true},
+		{"select a, count(distinct w) from (select a, lower(s) as w from p) as x group by a", true},
+		{"select count(distinct w) from (select a > 1 as w from p) as x", true},
+		{"select count(distinct one) from (select 1 as one, k from p) as x", false},
+		{"select n from (select count(distinct a) as n from p) as x where n = 2", false},
+		{"select a, n from (select a, count(distinct s) as n from p group by a) as x where n = 1 or n = 0", false},
+		{"select count(distinct n) from (select a, count(distinct s) as n from p group by a) as x", false},
+		{"select count(distinct a) from (select a, k from p order by k limit 4) as x", false},
+	} {
+		t.Run(tc.src, func(t *testing.T) {
+			d := distinctDuo(t, 0)
+			r := d.run(tc.src)
+			r.ok()
+			s, err := stmt.Check(tc.src)
+			is.NotError(t, err)
+			is.Equal(t, tc.merged, engine.NewPlan(s).(*engine.Query).Body.Merged)
+			if strings.Contains(tc.src, "order by z") {
+				is.EqualSlice(t, d.o.run(t, tc.src).rows, r.got.rows)
+			}
+		})
+	}
+}
+
+// TestEngine_bodySeveralTypes reads a column of a body whose values are of several types, which no table has.
+func TestEngine_bodySeveralTypes(t *testing.T) {
+	const oneType = "; write every value that CASE or the function gives with one type, such as 0.0 instead of 0 beside a real"
+	bodies := []struct{ name, src string }{
+		{"merged", "(select k, coalesce(r, a) as n, coalesce(s, k) as m, coalesce(a, 0) as i from p) as x"},
+		{"streamed", "(select k, coalesce(r, a) as n, coalesce(s, k) as m, coalesce(a, 0) as i from p order by k limit 6) as x"},
+	}
+	for _, body := range bodies {
+		t.Run("should give the values as SQLite does over a body that is "+body.name, func(t *testing.T) {
+			d := distinctDuo(t, 0)
+			for _, src := range []string{
+				"select n, m, k from BODY order by k", "select * from BODY order by k", "select n + 1, -n, n * k from BODY order by k", "select n + 0.5 as z, k from BODY order by z, k",
+				"select k from BODY where n is null order by k", "select k from BODY where n is not null and m is not null order by k", "select k from BODY where n is null or k = 1 order by k",
+				"select k, coalesce(n, 'none'), case when k > 2 then m else n end from BODY order by k",
+				"select sum(n), avg(n), count(n), count(m) from BODY", "select i, count(n), sum(n) from BODY group by i order by i",
+				"with y as (select k, n, m from BODY) select n, m from y order by k",
+			} {
+				src = strings.ReplaceAll(src, "BODY", body.src)
+				r := d.run(src)
+				r.ok()
+				is.EqualSlice(t, d.o.run(t, src).rows, r.got.rows, src)
+			}
+		})
+		t.Run("should refuse to compare or order the values over a body that is "+body.name, func(t *testing.T) {
+			d := distinctDuo(t, 0)
+			for _, tc := range []struct{ src, message string }{
+				{"select k from BODY where n = 1", "an integer literal compared with the column x.n of type integer or real" + oneType},
+				{"select k from BODY where 1.5 < n", "a real literal compared with the column x.n of type integer or real" + oneType},
+				{"select k from BODY where m = 'x'", "a string literal compared with the column x.m of type one of several" + oneType},
+				{"select k from BODY where k = 1 or n = 1", "an integer literal compared with the column x.n of type integer or real" + oneType},
+				{"select k from BODY where n = n", "the column x.n of type integer or real compared with the column x.n of type integer or real" + oneType},
+				{"select k from BODY where i = n", "the column x.n of type integer or real compared with the column x.i of type INTEGER" + oneType},
+				{"select k from BODY where n in (1, 2)", "an integer literal compared with the column x.n of type integer or real" + oneType},
+				{"select k, n from BODY order by n, k", "values of several types in ORDER BY" + oneType},
+				{"select k, m as z from BODY order by z, k", "values of several types in ORDER BY" + oneType},
+				{"select distinct n from BODY", "values of several types in DISTINCT" + oneType},
+				{"select n, count(*) from BODY group by n", "values of several types in GROUP BY" + oneType},
+				{"select max(n) from BODY", "values of several types in max" + oneType},
+				{"select sum(m) from BODY", "values of several types in sum" + oneType},
+				{"select m + 1 from BODY", "column of values of several types in arithmetic" + oneType},
+				{"select case when m = 'x' then 1 end from BODY", "values of several types compared with text" + oneType},
+			} {
+				src := strings.ReplaceAll(tc.src, "BODY", body.src)
+				got := d.i.query(src)
+				message, _, _ := strings.Cut(got.message, " (at offset")
+				is.Equal(t, "s4ql: not supported: "+tc.message, message, src)
+				is.Equal(t, "", d.o.run(t, src).err, src)
+			}
+		})
+	}
+}
+
 func TestEngine_bodyErrors(t *testing.T) {
 	d := distinctDuo(t, 0)
 	for _, tc := range []struct{ name, src, message string }{
@@ -738,6 +852,13 @@ func TestEngine_bodyStreams(t *testing.T) {
 		{"should stream GROUP BY", "select k from (select k from t group by k) where k = 1", false},
 		{"should stream an aggregate", "select n from (select count(*) as n from t)", false},
 		{"should stream a body without FROM", "select n from (select 1 as n)", false},
+		{"should merge an OR of the body and one of the select", "select k from (select k, a from t where a = 1 or a = 2) where k = 1 or a = 1", true},
+		{"should stream a constant in an OR", "select k from (select k, 1 as one from t) where k = 1 or one = 1", false},
+		{"should stream a comparison in an OR", "select k from (select k, a > 1 as w from t) where k = 1 or k = 2 and w = 1", false},
+		{"should merge a CASE", "select k from (select k, case when a > 1 then 1 else 0 end as w from t) where w = 1", true},
+		{"should stream a CASE without a column in a condition", "select k from (select k, coalesce(null, 1) as one from t) where one = 1", false},
+		{"should stream a comparison in a CASE", "select coalesce(w, 0) from (select k, a > 1 as w from t)", false},
+		{"should merge under count(distinct x)", "select count(distinct w) from (select k, a + 1 as w from t)", true},
 		{"should stream under an aggregate of randomblob", "select count(randomblob(k)) from (select k from t)", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

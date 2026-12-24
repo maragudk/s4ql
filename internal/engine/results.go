@@ -973,6 +973,10 @@ func exprTypeOfColumn(t s4qlpb.Type) expr.Type {
 		return expr.TypeText
 	case s4qlpb.Type_TYPE_BLOB:
 		return expr.TypeBlob
+	case expr.ColumnNumber:
+		return expr.TypeNumber
+	case expr.ColumnMixed:
+		return expr.TypeMixed
 	}
 	return 0
 }

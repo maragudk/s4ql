@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -1204,6 +1205,9 @@ func typeName(t s4qlpb.Type) string {
 		return "TEXT"
 	case s4qlpb.Type_TYPE_BLOB:
 		return "BLOB"
+	case expr.ColumnNumber, expr.ColumnMixed:
+		// Only a column of a body has one, which a message names.
+		return columnClass(t).String()
 	}
 	panic(fmt.Sprintf("engine: a column of type %v", t))
 }

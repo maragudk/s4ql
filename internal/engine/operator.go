@@ -2406,6 +2406,11 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	} else if err := b.order.total(s.table, total, l); err != nil {
 		return nil, err
 	}
+	if s.streams && !b.order.grouped {
+		if err := oneType(s.table, b.list, d, o); err != nil {
+			return nil, err
+		}
+	}
 	if b.level.reached(stageChecks, s.table, b.list) {
 		return nil, errStage
 	}
@@ -3191,8 +3196,9 @@ func (b build) types(f *Filter, s *scan, conditions []condition) error {
 				return internalError("a comparison with the column %v of a condition of no column", arithmetic.Expression.Column.Value)
 			}
 			columns := s.table.GetColumns()
-			if columnClass(columns[pair].GetType()) != columnClass(columns[c.position].GetType()) {
-				return fmt.Errorf("%w: %v compared with %v", stmt.ErrNotSupported, columnName(s.table, pair), columnName(s.table, c.position))
+			value, tested := columnClass(columns[pair].GetType()), columnClass(columns[c.position].GetType())
+			if value != tested || value.several() {
+				return unmet(fmt.Sprintf("%v compared with %v", columnName(s.table, pair), columnName(s.table, c.position)), tested, value)
 			}
 			c.paired, c.pair, c.nullCompares = true, pair, b.how.bugs.nullCompares
 			continue
