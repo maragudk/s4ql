@@ -135,3 +135,57 @@ Python's `splitlines` splits a line of `testdata/reached` that holds a control c
 ### Future work
 
 The simulation could compare the rows that SQLite changes with those of the commit also for a write of unknown outcome. That holds for every profile.
+
+## Step 4: The review, in five rounds
+
+**Author:** in-subquery builder
+
+### Prompt Context
+
+**Verbatim prompt:** as in step 1.
+
+**Interpretation:** run the panel of three model families, fix what is right with a test that fails first, and run the panel again on each change of engine code.
+
+**Inferred intent:** as in step 1.
+
+### What I did
+
+A Claude reviewer on Opus, OpenAI, and Gemini reviewed the whole branch. Later rounds reviewed each round's fixes. Gemini stopped in round 2 with `RESOURCE_EXHAUSTED (code 429): Individual quota reached`, so a second Opus reviewer took its place in round 3, on the diff of rounds 2 and 3 together. Rounds 4 and 5 had Claude and OpenAI alone.
+
+The faults in the engine that they found, and that are fixed:
+
+- A condition of `having` on grouping columns with a subquery was tested on the rows, as one with a list is. SQLite tests it on the finished groups, so its `integer overflow` was lost. The model had the same fault, so no generated check could see it. `inHavingEarly` now plants it.
+- An `order by` of a computed alias without a `limit` in the subquery made the engine panic with an index out of range, in `/internal/engine/operator.go`.
+- The aliases of a scalar aggregate replaced those of the statement, so a correlated `in` after one gave `no such column`.
+- A name with its table before `is null` was counted one level too low for SQLite's limit of depth. That is older than this work, and shows without a subquery.
+
+### Why
+
+The rest of the findings are about advice. A refusal says what to write instead, so advice that gives other rows is a wrong result one step later.
+
+### What worked
+
+A run of each claim through SQLite and the engine before a fix. Some were differences that are already recorded.
+
+### What didn't work
+
+- The first advice for a correlated `not in` was a left join on the equality alone. It gives other rows where either side is NULL.
+- Its second form, with `or x is null or c is null`, was refused where a side is no column, where no equality gives a lookup, and where two types meet. Each round found the next such case. I had tested the advice only with `u.k = t.k` and bare columns.
+- `TestConn_differential` failed with `distinctmodel.go:801: SQLite does not prepare the model of a join, ... no such column: "x"`. A count of the model of `distinct` took the subquery of an `in` for a scalar one.
+
+### What I learned
+
+A rule for when advice holds is better stated narrowly than corrected case by case. The join is now advised only between columns of one type, and everything else gets the advice to run the subquery for each row.
+
+### What was tricky
+
+For `distinct` with an `order by` outside its list, SQLite's answer follows the row of each value that its scan visits first. No rewrite gives it in general.
+
+### What warrants review
+
+`inner.pairs` and `correlatedSet` in `/internal/engine/in.go`, and `build.atStart`, which gives the error of a long text at the time that SQLite computes it.
+
+### Future work
+
+- In a join, SQLite counts the depth of `having` one higher than the pass does.
+- For a list of three constants or more inside an `or`, `textsAtStart` in `/internal/engine/or.go` computes a long text at the start, where SQLite waits. That is older than this work.

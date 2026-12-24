@@ -967,7 +967,7 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 		is.True(t, len(keys) > 0)
 		return "(" + strings.Join(keys, ", ") + ")"
 	}
-	const alone = "; select the rows without this condition first, without an OR around it, and without DISTINCT, LIMIT, and, for a condition of WHERE, groups, run the subquery as a statement of its own for each of them, with the values of the row as arguments, and "
+	const alone = "; select the rows without this condition first, without an OR around it, and without DISTINCT, LIMIT, and, unless it is in HAVING, groups, run the subquery as a statement of its own for each of them, with the values of the row as arguments, and "
 	const first = "run the subquery as a statement of its own first, and "
 	const inner = "run the inner SELECT as a statement of its own first, and "
 	for _, c := range []struct {
@@ -1065,11 +1065,11 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 			}},
 		{"select k from t where a in (select distinct a from u where a is not null order by t desc, a limit 1)", "ORDER BY t outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list",
 			func(t *testing.T, d *duo) []string {
-				return []string{"select k from t where a in (" + strings.Split(d.i.query("select a, t, k from u where a is not null order by t desc, k").rows[0], ",")[0] + ")"}
+				return []string{"select k from t where a in (" + strings.Split(d.i.query("select a, t, k from u where a is not null order by t desc, a, k").rows[0], ",")[0] + ")"}
 			}},
-		{"select k from t where a in (select distinct a from u order by k + 1 limit 1)", "ORDER BY outside the list of SELECT DISTINCT; write GROUP BY in place of DISTINCT and ORDER BY min() of the term and then the column of the list",
-			func(*testing.T, *duo) []string {
-				return []string{"select k from t where a in (select a from u group by a order by min(k + 1), a limit 1)"}
+		{"select k from t where a in (select distinct a from u order by k + 1 limit 1)", "ORDER BY outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list",
+			func(t *testing.T, d *duo) []string {
+				return []string{"select k from t where a in (" + strings.Split(d.i.query("select a, k + 1 as x from u order by x, k").rows[0], ",")[0] + ")"}
 			}},
 		{"select k from t where a in (select distinct a from u order by k, s limit 1)", "ORDER BY k outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list",
 			func(t *testing.T, d *duo) []string {
@@ -1166,7 +1166,7 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 			func(*testing.T, *duo) []string {
 				return []string{"select t.k from t left join u on u.k = t.k and (t.k = u.k or t.k is null or u.k is null) where u.k is null order by t.k, u.k limit 1"}
 			}},
-		{"select t.k, u.k from t left join u on u.t = t.n and u.a in (select a from e where e.k = t.k)", "correlated subquery in IN" + alone + "test the condition in the application, leaving out the rows where it is not true, and add one with NULL for the columns of the joined table for each row of the first table that then has none",
+		{"select t.k, u.k from t left join u on u.t = t.n and u.a in (select a from e where e.k = t.k) where t.k <> 4", "correlated subquery in IN" + strings.Replace(alone, "groups, run", "groups, and without WHERE, run", 1) + "test the condition in the application, leaving out the rows where it is not true, and add one with NULL for the columns of the joined table for each row of the first table that then has none, and test WHERE last",
 			func(t *testing.T, d *duo) []string {
 				for _, src := range []string{"create index u_t on u (t)", "insert into u values (8, 11, null, null, null, 1)", "insert into e values (1, 11, null)"} {
 					is.Equal(t, "", d.i.exec(src).err)
@@ -1174,10 +1174,13 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 				}
 				var rows []string
 				for _, k := range d.i.query("select k from t order by k").rows {
+					if k == "4" {
+						continue
+					}
 					none := true
 					for _, v := range d.i.query("select u.k, u.a from t join u on u.t = t.n where t.k = " + k).rows {
 						c := strings.Split(v, ",")
-						if slices.Contains(d.i.query("select a from e where k = "+k).rows, c[1]) {
+						if c[1] != "null" && slices.Contains(d.i.query("select a from e where k = "+k).rows, c[1]) {
 							rows, none = append(rows, "select k, "+c[0]+" from t where k = "+k), false
 						}
 					}
@@ -1191,14 +1194,18 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 			func(*testing.T, *duo) []string {
 				return []string{"select distinct t.k from t join i on i.v = t.n and i.v = t.k"}
 			}},
+		{"select k from t where n not in (select u.t as n from u where u.k = n and t.n > 0)", "correlated subquery in NOT IN" + alone + "test the condition in the application",
+			func(t *testing.T, d *duo) []string {
+				return []string{"select k from t where k in " + each(t, d, "select k, n, n from t", "select t from u where k = t and ? > 0", true)}
+			}},
 		// The statement of the application compares two reals.
 		{"select k from t where a in (select a from u where u.r >= t.k)", "correlated subquery in IN" + alone + "test the condition in the application",
 			func(t *testing.T, d *duo) []string {
 				return []string{"select k from t where k in " + each(t, d, "select k, a, k from t", "select a from u where r >= ? * 1.0", false)}
 			}},
-		{"select k from t where a in (select a from u where u.k = t.k and (u.t > t.n or u.k = 1))", "correlated subquery in IN" + alone + "test the condition in the application",
+		{"select k from t where a in (select a from u where u.k = t.k and (u.t > t.k or u.k = 1))", "correlated subquery in IN" + alone + "test the condition in the application",
 			func(t *testing.T, d *duo) []string {
-				return []string{"select k from t where k in " + each(t, d, "select k, a, k from t", "select a from u where k = ? and (t > 1 or k = 1)", false)}
+				return []string{"select k from t where k in " + each(t, d, "select k, a, k from t", "select a from u where k = ? and (t > k or k = 1)", false)}
 			}},
 		// A result column of the table of the statement, and an alias.
 		{"select k from t where n in (select t.k from u)", "correlated subquery in IN" + alone + "test the condition in the application",
@@ -1213,11 +1220,11 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 			func(t *testing.T, d *duo) []string {
 				return []string{"select k from t where k in " + each(t, d, "select k, a * 2, k from t", "select a * 2 from u where k >= ?", false)}
 			}},
-		{"delete from t where a in (select max(a) from u where u.t = t.n)", "correlated subquery in IN" + strings.Replace(alone, ", and without DISTINCT, LIMIT, and, for a condition of WHERE, groups", "", 1) + "write the primary keys of the rows to change in the list",
+		{"delete from t where a in (select max(a) from u where u.t = t.n)", "correlated subquery in IN" + strings.Replace(alone, ", and without DISTINCT, LIMIT, and, unless it is in HAVING, groups", "", 1) + "write the primary keys of the rows to change in the list",
 			func(t *testing.T, d *duo) []string {
 				return []string{"delete from t where k in " + each(t, d, "select k, a, n from t", "select max(a) from u where t = ?", false)}
 			}},
-		{"update t set n = 9 where a not in (select max(a) from u where u.t = t.n)", "correlated subquery in NOT IN" + strings.Replace(alone, ", and without DISTINCT, LIMIT, and, for a condition of WHERE, groups", "", 1) + "write the primary keys of the rows to change in the list",
+		{"update t set n = 9 where a not in (select max(a) from u where u.t = t.n)", "correlated subquery in NOT IN" + strings.Replace(alone, ", and without DISTINCT, LIMIT, and, unless it is in HAVING, groups", "", 1) + "write the primary keys of the rows to change in the list",
 			func(t *testing.T, d *duo) []string {
 				return []string{"update t set n = 9 where k in " + each(t, d, "select k, a, n from t", "select max(a) from u where t = ?", true)}
 			}},

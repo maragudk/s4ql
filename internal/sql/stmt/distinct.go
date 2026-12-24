@@ -157,8 +157,9 @@ func (r *recognizer) distinctAdvice(s *Select, e Expression, alone, limited bool
 		return "leave out ORDER BY, which decides nothing for one row"
 	case r.inSubquery() && !limited:
 		return "leave out ORDER BY, which decides nothing in a subquery without LIMIT"
-	case r.inSubquery() && (!alone || s.Columns == nil || !e.HasColumn() || slices.Contains([]ExpressionKind{ExprCompare, ExprIsNull, ExprIn}, e.Kind)):
+	case r.inSubquery() && (r.inBody || !alone || s.Columns == nil || !e.HasColumn() || slices.Contains([]ExpressionKind{ExprCompare, ExprIsNull, ExprIn}, e.Kind)):
 		// The least values of two terms can be of two rows, the groups have no *, and min takes no comparison.
+		// The least value of a term can also be of another row than SQLite takes, and IN has a list to write.
 		return r.readAlone()
 	case r.inSubquery():
 		return "write GROUP BY in place of DISTINCT and ORDER BY min() of the term and then the column of the list"

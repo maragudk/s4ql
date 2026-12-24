@@ -210,7 +210,7 @@ func (s *subqueries) setNames(ctx context.Context, b build, in *inner) error {
 		// one type, as IN does.
 		left, isLeft := outer[in.set.left.Fold()]
 		right, isRight := of[in.set.right.Fold()]
-		n, pinned := in.pairs(of, outer, s.outer)
+		n, pinned := in.pairs(of, outer, aliases, s.outer)
 		in.set.joins = in.set.joins && n == names && isLeft && isRight && (pinned || !in.set.not) &&
 			columnClass(s.outer.GetColumns()[left].GetType()) == columnClass(in.s.table.GetColumns()[right].GetType())
 		return s.correlatedSet(in.set, *correlated)
@@ -337,7 +337,10 @@ func (s *subqueries) correlatedSet(set *inSet, n stmt.Name) error {
 		kind := map[bool]string{true: "NOT IN", false: "IN"}[set.not]
 		what = "correlated subquery in " + kind + "; select the rows without this condition first, without an OR around it"
 		if !s.changes {
-			what += ", and without DISTINCT, LIMIT, and, for a condition of WHERE, groups"
+			what += ", and without DISTINCT, LIMIT, and, unless it is in HAVING, groups"
+		}
+		if set.leftOn {
+			what += ", and without WHERE"
 		}
 		what += ", run the subquery as a statement of its own for each of them, with the values of the row as arguments, and "
 		if s.changes {
@@ -346,7 +349,7 @@ func (s *subqueries) correlatedSet(set *inSet, n stmt.Name) error {
 			what += "test the condition in the application"
 		}
 		if set.leftOn {
-			what += ", leaving out the rows where it is not true, and add one with NULL for the columns of the joined table for each row of the first table that then has none"
+			what += ", leaving out the rows where it is not true, and add one with NULL for the columns of the joined table for each row of the first table that then has none, and test WHERE last"
 		}
 	case s.changes && set.not:
 		what = "correlated subquery in NOT IN; select the keys of the rows to change first, with a LEFT JOIN of the two tables and " + equality + ", and the primary key of the table of the subquery IS NULL in WHERE, and write them in the list"
@@ -359,9 +362,10 @@ func (s *subqueries) correlatedSet(set *inSet, n stmt.Name) error {
 }
 
 // pairs counts the conditions of the subquery that compare a column of its table, whose columns are of, with
-// one of the same type of the statement's table t, whose columns are outer. pinned is whether one of them is
-// an equality, by which a join looks a row up, or is refused with the index to create.
-func (in *inner) pairs(of, outer map[string]int, t *s4qlpb.CreateTable) (n int, pinned bool) {
+// one of the same type of the statement's table t, whose columns are outer. A name in aliases is a result
+// column of the subquery. pinned is whether one of them is an equality, by which a join looks a row up, or
+// is refused with the index to create.
+func (in *inner) pairs(of, outer map[string]int, aliases map[string]bool, t *s4qlpb.CreateTable) (n int, pinned bool) {
 	if in.filter == nil {
 		return 0, false
 	}
@@ -377,7 +381,7 @@ func (in *inner) pairs(of, outer map[string]int, t *s4qlpb.CreateTable) (n int, 
 		inside, inOwn := of[own.Fold()]
 		_, both := of[other.Fold()]
 		outside, inOuter := outer[other.Fold()]
-		if !inOwn || both || !inOuter || columnClass(in.s.table.GetColumns()[inside].GetType()) != columnClass(t.GetColumns()[outside].GetType()) {
+		if !inOwn || both || !inOuter || aliases[other.Fold()] || columnClass(in.s.table.GetColumns()[inside].GetType()) != columnClass(t.GetColumns()[outside].GetType()) {
 			continue
 		}
 		n++

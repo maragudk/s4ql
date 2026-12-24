@@ -280,7 +280,7 @@ func (d *distinct) advice(o *Order, position int) string {
 	}
 	ordered := map[int]bool{}
 	var by []string
-	for _, c := range o.Columns {
+	for i, c := range o.Columns {
 		at := slices.IndexFunc(d.keys, func(k distinctKey) bool { return d.names(c, k, of) })
 		var text string
 		if at >= 0 && ordered[at] {
@@ -292,7 +292,7 @@ func (d *distinct) advice(o *Order, position int) string {
 			text = term(d.keys[at])
 		} else {
 			extremum := "min"
-			if c.Descending && d.leadsKey(of[c.Column.Fold()]) {
+			if i == 0 && c.Descending && d.leadsKey(of[c.Column.Fold()]) {
 				extremum = "max"
 			}
 			text = extremum + "(" + d.name(of[c.Column.Fold()]) + ")"
