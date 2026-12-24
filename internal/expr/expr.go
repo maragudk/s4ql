@@ -986,6 +986,12 @@ func (x *Program) Bind(args []*s4qlpb.Value, limit int, env Env) (Bound, error) 
 	return b, nil
 }
 
+// WithRandom gives b with random in place of the Random of its [Env].
+func (b Bound) WithRandom(random func(p []byte)) Bound {
+	b.random = random
+	return b
+}
+
 // Type of the values of b: any but 0.
 func (b Bound) Type() Type {
 	return b.typ

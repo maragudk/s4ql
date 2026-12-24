@@ -7012,7 +7012,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"windowPartitionNull", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowRestartAlways", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowStatementOrder", defaultWorkload, "default", stmttest.Windows, numbered},
-		{"windowOutputOrder", defaultWorkload, "default", stmttest.Windows, numbered},
+		{"windowOutputOrder", defaultWorkload, "default", stmttest.Windows, windowFinds(anywhere, "with other numbers")},
 		{"windowDescAscends", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowNullsLast", defaultWorkload, "default", stmttest.Windows, numbered},
 		// It saves the sort of the window.
@@ -7154,6 +7154,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	const anyCase = `\bcase\b|\bi?if\(`
 	forms := map[string]string{
 		"choiceEager": anyCase + `|coalesce\(|ifnull\(|nullif\(`, "coalesceLast": `coalesce\(|ifnull\(`, "ifnullTurned": `ifnull\(`, "nullifSecond": `nullif\(`,
+		// The ORDER BY of the statement comes after the FROM, and that of a window before it.
+		"windowStatementOrder": `row_number\(\).* from .* order by `, "windowSecondShared": `row_number\(\).*row_number\(\)`,
 		"caseLastTrue": anyCase, "caseNullTrue": anyCase, "caseElseZero": anyCase, "caseNullsEqual": `\bcase\b`, "caseFirstType": anyCase + `|coalesce\(|ifnull\(`,
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
@@ -7194,7 +7196,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"windowPartitionLost":     "partition by ",
 		"windowPartitionNull":     "partition by ",
 		"windowRestartAlways":     "row_number()",
-		"windowStatementOrder":    " order by ",
+		"windowStatementOrder":    "row_number()",
 		"windowOutputOrder":       "row_number()",
 		"windowDescAscends":       " desc",
 		"windowNullsLast":         "row_number()",

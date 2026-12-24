@@ -149,7 +149,7 @@ func (d *CountDistinctModel) holds() error {
 	var walk func(e stmt.Expression)
 	walk = func(e stmt.Expression) {
 		switch e.Kind {
-		case stmt.ExprExists, stmt.ExprExcluded, stmt.ExprIn, stmt.ExprCase, stmt.ExprMatch:
+		case stmt.ExprExists, stmt.ExprExcluded, stmt.ExprIn, stmt.ExprCase, stmt.ExprMatch, stmt.ExprOr, stmt.ExprAnd:
 			refuse("%v in the select list, HAVING, or ORDER BY", e.Kind)
 		case stmt.ExprCall:
 			if e.Function != stmt.FuncHex && e.Function != stmt.FuncLower {

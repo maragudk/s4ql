@@ -468,7 +468,7 @@ The tests take an insert with an expression of any other profile to the model to
 
 A test runs each profile on the seeds `p.Seed(0)`, `p.Seed(1)`, and so on, and keeps a tally for each profile. So a new profile runs on seeds that no other profile has. The other profiles write the same sequences as before, and their tallies do not move.
 
-A profile is only added at the end of `Profiles`. No profile is removed or moved. The seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. A new profile takes a slot that is free. One from `Slots` on, as that of `windows`, needs no larger `Slots`: its seeds start at `1<<32`, above those of every other profile, so no seed changes its profile and nothing is counted again.
+A profile is only added at the end of `Profiles`. No profile is removed or moved. The seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. A new profile takes a slot that is free. One from `Slots` on, as that of `windows`, needs no larger `Slots`: its seeds start at `1<<32`, above those that a test gives any other profile, whose `Seed(k)` stays below `1<<32` for each k below `1<<27`. So nothing is counted again.
 
 A seed whose slot is free writes a sequence of `mixed`. When a profile takes the slot, the seed writes a sequence of that profile. The tests that pin numbers take their seeds from `Profile.Seed`, so they run no such seed.
 

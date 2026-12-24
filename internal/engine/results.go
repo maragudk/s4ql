@@ -821,7 +821,9 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			continue
 		}
 		e := it.arithmetic.Expression
-		if e.Group != 0 && last[e.Group] == i && !r.inputs.sortedResults[i+1] {
+		// Beside a window function SQLite computes the terms of GROUP BY again from the columns of the
+		// row that stands for the group.
+		if e.Group != 0 && last[e.Group] == i && !r.inputs.sortedResults[i+1] && !r.windowed() {
 			it.position = len(agg.Aggregates) + e.Group - 1
 			it.resultClass = expressionClass(e, r.inputs.bound[e.Group-1])
 			continue

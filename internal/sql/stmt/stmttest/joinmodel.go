@@ -1406,6 +1406,8 @@ func (m *JoinModel) Outcome(drawn []bool) (JoinOutcome, error) {
 
 // The starts of the messages of [JoinModel.Refusal].
 const (
+	refusedUnordered  = "LIMIT without ORDER BY; "
+	refusedTie        = "LIMIT under an ORDER BY that can tie; "
 	refusedGroupLimit = "LIMIT without ORDER BY on every GROUP BY column"
 	refusedLimit      = "LIMIT on a join without ORDER BY on both primary keys; include "
 	refusedLimits     = "LIMIT on a join without ORDER BY on all primary keys; include "
@@ -1423,9 +1425,9 @@ func (m *JoinModel) Refusal() string {
 	case !m.Keyed && m.aggregated():
 		return refusedGroupLimit
 	case !m.Keyed && m.one && m.q.OrderBy == nil:
-		return "LIMIT without ORDER BY; "
+		return refusedUnordered
 	case !m.Keyed && m.one:
-		return "LIMIT under an ORDER BY that can tie; "
+		return refusedTie
 	case !m.Keyed && len(m.tables) > 2:
 		return refusedLimits
 	case !m.Keyed:

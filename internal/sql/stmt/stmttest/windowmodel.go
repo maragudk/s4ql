@@ -68,7 +68,7 @@ func PlanWindow(q *stmt.Select, args []any, tables []JoinTable, forced *Access, 
 	plain := *q
 	plain.Results, plain.Columns, plain.OrderBy, plain.Limit = nil, nil, nil, stmt.Term{}
 	if q.OrderBy != nil {
-		// The engine takes an access that a test forces also for an ORDER BY alone, which does not choose it.
+		// The ORDER BY chooses no access, so the forced one holds with it, as [JoinModel.access] says of a GROUP BY that is not nil.
 		plain.GroupBy = []stmt.Expression{}
 	}
 	m := newJoinModel(&plain, tables)
@@ -97,6 +97,11 @@ func PlanWindow(q *stmt.Select, args []any, tables []JoinTable, forced *Access, 
 
 // planGroups models the statement over groups.
 func (w *WindowModel) planGroups(tables []JoinTable, forced *Access, query JoinQuery) error {
+	for _, g := range w.q.GroupBy {
+		if g.Kind != stmt.ExprColumn && computesReal(g) {
+			return errors.New("a term of GROUP BY whose zeros can have two signs")
+		}
+	}
 	after, before := *w.q, *w.q
 	after.Results, before.Results, before.OrderBy, before.Limit = nil, nil, nil, stmt.Term{}
 	for _, r := range w.q.Results {
@@ -134,6 +139,13 @@ func (w *WindowModel) planGroups(tables []JoinTable, forced *Access, query JoinQ
 		w.before.by[i].descending = w.compute.by[i].descending
 	}
 	return nil
+}
+
+// computesReal reports whether e can compute a real from columns of integers and texts: it has a literal
+// or a parameter that is one.
+func computesReal(e stmt.Expression) bool {
+	_, isReal := e.Value.(stmt.Real)
+	return isReal || e.Kind == stmt.ExprParameter || slices.ContainsFunc(e.Operands, computesReal)
 }
 
 // holds gives an error for a result column that the model does not compute, and collects the windows.
@@ -222,7 +234,7 @@ const refusedWindow = "row_number under an ORDER BY that can tie; "
 
 // WindowRefusal reports whether a refusal with the message is one that a [WindowModel] decides.
 func WindowRefusal(message string) bool {
-	return strings.Contains(message, refusedWindow) || JoinRefusal(message)
+	return strings.Contains(message, refusedWindow) || strings.Contains(message, refusedTie) || strings.Contains(message, refusedUnordered) || JoinRefusal(message)
 }
 
 // refuse decides whether s4ql refuses the statement: a window or a LIMIT whose order can tie, or a join
@@ -245,6 +257,10 @@ func (w *WindowModel) Refusal() string { return w.refusal }
 // where another error comes with the rows.
 func (w *WindowModel) Early() bool { return w.visits.Failed != "" }
 
+// Total reports whether the ORDER BY alone decides the order of the rows: by its terms, or as a LIMIT
+// requires.
+func (w *WindowModel) Total() bool { return w.limit >= 0 || w.before == nil && w.total }
+
 // Failure is the refusal or the error with which the statement ends where the engine drew backward, or "".
 func (w *WindowModel) Failure(backward bool) (string, error) {
 	if w.refusal != "" {
@@ -262,8 +278,9 @@ type windowOutcome struct {
 	seen, held int
 	// numbered are the rows in the order of each window of [WindowModel.windows], and visited in that in
 	// which the statement reads them.
-	numbered [][]*windowRow
-	visited  []*windowRow
+	// given are the rows that the statement gives, in their order.
+	numbered       [][]*windowRow
+	visited, given []*windowRow
 }
 
 // windowRow is a row that WHERE leaves.
@@ -272,8 +289,10 @@ type windowRow struct {
 	// numbers of the row by each window, and terms the values of its terms.
 	numbers []int64
 	terms   [][]any
-	// rank are the values of the terms of the ORDER BY.
+	// rank are the values of the terms of the ORDER BY, and tied reports whether the row given before it
+	// has the same.
 	rank []any
+	tied bool
 }
 
 // outcome of the statement, where the engine drew backward.
@@ -395,6 +414,10 @@ func (w *WindowModel) outcome(backward bool) (windowOutcome, error) {
 		rows = rows[:min(len(rows), int(w.limit))]
 	}
 	o.held += len(rows)
+	for i, r := range rows {
+		r.tied = i > 0 && slices.CompareFunc(rows[i-1].rank, r.rank, compareDistinct) == 0
+	}
+	o.given = rows
 	for _, r := range rows {
 		out := make([]any, len(w.q.Results))
 		for i, c := range w.q.Results {
@@ -687,7 +710,7 @@ func (w *WindowModel) kinds(o windowOutcome, count func(string)) {
 	}
 	when(w.limit > 0, "window function with LIMIT")
 	when(len(w.by) == 0, "rows without an ORDER BY")
-	when(len(w.by) > 0 && !w.total, "rows that tie in the ORDER BY")
+	when(len(w.by) > 0 && !w.total && slices.ContainsFunc(o.given, func(r *windowRow) bool { return r.tied }), "rows that tie in the ORDER BY")
 	when(slices.ContainsFunc(w.by, func(t windowTerm) bool { return t.expression.Kind == stmt.ExprWindow }), "rows in the order of a number")
 	for n, e := range w.windows {
 		rows, partitions := o.numbered[n], e.Window.Partitions

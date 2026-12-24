@@ -2564,7 +2564,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			// The planted bug: read ahead before delivering a completed group.
 			src = &groupAhead{source: a}
 		}
-		src = b.countGroups(src)
+		src = b.countGroups(src, l != nil)
 	}
 	if b.list.spooling() {
 		if l != nil {

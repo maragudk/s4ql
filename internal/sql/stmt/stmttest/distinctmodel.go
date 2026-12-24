@@ -2,6 +2,7 @@ package stmttest
 
 import (
 	"cmp"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -467,7 +468,7 @@ func (d *DistinctModel) Outcome(drawn bool) (o JoinOutcome, compared, kept int, 
 }
 
 // splitRow gives the values of a row as a [JoinQuery] writes it: nil, an int64, a float64, a string,
-// or, for a blob, its text as a []byte, which orders as the blob does.
+// or, for a blob, a []byte: its bytes from x'00', and the text of another form, which orders as the blob does.
 func splitRow(row string) ([]any, error) {
 	var values []any
 	for rest := row; ; rest = rest[1:] {
@@ -483,6 +484,10 @@ func splitRow(row string) ([]any, error) {
 				value = n
 			} else if f, err := strconv.ParseFloat(number, 64); err == nil {
 				value = f
+			} else if digits, ok := strings.CutPrefix(strings.TrimSuffix(field, "'"), "x'"); ok {
+				if value, err = hex.DecodeString(digits); err != nil {
+					return nil, fmt.Errorf("the row %v of SQLite: %w", row, err)
+				}
 			} else if field != "null" {
 				value = []byte(field)
 			}
