@@ -15,7 +15,7 @@ A sequence is a function of its seed alone. `NewSequence(seed)` takes nothing el
 
 The seed names the profile of the sequence. A `Profile` gives a weight to each kind of statement, and odds to each area of the generator. An area whose odds are 0 is off.
 
-- **`Profiles` is the list of the profiles.** The place of a profile in the list is its slot.
+- **`Profiles` is the list of the profiles, in the order of their slots.** The place of a profile in the list is its slot, unless it names a later one itself, as `returningexprs` names slot 30.
 - **`ProfileOf(seed)` gives the profile at the slot `seed % Slots`.** `Slots` is 32. A slot that no profile has gives `Mixed`.
 - **`Profile.Seed(k)` gives seed number `k` of a profile, from 0.** It is `k*Slots` plus the slot of the profile.
 
@@ -23,7 +23,7 @@ So one number replays a run. The flags `-seed` and `-replay` of the engine's tes
 
 ### The profiles by slot
 
-`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, and `or` profiles generate aggregate queries, only `joins`, `distinct`, `time`, and `or` generate joins, only `inserts` generates inserts of several rows, and only `or` writes an OR.
+`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, and `or` profiles generate aggregate queries, only `joins`, `distinct`, `time`, and `or` generate joins, only `inserts` and `returningexprs` generate inserts of several rows, and only `or` and `returningexprs` write an OR.
 
 Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `text`. The table gives the other areas that each profile has on. `Profile.on` decides it from the fields of the profile.
 
@@ -53,6 +53,7 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | 22 | `time` | [The current time](#the-current-time): `current_timestamp`, `current_date`, `current_time`, `date`, `time`, `datetime`, `unixepoch`, and `julianday` in every place that takes an expression, on two tables of its own whose defaults read the time. Also the forms that s4ql refuses with advice, most of them followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `time` |
 | 23 | `inserts` | [Inserts of several rows](#inserts-of-several-rows), with a list and without, with literals and parameters, with defaults that each row computes, and with RETURNING and both actions of ON CONFLICT, in and out of transactions. A row has a new key, that of an earlier row of its statement, or that of a row of the table. Its faults are those of a row after the first. Also the forms beside them that s4ql refuses with advice. | `selects`, `changes`, `indexes`, `defaults`, `arguments`, `returning`, `upserts`, `rows` |
 | 24 | `or` | [OR](#or) between conditions, in WHERE, ON, HAVING, and subqueries, on the tables of `joins`: selects of one table, groups, joins, updates, and deletes. Its sides hold every kind of condition, with NULL, nested ORs, and sides that fail on the rows where another is true. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `ors` |
+| 30 | `returningexprs` | [Expressions in RETURNING](#expressions-in-returning) of inserts of one row and of several, with and without ON CONFLICT, of updates, and of deletes, in and out of transactions: arithmetic, text, conditions, the time, and random bytes, beside columns and `*`. Some values fail for some rows, for all, or before the first. Also the forms that s4ql refuses with advice, each followed by the statements that the advice leads to. | `selects`, `changes`, `arguments`, `returningexprs` |
 
 ### The fields of a profile
 
@@ -103,6 +104,7 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | `Time` | With `true`, every call of the sequence comes from `timeSequence`, as [The current time](#the-current-time) says, and the sequence draws from the area `time` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `Rows` | One insert in `Rows` has several rows, as [Inserts of several rows](#inserts-of-several-rows) says, and one call in `16*Rows` is a text of `InsertRefused`, which the statement pass refuses. The area `rows` is off with 0, as it is in every profile but `inserts`, `mixed` among them. |
 | `Ors` | With `true`, every call of the sequence comes from `orSequence`, as [OR](#or) says, and the sequence draws from the area `ors` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 for the reason that `Joins` has. |
+| `ReturningExprs` | With `true`, every call of the sequence comes from `returningSequence`, as [Expressions in RETURNING](#expressions-in-returning) says, and the sequence draws from the area `returningexprs` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 
 `Aim` and `Faults` are what make a focused profile work. Without them, many statements of a sequence meet a table that is not there, or fail for a fault. Focus alone then does not make a rare kind of outcome more frequent. To aim, the sequence keeps a model of its own statements: the tables that are live (`live`), the indexes that it keeps (`indexed`), and the values that it gave each column (`stored`). The model follows the statements as the sequence wrote them, whether SQLite takes them or not.
 
@@ -236,7 +238,7 @@ A sequence of `time` does not go through the `Generator` either. `timeSequence` 
 - **Times.** Each call has a time, `Call.At`, at which a test sets both clocks. `timeSequence.advance` moves it before each call: to the last millisecond of a second, a minute, an hour, or a day more often than not, so that a clock that moves by a millisecond within the statement gives another text at its second read. A sequence starts at one of `timeStarts`, some of them in years before 0. A time is never out of range, where s4ql gives an error and SQLite NULL. The hand-written tests and the evaluator's differential test cover those.
 - **Tables.** `events (k, at, day, hms, sec, jd, s)` has a column for each class of form, and `latest (at, n)` has a time as its key. Each column that holds a time has a default that reads it, and the indexes are on those columns. The sequence opens with the setup, one call each, and writes parts of it again later, since a transaction can roll it back.
 - **Calls.** Inserts that leave the defaults to be computed, upserts, updates, and deletes, many with RETURNING; and selects with the time in the select list, WHERE, ON, HAVING, an aggregate, a subquery, and a list of IN. A condition may read the time on both sides, once in a subquery. Some expressions overflow or divide by zero.
-- **Refusals.** Three calls in 32 are a form that s4ql refuses (`timeSequence.refused`), with `Refusal`, `Advice`, and the calls that follow it, as for [joins](#joins).
+- **Refusals.** Three calls in 32 are a form that s4ql refuses (`timeSequence.refused`), with `Refusal`, `Advice`, and the calls that follow it, as for [joins](#joins). One of its forms, an update that returns a time, runs since RETURNING takes the time, and keeps its place so that no seed moved.
 
 To add a form, add it to `timeDraw.form` under the class of its value. `TimeKinds` names each function in its place, and `InstantKind` the edge of the calendar at which a call ran.
 
@@ -300,11 +302,35 @@ The conditions come from four functions:
 
 `TestDifferential`, `TestConn_differential`, `TestSimulation`, and the driver's `TestGenerated` use both, and `FuzzSQL` uses the model where it holds the statement. `Leaves`, `HasOr`, and `OrTable` are the helpers that tests outside the package need.
 
+### Expressions in RETURNING
+
+`returningSequence` in `returningexprs.go` writes the calls of the profile `returningexprs`. Each call has a time of its own, as for [the current time](#the-current-time).
+
+- **Tables.** `notes (k, n, m, r, s, u, b, at, id)` has a column of each type, a default of `strftime`, and one of `randomblob`. `tags (name, n, seen, b)` has a text as its key. One call in five is on `tags`. The sequence opens with the setup and two inserts.
+- **Calls.** Of 32, 13 are inserts with RETURNING, eight updates, five deletes, two the setup again, two refused forms, one a select of a whole table, and one an insert without RETURNING. One insert in two has two to five rows, and three in five have ON CONFLICT. One statement in eight runs through Exec.
+- **The clause** has one to four result columns, at least one of them more than a column or `*`. It draws arithmetic, text, conditions, the time, and random bytes, beside columns, `t.c`, and `*`, with aliases and parameters.
+- **`returningDraw.failing` writes a value that fails,** in one clause in seven: for some rows, for all, or before the first. It divides by zero, overflows, gives a real that is not finite, passes a bad length to `randomblob`, or makes a text at the edge of the length limit.
+- **Refusals.** `returningSequence.refused` draws a scalar subquery two times in six, and else an EXISTS, `notes.*`, a modifier of the time, or a fault that SQLite refuses too. After a form that only s4ql refuses come the calls of its advice.
+
+To add a value, add it to the function of its type, such as `returningDraw.integer` or `returningDraw.text`. A function that the select list learns, such as `coalesce`, goes there.
+
+### The model of RETURNING
+
+SQLite computes RETURNING row by row in the order of s4ql, so it is the oracle itself, but for the errors that only s4ql has. `PlanReturning` in `returningmodel.go` writes the statement again as a `ReturningWrite`, which raises them:
+
+- **`Text`** has a test for each such error, which raises it through `json_extract` with a bad path that names the operator and its offset. SQLite's answer to `Text` is the order of the rows, the values, the first error, and what the tables hold.
+- **`Lengths`** has the length of each value in its place. It tells a value that is too long, which both refuse, from a record of RETURNING that is too long, which only SQLite refuses.
+- **`Early`** is the error of a value that is computed before the first row, and `Stricter` is set where it is of SET, or of a constant of WHERE with a call, in a list, or beside another condition, which SQLite can compute later or not at all.
+- **`HoldsReturning` says which statements it holds.** It leaves out a subquery whose value depends on the order of its rows, very deep expressions, and a constant part that can fail where s4ql and SQLite compute it at different times: in DO UPDATE, in an OR, beside a column in SET or WHERE, and in some lists of IN. The profile writes none of these.
+- **`ReturningDraws`** gives how often `randomblob` must draw, and `ReturningRefusals` the refusals of a type.
+
+`judgeReturning` in `internal/engine/returning_test.go` compares the engine with it, and `returningOutcome` in `drivercheck` the driver.
+
 ### Each profile runs on seeds of its own
 
 A test runs each profile on the seeds `p.Seed(0)`, `p.Seed(1)`, and so on, and keeps a tally for each profile. So a new profile runs on seeds that no other profile has. The other profiles write the same sequences as before, and their tallies do not move.
 
-A profile is only added at the end of `Profiles`. No profile is removed or moved. The slot of a profile is its place in the list, and the seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. `Slots` is more than the number of profiles, so a new profile takes a slot that is free.
+A profile is only added at the end of `Profiles`. No profile is removed or moved. The slot of a profile is its place in the list, or the later one that it names, and the seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. `Slots` is more than the number of profiles, so a new profile takes a slot that is free.
 
 A seed whose slot is free writes a sequence of `mixed`. When a profile takes the slot, the seed writes a sequence of that profile. The tests that pin numbers take their seeds from `Profile.Seed`, so they run no such seed.
 
@@ -338,6 +364,7 @@ Each area draws its random numbers from a stream of its own. The areas are const
 | `time` | Every call of a profile of [the current time](#the-current-time): its time, the defaults and the indexes of its two tables, and each statement and refusal. |
 | `rows` | Whether an insert has several rows, and the rows after the first with their faults. Also the texts of `InsertRefused`. |
 | `ors` | Every call of the profile of [OR](#or), its two tables and the writes to them included. |
+| `returningexprs` | Every call of the profile of [expressions in RETURNING](#expressions-in-returning): its time, its two tables, and each statement and refusal. |
 | `several` | Whether a call is a text of several statements, how many, which, and what stands before, between, and after them. |
 | `others` | The texts of `Others`. |
 | `text` | How a statement is written: its gaps, the case of its keywords, the spelling of its literals and operators, and its semicolons. |
@@ -505,6 +532,7 @@ Never draw from the stream of another area. Such a draw moves the numbers of tha
 - **The current time** is counted in every check from `TimeKinds`, `InstantKind`, and `Call.JudgeAdvice`, under `time: ` in the tally: in `timeReached` of the engine's tests and in `pair.reachTime` of the driver check, which counts no instants.
 - **Inserts of several rows** are counted by `pair.judgeWalk` in the tests of the engine, and by `pair.reachRows` in the driver check, under `rows: ` in the tally.
 - **OR** is counted by the same model, in `JoinModel.orKinds` and, for a write, in `OrWrite.Kinds`, under `or: ` in the tally.
+- **Expressions in RETURNING** are counted by [their model](#the-model-of-returning), in `ReturningWrite.Kinds`, and by the check that calls it, for the refusals and the advice that is followed, under `returning: ` in the tally.
 
 To see what a run reaches, run the test with `-v`. Each test logs the tally of each run.
 
@@ -519,8 +547,8 @@ A `Generator` writes the clause where `Generator.OrderBy` is set, or where the h
    2. Add a field to `Profile` for the odds of the area. Slice 13 added two, `Order` and `Limit`.
    3. Add a case to `Profile.on`: the area is on if a field of it is not 0. Without a case, the area is on in every profile, and its stream never panics.
    4. If the statements of the area have faults, add the area to `allFaults`.
-   5. Add the new profile at the end of `Profiles`. It takes the next free slot. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, `time`, `inserts`, and `or` took slots 17 to 24, so the next is 25. No seed of another profile changes.
-   6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins`, `distinct`, `time`, and `or` do, stays off in `Mixed`. The area `rows` is off there too, so that no digest of `mixed` moved.
+   5. Add the new profile at the end of `Profiles`. It takes the next free slot. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, `time`, `inserts`, and `or` took slots 17 to 24, and `returningexprs` names slot 30, so the next is 25. A profile goes before those of later slots in the list. No seed of another profile changes.
+   6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins`, `distinct`, `time`, `or`, and `returningexprs` do, stays off in `Mixed`. The area `rows` is off there too, so that no digest of `mixed` moved.
 2. **Add the stream and the hook in `sequence.go`.**
    1. Give `Sequence` a stream for the area, as `rOrder` is one. Set it in `newSequence`, as `q.stream(areaOrder)` sets that one.
    2. Write the hook. It draws from that stream only, and gives what the hook of the `Generator` asks for. `Sequence.order` gives `Generator.Order` the columns of the ORDER BY, and the LIMIT.

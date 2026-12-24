@@ -198,7 +198,7 @@ func (r *returning) bind(b build) error {
 // the elements of its list where they are more than two and none has a column or a call of randomblob: SQLite
 // puts those in a table with the first row, once it has the parts inside them.
 func (r *returning) eachEarly(e stmt.Expression, bind func(stmt.Expression) error) error {
-	if !e.PerRow() && !(e.Calls() && r.planted.returningPartEarly) {
+	if !e.PerRow() && (!e.Calls() || !r.planted.returningPartEarly) {
 		if len(e.Operands) == 0 || e.Calls() {
 			return nil
 		}

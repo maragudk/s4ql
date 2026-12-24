@@ -48,12 +48,11 @@ select id, unixepoch() from posts where created <= current_timestamp;
 - **The places** are those of `strftime`. A `default` takes a keyword bare or in parentheses and a function in parentheses only, as SQLite does, and it is computed at the time of each `insert`.
 - **Storage.** A write stores the value, and a replay computes nothing. A default is stored as a call of one of five new functions of the commit format; see [storage-formats.md](storage-formats.md).
 - **Telemetry.** Nothing is new. The time is on neither the span nor the event.
-- **Refused, with the rewrite in the message.** The messages for `values`, `returning`, and the select list of a subquery hold for `strftime` too, which was a `function call` in `values` and a `result column other than a column or *` in `returning`.
+- **Refused, with the rewrite in the message.** The messages for `values` and the select list of a subquery hold for `strftime` too, which was a `function call` in `values`. `returning` refused the time until [expressions in `returning`](writing.md#expressions-in-returning-2026-12-23).
 
   | The form | What the message says to write |
   | --- | --- |
   | `values (current_timestamp)` | Leave the column out and declare it with a `default`, or pass the value as a `?`. |
-  | `returning current_timestamp` | A `select` of the time, as a statement of its own, or a column that the statement stores it in. |
   | `(select current_date)` | The time in place of the subquery, or `max()` of it, without `order by` and `limit 1`, where the subquery has a `from`. |
   | `date('2026-12-23')` | Compute the value in the application, and pass it as a `?`. |
   | `unixepoch(created)` | Select the column, and compute the value in the application. |
@@ -73,7 +72,7 @@ select id, unixepoch() from posts where created <= current_timestamp;
   - A time out of range is an error. At a clock past the year 9999, `select date('now')` gives NULL in SQLite, and `select date()` a value from a date of no time at all.
 - **The checks.** `TestEngine_currentTime` compares every form in every place with SQLite at nine instants, after a replay too, counts one read of the clock for each statement, and runs the rewrite that each message names. `TestBound_Eval_current` compares the values over the whole range. The profile `time` of [the generator](../../internal/sql/stmt/stmttest/README.md#the-current-time) writes the forms at the last millisecond of a second, an hour, or a day, on a clock that moves within the statement, so that a second read shows. `TestDifferential`, `TestConn_differential`, `TestSimulation`, and the driver's `TestGenerated` run it. Twelve bugs of the time are planted for good; the [engine's README](../../internal/engine/README.md#how-it-is-tested) lists them.
 - **Open, all refused today:**
-  - an expression in `values`, the time among them, and in `returning`;
+  - an expression in `values`, the time among them;
   - the time in the select list of a scalar subquery outside an aggregate;
   - a time value other than `'now'`, such as `date(created)`, which grouping by day needs;
   - modifiers, such as `'utc'` and `'+1 day'`;

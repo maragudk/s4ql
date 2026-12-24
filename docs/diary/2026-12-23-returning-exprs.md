@@ -45,3 +45,97 @@ Nothing yet.
 ### Future work
 
 None from this step.
+
+## Step 2: The expressions, in the statement pass and in the engine
+
+**Author:** returning-exprs builder
+
+### Prompt Context
+
+**Verbatim prompt:** The same as in step 1.
+
+**Interpretation:** Build the feature test first, and compare every rule with SQLite before it is written down.
+
+**Inferred intent:** One evaluator and one set of rules for a select list and for `returning`, so that what is added to one is there for the other.
+
+### What I did
+
+The statement pass gives a `returning` with anything more than names or `*` as `Returning.Results`, in the form of a select list. The engine builds it as the `resultList` of a one-table select, in `/internal/engine/returning.go`, checks its lengths, binds it, and computes it for each row right after the row is written. `Conn.Exec` keeps a `returning` that computes, so that its errors come, and holds no row. I planted thirteen bugs, wrote the profile `returningexprs` in slot 30 with its model in `/internal/sql/stmt/stmttest/returningmodel.go`, and drew it in the differential test, on connections, in the simulation, and through the driver.
+
+### Why
+
+SQLite runs `returning` inside the write loop. If the list were computed from the spool afterwards, an error of row 1 would come after a constraint that row 2 breaks.
+
+### What worked
+
+SQLite is its own oracle here. The model only writes the statement again with tests that raise s4ql's own errors, through `json_extract` with a bad path that names the operator and its offset.
+
+### What didn't work
+
+A comparison of random bytes could not tell a value drawn once from one drawn for each row, because the bytes in the tests are a function of their length. The planted bug `returningDrawsOnce` stayed unseen until the test compared how often `randomblob` draws.
+
+`TestConn_differential` failed on the seed 64000302. A write in a text of several statements ran twice on the second instance, once in the walk and once in the text. `pair.checkReturning` and `pair.checkValues` now leave the second instance alone during the walk.
+
+### What I learned
+
+SQLite computes the operators without a column once, when the statement starts, so `delete from t where k = 99 returning 1 / (1 - 1)` fails where s4ql counts the division as an error, on an empty table too.
+
+### What was tricky
+
+An alias is not visible to the other items, and `t.*` is SQLite's error `RETURNING may not use "TABLE.*" wildcards`. s4ql refuses `t.*` with the advice to write `*`.
+
+### What warrants review
+
+The order of the errors before the first row, in `insert.check`, `build.change`, and `buildSink`.
+
+### Future work
+
+None beyond [the open points](../todo/writing.md#expressions-in-returning-2026-12-23).
+
+## Step 3: Four rounds of review, and what SQLite computes early
+
+**Author:** returning-exprs builder
+
+### Prompt Context
+
+**Verbatim prompt:** The same as in step 1.
+
+**Interpretation:** Review the diff with three model families, fix what is right with a test that fails first, and review what the fixes changed.
+
+**Inferred intent:** A wrong rule that the engine and its model share passes every generated check, so somebody else has to read it.
+
+### What I did
+
+I ran the panel of the `code-review` skill four times, with Claude on Opus, codex, and agy: over the whole branch, and then over the fixes of each round.
+
+### Why
+
+All of the serious findings were about one rule: which part of a list SQLite computes before the first row.
+
+### What worked
+
+In round 1 all three families found that `lower(? || ?)` was computed before any row, although SQLite computes a constant with a call only when it reaches the first row. The model had copied the rule from the engine, so no generated check saw it. Since then, the test compares an early error of SQLite's own with SQLite's answer to the statement as it is written.
+
+### What didn't work
+
+My fixes had faults of their own:
+
+- Round 2 found the left side of `in` and the elements of a longer list, which SQLite does not compute early. It also found that `insert into t (k, i) values (null, 'a') returning 1 + 1` gave a refusal in place of `NOT NULL constraint failed`.
+- Round 3 found that the fix forgot `s || (? || ?) in ('a')`: SQLite's parser reads an `in` of one constant as an equality. It also found that a refused insert drew the random bytes of its defaults, which the rules forbid.
+- Round 4 found no fault in the engine, and three places where the test's oracle was too strict.
+
+### What I learned
+
+SQLite codes the left side of an `in` with constant factoring turned off, and puts a list of more than two constants in a table once. Operators inside an element are still computed before.
+
+### What was tricky
+
+A refusal of a type must come before anything is computed, and `NOT NULL` of a single row comes before the refusal. So `insert.check` looks at the types first, keeps the refusal, and gives it only once `NOT NULL` did not fail.
+
+### What warrants review
+
+`returning.eachEarly` in `/internal/engine/returning.go` and `insert.check` in `/internal/engine/operator.go`. `TestEngine_returningExpressions` has the lists that tell the rules apart, each on five writes.
+
+### Future work
+
+None from this step.

@@ -3727,7 +3727,7 @@ arithmetic	1	=	excused: a statement with RETURNING, which SQLite refuses for the
 arithmetic	126	=	excused: a value of another type than its column, checked against s4ql's rule
 arithmetic	13	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
 arithmetic	315	=	excused: arithmetic refused by the rule of exact types
-arithmetic	124	=	excused: evaluation error that SQLite's result of its operator justifies
+arithmetic	122	=	excused: evaluation error that SQLite's result of its operator justifies
 arithmetic	13	=	excused: subquery that found a second row, which s4ql fails
 arithmetic	4	1	insert  values for 
 arithmetic	13	4	insert NOT NULL constraint failed
@@ -4219,7 +4219,7 @@ several	2	=	excused: already exists after the start of a table, accepted
 several	37	=	excused: an argument that no column holds, checked against s4ql's rule
 several	7	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
 several	35	=	excused: arithmetic refused by the rule of exact types
-several	47	=	excused: evaluation error that SQLite's result of its operator justifies
+several	48	=	excused: evaluation error that SQLite's result of its operator justifies
 several	147	=	excused: the wrong number of arguments, checked against s4ql's rule
 several	3	1	insert  values for 
 several	30	10	insert NOT NULL constraint failed
@@ -5837,7 +5837,7 @@ computed	99	=	excused: a value of another type than its column, checked against 
 computed	4	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
 computed	33	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
 computed	127	=	excused: arithmetic refused by the rule of exact types
-computed	32	=	excused: evaluation error that SQLite's result of its operator justifies
+computed	31	=	excused: evaluation error that SQLite's result of its operator justifies
 computed	56	=	excused: insert that computes a default, checked against s4ql's rule
 computed	10	=	excused: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
 computed	4	1	insert  values for 
@@ -7368,7 +7368,7 @@ time	20	6	reached: create table with a default expression that calls lower
 time	22	7	reached: create table with a default expression that calls strftime
 time	160	53	reached: create table with the key at 0 ok
 time	80	26	reached: create table with two columns of a type ok
-time	4	1	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+time	4	1	reached: delete with RETURNING whose rows came in the order of the key
 time	559	186	reached: exact write errors: an update or a delete judged by the rules of order
 time	45	15	reached: goqite's send: an insert that leaves out a key with a default and gives the key by RETURNING
 time	6	2	reached: groups: HAVING keeps all
@@ -7451,7 +7451,6 @@ time	28	9	reached: text: the key compared with a text, ok
 time	11	3	reached: time: advice followed: leave the column out of an insert
 time	23	7	reached: time: advice followed: leave the modifier out
 time	20	6	reached: time: advice followed: select the column
-time	51	17	reached: time: advice followed: select the time in a statement of its own
 time	23	7	reached: time: advice followed: subtract seconds
 time	20	6	reached: time: advice followed: write strftime for datetime
 time	28	9	reached: time: advice followed: write strftime for time
@@ -7490,7 +7489,6 @@ time	23	7	reached: time: refused: leave the modifier out
 time	29	9	reached: time: refused: pass the value of a modifier
 time	22	7	reached: time: refused: pass the value of another time
 time	21	7	reached: time: refused: select the column
-time	26	8	reached: time: refused: select the time in a statement of its own
 time	24	8	reached: time: refused: subtract seconds
 time	21	7	reached: time: refused: write strftime for datetime
 time	31	10	reached: time: refused: write strftime for time
@@ -7990,3 +7988,192 @@ or	75	25	reached: update with WHERE ok, no row found
 or	108	36	reached: update with WHERE ok, rows changed
 or	1744	581	reached: upsert do nothing on a conflict ok
 or	1722	574	reached: upsert do nothing without a conflict ok
+returningexprs	155	51	insert with a parameter UNIQUE constraint failed
+returningexprs	290	96	insert with a parameter ok
+returningexprs	21	7	reached: = on the key ok
+returningexprs	31	10	reached: > on another column ok
+returningexprs	6	2	reached: NULL literal into a column that takes NULL ok
+returningexprs	12	4	reached: WHERE run by a sample of its paths
+returningexprs	52	17	reached: WHERE run by every path
+returningexprs	31	10	reached: WHERE run by every path on a table with an index
+returningexprs	48	16	reached: WHERE that gives some rows of a table
+returningexprs	21	7	reached: WHERE that reads a get of one key ok
+returningexprs	31	10	reached: WHERE that reads a scan of every row ok
+returningexprs	27	9	reached: aggregates: max(x) integer
+returningexprs	23	7	reached: aggregates: max(x) with NULL left out
+returningexprs	7	2	reached: aggregates: min/max tie at winner
+returningexprs	13	4	reached: aggregates: min/max winner in the middle
+returningexprs	10	3	reached: aggregates: min/max winner last
+returningexprs	15	5	reached: argument int64
+returningexprs	21	7	reached: chosen a get
+returningexprs	19	6	reached: chosen an index with 0 pinned and a range
+returningexprs	31	10	reached: comparison with literal integer ok
+returningexprs	21	7	reached: comparison with literal text ok
+returningexprs	52	17	reached: count(*): by full table scan
+returningexprs	52	17	reached: count(*): ok without alias
+returningexprs	25	8	reached: count(*): ok, all rows without WHERE
+returningexprs	115	38	reached: create index if not exists did its work
+returningexprs	54	18	reached: create index if not exists did nothing: an index of the name exists
+returningexprs	74	24	reached: create index of 1 columns ok
+returningexprs	41	13	reached: create index of 2 columns ok
+returningexprs	121	40	reached: create index of a column of type INT ok
+returningexprs	35	11	reached: create index of a column of type TEXT ok
+returningexprs	99	33	reached: create index of a column that takes NULL ok
+returningexprs	84	28	reached: create index of a descending column ok
+returningexprs	115	38	reached: create index ok
+returningexprs	22	7	reached: create index that holds the primary key ok
+returningexprs	160	53	reached: create table if not exists did its work
+returningexprs	135	45	reached: create table if not exists did nothing: a table of the name exists
+returningexprs	160	53	reached: create table of mixed types ok
+returningexprs	160	53	reached: create table of which some columns outside the key take NULL ok
+returningexprs	213	71	reached: create table with a default expression of a concatenation
+returningexprs	53	17	reached: create table with a default expression of arithmetic
+returningexprs	424	141	reached: create table with a default expression on a column that does not take NULL
+returningexprs	274	91	reached: create table with a default expression on a column that takes NULL
+returningexprs	158	52	reached: create table with a default expression that calls hex
+returningexprs	158	52	reached: create table with a default expression that calls lower
+returningexprs	295	98	reached: create table with a default expression that calls randomblob
+returningexprs	158	52	reached: create table with a default expression that calls strftime
+returningexprs	128	42	reached: create table with a default of integer ok
+returningexprs	53	17	reached: create table with a default of text ok
+returningexprs	160	53	reached: create table with the key at 0 ok
+returningexprs	160	53	reached: create table with two columns of a type ok
+returningexprs	4	1	reached: insert into INT UNIQUE constraint failed
+returningexprs	10	3	reached: insert into INT ok
+returningexprs	230	76	reached: insert that computes a default expression that calls randomblob: ok
+returningexprs	141	47	reached: insert that computes a default expression that calls strftime: ok
+returningexprs	10	3	reached: insert that computes a default expression: fails with UNIQUE constraint failed
+returningexprs	181	60	reached: insert that computes a default expression: ok
+returningexprs	10	3	reached: insert that leaves out a column with a default of integer ok
+returningexprs	22	7	reached: insert that leaves out a column with a default of text ok
+returningexprs	12	4	reached: insert with a list in the order of the table ok
+returningexprs	104	34	reached: listed: rows
+returningexprs	9	3	reached: literal blob
+returningexprs	4	1	reached: literal empty text
+returningexprs	14	4	reached: literal integer
+returningexprs	7	2	reached: literal null
+returningexprs	8	2	reached: literal real
+returningexprs	5	1	reached: literal real -0.0
+returningexprs	22	7	reached: literal text
+returningexprs	103	34	reached: path backward
+returningexprs	105	35	reached: path forward
+returningexprs	56	18	reached: path of an index of a descending column
+returningexprs	15	5	reached: path of an index with 0 pinned
+returningexprs	56	18	reached: path of an index with 0 pinned and a range
+returningexprs	95	31	reached: path of every row
+returningexprs	42	14	reached: path of the primary key with 1 pinned
+returningexprs	22	7	reached: path with a range on a descending column
+returningexprs	49	16	reached: plan of the cache checked
+returningexprs	52	17	reached: read both ways
+returningexprs	102	34	reached: replay of indexes into an empty cache
+returningexprs	90	30	reached: restart with indexes in the cache
+returningexprs	232	77	reached: returning: * beside other result columns
+returningexprs	122	40	reached: returning: SQLite's error: NOT NULL constraint failed
+returningexprs	158	52	reached: returning: SQLite's error: UNIQUE constraint failed
+returningexprs	19	6	reached: returning: SQLite's error: string or blob too big
+returningexprs	36	12	reached: returning: advice followed: add seconds to the time in RETURNING
+returningexprs	74	24	reached: returning: advice followed: run a subquery of RETURNING after the statement
+returningexprs	32	10	reached: returning: advice followed: run an EXISTS of RETURNING after the statement
+returningexprs	39	13	reached: returning: advice followed: write * for * of a table in RETURNING
+returningexprs	914	304	reached: returning: alias
+returningexprs	41	13	reached: returning: call of date
+returningexprs	66	22	reached: returning: call of datetime
+returningexprs	166	55	reached: returning: call of hex
+returningexprs	30	10	reached: returning: call of julianday
+returningexprs	259	86	reached: returning: call of lower
+returningexprs	335	111	reached: returning: call of randomblob
+returningexprs	90	30	reached: returning: call of strftime
+returningexprs	22	7	reached: returning: call of time
+returningexprs	158	52	reached: returning: call of unixepoch
+returningexprs	781	260	reached: returning: column beside an expression
+returningexprs	416	138	reached: returning: column by the name of its table
+returningexprs	45	15	reached: returning: delete that fails
+returningexprs	158	52	reached: returning: delete that returns a row
+returningexprs	152	50	reached: returning: delete that returns no row
+returningexprs	144	48	reached: returning: delete that returns several rows
+returningexprs	10	3	reached: returning: error before the first row: division by zero
+returningexprs	14	4	reached: returning: error before the first row: integer overflow
+returningexprs	73	24	reached: returning: error of a row: division by zero
+returningexprs	74	24	reached: returning: error of a row: integer overflow
+returningexprs	35	11	reached: returning: error of a row: length of randomblob that is NULL or below 1
+returningexprs	16	5	reached: returning: error of a row: real result that is not finite
+returningexprs	130	43	reached: returning: expression over a column that the update sets
+returningexprs	7	2	reached: returning: insert of several rows or nothing that fails
+returningexprs	31	10	reached: returning: insert of several rows or nothing that returns a row
+returningexprs	4	1	reached: returning: insert of several rows or nothing that returns no row
+returningexprs	47	15	reached: returning: insert of several rows or nothing that returns several rows
+returningexprs	28	9	reached: returning: insert of several rows or update that fails
+returningexprs	6	2	reached: returning: insert of several rows or update that returns a row
+returningexprs	190	63	reached: returning: insert of several rows or update that returns several rows
+returningexprs	17	5	reached: returning: insert of several rows that fails
+returningexprs	79	26	reached: returning: insert of several rows that returns several rows
+returningexprs	9	3	reached: returning: insert or nothing that fails
+returningexprs	70	23	reached: returning: insert or nothing that returns a row
+returningexprs	39	13	reached: returning: insert or nothing that returns no row
+returningexprs	12	4	reached: returning: insert or update that fails
+returningexprs	276	92	reached: returning: insert or update that returns a row
+returningexprs	19	6	reached: returning: insert or update that returns no row
+returningexprs	17	5	reached: returning: insert that fails
+returningexprs	190	63	reached: returning: insert that returns a row
+returningexprs	394	131	reached: returning: operator *
+returningexprs	444	148	reached: returning: operator +
+returningexprs	576	192	reached: returning: operator -
+returningexprs	304	101	reached: returning: operator /
+returningexprs	311	103	reached: returning: operator ||
+returningexprs	37	12	reached: returning: refused: add seconds to the time in RETURNING
+returningexprs	74	24	reached: returning: refused: run a subquery of RETURNING after the statement
+returningexprs	32	10	reached: returning: refused: run an EXISTS of RETURNING after the statement
+returningexprs	40	13	reached: returning: refused: write * for * of a table in RETURNING
+returningexprs	28	9	reached: returning: result of !=
+returningexprs	31	10	reached: returning: result of <
+returningexprs	32	10	reached: returning: result of <=
+returningexprs	25	8	reached: returning: result of =
+returningexprs	19	6	reached: returning: result of >
+returningexprs	43	14	reached: returning: result of >=
+returningexprs	36	12	reached: returning: result of IN
+returningexprs	17	5	reached: returning: result of IS NOT NULL
+returningexprs	15	5	reached: returning: result of IS NULL
+returningexprs	29	9	reached: returning: result of NOT IN
+returningexprs	87	29	reached: returning: update that fails
+returningexprs	278	92	reached: returning: update that returns a row
+returningexprs	261	87	reached: returning: update that returns no row
+returningexprs	245	81	reached: returning: update that returns several rows
+returningexprs	1412	470	reached: returning: value
+returningexprs	345	115	reached: returning: value alone
+returningexprs	189	63	reached: rows: a default with randomblob for each row
+returningexprs	7	2	reached: rows: do nothing that writes some of its rows
+returningexprs	13	4	reached: rows: do nothing with parameters
+returningexprs	13	4	reached: rows: do nothing: ok
+returningexprs	6	2	reached: rows: do update that changes a row
+returningexprs	3	1	reached: rows: do update whose row meets an earlier one
+returningexprs	7	2	reached: rows: do update with parameters
+returningexprs	7	2	reached: rows: do update: ok
+returningexprs	9	3	reached: rows: insert with parameters
+returningexprs	4	1	reached: rows: insert: fails on a later row
+returningexprs	3	1	reached: rows: insert: fails on a later row: UNIQUE constraint failed
+returningexprs	3	1	reached: rows: insert: fails on the first row
+returningexprs	3	1	reached: rows: insert: fails on the first row: UNIQUE constraint failed
+returningexprs	169	56	reached: rows: insert: ok
+returningexprs	86	28	reached: select * with NULL ok
+returningexprs	52	17	reached: select of names ok
+returningexprs	259	86	reached: select read by the access that the model chooses
+returningexprs	68	22	reached: select without ORDER BY whose rows came in the order of the key of its access
+returningexprs	60	20	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+returningexprs	62	20	reached: time: date in DEFAULT
+returningexprs	75	25	reached: time: datetime in DEFAULT
+returningexprs	25	8	reached: time: datetime in SET
+returningexprs	245	81	reached: time: statement at a year before 0
+returningexprs	244	81	reached: time: statement at the last millisecond of a day
+returningexprs	123	41	reached: time: statement at the last millisecond of a minute
+returningexprs	320	106	reached: time: statement at the last millisecond of a second
+returningexprs	49	16	reached: time: statement at the last millisecond of a year
+returningexprs	122	40	reached: time: statement at the last millisecond of an hour
+returningexprs	8	2	reached: upsert do nothing without a conflict ok
+returningexprs	4	1	reached: upsert do update on a conflict ok
+returningexprs	6	2	reached: upsert do update with WHERE on a conflict ok
+returningexprs	6	2	reached: upsert do update with WHERE without a conflict ok
+returningexprs	4	1	reached: upsert do update without a conflict ok
+returningexprs	22	7	reached: upsert with DO NOTHING that computes a default expression: ok
+returningexprs	27	9	reached: upsert with DO UPDATE that computes a default expression: ok
+returningexprs	5	1	reached: upsert with arithmetic in DO UPDATE ok
+returningexprs	6	2	reached: upsert with excluded.c in DO UPDATE ok

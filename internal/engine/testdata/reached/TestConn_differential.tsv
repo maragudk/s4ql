@@ -439,8 +439,8 @@ several	38	12	delete attempt to write a readonly database
 several	124	=	excused: a value of another type than its column, checked against s4ql's rule
 several	4	=	excused: already exists after the start of a table, accepted
 several	48	=	excused: an argument that no column holds, checked against s4ql's rule
-several	32	=	excused: arithmetic refused by the rule of exact types
-several	71	=	excused: evaluation error that SQLite's result of its operator justifies
+several	33	=	excused: arithmetic refused by the rule of exact types
+several	70	=	excused: evaluation error that SQLite's result of its operator justifies
 several	166	=	excused: the wrong number of arguments, checked against s4ql's rule
 several	76	25	reached: WHERE run by every path on a table with an index
 several	8	2	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
@@ -1357,7 +1357,6 @@ time	6	2	reached: statement that succeeded in a write transaction after an evalu
 time	23	7	reached: time: advice followed: leave the column out of an insert
 time	33	11	reached: time: advice followed: leave the modifier out
 time	26	8	reached: time: advice followed: select the column
-time	62	20	reached: time: advice followed: select the time in a statement of its own
 time	42	14	reached: time: advice followed: subtract seconds
 time	34	11	reached: time: advice followed: write strftime for datetime
 time	33	11	reached: time: advice followed: write strftime for time
@@ -1396,7 +1395,6 @@ time	34	11	reached: time: refused: leave the modifier out
 time	33	11	reached: time: refused: pass the value of a modifier
 time	34	11	reached: time: refused: pass the value of another time
 time	31	10	reached: time: refused: select the column
-time	37	12	reached: time: refused: select the time in a statement of its own
 time	46	15	reached: time: refused: subtract seconds
 time	34	11	reached: time: refused: write strftime for datetime
 time	33	11	reached: time: refused: write strftime for time
@@ -1662,3 +1660,151 @@ or	1364	454	reached: upsert on a conflict ok
 or	1637	545	reached: upsert without a conflict ok
 or	33	11	update attempt to write a readonly database
 or	173	57	update with a parameter attempt to write a readonly database
+returningexprs	45	15	delete attempt to write a readonly database
+returningexprs	32	10	reached: WHERE run by every path on a table with an index
+returningexprs	26	8	reached: aggregates: max(x) integer
+returningexprs	17	5	reached: aggregates: max(x) with NULL left out
+returningexprs	9	3	reached: aggregates: min/max tie at winner
+returningexprs	5	1	reached: aggregates: min/max winner first
+returningexprs	7	2	reached: aggregates: min/max winner in the middle
+returningexprs	4	1	reached: aggregates: min/max winner last
+returningexprs	20	6	reached: aggregates: ok in a write transaction after its own writes
+returningexprs	39	13	reached: arithmetic: table read back after an evaluation error in a write transaction
+returningexprs	138	46	reached: commit of a transaction whose statement with RETURNING gave rows
+returningexprs	102	34	reached: commit of a transaction whose update or delete changed rows
+returningexprs	42	14	reached: commit of a transaction with a create index or a drop index
+returningexprs	45	15	reached: commit of a transaction with an evaluation error
+returningexprs	58	19	reached: count(*): by full table scan
+returningexprs	15	5	reached: count(*): ok in a read-only transaction
+returningexprs	20	6	reached: count(*): ok in a write transaction after its own writes
+returningexprs	4	1	reached: count(*): ok in a write transaction before writes
+returningexprs	3	1	reached: count(*): ok, 0 rows on an empty table
+returningexprs	28	9	reached: count(*): ok, all rows without WHERE
+returningexprs	19	6	reached: create index attempt to write a readonly database
+returningexprs	19	6	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+returningexprs	53	17	reached: create index if not exists did its work in a write transaction
+returningexprs	14	4	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
+returningexprs	20	6	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+returningexprs	36	12	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+returningexprs	51	17	reached: create table if not exists did its work in a write transaction
+returningexprs	46	15	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+returningexprs	63	21	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+returningexprs	60	20	reached: insert that computes a default expression in a read-only transaction: fails with attempt to write a readonly database
+returningexprs	85	28	reached: insert that computes a default expression in a write transaction: ok
+returningexprs	4	1	reached: insert that leaves out a column with a default of integer attempt to write a readonly database in a read-only transaction
+returningexprs	4	1	reached: insert that leaves out a column with a default of integer ok in a write transaction
+returningexprs	70	23	reached: read both ways
+returningexprs	20	6	reached: read both ways in a read-only transaction
+returningexprs	157	52	reached: returning: * beside other result columns
+returningexprs	104	34	reached: returning: SQLite's error: NOT NULL constraint failed
+returningexprs	82	27	reached: returning: SQLite's error: UNIQUE constraint failed
+returningexprs	21	7	reached: returning: advice followed: add seconds to the time in RETURNING
+returningexprs	64	21	reached: returning: advice followed: run a subquery of RETURNING after the statement
+returningexprs	31	10	reached: returning: advice followed: run an EXISTS of RETURNING after the statement
+returningexprs	26	8	reached: returning: advice followed: write * for * of a table in RETURNING
+returningexprs	715	238	reached: returning: alias
+returningexprs	18	6	reached: returning: call of date
+returningexprs	51	17	reached: returning: call of datetime
+returningexprs	158	52	reached: returning: call of hex
+returningexprs	23	7	reached: returning: call of julianday
+returningexprs	193	64	reached: returning: call of lower
+returningexprs	294	98	reached: returning: call of randomblob
+returningexprs	63	21	reached: returning: call of strftime
+returningexprs	23	7	reached: returning: call of time
+returningexprs	129	43	reached: returning: call of unixepoch
+returningexprs	655	218	reached: returning: column beside an expression
+returningexprs	352	117	reached: returning: column by the name of its table
+returningexprs	25	8	reached: returning: delete that fails
+returningexprs	101	33	reached: returning: delete that returns a row
+returningexprs	161	53	reached: returning: delete that returns no row
+returningexprs	113	37	reached: returning: delete that returns several rows
+returningexprs	3	1	reached: returning: error before the first row: division by zero
+returningexprs	10	3	reached: returning: error before the first row: integer overflow
+returningexprs	41	13	reached: returning: error of a row: division by zero
+returningexprs	61	20	reached: returning: error of a row: integer overflow
+returningexprs	11	3	reached: returning: error of a row: length of randomblob that is NULL or below 1
+returningexprs	10	3	reached: returning: error of a row: real result that is not finite
+returningexprs	98	32	reached: returning: expression over a column that the update sets
+returningexprs	9	3	reached: returning: insert of several rows or nothing that fails
+returningexprs	14	4	reached: returning: insert of several rows or nothing that returns a row
+returningexprs	4	1	reached: returning: insert of several rows or nothing that returns no row
+returningexprs	58	19	reached: returning: insert of several rows or nothing that returns several rows
+returningexprs	19	6	reached: returning: insert of several rows or update that fails
+returningexprs	5	1	reached: returning: insert of several rows or update that returns a row
+returningexprs	142	47	reached: returning: insert of several rows or update that returns several rows
+returningexprs	13	4	reached: returning: insert of several rows that fails
+returningexprs	84	28	reached: returning: insert of several rows that returns several rows
+returningexprs	3	1	reached: returning: insert or nothing that fails
+returningexprs	71	23	reached: returning: insert or nothing that returns a row
+returningexprs	23	7	reached: returning: insert or nothing that returns no row
+returningexprs	10	3	reached: returning: insert or update that fails
+returningexprs	221	73	reached: returning: insert or update that returns a row
+returningexprs	9	3	reached: returning: insert or update that returns no row
+returningexprs	13	4	reached: returning: insert that fails
+returningexprs	147	49	reached: returning: insert that returns a row
+returningexprs	303	101	reached: returning: operator *
+returningexprs	324	108	reached: returning: operator +
+returningexprs	461	153	reached: returning: operator -
+returningexprs	233	77	reached: returning: operator /
+returningexprs	246	82	reached: returning: operator ||
+returningexprs	39	13	reached: returning: refused: add seconds to the time in RETURNING
+returningexprs	91	30	reached: returning: refused: run a subquery of RETURNING after the statement
+returningexprs	44	14	reached: returning: refused: run an EXISTS of RETURNING after the statement
+returningexprs	41	13	reached: returning: refused: write * for * of a table in RETURNING
+returningexprs	25	8	reached: returning: result of !=
+returningexprs	19	6	reached: returning: result of <
+returningexprs	30	10	reached: returning: result of <=
+returningexprs	29	9	reached: returning: result of =
+returningexprs	24	8	reached: returning: result of >
+returningexprs	23	7	reached: returning: result of >=
+returningexprs	27	9	reached: returning: result of IN
+returningexprs	9	3	reached: returning: result of IS NOT NULL
+returningexprs	11	3	reached: returning: result of IS NULL
+returningexprs	18	6	reached: returning: result of NOT IN
+returningexprs	44	14	reached: returning: update that fails
+returningexprs	181	60	reached: returning: update that returns a row
+returningexprs	286	95	reached: returning: update that returns no row
+returningexprs	202	67	reached: returning: update that returns several rows
+returningexprs	1079	359	reached: returning: value
+returningexprs	308	102	reached: returning: value alone
+returningexprs	52	17	reached: roll back of a transaction whose statement with RETURNING gave rows
+returningexprs	39	13	reached: roll back of a transaction whose update or delete changed rows
+returningexprs	10	3	reached: roll back of a transaction with a create index or a drop index
+returningexprs	12	4	reached: roll back of a transaction with an evaluation error
+returningexprs	15	5	reached: rows: do update that changes a row
+returningexprs	6	2	reached: rows: do update that writes some of its rows
+returningexprs	21	7	reached: rows: do update with parameters
+returningexprs	4	1	reached: rows: do update: fails on a later row
+returningexprs	4	1	reached: rows: do update: fails on a later row: NOT NULL constraint failed
+returningexprs	21	7	reached: rows: do update: ok
+returningexprs	44	14	reached: rows: fails before its rows: attempt to write a readonly database
+returningexprs	40	13	reached: rows: fails before its rows: no such table
+returningexprs	44	14	reached: rows: insert in a read-only transaction: attempt to write a readonly database
+returningexprs	14	4	reached: rows: insert in a read-only transaction: no such table
+returningexprs	3	1	reached: rows: insert in a write transaction: UNIQUE constraint failed
+returningexprs	5	1	reached: rows: insert in a write transaction: no such table
+returningexprs	66	22	reached: rows: insert in a write transaction: ok
+returningexprs	9	3	reached: rows: insert with parameters
+returningexprs	6	2	reached: rows: insert: fails on a later row
+returningexprs	5	1	reached: rows: insert: fails on a later row: UNIQUE constraint failed
+returningexprs	113	37	reached: rows: insert: ok
+returningexprs	3	1	reached: rows: table read back in a write transaction after a later row failed: UNIQUE constraint failed
+returningexprs	301	100	reached: select read by the access that the model chooses
+returningexprs	76	25	reached: select without ORDER BY whose rows came in the order of the key of its access
+returningexprs	62	20	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+returningexprs	83	27	reached: time: date in DEFAULT
+returningexprs	61	20	reached: time: datetime in DEFAULT
+returningexprs	23	7	reached: time: datetime in SET
+returningexprs	198	66	reached: time: statement at a year before 0
+returningexprs	194	64	reached: time: statement at the last millisecond of a day
+returningexprs	85	28	reached: time: statement at the last millisecond of a minute
+returningexprs	284	94	reached: time: statement at the last millisecond of a second
+returningexprs	35	11	reached: time: statement at the last millisecond of a year
+returningexprs	81	27	reached: time: statement at the last millisecond of an hour
+returningexprs	441	147	reached: time: statement of a write transaction that reads another time than an earlier one
+returningexprs	5	1	reached: upsert do update on a conflict in a write transaction ok
+returningexprs	11	3	reached: upsert in a read-only transaction attempt to write a readonly database
+returningexprs	13	4	reached: upsert on a conflict ok
+returningexprs	15	5	reached: upsert without a conflict ok
+returningexprs	58	19	update attempt to write a readonly database
+returningexprs	196	65	update with a parameter attempt to write a readonly database

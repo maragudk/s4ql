@@ -736,7 +736,6 @@
 2	time: advice followed: leave the column out of an insert
 15	time: advice followed: leave the modifier out
 10	time: advice followed: select the column
-17	time: advice followed: select the time in a statement of its own
 8	time: advice followed: subtract seconds
 11	time: advice followed: write strftime for datetime
 19	time: advice followed: write strftime for time
@@ -775,7 +774,6 @@
 19	time: refused: pass the value of a modifier
 17	time: refused: pass the value of another time
 16	time: refused: select the column
-12	time: refused: select the time in a statement of its own
 15	time: refused: subtract seconds
 12	time: refused: write strftime for datetime
 20	time: refused: write strftime for time
@@ -942,3 +940,80 @@
 9	or: write of its own that fails
 87	or: write of the log
 584	or: write of the log before a transaction
+# Expressions in RETURNING, of the profile returningexprs: a third of what it reaches.
+760	returning: * beside other result columns
+69	returning: SQLite's error: NOT NULL constraint failed
+43	returning: SQLite's error: UNIQUE constraint failed
+2	returning: SQLite's error: string or blob too big
+3070	returning: alias
+100	returning: call of date
+154	returning: call of datetime
+484	returning: call of hex
+85	returning: call of julianday
+736	returning: call of lower
+1065	returning: call of randomblob
+348	returning: call of strftime
+129	returning: call of time
+527	returning: call of unixepoch
+2602	returning: column beside an expression
+1348	returning: column by the name of its table
+17	returning: delete that fails
+462	returning: delete that returns a row
+399	returning: delete that returns no row
+446	returning: delete that returns several rows
+4	returning: error before the first row: division by zero
+7	returning: error before the first row: integer overflow
+31	returning: error of a row: division by zero
+40	returning: error of a row: integer overflow
+10	returning: error of a row: length of randomblob that is NULL or below 1
+7	returning: error of a row: real result that is not finite
+285	returning: expression over a column that the update sets
+5	returning: insert of several rows or nothing that fails
+32	returning: insert of several rows or nothing that returns a row
+4	returning: insert of several rows or nothing that returns no row
+243	returning: insert of several rows or nothing that returns several rows
+11	returning: insert of several rows or update that fails
+16	returning: insert of several rows or update that returns a row
+3	returning: insert of several rows or update that returns no row
+655	returning: insert of several rows or update that returns several rows
+9	returning: insert of several rows that fails
+446	returning: insert of several rows that returns several rows
+2	returning: insert or nothing that fails
+288	returning: insert or nothing that returns a row
+28	returning: insert or nothing that returns no row
+5	returning: insert or update that fails
+882	returning: insert or update that returns a row
+13	returning: insert or update that returns no row
+9	returning: insert that fails
+782	returning: insert that returns a row
+1222	returning: operator *
+1307	returning: operator +
+1808	returning: operator -
+958	returning: operator /
+1029	returning: operator ||
+36	returning: refused: add seconds to the time in RETURNING
+72	returning: refused: run a subquery of RETURNING after the statement
+32	returning: refused: run an EXISTS of RETURNING after the statement
+34	returning: refused: write * for * of a table in RETURNING
+108	returning: result of !=
+84	returning: result of <
+86	returning: result of <=
+72	returning: result of =
+90	returning: result of >
+68	returning: result of >=
+110	returning: result of IN
+56	returning: result of IS NOT NULL
+57	returning: result of IS NULL
+126	returning: result of NOT IN
+40	returning: update that fails
+567	returning: update that returns a row
+658	returning: update that returns no row
+628	returning: update that returns several rows
+4416	returning: value
+1233	returning: value alone
+436	returning: write in a read-only transaction
+1117	returning: write in a write transaction
+640	returning: write of its own that changes nothing
+51	returning: write of its own that fails
+715	returning: write of the log
+5101	returning: write of the log before a transaction
