@@ -2396,8 +2396,8 @@ func (b0 DropIndex_builder) Build() *DropIndex {
 // deleted one. A batch for a table with a constraint of uniqueness or a unique
 // index lists every column. Its rows can pass through a state in which two
 // have the same unique values, as where two rows exchange theirs, and the last
-// row of the commit leaves none: replay takes the row that is in the way out,
-// and a later row of the commit writes it again.
+// row of the commit leaves none: a reader sets the row that is in the way
+// aside, and a later row of the commit writes it again.
 type UpsertRows struct {
 	state                  protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Table       *string                `protobuf:"bytes,1,opt,name=table"`

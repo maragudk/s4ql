@@ -1470,13 +1470,13 @@ func checkDropIndex(t testing.TB, open func(testing.TB) *db, src string, s *stmt
 	t.Helper()
 	if strings.HasPrefix(s.Index.Fold(), "sqlite_") {
 		d := open(t)
-		d.must(createFor("s4ql t", "v"))
+		d.must(createFor("s4ql "+map[bool]string{true: "u", false: "t"}[strings.HasPrefix(s.Index.Fold(), "sqlite_autoindex_s4ql t_")], "v"))
 		if s.IfExists {
 			d.nothing(src)
 		} else {
 			sqliteError(t, src, d.exec(src), 1, "no such index: "+s.Index.Value)
 		}
-		if table, ok := strings.CutPrefix(s.Index.Fold(), "sqlite_autoindex_"); ok && strings.HasSuffix(table, "_1") && len(table) > 2 {
+		if table, ok := strings.CutPrefix(s.Index.Fold(), "sqlite_autoindex_"); ok && strings.HasSuffix(table, "_1") && len(table) > 2 && !strings.HasPrefix(table, "sqlite_") {
 			d.must(createFor(strings.TrimSuffix(table, "_1"), "v"))
 			sqliteError(t, src, d.exec(src), 1, "index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped")
 			sqliteError(t, src, d.exec(canonical(s)), 1, "index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped")

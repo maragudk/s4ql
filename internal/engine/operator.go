@@ -1655,9 +1655,10 @@ func (r *replaceTable) run(ctx context.Context) (int64, error) {
 // table, below a filter if the statement has a WHERE. It changes them as [changeRows] says, and fails,
 // as SQLite fails the row that it changes, with `string or blob too big` for a row whose record is too
 // long, and with SQLite's error of uniqueness for a row whose new key, or whose new values of another
-// set of unique columns, another row has, also one that an earlier row of the statement wrote. Where SQLite changes the rows in the order of an index, as
-// [changeOrder] says, the update changes them in the order of the key, and replays a run that fails for
-// a row in SQLite's order, as [replayer] says, for SQLite's error.
+// set of unique columns, another row has, also one that an earlier row of the statement wrote. Where
+// SQLite changes the rows in the order of an index, as [changeOrder] says, the update changes them in the
+// order of the key, and replays a run that fails for a row in SQLite's order, as [replayer] says, for
+// SQLite's error. An update that draws or that sets a unique column runs once, in SQLite's order.
 type update struct {
 	w     writer
 	table *s4qlpb.CreateTable
@@ -1677,8 +1678,8 @@ type update struct {
 	// order holds the indexes of positions in the order of the table.
 	order []int
 	// changes is the order in which SQLite changes the rows, as [changeOrder] says, which the update
-	// follows in its run where it is the order of the key or the update draws, and otherwise in a
-	// replay.
+	// follows in its run where it is the order of the key, or the update draws or sets a unique column,
+	// and otherwise in a replay.
 	changes changeOrder
 	// draws reports whether the update calls randomblob in SET or in its WHERE, whose values are new
 	// at each call: it reads its rows once, in SQLite's order, and never again, since another read
@@ -2109,7 +2110,8 @@ func changeRows(ctx context.Context, w writer, name string, key []int, src sourc
 }
 
 // changeOrder is the order in which SQLite changes the rows that an update finds, which an update
-// follows where it is the order of the key, and otherwise in a replay, as [update.run] says. SQLite
+// follows where it is the order of the key, or where the update draws or sets a unique column, and
+// otherwise in a replay, as [update.run] says. SQLite
 // changes each row as its access finds it, in one pass, unless the update sets a column of
 // the primary key or of the index that the access reads by, its WHERE has a subquery, or it has
 // RETURNING; and otherwise it collects the keys of the rows first and changes the rows in the order

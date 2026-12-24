@@ -141,7 +141,7 @@ func TestError(t *testing.T) {
 		const failed = "UNIQUE constraint failed: t2.n"
 		check(db, "insert into t2 values (3, 1)", failed, failed)
 		check(db, "update t2 set n = n + 1", failed, failed+"; the UPDATE changes the row that has these values after this one; "+
-			"write two in one transaction, the first to values that no row has, as in SET n = -1 - n, and the second to the new ones, as in SET n = -n")
+			"write two in one transaction, the first to values that no row has, as in SET n = -1 - (n + 1) for SET n = n + 1, and the second to the new ones, as in SET n = -1 - n")
 		exec(t, db, "create unique index t2k on t2 (n desc, k)")
 		is.NotError(t, db.Close())
 

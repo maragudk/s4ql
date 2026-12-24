@@ -518,9 +518,9 @@ internal/core/tx.go Tx.touch swap arguments: fmt.Sprint("s4ql_touched_", tx.temp
 	The names of the temporary tables need only differ from each other, which they still do.
 internal/core/tx.go Tx.touch swap arguments: fmt.Sprint("s4ql_existed_", tx.temps) => fmt.Sprint(tx.temps, "s4ql_existed_")
 	The names of the temporary tables need only differ from each other, which they still do.
-internal/core/tx.go Tx.createKeyTable condition: err != nil => false
+internal/core/tx.go conn.createKeyTable condition: err != nil => false
 	No test can reach it: typeSQL fails only for a type that the table, which the core checked when it was created or loaded, cannot have.
-internal/core/tx.go Tx.createKeyTable remove statement: return err =>
+internal/core/tx.go conn.createKeyTable remove statement: return err =>
 	No test can reach it: typeSQL fails only for a type that the table, which the core checked when it was created or loaded, cannot have.
 internal/core/tx.go Tx.touch condition: err != nil => false #2
 	count gives 0 with its error, so the test of first that follows gives back the error.
@@ -933,7 +933,7 @@ internal/engine/tx.go Conn.writeIn remove statement: planted.nullDefault = c.e.b
 	The planted bug nullDefault left out of a write in a transaction, which statements of their own find, as for skipUnique and convertReal.
 
 # DEFAULT of slice 11 in the core, internal/core.
-internal/core/cache.go cacheVersion constant: 5 => 6
+internal/core/cache.go cacheVersion constant: 6 => 7
 	The version is only compared with itself and written into a new cache; a cache of each earlier layout (1, 2, 3, 4) is still refused, and no cache of version 6 exists.
 internal/core/default.go defaultSQL constant: -1 => -2
 	strconv.FormatFloat writes the shortest form for every negative precision (prec < 0 in internal/strconv/ftoa.go), as for -1.

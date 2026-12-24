@@ -5724,7 +5724,7 @@ var sequences = map[string][]step{
 		{callExec, "drop index if exists t4", "exec: 1 affected, last insert id 0"},
 		{callExec, "create index if not exists i1 on t9 (v2)", "exec: exec failed with 1/1: no such table: main.t9"},
 		// What slice 9 does not support.
-		{callExec, "create unique index i2 on t4 (v2)", "exec: exec failed with s4ql: not supported: UNIQUE INDEX (at offset 7)"},
+		{callExec, "create unique index i2 on t4 (v2) where v2 > 0", "exec: exec failed with s4ql: not supported: partial index (at offset 34)"},
 		{callExec, "create index i2 on t4 (v2) where v2 is not null", "exec: exec failed with s4ql: not supported: partial index (at offset 27)"},
 		{callExec, "create index i2 on t4 (v2, V2)", "exec: exec failed with s4ql: not supported: column named twice (at offset 27)"},
 		{callExec, "create index i2 on t4 ()", `exec: exec failed with 1/1: near ")": syntax error`},
@@ -6718,7 +6718,7 @@ func TestPair(t *testing.T) {
 				_, err = p.o.ExecContext(t.Context(), "release walk")
 				is.NotError(t, err)
 			}()
-			_, _, failure := p.severalWalk(src, false, parts, splitErr, args, got, p.o)
+			_, _, failure := p.severalWalk(src, false, parts, splitErr, args, got, p.o, nil)
 			return failure
 		}
 		const severalUpsert = "insert into t4 (v1, v3) values (1, 2.0) on conflict (v1) do update set v4 = excluded.v3; select v1 from t4"
@@ -7012,7 +7012,7 @@ func TestPair(t *testing.T) {
 				_, err = p.o.ExecContext(t.Context(), "release walk")
 				is.NotError(t, err)
 			}()
-			_, _, failure := p.severalWalk(src, false, parts, splitErr, args, got, p.o)
+			_, _, failure := p.severalWalk(src, false, parts, splitErr, args, got, p.o, nil)
 			return failure
 		}
 		noSuchTable := run(t, p.o, callExec, "insert into nosuch values (1)", [][]any{nil}, severalMattnText)
@@ -7484,7 +7484,7 @@ func TestPair(t *testing.T) {
 			} {
 				parts, splitErr := stmt.Split(src)
 				is.NotError(t, splitErr, src)
-				_, _, failure := p.severalWalk(src, false, parts, splitErr, nil, outcome{call: callExec, affected: "0", lastID: "0"}, p.o)
+				_, _, failure := p.severalWalk(src, false, parts, splitErr, nil, outcome{call: callExec, affected: "0", lastID: "0"}, p.o, nil)
 				is.True(t, failure != "", src)
 			}
 
@@ -7492,7 +7492,7 @@ func TestPair(t *testing.T) {
 			src := `select "nope"; select 1`
 			parts, splitErr := stmt.Split(src)
 			is.NotError(t, splitErr)
-			_, _, failure = p.severalWalk(src, false, parts, splitErr, nil, outcome{call: callExec, failed: "exec", err: "1/1: no such table: bogus"}, p.o)
+			_, _, failure = p.severalWalk(src, false, parts, splitErr, nil, outcome{call: callExec, failed: "exec", err: "1/1: no such table: bogus"}, p.o, nil)
 			is.True(t, failure != "", "wrong error on select \"nope\"; select 1")
 		})
 
@@ -8425,7 +8425,8 @@ func (p *pair) several(src string, c call, supported bool, runs [][]any) (outcom
 		}
 		savepoint("savepoint several")
 		var at outcome
-		stopped, at, failure = p.severalWalk(src, supported, parts, failed, args, got, o)
+		ordered := &orderedText{src: src, parts: slices.Clone(parts)}
+		stopped, at, failure = p.severalWalk(src, supported, parts, failed, args, got, o, ordered)
 		savepoint("rollback to several")
 		savepoint("release several")
 		var beforeChanges, afterChanges int64
@@ -8433,7 +8434,7 @@ func (p *pair) several(src string, c call, supported bool, runs [][]any) (outcom
 			if p.tx != nil && scope == p.tx.kind() {
 				is.NotError(tb, o.QueryRowContext(tb.Context(), "select total_changes()").Scan(&beforeChanges))
 			}
-			failure = p.severalMattn(src, parts, stopped, at, args, got, o)
+			failure = p.severalMattn(ordered.src, ordered.parts, stopped, at, args, got, severalExcuse(src, parts), o)
 			if failure == "" && p.tx != nil && scope == p.tx.kind() {
 				is.NotError(tb, o.QueryRowContext(tb.Context(), "select total_changes()").Scan(&afterChanges))
 				if afterChanges > beforeChanges {
@@ -8524,7 +8525,8 @@ func driverRefusal(args []any) string {
 // severalMattn runs mattn's own Exec on o after [pair.severalWalk] of the text src of several
 // statements, with the arguments args, whose walk stopped at the part of the number stopped of
 // parts, with SQLite's outcome at of the statement there if the walk ran it in SQLite, and checks
-// it against s4ql's outcome got. It gives what differs, or "":
+// it against s4ql's outcome got, with the excuse of [severalExcuse] for the text. It gives what differs,
+// or "":
 //
 //   - A text that s4ql ran to its end runs whole, as [pair.severalRan] says.
 //   - A text at whose statement SQLite gave the error at which the walk stopped runs whole, and
@@ -8534,13 +8536,13 @@ func driverRefusal(args []any) string {
 //     statements there, and mattn's Exec must run it. Too few arguments for a statement is such an
 //     error: mattn prepares the statement before it counts its arguments, and may fail on its names
 //     where s4ql counts first.
-func (p *pair) severalMattn(src string, parts []stmt.Part, stopped int, at outcome, args []any, got outcome, o runner) string {
+func (p *pair) severalMattn(src string, parts []stmt.Part, stopped int, at outcome, args []any, got outcome, excuse string, o runner) string {
 	tb := p.tb
 	tb.Helper()
 	ctx := tb.Context()
 	switch {
 	case got.failed == "":
-		return p.severalRan(src, parts, args, got, o)
+		return p.severalRan(src, parts, args, got, excuse, o)
 	case at.failed != "":
 		p.y.compared()
 		if stopped == len(parts) {
@@ -8569,8 +8571,8 @@ func (p *pair) severalMattn(src string, parts []stmt.Part, stopped int, at outco
 
 // severalRan compares the text src of several statements, with the arguments args, which s4ql ran to
 // its end with the outcome got, with one Exec of it in mattn on o, as [pair.several] says, and gives
-// what differs, or "".
-func (p *pair) severalRan(src string, parts []stmt.Part, args []any, got outcome, o runner) string {
+// what differs, or "". The excuse is that of [severalExcuse] for mattn's result.
+func (p *pair) severalRan(src string, parts []stmt.Part, args []any, got outcome, excuse string, o runner) string {
 	tb := p.tb
 	tb.Helper()
 	ctx := tb.Context()
@@ -8600,7 +8602,6 @@ func (p *pair) severalRan(src string, parts []stmt.Part, args []any, got outcome
 		return fmt.Sprintf("s4ql gives %v, and SQLite's count of changes after the text in mattn is %v", got, changes)
 	}
 	if want.affected != fmt.Sprint(changes) {
-		excuse := severalExcuse(src, parts)
 		if excuse == excusedSeveralEnd && want.affected != "0" || excuse == excusedSeveralReturning && want.affected != before {
 			excuse = ""
 		}
@@ -8694,7 +8695,10 @@ func severalMattnText(tb testing.TB, err error) string {
 // taken for the first, where s4ql stops if it follows its rules. An s4ql that ran the first and
 // failed at the second changed the state that the tables read back after the text show, but for a
 // first that changes nothing, such as a select, which the checks of a statement alone judge.
-func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed error, args []any, got outcome, o runner) (int, outcome, string) {
+//
+// It runs each statement in s4ql's order of rows, as [pair.inOrder] writes it, and leaves the text of the
+// statements so in ordered, if that is not nil.
+func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed error, args []any, got outcome, o runner, ordered *orderedText) (int, outcome, string) {
 	tb := p.tb
 	tb.Helper()
 	spans := make([]stmt.Span, len(parts))
@@ -8766,7 +8770,7 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 				return i, outcome{}, failure
 			}
 		}
-		refusal := ""
+		refusal, inOrder := "", text
 		var sub subqueryCheck
 		if i < len(parts) {
 			st, err := stmt.Check(text)
@@ -8785,12 +8789,16 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 			}
 			refusal = p.refusedAlone(text, a, o)
 			if st != nil {
+				inOrder = p.inOrder(st, text, [][]any{a}, o)
+				if ordered != nil {
+					ordered.replace(i, inOrder)
+				}
 				// Evaluate scalar subqueries against the state before this part runs, since a write
 				// changes it; judge only after SQLite shows whether this part came past them.
 				sub = p.checkSubqueries(text, st, a, o)
 			}
 		}
-		want := run(tb, o, callExec, text, [][]any{a}, severalMattnText)
+		want := run(tb, o, callExec, inOrder, [][]any{a}, severalMattnText)
 		p.y.compared()
 		if want.failed == "" {
 			if refusal != "" {

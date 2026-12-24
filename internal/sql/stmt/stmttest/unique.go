@@ -240,9 +240,9 @@ func (d *uniqueDraw) returning(c Call) Call {
 
 // insert one row or several, some of which have the unique values of another, and most with ON CONFLICT.
 func (d *uniqueDraw) insert() Call {
-	if d.r.IntN(5) == 0 {
-		// Two rows that meet each other, and seldom one of the table.
-		set, k := d.t.sets[d.r.IntN(len(d.t.sets))], 40+2*d.r.IntN(5)
+	if set := d.t.sets[d.r.IntN(len(d.t.sets))]; !slices.Contains(set, "k") && d.r.IntN(5) == 0 {
+		// Two rows that meet each other, and seldom one of the table: their k differ, so not for a set with it.
+		k := 40 + 2*d.r.IntN(5)
 		src := "insert into " + d.t.name + " values " + d.apart(k, set, nil) + ", " + d.apart(k+1, set, nil)
 		return d.returning(d.call(src + d.pick("", "", " on conflict do nothing", " on conflict ("+strings.Join(set, ", ")+") do update set n = n + 1")))
 	}
@@ -403,7 +403,7 @@ func (d *uniqueDraw) swap() Call {
 		srcs = []string{"delete from " + t.name + " where " + name + " = " + x, "insert into " + t.name + " values " + row(name, x)}
 	case 3:
 		name := d.integer()
-		srcs = []string{"update " + t.name + " set " + name + " = -1 - " + name, "update " + t.name + " set " + name + " = -" + name}
+		srcs = []string{"update " + t.name + " set " + name + " = -1 - (" + name + " + 1)", "update " + t.name + " set " + name + " = -1 - " + name}
 	default:
 		srcs = []string{"insert into " + t.name + " values " + row(name, x) + " on conflict do nothing",
 			"delete from " + t.name + " where " + name + " = " + x, "insert into " + t.name + " values " + row(name, x) + " on conflict do nothing"}
@@ -417,12 +417,17 @@ func (d *uniqueDraw) swap() Call {
 // deletes them after it.
 func (d *uniqueDraw) chain() Call {
 	t := d.t
-	// The set whose values collide, and its column that the update sets.
+	// The set whose values collide, and its column that the update sets: without a column of the key, and
+	// with no other set of the other columns, which both rows would have the same values of.
 	var set []string
 	name := ""
 	for _, s := range t.sets {
 		for _, column := range s {
-			if !slices.ContainsFunc(s, func(name string) bool { return slices.Contains(t.key, name) }) && !t.isText(column) {
+			inKey := slices.ContainsFunc(s, func(name string) bool { return slices.Contains(t.key, name) })
+			same := slices.ContainsFunc(t.sets, func(other []string) bool {
+				return !slices.ContainsFunc(other, func(name string) bool { return name == column || !slices.Contains(s, name) })
+			})
+			if !inKey && !same && !t.isText(column) {
 				set, name = s, column
 			}
 		}
@@ -494,9 +499,10 @@ func (d *uniqueDraw) index() Call {
 	if name != d.t.name+"_x" || d.r.IntN(2) == 0 {
 		return c
 	}
-	d.s.queue = append(d.s.queue, d.insert(), d.update())
-	d.args = nil
-	d.s.queue = append(d.s.queue, drop())
+	for _, draw := range []func() Call{d.insert, d.update, drop} {
+		d.args = nil
+		d.s.queue = append(d.s.queue, draw())
+	}
 	return c
 }
 

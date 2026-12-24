@@ -269,7 +269,8 @@ func (r *recognizer) createTable(c *ast.CreateTable) *CreateTable {
 		r.reject("table without PRIMARY KEY")
 	}
 	r.take(c.RParen)
-	if key := s.Key(); len(key) == 1 && s.Columns[key[0]].Type == TypeInteger {
+	// A key of several columns can have one alone that the table has.
+	if key := s.Key(); len(key) == 1 && len(s.PrimaryKey) < 2 && s.Columns[key[0]].Type == TypeInteger {
 		for i := range s.Unique {
 			s.Unique[i].BeforePrimaryKey = true
 		}
@@ -309,7 +310,7 @@ func (r *recognizer) tablePrimaryKey(k *ast.TablePrimaryKey, key bool) []Name {
 		case "ignore":
 			r.reject("ON CONFLICT IGNORE in a PRIMARY KEY; leave it out, and write ON CONFLICT (key) DO NOTHING in the INSERT")
 		case "replace":
-			r.reject("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column, and first delete a row that has other unique values of it")
+			r.reject("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column, and first delete every row with another key that has unique values of it")
 		case "fail":
 			r.reject("ON CONFLICT FAIL in a PRIMARY KEY; leave it out, and insert each row in a statement of its own and stop at the first error, which keeps the rows before it")
 		}
@@ -340,9 +341,9 @@ func (r *recognizer) uniqueConflict(c *ast.OnConflict) {
 	case "abort":
 		r.reject("ON CONFLICT ABORT in a UNIQUE; leave it out, since it changes nothing")
 	case "ignore":
-		r.reject("ON CONFLICT IGNORE in a UNIQUE; leave it out, and write ON CONFLICT DO NOTHING in the INSERT")
+		r.reject("ON CONFLICT IGNORE in a UNIQUE; leave it out, and write ON CONFLICT DO NOTHING in the INSERT, with the columns of the UNIQUE as its target")
 	case "replace":
-		r.reject("ON CONFLICT REPLACE in a UNIQUE; leave it out, and delete the row that has the values before the INSERT, in the same transaction")
+		r.reject("ON CONFLICT REPLACE in a UNIQUE; leave it out, and delete the row with another key that has the values before the INSERT, in the same transaction")
 	case "fail":
 		r.reject("ON CONFLICT FAIL in a UNIQUE; leave it out, and insert each row in a statement of its own and stop at the first error, which keeps the rows before it")
 	}
@@ -790,7 +791,7 @@ func (r *recognizer) insert(c *ast.Insert) *Insert {
 	r.accept(c)
 	// The row that an ON CONFLICT clause proposes has the default of each column that the statement
 	// leaves out, so setting every column from excluded gives the row that REPLACE gives.
-	const replace = "REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and first delete a row that has other unique values of it, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL"
+	const replace = "REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and first delete every row with another key that has unique values of it, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL"
 	if r.isNext(c.Insert) && c.Insert.Kind == token.Replace {
 		if c.Upserts != nil {
 			r.reject("REPLACE with ON CONFLICT; write INSERT, since ON CONFLICT decides for a key that the table has, while REPLACE also gives a NOT NULL column its default in place of NULL")
@@ -989,13 +990,10 @@ func (r *recognizer) conflict(table Name, us []*ast.Upsert) Conflict {
 	c.Span = Span{Start: start, End: r.tokens[r.next-1].End()}
 	if len(us) > 1 && r.isNext(us[1].On) {
 		// SQLite takes the first clause whose target the row of the insert meets.
-		r.reject(secondConflict)
+		r.reject("second ON CONFLICT clause; write one ON CONFLICT DO NOTHING if every clause does nothing and together they name the key and every UNIQUE of the table, and otherwise run the change of a row that has the values as an UPDATE before the INSERT, in the same transaction")
 	}
 	return c
 }
-
-// secondConflict is the name of a reject for an insert with more than one ON CONFLICT clause.
-const secondConflict = "second ON CONFLICT clause; write one ON CONFLICT DO NOTHING if every clause does nothing, and otherwise run the change of a row that has the values as an UPDATE before the INSERT, in the same transaction"
 
 // targetColumn o of the target of an ON CONFLICT clause, after the columns of seen, by their folds:
 // the bare name of a column, or one in double quotes, that seen does not have, without ASC or DESC.

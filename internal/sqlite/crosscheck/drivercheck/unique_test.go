@@ -1,7 +1,6 @@
 package drivercheck_test
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
@@ -49,6 +48,25 @@ func (p *pair) inOrder(s stmt.Statement, first string, runs [][]any, o runner) s
 	p.y.reached("unique: update run in the order of s4ql, by the access " + how)
 	at := u.Table.Offset + len(u.Table.Raw)
 	return first[:at] + " indexed by " + stmttest.Quote(index) + first[at:]
+}
+
+// orderedText is a text of several statements, of the given parts, some of which stand in another form than
+// that of the text that they come from.
+type orderedText struct {
+	src   string
+	parts []stmt.Part
+}
+
+// replace the text of the part at i, and move the spans of the parts after it.
+func (t *orderedText) replace(i int, text string) {
+	span := t.parts[i].Span
+	t.src = t.src[:span.Start] + text + t.src[span.End:]
+	more := len(text) - (span.End - span.Start)
+	t.parts[i].Span.End += more
+	for j := i + 1; j < len(t.parts); j++ {
+		t.parts[j].Span.Start += more
+		t.parts[j].Span.End += more
+	}
 }
 
 // uniqueSets of the table of the name with the columns on o: its primary key, and then those of its
@@ -117,6 +135,8 @@ func uniqueOutcome(got outcome) string {
 // error, which is the message and after it the advice for an update whose own order of rows made it fail, and nothing
 // else.
 func advised(err error, e *s4ql.Error) bool {
-	const advice = "; the UPDATE changes the row that has these values after this one; write two in one transaction, the first to values that no row has, as in SET n = -1 - n, and the second to the new ones, as in SET n = -n"
-	return err.Error() == e.Message || slices.Contains([]int{1555, 2067}, e.ExtendedCode) && err.Error() == fmt.Sprint(e.Message, advice)
+	return err.Error() == e.Message || slices.Contains([]int{1555, 2067}, e.ExtendedCode) && slices.Contains([]string{
+		"write two in one transaction, the first to values that no row has, as in SET n = -1 - (n + 1) for SET n = n + 1, and the second to the new ones, as in SET n = -1 - n",
+		"write one in a transaction that gives each row values that no row has, and then one for each row, by its key, with its new values",
+	}, strings.TrimPrefix(err.Error(), e.Message+"; the UPDATE changes the row that has these values after this one; "))
 }

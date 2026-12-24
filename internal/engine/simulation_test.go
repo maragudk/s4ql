@@ -3480,7 +3480,7 @@ func (r *run) verify(ctx context.Context) {
 					r.violate(ctx, "the statement %v at commit %v: %v", a.id, k, failure)
 				}
 			}
-			want := r.runWrite(ctx, o, src, args, false)
+			want := r.runWrite(ctx, o, src, args, false, true)
 			changes, _ := o.changes(r.t)
 			if a.nothing {
 				if after := o.state(r.t); want.err == "" && after != before {
@@ -3667,7 +3667,7 @@ func (r *run) verify(ctx context.Context) {
 						r.violate(ctx, "commit %v: %v", k+1, failure)
 					}
 				}
-				ran := r.runWrite(ctx, o, src, args, false)
+				ran := r.runWrite(ctx, o, src, args, false, true)
 				if ran.err != "" {
 					r.violate(ctx, "commit %v, %q, fails in SQLite: %v", k+1, note, ran.err)
 				}
@@ -3749,7 +3749,10 @@ func (r *run) verify(ctx context.Context) {
 // runWrite runs the text src with the arguments args on the database of o, in a read-only transaction if
 // readOnly, and gives SQLite's answer, or for an update of the profile of uniqueness that of s4ql's order of
 // rows, as [pair.runUpdate] says.
-func (r *run) runWrite(ctx context.Context, o *oracle, src string, args []any, readOnly bool) answer {
+//
+// It counts what the text did to unique sets if counted is set, which it is not for a write that builds a
+// state again that another check has built.
+func (r *run) runWrite(ctx context.Context, o *oracle, src string, args []any, readOnly, counted bool) answer {
 	r.t.Helper()
 	if r.q.Profile() != stmttest.Unique {
 		return o.run(r.t, src, args...)
@@ -3762,11 +3765,14 @@ func (r *run) runWrite(ctx context.Context, o *oracle, src string, args []any, r
 		if want, byRule, failure = (&pair{t: r.t, i: &instance{}, o: o, readOnly: readOnly}).runUpdate(u, src, args); failure != "" {
 			r.violate(ctx, "%v", failure)
 		}
-		if byRule {
+		if byRule && counted {
 			r.event("unique: update that the order of its rows decides, " + map[bool]string{true: "which succeeds", false: "which fails"}[want.err == ""])
 		}
 	} else {
 		want = o.run(r.t, src, args...)
+	}
+	if !counted {
+		return want
 	}
 	changes, _ := o.changes(r.t)
 	if what := o.uniqueWrite(r.t, s, want, changes); what != "" {
@@ -3868,7 +3874,7 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 				} else {
 					src, args, _ = r.flattened(o, of, note, args, "")
 				}
-				r.runWrite(ctx, o, src, args, false)
+				r.runWrite(ctx, o, src, args, false, false)
 			}
 		}
 		if tx.readOnly {
@@ -4013,7 +4019,7 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 					r.violate(ctx, "the statement %v of the transaction %v (%v), which began at commit %v: %v", a.id, tx.id, kind, at, failure)
 				}
 			}
-			want := r.runWrite(ctx, o, src, args, tx.readOnly)
+			want := r.runWrite(ctx, o, src, args, tx.readOnly, true)
 			changes, _ := o.changes(r.t)
 			if a.nothing {
 				if after := o.state(r.t); want.err == "" && after != stateBefore {
@@ -6355,7 +6361,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// where most of them collide again.
 	const (
 		accepted = "fails in SQLite: 19/2067: UNIQUE constraint failed: "
-		refused  = "19/2067: UNIQUE constraint failed: "
+		refused  = "gives 19/2067: UNIQUE constraint failed: "
 	)
 	collided := slices.Concat([]string{"the replay of the log holds", "UNIQUE constraint failed: ", "that an update found is gone", "for which an upsert did not insert its row is gone"}, miswritten, misread)
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
@@ -7196,7 +7202,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"uniqueAsKey", defaultWorkload, "default", stmttest.Unique, []string{"gives 19/1555: UNIQUE constraint failed: "}},
 		{"uniqueOldestFirst", defaultWorkload, "default", stmttest.Unique, []string{", and in SQLite 19/2067: UNIQUE constraint failed: ", ", and in SQLite 19/1555: UNIQUE constraint failed: "}},
 		{"uniqueKeyOrder", defaultWorkload, "default", stmttest.Unique, append([]string{refused}, collided...)},
-		{"uniqueTargetIsKey", defaultWorkload, "default", stmttest.Unique, collided},
+		{"uniqueTargetIsKey", defaultWorkload, "default", stmttest.Unique, append([]string{refused}, collided...)},
 		{"uniqueAnyIsKey", defaultWorkload, "default", stmttest.Unique, append([]string{refused}, collided...)},
 		// A group of a GROUP BY that is taken for sorted breaks in two where rows with NULL come between.
 		{"uniqueOrderTotal", defaultWorkload, "default", stmttest.Unique, append([]string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, `the event of the join has statement.direction "`,

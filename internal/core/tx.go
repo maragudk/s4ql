@@ -512,7 +512,8 @@ func (tx *Tx) changed(name string) *txTable {
 	return e
 }
 
-// maxKeyColumns is the largest number of columns of a primary key: see [checkCreateTable].
+// maxKeyColumns is the largest number of columns of a primary key, and of a constraint of uniqueness: see
+// [checkCreateTable].
 const maxKeyColumns = 250
 
 // checkCreateTable is one that a commit object can hold and the cache can make. Its error wraps
@@ -528,11 +529,17 @@ func checkCreateTable(ct *s4qlpb.CreateTable) error {
 	if len(ct.GetColumns()) > 2000 {
 		return invalidf("a table of %v columns, where the limit is 2000", len(ct.GetColumns()))
 	}
-	// A row is found by a condition with a term for each column of its primary key, and SQLite
+	// A row is found by a condition with a term for each column of its primary key, or of a constraint of
+	// uniqueness for a row that has the values of another, and SQLite
 	// refuses a condition that is nested deeper than a thousand levels, which a few hundred terms
 	// are.
 	if len(ct.GetPrimaryKey()) > maxKeyColumns {
 		return invalidf("a primary key of %v columns, where the limit is %v", len(ct.GetPrimaryKey()), maxKeyColumns)
+	}
+	for _, u := range ct.GetUnique() {
+		if len(u.GetColumns()) > maxKeyColumns {
+			return invalidf("a constraint of uniqueness of %v columns, where the limit is %v", len(u.GetColumns()), maxKeyColumns)
+		}
 	}
 	for _, c := range ct.GetColumns() {
 		if _, err := typeSQL(c.GetType()); err != nil {

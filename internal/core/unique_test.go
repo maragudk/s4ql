@@ -96,7 +96,7 @@ func TestTx_CreateTable_unique(t *testing.T) {
 			is.EqualSlice(t, []string{"unique sqlite_autoindex_t_1 on t(1)", "unique sqlite_autoindex_t_3 on t(2,1)", "i on t(1)"}, got)
 			is.EqualSlice(t, []string{"3,1,5", "2,2,1", "1,3,1"}, scanBy(t, tx, "t", core.IndexScan{Index: "sqlite_autoindex_t_1"}))
 			is.EqualSlice(t, []string{"2,2,1", "1,3,1"}, scanBy(t, tx, "t", core.IndexScan{Index: "sqlite_autoindex_t_3", Equal: row(1)}))
-			// A statement cannot name the index of a constraint.
+			// The index of a constraint is none that Index gives or DropIndex drops.
 			_, err = tx.Index(t.Context(), "sqlite_autoindex_t_1")
 			is.Error(t, core.ErrNoIndex, err)
 			is.Error(t, core.ErrNoIndex, tx.DropIndex(t.Context(), "sqlite_autoindex_t_1"))
@@ -117,6 +117,30 @@ func TestTx_CreateTable_unique(t *testing.T) {
 			}
 			is.NotError(t, tx.CreateTable(t.Context(), withUnique(tableOf("t", 1, "k", "a"), 0, []uint32{1})))
 		})
+	})
+
+	t.Run("should take a constraint of as many columns as a primary key can have, also in a replay of rows that exchange its values, and refuse a longer one", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		columns := positionsUpTo(252)[1:]
+		// wide is the row under the key k with v in every other column.
+		wide := func(k, v int) []any {
+			values := []any{k}
+			for range columns {
+				values = append(values, v)
+			}
+			return values
+		}
+		write(t, d, func(tx *core.Tx) {
+			err := tx.CreateTable(t.Context(), withUnique(tableOf("t", 1, manyColumns(252)...), 0, columns))
+			is.Error(t, core.ErrInvalid, err)
+			is.True(t, strings.Contains(err.Error(), "a constraint of uniqueness of 251 columns, where the limit is 250"), err.Error())
+		})
+		transact(t, d, createWith(withUnique(tableOf("t", 1, manyColumns(252)...), 0, columns[:250])), upsert("t", wide(0, 1)...), upsert("t", wide(1, 2)...))
+		transact(t, d, upsert("t", wide(0, 3)...), upsert("t", wide(1, 1)...), upsert("t", wide(0, 2)...))
+		want := read(t, d)
+		is.NotError(t, d.Close(t.Context()))
+		is.Equal(t, want, read(t, w.serve(t, "b", core.Options{})))
 	})
 }
 
@@ -283,6 +307,21 @@ func TestTx_Commit_unique(t *testing.T) {
 		is.Equal(t, want, read(t, b), "onto a cache of an earlier commit")
 		is.NotError(t, b.Close(t.Context()))
 		is.Equal(t, want, read(t, w.serve(t, "c", core.Options{})), "into an empty cache")
+	})
+
+	t.Run("should replay an exchange of unique values under the length limit that the rows were written under, also of a key with a real of an integer value", func(t *testing.T) {
+		w := newWorld(t)
+		o := core.Options{LengthLimit: 1000}
+		d := w.serve(t, "a", o)
+		ct := withUnique(typedTable("t", s4qlpb.Type_TYPE_BLOB, s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_INT), 0, []uint32{2})
+		ct.SetPrimaryKey([]uint32{0, 1})
+		// The record of the key is 1000 bytes long with the real as the table holds it, in one byte or none, and longer with its eight.
+		short, long := make([]byte, 4), make([]byte, 993)
+		transact(t, d, createWith(ct), upsert("t", short, 1.0, 1), upsert("t", long, 1.0, 2))
+		transact(t, d, upsert("t", short, 1.0, 3), upsert("t", long, 1.0, 1), upsert("t", short, 1.0, 2))
+		want := read(t, d)
+		is.NotError(t, d.Close(t.Context()))
+		is.Equal(t, want, read(t, w.serve(t, "b", o)))
 	})
 
 	for _, test := range []struct {
@@ -525,10 +564,16 @@ func TestTx_Commit_unique_random(t *testing.T) {
 		is.True(t, all.refused > 0 && all.swapped > 2*seeds)
 	})
 
-	for _, bug := range []string{"deletesLast", "swapRefused", "uniqueForgotten"} {
-		t.Run("should find the planted bug "+bug, func(t *testing.T) {
+	for _, bug := range []struct{ name, symptom string }{
+		{"deletesLast", "the log is broken: it deletes a row of the table"},
+		{"swapRefused", "the log is broken: UNIQUE constraint failed"},
+		{"uniqueForgotten", ") unique["},
+	} {
+		t.Run("should find the planted bug "+bug.name, func(t *testing.T) {
 			for seed := range uint64(20) {
-				if randomUnique(t, seed, bug).fault != "" {
+				if fault := randomUnique(t, seed, bug.name).fault; fault != "" {
+					is.True(t, strings.Contains(fault, bug.symptom), fault)
+					is.Equal(t, "", randomUnique(t, seed, "").fault)
 					return
 				}
 			}

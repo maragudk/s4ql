@@ -452,7 +452,7 @@ A sequence of `unique` does not go through the `Generator` either. `uniqueSequen
 - **`uniqueDraw.index` drops a unique index and creates it again,** which fails where two rows have its values by then. It also drops the index of a constraint, which SQLite refuses.
 - **`uniqueDraw.refused` draws a form that s4ql refuses** and queues what the message says to write.
 
-`JoinModel` judges each query, as for `keys`. SQLite judges the writes. An update that sets a unique column (`SetsUnique`) changes its rows in the order that the rules of s4ql give, and the checks make SQLite follow that order.
+`JoinModel` judges each query, as for `keys`. SQLite judges the writes. An update that sets a unique column (`SetsUnique`) changes its rows in the order that the rules of s4ql give, and the checks make SQLite change them in that order.
 
 ### CASE and its functions
 

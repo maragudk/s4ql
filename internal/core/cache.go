@@ -832,8 +832,8 @@ func typeOf(declared string) (s4qlpb.Type, bool) {
 // Each constraint of uniqueness comes after the columns, on its side of the primary key, which then
 // comes after the columns too if a constraint comes before it. SQLite makes the indexes of the
 // constraints and of the key in the order of the text, and that of a key of one INTEGER column last,
-// and checks a row against the last made first, so the cache gives the error that SQLite gives for
-// the statement of the application.
+// and checks a row against the last made first, so the cache gives the error of the constraint
+// that a table with them in that order gives.
 func (t *table) createSQL() (string, error) {
 	var b strings.Builder
 	b.WriteString("create table main.")
@@ -1074,7 +1074,8 @@ func (c *conn) lookUpWithoutIndexes(name string) (*table, error) {
 // [table.createSQL] writes for the table that it reads. It reads the columns from
 // pragma_table_info, which hides much of what a statement can declare: a generated column, a
 // collation, a check, a foreign key, a constraint of uniqueness, the conflict clause of a key, and
-// whether the table has a rowid or is strict. So it then compares the text that SQLite keeps for
+// whether the table has a rowid or is strict. It reads the constraints of uniqueness from their indexes,
+// where the table has more than its columns and its key. So it compares the text that SQLite keeps for
 // the table in sqlite_schema with the text that createSQL writes for what it read. SQLite keeps the
 // statement from the name of the table on, as it was written, and this package never alters a
 // table, so a table that this package made always has that text, and anything else that a
@@ -1345,20 +1346,15 @@ func (c *conn) insert(t *table, row []*s4qlpb.Value, on Conflict) (bool, error) 
 // constraint of uniqueness, and as it is otherwise. SQLite undoes the statement alone, so the
 // transaction goes on after it.
 func (c *conn) uniqueError(t *table, err error) error {
+	// SQLITE_CONSTRAINT_PRIMARYKEY for the columns of the primary key, and SQLITE_CONSTRAINT_UNIQUE for
+	// those of another constraint of uniqueness or of a unique index.
+	const codePrimaryKey, codeUnique sqlite.ResultCode = 1555, 2067
 	var sqliteErr *sqlite.Error
 	if !errors.As(err, &sqliteErr) || sqliteErr.Code != codeUnique && sqliteErr.Code != codePrimaryKey {
 		return err
 	}
 	return &UniqueError{PrimaryKey: sqliteErr.Code == codePrimaryKey, Message: sqliteErr.Message}
 }
-
-// The extended result codes of SQLite for a row that has the values of another in the columns of the
-// primary key, SQLITE_CONSTRAINT_PRIMARYKEY, or of another constraint of uniqueness or a unique index,
-// SQLITE_CONSTRAINT_UNIQUE.
-const (
-	codePrimaryKey sqlite.ResultCode = 1555
-	codeUnique     sqlite.ResultCode = 2067
-)
 
 // hasUnique reports whether the table has a constraint of uniqueness beside its primary key, or a
 // unique index. It takes a table whose indexes are read.

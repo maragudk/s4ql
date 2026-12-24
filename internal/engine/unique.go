@@ -101,6 +101,8 @@ func collided(err error) *sqlerr.Error {
 type updateCollision struct {
 	failed *sqlerr.Error
 	holder []*s4qlpb.Value
+	// integers reports whether the update sets an integer among the columns of the values.
+	integers bool
 }
 
 func (c *updateCollision) Error() string { return c.failed.Error() }
@@ -108,28 +110,41 @@ func (c *updateCollision) Error() string { return c.failed.Error() }
 // later is the error where the update changes the row of the holder after the one that fails.
 func (c *updateCollision) later() error {
 	e := *c.failed
-	e.Advice = "the UPDATE changes the row that has these values after this one; write two in one transaction, the first to values that no row has, as in SET n = -1 - n, and the second to the new ones, as in SET n = -n"
+	e.Advice = "the UPDATE changes the row that has these values after this one; write one in a transaction that gives each row values that no row has, and then one for each row, by its key, with its new values"
+	if c.integers {
+		e.Advice = "the UPDATE changes the row that has these values after this one; write two in one transaction, the first to values that no row has, as in SET n = -1 - (n + 1) for SET n = n + 1, and the second to the new ones, as in SET n = -1 - n"
+	}
 	return &e
 }
 
 // collision of err, an error of the write of the new row of an update, as an [updateCollision] if it
-// is one of uniqueness, and err as it is otherwise.
+// is one of uniqueness that another order of the rows can avoid, and err as it is otherwise: also where
+// the update gives the row that has the values the same ones, so that the two collide in every order, and
+// for an update that draws, since the values of that row would be another draw.
 func (u *update) collision(ctx context.Context, row []*s4qlpb.Value, err error) error {
 	failed := collided(err)
-	if failed == nil {
+	if failed == nil || u.draws {
 		return err
 	}
 	for _, s := range u.unique {
 		if s.failure(u.table) != failed.Message {
 			continue
 		}
-		holder, err := s.holder(ctx, u.w, u.table, row)
-		if err != nil {
+		holder, readErr := s.holder(ctx, u.w, u.table, row)
+		if readErr != nil {
+			return readErr
+		}
+		if holder == nil {
 			return err
 		}
-		if holder != nil {
-			return &updateCollision{failed: failed, holder: valuesAt(holder, u.key)}
+		moved, moveErr := u.newRow(holder)
+		if moveErr != nil || slices.EqualFunc(valuesAt(moved, s.columns), valuesAt(row, s.columns), equalValues) {
+			return err
 		}
+		integers := slices.ContainsFunc(s.columns, func(position int) bool {
+			return slices.Contains(u.positions, position) && row[position].HasInteger()
+		})
+		return &updateCollision{failed: failed, holder: valuesAt(holder, u.key), integers: integers}
 	}
 	return err
 }

@@ -23,7 +23,7 @@ const MaxIndexColumns = 250
 // index of a table of the database, as the cache holds it: an index of SQLite on the columns.
 type index struct {
 	// name as the index was created, or the name that SQLite gives the index of a constraint of
-	// uniqueness, which a statement cannot create or drop.
+	// uniqueness, which comes and goes with its table.
 	name string
 	// unique reports whether the index is unique.
 	unique bool

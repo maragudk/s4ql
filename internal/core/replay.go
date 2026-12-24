@@ -270,10 +270,12 @@ func (d *displaced) displace(t *table, row []*s4qlpb.Value) error {
 			args = append(args, row[c.Position])
 			conditions = append(conditions, fmt.Sprint(quote(t.columns[c.Position].name), " = ?", len(args)))
 		}
-		// "=" finds no row for a NULL, which is no value of another row.
+		// "=" finds no row for a NULL, which is no value of another row. The keys are read before their rows
+		// are deleted, since SQLite builds a record of what RETURNING gives, which can be longer than the
+		// length limit where the row is not: a table keeps a real that holds an integer in fewer bytes.
 		var keys [][]*s4qlpb.Value
-		if err := d.c.query(fmt.Sprint("delete from main.", quote(t.name), " where ", strings.Join(conditions, " and "),
-			" and (", t.columnList(t.key), ") is not (", placeholders(len(t.key)), ") returning ", t.columnList(t.key)), func(s *sqlite.Stmt) error {
+		if err := d.c.query(fmt.Sprint("select ", t.columnList(t.key), " from main.", quote(t.name), " where ", strings.Join(conditions, " and "),
+			" and (", t.columnList(t.key), ") is not (", placeholders(len(t.key)), ")"), func(s *sqlite.Stmt) error {
 			key, err := readRow(s, 0, len(t.key))
 			keys = append(keys, key)
 			return err
@@ -281,6 +283,9 @@ func (d *displaced) displace(t *table, row []*s4qlpb.Value) error {
 			return err
 		}
 		for _, key := range keys {
+			if _, err := d.c.delete(t, key); err != nil {
+				return err
+			}
 			if err := d.c.exec(fmt.Sprint("insert into temp.", quote(name), " values (", placeholders(len(t.key)), ")"), values(key)...); err != nil {
 				return err
 			}
@@ -333,6 +338,11 @@ func apply(c *conn, change *s4qlpb.Change, out *displaced) (int, error) {
 		}
 		if len(ct.GetPrimaryKey()) > maxKeyColumns {
 			return 0, brokenf("it creates the table %q with a primary key of %v columns, where the limit is %v", ct.GetTable(), len(ct.GetPrimaryKey()), maxKeyColumns)
+		}
+		for _, u := range ct.GetUnique() {
+			if len(u.GetColumns()) > maxKeyColumns {
+				return 0, brokenf("it creates the table %q with a constraint of uniqueness of %v columns, where the limit is %v", ct.GetTable(), len(u.GetColumns()), maxKeyColumns)
+			}
 		}
 		existing, err := c.lookUp(ct.GetTable())
 		if err != nil {

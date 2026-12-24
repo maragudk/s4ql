@@ -197,8 +197,8 @@ func conflictClause(c stmt.Conflict, key []string) string {
 // names key, with the arguments args: the insert of the row of s with DO NOTHING on its target, and its
 // arguments, which changes a row, as SQLite's count of changes says, where the table has no row of the
 // values of the target in the proposed row, and none where it has one. It returns "" and nil when s has no ON CONFLICT
-// clause or args is shorter than a parameter of VALUES. The caller runs it in a savepoint that it
-// rolls back.
+// clause or args is shorter than a parameter of VALUES. The insert writes its row where it finds none, so it
+// answers for the state before it only if it is undone.
 func UpsertConflictQuery(s *stmt.Insert, src string, key []string, args []any) (string, []any) {
 	if !s.Conflict.Present() || s.Span.Start < 0 || s.Span.Start > s.Conflict.Span.Start || s.Conflict.Span.Start > len(src) {
 		return "", nil
