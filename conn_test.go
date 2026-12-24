@@ -472,9 +472,9 @@ func TestPrepare(t *testing.T) {
 		is.Equal(t, "column named twice (at offset 20)", notSupported(t, err))
 		// An index that s4ql does not support is refused from the text alone, and one that it supports,
 		// and its drop, prepare without the instance.
-		_, err = db.PrepareContext(t.Context(), "create unique index i on t1 (v1)")
-		is.Equal(t, "UNIQUE INDEX (at offset 7)", notSupported(t, err))
-		for _, src := range []string{"create index i on t1 (v1)", "drop index i"} {
+		_, err = db.PrepareContext(t.Context(), "create unique index i on t1 (v1) where v1 > 0")
+		is.True(t, strings.HasPrefix(notSupported(t, err), "partial UNIQUE INDEX; "), err.Error())
+		for _, src := range []string{"create index i on t1 (v1)", "create unique index i on t1 (v1)", "drop index i"} {
 			p, err := db.PrepareContext(t.Context(), src)
 			is.NotError(t, err, src)
 			is.NotError(t, p.Close())
@@ -1783,6 +1783,49 @@ func TestIndexes(t *testing.T) {
 		is.Equal(t, "k INT: 1; 3", rowsText(t, w.serve(t, "b"), "select k from x where r = 9.5"))
 	})
 
+	t.Run("should have a unique index hold for statements that were prepared before it, and no more for them after its drop", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, "create table y (k int primary key, u int, n int not null) strict, without rowid", "insert into y values (1, 1, 0)")
+		prepared := func(src string) *sql.Stmt {
+			t.Helper()
+			p, err := db.PrepareContext(t.Context(), src)
+			is.NotError(t, err)
+			t.Cleanup(func() { _ = p.Close() })
+			return p
+		}
+		insert, update := prepared("insert into y values (?, ?, 0)"), prepared("update y set u = ? where k = ?")
+		nothing := prepared("insert into y values (?, ?, 0) on conflict do nothing")
+		target := prepared("insert into y values (?, ?, 0) on conflict (u) do update set n = n + 1")
+		run := func(p *sql.Stmt, args ...any) int64 {
+			t.Helper()
+			res, err := p.ExecContext(t.Context(), args...)
+			return affected(t, res, err)
+		}
+		fails := func(p *sql.Stmt, code int, message string, args ...any) {
+			t.Helper()
+			_, err := p.ExecContext(t.Context(), args...)
+			sqliteError(t, code&0xff, code, message, err)
+		}
+		is.Equal(t, 1, run(insert, 2, 2))
+		is.Equal(t, 1, run(nothing, 3, 3))
+		fails(target, 1, "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", 4, 4)
+
+		exec(t, db, "create unique index yu on y (u)")
+		fails(insert, 2067, "UNIQUE constraint failed: y.u", 4, 1)
+		fails(update, 2067, "UNIQUE constraint failed: y.u", 1, 2)
+		is.Equal(t, 0, run(nothing, 4, 1))
+		is.Equal(t, 1, run(target, 4, 1))
+		is.Equal(t, "k INT, u INT, n INT: 1 1 1; 2 2 0; 3 3 0", rowsText(t, db, "select * from y"))
+
+		exec(t, db, "drop index yu")
+		fails(target, 1, "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", 4, 1)
+		is.Equal(t, 1, run(insert, 4, 1))
+		is.Equal(t, 1, run(update, 1, 2))
+		is.Equal(t, 1, run(nothing, 5, 1))
+		is.Equal(t, "k INT, u INT, n INT: 1 1 1; 2 1 0; 3 3 0; 4 1 0; 5 1 0", rowsText(t, db, "select * from y"))
+	})
+
 	t.Run("should give SQLite's errors of a create index and of a drop index, and refuse what s4ql does not support", func(t *testing.T) {
 		w := newWorld(t)
 		db := w.serve(t, "a")
@@ -1790,19 +1833,19 @@ func TestIndexes(t *testing.T) {
 		exec(t, db, "create index xs on x (s)")
 
 		for src, want := range map[string]string{
-			"create index i on nosuch (s)": "no such table: main.nosuch",
-			"create index x on x (s)":      "there is already a table named x",
-			"create index XS on x (r)":     "index XS already exists",
-			"create index i on x (s, z)":   "no such column: z",
-			"drop index nosuch":            "no such index: nosuch",
-			"drop index x":                 "no such index: x",
+			"create index i on nosuch (s)":                              "no such table: main.nosuch",
+			"create unique index XS on x (s)":                           "index XS already exists",
+			"create index x on x (s)":                                   "there is already a table named x",
+			"create index XS on x (r)":                                  "index XS already exists",
+			"create index i on x (s, z)":                                "no such column: z",
+			"drop index nosuch":                                         "no such index: nosuch",
+			"drop index x":                                              "no such index: x",
 			"create table xs (k int primary key) strict, without rowid": "there is already an index named xs",
 		} {
 			_, err := db.ExecContext(t.Context(), src)
 			sqliteError(t, 1, 1, want, err)
 		}
 		for src, want := range map[string]string{
-			"create unique index i on x (s)":         "UNIQUE INDEX",
 			"create index i on x (s) where s = 'a'":  "partial index",
 			"select * from x indexed by xs":          "INDEXED BY",
 			"select * from x not indexed":            "NOT INDEXED",
@@ -2093,7 +2136,7 @@ func TestDefaults(t *testing.T) {
 		for src, want := range map[string]string{
 			"create table d (k int primary key, v real default 1) strict, without rowid":                              "DEFAULT of another type than its column (at offset 50)",
 			"create table d (k int primary key, v real default (1 + 1)) strict, without rowid":                        "DEFAULT of another type than its column (at offset 50)",
-			"create table d (k int primary key, v int default (abs(1))) strict, without rowid":                        "function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time (at offset 50)",
+			"create table d (k int primary key, v int default (quote(1))) strict, without rowid":                      "function that s4ql does not have; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT (at offset 50)",
 			"create table d (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid": "modifier of a date and time function; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT (at offset 73)",
 			"create table d (k int primary key, v int default (random())) strict, without rowid":                      "random other than randomblob (at offset 50)",
 			"create table d (k int primary key, v int default (1 = 1)) strict, without rowid":                         "comparison in a DEFAULT (at offset 50)",
@@ -6119,7 +6162,7 @@ func TestCountStar(t *testing.T) {
 			{"select count(*) from users limit 1", "LIMIT with an aggregate (at offset 27)"},
 			{"select count(*) as n from users where n > 0", "alias in WHERE (at offset 38)"},
 			{"insert into empty values (1, count(*))", "aggregate in VALUES; select it from its table in a statement of its own, in the same transaction, and pass the value as a ? (at offset 29)"},
-			{"create table w (k int primary key, v int default (count(*))) strict, without rowid", "function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time (at offset 50)"},
+			{"create table w (k int primary key, v int default (count(*))) strict, without rowid", "aggregate in a DEFAULT (at offset 50)"},
 		} {
 			_, err := db.ExecContext(t.Context(), c.src)
 			is.Equal(t, c.want, notSupported(t, err), c.src)

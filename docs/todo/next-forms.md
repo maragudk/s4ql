@@ -5,7 +5,7 @@
 1. `in (select ...)` and `not in (select ...)`, uncorrelated. 19 applications, 11 in writes. Built on 2026-12-24 ([in-list.md](in-list.md#step-4-x-in-select--and-x-not-in-select-)).
 2. `like` and `not like`, with `escape`. 14. Branch `like`.
 3. Correlated subqueries: `exists`, `not exists`, `in`, `not in`, and a scalar in the select list or in `set`. About 12.
-4. Text functions and `cast`: `length` first, then `substr`, `replace`, `trim`, `instr`, and `upper`. About 12.
+4. Text functions and `cast`: `length` first, then `substr`, `replace`, `trim`, `instr`, and `upper`. About 12. Built on 2026-12-24: see [text-functions.md](text-functions.md#more-functions-and-cast).
 5. `union` and `union all`, after [CTEs](cte.md). 11.
 6. Window functions, only `row_number` and `count(*) over ()`. 9.
 

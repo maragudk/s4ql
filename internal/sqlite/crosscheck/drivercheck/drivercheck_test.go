@@ -40,6 +40,7 @@ import (
 	"maragu.dev/s4ql/internal/sqlite/crosscheck/mattnrandom"
 	"maragu.dev/s4ql/internal/sqlite/fixedrandom"
 	"maragu.dev/s4ql/internal/store/s3test"
+	"maragu.dev/s4ql/internal/testshard"
 )
 
 // call of database/sql that runs a text.
@@ -573,7 +574,7 @@ func s4qlText(tb testing.TB, err error) string {
 		return "no rows"
 	}
 	if e, ok := errors.AsType[*s4ql.Error](err); ok {
-		if errors.Is(err, s4ql.ErrNotSupported) || errors.Is(err, s4ql.ErrEvaluation) || err.Error() != e.Message {
+		if errors.Is(err, s4ql.ErrNotSupported) || errors.Is(err, s4ql.ErrEvaluation) || !advised(err, e) {
 			tb.Fatalf("s4ql gives SQLite's error %+v as %q, which matches ErrNotSupported: %v, or ErrEvaluation: %v", e, err, errors.Is(err, s4ql.ErrNotSupported), errors.Is(err, s4ql.ErrEvaluation))
 		}
 		return fmt.Sprint(e.Code, "/", e.ExtendedCode, ": ", e.Message)
@@ -802,15 +803,18 @@ func statementKind(src string) string {
 func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	tb := p.tb
 	tb.Helper()
-	if p.advice == stmttest.Conditional.AdviceKind() {
-		// The models of what a statement reaches do not know a CASE.
+	if forms := stmttest.FormsOf(p.advice); forms != nil {
+		// The models of what a statement reaches do not know a CASE or these functions.
 		if s, _ := stmt.Check(src); p.y != nil && s != nil && got.failed == "" {
-			stmttest.CountChoices(s, -1, func(kind string) { p.y.reached(p.advice + kind) })
+			forms(s, -1, func(kind string) { p.y.reached(p.advice + kind) })
 			if p.join.Follows != "" {
 				p.y.reached(p.advice + "advice followed: " + p.join.Follows)
 			}
 		}
 		return
+	}
+	if s, _ := stmt.Check(src); p.y != nil && p.uniques && s != nil {
+		p.reachUnique(s, got, o)
 	}
 	if s, _ := stmt.Check(src); p.y == nil || p.modelled(s) || p.valued(s) || filterChange(s) {
 		return
@@ -1569,7 +1573,7 @@ func messageKind(err string) string {
 		"already exists", "no such table", "has no column named", "no such column", "values were supplied", " values for ", "duplicate column name",
 		"too many columns on", "UNIQUE constraint failed", "NOT NULL constraint failed", "syntax error", "incomplete input", "unrecognized token", "no rows",
 		"wrong number of arguments", "attempt to write a readonly database", "there is already a table named", "there is already an index named",
-		"no such index", "row value misused", "sub-select returns", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified",
+		"no such index", "constraint cannot be dropped", "row value misused", "sub-select returns", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified",
 		"too many columns in result set", "misuse of aggregate function", "misuse of aggregate:", "misuse of aliased aggregate",
 		"all VALUES must have the same number of terms", "BY term out of range", "aggregate functions are not allowed in the GROUP BY clause", "default value of column", "Cannot add a PRIMARY KEY column",
 		"s4ql: integer overflow", "s4ql: division by zero", "s4ql: real result that is not finite", "s4ql: subquery used as a value gave more than one row",
@@ -1586,7 +1590,7 @@ func messageKind(err string) string {
 // prepares a statement, where s4ql gives them when the statement runs.
 var prepareKinds = []string{
 	"no such table", "already exists", "has no column named", "no such column", "values were supplied", " values for ", "duplicate column name", "too many columns on",
-	"there is already a table named", "there is already an index named", "no such index", "row value misused", "sub-select returns",
+	"there is already a table named", "there is already an index named", "no such index", "constraint cannot be dropped", "row value misused", "sub-select returns",
 	"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified", "too many columns in result set", "misuse of aggregate function",
 	"all VALUES must have the same number of terms", "BY term out of range", "aggregate functions are not allowed in the GROUP BY clause", "default value of column", "Cannot add a PRIMARY KEY column",
 }
@@ -1755,8 +1759,8 @@ type pair struct {
 	// subquery, if it generates the calls, or "", and sets reports whether the last does.
 	filters string
 	sets    bool
-	// keys is set for a sequence of [stmttest.Keys].
-	keys bool
+	// keys is set for a sequence of [stmttest.Keys] or [stmttest.Unique], and uniques for one of the second.
+	keys, uniques bool
 	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
 	returnings bool
 	// created are the names of the tables that a text created, as their values, so that the
@@ -2725,6 +2729,10 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	if failure := p.matchQueryRow(src, c, s, first, runs, mattnRuns, got, &want, o); failure != "" {
 		return failure
 	}
+	if got.failed == "rows" && want.failed == "query" && len(got.before) == 0 && got.err == want.err && want.err == "1/1: integer overflow" {
+		// An error of the first row comes from Query of mattn's driver, and from the first Next of s4ql's.
+		want.failed = "rows"
+	}
 	if got.full() == want.full() {
 		if ct, ok := s.(*stmt.CreateTable); ok && got.failed == "" {
 			p.created[ct.Table.Value] = true
@@ -2755,7 +2763,7 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 func (p *pair) runSQLite(o runner, c call, s stmt.Statement, first string, runs [][]any) outcome {
 	tb := p.tb
 	tb.Helper()
-	first, _ = stmttest.Unserved(first)
+	first, _ = stmttest.Unserved(p.inOrder(s, first, runs, o))
 	var want outcome
 	_, isSelect := s.(*stmt.Select)
 	if _, ok := o.(inTx); ok && c == callStmtExec && isSelect {
@@ -3089,7 +3097,7 @@ func (p *pair) checkQuoted(src string, s stmt.Statement, got outcome, o runner) 
 		// The names of the list of an insert and the number of its values get SQLite's errors first, in
 		// both builds, then those of the clause of an upsert, and then the names of its RETURNING.
 		_, columns := p.columnsIn(o, s.Table.Value)
-		if name, ok := insertQuotedMissing(columns, s); ok {
+		if name, ok := p.insertQuotedMissing(columns, s, o); ok {
 			return p.quoted(src, got, name)
 		}
 		return "", false
@@ -3133,24 +3141,26 @@ func (p *pair) checkQuoted(src string, s stmt.Statement, got outcome, o runner) 
 	return p.quoted(src, got, name)
 }
 
-// upsertMissingName of the upsert s into a table of the columns, whose list of columns and number of
+// upsertMissingName of the upsert s into a table of the columns and the unique sets, whose list of columns and number of
 // values the table takes: the first name of its clause, in SQLite's order, that SQLite's `no such
 // column` names with [stmttest.NameMissing] and whether that error asks about double quotes where
 // the name is in them, [stmttest.NameMisuse] when a misused aggregate in SET or DO UPDATE WHERE
 // stops resolution before any later name or RETURNING, or [stmttest.NameOK] when every name in the
-// clause resolves without aggregate misuse. A target of columns that the table has but that is not
-// its primary key, the one constraint of uniqueness of a table of s4ql, gets SQLite's `ON CONFLICT
+// clause resolves without aggregate misuse. A target of columns that the table has but that are those
+// of none of the sets gets SQLite's `ON CONFLICT
 // clause does not match any PRIMARY KEY or UNIQUE constraint` before SET, the WHERE, and RETURNING
 // are looked at: its first column, [stmttest.NameMissing], and false. An excluded.c is a column of
 // the columns of [stmttest.UpsertColumns], under a name that starts with a NUL byte, which
 // [stmttest.UpsertClause] gives as its raw text too, so its error never asks.
-func upsertMissingName(columns []stmttest.TableColumn, s *stmt.Insert) (name stmt.Name, status stmttest.NameStatus, quotable bool) {
+func upsertMissingName(columns []stmttest.TableColumn, sets []stmttest.UniqueSet, s *stmt.Insert) (name stmt.Name, status stmttest.NameStatus, quotable bool) {
 	for _, n := range s.Conflict.Target {
 		if stmttest.ColumnOf(columns, n) < 0 {
 			return n, stmttest.NameMissing, true
 		}
 	}
-	if len(s.Conflict.Target) != len(stmttest.KeyOf(columns)) || slices.ContainsFunc(s.Conflict.Target, func(n stmt.Name) bool { return !columns[stmttest.ColumnOf(columns, n)].PrimaryKey }) {
+	if s.Conflict.Target != nil && !slices.ContainsFunc(sets, func(set stmttest.UniqueSet) bool {
+		return stmttest.SameColumns(columns, s.Conflict.Target, set.Columns)
+	}) {
 		return s.Conflict.Target[0], stmttest.NameMissing, false
 	}
 	both := stmttest.UpsertColumns(columns)
@@ -3173,13 +3183,13 @@ func upsertMissingName(columns []stmttest.TableColumn, s *stmt.Insert) (name stm
 	return stmt.Name{}, stmttest.NameOK, false
 }
 
-// insertQuotedMissing of the insert or upsert s into a table of the columns: the first name of s
+// insertQuotedMissing of the insert or upsert s into a table of the columns on o: the first name of s
 // that SQLite's `no such column` names where it is in double quotes, which the pinned build refuses
 // and mattn's SQLite reads as a string literal, and true, or the zero [stmt.Name] and false if the
 // table does not exist, the column list or value count fails first as [stmttest.Positions] checks,
 // an earlier unquoted, unquotable, or aggregate-misuse error comes first as [upsertMissingName]
 // reports, or every name is a column of the table.
-func insertQuotedMissing(columns []stmttest.TableColumn, s *stmt.Insert) (stmt.Name, bool) {
+func (p *pair) insertQuotedMissing(columns []stmttest.TableColumn, s *stmt.Insert, o runner) (stmt.Name, bool) {
 	if columns == nil {
 		return stmt.Name{}, false
 	}
@@ -3187,7 +3197,7 @@ func insertQuotedMissing(columns []stmttest.TableColumn, s *stmt.Insert) (stmt.N
 		return stmt.Name{}, false
 	}
 	if s.Conflict.Present() {
-		if name, status, quotable := upsertMissingName(columns, s); status != stmttest.NameOK {
+		if name, status, quotable := upsertMissingName(columns, p.uniqueSets(s.Table.Value, columns, o), s); status != stmttest.NameOK {
 			if status != stmttest.NameMissing || !quotable || !strings.HasPrefix(name.Raw, `"`) {
 				return stmt.Name{}, false
 			}
@@ -3627,7 +3637,7 @@ func (p *pair) checkDefault(src string, s *stmt.Insert, runs [][]any, got outcom
 	}
 	is.NotError(tb, ps.Close())
 	name, columns := p.columnsIn(o, s.Table.Value)
-	if _, ok := insertQuotedMissing(columns, s); ok {
+	if _, ok := p.insertQuotedMissing(columns, s, o); ok {
 		return none()
 	}
 	computes, column, due, err := stmttest.DefaultFailure(columns, s, 0, p.walkQuery(o))
@@ -3743,7 +3753,7 @@ func (p *pair) dueEvaluation(src string, s stmt.Statement, args []any, r outcome
 	}
 	is.NotError(tb, ps.Close())
 	_, columns := p.columnsIn(o, u.Table.Value)
-	if _, ok := insertQuotedMissing(columns, u); ok {
+	if _, ok := p.insertQuotedMissing(columns, u, o); ok {
 		return ""
 	}
 	if quirk, _ := p.upsertQuirk(src, u, columns, args, nil, o); quirk {
@@ -3766,7 +3776,7 @@ func (p *pair) upsertRefusals(src string, s *stmt.Insert, args []any, o runner) 
 	}
 	is.NotError(tb, ps.Close())
 	name, columns := p.columnsIn(o, s.Table.Value)
-	if _, ok := insertQuotedMissing(columns, s); ok {
+	if _, ok := p.insertQuotedMissing(columns, s, o); ok {
 		return nil
 	}
 	return stmttest.UpsertRefusals(name, columns, s, args, p.tx != nil && p.tx.readOnly)
@@ -4174,7 +4184,7 @@ func (p *pair) justifyUpsert(src string, s *stmt.Insert, args []any, e *expr.Err
 	}
 	is.NotError(tb, ps.Close())
 	_, columns := p.columnsIn(o, s.Table.Value)
-	if name, ok := insertQuotedMissing(columns, s); ok {
+	if name, ok := p.insertQuotedMissing(columns, s, o); ok {
 		return fmt.Sprintf("is of a statement whose double-quoted missing column %q gets SQLite's name error first", name.Value)
 	}
 	quirk, at := p.upsertQuirk(src, s, columns, args, e, o)
@@ -4842,7 +4852,7 @@ func (p *pair) reachExists(src string, s stmt.Statement, runs [][]any, got outco
 	}
 	tables := map[string][]stmttest.TableColumn{}
 	indexes := map[string]bool{}
-	rows, err := o.QueryContext(tb.Context(), "select type, name from sqlite_schema where type = 'table' or type = 'index' and sql is not null")
+	rows, err := o.QueryContext(tb.Context(), "select type, name from sqlite_schema where type = 'table' union all select 'index', l.name from sqlite_schema m, pragma_index_list(m.name) l where m.type = 'table'")
 	is.NotError(tb, err)
 	var names [][2]string
 	for rows.Next() {
@@ -5810,7 +5820,7 @@ var sequences = map[string][]step{
 		{callExec, "drop index if exists t4", "exec: 1 affected, last insert id 0"},
 		{callExec, "create index if not exists i1 on t9 (v2)", "exec: exec failed with 1/1: no such table: main.t9"},
 		// What slice 9 does not support.
-		{callExec, "create unique index i2 on t4 (v2)", "exec: exec failed with s4ql: not supported: UNIQUE INDEX (at offset 7)"},
+		{callExec, "create unique index i2 on t4 (v2) where v2 > 0", "exec: exec failed with s4ql: not supported: partial UNIQUE INDEX; add a column that has the value where the WHERE holds and NULL elsewhere, and make the unique index on it, since NULLs are never equal (at offset 34)"},
 		{callExec, "create index i2 on t4 (v2) where v2 is not null", "exec: exec failed with s4ql: not supported: partial index (at offset 27)"},
 		{callExec, "create index i2 on t4 (v2, V2)", "exec: exec failed with s4ql: not supported: column named twice (at offset 27)"},
 		{callExec, "create index i2 on t4 ()", `exec: exec failed with 1/1: near ")": syntax error`},
@@ -6804,7 +6814,7 @@ func TestPair(t *testing.T) {
 				_, err = p.o.ExecContext(t.Context(), "release walk")
 				is.NotError(t, err)
 			}()
-			_, _, failure := p.severalWalk(src, false, parts, splitErr, args, got, p.o)
+			_, _, failure := p.severalWalk(src, false, parts, splitErr, args, got, p.o, nil)
 			return failure
 		}
 		const severalUpsert = "insert into t4 (v1, v3) values (1, 2.0) on conflict (v1) do update set v4 = excluded.v3; select v1 from t4"
@@ -7099,7 +7109,7 @@ func TestPair(t *testing.T) {
 				_, err = p.o.ExecContext(t.Context(), "release walk")
 				is.NotError(t, err)
 			}()
-			_, _, failure := p.severalWalk(src, false, parts, splitErr, args, got, p.o)
+			_, _, failure := p.severalWalk(src, false, parts, splitErr, args, got, p.o, nil)
 			return failure
 		}
 		noSuchTable := run(t, p.o, callExec, "insert into nosuch values (1)", [][]any{nil}, severalMattnText)
@@ -7571,7 +7581,7 @@ func TestPair(t *testing.T) {
 			} {
 				parts, splitErr := stmt.Split(src)
 				is.NotError(t, splitErr, src)
-				_, _, failure := p.severalWalk(src, false, parts, splitErr, nil, outcome{call: callExec, affected: "0", lastID: "0"}, p.o)
+				_, _, failure := p.severalWalk(src, false, parts, splitErr, nil, outcome{call: callExec, affected: "0", lastID: "0"}, p.o, nil)
 				is.True(t, failure != "", src)
 			}
 
@@ -7581,7 +7591,7 @@ func TestPair(t *testing.T) {
 			emptied := "delete from t4; alter table t4 add v9 int not null"
 			emptiedParts, splitErr := stmt.Split(emptied)
 			is.NotError(t, splitErr)
-			_, _, failure = p.severalWalk(emptied, false, emptiedParts, splitErr, nil, outcome{call: callExec, affected: "1", lastID: "0"}, p.tx.o)
+			_, _, failure = p.severalWalk(emptied, false, emptiedParts, splitErr, nil, outcome{call: callExec, affected: "1", lastID: "0"}, p.tx.o, nil)
 			is.True(t, strings.Contains(failure, "which its rules for a statement alone refuse with"), failure)
 			_, failure = p.step("", callRollback, false)
 			is.Equal(t, "", failure)
@@ -7590,7 +7600,7 @@ func TestPair(t *testing.T) {
 			src := `select "nope"; select 1`
 			parts, splitErr := stmt.Split(src)
 			is.NotError(t, splitErr)
-			_, _, failure = p.severalWalk(src, false, parts, splitErr, nil, outcome{call: callExec, failed: "exec", err: "1/1: no such table: bogus"}, p.o)
+			_, _, failure = p.severalWalk(src, false, parts, splitErr, nil, outcome{call: callExec, failed: "exec", err: "1/1: no such table: bogus"}, p.o, nil)
 			is.True(t, failure != "", "wrong error on select \"nope\"; select 1")
 		})
 
@@ -8083,7 +8093,8 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	// [stmttest.Profile.Transactions] 4, and one in five for 2.
 	begins := 5 * q.Profile().Transactions / 2
 	p.countDistinct = q.Profile() == stmttest.CountDistinct
-	p.keys = q.Profile() == stmttest.Keys
+	p.uniques = q.Profile() == stmttest.Unique
+	p.keys = q.Profile() == stmttest.Keys || p.uniques
 	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {
 		next := q.NextOfColumns()
@@ -8159,14 +8170,23 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 // S4QL_RECOUNT=1 writes the file again. The profiles together must reach each kind at least as
 // often as the number before it in TestGenerated.kinds, which is written by hand, so that a recount
 // cannot lower a floor.
+//
+// With S4QL_TEST_SHARD, it runs only the profiles whose place in [stmttest.Profiles] is in the
+// shard, and checks the least numbers of their rows, and not the totals over all profiles, the
+// exact counts, and the kinds that any profile must reach once. See [testshard].
 func TestGenerated(t *testing.T) {
 	const length = 48
 	w := newWorld(t)
 	total := tally{}
 	runs := map[string]map[string]int{}
 	var names []string
-	for _, p := range stmttest.Profiles {
-		runs[p.Name], names = tally{}, append(names, p.Name)
+	shard := testshard.Get(t)
+	var share []*stmttest.Profile
+	for i, p := range stmttest.Profiles {
+		if shard.Holds(i) {
+			share = append(share, p)
+			runs[p.Name], names = tally{}, append(names, p.Name)
+		}
 	}
 	// Each sequence runs on a pair of its own and draws from its own seed, so the sequences run in
 	// parallel subtests, named by the profile and the number of the sequence in it, such as
@@ -8190,7 +8210,7 @@ func TestGenerated(t *testing.T) {
 		})
 	}
 	t.Run("sequences", func(t *testing.T) {
-		for _, p := range stmttest.Profiles {
+		for _, p := range share {
 			for k := range generatedOf(p) {
 				sequence(t, p, k, true)
 			}
@@ -8200,15 +8220,17 @@ func TestGenerated(t *testing.T) {
 		// 7 in one, the first at the 202nd and the 233rd. The 400 first sequences hold 4 and 3, so the
 		// profile runs up to 400, and [pair.compareChanged] reads each table back. The sequences after
 		// those of [generatedOf] are compared as every other, and not counted.
-		for k := generatedOf(stmttest.Arithmetic); k < 400; k++ {
-			sequence(t, stmttest.Arithmetic, k, false)
+		if slices.Contains(share, stmttest.Arithmetic) {
+			for k := generatedOf(stmttest.Arithmetic); k < 400; k++ {
+				sequence(t, stmttest.Arithmetic, k, false)
+			}
 		}
 	})
 	if t.Failed() {
 		// A sequence failed, so the counts are short, and their checks would only add to the noise.
 		return
 	}
-	for _, p := range stmttest.Profiles {
+	for _, p := range share {
 		y := runs[p.Name]
 		t.Logf("%v, %v sequences of at least %v texts: %v", p.Name, generatedOf(p), length, y)
 		for kind, count := range y {
@@ -8216,6 +8238,27 @@ func TestGenerated(t *testing.T) {
 		}
 	}
 	t.Logf("%v calls ran in SQLite, and were compared with it", total[comparedWithSQLite])
+	// The excuses are pinned exactly, since they tell how much of the test escapes the comparison with
+	// SQLite, but for that of an evaluation error, which the profiles are required to reach, with a floor
+	// in TestGenerated.kinds.
+	path := filepath.Join("testdata", "reached", t.Name())
+	reached := stmttest.Reached{Kinds: path + ".kinds", Counts: path + ".tsv", Doc: "What each profile of TestGenerated of the driver check reaches.",
+		Exact: func(kind string) bool {
+			return strings.HasPrefix(kind, "excused: ") && kind != "excused: "+excusedEvaluation
+		}}
+	if len(share) < len(stmttest.Profiles) {
+		if stmttest.Recounting() {
+			t.Errorf("%v=1 needs every profile, and S4QL_TEST_SHARD leaves some out", stmttest.RecountVariable)
+		}
+		for _, name := range names {
+			failures, err := reached.LeastFor(name, runs)
+			is.NotError(t, err)
+			for _, failure := range failures {
+				t.Error(failure)
+			}
+		}
+		return
+	}
 	// On the one sequence of all areas, before the profiles, 250 sequences ran 8,487 calls in SQLite.
 	is.True(t, total[comparedWithSQLite] >= 8487, "the calls that run in SQLite are not fewer than before the profiles")
 	// The excuse of a refusal of a LIMIT by s4ql's rule is pinned exactly for each profile, which a
@@ -8242,15 +8285,6 @@ func TestGenerated(t *testing.T) {
 			t.Errorf("no profile reaches %q", kind)
 		}
 	}
-
-	// The excuses are pinned exactly, since they tell how much of the test escapes the comparison with
-	// SQLite, but for that of an evaluation error, which the profiles are required to reach, with a floor
-	// in TestGenerated.kinds.
-	path := filepath.Join("testdata", "reached", t.Name())
-	reached := stmttest.Reached{Kinds: path + ".kinds", Counts: path + ".tsv", Doc: "What each profile of TestGenerated of the driver check reaches.",
-		Exact: func(kind string) bool {
-			return strings.HasPrefix(kind, "excused: ") && kind != "excused: "+excusedEvaluation
-		}}
 	failures, err := reached.Check(names, runs)
 	is.NotError(t, err)
 	for _, failure := range failures {
@@ -8362,10 +8396,10 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.AddColumns:
 		// Include each advice that is followed, and a write that fails.
 		return 200
-	case stmttest.Conditional, stmttest.ReturningExprs:
+	case stmttest.Conditional, stmttest.ReturningExprs, stmttest.TextFns:
 		// Include each advice that is followed, and an upsert that chooses or each error.
 		return 100
-	case stmttest.Keys:
+	case stmttest.Keys, stmttest.Unique:
 		// Include each advice that is followed.
 		return 150
 	case stmttest.CTE:
@@ -8531,7 +8565,8 @@ func (p *pair) several(src string, c call, supported bool, runs [][]any) (outcom
 		}
 		savepoint("savepoint several")
 		var at outcome
-		stopped, at, failure = p.severalWalk(src, supported, parts, failed, args, got, o)
+		ordered := &orderedText{src: src, parts: slices.Clone(parts)}
+		stopped, at, failure = p.severalWalk(src, supported, parts, failed, args, got, o, ordered)
 		savepoint("rollback to several")
 		savepoint("release several")
 		var beforeChanges, afterChanges int64
@@ -8539,7 +8574,7 @@ func (p *pair) several(src string, c call, supported bool, runs [][]any) (outcom
 			if p.tx != nil && scope == p.tx.kind() {
 				is.NotError(tb, o.QueryRowContext(tb.Context(), "select total_changes()").Scan(&beforeChanges))
 			}
-			failure = p.severalMattn(src, parts, stopped, at, args, got, o)
+			failure = p.severalMattn(ordered.src, ordered.parts, stopped, at, args, got, severalExcuse(src, parts), o)
 			if failure == "" && p.tx != nil && scope == p.tx.kind() {
 				is.NotError(tb, o.QueryRowContext(tb.Context(), "select total_changes()").Scan(&afterChanges))
 				if afterChanges > beforeChanges {
@@ -8630,7 +8665,8 @@ func driverRefusal(args []any) string {
 // severalMattn runs mattn's own Exec on o after [pair.severalWalk] of the text src of several
 // statements, with the arguments args, whose walk stopped at the part of the number stopped of
 // parts, with SQLite's outcome at of the statement there if the walk ran it in SQLite, and checks
-// it against s4ql's outcome got. It gives what differs, or "":
+// it against s4ql's outcome got, with the excuse of [severalExcuse] for the text. It gives what differs,
+// or "":
 //
 //   - A text that s4ql ran to its end runs whole, as [pair.severalRan] says.
 //   - A text at whose statement SQLite gave the error at which the walk stopped runs whole, and
@@ -8640,13 +8676,13 @@ func driverRefusal(args []any) string {
 //     statements there, and mattn's Exec must run it. Too few arguments for a statement is such an
 //     error: mattn prepares the statement before it counts its arguments, and may fail on its names
 //     where s4ql counts first.
-func (p *pair) severalMattn(src string, parts []stmt.Part, stopped int, at outcome, args []any, got outcome, o runner) string {
+func (p *pair) severalMattn(src string, parts []stmt.Part, stopped int, at outcome, args []any, got outcome, excuse string, o runner) string {
 	tb := p.tb
 	tb.Helper()
 	ctx := tb.Context()
 	switch {
 	case got.failed == "":
-		return p.severalRan(src, parts, args, got, o)
+		return p.severalRan(src, parts, args, got, excuse, o)
 	case at.failed != "":
 		p.y.compared()
 		if stopped == len(parts) {
@@ -8675,8 +8711,8 @@ func (p *pair) severalMattn(src string, parts []stmt.Part, stopped int, at outco
 
 // severalRan compares the text src of several statements, with the arguments args, which s4ql ran to
 // its end with the outcome got, with one Exec of it in mattn on o, as [pair.several] says, and gives
-// what differs, or "".
-func (p *pair) severalRan(src string, parts []stmt.Part, args []any, got outcome, o runner) string {
+// what differs, or "". The excuse is that of [severalExcuse] for mattn's result.
+func (p *pair) severalRan(src string, parts []stmt.Part, args []any, got outcome, excuse string, o runner) string {
 	tb := p.tb
 	tb.Helper()
 	ctx := tb.Context()
@@ -8706,7 +8742,6 @@ func (p *pair) severalRan(src string, parts []stmt.Part, args []any, got outcome
 		return fmt.Sprintf("s4ql gives %v, and SQLite's count of changes after the text in mattn is %v", got, changes)
 	}
 	if want.affected != fmt.Sprint(changes) {
-		excuse := severalExcuse(src, parts)
 		if excuse == excusedSeveralEnd && want.affected != "0" || excuse == excusedSeveralReturning && want.affected != before {
 			excuse = ""
 		}
@@ -8800,7 +8835,10 @@ func severalMattnText(tb testing.TB, err error) string {
 // taken for the first, where s4ql stops if it follows its rules. An s4ql that ran the first and
 // failed at the second changed the state that the tables read back after the text show, but for a
 // first that changes nothing, such as a select, which the checks of a statement alone judge.
-func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed error, args []any, got outcome, o runner) (int, outcome, string) {
+//
+// It runs each statement in s4ql's order of rows, as [pair.inOrder] writes it, and leaves the text of the
+// statements so in ordered, if that is not nil.
+func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed error, args []any, got outcome, o runner, ordered *orderedText) (int, outcome, string) {
 	tb := p.tb
 	tb.Helper()
 	spans := make([]stmt.Span, len(parts))
@@ -8872,7 +8910,7 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 				return i, outcome{}, failure
 			}
 		}
-		refusal := ""
+		refusal, inOrder := "", text
 		var sub subqueryCheck
 		if i < len(parts) {
 			st, err := stmt.Check(text)
@@ -8891,12 +8929,16 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 			}
 			refusal = p.refusedAlone(text, a, o)
 			if st != nil {
+				inOrder = p.inOrder(st, text, [][]any{a}, o)
+				if ordered != nil {
+					ordered.replace(i, inOrder)
+				}
 				// Evaluate scalar subqueries against the state before this part runs, since a write
 				// changes it; judge only after SQLite shows whether this part came past them.
 				sub = p.checkSubqueries(text, st, a, o)
 			}
 		}
-		want := run(tb, o, callExec, text, [][]any{a}, severalMattnText)
+		want := run(tb, o, callExec, inOrder, [][]any{a}, severalMattnText)
 		p.y.compared()
 		if want.failed == "" {
 			if refusal != "" {

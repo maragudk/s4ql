@@ -39,7 +39,7 @@ func (t *table) position(name string) int {
 // the table has no column of the name, and that col does not need an empty table that t is not.
 //
 // SQLite puts the text of the column into the statement that it keeps for the table after the last
-// column, before a primary key of several columns, so the statement is what [table.createSQL] writes
+// column, before the constraints of the table, so the statement is what [table.createSQL] writes
 // for a table that was created with the column. addColumn looks the table up again, which checks
 // that, and gives the table with the column.
 //
@@ -50,7 +50,7 @@ func (t *table) position(name string) int {
 // addition reads the whole table once, also at replay. SQLite gives no error for a read that fails
 // there. The step fails for it all the same, as [sqlite.Stmt.Step] says, so the instance stops.
 func (c *conn) addColumn(t *table, col column) (*table, error) {
-	with := &table{name: t.name, columns: append(slices.Clone(t.columns), col), key: t.key, inKey: append(slices.Clone(t.inKey), false)}
+	with := &table{name: t.name, columns: append(slices.Clone(t.columns), col), key: t.key, inKey: append(slices.Clone(t.inKey), false), unique: t.unique, uniqueBefore: t.uniqueBefore}
 	sql, err := with.createSQL()
 	if err != nil {
 		return nil, err
@@ -175,7 +175,7 @@ func (tx *Tx) addColumn(ctx context.Context, operation string, t *table, col col
 	if err == nil {
 		err = tx.widen(e, added)
 	}
-	refused := tooBig(err)
+	refused := refusedRow(err)
 	if errors.Is(err, ErrTooLongForCache) {
 		refused = err
 	}

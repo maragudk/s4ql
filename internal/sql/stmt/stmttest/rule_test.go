@@ -1023,7 +1023,8 @@ func TestDefaultExpression(t *testing.T) {
 			{typ: "REAL", dflt: "1 + 2"},
 			{typ: "INT", dflt: "1 +"},
 			{typ: "INT", dflt: "1 = 1"},
-			{typ: "TEXT", dflt: "upper('a')"},
+			{typ: "TEXT", dflt: "upper('A')", want: stmt.ExprCall, ok: true},
+			{typ: "TEXT", dflt: "quote('a')"},
 		} {
 			e, ok := stmttest.DefaultExpression(c.typ, c.dflt)
 			is.Equal(t, c.ok, ok, c.dflt)

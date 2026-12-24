@@ -133,7 +133,7 @@ func TestTx_AddColumn(t *testing.T) {
 		{
 			name:   "should list the columns before the rows that the transaction changed, whether before or after it added them, each with a value for every column",
 			steps:  []step{upsert("t1", 3, 30), addColumn("t1", intColumn("w", 7)), remove("t1", true, 1), addColumn("t1", nullColumn("x")), upsert("t1", 4, 40, 8, 9)},
-			commit: []string{"add t1 w=7", "add t1 x?", "upsert t1 [0 1 2 3] 3,30,7,null", "upsert t1 [0 1 2 3] 4,40,8,9", "delete t1 1"},
+			commit: []string{"add t1 w=7", "add t1 x?", "delete t1 1", "upsert t1 [0 1 2 3] 3,30,7,null", "upsert t1 [0 1 2 3] 4,40,8,9"},
 			state:  t0 + "\nt1(k*0,v,w=7,x?) +i1(1): 2,20,7,null | 3,30,7,null | 4,40,8,9\n" + t2,
 		},
 		{
@@ -328,6 +328,31 @@ func TestTx_AddColumn(t *testing.T) {
 		is.True(t, proto.Equal(negativeZero, given) && math.Signbit(given.GetDefault().GetLiteral().GetReal()))
 	})
 
+	t.Run("should keep the constraints of uniqueness of a table and its unique indexes, also of the added column, and replay rows that exchange their values in the same commit", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		unique := func(ci *s4qlpb.CreateIndex) step {
+			return func(t *testing.T, tx *core.Tx) { is.NotError(t, tx.CreateIndex(t.Context(), ci)) }
+		}
+		transact(t, d, createWith(withUnique(tableOf("t", 1, "k", "a", "b"), 1, []uint32{1}, []uint32{2, 1})), upsert("t", 1, 10, 1), upsert("t", 2, 20, 2), upsert("t", 3, 30, 3))
+		transact(t, d,
+			remove("t", true, 2), addColumn("t", intColumn("c", 7)), upsert("t", 1, 20, 2, 8), upsert("t", 2, 10, 1, 9),
+			addColumn("t", nullColumn("d")), unique(uniqueOf("u", "t", 4)),
+			createWith(withUnique(tableOf("n", 1, "k", "a"), 0, []uint32{1})), upsert("n", 1, 1), addColumn("n", nullColumn("c")), unique(uniqueOf("v", "n", 2)), upsert("n", 2, 2, 5),
+			func(t *testing.T, tx *core.Tx) {
+				notUnique(t, tx.Upsert(t.Context(), "t", row(4, 20, 9, 1, nil)), false, "t.a")
+				notUnique(t, tx.Upsert(t.Context(), "n", row(3, 3, 5)), false, "n.c")
+				is.NotError(t, tx.CreateIndex(t.Context(), uniqueOf("w", "t", 3)))
+			},
+		)
+		want := read(t, d)
+		is.True(t, strings.Contains(want, "1,20,2,8,null | 2,10,1,9,null | 3,30,3,7,null"), want)
+		is.True(t, strings.Contains(want, "1,1,null | 2,2,5"), want)
+		is.Equal(t, want, show(modelOf(t, w).dump()))
+		is.NotError(t, d.Close(t.Context()))
+		is.Equal(t, want, read(t, w.serve(t, "b", core.Options{})), "after a replay into an empty cache")
+	})
+
 	t.Run("should serve the state without the column to a read that began before it, on another connection", func(t *testing.T) {
 		w := newWorld(t)
 		d := w.serve(t, "a", core.Options{})
@@ -415,6 +440,21 @@ func TestTx_AddColumn_limit(t *testing.T) {
 			is.Equal(t, "t(k*0,"+strings.Repeat("v", n)+"?): 1,null | 2,null | 3,4", read(t, d))
 			is.NotError(t, d.Close(t.Context()))
 		}
+	})
+
+	t.Run("should count the constraints of uniqueness of the table to that length", func(t *testing.T) {
+		// Of the longest table in the test before, with the column "u" and its constraint.
+		n := limit - 26 - len(`create table "t" ("k" int primary key, "u" int not null, "" int, unique ("u")) strict, without rowid`)
+		w := newWorld(t)
+		d := w.serve(t, "a", options)
+		transact(t, d, createWith(withUnique(tableOf("t", 1, "k", "u"), 0, []uint32{1})), upsert("t", 1, 1))
+		transact(t, d, func(t *testing.T, tx *core.Tx) {
+			err := tx.AddColumn(t.Context(), addColumnOf("t", nullColumn(strings.Repeat("v", n+1))))
+			is.Error(t, core.ErrInvalid, err)
+			is.Error(t, core.ErrTooLongForCache, err)
+		}, addColumn("t", nullColumn(strings.Repeat("v", n))), upsert("t", 2, 2, 3))
+		is.NotError(t, d.Close(t.Context()))
+		is.Equal(t, "t(k*0,u,"+strings.Repeat("v", n)+"?) unique[1]: 1,1,null | 2,2,3", read(t, w.serve(t, "b", options)))
 	})
 
 	for _, test := range []struct {

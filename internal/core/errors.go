@@ -150,6 +150,21 @@ var (
 	ErrReaderInUse = errors.New("a call uses the reader")
 )
 
+// UniqueError is the error of a write that gives a row the values of another row of its table in the
+// columns of the primary key, of a constraint of uniqueness, or of a unique index, and of the creation
+// of a unique index on a table whose rows have such values already. The call changes nothing, and the
+// transaction can go on.
+type UniqueError struct {
+	// PrimaryKey reports whether the columns are those of the primary key.
+	PrimaryKey bool
+	// Message of SQLite, "UNIQUE constraint failed: " and the columns, each after the name of its table.
+	Message string
+}
+
+func (e *UniqueError) Error() string {
+	return e.Message
+}
+
 // errLeaseLost is the reason for [ErrNoLease] when another instance has taken the lease.
 var errLeaseLost = fmt.Errorf("%w: not_holder", ErrNoLease)
 

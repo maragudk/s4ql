@@ -1682,6 +1682,77 @@
 71	reached: like: update with like that changes no row
 10	reached: like: update with like that computes a value
 3	reached: like: update with like that fails
+
+# The functions of text and numbers and CAST, of the profile textfns: a third of what it reaches.
+244	reached: functions: a function in an aggregate
+410	reached: functions: a function in DEFAULT
+75	reached: functions: a function in DO UPDATE
+152	reached: functions: a function in GROUP BY
+55	reached: functions: a function in HAVING
+159	reached: functions: a function in ON
+287	reached: functions: a function in ORDER BY
+134	reached: functions: a function in SET
+2202	reached: functions: a function in the select list
+889	reached: functions: a function in WHERE
+241	reached: functions: a function of an aggregate
+176	reached: functions: abs
+11	reached: functions: advice followed: a blob for a text
+4	reached: functions: advice followed: a column of numbers for a text
+6	reached: functions: advice followed: a column of numbers for a text in WHERE
+3	reached: functions: advice followed: a column of reals for an integer
+6	reached: functions: advice followed: a number for a text
+4	reached: functions: advice followed: a number for a text in SET
+7	reached: functions: advice followed: a text and a blob in instr
+5	reached: functions: advice followed: a text for a number
+6	reached: functions: advice followed: a text for an integer
+4	reached: functions: advice followed: another type of CAST for integers
+7	reached: functions: advice followed: another type of CAST for text
+8	reached: functions: advice followed: arithmetic of reals for an integer
+8	reached: functions: advice followed: CAST to numeric
+7	reached: functions: advice followed: char without an argument
+5	reached: functions: advice followed: NULL as the replacement
+6	reached: functions: advice followed: NULL for a text
+6	reached: functions: advice followed: several types in max
+242	reached: functions: cast as BLOB
+224	reached: functions: cast as INTEGER
+157	reached: functions: cast as REAL
+170	reached: functions: cast as TEXT
+101	reached: functions: char
+4	reached: functions: error of cast as REAL
+2	reached: functions: error of cast as TEXT
+8	reached: functions: error of char
+222	reached: functions: instr
+479	reached: functions: length
+123	reached: functions: ltrim
+182	reached: functions: max
+173	reached: functions: min
+96	reached: functions: octet_length
+11	reached: functions: refused: a blob for a text
+4	reached: functions: refused: a column of numbers for a text
+6	reached: functions: refused: a column of numbers for a text in WHERE
+3	reached: functions: refused: a column of reals for an integer
+8	reached: functions: refused: a number for a text
+4	reached: functions: refused: a number for a text in SET
+7	reached: functions: refused: a text and a blob in instr
+5	reached: functions: refused: a text for a number
+7	reached: functions: refused: a text for an integer
+5	reached: functions: refused: another type of CAST for integers
+8	reached: functions: refused: another type of CAST for text
+8	reached: functions: refused: arithmetic of reals for an integer
+9	reached: functions: refused: CAST to numeric
+8	reached: functions: refused: char without an argument
+7	reached: functions: refused: NULL as the replacement
+7	reached: functions: refused: NULL for a text
+6	reached: functions: refused: several types in max
+286	reached: functions: replace
+270	reached: functions: round
+112	reached: functions: rtrim
+566	reached: functions: substr
+223	reached: functions: substring
+176	reached: functions: trim
+178	reached: functions: typeof
+115	reached: functions: unicode
+331	reached: functions: upper
 # ALTER TABLE ADD COLUMN, of the profile addcolumn: a third of what it reaches.
 11	addcolumn 1/1: Cannot add a NOT NULL column with default value NULL
 16	addcolumn 1/1: Cannot add a PRIMARY KEY column
@@ -1833,3 +1904,141 @@
 72	reached: addcolumn: update that names an added column: no such column
 24	reached: addcolumn: update that names an added column: no such table
 49	reached: addcolumn: update that names an added column: ok
+# Constraints of uniqueness and unique indexes, of the profile unique: a third of what it reaches.
+4	reached: unique: advice followed: add the key to the ORDER BY of a unique column
+117	reached: unique: create unique index
+10	reached: unique: create unique index that fails: UNIQUE constraint failed of a unique set
+6	reached: unique: create unique index that fails: already exists
+19	reached: unique: create unique index that fails: attempt to write a readonly database
+32	reached: unique: create unique index that fails: no such table
+73	reached: unique: delete that changes no row
+68	reached: unique: delete that changes rows
+38	reached: unique: delete that fails: attempt to write a readonly database
+6	reached: unique: delivered order
+1	reached: unique: do nothing on the columns of a unique set of several rows that changes no row
+2	reached: unique: do nothing on the columns of a unique set of several rows that changes rows
+2	reached: unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
+4	reached: unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
+4	reached: unique: do nothing on the columns of a unique set of several rows that fails: attempt to write a readonly database
+2	reached: unique: do nothing on the columns of a unique set that changes no row
+2	reached: unique: do nothing on the columns of a unique set that changes rows
+3	reached: unique: do nothing on the columns of a unique set that fails: UNIQUE constraint failed of the key
+3	reached: unique: do nothing on the columns of a unique set that fails: attempt to write a readonly database
+3	reached: unique: do nothing on the columns of no set of several rows that fails: ON CONFLICT clause does not match
+2	reached: unique: do nothing on the columns of no set that fails: ON CONFLICT clause does not match
+3	reached: unique: do nothing on the columns of the key of several rows that changes rows
+4	reached: unique: do nothing on the columns of the key of several rows that fails: attempt to write a readonly database
+2	reached: unique: do nothing on the columns of the key that changes no row
+1	reached: unique: do nothing on the columns of the key that changes rows
+2	reached: unique: do nothing on the columns of the key that fails: attempt to write a readonly database
+5	reached: unique: do nothing without a target of several rows that changes no row
+72	reached: unique: do nothing without a target of several rows that changes rows
+15	reached: unique: do nothing without a target of several rows that fails: attempt to write a readonly database
+277	reached: unique: do nothing without a target that changes no row
+331	reached: unique: do nothing without a target that changes rows
+100	reached: unique: do nothing without a target that fails: attempt to write a readonly database
+15	reached: unique: do update on the columns of a unique set of several rows that changes rows
+4	reached: unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
+13	reached: unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
+12	reached: unique: do update on the columns of a unique set of several rows that fails: attempt to write a readonly database
+1	reached: unique: do update on the columns of a unique set that changes no row
+8	reached: unique: do update on the columns of a unique set that changes rows
+2	reached: unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
+4	reached: unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of the key
+8	reached: unique: do update on the columns of a unique set that fails: attempt to write a readonly database
+8	reached: unique: do update on the columns of no set of several rows that fails: ON CONFLICT clause does not match
+7	reached: unique: do update on the columns of no set that fails: ON CONFLICT clause does not match
+5	reached: unique: do update on the columns of the key of several rows that changes rows
+2	reached: unique: do update on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
+3	reached: unique: do update on the columns of the key of several rows that fails: attempt to write a readonly database
+9	reached: unique: do update on the columns of the key that changes rows
+2	reached: unique: do update on the columns of the key that fails: UNIQUE constraint failed of a unique set
+7	reached: unique: do update on the columns of the key that fails: attempt to write a readonly database
+36	reached: unique: drop index
+3	reached: unique: drop index that fails: attempt to write a readonly database
+4	reached: unique: drop index that fails: index of a constraint cannot be dropped
+13	reached: unique: drop index that fails: no such index
+11	reached: unique: inner join
+1	reached: unique: inner join in delivered order
+1	reached: unique: inner join in sorted order
+19	reached: unique: inner join that looks up by an index
+7	reached: unique: inner join with rows
+9	reached: unique: inner join without a row
+6	reached: unique: inner join: a NULL that supplies the lookup
+10	reached: unique: inner join: lookup by an index
+1	reached: unique: inner join: lookup by the primary key
+1	reached: unique: inner join: several matches of one row by an index
+6	reached: unique: insert of several rows that changes rows
+32	reached: unique: insert of several rows that fails: UNIQUE constraint failed of a unique set
+19	reached: unique: insert of several rows that fails: UNIQUE constraint failed of the key
+25	reached: unique: insert of several rows that fails: attempt to write a readonly database
+26	reached: unique: insert that changes rows
+16	reached: unique: insert that fails: UNIQUE constraint failed of a unique set
+17	reached: unique: insert that fails: UNIQUE constraint failed of the key
+17	reached: unique: insert that fails: attempt to write a readonly database
+13	reached: unique: left join
+6	reached: unique: left join in delivered order
+1	reached: unique: left join in sorted order
+17	reached: unique: left join that looks up by an index
+9	reached: unique: left join with rows
+1	reached: unique: left join without a row
+7	reached: unique: left join: a NULL that supplies the lookup
+12	reached: unique: left join: lookup by an index
+1	reached: unique: left join: lookup by the primary key
+1	reached: unique: left join: several matches of one row by an index
+6	reached: unique: left row with a match
+28	reached: unique: left row without a match
+7	reached: unique: lookup by two columns
+1	reached: unique: loops backward and backward
+2	reached: unique: loops backward and forward
+1	reached: unique: loops forward and backward
+1	reached: unique: loops forward and forward
+4	reached: unique: refused by the rules: LIMIT under an ORDER BY that can tie
+1	reached: unique: refused by the rules: left join without a lookup
+4	reached: unique: refused: add the key to the ORDER BY of a unique column
+6	reached: unique: refused: leave DESC out of a UNIQUE
+7	reached: unique: refused: leave UNIQUE out on the key
+5	reached: unique: refused: leave a second UNIQUE out
+8	reached: unique: refused: leave the name of a UNIQUE out
+4	reached: unique: refused: name the target of DO UPDATE
+5	reached: unique: refused: write one ON CONFLICT DO NOTHING
+55	reached: unique: select by a key of one column
+4	reached: unique: select by a range of the first column of the key
+51	reached: unique: select by an index
+14	reached: unique: select by an index and a range
+2	reached: unique: select by every column of the key
+16	reached: unique: select by every row
+67	reached: unique: select in a read-only transaction
+36	reached: unique: select in a write transaction
+51	reached: unique: select in a write transaction after a change of rows
+9	reached: unique: select in delivered order
+1	reached: unique: select in delivered order backward
+1	reached: unique: select in delivered order backward with LIMIT
+7	reached: unique: select in delivered order with LIMIT
+11	reached: unique: select in sorted order
+7	reached: unique: select in sorted order with LIMIT
+24	reached: unique: select with GROUP BY
+21	reached: unique: select with an aggregate
+28	reached: unique: select with rows
+34	reached: unique: select without a row
+1	reached: unique: sorted order
+70	reached: unique: update of a unique column that changes no row
+116	reached: unique: update of a unique column that changes rows
+2	reached: unique: update of a unique column that fails: NOT NULL constraint failed
+53	reached: unique: update of a unique column that fails: UNIQUE constraint failed of a unique set
+63	reached: unique: update of a unique column that fails: attempt to write a readonly database
+9	reached: unique: update of no unique column that changes no row
+12	reached: unique: update of no unique column that changes rows
+9	reached: unique: update of no unique column that fails: attempt to write a readonly database
+12	reached: unique: update of the key and of a unique column that changes no row
+11	reached: unique: update of the key and of a unique column that changes rows
+4	reached: unique: update of the key and of a unique column that fails: UNIQUE constraint failed of a unique set
+6	reached: unique: update of the key and of a unique column that fails: UNIQUE constraint failed of the key
+13	reached: unique: update of the key and of a unique column that fails: attempt to write a readonly database
+11	reached: unique: update of the key that changes no row
+13	reached: unique: update of the key that changes rows
+9	reached: unique: update of the key that fails: UNIQUE constraint failed of the key
+11	reached: unique: update of the key that fails: attempt to write a readonly database
+35	reached: unique: update that fails for its own order of rows, with the advice
+7	reached: unique: update that the order of an index decides, which fails
+6	reached: unique: update that the order of an index decides, which succeeds

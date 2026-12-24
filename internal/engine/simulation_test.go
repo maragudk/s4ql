@@ -3415,7 +3415,7 @@ func (r *run) verify(ctx context.Context) {
 		if s, _ := stmt.Check(a.src); s == nil && (a.state == skipped || a.state == succeeded || a.state == sqliteFailed) {
 			// [run.model] judges the advice of a statement that the pass supports.
 			prefix := r.modelNames(nil).prefix
-			if p := r.q.Profile(); p == stmttest.Conditional {
+			if p := r.q.Profile(); stmttest.FormsOf(p.AdviceKind()) != nil {
 				prefix = p.AdviceKind()
 			}
 			if failure := judgeAdvice(a.call, a.answer, func(kind string) { r.event(a.call.AdviceKind(prefix, kind)) }); failure != "" {
@@ -3539,7 +3539,7 @@ func (r *run) verify(ctx context.Context) {
 					r.violate(ctx, "the statement %v at commit %v: %v", a.id, k, failure)
 				}
 			}
-			want := o.run(r.t, src, args...)
+			want := r.runWrite(ctx, o, src, args, false, true)
 			changes, _ := o.changes(r.t)
 			if a.nothing {
 				if after := o.state(r.t); want.err == "" && after != before {
@@ -3727,7 +3727,7 @@ func (r *run) verify(ctx context.Context) {
 						r.violate(ctx, "commit %v: %v", k+1, failure)
 					}
 				}
-				ran := o.run(r.t, src, args...)
+				ran := r.runWrite(ctx, o, src, args, false, true)
 				if ran.err != "" {
 					r.violate(ctx, "commit %v, %q, fails in SQLite: %v", k+1, note, ran.err)
 				}
@@ -3806,6 +3806,41 @@ func (r *run) verify(ctx context.Context) {
 	if indexesAtEnd(log) > 0 {
 		r.event("replays of a log with an index")
 	}
+}
+
+// runWrite runs the text src with the arguments args on the database of o, in a read-only transaction if
+// readOnly, and gives SQLite's answer, or for an update of the profile of uniqueness that of s4ql's order of
+// rows, as [pair.runUpdate] says.
+//
+// It counts what the text did to unique sets if counted is set, which it is not for a write that builds a
+// state again that another check has built.
+func (r *run) runWrite(ctx context.Context, o *oracle, src string, args []any, readOnly, counted bool) answer {
+	r.t.Helper()
+	if r.q.Profile() != stmttest.Unique {
+		return o.run(r.t, src, args...)
+	}
+	s, _ := stmt.Check(src)
+	var want answer
+	if u, ok := s.(*stmt.Update); ok {
+		var failure string
+		var byRule bool
+		if want, byRule, failure = (&pair{t: r.t, i: &instance{}, o: o, readOnly: readOnly}).runUpdate(u, src, args); failure != "" {
+			r.violate(ctx, "%v", failure)
+		}
+		if byRule && counted {
+			r.event("unique: update that the order of its rows decides, " + map[bool]string{true: "which succeeds", false: "which fails"}[want.err == ""])
+		}
+	} else {
+		want = o.run(r.t, src, args...)
+	}
+	if !counted {
+		return want
+	}
+	changes, _ := o.changes(r.t)
+	if what := o.uniqueWrite(r.t, s, want, changes); what != "" {
+		r.event("unique: " + what)
+	}
+	return want
 }
 
 // verifyTexts checks the statements of each text of several statements outside a transaction in the
@@ -3901,7 +3936,7 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 				} else {
 					src, args, _ = r.flattened(o, of, note, args, "")
 				}
-				o.run(r.t, src, args...)
+				r.runWrite(ctx, o, src, args, false, false)
 			}
 		}
 		if tx.readOnly {
@@ -4047,7 +4082,7 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 					r.violate(ctx, "the statement %v of the transaction %v (%v), which began at commit %v: %v", a.id, tx.id, kind, at, failure)
 				}
 			}
-			want := o.run(r.t, src, args...)
+			want := r.runWrite(ctx, o, src, args, tx.readOnly, true)
 			changes, _ := o.changes(r.t)
 			if a.nothing {
 				if after := o.state(r.t); want.err == "" && after != stateBefore {
@@ -4494,13 +4529,14 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 // that [ordersStar] knows, a select with an OR or a LIKE of the profiles of OR and LIKE, a SELECT DISTINCT of the profile of
 // DISTINCT, a count(distinct x) of its own or a SELECT DISTINCT beside those, a select over a body or a join
 // of that of common table expressions, a join or a select with a condition between values of that of the
-// time, or a select of a table of that of keys of several columns, which [run.model] judges.
+// time, or a select of a table of that of keys of several columns or of that of uniqueness, which
+// [run.model] judges.
 func (r *run) modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
 	switch r.q.Profile() {
 	case stmttest.Joins:
 		return ok && (sel.Joins != nil || ordersStar(s))
-	case stmttest.Joins3, stmttest.Conditional:
+	case stmttest.Joins3, stmttest.Conditional, stmttest.TextFns:
 		return ok && sel.Joins != nil
 	case stmttest.Or, stmttest.Like, stmttest.InSubquery:
 		return ok && (sel.Distinct || sel.Joins != nil || stmttest.FormOf(sel) != "")
@@ -4511,7 +4547,7 @@ func (r *run) modelled(s stmt.Statement) bool {
 		return countsDistinct(s) || distincts(s)
 	case stmttest.Time:
 		return ok && (joins(s) || testsValue(s))
-	case stmttest.Keys:
+	case stmttest.Keys, stmttest.Unique:
 		return ok && sel.HasTable()
 	case stmttest.CTE:
 		return ok && (sel.Body != nil || joins(s))
@@ -4760,14 +4796,14 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 		return modelNames{"join", "joins", "time: "}
 	case stmttest.Or, stmttest.Like:
 		return modelNames{"join", "joins", r.q.Profile().Name + ": "}
-	case stmttest.Keys:
+	case stmttest.Keys, stmttest.Unique:
 		switch {
 		case distincts(s):
 			return modelNames{"DISTINCT", "DISTINCTs", "distinct: "}
 		case countsDistinct(s):
 			return modelNames{"count(distinct x)", "count(distinct x)s", "countdistinct: "}
 		}
-		return modelNames{"select", "selects", "keys: "}
+		return modelNames{"select", "selects", r.q.Profile().AdviceKind()}
 	case stmttest.CTE:
 		return modelNames{"select over a body", "selects over a body", "cte: "}
 	case stmttest.InSubquery:
@@ -5340,12 +5376,13 @@ func tallyOf(s simulation) map[string]int {
 			counts["refused for the type"]++
 		}
 		s, _ := stmt.Check(a.src)
-		if advice := r.q.Profile().AdviceKind(); s != nil && r.q.Profile() == stmttest.Conditional && (a.state == succeeded || a.answer.eval != nil) {
+		advice := r.q.Profile().AdviceKind()
+		if forms := stmttest.FormsOf(advice); s != nil && forms != nil && (a.state == succeeded || a.answer.eval != nil) {
 			at := -1
 			if a.answer.eval != nil {
 				at = a.answer.eval.Span.Start
 			}
-			stmttest.CountChoices(s, at, func(kind string) { counts[advice+kind]++ })
+			forms(s, at, func(kind string) { counts[advice+kind]++ })
 		}
 		var kind string
 		switch s.(type) {
@@ -5785,11 +5822,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.AddColumns, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.AddColumns, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}}, 0.25},
 }
 
@@ -5858,16 +5895,18 @@ func TestSimulation(t *testing.T) {
 			if whole {
 				checked = append(checked, c.name)
 			}
-			seeds := 0
+			var seqs []sequenceRun
+			// twice are the seeds that run twice, for the same trace.
+			twice := map[uint64]bool{}
+			of := map[string]tally{}
 			for i, cell := range c.cells {
 				if !holds(cell) {
 					continue
 				}
-				start := time.Now()
 				if !whole {
 					checked = append(checked, c.name+"/"+cell.profile.Name)
 				}
-				of := runs[c.name+"/"+cell.profile.Name]
+				of[cell.profile.Name] = tally{}
 				n := simSeeds(t, cell.seeds)
 				if slow() {
 					n = max(n/10, 1)
@@ -5880,21 +5919,31 @@ func TestSimulation(t *testing.T) {
 				}
 				for k := range n {
 					seed := cell.profile.Seed(c.first + k)
-					seeds++
-					s := simulate(t, seed, c.w)
-					if v := s.violations(); len(v) > 0 {
-						t.Fatalf("seed %v: %v\nreplay it with: %v", seed, strings.Join(v, "\n"), replayCommand(seed, "-workload", c.name))
-					}
-					for kind, v := range tallyOf(s) {
-						counts[kind] += v
-						of[kind] += v
-					}
-					if k == 0 && (i < 3 || !slow()) {
-						again := simulate(t, seed, c.w)
-						is.True(t, slices.Equal(s.lines, again.lines), fmt.Sprint("seed ", seed, " gives two traces; replay it with: ", replayCommand(seed, "-workload", c.name)))
-					}
+					seqs = append(seqs, sequenceRun{run: cell.profile.Name, seed: seed})
+					twice[seed] = k == 0 && (i < 3 || !slow())
 				}
-				t.Logf("%v: %v seeds in %v", cell.profile.Name, n, time.Since(start).Round(time.Millisecond))
+			}
+			seeds := len(seqs)
+			runSequences(t, seqs, of, func(t *testing.T, seed uint64, y tally) string {
+				s := simulate(t, seed, c.w)
+				if v := s.violations(); len(v) > 0 {
+					return fmt.Sprintf("seed %v: %v\nreplay it with: %v", seed, strings.Join(v, "\n"), replayCommand(seed, "-workload", c.name))
+				}
+				maps.Copy(y, tallyOf(s))
+				if twice[seed] {
+					again := simulate(t, seed, c.w)
+					is.True(t, slices.Equal(s.lines, again.lines), fmt.Sprint("seed ", seed, " gives two traces; replay it with: ", replayCommand(seed, "-workload", c.name)))
+				}
+				return ""
+			})
+			if t.Failed() {
+				return
+			}
+			for name, y := range of {
+				for kind, v := range y {
+					counts[kind] += v
+					runs[c.name+"/"+name][kind] += v
+				}
 			}
 			t.Logf("%v seeds: %v", seeds, counts)
 			if slow() || !whole {
@@ -6489,6 +6538,14 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	const otherRow = "for its key after the statements of the commit"
 	likeFinds := slices.Concat(orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), changed,
 		[]string{unmatched, writeFails, writeSucceeds, `the event of the join has statement.access "none"`, `", and the model "none"`, `the write reads its rows by the access none`, `, and the model by none "`, otherRow})
+	// accepted is a commit that holds what SQLite refuses for its unique values, and refused a write that SQLite
+	// lets pass. collided are what every later statement can show of the rows that such a write left, or lost,
+	// where most of them collide again. An insert of several rows can fail for another row with the same error.
+	const (
+		accepted = "fails in SQLite: 19/2067: UNIQUE constraint failed: "
+		refused  = "gives 19/2067: UNIQUE constraint failed: "
+	)
+	collided := slices.Concat([]string{"the replay of the log holds", "UNIQUE constraint failed: ", "that an update found is gone", "for which an upsert did not insert its row is gone", " as the one that failed, and by its rows it is "}, miswritten, misread)
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
 	// the profile found the bug on 2026-11-21, with S4QL_ENGINE_SIM_SEEDS=200. Count them again when
@@ -7384,6 +7441,21 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"likeSwapped", defaultWorkload, "default", stmttest.Like, likeFinds},
 		{"likeNumber", defaultWorkload, "default", stmttest.Like, likeFinds},
 		{"likePrefix", defaultWorkload, "default", stmttest.Like, likeFinds},
+		// The bugs of the functions, of CAST, and of min and max of several arguments. Each gives a wrong value.
+		{"lengthBytes", defaultWorkload, "default", stmttest.TextFns, chosen},
+		{"substrZero", defaultWorkload, "default", stmttest.TextFns, chosen},
+		{"substrStart", defaultWorkload, "default", stmttest.TextFns, chosen},
+		{"upperUnicode", defaultWorkload, "default", stmttest.TextFns, chosen},
+		{"trimSpaces", defaultWorkload, "default", stmttest.TextFns, chosen},
+		{"replaceEmpty", defaultWorkload, "default", stmttest.TextFns, chosen},
+		{"castRounds", defaultWorkload, "default", stmttest.TextFns, chosen},
+		{"castHex", defaultWorkload, "default", stmttest.TextFns, chosen},
+		// This one runs in the hammer environment, as turnMixed does. There 13 of the first 100 seeds find
+		// it by its own violation, and in the default one 1 of them does.
+		{"instrBytes", hammerWorkload, "hammer", stmttest.TextFns, chosen},
+		{"nullArgument", defaultWorkload, "default", stmttest.TextFns, chosen},
+		{"extremeNull", defaultWorkload, "default", stmttest.TextFns, chosen},
+		{"roundEven", defaultWorkload, "default", stmttest.TextFns, chosen},
 		// The bugs of ALTER TABLE ADD COLUMN. A wrong value of a row that is older than the column shows in
 		// a read first, and then in the rows that a later write takes, changes, and gives back.
 		{"addedNull", defaultWorkload, "default", stmttest.AddColumns, append([]string{differs}, olderRow...)},
@@ -7399,13 +7471,42 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"addedDefaultLost", defaultWorkload, "default", stmttest.AddColumns, append([]string{"Cannot add a column with non-constant default (", "the table has rows, which the column has no value for", "which only a table without rows takes, on the table ", "and the rules not supported (", differs}, olderRow...)},
 		// The commit of a writer that another instance has taken over from lands on the log of the other.
 		{"staleSwap", turnsWorkload, "turns", stmttest.AddColumns, []string{"commit across takeover: swap refused true, commit <nil>", " is not in the log"}},
+		// The bugs of constraints of uniqueness and unique indexes. The first five let two rows have the same
+		// values, or lose one of them.
+		{"uniquePlain", defaultWorkload, "default", stmttest.Unique, append([]string{accepted, "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint"}, collided...)},
+		{"uniqueBuildBlind", defaultWorkload, "default", stmttest.Unique, append([]string{accepted}, collided...)},
+		{"uniqueInsertReplaces", defaultWorkload, "default", stmttest.Unique, append([]string{"it deletes the key ["}, collided...)},
+		{"uniqueUpdateReplaces", defaultWorkload, "default", stmttest.Unique, append([]string{"it deletes the key ["}, collided...)},
+		{"uniqueStatementBlind", defaultWorkload, "default", stmttest.Unique, append([]string{"the insert of several rows \""}, collided...)},
+		// The next three refuse a write that SQLite lets pass.
+		{"uniqueNullsEqual", defaultWorkload, "default", stmttest.Unique, append([]string{refused}, collided...)},
+		{"uniqueFirstColumn", defaultWorkload, "default", stmttest.Unique, append([]string{refused}, collided...)},
+		{"uniqueSelfCollides", defaultWorkload, "default", stmttest.Unique, append([]string{refused}, collided...)},
+		// The next two give another error than SQLite, and change no row.
+		{"uniqueAsKey", defaultWorkload, "default", stmttest.Unique, []string{"gives 19/1555: UNIQUE constraint failed: "}},
+		{"uniqueOldestFirst", defaultWorkload, "default", stmttest.Unique, []string{", and in SQLite 19/2067: UNIQUE constraint failed: ", ", and in SQLite 19/1555: UNIQUE constraint failed: "}},
+		{"uniqueKeyOrder", defaultWorkload, "default", stmttest.Unique, append([]string{refused}, collided...)},
+		// The upsert that finds it by its own violation has DO UPDATE. Its wrong rows show in later statements too.
+		{"uniqueTargetIsKey", defaultWorkload, "default", stmttest.Unique, append([]string{") do update set "}, collided...)},
+		{"uniqueAnyIsKey", defaultWorkload, "default", stmttest.Unique, append([]string{refused}, collided...)},
+		// A group of a GROUP BY that is taken for sorted breaks in two where rows with NULL come between.
+		{"uniqueOrderTotal", defaultWorkload, "default", stmttest.Unique, append([]string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, `the event of the join has statement.direction "`,
+			"select of one table in sorted order with its rows in another order", "select of one table in delivered order with its rows in another order"}, keyReads("with other rows", "without some rows", "with rows too many")...)},
+		// The bugs of the commit object and of its replay.
+		{"deletesLast", defaultWorkload, "default", stmttest.Unique, []string{": the log is broken: it deletes a row of the table ", "no instance runs a write ten minutes after the end of the workload"}},
+		{"swapRefused", defaultWorkload, "default", stmttest.Unique, []string{": the log is broken: UNIQUE constraint failed: ", "after the end of the workload: UNIQUE constraint failed: "}},
+		{"uniqueForgotten", defaultWorkload, "default", stmttest.Unique, append([]string{"the replay of the log holds", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint"}, collided...)},
 	}
-	// forms match the text of a violation that names what a bug of the profile conditional can affect: its
-	// form in the statement, or a table that the profile writes with one.
+	// forms match the text of a violation that names what a bug of the profile conditional or of textfns can
+	// affect: its form in the statement, or a table that the profile writes with one.
 	const anyCase = `\bcase\b|\bi?if\(`
 	forms := map[string]string{
 		"choiceEager": anyCase + `|coalesce\(|ifnull\(|nullif\(`, "coalesceLast": `coalesce\(|ifnull\(`, "ifnullTurned": `ifnull\(`, "nullifSecond": `nullif\(`,
 		"caseLastTrue": anyCase, "caseNullTrue": anyCase, "caseElseZero": anyCase, "caseNullsEqual": `\bcase\b`, "caseFirstType": anyCase + `|coalesce\(|ifnull\(`,
+		"lengthBytes": `\blength\(`, "substrZero": `substr(ing)?\(`, "substrStart": `substr(ing)?\(`, "upperUnicode": `upper\(`, "trimSpaces": `trim\(`,
+		"replaceEmpty": `replace\(`, "castRounds": ` as int(eger)?\)`, "castHex": ` as int(eger)?\)`, "instrBytes": `instr\(`,
+		"nullArgument": `\b(length|octet_length|upper|substr|substring|replace|l?trim|rtrim|instr|round|unicode|char)\(| as (int|integer|real|text|blob)\)`,
+		"extremeNull":  `\b(min|max)\(`, "roundEven": `round\(`,
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
@@ -7467,6 +7568,13 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"likeNumber":              " like ",
 		"likePrefix":              " like ",
 	}
+	// witness matches the statement of the violations that count as a bug's own, where the text of
+	// the violation says nothing of the statement that the bug breaks.
+	update := regexp.MustCompile(`" ?update `)
+	witness := map[string]*regexp.Regexp{
+		"uniqueSelfCollides": update, "uniqueKeyOrder": update,
+		"uniqueAnyIsKey": regexp.MustCompile(` on conflict do nothing`), "uniqueBuildBlind": regexp.MustCompile(`unique index `),
+	}
 	clean := cleanRuns{simulate: simulate}
 	shard := testshard.Get(t)
 	for i, b := range bugs {
@@ -7479,11 +7587,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			w.bugs = []string{bug}
 			scope := must[bug]
 			form := regexp.MustCompile(forms[bug])
-			if b.profile == stmttest.Conditional {
+			tables := map[*stmttest.Profile]string{stmttest.Conditional: "goods|parts", stmttest.TextFns: "texts|words|marks"}[b.profile]
+			if tables != "" {
 				// A wrong default or a wrong write shows in a later read, or in the rows after a commit, whose
 				// violation names the table and not the form. A wrong write that is not committed yet shows only
 				// in a later read of its transaction.
-				form = regexp.MustCompile(forms[bug] + `|of the (table|column) (filled|goods|parts)\b|from filled\b|from (goods|parts)\b.*, of the transaction \d+ \(write\)`)
+				form = regexp.MustCompile(forms[bug] + `|of the (table|column) (filled|` + tables + `)\b|from filled\b|from (` + tables + `)\b.*, of the transaction \d+ \(write\)`)
 			}
 			if b.profile == stmttest.Keys {
 				// The tables of the profile that have a key of several columns.
@@ -7496,6 +7605,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 					// The insert that has a value for the column, in the place of its name.
 					form = regexp.MustCompile(form.String() + `| values were supplied, and in SQLite | values for the table `)
 				}
+			}
+			if b.profile == stmttest.Unique {
+				// The tables of the profile. An instance that a broken log stops names none.
+				form = regexp.MustCompile(`\b(users|seats|others)\b|^no instance runs a write `)
 			}
 			grouped := strings.HasPrefix(bug, "group") || strings.HasPrefix(bug, "spool")
 			// The probes of the spools that start in Go name no aggregate, and nor do the statements of two
@@ -7560,7 +7673,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 						t.Logf("seed %v finds: %v", seed, v[0])
 					}
 					found++
-					if slices.ContainsFunc(v, func(v string) bool { return inScope(v) && strings.Contains(v, b.finds[0]) }) {
+					if slices.ContainsFunc(v, func(v string) bool {
+						return inScope(v) && strings.Contains(v, b.finds[0]) && (witness[bug] == nil || witness[bug].MatchString(v))
+					}) {
 						own++
 					}
 					if slices.ContainsFunc(v, func(v string) bool {

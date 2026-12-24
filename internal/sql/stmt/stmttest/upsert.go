@@ -178,12 +178,27 @@ func UpsertQuirkQuery(s *stmt.Insert, src string, key []string, site ArithmeticS
 	return text, slices.Concat(valueArgs, whereArgs, bound)
 }
 
+// conflictClause of an insert with the clause c into a table whose key is the columns of the names key: ON
+// CONFLICT DO NOTHING on the target of c, on any if c has none, and on the key if the insert has no clause.
+func conflictClause(c stmt.Conflict, key []string) string {
+	if c.Present() {
+		key = nil
+		for _, n := range c.Target {
+			key = append(key, n.Value)
+		}
+	}
+	if key == nil {
+		return "on conflict do nothing"
+	}
+	return "on conflict (" + quotedList(key) + ") do nothing"
+}
+
 // UpsertConflictQuery of the upsert s of the text src, into a table whose key is the columns of the
-// names key, with the arguments args: the insert of the row of s with DO NOTHING, and its arguments,
-// which changes a row, as SQLite's count of changes says, where the table has no row of the key of
-// the proposed row, and none where it has one. It returns "" and nil when s has no ON CONFLICT
-// clause or args is shorter than a parameter of VALUES. The caller runs it in a savepoint that it
-// rolls back.
+// names key, with the arguments args: the insert of the row of s with DO NOTHING on its target, and its
+// arguments, which changes a row, as SQLite's count of changes says, where the table has no row of the
+// values of the target in the proposed row, and none where it has one. It returns "" and nil when s has no ON CONFLICT
+// clause or args is shorter than a parameter of VALUES. The insert writes its row where it finds none, so it
+// answers for the state before it only if it is undone.
 func UpsertConflictQuery(s *stmt.Insert, src string, key []string, args []any) (string, []any) {
 	if !s.Conflict.Present() || s.Span.Start < 0 || s.Span.Start > s.Conflict.Span.Start || s.Conflict.Span.Start > len(src) {
 		return "", nil
@@ -197,7 +212,7 @@ func UpsertConflictQuery(s *stmt.Insert, src string, key []string, args []any) (
 			valueArgs = append(valueArgs, args[v.Parameter-1])
 		}
 	}
-	return src[s.Span.Start:s.Conflict.Span.Start] + "on conflict (" + quotedList(key) + ") do nothing", valueArgs
+	return src[s.Span.Start:s.Conflict.Span.Start] + conflictClause(s.Conflict, key), valueArgs
 }
 
 // The upserts that a [Sequence] writes, all of it drawn from the stream of the area of the upserts:

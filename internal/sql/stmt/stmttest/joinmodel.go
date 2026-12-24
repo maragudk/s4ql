@@ -260,7 +260,7 @@ func (m *JoinModel) holds() error {
 		case stmt.ExprParameter:
 			return value(stmt.Term{Parameter: e.Parameter})
 		case stmt.ExprCall:
-			if !e.Chooses() && !slices.Contains([]stmt.Function{stmt.FuncHex, stmt.FuncLower}, e.Function) {
+			if !e.Chooses() && !cannotFail(e.Function) && !slices.Contains([]stmt.Function{stmt.FuncHex, stmt.FuncLower}, e.Function) {
 				return fmt.Errorf("the function %v", e.Function)
 			}
 		case stmt.ExprExists, stmt.ExprExcluded:
@@ -1019,7 +1019,7 @@ func (m *JoinModel) expression(e stmt.Expression) string {
 		}
 		return e.Aggregate.Call(m.expression(e.Operands[0]))
 	case stmt.ExprCall:
-		return e.Function.String() + "(" + m.expression(e.Operands[0]) + ")"
+		return choiceText(e, m.expression)
 	case stmt.ExprIsNull:
 		return "(" + m.expression(e.Operands[0]) + " " + e.Operator.String() + ")"
 	case stmt.ExprIn:

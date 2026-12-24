@@ -862,14 +862,14 @@ func TestOpen_cache_indexes(t *testing.T) {
 			// call of an index by its name does not find, and which stops nothing.
 			reserved string
 		}{
-			{statement: "create unique index u on t1 (v)", table: "t1", index: "u", columns: 3, row: "1,1,1", why: `its table "t1" has the index "u", which is unique, partial, of a constraint, or of a reserved name`},
-			{statement: "create index p on t1 (v) where v > 1", table: "t1", index: "p", columns: 3, row: "1,1,1", why: `its table "t1" has the index "p", which is unique, partial`},
+			{statement: "create unique index u on t1 (v) where v > 1", table: "t1", index: "u", columns: 3, row: "1,1,1", why: `its table "t1" has the index "u", which is partial, of a constraint, or of a reserved name`},
+			{statement: "create index p on t1 (v) where v > 1", table: "t1", index: "p", columns: 3, row: "1,1,1", why: `its table "t1" has the index "p", which is partial`},
 			{statement: "create index e on t1 (v + 1)", table: "t1", index: "e", columns: 3, row: "1,1,1", why: `the index "e" of its table "t1" is on an expression`},
 			{statement: "create index e on t1 (k, abs(v) desc)", table: "t1", index: "e", columns: 3, row: "1,1,1", why: `the index "e" of its table "t1" is on an expression`},
 			{statement: "create index n on t1 (w collate nocase)", table: "t1", index: "n", columns: 3, row: "1,1,1", why: `the index "n" of its table "t1" has the collation "nocase"`},
 			{statement: "create index n on t1 (v, w collate rtrim desc)", table: "t1", index: "n", columns: 3, row: "1,1,1", why: `the index "n" of its table "t1" has the collation "rtrim"`},
 			{statement: "create index d on t1 (v, k, v)", table: "t1", index: "d", columns: 3, row: "1,1,1", why: `the index "d" of its table "t1" holds the column "v" twice`},
-			{statement: "create index s4ql_i on t1 (v)", table: "t1", columns: 3, row: "1,1,1", why: `its table "t1" has the index "s4ql_i", which is unique, partial, of a constraint, or of a reserved name`, reserved: "S4QL_I"},
+			{statement: "create index s4ql_i on t1 (v)", table: "t1", columns: 3, row: "1,1,1", why: `its table "t1" has the index "s4ql_i", which is partial, of a constraint, or of a reserved name`, reserved: "S4QL_I"},
 		} {
 			for _, write := range []bool{false, true} {
 				// A get, a table, and the tables read no index, so they answer. Every other call on the
@@ -944,7 +944,7 @@ func TestOpen_cache_indexes(t *testing.T) {
 					case "upsert":
 						err = tx.Upsert(t.Context(), test.table, row(2, 2, 2)[:test.columns])
 					case "insert":
-						_, err = tx.Insert(t.Context(), test.table, row(2, 2, 2)[:test.columns])
+						_, err = tx.Insert(t.Context(), test.table, row(2, 2, 2)[:test.columns], core.Conflict{Any: true})
 					case "delete":
 						_, err = tx.Delete(t.Context(), test.table, row(1))
 					case "keys":
@@ -1126,7 +1126,7 @@ func schemaCall(t *testing.T, r schemaReader, tx *core.Tx, table, what string) {
 	case "upsert":
 		is.NotError(t, tx.Upsert(t.Context(), table, second))
 	case "insert":
-		_, err := tx.Insert(t.Context(), table, second)
+		_, err := tx.Insert(t.Context(), table, second, core.Conflict{Any: true})
 		is.NotError(t, err)
 	case "delete":
 		_, err := tx.Delete(t.Context(), table, second[:1])
@@ -3362,5 +3362,5 @@ func TestSorterRollbackOffsets(t *testing.T) {
 	}
 	upsert("small", 4)(t, tx)
 	is.NotError(t, tx.Commit(t.Context()))
-	is.EqualSlice(t, []string{"upsert small [0] 1", "upsert small [0] 4", "delete small 0", "note before"}, w.commits(t)[2])
+	is.EqualSlice(t, []string{"delete small 0", "upsert small [0] 1", "upsert small [0] 4", "note before"}, w.commits(t)[2])
 }
