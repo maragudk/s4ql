@@ -218,7 +218,7 @@ func (r *recognizer) noWindowOrder(x ast.Expr) {
 	c, ok := x.(*ast.FuncCall)
 	if !ok || !callsWindow(c) || !r.isNext(c.Name) {
 		if usesWindow(x) {
-			r.reject("expression with a window function in ORDER BY; leave out the term, with any LIMIT, select the columns and aggregates that it reads, and order and limit the rows in the application")
+			r.reject("expression with a window function in ORDER BY; leave out ORDER BY, with any LIMIT and DISTINCT, select the window function and the other values that ORDER BY reads, and order, limit, and drop duplicates in the application")
 		}
 		return
 	}
@@ -251,7 +251,7 @@ func usesWindow(x ast.Expr) bool {
 
 // WindowAliasInOrder refuses a larger term of ORDER BY that names a window function by its alias. Inside a term
 // SQLite takes a column of the name first, which only the table tells.
-const WindowAliasInOrder = "expression with the alias of a window function in ORDER BY; leave out the term, with any LIMIT, select the columns and aggregates that it reads, and order and limit the rows in the application, or give the function another alias if the name is that of a column"
+const WindowAliasInOrder = "expression with the alias of a window function in ORDER BY; leave out ORDER BY, with any LIMIT and DISTINCT, select the values that it reads, and order, limit, and drop duplicates in the application, or give the function another alias if the name is that of a column"
 
 // isWindow reports whether the result column of the number k, from 1, or 0 for none, is a window function.
 func isWindow(results []ResultColumn, k int) bool {

@@ -86,7 +86,7 @@ func TestExpression_Window(t *testing.T) {
 }
 
 func TestExpression_Window_refusals(t *testing.T) {
-	const sorted = "expression with a window function in ORDER BY; leave out the term, with any LIMIT, select the columns and aggregates that it reads, and order and limit the rows in the application"
+	const sorted = "expression with a window function in ORDER BY; leave out ORDER BY, with any LIMIT and DISTINCT, select the window function and the other values that ORDER BY reads, and order, limit, and drop duplicates in the application"
 	const (
 		returning = "window function in RETURNING; leave it out, and count or number the rows that come back in the application"
 		other     = "window function other than row_number and count(*) over (); select the rows with the terms of the window in ORDER BY, and compute the value in the application"
@@ -94,7 +94,7 @@ func TestExpression_Window_refusals(t *testing.T) {
 		filter    = "FILTER beside OVER; write the condition in the WHERE of a statement of its own"
 		named     = "named window; write its PARTITION BY, ORDER BY, and frame in the parentheses of OVER"
 		outside   = "window function outside the select list; select it as a column of its own, and filter or compute with it in the application"
-		aliased   = "expression with the alias of a window function in ORDER BY; leave out the term, with any LIMIT, select the columns and aggregates that it reads, and order and limit the rows in the application, or give the function another alias if the name is that of a column"
+		aliased   = "expression with the alias of a window function in ORDER BY; leave out ORDER BY, with any LIMIT and DISTINCT, select the values that it reads, and order, limit, and drop duplicates in the application, or give the function another alias if the name is that of a column"
 		operand   = "window function in an expression; select it as a column of its own, and compute with it in the application"
 		groups    = "aggregate over a window with GROUP BY; compute the value in the application, from the groups that come back"
 		inWindow  = "aggregate in a window; write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row, and apply a LIMIT in the application"

@@ -525,7 +525,8 @@ func TestEngine_windowAdvice(t *testing.T) {
 		other     = "window function other than row_number and count(*) over (); select the rows with the terms of the window in ORDER BY, and compute the value in the application"
 		aggregate = "aggregate over a window; select it in a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY"
 		filter    = "FILTER beside OVER; write the condition in the WHERE of a statement of its own"
-		aliased   = "expression with the alias of a window function in ORDER BY; leave out the term, with any LIMIT, select the columns and aggregates that it reads, and order and limit the rows in the application, or give the function another alias if the name is that of a column"
+		aliased   = "expression with the alias of a window function in ORDER BY; leave out ORDER BY, with any LIMIT and DISTINCT, select the values that it reads, and order, limit, and drop duplicates in the application, or give the function another alias if the name is that of a column"
+		larger    = "expression with a window function in ORDER BY; leave out ORDER BY, with any LIMIT and DISTINCT, select the window function and the other values that ORDER BY reads, and order, limit, and drop duplicates in the application"
 		operand   = "window function in an expression; select it as a column of its own, and compute with it in the application"
 		outside   = "window function outside the select list; select it as a column of its own, and filter or compute with it in the application"
 	)
@@ -801,12 +802,21 @@ func TestEngine_windowAdvice(t *testing.T) {
 			what: "count(*) over () in ORDER BY; leave it out, since every row has the same count", at: "4,",
 			rewrite: "select c.*, count(*) over () from p join c on c.p = p.k order by c.k"},
 		{refused: "select k, row_number() over (order by k) as rn from p order by 0 - row_number() over (order by k) limit 3",
-			what: "expression with a window function in ORDER BY; leave out the term, with any LIMIT, select the columns and aggregates that it reads, and order and limit the rows in the application", at: "0 - row",
+			what: larger, at: "0 - row",
 			rewrite: "select k, row_number() over (order by k) as rn from p", apply: func(rows []string) []string {
 				// p has eight rows, whose numbers sort as text.
 				rows = slices.Sorted(slices.Values(rows))
 				slices.Reverse(rows)
 				return rows[:3]
+			}},
+		{refused: "select k from p order by g desc, 0 - row_number() over (order by k) limit 4", what: larger, at: "0 - row",
+			rewrite: "select k, g, row_number() over (order by k) from p", apply: func(rows []string) []string {
+				split := each(func(_ int, row []string) []string { return []string{row[1], row[2], row[0]} })(rows)
+				slices.Sort(split)
+				slices.Reverse(split)
+				// A null comes last in a descending order, after the first four.
+				split = slices.DeleteFunc(split, func(row string) bool { return strings.HasPrefix(row, "null") })
+				return each(func(_ int, row []string) []string { return []string{row[2]} })(split[:4])
 			}},
 		{refused: "select g, count(*) over () from p group by g, 2 order by g",
 			what: "window function in GROUP BY; leave out the term, since a window function sees the groups", at: "2 order",
