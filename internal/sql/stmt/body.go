@@ -577,36 +577,31 @@ func clausesNameAlias(core *ast.SimpleSelect) bool {
 	return found
 }
 
-// namesOutsideGroups reports whether the list of core, which has GROUP BY, has a column outside its aggregates
-// that no term of GROUP BY is or, in another value, has.
+// namesOutsideGroups reports whether the list of core, which has GROUP BY, can have a value outside its
+// aggregates that differs within a group: one that is no term by its position, and that reads a column which is
+// no term. A name in GROUP BY that is also the alias of another value is neither for certain, since the table
+// can have a column of that name.
 func namesOutsideGroups(core *ast.SimpleSelect) bool {
-	columns, terms := map[string]bool{}, map[string]bool{}
-	for i, e := range core.GroupBy.Exprs {
+	columns, positions := map[string]bool{}, map[int]bool{}
+	for _, e := range core.GroupBy.Exprs {
 		if l, ok := e.(*ast.Literal); ok {
-			// The column at the position is that term.
-			if n, err := strconv.Atoi(l.Value.Text); err == nil && n >= 1 && n <= len(core.Columns) && core.Columns[n-1].Expr != nil {
+			if n, err := strconv.Atoi(l.Value.Text); err == nil && n >= 1 && n <= len(core.Columns) {
+				positions[n-1] = true
 				e = core.Columns[n-1].Expr
 			}
-		} else if c := aliasIn(core, e); c != nil {
-			e = c.Expr
-			terms[nameKey(core.GroupBy.Exprs[i].(*ast.ColumnRef).Column)] = true
+		} else if c := aliasIn(core, e); c != nil && !readsName(c.Expr, asciiLower(unquote(c.Alias))) {
+			continue
 		}
 		if ref, ok := e.(*ast.ColumnRef); ok {
-			terms[nameKey(ref.Column)] = true
+			columns[nameKey(ref.Column)] = true
 		}
-		ast.Walk(e, func(n ast.Node) bool {
-			if ref, ok := n.(*ast.ColumnRef); ok {
-				columns[nameKey(ref.Column)] = true
-			}
-			return true
-		})
 	}
-	return slices.ContainsFunc(core.Columns, func(c *ast.ResultColumn) bool {
-		if ref, ok := c.Expr.(*ast.ColumnRef); ok {
-			return !terms[nameKey(ref.Column)] && !isTrueOrFalse(ref)
-		}
+	for i, c := range core.Columns {
 		if c.Expr == nil {
 			return true
+		}
+		if positions[i] {
+			continue
 		}
 		outside := false
 		ast.Walk(c.Expr, func(n ast.Node) bool {
@@ -614,11 +609,14 @@ func namesOutsideGroups(core *ast.SimpleSelect) bool {
 				return false
 			}
 			ref, ok := n.(*ast.ColumnRef)
-			outside = outside || ok && !columns[nameKey(ref.Column)]
+			outside = outside || ok && !columns[nameKey(ref.Column)] && !isTrueOrFalse(ref)
 			return !outside
 		})
-		return outside
-	})
+		if outside {
+			return true
+		}
+	}
+	return false
 }
 
 // hasWindow reports whether a function in sel has OVER, which is refused wherever it is.
@@ -731,6 +729,14 @@ func (b bodyShape) usedIn(core *ast.SimpleSelect, i int, optional bool) bodyUse 
 			}
 		}
 	}
+	// through gives the value of the alias that e is, and otherwise e.
+	through := func(e ast.Node) ast.Node {
+		c := aliasIn(core, e)
+		if c == nil || slices.ContainsFunc(b.columns, func(b bodyColumn) bool { return b.name == asciiLower(unquote(c.Alias)) }) {
+			return e
+		}
+		return c.Expr
+	}
 	seen := map[string]bool{}
 	unaliased := slices.ContainsFunc(b.columns, func(c bodyColumn) bool { return c.computed && c.name == "" })
 	join, _ := items[max(i, min(1, len(items)-1))].Constraint.(*ast.JoinOn)
@@ -755,7 +761,9 @@ func (b bodyShape) usedIn(core *ast.SimpleSelect, i int, optional bool) bodyUse 
 				}
 				use.other = use.other || !known && aliasIn(core, n) != nil
 				// A value without an alias has its text as its name.
-				use.other = use.other || !known && n.Table.Present() && asciiLower(unquote(n.Table)) == table && unaliased
+				if !known && n.Table.Present() && asciiLower(unquote(n.Table)) == table && unaliased {
+					see(bodyColumn{computed: true})
+				}
 				see(named(n))
 			}
 			return true
@@ -765,7 +773,7 @@ func (b bodyShape) usedIn(core *ast.SimpleSelect, i int, optional bool) bodyUse 
 	use.names += len(seen)
 	if core.GroupBy != nil {
 		for _, e := range core.GroupBy.Exprs {
-			use.position = use.position || named(e).literal
+			use.position = use.position || named(through(e)).literal
 		}
 	}
 	if core.OrderBy != nil {
@@ -774,14 +782,6 @@ func (b bodyShape) usedIn(core *ast.SimpleSelect, i int, optional bool) bodyUse 
 		}
 	}
 
-	// through gives the value of the alias that e is, and otherwise e.
-	through := func(e ast.Node) ast.Node {
-		c := aliasIn(core, e)
-		if c == nil || slices.ContainsFunc(b.columns, func(b bodyColumn) bool { return b.name == asciiLower(unquote(c.Alias)) }) {
-			return e
-		}
-		return c.Expr
-	}
 	// test of the operand e, for NULL or not.
 	test := func(e ast.Expr, null bool) {
 		c := named(through(e))
