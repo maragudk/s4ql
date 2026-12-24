@@ -167,7 +167,7 @@ The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small s
 
 ## Window functions (2026-12-24)
 
-`count(*) over ()` and `row_number() over ([partition by ...] order by ...)` run as whole result columns of a `select` from one table or a join, and `count(*) over ()` also with `group by`. The rule is in the [roadmap](../roadmap.md#reading), the operator in the [engine's README](../../internal/engine/README.md#window-functions), the forms in the [README of the statement pass](../../internal/sql/stmt/README.md#window-functions), and the checks in the [generator's README](../../internal/sql/stmt/stmttest/README.md#window-functions).
+`count(*) over ()` and `row_number() over ([partition by ...] order by ...)` run as whole result columns of a `select` from one table, a join, or [a body](#window-functions-in-a-body-2026-12-24), and `count(*) over ()` also with `group by`. The rule is in the [roadmap](../roadmap.md#reading), the operator in the [engine's README](../../internal/engine/README.md#window-functions), the forms in the [README of the statement pass](../../internal/sql/stmt/README.md#window-functions), and the checks in the [generator's README](../../internal/sql/stmt/stmttest/README.md#window-functions).
 
 ### Decisions of window functions
 
@@ -182,7 +182,7 @@ The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small s
 
 ### Refusals of window functions
 
-`TestEngine_windowAdvice` runs the rewrites, and compares what they lead to with SQLite's result for the refused statement, where SQLite gives one. The [README of the statement pass](../../internal/sql/stmt/README.md#names-of-the-checks) has every message. Where the application computes the value and the statement has a `limit`, the message says to leave that out too, since a window sees the rows that it drops.
+`TestEngine_windowAdvice` runs the rewrites, and compares what they lead to with SQLite's result for the refused statement, where SQLite gives one. The [README of the statement pass](../../internal/sql/stmt/README.md#names-of-the-checks) has every message. Where one statement can give the rows, the message names a subquery in `from` with a `select` around it. Where the application computes the value and the statement has a `limit`, the message says to leave that out too, since a window sees the rows that it drops.
 
 | Form | Write instead |
 | --- | --- |
@@ -198,18 +198,21 @@ The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small s
 | A term with an aggregate, without `group by` | 1, and the aggregate as a column of its own, since there is one row |
 | `nulls last` and `nulls first` in a window | `n is null, n` and `n is not null, n` |
 | A term with `randomblob` | The value as a column, and the number in the application |
-| `row_number() over (...) - 1`, and in `where`, `having`, `set`, and other places outside the select list | The number as a column of its own, and the computation or the filter in the application, with the order and the `limit` where they are those of the expression |
+| `row_number() over (...) - 1`, and in `where`, `having`, and other places outside the select list | The number as a column of a subquery in `from`, and the computation or the filter around it |
+| A window function in `set`, in `values`, in the `where` of an `update` or a `delete`, and in a condition of a subquery | The number as a column in a statement of its own, and what it gives as arguments |
 | A window function in `returning` | The statement without it, and the count or the number in the application |
 | `order by row_number() over (...)` | The number with an alias in the select list, and `order by` the alias |
 | `order by count(*) over ()`, or its alias or position | The same without that term |
-| A larger term with a window function in `order by`, such as `order by 0 - row_number() over (...)`, or `order by 0 - rn` with its alias | The same without `order by`, `limit`, and `distinct`, with the number and the other values that the `order by` reads, and the rest in the application |
+| A larger term with a window function in `order by`, such as `order by 0 - row_number() over (...)`, or `order by 0 - rn` with its alias | The same without `order by` and `limit` in a subquery in `from`, with the number and the other values that the `order by` reads, and around it the expression with an alias, and `order by` the alias |
 | The position of a `count(*) over ()` in `group by`, which SQLite refuses too | The same without that term |
 | `select max(k), count(*) over ()` without `group by` | The same without the window function, since there is one row |
-| `row_number()` with `group by`, also in `order by` | The terms of its window in `order by`, and the number in the application |
-| `select distinct` with `count(*) over ()` | The count in a statement of its own, in the same transaction; with `group by`, the same without `distinct` |
-| `select distinct` with `row_number()` | The same without `distinct`; with `partition by`, the duplicates are dropped in the application |
-| A window function in a scalar subquery | A statement of its own, whose value is bound |
-| A window function in the list of `exists`, and in a `select` without `from` | 1 in its place |
+| `select k, max(n), count(*) over ()` without `group by` | The aggregate, and for `min` or `max` the columns of its row with `is not null`, `order by`, and `limit 1`, each in a statement of its own |
+| `row_number()` with `group by`, also in `order by` | The groups in a subquery in `from`, and the number around it |
+| `select distinct` with `count(*) over ()`, or with `row_number()` over a `partition by` | The same without `distinct` in a subquery in `from`, and `distinct` around it; with `group by`, the same without `distinct` |
+| `select distinct` with `row_number()` over no `partition by` | The same without `distinct` |
+| A window function in a scalar subquery, or in the subquery of `in` | A statement of its own, whose value or values are bound |
+| A window function in the list of `exists`, and in a `select` without `from` | 1 in its place; where the subquery is correlated, `in` |
+| A `row_number()` around a body whose rows can tie in its window | What tells the rows of the body apart, in the `order by` of the window, and first in the list of the body if it is not there |
 | A row over the length limit | The same without a long column |
 
 ### Known differences of window functions from SQLite
@@ -224,6 +227,31 @@ The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small s
 ### Open for window functions
 
 - **Open: the last spool where the statement has the order of its window.** For `select k, row_number() over (order by k) from p order by k`, the rows come out of the first spool in the order of the statement, so the last one could be left out unless a `count(*) over ()` needs it.
-- **Open: `row_number()` over groups,** as `select g, row_number() over (order by count(*) desc, g) from p group by g`.
 - **Open: aggregates over partitions,** as `sum(n) over (partition by g)`.
-- **Open: a window function in a subquery.** It waits for subqueries in `from` and for [CTEs](cte.md). Until then the latest row of each group, `where rn = 1`, is filtered in the application.
+- **Open: a window function in a subquery of `in`, of `exists`, or as a value.** It waits for bodies in subqueries, which [CTEs](cte.md#open) have open too.
+
+## Window functions in a body, 2026-12-24
+
+`select ... from (select ..., row_number() over (partition by g order by ts desc, k) as rn from t) where rn = 1` runs, also with a CTE, over joins, and around another body. The rule is in the [roadmap](../roadmap.md#order-of-rows-and-expressions), under "A `select` over a common table expression or a subquery".
+
+### Decisions of window functions in a body
+
+- **A body with a window function is never merged,** since a condition around it would come before the window. It is streamed, and its spools count against the `Options.SpoolLimit` of the statement with every other.
+- **No condition goes into the body.** `where g = 5` around a body with `partition by g` could, and would then read one partition by an index. The text of the body decides what it reads. So the condition belongs in the body.
+- **A `limit` around the body names the primary key of its table,** as around any other body. A number alone is not enough, also not under `rn = 1`, where the terms of the `partition by` would do. The refusal names the key, and says when the body must list it first.
+- **A window around a body can tie too.** The body has no primary key, so a `row_number()` must name what tells its rows apart: the grouping terms, the primary keys that it shows, or the list of its `distinct`. The refusal reads `row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; order its window by g too`.
+- **A window around a body draws nothing** for the rows that tie in the `order by` of the statement. They keep the order of the body, as every sort around a body does.
+- **Refusals name one statement where one gives the rows.** `row_number()` with `group by`, `distinct` with a window function, a number in an expression or a condition, and an expression of a number in `order by` now say to write a subquery in `from`. Before, the application had to compute them.
+- **Four rewrites led to another refusal,** and now run. A `limit` without `order by` beside `order by count(*) over ()` says to order by a primary key. `not exists` with `group by` names a count of the groups that is null. A window function in the list of a correlated `exists` names `in`. A column beside an aggregate names the `order by` and `limit 1` of its row.
+- **`statement.windows` and `statement.windows.rows` are sums** over the statement and its bodies.
+
+### Known differences from SQLite
+
+Here s4ql gives an error where SQLite gives rows, and never other rows.
+
+- **A condition on the terms of `partition by`.** `select k from (select k, a, row_number() over (partition by a order by s || s || s, k) as rn from t) as x where a = 1 and rn = 1`, where an `s` of another `a` is too long: SQLite moves `a = 1` into the body and gives its row. s4ql numbers every row, and gives `string or blob too big`. With `a = 1` in the body it gives the row too.
+
+### Open for window functions in a body
+
+- **Open: `limit` around `where rn = 1` ordered by the terms of the `partition by`,** as `select g, ts from ranked where rn = 1 order by g limit 10`, or around any filter ordered by a number without `partition by`. No two rows tie, but s4ql asks for the primary key too.
+- **Open: a condition around the body on the terms of every `partition by`,** which could choose the access of the body.

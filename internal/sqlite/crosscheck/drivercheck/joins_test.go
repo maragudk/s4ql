@@ -93,6 +93,9 @@ func (p *pair) joinReached(src string) func(string) {
 	body := sel != nil && sel.Body != nil || s == nil && p.body
 	what := prefixOf(sel != nil && sel.Distinct || s == nil && p.distinct, body)
 	if body {
+		if p.windows {
+			what = "windows: "
+		}
 		return func(kind string) { p.y.reached(what + kind) }
 	}
 	if sel == nil || !sel.Distinct || p.sets {
@@ -306,7 +309,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 	var early bool
 	if s.Body != nil {
 		b, err := stmttest.PlanBody(s, args, side, nil, p.joinQuery(o))
-		if err != nil && p.body {
+		if err != nil && (p.body || p.windows) {
 			return fmt.Sprintf("the model of bodies does not hold it: %v", err)
 		}
 		if err != nil {
@@ -323,7 +326,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			if b.Refusal() != "" || want.Err != "" {
 				return fmt.Sprintf("Exec runs a statement that the rules refuse with %q, or that fails with %q", b.Refusal(), want.Err)
 			}
-			return p.unorderedOutcome(src, c, args, raw, r, o, "cte: select over a body through Exec")
+			return p.unorderedOutcome(src, c, args, raw, r, o, map[bool]string{true: "windows: ", false: "cte: "}[p.windows]+"select over a body through Exec")
 		}
 		m = b
 	} else if s.Distinct {

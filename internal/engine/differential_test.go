@@ -1685,7 +1685,7 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	}
 	src := c.Src
 	if s, err := stmt.Check(src); err == nil && bodies(s) {
-		if p.bodies {
+		if p.bodies || p.windows {
 			return p.checkBodyModel(c, s.(*stmt.Select))
 		}
 		return p.checkBody(c, s.(*stmt.Select))
@@ -6298,6 +6298,10 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"with x as (select 1 as n, ? as m) select n + m from x where exists (select * from ts)",
 		"with x as (select k from ts order by k) select 1 from t1",
 		"with x as (select k from y), y as (select k from ts) select k from x",
+		"with x as (select t.*, row_number() over (partition by s order by k desc) as rn from ts as t) select k, s from x where rn = 1 order by k limit 3",
+		"select k, n from (select k, s, count(*) over () as n from ts where k < ?) where s is not null order by k desc limit 1",
+		"select s, c, row_number() over (order by c desc, s) as n from (select s, count(*) as c from ts group by s) as x order by n",
+		"select s, row_number() over (order by s) from (select s, 6 / (k - 2) as d from ts order by k limit 3) as x",
 		"with x as (select k from x) select k from x",
 		"with x as (select k from ts), X as (select 1) select * from x",
 		"with x(a) as (select k, s from ts) select a from x",

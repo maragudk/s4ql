@@ -714,6 +714,9 @@ var plantable = map[string]func(b *bugs){
 	"bodyUncharged":            func(b *bugs) { b.bodyUncharged = true },
 	"bodyStarts":               func(b *bugs) { b.bodyStarts = true },
 	"bodyTiesTaken":            func(b *bugs) { b.bodyTiesTaken = true },
+	"bodyWindowMerged":         func(b *bugs) { b.bodyWindowMerged = true },
+	"bodyNumberOnce":           func(b *bugs) { b.bodyNumberOnce = true },
+	"bodyTotalLimited":         func(b *bugs) { b.bodyTotalLimited = true },
 
 	"returningOld":          func(b *bugs) { b.returningOld = true },
 	"returningGone":         func(b *bugs) { b.returningGone = true },

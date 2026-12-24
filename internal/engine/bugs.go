@@ -1067,6 +1067,14 @@ type bodyBugs struct {
 	bodyStarts bool
 	// bodyTiesTaken takes a LIMIT over a body whose rows can tie.
 	bodyTiesTaken bool
+	// bodyWindowMerged tests the conditions around a body with a window function on its columns before the
+	// window sees the rows, as a merge of the body would.
+	bodyWindowMerged bool
+	// bodyNumberOnce numbers the rows of a body through all partitions where a condition around it tests the
+	// number, so that one row of the statement has the number 1.
+	bodyNumberOnce bool
+	// bodyTotalLimited has the count(*) over () of a body count no more rows than the LIMIT around it takes.
+	bodyTotalLimited bool
 }
 
 // replanned is the level with the select s in place of its own.
@@ -1079,10 +1087,12 @@ func (l *level) replanned(s *stmt.Select) *level {
 }
 
 // plantBodies moves the LIMIT of a body, or a condition around one, for the planted bugs
-// bodyConditionBeforeLimit, bodyLimitLate, and bodyConditionInGroup.
+// bodyConditionBeforeLimit, bodyLimitLate, and bodyConditionInGroup, and changes a body with a window
+// function for bodyWindowMerged, bodyNumberOnce, and bodyTotalLimited.
 func plantBodies(segments []*level, bugs bugs) {
 	for i, l := range segments[1:] {
-		body, around := *segments[i].query.Select, *l.query.Select
+		plantWindowBody(segments, i, bugs)
+		body, around := *segments[i].query.Select, *segments[i+1].query.Select
 		if around.Where == nil {
 			continue
 		}
@@ -1116,6 +1126,43 @@ func plantBodies(segments []*level, bugs bugs) {
 			segments[i], segments[i+1] = segments[i].replanned(&body), l.replanned(&around)
 		}
 	}
+}
+
+// plantWindowBody plants the bugs of the window functions of the segment i, a body, for the one around it.
+func plantWindowBody(segments []*level, i int, bugs bugs) {
+	body, l := *segments[i].query.Select, segments[i+1]
+	around := *l.query.Select
+	if !body.HasWindow() {
+		return
+	}
+	if n, ok := around.Limit.Value.(stmt.Integer); ok && around.Limited() && around.Limit.Parameter == 0 && bugs.bodyTotalLimited {
+		segments[i].counted = new(int64(n))
+	}
+	if !bugs.bodyWindowMerged && !bugs.bodyNumberOnce {
+		return
+	}
+	results := segments[i].expanded(bugs.nameBugs).Results
+	of := columnPositions(l.from)
+	body.Results = slices.Clone(results)
+	where, kept := slices.Clone(body.Where), []stmt.Condition(nil)
+	for _, c := range around.Where {
+		if c.Column != (stmt.Name{}) {
+			at := of[fold(c.Column.Value)]
+			switch w := results[at].Value.Expression; {
+			case bugs.bodyWindowMerged && results[at].Column != (stmt.Name{}) && c.Value.Subquery == 0 && !c.Value.Expression.Present() && body.GroupBy == nil:
+				c.Column = results[at].Column
+				where = append(where, c)
+				continue
+			case bugs.bodyNumberOnce && w.Kind == stmt.ExprWindow && w.Window.Partitions > 0:
+				w.Window.Descending = append(make([]bool, w.Window.Partitions), w.Window.Descending...)
+				w.Window.Partitions = 0
+				body.Results[at].Value.Expression = w
+			}
+		}
+		kept = append(kept, c)
+	}
+	body.Where, around.Where = where, kept
+	segments[i], segments[i+1] = segments[i].replanned(&body), l.replanned(&around)
 }
 
 // shadowed reports whether the body has the name of a table, for the planted bug bodyShadowIgnored.

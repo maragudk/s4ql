@@ -62,7 +62,7 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | 29 | `valuesexprs` | [Expressions in VALUES](#expressions-in-values), of one row and of several, on two tables of its own with indexes and with defaults that are expressions: arithmetic, text, the current time, and `randomblob`, with parameters, NULL, and errors in every place, with RETURNING and both actions of ON CONFLICT, in and out of transactions. Also names that SQLite does not find, and the forms that s4ql refuses with advice, most of them followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `valuesexprs` |
 | 32 | `insubquery` | [IN of a subquery](#in-of-a-subquery), IN and NOT IN, in WHERE, ON, and HAVING, alone and inside an OR, on the tables of `joins`: selects of one table, groups, joins, updates, and deletes. Its subqueries give no value, NULL alone, NULL beside values, and values that repeat, and some fail. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `sets` |
 | 33 | `keys` | [Primary keys of several columns](#keys-of-several-columns), of two and three columns in another order than those of the table, on two tables of its own beside one with a key of one column. Inserts, upserts, updates of the key, and deletes by it, and queries and joins by the whole key, a part of it, and a range after such a part. Also nine refusals with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `keys` |
-| 35 | `windows` | [Window functions](#window-functions), `count(*) over ()` and `row_number()`, of two tables of its own, over one of them and over their joins, whose columns hold few values, with NULL and with zeros of both signs. Windows with and without PARTITION BY, one or two in a statement, with ORDER BY and LIMIT, and the count also over groups. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to, and writes to the two tables. | `selects`, `changes`, `arguments`, `windows` |
+| 35 | `windows` | [Window functions](#window-functions), `count(*) over ()` and `row_number()`, of two tables of its own, over one of them and over their joins, whose columns hold few values, with NULL and with zeros of both signs. Windows with and without PARTITION BY, one or two in a statement, with ORDER BY and LIMIT, and the count also over groups. Windows in a CTE or a subquery in FROM and around one, such as the latest rows of each group. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to, and writes to the two tables. | `selects`, `changes`, `arguments`, `windows` |
 
 No profile has the slots 34 and 36 to 40, which are kept for branches to come.
 
@@ -322,9 +322,13 @@ To change a rule, change the model and add a case to `countdistinctmodel_test.go
 A sequence of `windows` does not go through the `Generator` either. `windowSequence` in `windows.go` writes each call as text, and `newWindowSequence` draws the tables once.
 
 - **Tables.** `laps (k, g, h, s)` has 11 to 18 rows and `crews (k, g, s)` three to five. In half of the sequences both have a column `m` too, and most `k` have two rows. The key of `laps` is then `(m, k)`, in another order than its columns, and that of `crews` is `(k, m)`, so a window over their join needs four key columns. The keys are in the order of no column, so a number in the order of the key, of a column, and of arrival are three different numbers. `g` and `s` have few values and NULL, so windows tie on them and a partition of NULLs is common. `h` has numbers of both signs, so `(h - 1) * 0.0` gives both zeros, and sometimes the largest integer, so `h + 1` overflows. `laps_g` is always there, and other indexes sometimes.
-- **Writes.** Two calls in 24.
-- **Refusals.** Two calls in 24 are a statement that s4ql refuses (`windowSequence.refused`), with `Refusal` and `Advice`, and the statement that the advice leads to comes next, with `Follows`.
-- **The tables again.** One call in 24 is the text that set up the tables, several statements in one.
+- **Writes.** Two calls in 36.
+- **Refusals.** Three calls in 36 are a statement that s4ql refuses (`windowSequence.refused`), with `Refusal` and `Advice`, and the statement that the advice leads to comes next, with `Follows`.
+- **The tables again.** One call in 36 is the text that set up the tables, several statements in one.
+- **Bodies.** Ten calls in 36 are a select over a CTE or a subquery in FROM (`newWindowBody`), where one of the two has a window function:
+  - The first rows of each group: a body with `row_number() over (partition by ... order by ...) as rn`, and around it `rn = 1`, `rn <= 3`, `rn > 1`, or `rn = ?`, alone or with another condition, with or without ORDER BY and LIMIT, or with GROUP BY, an aggregate, or DISTINCT. The body reads `laps`, a join, or the first rows of `laps`, which are a body of their own.
+  - A page: `count(*) over () as total` in the body, also over its groups, and a LIMIT or a condition around it.
+  - A `row_number()` or a `count(*) over ()` around a body with GROUP BY or a plain one.
 - **Statements.** Every other call is a select with a window function (`windowDraw`), one in four of them over a join and one in seven with GROUP BY.
   - **Rows** (`windowDraw.rows`). A select has a `count(*) over ()`, a `row_number()`, or both. Half of those with a number have a second one, with the same window or another. A window (`windowDraw.window`) has up to two terms of PARTITION BY, and up to two of ORDER BY before the primary keys, each a column or an expression, in either direction. ORDER BY is absent, the alias of the number with or without its partitions, the order of the window, another alias, the keys, or a column that ties. Half of the total ones have a LIMIT.
   - **Groups** (`windowDraw.groups`). One or two grouping terms and aggregates stand beside one `count(*) over ()` or two, one in three with HAVING.
@@ -344,14 +348,18 @@ A sequence of `windows` does not go through the `Generator` either. `windowSeque
 | `end the ORDER BY of a LIMIT with the key` | A LIMIT under an ORDER BY that can tie, beside a window | The same with the key as the last term |
 | `end the ORDER BY of a LIMIT with the rest of the key` | The same with one of the two columns of the key in ORDER BY | The same with the other |
 | `put NULL last with a term` | NULLS LAST in a window | The same with `x is null` before `x` |
-| `compute with the number in the application` | `row_number() over (...) - 1` | The number as a column of its own |
+| `compute with the number around it` | `row_number() over (...) - 1` | The number in a subquery in FROM, and the expression around it |
+| `filter around a number` | `row_number() over (...) = 1` in WHERE | The same subquery, and `rn = 1` around it |
+| `run a subquery of IN with a number first` | A `row_number()` in the subquery of IN | The subquery alone |
 | `order by the alias of the number` | A `row_number()` in ORDER BY | The number in the list, and ORDER BY its alias |
 | `leave the count out of ORDER BY` | ORDER BY the alias of a `count(*) over ()` | The same without that term |
-| `number the groups in the application` | `row_number()` with GROUP BY | The groups in the order of the window |
-| `count in a statement of its own` | DISTINCT with `count(*) over ()` | The same without the count |
+| `number the groups around them` | `row_number()` with GROUP BY | The groups in a subquery in FROM, and the number around it |
+| `drop the duplicates around a count` | DISTINCT with `count(*) over ()` | The count in a subquery in FROM, and DISTINCT around it |
+| `end the ORDER BY of a window over a body with its key` | A `row_number()` around groups whose order can tie | The same with the grouping term as the last term |
+| `list the key of a body for a window over it` | The same, and the body does not list its grouping term | The body with the term, and the window with it too |
 | `leave out DISTINCT before a number` | DISTINCT with `row_number()` | The same without DISTINCT |
 
-To add a shape, draw it in `windowDraw`, and make the model below hold it: in this profile, each check fails on a statement that `PlanWindow` does not model.
+To add a shape, draw it in `windowDraw` or `newWindowBody`, and make its model hold it: in this profile, each check fails on a statement that neither `PlanWindow` nor `PlanBody` models.
 
 ### The model of window functions
 
@@ -363,6 +371,8 @@ To add a shape, draw it in `windowDraw`, and make the model below hold it: in th
 - **`WindowModel.outcome` gives the result.** It sorts the rows once for each window, numbers them, sorts them by ORDER BY and the draw, applies the LIMIT, and computes the select list. An error in WHERE or in a term of a window comes before every row, and one in the select list after the rows before it.
 - **`WindowModel.Judge` compares the refusal, the error, the rows in their order, and the rows before an error.** It names a difference as `window function over a table with other numbers` or `window function over groups of a table with a higher count`. The symptoms of the planted bugs are these names. The refusal of a window that can tie must name the missing keys and stand at the window.
 - **`WindowModel.judgeEvent` compares the event:** the access, the order, the direction, `statement.windows`, `statement.windows.rows`, and `statement.spool_rows`, which has the rows of the sort of each different window and those of the last spool.
+
+[`BodyModel`](#the-model-of-a-body) judges a select with a body and uses this model for its segments: `PlanWindow` for one over a table or a join, and `planWindowOver` for one over the rows of another segment, which SQLite reads as a list of values.
 
 To change a rule, change the model and add a case to `windowmodel_test.go`. `WindowModel.kinds` counts what a statement reached.
 
@@ -417,7 +427,7 @@ To add a shape, draw it in `cteDraw.level`, and make the model below hold it: in
 - **`PlanBody` cuts the chain into segments,** the selects that are merged into one, by a rule of its own (`mergesBody`). It shares nothing with `Select.Merge` or with the engine's `Body.merges`.
 - **`BodyModel.run` has SQLite give the rows of a segment,** which it writes as one select over its table, in the order in which s4ql visits them, as `JoinModel` and `DistinctModel` do. The rows up to the first error are the literal rows that the next segment reads.
 - **`BodyModel.Outcome` takes the directions from the event** and gives the result of the last segment.
-- **`BodyModel.Judge` compares the refusal, the error, the rows in their order, and the rows before an error.** It names a difference as `a select over a streamed body without some rows`, and the symptoms of the planted bugs are these names. `BodyModel.judgeEvent` then compares how each body ran, the rows that the streamed ones gave, the access, the order, and which directions were drawn.
+- **`BodyModel.Judge` compares the refusal, the error, the rows in their order, and the rows before an error.** It names a difference as `a select over a streamed body without some rows`, and the symptoms of the planted bugs are these names. `BodyModel.judgeEvent` then compares how each body ran, the rows that the streamed ones gave, the access, the order, which directions were drawn, and the window functions with the rows that they saw.
 - **It does not hold** a blob in the rows of a body, EXISTS in a select list, two columns of one name, and the engine's limit of 1,000 terms for a merged expression.
 
 `judgeBody` in `internal/engine/body_test.go` calls the model for the three tests of the engine, and also compares the rows with those that SQLite gives for the text, as a multiset. The driver check calls it in `pair.joinOutcome`. To change a rule, change the model and add a case to `bodymodel_test.go`. `BodyModel.kinds` counts what a statement reached.

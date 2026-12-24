@@ -2921,6 +2921,8 @@ func checkWindowSpools(check func(src, kind string, refuse bool)) {
 	check("select k, g, row_number() over (order by k) from spool_probe order by k limit 1", "texts of one sort of a window", false)
 	check("select k, g, row_number() over (order by k desc) from spool_probe order by k", "texts of a window and of its statement", true)
 	check("select k, g, row_number() over (order by k), row_number() over (order by k desc) from spool_probe order by k limit 1", "texts of two windows", true)
+	const latest = "(select k, g, row_number() over (order by k desc) as n from spool_probe) where n = 1"
+	check("select k from "+latest, "texts of a window in a body and of the body", true)
 }
 
 // checkBodySpools probes the spools of a streamed body, which count with those of the select around it.
@@ -4474,8 +4476,7 @@ func (r *run) modelled(s stmt.Statement) bool {
 		// Its advice leads to a SELECT DISTINCT.
 		return countsDistinct(s) || distincts(s)
 	case stmttest.Windows:
-		// Its advice leads to a SELECT DISTINCT.
-		return hasWindow(s) || distincts(s)
+		return hasWindow(s) || bodies(s)
 	case stmttest.Time:
 		return ok && (joins(s) || testsValue(s))
 	case stmttest.Keys:
@@ -4718,8 +4719,8 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 		}
 		return modelNames{"count(distinct x)", "count(distinct x)s", "countdistinct: "}
 	case stmttest.Windows:
-		if distincts(s) {
-			return modelNames{"DISTINCT", "DISTINCTs", "distinct: "}
+		if bodies(s) {
+			return modelNames{"select over a body", "selects over a body", "windows: "}
 		}
 		return modelNames{"window function", "window functions", "windows: "}
 	case stmttest.Time:
@@ -6343,6 +6344,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// where one fails. A term that is not computed loses its error, and one of another place gives it to
 	// another row.
 	numbered := windowFinds(anywhere, "with other numbers", "with its rows in another order", "with other rows", "with another error", "with other rows before its error")
+	// around are the differences of a select over a body where a number or a count of either is wrong, which its
+	// conditions, its ORDER BY, and the values that can fail read.
+	around := slices.Concat(bodyFinds(running, "with rows too many", "without some rows", "with other rows", "with its rows in another order", "with another error", "with other rows before its error"), bodyEvents("windows.rows"))
+	numbered = append(numbered, around...)
 	// A subquery whose count is another one has the statement around it judged by its rules, or gives it
 	// other rows, which can have fewer values.
 	countedElsewhere := append(countFinds(everything, "with a lower count"), held, "for subquery 1, and the rules [")
@@ -7140,23 +7145,28 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"valueSetKept", hammerWorkload, "hammer", stmttest.CountDistinct, []string{"two copies of the texts of a count(distinct x) in groups fits but was refused"}},
 		// The bugs of the window functions.
 		// The rows before the error of a later one have the wrong count too.
-		{"windowCountAfterLimit", defaultWorkload, "default", stmttest.Windows, windowFinds(anywhere, "with a lower count", "with other rows before its error")},
+		{"windowCountAfterLimit", defaultWorkload, "default", stmttest.Windows, append(windowFinds(anywhere, "with a lower count", "with other rows before its error"), around...)},
 		// The event of a row_number has the number of the rows too.
-		{"windowCountUnfiltered", defaultWorkload, "default", stmttest.Windows, append(windowFinds(table, "with a higher count", "with other rows before its error"), `the event of the window function has statement.windows.rows "`)},
-		{"windowCountRunning", defaultWorkload, "default", stmttest.Windows, windowFinds(anywhere, "with a lower count", "with other rows before its error")},
-		{"windowCountGroupRows", defaultWorkload, "default", stmttest.Windows, windowFinds(groupsAlone, "with a higher count", "with other rows before its error")},
+		{"windowCountUnfiltered", defaultWorkload, "default", stmttest.Windows, append(append(windowFinds(table, "with a higher count", "with other rows before its error"), `the event of the window function has statement.windows.rows "`), around...)},
+		{"windowCountRunning", defaultWorkload, "default", stmttest.Windows, append(windowFinds(anywhere, "with a lower count", "with other rows before its error"), around...)},
+		{"windowCountGroupRows", defaultWorkload, "default", stmttest.Windows, append(windowFinds(groupsAlone, "with a higher count", "with other rows before its error"), around...)},
 		{"windowPartitionLost", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowPartitionNull", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowRestartAlways", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowStatementOrder", defaultWorkload, "default", stmttest.Windows, numbered},
 		// The rows before the error of a later one have the wrong numbers too, as in seed 4611686018427400387.
-		{"windowOutputOrder", defaultWorkload, "default", stmttest.Windows, windowFinds(anywhere, "with other numbers", "with other rows before its error")},
+		{"windowOutputOrder", defaultWorkload, "default", stmttest.Windows, append(windowFinds(anywhere, "with other numbers", "with other rows before its error"), around...)},
 		{"windowDescAscends", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowNullsLast", defaultWorkload, "default", stmttest.Windows, numbered},
 		// It saves the sort of the window, and that alone where two windows differ only in the parameter that a
 		// ? of each is, with one value, as in seed 4611686018427387939.
 		{"windowSecondShared", defaultWorkload, "default", stmttest.Windows, append(slices.Clone(numbered), `the event of the window function has statement.spool_rows "`)},
-		{"windowUncharged", hammerWorkload, "hammer", stmttest.Windows, []string{"texts of a window and of its statement exceeded", "texts of two windows exceeded"}},
+		{"windowUncharged", hammerWorkload, "hammer", stmttest.Windows, []string{"texts of a window and of its statement exceeded", "texts of two windows exceeded", "texts of a window in a body and of the body exceeded"}},
+		// The bugs of a window function in a body.
+		// Its conditions come first, so fewer rows see the window, and other rows have the first numbers.
+		{"bodyWindowMerged", defaultWorkload, "default", stmttest.Windows, slices.Concat(around, bodyEvents("bodies.rows", "access", "index"))},
+		{"bodyNumberOnce", defaultWorkload, "default", stmttest.Windows, slices.Concat(bodyFinds(running, "without some rows"), around)},
+		{"bodyTotalLimited", defaultWorkload, "default", stmttest.Windows, slices.Concat(bodyFinds(running, "with other rows"), around)},
 		// The bugs of the time of a statement, by what [shiftOf] says of the values.
 		// A later reading of the last millisecond of the range is outside it.
 		{"timePerExpression", defaultWorkload, "default", stmttest.Time, timed(append(shifts("insert", "a moment later", "less than a second", "a moment earlier", "another time"), outside)...)},
@@ -7427,6 +7437,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"windowDescAscends":       "row_number()",
 		"windowNullsLast":         "row_number()",
 		"windowSecondShared":      "row_number()",
+		"bodyWindowMerged":        " over (",
+		"bodyNumberOnce":          "partition by ",
+		"bodyTotalLimited":        " limit ",
 		"returningOld":            "update ",
 		"returningGone":           "delete ",
 		"returningNothing":        " do nothing returning ",
@@ -7527,7 +7540,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 					strings.HasPrefix(bug, "windowCount") && strings.Contains(v, " before its error: ") && !strings.Contains(v, "count(*) over ()") {
 					return false
 				}
-				if b.profile == stmttest.Windows && !byNumber(v) {
+				if strings.HasPrefix(bug, "window") && b.profile == stmttest.Windows && strings.Contains(v, "a select over ") {
+					// The bugs of a count change what reads one, and those of a number what reads that.
+					if form := map[bool]string{true: "count(*) over ()", false: "row_number()"}[strings.HasPrefix(bug, "windowCount")]; !strings.Contains(v, form) {
+						return false
+					}
+				} else if b.profile == stmttest.Windows && strings.Contains(v, "window function over ") && !byNumber(v) {
 					// Another number moves a row only where the rows come in the order of the number.
 					if strings.Contains(v, " with its rows in another order: ") || strings.Contains(v, " with other rows: ") {
 						return false

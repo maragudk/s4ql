@@ -399,6 +399,16 @@ func TestEngine_bodyEvaluation(t *testing.T) {
 		is.Equal(t, "", d.o.run(t, src).err)
 	})
 
+	t.Run("should number every row of a body with a window function, also where SQLite moves a condition into it", func(t *testing.T) {
+		d := setup(t)
+		const src = "select k from (select k, a, row_number() over (partition by a order by s || s || s, k) as rn from t%v) as x where a = 1 and rn = 1"
+		is.Equal(t, tooBig, d.i.query(fmt.Sprintf(src, "")).err)
+		is.Equal(t, "", d.o.run(t, fmt.Sprintf(src, "")).err)
+		d.run(fmt.Sprintf(src, " where a = 1")).ok()
+		// SQLite computes a column that nothing names here, too.
+		d.run("select k from (select k, s || s || s as w, row_number() over (order by k) as rn from t) as x where rn = 1").is(tooBig)
+	})
+
 	t.Run("should give the row of a DISTINCT of values alone with the first row of a streamed body", func(t *testing.T) {
 		d := setup(t)
 		const src = "select distinct 1 from (select k, s || s || s as w from t order by k limit 3) as x"
@@ -1100,7 +1110,11 @@ func sums(e stmt.Expression) bool {
 // each with SQLite, as [judgeBody] says: the other instance reads every row of the table.
 func (p *pair) checkBodyModel(c stmttest.Call, s *stmt.Select) string {
 	p.t.Helper()
-	return p.checkModel(c, "cte: ", "select over a body", func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
+	prefix := "cte: "
+	if p.windows {
+		prefix = "windows: "
+	}
+	return p.checkModel(c, prefix, "select over a body", func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
 		return judgeBody(p.t, p.o, c, s, got, event, forced, count)
 	})
 }

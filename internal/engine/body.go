@@ -295,6 +295,9 @@ type level struct {
 	bugs   bugs
 	// taken is the LIMIT of its body that the planted bugs move to the level, or nil.
 	taken *int64
+	// counted is the LIMIT around the level by which the planted bug bodyTotalLimited bounds its count(*)
+	// over (), or nil.
+	counted *int64
 
 	// stage at which the build of the level stops, and what it has there: the table that the level
 	// reads, with its scope, and its select list.

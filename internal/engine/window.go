@@ -271,9 +271,13 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 		// The planted bug descAscends takes descending keys ascending.
 		dirs[i] = k.descending && !how.bugs.descAscends
 	}
-	src = &windowTotals{source: &spooledRows{source: src, keys: last, dirs: dirs, n: n, how: charge(), check: func(key, row []*s4qlpb.Value) error {
+	totals := &windowTotals{source: &spooledRows{source: src, keys: last, dirs: dirs, n: n, how: charge(), check: func(key, row []*s4qlpb.Value) error {
 		return length.results(key, columns(row), row, 0)
 	}}, list: r, counts: at.windows, limited: limited, n: n}
+	if b.level != nil {
+		totals.counted = b.level.counted
+	}
+	src = totals
 	if apart != nil {
 		return &windowUncharged{source: src, apart: apart, usage: b.how.usage}
 	}
@@ -617,6 +621,8 @@ type windowTotals struct {
 	// limited and n are the LIMIT, for the planted bugs.
 	limited bool
 	n       int64
+	// counted is that of the [level], or nil.
+	counted *int64
 }
 
 func (w *windowTotals) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
@@ -636,6 +642,9 @@ func (w *windowTotals) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, erro
 			case w.list.bugs.windowCountRunning:
 				// The planted bug counts the rows up to this one.
 				count = given
+			}
+			if w.counted != nil {
+				count = min(count, *w.counted)
 			}
 			for _, f := range w.list.windows {
 				switch {

@@ -35,6 +35,11 @@ type WindowModel struct {
 	missing   [][2]string
 	refusedAt int
 	limit     int64 // -1 for none
+	// from is the text after FROM of the rows that the windows see where they are those of a body, with its
+	// arguments, and ends the error that comes after them, or "".
+	from     string
+	fromArgs []any
+	ends     string
 }
 
 // windowTerm is a term of an order: the result column of the number result, from 1, or the expression.
@@ -161,6 +166,19 @@ func PlanWindow(q *stmt.Select, args []any, tables []JoinTable, forced *Access, 
 		return w, err
 	}
 	return w, m.access(forced)
+}
+
+// planWindowOver models the select q, without GROUP BY, over the rows of the text from, whose columns are those
+// of the one table. The first one numbers them.
+func planWindowOver(q *stmt.Select, args []any, tables []JoinTable, from string, fromArgs []any, query JoinQuery) (*WindowModel, error) {
+	w := &WindowModel{q: q, args: args, limit: -1, from: from, fromArgs: fromArgs}
+	if q.Limited() {
+		w.limit = BoundValue(q.Limit, args).(int64)
+	}
+	m := newJoinModel(&stmt.Select{Table: q.Table}, tables)
+	m.args, m.query = args, query
+	w.visits, w.compute = m, &CountDistinctModel{q: &stmt.Select{Table: q.Table}, args: args, visits: m}
+	return w, errors.Join(w.holds(), w.order())
 }
 
 // planGroups models the statement over groups.
@@ -594,7 +612,10 @@ func (w *WindowModel) read() ([]*windowRow, string, error) {
 	if m.Empty {
 		return nil, "", nil
 	}
-	from, args := m.nest(len(m.tables), make([]bool, len(m.tables)), m.on(), m.wheres())
+	from, args := " from "+w.from, w.fromArgs
+	if w.from == "" {
+		from, args = m.nest(len(m.tables), make([]bool, len(m.tables)), m.on(), m.wheres())
+	}
 	list, err := m.list()
 	if err != nil {
 		return nil, "", err
@@ -603,6 +624,8 @@ func (w *WindowModel) read() ([]*windowRow, string, error) {
 	failure := ""
 	if err != nil {
 		failure = joinError(err)
+	} else {
+		failure = w.ends
 	}
 	var rows []*windowRow
 	for _, text := range texts {
