@@ -498,7 +498,10 @@ var (
 	// after both, which have no minimum: the planted bugs commitLeaseOverStop and scanLeaseOverStop,
 	// which only such calls find, must be found four times in 200 seeds. The transactions abandoned,
 	// which the 20 seeds reached 4 times, have no minimum, because a build of SQLite without the small
-	// page cache reaches none: see [pageCachePragma].
+	// page cache reaches none: see [pageCachePragma]. Such a build runs other traces of the same seeds,
+	// so a kind that the 20 seeds reach a few times may be missing from them: on 2026-12-24, when the
+	// workload began to add columns, they reached 5 scans after both with the small page cache and none
+	// without it, where 400 seeds reached 68 and 66. So only a build with the PRAGMA checks that minimum.
 	diskIdleReaches = map[string]int64{
 		"broken reads":                                         13,
 		"callers that gave up":                                 94,
@@ -977,6 +980,10 @@ func TestSimulation(t *testing.T) {
 				}
 				if name == "nodes with a small page cache" && !pageCachePragma {
 					t.Logf("NOT CHECKED: %q, because this build of SQLite has no PRAGMA to give a node a small page cache", name)
+					continue
+				}
+				if name == "idle scan after the lease and a stop" && !pageCachePragma {
+					t.Logf("NOT CHECKED: %q, reached %v times, because this build of SQLite has no small page cache, without which the seeds run other traces, and the few of the default run may miss this rare kind", name, reached[name])
 					continue
 				}
 				if least := test.reaches[name]; reached[name] < least {
