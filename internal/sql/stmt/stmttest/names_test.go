@@ -10,20 +10,19 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// selectOf gives the select src with the columns of its tables: a (k, g, s), and b (k, h) for a join.
-func selectOf(t *testing.T, src string) (q *stmt.Select, outer, inner []stmttest.TableColumn) {
+// selectOf gives the select src with the columns of its tables: a (k, g, s), then b (k, h), and then
+// c (k, h, v), as many as it joins.
+func selectOf(t *testing.T, src string) (*stmt.Select, [][]stmttest.TableColumn) {
 	t.Helper()
-	tables := [2][]stmttest.TableColumn{
+	all := [][]stmttest.TableColumn{
 		{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "g", Type: "INT"}, {Name: "s", Type: "TEXT"}},
 		{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "h", Type: "INT"}},
+		{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "h", Type: "INT"}, {Name: "v", Type: "INT"}},
 	}
 	s, err := stmt.Check(src)
 	is.NotError(t, err, src)
-	q = s.(*stmt.Select)
-	if q.Join.On != nil {
-		inner = tables[1]
-	}
-	return q, tables[0], inner
+	q := s.(*stmt.Select)
+	return q, all[:1+len(q.Joins)]
 }
 
 func TestNamed(t *testing.T) {
@@ -41,6 +40,9 @@ func TestNamed(t *testing.T) {
 			{"select s as g, *, k as k from a order by g, k", "[1 a.k]", "[]"},
 			{"select * from a join b on b.k = a.k order by k, h, 4", "[a.k b.h b.k]", "[]"},
 			{"select b.*, a.g from a join b on b.k = a.k order by k, 2, 3", "[b.k b.h 2]", "[]"},
+			{"select * from a join b on b.k = a.k left join c on c.k = b.k order by k, v, h, 6, 4, 8, 9", "[a.k c.v b.h c.k b.k c.v out]", "[]"},
+			{"select c.*, b.*, h + 1 as v, a.s as n from a join b on b.k = a.k left join c on c.k = b.k order by v, 4, h, 6, n", "[c.v b.k c.h 3 4]", "[]"},
+			{"select c.v as n, b.h + 1 as v, count(*) from a join b on b.k = a.k left join c on c.k = b.k group by n, v", "[]", "[column v column v]"},
 			{"select * from a order by a.k, 9", "[a.k out]", "[]"},
 			{`select s as "2", *, g as "1" from a order by 1`, "[1]", "[]"},
 			{"select g + 1 as n, count(*) from a group by n", "[]", "[expression]"},
@@ -48,8 +50,8 @@ func TestNamed(t *testing.T) {
 			{"select s as n, count(*) from a group by n", "[]", "[column s]"},
 		}
 		for _, test := range tests {
-			q, outer, inner := selectOf(t, test.src)
-			named := stmttest.Named(q, outer, inner)
+			q, tables := selectOf(t, test.src)
+			named := stmttest.Named(q, tables...)
 			order, group := []string{}, []string{}
 			for _, o := range named.OrderBy {
 				switch {
@@ -74,24 +76,24 @@ func TestNamed(t *testing.T) {
 	})
 
 	t.Run("should take the first result column of a name of ORDER BY whatever the statement pass says", func(t *testing.T) {
-		q, outer, inner := selectOf(t, "select k, h as g, g as h from a order by g, 1")
+		q, tables := selectOf(t, "select k, h as g, g as h from a order by g, 1")
 		q.OrderBy[0].Result = 0
-		is.Equal(t, 2, stmttest.Named(q, outer, inner).OrderBy[0].Result)
+		is.Equal(t, 2, stmttest.Named(q, tables...).OrderBy[0].Result)
 
-		q, outer, inner = selectOf(t, "select g as n, k as n, count(*) from a group by g, k order by n")
+		q, tables = selectOf(t, "select g as n, k as n, count(*) from a group by g, k order by n")
 		q.OrderBy[0].Result, q.OrderBy[0].Group = 2, 2
-		named := stmttest.Named(q, outer, inner).OrderBy[0]
+		named := stmttest.Named(q, tables...).OrderBy[0]
 		is.Equal(t, "1 1", fmt.Sprint(named.Result, named.Group))
 	})
 
 	t.Run("should keep a grouping term that only a statement around the select has", func(t *testing.T) {
-		q, outer, inner := selectOf(t, "select s as n, count(*) from a group by n, h")
-		is.Equal(t, "h", stmttest.Named(q, outer, inner).GroupBy[1].Column.Value)
+		q, tables := selectOf(t, "select s as n, count(*) from a group by n, h")
+		is.Equal(t, "h", stmttest.Named(q, tables...).GroupBy[1].Column.Value)
 	})
 
 	t.Run("should match an ORDER BY with a grouping term that is an alias", func(t *testing.T) {
-		q, outer, inner := selectOf(t, "select s as n, g, count(*) as c from a group by g, n order by n, c, 2")
-		named := stmttest.Named(q, outer, inner)
+		q, tables := selectOf(t, "select s as n, g, count(*) as c from a group by g, n order by n, c, 2")
+		named := stmttest.Named(q, tables...)
 		is.Equal(t, 2, named.OrderBy[0].Group)
 		is.Equal(t, 0, named.OrderBy[1].Group)
 		is.Equal(t, 1, named.OrderBy[2].Group)
@@ -101,21 +103,23 @@ func TestNamed(t *testing.T) {
 func TestNameKinds(t *testing.T) {
 	t.Run("should say what the terms are", func(t *testing.T) {
 		for src, want := range map[string]string{
-			"select k, g + 1 from a order by 2, 1":             "[ORDER BY a position of an expression ORDER BY a position]",
-			"select * from a order by 2, k":                    "[ORDER BY a position of a column of *]",
-			"select *, g + 1 as n from a order by 4":           "[ORDER BY a position after *]",
-			"select *, g + 1 as n from a order by n":           "[ORDER BY an alias after *]",
-			"select *, s as g from a order by g":               "[ORDER BY a column of * before an alias]",
-			"select s as g from a order by g":                  "[ORDER BY an alias before a column]",
-			"select a.k from a join b on b.k = a.k order by h": "[ORDER BY a bare column of one table]",
-			"select g, count(*) from a group by 1 order by 1":  "[GROUP BY a position ORDER BY a position]",
-			"select g + 1, count(*) from a group by 1":         "[GROUP BY a position of an expression]",
-			"select g + 1 as n, count(*) from a group by n":    "[GROUP BY an alias]",
-			"select s as g, count(*) from a group by g":        "[GROUP BY a column before an alias]",
-			"select k from a where k = 1 order by k":           "[]",
+			"select k, g + 1 from a order by 2, 1":                                      "[ORDER BY a position of an expression ORDER BY a position]",
+			"select * from a order by 2, k":                                             "[ORDER BY a position of a column of *]",
+			"select *, g + 1 as n from a order by 4":                                    "[ORDER BY a position after *]",
+			"select *, g + 1 as n from a order by n":                                    "[ORDER BY an alias after *]",
+			"select *, s as g from a order by g":                                        "[ORDER BY a column of * before an alias]",
+			"select s as g from a order by g":                                           "[ORDER BY an alias before a column]",
+			"select a.k from a join b on b.k = a.k order by h":                          "[ORDER BY a bare column of one table]",
+			"select a.k from a join b on b.k = a.k join c on c.k = a.k order by v, g":   "[ORDER BY a bare column of one table ORDER BY a bare column of one table]",
+			"select b.*, c.* from a join b on b.k = a.k join c on c.k = a.k order by 4": "[ORDER BY a position of a column of *]",
+			"select g, count(*) from a group by 1 order by 1":                           "[GROUP BY a position ORDER BY a position]",
+			"select g + 1, count(*) from a group by 1":                                  "[GROUP BY a position of an expression]",
+			"select g + 1 as n, count(*) from a group by n":                             "[GROUP BY an alias]",
+			"select s as g, count(*) from a group by g":                                 "[GROUP BY a column before an alias]",
+			"select k from a where k = 1 order by k":                                    "[]",
 		} {
-			q, outer, inner := selectOf(t, src)
-			is.Equal(t, want, fmt.Sprint(stmttest.NameKinds(src, q, outer, inner)), src)
+			q, tables := selectOf(t, src)
+			is.Equal(t, want, fmt.Sprint(stmttest.NameKinds(src, q, tables...)), src)
 		}
 	})
 }

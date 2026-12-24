@@ -15,7 +15,12 @@ type joinSequence struct {
 	indexes []string
 	// queue holds the calls that follow the advice of a refusal.
 	queue []Call
+	// chained makes every join one of three tables or more, with the table notes.
+	chained bool
 }
+
+// wideText is a text of 640 bytes, twice of which are longer than [LengthLimit].
+const wideText = "hex(hex(hex(hex('0123456789012345678901234567890123456789'))))"
 
 // joinSide is a table of a join and the name by which the statement refers to its columns.
 type joinSide struct{ table, ref string }
@@ -75,11 +80,9 @@ func newJoinSequence(r Rand) *joinSequence {
 		}
 		s.setup = append(s.setup, fmt.Sprintf("insert into posts values (%v, %v, %v, %v, %v, 'y') on conflict (k) do nothing", k+1, p, g, small(), text()))
 	}
-	// 640 bytes, twice of which are longer than [LengthLimit].
-	const wide = "hex(hex(hex(hex('0123456789012345678901234567890123456789'))))"
-	s.setup = append(s.setup, fmt.Sprintf("update posts set t = %v where k = %v", wide, 1+r.IntN(7)))
+	s.setup = append(s.setup, fmt.Sprintf("update posts set t = %v where k = %v", wideText, 1+r.IntN(7)))
 	if r.IntN(2) == 0 {
-		s.setup = append(s.setup, fmt.Sprintf("update authors set t = %v where k = %v", wide, 1+r.IntN(4)))
+		s.setup = append(s.setup, fmt.Sprintf("update authors set t = %v where k = %v", wideText, 1+r.IntN(4)))
 	}
 	for _, src := range s.setup {
 		s.queue = append(s.queue, Call{Src: src, Supported: true})
@@ -99,6 +102,9 @@ func (s *joinSequence) next(r Rand) Call {
 		return s.again()
 	case 1, 2, 3, 4:
 		return s.write(r)
+	}
+	if s.chained {
+		return newChainDraw(r, s).statement()
 	}
 	d := newJoinDraw(r, s)
 	if r.IntN(3) == 0 {
@@ -125,6 +131,17 @@ func (s *joinSequence) write(r Rand) Call {
 	}
 	key := func() any { return int64(1 + r.IntN(12)) }
 	c := Call{Supported: true}
+	if s.chained && r.IntN(3) == 0 {
+		switch r.IntN(4) {
+		case 0:
+			c.Src, c.Args = "delete from notes where k = ?", []any{key()}
+		case 1:
+			c.Src, c.Args = "update notes set p = ?, g = ? where k = ?", []any{any64(true), any64(true), key()}
+		default:
+			c.Src, c.Args = "insert into notes values (?, ?, ?, ?, 'a', 'z') on conflict (k) do nothing", []any{key(), any64(true), any64(true), any64(false)}
+		}
+		return c
+	}
 	switch r.IntN(7) {
 	case 0, 1:
 		c.Src, c.Args = "insert into posts values (?, ?, ?, ?, 'a', 'y') on conflict (k) do nothing", []any{key(), any64(true), any64(true), any64(false)}
@@ -239,7 +256,7 @@ func (d *joinDraw) lookup() joinTerm {
 	a, b := d.a, d.b
 	from := func(columns ...string) string { return a.column(d.pick(columns...)) }
 	number := []string{"g", "g", "h", "k"}
-	if a.table == "posts" {
+	if a.table != "authors" {
 		number = append(number, "p", "p", "p")
 	}
 	switch d.r.IntN(12) {
@@ -248,7 +265,7 @@ func (d *joinDraw) lookup() joinTerm {
 	case 1:
 		return joinTerm{text: d.equal(b.column("k"), "(select "+d.pick("max(k)", "min(k)", "count(*)")+" from authors where k < "+d.pick("4", "1", "9")+")")}
 	case 2:
-		if b.table == "posts" {
+		if b.table != "authors" {
 			return joinTerm{text: d.pick(b.column("p")+" is null", b.column("g")+" is null", d.equal(b.column("g"), "1"))}
 		}
 	case 3:
@@ -256,7 +273,7 @@ func (d *joinDraw) lookup() joinTerm {
 	case 4, 5:
 		return joinTerm{text: d.equal(b.column("k"), from(number...))}
 	case 6:
-		if b.table == "posts" {
+		if b.table != "authors" {
 			second := d.pick(b.column("k")+" > "+a.column("k"), b.column("k")+" <= 5", d.equal(b.column("h"), a.column("h")), d.equal(b.column("h"), "3"))
 			if d.r.IntN(3) == 0 {
 				return joinTerm{text: d.equal(b.column("p"), a.column("k")) + " and " + d.equal(b.column("g"), d.pick(a.column("g"), "1"))}
@@ -266,7 +283,7 @@ func (d *joinDraw) lookup() joinTerm {
 	case 7, 8:
 		return joinTerm{text: d.equal(b.column("g"), a.column("g"))}
 	}
-	if b.table == "posts" {
+	if b.table != "authors" {
 		return joinTerm{text: d.equal(b.column("p"), a.column("k"))}
 	}
 	return joinTerm{text: d.equal(b.column("k"), from(number...))}

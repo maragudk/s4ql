@@ -19,8 +19,7 @@ import (
 type DistinctModel struct {
 	q    *stmt.Select
 	args []any
-	// visits is the statement without DISTINCT, ORDER BY, and LIMIT. A statement over one table is one
-	// of a join with a table that has no column.
+	// visits is the statement without DISTINCT, ORDER BY, and LIMIT.
 	visits *JoinModel
 	joined bool
 	// columns are the result columns, with * as the columns that it stands for.
@@ -55,26 +54,18 @@ type distinctTerm struct {
 // varies reports whether the column can differ from row to row.
 func (c distinctColumn) varies() bool { return c.side >= 0 || c.expression.PerRow() }
 
-// PlanDistinct models the SELECT DISTINCT q of the table outer, joined with inner unless it is nil, as
-// [PlanJoin] models a join. An error is a statement that it does not model, or one of query.
-func PlanDistinct(q *stmt.Select, args []any, outer JoinTable, inner *JoinTable, forced *Access, query JoinQuery) (*DistinctModel, error) {
-	if inner == nil {
-		q = Named(q, outer.Columns, nil)
-	} else {
-		q = Named(q, outer.Columns, inner.Columns)
-	}
+// PlanDistinct models the SELECT DISTINCT q of the tables, in the order of the text, as [PlanJoin] models
+// a join. An error is a statement that it does not model, or one of query.
+func PlanDistinct(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery) (*DistinctModel, error) {
+	q = Named(q, ColumnsOf(tables)...)
 	plain := *q
 	plain.Distinct, plain.OrderBy, plain.Limit = false, nil, stmt.Term{}
-	joined := inner != nil
-	d := &DistinctModel{q: q, args: args, joined: joined, limit: -1}
-	if inner == nil {
-		inner = &JoinTable{}
-	}
-	m := newJoinModel(&plain, outer, *inner)
+	d := &DistinctModel{q: q, args: args, joined: len(tables) > 1, limit: -1}
+	m := newJoinModel(&plain, tables)
 	d.visits, m.args, m.query, m.forced = m, args, query, forced != nil && forced.Full
 	m.reals = true
 	switch {
-	case outer.Columns == nil || joined && inner.Columns == nil:
+	case slices.ContainsFunc(tables, func(t JoinTable) bool { return t.Columns == nil }):
 		return nil, errors.New("a table that SQLite does not have")
 	case !q.Distinct:
 		return nil, errors.New("a select without DISTINCT")
@@ -418,7 +409,7 @@ func DistinctRefusal(message string) bool {
 func (d *DistinctModel) visited(backward bool) (JoinOutcome, error) {
 	m := d.visits
 	if d.joined || m.Failed != "" {
-		return m.Outcome([2]bool{})
+		return m.Outcome(nil)
 	}
 	list, err := m.list()
 	if err != nil {
@@ -625,7 +616,9 @@ func (d *DistinctModel) over() string {
 	switch {
 	case !d.joined:
 		return "a table"
-	case d.q.Join.Left:
+	case len(d.q.Joins) > 1:
+		return "several joins"
+	case d.q.Joins[0].Left:
 		return "a left join"
 	}
 	return "an inner join"
@@ -835,7 +828,7 @@ func (d *DistinctModel) scalars(count func(string)) error {
 // unmatched counts a DISTINCT over a left join with a row of NULLs that equals the row of a match, among
 // the rows that it compared.
 func (d *DistinctModel) unmatched(rows []distinctRow, count func(string)) error {
-	if !d.joined || !d.q.Join.Left || d.q.Results == nil && d.q.Columns == nil {
+	if len(d.q.Joins) != 1 || !d.q.Joins[0].Left || d.q.Results == nil && d.q.Columns == nil {
 		return nil
 	}
 	m, q := *d.visits, *d.visits.q
@@ -846,7 +839,7 @@ func (d *DistinctModel) unmatched(rows []distinctRow, count func(string)) error 
 		q.Columns = append(slices.Clone(q.Columns), key)
 	}
 	m.q = &q
-	all, err := m.Outcome([2]bool{})
+	all, err := m.Outcome(nil)
 	if err != nil {
 		return err
 	}

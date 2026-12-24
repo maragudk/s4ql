@@ -23,12 +23,12 @@ func planDistinct(t *testing.T, src string, args ...any) *stmttest.DistinctModel
 			Indexes: []stmttest.TableIndex{{Name: name + "_g", Columns: []stmttest.IndexKeyColumn{{Position: 1}}}},
 		}
 	}
-	var inner *stmttest.JoinTable
-	if q.Join.On != nil {
-		inner = new(table(q.Join.Table.Value))
+	tables := []stmttest.JoinTable{table(q.Table.Value)}
+	for _, j := range q.Joins {
+		tables = append(tables, table(j.Table.Value))
 	}
 	// a has g 1, 7, NULL, 1, and h 1, 0, 2, 3.
-	m, err := stmttest.PlanDistinct(q, args, table(q.Table.Value), inner, nil, joinQuery(t, "insert into a values (5, null, -1), (6, 7, 1)"))
+	m, err := stmttest.PlanDistinct(q, args, tables, nil, joinQuery(t, "insert into a values (5, null, -1), (6, 7, 1)"))
 	is.NotError(t, err, src)
 	return m
 }
@@ -156,7 +156,7 @@ func TestPlanDistinct(t *testing.T) {
 			s, err := stmt.Check(test.src)
 			is.NotError(t, err)
 			columns := []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "g", Type: "INT", Nullable: true}}
-			_, err = stmttest.PlanDistinct(s.(*stmt.Select), nil, stmttest.JoinTable{Columns: columns}, nil, nil, joinQuery(t))
+			_, err = stmttest.PlanDistinct(s.(*stmt.Select), nil, []stmttest.JoinTable{{Columns: columns}}, nil, joinQuery(t))
 			is.True(t, err != nil)
 		})
 	}

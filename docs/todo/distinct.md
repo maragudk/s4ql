@@ -4,7 +4,7 @@
 
 ## `select distinct` (2026-12-23)
 
-`select distinct` runs over one table, over an inner or a left join of two, and without `from`, with `where`, `order by`, and `limit`. It also runs in a scalar subquery and in `exists`, in the `where` of a write too. The list takes `*`, `t.*`, columns, expressions, values, and aliases, also a column twice. `select all` is the plain select. The rule is in the [roadmap](../roadmap.md#reading), the operator in the [engine's README](../../internal/engine/README.md#distinct), and the checks in [How it is tested](../../internal/engine/README.md#how-it-is-tested) and in the [generator's README](../../internal/sql/stmt/stmttest/README.md#distinct).
+`select distinct` runs over one table, over an inner or a left join of up to eight tables, and without `from`, with `where`, `order by`, and `limit`. It also runs in a scalar subquery and in `exists`, in the `where` of a write too. The list takes `*`, `t.*`, columns, expressions, values, and aliases, also a column twice. `select all` is the plain select. The rule is in the [roadmap](../roadmap.md#reading), the operator in the [engine's README](../../internal/engine/README.md#distinct), and the checks in [How it is tested](../../internal/engine/README.md#how-it-is-tested) and in the [generator's README](../../internal/sql/stmt/stmttest/README.md#distinct).
 
 ### Decisions
 

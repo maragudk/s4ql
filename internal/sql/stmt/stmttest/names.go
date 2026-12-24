@@ -21,18 +21,39 @@ type resultName struct {
 }
 
 // refs gives the names by which the select q refers to its tables.
-func refs(q *stmt.Select) [2]stmt.Name {
-	names := [2]stmt.Name{q.Table, q.Join.Table}
-	for i, alias := range []stmt.Name{q.Alias, q.Join.Alias} {
-		if alias.Raw != "" {
-			names[i] = alias
+func refs(q *stmt.Select) []stmt.Name {
+	var names []stmt.Name
+	for _, table := range append([]stmt.Join{{Table: q.Table, Alias: q.Alias}}, q.Joins...) {
+		if table.Alias.Raw != "" {
+			table.Table = table.Alias
 		}
+		names = append(names, table.Table)
 	}
 	return names
 }
 
-// resultNames of the select q of the tables outer and inner.
-func resultNames(q *stmt.Select, outer, inner []TableColumn) []resultName {
+// ColumnsOf the tables of a select, for [Named] and [NameKinds].
+func ColumnsOf(tables []JoinTable) [][]TableColumn {
+	columns := make([][]TableColumn, len(tables))
+	for i, t := range tables {
+		columns[i] = t.Columns
+	}
+	return columns
+}
+
+// tablesWith gives how many of the tables have a column of the name n.
+func tablesWith(tables [][]TableColumn, n stmt.Name) int {
+	with := 0
+	for _, t := range tables {
+		if ColumnOf(t, n) >= 0 {
+			with++
+		}
+	}
+	return with
+}
+
+// resultNames of the select q of the tables, each given by its columns.
+func resultNames(q *stmt.Select, tables [][]TableColumn) []resultName {
 	results := q.Results
 	if results == nil && q.Columns == nil {
 		results = []stmt.ResultColumn{{Star: true}}
@@ -47,7 +68,7 @@ func resultNames(q *stmt.Select, outer, inner []TableColumn) []resultName {
 			names = append(names, n)
 			continue
 		}
-		for side, columns := range [][]TableColumn{outer, inner} {
+		for side, columns := range tables {
 			ref := refs(q)[side]
 			if r.StarTable.Raw != "" && r.StarTable.Fold() != ref.Fold() {
 				continue
@@ -60,17 +81,17 @@ func resultNames(q *stmt.Select, outer, inner []TableColumn) []resultName {
 	return names
 }
 
-// Named gives the select q, which SQLite prepares, of the tables outer and inner, without columns for a
-// select of one table, with the terms of ORDER BY and GROUP BY resolved: a position after a *, a name of
+// Named gives the select q, which SQLite prepares, of the tables, each given by its columns in the order
+// of the text, with the terms of ORDER BY and GROUP BY resolved: a position after a *, a name of
 // ORDER BY without a table, an alias in GROUP BY, and the grouping term of each term of ORDER BY. A position before a * is as the statement pass has it.
 // An alias of a value that is the same for every row stays, since s4ql refuses it.
-func Named(q *stmt.Select, outer, inner []TableColumn) *stmt.Select {
+func Named(q *stmt.Select, tables ...[]TableColumn) *stmt.Select {
 	if !q.AliasedGroups() && len(q.OrderBy) == 0 {
 		return q
 	}
 	named := *q
 	if len(q.OrderBy) > 0 {
-		names := resultNames(q, outer, inner)
+		names := resultNames(q, tables)
 		named.OrderBy = slices.Clone(q.OrderBy)
 		for i, o := range q.OrderBy {
 			at := o.Position - 1
@@ -96,7 +117,7 @@ func Named(q *stmt.Select, outer, inner []TableColumn) *stmt.Select {
 	if q.GroupBy != nil {
 		named.GroupBy = slices.Clone(q.GroupBy)
 		for i, e := range q.GroupBy {
-			if e.Kind != stmt.ExprColumn || e.Column.Qualifier != "" || ColumnOf(outer, e.Column) >= 0 || ColumnOf(inner, e.Column) >= 0 {
+			if e.Kind != stmt.ExprColumn || e.Column.Qualifier != "" || tablesWith(tables, e.Column) > 0 {
 				continue
 			}
 			k := slices.IndexFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Alias.Raw != "" && r.Alias.Fold() == e.Column.Fold() })
@@ -119,7 +140,7 @@ func Named(q *stmt.Select, outer, inner []TableColumn) *stmt.Select {
 			}
 			named.OrderBy[i].Group = 1 + slices.IndexFunc(named.GroupBy, func(e stmt.Expression) bool {
 				// s4ql compares the names inside an expression as they are written.
-				return value.Equal(e) || value.Kind == stmt.ExprColumn && located(q, value, outer, inner).Equal(located(q, e, outer, inner))
+				return value.Equal(e) || value.Kind == stmt.ExprColumn && located(q, value, tables...).Equal(located(q, e, tables...))
 			})
 		}
 	}
@@ -136,17 +157,14 @@ func resultValue(r stmt.ResultColumn) stmt.Expression {
 }
 
 // located gives the expression e with each column written with its table.
-func located(q *stmt.Select, e stmt.Expression, outer, inner []TableColumn) stmt.Expression {
+func located(q *stmt.Select, e stmt.Expression, tables ...[]TableColumn) stmt.Expression {
 	if e.Kind == stmt.ExprColumn && e.Column.Qualifier == "" {
-		side := 0
-		if ColumnOf(outer, e.Column) < 0 && ColumnOf(inner, e.Column) >= 0 {
-			side = 1
-		}
-		e.Column.Qualifier = refs(q)[side].Value
+		side := slices.IndexFunc(tables, func(t []TableColumn) bool { return ColumnOf(t, e.Column) >= 0 })
+		e.Column.Qualifier = refs(q)[max(side, 0)].Value
 	}
 	e.Operands = slices.Clone(e.Operands)
 	for i, o := range e.Operands {
-		e.Operands[i] = located(q, o, outer, inner)
+		e.Operands[i] = located(q, o, tables...)
 	}
 	return e
 }
@@ -191,22 +209,14 @@ func clausesOf(src string) []textClause {
 	return clauses
 }
 
-// NameKinds says what the ORDER BY and the GROUP BY of the select q of src, which ran, of the tables outer
-// and inner, reach of names and positions.
-func NameKinds(src string, q *stmt.Select, outer, inner []TableColumn) []string {
+// NameKinds says what the ORDER BY and the GROUP BY of the select q of src, which ran, of the tables,
+// each given by its columns, reach of names and positions.
+func NameKinds(src string, q *stmt.Select, tables ...[]TableColumn) []string {
 	var kinds []string
-	named := Named(q, outer, inner)
-	names := resultNames(q, outer, inner)
+	named := Named(q, tables...)
+	names := resultNames(q, tables)
 	starAt := slices.IndexFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Star })
-	columns := func(n stmt.Name) int {
-		tables := 0
-		for _, t := range [][]TableColumn{outer, inner} {
-			if ColumnOf(t, n) >= 0 {
-				tables++
-			}
-		}
-		return tables
-	}
+	columns := func(n stmt.Name) int { return tablesWith(tables, n) }
 	for _, c := range clausesOf(src) {
 		if c.name != "GROUP BY" && c.name != "ORDER BY" {
 			continue
@@ -244,7 +254,7 @@ func NameKinds(src string, q *stmt.Select, outer, inner []TableColumn) []string 
 				return n.result == 0 || q.Results[n.result-1].Column.Fold() == name.Fold()
 			}
 			switch {
-			case len(given) == 0 && columns(name) == 1 && inner != nil:
+			case len(given) == 0 && columns(name) == 1 && len(tables) > 1:
 				kinds = append(kinds, c.name+" a bare column of one table")
 			case len(given) == 0:
 			case c.name == "GROUP BY" && columns(name) == 0:

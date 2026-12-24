@@ -12,6 +12,7 @@ import (
 
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/token"
 )
 
 // TableColumn of a table as SQLite has it: its name as the table stores it, its declared type, such
@@ -82,7 +83,8 @@ func ColumnOf(columns []TableColumn, name stmt.Name) int {
 //
 // Of an insert of several rows, the rule is that of the first row that has a value of another type,
 // also where a row gives NULL to a column that does not take it, since every refusal comes before a
-// row is written.
+// row is written. Of an insert with an expression in VALUES, which computes, it is so for one row too, and
+// the first refusal of an operand of an expression, in the order of the text, comes before the types.
 func TypeRule(table string, columns []TableColumn, insert *stmt.Insert, args []any) string {
 	return typeRule(table, columns, insert, args, true)
 }
@@ -230,6 +232,18 @@ func typeRule(table string, columns []TableColumn, insert *stmt.Insert, args []a
 		return ""
 	}
 	values := valuesOf(columns, positions)
+	if HasValueExpressions(insert) {
+		notNullFirst = false
+		for _, row := range insert.Rows() {
+			for _, v := range row {
+				if v.Expression.Present() {
+					if _, refused := expressionClass(v.Expression, nil, args); len(refused) > 0 {
+						return refused[0]
+					}
+				}
+			}
+		}
+	}
 	for position, i := range values {
 		if c := columns[position]; notNullFirst && insert.More == nil && !takesNull(c) && (i < 0 && defaultIsNull(c) || i >= 0 && isNull(insert.Values[i], args)) {
 			return ""
@@ -238,6 +252,13 @@ func typeRule(table string, columns []TableColumn, insert *stmt.Insert, args []a
 	for _, row := range insert.Rows() {
 		for position, i := range values {
 			if i < 0 {
+				continue
+			}
+			if e := row[i].Expression; e.Present() {
+				class, _ := expressionClass(e, nil, args)
+				if c := columns[position]; !meets(class, ColumnClass(c.Type)) || arithmeticOf(e, class) && !numeric(ColumnClass(c.Type)) {
+					return fmt.Sprintf("s4ql: not supported: an expression of type %v for %v%v", class, columnNamed(table, c), oneType(class))
+				}
 				continue
 			}
 			kind, what := ValueKind(row[i], args)
@@ -1998,7 +2019,7 @@ func TwiceRule(columns []TableColumn, q *stmt.Select) string {
 		}
 		return e
 	}
-	named := Named(q, columns, nil)
+	named := Named(q, columns)
 	seen := map[int]bool{}
 	for i, o := range named.OrderBy {
 		position := ColumnOf(columns, OrderedName(q, o))
@@ -2062,7 +2083,7 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 		if columns == nil {
 			continue
 		}
-		if rule := orderRuleOf(name, columns, Named(q, columns, nil)); rule != "" {
+		if rule := orderRuleOf(name, columns, Named(q, columns)); rule != "" {
 			return rule
 		}
 	}
@@ -2088,9 +2109,9 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 	total, qualifier := true, ""
 	switch {
 	case q.Qualified && q.Alias.Raw != "":
-		qualifier = q.Alias.Value + "."
+		qualifier = nameInAdvice(q.Alias.Value) + "."
 	case q.Qualified:
-		qualifier = name + "."
+		qualifier = nameInAdvice(name) + "."
 	}
 	if q.Distinct {
 		// A list of one column, which is the only one that the ORDER BY can name.
@@ -2107,7 +2128,7 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 		if !c.PrimaryKey {
 			continue
 		}
-		key = append(key, qualifier+c.Name)
+		key = append(key, qualifier+nameInAdvice(c.Name))
 		if !slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return ColumnOf(columns, OrderedName(q, o)) == position }) {
 			total = false
 		}
@@ -2123,6 +2144,17 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 		return fmt.Sprintf("s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of %v, such as its primary key %v (at offset %v)", name, named, q.Limit.Span.Start)
 	}
 	return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v (at offset %v)", name, named, q.Limit.Span.Start)
+}
+
+// nameInAdvice is the name as advice writes it: in double quotes if a statement needs them, and for true
+// and false, which are values without them.
+func nameInAdvice(name string) string {
+	kind, n := token.Next(name)
+	quoted := n > 0 && strings.ContainsRune("\"`[", rune(name[0]))
+	if kind != token.ID || n != len(name) || quoted || asciiLower(name) == "true" || asciiLower(name) == "false" {
+		return Quote(name)
+	}
+	return name
 }
 
 // distinctColumnOf the select q, a scalar subquery with DISTINCT: its one column, or the zero name for a

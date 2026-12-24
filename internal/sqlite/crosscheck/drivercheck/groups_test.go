@@ -46,7 +46,7 @@ func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select,
 	p.tb.Helper()
 	q = stmttest.ScalarGroups(src, q)
 	cols, ix := p.tableOf(q.Table.Value, o)
-	q = *stmttest.Named(&q, cols, nil)
+	q = *stmttest.Named(&q, cols)
 	plan, err := stmttest.PlanGroups(&q, args, cols, ix, nil, false)
 	is.NotError(p.tb, err)
 	result, err := plan.Groups(src, &q, args, cols, false, 2, p.walkQuery(o))
@@ -77,7 +77,7 @@ func (p *pair) grouped(src string, c call, q *stmt.Select, args, raw []any, r ou
 		return p.groupedAfterComputed(src, c, r, raw, o)
 	}
 	cols, ix := p.tableOf(q.Table.Value, o)
-	q = stmttest.Named(q, cols, nil)
+	q = stmttest.Named(q, cols)
 	plan, err := stmttest.PlanGroups(q, args, cols, ix, nil, false)
 	is.NotError(p.tb, err)
 	maxRows := math.MaxInt

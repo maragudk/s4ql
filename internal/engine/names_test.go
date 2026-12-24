@@ -470,7 +470,7 @@ func TestNameEvent(t *testing.T) {
 // named gives the select q with its terms resolved in the tables of o, as [stmttest.Named] says.
 func (o *oracle) named(t testing.TB, q *stmt.Select) *stmt.Select {
 	t.Helper()
-	return stmttest.Named(q, o.joinTable(t, q.Table).Columns, o.joinTable(t, q.Join.Table).Columns)
+	return stmttest.Named(q, stmttest.ColumnsOf(o.joinTables(t, q))...)
 }
 
 func TestPair_checkJoinModel_longKey(t *testing.T) {

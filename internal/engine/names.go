@@ -66,8 +66,8 @@ func resolvedGroups(ctx context.Context, r reader, s *stmt.Select, b nameBugs) (
 		return nil, nil
 	}
 	names := []stmt.Name{s.Table}
-	if s.Join.Table.Raw != "" {
-		names = append(names, s.Join.Table)
+	for _, j := range s.Joins {
+		names = append(names, j.Table)
 	}
 	var tables []map[string]int
 	for _, name := range names {

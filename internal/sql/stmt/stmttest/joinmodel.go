@@ -23,7 +23,7 @@ const (
 
 var joinErrorPattern = regexp.MustCompile("(" + JoinDivision + "|" + JoinOverflow + `) in \S+ \(at offset \d+\)`)
 
-// JoinTable is one side of a join: its columns, of which one is the primary key, and its indexes, in
+// JoinTable is one table of a join: its columns, of which one is the primary key, and its indexes, in
 // the order in which they were created.
 type JoinTable struct {
 	Columns []TableColumn
@@ -36,34 +36,32 @@ type JoinTable struct {
 // With an error it gives the rows before it.
 type JoinQuery func(src string, args []any) ([]string, error)
 
-// JoinModel is a select of two tables, or of one, by s4ql's rules of order: the accesses that the rules choose,
+// JoinModel is a select of one table or more by s4ql's rules of order: the accesses that the rules choose,
 // and the statement written again so that SQLite runs the same loops, tests the same conditions in
 // the same order, and fails where s4ql does.
 type JoinModel struct {
 	q      *stmt.Select
 	args   []any
 	query  JoinQuery
-	tables [2]JoinTable
-	names  [2]string // folded, as the statement refers to each table
-	where  []joinCondition
-	on     []joinCondition
-	// guard are the conditions of the lookup, whose pairs are the only ones that the engine sees.
-	guard []*joinCondition
-	// probes are the columns of the outer table that supply the lookup's values.
-	probes []int
+	tables []JoinTable
+	names  []string // folded, as the statement refers to each table
+	// all are the conditions of WHERE and then those of each ON, in the order of the text.
+	all []joinCondition
+	// loops are the joins, in the order of the text.
+	loops []joinLoop
 
 	// Failed is the error of a constant or a subquery, which comes before any row, or "".
 	Failed string
 	// Empty reports whether no row is read: a condition between values is not true, or LIMIT is 0.
 	Empty bool
-	// Lookup reports whether a key or an index of the inner table serves the join.
+	// Lookup reports whether a key or an index of each table after the first serves its join.
 	Lookup bool
-	// Keyed is false for a LIMIT on joined rows whose ORDER BY lacks one of the two primary keys.
+	// Keyed is false for a LIMIT on joined rows whose ORDER BY lacks one of the primary keys.
 	Keyed bool
 	// twice refuses a term of ORDER BY or GROUP BY that an earlier one of the clause is too, or is "".
 	twice string
-	// Outer and Inner are the accesses. The values that Inner pins are placeholders.
-	Outer, Inner Access
+	// Outer is the access to the first table.
+	Outer Access
 	// Unsure is set where a subquery decides whether the outer table is read at all.
 	Unsure bool
 	// Order is "delivered", "sorted", or "" for a statement without ORDER BY.
@@ -85,12 +83,31 @@ type JoinModel struct {
 	reals bool
 }
 
+// joinLoop is one join of a [JoinModel]: the reads of its table for each row of the tables before it.
+type joinLoop struct {
+	stmt.Join
+	// access to the table. The values that it pins are placeholders.
+	access Access
+	// guard are the conditions of the lookup, whose pairs are the only ones that the engine sees.
+	guard []*joinCondition
+	// probes are the columns of the tables before it that supply the lookup's values.
+	probes []joinColumn
+}
+
+// joinColumn is the column at the position of the table at side in FROM.
+type joinColumn struct{ side, position int }
+
 type joinCondition struct {
 	stmt.Condition
-	// on reports whether the condition is one of ON.
-	on bool
-	// left and right report whether the condition names a column of each table.
-	left, right bool
+	// join is the number of the join whose ON has the condition, from 1, or 0 for one of WHERE.
+	join int
+	// match reports whether the condition is one of ON of a left join, which decides a match and does not
+	// filter.
+	match bool
+	// named reports for each table whether the condition names a column of it, and last is the last of
+	// them, or 0 for a condition that names none.
+	named []bool
+	last  int
 	// subquery reports whether a scalar subquery or an EXISTS gives one of its values.
 	subquery bool
 	// known are the values of its constants and subqueries: of Tested, of Value, and of List.
@@ -106,23 +123,31 @@ type joinCondition struct {
 	settled bool
 }
 
-// newJoinModel of the select q of the tables outer and inner, which only names them.
-func newJoinModel(q *stmt.Select, outer, inner JoinTable) *JoinModel {
-	m := &JoinModel{q: q, tables: [2]JoinTable{outer, inner}, limit: -1, Keyed: true, one: q.Join.On == nil}
-	for i, n := range [][2]stmt.Name{{q.Table, q.Alias}, {q.Join.Table, q.Join.Alias}} {
-		m.names[i] = asciiFold(n[0].Value)
-		if n[1].Raw != "" {
-			m.names[i] = asciiFold(n[1].Value)
+// constant reports whether the condition names no column of a table.
+func (c *joinCondition) constant() bool { return !slices.Contains(c.named, true) }
+
+// newJoinModel of the select q of the tables, which only names them.
+func newJoinModel(q *stmt.Select, tables []JoinTable) *JoinModel {
+	m := &JoinModel{q: q, tables: tables, limit: -1, Keyed: true, one: len(q.Joins) == 0}
+	name := func(table, alias stmt.Name) {
+		if alias.Raw != "" {
+			table = alias
 		}
+		m.names = append(m.names, asciiFold(table.Value))
+	}
+	name(q.Table, q.Alias)
+	for _, j := range q.Joins {
+		name(j.Table, j.Alias)
+		m.loops = append(m.loops, joinLoop{Join: j})
 	}
 	return m
 }
 
-// PlanJoin models the select q of the tables outer and inner, whose names SQLite resolves, with the
+// PlanJoin models the select q of the tables, in the order of the text, whose names SQLite resolves, with the
 // arguments args, an int64, a string, or nil each. A forced access replaces the outer one that the
 // rules choose. It computes the constants and the subqueries of q with query. An error is a statement
 // that it does not model, or one of query.
-func PlanJoin(q *stmt.Select, args []any, outer, inner JoinTable, forced *Access, query JoinQuery) (*JoinModel, error) {
+func PlanJoin(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery) (*JoinModel, error) {
 	// The alias of a value ties every row, and no sort reads it.
 	ordered := *q
 	ordered.OrderBy = slices.DeleteFunc(slices.Clone(q.OrderBy), func(o stmt.OrderColumn) bool {
@@ -133,7 +158,7 @@ func PlanJoin(q *stmt.Select, args []any, outer, inner JoinTable, forced *Access
 		return r.Column.Raw == "" && !r.Value.Expression.Present()
 	})
 	q = &ordered
-	m := newJoinModel(q, outer, inner)
+	m := newJoinModel(q, tables)
 	m.args, m.query, m.forced = args, query, forced != nil && forced.Full
 	if q.Limited() {
 		n, ok := BoundValue(q.Limit, args).(int64)
@@ -147,6 +172,9 @@ func PlanJoin(q *stmt.Select, args []any, outer, inner JoinTable, forced *Access
 	}
 	if err := m.conditions(); err != nil {
 		return nil, err
+	}
+	if m.later() != nil {
+		return m, nil
 	}
 	if err := m.lookup(); err != nil {
 		return nil, err
@@ -222,7 +250,7 @@ func (m *JoinModel) holds() error {
 	for _, r := range m.q.Results {
 		failed = errors.Join(failed, term(r.Value))
 	}
-	for _, c := range Leaves(slices.Concat(m.q.Where, m.q.Join.On)) {
+	for _, c := range Leaves(slices.Concat(m.q.Where, m.q.On())) {
 		failed = errors.Join(failed, term(c.Tested), expression(c.Expression), term(c.Value))
 		for _, t := range c.List {
 			failed = errors.Join(failed, term(t))
@@ -303,7 +331,7 @@ func leaves(e stmt.Expression) int {
 
 func asciiFold(s string) string { return (stmt.Name{Value: s}).Fold() }
 
-// resolve the name n to its table, 0 or 1, and the position of its column.
+// resolve the name n to its table, from 0, and the position of its column.
 func (m *JoinModel) resolve(n stmt.Name) (side, position int, err error) {
 	found := -1
 	for i, t := range m.tables {
@@ -330,24 +358,33 @@ func (m *JoinModel) resolve(n stmt.Name) (side, position int, err error) {
 }
 
 func (m *JoinModel) column(side, position int) string {
-	return [2]string{"a", "b"}[side] + "." + Quote(m.tables[side].Columns[position].Name)
+	return joinAlias(side) + "." + Quote(m.tables[side].Columns[position].Name)
 }
+
+// joinAlias is the name of the table at side in the statement that a [JoinModel] writes.
+func joinAlias(side int) string { return string(rune('a' + side)) }
+
+// keyColumn is the primary key of the table at side.
+func (m *JoinModel) keyColumn(side int) string { return m.column(side, m.key(side)) }
 
 func (m *JoinModel) key(side int) int {
 	return slices.IndexFunc(m.tables[side].Columns, func(c TableColumn) bool { return c.PrimaryKey })
 }
 
-// conditions of WHERE and of ON, each with the tables that it names.
+// conditions of WHERE and of each ON, each with the tables that it names.
 func (m *JoinModel) conditions() error {
 	var failed error
-	var read func(cs []stmt.Condition, on bool) []joinCondition
-	read = func(cs []stmt.Condition, on bool) (all []joinCondition) {
+	var read func(cs []stmt.Condition, join int) []joinCondition
+	read = func(cs []stmt.Condition, join int) (all []joinCondition) {
 		for _, c := range cs {
-			j := joinCondition{Condition: c, on: on, list: make([]*string, len(c.List))}
+			j := joinCondition{Condition: c, join: join, match: join > 0 && m.loops[join-1].Left, named: make([]bool, len(m.tables)), list: make([]*string, len(c.List))}
 			for _, side := range c.Sides {
-				inside := read(side, on)
+				inside := read(side, join)
 				for _, o := range inside {
-					j.left, j.right, j.subquery = j.left || o.left, j.right || o.right, j.subquery || o.subquery
+					for i, named := range o.named {
+						j.named[i] = j.named[i] || named
+					}
+					j.last, j.subquery = max(j.last, o.last), j.subquery || o.subquery
 				}
 				j.sides = append(j.sides, inside)
 			}
@@ -355,7 +392,7 @@ func (m *JoinModel) conditions() error {
 			see := func(n stmt.Name) {
 				side, _, err := m.resolve(n)
 				failed = errors.Join(failed, err)
-				j.left, j.right = j.left || side == 0, j.right || side == 1
+				j.named[side], j.last = true, max(j.last, side)
 			}
 			names = func(e stmt.Expression) {
 				if e.Kind == stmt.ExprColumn {
@@ -377,26 +414,37 @@ func (m *JoinModel) conditions() error {
 		}
 		return all
 	}
-	m.where, m.on = read(m.q.Where, false), read(m.q.Join.On, true)
+	m.all = read(m.q.Where, 0)
+	for i, l := range m.loops {
+		m.all = append(m.all, read(l.On, i+1)...)
+	}
 	return failed
 }
 
 // each condition, those of WHERE before those of ON.
 func (m *JoinModel) each() iter.Seq[*joinCondition] {
 	return func(yield func(*joinCondition) bool) {
-		for _, cs := range [][]joinCondition{m.where, m.on} {
-			for i := range cs {
-				if !yield(&cs[i]) {
-					return
-				}
+		for i := range m.all {
+			if !yield(&m.all[i]) {
+				return
 			}
 		}
 	}
 }
 
-// matches reports whether the conditions of ON decide a match, as they do in a left join, and do not
-// filter.
-func (m *JoinModel) matches() bool { return m.q.Join.Left }
+// later gives the first condition of an ON, those of WHERE left out, that names a table after its join, or nil.
+func (m *JoinModel) later() *joinCondition {
+	for c := range m.each() {
+		if c.join > 0 && c.last > c.join {
+			return c
+		}
+	}
+	return nil
+}
+
+// matches reports whether the conditions of ON of a join of two tables decide a match, as they do in a
+// left join, and do not filter.
+func (m *JoinModel) matches() bool { return !m.one && m.loops[0].Left }
 
 func (m *JoinModel) aggregated() bool { return m.q.HasAggregate() || m.grouped() }
 func (m *JoinModel) grouped() bool    { return len(m.q.GroupBy) > 0 }
@@ -417,33 +465,43 @@ func alone(t stmt.Term) (stmt.Name, bool) {
 	return t.Expression.Column, t.Expression.Kind == stmt.ExprColumn
 }
 
-// lookup chooses the access to the inner table by the conditions that can serve it: each compares a
-// column of the inner table with a column of the outer one or with a value.
+// lookup chooses the access of each loop.
 func (m *JoinModel) lookup() error {
-	if m.one {
-		m.Lookup = true
-		return nil
+	m.Lookup = true
+	for i := range m.loops {
+		if err := m.lookupOf(i + 1); err != nil {
+			return err
+		}
 	}
+	return nil
+}
+
+// lookupOf chooses the access to the table at inner by the conditions that can serve it: each compares a
+// column of it with a column of a table before it or with a value. Those of a left join are in its ON, and
+// those of another join in any clause that does not decide a match.
+func (m *JoinModel) lookupOf(inner int) error {
 	type probe struct {
 		*joinCondition
-		position, outer int
-		op              stmt.Operator
+		position int
+		outer    *joinColumn
+		op       stmt.Operator
 	}
+	loop := &m.loops[inner-1]
 	var probes []probe
 	var terms []stmt.Condition
-	columns := m.tables[1].Columns
+	columns, indexes := m.tables[inner].Columns, m.tables[inner].Indexes
 	for c := range m.each() {
-		if m.matches() && !c.on {
+		if c.match != loop.Left || c.match && c.join != inner || c.last != inner {
 			continue
 		}
-		if c.Column.Raw == "" || isIn(c.Condition) || !c.right {
+		if c.Column.Raw == "" || isIn(c.Condition) {
 			continue
 		}
 		side, position, err := m.resolve(c.Column)
 		if err != nil {
 			return err
 		}
-		p := probe{joinCondition: c, position: position, outer: -1, op: c.Operator}
+		p := probe{joinCondition: c, position: position, op: c.Operator}
 		if n, ok := alone(c.Value); ok {
 			other, at, err := m.resolve(n)
 			switch {
@@ -451,12 +509,12 @@ func (m *JoinModel) lookup() error {
 				return err
 			case other == side:
 				continue
-			case side == 1:
-				p.outer = at
+			case side == inner:
+				p.outer = &joinColumn{other, at}
 			default:
-				p.position, p.outer, p.op = at, position, c.Operator.Swapped()
+				p.position, p.outer, p.op = at, &joinColumn{side, position}, c.Operator.Swapped()
 			}
-		} else if side == 0 || c.Value.Expression.PerRow() {
+		} else if side != inner || c.Value.Expression.PerRow() {
 			continue
 		}
 		column := columns[p.position]
@@ -470,21 +528,22 @@ func (m *JoinModel) lookup() error {
 		terms, probes = append(terms, term), append(probes, p)
 	}
 	var ok bool
-	if m.Inner, ok = ChosenAccess(columns, m.tables[1].Indexes, &stmt.Select{Where: terms}, nil); !ok {
+	if loop.access, ok = ChosenAccess(columns, indexes, &stmt.Select{Where: terms}, nil); !ok {
 		return errors.New("no access to the inner table")
 	}
-	m.Lookup = len(m.Inner.Pins) > 0
-	key, _ := AccessKey(columns, m.tables[1].Indexes, m.Inner)
+	pinned := len(loop.access.Pins)
+	m.Lookup = m.Lookup && pinned > 0
+	key, _ := AccessKey(columns, indexes, loop.access)
 	for i, k := range key {
 		for _, p := range probes {
 			pins := p.op == stmt.OpEqual || p.op == stmt.OpIsNull
 			bounds := p.op == stmt.OpLess || p.op == stmt.OpLessOrEqual || p.op == stmt.OpGreater || p.op == stmt.OpGreaterOrEqual
-			if p.position != k.Position || i < len(m.Inner.Pins) && !pins || i == len(m.Inner.Pins) && !bounds || i > len(m.Inner.Pins) {
+			if p.position != k.Position || i < pinned && !pins || i == pinned && !bounds || i > pinned {
 				continue
 			}
-			m.guard = append(m.guard, p.joinCondition)
-			if p.outer >= 0 {
-				m.probes = append(m.probes, p.outer)
+			loop.guard = append(loop.guard, p.joinCondition)
+			if p.outer != nil {
+				loop.probes = append(loop.probes, *p.outer)
 			}
 			if pins {
 				break
@@ -506,7 +565,7 @@ func placeholder(c TableColumn) any {
 	return int64(0)
 }
 
-// order says how the rows come in the order of ORDER BY, and whether a LIMIT has both keys.
+// order says how the rows come in the order of ORDER BY, and whether a LIMIT has every key.
 func (m *JoinModel) order() error {
 	if err := m.repeats(); err != nil {
 		return err
@@ -518,7 +577,7 @@ func (m *JoinModel) order() error {
 	if len(m.q.OrderBy) > 0 {
 		m.Order = "sorted"
 	}
-	named := [2]bool{}
+	named := make([]bool, len(m.tables))
 	for _, o := range m.q.OrderBy {
 		side, position, ok, err := m.orderColumn(o)
 		if err != nil {
@@ -528,7 +587,7 @@ func (m *JoinModel) order() error {
 			named[side] = true
 		}
 	}
-	m.Keyed = m.limit < 0 || named[0] && (named[1] || m.one)
+	m.Keyed = m.limit < 0 || !slices.Contains(named, false)
 	return nil
 }
 
@@ -536,7 +595,7 @@ func (m *JoinModel) order() error {
 func (m *JoinModel) repeats() error {
 	var terms []stmt.Expression
 	for i, e := range m.q.GroupBy {
-		term := located(m.q, e, m.tables[0].Columns, m.tables[1].Columns)
+		term := located(m.q, e, ColumnsOf(m.tables)...)
 		if slices.ContainsFunc(terms, term.Equal) {
 			advice := "write it once, in one spelling throughout the statement"
 			if slices.ContainsFunc(m.q.GroupBy[:i], e.Equal) {
@@ -584,11 +643,11 @@ func (m *JoinModel) repeats() error {
 	return nil
 }
 
-// TotalJoinOrder reports whether the ORDER BY of the join q of the tables outer and inner, whose names
-// SQLite resolves, leaves no two rows without an order: it names both primary keys or, of groups, every
+// TotalJoinOrder reports whether the ORDER BY of the join q of the tables, whose names
+// SQLite resolves, leaves no two rows without an order: it names every primary key or, of groups, every
 // term of GROUP BY. It needs no model that holds q.
-func TotalJoinOrder(q *stmt.Select, outer, inner JoinTable) bool {
-	m := newJoinModel(Named(q, outer.Columns, inner.Columns), outer, inner)
+func TotalJoinOrder(q *stmt.Select, tables []JoinTable) bool {
+	m := newJoinModel(Named(q, ColumnsOf(tables)...), tables)
 	if m.aggregated() {
 		return !m.omits()
 	}
@@ -651,7 +710,7 @@ func (m *JoinModel) compute() error {
 	values := make([]*string, len(m.q.Subqueries))
 	// An OR between values can fail, and those that have no subquery do so before any subquery.
 	if err := all(func(c *joinCondition) error {
-		if c.left || c.right || c.subquery {
+		if !c.constant() || c.subquery {
 			return nil
 		}
 		return m.settle(c, values)
@@ -659,7 +718,7 @@ func (m *JoinModel) compute() error {
 		return err
 	}
 	exists, later := map[int]bool{}, map[int]bool{}
-	for _, c := range Leaves(slices.Concat(m.q.Where, m.q.Join.On)) {
+	for _, c := range Leaves(slices.Concat(m.q.Where, m.q.On())) {
 		if c.Operator == stmt.OpExists {
 			exists[c.Value.Subquery-1] = true
 		}
@@ -745,7 +804,7 @@ func (m *JoinModel) settle(c *joinCondition, values []*string) error {
 	if err := m.write(c); err != nil {
 		return err
 	}
-	if c.left || c.right {
+	if !c.constant() {
 		return nil
 	}
 	if c.sides != nil && !m.reaches(c) {
@@ -765,7 +824,7 @@ func (m *JoinModel) settle(c *joinCondition, values []*string) error {
 	}
 	c.outcome = strings.Trim(*truth, "'")
 	c.text = map[bool]string{true: "1", false: "0"}[c.outcome == "true"]
-	on := m.matches() && c.on
+	on := c.match
 	// A path that a test forces reads the rows also beside an EXISTS that finds nothing.
 	placed := c.subquery && (c.Operator != stmt.OpExists || m.forced)
 	switch {
@@ -778,7 +837,7 @@ func (m *JoinModel) settle(c *joinCondition, values []*string) error {
 	if on || placed {
 		// SQLite tests a condition without a column before the loops, and s4ql counts this one at
 		// its place. The key of the outer table is never NULL.
-		c.text = "(" + m.column(0, m.key(0)) + " is null or " + c.text + ")"
+		c.text = "(" + m.keyColumn(0) + " is null or " + c.text + ")"
 	}
 	return nil
 }
@@ -971,7 +1030,7 @@ func (m *JoinModel) outerTerms() ([]stmt.Condition, error) {
 	columns := m.tables[0].Columns
 	var terms []stmt.Condition
 	for c := range m.each() {
-		if m.matches() && c.on || c.right || c.Column.Raw == "" || isIn(c.Condition) || c.Value.Expression.PerRow() {
+		if c.match || c.last > 0 || c.Column.Raw == "" || isIn(c.Condition) || c.Value.Expression.PerRow() {
 			continue
 		}
 		_, position, err := m.resolve(c.Column)
@@ -1007,7 +1066,7 @@ func (m *JoinModel) access(forced *Access) error {
 	if err != nil {
 		return err
 	}
-	if m.one && len(m.where) == 0 && m.q.GroupBy == nil && m.q.OrderBy == nil && forced != nil && !forced.Full {
+	if m.one && len(m.all) == 0 && m.q.GroupBy == nil && m.q.OrderBy == nil && forced != nil && !forced.Full {
 		// The engine reads one table without a condition or an order by the rules, whatever index is forced.
 		forced = nil
 	}
@@ -1054,13 +1113,13 @@ func parseLiteral(text string) (any, error) {
 	return strconv.ParseInt(text, 10, 64)
 }
 
-// delivers reports whether the two loops give the rows in the order of ORDER BY: by the primary key
-// of the outer table, or by it and then that of the inner table.
+// delivers reports whether the loops give the rows in the order of ORDER BY: by the primary key
+// of the first table, or by it and then those of the tables after it, in the order of the text.
 func (m *JoinModel) delivers() bool {
 	if m.one {
 		return m.Outer.Delivered
 	}
-	if m.Outer.Index != "" || len(m.q.OrderBy) > 2 {
+	if m.Outer.Index != "" || len(m.q.OrderBy) > len(m.tables) {
 		return false
 	}
 	for i, o := range m.q.OrderBy {
@@ -1068,40 +1127,48 @@ func (m *JoinModel) delivers() bool {
 		if err != nil || !ok || side != i || position != m.key(i) {
 			return false
 		}
-	}
-	if len(m.q.OrderBy) == 1 {
-		return true
-	}
-	key, _ := AccessKey(m.tables[1].Columns, m.tables[1].Indexes, m.Inner)
-	rest := key[min(len(m.Inner.Pins), len(key)):]
-	return m.Inner.Get || len(rest) == 1 && rest[0].Position == m.key(1) && !rest[0].Descending
-}
-
-// directions of the two loops, where the engine drew those of drawn.
-func (m *JoinModel) directions(drawn [2]bool) [2]bool {
-	switch {
-	case m.aggregated():
-		return [2]bool{}
-	case m.Order == "delivered" && m.one:
-		drawn[0] = m.Outer.Backward
-	case m.Order == "delivered":
-		for i, o := range m.q.OrderBy {
-			drawn[i] = o.Descending
+		if i == 0 {
+			continue
+		}
+		a := m.loops[i-1].access
+		key, _ := AccessKey(m.tables[i].Columns, m.tables[i].Indexes, a)
+		rest := key[min(len(a.Pins), len(key)):]
+		if !a.Get && (len(rest) != 1 || rest[0].Position != m.key(i) || rest[0].Descending) {
+			return false
 		}
 	}
-	return drawn
+	return true
 }
 
-// draws reports whether the engine draws the direction of the outer loop, or that of the terms of GROUP BY
-// that ORDER BY omits, and the direction of the inner loop.
-func (m *JoinModel) draws() (outer, inner bool) {
-	switch {
-	case m.aggregated():
-		return m.omits(), false
-	case m.Order == "delivered":
-		return false, len(m.q.OrderBy) == 1 && !m.one
+// directions of the loops, where the engine drew those of drawn.
+func (m *JoinModel) directions(drawn []bool) []bool {
+	backward := make([]bool, len(m.tables))
+	if m.aggregated() {
+		return backward
 	}
-	return true, !m.one
+	copy(backward, drawn)
+	if m.Order == "delivered" && m.one {
+		backward[0] = m.Outer.Backward
+	} else if m.Order == "delivered" {
+		for i, o := range m.q.OrderBy {
+			backward[i] = o.Descending
+		}
+	}
+	return backward
+}
+
+// draws reports for each loop whether the engine draws its direction. For the first loop of a statement with
+// GROUP BY that is the direction of the terms that ORDER BY omits.
+func (m *JoinModel) draws() []bool {
+	drawn := make([]bool, len(m.tables))
+	if m.aggregated() {
+		drawn[0] = m.omits()
+		return drawn
+	}
+	for i := range drawn {
+		drawn[i] = m.Order != "delivered" || i >= len(m.q.OrderBy)
+	}
+	return drawn
 }
 
 // texts of the conditions that keep holds for.
@@ -1115,8 +1182,16 @@ func (m *JoinModel) texts(keep func(c *joinCondition) bool) []string {
 	return texts
 }
 
-func (c *joinCondition) inOn() bool    { return c.on }
-func (c *joinCondition) inWhere() bool { return !c.on }
+func (c *joinCondition) inWhere() bool { return c.join == 0 }
+
+// on gives the texts of the conditions of each ON.
+func (m *JoinModel) on() [][]string {
+	on := make([][]string, len(m.loops))
+	for i := range on {
+		on[i] = m.texts(func(c *joinCondition) bool { return c.join == i+1 })
+	}
+	return on
+}
 
 func clause(word string, texts []string) string {
 	if len(texts) == 0 {
@@ -1134,21 +1209,27 @@ func shield(texts []string) []string {
 	return shielded
 }
 
-// NestedLoops writes FROM and WHERE of a left join as two loops that SQLite runs as they stand. The
-// queries outer and inner give the rows of the tables a and b in the order of the loops, which their
-// LIMIT keeps. SQLite tests the conditions on for each pair and where for each row that remains, in the
+// NestedLoops writes FROM and WHERE of left joins as loops that SQLite runs as they stand. The
+// queries reads give the rows of the tables a, b, and so on in the order of the loops, which their
+// LIMIT keeps. SQLite tests the conditions on of each table after the first for each pair and where for each
+// row that remains, at the first loop that has the columns of the condition, in the
 // order of the text. It turns a left join whose WHERE fails for NULL into an inner join, and then tests
 // WHERE before ON, unless COALESCE hides that.
-func NestedLoops(outer, inner string, on, where []string) string {
-	return fmt.Sprintf(" from (%v limit -1) as a left join (%v limit -1) as b%v%v", outer, inner, clause("on", on), clause("where", shield(where)))
+func NestedLoops(reads []string, on [][]string, where []string) string {
+	text := fmt.Sprintf(" from (%v limit -1) as a", reads[0])
+	for i, read := range reads[1:] {
+		text += fmt.Sprintf(" left join (%v limit -1) as %v%v", read, joinAlias(i+1), clause("on", on[i]))
+	}
+	return text + clause("where", shield(where))
 }
 
-// loops writes FROM and WHERE as the two loops of the engine in the directions of backward, with the
-// conditions on and where: each table is a subquery whose LIMIT keeps its order, and the conditions of
+// nest writes FROM and WHERE of the first n tables as the loops of the engine in the directions of backward, with the
+// conditions on of each join and where: each table is a subquery whose LIMIT keeps its order, and the conditions of
 // the lookup come first, because the engine never sees a pair that fails them. An inner join is a left
 // join without its rows of NULLs: SQLite ends an inner join at the first outer row where the inner table
-// is empty, and the engine tests the conditions on the outer table for every row of it.
-func (m *JoinModel) loops(backward [2]bool, on, where []string) (string, []any) {
+// is empty, and the engine tests the conditions on the outer table for every row of it. The conditions of its
+// ON follow those of WHERE, and after follows those of every ON.
+func (m *JoinModel) nest(n int, backward []bool, on [][]string, where []string, after ...string) (string, []any) {
 	read, args, outer, _ := AccessText(m.tables[0].Columns, m.tables[0].Indexes, m.Outer, backward[0])
 	if m.one {
 		if by := m.sortedFirst(); by != nil {
@@ -1161,30 +1242,40 @@ func (m *JoinModel) loops(backward [2]bool, on, where []string) (string, []any) 
 			sorted := "select " + key + " as k from " + table + read + outer + " limit -1"
 			return " from (select r.* from (" + sorted + ") as o cross join " + table + " as r on r." + key + " = o.k limit -1) as a" + clause("where", shield(where)), args
 		}
-		return " from (select * from " + Quote(m.q.Table.Value) + read + outer + " limit -1) as a" + clause("where", shield(where)), args
 	}
-	_, _, inner, _ := AccessText(m.tables[1].Columns, m.tables[1].Indexes, m.Inner, backward[1])
-	var guard []string
-	for _, g := range m.guard {
-		guard = append(guard, g.text)
+	reads := []string{"select * from " + Quote(m.q.Table.Value) + read + outer}
+	var pairs [][]string
+	var matched, filters []string
+	for i, l := range m.loops[:n-1] {
+		_, _, inner, _ := AccessText(m.tables[i+1].Columns, m.tables[i+1].Indexes, l.access, backward[i+1])
+		reads = append(reads, "select * from "+Quote(l.Table.Value)+inner)
+		var guard []string
+		for _, g := range l.guard {
+			guard = append(guard, g.text)
+		}
+		if l.Left {
+			guard = append(guard, on[i]...)
+		} else {
+			matched, filters = append(matched, m.keyColumn(i+1)+" is not null"), append(filters, on[i]...)
+		}
+		pairs = append(pairs, shield(guard))
 	}
-	if m.matches() {
-		guard = append(guard, on...)
-	} else {
-		where = slices.Concat([]string{m.column(1, m.key(1)) + " is not null"}, where, on)
-	}
-	return NestedLoops("select * from "+Quote(m.q.Table.Value)+read+outer, "select * from "+Quote(m.q.Join.Table.Value)+inner, shield(guard), where), args
+	return NestedLoops(reads, pairs, slices.Concat(matched, where, filters, after)), args
 }
 
 // arrival gives the terms by which the loops in the directions of backward order their pairs. A select of
 // one table that sorts by an expression keeps the rows that tie in the order of the primary key, whatever
 // the access.
-func (m *JoinModel) arrival(backward [2]bool) []string {
+func (m *JoinModel) arrival(backward []bool) []string {
 	if m.one {
 		return []string{"+" + m.column(0, m.key(0)) + map[bool]string{true: " desc"}[backward[0]]}
 	}
 	var terms []string
-	for side, a := range []Access{m.Outer, m.Inner} {
+	accesses := []Access{m.Outer}
+	for _, l := range m.loops {
+		accesses = append(accesses, l.access)
+	}
+	for side, a := range accesses {
 		key, _ := AccessKey(m.tables[side].Columns, m.tables[side].Indexes, a)
 		for _, k := range key {
 			terms = append(terms, "+"+m.column(side, k.Position)+map[bool]string{true: " desc"}[k.Descending != backward[side]])
@@ -1253,15 +1344,15 @@ func (m *JoinModel) sorts(side, position int) string {
 }
 
 // Query writes the statement for SQLite, with the rows in the order in which the engine gives them
-// where it drew the directions of drawn: of the outer loop, or of the terms of GROUP BY that ORDER BY
-// omits, and of the inner loop.
-func (m *JoinModel) Query(drawn [2]bool) (string, []any, error) {
+// where it drew the directions of drawn: of the first loop, or of the terms of GROUP BY that ORDER BY
+// omits, and of the loops after it.
+func (m *JoinModel) Query(drawn []bool) (string, []any, error) {
 	backward := m.directions(drawn)
 	list, err := m.list()
 	if err != nil {
 		return "", nil, err
 	}
-	from, args := m.loops(backward, m.texts((*joinCondition).inOn), m.wheres())
+	from, args := m.nest(len(m.tables), backward, m.on(), m.wheres())
 	src := "select " + list + from
 	down := map[bool]string{true: " desc"}
 	var having []string
@@ -1270,7 +1361,7 @@ func (m *JoinModel) Query(drawn [2]bool) (string, []any, error) {
 	}
 	switch {
 	case m.grouped():
-		group, by := m.groups(drawn[0])
+		group, by := m.groups(len(drawn) > 0 && drawn[0])
 		src += " group by " + strings.Join(group, ", ") + clause("having", having) + " order by " + strings.Join(by, ", ")
 	case m.aggregated():
 		// SQLite reads one row alone for a single min or max, and count(*) keeps it from that.
@@ -1365,7 +1456,7 @@ type JoinOutcome struct {
 }
 
 // Outcome of the statement in SQLite, in the directions of drawn.
-func (m *JoinModel) Outcome(drawn [2]bool) (JoinOutcome, error) {
+func (m *JoinModel) Outcome(drawn []bool) (JoinOutcome, error) {
 	if m.Failed != "" {
 		return JoinOutcome{Err: m.Failed}, nil
 	}
@@ -1384,11 +1475,17 @@ func (m *JoinModel) Outcome(drawn [2]bool) (JoinOutcome, error) {
 const (
 	refusedGroupLimit = "LIMIT without ORDER BY on every GROUP BY column"
 	refusedLimit      = "LIMIT on a join without ORDER BY on both primary keys; include "
+	refusedLimits     = "LIMIT on a join without ORDER BY on all primary keys; include "
 	refusedLookup     = "join without a lookup on "
+	refusedLater      = "ON that names "
+	refusedLeftLater  = "ON of a left join that names "
 )
 
 // Refusal is the start of the message with which s4ql refuses the statement, or "".
 func (m *JoinModel) Refusal() string {
+	if c := m.later(); c != nil {
+		return map[bool]string{true: refusedLeftLater, false: refusedLater}[c.match]
+	}
 	switch {
 	case m.twice != "":
 		return m.twice
@@ -1398,12 +1495,15 @@ func (m *JoinModel) Refusal() string {
 		return "LIMIT without ORDER BY; "
 	case !m.Keyed && m.one:
 		return "LIMIT under an ORDER BY that can tie; "
+	case !m.Keyed && len(m.tables) > 2:
+		return refusedLimits
 	case !m.Keyed:
 		return refusedLimit
-	case !m.Lookup && m.matches():
-		return "left " + refusedLookup + m.q.Join.Table.Value + "; "
-	case !m.Lookup:
-		return refusedLookup + m.q.Join.Table.Value + "; "
+	}
+	for _, l := range m.loops {
+		if len(l.access.Pins) == 0 {
+			return map[bool]string{true: "left "}[l.Left] + refusedLookup + l.Table.Value + "; "
+		}
 	}
 	return ""
 }
@@ -1412,7 +1512,7 @@ func (m *JoinModel) Refusal() string {
 // [JoinModel.Refusal] can give for a join, and not that of another rule or of a subquery.
 func JoinRefusal(message string) bool {
 	refusal, ok := strings.CutPrefix(message, "s4ql: not supported: ")
-	return ok && slices.ContainsFunc([]string{"column named twice in ORDER BY; ", "column named twice in GROUP BY; ", refusedGroupLimit, refusedLimit, "left " + refusedLookup, refusedLookup}, func(prefix string) bool { return strings.HasPrefix(refusal, prefix) })
+	return ok && slices.ContainsFunc([]string{"column named twice in ORDER BY; ", "column named twice in GROUP BY; ", refusedGroupLimit, refusedLimit, refusedLimits, "left " + refusedLookup, refusedLookup, refusedLeftLater, refusedLater}, func(prefix string) bool { return strings.HasPrefix(refusal, prefix) })
 }
 
 // Judge compares the outcome got of the engine with that of SQLite in the directions that the event of
@@ -1428,12 +1528,16 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 		case count != nil:
 			kind, _, _ := strings.Cut(want, " on ")
 			kind, _, _ = strings.Cut(kind, " (at ")
-			count("refused by the rules: " + kind)
+			count("refused by the rules: " + strings.TrimSuffix(kind, " that names "))
 		}
 		return "", nil
 	}
-	const drew = "statement.direction"
-	drawn := [2]bool{got.Event[drew] == "backward", got.Event["statement.join.direction"] == "backward"}
+	drawn := make([]bool, len(m.tables))
+	for i, d := range append([]string{got.Event["statement.direction"]}, strings.Split(got.Event["statement.join.direction"], ",")...) {
+		if i < len(drawn) {
+			drawn[i] = d == "backward"
+		}
+	}
 	want, err := m.Outcome(drawn)
 	if err != nil {
 		return "", err
@@ -1468,6 +1572,9 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 		count("first row of a join")
 		return "", nil
 	}
+	if len(m.loops) > 1 {
+		return "", m.chainKinds(want, drawn, got.Event != nil, count)
+	}
 	if m.ors() {
 		return "", m.orKinds(want, drawn, count)
 	}
@@ -1482,7 +1589,7 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 // it gives one. A group ends before the first row of the next one meets a condition. The error of a row comes
 // before any group where the rows are kept to sort them, by a computed term, and so does that of a group
 // where the groups are sorted, by an aggregate.
-func (m *JoinModel) groupsBefore(drawn [2]bool) (JoinOutcome, error) {
+func (m *JoinModel) groupsBefore(drawn []bool) (JoinOutcome, error) {
 	if m.Failed != "" {
 		return JoinOutcome{Err: m.Failed}, nil
 	}
@@ -1507,7 +1614,7 @@ func (m *JoinModel) groupsBefore(drawn [2]bool) (JoinOutcome, error) {
 	key, where := strings.Join(texts, " || ' and ' || "), []string(nil)
 	if slices.ContainsFunc(m.q.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn }) {
 		where, first.late = first.wheres(), true
-		from, args := m.loops([2]bool{}, nil, where)
+		from, args := m.nest(1, []bool{false}, nil, where)
 		if _, err := m.query("select "+key+from, args); err != nil {
 			return JoinOutcome{Err: joinError(err)}, nil
 		}
@@ -1519,7 +1626,7 @@ func (m *JoinModel) groupsBefore(drawn [2]bool) (JoinOutcome, error) {
 		ordered.q.OrderBy = slices.DeleteFunc(slices.Clone(m.q.OrderBy), func(o stmt.OrderColumn) bool { return o.Group == 0 })
 		group, by = ordered.groups(false)
 	}
-	from, args := m.loops(m.directions(drawn), nil, where)
+	from, args := m.nest(1, m.directions(drawn), nil, where)
 	keys, err := m.query("select "+key+from+" group by "+strings.Join(group, ", ")+" order by "+strings.Join(by, ", "), args)
 	if err != nil {
 		return JoinOutcome{}, err
@@ -1557,6 +1664,9 @@ func (m *JoinModel) limited(rows []string, err string) JoinOutcome {
 // error or the rows.
 func (m *JoinModel) difference(got, want JoinOutcome) string {
 	how := map[bool]string{true: "left join", false: "inner join"}[m.matches()]
+	if len(m.loops) > 1 {
+		how = "chain of joins"
+	}
 	if m.one {
 		how = "select of one table"
 	}
@@ -1610,9 +1720,15 @@ func (a Access) kind() string {
 	return "primary_key"
 }
 
-// number of the pairs that a query of the loops gives, with the conditions on and where.
+// number of the pairs that a query of the loops of two tables gives, with the conditions on and where, or of the
+// rows of one table.
 func (m *JoinModel) number(what string, on, where []string) (int64, error) {
-	from, args := m.loops([2]bool{}, on, where)
+	return m.numberOf(len(m.tables), what, [][]string{on}, where)
+}
+
+// numberOf the rows that a query of the loops of the first n tables gives, with the conditions that [JoinModel.nest] takes.
+func (m *JoinModel) numberOf(n int, what string, on [][]string, where []string, after ...string) (int64, error) {
+	from, args := m.nest(n, make([]bool, n), on, where, after...)
 	rows, err := m.query("select "+what+from, args)
 	if err != nil {
 		return 0, err
@@ -1620,36 +1736,81 @@ func (m *JoinModel) number(what string, on, where []string) (int64, error) {
 	return strconv.ParseInt(rows[0], 10, 64)
 }
 
-// read gives the conditions of WHERE that a left join tests on the row of the outer table alone, with
-// one that nothing passes for a statement that reads no row.
-func (m *JoinModel) read() []string {
+// before gives how many rows a query of the loops of the first n tables gives, where only those rows of the
+// tables before the one at side count that the join of it takes, and for which extra holds. A statement that
+// reads no row has none.
+func (m *JoinModel) before(side, n int, what string, extra ...string) (int64, error) {
+	where, after := m.filters(side)
+	return m.numberOf(n, what, m.on(), where, append(after, extra...)...)
+}
+
+// filters gives the conditions of WHERE on the tables before the one at side alone, with one that nothing passes
+// for a statement that reads no row, and then those of the ON of the joins from side on. The conditions of an
+// ON before it come between them.
+func (m *JoinModel) filters(side int) (where, after []string) {
 	if m.Empty {
-		return []string{"0"}
+		return []string{"0"}, nil
 	}
-	return m.texts(func(c *joinCondition) bool { return !c.right && (!m.matches() || !c.on) })
+	where = m.texts(func(c *joinCondition) bool { return c.last < side && c.join == 0 })
+	return where, m.texts(func(c *joinCondition) bool { return c.last < side && !c.match && c.join >= side })
+}
+
+// read gives the conditions that filter the rows of the first of two tables, as [JoinModel.filters] does.
+func (m *JoinModel) read() []string {
+	where, after := m.filters(1)
+	return append(where, after...)
+}
+
+// unmatched gives how many rows of the tables before the one at side its left join had no match for.
+func (m *JoinModel) unmatched(side int) (int64, error) {
+	return m.before(side, side+1, "count(*)", m.keyColumn(side)+" is null")
+}
+
+// lookups gives how many lookups the join of the table at side ran: one for each row before it that has
+// every value of the lookup.
+func (m *JoinModel) lookups(side int) (int64, error) {
+	var supplied []string
+	for _, g := range m.loops[side-1].guard {
+		if g.value != nil && *g.value == "null" && g.Operator != stmt.OpIsNull {
+			return 0, nil
+		}
+		if _, ok := alone(g.Value); !ok && g.value == nil && g.Operator != stmt.OpIsNull && BoundValue(g.Value, m.args) == nil {
+			return 0, nil
+		}
+	}
+	for _, p := range m.loops[side-1].probes {
+		supplied = append(supplied, m.column(p.side, p.position)+" is not null")
+	}
+	return m.before(side, side, "count(*)", supplied...)
 }
 
 // judgeEvent compares the attributes of the event with the model: the access to each table, the order,
-// and, for a statement that read all its rows, the outer rows without a match and the rows of the
-// spool.
+// and, for a statement that read all its rows, the outer rows without a match, the lookups of each of several
+// joins, and the rows of the spool.
 func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 	if got.Event == nil {
 		return "", nil
 	}
-	want := map[string]string{"statement.join.kind": "inner", "statement.join.access": m.Inner.kind(), "statement.join.index": "", "statement.order": m.Order, "statement.join.unmatched": ""}
-	if m.matches() {
-		want["statement.join.kind"] = "left"
-		delete(want, "statement.join.unmatched")
-	}
-	if m.one {
-		want["statement.join.kind"], want["statement.join.access"] = "", ""
-		if m.Order == "sorted" && !m.aggregated() && m.sortedFirst() == nil {
-			// The event leaves it out where the sort is not by the columns of the table alone.
-			want["statement.order"] = ""
+	var kinds, accesses, indexes []string
+	left := false
+	for _, l := range m.loops {
+		left = left || l.Left
+		index := ""
+		if !l.access.Get {
+			index = l.access.Index
 		}
+		kinds, accesses, indexes = append(kinds, map[bool]string{true: "left", false: "inner"}[l.Left]), append(accesses, l.access.kind()), append(indexes, index)
 	}
-	if !m.Inner.Get {
-		want["statement.join.index"] = m.Inner.Index
+	want := map[string]string{"statement.join.kind": strings.Join(kinds, ","), "statement.join.access": strings.Join(accesses, ","), "statement.join.index": words(indexes), "statement.order": m.Order}
+	if !left {
+		want["statement.join.unmatched"] = ""
+	}
+	if m.one && m.Order == "sorted" && !m.aggregated() && m.sortedFirst() == nil {
+		// The event leaves it out where the sort is not by the columns of the table alone.
+		want["statement.order"] = ""
+	}
+	if len(m.loops) < 2 {
+		want["statement.join.table_lookups"] = ""
 	}
 	if !m.Unsure {
 		want["statement.access"], want["statement.index"] = m.Outer.kind(), ""
@@ -1662,24 +1823,43 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 		delete(want, "statement.order")
 	}
 	if !m.Unsure {
-		outer, inner := m.draws()
-		want["statement.direction"] = map[bool]string{true: "forward or backward"}[outer]
-		want["statement.join.direction"] = map[bool]string{true: "forward or backward"}[inner]
+		var drawn []string
+		for _, d := range m.draws() {
+			drawn = append(drawn, map[bool]string{true: eitherWay}[d])
+		}
+		want["statement.direction"], want["statement.join.direction"] = drawn[0], words(drawn[1:])
 	}
 	if got.Err == "" && !got.First && (m.limit < 0 || m.Empty || m.Order == "sorted" || m.grouped()) {
-		if m.matches() {
-			n, err := m.number("count(*)", m.texts((*joinCondition).inOn), append(m.read(), m.column(1, m.key(1))+" is null"))
-			if err != nil {
-				return "", err
+		var unmatched int64
+		var lookups []string
+		for i, l := range m.loops {
+			if l.Left {
+				n, err := m.unmatched(i + 1)
+				if err != nil {
+					return "", err
+				}
+				unmatched += n
 			}
-			want["statement.join.unmatched"] = fmt.Sprint(n)
+			if len(m.loops) > 1 {
+				n, err := m.lookups(i + 1)
+				if err != nil {
+					return "", err
+				}
+				lookups = append(lookups, fmt.Sprint(n))
+			}
+		}
+		if left {
+			want["statement.join.unmatched"] = fmt.Sprint(unmatched)
+		}
+		if lookups != nil {
+			want["statement.join.table_lookups"] = strings.Join(lookups, ",")
 		}
 		if !m.aggregated() && !m.one {
 			where := m.texts((*joinCondition).inWhere)
 			if m.Empty {
 				where = []string{"0"}
 			}
-			n, err := m.number("count(*)", m.texts((*joinCondition).inOn), where)
+			n, err := m.numberOf(len(m.tables), "count(*)", m.on(), where)
 			if err != nil {
 				return "", err
 			}
@@ -1696,38 +1876,57 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(want)) {
-		if drawn := want[k] == "forward or backward" && (got.Event[k] == "forward" || got.Event[k] == "backward"); !drawn && got.Event[k] != want[k] {
+		if !sameWords(got.Event[k], want[k]) {
 			return fmt.Sprintf("the event of the join has %v %q, and the model %q", k, got.Event[k], want[k]), nil
 		}
 	}
 	return "", nil
 }
 
-// kinds counts what the join, which SQLite answered with the outcome o, reached.
-func (m *JoinModel) kinds(o JoinOutcome, drawn [2]bool, known bool, count func(string)) error {
+// eitherWay is a direction that the engine drew, in what a [JoinModel] wants of an event.
+const eitherWay = "forward or backward"
+
+// words of the joins for an attribute of the event, which is not there if no join has one.
+func words(of []string) string {
+	if !slices.ContainsFunc(of, func(w string) bool { return w != "" }) {
+		return ""
+	}
+	return strings.Join(of, ",")
+}
+
+// sameWords reports whether the words of got are those of want, where [eitherWay] stands for each direction.
+func sameWords(got, want string) bool {
+	return slices.EqualFunc(strings.Split(got, ","), strings.Split(want, ","), func(g, w string) bool {
+		return g == w || w == eitherWay && (g == "forward" || g == "backward")
+	})
+}
+
+// kinds counts what the join of two tables, which SQLite answered with the outcome o, reached.
+func (m *JoinModel) kinds(o JoinOutcome, drawn []bool, known bool, count func(string)) error {
 	kind := map[bool]string{true: "left join", false: "inner join"}[m.matches()]
 	count(kind)
-	if asciiFold(m.q.Table.Value) == asciiFold(m.q.Join.Table.Value) {
+	if asciiFold(m.q.Table.Value) == asciiFold(m.loops[0].Table.Value) {
 		count(kind + " of a table with itself")
 	}
 	lookup := "by an index"
-	if m.Inner.Get {
+	inner := m.loops[0].access
+	if inner.Get {
 		lookup = "by the primary key"
 	}
 	count(kind + ": lookup " + lookup)
-	for _, g := range m.guard {
+	for _, g := range m.loops[0].guard {
 		switch {
 		case g.Operator == stmt.OpIsNull:
 			count("lookup by IS NULL")
 		case g.subquery:
 			count("lookup by a scalar subquery")
-		case !g.left:
+		case !g.named[0]:
 			count("lookup by a constant")
 		case g.Operator != stmt.OpEqual:
 			count("lookup with a bound from the outer row")
 		}
 	}
-	if len(m.Inner.Pins) > 1 {
+	if len(inner.Pins) > 1 {
 		count("lookup by two columns")
 	}
 	if o.Err != "" {
@@ -1765,8 +1964,8 @@ func (m *JoinModel) kinds(o JoinOutcome, drawn [2]bool, known bool, count func(s
 		// The questions below read rows that the statement does not.
 		return nil
 	}
-	on, where := m.texts((*joinCondition).inOn), m.texts((*joinCondition).inWhere)
-	key, right := m.column(0, m.key(0)), m.column(1, m.key(1))
+	on, where := m.on()[0], m.texts((*joinCondition).inWhere)
+	key, right := m.keyColumn(0), m.keyColumn(1)
 	// ask counts the kind if the query of the loops finds something.
 	ask := func(kind, what string, on, where []string) error {
 		n, err := m.number(what, on, where)
@@ -1786,10 +1985,11 @@ func (m *JoinModel) kinds(o JoinOutcome, drawn [2]bool, known bool, count func(s
 		ask(kind+": several matches of one row", "count(*) - count(distinct "+key+")", on, matched),
 	}
 	// A left join keeps the outer rows whose lookup finds nothing.
-	outer, q := *m, *m.q
-	outer.q, q.Join.Left = &q, true
-	for _, position := range m.probes {
-		n, err := outer.number("count(*)", nil, append(m.read(), m.column(0, position)+" is null"))
+	outer := *m
+	outer.loops = slices.Clone(m.loops)
+	outer.loops[0].Left = true
+	for _, p := range m.loops[0].probes {
+		n, err := outer.number("count(*)", nil, append(m.read(), m.column(0, p.position)+" is null"))
 		if n > 0 {
 			count(kind + ": a NULL that supplies the lookup")
 		}
@@ -1806,7 +2006,7 @@ func (m *JoinModel) kinds(o JoinOutcome, drawn [2]bool, known bool, count func(s
 	if err != nil {
 		return err
 	}
-	if kept > 0 && slices.ContainsFunc(m.where, func(c joinCondition) bool { return c.right }) {
+	if kept > 0 && slices.ContainsFunc(m.all, func(c joinCondition) bool { return c.join == 0 && c.last > 0 }) {
 		count("row of NULLs that WHERE keeps")
 	}
 	if len(where) > 0 && rejected > kept {
@@ -1819,10 +2019,10 @@ func (m *JoinModel) kinds(o JoinOutcome, drawn [2]bool, known bool, count func(s
 		return err
 	}
 	for c := range m.each() {
-		if !c.on || c.right {
+		if c.join == 0 || c.last > 0 {
 			continue
 		}
-		others := m.texts(func(o *joinCondition) bool { return o.on && o != c })
+		others := m.texts(func(o *joinCondition) bool { return o.join > 0 && o != c })
 		n, err := pairs(others)
 		if err != nil {
 			// Another condition guards an error of these.
@@ -1832,11 +2032,193 @@ func (m *JoinModel) kinds(o JoinOutcome, drawn [2]bool, known bool, count func(s
 			continue
 		}
 		switch {
-		case c.left:
+		case c.named[0]:
 			count("condition of ON on the left table alone that decides a match")
 		default:
 			count("condition between values in ON that is " + c.outcome)
 		}
 	}
 	return errors.Join(asks...)
+}
+
+// chainKinds counts what the join of three tables or more, which SQLite answered with the outcome o, reached.
+func (m *JoinModel) chainKinds(o JoinOutcome, drawn []bool, known bool, count func(string)) error {
+	tables := fmt.Sprint(len(m.tables))
+	if len(m.tables) > 4 {
+		tables = "five or more"
+	}
+	count("chain of " + tables + " tables")
+	kind := func(l joinLoop) string { return map[bool]string{true: "left", false: "inner"}[l.Left] }
+	names := map[string]int{asciiFold(m.q.Table.Value): 1}
+	for i, l := range m.loops {
+		names[asciiFold(l.Table.Value)]++
+		if i > 0 {
+			count("chain: " + kind(l) + " join after " + kind(m.loops[i-1]) + " join")
+		}
+		lookup := "an index"
+		if l.access.Get {
+			lookup = "the primary key"
+		}
+		count(fmt.Sprintf("chain: %v join with a lookup by %v", kind(l), lookup))
+		if i == 0 {
+			continue
+		}
+		for _, g := range l.guard {
+			switch {
+			case g.constant():
+			case g.last == i+1 && !slices.Contains(g.named[:i+1], true):
+				count("chain: lookup by a constant after the first join")
+			case !g.named[i]:
+				count("chain: lookup by a column of a table before the last one")
+			}
+			if g.join != i+1 {
+				count("chain: lookup by a condition outside its own ON")
+			}
+		}
+		suppliers := map[int]bool{}
+		for _, p := range l.probes {
+			suppliers[p.side] = true
+		}
+		if len(suppliers) > 1 {
+			count("chain: lookup by columns of two tables")
+		}
+	}
+	for _, n := range names {
+		if n > 1 {
+			count("chain with a table more than once")
+			break
+		}
+	}
+	for c := range m.each() {
+		named := 0
+		for _, n := range c.named {
+			if n {
+				named++
+			}
+		}
+		switch {
+		case named > 2:
+			count("chain: condition on three tables")
+		case c.join > 0 && c.last < c.join && !c.constant():
+			count("chain: ON of " + kind(m.loops[c.join-1]) + " join with a condition on the tables before it alone")
+		case c.join == 0 && c.last > 0 && c.last < len(m.loops):
+			count("chain: WHERE on a table in the middle")
+		case c.join > 1 && c.match && c.constant():
+			count("chain: condition between values in a later ON that is " + c.outcome)
+		}
+	}
+	if o.Err != "" {
+		failure, _, _ := strings.Cut(o.Err, " in ")
+		count("chain that fails: " + failure)
+		if len(o.Rows) > 0 {
+			count("chain: rows before its error")
+		}
+		return nil
+	}
+	direction := map[bool]string{true: "backward", false: "forward"}
+	switch {
+	case m.Empty && m.limit == 0:
+		count("chain: LIMIT 0")
+	case m.Empty:
+		count("chain emptied by a condition")
+	case m.grouped():
+		count("chain with GROUP BY")
+	case m.aggregated():
+		count("chain with an aggregate")
+	case m.Order == "":
+		if known && len(o.Rows) > 1 && len(m.tables) == 3 {
+			for i, table := range []string{"first", "second", "third"} {
+				count("chain: " + table + " table " + direction[drawn[i]])
+			}
+			count("chain: later tables in " + map[bool]string{true: "one direction", false: "two directions"}[drawn[1] == drawn[2]])
+		}
+	default:
+		order := m.Order + " order"
+		if m.Order == "delivered" && len(m.q.OrderBy) > 1 {
+			order += map[bool]string{true: " of every key", false: " of some keys"}[len(m.q.OrderBy) == len(m.tables)]
+		}
+		if m.limit > 0 {
+			order += " with LIMIT"
+		}
+		if len(o.Rows) > 1 {
+			count("chain: " + order)
+		}
+	}
+	if m.Empty || m.limit > 0 && m.Order == "delivered" {
+		// The questions below read rows that the statement does not.
+		return nil
+	}
+	for i, l := range m.loops {
+		side := i + 1
+		right := m.keyColumn(side)
+		if l.Left && side < len(m.loops) {
+			n, err := m.before(side+1, side+1, "count(*)", right+" is null")
+			if err != nil {
+				return err
+			}
+			if n > 0 {
+				count("chain: a row of NULLs that a later join meets")
+			}
+		}
+		if side == 1 {
+			continue
+		}
+		// WHERE guards the ON of an inner join on its table, and the ON of a left join guards WHERE.
+		taken := side + 1
+		if l.Left {
+			taken = side
+		}
+		matched, err := m.before(taken, side+1, "count(*)", right+" is not null")
+		if err != nil {
+			return err
+		}
+		if matched > 0 {
+			count("chain: " + kind(l) + " join after the first with a match")
+		}
+		if l.Left {
+			n, err := m.unmatched(side)
+			if err != nil {
+				return err
+			}
+			if n > 0 {
+				count("chain: left join after the first without a match")
+			}
+		}
+		for before := range side {
+			if before == 0 || !m.loops[before-1].Left {
+				continue
+			}
+			nulls := m.keyColumn(before) + " is null"
+			met, err := m.before(side, side, "count(*)", nulls)
+			if err != nil {
+				return err
+			}
+			passed, err := m.before(taken, side+1, "count(*)", nulls, right+" is not null")
+			if err != nil {
+				return err
+			}
+			switch {
+			case met == 0:
+			case passed > 0:
+				count("chain: a row of NULLs that " + kind(l) + " join gives a match")
+			case l.Left:
+				count("chain: a row of NULLs that left join gives NULLs again")
+			default:
+				count("chain: a row of NULLs that inner join removes")
+			}
+		}
+		// The rows of the tables before this one, by their keys: with a match each, they are as many as the pairs.
+		var keys []string
+		for before := range side {
+			keys = append(keys, "quote("+m.keyColumn(before)+")")
+		}
+		several, err := m.before(taken, side+1, "count(*) - count(distinct "+strings.Join(keys, " || ',' || ")+")", right+" is not null", m.keyColumn(side-1)+" is not null")
+		if err != nil {
+			return err
+		}
+		if several > 0 {
+			count("chain: several matches of one row of a table in the middle")
+		}
+	}
+	return nil
 }
