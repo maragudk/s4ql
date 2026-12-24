@@ -25,6 +25,39 @@ type TableColumn struct {
 	PrimaryKey bool
 	Nullable   bool
 	Default    string
+	// Place of the column in a primary key of several columns, from 1, and 0 or 1 for the column of a
+	// key of one column.
+	Place int
+}
+
+// KeyOf the table of the columns: the positions of the columns of its primary key, in the order of the key.
+func KeyOf(columns []TableColumn) []int {
+	var key []int
+	for i, c := range columns {
+		if c.PrimaryKey {
+			key = append(key, i)
+		}
+	}
+	slices.SortStableFunc(key, func(a, b int) int { return columns[a].Place - columns[b].Place })
+	return key
+}
+
+// KeyNames of the primary key of the table of the columns, in the order of the key.
+func KeyNames(columns []TableColumn) []string {
+	var names []string
+	for _, i := range KeyOf(columns) {
+		names = append(names, columns[i].Name)
+	}
+	return names
+}
+
+// quotedList of the names, for the text of a statement.
+func quotedList(names []string) string {
+	var list []string
+	for _, name := range names {
+		list = append(list, Quote(name))
+	}
+	return strings.Join(list, ", ")
 }
 
 // Positions of the values of the insert in the table of the columns, in the order of the values:
@@ -876,7 +909,7 @@ func BoundValue(term stmt.Term, args []any) any {
 	return nil
 }
 
-// RowQueries of the update u of a table whose key is the column with the name key, with the
+// RowQueries of the update u of a table whose key is the columns with the names key, with the
 // arguments args as SQLite binds them: a create of the temporary table s4ql_found of the keys of the
 // rows that the WHERE of u finds, in the order of the terms of an ORDER BY order, and the arguments
 // of its parameters; and an update with the SET of u of the row whose key is the one at an offset of
@@ -885,15 +918,20 @@ func BoundValue(term stmt.Term, args []any) any {
 // order, and each measures the record of its row afresh, as a statement that changes many rows does
 // not in every build of SQLite: see the known difference of a record that is too long in
 // docs/todo/sql-front-end.md.
-func RowQueries(u *stmt.Update, key, order string, args []any) (found string, foundArgs []any, one string, oneArgs []any) {
+func RowQueries(u *stmt.Update, key []string, order string, args []any) (found string, foundArgs []any, one string, oneArgs []any) {
 	conditions, bound := whereText(u.Where, u.Subqueries, args)
 	table := Quote(u.Table.Value)
 	sets, oneArgs := setText(u, args)
+	var list, same []string
+	for i, name := range key {
+		list = append(list, fmt.Sprintf("%v as k%v", Quote(name), i))
+		same = append(same, fmt.Sprintf("%v = (select k%v from temp.s4ql_found order by rowid limit 1 offset ?%v)", Quote(name), i, len(oneArgs)+1))
+	}
 	// The select alone is a statement of the pass, so that it runs for s4ql's order, as [Unserved]
 	// writes it.
-	found, _ = Unserved("select " + Quote(key) + " as k from " + table + conditions + " order by " + order)
+	found, _ = Unserved("select " + strings.Join(list, ", ") + " from " + table + conditions + " order by " + order)
 	found = "create temp table s4ql_found as " + found
-	one = "update " + table + " set " + sets + " where " + Quote(key) + " = (select k from temp.s4ql_found order by rowid limit 1 offset ?)"
+	one = "update " + table + " set " + sets + " where " + strings.Join(same, " and ")
 	return found, bound, one, oneArgs
 }
 
@@ -1469,13 +1507,14 @@ func SetCases(columns []TableColumn, u *stmt.Update, args []any) []string {
 // "a scan between two bounds" for the tightest bounds of the conditions on the key with <, <=, >,
 // and >=, where of two bounds at one value the open one is the tighter, and "a scan between two
 // bounds that hold no key" if no key is within them; and otherwise "a scan of every row". It is ""
-// for a select that SQLite or s4ql refuses: for a column that the table does not have, another
+// for a table with a key of several columns, whose access is that of [ChosenAccess], and for a select that
+// SQLite or s4ql refuses: for a column that the table does not have, another
 // number of arguments than parameters, or a value of another type than its column, as
 // [ConditionRule] gives it, and for a select with a scalar subquery of slice 15, whose access depends
 // on the value that the subquery gives, and for one with an expression, which [HasExpression]
 // reports.
 func KeyAccess(columns []TableColumn, s *stmt.Select, args []any) string {
-	if _, status := MissingColumn(columns, s); HasExpression(s) || status != NameOK || resultMissing(columns, s) || len(args) != s.Parameters() || ConditionRule("t", columns, s, args) != "" || s.Subqueries != nil {
+	if _, status := MissingColumn(columns, s); HasExpression(s) || status != NameOK || resultMissing(columns, s) || len(args) != s.Parameters() || ConditionRule("t", columns, s, args) != "" || s.Subqueries != nil || len(KeyOf(columns)) > 1 {
 		return ""
 	}
 	type bound struct {
@@ -1738,12 +1777,7 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 			return Access{None: true, Delivered: ordered}, true
 		}
 	}
-	var primary []int
-	for i, c := range columns {
-		if c.PrimaryKey {
-			primary = append(primary, i)
-		}
-	}
+	primary := KeyOf(columns)
 	pin := func(position int, byNull bool) (any, bool) { return pinOf(columns, terms, position, byNull) }
 	get := Access{Get: true, Delivered: ordered}
 	for _, position := range primary {
@@ -2105,7 +2139,7 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 		}
 		return ""
 	}
-	var key []string
+	var key, missing []string
 	total, qualifier := true, ""
 	switch {
 	case q.Qualified && q.Alias.Raw != "":
@@ -2124,24 +2158,33 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 		}
 		return ""
 	}
-	for position, c := range columns {
-		if !c.PrimaryKey {
-			continue
+	for _, position := range KeyOf(columns) {
+		text := qualifier + nameInAdvice(columns[position].Name)
+		at := slices.IndexFunc(q.Results, func(r stmt.ResultColumn) bool {
+			return r.Alias.Raw != "" && r.Alias.Fold() == asciiFold(columns[position].Name)
+		})
+		if at >= 0 && qualifier == "" && (ColumnOf(columns, q.Results[at].Column) != position || slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Star })) {
+			// An alias of the select list hides the column, or can, beside a star.
+			text = nameInAdvice(name) + "." + text
+			if q.Alias.Raw != "" {
+				text = nameInAdvice(q.Alias.Value) + "." + nameInAdvice(columns[position].Name)
+			}
 		}
-		key = append(key, qualifier+nameInAdvice(c.Name))
+		key = append(key, text)
 		if !slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return ColumnOf(columns, OrderedName(q, o)) == position }) {
 			total = false
+			missing = append(missing, key[len(key)-1])
 		}
 	}
 	if total {
 		return ""
 	}
 	named := strings.Join(key, ", ")
-	if len(key) > 1 {
-		named = "(" + named + ")"
-	}
 	if q.OrderBy == nil {
 		return fmt.Sprintf("s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of %v, such as its primary key %v (at offset %v)", name, named, q.Limit.Span.Start)
+	}
+	if len(missing) < len(key) {
+		return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie; add %v to the ORDER BY, so that it holds the primary key %v of %v (at offset %v)", strings.Join(missing, ", "), named, name, q.Limit.Span.Start)
 	}
 	return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v (at offset %v)", name, named, q.Limit.Span.Start)
 }

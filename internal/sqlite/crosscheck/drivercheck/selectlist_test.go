@@ -1010,10 +1010,8 @@ func (p *pair) listedSelect(src string, c call, orig stmt.Statement, f *stmt.Sel
 		directions = []bool{a.Backward}
 	}
 	var primary []string
-	for _, col := range columns {
-		if col.PrimaryKey {
-			primary = append(primary, stmttest.Quote(col.Name))
-		}
+	for _, name := range stmttest.KeyNames(columns) {
+		primary = append(primary, stmttest.Quote(name))
 	}
 	where, whereArgs := rw.Where(f.Where, args)
 	from := " from " + stmttest.Quote(f.Table.Value)

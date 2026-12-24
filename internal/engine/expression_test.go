@@ -460,12 +460,7 @@ func (p *pair) modelAccess(sel *stmt.Select, args []any) (stmttest.WriteAccess, 
 // rangeOf the access a of a table of the columns and the indexes: the conditions that hold for a row
 // that it reads, nil for every row, and true; or false for an index that the table does not have.
 func rangeOf(columns []stmttest.TableColumn, indexes []stmttest.TableIndex, a stmttest.Access) ([]stmt.Condition, bool) {
-	var primary []int
-	for i, c := range columns {
-		if c.PrimaryKey {
-			primary = append(primary, i)
-		}
-	}
+	primary := stmttest.KeyOf(columns)
 	key := primary
 	if a.Index != "" {
 		i := slices.IndexFunc(indexes, func(i stmttest.TableIndex) bool { return i.Name == a.Index })
@@ -896,25 +891,15 @@ func gave(got answer, f *stmttest.Failure) bool {
 // changedBefore reports whether the update u, with the arguments args, which failed with the
 // evaluation error ee at an operator of its SET, changed a row before the row that failed, by
 // SQLite's rows: whether its WHERE holds for a row, and the first such row in the order of the key,
-// which the update changes first, shows the quirk of no operator of SET. An update with a subquery,
-// and one of a table whose key has more than one column, are left out.
+// which the update changes first, shows the quirk of no operator of SET. An update with a subquery
+// is left out.
 func (p *pair) changedBefore(u *stmt.Update, args []any, ee *expr.Error) bool {
-	t, o := p.t, p.o
+	t := p.t
 	t.Helper()
 	if ee == nil || u.Subqueries != nil {
 		return false
 	}
-	var key []string
-	_, columns := o.columns(t, u.Table.Value)
-	for _, c := range columns {
-		if c.PrimaryKey {
-			key = append(key, stmttest.Quote(c.Name))
-		}
-	}
-	if len(key) != 1 {
-		return false
-	}
-	first, firstArgs := stmttest.SelectText(&stmt.Select{Table: u.Table, Where: u.Where}, args, " order by "+key[0]+" limit 1")
+	first, firstArgs := stmttest.SelectText(&stmt.Select{Table: u.Table, Where: u.Where}, args, " order by "+p.keyOrder(u.Table)+" limit 1")
 	if !p.rows(first, firstArgs) {
 		return false
 	}

@@ -834,10 +834,8 @@ func (p *pair) scalarSubqueryTooBig(c stmttest.Call, j int, q stmt.Select, args 
 		return false
 	}
 	var primary []stmttest.IndexKeyColumn
-	for pos, col := range columns {
-		if col.PrimaryKey {
-			primary = append(primary, stmttest.IndexKeyColumn{Position: pos})
-		}
+	for _, pos := range stmttest.KeyOf(columns) {
+		primary = append(primary, stmttest.IndexKeyColumn{Position: pos})
 	}
 	var order []stmttest.IndexKeyColumn
 	switch {

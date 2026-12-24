@@ -1741,3 +1741,95 @@
 52	reached: values: the first row fails: UNIQUE constraint failed
 29	reached: values: the first row fails: evaluation error
 1	reached: values: the first row fails: string or blob too big
+
+# Primary keys of several columns, of the profile keys: a third of what it reaches.
+1	reached: keys: advice followed: create an index
+3	reached: keys: advice followed: write the tables in the other order
+43	reached: keys: first row of a join
+2	reached: keys: groups that a key gives
+2	reached: keys: groups that are sorted
+4	reached: keys: inner join in delivered order
+7	reached: keys: inner join in sorted order
+7	reached: keys: inner join that looks up by 1 of 2 columns of the key
+6	reached: keys: inner join that looks up by 1 of 2 columns of the key and a range
+3	reached: keys: inner join that looks up by 1 of 3 columns of the key
+2	reached: keys: inner join that looks up by 1 of 3 columns of the key and a range
+3	reached: keys: inner join that looks up by 2 of 3 columns of the key
+1	reached: keys: inner join that looks up by 2 of 3 columns of the key and a range
+10	reached: keys: inner join that looks up by a key of one column
+1	reached: keys: inner join that looks up by an index
+17	reached: keys: inner join that looks up by every column of the key
+9	reached: keys: inner join with GROUP BY
+6	reached: keys: inner join with an aggregate
+8	reached: keys: inner join with rows
+14	reached: keys: inner join without a row
+3	reached: keys: inner join: several matches of one row by 1 of 2 columns of the key
+2	reached: keys: inner join: several matches of one row by 1 of 2 columns of the key and a range
+1	reached: keys: inner join: several matches of one row by 1 of 3 columns of the key
+1	reached: keys: inner join: several matches of one row by 1 of 3 columns of the key and a range
+1	reached: keys: inner join: several matches of one row by 2 of 3 columns of the key
+1	reached: keys: inner join: several matches of one row by an index
+1	reached: keys: join of 3 tables in delivered order
+1	reached: keys: join of 3 tables in delivered order backward
+1	reached: keys: join of 3 tables in sorted order
+2	reached: keys: join of 3 tables that is empty before it reads
+8	reached: keys: join of 3 tables that looks up by 1 of 2 columns of the key
+10	reached: keys: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+3	reached: keys: join of 3 tables that looks up by 1 of 3 columns of the key
+1	reached: keys: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+1	reached: keys: join of 3 tables that looks up by 2 of 3 columns of the key
+2	reached: keys: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+5	reached: keys: join of 3 tables that looks up by a key of one column
+16	reached: keys: join of 3 tables that looks up by every column of the key
+2	reached: keys: join of 3 tables with GROUP BY
+3	reached: keys: join of 3 tables with an aggregate
+3	reached: keys: join of 3 tables with rows
+10	reached: keys: join of 3 tables without a row
+10	reached: keys: join of 3 tables: earlier rows without a match
+3	reached: keys: left join in delivered order
+3	reached: keys: left join in sorted order
+1	reached: keys: left join in sorted order with LIMIT
+4	reached: keys: left join that looks up by 1 of 2 columns of the key
+4	reached: keys: left join that looks up by 1 of 2 columns of the key and a range
+1	reached: keys: left join that looks up by 1 of 3 columns of the key and a range
+1	reached: keys: left join that looks up by 2 of 3 columns of the key
+1	reached: keys: left join that looks up by 2 of 3 columns of the key and a range
+5	reached: keys: left join that looks up by a key of one column
+5	reached: keys: left join that looks up by every column of the key
+3	reached: keys: left join with GROUP BY
+5	reached: keys: left join with an aggregate
+4	reached: keys: left join with rows
+1	reached: keys: left join without a row
+2	reached: keys: left join: several matches of one row by 1 of 2 columns of the key
+11	reached: keys: left row without a match
+6	reached: keys: refused by the rules: join without a lookup
+3	reached: keys: refused: add the rest of the key to the ORDER BY
+2	reached: keys: refused: create an index
+3	reached: keys: refused: leave ASC out of a PRIMARY KEY
+2	reached: keys: refused: leave DESC out of a PRIMARY KEY
+6	reached: keys: refused: name a column of a PRIMARY KEY once
+2	reached: keys: refused: order by the whole key
+4	reached: keys: refused: write ON CONFLICT in the INSERT
+5	reached: keys: refused: write one PRIMARY KEY
+3	reached: keys: refused: write the tables in the other order
+12	reached: keys: select by 1 of 2 columns of the key
+4	reached: keys: select by 1 of 2 columns of the key and a range
+9	reached: keys: select by 1 of 3 columns of the key
+1	reached: keys: select by 1 of 3 columns of the key and a range
+1	reached: keys: select by 2 of 3 columns of the key
+2	reached: keys: select by a range of the first column of the key
+2	reached: keys: select by an index
+6	reached: keys: select by every column of the key
+12	reached: keys: select by every row
+1	reached: keys: select by no row
+5	reached: keys: select in delivered order
+5	reached: keys: select in delivered order backward
+1	reached: keys: select in delivered order backward with LIMIT
+2	reached: keys: select in sorted order
+6	reached: keys: select that fails: s4ql: division by zero
+1	reached: keys: select that is empty before it reads
+9	reached: keys: select with GROUP BY
+12	reached: keys: select with an aggregate
+7	reached: keys: select with rows
+3	reached: keys: select with rows before its error
+5	reached: keys: select without a row

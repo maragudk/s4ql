@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"iter"
 	"slices"
 	"strings"
@@ -598,8 +599,104 @@ type bugs struct {
 
 	rowBugs
 	nameBugs
+	keyBugs
 	returningBugs
 	valueBugs
+}
+
+// keyBugs are the planted bugs of a primary key of several columns, which change nothing for one of one
+// column.
+type keyBugs struct {
+	// keyTableOrder pins and bounds the columns of a primary key in the order of the table, and not of the
+	// key.
+	keyTableOrder bool
+	// keyFirstFinds makes a query by every column of a primary key take the first row with its first column.
+	keyFirstFinds bool
+	// keyRangePast reads a scan of the rows with the first columns of a primary key on past its end, to the
+	// end of the key for equalities alone and without its upper bound for a range, and leaves the conditions
+	// that the scan serves to it.
+	keyRangePast bool
+	// keyConflictFirst makes an upsert meet the first row with the first column of its key.
+	keyConflictFirst bool
+	// keyPartKept makes an update that changes some columns of the primary key of a row leave the old row.
+	keyPartKept bool
+	// keyLookupUnique ends the lookup of a join by the first columns of a primary key at its first row.
+	keyLookupUnique bool
+	// keyNullTaken checks NOT NULL on the first column of a primary key alone.
+	keyNullTaken bool
+	// keyDistinctPart takes the rows of a SELECT DISTINCT that holds the first column of a primary key for
+	// distinct, and drops none.
+	keyDistinctPart bool
+}
+
+// keyOf the table t as a scan by its primary key takes its columns: in their order, or in that of the table
+// with the planted bug keyTableOrder.
+func (b keyBugs) keyOf(t *s4qlpb.CreateTable) []int {
+	key := primaryKey(t)
+	if b.keyTableOrder {
+		slices.Sort(key)
+	}
+	return key
+}
+
+// checks reports whether an insert or an update checks NOT NULL on the column at the position of the key.
+func (b keyBugs) checks(key []int, position int) bool {
+	return slices.Contains(key, position) && (!b.keyNullTaken || position == key[0])
+}
+
+// unserved gives the conditions that the filter of the scan s has to test: all of them, or with the planted
+// bug keyRangePast those that its access does not serve.
+func (b keyBugs) unserved(s *scan, conditions []condition) []condition {
+	if !b.keyRangePast || s.join != nil || !partOfKey(s.table, s.access) {
+		return conditions
+	}
+	key := primaryKey(s.table)
+	served := key[:len(s.access.equal)]
+	if s.access.lower.value != nil || s.access.upper.value != nil {
+		served = key[:len(served)+1]
+	}
+	return slices.DeleteFunc(slices.Clone(conditions), func(c condition) bool {
+		serves := c.op == stmt.OpEqual || c.op == stmt.OpLess || c.op == stmt.OpLessOrEqual || c.op == stmt.OpGreater || c.op == stmt.OpGreaterOrEqual
+		return serves && slices.Contains(served, c.position) && len(bounds([]condition{c})) > 0
+	})
+}
+
+// partOfKey reports whether the access a of the table t reads by some of the columns of its primary key.
+func partOfKey(t *s4qlpb.CreateTable, a access) bool {
+	return a.index == "" && len(a.equal) > 0 && len(a.equal) < len(t.GetPrimaryKey())
+}
+
+// firstOfPart gives the first row of the table of the name whose first column of the primary key is that of
+// key, or nil.
+func firstOfPart(ctx context.Context, r reader, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+	for row, err := range r.scan(ctx, name, core.IndexScan{Equal: key[:1]}) {
+		return row, err
+	}
+	return nil, nil
+}
+
+// partKeys reads the rows of its reader but for the planted bugs keyFirstFinds and keyRangePast.
+type partKeys struct {
+	reader
+	bugs keyBugs
+}
+
+func (p partKeys) get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+	if p.bugs.keyFirstFinds && len(key) > 1 {
+		return firstOfPart(ctx, p.reader, name, key)
+	}
+	return p.reader.get(ctx, name, key)
+}
+
+func (p partKeys) scan(ctx context.Context, name string, s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
+	if n := len(s.Equal); p.bugs.keyRangePast && s.Index == "" && n > 0 {
+		if s.Lower.Value == nil && s.Upper.Value == nil {
+			s.Equal, s.Lower = s.Equal[:n-1], core.Bound{Value: s.Equal[n-1]}
+		} else {
+			s.Upper = core.Bound{}
+		}
+	}
+	return p.reader.scan(ctx, name, s)
 }
 
 // valueBugs are the planted bugs of the expressions of VALUES, which change nothing for an insert of
@@ -890,7 +987,7 @@ func (i *insert) met(row []*s4qlpb.Value) bool {
 	if !i.planted.rowsBlind && !i.planted.rowsReturnedOnce {
 		return false
 	}
-	key := row[i.key].String()
+	key := fmt.Sprint(valuesAt(row, i.key))
 	if i.keys[key] {
 		return true
 	}
@@ -1002,8 +1099,12 @@ type keptAccess string
 type keptIndexes string
 type keptColumns string
 
-// reader of a query on r: r, or with the planted bug openBound r as [openBounds] reads it.
+// reader of a query on r: r, or with the planted bug openBound r as [openBounds] reads it, or with those of
+// [partKeys] as that does.
 func (b bugs) reader(r reader) reader {
+	if b.keyFirstFinds || b.keyRangePast {
+		return partKeys{r, b.keyBugs}
+	}
 	if b.openBound {
 		return openBounds{r}
 	}
@@ -1176,29 +1277,29 @@ func zeroOf(t s4qlpb.Type) *s4qlpb.Value {
 }
 
 // changedOneByOne calls change with the primary key of each row that the filter f gives, whose key is
-// the column at the position key, one row at a time, and computes the subqueries of f again after
+// the columns at the positions key, one row at a time, and computes the subqueries of f again after
 // each change, as [filter.again] does, so that the next row is the first that f gives then of those
 // that it did not change: the planted bug ownChanges, in place of [changeRows].
-func changedOneByOne(ctx context.Context, key int, f *filter, updatesKey bool, change func(key []*s4qlpb.Value) error) (int64, error) {
+func changedOneByOne(ctx context.Context, key []int, f *filter, updatesKey bool, change func(key []*s4qlpb.Value) error) (int64, error) {
 	// Cap iterations only when the UPDATE modifies the primary key (e.g. k = k + 1), which could
 	// otherwise generate new keys and loop forever when re-scanning under this planted bug.
 	const maxKeySteps = 256
-	var done []*s4qlpb.Value
+	var done [][]*s4qlpb.Value
 	for !updatesKey || len(done) < maxKeySteps {
-		var next *s4qlpb.Value
+		var next []*s4qlpb.Value
 		for row, err := range f.rows(ctx) {
 			if err != nil {
 				return int64(len(done)), err
 			}
-			if !slices.ContainsFunc(done, func(v *s4qlpb.Value) bool { n, _ := compare(v, row[key]); return n == 0 }) {
-				next = row[key]
+			if !slices.ContainsFunc(done, func(v []*s4qlpb.Value) bool { return slices.EqualFunc(v, valuesAt(row, key), equalValues) }) {
+				next = valuesAt(row, key)
 				break
 			}
 		}
 		if next == nil {
 			return int64(len(done)), nil
 		}
-		if err := change([]*s4qlpb.Value{next}); err != nil {
+		if err := change(next); err != nil {
 			return int64(len(done)), err
 		}
 		done = append(done, next)
@@ -1207,6 +1308,12 @@ func changedOneByOne(ctx context.Context, key int, f *filter, updatesKey bool, c
 		}
 	}
 	return int64(len(done)), nil
+}
+
+// equalValues reports whether a and b, which are not NULL, are equal.
+func equalValues(a, b *s4qlpb.Value) bool {
+	n, _ := compare(a, b)
+	return n == 0
 }
 
 // reversedOperands of the expression e of a default: e with the two operands of each operation of

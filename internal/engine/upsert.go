@@ -103,8 +103,8 @@ func combinedConditions(where []Condition) []Condition {
 	return conditions
 }
 
-// conflictNames of the clause c of an upsert into the table t, whose primary key is the column at the
-// position key: SQLite's errors of its names, in SQLite's order, or the positions of the columns of
+// conflictNames of the clause c of an upsert into the table t, whose primary key is the columns at the
+// positions key: SQLite's errors of its names, in SQLite's order, or the positions of the columns of
 // SET. First come the columns of the target, in their order, with `no such column` for one that the
 // table does not have, and then `ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE
 // constraint` for a target that is not the key. Then come the assignments of SET, in the order of the
@@ -112,7 +112,7 @@ func combinedConditions(where []Condition) []Condition {
 // WHERE, one walk, as [build.walkConditions] says. The walks are those of [resolver], with a column
 // of excluded as a column, so one that the table does not have is `no such column: excluded.c`. The
 // bugs b are those planted in it.
-func conflictNames(ctx context.Context, t *s4qlpb.CreateTable, key int, c *Conflict, b bugs) ([]int, error) {
+func conflictNames(ctx context.Context, t *s4qlpb.CreateTable, key []int, c *Conflict, b bugs) ([]int, error) {
 	of := columnPositions(t)
 	var target []int
 	for _, name := range c.Target {
@@ -123,7 +123,7 @@ func conflictNames(ctx context.Context, t *s4qlpb.CreateTable, key int, c *Confl
 		target = append(target, position)
 	}
 	// The planted bug anyTarget takes any target as the key.
-	if (len(target) != 1 || target[0] != key) && !b.anyTarget {
+	if !sameColumns(target, key) && !b.anyTarget {
 		return nil, conflictTarget()
 	}
 	positions, err := checkSetNames(t, of, c.Set)
@@ -139,6 +139,12 @@ func conflictNames(ctx context.Context, t *s4qlpb.CreateTable, key int, c *Confl
 		return nil, err
 	}
 	return positions, nil
+}
+
+// sameColumns reports whether the two sets of positions, each without one twice, hold the same columns
+// in any order, as SQLite matches a conflict target to a constraint of uniqueness.
+func sameColumns(a, b []int) bool {
+	return len(a) == len(b) && !slices.ContainsFunc(a, func(position int) bool { return !slices.Contains(b, position) })
 }
 
 // doUpdate of the clause c of an upsert into the table t, whose names and SET column positions
@@ -159,12 +165,11 @@ func conflictNames(ctx context.Context, t *s4qlpb.CreateTable, key int, c *Confl
 func (b build) doUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, c *Conflict, positions []int, row func() error) (*update, *filter, error) {
 	both := combinedTable(t)
 	of := columnPositions(both)
-	key := int(t.GetPrimaryKey()[0])
 	set := make([]Assignment, len(c.Set))
 	for i, a := range c.Set {
 		set[i] = Assignment{Column: a.Column, Value: combinedValue(a.Value)}
 	}
-	u, err := b.newUpdate(w, both, key, positions, set, nil)
+	u, err := b.newUpdate(w, both, primaryKey(t), positions, set, nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -276,14 +281,14 @@ func (b build) parts(both *s4qlpb.CreateTable, set []Assignment, f *Filter) erro
 	return nil
 }
 
-// upsert is the sink of an insert with ON CONFLICT into a table whose primary key is one column: for
-// each row, the insert of the row, which it checks as an [insert] does, where the table has no row of
-// its key, and otherwise nothing for DO NOTHING, or, for DO UPDATE, the change of the row of the key
-// that the table holds, if the conditions of where hold for it, with the values of set. A row whose
-// record is too long gets `string or blob too big` before the upsert looks for its key, as SQLite
-// builds the record first, also where the table has a row of the key, and so does the row that DO
-// UPDATE changes, when the upsert writes it. Its RETURNING gives the row that it inserts, or the row
-// that it changes, with the values after the change, and none where it changes nothing.
+// upsert is the sink of an insert with ON CONFLICT: for each row, the insert of the row, which it checks
+// as an [insert] does, where the table has no row of its key, and otherwise nothing for DO NOTHING, or,
+// for DO UPDATE, the change of the row of the key that the table holds, if the conditions of where hold
+// for it, with the values of set. A row whose record is too long gets `string or blob too big` before
+// the upsert looks for its key, as SQLite builds the record first, also where the table has a row of
+// the key, and so does the row that DO UPDATE changes, when the upsert writes it. Its RETURNING gives
+// the row that it inserts, or the row that it changes, with the values after the change, and none where
+// it changes nothing.
 type upsert struct {
 	insert
 	// nothing reports whether the clause says DO NOTHING.
@@ -341,7 +346,7 @@ func (u *upsert) upsert(ctx context.Context, n int, row []*s4qlpb.Value) (int64,
 	name := u.table.GetTable()
 	if u.bugs.countNoInsert {
 		// The planted bug: a row that meets no row of its key is counted and given, and not inserted.
-		old, err := u.w.get(ctx, name, []*s4qlpb.Value{row[u.key]})
+		old, err := u.w.get(ctx, name, valuesAt(row, u.key))
 		if err != nil {
 			return 0, err
 		}
@@ -349,7 +354,19 @@ func (u *upsert) upsert(ctx context.Context, n int, row []*s4qlpb.Value) (int64,
 			return 1, u.ret.add(ctx, row)
 		}
 	}
-	inserted, err := u.w.insertNew(ctx, name, row)
+	key, inserted := valuesAt(row, u.key), false
+	var err error
+	if u.bugs.keyConflictFirst {
+		// The planted bug: the row meets one that has the first column of its key.
+		var part []*s4qlpb.Value
+		if part, err = firstOfPart(ctx, u.w, name, key); part != nil {
+			key = valuesAt(part, u.key)
+		} else if err == nil {
+			inserted, err = u.w.insertNew(ctx, name, row)
+		}
+	} else {
+		inserted, err = u.w.insertNew(ctx, name, row)
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -375,7 +392,7 @@ func (u *upsert) upsert(ctx context.Context, n int, row []*s4qlpb.Value) (int64,
 		}
 		return 0, nil
 	}
-	old, err := u.w.get(ctx, name, []*s4qlpb.Value{row[u.key]})
+	old, err := u.w.get(ctx, name, key)
 	if err != nil {
 		return 0, err
 	}

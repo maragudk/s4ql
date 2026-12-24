@@ -2133,3 +2133,132 @@
 48	reached: values: the first row fails: UNIQUE constraint failed
 21	reached: values: the first row fails: evaluation error
 6	reached: values: the first row fails: string or blob too big
+
+# Primary keys of several columns, of the profile keys: a third of what it reaches.
+3	reached: keys: advice followed: add the rest of the key to the ORDER BY
+3	reached: keys: advice followed: create an index
+1	reached: keys: advice followed: order by the whole key
+4	reached: keys: advice followed: write the tables in the other order
+16	reached: keys: delete that changes no row
+19	reached: keys: delete that changes rows
+3	reached: keys: groups that a key gives
+3	reached: keys: groups that are sorted
+5	reached: keys: inner join in delivered order
+2	reached: keys: inner join in delivered order backward
+1	reached: keys: inner join in delivered order with LIMIT
+16	reached: keys: inner join in sorted order
+1	reached: keys: inner join that is empty before it reads
+7	reached: keys: inner join that looks up by 1 of 2 columns of the key
+11	reached: keys: inner join that looks up by 1 of 2 columns of the key and a range
+4	reached: keys: inner join that looks up by 1 of 3 columns of the key
+2	reached: keys: inner join that looks up by 1 of 3 columns of the key and a range
+3	reached: keys: inner join that looks up by 2 of 3 columns of the key
+2	reached: keys: inner join that looks up by 2 of 3 columns of the key and a range
+12	reached: keys: inner join that looks up by a key of one column
+4	reached: keys: inner join that looks up by an index
+19	reached: keys: inner join that looks up by every column of the key
+10	reached: keys: inner join with GROUP BY
+8	reached: keys: inner join with an aggregate
+9	reached: keys: inner join with rows
+13	reached: keys: inner join without a row
+4	reached: keys: inner join: several matches of one row by 1 of 2 columns of the key
+5	reached: keys: inner join: several matches of one row by 1 of 2 columns of the key and a range
+3	reached: keys: inner join: several matches of one row by 1 of 3 columns of the key
+1	reached: keys: inner join: several matches of one row by 1 of 3 columns of the key and a range
+1	reached: keys: inner join: several matches of one row by 2 of 3 columns of the key
+4	reached: keys: inner join: several matches of one row by an index
+17	reached: keys: insert that changes rows
+4	reached: keys: insert that fails: NOT NULL constraint failed
+14	reached: keys: insert that fails: UNIQUE constraint failed
+4	reached: keys: join of 3 tables in delivered order
+1	reached: keys: join of 3 tables in delivered order backward
+1	reached: keys: join of 3 tables in delivered order with LIMIT
+6	reached: keys: join of 3 tables in sorted order
+1	reached: keys: join of 3 tables in sorted order with LIMIT
+2	reached: keys: join of 3 tables that is empty before it reads
+14	reached: keys: join of 3 tables that looks up by 1 of 2 columns of the key
+18	reached: keys: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+3	reached: keys: join of 3 tables that looks up by 1 of 3 columns of the key
+2	reached: keys: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+1	reached: keys: join of 3 tables that looks up by 2 of 3 columns of the key
+4	reached: keys: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+11	reached: keys: join of 3 tables that looks up by a key of one column
+30	reached: keys: join of 3 tables that looks up by every column of the key
+4	reached: keys: join of 3 tables with GROUP BY
+6	reached: keys: join of 3 tables with an aggregate
+6	reached: keys: join of 3 tables with rows
+11	reached: keys: join of 3 tables without a row
+17	reached: keys: join of 3 tables: earlier rows without a match
+7	reached: keys: left join in delivered order
+3	reached: keys: left join in sorted order
+1	reached: keys: left join in sorted order with LIMIT
+1	reached: keys: left join that is empty before it reads
+5	reached: keys: left join that looks up by 1 of 2 columns of the key
+4	reached: keys: left join that looks up by 1 of 2 columns of the key and a range
+1	reached: keys: left join that looks up by 1 of 3 columns of the key
+2	reached: keys: left join that looks up by 1 of 3 columns of the key and a range
+1	reached: keys: left join that looks up by 2 of 3 columns of the key
+1	reached: keys: left join that looks up by 2 of 3 columns of the key and a range
+5	reached: keys: left join that looks up by a key of one column
+10	reached: keys: left join that looks up by every column of the key
+2	reached: keys: left join with GROUP BY
+6	reached: keys: left join with an aggregate
+5	reached: keys: left join with rows
+1	reached: keys: left join without a row
+3	reached: keys: left join: several matches of one row by 1 of 2 columns of the key
+1	reached: keys: left join: several matches of one row by 1 of 2 columns of the key and a range
+17	reached: keys: left row without a match
+3	reached: keys: refused by the rules: LIMIT under an ORDER BY that can tie
+1	reached: keys: refused by the rules: LIMIT without ORDER BY
+7	reached: keys: refused by the rules: join without a lookup
+3	reached: keys: refused: add the rest of the key to the ORDER BY
+3	reached: keys: refused: create an index
+3	reached: keys: refused: leave ASC out of a PRIMARY KEY
+3	reached: keys: refused: leave DESC out of a PRIMARY KEY
+6	reached: keys: refused: name a column of a PRIMARY KEY once
+1	reached: keys: refused: order by the whole key
+3	reached: keys: refused: write ON CONFLICT in the INSERT
+5	reached: keys: refused: write one PRIMARY KEY
+3	reached: keys: refused: write the tables in the other order
+17	reached: keys: select by 1 of 2 columns of the key
+11	reached: keys: select by 1 of 2 columns of the key and a range
+14	reached: keys: select by 1 of 3 columns of the key
+6	reached: keys: select by 1 of 3 columns of the key and a range
+3	reached: keys: select by 2 of 3 columns of the key
+8	reached: keys: select by 2 of 3 columns of the key and a range
+9	reached: keys: select by a range of the first column of the key
+8	reached: keys: select by an index
+1	reached: keys: select by an index and a range
+24	reached: keys: select by every column of the key
+56	reached: keys: select by every row
+21	reached: keys: select in delivered order
+8	reached: keys: select in delivered order backward
+2	reached: keys: select in delivered order backward with LIMIT
+9	reached: keys: select in delivered order with LIMIT
+15	reached: keys: select in sorted order
+1	reached: keys: select in sorted order with LIMIT
+6	reached: keys: select that fails: s4ql: division by zero
+6	reached: keys: select that is empty before it reads
+12	reached: keys: select with GROUP BY
+17	reached: keys: select with an aggregate
+38	reached: keys: select with rows
+4	reached: keys: select with rows before its error
+30	reached: keys: select without a row
+9	reached: keys: update of 1 of 2 columns of the key that changes no row
+5	reached: keys: update of 1 of 2 columns of the key that changes rows
+1	reached: keys: update of 1 of 2 columns of the key that fails: NOT NULL constraint failed
+8	reached: keys: update of 1 of 2 columns of the key that fails: UNIQUE constraint failed
+5	reached: keys: update of 1 of 3 columns of the key that changes no row
+4	reached: keys: update of 1 of 3 columns of the key that changes rows
+3	reached: keys: update of 1 of 3 columns of the key that fails: UNIQUE constraint failed
+2	reached: keys: update of 2 of 2 columns of the key that changes no row
+1	reached: keys: update of 2 of 2 columns of the key that changes rows
+2	reached: keys: update of 2 of 2 columns of the key that fails: UNIQUE constraint failed
+2	reached: keys: update of 3 of 3 columns of the key that changes no row
+1	reached: keys: update of 3 of 3 columns of the key that fails: UNIQUE constraint failed
+10	reached: keys: update of other columns than those of the key that changes no row
+26	reached: keys: update of other columns than those of the key that changes rows
+456	reached: keys: upsert that changes no row
+759	reached: keys: upsert that changes rows
+21	reached: keys: upsert that fails: 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+10	reached: keys: upsert that fails: NOT NULL constraint failed

@@ -993,20 +993,12 @@ func ExistsWalk(a *WriteAccess, q *stmt.Select, args []any, limit int, query fun
 	if a.Access.None {
 		return false, nil, nil
 	}
-	key := slices.IndexFunc(a.Columns, func(c TableColumn) bool { return c.PrimaryKey })
-	if key < 0 {
+	if KeyOf(a.Columns) == nil {
 		return false, nil, errors.New("a table without a primary key")
 	}
-	read := []IndexKeyColumn{{Position: key}}
-	if a.Access.Index != "" {
-		i := slices.IndexFunc(a.Indexes, func(ix TableIndex) bool { return ix.Name == a.Access.Index })
-		if i < 0 {
-			return false, nil, fmt.Errorf("an access by the index %v, which the table does not have", a.Access.Index)
-		}
-		read = slices.Clone(a.Indexes[i].Columns)
-		if !slices.ContainsFunc(read, func(c IndexKeyColumn) bool { return c.Position == key }) {
-			read = append(read, IndexKeyColumn{Position: key})
-		}
+	read, ok := AccessKey(a.Columns, a.Indexes, a.Access)
+	if !ok {
+		return false, nil, fmt.Errorf("an access by the index %v, which the table does not have", a.Access.Index)
 	}
 	var by []string
 	for _, c := range read {

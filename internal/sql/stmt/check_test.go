@@ -594,7 +594,8 @@ var checkCases = []checkCase{
 	{name: "a second column without NOT NULL, which takes NULL", src: "create table t (v int primary key, w int) strict, without rowid",
 		want: &stmt.CreateTable{Span: stmt.Span{Start: 0, End: 63}, Table: name("t", "t", 13), Columns: []stmt.Column{
 			column("v", "v", 16, stmt.TypeInt, true, false), column("w", "w", 35, stmt.TypeInt, false, false)}}},
-	{name: "a table constraint", src: "create table t (v int, primary key (v)) strict, without rowid", err: "s4ql: not supported: table constraint (at offset 21)"},
+	{name: "a table constraint", src: "create table t (v int, primary key (v)) strict, without rowid",
+		want: keyed("t", 13, 61, []stmt.Name{name("v", "v", 36)}, column("v", "v", 16, stmt.TypeInt, true, false))},
 	{name: "a table constraint after the column", src: "create table t (v int primary key, check (v > 0)) strict, without rowid", err: "s4ql: not supported: table constraint (at offset 33)"},
 
 	// INSERT.
@@ -1114,8 +1115,8 @@ var checkCases = []checkCase{
 	{name: "a column that is not the primary key and not NOT NULL, before the primary key", src: "create table t (a int, b int primary key) strict, without rowid",
 		want: &stmt.CreateTable{Span: stmt.Span{Start: 0, End: 63}, Table: name("t", "t", 13), Columns: []stmt.Column{
 			column("a", "a", 16, stmt.TypeInt, false, false), column("b", "b", 23, stmt.TypeInt, true, false)}}},
-	{name: "two primary keys", src: "create table t (a int primary key, b int primary key) strict, without rowid", err: "s4ql: not supported: second PRIMARY KEY (at offset 41)"},
-	{name: "primary key twice on a column", src: "create table t (a int primary key primary key) strict, without rowid", err: "s4ql: not supported: second PRIMARY KEY (at offset 34)"},
+	{name: "two primary keys", src: "create table t (a int primary key, b int primary key) strict, without rowid", err: "s4ql: not supported: second PRIMARY KEY; write one after the columns, with every column of the key, as in PRIMARY KEY (a, b) (at offset 41)"},
+	{name: "primary key twice on a column", src: "create table t (a int primary key primary key) strict, without rowid", err: "s4ql: not supported: second PRIMARY KEY; write one after the columns, with every column of the key, as in PRIMARY KEY (a, b) (at offset 34)"},
 	{name: "a constraint before a second primary key", src: "create table t (a int primary key not null on conflict abort, b int primary key) strict, without rowid", err: "s4ql: not supported: ON CONFLICT clause (at offset 43)"},
 	{name: "no primary key in columns that say NOT NULL", src: "create table t (a int not null, b int not null) strict, without rowid", err: "s4ql: not supported: table without PRIMARY KEY (at offset 46)"},
 	{name: "NOT NULL twice", src: "create table t (a int not null not null primary key) strict, without rowid", err: "s4ql: not supported: NULL or NOT NULL constraint (at offset 31)"},
@@ -1125,9 +1126,55 @@ var checkCases = []checkCase{
 	{name: "NOT NULL with ON CONFLICT in a table without a primary key", src: "create table t (a int, b int not null on conflict abort) strict, without rowid", err: "s4ql: not supported: ON CONFLICT clause (at offset 38)"},
 	{name: "ASC before a second primary key on a column", src: "create table t (a int primary key asc primary key) strict, without rowid", err: "s4ql: not supported: ASC or DESC (at offset 34)"},
 	{name: "ON CONFLICT before a second primary key on a column", src: "create table t (k int primary key, a int not null on conflict abort primary key) strict, without rowid", err: "s4ql: not supported: ON CONFLICT clause (at offset 50)"},
-	{name: "a primary key as a table constraint after the columns", src: "create table t (a int primary key, b int not null, primary key (b)) strict, without rowid", err: "s4ql: not supported: table constraint (at offset 49)"},
+	{name: "a primary key as a table constraint after the columns", src: "create table t (a int primary key, b int not null, primary key (b)) strict, without rowid", err: "s4ql: not supported: second PRIMARY KEY; write one after the columns, with every column of the key, as in PRIMARY KEY (a, b) (at offset 51)"},
 	{name: "a unique table constraint", src: "create table t (a int primary key, b int not null, unique (b)) strict, without rowid", err: "s4ql: not supported: table constraint (at offset 49)"},
-	{name: "a primary key of two columns", src: "create table t (a int not null, b int not null, primary key (a, b)) strict, without rowid", err: "s4ql: not supported: table constraint (at offset 46)"},
+	{name: "a primary key of two columns", src: "create table t (a int not null, b int not null, primary key (a, b)) strict, without rowid",
+		want: keyed("t", 13, 89, []stmt.Name{name("a", "a", 61), name("b", "b", 64)}, column("a", "a", 16, stmt.TypeInt, true, true), column("b", "b", 32, stmt.TypeInt, true, true))},
+	{name: "a primary key in another order than the columns, in other spellings", src: `create table if not exists t (a int, "b c" text, c blob, primary key ("B C", A)) without rowid, strict;`,
+		want: ifNotExists(keyed("t", 27, 103, []stmt.Name{name(`"B C"`, "B C", 70), name("A", "A", 77)}, column("a", "a", 30, stmt.TypeInt, true, false), column(`"b c"`, "b c", 37, stmt.TypeText, true, false), column("c", "c", 49, stmt.TypeBlob, false, false)))},
+	{name: "a primary key with a column that the table does not have, which SQLite refuses", src: `create table t (a int, primary key (a, zz, yy)) strict, without rowid`,
+		want: keyed("t", 13, 69, []stmt.Name{name("a", "a", 36), name("zz", "zz", 39), name("yy", "yy", 43)}, column("a", "a", 16, stmt.TypeInt, true, false))},
+	{name: "a primary key with a column in quotes that the table does not have, which SQLite refuses", src: `create table t (a int, primary key ("zz")) strict, without rowid`,
+		want: keyed("t", 13, 64, []stmt.Name{name(`"zz"`, "zz", 36)}, column("a", "a", 16, stmt.TypeInt, false, false))},
+	{name: "a column named twice before a missing column of the primary key, which SQLite refuses for the name", src: `create table t (a int, A int, primary key (a, zz)) strict, without rowid`,
+		want: keyed("t", 13, 72, []stmt.Name{name("a", "a", 43), name("zz", "zz", 46)}, column("a", "a", 16, stmt.TypeInt, true, false), column("A", "A", 23, stmt.TypeInt, false, false))},
+	{name: "a primary key twice as a table constraint", src: "create table t (a int, b int, primary key (a), primary key (b)) strict, without rowid", err: "s4ql: not supported: second PRIMARY KEY; write one after the columns, with every column of the key, as in PRIMARY KEY (a, b) (at offset 47)"},
+	{name: "a primary key with a name", src: "create table t (a int, b int, constraint pk primary key (a, b)) strict, without rowid", err: "s4ql: not supported: CONSTRAINT name of a PRIMARY KEY; leave it out, since a name changes nothing (at offset 28)"},
+	{name: "a name of another table constraint", src: "create table t (a int primary key, constraint u unique (a)) strict, without rowid", err: "s4ql: not supported: table constraint (at offset 33)"},
+	{name: "a name of no table constraint", src: "create table t (a int primary key, constraint u) strict, without rowid", err: "s4ql: not supported: table constraint (at offset 33)"},
+	{name: "a table constraint after the primary key", src: "create table t (a int, primary key (a), unique (a)) strict, without rowid", err: "s4ql: not supported: table constraint (at offset 38)"},
+	{name: "a table constraint after the primary key without a comma", src: "create table t (a int, primary key (a) check (a > 0)) strict, without rowid", err: "s4ql: not supported: table constraint (at offset 39)"},
+	{name: "a column twice in the primary key", src: "create table t (a int, b int, primary key (a, b, A)) strict, without rowid", err: "s4ql: not supported: column named twice in a PRIMARY KEY; name it once (at offset 49)"},
+	{name: "DESC in the primary key", src: "create table t (a int, b int, primary key (a desc, b)) strict, without rowid", err: "s4ql: not supported: DESC in a PRIMARY KEY; leave it out, since ORDER BY with DESC on every column reads the key backward, and create an index for an order of mixed directions (at offset 45)"},
+	{name: "ASC in the primary key", src: "create table t (a int, b int, primary key (a, b asc)) strict, without rowid", err: "s4ql: not supported: ASC in a PRIMARY KEY; leave it out, since it changes nothing (at offset 48)"},
+	{name: "NULLS FIRST in the primary key, which SQLite refuses", src: "create table t (a int, b int, primary key (a nulls first, b)) strict, without rowid", err: "s4ql: not supported: NULLS FIRST or NULLS LAST (at offset 45)"},
+	{name: "COLLATE BINARY in the primary key", src: "create table t (a text, b int, primary key (a collate \"Binary\", b)) strict, without rowid", err: "s4ql: not supported: COLLATE BINARY in a PRIMARY KEY; leave it out, since it changes nothing (at offset 44)"},
+	{name: "COLLATE in the primary key", src: "create table t (a text, b int, primary key (a collate nocase, b)) strict, without rowid", err: "s4ql: not supported: COLLATE NOCASE in a PRIMARY KEY; leave it out, and write lower(?) for every value of the column, with the text as written in another column if you need it (at offset 44)"},
+	{name: "parentheses in the primary key", src: "create table t (a int, primary key ((a))) strict, without rowid", err: "s4ql: not supported: parentheses around a column of a PRIMARY KEY; write the name without them (at offset 36)"},
+	{name: "an expression in parentheses in the primary key, which SQLite refuses", src: "create table t (a int, primary key ((a + 1))) strict, without rowid", err: "s4ql: not supported: expression in a PRIMARY KEY (at offset 36)"},
+	{name: "COLLATE 'BINARY' in the primary key", src: "create table t (a text, b int, primary key (a collate 'BINARY', b)) strict, without rowid", err: "s4ql: not supported: COLLATE BINARY in a PRIMARY KEY; leave it out, since it changes nothing (at offset 44)"},
+	{name: "COLLATE [Binary] in the primary key", src: "create table t (a text, b int, primary key (a collate [Binary], b)) strict, without rowid", err: "s4ql: not supported: COLLATE BINARY in a PRIMARY KEY; leave it out, since it changes nothing (at offset 44)"},
+	{name: "COLLATE `binary` in the primary key", src: "create table t (a text, b int, primary key (a collate `binary`, b)) strict, without rowid", err: "s4ql: not supported: COLLATE BINARY in a PRIMARY KEY; leave it out, since it changes nothing (at offset 44)"},
+	{name: "COLLATE RTRIM in the primary key", src: "create table t (a text, primary key (a collate rtrim)) strict, without rowid", err: "s4ql: not supported: COLLATE in a PRIMARY KEY (at offset 37)"},
+	{name: "two pairs of parentheses in the primary key", src: "create table t (a text, primary key (((a)))) strict, without rowid", err: "s4ql: not supported: parentheses around a column of a PRIMARY KEY; write the name without them (at offset 37)"},
+	{name: "a string in parentheses in the primary key", src: "create table t (a text, primary key (('a'))) strict, without rowid", err: "s4ql: not supported: parentheses around a column of a PRIMARY KEY; write the name without them (at offset 37)"},
+	{name: "a collation in parentheses in the primary key", src: "create table t (a text, primary key ((a collate binary))) strict, without rowid", err: "s4ql: not supported: parentheses around a column of a PRIMARY KEY; write the name without them (at offset 37)"},
+	{name: "parentheses in a collation in the primary key", src: "create table t (a text, primary key ((a) collate binary)) strict, without rowid", err: "s4ql: not supported: COLLATE BINARY in a PRIMARY KEY; leave it out, since it changes nothing (at offset 37)"},
+	{name: "a string in the primary key, which SQLite reads as a name", src: "create table t (a int, primary key ('a')) strict, without rowid", err: "s4ql: not supported: single-quoted name in a PRIMARY KEY; write it bare or in double quotes (at offset 36)"},
+	{name: "a number in the primary key, which SQLite refuses", src: "create table t (a int, primary key (1)) strict, without rowid", err: "s4ql: not supported: expression in a PRIMARY KEY (at offset 36)"},
+	{name: "an expression in the primary key, which SQLite refuses", src: "create table t (a int, primary key (a + 1)) strict, without rowid", err: "s4ql: not supported: expression in a PRIMARY KEY (at offset 36)"},
+	{name: "a column with its table in the primary key, which SQLite refuses", src: "create table t (a int, primary key (t.a)) strict, without rowid", err: "s4ql: not supported: column with the name of a table (at offset 36)"},
+	{name: "TRUE in the primary key", src: "create table t (a int, primary key (true)) strict, without rowid", err: "s4ql: not supported: TRUE or FALSE in a PRIMARY KEY; write a column of that name in double quotes (at offset 36)"},
+	{name: "AUTOINCREMENT in the primary key", src: "create table t (a integer, primary key (a autoincrement)) strict, without rowid", err: "s4ql: not supported: AUTOINCREMENT (at offset 42)"},
+	{name: "ON CONFLICT REPLACE after the primary key", src: "create table t (a int, b int, primary key (a, b) on conflict replace) strict, without rowid", err: "s4ql: not supported: ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column (at offset 49)"},
+	{name: "ON CONFLICT IGNORE after the primary key", src: "create table t (a int, b int, primary key (a, b) on conflict ignore) strict, without rowid", err: "s4ql: not supported: ON CONFLICT IGNORE in a PRIMARY KEY; leave it out, and write ON CONFLICT (key) DO NOTHING in the INSERT (at offset 49)"},
+	{name: "ON CONFLICT ABORT after the primary key", src: "create table t (a int, b int, primary key (a, b) on conflict abort) strict, without rowid", err: "s4ql: not supported: ON CONFLICT ABORT in a PRIMARY KEY; leave it out, since it changes nothing (at offset 49)"},
+	{name: "ON CONFLICT FAIL after the primary key", src: "create table t (a int, b int, primary key (a, b) on conflict fail) strict, without rowid", err: "s4ql: not supported: ON CONFLICT FAIL in a PRIMARY KEY; leave it out, and insert each row in a statement of its own and stop at the first error, which keeps the rows before it (at offset 49)"},
+	{name: "ON CONFLICT ROLLBACK after the primary key", src: "create table t (a int, b int, primary key (a, b) on conflict rollback) strict, without rowid", err: "s4ql: not supported: ON CONFLICT ROLLBACK in a PRIMARY KEY; leave it out, and roll the transaction back when an INSERT or UPDATE fails for the key (at offset 49)"},
+	{name: "a column constraint before the primary key as a table constraint", src: "create table t (a int unique, b int, primary key (a, b)) strict, without rowid", err: "s4ql: not supported: UNIQUE (at offset 22)"},
+	{name: "a column constraint at the end of the last column before the primary key", src: "create table t (a int, b int collate nocase, primary key (a, b)) strict, without rowid", err: "s4ql: not supported: COLLATE (at offset 29)"},
+	keyOf("the longest primary key", 250, ""),
+	keyOf("a primary key of more columns", 251, "s4ql: not supported: more than 250 columns in a PRIMARY KEY"),
 	{name: "a second column without a type", src: "create table t (a int primary key, b) strict, without rowid", err: "s4ql: not supported: column without a type (at offset 36)"},
 
 	// Slice 5: INSERT of several values.
@@ -1364,8 +1411,11 @@ var checkCases = []checkCase{
 	{name: "IN of a table", src: "select k from t where k in u", err: "s4ql: not supported: IN of a table (at offset 22)"},
 	{name: "NOT IN of a table-valued function", src: "select k from t where k not in json_each(1)", err: "s4ql: not supported: IN of a table (at offset 22)"},
 	{name: "IN of a table as a result column", src: "select k in u from t", err: "s4ql: not supported: IN of a table (at offset 7)"},
-	{name: "a row value before IN", src: "select k from t where (k, v) in ((1, 2))", err: "s4ql: not supported: row value (at offset 22)"},
-	{name: "a row value in an IN list", src: "select k from t where k in ((1, 2))", err: "s4ql: not supported: row value (at offset 28)"},
+	{name: "a row value before IN", src: "select k from t where (k, v) in ((1, 2))", err: "s4ql: not supported: row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN, or ((a <> 1 OR b <> 2) AND (a <> 3 OR b <> 4)) for NOT IN (at offset 22)"},
+	{name: "a row value before IN of VALUES", src: "select k from t where (k, v) in (values (1, 2), (3, 4))", err: "s4ql: not supported: row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN, or ((a <> 1 OR b <> 2) AND (a <> 3 OR b <> 4)) for NOT IN (at offset 22)"},
+	{name: "a row value before IN of VALUES and a subquery", src: "select k from t where (k, v) in (values (1, 2) except select 1, 2)", err: "s4ql: not supported: IN of a subquery (at offset 22)"},
+	{name: "a row value before IN of a subquery", src: "select k from t where (k, v) in (select 1, 2)", err: "s4ql: not supported: IN of a subquery (at offset 22)"},
+	{name: "a row value in an IN list", src: "select k from t where k in ((1, 2))", err: "s4ql: not supported: row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN, or ((a <> 1 OR b <> 2) AND (a <> 3 OR b <> 4)) for NOT IN (at offset 28)"},
 	{name: "a parameter before IN", src: "select k from t where ? in (k, v)",
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 33}, Table: name("t", "t", 14), Columns: []stmt.Name{name("k", "k", 7)}, Where: []stmt.Condition{{Tested: param(1, 22), Operator: stmt.OpIn, List: []stmt.Term{ex(ec("k", 28), 28, 29), ex(ec("v", 31), 31, 32)}}}}},
 	{name: "an expression without a column before IN", src: "select k from t where 1 + 1 in (k)",
@@ -2372,7 +2422,7 @@ var checkCases = []checkCase{
 	{name: "create table if not exists as select", src: "create table if not exists t as select 1", err: "s4ql: not supported: CREATE TABLE AS (at offset 29)"},
 	{name: "create table if not exists of a table that is not strict", src: "create table if not exists t (v int primary key) without rowid", err: "s4ql: not supported: table without STRICT (at offset 62)"},
 	{name: "create table if not exists with an unknown type", src: "create table if not exists t (v foo primary key) strict, without rowid", err: "s4ql: not supported: column type other than INT, INTEGER, REAL, TEXT, or BLOB (at offset 32)"},
-	{name: "create table if not exists with a second primary key", src: "create table if not exists t (v int primary key, w int primary key) strict, without rowid", err: "s4ql: not supported: second PRIMARY KEY (at offset 55)"},
+	{name: "create table if not exists with a second primary key", src: "create table if not exists t (v int primary key, w int primary key) strict, without rowid", err: "s4ql: not supported: second PRIMARY KEY; write one after the columns, with every column of the key, as in PRIMARY KEY (a, b) (at offset 55)"},
 	{name: "create table if not exists of a reserved name", src: "create table if not exists sqlite_x (v int primary key) strict, without rowid", err: "s4ql: not supported: reserved table name (at offset 27)"},
 	{name: "create table if not exists of the name of a virtual table of SQLite", src: "create table if not exists json_each (v int primary key) strict, without rowid", err: "s4ql: not supported: name of a virtual table of SQLite (at offset 27)"},
 	{name: "drop table if exists of a table in main", src: "drop table if exists main.t", err: "s4ql: not supported: schema name (at offset 21)"},
@@ -3636,6 +3686,17 @@ func set(column stmt.Name, v stmt.Term) stmt.Assignment {
 	return stmt.Assignment{Column: column, Value: v}
 }
 
+// keyed is the CREATE TABLE of a text of the length end, with a table constraint PRIMARY KEY of the names key.
+func keyed(table string, offset, end int, key []stmt.Name, columns ...stmt.Column) *stmt.CreateTable {
+	return &stmt.CreateTable{Span: stmt.Span{Start: 0, End: end}, Table: name(table, table, offset), Columns: columns, PrimaryKey: key}
+}
+
+// ifNotExists is s with IF NOT EXISTS.
+func ifNotExists(s *stmt.CreateTable) *stmt.CreateTable {
+	s.IfNotExists = true
+	return s
+}
+
 // column of a CREATE TABLE.
 func column(raw, value string, offset int, typ stmt.Type, primaryKey, notNull bool) stmt.Column {
 	return stmt.Column{Name: name(raw, value, offset), Type: typ, PrimaryKey: primaryKey, NotNull: notNull}
@@ -3843,6 +3904,35 @@ func ecount(n stmt.Name, start, end int) stmt.Expression {
 // eagg is a 1-argument aggregate a, with the function name n and argument arg, at [start, end).
 func eagg(a stmt.Aggregate, n stmt.Name, start, end int, arg stmt.Expression) stmt.Expression {
 	return stmt.Expression{Kind: stmt.ExprAggregate, Aggregate: a, Name: n, Operands: []stmt.Expression{arg}, Span: stmt.Span{Start: start, End: end}}
+}
+
+// keyOf is the case of a CREATE TABLE of n columns whose primary key holds all of them, from the last to
+// the first, which the pass refuses at the last one with the error err, or takes if err is "".
+func keyOf(what string, n int, err string) checkCase {
+	var b strings.Builder
+	b.WriteString("create table t (")
+	var columns []stmt.Column
+	for i := range n {
+		cn := fmt.Sprint("c", i)
+		columns = append(columns, column(cn, cn, b.Len(), stmt.TypeInt, true, false))
+		b.WriteString(cn + " int, ")
+	}
+	b.WriteString("primary key (")
+	var key []stmt.Name
+	for i := range n {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		cn := fmt.Sprint("c", n-1-i)
+		key = append(key, name(cn, cn, b.Len()))
+		b.WriteString(cn)
+	}
+	last := key[n-1].Offset
+	b.WriteString(")) strict, without rowid")
+	if err != "" {
+		return checkCase{name: what, src: b.String(), err: fmt.Sprintf("%v (at offset %v)", err, last)}
+	}
+	return checkCase{name: what, src: b.String(), want: keyed("t", 13, b.Len(), key, columns...)}
 }
 
 // manyColumns is the case of a CREATE TABLE of n columns, c0 to c{n-1}, of which c0 is the primary
@@ -4379,7 +4469,7 @@ func TestCheck(t *testing.T) {
 			{"create table if not exists u (" + manyColumns + ") strict, without rowid", "too many columns on u", "too many columns on u", "", false},
 			{"create table if not exists u (v int primary key) strict, without rowid", "", "attempt to write a readonly database", "", true},
 			{"create table if not exists t (a foo primary key) strict, without rowid", "", "", "column type other than INT, INTEGER, REAL, TEXT, or BLOB", false},
-			{"create table if not exists t (a int primary key, b int primary key) strict, without rowid", "", "", "second PRIMARY KEY", false},
+			{"create table if not exists t (a int primary key, b int primary key) strict, without rowid", "", "", "second PRIMARY KEY; write one after the columns, with every column of the key, as in PRIMARY KEY (a, b)", false},
 			{"create table if not exists t (a int) strict, without rowid", "", "", "table without PRIMARY KEY", false},
 			{"create table if not exists t (a int primary key)", "", "", "table without STRICT and WITHOUT ROWID", false},
 			{"create table if not exists t (a int primary key autoincrement) strict, without rowid", "", "", "AUTOINCREMENT", false},

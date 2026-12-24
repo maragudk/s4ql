@@ -263,8 +263,13 @@ func (d *DistinctModel) refuse() {
 		}
 		of(c.expression)
 		for side := range m.tables {
-			key := slices.IndexFunc(d.columns, func(c distinctColumn) bool { return c.side == side && c.position == m.key(side) })
-			tied = tied || sides[side] && (key < 0 || !d.orders(key))
+			if !sides[side] {
+				continue
+			}
+			for _, position := range KeyOf(m.tables[side].Columns) {
+				key := slices.IndexFunc(d.columns, func(c distinctColumn) bool { return c.side == side && c.position == position })
+				tied = tied || key < 0 || !d.orders(key)
+			}
 		}
 	}
 	if !tied {
@@ -302,8 +307,14 @@ func (d *DistinctModel) choose(forced *Access) error {
 			return nil
 		}
 	}
-	if v, ok := pinOf(columns, terms, m.key(0), false); ok && forced == nil {
-		d.access = Access{Get: true, Pins: []any{v}}
+	var get []any
+	for _, position := range KeyOf(columns) {
+		if v, ok := pinOf(columns, terms, position, false); ok {
+			get = append(get, v)
+		}
+	}
+	if len(get) == len(KeyOf(columns)) && forced == nil {
+		d.access = Access{Get: true, Pins: get}
 		return nil
 	}
 	best := -1
@@ -380,7 +391,7 @@ func (d *DistinctModel) delivers(key []IndexKeyColumn, pinned func(position int)
 	holds := func(position int) bool {
 		return pinned(position) || slices.ContainsFunc(begins, func(k IndexKeyColumn) bool { return k.Position == position })
 	}
-	if holds(d.visits.key(0)) {
+	if !slices.ContainsFunc(KeyOf(d.visits.tables[0].Columns), func(position int) bool { return !holds(position) }) {
 		return true, backward, turns
 	}
 	for _, c := range d.columns {

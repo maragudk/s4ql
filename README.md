@@ -19,7 +19,7 @@ Made with ✨sparkles✨ by [maragu](https://www.maragu.dev/): independent softw
 As of 2026-12-24:
 
 - **Works now,** through `database/sql`, with the package `maragu.dev/s4ql` as the driver:
-  - `create table` and `drop table` of a strict table with one or more columns, exactly one of them the primary key, and a `default` on a column that is a literal or an expression in parentheses, computed for each row: literals, arithmetic, `||`, `lower`, `hex`, the current time, and `randomblob`.
+  - `create table` and `drop table` of a strict table with a primary key of one or more columns, and a `default` on a column that is a literal or an expression in parentheses, computed for each row: literals, arithmetic, `||`, `lower`, `hex`, the current time, and `randomblob`.
   - The column types `int`, `integer`, `real`, `text`, and `blob`. A value must have the exact type of its column.
   - Columns that are `not null`, and columns that take null.
   - `insert` of one or more rows, with literals, arguments, and expressions, with or without a list of columns. A column that the list leaves out gets its default.

@@ -605,6 +605,9 @@ func (b build) dropsDistinct(ctx context.Context, s *scan, d *distinct) (bool, e
 	if b.how.bugs.distinctSubquery && d.items == nil {
 		return true, nil
 	}
+	if key := primaryKey(s.table); b.how.bugs.keyDistinctPart && s.join == nil && len(key) > 1 && slices.ContainsFunc(d.keys, func(k distinctKey) bool { return k.position == key[0] }) {
+		return true, nil
+	}
 	if b.how.bugs.distinctKeyDropsJoin && s.join != nil && slices.ContainsFunc(d.keys, func(k distinctKey) bool {
 		return k.position >= 0 && slices.Contains(d.primaryOf(k.position), k.position)
 	}) {

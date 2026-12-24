@@ -9104,3 +9104,342 @@ returningexprs	4	1	reached: upsert do update without a conflict ok
 returningexprs	21	7	reached: upsert with DO NOTHING that computes a default expression: ok
 returningexprs	27	9	reached: upsert with DO UPDATE that computes a default expression: ok
 returningexprs	5	1	reached: upsert with excluded.c in DO UPDATE ok
+keys	42	14	insert with a parameter UNIQUE constraint failed
+keys	49	16	insert with a parameter ok
+keys	4	1	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
+keys	9	3	reached: NULL argument into a column that takes NULL ok
+keys	4	1	reached: NULL argument into the key NOT NULL constraint failed
+keys	6	2	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+keys	4	1	reached: NULL literal into a column that takes NULL ok
+keys	3	1	reached: NULL literal into the key NOT NULL constraint failed
+keys	4	1	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
+keys	4	1	reached: SET of the key NOT NULL constraint failed
+keys	27	9	reached: SET of the key UNIQUE constraint failed
+keys	16	5	reached: SET of the key ok, rows changed
+keys	9	3	reached: SET with argument int64 ok, rows changed
+keys	30	10	reached: SET with literal integer ok, rows changed
+keys	17	5	reached: SET with literal null ok, rows changed
+keys	140	46	reached: WHERE run by a sample of its paths
+keys	230	76	reached: WHERE run by every path
+keys	118	39	reached: WHERE run by every path on a table with an index
+keys	68	22	reached: WHERE with a value on the left run by every path
+keys	33	11	reached: WHERE with a value on the left run by every path on a table with an index
+keys	7	2	reached: argument empty string
+keys	69	23	reached: argument int64
+keys	18	6	reached: argument nil
+keys	32	10	reached: argument string
+keys	49	16	reached: arithmetic with a column in SET of a update, ok
+keys	12	4	reached: arithmetic: update that computes its key from its row that changed rows
+keys	28	9	reached: arithmetic: update that copies another column alone that changed rows
+keys	29	9	reached: arithmetic: update that sets a column from itself that changed rows
+keys	317	105	reached: changed both ways
+keys	50	16	reached: chosen a get
+keys	28	9	reached: chosen a get by a value on the left
+keys	6	2	reached: chosen a get of a table of several indexes
+keys	6	2	reached: chosen an index with 1 pinned
+keys	44	14	reached: chosen every row
+keys	3	1	reached: chosen every row of a table of several indexes
+keys	15	5	reached: chosen the primary key with 0 pinned and a range
+keys	10	3	reached: countdistinct: NULL that does not count
+keys	52	17	reached: countdistinct: count(distinct x) over a table
+keys	21	7	reached: countdistinct: count(distinct x) over a table: duplicate dropped
+keys	14	4	reached: countdistinct: duplicate apart from its like
+keys	154	51	reached: create index if not exists did its work
+keys	46	15	reached: create index if not exists did nothing: an index of the name exists
+keys	80	26	reached: create index of 1 columns ok
+keys	74	24	reached: create index of 2 columns ok
+keys	176	58	reached: create index of a column of type INT ok
+keys	52	17	reached: create index of a column of type TEXT ok
+keys	153	51	reached: create index of a column that takes NULL ok
+keys	40	13	reached: create index of a descending column ok
+keys	154	51	reached: create index ok
+keys	75	25	reached: create index that holds the primary key ok
+keys	422	140	reached: create table if not exists did its work
+keys	135	45	reached: create table if not exists did nothing: a table of the name exists
+keys	120	40	reached: create table of 3 columns ok
+keys	422	140	reached: create table of mixed types ok
+keys	120	40	reached: create table of which every column outside the key takes NULL ok
+keys	302	100	reached: create table of which some columns outside the key take NULL ok
+keys	110	36	reached: create table with the key at 0 ok
+keys	118	39	reached: create table with the key at 1 ok
+keys	105	35	reached: create table with the key at 2 ok
+keys	422	140	reached: create table with two columns of a type ok
+keys	6	2	reached: delete WHERE that tests a column more than once ok, rows changed
+keys	49	16	reached: delete that changes no row of a table with rows
+keys	56	18	reached: delete that changes some rows of a table
+keys	8	2	reached: delete with RETURNING * ok
+keys	16	5	reached: delete with RETURNING of names ok
+keys	24	8	reached: delete with RETURNING read by the access that the model chooses
+keys	3	1	reached: delete with RETURNING that gives NULL
+keys	13	4	reached: delete with RETURNING that gives a column of INT
+keys	7	2	reached: delete with RETURNING that gives a column of TEXT
+keys	11	3	reached: delete with RETURNING that gives no row
+keys	6	2	reached: delete with RETURNING that gives one row
+keys	7	2	reached: delete with RETURNING that gives several rows
+keys	24	8	reached: delete with RETURNING through Query ok
+keys	5	1	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+keys	50	16	reached: delete with WHERE ok, no row found
+keys	57	19	reached: delete with WHERE ok, rows changed
+keys	17	5	reached: delete with a value on the left ok, no row found
+keys	14	4	reached: delete with a value on the left ok, rows changed
+keys	98	32	reached: distinct: DISTINCT over a table
+keys	22	7	reached: distinct: DISTINCT over a table: duplicates dropped
+keys	8	2	reached: distinct: LIMIT 0
+keys	6	2	reached: distinct: delivered order
+keys	6	2	reached: distinct: duplicate apart from its first row
+keys	3	1	reached: distinct: duplicate in sorted order after as many rows as the LIMIT
+keys	18	6	reached: distinct: duplicate next to its first row
+keys	3	1	reached: distinct: duplicate with a NULL
+keys	3	1	reached: distinct: duplicate with a NULL beside a value
+keys	31	10	reached: distinct: rows that differ in the last column alone
+keys	11	3	reached: distinct: sorted order
+keys	3	1	reached: distinct: sorted order with LIMIT
+keys	10	3	reached: drop index if exists did its work
+keys	10	3	reached: drop index ok
+keys	61	20	reached: drop table if exists did its work
+keys	108	36	reached: exact write errors: an update or a delete judged by the rules of order
+keys	11	3	reached: insert into INT UNIQUE constraint failed
+keys	28	9	reached: insert into INT ok
+keys	7	2	reached: insert into TEXT ok
+keys	7	2	reached: insert with NULL in the key: NOT NULL constraint failed
+keys	6	2	reached: insert with RETURNING * ok
+keys	9	3	reached: insert with RETURNING of names ok
+keys	4	1	reached: insert with RETURNING that gives NULL
+keys	15	5	reached: insert with RETURNING that gives a column of INT
+keys	11	3	reached: insert with RETURNING that gives a column of TEXT
+keys	9	3	reached: insert with RETURNING that gives one row
+keys	11	3	reached: insert with RETURNING through Query UNIQUE constraint failed
+keys	15	5	reached: insert with RETURNING through Query ok
+keys	5	1	reached: insert with a list in another order NOT NULL constraint failed
+keys	4	1	reached: insert with a list in another order UNIQUE constraint failed
+keys	15	5	reached: insert with a list in another order ok
+keys	20	6	reached: insert without a list ok
+keys	10	3	reached: keys: advice followed: add the rest of the key to the ORDER BY
+keys	10	3	reached: keys: advice followed: create an index
+keys	5	1	reached: keys: advice followed: order by the whole key
+keys	12	4	reached: keys: advice followed: write the tables in the other order
+keys	50	16	reached: keys: delete that changes no row
+keys	57	19	reached: keys: delete that changes rows
+keys	10	3	reached: keys: groups that a key gives
+keys	10	3	reached: keys: groups that are sorted
+keys	16	5	reached: keys: inner join in delivered order
+keys	7	2	reached: keys: inner join in delivered order backward
+keys	5	1	reached: keys: inner join in delivered order with LIMIT
+keys	50	16	reached: keys: inner join in sorted order
+keys	3	1	reached: keys: inner join that is empty before it reads
+keys	22	7	reached: keys: inner join that looks up by 1 of 2 columns of the key
+keys	33	11	reached: keys: inner join that looks up by 1 of 2 columns of the key and a range
+keys	14	4	reached: keys: inner join that looks up by 1 of 3 columns of the key
+keys	7	2	reached: keys: inner join that looks up by 1 of 3 columns of the key and a range
+keys	11	3	reached: keys: inner join that looks up by 2 of 3 columns of the key
+keys	7	2	reached: keys: inner join that looks up by 2 of 3 columns of the key and a range
+keys	36	12	reached: keys: inner join that looks up by a key of one column
+keys	12	4	reached: keys: inner join that looks up by an index
+keys	59	19	reached: keys: inner join that looks up by every column of the key
+keys	30	10	reached: keys: inner join with GROUP BY
+keys	24	8	reached: keys: inner join with an aggregate
+keys	27	9	reached: keys: inner join with rows
+keys	39	13	reached: keys: inner join without a row
+keys	12	4	reached: keys: inner join: several matches of one row by 1 of 2 columns of the key
+keys	17	5	reached: keys: inner join: several matches of one row by 1 of 2 columns of the key and a range
+keys	11	3	reached: keys: inner join: several matches of one row by 1 of 3 columns of the key
+keys	3	1	reached: keys: inner join: several matches of one row by 1 of 3 columns of the key and a range
+keys	5	1	reached: keys: inner join: several matches of one row by 2 of 3 columns of the key
+keys	12	4	reached: keys: inner join: several matches of one row by an index
+keys	51	17	reached: keys: insert that changes rows
+keys	12	4	reached: keys: insert that fails: NOT NULL constraint failed
+keys	43	14	reached: keys: insert that fails: UNIQUE constraint failed
+keys	12	4	reached: keys: join of 3 tables in delivered order
+keys	5	1	reached: keys: join of 3 tables in delivered order backward
+keys	3	1	reached: keys: join of 3 tables in delivered order with LIMIT
+keys	19	6	reached: keys: join of 3 tables in sorted order
+keys	3	1	reached: keys: join of 3 tables in sorted order with LIMIT
+keys	7	2	reached: keys: join of 3 tables that is empty before it reads
+keys	43	14	reached: keys: join of 3 tables that looks up by 1 of 2 columns of the key
+keys	56	18	reached: keys: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+keys	9	3	reached: keys: join of 3 tables that looks up by 1 of 3 columns of the key
+keys	6	2	reached: keys: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+keys	4	1	reached: keys: join of 3 tables that looks up by 2 of 3 columns of the key
+keys	13	4	reached: keys: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+keys	35	11	reached: keys: join of 3 tables that looks up by a key of one column
+keys	90	30	reached: keys: join of 3 tables that looks up by every column of the key
+keys	13	4	reached: keys: join of 3 tables with GROUP BY
+keys	18	6	reached: keys: join of 3 tables with an aggregate
+keys	20	6	reached: keys: join of 3 tables with rows
+keys	35	11	reached: keys: join of 3 tables without a row
+keys	53	17	reached: keys: join of 3 tables: earlier rows without a match
+keys	23	7	reached: keys: left join in delivered order
+keys	10	3	reached: keys: left join in sorted order
+keys	5	1	reached: keys: left join in sorted order with LIMIT
+keys	3	1	reached: keys: left join that is empty before it reads
+keys	15	5	reached: keys: left join that looks up by 1 of 2 columns of the key
+keys	12	4	reached: keys: left join that looks up by 1 of 2 columns of the key and a range
+keys	3	1	reached: keys: left join that looks up by 1 of 3 columns of the key
+keys	6	2	reached: keys: left join that looks up by 1 of 3 columns of the key and a range
+keys	4	1	reached: keys: left join that looks up by 2 of 3 columns of the key
+keys	3	1	reached: keys: left join that looks up by 2 of 3 columns of the key and a range
+keys	17	5	reached: keys: left join that looks up by a key of one column
+keys	30	10	reached: keys: left join that looks up by every column of the key
+keys	7	2	reached: keys: left join with GROUP BY
+keys	20	6	reached: keys: left join with an aggregate
+keys	17	5	reached: keys: left join with rows
+keys	4	1	reached: keys: left join without a row
+keys	9	3	reached: keys: left join: several matches of one row by 1 of 2 columns of the key
+keys	3	1	reached: keys: left join: several matches of one row by 1 of 2 columns of the key and a range
+keys	53	17	reached: keys: left row without a match
+keys	10	3	reached: keys: refused by the rules: LIMIT under an ORDER BY that can tie
+keys	5	1	reached: keys: refused by the rules: LIMIT without ORDER BY
+keys	21	7	reached: keys: refused by the rules: join without a lookup
+keys	10	3	reached: keys: refused: add the rest of the key to the ORDER BY
+keys	10	3	reached: keys: refused: create an index
+keys	11	3	reached: keys: refused: leave ASC out of a PRIMARY KEY
+keys	10	3	reached: keys: refused: leave DESC out of a PRIMARY KEY
+keys	20	6	reached: keys: refused: name a column of a PRIMARY KEY once
+keys	5	1	reached: keys: refused: order by the whole key
+keys	11	3	reached: keys: refused: write ON CONFLICT in the INSERT
+keys	15	5	reached: keys: refused: write one PRIMARY KEY
+keys	11	3	reached: keys: refused: write the tables in the other order
+keys	52	17	reached: keys: select by 1 of 2 columns of the key
+keys	34	11	reached: keys: select by 1 of 2 columns of the key and a range
+keys	44	14	reached: keys: select by 1 of 3 columns of the key
+keys	19	6	reached: keys: select by 1 of 3 columns of the key and a range
+keys	11	3	reached: keys: select by 2 of 3 columns of the key
+keys	25	8	reached: keys: select by 2 of 3 columns of the key and a range
+keys	28	9	reached: keys: select by a range of the first column of the key
+keys	26	8	reached: keys: select by an index
+keys	4	1	reached: keys: select by an index and a range
+keys	72	24	reached: keys: select by every column of the key
+keys	170	56	reached: keys: select by every row
+keys	63	21	reached: keys: select in delivered order
+keys	24	8	reached: keys: select in delivered order backward
+keys	7	2	reached: keys: select in delivered order backward with LIMIT
+keys	28	9	reached: keys: select in delivered order with LIMIT
+keys	47	15	reached: keys: select in sorted order
+keys	3	1	reached: keys: select in sorted order with LIMIT
+keys	19	6	reached: keys: select that fails: s4ql: division by zero
+keys	18	6	reached: keys: select that is empty before it reads
+keys	38	12	reached: keys: select with GROUP BY
+keys	51	17	reached: keys: select with an aggregate
+keys	114	38	reached: keys: select with rows
+keys	13	4	reached: keys: select with rows before its error
+keys	91	30	reached: keys: select without a row
+keys	28	9	reached: keys: update of 1 of 2 columns of the key that changes no row
+keys	15	5	reached: keys: update of 1 of 2 columns of the key that changes rows
+keys	3	1	reached: keys: update of 1 of 2 columns of the key that fails: NOT NULL constraint failed
+keys	25	8	reached: keys: update of 1 of 2 columns of the key that fails: UNIQUE constraint failed
+keys	17	5	reached: keys: update of 1 of 3 columns of the key that changes no row
+keys	13	4	reached: keys: update of 1 of 3 columns of the key that changes rows
+keys	10	3	reached: keys: update of 1 of 3 columns of the key that fails: UNIQUE constraint failed
+keys	7	2	reached: keys: update of 2 of 2 columns of the key that changes no row
+keys	3	1	reached: keys: update of 2 of 2 columns of the key that changes rows
+keys	6	2	reached: keys: update of 2 of 2 columns of the key that fails: UNIQUE constraint failed
+keys	7	2	reached: keys: update of 3 of 3 columns of the key that changes no row
+keys	3	1	reached: keys: update of 3 of 3 columns of the key that fails: UNIQUE constraint failed
+keys	31	10	reached: keys: update of other columns than those of the key that changes no row
+keys	80	26	reached: keys: update of other columns than those of the key that changes rows
+keys	1368	456	reached: keys: upsert that changes no row
+keys	2277	759	reached: keys: upsert that changes rows
+keys	65	21	reached: keys: upsert that fails: 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+keys	32	10	reached: keys: upsert that fails: NOT NULL constraint failed
+keys	7	2	reached: literal empty text
+keys	67	22	reached: literal integer
+keys	14	4	reached: literal null
+keys	31	10	reached: literal text
+keys	426	142	reached: path backward
+keys	436	145	reached: path forward
+keys	59	19	reached: path of an index of a descending column
+keys	26	8	reached: path of an index that holds every column
+keys	138	46	reached: path of an index with 0 pinned
+keys	15	5	reached: path of an index with 0 pinned and a range
+keys	25	8	reached: path of an index with 1 pinned
+keys	3	1	reached: path of an index with 1 pinned and a range
+keys	7	2	reached: path of an index with 2 pinned
+keys	334	111	reached: path of every row
+keys	24	8	reached: path of the primary key with 0 pinned and a range
+keys	144	48	reached: path of the primary key with 1 pinned
+keys	11	3	reached: path with a pin of NULL
+keys	3	1	reached: path with a range on a descending column
+keys	273	91	reached: plan of the cache checked
+keys	109	36	reached: replay of indexes into an empty cache
+keys	109	36	reached: restart with indexes in the cache
+keys	13	4	reached: rows: RETURNING in the order of the text
+keys	6	2	reached: rows: RETURNING in the reverse of the order of the text
+keys	8	2	reached: rows: do nothing that writes some of its rows
+keys	5	1	reached: rows: do nothing with RETURNING with parameters
+keys	5	1	reached: rows: do nothing with RETURNING: ok
+keys	21	7	reached: rows: do nothing with parameters
+keys	4	1	reached: rows: do nothing: fails on the first row: NOT NULL constraint failed
+keys	21	7	reached: rows: do nothing: ok
+keys	27	9	reached: rows: do update that changes a row
+keys	4	1	reached: rows: do update that writes some of its rows
+keys	4	1	reached: rows: do update whose row meets an earlier one
+keys	7	2	reached: rows: do update with RETURNING that changes a row
+keys	11	3	reached: rows: do update with RETURNING with parameters
+keys	11	3	reached: rows: do update with RETURNING: ok
+keys	46	15	reached: rows: do update with parameters
+keys	4	1	reached: rows: do update: fails on a later row
+keys	5	1	reached: rows: do update: fails on a later row: NOT NULL constraint failed
+keys	3	1	reached: rows: do update: fails on the first row
+keys	4	1	reached: rows: do update: fails on the first row: NOT NULL constraint failed
+keys	46	15	reached: rows: do update: ok
+keys	32	10	reached: rows: fails before its rows: 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+keys	6	2	reached: rows: insert with RETURNING with parameters
+keys	4	1	reached: rows: insert with RETURNING: fails on a later row
+keys	6	2	reached: rows: insert with RETURNING: fails on the first row
+keys	6	2	reached: rows: insert with RETURNING: ok
+keys	10	3	reached: rows: insert with parameters
+keys	13	4	reached: rows: insert: fails on a later row
+keys	16	5	reached: rows: insert: fails on a later row: UNIQUE constraint failed
+keys	11	3	reached: rows: insert: fails on the first row
+keys	3	1	reached: rows: insert: fails on the first row: NOT NULL constraint failed
+keys	14	4	reached: rows: insert: fails on the first row: UNIQUE constraint failed
+keys	10	3	reached: rows: insert: ok
+keys	4	1	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+keys	1170	390	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+keys	71	23	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+keys	3	1	reached: update WHERE that tests a column more than once ok, rows changed
+keys	8	2	reached: update that changes every row of a table with rows
+keys	56	18	reached: update that changes no row of a table with rows
+keys	47	15	reached: update that changes some rows of a table
+keys	14	4	reached: update with RETURNING * ok
+keys	11	3	reached: update with RETURNING of names ok
+keys	27	9	reached: update with RETURNING read by the access that the model chooses
+keys	5	1	reached: update with RETURNING that gives NULL
+keys	14	4	reached: update with RETURNING that gives a column of INT
+keys	11	3	reached: update with RETURNING that gives a column of TEXT
+keys	11	3	reached: update with RETURNING that gives no row
+keys	4	1	reached: update with RETURNING that gives one row
+keys	10	3	reached: update with RETURNING that gives several rows
+keys	4	1	reached: update with RETURNING that sets a column of an index ok
+keys	6	2	reached: update with RETURNING that sets the key UNIQUE constraint failed
+keys	12	4	reached: update with RETURNING that sets the key ok
+keys	3	1	reached: update with RETURNING through Query UNIQUE constraint failed
+keys	25	8	reached: update with RETURNING through Query ok
+keys	7	2	reached: update with RETURNING whose rows came in the order of the key
+keys	8	2	reached: update with RETURNING whose rows came in the reverse of the order of the key
+keys	3	1	reached: update with WHERE NOT NULL constraint failed
+keys	17	5	reached: update with WHERE UNIQUE constraint failed
+keys	56	18	reached: update with WHERE ok, no row found
+keys	47	15	reached: update with WHERE ok, rows changed
+keys	22	7	reached: update with a value on the left ok, no row found
+keys	11	3	reached: update with a value on the left ok, rows changed
+keys	10	3	reached: update without WHERE UNIQUE constraint failed
+keys	8	2	reached: update without WHERE ok, rows changed
+keys	1813	604	reached: upsert do nothing on a conflict ok
+keys	2507	835	reached: upsert do nothing without a conflict ok
+keys	14	4	reached: upsert do update on a conflict ok
+keys	5	1	reached: upsert do update on a conflict whose WHERE is false
+keys	6	2	reached: upsert do update with WHERE on a conflict ok
+keys	20	6	reached: upsert do update with WHERE without a conflict ok
+keys	27	9	reached: upsert do update without a conflict ok
+keys	33	11	reached: upsert that SQLite does not prepare 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+keys	17	5	reached: upsert whose row SQLite refuses NOT NULL constraint failed
+keys	7	2	reached: upsert with RETURNING on a conflict ok
+keys	21	7	reached: upsert with RETURNING that gives a row
+keys	16	5	reached: upsert with RETURNING without a conflict ok
+keys	7	2	reached: upsert with arithmetic in DO UPDATE ok
+keys	14	4	reached: upsert with excluded.c in DO UPDATE ok
+keys	3	1	reached: value on the left UNIQUE constraint failed
+keys	45	15	reached: value on the left of = finds no row
+keys	27	9	reached: value on the left of = finds rows
+keys	6	2	reached: value on the left on a table that a create table if not exists found
