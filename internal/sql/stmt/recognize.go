@@ -431,7 +431,7 @@ func (r *recognizer) column(d *ast.ColumnDef, key bool) Column {
 		case *ast.UniqueConstraint:
 			if r.inAdd && r.isNext(k.Unique) {
 				// SQLite gives `Cannot add a UNIQUE column`.
-				r.reject("UNIQUE on an added column; add the column without it, and before each write of a value, look for a row that has it, in the same transaction")
+				r.reject("UNIQUE on an added column; add the column without it, and before each write of a value, also to a row that the table has, look for a row that has it, in the same transaction")
 			}
 			r.unexpected()
 		default:
@@ -4158,11 +4158,6 @@ func (r *recognizer) drop(c *ast.Drop) Statement {
 	return nil
 }
 
-// rebuild is what to write in place of a change of a table that no statement of s4ql makes, which
-// makes the table again. The rows are read in full before the table is dropped, since the
-// application holds them in between.
-const rebuild = "; in one transaction, read all rows, drop the table, create it "
-
 // alterTable: ALTER TABLE name ADD, an optional COLUMN, and a column, as CREATE TABLE declares one.
 // Every other action is not supported, by its own name and with what to write in its place, at the
 // first token of the statement.
@@ -4170,9 +4165,11 @@ const rebuild = "; in one transaction, read all rows, drop the table, create it 
 // PRIMARY KEY and a default that is not constant are part of the form, since SQLite gives them an
 // error of its own once it has found the table: see [AddColumn.ColumnError].
 func (r *recognizer) alterTable(c *ast.AlterTable) *AddColumn {
+	// The rows are read in full before the table is dropped, since the application holds them in between.
+	const rebuild = "; in one transaction, read all rows, drop the table, create it "
 	switch a := c.Action.(type) {
 	case *ast.RenameTable:
-		r.reject("ALTER TABLE RENAME TO; in one transaction, create the table under the new name, insert the rows that a SELECT of the old one gives, drop the old one, and create its indexes on the new one")
+		r.reject("ALTER TABLE RENAME TO; in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one")
 	case *ast.RenameColumn:
 		r.reject("ALTER TABLE RENAME COLUMN" + rebuild + "with the new name of the column, insert the rows, and create its indexes again")
 	case *ast.DropColumn:
@@ -4183,7 +4180,7 @@ func (r *recognizer) alterTable(c *ast.AlterTable) *AddColumn {
 		}
 		r.reject("ALTER TABLE ALTER COLUMN DROP NOT NULL" + rebuild + "without NOT NULL on the column, insert the rows, and create its indexes again")
 	case *ast.AddCheck:
-		r.reject("ALTER TABLE ADD CHECK; check the values in the application before each write")
+		r.reject("ALTER TABLE ADD CHECK; check the values in the application, those of the rows that the table has and those of each later write")
 	case *ast.DropConstraint:
 		r.reject("ALTER TABLE DROP CONSTRAINT, since no table has a constraint with a name")
 	}
@@ -4204,22 +4201,22 @@ func (r *recognizer) alterTable(c *ast.AlterTable) *AddColumn {
 	if r.tree.Semi.Present() {
 		end = r.tree.Semi.Offset
 	}
-	if offset, ok := openComment(r.src, s.Column.Name.Offset, end); ok {
+	from := s.Column.Name.Offset
+	s.SQL = strings.TrimRight(r.src[from:end], "; \t\n\v\f\r")
+	if offset, ok := openComment(r.src, from, from+len(s.SQL)); ok {
 		panic(stop{&NotSupportedError{What: "comment at the end of ALTER TABLE ADD COLUMN; put it after a semicolon", Offset: offset}})
 	}
 	return s
 }
 
-// openComment reports whether the text of the column that src holds from one offset to another ends
-// in a comment that is open without what follows it, and gives the offset of the comment. SQLite
-// writes the text into the statement that it keeps for the table, without the spaces and semicolons at
-// its end, and with the rest of that statement after it on the same line, which such a comment
-// swallows: SQLite then gives `error in table t after add column: incomplete input`, and adds
+// openComment reports whether the text of an added column, [AddColumn.SQL], which src holds from one
+// offset to another, ends in a comment that is open without what follows it, and gives the offset of
+// the comment. SQLite writes the text into the statement that it keeps for the table, with the rest of
+// that statement after it on the same line, which such a comment swallows: SQLite then gives `error in table t after add column: incomplete input`, and adds
 // nothing.
 func openComment(src string, from, end int) (int, bool) {
-	kept := from + len(strings.TrimRight(src[from:end], "; \t\n\v\f\r"))
 	last, comment := from, false
-	for pos := from; pos < kept; {
+	for pos := from; pos < end; {
 		kind, n := token.Next(src[pos:])
 		if n == 0 {
 			break
@@ -4230,7 +4227,7 @@ func openComment(src string, from, end int) (int, bool) {
 	if !comment {
 		return 0, false
 	}
-	text := src[last:kept]
+	text := src[last:end]
 	closed := strings.HasPrefix(text, "/*") && len(text) >= len("/**/") && strings.HasSuffix(text, "*/")
 	return last, !closed
 }

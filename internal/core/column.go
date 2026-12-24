@@ -42,16 +42,23 @@ func (t *table) position(name string) int {
 // for a table that was created with the column. addColumn looks the table up again, which checks
 // that, and gives the table with the column.
 //
-// It fails as [conn.create] does for a table whose statement with the column is longer than the
+// It fails as [conn.create] does for a table whose statement with the column is too long for the
 // length limit.
+//
+// Since the table is strict, SQLite then checks every row of it with `pragma quick_check`, so each
+// addition reads the whole table once, also at replay. A read that fails there gives no error, and the
+// column is added.
 func (c *conn) addColumn(t *table, col column) (*table, error) {
 	with := &table{name: t.name, columns: append(slices.Clone(t.columns), col), key: t.key, inKey: append(slices.Clone(t.inKey), false)}
 	sql, err := with.createSQL()
 	if err != nil {
 		return nil, err
 	}
-	if kept := len(sql) - len("main."); kept > c.limit {
-		return nil, fmt.Errorf("%w: %w: a table whose statement in the cache is %v bytes with the column, where the limit is %v", ErrInvalid, ErrTooLongForCache, kept, c.limit)
+	// SQLite writes the statement into a row of sqlite_schema, beside `table`, the name twice, and the
+	// number of a page, and refuses a row longer than the limit. The rest of the row is at most 24 bytes
+	// and the names.
+	if row := len(sql) - len("main.") + 2*len(t.name) + 24; row > c.limit {
+		return nil, fmt.Errorf("%w: %w: a table whose statement in the cache is %v bytes with the column, in a row of %v, where the limit is %v", ErrInvalid, ErrTooLongForCache, len(sql)-len("main."), row, c.limit)
 	}
 	var b strings.Builder
 	b.WriteString("alter table main.")

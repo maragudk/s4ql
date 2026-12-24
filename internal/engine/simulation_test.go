@@ -239,6 +239,8 @@ type txRecord struct {
 	readOnly bool
 	// stmts of the transaction, in their order.
 	stmts []*attempt
+	// adds is whether [run.leaveOpen] added a column in it.
+	adds bool
 	// committed is the number of writes whose commit had returned when the begin was called.
 	committed int
 	// start, began, ending, and stop are the numbers of the run's clock of events when the begin was
@@ -2333,6 +2335,7 @@ func (r *run) handover(ctx context.Context, n, peer *node, rnd hostRand, c *engi
 			start = len(r.store.History())
 		}
 		if late {
+			adds := open.adds
 			n.do(ctx, "commit across takeover", func(ctx context.Context) {
 				ctx, cancel := n.inst.WithTimeout(ctx, 30*time.Second)
 				defer cancel()
@@ -2342,6 +2345,9 @@ func (r *run) handover(ctx context.Context, n, peer *node, rnd hostRand, c *engi
 					r.violate(ctx, "%v commit across takeover: swap refused %v, commit %v", n.name, refused, err)
 				} else {
 					r.event("turns: commit swap refused after takeover")
+					if adds {
+						r.event("turns: commit swap of an added column refused after takeover")
+					}
 				}
 			})
 			open = nil
@@ -2494,6 +2500,15 @@ func (r *run) leaveOpen(ctx context.Context, n *node, c *engine.Conn, key string
 	r.mu.Lock()
 	tx.began = r.tick()
 	r.mu.Unlock()
+	if r.q.Profile() == stmttest.AddColumns && tx.id%2 == 0 {
+		// The peer that takes over must never see the column, unless the transaction commits first.
+		if a := r.statement(ctx, n, c, n.gen, stmttest.Call{Src: fmt.Sprintf("alter table relay add column o%d int not null default %d", tx.id, tx.id), Supported: true}, tx); a.state != succeeded {
+			r.violate(ctx, "%v failed to add a column to relay in an open transaction: %v", n.name, a.state)
+			_ = c.Rollback(ctx)
+			return nil
+		}
+		tx.adds = true
+	}
 	a := r.statement(ctx, n, c, n.gen, stmttest.Call{Src: fmt.Sprintf("insert into relay (%s) values (-%d)", key, tx.id), Supported: true}, tx)
 	if a.state != succeeded {
 		r.violate(ctx, "%v failed to insert into relay in an open transaction: %v", n.name, a.state)
@@ -3736,6 +3751,8 @@ func (r *run) verify(ctx context.Context) {
 				}
 				r.violate(ctx, "commit %v: %v%v", k+1, detail, failure)
 			}
+			// The commit is over: a statement of its own finds a table that it emptied without rows, and no more.
+			o.filled = nil
 		}
 	}
 	nothing := r.verifyTxs(ctx, log, index, inLog)
@@ -6366,9 +6383,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		eventOther    = "the event of the insert has "
 	)
 	// differs is of a read whose rows are not those of SQLite, and olderRow are what a wrong value of a
-	// row that is older than its column changes else.
+	// row that is older than its column changes else: the rows that a condition finds, and a sum that is
+	// too large for an integer in SQLite and not in the engine.
 	const differs = `, and in SQLite columns "`
-	olderRow := []string{" rows in SQLite, and its caller was told ", " in SQLite, and its caller read columns ", " after the statements of the commit", "no matching group order", ", and the rules, in their order, ", "the replay of the log holds"}
+	olderRow := []string{" rows in SQLite, and its caller was told ", " in SQLite, and its caller read columns ", " after the statements of the commit", "no matching group order", ", and the rules, in their order, ", "the replay of the log holds", " changes no row, is in no commit, and changes ", " fails in SQLite: 19/3091: cannot store REAL value in INT column "}
 	stored := []string{" for its key after the statements of the commit", "the replay of the log holds", ` gives columns "`, ", and the rules, in their order, ", " rows in SQLite, and its caller was told ", "the insert is in the log, and by the rules it fails"}
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
@@ -7196,10 +7214,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The bugs of ALTER TABLE ADD COLUMN. A wrong value of a row that is older than the column shows in
 		// a read first, and then in the rows that a later write takes, changes, and gives back.
 		{"addedNull", defaultWorkload, "default", stmttest.AddColumns, append([]string{differs}, olderRow...)},
-		{"addedRecomputed", defaultWorkload, "default", stmttest.AddColumns, append([]string{differs}, olderRow...)},
+		{"addedRecomputed", defaultWorkload, "default", stmttest.AddColumns, append([]string{"the replay of the log holds", differs}, olderRow...)},
 		// The log itself is wrong, also where each instance that replays it stops.
 		{"addedAfterRows", defaultWorkload, "default", stmttest.AddColumns, []string{" columns in their order", "the log is broken: it upserts column "}},
-		{"addedReversed", defaultWorkload, "default", stmttest.AddColumns, append([]string{differs, " is of another type than its column, ", "the log is broken: row "}, olderRow...)},
+		{"addedReversed", defaultWorkload, "default", stmttest.AddColumns, append([]string{"the replay of the log holds", differs, " is of another type than its column, ", "the log is broken: row "}, olderRow...)},
 		{"emptiedTakes", defaultWorkload, "default", stmttest.AddColumns, []string{"and the rules not supported (", "the column is in the log, and the rules give not supported (", "whose rows have no value for it"}},
 		// The columns of a read, or what it computes from the wrong one.
 		{"addedEarly", defaultWorkload, "default", stmttest.AddColumns, append([]string{differs, "internal error: a comparison of a value of kind "}, olderRow...)},
@@ -7274,6 +7292,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			if b.profile == stmttest.Keys {
 				// The tables of the profile that have a key of several columns.
 				form = regexp.MustCompile(`\b(lines|links)\b`)
+			}
+			if b.profile == stmttest.AddColumns && bug != "staleSwap" {
+				// A column that the profile adds, or a log that no instance can replay.
+				form = regexp.MustCompile(`\b[nNrsb][123]\b|"s ""3"|the log is broken: `)
 			}
 			grouped := strings.HasPrefix(bug, "group") || strings.HasPrefix(bug, "spool")
 			// The probes of the spools that start in Go name no aggregate.

@@ -3691,6 +3691,10 @@ func (p *pair) dueRefusal(src string, s stmt.Statement, args []any, r outcome, o
 		return ""
 	}
 	switch {
+	case addOf(s) != nil:
+		if rule := p.addRefusal(addOf(s), o); rule != "" {
+			return fmt.Sprintf("%q: s4ql gives %v, and s4ql's rule refuses it with %q", src, r, rule)
+		}
 	case upsertOf(s) != nil:
 		if refusals := p.upsertRefusals(src, upsertOf(s), boundArgs(args), o); len(refusals) > 0 {
 			return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and the rules refuse it first with one of %q", src, args, r, refusals)

@@ -396,8 +396,9 @@ func TestTx_AddColumn_limit(t *testing.T) {
 	}
 	wide := []s4qlpb.Type{s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_TEXT}
 
-	t.Run("should add a column with which the statement of the table is as long as the limit, open the cache again and replay it, and refuse one a byte longer and go on", func(t *testing.T) {
-		n := limit - len(`create table "t" ("k" int primary key, "" int) strict, without rowid`)
+	t.Run("should add a column with which the row of the table in the schema is as long as the limit, open the cache again and replay it, and refuse one a byte longer and go on", func(t *testing.T) {
+		// 26 bytes are the most that the row has beside the statement for a name of one byte.
+		n := limit - 26 - len(`create table "t" ("k" int primary key, "" int) strict, without rowid`)
 		w := newWorld(t)
 		d := w.serve(t, "a", options)
 		transact(t, d, create("t", 1, "k"), upsert("t", 1))
@@ -405,7 +406,7 @@ func TestTx_AddColumn_limit(t *testing.T) {
 			err := tx.AddColumn(t.Context(), addColumnOf("t", nullColumn(strings.Repeat("v", n+1))))
 			is.Error(t, core.ErrInvalid, err)
 			is.Error(t, core.ErrTooLongForCache, err)
-			is.True(t, strings.Contains(err.Error(), "1001 bytes with the column, where the limit is 1000"), err.Error())
+			is.True(t, strings.Contains(err.Error(), "975 bytes with the column, in a row of 1001, where the limit is 1000"), err.Error())
 		}, upsert("t", 2), addColumn("t", nullColumn(strings.Repeat("v", n))), upsert("t", 3, 4))
 		is.NotError(t, d.Close(t.Context()))
 		for _, cache := range []string{"a", "b"} {

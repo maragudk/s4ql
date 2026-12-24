@@ -125,6 +125,11 @@ func verify(t testing.TB, src string) (outcome, stmt.Statement) {
 		if v.Kind != oracle.NotSaid || v.Reason != oracle.StoppedEarly || v.Message != c.ColumnsError().Message {
 			t.Fatalf("%q: is supported with the error %q of its columns, SQLite gives %+v", src, c.ColumnsError(), v)
 		}
+	} else if a, ok := s.(*stmt.AddColumn); ok && a.Column.Default.NotConstant && v.Kind == oracle.NotSaid && v.Reason == oracle.StoppedEarly {
+		// SQLite refuses a default that is not constant when it has read what follows it.
+		if e := a.ColumnError("", nil); v.Message != e.Message {
+			t.Fatalf("%q: is supported with the error %q of its column, SQLite gives %+v", src, e, v)
+		}
 	} else if i, ok := s.(*stmt.Insert); ok && i.RowsError() != nil && v.Kind == oracle.NotSaid && v.Reason == oracle.StoppedEarly {
 		// SQLite counts the values of rows of literals while it parses, which stops it early too.
 		if v.Message != i.RowsError().Message {
@@ -407,6 +412,9 @@ func FuzzCheck(f *testing.F) {
 		"delete from t where k < (select count(k) from t where b = ?)",
 		"select * from t where k = (select count(*) from u where max(b) = 1)",
 		"select * from t where k = (select min(count(*)) from u)",
+		"alter table t add n int default (a) not null",
+		`alter table t add "s4ql k" int`,
+		"alter table t add b blob default (randomblob(500000000)) not null",
 	} {
 		f.Add(src)
 	}
@@ -2222,33 +2230,33 @@ var checkCases = []checkCase{
 
 	// ALTER TABLE.
 	{name: "add column, as the roadmap writes it", src: "alter table t add column c int",
-		want: &stmt.AddColumn{Span: stmt.Span{Start: 0, End: 30}, Table: name("t", "t", 12), Column: column("c", "c", 25, stmt.TypeInt, false, false)}},
+		want: &stmt.AddColumn{Span: stmt.Span{Start: 0, End: 30}, Table: name("t", "t", 12), Column: column("c", "c", 25, stmt.TypeInt, false, false), SQL: "c int"}},
 	{name: "add column with a default and NOT NULL, in upper case, and a semicolon", src: "ALTER TABLE T ADD COLUMN C INT DEFAULT 5 NOT NULL;",
-		want: &stmt.AddColumn{Span: stmt.Span{Start: 0, End: 50}, Table: name("T", "T", 12), Column: withDefault(column("C", "C", 25, stmt.TypeInt, false, true), stmt.Integer(5), 39, 40)}},
+		want: &stmt.AddColumn{Span: stmt.Span{Start: 0, End: 50}, Table: name("T", "T", 12), Column: withDefault(column("C", "C", 25, stmt.TypeInt, false, true), stmt.Integer(5), 39, 40), SQL: "C INT DEFAULT 5 NOT NULL"}},
 	{name: "add column without COLUMN, of names in double quotes, after empty statements and before a comment", src: ` ;; alter table "a""b" add "c d" text; -- x`,
-		want: &stmt.AddColumn{Span: stmt.Span{Start: 4, End: 38}, Table: name(`"a""b"`, `a"b`, 16), Column: column(`"c d"`, "c d", 27, stmt.TypeText, false, false)}},
+		want: &stmt.AddColumn{Span: stmt.Span{Start: 4, End: 38}, Table: name(`"a""b"`, `a"b`, 16), Column: column(`"c d"`, "c d", 27, stmt.TypeText, false, false), SQL: `"c d" text`}},
 	{name: "add column of the name column", src: "alter table t add column column int",
-		want: &stmt.AddColumn{Span: stmt.Span{Start: 0, End: 35}, Table: name("t", "t", 12), Column: column("column", "column", 25, stmt.TypeInt, false, false)}},
+		want: &stmt.AddColumn{Span: stmt.Span{Start: 0, End: 35}, Table: name("t", "t", 12), Column: column("column", "column", 25, stmt.TypeInt, false, false), SQL: "column int"}},
 	{name: "add column of a primary key, which SQLite refuses once it has found the table", src: "alter table t add c int primary key",
-		want: &stmt.AddColumn{Span: stmt.Span{Start: 0, End: 35}, Table: name("t", "t", 12), Column: column("c", "c", 18, stmt.TypeInt, true, false)}},
+		want: &stmt.AddColumn{Span: stmt.Span{Start: 0, End: 35}, Table: name("t", "t", 12), Column: column("c", "c", 18, stmt.TypeInt, true, false), SQL: "c int primary key"}},
 	{name: "add column with a closed comment before the semicolon", src: "alter table t add c int -- a\n/* b */;",
-		want: &stmt.AddColumn{Span: stmt.Span{Start: 0, End: 37}, Table: name("t", "t", 12), Column: column("c", "c", 18, stmt.TypeInt, false, false)}},
+		want: &stmt.AddColumn{Span: stmt.Span{Start: 0, End: 37}, Table: name("t", "t", 12), Column: column("c", "c", 18, stmt.TypeInt, false, false), SQL: "c int -- a\n/* b */"}},
 	{name: "add column that ends in a line comment", src: "alter table t add c int -- why", err: "s4ql: not supported: comment at the end of ALTER TABLE ADD COLUMN; put it after a semicolon (at offset 24)"},
 	{name: "add column that ends in a line comment before a semicolon on the next line", src: "alter table t add c int -- why\n ;", err: "s4ql: not supported: comment at the end of ALTER TABLE ADD COLUMN; put it after a semicolon (at offset 24)"},
 	{name: "add column that ends in an open comment", src: "alter table t add c int /* why", err: "s4ql: not supported: comment at the end of ALTER TABLE ADD COLUMN; put it after a semicolon (at offset 24)"},
 	{name: "add column that ends in the three-byte comment /*;", src: "alter table t add c int /*;", err: "s4ql: not supported: comment at the end of ALTER TABLE ADD COLUMN; put it after a semicolon (at offset 24)"},
-	{name: "add column that is unique", src: "alter table t add c int not null unique default 1", err: "s4ql: not supported: UNIQUE on an added column; add the column without it, and before each write of a value, look for a row that has it, in the same transaction (at offset 33)"},
+	{name: "add column that is unique", src: "alter table t add c int not null unique default 1", err: "s4ql: not supported: UNIQUE on an added column; add the column without it, and before each write of a value, also to a row that the table has, look for a row that has it, in the same transaction (at offset 33)"},
 	{name: "add column with CONSTRAINT", src: "alter table t add c int constraint n unique", err: "s4ql: not supported: CONSTRAINT name (at offset 24)"},
 	{name: "add column with IF NOT EXISTS, which SQLite does not have", src: "alter table t add column if not exists c int", err: "near \"exists\": syntax error"},
 	{name: "add column of two columns", src: "alter table t add c int, add d int", err: "near \",\": syntax error"},
 	{name: "add column of a table in main", src: "alter table main.t add c int", err: "s4ql: not supported: schema name (at offset 12)"},
 	{name: "explain add column", src: "explain alter table t add c int", err: "s4ql: not supported: EXPLAIN (at offset 0)"},
-	{name: "rename a table", src: " alter table t rename to u", err: "s4ql: not supported: ALTER TABLE RENAME TO; in one transaction, create the table under the new name, insert the rows that a SELECT of the old one gives, drop the old one, and create its indexes on the new one (at offset 1)"},
+	{name: "rename a table", src: " alter table t rename to u", err: "s4ql: not supported: ALTER TABLE RENAME TO; in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one (at offset 1)"},
 	{name: "rename a column", src: "alter table t rename column a to b", err: "s4ql: not supported: ALTER TABLE RENAME COLUMN; in one transaction, read all rows, drop the table, create it with the new name of the column, insert the rows, and create its indexes again (at offset 0)"},
 	{name: "drop a column", src: "alter table t drop a", err: "s4ql: not supported: ALTER TABLE DROP COLUMN; in one transaction, read all rows, drop the table, create it without the column, insert the rows without its value, and create its indexes again (at offset 0)"},
 	{name: "set not null", src: "alter table t alter column a set not null", err: "s4ql: not supported: ALTER TABLE ALTER COLUMN SET NOT NULL; in one transaction, read all rows, drop the table, create it with NOT NULL on the column, insert the rows, and create its indexes again (at offset 0)"},
 	{name: "drop not null", src: "alter table t alter a drop not null", err: "s4ql: not supported: ALTER TABLE ALTER COLUMN DROP NOT NULL; in one transaction, read all rows, drop the table, create it without NOT NULL on the column, insert the rows, and create its indexes again (at offset 0)"},
-	{name: "add a check", src: "alter table t add constraint n check (a > 0)", err: "s4ql: not supported: ALTER TABLE ADD CHECK; check the values in the application before each write (at offset 0)"},
+	{name: "add a check", src: "alter table t add constraint n check (a > 0)", err: "s4ql: not supported: ALTER TABLE ADD CHECK; check the values in the application, those of the rows that the table has and those of each later write (at offset 0)"},
 	{name: "drop a constraint", src: "alter table t drop constraint n", err: "s4ql: not supported: ALTER TABLE DROP CONSTRAINT, since no table has a constraint with a name (at offset 0)"},
 
 	// Slice 9: CREATE INDEX and DROP INDEX.

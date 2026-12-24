@@ -65,8 +65,9 @@ var (
 
 	// ErrTooLongForCache is wrapped, beside [ErrInvalid], by the error of [Tx.CreateTable], of
 	// [Tx.AddColumn], and of [Tx.CreateIndex] for a table or an index whose statement in the cache is
-	// longer than the length limit. The cache writes every name in double quotes and each default in its canonical form, so
-	// its statement can be longer than a text that SQLite takes under the same limit.
+	// longer than the length limit, or for an added column too long to write there. The cache writes
+	// every name in double quotes and each default in its canonical form, so its statement can be longer
+	// than a text that SQLite takes under the same limit.
 	ErrTooLongForCache = errors.New("the statement in the cache is longer than the length limit")
 
 	// ErrReservedName is wrapped by the error of [Tx.CreateTable] and of [Tx.CreateIndex] for a

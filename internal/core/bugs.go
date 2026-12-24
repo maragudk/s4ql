@@ -244,6 +244,8 @@ func PlantHandover(o *Options, name string, _ testonly.Key) bool {
 		o.bugs.positionKept = true
 	case "replayFirstColumn":
 		o.bugs.replayFirstColumn = true
+	case "staleSwap":
+		o.bugs.staleSwap = true
 	default:
 		return false
 	}
@@ -251,7 +253,7 @@ func PlantHandover(o *Options, name string, _ testonly.Key) bool {
 }
 
 // PlantColumn sets a fault of [Tx.AddColumn], of its commit, or of its replay, for tests with the
-// package key, or that of a commit from a state that another has replaced.
+// package key.
 func PlantColumn(o *Options, name string, _ testonly.Key) bool {
 	switch name {
 	case "addedAfterRows":
@@ -264,8 +266,6 @@ func PlantColumn(o *Options, name string, _ testonly.Key) bool {
 		o.bugs.addedRecomputed = true
 	case "emptiedTakes":
 		o.bugs.emptiedTakes = true
-	case "staleSwap":
-		o.bugs.staleSwap = true
 	default:
 		return false
 	}

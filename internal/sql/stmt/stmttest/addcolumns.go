@@ -2,6 +2,7 @@ package stmttest
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -31,6 +32,12 @@ type addedTable struct {
 // addedNames are the names of the columns that are added. The first letter of each says its class, as
 // [addDraw.class] reads it.
 var addedNames = []string{"n1", "n2", "r1", "s1", "s2", "b1", `"s ""3"`, "N3"}
+
+// addedName matches a name of [addedNames] in a text.
+var addedName = regexp.MustCompile(`(^|\W)(` + strings.Join(addedNames, "|") + `)(\W|$)`)
+
+// NamesAdded reports whether src names a column that a sequence of [Profile.AddColumns] adds.
+func NamesAdded(src string) bool { return addedName.MatchString(src) }
 
 // addDraw draws the parts of one call. Every part writes its arguments in the order of the text.
 type addDraw struct {
@@ -382,7 +389,7 @@ func (s *addSequence) refused(d addDraw, t *addedTable) Call {
 	case 4:
 		return refuse(table+" alter column "+c+" drop not null", "make the table without NOT NULL", "ALTER TABLE ALTER COLUMN DROP NOT NULL"+rebuild+"without NOT NULL")
 	case 5:
-		return refuse(table+" add check ("+c+" is not null)", "check the values in the application", "ALTER TABLE ADD CHECK; check the values in the application before each write")
+		return refuse(table+" add check ("+c+" is not null)", "check the values in the application", "ALTER TABLE ADD CHECK; check the values in the application, those of the rows that the table has and those of each later write")
 	case 6:
 		return refuse(table+" drop constraint nope", "drop no constraint", "ALTER TABLE DROP CONSTRAINT, since no table has a constraint with a name")
 	case 7:

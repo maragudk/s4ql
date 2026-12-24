@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -308,6 +307,39 @@ func TestEngine_addColumn(t *testing.T) {
 		}
 	})
 
+	t.Run("should fail where SQLite's text of the column or of the table with it is too long, under a lowered length limit", func(t *testing.T) {
+		const limit = 1000
+		const short = "create table t (k int primary key) strict, without rowid"
+		var added, tooBig, refused int
+		for _, table := range []struct{ name, create string }{
+			{"t", short},
+			{"t", "create table t (k int primary key, a text default '" + strings.Repeat("a", 300) + "') strict, without rowid"},
+			{`"a 'b' ""c"""`, `create table "a 'b' ""c""" (k int primary key, a text default '` + strings.Repeat("a", 500) + "') strict, without rowid"},
+		} {
+			columns := []string{"c text default '%s'", "c text not null default '''%s'''   ;"}
+			if table.create == short {
+				columns = append(columns, "c text /*%s*/ default 'x'")
+			}
+			from := 760 - (len(table.create) - len(short))
+			for n := from; n <= from+250; n += 3 {
+				for _, column := range columns {
+					d := newDuo(t, limit, table.create, "insert into "+table.name+" (k) values (1)")
+					switch r := d.run("alter table " + table.name + " add " + fmt.Sprintf(column, strings.Repeat("x", n))); r.got.err {
+					case "":
+						added++
+						d.same()
+					case "not supported":
+						refused++
+					default:
+						tooBig++
+						r.is("18/18: string or blob too big")
+					}
+				}
+			}
+		}
+		is.True(t, added > 0 && tooBig > 0 && refused > 0, fmt.Sprint(added, " added, ", tooBig, " too big, ", refused, " refused"))
+	})
+
 	t.Run("should add columns in one text of several statements", func(t *testing.T) {
 		d := newDuo(t, 0, addSetup...)
 		src := "alter table t add c int not null default 1; -- one\nalter table t add d text; update t set d = 'd' where k = 2; insert into t values (9, 9, '9', 9, '9')"
@@ -379,7 +411,7 @@ func TestEngine_alterRewrites(t *testing.T) {
 		texts []string
 	}{
 		{"rename the table", "alter table t rename to u",
-			"ALTER TABLE RENAME TO; in one transaction, create the table under the new name, insert the rows that a SELECT of the old one gives, drop the old one, and create its indexes on the new one",
+			"ALTER TABLE RENAME TO; in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one",
 			"select * from t",
 			[]string{"create table u (k int primary key, a int not null default 5, b text) strict, without rowid", "insert into u values (%v)", "drop table t", "create index i on u (a desc, b)"}},
 		{"rename a column", "alter table t rename column a to c",
@@ -440,8 +472,8 @@ func TestEngine_alterRewrites(t *testing.T) {
 	t.Run("should keep a value of a column once by the statements that the refusal of UNIQUE says, and add no check or constraint", func(t *testing.T) {
 		p := newIndexPair(t, 0, addSetup...)
 		for src, message := range map[string]string{
-			"alter table t add c int unique":               "UNIQUE on an added column; add the column without it, and before each write of a value, look for a row that has it, in the same transaction",
-			"alter table t add constraint x check (a > 0)": "ALTER TABLE ADD CHECK; check the values in the application before each write",
+			"alter table t add c int unique":               "UNIQUE on an added column; add the column without it, and before each write of a value, also to a row that the table has, look for a row that has it, in the same transaction",
+			"alter table t add constraint x check (a > 0)": "ALTER TABLE ADD CHECK; check the values in the application, those of the rows that the table has and those of each later write",
 			"alter table t drop constraint x":              "ALTER TABLE DROP CONSTRAINT, since no table has a constraint with a name",
 		} {
 			_, err := p.i.c.Exec(t.Context(), src)
@@ -496,9 +528,17 @@ func (o *oracle) follow(t testing.TB, src string, args []any, a answer) {
 	if add, ok := stmtOf(src).(*stmt.AddColumn); ok && a.err == "" {
 		o.twin.createWith(t, src, add)
 		table := stmttest.Quote(add.Table.Value)
-		for _, query := range []string{"select * from " + table, "select name, type, \"notnull\", dflt_value, pk from pragma_table_xinfo(" + table + ")"} {
-			if got, want := o.runAsWritten(t, query).String(), o.twin.runAsWritten(t, query).String(); got != want {
-				t.Fatalf("%q: after %q, SQLite gives\n%v\nand for the table that was created with the column\n%v", query, src, got, want)
+		for _, q := range []struct {
+			src  string
+			args []any
+		}{
+			{"select * from " + table, nil},
+			{"select name, type, \"notnull\", dflt_value, pk from pragma_table_xinfo(?)", []any{add.Table.Value}},
+		} {
+			got, want := o.runAsWritten(t, q.src, q.args...), o.twin.runAsWritten(t, q.src, q.args...)
+			is.Equal(t, "", got.err, q.src)
+			if got.String() != want.String() {
+				t.Fatalf("%q: after %q, SQLite gives\n%v\nand for the table that was created with the column\n%v", q.src, src, got, want)
 			}
 		}
 		return
@@ -549,7 +589,9 @@ func (o *oracle) createWith(t testing.TB, src string, add *stmt.AddColumn) {
 // hasRows reports whether the table of the name holds a row.
 func (o *oracle) hasRows(t testing.TB, name string) bool {
 	t.Helper()
-	return len(o.runAsWritten(t, "select 1 from "+stmttest.Quote(name)+" limit 1").rows) > 0
+	a := o.runAsWritten(t, "select 1 from "+stmttest.Quote(name)+" limit 1")
+	is.Equal(t, "", a.err, name)
+	return len(a.rows) > 0
 }
 
 // addState of the table of the name in o, for [stmttest.RuleOfAdd], in a read-only transaction if readOnly.
@@ -589,10 +631,7 @@ func addReached(c stmttest.Call, err string, count func(kind string)) {
 		count("advice followed: " + c.Follows)
 	}
 	kind := strings.ToLower(strings.TrimPrefix(fmt.Sprintf("%T", s), "*stmt."))
-	if kind == "addcolumn" || kind == "createtable" || kind == "droptable" || kind == "dropindex" {
-		return
-	}
-	if !addedName.MatchString(c.Src) {
+	if kind == "addcolumn" || kind == "createtable" || kind == "droptable" || kind == "dropindex" || !stmttest.NamesAdded(c.Src) {
 		return
 	}
 	switch {
@@ -608,9 +647,6 @@ func addReached(c stmttest.Call, err string, count func(kind string)) {
 	}
 	count(kind + " that names an added column: " + err)
 }
-
-// addedName matches a name of a column that a sequence of [stmttest.AddColumns] adds.
-var addedName = regexp.MustCompile(`\b([nNrsb][123])\b`)
 
 // judgeAdd runs s, an ALTER TABLE ADD COLUMN of the text src, on the database of o, in a read-only
 // transaction if readOnly, and compares the engine's answer got and the event of the statement with
@@ -659,7 +695,9 @@ func judgeAdd(t testing.TB, o *oracle, src string, s *stmt.AddColumn, known bool
 			}
 		}
 		read = "select * from " + stmttest.Quote(st.Table) + " order by " + strings.Join(keys, ", ")
-		before = o.unlimited(t, read).rows
+		held := o.unlimited(t, read)
+		is.Equal(t, "", held.err, read)
+		before = held.rows
 	}
 	if want := o.run(t, src); want.err != ruled.err {
 		return fail("the rules give %v, and SQLite %v", ruled, want)
@@ -685,7 +723,7 @@ func judgeAdd(t testing.TB, o *oracle, src string, s *stmt.AddColumn, known bool
 	for _, row := range before {
 		rows = append(rows, row+","+value)
 	}
-	if after := o.unlimited(t, read).rows; !slices.Equal(rows, after) {
+	if after := o.unlimited(t, read); after.err != "" || !slices.Equal(rows, after.rows) {
 		return fail("SQLite holds the rows %v, and by the rules it holds %v", after, rows)
 	}
 	return rows, ""
@@ -711,7 +749,11 @@ func (p *pair) checkAddColumn(c stmttest.Call, s *stmt.AddColumn) string {
 		if i.events != nil {
 			i.events.keep(true)
 		}
-		answers = append(answers, i.execValues(c.Src, values(c.Args)))
+		if c.Query {
+			answers = append(answers, i.queryValues(c.Src, values(c.Args)))
+		} else {
+			answers = append(answers, i.execValues(c.Src, values(c.Args)))
+		}
 		if n > 0 {
 			if answers[n].String() != answers[0].String() || answers[n].message != answers[0].message {
 				return fmt.Sprintf("%q: an engine gives %v (%q), and the other %v (%q)", c.Src, answers[0], answers[0].message, answers[n], answers[n].message)
@@ -745,12 +787,20 @@ func (p *pair) checkAddColumn(c stmttest.Call, s *stmt.AddColumn) string {
 	if got.result.SetsChanges {
 		return fmt.Sprintf("%q: the engine's result sets the count of changes, %+v", c.Src, got.result)
 	}
-	p.y.compared()
+	if got.columns != "" || len(got.rows) > 0 {
+		return fmt.Sprintf("%q: the engine gives the columns %q and the rows %v", c.Src, got.columns, got.rows)
+	}
+	if got.err == "not supported" {
+		p.y.excused("a column that only a table without rows takes, on one that the transaction emptied, checked against s4ql's rule")
+	} else {
+		p.y.compared()
+	}
 	if rows != nil {
 		read := "select * from " + stmttest.Quote(s.Table.Value)
+		columns := p.o.runAsWritten(t, read+" limit 0").columns
 		for _, i := range instances {
 			held := i.queryValues(read, nil)
-			if !slices.Equal(slices.Sorted(slices.Values(held.rows)), slices.Sorted(slices.Values(rows))) {
+			if held.err != "" || held.columns != columns || !slices.Equal(slices.Sorted(slices.Values(held.rows)), slices.Sorted(slices.Values(rows))) {
 				return fmt.Sprintf("%q: the engine holds the rows %v after it, and by the rules it holds %v", c.Src, held, rows)
 			}
 		}

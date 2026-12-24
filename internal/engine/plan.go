@@ -102,6 +102,9 @@ type AddColumn struct {
 	Column     ColumnDef
 	PrimaryKey bool
 	WithRows   error
+	// SQL is the text of the column, as [stmt.AddColumn] gives it, which decides whether SQLite takes
+	// the statement under the length limit. [Format] does not print it.
+	SQL string
 }
 
 // Insert inserts the rows of Source into a table, each as a new row. Source gives a value for each
@@ -504,7 +507,7 @@ func NewPlan(s stmt.Statement) Plan {
 	case *stmt.DropIndex:
 		return &DropIndex{Index: s.Index, IfExists: s.IfExists}
 	case *stmt.AddColumn:
-		p := &AddColumn{Table: s.Table, Column: columnDef(s.Column), PrimaryKey: s.Column.PrimaryKey}
+		p := &AddColumn{Table: s.Table, Column: columnDef(s.Column), PrimaryKey: s.Column.PrimaryKey, SQL: s.SQL}
 		if err := s.RowsError(); err != nil {
 			p.WithRows = err
 		}

@@ -115,7 +115,7 @@ func asciiLower(s string) string {
 }
 
 // Statement that s4ql supports: a [*CreateTable], an [*Insert], a [*Select], an [*Update], a [*Delete],
-// a [*DropTable], a [*CreateIndex], or a [*DropIndex].
+// a [*DropTable], a [*CreateIndex], a [*DropIndex], or an [*AddColumn].
 type Statement interface {
 	// Bounds of the statement in the text, from its first token to the end of its semicolon, or of
 	// its last token if it has none.
@@ -1557,14 +1557,16 @@ type AddColumn struct {
 	// Column to add. It may be one that SQLite refuses, with the error of [AddColumn.ColumnError]
 	// or of [AddColumn.RowsError].
 	Column Column
+	// SQL is the text of the column, from its name to the end of the statement without the spaces and
+	// semicolons there, which SQLite writes into the text that it keeps for the table.
+	SQL string
 }
 
 // ColumnError of the statement on the table of the given name, as it was created, with the columns of
-// the given names: the error that SQLite
-// gives for its column when it prepares the statement, once it has found the table, or nil. SQLite
-// refuses, in this order, a column after the 2000th, a column whose name another has, as [Name.Fold]
-// compares names, a default that is not constant, as [Default.NotConstant] says, and PRIMARY KEY. Each
-// has the offset -1.
+// the given names: the error that SQLite gives for its column when it prepares the statement, once it
+// has found the table, or nil. SQLite refuses, in this order, a column after the 2000th, a column whose
+// name another has, as [Name.Fold] compares names, a default that is not constant, as
+// [Default.NotConstant] says, and PRIMARY KEY. Each has the offset -1.
 func (s *AddColumn) ColumnError(table string, columns []string) *sqlerr.Error {
 	name := s.Column.Name.Value
 	switch {

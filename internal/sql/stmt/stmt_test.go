@@ -1482,12 +1482,13 @@ func checkDropIndex(t testing.TB, open func(testing.TB) *db, src string, s *stmt
 func checkAddColumn(t testing.TB, open func(testing.TB) *db, src string, s *stmt.AddColumn) {
 	t.Helper()
 	c := s.Column
-	key := stmt.Column{Name: stmt.Name{Value: "s4ql k"}, Type: stmt.TypeInt, PrimaryKey: true}
+	key := stmt.Column{Name: stmt.Name{Value: c.Name.Value + " s4ql k"}, Type: stmt.TypeInt, PrimaryKey: true}
 	other := stmt.Column{Name: stmt.Name{Value: swapCase(c.Name.Value) + " x"}, Type: stmt.TypeText}
 	table := swapCase(s.Table.Value)
 	// with gives a database that has the table with the columns, and a row in it if row.
 	with := func(row bool, columns ...stmt.Column) *db {
 		d := open(t)
+		d.defaultLimit = func(string) int { return exprStepLimit(c.Default.Expression.Random(), 1, 1, false) }
 		d.must(createColumns(table, columns))
 		if row {
 			d.must("insert into " + quote(table) + " (" + quote(key.Name.Value) + ") values (1)")
@@ -1518,7 +1519,7 @@ func checkAddColumn(t testing.TB, open func(testing.TB) *db, src string, s *stmt
 		d := with(false, key, other)
 		is.Equal(t, 0, d.parameters(sql), sql)
 		d.must(sql)
-		if got, want := d.schema(), with(false, key, other, c).schema(); got != want && !c.Default.Expression.Random() {
+		if got, want := d.schema(), with(false, key, other, c).schema(); got != want {
 			t.Fatalf("%q: SQLite records\n%v\nbut for a table that was created with the column\n%v", sql, got, want)
 		}
 		d = with(true, key, other)
@@ -4889,7 +4890,8 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 	// statement with an error of its columns, or of its rows, stops SQLite's parse before its end.
 	ct, table := s.(*stmt.CreateTable)
 	insert, rows := s.(*stmt.Insert)
-	if (!table || ct.ColumnsError() == nil) && (!rows || insert.RowsError() == nil) {
+	add, column := s.(*stmt.AddColumn)
+	if (!table || ct.ColumnsError() == nil) && (!rows || insert.RowsError() == nil) && (!column || !add.Column.Default.NotConstant) {
 		tail := oracle.Judge(src).Tail
 		if src[b.End-1] == ';' && tail != b.End || src[b.End-1] != ';' && tail != len(src) {
 			t.Fatalf("%q: span %v, SQLite's tail %v", src, b, tail)

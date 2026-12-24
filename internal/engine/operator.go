@@ -4393,6 +4393,9 @@ func buildAddColumn(ctx context.Context, w writer, p *AddColumn, b bugs, limit i
 	if err != nil {
 		return nil, err
 	}
+	if err := columnTooBig(t.GetTable(), p.SQL, limit); err != nil {
+		return nil, err
+	}
 	if b.addedNullable {
 		// The planted bug.
 		column.SetNullable(true)
