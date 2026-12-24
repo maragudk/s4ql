@@ -25,7 +25,7 @@ mixed	3	1	reached: arithmetic: update that sets a column from itself that change
 mixed	338	112	reached: changed both ways
 mixed	85	28	reached: changed both ways in a read-only transaction
 mixed	11	3	reached: commit of a transaction whose statement with RETURNING gave rows
-mixed	7	2	reached: commit of a transaction whose update or delete changed rows
+mixed	8	2	reached: commit of a transaction whose update or delete changed rows
 mixed	19	6	reached: commit of a transaction with a create index or a drop index
 mixed	12	4	reached: create index attempt to write a readonly database
 mixed	5	1	reached: create index if not exists attempt to write a readonly database in a read-only transaction
@@ -52,15 +52,18 @@ mixed	25	8	reached: path that delivers the order
 mixed	62	20	reached: path that sorts
 mixed	226	75	reached: read both ways
 mixed	58	19	reached: read both ways in a read-only transaction
-mixed	3	1	reached: roll back of a transaction whose update or delete changed rows
+mixed	3	1	reached: returning: call of randomblob
+mixed	3	1	reached: returning: value
+mixed	3	1	reached: roll back of a transaction whose statement with RETURNING gave rows
+mixed	4	1	reached: roll back of a transaction whose update or delete changed rows
 mixed	5	1	reached: roll back of a transaction with a create index or a drop index
 mixed	3	1	reached: rows: fails before its rows: no such table
 mixed	70	23	reached: select read by the access that the model chooses
 mixed	4	1	reached: select with a subquery ok in a write transaction
 mixed	7	2	reached: select with a value on the left ok, no row found in a write transaction
 mixed	21	7	reached: select with arithmetic read by the access that the model chooses
-mixed	6	2	reached: select without ORDER BY whose rows came in the order of the key of its access
-mixed	7	2	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+mixed	5	1	reached: select without ORDER BY whose rows came in the order of the key of its access
+mixed	8	2	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 mixed	6	2	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 mixed	6	2	reached: several statements: a last statement with RETURNING that ran
 mixed	6	2	reached: several statements: a last statement with RETURNING that ran, after another count of changes
@@ -349,7 +352,7 @@ subquery	104	34	reached: update with a subquery ok in a write transaction
 subquery	7	2	reached: update with a value on the left a value of another type in a write transaction
 subquery	11	3	update attempt to write a readonly database
 subquery	32	10	update with a parameter attempt to write a readonly database
-arithmetic	32	10	delete attempt to write a readonly database
+arithmetic	34	11	delete attempt to write a readonly database
 arithmetic	111	=	excused: a value of another type than its column, checked against s4ql's rule
 arithmetic	358	=	excused: arithmetic refused by the rule of exact types
 arithmetic	136	=	excused: evaluation error that SQLite's result of its operator justifies
@@ -390,15 +393,15 @@ arithmetic	42	14	reached: arithmetic: select with LIMIT that failed on a row
 arithmetic	126	42	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
 arithmetic	8	2	reached: arithmetic: select with LIMIT that gave rows where a row that it did not read fails
 arithmetic	72	24	reached: arithmetic: table read back after an evaluation error in a write transaction
-arithmetic	5	1	reached: arithmetic: update that computes its key from its row that changed rows
+arithmetic	4	1	reached: arithmetic: update that computes its key from its row that changed rows
 arithmetic	10	3	reached: arithmetic: update that copies another column alone that changed rows
-arithmetic	38	12	reached: arithmetic: update that sets a column from itself that changed rows
+arithmetic	36	12	reached: arithmetic: update that sets a column from itself that changed rows
 arithmetic	18	6	reached: arithmetic: update whose SET reads a column that it sets before that changed rows
 arithmetic	1048	349	reached: changed both ways
 arithmetic	301	100	reached: changed both ways in a read-only transaction
 arithmetic	26	8	reached: chosen every row, sorted
 arithmetic	49	16	reached: commit of a transaction whose statement with RETURNING gave rows
-arithmetic	67	22	reached: commit of a transaction whose update or delete changed rows
+arithmetic	68	22	reached: commit of a transaction whose update or delete changed rows
 arithmetic	54	18	reached: commit of a transaction with a create index or a drop index
 arithmetic	31	10	reached: commit of a transaction with an evaluation error
 arithmetic	50	16	reached: create index attempt to write a readonly database
@@ -416,7 +419,11 @@ arithmetic	167	55	reached: path that delivers the order
 arithmetic	460	153	reached: path that sorts
 arithmetic	868	289	reached: read both ways
 arithmetic	250	83	reached: read both ways in a read-only transaction
-arithmetic	22	7	reached: roll back of a transaction whose statement with RETURNING gave rows
+arithmetic	3	1	reached: returning: delete that returns no row
+arithmetic	3	1	reached: returning: delete that returns several rows
+arithmetic	5	1	reached: returning: operator +
+arithmetic	5	1	reached: returning: value
+arithmetic	23	7	reached: roll back of a transaction whose statement with RETURNING gave rows
 arithmetic	25	8	reached: roll back of a transaction whose update or delete changed rows
 arithmetic	31	10	reached: roll back of a transaction with a create index or a drop index
 arithmetic	15	5	reached: roll back of a transaction with an evaluation error
@@ -434,17 +441,17 @@ arithmetic	39	13	reached: subquery whose value was that of its one row
 arithmetic	22	7	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
 arithmetic	17	5	reached: update with RETURNING through Query ok in a write transaction
 arithmetic	4	1	reached: update with RETURNING whose rows came in the order of the key
-arithmetic	4	1	reached: update with RETURNING whose rows came in the reverse of the order of the key
+arithmetic	3	1	reached: update with RETURNING whose rows came in the reverse of the order of the key
 arithmetic	6	2	reached: update with a subquery attempt to write a readonly database in a read-only transaction
 arithmetic	5	1	reached: update with a subquery ok in a write transaction
 arithmetic	51	17	update attempt to write a readonly database
 arithmetic	119	39	update with a parameter attempt to write a readonly database
-several	38	12	delete attempt to write a readonly database
+several	39	13	delete attempt to write a readonly database
 several	124	=	excused: a value of another type than its column, checked against s4ql's rule
 several	4	=	excused: already exists after the start of a table, accepted
 several	48	=	excused: an argument that no column holds, checked against s4ql's rule
-several	32	=	excused: arithmetic refused by the rule of exact types
-several	71	=	excused: evaluation error that SQLite's result of its operator justifies
+several	33	=	excused: arithmetic refused by the rule of exact types
+several	70	=	excused: evaluation error that SQLite's result of its operator justifies
 several	166	=	excused: the wrong number of arguments, checked against s4ql's rule
 several	76	25	reached: WHERE run by every path on a table with an index
 several	8	2	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
@@ -455,8 +462,8 @@ several	38	12	reached: arithmetic: evaluation error in a write transaction
 several	19	6	reached: arithmetic: expression compared with a plain value, ok
 several	4	1	reached: arithmetic: refused a plain value compared with an expression
 several	5	1	reached: arithmetic: refused an expression of type null compared with a TEXT or BLOB column
-several	29	9	reached: arithmetic: s4ql: division by zero in WHERE
-several	22	7	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
+several	28	9	reached: arithmetic: s4ql: division by zero in WHERE
+several	21	7	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
 several	7	2	reached: arithmetic: s4ql: division by zero in WHERE of an expression without a column
 several	10	3	reached: arithmetic: s4ql: integer overflow in SET
 several	8	2	reached: arithmetic: s4ql: integer overflow in SET of an expression without a column
@@ -465,7 +472,7 @@ several	6	2	reached: arithmetic: s4ql: integer overflow in WHERE of an expressio
 several	14	4	reached: arithmetic: s4ql: integer overflow in WHERE of an expression without a column
 several	8	2	reached: arithmetic: s4ql: real result that is not finite in WHERE
 several	8	2	reached: arithmetic: s4ql: real result that is not finite in WHERE of an expression with a column
-several	18	6	reached: arithmetic: table read back after an evaluation error in a write transaction
+several	19	6	reached: arithmetic: table read back after an evaluation error in a write transaction
 several	5	1	reached: arithmetic: update that computes its key from its row that changed rows
 several	15	5	reached: arithmetic: update that sets a column from itself that changed rows
 several	422	140	reached: changed both ways
@@ -473,7 +480,7 @@ several	111	37	reached: changed both ways in a read-only transaction
 several	23	7	reached: commit of a transaction whose statement with RETURNING gave rows
 several	29	9	reached: commit of a transaction whose update or delete changed rows
 several	26	8	reached: commit of a transaction with a create index or a drop index
-several	24	8	reached: commit of a transaction with an evaluation error
+several	25	8	reached: commit of a transaction with an evaluation error
 several	32	10	reached: create index attempt to write a readonly database
 several	7	2	reached: create index if not exists attempt to write a readonly database in a read-only transaction
 several	23	7	reached: create index if not exists did its work in a write transaction
@@ -481,7 +488,7 @@ several	13	4	reached: create index if not exists did nothing: an index of the na
 several	48	16	reached: create table if not exists attempt to write a readonly database in a read-only transaction
 several	97	32	reached: create table if not exists did its work in a write transaction
 several	34	11	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
-several	90	30	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+several	91	30	reached: create table if not exists did nothing: a table of the name exists in a write transaction
 several	6	2	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
 several	6	2	reached: delete with RETURNING through Query ok in a write transaction
 several	4	1	reached: delete with RETURNING whose rows came in the order of the key
@@ -500,6 +507,8 @@ several	25	8	reached: insert with RETURNING through Query attempt to write a rea
 several	32	10	reached: insert with RETURNING through Query ok in a write transaction
 several	221	73	reached: read both ways
 several	80	26	reached: read both ways in a read-only transaction
+several	3	1	reached: returning: operator +
+several	3	1	reached: returning: value
 several	16	5	reached: roll back of a transaction whose statement with RETURNING gave rows
 several	16	5	reached: roll back of a transaction whose update or delete changed rows
 several	16	5	reached: roll back of a transaction with a create index or a drop index
@@ -509,48 +518,48 @@ several	3	1	reached: rows: fails before its rows: no such table
 several	3	1	reached: rows: insert in a write transaction: has no column named
 several	174	58	reached: select read by the access that the model chooses
 several	40	13	reached: select with arithmetic read by the access that the model chooses
-several	37	12	reached: select without ORDER BY whose rows came in the order of the key of its access
-several	32	10	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
-several	120	40	reached: several statements: a commit of each of two statements or more of a text outside a transaction
-several	157	52	reached: several statements: a last statement with RETURNING that ran
-several	105	35	reached: several statements: a last statement with RETURNING that ran, after another count of changes
-several	369	123	reached: several statements: a statement that ran on a table that an earlier statement of the text created
-several	225	75	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+several	38	12	reached: select without ORDER BY whose rows came in the order of the key of its access
+several	30	10	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+several	122	40	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+several	158	52	reached: several statements: a last statement with RETURNING that ran
+several	106	35	reached: several statements: a last statement with RETURNING that ran, after another count of changes
+several	371	123	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+several	229	76	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
 several	546	182	reached: several statements: a text in a read-only transaction
 several	845	281	reached: several statements: a text in a write transaction
 several	92	30	reached: several statements: a text of 2 statements that ran to its end
-several	117	39	reached: several statements: a text of 3 statements that ran to its end
+several	118	39	reached: several statements: a text of 3 statements that ran to its end
 several	60	20	reached: several statements: a text of 4 statements that ran to its end
-several	37	12	reached: several statements: a text of 5 statements that ran to its end
+several	38	12	reached: several statements: a text of 5 statements that ran to its end
 several	110	36	reached: several statements: commit of a read-only transaction in which a text failed
 several	151	50	reached: several statements: commit of a write transaction in which a text failed
 several	34	11	reached: several statements: fewer arguments than parameters
-several	129	43	reached: several statements: more arguments than parameters
-several	109	36	reached: several statements: one commit of a text outside a transaction
+several	131	43	reached: several statements: more arguments than parameters
+several	107	35	reached: several statements: one commit of a text outside a transaction
 several	77	25	reached: several statements: refused for a space that mattn trims
 several	54	18	reached: several statements: roll back of a read-only transaction in which a text failed
 several	75	25	reached: several statements: roll back of a write transaction in which a text failed
-several	62	20	reached: several statements: stopped after a statement ran, in a read-only transaction
+several	63	21	reached: several statements: stopped after a statement ran, in a read-only transaction
 several	231	77	reached: several statements: stopped after a statement ran, in a write transaction
-several	154	51	reached: several statements: stopped at a middle statement: SQLite's error
-several	55	18	reached: several statements: stopped at a middle statement: a constraint
-several	14	4	reached: several statements: stopped at a middle statement: an evaluation error
-several	91	30	reached: several statements: stopped at a middle statement: not supported
+several	156	52	reached: several statements: stopped at a middle statement: SQLite's error
+several	54	18	reached: several statements: stopped at a middle statement: a constraint
+several	15	5	reached: several statements: stopped at a middle statement: an evaluation error
+several	87	29	reached: several statements: stopped at a middle statement: not supported
 several	7	2	reached: several statements: stopped at a middle statement: too few arguments
-several	692	230	reached: several statements: stopped at the first statement: SQLite's error
-several	81	27	reached: several statements: stopped at the first statement: a constraint
-several	27	9	reached: several statements: stopped at the first statement: an evaluation error
-several	212	70	reached: several statements: stopped at the first statement: not supported
+several	696	232	reached: several statements: stopped at the first statement: SQLite's error
+several	80	26	reached: several statements: stopped at the first statement: a constraint
+several	26	8	reached: several statements: stopped at the first statement: an evaluation error
+several	206	68	reached: several statements: stopped at the first statement: not supported
 several	19	6	reached: several statements: stopped at the first statement: too few arguments
-several	70	23	reached: several statements: stopped at the last statement: SQLite's error
+several	71	23	reached: several statements: stopped at the last statement: SQLite's error
 several	25	8	reached: several statements: stopped at the last statement: a constraint
-several	31	10	reached: several statements: stopped at the last statement: not supported
+several	32	10	reached: several statements: stopped at the last statement: not supported
 several	8	2	reached: several statements: stopped at the last statement: too few arguments
 several	26	8	reached: statement that succeeded in a write transaction after an evaluation error in it
 several	8	2	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
-several	13	4	reached: update with RETURNING through Query ok in a write transaction
+several	14	4	reached: update with RETURNING through Query ok in a write transaction
 several	48	16	update attempt to write a readonly database
-several	44	14	update with a parameter attempt to write a readonly database
+several	45	15	update with a parameter attempt to write a readonly database
 textfunctions	17	=	excused: a value of another type than its column, checked against s4ql's rule
 textfunctions	85	=	excused: arithmetic refused by the rule of exact types
 textfunctions	4	=	excused: evaluation error that SQLite's result of its operator justifies
@@ -676,7 +685,7 @@ computed	7	2	reached: arithmetic: condition computed for each row that rules out
 computed	161	53	reached: changed both ways
 computed	54	18	reached: changed both ways in a read-only transaction
 computed	7	2	reached: commit of a transaction whose statement with RETURNING gave rows
-computed	14	4	reached: commit of a transaction whose update or delete changed rows
+computed	15	5	reached: commit of a transaction whose update or delete changed rows
 computed	7	2	reached: commit of a transaction with a create index or a drop index
 computed	9	3	reached: create index attempt to write a readonly database
 computed	9	3	reached: create table with a default on the key attempt to write a readonly database in a read-only transaction
@@ -699,8 +708,8 @@ computed	7	2	reached: roll back of a transaction whose update or delete changed 
 computed	91	30	reached: select read by the access that the model chooses
 computed	29	9	reached: select with arithmetic read by the access that the model chooses
 computed	6	2	reached: select with randomblob in WHERE: ok, with rows
-computed	11	3	reached: select without ORDER BY whose rows came in the order of the key of its access
-computed	9	3	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+computed	13	4	reached: select without ORDER BY whose rows came in the order of the key of its access
+computed	7	2	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 computed	4	1	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
 computed	7	2	reached: update with RETURNING through Query ok in a write transaction
 computed	15	5	reached: update with randomblob in SET: ok, with rows
@@ -710,7 +719,7 @@ computed	13	4	reached: upsert on a conflict ok
 computed	30	10	reached: upsert without a conflict ok
 computed	15	5	update attempt to write a readonly database
 computed	30	10	update with a parameter attempt to write a readonly database
-aggregates	379	126	delete attempt to write a readonly database
+aggregates	384	128	delete attempt to write a readonly database
 aggregates	670	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 aggregates	234	=	excused: a value of another type than its column, checked against s4ql's rule
 aggregates	241	=	excused: an argument that no column holds, checked against s4ql's rule
@@ -743,20 +752,20 @@ aggregates	320	106	reached: aggregates: avg with NULL left out
 aggregates	13	4	reached: aggregates: count(x) all NULL
 aggregates	16	5	reached: aggregates: count(x) blob
 aggregates	27	9	reached: aggregates: count(x) integer
-aggregates	161	53	reached: aggregates: count(x) no rows
+aggregates	162	54	reached: aggregates: count(x) no rows
 aggregates	6	2	reached: aggregates: count(x) real
-aggregates	23	7	reached: aggregates: count(x) text
+aggregates	22	7	reached: aggregates: count(x) text
 aggregates	6	2	reached: aggregates: count(x) with NULL left out
 aggregates	45	15	reached: aggregates: evaluation error in argument
 aggregates	85	28	reached: aggregates: evaluation error over results
 aggregates	730	243	reached: aggregates: expression over results
 aggregates	267	89	reached: aggregates: expression over sum
-aggregates	311	103	reached: aggregates: max tied signed zeros
+aggregates	310	103	reached: aggregates: max tied signed zeros
 aggregates	10	3	reached: aggregates: max(x) all NULL
 aggregates	11	3	reached: aggregates: max(x) blob
 aggregates	27	9	reached: aggregates: max(x) integer
-aggregates	207	69	reached: aggregates: max(x) no rows
-aggregates	358	119	reached: aggregates: max(x) real
+aggregates	208	69	reached: aggregates: max(x) no rows
+aggregates	357	119	reached: aggregates: max(x) real
 aggregates	16	5	reached: aggregates: max(x) text
 aggregates	5	1	reached: aggregates: max(x) with NULL left out
 aggregates	311	103	reached: aggregates: min tied signed zeros
@@ -767,11 +776,11 @@ aggregates	225	75	reached: aggregates: min(x) no rows
 aggregates	354	118	reached: aggregates: min(x) real
 aggregates	26	8	reached: aggregates: min(x) text
 aggregates	8	2	reached: aggregates: min(x) with NULL left out
-aggregates	371	123	reached: aggregates: min/max tie at winner
+aggregates	370	123	reached: aggregates: min/max tie at winner
 aggregates	8	2	reached: aggregates: min/max winner first
 aggregates	6	2	reached: aggregates: min/max winner in the middle
 aggregates	8	2	reached: aggregates: min/max winner last
-aggregates	386	128	reached: aggregates: ok in a write transaction after its own writes
+aggregates	387	129	reached: aggregates: ok in a write transaction after its own writes
 aggregates	24	8	reached: aggregates: refused for competing subquery errors in WHERE
 aggregates	241	80	reached: aggregates: repeated aggregate
 aggregates	612	204	reached: aggregates: subquery in DELETE
@@ -782,10 +791,10 @@ aggregates	563	187	reached: aggregates: subquery with empty inner result
 aggregates	102	34	reached: aggregates: subquery with index used by outer access
 aggregates	198	66	reached: aggregates: sum after own writes
 aggregates	137	45	reached: aggregates: sum all NULL
-aggregates	321	107	reached: aggregates: sum by full table scan
+aggregates	320	106	reached: aggregates: sum by full table scan
 aggregates	124	41	reached: aggregates: sum by index equality
 aggregates	238	79	reached: aggregates: sum by index range
-aggregates	174	58	reached: aggregates: sum by no-row access
+aggregates	175	58	reached: aggregates: sum by no-row access
 aggregates	146	48	reached: aggregates: sum by primary key get
 aggregates	430	143	reached: aggregates: sum by primary key range
 aggregates	190	63	reached: aggregates: sum fits but reverse overflows
@@ -828,20 +837,21 @@ aggregates	72	24	reached: arithmetic: update that sets a column from itself that
 aggregates	9	3	reached: arithmetic: update whose SET reads a column that it sets before that changed rows
 aggregates	1137	379	reached: changed both ways
 aggregates	374	124	reached: changed both ways in a read-only transaction
-aggregates	274	91	reached: commit of a transaction whose update or delete changed rows
+aggregates	3	1	reached: commit of a transaction whose statement with RETURNING gave rows
+aggregates	278	92	reached: commit of a transaction whose update or delete changed rows
 aggregates	243	81	reached: commit of a transaction with a create index or a drop index
 aggregates	294	98	reached: commit of a transaction with an evaluation error
 aggregates	51	17	reached: count(*): SQLite misuse of aggregate in WHERE
-aggregates	726	242	reached: count(*): by full table scan
+aggregates	725	241	reached: count(*): by full table scan
 aggregates	142	47	reached: count(*): by index equality
 aggregates	263	87	reached: count(*): by index range
-aggregates	291	97	reached: count(*): by no-row access
+aggregates	292	97	reached: count(*): by no-row access
 aggregates	193	64	reached: count(*): by primary key get
 aggregates	511	170	reached: count(*): by primary key range
 aggregates	432	144	reached: count(*): evaluation error
 aggregates	673	224	reached: count(*): ok in a read-only transaction
-aggregates	386	128	reached: count(*): ok in a write transaction after its own writes
-aggregates	638	212	reached: count(*): ok in a write transaction before writes
+aggregates	387	129	reached: count(*): ok in a write transaction after its own writes
+aggregates	637	212	reached: count(*): ok in a write transaction before writes
 aggregates	124	41	reached: count(*): ok through Exec
 aggregates	101	33	reached: count(*): ok, 0 rows on an empty table
 aggregates	65	21	reached: count(*): ok, 0 rows with WHERE filtering all rows
@@ -982,6 +992,10 @@ aggregates	365	121	reached: groups: sort inside a group
 aggregates	95	31	reached: groups: text keys differing only in case
 aggregates	628	209	reached: read both ways
 aggregates	210	70	reached: read both ways in a read-only transaction
+aggregates	3	1	reached: returning: delete that returns no row
+aggregates	5	1	reached: returning: delete that returns several rows
+aggregates	4	1	reached: returning: operator +
+aggregates	6	2	reached: returning: value
 aggregates	163	54	reached: roll back of a transaction whose update or delete changed rows
 aggregates	114	38	reached: roll back of a transaction with a create index or a drop index
 aggregates	168	56	reached: roll back of a transaction with an evaluation error
@@ -1011,9 +1025,9 @@ aggregates	143	47	reached: several statements: stopped at a middle statement: SQ
 aggregates	61	20	reached: several statements: stopped at the first statement: SQLite's error
 aggregates	75	25	reached: statement that succeeded in a write transaction after an evaluation error in it
 aggregates	15	5	reached: subquery that gave ErrSubqueryRows
-aggregates	62	20	reached: subquery whose value was NULL
-aggregates	47	15	reached: subquery whose value was that of its one row
-aggregates	586	195	reached: text with aggregate that s4ql does not support
+aggregates	63	21	reached: subquery whose value was NULL
+aggregates	46	15	reached: subquery whose value was that of its one row
+aggregates	575	191	reached: text with aggregate that s4ql does not support
 aggregates	3	1	reached: update with a subquery attempt to write a readonly database in a read-only transaction
 aggregates	7	2	reached: update with a subquery ok in a write transaction
 aggregates	3	1	reached: update with a value on the left a value of another type in a write transaction
@@ -1305,7 +1319,7 @@ time	349	116	reached: changed both ways
 time	89	29	reached: changed both ways in a read-only transaction
 time	5	1	reached: chosen every row, sorted
 time	94	31	reached: commit of a transaction whose statement with RETURNING gave rows
-time	61	20	reached: commit of a transaction whose update or delete changed rows
+time	62	20	reached: commit of a transaction whose update or delete changed rows
 time	51	17	reached: commit of a transaction with a create index or a drop index
 time	11	3	reached: commit of a transaction with an evaluation error
 time	52	17	reached: count(*): by full table scan
@@ -1352,19 +1366,22 @@ time	5	1	reached: path that delivers the order
 time	97	32	reached: path that sorts
 time	363	121	reached: read both ways
 time	97	32	reached: read both ways in a read-only transaction
+time	3	1	reached: returning: call of datetime
+time	4	1	reached: returning: call of unixepoch
+time	7	2	reached: returning: update that returns a row
+time	19	6	reached: returning: update that returns no row
 time	41	13	reached: roll back of a transaction whose statement with RETURNING gave rows
 time	28	9	reached: roll back of a transaction whose update or delete changed rows
 time	25	8	reached: roll back of a transaction with a create index or a drop index
 time	3	1	reached: roll back of a transaction with an evaluation error
 time	645	215	reached: select read by the access that the model chooses
 time	1020	340	reached: select with arithmetic read by the access that the model chooses
-time	113	37	reached: select without ORDER BY whose rows came in the order of the key of its access
-time	114	38	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+time	117	39	reached: select without ORDER BY whose rows came in the order of the key of its access
+time	110	36	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 time	6	2	reached: statement that succeeded in a write transaction after an evaluation error in it
 time	23	7	reached: time: advice followed: leave the column out of an insert
 time	33	11	reached: time: advice followed: leave the modifier out
 time	26	8	reached: time: advice followed: select the column
-time	62	20	reached: time: advice followed: select the time in a statement of its own
 time	42	14	reached: time: advice followed: subtract seconds
 time	34	11	reached: time: advice followed: write strftime for datetime
 time	33	11	reached: time: advice followed: write strftime for time
@@ -1403,7 +1420,6 @@ time	34	11	reached: time: refused: leave the modifier out
 time	33	11	reached: time: refused: pass the value of a modifier
 time	34	11	reached: time: refused: pass the value of another time
 time	31	10	reached: time: refused: select the column
-time	37	12	reached: time: refused: select the time in a statement of its own
 time	46	15	reached: time: refused: subtract seconds
 time	34	11	reached: time: refused: write strftime for datetime
 time	33	11	reached: time: refused: write strftime for time
@@ -1415,7 +1431,7 @@ time	721	240	reached: time: statement at the last millisecond of a second
 time	105	35	reached: time: statement at the last millisecond of a year
 time	193	64	reached: time: statement at the last millisecond of an hour
 time	249	83	reached: time: statement of a read only transaction that reads another time than an earlier one
-time	755	251	reached: time: statement of a write transaction that reads another time than an earlier one
+time	765	255	reached: time: statement of a write transaction that reads another time than an earlier one
 time	1565	521	reached: time: statement that reads the time more than once
 time	212	70	reached: time: time in DEFAULT
 time	56	18	reached: time: time in DO UPDATE SET
@@ -1431,13 +1447,13 @@ time	112	37	reached: time: unixepoch in a subquery
 time	109	36	reached: time: unixepoch in the WHERE of DO UPDATE
 time	393	131	reached: time: unixepoch in the argument of an aggregate
 time	298	99	reached: time: unixepoch in the select list
-time	35	11	reached: update with RETURNING whose rows came in the order of the key
-time	59	19	reached: update with RETURNING whose rows came in the reverse of the order of the key
+time	38	12	reached: update with RETURNING whose rows came in the order of the key
+time	56	18	reached: update with RETURNING whose rows came in the reverse of the order of the key
 time	47	15	reached: upsert do update on a conflict in a write transaction ok
 time	222	74	reached: upsert in a read-only transaction attempt to write a readonly database
 time	98	32	reached: upsert on a conflict ok
 time	395	131	reached: upsert without a conflict ok
-time	74	24	update attempt to write a readonly database
+time	83	27	update attempt to write a readonly database
 time	45	15	update with a parameter attempt to write a readonly database
 inserts	34	11	delete attempt to write a readonly database
 inserts	186	=	excused: a value of another type than its column, checked against s4ql's rule
@@ -2292,7 +2308,7 @@ valuesexprs	40	13	reached: values: evaluation error: division by zero
 valuesexprs	129	43	reached: values: evaluation error: integer overflow
 valuesexprs	22	7	reached: values: evaluation error: length of randomblob that is NULL or below 1
 valuesexprs	39	13	reached: values: evaluation error: real result that is not finite
-valuesexprs	374	124	reached: values: excluded.c of a computed value
+valuesexprs	341	113	reached: values: excluded.c of a computed value
 valuesexprs	310	103	reached: values: insert in a write transaction: fails
 valuesexprs	792	264	reached: values: insert in a write transaction: ok
 valuesexprs	19	6	reached: values: insert of one row: NOT NULL constraint failed
@@ -2337,3 +2353,158 @@ valuesexprs	87	29	reached: values: the first row fails: NOT NULL constraint fail
 valuesexprs	107	35	reached: values: the first row fails: UNIQUE constraint failed
 valuesexprs	55	18	reached: values: the first row fails: evaluation error
 valuesexprs	52	17	update with a parameter attempt to write a readonly database
+returningexprs	49	16	delete attempt to write a readonly database
+returningexprs	32	10	reached: WHERE run by every path on a table with an index
+returningexprs	25	8	reached: aggregates: max(x) integer
+returningexprs	19	6	reached: aggregates: max(x) with NULL left out
+returningexprs	7	2	reached: aggregates: min/max tie at winner
+returningexprs	3	1	reached: aggregates: min/max winner first
+returningexprs	11	3	reached: aggregates: min/max winner in the middle
+returningexprs	20	6	reached: aggregates: ok in a write transaction after its own writes
+returningexprs	50	16	reached: arithmetic: table read back after an evaluation error in a write transaction
+returningexprs	137	45	reached: commit of a transaction whose statement with RETURNING gave rows
+returningexprs	106	35	reached: commit of a transaction whose update or delete changed rows
+returningexprs	42	14	reached: commit of a transaction with a create index or a drop index
+returningexprs	52	17	reached: commit of a transaction with an evaluation error
+returningexprs	58	19	reached: count(*): by full table scan
+returningexprs	15	5	reached: count(*): ok in a read-only transaction
+returningexprs	20	6	reached: count(*): ok in a write transaction after its own writes
+returningexprs	4	1	reached: count(*): ok in a write transaction before writes
+returningexprs	3	1	reached: count(*): ok, 0 rows on an empty table
+returningexprs	28	9	reached: count(*): ok, all rows without WHERE
+returningexprs	19	6	reached: create index attempt to write a readonly database
+returningexprs	19	6	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+returningexprs	53	17	reached: create index if not exists did its work in a write transaction
+returningexprs	14	4	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
+returningexprs	20	6	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+returningexprs	36	12	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+returningexprs	51	17	reached: create table if not exists did its work in a write transaction
+returningexprs	46	15	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+returningexprs	63	21	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+returningexprs	59	19	reached: insert that computes a default expression in a read-only transaction: fails with attempt to write a readonly database
+returningexprs	87	29	reached: insert that computes a default expression in a write transaction: ok
+returningexprs	4	1	reached: insert that leaves out a column with a default of integer attempt to write a readonly database in a read-only transaction
+returningexprs	4	1	reached: insert that leaves out a column with a default of integer ok in a write transaction
+returningexprs	70	23	reached: read both ways
+returningexprs	20	6	reached: read both ways in a read-only transaction
+returningexprs	187	62	reached: returning: * beside other result columns
+returningexprs	104	34	reached: returning: SQLite's error: NOT NULL constraint failed
+returningexprs	86	28	reached: returning: SQLite's error: UNIQUE constraint failed
+returningexprs	21	7	reached: returning: advice followed: add seconds to the time in RETURNING
+returningexprs	64	21	reached: returning: advice followed: run a subquery of RETURNING after the statement
+returningexprs	31	10	reached: returning: advice followed: run an EXISTS of RETURNING after the statement
+returningexprs	26	8	reached: returning: advice followed: write * for * of a table in RETURNING
+returningexprs	698	232	reached: returning: alias
+returningexprs	96	32	reached: returning: call of coalesce
+returningexprs	19	6	reached: returning: call of date
+returningexprs	50	16	reached: returning: call of datetime
+returningexprs	113	37	reached: returning: call of hex
+returningexprs	21	7	reached: returning: call of if
+returningexprs	45	15	reached: returning: call of ifnull
+returningexprs	33	11	reached: returning: call of iif
+returningexprs	15	5	reached: returning: call of julianday
+returningexprs	166	55	reached: returning: call of lower
+returningexprs	52	17	reached: returning: call of nullif
+returningexprs	198	66	reached: returning: call of randomblob
+returningexprs	72	24	reached: returning: call of strftime
+returningexprs	23	7	reached: returning: call of time
+returningexprs	110	36	reached: returning: call of unixepoch
+returningexprs	596	198	reached: returning: column beside an expression
+returningexprs	380	126	reached: returning: column by the name of its table
+returningexprs	26	8	reached: returning: delete that fails
+returningexprs	103	34	reached: returning: delete that returns a row
+returningexprs	160	53	reached: returning: delete that returns no row
+returningexprs	111	37	reached: returning: delete that returns several rows
+returningexprs	13	4	reached: returning: error before the first row: division by zero
+returningexprs	20	6	reached: returning: error before the first row: integer overflow
+returningexprs	48	16	reached: returning: error of a row: division by zero
+returningexprs	57	19	reached: returning: error of a row: integer overflow
+returningexprs	20	6	reached: returning: error of a row: length of randomblob that is NULL or below 1
+returningexprs	10	3	reached: returning: error of a row: real result that is not finite
+returningexprs	127	42	reached: returning: expression over a column that the update sets
+returningexprs	9	3	reached: returning: insert of several rows or nothing that fails
+returningexprs	16	5	reached: returning: insert of several rows or nothing that returns a row
+returningexprs	8	2	reached: returning: insert of several rows or nothing that returns no row
+returningexprs	53	17	reached: returning: insert of several rows or nothing that returns several rows
+returningexprs	13	4	reached: returning: insert of several rows or update that fails
+returningexprs	11	3	reached: returning: insert of several rows or update that returns a row
+returningexprs	137	45	reached: returning: insert of several rows or update that returns several rows
+returningexprs	19	6	reached: returning: insert of several rows that fails
+returningexprs	76	25	reached: returning: insert of several rows that returns several rows
+returningexprs	4	1	reached: returning: insert or nothing that fails
+returningexprs	59	19	reached: returning: insert or nothing that returns a row
+returningexprs	32	10	reached: returning: insert or nothing that returns no row
+returningexprs	20	6	reached: returning: insert or update that fails
+returningexprs	191	63	reached: returning: insert or update that returns a row
+returningexprs	24	8	reached: returning: insert or update that returns no row
+returningexprs	15	5	reached: returning: insert that fails
+returningexprs	143	47	reached: returning: insert that returns a row
+returningexprs	254	84	reached: returning: operator *
+returningexprs	253	84	reached: returning: operator +
+returningexprs	375	125	reached: returning: operator -
+returningexprs	240	80	reached: returning: operator /
+returningexprs	40	13	reached: returning: operator AND
+returningexprs	207	69	reached: returning: operator CASE
+returningexprs	200	66	reached: returning: operator ||
+returningexprs	39	13	reached: returning: refused: add seconds to the time in RETURNING
+returningexprs	91	30	reached: returning: refused: run a subquery of RETURNING after the statement
+returningexprs	44	14	reached: returning: refused: run an EXISTS of RETURNING after the statement
+returningexprs	41	13	reached: returning: refused: write * for * of a table in RETURNING
+returningexprs	52	17	reached: returning: result of !=
+returningexprs	47	15	reached: returning: result of <
+returningexprs	25	8	reached: returning: result of <=
+returningexprs	53	17	reached: returning: result of =
+returningexprs	42	14	reached: returning: result of >
+returningexprs	45	15	reached: returning: result of >=
+returningexprs	41	13	reached: returning: result of IN
+returningexprs	30	10	reached: returning: result of IS NOT NULL
+returningexprs	13	4	reached: returning: result of IS NULL
+returningexprs	55	18	reached: returning: result of NOT IN
+returningexprs	62	20	reached: returning: update that fails
+returningexprs	190	63	reached: returning: update that returns a row
+returningexprs	283	94	reached: returning: update that returns no row
+returningexprs	176	58	reached: returning: update that returns several rows
+returningexprs	1062	354	reached: returning: value
+returningexprs	264	88	reached: returning: value alone
+returningexprs	51	17	reached: roll back of a transaction whose statement with RETURNING gave rows
+returningexprs	36	12	reached: roll back of a transaction whose update or delete changed rows
+returningexprs	10	3	reached: roll back of a transaction with a create index or a drop index
+returningexprs	15	5	reached: roll back of a transaction with an evaluation error
+returningexprs	13	4	reached: rows: do update that changes a row
+returningexprs	9	3	reached: rows: do update that writes some of its rows
+returningexprs	6	2	reached: rows: do update whose row meets an earlier one
+returningexprs	22	7	reached: rows: do update with parameters
+returningexprs	3	1	reached: rows: do update: fails on a later row
+returningexprs	3	1	reached: rows: do update: fails on a later row: NOT NULL constraint failed
+returningexprs	22	7	reached: rows: do update: ok
+returningexprs	44	14	reached: rows: fails before its rows: attempt to write a readonly database
+returningexprs	40	13	reached: rows: fails before its rows: no such table
+returningexprs	44	14	reached: rows: insert in a read-only transaction: attempt to write a readonly database
+returningexprs	14	4	reached: rows: insert in a read-only transaction: no such table
+returningexprs	3	1	reached: rows: insert in a write transaction: UNIQUE constraint failed
+returningexprs	5	1	reached: rows: insert in a write transaction: no such table
+returningexprs	66	22	reached: rows: insert in a write transaction: ok
+returningexprs	8	2	reached: rows: insert with parameters
+returningexprs	7	2	reached: rows: insert: fails on a later row
+returningexprs	6	2	reached: rows: insert: fails on a later row: UNIQUE constraint failed
+returningexprs	112	37	reached: rows: insert: ok
+returningexprs	3	1	reached: rows: table read back in a write transaction after a later row failed: UNIQUE constraint failed
+returningexprs	301	100	reached: select read by the access that the model chooses
+returningexprs	75	25	reached: select without ORDER BY whose rows came in the order of the key of its access
+returningexprs	61	20	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+returningexprs	83	27	reached: time: date in DEFAULT
+returningexprs	61	20	reached: time: datetime in DEFAULT
+returningexprs	23	7	reached: time: datetime in SET
+returningexprs	197	65	reached: time: statement at a year before 0
+returningexprs	184	61	reached: time: statement at the last millisecond of a day
+returningexprs	87	29	reached: time: statement at the last millisecond of a minute
+returningexprs	280	93	reached: time: statement at the last millisecond of a second
+returningexprs	39	13	reached: time: statement at the last millisecond of a year
+returningexprs	84	28	reached: time: statement at the last millisecond of an hour
+returningexprs	432	144	reached: time: statement of a write transaction that reads another time than an earlier one
+returningexprs	6	2	reached: upsert do update on a conflict in a write transaction ok
+returningexprs	10	3	reached: upsert in a read-only transaction attempt to write a readonly database
+returningexprs	13	4	reached: upsert on a conflict ok
+returningexprs	18	6	reached: upsert without a conflict ok
+returningexprs	53	17	update attempt to write a readonly database
+returningexprs	201	67	update with a parameter attempt to write a readonly database
