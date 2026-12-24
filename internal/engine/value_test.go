@@ -788,6 +788,25 @@ func (p *pair) checkValues(c stmttest.Call, s stmt.Statement) string {
 	return failure
 }
 
+// likeFailed reports whether err is one of the two errors of LIKE itself.
+func likeFailed(err string) bool {
+	return err == "1/1: ESCAPE expression must be a single character" || err == "1/1: LIKE or GLOB pattern too complex"
+}
+
+// failsAlways gives the error of the first LIKE of the statement s whose pattern or escape character fails
+// for every row, as SQLite gives it on o, or "": s4ql gives it whatever the rows are. If later, it is one of
+// a subquery in an OR, which s4ql gives where a row reaches the subquery.
+func failsAlways(t testing.TB, o *oracle, s stmt.Statement, args []any, later bool) string {
+	t.Helper()
+	texts, bound := stmttest.LikeConstants(s, args, later)
+	for i, text := range texts {
+		if got := o.run(t, "select "+text, bound[i]...); got.err != "" {
+			return got.err
+		}
+	}
+	return ""
+}
+
 // judgeValues compares the answer got of the instance i to the call c of the statement s, whose
 // scalar subqueries had the values computed, or nil where it computed none, with SQLite's on o,
 // which it leaves in the state of the instance. It gives the kind of the excuse of an answer that
@@ -839,6 +858,7 @@ func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.S
 		return want
 	}
 	want := run()
+	sel, isSelect := s.(*stmt.Select)
 	if got.err != "" {
 		counted()
 		switch {
@@ -847,8 +867,14 @@ func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.S
 		case want.err == "" && computed == nil && subqueries && evaluated(got.err) && (!strict || subqueryFails(t, o, src, args, s, got.err)):
 			// s4ql computes every subquery, also behind a condition that is not true.
 			return excusedValueError, ""
+		case want.err == "" && computed == nil && subqueries && likeFailed(got.err) && (!isSelect || !limitZero(sel.Limit, c.Args)) && subqueryFails(t, o, src, args, s, got.err):
+			// An error of LIKE is one of a row of the subquery, or of all.
+			return excusedValueError, ""
 		case got.err == tooBig:
 			return excusedValueError, ""
+		case (want.err == "" || evaluated(want.err) || likeFailed(want.err) || strings.Contains(want.err, " constraint failed: ")) && (failsAlways(t, o, s, args, false) == got.err || failsAlways(t, o, s, args, true) == got.err):
+			// s4ql checks a pattern and an escape character without a column before any row.
+			return "an error of a LIKE that no row of SQLite reaches", ""
 		case computed == nil && subqueries && evaluated(got.err) && evaluated(want.err) && (!strict || subqueryFails(t, o, src, args, s, got.err)):
 			// s4ql gives the error of the first subquery in the text that fails. SQLite computes the
 			// constants of a later one before it runs that, and tests the conditions before it first.
@@ -856,14 +882,17 @@ func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.S
 		}
 		return differs("the engine gives %v (%v), and SQLite %v", got, got.message, want)
 	}
+	if always := failsAlways(t, o, s, args, false); always != "" {
+		return differs("the engine gives %v, without the error %v of a LIKE for every row", got, always)
+	}
 	if want.err != "" && computed == nil && subqueries {
 		counted()
-		if _, ok := s.(*stmt.Select); ok && stmttest.HasOr(s) && evaluated(want.err) {
+		if isSelect && evaluated(want.err) && stmttest.HasOr(s) || likeFailed(want.err) && got.result.Changes == 0 && stmttest.LikeInOr(s) {
 			// SQLite tests a side with a subquery after the others. [stmttest.JoinModel] judges the order of
 			// the sides for each select that it holds, before this one.
 			return "SQLite's error of a side of an OR that s4ql does not reach", ""
 		}
-		if sel, ok := s.(*stmt.Select); !ok || !limitZero(sel.Limit, c.Args) || !evaluated(want.err) && want.err != evaluationError {
+		if !isSelect || !limitZero(sel.Limit, c.Args) || !evaluated(want.err) && want.err != evaluationError {
 			return differs("the engine gives %v without computing its subqueries, and SQLite %v", got, want)
 		}
 		return "SQLite's error in a subquery that s4ql does not compute for LIMIT 0", ""
