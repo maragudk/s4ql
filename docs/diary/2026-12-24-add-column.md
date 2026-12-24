@@ -310,6 +310,8 @@ A sweep of one fault over each read, write, truncate, sync, and look at the size
 
 My first run of 1,000 seeds had a filter that matched no subtest, and passed with "no tests to run".
 
+The codex review of the fix did not happen: codex ended twice, the second time after a plainer prompt, with "This content was flagged for possible cybersecurity risk".
+
 ### What I learned
 
 The excuses had grown from one place to three, each with its own bookkeeping, for one cause.
@@ -324,4 +326,4 @@ The record is taken when a step gives it. If it stayed, a planted bug that drops
 
 ### Future work
 
-None.
+An independent review of this step, and the address sanitizer over the binding, which needs CI or Docker.
