@@ -1206,9 +1206,9 @@ type insertCounts struct {
 
 // insert writes each row of its source into a table as a new row, and fails with SQLite's error for a
 // row whose key the table has, also one that an earlier row of the source wrote. Each row of the
-// source has a value for each column of the table, in the order
-// of the table, and for a column that the statement leaves out the literal of its default, or NULL
-// without one, or no value yet where its default is an expression, which the insert computes.
+// source has a value for each column of the table, in the order of the table, and for a column that the
+// statement leaves out the literal of its default, or NULL without one, or no value yet where its
+// default is an expression, which the insert computes.
 //
 // Its check refuses a value of another type than its column, with "not supported", before the insert
 // writes a row. SQLite's error for NULL in a column that does not take it, the key among them, comes
@@ -1558,10 +1558,9 @@ func (r *replaceTable) run(ctx context.Context) (int64, error) {
 // table, below a filter if the statement has a WHERE. It changes them as [changeRows] says, and fails,
 // as SQLite fails the row that it changes, with `string or blob too big` for a row whose record is too
 // long, and with SQLite's error of a key that exists for a row whose new key another row has, also one
-// that an earlier row of the statement wrote. Where SQLite
-// changes the rows in the order of an index, as [changeOrder] says, the update changes them in the
-// order of the key, and replays a run that fails for a row in SQLite's order, as [replayer] says, for
-// SQLite's error.
+// that an earlier row of the statement wrote. Where SQLite changes the rows in the order of an index, as
+// [changeOrder] says, the update changes them in the order of the key, and replays a run that fails for
+// a row in SQLite's order, as [replayer] says, for SQLite's error.
 type update struct {
 	w     writer
 	table *s4qlpb.CreateTable

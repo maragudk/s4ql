@@ -602,7 +602,7 @@ func (d *keyDraw) refused() Call {
 		return create(why, "; write one after the columns", wrong)
 	case 4:
 		const why = "write ON CONFLICT in the INSERT"
-		return create(why, "leave it out, and in the INSERT write ON CONFLICT (a, b) DO NOTHING for IGNORE", strings.Replace(other.create(key), ")) strict", ") on conflict ignore) strict", 1))
+		return create(why, "leave it out, and write ON CONFLICT (key) DO NOTHING in the INSERT", strings.Replace(other.create(key), ")) strict", ") on conflict ignore) strict", 1))
 	case 5:
 		const why = "order by the whole key"
 		then(why, true, "select * from "+t.name+" order by "+key+" limit 2")

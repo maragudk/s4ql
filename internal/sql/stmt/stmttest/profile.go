@@ -212,10 +212,11 @@ type Profile struct {
 	KeyColumns bool
 }
 
-// Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one at
-// the slot of the seed modulo Slots. It is more than the profiles, so that a profile that is added
-// takes a slot of its own, and the seeds of the others keep their profiles. A seed of a slot that
-// no profile has is of [Mixed], until a profile takes the slot.
+// Slots is the number of seeds after which the profiles repeat: the profile of a seed below laterSeeds
+// is the one at the slot of the seed modulo Slots, and the profiles at the slots from Slots up have
+// seeds of their own from there. A profile that is added takes a slot of its own, so the seeds of the
+// others keep their profiles. A seed of a slot that no profile has is of [Mixed], until a profile takes
+// the slot.
 const Slots = 32
 
 // laterSeeds is the first of 1<<40 seeds that are those of the slots from Slots to twice that, so that a
@@ -459,13 +460,17 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 // its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
 	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, Keys}
-	if len(ps) > 2*Slots {
-		panic("stmttest: more profiles than slots")
-	}
 	for i, p := range ps {
 		p.slot = uint64(i)
 	}
 	Keys.slot = 33
+	taken := map[uint64]bool{}
+	for _, p := range ps {
+		if p.slot >= 2*Slots || taken[p.slot] {
+			panic("stmttest: no slot for the profile " + p.Name)
+		}
+		taken[p.slot] = true
+	}
 	return ps
 }()
 

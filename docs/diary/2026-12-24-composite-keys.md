@@ -60,3 +60,42 @@ The brief:
 > ## Report
 >
 > `/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-composite-keys/report.md`, first line `STATUS: done` or `STATUS: question`: any fault found in existing engine code first; what runs now and what is refused, with the messages; the rule as written; known differences from SQLite; the search's counts; kinds and floors; planted bugs with counts; the oracle's checks; what moved in other profiles (nothing, shown how); every command with result and duration; the review by family; open points; commits. Under 900 words. Commit everything.
+
+**Interpretation:** Build the declaration of a key of several columns and make everything that takes a key take a list, with the checks that the last features had, in slot 33 of the profiles.
+
+**Inferred intent:** 15 of 24 sampled applications declare such a key, so their schemas should run. Trust in the answers comes first, so the checks are most of the work.
+
+### What I did
+
+The statement pass reads `primary key (a, b)` after the columns into `stmt.CreateTable.PrimaryKey`. In `/internal/engine`, the plan, the access, the insert, the update, the upsert, and `RETURNING *` hold the key as a list of positions in key order. A join looks up its inner table by the first columns of the key. `totalOrder` names the columns that an `order by` lacks. The core and the formats needed no change but a planted bug of the replay.
+
+The checks are the profile `keys` in `/internal/sql/stmt/stmttest/keys.go`, nine planted bugs in `/internal/engine/bugs.go` and the core, `/internal/engine/keys_test.go`, and a test through the driver in `/conn_test.go`.
+
+### Why
+
+The study had found that the core and the commit format hold such keys, and that SQLite orders them, so the work was in the pass, the engine, and the checks.
+
+### What worked
+
+A search of my own, not committed, ran the generator's statements with different odds, and later 60,000 statements at seeds that no test uses, with no difference. Two reviewers ran searches of their own, about 59,000 statements and 208,858 comparisons, with none either. The rules of access, of `delivers`, and of DISTINCT already took a list, so they needed no new rule.
+
+### What didn't work
+
+- The first oracle check, a SQLite that fails every statement with a key of several columns, panicked in the harness, whose own `select count(*)` it broke. Two overlays, one that fails the reads and one that fails the writes, were reported as they should be.
+- `keyFirstFinds` and `keyLookupUnique` were found by a violation that their lists did not have: a left join that loses its match gives a row of NULLs, and a `where` on that NULL then lets a row too many through. The list now has that symptom for a left join only.
+
+### What I learned
+
+The names of a table constraint must stay as they are written, since SQLite's error for a column that does not exist depends on whether the name has quotes.
+
+### What was tricky
+
+`stmttest.Slots` is 32, so slot 33 has no seeds under it. The seeds from `1<<62` up are those of the later slots, so that no other profile's seeds move.
+
+### What warrants review
+
+`totalOrder` in `/internal/engine/total.go`, `keyColumns` in `/internal/sql/stmt/recognize.go`, `sameColumns` in `/internal/engine/upsert.go`, and the lists of accepted symptoms at the end of the bugs in `/internal/engine/simulation_test.go`.
+
+### Future work
+
+`unique (a, b)` can use `keyColumns`, `sameColumns`, and `valuesAt`. Lookups by the elements of an `in` on the last column of the key stay open in `/docs/todo/in-list.md`.

@@ -281,11 +281,12 @@ func (b build) parts(both *s4qlpb.CreateTable, set []Assignment, f *Filter) erro
 
 // upsert is the sink of an insert with ON CONFLICT: for each row, the insert of the row, which it checks
 // as an [insert] does, where the table has no row of its key, and otherwise nothing for DO NOTHING, or,
-// for DO UPDATE, the change of the row of the key that the table holds, if the conditions of where hold for it, with the values of set. A row whose
-// record is too long gets `string or blob too big` before the upsert looks for its key, as SQLite
-// builds the record first, also where the table has a row of the key, and so does the row that DO
-// UPDATE changes, when the upsert writes it. Its RETURNING gives the row that it inserts, or the row
-// that it changes, with the values after the change, and none where it changes nothing.
+// for DO UPDATE, the change of the row of the key that the table holds, if the conditions of where hold
+// for it, with the values of set. A row whose record is too long gets `string or blob too big` before
+// the upsert looks for its key, as SQLite builds the record first, also where the table has a row of
+// the key, and so does the row that DO UPDATE changes, when the upsert writes it. Its RETURNING gives
+// the row that it inserts, or the row that it changes, with the values after the change, and none where
+// it changes nothing.
 type upsert struct {
 	insert
 	// nothing reports whether the clause says DO NOTHING.

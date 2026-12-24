@@ -1486,11 +1486,17 @@ A test checks that every name the pass gives in any test is in these tables.
 | `DESC in a PRIMARY KEY; leave it out, since ORDER BY with DESC on every column reads the key backward, and create an index for an order of mixed directions` | A column of a table constraint PRIMARY KEY says DESC. SQLite takes it, and stores the rows in that order. |
 | `column named twice in a PRIMARY KEY; name it once` | A table constraint PRIMARY KEY names a column twice, as Name.Fold compares names. SQLite leaves the second out. |
 | `expression in a PRIMARY KEY` | A table constraint PRIMARY KEY has a literal other than a string, or an expression. SQLite gives `expressions prohibited in PRIMARY KEY and UNIQUE constraints`. |
+| `TRUE or FALSE in a PRIMARY KEY; write a column of that name in double quotes` | A table constraint PRIMARY KEY names a column `true` or `false`, which are values elsewhere. SQLite takes it for the column. |
 | `parentheses around a column of a PRIMARY KEY; write the name without them` | A column of a table constraint PRIMARY KEY is in parentheses. |
 | `single-quoted name in a PRIMARY KEY; write it bare or in double quotes` | A column of a table constraint PRIMARY KEY is a string in single quotes, which SQLite reads as a name. |
-| `COLLATE in a PRIMARY KEY; leave COLLATE BINARY out, since it changes nothing` | A column of a table constraint PRIMARY KEY has a collation. s4ql has only BINARY. |
+| `COLLATE BINARY in a PRIMARY KEY; leave it out, since it changes nothing` | A column of a table constraint PRIMARY KEY has the collation BINARY, that of every column. |
+| `COLLATE other than BINARY in a PRIMARY KEY; for a key without case, store lower(a) in it` | A column of a table constraint PRIMARY KEY has another collation, such as NOCASE or RTRIM. |
 | `more than 250 columns in a PRIMARY KEY` | A table constraint PRIMARY KEY names more columns than s4ql takes, for which SQLite's limit on the depth of an expression decides. The offset is that of the 251st. |
-| `ON CONFLICT in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (a, b) DO NOTHING for IGNORE, or DO UPDATE SET with every other column for REPLACE` | A table constraint PRIMARY KEY says what an insert does with a key that exists. |
+| `ON CONFLICT ABORT in a PRIMARY KEY; leave it out, since it changes nothing` | A table constraint PRIMARY KEY says ABORT, what an insert does without it. |
+| `ON CONFLICT IGNORE in a PRIMARY KEY; leave it out, and write ON CONFLICT (key) DO NOTHING in the INSERT` | A table constraint PRIMARY KEY says that an insert leaves a row out whose key exists. |
+| `ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and write ON CONFLICT (key) DO UPDATE SET with every other column in the INSERT, or DO NOTHING if the key has every column` | A table constraint PRIMARY KEY says that an insert puts its row in the place of one whose key exists. |
+| `ON CONFLICT FAIL in a PRIMARY KEY; leave it out, and insert each row in a statement of its own and stop at the first error, which keeps the rows before it` | A table constraint PRIMARY KEY says that an insert keeps the rows before one whose key exists. |
+| `ON CONFLICT ROLLBACK in a PRIMARY KEY; leave it out, and roll the transaction back when an INSERT fails` | A table constraint PRIMARY KEY says that an insert of a key that exists rolls its transaction back. |
 | `column without a type` | The column has no type. |
 | `column type other than INT, INTEGER, REAL, TEXT, or BLOB` | The column's type is not one of the bare words `int`, `integer`, `real`, `text`, and `blob`. |
 | `NULL constraint` | A column says NULL, without NOT before it. SQLite reads it as no constraint. |
@@ -1759,7 +1765,7 @@ Any other field of an accepted node has the name of the node's type.
 | `parameter` | `Variable` |
 | `column reference` | `ColumnRef` |
 | `parentheses` | `Paren` |
-| `row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), or (a = 1 AND b = 2) OR (a = 3 AND b = 4) for IN` | `Row` |
+| `row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), or ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN` | `Row` |
 | `subquery` | `Subquery` |
 | `EXISTS` | `Exists` |
 | `unary operator` | `Unary` |

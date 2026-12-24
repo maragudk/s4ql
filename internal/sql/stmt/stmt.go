@@ -147,8 +147,8 @@ type CreateTable struct {
 	Columns []Column
 	// PrimaryKey holds the columns of the table constraint PRIMARY KEY (columns), in its order, which
 	// is that of the key, or nil where a column says PRIMARY KEY itself. No two have one name, as
-	// [Name.Fold] compares names, and there are at most 250. SQLite refuses a column that
-	// the table does not have after the errors of the columns, also in [CreateTable.ColumnsError].
+	// [Name.Fold] compares names, and there are at most 250. SQLite refuses a column that the table
+	// does not have after the errors of the columns, also in [CreateTable.ColumnsError].
 	PrimaryKey []Name
 	// SQL is the text that SQLite keeps for the table in sqlite_schema: "CREATE TABLE ", and the
 	// text from the name of the table up to the semicolon of the statement, or to the end of the

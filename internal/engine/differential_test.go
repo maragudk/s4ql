@@ -2281,10 +2281,9 @@ func createDefaults(s *stmt.CreateTable) []string {
 // so that the excuse of [pair.tooLongForCache] holds only where the cache's statement is longer than
 // the limit: every name in double quotes with each double quote doubled, the declared type in lower
 // case, PRIMARY KEY after the key, or the names of a key of several columns last, NOT NULL after every
-// other column that does not take NULL, and
-// each default in the core's canonical form, an integer in decimal, a real in the shortest exponent
-// form and -0.0 as 0.0, text in single quotes with each doubled, a blob as x and its lower-case hex
-// digits in single quotes, and null. A default that is an expression is, in parentheses, the call
+// other column that does not take NULL, and each default in the core's canonical form, an integer in
+// decimal, a real in the shortest exponent form and -0.0 as 0.0, text in single quotes with each
+// doubled, a blob as x and its lower-case hex digits in single quotes, and null. A default that is an expression is, in parentheses, the call
 // `abs(-9223372036854775808)` concatenated with a blob literal of the bytes of its tree as a commit
 // object holds them, which [treeOf] and [format.MarshalExpression] give, in lower-case hex digits.
 func cacheStatementLength(s *stmt.CreateTable) int {

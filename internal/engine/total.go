@@ -79,11 +79,11 @@ func totalOrder(s *scan, by []core.KeyColumn, l *Limit, results []ResultColumn) 
 		What: fmt.Sprintf("LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v", t.GetTable(), named)}
 }
 
-// hides reports whether the bare name of the column in ORDER BY is an alias of the select list, of
-// something else than the column.
+// hides reports whether ORDER BY can not name the column by its bare name, since that is an alias of the
+// select list, of something else or beside a star.
 func hides(results []ResultColumn, column string) bool {
 	i := slices.IndexFunc(results, func(r ResultColumn) bool { return r.Alias.Raw != "" && r.Alias.Fold() == fold(column) })
-	return i >= 0 && results[i].Column.Fold() != fold(column)
+	return i >= 0 && (results[i].Column.Fold() != fold(column) || slices.ContainsFunc(results, func(r ResultColumn) bool { return r.Star }))
 }
 
 func holdsPrimaryKey(t *s4qlpb.CreateTable, by []core.KeyColumn) bool {
@@ -112,7 +112,7 @@ func (s *subqueries) total() error {
 			// No order decides whether there is a row.
 			continue
 		}
-		// Its select list has no alias.
+		// An alias in its select list is only taken with GROUP BY, whose order this does not judge.
 		if err := in.by.total(in.s, in.by.columns, in.limit, nil); err != nil {
 			return err
 		}

@@ -273,19 +273,29 @@ func (r *recognizer) tablePrimaryKey(k *ast.TablePrimaryKey, key bool) []Name {
 	r.take(k.Primary)
 	r.take(k.Key)
 	r.take(k.LParen)
-	names := r.keyColumns(k.Columns, k.Commas, "a PRIMARY KEY")
+	names := r.keyColumns(k.Columns, k.Commas)
 	r.take(k.RParen)
 	if k.Conflict != nil && r.isNext(k.Conflict.On) {
-		r.reject("ON CONFLICT in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (a, b) DO NOTHING for IGNORE, or DO UPDATE SET with every other column for REPLACE")
+		switch asciiLower(k.Conflict.Resolution.Text) {
+		case "abort":
+			r.reject("ON CONFLICT ABORT in a PRIMARY KEY; leave it out, since it changes nothing")
+		case "ignore":
+			r.reject("ON CONFLICT IGNORE in a PRIMARY KEY; leave it out, and write ON CONFLICT (key) DO NOTHING in the INSERT")
+		case "replace":
+			r.reject("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and write ON CONFLICT (key) DO UPDATE SET with every other column in the INSERT, or DO NOTHING if the key has every column")
+		case "fail":
+			r.reject("ON CONFLICT FAIL in a PRIMARY KEY; leave it out, and insert each row in a statement of its own and stop at the first error, which keeps the rows before it")
+		}
+		r.reject("ON CONFLICT ROLLBACK in a PRIMARY KEY; leave it out, and roll the transaction back when an INSERT fails")
 	}
 	return names
 }
 
-// keyColumns of a constraint of a table that makes the columns of a list unique together, which what
-// names with its article: one or more bare names, or names in double quotes, of which no two are of one
-// column, and at most 250, of which SQLite takes more. SQLite reads a string in single quotes there as
-// a name too, and leaves a column out that the list has already; the pass supports neither.
-func (r *recognizer) keyColumns(terms []*ast.OrderingTerm, commas []ast.Token, what string) []Name {
+// keyColumns of a table constraint PRIMARY KEY: one or more bare names, or names in double quotes, of
+// which no two are of one column, and at most 250. SQLite takes more, but refuses a condition with a
+// term for each of 1,000. It reads a string in single quotes there as a name too, and leaves a column
+// out that the list has already; the pass supports neither.
+func (r *recognizer) keyColumns(terms []*ast.OrderingTerm, commas []ast.Token) []Name {
 	var names []Name
 	seen := map[string]bool{}
 	for i, o := range terms {
@@ -293,7 +303,7 @@ func (r *recognizer) keyColumns(terms []*ast.OrderingTerm, commas []ast.Token, w
 			r.take(commas[i-1])
 		}
 		if i == 250 {
-			r.reject("more than 250 columns in " + what)
+			r.reject("more than 250 columns in a PRIMARY KEY")
 		}
 		r.accept(o)
 		x, ok := o.X.(*ast.ColumnRef)
@@ -301,32 +311,37 @@ func (r *recognizer) keyColumns(terms []*ast.OrderingTerm, commas []ast.Token, w
 			switch x := o.X.(type) {
 			case *ast.Literal:
 				if x.Value.Kind == token.String {
-					r.reject("single-quoted name in " + what + "; write it bare or in double quotes")
+					r.reject("single-quoted name in a PRIMARY KEY; write it bare or in double quotes")
 				}
 			case *ast.Collate:
-				r.reject("COLLATE in " + what + "; leave COLLATE BINARY out, since it changes nothing")
+				if asciiLower(dequote(x.Name)) == "binary" {
+					r.reject("COLLATE BINARY in a PRIMARY KEY; leave it out, since it changes nothing")
+				}
+				r.reject("COLLATE other than BINARY in a PRIMARY KEY; for a key without case, store lower(a) in it")
 			case *ast.Paren:
-				r.reject("parentheses around a column of " + what + "; write the name without them")
+				if _, ok := x.X.(*ast.ColumnRef); ok {
+					r.reject("parentheses around a column of a PRIMARY KEY; write the name without them")
+				}
 			}
 			// SQLite gives `expressions prohibited in PRIMARY KEY and UNIQUE constraints`.
-			r.reject("expression in " + what)
+			r.reject("expression in a PRIMARY KEY")
 		}
 		switch {
 		case x.Table.Present():
 			// SQLite gives `the "." operator prohibited in index expressions`.
 			r.reject("column with the name of a table")
 		case isTrueOrFalse(x):
-			r.reject("TRUE or FALSE")
+			r.reject("TRUE or FALSE in a PRIMARY KEY; write a column of that name in double quotes")
 		case r.isNext(x.Column) && quotingName(x.Column) == "" && seen[asciiLower(dequote(x.Column))]:
-			r.reject("column named twice in " + what + "; name it once")
+			r.reject("column named twice in a PRIMARY KEY; name it once")
 		}
 		r.accept(x)
 		n := r.name(x.Column)
 		if r.isNext(o.Order) {
 			if o.Order.Kind == token.Desc {
-				r.reject("DESC in " + what + "; leave it out, since ORDER BY with DESC on every column reads the key backward, and create an index for an order of mixed directions")
+				r.reject("DESC in a PRIMARY KEY; leave it out, since ORDER BY with DESC on every column reads the key backward, and create an index for an order of mixed directions")
 			}
-			r.reject("ASC in " + what + "; leave it out, since it changes nothing")
+			r.reject("ASC in a PRIMARY KEY; leave it out, since it changes nothing")
 		}
 		names, seen[n.Fold()] = append(names, n), true
 	}
