@@ -67,6 +67,34 @@ func TestBodyModel_Outcome(t *testing.T) {
 	}
 }
 
+func TestBodyModel_Outcome_group(t *testing.T) {
+	const src = "select n from (select g, min(6 / (k - 1)) as n from a where 6 / (k - 4) < 7 group by g) as x"
+	for _, test := range []struct {
+		name       string
+		descending bool
+		operator   string
+	}{
+		{"should fail first at the first row of a group by its index", false, "6 / (k - 1)"},
+		{"should fail first at the first row of a group by its index that turns the primary key", true, "6 / (k - 4)"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s, err := stmt.Check(src)
+			is.NotError(t, err)
+			table := func(stmt.Name) stmttest.JoinTable {
+				return stmttest.JoinTable{
+					Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "g", Type: "INT", Nullable: true}, {Name: "h", Type: "INT"}},
+					Indexes: []stmttest.TableIndex{{Name: "a_g", Columns: []stmttest.IndexKeyColumn{{Position: 1}, {Position: 0, Descending: test.descending}}}},
+				}
+			}
+			m, err := stmttest.PlanBody(s.(*stmt.Select), nil, table, nil, joinQuery(t))
+			is.NotError(t, err)
+			got, _, err := m.Outcome(nil)
+			is.NotError(t, err)
+			is.True(t, strings.HasSuffix(got.Err, fmt.Sprintf("(at offset %v)", strings.Index(src, test.operator))), got.Err)
+		})
+	}
+}
+
 func TestBodyModel_Result(t *testing.T) {
 	for _, test := range []struct {
 		name, src string

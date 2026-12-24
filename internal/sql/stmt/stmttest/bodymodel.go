@@ -877,9 +877,10 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 		for i, k := range g.plan.By {
 			order = append(order, m.sorts(0, k.Position)+map[bool]string{true: " desc"}[k.Descending != (backward && !ranked && i >= g.plan.Explicit)])
 		}
-		for c, column := range g.tables[0].Columns {
-			if column.PrimaryKey {
-				order = append(order, "+"+m.column(0, c))
+		// The rows of a group come in the order of the rest of the key, in every direction of the groups.
+		for _, k := range g.plan.Key {
+			if !slices.ContainsFunc(g.plan.By, func(b IndexKeyColumn) bool { return b.Position == k.Position }) {
+				order = append(order, m.sorts(0, k.Position)+map[bool]string{true: " desc"}[k.Descending])
 			}
 		}
 		// The sort is under the conditions, which are computed in its order.
