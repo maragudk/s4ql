@@ -1698,6 +1698,20 @@ func isSubquery(e ast.Expr) bool {
 	return ok
 }
 
+// namesOutside reports whether the column n names a table that the select does not read.
+func (s *Select) namesOutside(n Name) bool {
+	tables := []Name{s.Table, s.Alias}
+	if s.Alias != (Name{}) {
+		tables = tables[1:]
+	}
+	for _, j := range s.Joins {
+		if tables = append(tables, j.Table); j.Alias != (Name{}) {
+			tables[len(tables)-1] = j.Alias
+		}
+	}
+	return n.Qualifier != "" && !slices.ContainsFunc(tables, func(t Name) bool { return t.Fold() == asciiLower(n.Qualifier) })
+}
+
 // checkGroupColumns checks references outside calls against GROUP BY and
 // extends the duplicate check for random aggregates across HAVING and ORDER BY.
 func (r *recognizer) checkGroupColumns(s *Select) {
@@ -1720,6 +1734,10 @@ func (r *recognizer) checkGroupColumns(s *Select) {
 			return
 		}
 		if e.Kind == ExprColumn {
+			if r.inner.Present() && s.namesOutside(e.Column) {
+				// It has one value for all groups.
+				return
+			}
 			panic(stop{&NotSupportedError{What: "column outside GROUP BY", Offset: e.Column.Offset}})
 		}
 		if e.Kind == ExprLike {
