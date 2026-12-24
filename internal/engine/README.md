@@ -2320,7 +2320,7 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `aggNoCopyWinner` | 644 of 1,000, 404 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
 | `aggExprFromFirst` | 597 of 1,000, 512 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
 | `aggSubqueryOutsideTx` | 336 of 1,000, 261 of them by its own violation, "the engine computes " | none, a bug of aggregates | 0 |
-| `aggSubqueryOwnChanges` | 421 of 1,000, 260 of them by its own violation, "rows in SQLite, and its caller was told" | none, a bug of aggregates | 0 |
+| `aggSubqueryOwnChanges` | 419 of 1,000, 255 of them by its own violation, "rows in SQLite, and its caller was told" | none, a bug of aggregates | 0 |
 | `aggSubqueryNullZero` | 469 of 1,000, each by its own violation, "the engine computes 0 for subquery " | none, a bug of aggregates | 0 |
 | `sumPlain` | 377 of 1,000, 372 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
 | `sumReverse` | 392 of 1,000, 344 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
@@ -2499,7 +2499,24 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `keyLookupUnique` | 496 of 1,000, 129 of them by its own violation, "inner join in delivered order without some rows" | none, a bug of keys of several columns | 0 |
 | `keyNullTaken` | 165 of 1,000, 163 of them by its own violation, "the storage core refused a call that the engine had checked: invalid: NULL in the primary-key column" | none, a bug of keys of several columns | 0 |
 | `keyDistinctPart` | 187 of 1,000, 111 of them by its own violation, "DISTINCT over a table in delivered order with rows too many" | none, a bug of keys of several columns | 0 |
-| `replayFirstColumn` | 828 of 1,000, 490 of them by its own violation, "the replay of the log holds" | none, a bug of keys of several columns | 0 |
+| `replayFirstColumn` | 821 of 1,000, 593 of them by its own violation, "the replay of the log holds" | none, a bug of keys of several columns | 0 |
+| `uniquePlain` | 557 of 1,000, 345 of them by its own violation, "fails in SQLite: 19/2067: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
+| `uniqueBuildBlind` | 201 of 1,000, each by its own violation, "fails in SQLite: 19/2067: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
+| `uniqueInsertReplaces` | 582 of 1,000, 378 of them by its own violation, "it deletes the key [" | none, a bug of uniqueness | 0 |
+| `uniqueUpdateReplaces` | 476 of 1,000, 232 of them by its own violation, "it deletes the key [" | none, a bug of uniqueness | 0 |
+| `uniqueStatementBlind` | 254 of 1,000, 252 of them by its own violation, `` the insert of several rows " `` | none, a bug of uniqueness | 0 |
+| `uniqueNullsEqual` | 667 of 1,000, 584 of them by its own violation, "gives 19/2067: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
+| `uniqueFirstColumn` | 733 of 1,000, 676 of them by its own violation, "gives 19/2067: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
+| `uniqueSelfCollides` | 562 of 1,000, each by its own violation, "gives 19/2067: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
+| `uniqueAsKey` | 721 of 1,000, each by its own violation, "gives 19/1555: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
+| `uniqueOldestFirst` | 326 of 1,000, 324 of them by its own violation, ", and in SQLite 19/2067: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
+| `uniqueKeyOrder` | 153 of 1,000, 90 of them by its own violation, "gives 19/2067: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
+| `uniqueTargetIsKey` | 210 of 1,000, 199 of them by its own violation, ") do update set" | none, a bug of uniqueness | 0 |
+| `uniqueAnyIsKey` | 505 of 1,000, each by its own violation, "gives 19/2067: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
+| `uniqueOrderTotal` | 229 of 1,000, 127 of them by its own violation, `` the event of the join has statement.access " `` | none, a bug of uniqueness | 0 |
+| `deletesLast` | 395 of 1,000, each by its own violation, ": the log is broken: it deletes a row of the table" | none, a bug of uniqueness | 0 |
+| `swapRefused` | 209 of 1,000, each by its own violation, ": the log is broken: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
+| `uniqueForgotten` | 897 of 1,000, 894 of them by its own violation, "the replay of the log holds" | none, a bug of uniqueness | 0 |
 | `defaultKept` | 933 of 1,000, 931 by a wrong row of `relay` and two by stale defaults on generated tables | none, a bug of lease transfers | 0 |
 | `leaseKept` | 995 of 1,000, 988 by a successful read on the spare and seven by a missing table | none, a bug of lease transfers | 0 |
 | `positionKept` | 1,000 of 1,000, each by a read that reports a different cache file after catch-up | none, a bug of lease transfers | 0 |
