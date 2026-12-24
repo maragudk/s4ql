@@ -4,7 +4,7 @@
 
 A CTE and a subquery alone in `from` are [built](#a-cte-or-a-subquery-alone-in-from-2026-12-23). **The order of the rest,** decided by the lead from the research:
 
-1. [`coalesce` and `case`](expressions.md), which are not supported today and have no rewrite. A `left join` to a grouped CTE needs `coalesce`, since a missing group gives NULL.
+1. [`coalesce` and `case`](expressions.md#case-coalesce-ifnull-nullif-and-iif), built on 2026-12-23. A `left join` to a grouped CTE needs `coalesce`, since a missing group gives NULL.
 2. A CTE as a join's first table, after joins of three or more tables have landed.
 3. A CTE as a later table of a join, or used twice. This needs a spool with a lookup, and is the open case of an inner table without a key in [joins.md](joins.md).
 
@@ -24,7 +24,7 @@ A statement that joins two CTEs of one `with` comes with the last two steps. Mar
 - **`order by` without `limit` in a body is refused,** since SQLite keeps that order only sometimes.
 - **A CTE that nothing reads is parsed and its arguments are measured,** but its names are not looked up, as in SQLite. A form in it that s4ql does not support is refused, with the advice to leave out the CTE.
 - **The event says how each body ran.** `statement.bodies` has `merged` or `streamed` for each, the innermost first; `statement.bodies.rows` has the rows that the streamed ones gave, and `statement.bodies.direction` the directions drawn for them. The attributes of the table and its access are those of the innermost `select`. A body has no span of its own.
-- **The profile `cte` has slot 28 of `stmttest.Slots`.** Slots 24 to 27 are kept for other branches. `Profiles` lists only the slots that are filled, so the shard of `cte` is 25/25.
+- **The profile `cte` has slot 28 of `stmttest.Slots`.** `Profiles` lists only the slots that are filled, so the shard of `cte` is 28/28 while slot 25 is empty.
 - **The text for `with` in `stmttest.InsertRefused` is now `with w as (select 1) insert ...`,** since a CTE before a `select` runs. This text alone moved the digest of the profile `inserts`.
 
 ### Known differences from SQLite

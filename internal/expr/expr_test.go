@@ -690,6 +690,148 @@ func TestCheck_in(t *testing.T) {
 	})
 }
 
+// parseHaving of src, a condition, as HAVING reads it: the expression, and the full text.
+func parseHaving(src string) (stmt.Expression, string, error) {
+	full := "select count(*) from t group by a, b, c, d, s, t, x, y having " + src
+	s, err := stmt.Check(full)
+	if err != nil {
+		return stmt.Expression{}, "", err
+	}
+	having := s.(*stmt.Select).Having
+	if len(having) != 1 {
+		return stmt.Expression{}, "", errNoExpression
+	}
+	return having[0], full, nil
+}
+
+// OR and AND inside it decide whether a condition is true, as SQLite 3.54.1 decides it for the rows of a
+// filter: from the left, no further than it must. The oracle computes the same text as a value, where
+// SQLite computes both sides, so only what is true is compared, and the errors are s4ql's own.
+func TestBound_Eval_or(t *testing.T) {
+	ints := func(a, b int64) []*s4qlpb.Value { return row(integer(a), integer(b), float(0), float(0)) }
+	nullA := row(null(), integer(2), float(0), float(0))
+	tests := []struct {
+		name string
+		src  string
+		row  []*s4qlpb.Value
+		args []*s4qlpb.Value
+		true bool
+		// err is the kind of s4ql's error, at the text of at.
+		err error
+		at  string
+	}{
+		{name: "should be true where the left side is", src: "a = 1 or b = 5", row: ints(1, 2), true: true},
+		{name: "should be true where the right side is", src: "a = 5 or b = 2", row: ints(1, 2), true: true},
+		{name: "should be true where both sides are", src: "a = 1 or b = 2", row: ints(1, 2), true: true},
+		{name: "should not be true where no side is", src: "a = 5 or b = 5", row: ints(1, 2)},
+		{name: "should be true where the left side is NULL and the right is true", src: "a = 1 or b = 2", row: nullA, true: true},
+		{name: "should be true where the left side is true and the right is NULL", src: "b = 2 or a = 1", row: nullA, true: true},
+		{name: "should not be true where the left side is NULL and the right is false", src: "a = 1 or b = 5", row: nullA},
+		{name: "should not be true where the left side is false and the right is NULL", src: "b = 5 or a = 1", row: nullA},
+		{name: "should not be true where both sides are NULL", src: "a = 1 or a in (2, null)", row: nullA},
+		{name: "should be true where a side is IS NULL of NULL", src: "b = 5 or a is null", row: nullA, true: true},
+		{name: "should bind AND more tightly on the right", src: "a = 1 or b = 5 and b = 2", row: ints(1, 2), true: true},
+		{name: "should bind AND more tightly on the left", src: "b = 5 and b = 2 or a = 1", row: ints(1, 2), true: true},
+		{name: "should test an OR in parentheses before the AND around it", src: "a = 5 or (a = 1 or b = 5) and b = 5", row: ints(1, 2)},
+		{name: "should take the third side of three", src: "a = 5 or a = 6 or b in (3, 2)", row: ints(1, 2), true: true},
+		{name: "should take an argument that is NULL for no answer", src: "a = ? or b = 2", row: ints(1, 2), args: []*s4qlpb.Value{null()}, true: true},
+
+		{name: "should not compute the right side after a true left one", src: "a = 0 or 1 / a = 1", row: ints(0, 2), true: true},
+		{name: "should compute the right side after a false left one", src: "a = 1 or 1 / a = 1", row: ints(0, 2), err: expr.ErrDivisionByZero, at: "1 / a"},
+		{name: "should compute the right side after a left one that is NULL", src: "a = 1 or 1 / (b - 2) = 1", row: nullA, err: expr.ErrDivisionByZero, at: "1 / (b - 2)"},
+		{name: "should fail with the left side also where the right is true", src: "1 / a = 1 or a = 0", row: ints(0, 2), err: expr.ErrDivisionByZero, at: "1 / a"},
+		{name: "should compute no more of an AND after its first condition that is false", src: "a = 1 and 1 / a = 1 or b = 2", row: ints(0, 2), true: true},
+		{name: "should compute no more of an AND after its first condition that is NULL", src: "a = 1 and 1 / (b - 2) = 1 or b = 2", row: nullA, true: true},
+		{name: "should compute the next condition of an AND after a true one", src: "a = 0 and 1 / a = 1 or b = 2", row: ints(0, 2), err: expr.ErrDivisionByZero, at: "1 / a"},
+	}
+	o := newOracle(t)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			e, full, err := parseHaving(test.src)
+			is.NotError(t, err)
+			is.True(t, e.Kind == stmt.ExprOr, "an OR at the root")
+			x, err := expr.Check(e, resolve)
+			is.NotError(t, err)
+			b, err := x.Bind(test.args, maxLength, expr.Env{})
+			is.NotError(t, err)
+			v, err := b.Eval(test.row)
+			if test.err != nil {
+				var ee *expr.Error
+				is.True(t, errors.As(err, &ee), "an *expr.Error")
+				is.True(t, errors.Is(err, test.err), "the kind of the error")
+				is.Equal(t, test.at, full[ee.Span.Start:ee.Span.End])
+				return
+			}
+			is.NotError(t, err)
+			sqliteValue, err := o.value("("+test.src+") is true", test.row, test.args, maxLength)
+			is.NotError(t, err)
+			is.Equal(t, test.true, sqliteValue == expr.IntegerValue(1), "SQLite's answer")
+			is.Equal(t, test.true, v == expr.IntegerValue(1), v)
+			is.True(t, v.Null() || v.Type() == b.Type(), "the type of the bound expression")
+		})
+	}
+
+	t.Run("should allocate nothing", func(t *testing.T) {
+		e, _, err := parseHaving("a = 5 or a = 1 and b in (3, 2)")
+		is.NotError(t, err)
+		x, err := expr.Check(e, resolve)
+		is.NotError(t, err)
+		b, err := x.Bind(nil, maxLength, expr.Env{})
+		is.NotError(t, err)
+		r := ints(1, 2)
+		is.Equal(t, 0.0, testing.AllocsPerRun(100, func() { _, _ = b.Eval(r) }))
+	})
+}
+
+func TestCheck_or(t *testing.T) {
+	t.Run("should refuse operands of two types in a side as outside it, before any value is computed", func(t *testing.T) {
+		e, full, err := parseHaving("a = 1 or b = 2 and s = a")
+		is.NotError(t, err)
+		_, err = expr.Check(e, resolve)
+		var ns *stmt.NotSupportedError
+		is.True(t, errors.As(err, &ns), err)
+		is.Equal(t, "text compared with an integer", ns.What)
+		is.Equal(t, strings.Index(full, "s = a"), ns.Offset)
+	})
+
+	t.Run("should have the type null only where every side is NULL for every row", func(t *testing.T) {
+		for src, want := range map[string]expr.Type{
+			"a = null or b = null":              expr.TypeNull,
+			"a = null or b = 1":                 expr.TypeInteger,
+			"a = null and b = null or a = null": expr.TypeNull,
+			"a = null and b = 1 or a = null":    expr.TypeInteger,
+		} {
+			e, _, err := parseHaving(src)
+			is.NotError(t, err, src)
+			x, err := expr.Check(e, resolve)
+			is.NotError(t, err, src)
+			got, ok := x.Type()
+			is.True(t, ok, src)
+			is.Equal(t, want, got, src)
+		}
+	})
+
+	t.Run("should give an internal error for an OR or an operand that the pass does not give", func(t *testing.T) {
+		column := stmt.Expression{Kind: stmt.ExprColumn, Column: stmt.Name{Value: "a"}}
+		is0 := stmt.Expression{Kind: stmt.ExprIsNull, Operator: stmt.OpIsNull, Operands: []stmt.Expression{column}}
+		for _, c := range []struct {
+			e    stmt.Expression
+			want string
+		}{
+			{stmt.Expression{Kind: stmt.ExprOr, Operands: []stmt.Expression{is0}}, "OR with 1 operands at the root"},
+			{stmt.Expression{Kind: stmt.ExprOr, Operands: []stmt.Expression{is0, column}}, "a column as a condition"},
+			{stmt.Expression{Kind: stmt.ExprOr, Operands: []stmt.Expression{is0, {Kind: stmt.ExprParameter, Parameter: 1}}}, "a parameter as a condition"},
+			{stmt.Expression{Kind: stmt.ExprOr, Operands: []stmt.Expression{is0, {Kind: stmt.ExprValue, Value: stmt.Integer(1)}}}, "a literal as a condition"},
+			{stmt.Expression{Kind: stmt.ExprOr, Operands: []stmt.Expression{is0, {Kind: stmt.ExprAdd, Operands: []stmt.Expression{column, column}}}}, "+ as a condition"},
+			{stmt.Expression{Kind: stmt.ExprNegate, Operands: []stmt.Expression{{Kind: stmt.ExprOr, Operands: []stmt.Expression{is0, is0}}}}, "OR with 2 operands in arithmetic"},
+		} {
+			_, err := expr.Check(c.e, resolve)
+			is.True(t, errors.Is(err, expr.ErrInternal), err)
+			is.Equal(t, "s4ql: internal error: "+c.want, err.Error())
+		}
+	})
+}
+
 // nodeAt the span in e: the node of e or of its operands with that span, and whether one has it.
 func nodeAt(e stmt.Expression, span stmt.Span) (stmt.Expression, bool) {
 	if e.Span == span {
@@ -871,6 +1013,8 @@ func TestCheck(t *testing.T) {
 	})
 
 	t.Run("should give an internal error that names the fault for a tree that the pass never gives", func(t *testing.T) {
+		compared := stmt.Expression{Kind: stmt.ExprCompare, Operator: stmt.OpEqual, Operands: []stmt.Expression{
+			{Kind: stmt.ExprValue, Value: stmt.Integer(1)}, {Kind: stmt.ExprValue, Value: stmt.Integer(1)}}}
 		column := stmt.Expression{Kind: stmt.ExprColumn, Column: stmt.Name{Value: "a"}}
 		text := stmt.Expression{Kind: stmt.ExprValue, Value: stmt.Text("a")}
 		for _, c := range []struct {
@@ -911,6 +1055,11 @@ func TestCheck(t *testing.T) {
 			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncDate, Operands: []stmt.Expression{column}}, "a call of function 5 with 1 operands"},
 			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.Function(99), Operands: []stmt.Expression{column}}, "a call of function 99 with 1 operands"},
 			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.Function(99)}, "a call of function 99 with 0 operands"},
+			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncCoalesce, Operands: []stmt.Expression{column}}, "coalesce with 1 operands"},
+			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncIfnull, Operands: []stmt.Expression{column, column, column}}, "ifnull with 3 operands"},
+			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncIif, Operands: []stmt.Expression{column, column}}, "a column as a condition"},
+			{stmt.Expression{Kind: stmt.ExprMatch, Operands: []stmt.Expression{column, column}}, "CASE with 2 operands"},
+			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncCoalesce, Operands: []stmt.Expression{compared, column}}, "comparison of the operator 1 at the root"},
 			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncRandomblob, Operands: []stmt.Expression{{Kind: stmt.ExprValue, Value: stmt.Text("1")}}},
 				"a literal of stmt.Text as the length of randomblob"},
 			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncRandomblob, Operands: []stmt.Expression{{Kind: stmt.ExprValue, Value: stmt.Real(2)}}},
@@ -994,6 +1143,14 @@ func TestProgram_Type(t *testing.T) {
 		{name: "should give a real for one of two arguments that is a real", src: "? * ?", args: []*s4qlpb.Value{integer(1), float(2)}, bound: expr.TypeReal},
 		{name: "should give a blob for randomblob", src: "randomblob(a)", typ: expr.TypeBlob, bound: expr.TypeBlob},
 		{name: "should give a blob for randomblob of a NULL argument, which it never gives NULL for", src: "randomblob(-?)", args: []*s4qlpb.Value{null()}, bound: expr.TypeBlob},
+		{name: "should give an integer for coalesce of integers and NULL", src: "coalesce(a, null, 1)", typ: expr.TypeInteger, bound: expr.TypeInteger},
+		{name: "should give a number for coalesce of an integer and a real", src: "coalesce(a, 1.5)", typ: expr.TypeNumber, bound: expr.TypeNumber},
+		{name: "should give several types for a CASE of a text and an integer", src: "case when a = 1 then s else a end", typ: expr.TypeMixed, bound: expr.TypeMixed},
+		{name: "should give a number for arithmetic of an integer and a number", src: "a + coalesce(a, 1.5)", typ: expr.TypeNumber, bound: expr.TypeNumber},
+		{name: "should give a real for arithmetic of a real and a number", src: "coalesce(a, 1.5) * c", typ: expr.TypeReal, bound: expr.TypeReal},
+		{name: "should give the type of the first argument for nullif", src: "nullif(c, null)", typ: expr.TypeReal, bound: expr.TypeReal},
+		{name: "should give the type of the other choice beside an argument that is NULL", src: "ifnull(?, x)", args: []*s4qlpb.Value{null()}, bound: expr.TypeBlob},
+		{name: "should give NULL for choices that are all NULL", src: "iif(a = 1, ?, null)", args: []*s4qlpb.Value{null()}, bound: expr.TypeNull},
 		{name: "should give text for hex of randomblob", src: "hex(randomblob(?))", args: []*s4qlpb.Value{integer(4)}, bound: expr.TypeText},
 	}
 	for _, test := range tests {
@@ -1406,6 +1563,9 @@ func TestBound_Eval_allocations(t *testing.T) {
 			{"hex(x)", textRow(null(), blob(make([]byte, 100)), null(), null()), nil, 1},
 			{"hex(?)", textRow(null(), null(), null(), null()), []*s4qlpb.Value{text("é")}, 1},
 			{"hex(?)", textRow(null(), null(), null(), null()), []*s4qlpb.Value{null()}, 0},
+			{"case s when 'b' then t when 'a' then s else 'c' end", textRow(text("a"), null(), text("c"), null()), nil, 0},
+			{"iif(s = 'b' and t is null, 'x', coalesce(null, t, s))", textRow(text("a"), null(), text("c"), null()), nil, 0},
+			{"nullif(s, t)", textRow(text("a"), null(), text("c"), null()), nil, 0},
 			{"hex(x'0102')", textRow(null(), null(), null(), null()), nil, 1},
 			{"'m_' || lower(hex(x))", textRow(null(), blob([]byte{1, 0x23}), null(), null()), nil, 2},
 			{"'m_' || lower(hex(x))", textRow(null(), blob([]byte{1, 0xab}), null(), null()), nil, 3},

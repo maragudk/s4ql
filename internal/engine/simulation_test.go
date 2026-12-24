@@ -562,7 +562,7 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	var nothing bool
 	var ev severalEvent
 	var event map[string]string
-	if p := h.r.q.Profile(); p == stmttest.Joins || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CTE {
+	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE {
 		event = map[string]string{}
 	}
 	rec.Attrs(func(a slog.Attr) bool {
@@ -1519,7 +1519,7 @@ func (r *run) transactionOf(ctx context.Context, n *node, c *engine.Conn, gen in
 	for range 2 + rnd.IntN(5) {
 		_ = n.inst.Sleep(ctx, time.Duration(rnd.IntN(500))*time.Millisecond)
 		sctx, cancel := timeout()
-		a := r.statement(sctx, n, c, gen, r.q.Next(), tx)
+		a := r.statement(sctx, n, c, gen, r.q.NextOfColumns(), tx)
 		cancel()
 		if a.reason == "no lease" || a.reason == "stopped" {
 			reason = a.reason
@@ -1547,7 +1547,7 @@ func (r *run) transactionOf(ctx context.Context, n *node, c *engine.Conn, gen in
 		}
 		_ = n.inst.Sleep(ctx, time.Duration(rnd.IntN(int(r.w.idle/time.Millisecond)))*time.Millisecond)
 		sctx, cancel := timeout()
-		if a := r.statement(sctx, n, c, gen, r.q.Next(), tx); a.reason == "no lease" || a.reason == "stopped" {
+		if a := r.statement(sctx, n, c, gen, r.q.NextOfColumns(), tx); a.reason == "no lease" || a.reason == "stopped" {
 			reason = a.reason
 		}
 		cancel()
@@ -1732,7 +1732,7 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 					reason = r.transaction(ctx, n, conn, gen, rnd)
 				} else {
 					sctx, cancel := inst.WithTimeout(ctx, time.Duration(1+rnd.IntN(int(r.w.timeout/time.Millisecond)))*time.Millisecond)
-					reason = r.statement(sctx, n, conn, gen, r.q.Next(), nil).reason
+					reason = r.statement(sctx, n, conn, gen, r.q.NextOfColumns(), nil).reason
 					cancel()
 				}
 				if reason == "no lease" && !r.waitServing(ctx, n) {
@@ -2239,7 +2239,7 @@ func (r *run) turn(ctx context.Context, n *node, c *engine.Conn, i int, t *relay
 			}
 		}
 		if j < calls {
-			call(r.q.Next())
+			call(r.q.NextOfColumns())
 		}
 	}
 	// A later local DDL can flush the schema of any table. Warm both
@@ -2475,7 +2475,7 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 	switch r.q.Profile() {
 	case stmttest.Aggregates:
 		r.budget = drawSpoolSample(seed)
-	case stmttest.Joins, stmttest.Distinct, stmttest.CTE:
+	case stmttest.Joins, stmttest.Distinct, stmttest.CountDistinct, stmttest.CTE:
 		// The probes of these have no use for the sample of the sorter. A sort of their rows takes more
 		// space than one of the rows of a table, so that the ordinary calls need wider rows here to fit.
 		if s := drawSpoolSample(seed); !s.sorter {
@@ -2708,6 +2708,8 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 		checkJoinSpools(check)
 	} else if r.q.Profile() == stmttest.Distinct {
 		checkDistinctSpools(check)
+	} else if r.q.Profile() == stmttest.CountDistinct {
+		checkCountDistinctSpools(check)
 	} else if r.q.Profile() == stmttest.CTE {
 		checkBodySpools(check)
 	} else if s.sorter {
@@ -2828,6 +2830,20 @@ func checkDistinctSpools(check func(src, kind string, refuse bool)) {
 	check(repeated+" order by b.g limit 5", "repeated text of a DISTINCT with LIMIT", false)
 	check("select distinct g from spool_probe order by g", "texts of a DISTINCT", true)
 	check("select distinct g from spool_probe order by g desc limit 2", "winners of a DISTINCT", false)
+}
+
+// checkCountDistinctSpools probes the values that count(distinct x) holds. A text that a join repeats in
+// every row takes the space of one, also beside another aggregate, two copies of texts that all differ take
+// more than the limit, and a group gives the space of its text back to the next.
+func checkCountDistinctSpools(check func(src, kind string, refuse bool)) {
+	const repeated = " from spool_probe as a join spool_probe as b on b.k = 1"
+	check("select count(distinct b.g)"+repeated, "repeated text of a count(distinct x)", false)
+	check("select count(distinct b.g), count(b.g), count(distinct b.k)"+repeated, "repeated text of one of two count(distinct x)", false)
+	// Two copies of every text exceed the limit, which one does not.
+	const copies = "select count(distinct g), count(distinct g || 'x') from spool_probe"
+	check("select count(distinct g) from spool_probe", "one copy of the texts of a count(distinct x)", false)
+	check(copies, "two copies of the texts of a count(distinct x)", true)
+	check(copies+" group by k order by k", "two copies of the texts of a count(distinct x) in groups", false)
 }
 
 // checkBodySpools probes the spools of a streamed body, which count with those of the select around it.
@@ -3288,7 +3304,11 @@ func (r *run) verify(ctx context.Context) {
 		}
 		if s, _ := stmt.Check(a.src); s == nil && (a.state == skipped || a.state == succeeded || a.state == sqliteFailed) {
 			// [run.model] judges the advice of a statement that the pass supports.
-			if failure := judgeAdvice(a.call, a.answer, func(kind string) { r.event(a.call.AdviceKind(r.modelNames().prefix, kind)) }); failure != "" {
+			prefix := r.modelNames(nil).prefix
+			if p := r.q.Profile(); p == stmttest.Conditional {
+				prefix = p.AdviceKind()
+			}
+			if failure := judgeAdvice(a.call, a.answer, func(kind string) { r.event(a.call.AdviceKind(prefix, kind)) }); failure != "" {
 				r.violate(ctx, "the statement %v, %q: %v", a.id, a.src, failure)
 			}
 		}
@@ -3344,11 +3364,21 @@ func (r *run) verify(ctx context.Context) {
 			o.at(a)
 			s, _ := stmt.Check(a.src)
 			if r.modelled(s) {
-				names := r.modelNames()
+				names := r.modelNames(s)
 				if failure := r.model(o, a, s.(*stmt.Select)); failure != "" {
 					r.violate(ctx, "the %v %v at commit %v: %v", names.one, a.id, k, failure)
 				}
 				r.event(names.many + " of their own compared with SQLite")
+				continue
+			}
+			if r.orChange(s) {
+				// It changed nothing in the engine, and SQLite stays at the state of the log.
+				is.Equal(r.t, "", o.run(r.t, "savepoint s4ql_seen").err)
+				if failure := r.orWrite(o, a, s, a.src, oracleValues(a.args), false, "of its own that changes nothing"); failure != "" {
+					r.violate(ctx, "the write %v, %q, at commit %v: %v", a.id, a.src, k, failure)
+				}
+				is.Equal(r.t, "", o.run(r.t, "rollback to s4ql_seen").err)
+				is.Equal(r.t, "", o.run(r.t, "release s4ql_seen").err)
 				continue
 			}
 			listed := s != nil && listedStatement(s)
@@ -3432,11 +3462,17 @@ func (r *run) verify(ctx context.Context) {
 		for _, a := range refused[k] {
 			o.at(a)
 			if s, _ := stmt.Check(a.src); r.modelled(s) {
-				names := r.modelNames()
+				names := r.modelNames(s)
 				if failure := r.model(o, a, s.(*stmt.Select)); failure != "" {
 					r.violate(ctx, "the %v %v at commit %v: %v", names.one, a.id, k, failure)
 				}
 				r.event(names.many + " of their own refused or failed, checked by the rules")
+				continue
+			}
+			if s, _ := stmt.Check(a.src); r.orChange(s) {
+				if failure := r.orWrite(o, a, s, a.src, oracleValues(a.args), false, "of its own that fails"); failure != "" {
+					r.violate(ctx, "the write %v, %q, at commit %v: %v", a.id, a.src, k, failure)
+				}
 				continue
 			}
 			if s, _ := stmt.Check(a.src); s != nil && listedStatement(s) {
@@ -3490,6 +3526,17 @@ func (r *run) verify(ctx context.Context) {
 			for _, note := range log[k].notes {
 				of, given := r.noteOf(note)
 				o.at(of)
+				if s, _ := stmt.Check(note); r.orChange(s) {
+					own := of
+					if of != nil && of.tx != nil {
+						// [run.verifyTxs] checks the answer of a statement of a transaction.
+						own = nil
+					}
+					if failure := r.orWrite(o, own, s, note, oracleValues(given), false, "of the log"); failure != "" {
+						r.violate(ctx, "commit %v, %q: %v", k+1, note, failure)
+					}
+					continue
+				}
 				// The value of an insert of the log has the type of its column, which SQLite would
 				// convert or refuse otherwise.
 				if want := typeRule(r.t, o, note, oracleValues(given)); want != "" {
@@ -3709,7 +3756,11 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 				of, given := r.noteOf(note)
 				o.at(of)
 				src, args := note, oracleValues(given)
-				if s, _ := stmt.Check(note); s != nil && hasAggregateSubquery(s) {
+				if s, _ := stmt.Check(note); r.orChange(s) {
+					// [run.verify] checks the write on the same state.
+					_ = r.orWrite(o, nil, s, src, args, false, "of the log before a transaction")
+					continue
+				} else if s != nil && hasAggregateSubquery(s) {
 					src, args = r.aggregateWrite(of, s, src, args)
 				} else {
 					src, args, _ = r.flattened(o, of, note, args, "")
@@ -3728,11 +3779,20 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 				if a.position == "" || a.partial || a.state != succeeded && a.state != sqliteFailed && !a.typeRefused && a.answer.err != evaluationError {
 					continue
 				}
-				names := r.modelNames()
+				names := r.modelNames(s)
 				if failure := r.model(o, a, s.(*stmt.Select)); failure != "" {
 					r.violate(ctx, "the %v %v of the transaction %v (%v), which began at commit %v: %v", names.one, a.id, tx.id, kind, at, failure)
 				}
 				r.event(names.many + " in a " + kind + " transaction compared with SQLite")
+				continue
+			}
+			if r.orChange(s) {
+				if a.position == "" || a.state != succeeded && a.state != sqliteFailed && !a.typeRefused && a.answer.err != evaluationError {
+					continue
+				}
+				if failure := r.orWrite(o, a, s, a.src, oracleValues(a.args), tx.readOnly, "in a "+kind+" transaction"); failure != "" {
+					r.violate(ctx, "the write %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
+				}
 				continue
 			}
 			listed := s != nil && listedStatement(s)
@@ -4281,40 +4341,148 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 	return false
 }
 
-// modelled reports whether s is a join of the profile of joins, a SELECT DISTINCT of that of DISTINCT, a
-// select over a body or a join of that of common table expressions, or a join or a select with a condition between values of that of the time, which [run.model] judges.
+// modelled reports whether s is a join of a profile whose joins have a model, a select with an OR of the
+// profile of OR, a SELECT DISTINCT of the profile of DISTINCT, a count(distinct x) of its own or a SELECT
+// DISTINCT beside those, a select over a body or a join of that of common table expressions, or a join or a
+// select with a condition between values of that of the time, which [run.model] judges.
 func (r *run) modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	if ok && r.q.Profile() == stmttest.Time {
-		return joins(s) || testsValue(s)
+	switch r.q.Profile() {
+	case stmttest.Joins, stmttest.Conditional:
+		return ok && sel.Join.On != nil
+	case stmttest.Or:
+		return ok && (sel.Join.On != nil || stmttest.HasOr(sel))
+	case stmttest.Distinct:
+		return ok && sel.Distinct
+	case stmttest.CountDistinct:
+		// Its advice leads to a SELECT DISTINCT.
+		return countsDistinct(s) || distincts(s)
+	case stmttest.Time:
+		return ok && (joins(s) || testsValue(s))
+	case stmttest.CTE:
+		return ok && (sel.Body != nil || joins(s))
 	}
-	if ok && r.q.Profile() == stmttest.CTE {
-		return sel.Body != nil || joins(s)
-	}
-	return ok && (sel.Join.On != nil && r.q.Profile() == stmttest.Joins || sel.Distinct && r.q.Profile() == stmttest.Distinct)
+	return false
 }
 
-// modelNames are what the run calls the statements that [run.model] judges, and what it counts the kinds
-// of the model under.
+// orChange reports whether s is an update or a delete with an OR of the profile of OR, which
+// [run.orWrite] judges.
+func (r *run) orChange(s stmt.Statement) bool {
+	return isChange(s) && r.q.Profile() == stmttest.Or && stmttest.HasOr(s)
+}
+
+// forced gives the access that the engine of the attempt a, which can be nil, is forced to, or nil.
+func (r *run) forced(a *attempt) *stmttest.Access {
+	if a == nil {
+		return nil
+	}
+	switch way := r.way(a); {
+	case way == "every row":
+		return &stmttest.Access{Full: true}
+	case strings.HasPrefix(way, "index "):
+		return &stmttest.Access{Index: strings.TrimPrefix(way, "index ")}
+	}
+	return nil
+}
+
+// orWrite runs the update or the delete s of the text src, which has an OR, with the arguments args on
+// the database of o, the state that it saw, in a read-only transaction if readOnly, and checks what the
+// engine gave for its attempt a, as [pair.checkOrWrite] does: where names the attempt for the events. An
+// attempt that is nil, or whose outcome is unknown, is one of the log, which succeeded. A write that
+// failed changes nothing in SQLite either. It gives what is wrong, or "".
+func (r *run) orWrite(o *oracle, a *attempt, s stmt.Statement, src string, args []any, readOnly bool, where string) string {
+	r.t.Helper()
+	known := a != nil && (a.state == succeeded || a.state == sqliteFailed || a.typeRefused || a.answer.err == evaluationError)
+	if err := o.prepare(r.t, src); err != nil || readOnly {
+		if want := o.run(r.t, src, args...); !known || a.answer.err != want.err {
+			return fmt.Sprintf("the engine does not give the error of SQLite, %v", want)
+		}
+		return ""
+	}
+	w, err := orWriteOf(r.t, o, src, args, s, r.forcedIndex(o, a, s))
+	if err != nil {
+		return fmt.Sprintf("the model of joins does not hold the write: %v", err)
+	}
+	var got answer
+	var event map[string]string
+	if known {
+		r.mu.Lock()
+		got, event = a.answer, a.event
+		r.mu.Unlock()
+	}
+	if failure := judgeOrWrite(w, got, event); failure != "" {
+		return failure
+	}
+	w.Kinds(func(kind string) { r.event("or: " + kind) })
+	r.event("or: write " + where)
+	if got.err != "" {
+		return ""
+	}
+	is.Equal(r.t, "", o.run(r.t, "savepoint s4ql_or").err)
+	want := o.run(r.t, src, args...)
+	if want.err != "" {
+		is.Equal(r.t, "", o.run(r.t, "rollback to s4ql_or").err)
+		r.event("or: write that SQLite fails in its own order")
+		want = o.run(r.t, w.Keyed, w.Args...)
+	}
+	is.Equal(r.t, "", o.run(r.t, "release s4ql_or").err)
+	changes, _ := o.changes(r.t)
+	switch {
+	case want.err != "":
+		return fmt.Sprintf("the engine changes the rows, and SQLite gives %v", want)
+	case !known:
+	case a.query && !a.partial && got.String() != want.String():
+		return fmt.Sprintf("the engine gives %v, and SQLite %v", got, want)
+	case a.unchanged && changes != 0:
+		return fmt.Sprintf("the engine changes no row, and SQLite %v", changes)
+	case a.changes != changes:
+		return fmt.Sprintf("the engine counts %v changes, and SQLite %v", a.changes, changes)
+	}
+	return ""
+}
+
+// forcedIndex is [run.forced], or nil for an index that the table of the write s does not have in o,
+// whose engine then reads by the rules.
+func (r *run) forcedIndex(o *oracle, a *attempt, s stmt.Statement) *stmttest.Access {
+	forced := r.forced(a)
+	if forced == nil || forced.Index == "" {
+		return forced
+	}
+	if !slices.ContainsFunc(o.joinTable(r.t, stmttest.OrTable(s)).Indexes, func(ix stmttest.TableIndex) bool { return ix.Name == forced.Index }) {
+		return nil
+	}
+	return forced
+}
+
+// modelNames are what the run calls a statement that [run.model] judges, and what it counts the kinds of
+// the model under.
 type modelNames struct{ one, many, prefix string }
 
-func (r *run) modelNames() modelNames {
-	if r.q.Profile() == stmttest.Distinct {
+// modelNames of s, or, for nil, of a statement that the pass does not take.
+func (r *run) modelNames(s stmt.Statement) modelNames {
+	switch r.q.Profile() {
+	case stmttest.Distinct:
 		return modelNames{"DISTINCT", "DISTINCTs", "distinct: "}
-	}
-	if r.q.Profile() == stmttest.Time {
+	case stmttest.CountDistinct:
+		if distincts(s) {
+			return modelNames{"DISTINCT", "DISTINCTs", "distinct: "}
+		}
+		return modelNames{"count(distinct x)", "count(distinct x)s", "countdistinct: "}
+	case stmttest.Time:
 		return modelNames{"join", "joins", "time: "}
-	}
-	if r.q.Profile() == stmttest.CTE {
+	case stmttest.Or:
+		return modelNames{"join", "joins", "or: "}
+	case stmttest.CTE:
 		return modelNames{"select over a body", "selects over a body", "cte: "}
 	}
 	return modelNames{"join", "joins", "joins: "}
 }
 
-// model checks the attempt a of s, a join or a SELECT DISTINCT, against SQLite on the database of o, the
-// state that it saw, as [judgeJoin], [judgeDistinct], and [judgeBody] say, by the path that its engine is forced to. A
-// select of the profile of the time, whose functions and types the model of joins does not hold, is compared
-// with SQLite's answer to its text, as [judgeValues] and [pair.unmodelled] say. It gives what is wrong, or "".
+// model checks the attempt a of s, a join, a SELECT DISTINCT, a count(distinct x), or a select over a body,
+// against SQLite on the database of o, the state that it saw, as [judgeJoin], [judgeDistinct],
+// [judgeCountDistinct], and [judgeBody] say, by the path that its engine is forced to. A select of the
+// profile of the time, whose functions and types the model of joins does not hold, is compared with
+// SQLite's answer to its text, as [judgeValues] and [pair.unmodelled] say. It gives what is wrong, or "".
 func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	r.t.Helper()
 	if r.q.Profile() == stmttest.Time {
@@ -4328,27 +4496,24 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 		}
 		return p.unmodelled(a.call, a.answer, s.OrderBy != nil)
 	}
-	var forced *stmttest.Access
-	switch way := r.way(a); {
-	case way == "every row":
-		forced = &stmttest.Access{Full: true}
-	case strings.HasPrefix(way, "index "):
-		forced = &stmttest.Access{Index: strings.TrimPrefix(way, "index ")}
-	}
 	r.mu.Lock()
 	call, event := a.call, a.event
 	r.mu.Unlock()
 	if event == nil {
 		return "the statement logs no event"
 	}
-	judge := judgeJoin
-	if s.Distinct {
-		judge = judgeDistinct
-	}
-	if s.Body != nil {
+	judge, prefix := judgeJoin, r.modelNames(s).prefix
+	switch {
+	case s.Body != nil:
 		judge = judgeBody
+	case s.Distinct:
+		judge = judgeDistinct
+	case r.q.Profile() == stmttest.CountDistinct:
+		judge = judgeCountDistinct
+	case r.q.Profile() == stmttest.Or && !stmttest.HasOr(s):
+		prefix = "joins: "
 	}
-	return judge(r.t, o, call, s, a.answer, event, forced, func(kind string) { r.event(r.modelNames().prefix + kind) })
+	return judge(r.t, o, call, s, a.answer, event, r.forced(a), func(kind string) { r.event(prefix + kind) })
 }
 
 // severalRows reports whether s is an insert of several rows.
@@ -4865,6 +5030,13 @@ func tallyOf(s simulation) map[string]int {
 			counts["refused for the type"]++
 		}
 		s, _ := stmt.Check(a.src)
+		if advice := r.q.Profile().AdviceKind(); s != nil && r.q.Profile() == stmttest.Conditional && (a.state == succeeded || a.answer.eval != nil) {
+			at := -1
+			if a.answer.eval != nil {
+				at = a.answer.eval.Span.Start
+			}
+			stmttest.CountChoices(s, at, func(kind string) { counts[advice+kind]++ })
+		}
 		var kind string
 		switch s.(type) {
 		case *stmt.CreateIndex:
@@ -5300,11 +5472,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.CTE, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.CTE, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}}, 0.25},
 }
 
@@ -5852,7 +6024,53 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	const compared, spooled = `the event of the DISTINCT has statement.distinct.rows "`, `the event of the DISTINCT has statement.spool_rows "`
 	// A scalar subquery without its DISTINCT finds a second row, in a select that the model checks and in a write.
 	severalRows := []string{`with another error: the engine gives the error "s4ql: subquery used as a value gave more than one row`, `gives "s4ql: subquery used as a value gave more than one row`}
+	// chosen are of a wrong value of a CASE or a function that gives one of its arguments: the rows of a
+	// select, the rows that a write leaves, its count of changes, an error that the wrong value causes or
+	// hides, and what a join gives and says of its rows. All of them find each such bug by the same way: a
+	// wrong value in a WHERE is a row too few or too many, and so a write that is in no commit, an error
+	// that the rules place elsewhere, or a group of another count.
+	chosen := append(joinFinds(both, "without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error", "with its rows in another order"),
+		"the event of the join has statement.join.", "the event of the join has statement.access",
+		", and in SQLite ", ", and SQLite gives columns", "after the statements of the commit", "rows in SQLite, and its caller was told", "by the rules of order", "gives the rows of RETURNING",
+		"justifies it for no row", "justifies for no value that the rule evaluates", "compute no default that fails", "by the rules the default of the column",
+		"before its failure, and the rules", "changes no row, is in no commit, and changes")
+	chosen = append([]string{"and the rules, in their order"}, chosen...)
+	// countFinds are the differences of a count(distinct x) from its model, as [stmttest.CountDistinctModel]
+	// names them, over each source. Another count can change what HAVING takes, the order of the groups,
+	// and where an expression over it fails.
+	countFinds := func(over []string, own string, differences ...string) []string {
+		var finds []string
+		for _, difference := range append([]string{own}, differences...) {
+			for _, source := range over {
+				finds = append(finds, "count(distinct x) over "+source+" "+difference+": the engine gives")
+			}
+		}
+		return finds
+	}
+	groupsAlone := []string{"groups of a table", "groups of a left join", "groups of an inner join"}
+	everything := append(slices.Clone(anywhere), groupsAlone...)
+	anyCount := []string{"with other rows", "without some rows", "with rows too many", "with its rows in another order", "with another error", "with other rows before its error"}
+	const held = `the event of the count(distinct x) has statement.spool_rows "`
+	// A subquery whose count is another one has the statement around it judged by its rules, or gives it
+	// other rows, which can have fewer values.
+	countedElsewhere := append(countFinds(everything, "with a lower count"), held, "for subquery 1, and the rules [")
 	const unmatched = `the event of the join has statement.join.unmatched "`
+	// orFinds are the joinFinds of both kinds, after those of a select of one table.
+	orFinds := func(differences ...string) []string {
+		var finds []string
+		for _, find := range joinFinds([]string{""}, differences...) {
+			finds = append(finds, "select of one table"+strings.TrimPrefix(find, " join"))
+		}
+		return append(finds, joinFinds(both, differences...)...)
+	}
+	// changed are the differences of a write with an OR that finds other rows, and writeFails and
+	// writeSucceeds those of one that fails where no row does or another does, and of one that succeeds
+	// where a row fails.
+	changed := []string{"the engine changes no row, and SQLite ", "the engine counts ", `], and SQLite columns "`}
+	const (
+		writeFails    = "the write fails with "
+		writeSucceeds = "], and the rows of its condition the error "
+	)
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
 	// the profile found the bug on 2026-11-21, with S4QL_ENGINE_SIM_SEEDS=200. Count them again when
@@ -6061,17 +6279,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// run of the log or of its transaction: 909 seeds (907), 674 (704) of them by their own violation.
 		{"ownChanges", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds("rows in SQLite, and its caller was told")},
 		// A value kept from the last run of a statement of the same plan, which the profile's texts run
-		// again: 718 seeds (721), all by their own violation.
+		// again: 738 seeds (721), all by their own violation.
 		{"keepValue", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds("gives the subquery")},
-		// No row taken for a value that every row matches, found by the rows of a select: 965 seeds
-		// (967), 934 (934) of them by their own violation.
+		// No row taken for a value that every row matches, found by the rows of a select: 964 seeds
+		// (967), 932 (934) of them by their own violation.
 		{"noRowMatches", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds(", and in SQLite")},
 		// A subquery of a write in a transaction that reads the newest committed state: 723 seeds (740),
 		// 543 (545) of them by a value that is not SQLite's on the state of the transaction. The others
 		// find that the committed state lacks a table that the transaction created, which the storage
 		// refuses.
 		{"outsideTx", hammerWorkload, "hammer", stmttest.Subquery, append(subqueryFinds("gives the subquery"), "the storage core refused a call that the engine had checked")},
-		// The values of two subqueries swapped: 698 seeds (756), 681 (739) of them by their own violation.
+		// The values of two subqueries swapped: 741 seeds (756), 727 (739) of them by their own violation.
 		// The others find that a value of another type than its column, which the swap gave a condition
 		// after the check of the types, reaches the storage, which refuses it, or the engine's own
 		// comparison, which fails as an internal error, as in seed 10252.
@@ -6520,6 +6738,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"distinctOutsideTaken", defaultWorkload, "default", stmttest.Distinct, []string{`the engine refuses the DISTINCT with "", and the rules with "ORDER BY `}},
 		{"distinctNulls", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, anyOrder, "with rows too many", "with other rows", "without some rows", "with other rows before its error"), spooled)},
 		{"distinctTiesForward", defaultWorkload, "default", stmttest.Distinct, distinctFinds(anywhere, inSort, "with its rows in another order", "with other rows")},
+		// The bugs of count(distinct x).
+		{"countDistinctNull", defaultWorkload, "default", stmttest.CountDistinct, append(countFinds(everything, "with a higher count", anyCount...), countedElsewhere...)},
+		{"countDistinctIgnored", defaultWorkload, "default", stmttest.CountDistinct, append(countFinds(everything, "with a higher count", anyCount...), countedElsewhere...)},
+		{"countDistinctNeighbors", defaultWorkload, "default", stmttest.CountDistinct, append(countFinds(everything, "with a higher count", anyCount...), countedElsewhere...)},
+		{"countDistinctShared", defaultWorkload, "default", stmttest.CountDistinct, append(countFinds(everything, "with a lower count", anyCount...), held)},
+		{"countDistinctZeros", defaultWorkload, "default", stmttest.CountDistinct, append(countFinds(everything, "with a higher count", anyCount...), held)},
+		{"countDistinctKeepSet", defaultWorkload, "default", stmttest.CountDistinct, append(countFinds(groupsAlone, "with a lower count", anyCount...), held)},
+		{"countDistinctFirstGroup", defaultWorkload, "default", stmttest.CountDistinct, countFinds(groupsAlone, "with a higher count", append([]string{"with a lower count"}, anyCount...)...)},
+		{"valueSetForgotten", defaultWorkload, "default", stmttest.CountDistinct, append(countFinds(everything, "with a higher count", anyCount...), countedElsewhere...)},
+		{"valueSetUncharged", hammerWorkload, "hammer", stmttest.CountDistinct, []string{"two copies of the texts of a count(distinct x) exceeded"}},
+		{"valueSetKept", hammerWorkload, "hammer", stmttest.CountDistinct, []string{"two copies of the texts of a count(distinct x) in groups fits but was refused"}},
 		// The bugs of the time of a statement, by what [shiftOf] says of the values.
 		// A later reading of the last millisecond of the range is outside it.
 		{"timePerExpression", defaultWorkload, "default", stmttest.Time, timed(append(shifts("insert", "a moment later", "less than a second", "a moment earlier", "another time"), outside)...)},
@@ -6561,6 +6790,30 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// Of an insert whose outcome its caller never learns, only a later statement or the replay shows
 		// the rows.
 		{"rowsNothingStops", defaultWorkload, "default", stmttest.Inserts, []string{" changes, and its rows ", ", and its row ", ", and in SQLite", "the replay of the log holds"}},
+		// The bugs of an OR, on the profile that has one in most statements.
+		// A bound of the first side can also turn the choice between two indexes.
+		{"orServes", defaultWorkload, "default", stmttest.Or, slices.Concat([]string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, "the write reads its rows by the access ", `the event of the join has statement.direction "`}, orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error", "with its rows in another order"), changed, []string{unmatched, writeSucceeds})},
+		{"orFlat", defaultWorkload, "default", stmttest.Or, slices.Concat(orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), changed, []string{unmatched, writeFails, writeSucceeds, "the write reads its rows by the access none"})},
+		{"orBothSides", defaultWorkload, "default", stmttest.Or, append(orFinds("with another error", "with other rows before its error"), writeFails)},
+		{"orErrorLost", defaultWorkload, "default", stmttest.Or, append(orFinds("with another error", "with other rows before its error"), writeFails, writeSucceeds)},
+		{"orNullEnds", defaultWorkload, "default", stmttest.Or, slices.Concat(orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), changed, []string{unmatched, writeFails, writeSucceeds, `the event of the join has statement.access "none"`, "the write reads its rows by the access none"})},
+		{"orFalseEnds", defaultWorkload, "default", stmttest.Or, slices.Concat(orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), changed, []string{unmatched, writeSucceeds, `the event of the join has statement.access "none"`, "the write reads its rows by the access none"})},
+		{"orLastFilters", defaultWorkload, "default", stmttest.Or, slices.Concat(orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), changed, []string{unmatched, writeFails, writeSucceeds, `the event of the join has statement.access "none"`, "the write reads its rows by the access none"})},
+		{"orOuterLoop", defaultWorkload, "default", stmttest.Or, append([]string{unmatched}, joinFinds(both, "without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error")...)},
+		{"orOnWhere", defaultWorkload, "default", stmttest.Or, append(joinFinds(left, "without some rows", "with other rows", "with other rows before its error", "with another error"), unmatched)},
+		{"orEager", defaultWorkload, "default", stmttest.Or, append(orFinds("with another error", "with other rows before its error"), writeFails, `the event of the join has statement.access "none"`, `the event of the join has statement.access ""`)},
+		// The bugs of CASE and the functions that give one of their arguments. An operand that no choice takes
+		// changes nothing but an error, which comes where none is due, or before another.
+		{"choiceEager", defaultWorkload, "default", stmttest.Conditional, append([]string{"by the rules of order"}, append(joinFinds(both, "with another error", "with other rows before its error"),
+			"justifies it for no row", "justifies for no value that the rule evaluates", "compute no default that fails", "by the rules the default of the column", "before its failure, and the rules", "no matching group order")...)},
+		{"coalesceLast", defaultWorkload, "default", stmttest.Conditional, chosen},
+		{"ifnullTurned", defaultWorkload, "default", stmttest.Conditional, chosen},
+		{"nullifSecond", defaultWorkload, "default", stmttest.Conditional, chosen},
+		{"caseLastTrue", defaultWorkload, "default", stmttest.Conditional, chosen},
+		{"caseNullTrue", defaultWorkload, "default", stmttest.Conditional, chosen},
+		{"caseElseZero", defaultWorkload, "default", stmttest.Conditional, chosen},
+		{"caseNullsEqual", defaultWorkload, "default", stmttest.Conditional, chosen},
+		{"caseFirstType", defaultWorkload, "default", stmttest.Conditional, chosen},
 		// The bugs of a common table expression and of a subquery in FROM, by the difference from the model, as
 		// [stmttest.BodyModel] names it.
 		{"bodyConditionDropped", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(holding, "with rows too many", "with other rows", "with another error", "with other rows before its error"), bodyEvents("access", "index", "bodies.rows", "direction"), []string{`the engine refuses the select with "join without a lookup on `})},
@@ -6582,33 +6835,48 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The pass refuses a LIMIT that can tie over the table of a merged body itself, with other words.
 		{"bodyTiesTaken", defaultWorkload, "default", stmttest.CTE, []string{`the engine refuses the statement with "", and the advice is "`, `the engine refuses the statement with "s4ql: not supported: LIMIT under an ORDER BY that can tie; `}},
 	}
+	// forms match the text of a violation that names what a bug of the profile conditional can affect: its
+	// form in the statement, or a table that the profile writes with one.
+	const anyCase = `\bcase\b|\bi?if\(`
+	forms := map[string]string{
+		"choiceEager": anyCase + `|coalesce\(|ifnull\(|nullif\(`, "coalesceLast": `coalesce\(|ifnull\(`, "ifnullTurned": `ifnull\(`, "nullifSecond": `nullif\(`,
+		"caseLastTrue": anyCase, "caseNullTrue": anyCase, "caseElseZero": anyCase, "caseNullsEqual": `\bcase\b`, "caseFirstType": anyCase + `|coalesce\(|ifnull\(`,
+	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
 	wider := map[string]uint64{"tiesForward": 200}
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.
 	must := map[string]string{
-		"columnsKept":          "from relay where v >= 0",
-		"countBackward":        "aggregate query",
-		"timePerSubquery":      "(select ",
-		"countOutsideTx":       "aggregate query in a write transaction: ",
-		"aggSubqueryOutsideTx": "aggregate subquery in a write transaction: ",
-		"groupScalarOutside":   "aggregate subquery in a write transaction: ",
-		"groupHavingZero":      "a select of LIMIT 0 computes nothing and gives no row",
-		"groupHavingLate":      " having ",
-		"groupHavingNull":      " having ",
-		"groupLimitRejected":   " having ",
-		"groupRankZero":        "a select of LIMIT 0 computes nothing and gives no row",
-		"groupKeyLate":         " / (k - ",
-		"groupRankLast":        " limit 1)",
-		"sortUncharged":        "g || g as n from spool_probe order by n",
-		"distinctLimitFirst":   " limit ",
-		"distinctUnsorted":     " distinct ",
-		"distinctIndexUnique":  " distinct ",
-		"distinctSubquery":     " distinct ",
-		"bodyListByName":       "with /*",
-		"bodyShadowIgnored":    "with /*",
-		"returningUncharged":   "update spool_probe set g = g || 'y' returning g, g",
+		"columnsKept":             "from relay where v >= 0",
+		"countBackward":           "aggregate query",
+		"timePerSubquery":         "(select ",
+		"countOutsideTx":          "aggregate query in a write transaction: ",
+		"aggSubqueryOutsideTx":    "aggregate subquery in a write transaction: ",
+		"groupScalarOutside":      "aggregate subquery in a write transaction: ",
+		"groupHavingZero":         "a select of LIMIT 0 computes nothing and gives no row",
+		"groupHavingLate":         " having ",
+		"groupHavingNull":         " having ",
+		"groupLimitRejected":      " having ",
+		"groupRankZero":           "a select of LIMIT 0 computes nothing and gives no row",
+		"groupKeyLate":            " / (k - ",
+		"groupRankLast":           " limit 1)",
+		"sortUncharged":           "g || g as n from spool_probe order by n",
+		"distinctLimitFirst":      " limit ",
+		"distinctUnsorted":        " distinct ",
+		"distinctIndexUnique":     " distinct ",
+		"distinctSubquery":        " distinct ",
+		"countDistinctNull":       "count(distinct ",
+		"countDistinctIgnored":    "count(distinct ",
+		"countDistinctNeighbors":  "count(distinct ",
+		"countDistinctShared":     "count(distinct ",
+		"countDistinctZeros":      "h * 0.0)",
+		"countDistinctKeepSet":    " group by ",
+		"countDistinctFirstGroup": " group by ",
+		"valueSetForgotten":       "count(distinct ",
+		"returningUncharged":      "update spool_probe set g = g || 'y' returning g, g",
+		"bodyListByName":          "with /*",
+		"bodyShadowIgnored":       "with /*",
 	}
 	clean := cleanRuns{simulate: simulate}
 	shard := testshard.Get(t)
@@ -6621,6 +6889,13 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			w := *b.w
 			w.bugs = []string{bug}
 			scope := must[bug]
+			form := regexp.MustCompile(forms[bug])
+			if b.profile == stmttest.Conditional {
+				// A wrong default or a wrong write shows in a later read, or in the rows after a commit, whose
+				// violation names the table and not the form. A wrong write that is not committed yet shows only
+				// in a later read of its transaction.
+				form = regexp.MustCompile(forms[bug] + `|of the (table|column) (filled|goods|parts)\b|from filled\b|from (goods|parts)\b.*, of the transaction \d+ \(write\)`)
+			}
 			grouped := strings.HasPrefix(bug, "group") || strings.HasPrefix(bug, "spool")
 			// The probes of the spools that start in Go name no aggregate.
 			uncharged := strings.HasSuffix(bug, "Uncharged")
@@ -6630,14 +6905,25 @@ func TestSimulation_plantedBugs(t *testing.T) {
 				if bug == "groupHavingNull" && strings.Contains(v, "for subquery 1, and the rules [") {
 					return strings.Contains(v, " group by ") && strings.Contains(v, " having max(g) >= 1 order by ")
 				}
+				// These bugs only raise a count over the same rows. A lower one needs a subquery whose
+				// wrong count changed the rows that WHERE took.
+				if (bug == "countDistinctNull" || bug == "countDistinctIgnored" || bug == "countDistinctNeighbors" || bug == "valueSetForgotten") &&
+					strings.Contains(v, " with a lower count: ") {
+					return strings.Contains(v, "(select count(distinct ")
+				}
 				// The probes of an alias sort and of RETURNING group nothing.
 				if (bug == "spoolReverseTies" || bug == "spoolEvictBest") && strings.HasPrefix(v, "budget probe ") {
 					return true
 				}
+				if bug == "orBothSides" && strings.Contains(v, `the engine gives the error ""`) ||
+					bug == "orErrorLost" && (strings.Contains(v, `SQLite the error ""`) || strings.Contains(v, `the rows of its condition the error ""`)) {
+					// The first gives an error that no row has, and the second loses one, and not the other way round.
+					return false
+				}
 				if bug == "groupRankZero" && !strings.Contains(v, " order by count(*)") {
 					return false
 				}
-				return strings.Contains(v, scope) && (!grouped || strings.Contains(v, " group by ")) &&
+				return strings.Contains(v, scope) && form.MatchString(v) && (!grouped || strings.Contains(v, " group by ")) &&
 					(bug != "groupLimitRejected" || strings.Contains(v, " limit "))
 			}
 			// own is the number of seeds that find the bug by its own violation.

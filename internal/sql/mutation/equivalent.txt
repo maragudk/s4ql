@@ -632,13 +632,11 @@ internal/format/check.go checkStoredValue condition: v.WhichKind() == s4qlpb.Val
 	GetReal gives 0.0 for a value that is not a real, and its sign is not set, so the check of -0.0 holds only for a real either way.
 
 # The WHERE of slice 7 in the recognizer, internal/sql/stmt.
-stmt/recognize.go recognizer.conditions swap arguments: max(height, h) => max(h, height)
-	max is commutative.
 stmt/recognize.go recognizer.conditionColumn remove statement: r.accept(ref) =>
 	A column reference without a table name has one token, its column, which is the next one: name rejects it at once or takes it, so describe never looks inside the node, and names it the same whether it was accepted or not.
 
 # The WHERE of slice 7 in the engine, internal/engine.
-internal/engine/operator.go filter.holds condition: err != nil => false
+internal/engine/or.go all condition: err != nil => false
 	condition.holds gives false with every error, so !ok gives the error back as well.
 
 # The UPDATE and DELETE of slice 8 in the engine, internal/engine.
@@ -1304,7 +1302,7 @@ stmt/recognize.go recognizer.expression constant: return Expression{}, 0 => retu
 	r.unexpected panics, so the return after it is never reached.
 stmt/recognize.go recognizer.unary condition: u.Op.Kind == token.Minus => true
 	A sign other than - before a literal then goes to recognizer.literal, whose sign refuses it by the same name, at the same token, as the switch after it does.
-stmt/recognize.go recognizer.unary remove statement: r.reject(unaryName(x.Op)) =>
+stmt/recognize.go recognizer.unary remove statement: r.reject(r.unaryRefusal(x.Op, x.X)) =>
 	The operand, a ~ or NOT, then goes to recognizer.unary itself, which refuses it by the same name at the same token, the next one.
 stmt/stmt.go ExprValue constant: iota + 1 => iota + 2
 	The kinds are named, never counted: they need only differ from each other and from 0, which is no expression.
@@ -1317,35 +1315,39 @@ internal/expr/expr.go Check condition: err != nil => false #3
 	typeOf fails only at a parameter, for an argument of the wrong kind or none, and Check calls it only for an expression without a parameter.
 internal/expr/expr.go Check remove statement: return nil, err => #3
 	As the mutant above: typeOf gives no error for an expression without a parameter.
-internal/expr/expr.go Program.add constant: return 0, internalError("a literal of %T %v", e.Value, p) => return 1, internalError("a literal of %T %v", e.Value, p)
-	An index beside an error: every caller of Program.add returns the error and reads no index.
-internal/expr/expr.go Program.add constant: return 0, internalError("a parameter numbered %v", e.Parameter) => return 1, internalError("a parameter numbered %v", e.Parameter)
-	An index beside an error: every caller of Program.add returns the error and reads no index.
-internal/expr/expr.go Program.add constant: 0 => 1
-	An index beside an error: every caller of Program.add returns the error and reads no index.
-internal/expr/expr.go Program.add constant: return 0, internalError("a column of type %v", c.Type) => return 1, internalError("a column of type %v", c.Type)
-	An index beside an error: every caller of Program.add returns the error and reads no index.
-internal/expr/expr.go Program.add constant: return 0, internalError("a column at position %v", c.Position) => return 1, internalError("a column at position %v", c.Position)
-	An index beside an error: every caller of Program.add returns the error and reads no index.
-internal/expr/expr.go Program.add constant: return 0, internalError("an expression of kind %v", int(e.Kind)) => return 1, internalError("an expression of kind %v", int(e.Kind))
-	An index beside an error: every caller of Program.add returns the error and reads no index.
-internal/expr/expr.go Program.add constant: return 0, internalError("%v with %v operands", e.Kind, len(e.Operands)) => return 1, internalError("%v with %v operands", e.Kind, len(e.Operands))
-	An index beside an error: every caller of Program.add returns the error and reads no index.
-internal/expr/expr.go Program.add constant: return 0, err => return 1, err
-	An index beside an error: every caller of Program.add returns the error and reads no index.
-internal/expr/expr.go Program.add constant: return 0, err => return 1, err #2
-	An index beside an error: every caller of Program.add returns the error and reads no index.
-internal/expr/expr.go Program.add constant: return 0, &stmt.NotSupportedError{What: what, Offset: e.Span.Start} => return 1, &stmt.NotSupportedError{What: what, Offset: e.Span.Start}
-	An index beside an error: every caller of Program.add returns the error and reads no index.
-internal/expr/expr.go Program.add constant: return 0, &stmt.NotSupportedError{What: what, Offset: e.Span.Start} => return 1, &stmt.NotSupportedError{What: what, Offset: e.Span.Start} #2
-	An index beside an error: every caller of Program.add returns the error and reads no index.
+internal/expr/expr.go Program.addNode constant: return 0, internalError("a literal of %T %v", e.Value, p) => return 1, internalError("a literal of %T %v", e.Value, p)
+	An index beside an error: every caller of Program.addNode returns the error and reads no index.
+internal/expr/expr.go Program.addNode constant: return 0, internalError("a parameter numbered %v", e.Parameter) => return 1, internalError("a parameter numbered %v", e.Parameter)
+	An index beside an error: every caller of Program.addNode returns the error and reads no index.
+internal/expr/expr.go Program.addNode constant: 0 => 1
+	An index beside an error: every caller of Program.addNode returns the error and reads no index.
+internal/expr/expr.go Program.addNode constant: return 0, internalError("a column of type %v", c.Type) => return 1, internalError("a column of type %v", c.Type)
+	An index beside an error: every caller of Program.addNode returns the error and reads no index.
+internal/expr/expr.go Program.addNode constant: return 0, internalError("a column at position %v", c.Position) => return 1, internalError("a column at position %v", c.Position)
+	An index beside an error: every caller of Program.addNode returns the error and reads no index.
+internal/expr/expr.go Program.addNode constant: return 0, internalError("an expression of kind %v", int(e.Kind)) => return 1, internalError("an expression of kind %v", int(e.Kind))
+	An index beside an error: every caller of Program.addNode returns the error and reads no index.
+internal/expr/expr.go Program.addNode constant: return 0, internalError("%v with %v operands", e.Kind, len(e.Operands)) => return 1, internalError("%v with %v operands", e.Kind, len(e.Operands))
+	An index beside an error: every caller of Program.addNode returns the error and reads no index.
+internal/expr/expr.go Program.addNode constant: return 0, err => return 1, err
+	An index beside an error: every caller of Program.addNode returns the error and reads no index.
+internal/expr/expr.go Program.addNode constant: return 0, err => return 1, err #2
+	An index beside an error: every caller of Program.addNode returns the error and reads no index.
+internal/expr/expr.go Program.addNode constant: return 0, &stmt.NotSupportedError{What: what, Offset: e.Span.Start} => return 1, &stmt.NotSupportedError{What: what, Offset: e.Span.Start}
+	An index beside an error: every caller of Program.addNode returns the error and reads no index.
+internal/expr/expr.go Program.addNode constant: return 0, &stmt.NotSupportedError{What: what, Offset: e.Span.Start} => return 1, &stmt.NotSupportedError{What: what, Offset: e.Span.Start} #2
+	An index beside an error: every caller of Program.addNode returns the error and reads no index.
 internal/expr/expr.go Program.Bind swap arguments: max(limit, 30) => max(30, limit)
 	max is symmetric.
-internal/expr/expr.go Program.typeOf constant: return 0, internalError("parameter %v of %v arguments", n.index+1, len(args)) => return 1, internalError("parameter %v of %v arguments", n.index+1, len(args))
+internal/expr/expr.go Program.typeOf constant: return 0, 0, internalError("parameter %v of %v arguments", n.index+1, len(args)) => return 1, 0, internalError("parameter %v of %v arguments", n.index+1, len(args))
+	A type beside an error: Bind and Check return the error and read no type.
+internal/expr/expr.go Program.typeOf constant: return 0, 0, internalError("parameter %v of %v arguments", n.index+1, len(args)) => return 0, 1, internalError("parameter %v of %v arguments", n.index+1, len(args))
 	A type beside an error: Bind and Check return the error and read no type.
 internal/expr/expr.go Program.typeOf constant: 0 => 1
 	A type beside an error: Bind and Check return the error and read no type.
-internal/expr/expr.go Program.typeOf constant: return 0, internalError("argument %v of no kind", n.index+1) => return 1, internalError("argument %v of no kind", n.index+1)
+internal/expr/expr.go Program.typeOf constant: return 0, 0, internalError("argument %v of no kind", n.index+1) => return 1, 0, internalError("argument %v of no kind", n.index+1)
+	A type beside an error: Bind and Check return the error and read no type.
+internal/expr/expr.go Program.typeOf constant: return 0, 0, internalError("argument %v of no kind", n.index+1) => return 0, 1, internalError("argument %v of no kind", n.index+1)
 	A type beside an error: Bind and Check return the error and read no type.
 internal/expr/expr.go Bound.evalNode condition: err != nil => false #2
 	An error of evalNode comes with the zero Value, which is NULL, so the negation returns the error at the check of NULL anyway.
@@ -1464,9 +1466,9 @@ internal/engine/operator.go update.run swap arguments: errors.Is(err, errStopped
 	changeRows gives the error of the change as it is, so the error is errStopped itself or no errStopped, and errors.Is answers the same both ways.
 internal/engine/engine.go runSink swap arguments: errors.Is(err, errStopped) => errors.Is(errStopped, err)
 	The replay of an update gives the error of changeRows as it is, as the mutant above says.
-internal/engine/operator.go build.walkConditions constant: -1 => -2
+internal/engine/operator.go build.walkSide constant: -1 => -2
 	The position of a condition that tests an expression is never read as a position: the expression has its own columns, and the checks test only that it is negative.
-internal/engine/operator.go build.walkConditions constant: -1 => -0
+internal/engine/operator.go build.walkSide constant: -1 => -0
 	A condition that tests an expression reads its tested side from the expression, never at its position, and serves no access; only the planted bug noRowMatches reads it, which then tests the column at 0 for NOT NULL, as it does for -1.
 internal/engine/operator.go build.values condition: !c.ValueFirst => true
 	The arguments of the tested expression are then also checked before a value written first: each check gives only SQLite's `string or blob too big`, at no offset, so the first too long of the two gives the same error.
@@ -1492,7 +1494,7 @@ internal/engine/operator.go build.arithmetic condition: c.constant != nil => tru
 	Only with the planted bug constantsServeNothing, which then marks also a condition with a side computed for each row, which serves no access anyway.
 internal/engine/operator.go build.arithmetic condition: !fc.ValueFirst => true
 	A value written first is then bound a second time, after the tested side, to an equal bound expression; its refusals came the first time.
-internal/engine/operator.go build.arithmetic swap arguments: comparable(tested, class) => comparable(class, tested)
+internal/engine/operator.go build.arithmetic swap arguments: comparable(tested, values) => comparable(values, tested)
 	comparable is symmetric.
 internal/engine/operator.go build.newUpdate constant: -1 => -2
 	The mark of a value that copies no column is only tested for being negative.

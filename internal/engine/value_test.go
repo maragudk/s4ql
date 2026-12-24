@@ -807,7 +807,7 @@ func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.S
 	counted := func() { o.setChanges(t, i.changes) }
 	if got.err == "not supported" {
 		counted()
-		for _, part := range []string{" compared with ", "correlated subquery", " beside a value ", " for the column ", ": alias in WHERE "} {
+		for _, part := range []string{" compared with ", "correlated subquery", " beside a value ", " for the column ", ": alias in WHERE ", ": values of several types in "} {
 			if strings.Contains(got.message, part) {
 				return excusedValueClass, ""
 			}
@@ -854,6 +854,11 @@ func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.S
 	}
 	if want.err != "" && computed == nil && subqueries {
 		counted()
+		if _, ok := s.(*stmt.Select); ok && stmttest.HasOr(s) && evaluated(want.err) {
+			// SQLite tests a side with a subquery after the others. [stmttest.JoinModel] judges the order of
+			// the sides for each select that it holds, before this one.
+			return "SQLite's error of a side of an OR that s4ql does not reach", ""
+		}
 		if sel, ok := s.(*stmt.Select); !ok || !limitZero(sel.Limit, c.Args) || !evaluated(want.err) && want.err != evaluationError {
 			return differs("the engine gives %v without computing its subqueries, and SQLite %v", got, want)
 		}

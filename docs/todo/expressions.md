@@ -16,7 +16,6 @@ What is agreed and not built about expressions and functions, and what is open. 
 - **Decided by the builders of the evaluator and of the engine step of arithmetic on 2026-11-25, built: which error a refused expression gets, and when.** Arithmetic on text or a blob is "not supported", and an overflow, a division by zero, and a real result that is not finite are an evaluation error of their own. An expression without a column is computed once for each run, before any row, so its error comes also where no row is read; one with a column is computed on each row that the rule evaluates. Through the driver, an evaluation error matches `s4ql.ErrEvaluation` and its kind. [arithmetic.md](arithmetic.md#the-engine-and-the-driver) has the details.
 - **Decided by the lead on 2026-11-25, built: a NULL that a column or an argument gives in arithmetic gives NULL,** as in SQLite and standard SQL, which is no quirk. The literal NULL stays refused by the pass, as `NULL in arithmetic`, since such an expression is always NULL. The evaluator computes the other operand of a NULL all the same, so its error comes where SQLite gives NULL; [arithmetic.md](arithmetic.md) has the facts.
 - **Decided by the builder of the engine step of arithmetic on 2026-11-25, built: the types of an expression in SET and in a comparison.** The rule of exact types holds by four classes, integer, real, text, and blob, and the two sides of a comparison, and a value and its column in SET, must be of one class. Arithmetic never meets text or a blob, so a TEXT or BLOB column beside an expression is refused from the schema, where SQLite converts the number by the column's affinity. [arithmetic.md](arithmetic.md#the-engine-and-the-driver) has the details.
-- **Decided by the lead on 2026-12-23, agreed, not built: `coalesce` and `case`,** before [common table expressions](cte.md). Neither is supported today, neither has a rewrite, and a `left join` to a grouped CTE needs `coalesce`, since a missing group gives NULL.
 
 ## Comparisons between values
 
@@ -31,7 +30,8 @@ Built on 2026-12-22. A condition may compare two values, neither of which has a 
 - **Refused: a literal before `is null`.** SQLite replaces `5 is null` by 0 while it parses, and may drop the conditions beside it before it looks their names up, so the refusal keeps s4ql from giving `no such column` where SQLite answers. An expression without a column there is refused as before, as `binary operator` or `function call`. A `?` and a subquery are not replaced.
 - **Refused: a subquery of `*` of more than one column,** as `subquery of * of more than one column beside a value`. SQLite compares two of one width as row values, and for one alone gives an error that depends on its plan.
 - **The checks.** `TestEngine_values` has the hand tests of each place, operator, class, access, and error, and `TestEngine_valueSearch` draws statements of all of them against SQLite, 4,000 by default and any number with `-value-statements`. `FuzzSQL` runs the statements between values through the same judge, since the rules of `stmttest` do not read them.
-- **Open: the generated workloads draw no comparison between values,** so the simulation and the nightly's differential test do not reach them, but for those of [the current time](#the-current-time) in a `select`, which are judged against SQLite directly. Of the rules in `stmttest`, only `whereRefusals`, `inComparisons`, and `MissingColumn` read `Condition.Tested`. Before a profile may draw them, `ArithmeticRefusal`, `HasExpression`, `WhereRule`, `WhereCases`, `KeyAccess`, `ChosenAccess`, `CorrelatedRefusal`, and `FirstFailure` need it too.
+- **The generated workloads** draw comparisons between values since 2026-12-23: in the profile `conditional`, in the `on` and the `where` of joins, which the model of joins holds, and in statements of one table in `TestDifferential` and `TestConn_differential`, which `checkValues` judges; and in a `select` with [the current time](#the-current-time), which is judged against SQLite directly. The simulation and the driver's `TestGenerated` leave those of one table of `conditional` out (`Sequence.NextOfColumns`).
+- **Open: the rules of `stmttest` for one table do not read them.** Only `whereRefusals`, `inComparisons`, and `MissingColumn` read `Condition.Tested`. Before the simulation may draw them, `ArithmeticRefusal`, `HasExpression`, `WhereRule`, `WhereCases`, `KeyAccess`, `ChosenAccess`, `CorrelatedRefusal`, and `FirstFailure` need it too.
 
 ## The current time
 
@@ -80,3 +80,61 @@ select id, unixepoch() from posts where created <= current_timestamp;
   - `timediff`;
   - `order by` a time, as `ordering term other than a column`, and an index on one, as `index on an expression`;
   - `current_date is null` in a `where`, as `value before IS`, although it works in a select list.
+
+## `case`, `coalesce`, `ifnull`, `nullif`, and `iif`
+
+Built on 2026-12-23 on branch `case-coalesce`, in the commit format, the statement pass, the evaluator, the engine, and the driver. The lead had put it before [common table expressions](cte.md), since a `left join` to a grouped CTE needs `coalesce`. The roadmap has [what is supported](../roadmap.md#expressions-and-functions) and [what is computed](../roadmap.md#order-of-rows-and-expressions).
+
+### Decisions
+
+- **The arity is SQLite's.** `coalesce`, `iif`, and `if` take two arguments or more, `ifnull` and `nullif` two. Another number is SQLite's error in SQLite and `wrong number of arguments` in s4ql. `iif` of more than three is a chain: `iif(c1, x1, c2, x2, y)`.
+- **A value has its own type.** `coalesce(g, 0.5)` gives an integer on one row and a real on another, as in SQLite, and nothing converts the integer. The evaluator knows the types of all values that a `case` or a call may give before it reads a row (`expr.TypeNumber`, `expr.TypeMixed`).
+- **Several types are refused where s4ql compares, orders, or stores,** by the rule of exact types, and on every row, also where each row would do. The refusal ends in `write every value that CASE or the function gives with one type, such as 0.0 instead of 0 beside a real`. The parts of one `case` are held apart: `case v when 1 then 'a' else 2 end` compares integers and gives two types.
+- **NULL is no type.** `coalesce(null, g)` is an integer, and `nullif(null, 1)` meets every type. A `case` that may give integers and text meets nothing, not even NULL.
+- **A condition is that of a `where`:** a comparison, `is null`, `is not null`, or `in`, joined by `and`. SQLite takes any expression there, such as `iif(g, 1, 0)`; s4ql says to write `<> 0`, or `<> 0.0` after a real, since a type decides which one.
+- **In a default,** the format has the operators and functions 7 to 19 and 10 to 14 ([storage-formats.md](storage-formats.md)). A default that is NULL whatever is taken is refused, as `default (coalesce(null, null))`, since `default null` says it.
+- **Telemetry: nothing new.** `statement.access` and `statement.rows_read` say that a `coalesce` around a column read every row, and `statement.sql` holds the text. An attribute for a form of expression would answer no question that those do not.
+
+### The refusals and what they say to write
+
+`TestEngine_caseAdvice` follows each and compares the answer with SQLite's. The profile `conditional` follows fifteen of them on generated tables.
+
+| Statement | Refusal |
+| --- | --- |
+| `select iif(g = 1 or h = 2, 1, 0) from t` | `OR in a condition of CASE or iif; write a WHEN for each side, with the same THEN` |
+| `select iif(not g = 1, 1, 0) from t` | `NOT in a condition of CASE or iif; write the opposite condition, such as <> for =` |
+| `select iif(g between 1 and 2, 1, 0) from t` | `BETWEEN in a condition of CASE or iif; write >= and <= with AND` |
+| `select iif(g not between 1 and 2, 1, 0) from t` | `NOT BETWEEN in a condition of CASE or iif; write a WHEN with < and a WHEN with >, with the same THEN` |
+| `select iif(g, 1, 0) from t` | `condition of CASE or iif without a comparison; write <> 0 after an integer, or <> 0.0 after a real` |
+| `select iif(true, 1, 0)` | `TRUE or FALSE as a condition of CASE or iif; write 1 = 1 or 1 = 0, or "true" <> 0 for a column of that name` |
+| `select iif(1 is null, 1, 0)` | `literal before IS in a condition of CASE or iif; write 1 = 1 if it is true, or 1 = 0 if it is false` |
+| `select coalesce(g = 1, 0) from t`, `select case g when g = 1 then 2 end from t` | `condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END` |
+| `select coalesce((select max(g) from t), 0)` | `subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN` |
+| `select k from t where coalesce(r, 0) > 1.0`, with `r real` | `a real literal compared with an expression of type integer or real; write every value ...` |
+| `select min(coalesce(r, 0)) from t` | `values of several types in min; write every value ...`; also in `max`, `ORDER BY`, `GROUP BY`, and `DISTINCT` |
+| `create table t (k int primary key, v real default (coalesce(1.0, 0)))` | `DEFAULT of values of several types; write every one with the type of the column, such as 0.0 instead of 0 for a REAL column` |
+| `create table t (k int primary key, v int default (iif(1 = 1.0, 1, 2)))` | `comparison of values of several types in a DEFAULT; write them with one type, such as 0.0 instead of 0 beside a real` |
+
+### Known differences from SQLite
+
+Each is SQLite's answer or an error.
+
+- **A division by a literal 0 is refused from the text,** also in an operand that is not taken: `select coalesce(1, 1 / 0)` gives `division by zero`, and SQLite 1. The rule is that of arithmetic. `1 / (1 - 1)` in its place is computed only where it is taken, and both give 1. A literal length of `randomblob` below 1 is refused from the text in the same way, also in `coalesce(b, randomblob(0))` and `randomblob(coalesce(g, 0))`.
+- **A literal longer than the length limit** fails when it is bound, also in an operand that is not taken, as everywhere.
+- **SQLite computes a constant part of an untaken operand once, before the rows,** where the part has no function: `select coalesce(s, ? || ?) from t` fails there with `string or blob too big` for two long arguments where no `s` is NULL, and s4ql gives the rows. [text-functions.md](text-functions.md) has the same for a `where`. It is the one place where s4ql gives an answer and SQLite an error, and the answer is SQLite's without the limit.
+- **Every element of `in` is computed,** also inside a condition of a `case`: `select iif(g in (g, 1 / (1 - 1)), 1, 0) from t` fails, where SQLite stops at the equal element.
+- **An overflow and a division by zero in an operand that is taken** are errors, where SQLite gives a real and NULL: `select coalesce(1 / (1 - 1), 5)` fails, and SQLite gives 5.
+
+### The checks
+
+- **The evaluator:** `TestDifferential_choice` in `internal/expr` draws trees with the forms at every level, and `choice_test.go` pins each rule with a host that counts the draws of `randomblob`, which is how "`v` is computed once" is seen.
+- **The profile `conditional`** of `stmttest` draws them in every place, on two tables of its own and a join. [Its README](../../internal/sql/stmt/stmttest/README.md) has the rules. An operator inside an operand that is not taken justifies no error: `stmttest.ComputedWhere` gives the condition in SQL that a `case` computes it.
+- **Nine planted bugs,** through `expr.Env.Fault`, in [the engine's README](../../internal/engine/README.md).
+- **Not planted: `v` of `case v when` computed for each branch.** Only a call of `randomblob` in `v` shows it, and the tests give both sides bytes that are a function of the length, so it changes no value. `choice_test.go` counts the draws.
+
+### Open
+
+- **An expression before `is null` in a `where`** is refused as it was, as `function call` and `CASE`: `where nullif(g, 1) is null`. It has no advice yet. `where case when nullif(g, 1) is null then 1 else 0 end = 1` runs. It is a rule of every expression there, and SQLite's reason for it, that it replaces such a test while it parses, holds for literals alone.
+- **A subquery inside a `case` or a function,** as `coalesce((select max(n) from t), 0)`. Its rewrite is two statements. When it is built, SQLite's rule is that it is computed only when it is taken, and [the rule of the subqueries](../roadmap.md#order-of-rows-and-expressions) is that each is computed once before the rows.
+- **The advice for a subquery does not reach a term of `group by`.** `select coalesce(g, (select max(n) from u)), count(*) from t group by coalesce(g, (select max(n) from u))` is refused with the advice to pass the value as an argument. The two arguments are then two parameters, so s4ql refuses `g` as a column outside `group by`. The value written as a literal in both places runs.
+- **`or` in a condition of a `case` or of `iif`** is refused, with the advice to write a `when` for each side. [`or`](or.md) is built for `where`, `on`, and `having` alone.

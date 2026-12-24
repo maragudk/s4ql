@@ -190,15 +190,25 @@ func (m *merge) expression(e Expression, key bool) Expression {
 // numbered conditions of the select s, with the numbers of its subqueries in the merged select, in the
 // order of those in s, which is that of the text, where ON comes before WHERE.
 func (m *merge) numbered(s *Select, conditions []Condition) []Condition {
-	conditions = slices.Clone(conditions)
 	var terms []*Term
-	for i := range conditions {
-		for _, t := range []*Term{&conditions[i].Tested, &conditions[i].Value} {
-			if t.Subquery > 0 {
-				terms = append(terms, t)
+	var copied func([]Condition) []Condition
+	copied = func(cs []Condition) []Condition {
+		cs = slices.Clone(cs)
+		for i := range cs {
+			c := &cs[i]
+			for _, t := range []*Term{&c.Tested, &c.Value} {
+				if t.Subquery > 0 {
+					terms = append(terms, t)
+				}
+			}
+			c.Sides = slices.Clone(c.Sides)
+			for j, side := range c.Sides {
+				c.Sides[j] = copied(side)
 			}
 		}
+		return cs
 	}
+	conditions = copied(conditions)
 	slices.SortFunc(terms, func(a, b *Term) int { return a.Subquery - b.Subquery })
 	for _, t := range terms {
 		t.Subquery = m.subquery(s, t.Subquery)
@@ -207,8 +217,19 @@ func (m *merge) numbered(s *Select, conditions []Condition) []Condition {
 }
 
 // condition c of the select with the values of the body in place of its columns. Its operands stay
-// where the text has them, and it tests the one that the recognizer would have it test.
+// where the text has them, and it tests the one that the recognizer would have it test. An OR stays one
+// condition, whose sides each take the values of the body.
 func (m *merge) condition(c Condition) Condition {
+	if c.Operator == OpOr {
+		sides := make([][]Condition, len(c.Sides))
+		for i, side := range c.Sides {
+			for _, o := range side {
+				sides[i] = append(sides[i], m.condition(o))
+			}
+		}
+		c.Sides = sides
+		return c
+	}
 	tested := m.operand(Term{Expression: c.Expression})
 	switch {
 	case c.Column != (Name{}):

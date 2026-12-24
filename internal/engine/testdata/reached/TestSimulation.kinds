@@ -695,7 +695,6 @@
 14	distinct: advice followed: add the key to the order
 17	distinct: advice followed: add the rest to the order
 13	distinct: advice followed: add the term to the list
-13	distinct: advice followed: count the rows of a DISTINCT
 14	distinct: advice followed: order by the whole list
 7	distinct: delivered backward
 9	distinct: delivered forward
@@ -716,7 +715,6 @@
 21	distinct: refused: add the key to the order
 23	distinct: refused: add the rest to the order
 18	distinct: refused: add the term to the list
-29	distinct: refused: count the rows of a DISTINCT
 20	distinct: refused: group and order by min
 34	distinct: refused: leave out DISTINCT beside GROUP BY
 26	distinct: refused: leave out DISTINCT beside an aggregate
@@ -801,6 +799,60 @@
 112	time: unixepoch in the select list
 35	time: unixepoch in the WHERE of DO UPDATE
 158	time: unixepoch in WHERE
+
+# count(distinct x), of the profile countdistinct: a third of what it reaches.
+6	budget: one copy of the texts of a count(distinct x)
+6	budget: repeated text of a count(distinct x)
+6	budget: repeated text of one of two count(distinct x)
+6	budget: two copies of the texts of a count(distinct x)
+6	budget: two copies of the texts of a count(distinct x) in groups
+35	countdistinct: LIMIT 0
+240	countdistinct: NULL that does not count
+8	countdistinct: advice followed: leave out DISTINCT before a count
+13	countdistinct: advice followed: leave out DISTINCT before a count of groups
+10	countdistinct: advice followed: leave out DISTINCT in min and max
+147	countdistinct: count(distinct x) in HAVING
+223	countdistinct: count(distinct x) in a scalar subquery
+503	countdistinct: count(distinct x) of duplicates beside another aggregate
+51	countdistinct: count(distinct x) over a left join
+24	countdistinct: count(distinct x) over a left join: duplicate dropped
+395	countdistinct: count(distinct x) over a table
+207	countdistinct: count(distinct x) over a table: duplicate dropped
+34	countdistinct: count(distinct x) over an inner join
+16	countdistinct: count(distinct x) over an inner join: duplicate dropped
+90	countdistinct: count(distinct x) over groups of a left join
+38	countdistinct: count(distinct x) over groups of a left join: duplicate dropped
+566	countdistinct: count(distinct x) over groups of a table
+226	countdistinct: count(distinct x) over groups of a table: duplicate dropped
+51	countdistinct: count(distinct x) over groups of an inner join
+17	countdistinct: count(distinct x) over groups of an inner join: duplicate dropped
+87	countdistinct: count(distinct x) that fails: s4ql: division by zero
+19	countdistinct: count(distinct x) that fails: s4ql: integer overflow
+62	countdistinct: duplicate after more than five values
+257	countdistinct: duplicate apart from its like
+70	countdistinct: duplicate with a zero of the other sign
+56	countdistinct: groups in delivered order
+220	countdistinct: groups in sorted order
+92	countdistinct: groups in the order of an aggregate
+173	countdistinct: groups with LIMIT
+207	countdistinct: groups with different counts
+39	countdistinct: refused by the rules: join without a lookup
+36	countdistinct: refused by the rules: left join without a lookup
+21	countdistinct: refused: add the values
+20	countdistinct: refused: add the values of total
+17	countdistinct: refused: average the values of a group
+18	countdistinct: refused: join the values
+15	countdistinct: refused: leave out DISTINCT before a count
+21	countdistinct: refused: leave out DISTINCT before a count of groups
+17	countdistinct: refused: leave out DISTINCT in min and max
+14	countdistinct: rows before the error of a count(distinct x)
+232	countdistinct: several count(distinct x)
+45	countdistinct: value of another count(distinct x)
+217	countdistinct: value of the group before
+10	distinct: advice followed: add the values
+11	distinct: advice followed: add the values of total
+10	distinct: advice followed: average the values of a group
+8	distinct: advice followed: join the values
 # Inserts of several rows, of the profile inserts, and the forms beside them that s4ql refuses: a
 # third of what it reaches.
 21	rows: RETURNING in the order of the text
@@ -876,6 +928,153 @@
 12	rows: refused: REPLACE
 14	rows: refused: VALUES
 13	rows: refused: WITH
+# Conditions with OR, of the profile or: a third of what it reaches.
+8	or: advice followed: count the rows of NOT EXISTS
+9	or: advice followed: write OR as a condition of its own
+10	or: advice followed: write the opposite operator
+666	or: and in an or
+90	or: delete with or
+28	or: delete with or and RETURNING
+143	or: delete with or that changes no row
+28	or: error before any row: s4ql: division by zero
+42	or: error of a later side that a true one hides
+150	or: or below an aggregate or GROUP BY
+20	or: or beside an error: s4ql: division by zero
+6	or: or beside an error: s4ql: integer overflow
+9	or: or beside an error: s4ql: subquery used as a value gave more than one row
+456	or: or beside the access full_scan
+102	or: or beside the access index
+40	or: or beside the access none
+136	or: or beside the access primary_key
+72	or: or between values that is not true
+64	or: or between values that is true
+98	or: or in HAVING
+91	or: or in ON of a left join
+57	or: or in ON of an inner join
+819	or: or in WHERE
+113	or: or in a select of a left join
+85	or: or in a select of an inner join
+620	or: or in a select of one table
+165	or: or in a subquery
+289	or: or in an and in an or
+43	or: or in delivered order
+51	or: or in sorted order
+152	or: or over both tables
+41	or: or read backward
+46	or: or read forward
+19	or: or with a LIMIT that ends it
+57	or: refused by the rules: join without a lookup
+52	or: refused by the rules: left join without a lookup
+20	or: refused: count the rows of NOT EXISTS
+20	or: refused: write OR as a condition of its own
+15	or: refused: write one join for each side of the OR
+21	or: refused: write the opposite of each condition
+24	or: refused: write the opposite operator
+167	or: row that a later side alone lets through
+36	or: row that a later side lets through beside a NULL of the first
+21	or: row that no side lets through, in ON of a left join
+14	or: row that no side lets through, in ON of an inner join
+243	or: row that no side lets through, in WHERE
+200	or: row that the first side lets through
+452	or: side between values
+513	or: side that computes a value
+243	or: side with EXISTS
+321	or: side with IN
+66	or: side with IS NOT NULL
+120	or: side with IS NULL
+108	or: side with NOT IN
+337	or: side with a scalar subquery
+497	or: update with or
+149	or: update with or and RETURNING
+139	or: update with or that changes no row
+58	or: update with or that computes a value
+21	or: update with or that fails
+142	or: write in a write transaction
+72	or: write of its own that changes nothing
+9	or: write of its own that fails
+87	or: write of the log
+584	or: write of the log before a transaction
+
+# CASE and the functions that give one of their arguments, of the profile conditional: a third of what it reaches.
+213	case: - before a choice
+32	case: a term of GROUP BY in a choice
+92	case: CASE in an aggregate
+236	case: CASE in DEFAULT
+36	case: CASE in DO UPDATE
+23	case: CASE in GROUP BY
+17	case: CASE in HAVING
+54	case: CASE in ON
+89	case: CASE in ORDER BY
+34	case: CASE in SET
+543	case: CASE in the select list
+213	case: CASE in WHERE
+15	case: CASE of a value in an aggregate
+104	case: CASE of a value in DEFAULT
+8	case: CASE of a value in DO UPDATE
+14	case: CASE of a value in GROUP BY
+21	case: CASE of a value in ON
+42	case: CASE of a value in ORDER BY
+23	case: CASE of a value in SET
+246	case: CASE of a value in the select list
+107	case: CASE of a value in WHERE
+103	case: coalesce in an aggregate
+179	case: coalesce in DEFAULT
+30	case: coalesce in DO UPDATE
+47	case: coalesce in GROUP BY
+10	case: coalesce in HAVING
+34	case: coalesce in ON
+77	case: coalesce in ORDER BY
+32	case: coalesce in SET
+432	case: coalesce in the select list
+182	case: coalesce in WHERE
+10	case: error in an operand that is taken
+13	case: if in an aggregate
+80	case: if in DEFAULT
+6	case: if in DO UPDATE
+10	case: if in GROUP BY
+13	case: if in ON
+32	case: if in ORDER BY
+13	case: if in SET
+186	case: if in the select list
+75	case: if in WHERE
+16	case: ifnull in an aggregate
+96	case: ifnull in DEFAULT
+5	case: ifnull in DO UPDATE
+9	case: ifnull in GROUP BY
+21	case: ifnull in ON
+28	case: ifnull in ORDER BY
+10	case: ifnull in SET
+180	case: ifnull in the select list
+79	case: ifnull in WHERE
+59	case: iif in an aggregate
+89	case: iif in DEFAULT
+9	case: iif in DO UPDATE
+10	case: iif in GROUP BY
+3	case: iif in HAVING
+18	case: iif in ON
+33	case: iif in ORDER BY
+18	case: iif in SET
+214	case: iif in the select list
+88	case: iif in WHERE
+43	case: nullif in an aggregate
+92	case: nullif in DEFAULT
+8	case: nullif in DO UPDATE
+7	case: nullif in GROUP BY
+4	case: nullif in HAVING
+13	case: nullif in ON
+35	case: nullif in ORDER BY
+23	case: nullif in SET
+185	case: nullif in the select list
+73	case: nullif in WHERE
+9	case: refused: a condition as a value
+11	case: refused: a condition beside the operand of CASE
+10	case: refused: a condition without a comparison
+13	case: refused: a literal before IS in CASE
+10	case: refused: a subquery in a function
+10	case: refused: BETWEEN in CASE
+11	case: refused: NOT BETWEEN in CASE
+8	case: refused: NOT in CASE
+8	case: refused: OR in CASE
 # Common table expressions and subqueries in FROM, of the profile cte: a third of what it reaches.
 4	budget: input spool of a body
 4	budget: sort in a body

@@ -96,15 +96,20 @@ func (s *joinSequence) next(r Rand) Call {
 	}
 	switch r.IntN(24) {
 	case 0:
-		batch := Call{Src: strings.Join(s.setup, "; "), Statements: len(s.setup), Each: true}
-		for range s.setup {
-			batch.Supports = append(batch.Supports, true)
-		}
-		return batch
+		return s.again()
 	case 1, 2, 3, 4:
 		return s.write(r)
 	}
 	return newJoinDraw(r, s).statement()
+}
+
+// again runs the setup in one text.
+func (s *joinSequence) again() Call {
+	batch := Call{Src: strings.Join(s.setup, "; "), Statements: len(s.setup), Each: true}
+	for range s.setup {
+		batch.Supports = append(batch.Supports, true)
+	}
+	return batch
 }
 
 func (s *joinSequence) write(r Rand) Call {

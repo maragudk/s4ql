@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -248,7 +249,7 @@ type Aggregate struct {
 	InvalidHaving bool
 }
 
-// AggregateTerm is one distinct aggregate computed by an [Aggregate] node: count(*), count(x),
+// AggregateTerm is one distinct aggregate computed by an [Aggregate] node: count(*), count(x), count(distinct x),
 // min(x), max(x), sum(x), or avg(x), with Argument holding x for the 1-argument forms and the zero
 // [stmt.Expression] for [stmt.AggCountStar]. Span covers the term's first
 // occurrence in the statement text and is ignored when comparing terms for equality.
@@ -258,12 +259,12 @@ type AggregateTerm struct {
 	Span      stmt.Span
 }
 
-// String of the aggregate term as [Format] prints it: count(*), count(x), min(x), max(x), sum(x), or avg(x).
+// String of the aggregate term as [Format] prints it: count(*), count(x), count(distinct x), min(x), max(x), sum(x), or avg(x).
 func (a AggregateTerm) String() string {
 	if a.Aggregate == stmt.AggCountStar {
 		return "count(*)"
 	}
-	return fmt.Sprint(a.Aggregate, "(", formatArithmetic(a.Argument), ")")
+	return a.Aggregate.Call(formatArithmetic(a.Argument))
 }
 
 // Condition of a [Filter]: the column of the name, as the statement writes it, or the arithmetic of
@@ -296,9 +297,42 @@ type Condition struct {
 	ValueFirst bool
 	// On reports whether the condition is one of ON, for the messages that name its clause.
 	On bool
+	// Sides of [stmt.OpOr], in the order of the text, each the conditions that AND joins there. The
+	// condition has nothing else then but On, which its sides have too. Nil for every other operator.
+	Sides [][]Condition
 }
 
-// subqueries of the condition, in the order of the text.
+// leaves of the conditions, in the order of the text: each condition that is not [stmt.OpOr], and in
+// the place of one that is, the leaves of its sides.
+func leaves(conditions []Condition) []Condition {
+	if !slices.ContainsFunc(conditions, func(c Condition) bool { return c.Sides != nil }) {
+		return conditions
+	}
+	var ls []Condition
+	for _, c := range conditions {
+		if c.Sides == nil {
+			ls = append(ls, c)
+			continue
+		}
+		for _, side := range c.Sides {
+			ls = append(ls, leaves(side)...)
+		}
+	}
+	return ls
+}
+
+// setOn marks the conditions, and those of their sides, as conditions of ON.
+func setOn(conditions []Condition) {
+	for i := range conditions {
+		conditions[i].On = true
+		for _, side := range conditions[i].Sides {
+			setOn(side)
+		}
+	}
+}
+
+// subqueries that the condition itself has, in the order of the text, which those of its sides are
+// not.
 func (c Condition) subqueries() []*Subquery {
 	var subs []*Subquery
 	for _, e := range []Expr{c.Tested, c.Value} {
@@ -512,9 +546,7 @@ func queryOf(s *stmt.Select) *Query {
 		if j := s.Join; j.On != nil {
 			scan.Inner = &Scan{Table: j.Table, Alias: j.Alias}
 			on := conditionsOf(j.On)
-			for i := range on {
-				on[i].On = true
-			}
+			setOn(on)
 			if j.Left {
 				scan.Inner.Left, scan.Inner.On = true, on
 			} else {
@@ -617,7 +649,8 @@ func collectAggregates(results []stmt.ResultColumn, having []stmt.Expression, or
 // aggregateTermOf an [stmt.ExprAggregate] expression e.
 func aggregateTermOf(e stmt.Expression) AggregateTerm {
 	t := AggregateTerm{Aggregate: e.Aggregate, Span: e.Span}
-	if len(e.Operands) == 1 {
+	if len(e.Operands) > 0 {
+		// A count(distinct x, y) fails before its plan runs.
 		t.Argument = e.Operands[0]
 	}
 	return t
@@ -689,6 +722,10 @@ func conditionsOf(where []stmt.Condition) []Condition {
 		}
 		switch c.Operator {
 		case stmt.OpIsNull, stmt.OpIsNotNull:
+		case stmt.OpOr:
+			for _, side := range c.Sides {
+				condition.Sides = append(condition.Sides, conditionsOf(side))
+			}
 		case stmt.OpExists:
 			condition.Value = &Exists{Number: c.Value.Subquery, Offset: c.Value.Span.Start}
 		case stmt.OpIn, stmt.OpNotIn:
@@ -973,15 +1010,24 @@ func formatSet(set []Assignment) string {
 }
 
 // formatConditions of a filter or of DO UPDATE: each the side that it tests, its operator, and its
-// value, if it has one, or the elements of IN in parentheses, with "and" between two.
+// value, if it has one, or the elements of IN in parentheses, with "and" between two, and an OR as
+// its sides in parentheses, with "or" between two.
 func formatConditions(conditions []Condition) string {
 	var b strings.Builder
 	for i, c := range conditions {
 		if i > 0 {
 			b.WriteString(" and ")
 		}
-		if c.Operator == stmt.OpExists {
+		switch c.Operator {
+		case stmt.OpExists:
 			b.WriteString(formatExpr(c.Value))
+			continue
+		case stmt.OpOr:
+			sides := make([]string, len(c.Sides))
+			for i, side := range c.Sides {
+				sides[i] = formatConditions(side)
+			}
+			fmt.Fprint(&b, "(", strings.Join(sides, " or "), ")")
 			continue
 		}
 		tested := c.Column.Raw
@@ -1079,9 +1125,17 @@ func formatExpr(e Expr) string {
 
 // formatArithmetic of the expression e: a literal as [formatExpr] prints it, a parameter by its
 // number, a column as the statement writes it, excluded.c as it writes its two names, a negation
-// with a - before its operand, a call with its argument, and every binary operator and comparison in
-// parentheses, so that the text shows the tree, and a test for NULL after its operand.
+// with a - before its operand, a call with its arguments, a CASE as a statement writes it, and every
+// binary operator and comparison in parentheses, so that the text shows the tree, and a test for NULL
+// after its operand. OR and AND have all their operands in one pair of parentheses.
 func formatArithmetic(e stmt.Expression) string {
+	list := func(es []stmt.Expression, separator string) string {
+		texts := make([]string, len(es))
+		for i, o := range es {
+			texts[i] = formatArithmetic(o)
+		}
+		return strings.Join(texts, separator)
+	}
 	switch e.Kind {
 	case stmt.ExprValue:
 		return formatExpr(term(stmt.Term{Value: e.Value}))
@@ -1096,25 +1150,42 @@ func formatArithmetic(e stmt.Expression) string {
 	case stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat:
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Kind, " ", formatArithmetic(e.Operands[1]), ")")
 	case stmt.ExprCall:
-		if e.Function.Current() {
-			return fmt.Sprint(e.Function, "()")
+		return fmt.Sprint(e.Function, "(", list(e.Operands, ", "), ")")
+	case stmt.ExprCase, stmt.ExprMatch:
+		var b strings.Builder
+		b.WriteString("case ")
+		operands := e.Operands
+		if e.Kind == stmt.ExprMatch {
+			b.WriteString(formatArithmetic(operands[0]) + " ")
+			operands = operands[1:]
 		}
-		return fmt.Sprint(e.Function, "(", formatArithmetic(e.Operands[0]), ")")
+		for ; len(operands) > 1; operands = operands[2:] {
+			b.WriteString("when " + formatArithmetic(operands[0]) + " then " + formatArithmetic(operands[1]) + " ")
+		}
+		if len(operands) > 0 {
+			b.WriteString("else " + formatArithmetic(operands[0]) + " ")
+		}
+		return b.String() + "end"
 	case stmt.ExprAggregate:
 		if e.Aggregate == stmt.AggCountStar {
 			return e.Name.Raw + "(*)"
+		}
+		if e.Aggregate == stmt.AggCountDistinct {
+			var args []string
+			for _, o := range e.Operands {
+				args = append(args, formatArithmetic(o))
+			}
+			return fmt.Sprint(e.Name.Raw, "(distinct ", strings.Join(args, ", "), ")")
 		}
 		return fmt.Sprint(e.Name.Raw, "(", formatArithmetic(e.Operands[0]), ")")
 	case stmt.ExprCompare:
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " ", formatArithmetic(e.Operands[1]), ")")
 	case stmt.ExprIsNull:
 		return fmt.Sprint(formatArithmetic(e.Operands[0]), " ", e.Operator)
+	case stmt.ExprOr, stmt.ExprAnd:
+		return fmt.Sprint("(", list(e.Operands, " "+strings.ToLower(e.Kind.String())+" "), ")")
 	case stmt.ExprIn:
-		list := make([]string, len(e.Operands)-1)
-		for i, o := range e.Operands[1:] {
-			list[i] = formatArithmetic(o)
-		}
-		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " (", strings.Join(list, ", "), "))")
+		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " (", list(e.Operands[1:], ", "), "))")
 	}
 	panic(fmt.Sprintf("engine: an expression of kind %v", int(e.Kind)))
 }

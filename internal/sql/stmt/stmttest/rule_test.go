@@ -530,6 +530,14 @@ func TestUpdateRule(t *testing.T) {
 		is.Equal(t, `[1 x 1.5 [1] <nil>]`, fmt.Sprint(bound))
 	})
 
+	t.Run("should write an OR in parentheses, and a condition between values with the value that it tests", func(t *testing.T) {
+		s, err := stmt.Check(`select * from t where (? > 'a' or a = ? and (k = 1 or 2 < 7)) and 3 in (4, ?)`)
+		is.NotError(t, err)
+		src, bound := stmttest.SelectText(s.(*stmt.Select), []any{"x", int64(5), int64(6)}, "")
+		is.Equal(t, `select * from "t" where (? > ? or "a" = ? and ("k" = ? or ? < ?)) and ? IN (?, ?)`, src)
+		is.Equal(t, `[x a 5 1 2 7 3 4 6]`, fmt.Sprint(bound))
+	})
+
 	t.Run("should write a scalar subquery with its ORDER BY and its LIMIT, on either side, and bind its values where the text has them", func(t *testing.T) {
 		s, err := stmt.Check(`update t set a = ? where k = ? and k = (select * from u where v > ? order by w desc, x limit ?) and (select v from "U" limit 0) <= a and b = 1.5`)
 		is.NotError(t, err)

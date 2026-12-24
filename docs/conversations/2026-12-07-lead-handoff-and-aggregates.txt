@@ -7857,3 +7857,1726 @@ Conversation trace saved by fabrik on request, 2026-12-23 07:56 UTC. Session 86d
 ❯ I won't read your output, feel free to keep it concise. I'll let you know when I'm back and need a status. Work independently until then.
 
 ⏺ Understood. I'll work through the queue on my own and keep notes short until you ask for a status.
+
+Conversation trace saved by fabrik before a auto compaction, 2026-12-23 20:31 UTC. Session 86da149d-b0e9-4e3d-992a-21a072c690a1.
+
+❯ This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+  
+  
+  Summary:
+  ## 1. Primary Request and Intent
+  
+  I am **maragubot**, the **lead** (fabrik:lead) for **s4ql** (`maragu.dev/s4ql`, repo `maragudk/s4ql`, checkout `/Users/maragubot/Developer/s4ql`, host `mini5`). Markus is the product owner. I shape requirements, delegate all building, check and merge the work, record decisions, and relay results in my own words (he sees no sub-agent or builder reports). Concise output style is on: lead with the result, short plain prose, no emojis, Oxford comma. Session model: **Fable 5.2**. Session id `86da149d-b0e9-4e3d-992a-21a072c690a1`.
+  
+  **The driving request (2026-12-22):** "Ooh, we got a holiday reset which expires December 25th 8:59 AM CET. Let's get building!" and later "Because of the reset, we should get as far as we can." So: keep as many builders usefully running as the machine and file collisions allow, and bring him design decisions early so builders never wait.
+  
+  **Standing requests / working rules (still in effect):**
+  - **Builders** run in Rex tabs, each in its own worktree under `.claude/worktrees/`, on a branch from `main`. Allowed: codex on Astra 6.3 (`codex -p builder -m gpt-6.3-astra`), Neon via agy, and since 2026-12-22 Claude Code on Opus ("Feel free to use Opus 5.6 builders again."). I have used Opus 5.6 for most builders since then (it can run all three review families itself).
+  - **Review:** a codex builder runs only its own family's reviewer; I then run Claude (+ Gemini via agy) through an Opus general-purpose sub-agent that plants faults and searches against SQLite. A Claude builder runs fabrik's `code-review` with all three families itself. I check that all three families reviewed and have the missing one run.
+  - **Research sub-agents run on Opus** ("Favour Opus 5.6 for research subagents"); WDOED = "what do other engines do" research, written to `docs/research/` and committed.
+  - **Review fixes go to a fresh builder** ("Remember to delegate"). Small chores (README status, doc edits, applying a tested diff) go to small sub-agents (sonnet/opus).
+  - **Search against SQLite:** builders that change what a statement gives run hundreds to thousands of statements against SQLite.
+  - **Consumer:** the uptime app (https://github.com/maragudk/uptime). "Breaking changes are still okay." I tell Markus when a merge makes logs unreadable or breaks the public API / changes what a caller sees.
+  - **New principle from Markus (2026-12-22):** s4ql need not run every query; AIs will write most queries, so a refusal that names the rewrite is a full answer. Recorded in memory. An **agent skill for s4ql's dialect** is agreed, to be built later ("Sound more like a s4ql agent skill. We'll build that later").
+  - I decide implementation details and tell him; design, architecture, scope, goals, and spec wording go to him (spec skill before proposing any spec wording). If a message asks for approval, end with that question in its own paragraph. When he invokes one-at-a-time for decisions, present one decision per message.
+  
+  **Security-relevant / standing constraints (verbatim in force):**
+  - Outside projects (SQLite, mattn, goqite, glue, the uptime app, Hegel, Tigris, any other) are **read only without Markus's explicit approval**: no issues, comments, pull requests, stars, forks, or messages. Say so in every brief whose task reads an outside project.
+  - Names from his other projects stay out of messages, briefs, and files (conversations are committed to a public repo).
+  - His email address is only for identification; do not send it to external services without his approval; it need not be scrubbed from repo documents.
+  - A real pushed credential is reported to him at once. A pre-commit hook checks for secrets, so don't check by hand.
+  - Each agent deletes only its own scratch subdirectory. Stop only programs I started.
+  - `sudo -n /usr/bin/killall fseventsd` is the only sudo; use when the warning passes about 10 GB, tell Markus afterwards.
+  - Merge only after all checks ran and passed on the head (empty list = not run yet); confirm MERGED before cleanup; a PR that changes a workflow file is merged locally (`git merge --no-ff`) and pushed. No pipe between a check and the command depending on it.
+  - No timing-dependent tests; no self-skipping tests except under `-short`. No mutation round on a developer's machine. Compute is not free. No unmeasured time estimates; no arguing from human effort.
+  - Site changes limited to roadmap milestones via a small sub-agent; README Status updated after merges via a small sub-agent. The browser simulator never decides a design.
+  - Gardening PRs, Bluesky posts, and the site belong to other sessions.
+  - Read the nightly every day (`gh run list --workflow nightly.yml --limit 3`).
+  - Never approve a builder's permission prompt whose command I cannot read in full.
+  - No attribution lines in commits or PR bodies.
+  - JSON via `encoding/json/v2` only.
+  
+  ## 2. Key Technical Concepts
+  
+  - **s4ql:** SQL engine in Go over immutable commits in S3 with a local SQLite cache; strict subset of SQLite's dialect; SQLite 3.54.1 pinned as oracle. Spec: "SQLite's plan is not part of the oracle... Where a statement's outcome depends on the order in which rows are visited or expressions are computed, s4ql's rule for that order is written down in the roadmap, and the outcome is judged as SQLite's for that order." and "Errors match SQLite's." and "Unspecified row order varies."
+  - **Read spool** (`internal/core/readspool.go`): private temp SQLite DB; `Options.SpoolLimit` (1 GiB default), `ErrSpoolLimit`, one budget per statement (`core.SpoolUsage`), telemetry `statement.spool_rows`, `statement.spool_bytes`, `statement.sort_bytes`.
+  - **Memory buffer in front of the spool** (`internal/core/spoolbuffer.go`, merged today): `core.DB.NewBufferedReadSpool` (alias sorts, threshold 1 MiB, `defaultSortBuffer`) and `NewReturningSpool(usage, memory)` (returning, 64 KiB, `defaultReturningMemory`); shared charging, limit check, move to DB, release. Test and simulation engines draw thresholds from a hash of the engine's own seed (sort: 1 MiB/0/150 bytes; returning: 64 KiB/0/40 bytes) so statement draws do not shift.
+  - **Joins (decided with Markus 2026-12-22):** (1) written order of tables is always the loop order; (2) inner table without key/index pinned by equality is refused with advice that runs; (3) without `order by` each table has its own drawn direction; aggregates read both tables forward. Inner-join evaluation rule: `where` before `on` at the first loop where columns are known. Oracle: `order by` outer key then inner key in drawn directions; aggregates/first errors via ordered subquery with `limit -1`.
+  - **Left join (decided with Markus 2026-12-22):** (1) always runs as a left join (no strength reduction, right table always read); (2) only `on` conditions find the right table's rows, else refused with advice to move the condition into `on` or write `join`; (3) `right join` and `full join` stay refused (`right join` message: swap tables and write `left join`). Rule: `where` on left table at its loop; per pair all `on` in text order (incl. left-only ones, which decide matching not filtering); then `where` on right table; unmatched left row gives one NULL row filtered once by `where`. Oracle hides SQLite's rewrites with `coalesce(c, 0)` around `where` conditions, ordered subqueries with `limit -1`, `automatic_index` off.
+  - **Value comparisons (#369):** constant condition tested once before the table is read (false/NULL reads nothing, `statement.access` = `none`); condition with scalar subquery tested at its place in the text per row; `randomblob` per row; s4ql computes every constant/subquery even beside a false condition (may error where SQLite gives no row). Still refused: different classes (integer vs real too), correlated subquery, literal before `is`.
+  - **Generated checks / planted bugs:** `TestDifferential`, `TestConn_differential`, `TestSimulation`, `TestSimulation_plantedBugs`, driver `TestGenerated` (`internal/sqlite/crosscheck/drivercheck`), `FuzzCheck`; kinds/floors in `testdata/reached/*.kinds|*.tsv`; profiles in `internal/sql/stmt/stmttest` with pinned digests; planted bugs behind `bugs` struct via `export_test.go`; `internal/testshard`. A change to what seeds draw must be rerun at nightly sizes (1,000 seeds) before landing.
+  - **CI:** `.github/workflows/ci.yml`, 32 checks today (34 after #370). `test-engine` 3 shards (`RACEGROUPS`), `browser-test` 6 shards, `asan-engine` 2 shards → 4 with `ASANGROUPS` in #370. Nightly `simulation-engine` 10 shards.
+  - **Mutation testing:** `mutation.yml` by hand; since #368: `-baseline-time`/`baseline_time` 30m, `-max-time`/`max_time` 45m, planted bugs as separate last stage, `-plan`/`plan=true` mode, failed round writes no table/issue. A survivor runs every stage (23–31 min each); a shard holds ~100 engine mutants. `issue=false` keeps #179 from being overwritten.
+  - **Rex commands:** `rex window new <name> -c <worktree> --focus=false --json -- <cmd>`; `rex capture -b <block> --trim`; `rex send -b <block> '...'; sleep 1; rex send-key -b <block> enter`; `rex window close <window>`; `rex block call -b <block> program_status`. Wait script (background): `$(ls -td ~/.claude/plugins/cache/maragu/fabrik/*/ | head -1)skills/rex-delegate/scripts/rex-agent-wait -t 28800 BLOCK...`. Codex start "Hooks need review": send `2`, Enter.
+  - **Builder start commands:** Claude: `claude --agent fabrik:builder --effort high --permission-mode auto -n <name> "Do not rename the Rex session. Read the brief at $H/brief.md and carry it out."`; codex: `codex -p builder -m gpt-6.3-astra --approve-for-me --add-dir $H "<prompt + linked-worktree git sentence>"`. Do not `cd` into a builder's worktree from my shell (it moved my working directory once; I returned to the main checkout).
+  
+  ## 3. Files and Code Sections
+  
+  - **Scratchpad** `S=/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad`:
+    - `handoff-<name>/{brief.md,report.md,window.json,block}` for each builder (alias-sort, alias-fix, returning-spool, returning-fix, returning-merge, spool-workload, workload-fix, joins, joins-fix, value-comparisons, mutation-limit, asan-shards, mutation-survivors, left-join, left-merge).
+    - `ci.sh <pr> <branch>` (waits until ≥30 checks, none pending, on the branch head; prints non-pass checks and mergeable); `merge.sh <pr> <branch>` (merges via API if all checks pass/skipping on head and ≥30, confirms MERGED, removes worktree and branches, pulls).
+    - `pr-*.md` PR bodies; `review-rs-keep/` reviewer tests; `mutation-51022700033/` artifacts; `asan365-fix.diff`.
+  - **AGENTS.md (= CLAUDE.md) memory entries added/changed this session** (all committed and pushed):
+    - "WDOED means 'what do other engines do'" (36c1f942).
+    - Builders entry now "runs on Neon, codex, or Opus" with `claude --agent fabrik:builder --effort high --permission-mode auto` (575aa428).
+    - "Research sub-agents run on Opus" (88cd0646).
+    - "Prefer one supported form and a refusal that names the rewrite" (010d1877), quoting Markus.
+  - **docs/research/joins-2026-12-22.md** (0594ee7d) and **docs/research/left-join-2026-12-22.md** (e8bef65d): committed.
+  - **docs/todo/agent-skill.md** + index line in `docs/todo.md` (4a94eb94): agent skill agreed, not built.
+  - **docs/todo/joins.md**: decisions and step for inner joins (on main); left-join decisions are on the `left-join` branch.
+  - **README.md Status**: updated for joins (ee03e230) and value comparisons (29b2d25a). `site/` unchanged ("Grouping and joining" still next).
+  - **docs/conversations/2026-12-07-lead-handoff-and-aggregates.txt**: draft `2026-12-07-86da149d-1.txt` appended and committed (7f3310c9). After the next compaction a new draft may appear in `docs/conversations/drafts/`; append and commit at a natural stopping point.
+  - **Merged code today:** `internal/core/spoolbuffer.go`, `readspool.go` (restructured: `open`, `putBuffered`, `insert`, shared `release`, `readSpoolFrom`), `internal/engine/spool.go`, `results.go` (`sortRows` deleted), `returning.go`, `join.go`, value-comparison changes in the statement pass and engine, mutation runner (`internal/sql/mutation/run.go`, `mutation.yml`).
+  
+  ## 4. Errors and fixes
+  
+  - **Mutation sample 51017475590 (sample 0.2, 6 shards) failed in every shard:** the runner's hardcoded 10-minute baseline limit vs. an engine suite of 11–19 min; selection had grown to 30,435 mutants. Fixed by #368. I said I should not have started it unsized.
+  - **I misread the narrow sample (51022700033):** it ran 401 mutants (5% of 7,685), not ~20; 782 runner-minutes; two shards hit the 300-minute step limit because survivors run every stage. Corrected to Markus.
+  - **Alias sort slowdown (#365):** spool made alias sorts 2–4× slower; fixed by a memory buffer (1 MiB). Same for `returning` (64 KiB).
+  - **`asan-engine (1)` failed on #365:** new test `TestEngine_wideSortLimit` had a 2% allocation margin against a different statement; fixed by comparing with the same statement filtered before the sort (b48a025b); passed 10/10 under asan.
+  - **`asan-engine (1)` times out at 15 min intermittently** (4 of 31 jobs; hit #368 and #369, and main twice): re-ran failed jobs each time (passed) and never merged with it red; real fix is #370 (four shards, 20-minute limit).
+  - **My `cd` into a builder worktree** changed my shell's cwd; returned to the main checkout; now use `-c` only.
+  - **A chained background command** (ci.sh then rex-agent-wait) would have delayed the CI result; started a separate ci.sh watcher.
+  - **Permission prompt in the asan-shards builder tab** for a long heredoc Python script rewriting the Makefile that I could not read in full: declined (sent `2`), told the builder to use the Edit tool with small replacements.
+  - **value-comparisons builder edited `stmttest` against the brief**, reverted and asked; I answered option A (make changes 1–4 there only, each replaced text still refused, lists keep their length, show identical detecting seeds, list moved digests, fix the oracle panic with a test).
+  - **Gemini quota at 100%** until 2026-12-22 18:29: Gemini reviews missing on the first commits of #364, #365's first round ran it, #366's first commits, #367, #369. The left-join builder's Gemini review ran at 18:33 (quota is back).
+  - **spool-workload diary claim wrong:** "no existing floor fell" holds only for `.kinds`; `.tsv` per-row minimums fell (to be corrected by the workload-fix builder).
+  
+  ## 5. Problem Solving
+  
+  **Merged today (all checks passed on the head each time):**
+  - **#365** alias sort through the read spool with buffer (fbe82327), 33 checks.
+  - **#366** inner joins of two tables (e67a8c03), 32 checks. Review: ~180,000 joins vs SQLite, no wrong answer.
+  - **#364** `returning` through a spool with memory first (81de9fb3). Caller-visible: in a transaction, unread `returning` rows now end with the error at a stop or lost lease (told Markus).
+  - **#368** mutation runner limits and plan mode (2c52d858, merged locally).
+  - **#369** comparisons between two values (37121be2). Review: 65,000 statements, nothing blocking.
+  - README status commits ee03e230 and 29b2d25a; docs commits listed above.
+  
+  **Open pull requests / branches:**
+  - **#367 `spool-workload`** (tests only): review found two gaps (budget released twice on eviction missed by generated checks; eviction's second sort term barely covered). The **workload-fix** Opus builder is running: merge main, hooks in restructured `readspool.go`, new probes and planted bugs (double release, first-term-only eviction, alias-sort and returning budget probes), diary correction, all `aggregates` planted bugs at 1,000 seeds, CI shards. Background wait: `btw01awj9`.
+  - **#370 `asan-shards`** (776af264): four `asan-engine` shards with `ASANGROUPS`, 20-minute go test limit, 50-minute job limit; changes a workflow file, so merge locally after checks. Background CI wait: `b7rj6ulj1`. Check in the run: four jobs of about equal length, no engine `ok` line above 600 s. I decided to keep the planted-bug simulation under the sanitizer (it reaches 58 lines of SQLite C nothing else reaches); open item in `docs/todo/ci.md`. `docs/todo/slice-13.md` line 104 still describes two shards.
+  - **`left-join`** branch (eight commits ending 6266ae20, not pushed, no PR yet): built and reviewed by all three families; 151,992 left joins matched SQLite; ten planted faults found; inner joins byte-identical. Conflicts with main in `docs/roadmap.md` and `docs/todo.md`. The **left-merge** Opus builder is running: merge main, test left joins against value conditions in `on` (danger: `a left join b on b.k = a.k and 1 = 0` must give every left row with NULLs, whereas #369 makes a false constant read nothing), write the error-order rule, plant four faults, search 10,000 joins, fix `alias in WHERE` wording for `on` and quoting of names in index advice. Background wait: `b9d2vv9kq`.
+  - **`mutation-survivors`** branch (five commits on 2c52d858 ending aac73d62, not pushed, STATUS: done, report just read): all 41 survivors, the 4 without result, and November's leftovers explained; no engine fault found. 13 gaps killed by new tests (`TestEngine_namesAtTheEdge`, `TestEngine_sorterRecordLimit`, `TestUpdate_mayReplay`, `TestBuild_walkConditions`, etc.), 6 guards killed by `TestBuildQuery_otherPlans`/`TestReadSpool`/`TestAggregate_groupsOfNull`, 9 dead branches deleted, 12 planted-bug mutants and 2 equivalents listed in `equivalent.txt`, November's `expr.go` ones killed or listed. 10 files, +505/−30. The report's tail (stmt survivors, round record, next-round commands, review findings) was cut off in my read and still needs reading. Its tab is still open.
+  
+  **Decisions I made as details and told Markus:** thresholds 1 MiB / 64 KiB; allow value comparisons by SQLite's rules; keep planted bugs under the sanitizer; no spec change needed for the left-join error difference (spec's "SQLite's plan is not part of the oracle" covers it — Markus has not objected); left join built before the generated checks for joins (changed my earlier plan), with one later builder to write generated checks for inner and left joins together.
+  
+  **Usage:** Claude weekly 25%, Fable 33% (resets 2026-12-25 20:00 UTC); Codex ~17%; Gemini reset at 18:29 on 2026-12-22. Machine load reached ~50 on 12 cores with four builders; I told newer builders to use at most two test processes and held new starts.
+  
+  **Nightly:** passed at 358a1037 on 2026-12-22 (#360 closed). Tonight's nightly runs on a much-changed main; read it tomorrow.
+  
+  ## 6. All user messages
+  
+  From earlier summaries, in order:
+  1. "Hey, you're on a new host (mini5) and the lead now. What is the project status?"
+  2. "Remove the memory notes related to the external volume"
+  3. "Keep the first point"
+  4. "A separate session is taking care of the remaining PRs labelled "gardening""
+  5. "Could you have a look at the latest trace from the lead? We did a sort of handoff on the old host."
+  6. "Note that it's not the one starting with `Your job is to look for PRs in this repo from another session labelled "gardening"`"
+  7. "It's all there, you looked at the right trace."
+  8. `/fabrik:one-at-a-time`
+  9. "That's a bit too low-level for me, I think that's on your table (except if it's a spec thing)."
+  10. "Wait, go back"
+  11. "Did we just decide a design because of the browser simulator? That's strictly forbidden. The absolute main focus is the real Go code to be used in production."
+  12. "Is it related to the conflict with main? If not, separate"
+  13. "Give me the question"
+  14. "I think I'll add a goqite fork or flavor later where we `order by priority desc, created, id limit 1`. Any ordering outside the millis isn't guaranteed, so that's fine."
+  15. "Sounds too low-level."
+  16. "I meant, maybe we need to make it less low-level. Sounds like a good thing to have in the spec."
+  17. "Much better"
+  18. "Write it"
+  19. "What do you think?"
+  20. "Sounds good"
+  21. "Pause work after the builder is done"
+  22. "What's next?"
+  23. "Let's do b). And I'd like to you use Neon builders through agy until further notice, see your updated lead definition and the new rex-delegate skill."
+  24. "a, sounds reasonable to be explicit"
+  25. "Subagent-research what other engines do?"
+  26. "I'm out of my depth here, so let's follow your recommendation"
+  27. (`/reload-plugins`, `/focus`, no text)
+  28. "Didn't the builder self-review?"
+  29. "But the code-review skill asks codex, agy, claude code, no?"
+  30. "Let's do 1, but because it self-reviews, just use one Claude Code and one Codex reviewer."
+  31. "And if we start using codex for builder and it self-reviews, we would use agy and claude for review, etc."
+  32. "Ideally the builder (or a new one on Neon) should fix whatever comes back from the review. Remember to delegate."
+  33. (`/effort`, no text)
+  34. "Pause at the next natural point."
+  35. "Do review, fixes and merges too, but stop after that."
+  36. "Check 1 now"
+  37. "BTW, we have our first real consumer, a simple uptime app! Breaking changes are still okay. https://github.com/maragudk/uptime"
+  38. "So step 3 of aggregates now?"
+  39. "How do you think using Neon builders is going?"
+  40. (`/reload-plugins`, `/plugin`, no text)
+  41. "So what's next?"
+  42. "Also feel free to use codex builders with Astra 6.3 from now on"
+  43. (`/reload-plugins`) "The code-review skill should be updated now too"
+  44. "subagent-research what other engines do" (about order-dependent sums)
+  45. "Yes, b. Also, you now have a new "aiusage" CLI, so you can see usage across all three harnesses."
+  46. (`/reload-plugins`) "Let's see how well Astra 6.3 builds storage engines."
+  47. "No, I just meant the project as a whole. I'm curious how well it'll do, but I expect quite well."
+  48. "Astra 6.3 is Fable-level, so in theory higher tier than the Opus and Neon builders. We'll see."
+  49. "What's next?"
+  50. `/fabrik:one-at-a-time the two smaller things`
+  51. "Yes" (build the rollback stop)
+  52. "Sounds good" (the simulation environment of instances that write in turns)
+  53. "Just FYI, my Fable usage is about to run out"
+  54. (ran `aiusage` himself: Fable 99%)
+  55. (`/model` set to Opus 5.5) "I've switched you to Opus. How does it feel?"
+  56. (`/reload-plugins`, no text)
+  57. (`/model` set to Fable 5.2) "Don't know, you decide. Another subagent research?"
+  58. "TLDR since my last message?"
+  59. "1) Subagent-research what other engines do" (whether a read may write a temp file)
+  60. "Yes to both" (temp files in the cache's directory; a size limit that fails the statement)
+  61. "Go"
+  62. "You're still using codex builders right?"
+  63. "How do you think Astra 6.3 is doing?"
+  64. "What's next?"
+  65. "Which of the smaller items would make the most sense?"
+  66. "Yes" (builder on the sorter limit sharing `SpoolLimit`)
+  67. "I think we need to restart fseventsd ?"
+  68. "I've restarted it. I think we made a sudo rule or whatever on the old machine so you could run that?"
+  69. "Done, try again"
+  70. "I think rather that's implementation detail?" (sorter limit stays out of the spec)
+  71. "Check the nightly?"
+  72. "Sorry, restarted your harness."
+  73. "Yes" (start the research on joins)
+  74. "BTW Opus 5.6 is out, I'm not sure where it sits relative to Fable 5.2. I don't think it's a newer generation model, but probably quite capable."
+  75. "No, that's okay." (no comparison review)
+  76. "Ooh, we got a holiday reset which expires December 25th 8:59 AM CET. Let's get building!"
+  
+  In this part of the conversation:
+  77. `/fabrik:one-at-a-time for the decisions`
+  78. "What do other engines do? (We should have that as an acronym.)"
+  79. "Record WDOED in memory"
+  80. "How would we maintain always the written order AND compatibility with SQLite?"
+  81. "Yes, always the written order"
+  82. "Refuse first, we'll figure out what to do later"
+  83. "Yes" (one drawn direction per table)
+  84. "Cool. Feel free to use Opus 5.6 builders again."
+  85. "Excellent. Do you have enough work to do after that? Because of the reset, we should get as far as we can."
+  86. "Do WDOED research on left join"
+  87. "Favour Opus 5.6 for research subagents"
+  88. "Yes" (a left join always runs as a left join)
+  89. "Yes, only on"
+  90. "Yes, keep both refused"
+  91. "BTW I've realized something that's obvious in hindsight. We're not building a storage engine for all possible queries under the sun, but the ones that are used the most, and AIs will be writing most of the queries for apps. That means that query rewriting is trivially easy for them if we point them in the right direction."
+  92. "Sound more like a s4ql agent skill. We'll build that later"
+  
+  ## 7. Pending Tasks
+  
+  1. **`mutation-survivors`:** read the rest of its report (`$S/handoff-mutation-survivors/report.md`: stmt survivors, `round.txt` record, next-round `gh workflow run` commands with estimates, reviewers, open items), close its tab, push, open a PR, wait for CI (re-run `asan-engine (1)` if it times out), merge, clean up.
+  2. **#370 `asan-shards`:** when `b7rj6ulj1` reports, verify all checks passed on the head, merge locally (`git merge --no-ff asan-shards`, push), confirm MERGED, remove worktree and branches. After it, a PR has 34 checks.
+  3. **`left-merge` builder** (wait `b9d2vv9kq`): read report, push, open PR for left join, CI, merge; then README Status sub-agent (left joins work); tell Markus (uptime: nothing breaks).
+  4. **`workload-fix` builder** (wait `btw01awj9`) on #367: read report, push, CI, merge; it must recompute digests against main (value comparisons moved seven digests).
+  5. **After #367 lands:** start a builder on generated checks and permanent planted bugs for inner and left joins (its oracle must hide SQLite's left-join rewrites or accept the known difference).
+  6. **Owed Gemini reviews** (quota back since 18:29): first commits of #364, #366, #367, and #369 — one Gemini review over them, findings into a follow-up.
+  7. **Open questions with Markus:** whether to queue the **refusal audit** as the next builder (every refusal names a rewrite that runs, with a test following the advice; e.g. integer-vs-real refusal lacks the rewrite); the **guard question** (`where ? <> 0 and 1 / ? = 1` with 0 errors in s4ql, SQLite gives no row) to bring with SQLite's exact behaviour; whether he wants the rewrite principle in the spec (he did not take it up; left as is); order "joins first, then upserts and batches" (I took his research request as a yes).
+  8. **Queued, needing nothing from him:** memory buffer for a join's sort; mutation rounds sized with `plan=true` (start with `internal/core/readspool.go`/`spoolbuffer.go`, and a confirming engine round with another seed); `group by` a position or alias; several rows per `insert`; `insert ... select`; `$1`/`:name` parameters; lifting `on b.k = a.k + 1` (needs an error-order rule); three or more tables (confirmation from Markus); inner table without a key (spool; "we'll figure out what to do later").
+  9. **Daily:** read the nightly; watch tonight's run on the changed main.
+  10. **Conversation draft:** append any new draft in `docs/conversations/drafts/` to the session trace and commit.
+  11. **Later:** the agent skill for s4ql's dialect; bounding the writer's transaction state; Windows branch of the temp-file wrapper; SQLite's sorter-record length difference (recorded in `docs/todo/select-list.md` and joins docs).
+  
+  ## 8. Current Work
+  
+  Immediately before this summary I had just read the first part of the `mutation-survivors` builder's report (STATUS: done; five commits ending aac73d62 on 2c52d858, not pushed; all survivors explained, no engine fault found; tables of gaps killed, guards, deleted branches, `equivalent.txt` entries, the four mutants without a result, and November's `expr.go` survivors). The output was cut off in the section on November's `internal/sql/stmt` survivors, so the round record, next-round commands, review results, and open items are unread. I had not yet closed its tab, pushed, or opened a PR, and had not yet told Markus.
+  
+  Running in the background: `b7rj6ulj1` (CI wait on #370), `b9d2vv9kq` (left-merge builder), `btw01awj9` (workload-fix builder). Open Rex tabs: workload-fix, left-merge, mutation-survivors (finished). Worktrees present: `spool-workload`, `left-join`, `mutation-survivors`, `asan-shards`. `main` is at 29b2d25a or later, in sync with origin.
+  
+  ## 9. Optional Next Step
+  
+  Finish handling the `mutation-survivors` builder: read the remainder of `$S/handoff-mutation-survivors/report.md`, close its tab, `git push origin mutation-survivors`, open the PR, wait for CI with `ci.sh`, and merge with `merge.sh` once every check has passed on the head; then relay the result to Markus in my own words. This follows Markus's "Because of the reset, we should get as far as we can." and my last report to him that "Three builders are still working: the workload branch (#367), the mutation survivors, and `left join`." In parallel, act on the three background waits as they report (merge #370 locally; left-join PR; #367), and the question to Markus still standing is: "Should I queue the refusal audit as the next builder?"
+  
+  If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: /Users/maragubot/.claude/projects/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1.jsonl
+  
+  Of the tools listed above, you can't call these directly unless your tool list has them: WebFetch.
+  Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with "I'll continue" or similar. Pick up the last task as if the break never happened.
+  
+  The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was written without seeing them, so something it says has not happened yet may already have happened in them.
+
+  (used Bash ×4, Agent)
+
+⏺ The mutation survivors are all explained and open as #371, with CI running. No fault of the engine was found.
+  
+  **The 41 survivors of today's sample, plus the 4 without a result and November's leftovers:**
+  
+  | Verdict | Count | Evidence |
+  |---|---|---|
+  | Real gaps, now killed by new tests | 16 | Each shown by running its mutant |
+  | Guards that stay, now with a test | 6 | Killed by tests of plans no statement gives |
+  | Dead branches, deleted | 9 | Nothing reaches them |
+  | Planted-bug code | 12 | Listed; the bug is still found with the mutant |
+  | Equivalent | 4 | Listed with the reason |
+  
+  - **The gaps were mostly at boundaries:** five in the check on SQLite's sort-record length, plus refused aliases, an `in` list whose first element is a column, and three in the expression evaluator.
+  - **The reviewers caught two deletions that went too far:** the builder had removed guards that turned out to protect against a panic, and a copy that protects a value from being overwritten. Both are back, each with a test.
+  - **All three review families ran,** with no serious finding.
+  
+  **What the sample says about the rest:** it found 10% survivors, and this work closed only the ones it drew. About 7,280 mutants of those five files haven't run. The builder sized a second 2.5% sample at about 400 runner-minutes, with a plan run first at about 30. I'll start that once this is merged.
+  
+  **A snag on the sanitizer fix (#370):** it has no checks, because it conflicts with `main` in one documentation file since the mutation runner's fix landed, and GitHub runs no checks on a conflicting pull request. A sub-agent is resolving it.
+  
+  Two builders are still working: the workload branch (#367), and the merge of `left join` with value comparisons.
+
+  (used Bash)
+
+⏺ The conflict on the sanitizer fix (#370) is resolved and pushed, so its checks can run now. The sub-agent kept both sides' text in the one documentation file, and the Makefile and workflow changes are untouched.
+  
+  I'm waiting on CI for #370 and for the mutation survivors (#371), and will merge each when all its checks have passed. #370 goes in locally, since it changes a workflow file.
+  
+  Two builders are still working: the workload branch (#367), and the merge of `left join` with value comparisons.
+
+❯ <task-notification>
+  <task-id>ba67wjmk1</task-id>
+  <tool-use-id>toolu_017ckPqFgKm3Vbay9f6nWAcg</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/ba67wjmk1.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Push the merged sanitizer branch and wait for the checks of both open pull requests" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4, Agent)
+
+⏺ Two more merges are in, and both had every check green on their heads.
+  
+  - **The sanitizer shards, #370** (merged locally, since it changes a workflow file): the engine's sanitizer job now runs in four shards with real room. This is the first run where it could be observed, and all 34 checks passed. The timeouts that hit three pull requests today should stop.
+  - **The mutation survivors, #371** (21afdc5a): every survivor of today's sample and November's leftovers is explained, with 16 gaps closed by tests and no fault of the engine found.
+  
+  **Started since:**
+  
+  - **A plan-only mutation run** in CI, to size the next 2.5% sample before spending on it. It measures the baselines and runs no mutant, at about 30 runner-minutes.
+  - **An inventory of s4ql's refusals,** as research on Opus. I held off on a builder for the refusal audit, because rewording refusals would collide with the `left join` branch, and because a builder needs the list first. The inventory runs every refusal, checks whether a supported equivalent exists, and classifies each message: names a rewrite that runs, names advice that doesn't run, names none although one exists, or has none. It also looks at how a program can tell a refusal from SQLite's own errors, which the agent skill will need.
+  
+  That gives you the facts before deciding whether the audit is worth a builder, so I'm no longer waiting on your answer to that question.
+  
+  **Merged today:** #364, #365, #366, #368, #369, #370, and #371.
+  
+  **Still working:** two builders, on the workload branch (#367) and on `left join` merged with value comparisons.
+
+  (used Bash)
+
+⏺ The inventory of refusals is in, committed as `docs/research/refusals-2026-12-22.md`. It says your principle is mostly unmet today: s4ql refuses plenty, and almost never says what to write instead.
+  
+  **The counts, over 444 refused forms:**
+  
+  | Class | Forms |
+  |---|---|
+  | Names a rewrite that runs | 18 |
+  | Names advice that fails or changes the answer | 7 |
+  | Names no rewrite although one exists | 274 |
+  | Has no exact rewrite | 145 |
+  
+  Of the 274, 230 are in the statement pass. Its messages name the construct that's refused, such as `OR` or `BETWEEN`, and stop there.
+  
+  **The refusals an application is most likely to hit** (the ranking is the researcher's judgment):
+  
+  1. `score > 5` on a real column: write `5.0`.
+  2. `or`: write `in (...)`, or two queries.
+  3. `insert or ignore` and `insert or replace`: write `on conflict (key) do ...`.
+  4. `in (select ...)` and correlated `exists`: write a join.
+  5. `select distinct a`: write `group by a`.
+  6. `current_timestamp`: write `strftime(...)`.
+  7. `where active`: write `active <> 0`.
+  8. An alias in `group by` or `having`: repeat the expression.
+  
+  **Wrong advice, seven cases:** among them a join whose advice adds a condition and so changes the rows, and index advice that fails on names needing quotes. The `left join` merge builder is already fixing the quoting.
+  
+  **For a program:** a caller can tell a refusal from SQLite's errors with `errors.Is(err, s4ql.ErrNotSupported)`, and nothing more. The position is only in the text.
+  
+  **What I take from it.** There are two different jobs here:
+  
+  - **Advice in the messages.** I'd add it as an internal field printed after the message, starting with the common cases above and the seven wrong ones. It breaks no public API and only tests that match whole messages. That's a detail I can decide and start.
+  - **Some of these shouldn't be rewrites at all.** `or`, `distinct`, and `insert or ignore` are among the most used forms in application SQL. Your principle says to build what's used most. I think `or` at least belongs on the build list, and a rewrite to "two queries" isn't a real equivalent.
+  
+  A typed public error with a kind and a suggested rewrite is a third option. It's additive, but it makes the kinds a promise, so I'd leave it until the agent skill is designed.
+  
+  Do you want `or`, `distinct`, and `insert or ignore` built, or advised as rewrites for now?
+
+❯ <task-notification>
+  <task-id>b9d2vv9kq</task-id>
+  <tool-use-id>toolu_01NiFtj2SQXtDZsVLmSmX73N</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b9d2vv9kq.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the left-merge builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, Agent)
+
+⏺ The danger I flagged didn't materialise: `left join` and value comparisons are right together. The merged engine gave no wrong row, order, or error, so nothing in how it evaluates them had to change.
+  
+  **The case I worried about:** `a left join b on b.k = a.k and 1 = 0` gives every row of `a` once, with NULLs, as it must. The join code already kept a left join's `on` conditions away from the logic that can empty a statement.
+  
+  **What was wrong and is fixed:**
+  - **The roadmap,** which said a false constant in `on` empties the statement. That holds for inner joins only.
+  - **Two refusal messages:** an alias in `on` was refused as "alias in WHERE", and index advice left names that need quotes bare, so following it failed. Both are among the seven wrong-advice cases from the inventory.
+  - **A panic in a fuzz test's rules** on a join with `exists`. It was in the test, not the engine.
+  
+  **Checked:** 120,000 left and inner joins with value conditions in all four draws, with no difference left. 10,000 inner joins were byte-identical against `main`. Eight planted faults each failed a test, and all three review families ran, with no wrong row found.
+  
+  **Two known differences, both recorded and pinned by tests:**
+  - With a false constant in `on` and a failing condition before it, s4ql gives the error where SQLite, reading through an index, gives rows. Where SQLite scans the table it fails too, which is the order the oracle forces.
+  - An `exists` in `where` that finds nothing gives no row where SQLite can fail. That rule is older than this branch. The builder notes it's one of only two cases found where s4ql gives an answer and SQLite an error.
+  
+  The second one I want to look at again, since "an answer where SQLite errors" is the direction the spec is strictest about. I'll have it checked against the spec's rule on written order before deciding whether it needs you.
+  
+  `main` has moved again since the builder merged it, and one of today's merges deleted engine branches that nothing reached. A sub-agent is merging once more and checking that `left join` doesn't reach any of them. Then it goes up for CI.
+  
+  My question from before stands: do you want `or`, `distinct`, and `insert or ignore` built, or advised as rewrites for now?
+
+❯ <task-notification>
+  <task-id>a16c676589f204d87</task-id>
+  <tool-use-id>toolu_01LYnVJyPQejAPUUhgGFcYQt</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a16c676589f204d87.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Merge main into left-join again" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>98185</subagent_tokens><tool_uses>18</tool_uses><duration_ms>241069</duration_ms></usage>
+  </task-notification>
+
+⏺ The sub-agent merging `main` into `left join` has paused while its own test run finishes, so there's no result from it yet.
+
+  (used Bash ×2)
+
+⏺ `left join` is open as #372, with CI running on a head that contains today's `main`. I'll merge it when every check has passed.
+  
+  - **The second merge was clean:** no conflicts, and nothing needed fixing.
+  - **The deleted engine branches are safe:** the sub-agent went through each of the nine branches that #371 removed and found `left join` reaches none of them. They concern inserts, updates, a select without `from`, and an aggregate check that depends on the term, not on a row.
+  - **Local checks passed:** build, vet, lint, the browser build check, and the short suites.
+  
+  One builder is still working, on the workload branch (#367). The plan-only mutation run is in CI.
+  
+  My question from before stands: do you want `or`, `distinct`, and `insert or ignore` built, or advised as rewrites for now?
+
+❯ <task-notification>
+  <task-id>btw01awj9</task-id>
+  <tool-use-id>toolu_01BZEP4iKdyUNQYpbUAAGC2d</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/btw01awj9.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the workload-fix builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3, Agent ×3)
+
+⏺ `left join` is merged as #372 (c579a6e8), with all 34 checks passed on its head. s4ql now runs inner and left joins of two tables.
+  
+  **For the uptime app:** nothing breaks. Statements that were refused now run, and no format or public API changed.
+  
+  **The workload branch (#367) is built too,** and waits for one last merge of `main` before CI:
+  
+  - **The two gaps are closed.** Both faults a reviewer had planted and the generated checks had missed are now permanent planted bugs: a budget released twice on eviction (found in 276 of 1,000 seeds) and eviction comparing only the first sort term (115).
+  - **The new spools are probed.** An alias sort and a `returning` each get must-fit and must-refuse probes under a small limit, with a planted bug each (276 of 1,000 for both).
+  - **The existing bugs held.** All 76 planted bugs of the affected profiles were rerun at 1,000 seeds, and no accepted symptom was widened beyond what a bug provably causes.
+  - **A fault in the builder's own first probes was caught before landing.** A delayed lease renewal made a probe report a false violation on one seed the nightly runs. It would have failed tonight's nightly, which is what the rerun at nightly sizes is for.
+  - **All three review families ran.**
+  
+  **One thing I'm following up:** the builder found a simulation seed that fails on `main`, also before today's work. It's beyond what CI and the nightly run, so no scheduled run has seen it. It may be a fault in the test's oracle or in s4ql, and a sub-agent is diagnosing which.
+  
+  **Running now:** sub-agents on the last merge of #367, the README's status for left joins, and that failing seed. No builders are open.
+  
+  My question from before stands: do you want `or`, `distinct`, and `insert or ignore` built, or advised as rewrites for now?
+
+  (used Bash)
+
+⏺ The README's status now covers left joins (bb4bd8ea), and the site is unchanged.
+  
+  One judgment call on the site: its milestone "Grouping and joining" reads "`group by`, aggregates, and `join`", and all three now work. I'm leaving it marked as next until the generated checks and planted bugs for joins have landed, because that's when we count a feature as done. I'll have it moved to built then.
+  
+  Still running: the last merge of the workload branch (#367), and the diagnosis of the failing seed.
+
+❯ <task-notification>
+  <task-id>a443e7def3c6cedfe</task-id>
+  <tool-use-id>toolu_018DjLZNgrZpRPm9uHYuFzuL</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a443e7def3c6cedfe.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Merge main into spool-workload" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>91214</subagent_tokens><tool_uses>13</tool_uses><duration_ms>247597</duration_ms></usage>
+  </task-notification>
+
+⏺ The sub-agent merging `main` into the workload branch (#367) has paused while its own test runs finish, including the nine planted bugs at 1,000 seeds, so there's no result from it yet. The diagnosis of the failing seed is also still running.
+
+❯ <task-notification>
+  <task-id>a443e7def3c6cedfe</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a443e7def3c6cedfe.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Merge main into spool-workload" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>94784</subagent_tokens><tool_uses>15</tool_uses><duration_ms>662757</duration_ms></usage>
+  </task-notification>
+
+  (used Bash ×2, Agent ×2)
+
+⏺ The failing seed is a fault of the test's oracle, not of s4ql. The engine's answer matches SQLite's.
+  
+  **What goes wrong:** when the simulation forces the engine onto an index, the oracle finds a subquery's access by rendering the subquery as text and having s4ql parse it. The renderer writes a negated column as `-("oid")`, s4ql refuses the parentheses, and the oracle then has no access to judge.
+  
+  **Why it matters beyond one seed:** the same refusal is silent elsewhere. In 500 seeds, 15 rendered texts were refused, and the other callers then assumed a full scan or skipped a count. So the oracle has been slightly weaker than it looks since #347. It hit 1 of 500 seeds, and none of the 100 that CI and the nightly run.
+  
+  **The fix:** hand the oracle the parsed statement, with no round trip through text. The diagnosis tried it in scratch: all 500 seeds pass, every access the text route gave is identical, and the planted bug on that seed is still found. A sub-agent is applying it on a branch of its own, with regression tests and the affected planted bugs rerun at 1,000 seeds.
+  
+  **Also running:**
+  - The last merge of the workload branch (#367) is done locally and its test runs are still going.
+  - The mutation plan run finished in CI. A sub-agent is reading what it measured before I start the sample.
+  
+  The conversation trace is appended and committed (9e55623a).
+  
+  My question from before stands: do you want `or`, `distinct`, and `insert or ignore` built, or advised as rewrites for now?
+
+  (used Bash)
+
+⏺ The next mutation sample is running in CI, sized by the plan this time.
+  
+  **What the plan measured** (12 runner-minutes):
+  - **Selection:** 200 mutants of 8,271, in two shards of 100.
+  - **Baselines:** about 11 minutes for all stages together, the longest being the simulation at under 6. None is near the 30-minute limit that broke the first sample.
+  - **Cost:** 242 runner-minutes if every mutant dies in the first stage, and 793 if every one survives to the end.
+  
+  **Why I started it as configured:** the first sample had 10% survivors. At that rate this round lands near 300 runner-minutes, about 150 a shard, against a step limit of 300 a shard. A shard would hit the limit only if most of its mutants survived, and partial results upload anyway.
+  
+  It doesn't write to the standing mutation issue. It draws a different 2.5% than the first sample, so expect new survivors. They go to a builder when it's done.
+  
+  Still running: the test runs on the last merge of the workload branch (#367), and the oracle fix for the failing seed.
+
+❯ <task-notification>
+  <task-id>a443e7def3c6cedfe</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a443e7def3c6cedfe.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Merge main into spool-workload" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>107900</subagent_tokens><tool_uses>16</tool_uses><duration_ms>974899</duration_ms></usage>
+  </task-notification>
+
+  (used Bash)
+
+⏺ The workload branch (#367) is merged with today's `main`, pushed, and in CI.
+  
+  - **The merge was clean:** no conflicts, nothing broke, and no digest had to be recomputed.
+  - **The planted bugs held across the merge with `left join`:** all nine reran at 1,000 seeds with counts identical to the recorded ones.
+  - **No other profile moved:** every cell outside the `aggregates` profile equals `main`'s.
+  - **The sanitizer shards stay balanced:** the seven new bugs spread over all four shards and take seconds each.
+  
+  I'll merge it when every check has passed. After that the builder for generated checks and planted bugs for inner and left joins can start, since it works in the same test files.
+  
+  Still running: the oracle fix for the failing seed, and the mutation sample in CI.
+
+❯ <task-notification>
+  <task-id>a9cc2ce3b77a47775</task-id>
+  <tool-use-id>toolu_01ND8iFW2LjtoAfxjoPtCNd4</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a9cc2ce3b77a47775.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Fix the oracle's forced access" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>246818</subagent_tokens><tool_uses>43</tool_uses><duration_ms>1119982</duration_ms></usage>
+  </task-notification>
+
+⏺ The sub-agent on the oracle fix has paused while its own test runs finish, so there's no result from it yet. The workload branch (#367) is still in CI, and the mutation sample is still running.
+
+❯ <task-notification>
+  <task-id>a9cc2ce3b77a47775</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a9cc2ce3b77a47775.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Fix the oracle's forced access" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>248291</subagent_tokens><tool_uses>44</tool_uses><duration_ms>1519451</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>b1848cnok</task-id>
+  <tool-use-id>toolu_017VYegCCY7rYB4s65ktK7Y5</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b1848cnok.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Push the workload branch and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ The workload branch is merged as #367 (f0de8cdb), with all 34 checks passed on its head. The generated checks now exercise the spool's eviction and the statement's budget, with seven new planted bugs.
+  
+  **Merged today:** #364, #365, #366, #367, #368, #369, #370, #371, and #372. No pull request is open.
+  
+  **Started:** an Opus builder on generated checks and permanent planted bugs for inner and left joins. Until now joins were checked by hand-written tests and by searches that weren't committed, and no generated check made a single join. The brief asks for:
+  
+  - **A new `joins` profile** that moves no other profile, covering both join kinds, the refusals with their advice followed, value conditions in `on`, and joins that reach the spool and the budget.
+  - **Eleven or more permanent planted bugs,** taken from the faults the two pull requests planted by hand, each with a count at 1,000 seeds.
+  - **Checks of the oracle itself,** and the runs at the nightly's sizes.
+  - **A stop on any engine fault it finds:** it reduces it to one statement, and asks if the roadmap doesn't decide the right behaviour.
+  
+  When that lands, joins count as done and the site's milestone can move to built.
+  
+  **Also running:** the oracle fix for the failing seed, and the mutation sample in CI.
+  
+  My question from before stands: do you want `or`, `distinct`, and `insert or ignore` built, or advised as rewrites for now?
+
+❯ <task-notification>
+  <task-id>a9cc2ce3b77a47775</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a9cc2ce3b77a47775.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Fix the oracle's forced access" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>249934</subagent_tokens><tool_uses>46</tool_uses><duration_ms>2152488</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a9cc2ce3b77a47775</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a9cc2ce3b77a47775.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Fix the oracle's forced access" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>251809</subagent_tokens><tool_uses>47</tool_uses><duration_ms>2185693</duration_ms></usage>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ The oracle fix for the failing seed is open as #373, in CI, and merges itself once every check has passed on its head. It changes tests and docs only.
+  
+  - **The oracle now asks with the parsed statement,** so nothing is lost in a round trip through text.
+  - **Nothing that worked changed:** over 500 seeds, 1,077 accesses are identical.
+  - **It got stronger:** 13 statements that silently had no access to judge now get one. Four others rightly still get none, because their constant overflows and the statement fails first.
+  - **Regression tests fail without it:** two subtests with six statements, shown by restoring the old route.
+  - **The planted bugs held:** all ten on aggregate subqueries and accesses reran at 1,000 seeds with their recorded counts, and no reached count moved.
+  - **The reviewer found one real thing:** qualified names such as `t.v` lost their access on the new route. That was confirmed and fixed.
+  
+  One point stays open and is recorded: three callers still fall back silently when there is no access. In the 500 seeds that happened only without a `where` or when a constant fails, so I'm leaving it.
+  
+  Still running: the builder on generated checks for joins, and the mutation sample in CI.
+
+❯ <task-notification>
+  <task-id>b25hpv16h</task-id>
+  <tool-use-id>toolu_01F81F81EBiY3k2UmDbGsnbR</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b25hpv16h.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the checks of the oracle fix and merge if every one passed" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash)
+
+⏺ The oracle fix is merged as #373 (a06841d6), after every check passed on its head. Seed 3214003 passes on `main` now.
+  
+  **Merged today:** #364 through #373, ten pull requests. None is open.
+  
+  **Still running:** the builder on generated checks and planted bugs for joins, and the mutation sample in CI.
+  
+  My question from before stands: do you want `or`, `distinct`, and `insert or ignore` built, or advised as rewrites for now?
+
+❯ Give me full question again
+
+⏺ Today's inventory of refusals found three refused forms that are among the most used in application SQL. For each, should s4ql run it, or keep refusing it with a message that names the rewrite?
+  
+  | Form | Rewrite s4ql supports today | How good the rewrite is |
+  |---|---|---|
+  | `where a = 1 or b = 2` | `in (...)` when both sides test the same column; otherwise two queries | Poor. Across different columns there's no single statement, and two queries aren't one snapshot outside a transaction. |
+  | `select distinct a from t` | `select a from t group by a` | Exact. Same rows. |
+  | `insert or ignore`, `insert or replace` | `insert ... on conflict (key) do nothing`, or `do update set ...` | Exact for `or ignore` on the key. `or replace` deletes and reinserts in SQLite, so `do update` matches only when every column is set. |
+  
+  **Why I'm asking:** your principle from today cuts both ways. A refusal that names the rewrite is a full answer, and we build what's used most. These three are used a lot, and today their messages name no rewrite at all.
+  
+  **My recommendation:**
+  - **Build `or`.** It has no real equivalent, so a refusal can't point anywhere good. It needs a design step first: how an `or` picks its access, and when it's refused for needing a full scan.
+  - **Advise for `distinct` and `insert or ignore`.** The rewrites are exact, and an AI writing the query follows them in one step.
+  - **Advise for `insert or replace`, with care.** The message has to say that `do update` must set every column.
+  
+  The advice itself goes into the messages either way, as a builder's task once the join checks have landed. That part I don't need you for.
+  
+  Do you want `or` built, and `distinct`, `insert or ignore`, and `insert or replace` refused with their rewrites?
+
+❯ Build: or and distinct, refuse ignore/replace
+
+  (used Agent ×3)
+
+⏺ Recorded and under way: `or` and `distinct` get built, and `insert or ignore` and `insert or replace` stay refused with their rewrites.
+  
+  **Started, three sub-agents:**
+  - **Research on `or`** (WDOED, on Opus). It measures exactly how SQLite evaluates `or`, including which side's error wins and whether the right side runs when the left is true. It also covers how other engines pick an access for it, the published `or` bugs as candidates for planted faults, and the design options under our rules. `or` needs parentheses, which are refused today, so that comes with it.
+  - **Research on `distinct`** (WDOED, on Opus). The main question is whether `select distinct a, b` is exactly our existing `group by a, b` in the engine, and where SQLite makes the two differ. `count(distinct x)` is treated as a separate question, since it needs the set of values seen.
+  - **A small one recording your decision** in `docs/todo/`.
+  
+  Both research reports will come back with the design questions that are yours, each phrased for a one-word answer. I'll bring them one at a time, and builders start once they're settled.
+  
+  **Still running:** the builder on generated checks for joins, and the mutation sample in CI.
+
+⏺ Your decision is recorded in `docs/todo/` (d3256229).
+  
+  One correction to what I told you: `on conflict (key) do nothing` isn't a complete rewrite of `insert or ignore`. SQLite's `or ignore` also skips a row that violates `not null`, where `do nothing` still fails. So the refusal's message has to say that it covers conflicts on the key only. I'll have the builder who writes the advice measure the exact difference against SQLite, and tell you if the gap turns out to matter for a common case.
+  
+  Still running: both research reports, the builder on generated checks for joins, and the mutation sample in CI.
+
+❯ <task-notification>
+  <task-id>ae7e7d9cd22a5ccac</task-id>
+  <tool-use-id>toolu_01XfohBKNv1xDYLTBuFiB16E</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/ae7e7d9cd22a5ccac.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Record the decision on or, distinct, ignore" finished</summary>
+  <note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+  <result>This agent's report was delivered to you as a message from "ae7e7d9cd22a5ccac" (its SubagentHandback call). Read it there; it is not repeated here.
+  </result>
+  <usage><subagent_tokens>64649</subagent_tokens><tool_uses>4</tool_uses><duration_ms>22982</duration_ms></usage>
+  </task-notification>
+
+  (used Bash)
+
+⏺ The research on `or` is in and committed (`docs/research/or-2026-12-22.md`). It leaves four questions for you, and I'll take them one at a time.
+  
+  **What SQLite does, measured:** in a `where`, `or` runs left to right and stops at the first true side. A true left side hides an error on the right. A text-order model of that matched SQLite on 40,000 generated statements.
+  
+  **What other engines do:** PostgreSQL, MySQL, CockroachDB, TiDB, and Spanner can read one index per side and merge the results, and all of them leave the row order undefined when they do. DynamoDB scans unless every side is on the partition key.
+  
+  **First question: how does s4ql run an `or`?**
+  
+  - **As a filter.** The statement's access comes from its other conditions, as today, and the `or` is tested on each row that access gives. `where tenant = ? and (status = 'a' or priority > 5)` reads the tenant's rows and filters them. No rule for row order changes, and the oracle stays exact.
+  - **As a union of accesses.** Each side gets its own index read, and rows matching both are removed by key. `where email = ? or phone = ?` becomes two index lookups. This needs new rules for row order, and most of the published `or` bugs in other engines come from exactly this merge.
+  
+  I recommend the filter first, and the union later when a real query needs it. The cost is that `where email = ? or phone = ?` on its own reads the whole table, which is the second question.
+  
+  Filter first?
+
+  (used Bash)
+
+⏺ The research on `distinct` is in and committed too (`docs/research/distinct-2026-12-22.md`). It has four questions of its own, which I'll bring after the ones on `or`.
+  
+  The first question on `or` is still the one in front of you: run an `or` as a filter on the rows that the statement's other conditions give, with the union of one index read per side left for later?
+
+❯ <task-notification>
+  <task-id>bhxgn7ngd</task-id>
+  <tool-use-id>toolu_015ZnNA2ghnfBrsvoHGUEjPg</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bhxgn7ngd.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the join-checks builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3, Agent)
+
+⏺ The generated checks and planted bugs for joins are built. The pull request is open and in CI, and I'm holding the merge for one more review.
+  
+  **The result:** the generated joins found no wrong row, order, or error in the engine.
+  
+  **Two engine faults did turn up,** both about which error a wrong statement gets, and both are fixed with a test that failed first. No row of a valid statement changes.
+  - **Several stars naming missing tables:** for `select x.*, y.* from a`, s4ql named the first missing table and SQLite names the last. The fuzz test found it.
+  - **More than 2,000 result columns alongside a missing table:** SQLite reports the column count first. A reviewer found it.
+  
+  **What's new:**
+  - **A `joins` profile** in all four generated checks and the fuzz test. It covers inner and left joins, self-joins, both lookup kinds, value conditions in `on`, aggregates, `limit`, and every refused form followed by the statement its advice names.
+  - **One model as the oracle.** It writes each join as the engine's two loops for SQLite and excuses no difference.
+  - **Fifteen permanent planted bugs.** At 1,000 seeds the rarest is found by 275 and the most common by 842.
+  - **No other profile moved:** no digest, and no row of another profile in the count files.
+  
+  **Why I'm holding it:** all three families reviewed, and their findings were substantial, including a model that passed when the engine's event was missing. The builder fixed them in four commits, about 1,700 lines, which no one has reviewed since. Eight of the fifteen bug counts also predate those commits. A sub-agent is running the three-family panel over those commits and rerunning the eight.
+  
+  **One new known difference, recorded:** when the inner table is empty, SQLite stops at the first outer row, so a failing `where` on a later row never fails there. s4ql tests every outer row, as the roadmap says, and gives the error.
+  
+  The first question on `or` is still open with you: run it as a filter first, with the union of one index read per side left for later?
+
+  (used Bash ×2)
+
+⏺ Holding the join checks (#374) was right: the second review says not mergeable yet, with two things to fix first. A fresh Opus builder has them.
+  
+  **Must fix:**
+  - **The second engine fix was incomplete.** s4ql counts the result's columns only when a table is missing. With more than 2,000 columns and an ambiguous name, it reports the ambiguous name where SQLite reports too many columns. All three families found it, and the reviewer ran it: 44 wrong messages in 1,000 statements, none with a one-line fix. Rows of valid statements are unaffected.
+  - **False alarms in the fuzz test,** introduced by the last round of fixes. The new model judges joins whose `where` holds a subquery it can't represent. Three statements fail on the head and pass before. The nightly's fuzzing would have hit them.
+  
+  **Also going in:**
+  - **An older fuzz false alarm** on `main`, where a refusal message for `strftime` is missing from the test's rules.
+  - **Two planted bugs** whose accepted symptoms include one they can't cause.
+  - **Three smaller points** in the tests.
+  
+  **What held up:**
+  - **The eight counts** I was unsure about reran at 1,000 seeds and equal the table exactly.
+  - **The raised spool budget** is a fix of a flake, not a weakening. The probes still make statements that must fit and statements that must be refused.
+  - **The model** reported all three faults the reviewer planted in it.
+  
+  The reviewer also saw 49 statements whose error differs from SQLite's only in its offset, on `main` too. The builder finds out what they are.
+  
+  The first question on `or` is still open with you: run it as a filter first, with the union of one index read per side left for later?
+
+❯ <task-notification>
+  <task-id>bkgxt4o9y</task-id>
+  <tool-use-id>toolu_01QVHwCYTvbe4e38TDAFJ4Y2</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bkgxt4o9y.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Push the join-checks branch, open its pull request, and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash, Agent)
+
+⏺ CI passed on the join checks (#374) at the reviewed head, all 34 checks. That doesn't change the hold: the builder on the review fixes is working, and the merge waits for its head.
+  
+  The mutation sample finished in CI, and a sub-agent is reading its results.
+  
+  Tonight's nightly hasn't run yet. The last one passed, on yesterday's `main`.
+  
+  The first question on `or` is still open with you: run it as a filter first, with the union of one index read per side left for later?
+
+  (used Bash ×2)
+
+⏺ The second mutation sample is done: 20 unexplained survivors of 201 mutants, the same 10% rate as the first. An Opus builder has them.
+  
+  **The numbers:**
+  
+  | Outcome | Mutants |
+  |---|---|
+  | Killed | 152 |
+  | Not compiled | 28 |
+  | Listed equivalent | 1 |
+  | Unexplained survivors | 20 |
+  
+  It used 305 runner-minutes, right where the plan put it for a 10% survival rate, and no shard came near a limit.
+  
+  **What the survivors suggest:** several look like real gaps in the tests, and not dead code:
+  - **Type checks on insert:** a real that is an integer in disguise, and its bound at 2^63.
+  - **`in` lists:** the length limit, and an error inside the list.
+  - **Order-sensitive sums:** the boundary at -2^52.
+  - **Dropped errors:** three places where an error could be swallowed in grouping and in the spool.
+  
+  The builder writes a test for each gap and shows it kills the mutant. If a mutant shows the engine itself is wrong, it stops on that one and puts it at the top of its report.
+  
+  **What two samples say:** each covered 2.5% of these five files and found about 10% survivors. So the other 95% likely holds a few hundred more. I'd keep sampling in rounds of this size and fix as we go, since each round is cheap and sized now. I'll start the next when this builder's fixes have landed.
+  
+  **Running:** two builders, on the review fixes for the join checks (#374) and on these survivors.
+  
+  The first question on `or` is still open with you: run it as a filter first, with the union of one index read per side left for later?
+
+❯ <task-notification>
+  <task-id>busmh56kv</task-id>
+  <tool-use-id>toolu_01UWdDT1iwBckSN2Svv18cGt</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/busmh56kv.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the second survivors builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ All 20 survivors of the second mutation sample are explained, with no fault of the engine found. It's open as #375 and merges itself once every check has passed on its head.
+  
+  | Verdict | Count |
+  |---|---|
+  | Killed by a new test | 11 |
+  | Dead branch, deleted | 2 |
+  | Planted-bug code, bug still found | 4 |
+  | Equivalent | 3 |
+  
+  - **I guessed worse than it turned out.** The mutants I named as likely real gaps were mostly not. The two in the insert's type check sit in planted-bug code, and the sum boundary showed no difference over 5 million random sums.
+  - **The real gaps were in error paths.** Without a test, one mutant returned rows in the wrong order with no refusal, another stopped the instance on a spool error, and a third gave wrong advice for a `limit` over a join. All three have tests now, each shown to kill its mutant with the runner.
+  - **All three review families ran,** with no serious finding.
+  
+  **For the next sample:** the survival rate was 41 of 401, then 20 of 201, so the tests are consistently missing about a tenth of these files' mutants. The builder also points out that `join.go` has been in neither sample. I'll include it in the next round, once the join checks have landed, so their planted bugs count.
+  
+  **Running:** the builder on the review fixes for the join checks (#374).
+  
+  The first question on `or` is still open with you: run it as a filter first, with the union of one index read per side left for later?
+
+❯ <task-notification>
+  <task-id>bxwoh6g3j</task-id>
+  <tool-use-id>toolu_016HQQKLe1bUTSGcZhTGPLW5</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bxwoh6g3j.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the checks of the survivors pull request and merge if every one passed" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash)
+
+⏺ The second sample's survivors are merged as #375 (c1d305a3), with all 34 checks passed.
+  
+  **Running:** the builder on the review fixes for the join checks (#374).
+  
+  The first question on `or` is still open with you: run it as a filter first, with the union of one index read per side left for later?
+
+❯ <task-notification>
+  <task-id>bvbiuhu2p</task-id>
+  <tool-use-id>toolu_01GGsSHgzDQAK7UCYDfdNdBb</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bvbiuhu2p.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the join-checks-fix builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, Agent)
+
+⏺ The review fixes for the join checks (#374) are built and pushed. I'm having the engine part verified once more before merging.
+  
+  **All seven points are fixed, each with a test that failed first:**
+  - **The column-count error:** columns are now counted first, then a missing table, then names in text order. A search of 5,280 wrong statements left no difference.
+  - **The 49 offsets** were all `ambiguous column name`. s4ql gave no position where SQLite gives the place of the name. That's fixed too.
+  - **The fuzz false alarms:** a join with a subquery the model can't hold now goes to the direct comparison with SQLite. Fuzzing found one more false alarm, also fixed, and three later ten-minute runs were clean.
+  - **The two planted bugs' symptoms** are narrowed. With a second fault added, the old lists accepted it in 36 and 37 of 60 seeds, and the new ones fail at the first.
+  - **All fifteen planted-bug counts** at 1,000 seeds equal the recorded ones.
+  
+  **Why one more check:** this round changed about 100 lines of engine code in how errors of a select list are ordered, and the last of it came after its only review. A sub-agent is merging today's `main`, then comparing 3,000 valid statements byte for byte with `main` and 3,000 wrong ones against SQLite. It doesn't fix; it reports.
+  
+  **Two things stay open, both recorded:**
+  - **A missing table in a subquery of `on`** is named before one in `where`, where SQLite orders them differently. It affects only which of two errors a doubly wrong statement gets.
+  - **For joins the model can't hold,** the fuzz test judges evaluation errors more loosely.
+  
+  The first question on `or` is still open with you: run it as a filter first, with the union of one index read per side left for later?
+
+  (used Bash)
+
+⏺ The verification says the join checks (#374) are mergeable, with no regression against `main`. The branch is pushed with today's `main` merged in, and it merges itself once every check has passed on that head.
+  
+  **Valid statements:** of 7,000 generated, all 6,552 that run equal SQLite's answer. 6,536 are byte-identical to `main`, events included. The other 16 are refusals of an ambiguous `order by` name whose position now matches SQLite's.
+  
+  **Wrong statements, s4ql's error against SQLite's by message, code, and offset:**
+  
+  | Kind | Differences on the branch | Differences on `main` |
+  |---|---|---|
+  | One fault | 0 of 2,626 | 499 |
+  | Two faults | 9 of 2,237 | 365 |
+  | 1,999 to 2,001 columns | 0 of 1,642 | 172 |
+  | Faults in two clauses | 285 of 10,584 | 2,569 |
+  
+  So this branch removes most of the cases where s4ql named a different error than SQLite for a wrong statement. None of the 294 that remain is new. 264 are the recorded difference: SQLite resolves names in the select list, then `where`, then `on`, and s4ql takes `on` before `where`.
+  
+  **Two older, minor findings,** neither from this branch. I'll record both and fold them into a later fix with the recorded one, since they share a cause:
+  - A rarer variant of the same ordering difference.
+  - A refusal of `order by x.k, k` over a join that points at the star, not at `k`.
+  
+  The first question on `or` is still open with you: run it as a filter first, with the union of one index read per side left for later?
+
+❯ <task-notification>
+  <task-id>bil719a16</task-id>
+  <tool-use-id>toolu_01SfcpVtUBa2pg7Miqp8qqXu</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bil719a16.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Push the verified join-checks branch, wait for its checks, and merge if every one passed" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3, Agent)
+
+⏺ The join checks are merged as #374 (116c34b0), with all 34 checks passed on the head. Joins of two tables now count as done by our own bar: generated checks, fifteen permanent planted bugs, and runs at the nightly's sizes.
+  
+  **For the uptime app:** nothing breaks. For some wrong statements the error now names what SQLite names, with its position.
+  
+  **Merged since yesterday morning:** #364 through #375, twelve pull requests. None is open, and no builder is running.
+  
+  **Started:**
+  - **A small sub-agent** moving the site's "Grouping and joining" milestone to built, checking the README's status, and recording the two older differences.
+  - **A plan-only mutation run** for the next sample, now including the join code, which neither sample has covered.
+  
+  **What needs you now:** `or` and `distinct` are the next features, and both wait on design answers. There are four questions on each, and I'd like to start builders on both.
+  
+  The first one: should s4ql run an `or` as a filter on the rows that the statement's other conditions give, with the union of one index read per side left for later?
+
+⏺ The status is updated (3d85c155): the site's "Grouping and joining" milestone now shows as built, the README no longer lists the join checks as missing, and the two older differences are recorded.
+  
+  One thing for you on the site: no milestone names `or` or `distinct`. The next ones listed are "Upserts and batches" and those after it. I've left that alone, since adding a milestone is yours.
+  
+  The plan-only mutation run is in CI. No builder is running.
+  
+  The first question on `or` is still the one I need: run it as a filter first, with the union of one index read per side left for later?
+
+❯ <task-notification>
+  <task-id>ab67e8fb66b571bee</task-id>
+  <tool-use-id>toolu_019PYCeebR7jLTB2A2EPXBAv</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/ab67e8fb66b571bee.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Status, site milestone, and todo for joins" finished</summary>
+  <note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+  <result>This agent's report was delivered to you as a message from "ab67e8fb66b571bee" (its SubagentHandback call). Read it there; it is not repeated here.
+  </result>
+  <usage><subagent_tokens>65563</subagent_tokens><tool_uses>8</tool_uses><duration_ms>26997</duration_ms></usage>
+  </task-notification>
+
+❯ Add to memory: just tell me when you have questions, not what it is. I don't read all your output. When I say so, give me the questions one at a time with proper context.
+
+  (used Bash)
+
+⏺ Saved to memory (246e6b77): I say that I have questions and how many, and ask them one at a time with context only when you say so.
+  
+  I have eight questions waiting: four on `or` and four on `distinct`.
+
+❯ Give me the questions
+
+⏺ **Question 1 of 8, on `or`: how does s4ql run it?**
+  
+  You decided yesterday that `or` in `where` gets built. Today a statement's access (a key lookup, an index range, or a full scan) is chosen from its `and` conditions. An `or` can run in two ways:
+  
+  - **As a filter.** The access comes from the statement's other conditions, as today, and the `or` is tested on each row that access gives. `where tenant = ? and (status = 'a' or priority > 5)` reads the tenant's rows and filters them. No rule for row order changes, and the comparison with SQLite stays exact: a model of SQLite's left-to-right evaluation matched it on 40,000 generated statements.
+  - **As a union of accesses.** Each side gets its own index read, and rows matching both sides are removed by key. `where email = ? or phone = ?` becomes two index lookups. PostgreSQL, MySQL, CockroachDB, TiDB, and Spanner do this, and all leave the row order undefined when they do. It needs new row-order rules for us, and most published `or` bugs in other engines come from this merge.
+  
+  The cost of the filter: an `or` that is the statement's only condition, like `where email = ? or phone = ?`, has no access to narrow it, so it reads the whole table. Whether that's allowed is the next question.
+  
+  I recommend the filter first, with the union as a later step when a real query needs it.
+  
+  Filter first?
+
+❯ Don't know, too low-level for me, you decide
+
+  (used Bash ×2)
+
+⏺ Decided: `or` runs as a filter first. I also took your answer as covering the other seven questions, since they were at the same level, so I've decided them all and have no questions left.
+  
+  **`or`:**
+  - **Filter first.** The access comes from the other conditions, and the `or` is tested on each row.
+  - **A lone `or` reads the whole table,** as an unindexed comparison does today.
+  - **The union of one index read per side waits** until a real query needs it.
+  - **`not` stays refused,** with the rewrite in the message.
+  - **Parentheses around conditions come with it,** since `or` needs them.
+  
+  **`distinct`:**
+  - **It runs through the existing grouping,** over one table or a join, and never gets dropped as redundant.
+  - **`order by` a column outside the list is refused,** because SQLite's answer there changes with an index.
+  - **A `limit` is total when the tables' primary keys are in the list,** so `select distinct p.* ... order by p.id limit 10` works.
+  - **`distinct` with aggregates or `group by` stays refused** for now.
+  - **`count(distinct x)` is the next step after it,** without `sum` and `avg`.
+  
+  Two Opus builders are running, one on each, in their own worktrees. Each brings generated checks, at least eight planted bugs, and a search against SQLite. They stop and ask if something isn't decided by the brief, the roadmap, or SQLite.
+
+❯ Thanks. What's next after that?
+
+⏺ After `or` and `distinct`, in the order I'd take them:
+  
+  1. **Rewrites in the refusal messages.** The inventory found 274 refusals that name no rewrite although one exists, and 7 whose advice is wrong. It starts with the most common ones, including `insert or ignore` and `insert or replace` as you decided. It waits for the two builders because it touches the same messages.
+  2. **`count(distinct x)`.** It's common, and has no one-statement rewrite.
+  3. **Upserts and batches,** the roadmap's next milestone: several rows per `insert`, and `insert ... select`.
+  4. **Joins beyond the first cut:** three or more tables, and an inner table without a key or index.
+  5. **Smaller forms** that the inventory ranked as often hit: `group by` an alias or position, `$1` and `:name` parameters, and `current_timestamp`.
+  6. **The agent skill for s4ql's dialect,** once the refusal messages are in shape, since it builds on them.
+  
+  Running alongside, with no builder slot needed until survivors come back: mutation samples in rounds of 2.5%, next with the join code included. The plan run for it is in CI.
+  
+  Also queued as a small fix: s4ql resolves names in `on` before `where`, where SQLite takes `where` first, which decides which of two errors a doubly wrong statement gets.
+  
+  I have two questions on this list when you want them.
+
+❯ Give me the questions
+
+⏺ **Question 1 of 2: should joins of three or more tables be built?**
+  
+  Today s4ql joins exactly two tables, inner or left. A third table is refused. The join design you agreed on 2026-12-22 covered two tables, and I noted then that going further needs your confirmation.
+  
+  - **For building it:** application queries join three tables often, such as a user, their orders, and the order's items. There's no rewrite into one statement. The caller has to run two queries and combine the rows in code, which also isn't one snapshot outside a transaction.
+  - **What it takes:** the three rules you decided carry over unchanged. The written order of the tables is the loop order, each table after the first must be found by a key or an index, and each table has its own drawn direction. What's new is the evaluation-order rule across three loops, and for left joins how a row of NULLs from the second table meets the third. The published outer-join bugs in other engines cluster in chains of joins, so it needs its own search against SQLite and its own planted bugs.
+  - **For waiting:** two tables shipped today, and nothing has used them yet. The uptime app would show whether two is enough for it.
+  
+  I recommend building it, after the refusal messages and `count(distinct x)`, by your principle that we build what's used most and refuse only where a rewrite exists.
+  
+  Build joins of three or more tables?
+
+❯ Yes
+
+⏺ Recorded: joins of three or more tables get built, after the refusal messages and `count(distinct x)`.
+  
+  **Question 2 of 2: should the public site's roadmap name `or` and `distinct`?**
+  
+  The site's roadmap at www.s4ql.com lists milestones. "Grouping and joining" moved to built today. The ones marked next are "Upserts and batches" and those after it. Nothing on the site mentions `or` or `distinct`, which are what's actually being built right now. My standing rule is to change a milestone's state only, and you cut that section to a few milestones on purpose, so adding one is yours.
+  
+  - **Add a milestone,** for example "More of `where` and `select`: `or`, `distinct`, and joins of three or more tables", marked next. A visitor then sees what's in progress.
+  - **Leave it.** The site stays at a few coarse milestones, and these land without a line of their own. The README's status covers them when they merge.
+  
+  I recommend leaving it. These are forms within statements that already work, the site's roadmap is about capabilities, and a new visitor doesn't need them called out.
+  
+  Add a milestone for them to the site?
+
+❯ No, leave it
+
+  (used Agent)
+
+⏺ The site stays as it is. A small sub-agent is recording the decision on joins of three or more tables in `docs/todo/`.
+  
+  No questions left. Two builders are running, on `or` and on `distinct`.
+
+⏺ The decision on joins of three or more tables is recorded (290f7aff). Two builders are running, on `or` and on `distinct`.
+
+❯ <task-notification>
+  <task-id>a8087e877c1a416d7</task-id>
+  <tool-use-id>toolu_01JfkUYCn8PgFokJaxfb677c</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a8087e877c1a416d7.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Record the three-table join decision" finished</summary>
+  <note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+  <result>This agent's report was delivered to you as a message from "a8087e877c1a416d7" (its SubagentHandback call). Read it there; it is not repeated here.
+  </result>
+  <usage><subagent_tokens>54009</subagent_tokens><tool_uses>2</tool_uses><duration_ms>15141</duration_ms></usage>
+  </task-notification>
+
+❯ We want to build as much as we can. We have our usage reset on Friday 9pm, and another free reset to use before the 25th 9am, so plenty of room to build. Let's get the most out of it!
+
+  (used Bash ×4)
+
+⏺ Five Opus builders are running now, each in its own worktree, and a mutation sample is in CI.
+  
+  | Builder | Builds |
+  |---|---|
+  | `or` | `or` in conditions as a filter, with parentheses |
+  | `distinct` | `select distinct` through the existing grouping |
+  | `insert-rows` | Several rows per `insert`, and `insert ... select` |
+  | `joins3` | Joins of three or more tables |
+  | `params` | `:name`, `@name`, `$name`, and `?NNN` parameters, plus `current_timestamp` and its siblings |
+  
+  - **Each one brings the full bar:** hand-written tests, a search of several thousand statements against SQLite, a profile in the generated checks, at least eight planted bugs at 1,000 seeds, and a three-family review.
+  - **Each stops and asks** when the brief, the roadmap, or SQLite doesn't decide something. `insert-rows` and `params` may need a change to the commit format. If so, I'll tell you when it merges, since old logs then become unreadable.
+  - **The mutation sample** covers 251 mutants, with the join code included for the first time. The plan put it at 530 to 1,757 runner-minutes, because the baselines doubled with the join checks, so I gave it four shards.
+  
+  **The limit is the machine and the merges, not usage.** Five builders each run up to two test processes on twelve cores. All five touch the statement pass and the test profiles, so every merge after the first needs `main` merged in and rerun. I'll land them in the order they finish.
+  
+  **Held back until these land,** because they'd collide: the rewrites in the refusal messages, `count(distinct x)`, and `group by` an alias. Claude's weekly usage is at 44%, so there's room for those and the review rounds.
+
+❯ <bash-input>aiusage</bash-input>
+
+❯ <bash-stdout>Claude
+    Weekly           44%  resets Fri 25 Dec 21:00 (in 2d 12h)
+    Fable            60%  resets Fri 25 Dec 21:00 (in 2d 12h)
+  Codex
+    Weekly           59%  resets Sun 27 Dec 08:35 (in 4d 0h)
+  Antigravity
+    Gemini · 5-hour   0%  resets Wed 23 Dec 13:27 (in 5h 0m)
+    Gemini · Weekly  44%  resets Tue 29 Dec 18:29 (in 6d 10h)</bash-stdout><bash-stderr></bash-stderr>
+
+⏺ Fable is the tight one at 60%, with two and a half days to the reset. Two things draw on it: this session, and the Claude reviewer in each builder's review panel, which has been running on Fable.
+  
+  Builders and sub-agents are on Opus and Sonnet, so the five running now mostly draw on the overall 44%.
+  
+  To keep Fable from running out before Friday, I'll tell the builders to run the panel's Claude reviewer on Opus from here on. Codex at 59% and Gemini at 44% both reset after Friday, so the panel's other two reviewers have room for these five reviews and their follow-up rounds.
+
+❯ I don't think I want the params one as-is.
+
+  (used Bash ×3)
+
+⏺ The `params` builder is paused. It had only read code so far, and nothing is committed on its branch. The other four keep running.
+  
+  As briefed, it had two parts: SQLite's other parameter forms (`?NNN`, `:name`, `@name`, `$name`) beside `?`, and `current_timestamp`, `current_date`, and `current_time`, including in a column default.
+  
+  Which part don't you want, or what should be different?
+
+❯ Also, not sure if insert ... select is something we need. But bulk inserts yes.
+
+  (used Bash)
+
+⏺ Done: the `insert-rows` builder now builds only several rows per `insert`. `insert ... select` stays refused, with a message that says to read the rows with a `select` and insert them in one multi-row `insert`. It had not started on that part.
+  
+  The `params` builder is still paused. What should change there?
+
+❯ Drop the params builder for now. The time ones are fine, start a new builder for that.
+
+  (used Bash ×2)
+
+⏺ The `params` builder is closed and its branch removed. A fresh Opus builder is running on the current time only: `current_timestamp`, `current_date`, `current_time`, and the `'now'` forms of the date functions, including in a column default. Parameters stay as they are.
+  
+  Five builders are running: `or`, `distinct`, `insert-rows`, `joins3`, and `current-time`.
+
+❯ Should we maybe tackle CTEs after?
+
+  (used Agent)
+
+⏺ I think yes, and probably near the top of the list. AIs reach for `with` constantly, often just to name a step, and by your principle that's what we should run.
+  
+  Two things make me want facts before committing to an order, so I've started WDOED research on it (Opus):
+  
+  - **CTEs likely stand on something we don't have yet.** A CTE is a named result used like a table. As far as I know s4ql has no subquery in `from`, and a join's inner table must have a key or an index, which a CTE's result doesn't. That's the case you set aside with "refuse first, we'll figure out what to do later". The research checks what's really there and what order the prerequisites would come in.
+  - **There are three different things under the name.** A CTE referenced once is pure naming and could be cheap. One referenced several times, or staged before a join, needs materializing into the spool. Recursive ones are a feature of their own. The research looks at how each is used in practice and which have a rewrite.
+  
+  It will come back with a recommendation and the few questions that are yours. It doesn't hold anything up: the five builders keep running.
+
+❯ Maybe also tell builders to use Opus-level self reviewers in addition to the codex/agy ones, to conserve some Fable usage. Until further notice.
+
+  (used Bash)
+
+⏺ Done. All five builders have the message: the panel's Claude reviewer runs on Opus, with the codex and agy reviewers unchanged. It's in the brief template for every builder I start from here, and in memory as holding until further notice (e049a82d).
+
+❯ /reload-plugins
+
+  (used Bash)
+
+⏺ The research on CTEs is in and committed (`docs/research/cte-2026-12-23.md`). Its answer is yes, build them, with two things ahead of them.
+  
+  - **Today:** every `with` and every subquery in `from` is refused, with no rewrite named.
+  - **Usage:** in a small sample, 12 to 30% of statements in three PostgreSQL applications used CTEs, often on writes, and 2% in two SQLite ones. It found no usable figure for SQL written by AIs.
+  - **Rewrites:** five common shapes rewrite exactly, matched on 2,499 generated statements. Three have no single-statement rewrite: trees, two aggregates over two child tables, and top N then join.
+  - **A surprise:** `coalesce` and `case` aren't supported, have no rewrite, and are used more than CTEs in SQLite applications. A `left join` to a grouped CTE also needs `coalesce` to be useful, since a missing group gives NULL where people want 0.
+  
+  **The order it recommends:**
+  1. `coalesce` and `case`.
+  2. A CTE or a subquery alone in `from`.
+  3. A CTE as a join's first table, after the three-table joins land.
+  4. Recursive CTEs, after `distinct` lands, bounded by the spool limit.
+  5. A CTE as a later join table or used twice. This is the "inner table without a key" case you set aside.
+  
+  I've decided the details of how they'd run. I have two questions on scope when you want them.
+
+❯ Maybe leave out recursive CTEs for now.
+
+  (used Bash, Agent)
+
+⏺ Recursive CTEs are out for now. `with recursive` stays refused, and since trees have no single-statement rewrite, the message will say so plainly.
+  
+  That settles one of my two questions. I've decided the other myself, since it was only about order: `coalesce` and `case` come first, then CTEs.
+  
+  **The queue after the five running builders:**
+  1. `coalesce` and `case`.
+  2. A CTE or a subquery alone in `from`.
+  3. Rewrites in the refusal messages.
+  4. `count(distinct x)`.
+  5. A CTE as a join's first table.
+  
+  I'm not starting a sixth builder yet. The machine's load is at 30 on twelve cores with five running, and more would slow all of them. `coalesce` and `case` start when the first one finishes.
+  
+  No questions open.
+
+⏺ The CTE decisions are recorded in `docs/todo/` (6cefbc07), along with `coalesce` and `case`. Five builders are running, and no questions are open.
+
+❯ <task-notification>
+  <task-id>a1d24f2f113519f88</task-id>
+  <tool-use-id>toolu_01SnaSkHqquMLWA1KJGbJW8z</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a1d24f2f113519f88.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Record the CTE decisions" finished</summary>
+  <note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+  <result>This agent's report was delivered to you as a message from "a1d24f2f113519f88" (its SubagentHandback call). Read it there; it is not repeated here.
+  </result>
+  <usage><subagent_tokens>62692</subagent_tokens><tool_uses>5</tool_uses><duration_ms>18927</duration_ms></usage>
+  </task-notification>
+
+❯ Excellent. Add multiple CTEs to the list?
+
+  (used Bash)
+
+⏺ Added and recorded (df5eb0ad): several CTEs in one `with`, where a later one may name an earlier one.
+  
+  It splits across two steps. A chain where each CTE reads the one before it comes with the first step, a CTE alone in `from`. A statement that joins two CTEs comes with the later steps for CTEs in joins.
+
+❯ That should be enough work for now.
+
+⏺ Agreed. Five builders are running, the queue behind them is set, and no questions are open. I'll land each as it finishes and start the next from the queue as the machine has room.
+
+❯ I won't read your output, feel free to keep it concise. I'll let you know when I'm back and need a status. Work independently until then.
+
+⏺ Understood. I'll work through the queue on my own and keep notes short until you ask for a status.
+
+❯ <task-notification>
+  <task-id>b4byr6h1p</task-id>
+  <tool-use-id>toolu_01NvRMKHkaYZMs2XJkmHVdvY</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b4byr6h1p.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the first of the two builders to need attention" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4, Agent)
+
+⏺ `distinct` is built and being verified before it merges; `coalesce` and `case` have started in its slot. Five builders are running.
+
+❯ <task-notification>
+  <task-id>a835a0d94af5eb916</task-id>
+  <tool-use-id>toolu_01UDQapNNiH34mideGjosZyp</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a835a0d94af5eb916.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Merge main into distinct and verify" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>142475</subagent_tokens><tool_uses>18</tool_uses><duration_ms>132517</duration_ms></usage>
+  </task-notification>
+
+⏺ The verification of `distinct` is waiting on its own test runs. Nothing to act on yet.
+
+❯ <task-notification>
+  <task-id>b48ylw9zj</task-id>
+  <tool-use-id>toolu_01QktBXNwnpYiNCyhhKhYnC2</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b48ylw9zj.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the current-time builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, Agent ×2)
+
+⏺ The current time is built; it merges after `distinct`, which is still in verification. The nightly passed. A sub-agent is giving the nightly room for the six new profiles before they land, and another is reading the finished mutation sample.
+  
+  Noted for later: the time in `values` is still refused (it runs in `set` and in defaults), and the builder expects that to be the refusal applications hit most. It's queued behind the multi-row insert, which works in the same code.
+
+⏺ The third mutation sample left 16 unexplained survivors of 251 mutants, two of them in the join code. The rate fell from 10% to about 7%. A builder gets them when the machine has room.
+
+❯ <task-notification>
+  <task-id>abffc8d848e30bfc0</task-id>
+  <tool-use-id>toolu_01K2RrqzRHTmmStvp3CjUvgF</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/abffc8d848e30bfc0.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Read the third mutation sample" finished</summary>
+  <note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+  <result>This agent's report was delivered to you as a message from "abffc8d848e30bfc0" (its SubagentHandback call). Read it there; it is not repeated here.
+  </result>
+  <usage><subagent_tokens>58862</subagent_tokens><tool_uses>3</tool_uses><duration_ms>20686</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>bqedl5z6e</task-id>
+  <tool-use-id>toolu_01L2jzGAzHeDWJUuXW36j2Da</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bqedl5z6e.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the insert-rows and joins3 builders" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×6)
+
+⏺ Several rows per `insert` is built, with no engine fault found and no format change. It merges after `distinct` and the current time.
+  
+  A mistake of mine: I closed the `joins3` builder's tab while it was still working, having misread which of two builders had finished. Its eight commits are intact and its tree was clean, but its report and possibly its review were lost. A fresh builder is finishing it: it establishes the state, searches against SQLite with a generator of its own, runs the review, and reruns the checks on the final code.
+  
+  Also started: a builder on the third mutation sample's 16 survivors.
+  
+  Running: `or`, `coalesce` and `case`, the `joins3` finish, the survivors, and the verification of `distinct`.
+
+  (used ToolSearch, SendMessage)
+
+⏺ The nightly's generated checks are now split into four shards by profile on a branch, so new profiles can't push it past its limits. I've asked the same sub-agent to widen the nightly's planted-bug job to 15 shards and to give CI's `sql` job room, since both would run tight once the six new profiles land.
+
+  (used Bash ×2)
+
+⏺ The CI and nightly changes are up as #376 and in CI. They go in by a local merge once every check has passed.
+
+❯ <task-notification>
+  <task-id>a835a0d94af5eb916</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a835a0d94af5eb916.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Merge main into distinct and verify" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>165038</subagent_tokens><tool_uses>24</tool_uses><duration_ms>1874247</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>b1h30at64</task-id>
+  <tool-use-id>toolu_01H1JzKiBQJMDjDfbkNM1sKS</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b1h30at64.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the checks of the nightly-room pull request" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ The CI and nightly changes are merged as #376, with all 34 checks passed. Tonight's nightly is the first to run in the new shape, so I'll read its shard times tomorrow.
+  
+  `distinct` is still in verification, waiting on its long runs.
+
+❯ <task-notification>
+  <task-id>a835a0d94af5eb916</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a835a0d94af5eb916.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Merge main into distinct and verify" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>167494</subagent_tokens><tool_uses>26</tool_uses><duration_ms>2540497</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>bc8bs3jid</task-id>
+  <tool-use-id>toolu_01A5DmUnt1HgGYP6bvjibvuE</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bc8bs3jid.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the joins3-finish and survivors-3 builders" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×5)
+
+⏺ `distinct` passed its verification with no unexplained difference in 22,000 further statements and all twelve planted-bug counts confirmed. It's up as #378 and merges itself once every check has passed.
+  
+  The third sample's survivors are explained with no engine fault found, up as #377. It follows `distinct`, since both touch the list of equivalent mutants.
+
+❯ <task-notification>
+  <task-id>bggfs0aaz</task-id>
+  <tool-use-id>toolu_01UiriqWHtHknZy19YWuKZFi</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bggfs0aaz.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the checks of the distinct pull request and merge if every one passed" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash, Agent ×3)
+
+⏺ `select distinct` is merged as #378 (9ec01ff8), all checks passed. Nothing breaks for the uptime app.
+  
+  Next in line, each being merged with the new `main` and re-verified by a sub-agent: the current time, and the third sample's survivors. Several rows per `insert` follows the current time.
+  
+  Builders running: `or`, `coalesce` and `case`, and the finish of three-table joins.
+
+⏺ The README's status now lists `select distinct` (47927bd0).
+
+❯ <task-notification>
+  <task-id>a508a503312af2933</task-id>
+  <tool-use-id>toolu_01V8dxE1emX9Xjaf7kDZavEf</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a508a503312af2933.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Update status for distinct" finished</summary>
+  <note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+  <result>This agent's report was delivered to you as a message from "a508a503312af2933" (its SubagentHandback call). Read it there; it is not repeated here.
+  </result>
+  <usage><subagent_tokens>58174</subagent_tokens><tool_uses>3</tool_uses><duration_ms>17555</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a9bfa837eb5bd4670</task-id>
+  <tool-use-id>toolu_013wrfS4Qh1jvuUfvjjiLU7Q</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a9bfa837eb5bd4670.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Merge main into survivors-3" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>113623</subagent_tokens><tool_uses>17</tool_uses><duration_ms>368569</duration_ms></usage>
+  </task-notification>
+
+⏺ The merge of the third sample's survivors is waiting on its own test run. Nothing to act on yet.
+
+❯ <task-notification>
+  <task-id>a9bfa837eb5bd4670</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a9bfa837eb5bd4670.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Merge main into survivors-3" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>115295</subagent_tokens><tool_uses>18</tool_uses><duration_ms>772018</duration_ms></usage>
+  </task-notification>
+
+  (used Bash)
+
+⏺ The third sample's survivors merged cleanly with `distinct` and are in CI again as #377. They go in by a local merge once every check has passed.
+
+❯ <task-notification>
+  <task-id>bzb42u6hm</task-id>
+  <tool-use-id>toolu_01TF5PWvgYBXLATASutFehxk</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bzb42u6hm.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the or and case-coalesce builders" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4, Agent)
+
+⏺ `or` is built: 316,800 comparisons with SQLite, ten planted bugs, three review rounds. It lists six known differences from SQLite, so a sub-agent is classifying each before it merges, alongside the merge with `distinct`.
+  
+  `count(distinct x)` has started in the freed slot. Builders running: `coalesce` and `case`, the three-table joins finish, and `count(distinct x)`.
+
+❯ <task-notification>
+  <task-id>ba0luocjo</task-id>
+  <tool-use-id>toolu_01BzSDLtYXT1nZmNWir9wPBM</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/ba0luocjo.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Push the merged survivors branch and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ The third sample's survivors are merged as #377, with all 34 checks passed. The next mutation sample waits until the feature branches have landed, since they change the files it samples.
+
+❯ <task-notification>
+  <task-id>bly59k5p7</task-id>
+  <tool-use-id>toolu_01Nc3dCmcFgMK4rWpyZJ6tT1</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bly59k5p7.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the case-coalesce, count-distinct, and joins3-finish builders" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ The three-table joins builder was stopped at a permission prompt for a command that removes two marker files in its own scratch directory. I read the command in full and approved it. It's in its review rounds.
+
+❯ <task-notification>
+  <task-id>a8ef0b0a89323339a</task-id>
+  <tool-use-id>toolu_01PFqEasmoAvgNuq2GKBuqGg</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a8ef0b0a89323339a.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Merge main into or and verify" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>127905</subagent_tokens><tool_uses>74</tool_uses><duration_ms>1551036</duration_ms></usage>
+  </task-notification>
+
+⏺ The verification of `or` is waiting on its own test runs. Nothing to act on yet.
+
+❯ <task-notification>
+  <task-id>a8ef0b0a89323339a</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a8ef0b0a89323339a.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Merge main into or and verify" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>134317</subagent_tokens><tool_uses>76</tool_uses><duration_ms>1958504</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a8ef0b0a89323339a</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a8ef0b0a89323339a.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Merge main into or and verify" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>146358</subagent_tokens><tool_uses>80</tool_uses><duration_ms>2426515</duration_ms></usage>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ The current time merged cleanly with `distinct` after 24 conflicting files were resolved, with no wrong answer in 1,100 statements using both. It's up as #379 and merges itself once every check has passed.
+
+❯ <task-notification>
+  <task-id>b6chgsmgp</task-id>
+  <tool-use-id>toolu_01Cgz1iwRwUgrm3Pu9K3EaCB</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b6chgsmgp.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the checks of the current-time pull request and merge if every one passed" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash, Agent)
+
+⏺ The current time is merged as #379 (30ba0edf), all checks passed. The commit format gained five values. Existing logs still read, but a log whose default uses a new time function is refused by older builds, so the uptime app should update before using them.
+  
+  Several rows per `insert` is next: a sub-agent is merging it with the new `main` and checking it together with the current time.
+
+❯ <task-notification>
+  <task-id>ac07f41f73cb5531d</task-id>
+  <tool-use-id>toolu_01HeX1aQ961Y7TsE1RpFsnaR</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/ac07f41f73cb5531d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Merge main into insert-rows and verify" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>213614</subagent_tokens><tool_uses>34</tool_uses><duration_ms>459958</duration_ms></usage>
+  </task-notification>
+
+⏺ The merge of several rows per `insert` is waiting on its own test runs. Nothing to act on yet.
+
+❯ <task-notification>
+  <task-id>ac07f41f73cb5531d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/ac07f41f73cb5531d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Merge main into insert-rows and verify" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>232217</subagent_tokens><tool_uses>37</tool_uses><duration_ms>840478</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>ac07f41f73cb5531d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/ac07f41f73cb5531d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Merge main into insert-rows and verify" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>258076</subagent_tokens><tool_uses>46</tool_uses><duration_ms>1503740</duration_ms></usage>
+  </task-notification>
+
+  (used Bash)
+
+⏺ `or` passed its verification: no engine fault, and none of its known differences gives different rows than SQLite. In a further 18,000 statements every difference was explained by the written order of evaluation.
+  
+  It can't merge yet. The current time landed first and took the same profile slot, so `or` needs one more merge and recount. That goes after several rows per `insert`, to avoid doing it twice.
+  
+  To stop this repeating, I've reserved a slot for each branch still being built and told the three builders theirs.
+
+❯ <task-notification>
+  <task-id>ac07f41f73cb5531d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/ac07f41f73cb5531d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Merge main into insert-rows and verify" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>264148</subagent_tokens><tool_uses>48</tool_uses><duration_ms>2738244</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>ac07f41f73cb5531d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/ac07f41f73cb5531d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Merge main into insert-rows and verify" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>274314</subagent_tokens><tool_uses>52</tool_uses><duration_ms>3653623</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>ac07f41f73cb5531d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/ac07f41f73cb5531d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Merge main into insert-rows and verify" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>278962</subagent_tokens><tool_uses>56</tool_uses><duration_ms>4708468</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>ac07f41f73cb5531d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/ac07f41f73cb5531d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Merge main into insert-rows and verify" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>302354</subagent_tokens><tool_uses>64</tool_uses><duration_ms>6538611</duration_ms></usage>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ Several rows per `insert` passed its verification, including 1,125 statements together with the current time. It's up as #380 and merges itself once every check has passed.
+
+❯ <task-notification>
+  <task-id>b2w1zjwus</task-id>
+  <tool-use-id>toolu_01BixsBdri9WYScy6v4pKTNa</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b2w1zjwus.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the checks of the insert-rows pull request and merge if every one passed" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash, Agent ×2)
+
+⏺ Several rows per `insert` is merged as #380 (00cfbb32), all checks passed, with no format change.
+  
+  `or` is next: a sub-agent is merging it with the new `main` in its reserved slot and checking it together with the current time and multi-row inserts. Another is updating the README's status.
+  
+  Builders still running: `coalesce` and `case`, the three-table joins finish, and `count(distinct x)`.
+
+⏺ The README's status covers the current time and multi-row inserts, and the site's "Upserts and batches" milestone now shows as built (46730d24).
+
+❯ <task-notification>
+  <task-id>a42b78d4e7c6e7050</task-id>
+  <tool-use-id>toolu_011mtLhLQDPoYSQBAih8Vw2k</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a42b78d4e7c6e7050.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Update status for time and inserts" finished</summary>
+  <note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+  <result>This agent's report was delivered to you as a message from "a42b78d4e7c6e7050" (its SubagentHandback call). Read it there; it is not repeated here.
+  </result>
+  <usage><subagent_tokens>65581</subagent_tokens><tool_uses>5</tool_uses><duration_ms>26840</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a21ca91a3a16e1570</task-id>
+  <tool-use-id>toolu_01NuMeQBJ8QLAkqEdj5fDuhA</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a21ca91a3a16e1570.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Second merge of main into or" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>241540</subagent_tokens><tool_uses>31</tool_uses><duration_ms>537458</duration_ms></usage>
+  </task-notification>
+
+⏺ The second merge of `or` is waiting on its own test runs. Nothing to act on yet.
+
+❯ <task-notification>
+  <task-id>a21ca91a3a16e1570</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a21ca91a3a16e1570.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Second merge of main into or" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>265271</subagent_tokens><tool_uses>36</tool_uses><duration_ms>1218787</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a21ca91a3a16e1570</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a21ca91a3a16e1570.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Second merge of main into or" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>276735</subagent_tokens><tool_uses>44</tool_uses><duration_ms>1641262</duration_ms></usage>
+  </task-notification>
+
+❯ Is everything still running smoothly? I don't need a status, just checking. Also make sure to check whether iterations start taking too long again.
+
+  (used Bash ×3)
+
+⏺ Yes, nothing is stuck. But iterations have grown, and I've measured it:
+  
+  - **Merging a finished branch and re-verifying it** took 52, 94, 113, and 120 minutes for the last four, each longer than the one before.
+  - **The nightly-size differential** takes 49 to 73 minutes on the loaded machine, against about 20 alone.
+  
+  The causes are the load (25 to 50 on twelve cores) and that every merged feature adds a test profile, which the next branch then collides with and reruns.
+  
+  What I've changed: each branch now has a reserved profile slot from the start, so a merge no longer needs a recount, and verifications run only the branch's own shard of the long checks. I'm also holding at three builders plus one merge at a time.
+  
+  I've saved your instruction to memory (55ef26f7), and will check the next two merges against these numbers.
+
+❯ <task-notification>
+  <task-id>a21ca91a3a16e1570</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a21ca91a3a16e1570.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Second merge of main into or" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>287157</subagent_tokens><tool_uses>47</tool_uses><duration_ms>4597511</duration_ms></usage>
+  </task-notification>
+
+❯ The fabrik plugin sent a message:
+  Resource warning (informational, no reply needed):
+  - Swap in use is 10030 MB. Swap lives on the main disk, so it grows into the main disk's free space.
+  These are machine-wide readings, and many agent sessions usually run on this machine at once, so other sessions or processes may be the cause, not necessarily this session.
+  
+  This is how Claude Code surfaces a prompt a plugin submits between turns — it starts this turn in the user's place. Address the message above.
+
+  (used Bash)
+
+⏺ Looked: no action needed. Swap is at 10 GB, but 38% of memory is free and the disk has 633 GB, so nothing is under pressure. `fseventsd` holds 4.3 GB in memory and is the likely owner of most of the swap. It's below the level where I restart it, and I'll restart it if the warning for it comes.
+
+❯ <task-notification>
+  <task-id>a21ca91a3a16e1570</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a21ca91a3a16e1570.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Second merge of main into or" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>289578</subagent_tokens><tool_uses>49</tool_uses><duration_ms>5534151</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a21ca91a3a16e1570</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a21ca91a3a16e1570.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Second merge of main into or" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>292328</subagent_tokens><tool_uses>51</tool_uses><duration_ms>5654920</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>b4ns5t04a</task-id>
+  <tool-use-id>toolu_012MRLpYVmR1r6RAVqJpXQX4</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b4ns5t04a.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Approve the builder's cleanup of two files in its own scratch directory and resume waiting" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ `coalesce` and `case` are built: 410,290 statement runs against SQLite with no difference, nine planted bugs, three review rounds. It adds to the commit format, so I'll flag that when it merges. It waits behind `or`.
+  
+  The first CTE step has started in its slot: a CTE or a subquery alone in `from`, including several CTEs in one `with`. Builders running: three-table joins, `count(distinct x)`, and CTEs.
+
+  (used Bash ×2)
+
+⏺ `or` passed its second verification: no different row or table in a further 1,680 statements with the current time and multi-row inserts. It's up as #381 and merges itself once every check has passed.
+  
+  That merge took 112 minutes, about the same as the last two, so the slot change hasn't shortened it yet. The remaining cost is the full rerun under load. `coalesce` and `case` is the first branch built in a reserved slot, so its merge is the real test.
+
+❯ <task-notification>
+  <task-id>b6mu6i672</task-id>
+  <tool-use-id>toolu_01KMrD6gsB3H6xc7eD7918Po</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b6mu6i672.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the cte-from, count-distinct, and joins3-finish builders" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)

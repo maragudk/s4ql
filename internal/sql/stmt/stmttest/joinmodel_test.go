@@ -33,7 +33,11 @@ func planJoin(t *testing.T, src string, forced *stmttest.Access, query stmttest.
 			Indexes: []stmttest.TableIndex{{Name: index, Columns: []stmttest.IndexKeyColumn{{Position: 1}}}},
 		}
 	}
-	m, err := stmttest.PlanJoin(s.(*stmt.Select), args, table("a_g"), table("b_g"), forced, query)
+	sel, inner := s.(*stmt.Select), stmttest.JoinTable{}
+	if sel.Join.Table.Raw != "" {
+		inner = table("b_g")
+	}
+	m, err := stmttest.PlanJoin(sel, args, table("a_g"), inner, forced, query)
 	is.NotError(t, err)
 	return m
 }

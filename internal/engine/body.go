@@ -81,7 +81,7 @@ func bodyOf(s *stmt.Select) *Body {
 	for _, r := range s.Results {
 		each(r.Value.Expression)
 	}
-	for _, c := range s.Where {
+	for _, c := range leavesOf(s.Where) {
 		each(c.Expression)
 		each(c.Tested.Expression)
 		each(c.Value.Expression)
@@ -100,6 +100,21 @@ func bodyOf(s *stmt.Select) *Body {
 	// operators, SQLite's limit on the depth of one.
 	b.Merged = b.merges(s) && b.weight*size <= 1000
 	return b
+}
+
+// leavesOf the conditions, in the order of the text, as [leaves] gives those of a plan.
+func leavesOf(conditions []stmt.Condition) []stmt.Condition {
+	var ls []stmt.Condition
+	for _, c := range conditions {
+		if c.Sides == nil {
+			ls = append(ls, c)
+			continue
+		}
+		for _, side := range c.Sides {
+			ls = append(ls, leavesOf(side)...)
+		}
+	}
+	return ls
 }
 
 func expressionSize(e stmt.Expression) int {
@@ -207,7 +222,7 @@ func (b *Body) merges(s *stmt.Select) bool {
 	compared := func(t stmt.Term) bool {
 		return oneOf(t.Expression.Column, constants) || oneOf(t.Expression.Column, tests) || in(t.Expression)
 	}
-	for _, c := range s.Where {
+	for _, c := range leavesOf(s.Where) {
 		if oneOf(c.Column, constants) || oneOf(c.Column, tests) || in(c.Expression) || compared(c.Tested) || compared(c.Value) || slices.ContainsFunc(c.List, compared) {
 			return false
 		}
