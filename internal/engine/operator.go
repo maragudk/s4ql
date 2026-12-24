@@ -1284,6 +1284,10 @@ type insert struct {
 // checks. An upsert with DO UPDATE checks the types before, when it is built, as [build.doUpdate]
 // says, so that they come before anything is computed.
 //
+// With a RETURNING that has parts without a column, which [returning.before] computes, the expressions and
+// the defaults of the first row and then those parts are computed before the NOT NULL too, as SQLite does it. A refusal of a type
+// wins over an error of one of them, and no default is computed for an insert that is refused.
+//
 // Every other insert checks the types of all its rows first, so that every refusal comes before a
 // value is computed and a row is written, and then computes the expressions and the defaults of its
 // first row, as [insert.computeFirst] says. The NOT NULL of a row comes when the insert writes it, as
@@ -1297,17 +1301,27 @@ func (i *insert) check(ctx context.Context) error {
 	if len(i.src.data) != len(i.exprs) {
 		return internalError("an insert of %v rows from %v rows of expressions", len(i.src.data), len(i.exprs))
 	}
-	if len(i.src.data) == 1 && !i.computes() && !i.expressions() {
+	if err := i.bindValues(); err != nil {
+		return err
+	}
+	refused, notNullFirst := i.checkTypes(), len(i.src.data) == 1 && !i.computes() && !i.expressions()
+	if i.ret.early() && (refused == nil || notNullFirst) {
+		err := i.computeFirst()
+		if err == nil {
+			err = i.ret.before()
+		}
+		if err != nil {
+			return cmp.Or(refused, err)
+		}
+	}
+	if notNullFirst {
 		if err := i.checkNotNull(0, i.src.data[0]); err != nil {
 			i.failed = 1
 			return err
 		}
 	}
-	if err := i.bindValues(); err != nil {
-		return err
-	}
-	if err := i.checkTypes(); err != nil {
-		return err
+	if refused != nil {
+		return refused
 	}
 	if i.uniqueFirst && i.computes() && i.exprs[0][i.key] != nil && i.src.data[0][i.key] != nil && !i.src.data[0][i.key].HasNull() {
 		// The planted bug: the key is looked for before the defaults are computed.
@@ -1890,6 +1904,9 @@ func (u *update) runIn(ctx context.Context, o changeOrder) (int64, error) {
 			// The planted bug: the row as it was.
 			given = old
 		}
+		if u.ret != nil && u.bugs.returningOld {
+			u.ret.was = old
+		}
 		if same == 0 {
 			if err := u.w.upsert(ctx, name, row); err != nil {
 				return err
@@ -2178,6 +2195,9 @@ type build struct {
 	aggRefusal error
 	// none reports whether the statement reads nothing whatever its conditions, as with LIMIT 0.
 	none bool
+	// returning reports whether the list is that of a RETURNING, in which SQLite finds an aggregate
+	// only after every name, as [buildReturning] says.
+	returning bool
 }
 
 // node: the source of the rows of the node n of a query.
@@ -3805,7 +3825,8 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 				return nil, err
 			}
 		}
-		ret, err := buildReturning(t, p.Returning, b)
+		rb := build{r: w, args: args, limit: limit, env: env, how: how, bugs: b}
+		ret, err := buildReturning(ctx, rb, t, p.Returning)
 		if err != nil {
 			return nil, err
 		}
@@ -3860,6 +3881,9 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 				}
 			}
 		}
+		if err := ret.lengths(rb); err != nil {
+			return nil, err
+		}
 		// The defaults that are expressions, of the columns that still have no value: the insert
 		// computes them for each row when it writes it, after its refusals.
 		defaults := make([]*s4qlpb.Expression, width)
@@ -3885,18 +3909,29 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			// The planted bug.
 			i.env.Now = how.e.host.Wall
 		}
+		// The types of RETURNING, unless SQLite refuses the write of a read-only transaction before it
+		// looks at a value.
+		bind := func() error {
+			if _, lookups := w.(readOnly); lookups {
+				return nil
+			}
+			return ret.bind(rb)
+		}
 		if p.Conflict == nil {
-			return &i, nil
+			return &i, bind()
 		}
 		u := &upsert{insert: i, nothing: p.Conflict.Action == stmt.DoNothing, bugs: b}
 		if !u.nothing {
-			// The rows that the upsert proposes: their types, and then the expressions and the defaults
-			// of the first, which SQLite computes before the parts of DO UPDATE too.
+			// The rows that the upsert proposes: their types, those of RETURNING, and then the expressions
+			// and the defaults of the first, which SQLite computes before the parts of DO UPDATE too.
 			row := func() error {
 				if err := u.bindValues(); err != nil {
 					return err
 				}
 				if err := u.checkTypes(); err != nil {
+					return err
+				}
+				if err := bind(); err != nil {
 					return err
 				}
 				return u.computeFirst()
@@ -3906,8 +3941,9 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			if u.set, u.where, err = (build{r: w, args: args, limit: limit, env: env, how: how, bugs: planted}).doUpdate(ctx, w, t, p.Conflict, conflictPositions, row); err != nil {
 				return nil, err
 			}
+			return u, nil
 		}
-		return u, nil
+		return u, bind()
 	}
 	return nil, internalError("a plan of type %T", p)
 }
@@ -3917,14 +3953,15 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 // SQLite's errors in SQLite's order: for a table that does not exist; for a column of the SET that
 // the table does not have, the first in the order of the text, with the value of its name and
 // nothing about quotes, as SQLite's update itself gives it; for a column of the WHERE, as
-// [build.conditions] says; for a column of the RETURNING returning, as [buildReturning] says; and for
-// a value of the SET and then of the WHERE that is longer than
-// the limit, as SQLite gives it when it binds an argument, the first in the order of the text, which
-// is the order of the parameters too. Then it fails with "not supported" for a value of the SET of
-// another type than its column, in a write transaction, as [update.checkTypes] says, and for a value
-// of the WHERE of another type than its column, as a select does, before it computes anything or
-// reads a row; and then it gives the scan its access, as [build.bind] says. A table without a WHERE is
-// read as the reading says too.
+// [build.conditions] says; for a name of the RETURNING returning, as [buildReturning] says; and for
+// a value of the SET, then of the WHERE, and then of the RETURNING that is longer than the limit, as
+// SQLite gives it when it binds an argument, the first in the order of the text, which is the order of the
+// parameters too, but for a literal inside an expression of the WHERE, which is measured where it is
+// computed. Then it fails with "not supported" for a value of the SET of another type than its
+// column, in a write transaction, as [update.checkTypes] says, for a value of the WHERE of another type
+// than its column, as a select does, and for one of the RETURNING, as [returning.bind] says, before it
+// computes anything or reads a row; and then it gives the scan its access, as [build.bind] says. A table
+// without a WHERE is read as the reading says too.
 //
 // A scalar subquery of the WHERE looks its table and its names up where the walk over the WHERE
 // reaches it, as [build.walk] says, and fails a subquery of `*` of more than one column after the
@@ -3975,7 +4012,7 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 			return nil, b.refusedNames()
 		}
 	}
-	ret, err := buildReturning(t, returning, b.bugs)
+	ret, err := buildReturning(ctx, b, t, returning)
 	if err != nil {
 		return nil, err
 	}
@@ -3992,7 +4029,10 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 			return nil, err
 		}
 	}
-	// The expressions of SET, in the order of the text, after the lengths of SET and of WHERE, and then
+	if err := ret.lengths(b); err != nil {
+		return nil, err
+	}
+	// The expressions of SET, in the order of the text, after the lengths of the statement, and then
 	// the types of the values of SET, before those of WHERE, as DO UPDATE checks them: nothing is
 	// computed and no row is read before a refusal. In a read-only transaction, SQLite refuses the write
 	// before it looks at a value of SET, so the values of SET are neither checked nor computed there.
@@ -4009,6 +4049,13 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		if err := b.types(f, s, conditions); err != nil {
 			return nil, err
 		}
+	}
+	if !lookups {
+		if err := ret.bind(b); err != nil {
+			return nil, err
+		}
+	}
+	if filtered {
 		if err := b.subs.total(); err != nil {
 			return nil, err
 		}
@@ -4023,7 +4070,13 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 			return nil, err
 		}
 	}
+	if err := ret.before(); err != nil {
+		return nil, err
+	}
 	if !isUpdate {
+		if ret != nil {
+			ret.gone = b.bugs.returningGone
+		}
 		return &remove{w: w, table: t, key: int(key[0]), src: src, ret: ret, bugs: b.bugs}, nil
 	}
 	if len(set) == 0 {

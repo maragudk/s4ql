@@ -541,13 +541,29 @@ type Returning struct {
 	Span Span
 	// Columns that the clause names, in the order of the text, each as often as it names it, as the
 	// select list of a [Select] does, or nil for *, which is every column in the order of the table.
-	// Whether the table has them is not decided here.
+	// Whether the table has them is not decided here. Any other list is in Results, and Columns is then
+	// nil too.
 	Columns []Name
+	// Results holds the result columns, in the order of the text, where they are more than * alone or
+	// columns alone without an alias, as [Select.Results] does. None is or has a subquery. An aggregate
+	// may stand beside any other result column, since SQLite gives an error for each aggregate.
+	Results []ResultColumn
+	// Qualified reports whether a column names its table.
+	Qualified bool
 }
 
 // Present reports whether the statement has a RETURNING clause.
 func (r Returning) Present() bool {
 	return r.Span != Span{}
+}
+
+// parameters is the number of the parameters of the result columns.
+func (r Returning) parameters() int {
+	n := 0
+	for _, c := range r.Results {
+		n += parametersOf(c.Value, nil)
+	}
+	return n
 }
 
 // Term of a row, of an [Assignment], of a [Condition], or of a [ResultColumn]: the literal Value, the
@@ -1020,6 +1036,11 @@ func (e Expression) Random() bool {
 // statement: whether it has a column or calls randomblob.
 func (e Expression) PerRow() bool {
 	return e.HasColumn() || e.Random()
+}
+
+// Calls reports whether a node of e calls a function, or is a date or a time by its name.
+func (e Expression) Calls() bool {
+	return e.Kind == ExprCall || slices.ContainsFunc(e.Operands, Expression.Calls)
 }
 
 // HasAggregate reports whether a node of e is an aggregate, [ExprAggregate].
@@ -1654,7 +1675,7 @@ func (s *Insert) Parameters() int {
 	for _, a := range s.Conflict.Set {
 		n += parametersOf(a.Value, nil)
 	}
-	return n + conditionParameters(s.Conflict.Where, nil)
+	return n + conditionParameters(s.Conflict.Where, nil) + s.Returning.parameters()
 }
 
 // Parameters of the statement: the number of the parameters of its select list, with those of the
@@ -1690,13 +1711,13 @@ func (s *Update) Parameters() int {
 	for _, a := range s.Set {
 		n += parametersOf(a.Value, nil)
 	}
-	return n + conditionParameters(s.Where, s.Subqueries)
+	return n + conditionParameters(s.Where, s.Subqueries) + s.Returning.parameters()
 }
 
 // Parameters of the statement: the number of the values of its conditions that are a parameter, with
 // those of its subqueries.
 func (s *Delete) Parameters() int {
-	return conditionParameters(s.Where, s.Subqueries)
+	return conditionParameters(s.Where, s.Subqueries) + s.Returning.parameters()
 }
 
 // conditionParameters of the conditions where, whose subqueries are subqueries: the number of their

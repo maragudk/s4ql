@@ -53,7 +53,7 @@ Each with s4ql's `not supported` error, before any value is computed, at the fir
 - A row value before IN or as an element: "row value".
 - In a `where`, a literal, a `?`, a subquery, or an expression without a column before IN, as in `? in (k, v)`, was "value before IN". Supported since [comparisons between values](expressions.md#comparisons-between-values).
 - IN as an operand of an operator, of a call, of a comparison, or of IS, in the select list, in a `where`, and in `set`, such as `select k in (1) + 1 from t`, `where k in (1) = 1`, `where k in (1) is null`, or `set a = (k in (1)) + 1`: "IN as an operand". In parentheses in the select list, and around a condition of a `where`: "parentheses".
-- IN as the whole value of `set` and of `values`, in `set` also in one pair of parentheses, as `set a = (k in (1))`: "IN", as IS and EXISTS there are named for what they are. In two pairs, or in parentheses in `values`, "parentheses", as for any value there. In `order by`: "ordering term other than a column"; in `returning`: "result column other than a column or *".
+- IN as the whole value of `set` and of `values`, in `set` also in one pair of parentheses, as `set a = (k in (1))`: "IN", as IS and EXISTS there are named for what they are. In two pairs, or in parentheses in `values`, "parentheses", as for any value there. In `order by`: "ordering term other than a column"; in `returning` it runs since [2026-12-23](writing.md#expressions-in-returning-2026-12-23).
 - An element of another type than `x`: as `x = element` is refused, above.
 
 ### The tests
