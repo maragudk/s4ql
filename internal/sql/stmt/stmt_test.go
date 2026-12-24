@@ -5765,7 +5765,7 @@ func checkArgument(t testing.TB, src string, f stmt.Function, i int, x stmt.Expr
 		stmt.ArgNumber: {stmt.TypeInteger, stmt.TypeReal}, stmt.ArgAny: {stmt.TypeInteger, stmt.TypeReal, stmt.TypeText, stmt.TypeBlob},
 	}[f.Argument(i)]
 	typ := stmt.TypeOf(x)
-	// The evaluator refuses a real that arithmetic or a function gives for an integer.
+	// Such a real shows in no literal, and the pass leaves it to be refused with the types of the columns.
 	if typ == stmt.TypeReal && f.Argument(i) == stmt.ArgInteger && x.Kind != stmt.ExprValue {
 		return
 	}

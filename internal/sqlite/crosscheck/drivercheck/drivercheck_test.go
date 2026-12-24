@@ -2691,8 +2691,7 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 		return failure
 	}
 	if got.failed == "rows" && want.failed == "query" && len(got.before) == 0 && got.err == want.err && want.err == "1/1: integer overflow" {
-		// mattn's Query steps SQLite to the first row, so an error of that step comes from it, where s4ql's
-		// comes from the first Next.
+		// An error of the first row comes from Query of mattn's driver, and from the first Next of s4ql's.
 		want.failed = "rows"
 	}
 	if got.full() == want.full() {

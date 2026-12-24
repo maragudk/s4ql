@@ -32,8 +32,8 @@ import (
 //     computes it.
 
 // isText reports whether the expression e is of text: a concatenation or a call at its root, but of
-// unixepoch or julianday, whose operands are text too, as the pass gives them. A function that
-// [stmt.Function.Computes] is none of these.
+// unixepoch or julianday, whose operands are text too, as the pass gives them. It is not for a call of
+// a function that [stmt.Function.Computes], which has a type of its own.
 func isText(e stmt.Expression) bool {
 	return e.Kind == stmt.ExprConcat || e.Kind == stmt.ExprCall && e.Function != stmt.FuncUnixepoch && e.Function != stmt.FuncJulianday
 }

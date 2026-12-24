@@ -1323,7 +1323,8 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 
 // reachForms counts what the call c, whose answer of the engine is that of the last step, reaches of CASE
 // and the functions that give one of their arguments, or of the functions that compute their value from
-// all of them, for the sequences that are of either, as [stmttest.FormsOf] says, and gives what is wrong with the advice of a refusal, as [judgeAdvice] says, or "".
+// all of them, for the sequences that are of either, as [stmttest.FormsOf] says, and gives what is
+// wrong with the advice of a refusal, as [judgeAdvice] says, or "".
 func (p *pair) reachForms(c stmttest.Call) string {
 	p.t.Helper()
 	forms := stmttest.FormsOf(p.advice)

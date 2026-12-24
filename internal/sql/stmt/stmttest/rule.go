@@ -171,7 +171,9 @@ func DefaultMessage(table, column string, f Failure) string {
 //     and, for an overflow, SQLite's `string or blob too big` in place of the query, where the real
 //     of the overflow is too long a length; a default of text or a blob without randomblob has no
 //     evaluation error of its operators. A default with a CASE or a function that gives one of its
-//     arguments can have such an operator in a condition, so any value of it is justified in the same way.
+//     arguments can have such an operator in a condition, and one with a function of
+//     [stmt.Function.Computes] in an argument, which can turn a quirk into any value, as typeof does, so
+//     any value of it is justified in the same way.
 //
 // Two readings that SQLite computes to NULL are the same value, so a misreading that only changes
 // which error comes first, where both give NULL, is not found here.
@@ -205,7 +207,8 @@ func JustifyDefault(c TableColumn, e stmt.Expression, f Failure, query func(src 
 			return "", nil
 		}
 	}
-	// A default that chooses can compare the result of the operator, and then give any value.
+	// A default that chooses can compare the result of the operator, and one with a function or a CAST can
+	// convert it, and then give any value.
 	if random || typedBySets(e) {
 		return "", nil
 	}
@@ -767,6 +770,10 @@ func ExpressionText(e stmt.Expression, args []any) (string, []any) {
 		}
 		if e.Function == stmt.FuncAbs {
 			// SQLite fails for the smallest integer, also on a row that it sorts and does not give.
+			if o := e.Operands[0]; hasAbs(o) && !o.HasAggregate() {
+				// A text that names its operand once, so that nested calls do not multiply it.
+				return "(select abs(case when typeof(stmttest_a) <> 'integer' or stmttest_a > -9223372036854775808 then stmttest_a end) from (select " + texts[0] + " as stmttest_a))", bound
+			}
 			return fmt.Sprintf("abs(case when typeof(%[1]v) <> 'integer' or %[1]v > -9223372036854775808 then %[1]v end)", texts[0]), slices.Concat(bound, bound, bound)
 		}
 		return e.Function.Call(strings.Join(texts, ", ")), bound

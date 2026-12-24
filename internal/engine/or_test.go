@@ -251,6 +251,11 @@ func TestEngine_or(t *testing.T) {
 			{"n >= 0 or k = (select k from u where s = ? || ?)", []any{long, long}, failed},
 			{"n >= 0 or exists (select * from u where ? || ? = s)", []any{long, long}, failed},
 			{"n >= 0 or (n = 1 and (k = 1 or s = ? || ?))", []any{long, long}, failed},
+			{"n >= 0 or s = cast(? || ? as text)", []any{long, long}, failed},
+			{"n >= 0 or n in (7, 1 + cast(? || ? as integer))", []any{long, long}, failed},
+			{"n >= 0 or cast(cast('9' || ? as text) || ? as blob) = x'00'", []any{long, long}, failed},
+			{"n >= 0 or s = cast(cast(x'ff' as text) || ? as text)", []any{long}, ""},
+			{"n >= 0 or s = cast(length(? || ?) as text)", []any{long, long}, ""},
 			// One with a column, for each row.
 			{"n >= 0 or s || ? || ? = 'x'", []any{long, long}, ""},
 			{"n = 1 or s || ? || ? = 'x'", []any{long, long}, failed},

@@ -229,9 +229,10 @@ const MaxDefaultDepth = maxDepth
 // type, and sum takes its argument's numeric type. A CASE or a function that chooses, as
 // [Expression.Chooses] says, has the type that all its choices but NULL have, if it is one. CAST has
 // the type that it names, and a function of [Function.Computes] that of [Function.Result], or that of
-// its first argument where it has none. The type is that of the values that are not NULL: strftime
-// gives NULL for some formats, which ||, lower, and strftime pass on. A parameter, a column, a comparison, and an expression with
-// one of them where it decides the type have none. [TypeInteger] stands for both INT and INTEGER,
+// its first argument where it has none, with an integer for abs of nothing but NULL. The type is that
+// of the values that are not NULL: strftime gives NULL for some formats, which ||, lower, and strftime
+// pass on. A parameter, a column, a comparison, and an expression with one of them where it decides the
+// type have none. [TypeInteger] stands for both INT and INTEGER,
 // which hold the same values.
 func TypeOf(e Expression) Type {
 	switch e.types() {
@@ -322,7 +323,11 @@ func (e Expression) types() types {
 			case TypeBlob:
 				return hasBlob
 			}
-			return e.Operands[0].types()
+			t := e.Operands[0].types()
+			if t == 0 && e.Function == FuncAbs {
+				return hasInteger
+			}
+			return t
 		}
 		if !e.Chooses() {
 			break
@@ -1062,8 +1067,8 @@ func (e Expression) Choices() []int {
 }
 
 // Always gives how many operands of e, from the first, are computed whenever e is: every one, or for
-// an e that [Expression.Chooses], and for AND, the first alone, and all of nullif, min, and max. Of CASE v WHEN w,
-// v and the first w always are.
+// an e that [Expression.Chooses], and for AND, the first alone, and all of nullif, min, and max. Of
+// CASE v WHEN w, v and the first w always are.
 func (e Expression) Always() int {
 	switch {
 	case e.Function == FuncNullif:

@@ -665,7 +665,7 @@ func hasExistsAt(s stmt.Statement, j int) bool {
 
 // gaveFailure reports whether the run r failed at the step stage with the failure f, as the rules of
 // order find it: SQLite's own error where it has one, as [stmttest.Failure.Own] says, and otherwise s4ql's evaluation
-// error of the kind of f at its offset, at its operator, but for a subquery that found two rows.
+// error of the kind of f at its offset, at its operator or its function, but for a subquery that found two rows.
 func gaveFailure(r outcome, stage string, f stmttest.Failure) bool {
 	if r.failed != stage || f.Kind == stmttest.ErrSubqueryRows && (len(r.before) != 0 || len(r.rows) != 0) {
 		return false
@@ -674,10 +674,10 @@ func gaveFailure(r outcome, stage string, f stmttest.Failure) bool {
 		return len(r.before) == 0 && r.err == f.String()
 	}
 	if own := f.Own(); own != "" {
-		return strings.HasSuffix(r.err, own)
+		return r.err == own
 	}
 	e, ok := stmttest.EvaluationOf(r.err)
-	return ok && e.Kind == f.Kind && e.Span.Start == f.Offset && (f.Kind == stmttest.ErrSubqueryRows || e.Op.String() == f.Op.String())
+	return ok && e.Kind == f.Kind && e.Span.Start == f.Offset && (f.Kind == stmttest.ErrSubqueryRows || e.Op.String() == f.Op.String() && e.Function == f.Function)
 }
 
 // scalarOf the scalar subquery q, with the arguments args of its statement as SQLite binds them, on

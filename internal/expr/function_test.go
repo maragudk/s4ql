@@ -181,7 +181,7 @@ func TestCheck_function(t *testing.T) {
 		{name: "an argument of a number as text", src: "trim(s, ?)", args: []*s4qlpb.Value{integer(1)}, what: "argument 1 in a call of trim, which is an integer; write CAST(... AS TEXT)", at: "?"},
 		{name: "an argument of text as an integer", src: "round(c, ?)", args: []*s4qlpb.Value{text("1")}, what: "argument 1 in a call of round, which is text; write CAST(... AS INTEGER)", at: "?"},
 		{name: "a text and a blob of instr", src: "instr(s, x)", what: "text and a blob in a call of instr; write CAST(... AS TEXT) for the blob", at: "instr"},
-		{name: "a part of a blob as text", src: "substr(x, 1) || 'a'", what: "column of type BLOB in a concatenation", at: "x,"},
+		{name: "a part of a blob as text", src: "substr(x, 1) || 'a'", what: "blob in a concatenation", at: "substr(x"},
 		{name: "values of two types of max", src: "max(a, c)", what: "an integer compared with a real in a call of max; write every argument with one type, such as 0.0 instead of 0 beside a real", at: "max"},
 		{name: "values of several types of min", src: "min(coalesce(a, c), 1)", what: "integers and reals in a call of min; write every value that CASE or the function gives with one type, such as 0.0 instead of 0 beside a real", at: "min"},
 	} {
@@ -319,14 +319,17 @@ func (r *reference) extreme(e stmt.Expression) (expr.Value, *refError) {
 // ofFunction is [classes.of] for a call or a CAST e of a function that [stmt.Function.Computes].
 func (k *classes) ofFunction(e stmt.Expression) (map[string]bool, bool) {
 	null := false
+	var set map[string]bool
 	for i, o := range e.Operands {
-		_, n := k.of(o)
+		s, n := k.of(o)
 		null = null || n && e.Function.GivesNull(i)
+		if i == 0 {
+			set = s
+		}
 	}
 	if typ := e.Function.Result(); typ != 0 {
 		return map[string]bool{map[stmt.Type]string{stmt.TypeInteger: "integer", stmt.TypeReal: "real", stmt.TypeText: "text", stmt.TypeBlob: "blob"}[typ]: true}, null
 	}
-	set, _ := k.of(e.Operands[0])
 	if len(set) == 0 && e.Function == stmt.FuncAbs {
 		return map[string]bool{"arithmetic": true}, null
 	}

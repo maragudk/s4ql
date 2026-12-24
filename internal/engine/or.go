@@ -3,6 +3,7 @@ package engine
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 
 	"maragu.dev/s4ql/internal/expr"
@@ -193,13 +194,14 @@ func (b build) sideLater(ctx context.Context, s *scan, fcs []Condition, side []c
 
 // textsAtStart of the conditions, whose plans are fcs, and of those of their sides: the expressions
 // that SQLite computes when a statement starts, whatever a row reaches and also where the table has no
-// row. Those are the sides of a comparison and the elements of IN that are a concatenation of literals
-// and arguments alone. One with a call SQLite computes where a row reaches it, and so it does every
-// expression in ON of a left join, but for those in a subquery there, unless WHERE rejects the row of NULLs.
+// row. Those are the sides of a comparison and the elements of IN that have a concatenation, of
+// literals and arguments alone, also in a CAST or arithmetic, which are no calls in SQLite. One with a
+// call SQLite computes where a row reaches it, and so it does every expression in ON of a left join,
+// but for those in a subquery there, unless WHERE rejects the row of NULLs.
 func textsAtStart(fcs []Condition, conditions []condition) []*expr.Bound {
 	var texts []*expr.Bound
 	add := func(e Expr, bound *expr.Bound) {
-		if a, ok := e.(*Arithmetic); ok && a.Expression.Kind == stmt.ExprConcat && plainText(a.Expression) && bound != nil {
+		if a, ok := e.(*Arithmetic); ok && hasConcat(a.Expression) && plain(a.Expression) && bound != nil {
 			texts = append(texts, bound)
 		}
 	}
@@ -217,21 +219,31 @@ func textsAtStart(fcs []Condition, conditions []condition) []*expr.Bound {
 	return texts
 }
 
-// plainText reports whether the expression e is a literal, a parameter, or a concatenation of those.
-func plainText(e stmt.Expression) bool {
+// hasConcat reports whether a node of the expression e is a concatenation.
+func hasConcat(e stmt.Expression) bool {
+	return e.Kind == stmt.ExprConcat || slices.ContainsFunc(e.Operands, hasConcat)
+}
+
+// plain reports whether every node of the expression e is a literal, a parameter, a concatenation, a
+// CAST, or arithmetic.
+func plain(e stmt.Expression) bool {
 	switch e.Kind {
 	case stmt.ExprValue, stmt.ExprParameter:
 		return true
-	case stmt.ExprConcat:
-		return !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return !plainText(o) })
+	case stmt.ExprConcat, stmt.ExprNegate, stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide:
+	default:
+		if e.Function.Cast() == 0 {
+			return false
+		}
 	}
-	return false
+	return !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return !plain(o) })
 }
 
-// evalTexts computes the texts for their errors.
+// evalTexts computes the texts for a length above the limit. Any other error of one comes where a row
+// reaches it, since SQLite has a value there.
 func evalTexts(texts []*expr.Bound) error {
 	for _, bound := range texts {
-		if _, err := bound.Eval(nil); err != nil {
+		if _, err := bound.Eval(nil); errors.Is(err, expr.ErrTooLong) {
 			return fromExpr(err)
 		}
 	}

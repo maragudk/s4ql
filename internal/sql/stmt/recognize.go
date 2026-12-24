@@ -437,9 +437,8 @@ func (r *recognizer) defaultExpression(d *ast.DefaultConstraint, typ Type) Defau
 // does not take, by what the text shows of them, so that a DEFAULT is refused when its table is created:
 // a call of randomblob whose length is arithmetic of a real, or a CASE or a function that may give one,
 // as "real as the length of randomblob", at the length, where SQLite takes the integer part of the real;
-// such a real as an integer argument of a function that [Function.Computes], and a text and a blob in one
-// call of instr, which SQLite converts;
-// and a comparison, IN, a CASE with an operand, nullif, min, or max of values of several types, at its
+// such a real as an integer argument of a function that [Function.Computes], and a text and a blob in
+// one call of instr, which SQLite converts; and a comparison, IN, a CASE with an operand, nullif, min, or max of values of several types, at its
 // start, where SQLite compares them.
 func defaultTypes(e Expression) {
 	for _, o := range e.Operands {
@@ -2434,33 +2433,35 @@ func (p place) refusal(what string) string {
 // where a takes it, or the name of the refusal with what gives SQLite's answer, which converts the
 // argument as CAST does.
 func argumentRefusal(f Function, a Argument, what string) string {
-	advice := ""
+	typ := ""
 	switch a {
 	case ArgText, ArgTextOrBlob:
 		if what == "text" || what == "blob" && a == ArgTextOrBlob {
 			return ""
 		}
-		advice = "write CAST(... AS TEXT)"
+		typ = "TEXT"
 	case ArgInteger:
 		if what == "number" {
 			return ""
 		}
-		advice = "write CAST(... AS INTEGER)"
+		typ = "INTEGER"
 	case ArgNumber:
 		if what == "number" || what == "real" {
 			return ""
 		}
-		advice = "write CAST(... AS REAL)"
+		typ = "REAL"
 	case ArgAny:
 		return ""
 	}
-	if what == "NULL" {
-		advice = "write NULL in place of the call"
-		if f == FuncChar {
-			advice = "SQLite reads it as the character NUL, which no text of s4ql has"
-		}
+	switch {
+	case what == "NULL" && f == FuncChar:
+		return "NULL as an argument; SQLite reads it as the character NUL, which no text of s4ql has"
+	case what == "NULL" && f == FuncInstr:
+		return "NULL as an argument; write CAST(NULL AS TEXT), or CAST(NULL AS BLOB) beside a blob"
+	case what == "NULL":
+		return "NULL as an argument; write CAST(NULL AS " + typ + ")"
 	}
-	return what + " as an argument; " + advice
+	return what + " as an argument; write CAST(... AS " + typ + ")"
 }
 
 // expression e, which starts at the next token, at the place p, and its height as SQLite counts it:
@@ -2705,10 +2706,10 @@ func (p place) callRefusal(f Function) string {
 		// SQLite reads a blob as a number in arithmetic and for the length, and as text for || and
 		// lower.
 		return p.refusal("blob")
-	case f == FuncUnixepoch, f == FuncJulianday && p != inLength:
+	case f == FuncUnixepoch, f == FuncJulianday && !p.integer():
 		return p.refusal("number")
 	case f == FuncJulianday:
-		// SQLite takes the integer part of a real as the length.
+		// SQLite takes the integer part of a real where it takes an integer.
 		return p.refusal("real")
 	case p == inArithmetic:
 		// SQLite reads the text that the function gives as a number.
@@ -2997,9 +2998,9 @@ var computing = func() map[string]Function {
 
 // computed is a call c of the function f, which [Function.Computes], at the place p, with as many
 // arguments as [Function.Arguments] says and at most SQLite's 1,000, in parentheses that count to
-// [maxParentheses]. Each stands at the place of its [Argument], as [recognizer.argument] reads it, but
-// for the text of substr where p takes text and no blob, which stands at p. The call is one deeper than
-// its deepest argument. SQLite gives `wrong number of arguments to function length()` for another number
+// [maxParentheses]. Each stands at the place of its [Argument], as [recognizer.argument] reads it. A
+// substr of a blob where p takes none is refused at the substr, since the part of its CAST to text is
+// another one. The call is one deeper than its deepest argument. SQLite gives `wrong number of arguments to function length()` for another number
 // once it has found the tables.
 func (r *recognizer) computed(c *ast.FuncCall, f Function, deep string, p place) (Expression, int) {
 	if r.inDefault && !defaultFunctions[f] {
@@ -3037,16 +3038,12 @@ func (r *recognizer) computed(c *ast.FuncCall, f Function, deep string, p place)
 		if i > 0 {
 			r.take(c.Commas[i-1])
 		}
-		at := argumentPlace(f, i)
-		if i == 0 && (f == FuncSubstr || f == FuncSubstring) && !p.takesBlob() {
-			at = p
-		}
-		if f == FuncReplace && i == 2 && isNull(a) {
-			r.reject("NULL as an argument of replace; write CASE WHEN pattern = '' THEN text END")
-		}
-		x, h := r.argument(a, deep, at)
+		x, h := r.argument(a, deep, argumentPlace(f, i))
 		e.Operands = append(e.Operands, x)
 		height = max(height, h)
+	}
+	if (f == FuncSubstr || f == FuncSubstring) && !p.takesBlob() && e.Operands[0].types()&hasBlob != 0 {
+		panic(stop{&NotSupportedError{What: p.refusal("blob"), Offset: c.Name.Offset}})
 	}
 	r.parentheses--
 	r.take(c.RParen)
@@ -3146,7 +3143,7 @@ func affinityOf(t *ast.TypeName) string {
 	case has("real", "floa", "doub"):
 		return "REAL"
 	}
-	return "INTEGER for a whole number, or REAL"
+	return "INTEGER for digits alone, or REAL"
 }
 
 // choice is a call c of the function f, which gives one of its arguments, at the place p: coalesce, iif,

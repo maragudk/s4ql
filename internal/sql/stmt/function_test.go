@@ -11,11 +11,9 @@ import (
 	"maragu.dev/s4ql/internal/sqlite"
 )
 
-// samples of the arguments of a function, as SQL writes them.
-var samples = map[stmt.Argument]string{stmt.ArgText: "'a'", stmt.ArgTextOrBlob: "'a'", stmt.ArgInteger: "1", stmt.ArgNumber: "2", stmt.ArgAny: "1"}
-
-// arguments of f, n of them, each as [samples] has it, with NULL at null, or -1 for none.
+// arguments of f, n of them, as SQL writes them, with NULL at null, or -1 for none.
 func arguments(f stmt.Function, n, null int) string {
+	samples := map[stmt.Argument]string{stmt.ArgText: "'a'", stmt.ArgTextOrBlob: "'a'", stmt.ArgInteger: "1", stmt.ArgNumber: "2", stmt.ArgAny: "1"}
 	var texts []string
 	for i := range n {
 		text := samples[f.Argument(i)]

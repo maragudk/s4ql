@@ -98,7 +98,7 @@ func (b Bound) function(n *node, args []Value) (Value, error) {
 		if len(args) > 1 {
 			set = args[1].text
 			// SQLite allocates 12 bytes for each character of the set.
-			if 12*skips(set) > b.limit {
+			if 12*int64(skips(set)) > int64(b.limit) {
 				return Value{}, ErrTooLong
 			}
 		}
@@ -338,7 +338,7 @@ func (b Bound) replace(s, pattern string, y Value) (Value, error) {
 		return Value{}, ErrTooLong
 	}
 	n := strings.Count(s, pattern)
-	if grown := len(y.text) - len(pattern); grown > 0 && n > 0 && len(s)+n*grown > b.limit {
+	if grown := len(y.text) - len(pattern); grown > 0 && int64(len(s))+int64(n)*int64(grown) > int64(b.limit) {
 		return Value{}, ErrTooLong
 	}
 	return textValue(strings.ReplaceAll(s, pattern, y.text)), nil

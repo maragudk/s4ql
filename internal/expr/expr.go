@@ -580,13 +580,7 @@ func (x *Program) addComputed(e stmt.Expression, p place, columns map[string]Col
 	}
 	n := node{kind: e.Kind, function: e.Function, place: p, span: e.Span}
 	for i, o := range e.Operands {
-		at := argumentPlace(e.Function, i)
-		if i == 0 && result == 0 && e.Function != stmt.FuncAbs && !p.takes(TypeBlob) {
-			// The part of a text where p takes text only, so that its column or its argument is refused
-			// for p.
-			at = p
-		}
-		j, err := x.add(o, at, columns, slot)
+		j, err := x.add(o, argumentPlace(e.Function, i), columns, slot)
 		if err != nil {
 			return 0, err
 		}
@@ -613,9 +607,10 @@ func typeOfResult(f stmt.Function) Type {
 }
 
 // typeOfComputed is the type of the values of the call n of a function that [stmt.Function.Computes],
-// whose arguments, and all that they hold, have the types in types: [TypeNull] where one that makes it NULL is, or else that of its
-// result. The error is a refusal of a real where the function takes an integer, at the argument, and of a
-// text and a blob in one call of instr, at the call.
+// where types has the types of its arguments and of all that they hold: [TypeNull] where an argument
+// is NULL that makes the call NULL, and else the type of its result. The error is a refusal of a real
+// where the function takes an integer, at the argument, and at the call of a text and a blob in one call
+// of instr, and of a substr of a blob in a place that takes none.
 func (x *Program) typeOfComputed(n *node, types []Type) (Type, error) {
 	null := false
 	for i, j := range n.list {
@@ -630,6 +625,11 @@ func (x *Program) typeOfComputed(n *node, types []Type) (Type, error) {
 	if n.function == stmt.FuncInstr {
 		if l, r := x.sortOf(n.list[0], types), x.sortOf(n.list[1], types); !l.meets(r) {
 			return 0, &stmt.NotSupportedError{What: "text and a blob in a call of instr; write CAST(... AS TEXT) for the blob", Offset: n.span.Start}
+		}
+	}
+	if (n.function == stmt.FuncSubstr || n.function == stmt.FuncSubstring) && !n.place.takes(TypeBlob) {
+		if s := x.sortOf(n.list[0], types); s == sortBlob || s.several() {
+			return 0, &stmt.NotSupportedError{What: fmt.Sprintf("blob %v%v", n.place, n.place.advice()), Offset: n.span.Start}
 		}
 	}
 	switch t := typeOfResult(n.function); {
@@ -1307,9 +1307,7 @@ func (b Bound) evalNode(i int32, row []*s4qlpb.Value) (Value, error) {
 			return b.computed(n, row)
 		}
 		switch n.function {
-		case stmt.FuncMin, stmt.FuncMax:
-			return b.choice(n, row)
-		case stmt.FuncCoalesce, stmt.FuncIfnull, stmt.FuncNullif, stmt.FuncIif, stmt.FuncIf:
+		case stmt.FuncCoalesce, stmt.FuncIfnull, stmt.FuncNullif, stmt.FuncIif, stmt.FuncIf, stmt.FuncMin, stmt.FuncMax:
 			return b.choice(n, row)
 		case stmt.FuncHex:
 			return b.hex(n, row)

@@ -17,6 +17,11 @@ func hasComputed(e stmt.Expression) bool {
 	return e.Function.Computes() || slices.ContainsFunc(e.Operands, hasComputed)
 }
 
+// hasAbs reports whether a node of e is a call of abs.
+func hasAbs(e stmt.Expression) bool {
+	return e.Function == stmt.FuncAbs || slices.ContainsFunc(e.Operands, hasAbs)
+}
+
 // typedBySets reports whether the types of e are those of [choices]: whether it has a CASE, a function
 // that gives one of its arguments, or a function of [stmt.Function.Computes].
 func typedBySets(e stmt.Expression) bool {
@@ -31,11 +36,14 @@ func resultTypes(f stmt.Function) typeSet {
 // computed is [choices.kinds] of a call of a function of [stmt.Function.Computes].
 func (k *choices) computed(e stmt.Expression) (set typeSet, null bool) {
 	for i, o := range e.Operands {
-		_, n := k.kinds(o)
+		s, n := k.kinds(o)
 		null = null || n && e.Function.GivesNull(i)
+		if i == 0 {
+			set = s
+		}
 	}
-	if set = resultTypes(e.Function); set == 0 {
-		set, _ = k.kinds(e.Operands[0])
+	if result := resultTypes(e.Function); result != 0 {
+		set = result
 	}
 	if set == 0 && e.Function == stmt.FuncAbs {
 		set = typeArithmetic
@@ -80,7 +88,9 @@ func (k *choices) computedRefusals(e stmt.Expression, p choicePlace, of []choice
 		of[i] = at
 	}
 	if resultTypes(e.Function) == 0 && e.Function != stmt.FuncAbs && p.takes&typeBlob == 0 {
-		of[0] = p
+		if set, _ := k.kinds(e.Operands[0]); set&typeBlob != 0 {
+			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: blob %v%v (at offset %v)", p.name, p.advice, e.Span.Start))
+		}
 	}
 	if e.Function == stmt.FuncInstr {
 		x, _ := k.kinds(e.Operands[0])
@@ -176,8 +186,8 @@ func functionTooLong(n stmt.Expression, limit string, args []any) (string, []any
 		s, pattern, with := texts[0], texts[1], texts[2]
 		grown := "(" + bytes(with) + " - " + bytes(pattern) + ")"
 		found := "((" + bytes(s) + " - " + bytes("replace("+s+", "+pattern+", '')") + ") / " + bytes(pattern) + ")"
-		return "case when " + pattern + " = '' or " + with + " is null then 0 when " + bytes(s) + " + 1 > " + limit + " then 1 when " + grown + " > 0 then " + bytes(s) + " + " + found + " * " + grown + " > " + limit + " else 0 end",
-			slices.Concat(bounds[1], bounds[2], bounds[0], bounds[2], bounds[1], bounds[0], bounds[0], bounds[0], bounds[1], bounds[1], bounds[2], bounds[1])
+		return "case when " + pattern + " is null or " + pattern + " = '' or " + with + " is null then 0 when " + bytes(s) + " + 1 > " + limit + " then 1 when " + grown + " > 0 then " + bytes(s) + " + " + found + " * " + grown + " > " + limit + " else 0 end",
+			slices.Concat(bounds[1], bounds[1], bounds[2], bounds[0], bounds[2], bounds[1], bounds[0], bounds[0], bounds[0], bounds[1], bounds[1], bounds[2], bounds[1])
 	case stmt.FuncChar:
 		var terms []string
 		for _, text := range texts {
@@ -188,8 +198,9 @@ func functionTooLong(n stmt.Expression, limit string, args []any) (string, []any
 	return "", nil
 }
 
-// cannotFail reports whether the function f of [stmt.Function.Computes] gives no error, but for a text that
-// is too long, and takes no value and gives none that a [JoinModel] does not have.
+// cannotFail reports whether the function f of [stmt.Function.Computes] gives no error of
+// s4ql's own, and takes no value and gives none that a [JoinModel] does not have. A text that is too
+// long, and abs of the smallest integer, fail in SQLite too.
 func cannotFail(f stmt.Function) bool {
 	switch f {
 	case stmt.FuncChar, stmt.FuncCastReal, stmt.FuncCastBlob, stmt.FuncCastText, stmt.FuncRound:

@@ -1635,19 +1635,20 @@ A test checks that every name the pass gives in any test is in these tables.
 | `blob as an argument; write CAST(... AS INTEGER)` | As the row above. |
 | `text as an argument; write CAST(... AS REAL)` | The same for a number, the argument of `abs` and the first of `round`, as in `abs('-5')`. |
 | `blob as an argument; write CAST(... AS REAL)` | As the row above. |
-| `number as an argument; write CAST(... AS TEXT)` | The same for text, as in `length(5)` and `upper(x'61')`. `length`, `octet_length`, `substr`, and `instr` take a blob too. |
-| `real as an argument; write CAST(... AS TEXT)` | As the row above. |
-| `blob as an argument; write CAST(... AS TEXT)` | As the row above. |
-| `NULL as an argument; write NULL in place of the call` | An argument of a function other than `typeof` and `char` is NULL, for which SQLite gives NULL. |
+| `number as an argument; write CAST(... AS TEXT)` | The same for text, as in `length(5)`. `length`, `octet_length`, `substr`, and `instr` take a blob too. |
+| `blob as an argument; write CAST(... AS TEXT)` | The same for a text and a blob, as in `upper(x'61')`, or a `substr` of a blob, whose CAST goes around the `substr`. |
+| `NULL as an argument; write CAST(NULL AS TEXT)` | An argument that is a text, or a text or a blob, is the literal NULL. The CAST gives the NULL a type, so the call runs and gives what SQLite gives for the NULL. `typeof` and `cast` take NULL. |
+| `NULL as an argument; write CAST(NULL AS INTEGER)` | The same for an integer, as in `substr(s, null)`. |
+| `NULL as an argument; write CAST(NULL AS REAL)` | The same for a number, as in `abs(null)`. |
+| `NULL as an argument; write CAST(NULL AS TEXT), or CAST(NULL AS BLOB) beside a blob` | The same for `instr`, whose arguments are two texts or two blobs. |
 | `NULL as an argument; SQLite reads it as the character NUL, which no text of s4ql has` | An argument of `char` is NULL. |
-| `NULL as an argument of replace; write CASE WHEN pattern = '' THEN text END` | The third argument of `replace` is NULL. SQLite gives the text for an empty pattern, and NULL otherwise. |
 | `text and a blob in a call of instr; write CAST(... AS TEXT) for the blob` | In the parentheses of a DEFAULT, a call of `instr` has a text and a blob, which SQLite compares as texts. The offset is that of the name. |
 | `char without an argument; write ''` | `char()`, which SQLite gives as the empty text. The offset is that of the closing parenthesis. |
 | `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER` | The type of a CAST is one that SQLite reads by what its name has in it, as `BIGINT`, `DOUBLE`, `VARCHAR(10)`, and `LONGBLOB`, or a name in quotes. The offset is that of the type. |
 | `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write REAL` | As the row above. |
 | `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write TEXT` | As the row above. |
 | `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write BLOB` | As the row above. |
-| `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER for a whole number, or REAL` | The same for a type of SQLite's NUMERIC affinity, as `NUMERIC`, `DECIMAL(10, 2)`, `BOOLEAN`, or none, whose value is an integer or a real, whichever the text is. |
+| `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER for digits alone, or REAL` | The same for a type of SQLite's NUMERIC affinity, as `NUMERIC`, `DECIMAL(10, 2)`, `BOOLEAN`, or none, whose value is an integer or a real, whichever the text is. `CAST('1e2' AS INTEGER)` is 1, and AS REAL is 100.0. |
 | `random other than randomblob` | An expression calls `random`, with any arguments. The offset is that of the name of the function. |
 | `length of randomblob below 1` | The length of `randomblob` is an integer literal below 1, with or without a sign, as in `randomblob(0)` or `randomblob(-1)`. SQLite gives one byte. The offset is that of the first token of the length. |
 | `real as the length of randomblob` | The length of `randomblob` is a real literal, with or without a sign, as in `randomblob(2.5)`, or, in a DEFAULT, arithmetic with a real, as in `randomblob(1 + 0.5)`. SQLite takes its integer part. The offset is that of the first token of the length. |

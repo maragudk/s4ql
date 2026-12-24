@@ -714,8 +714,12 @@ func checkExpression(e *s4qlpb.Expression, depth int, nodes *int) (valueType, er
 				result = t
 			}
 		}
-		if !sig.first {
-			result = sig.result
+		switch {
+		case !sig.first:
+			return sig.result, nil
+		case result == 0 && sig.arguments[0] == typeNumber:
+			// As arithmetic of nothing but NULL.
+			return typeInteger, nil
 		}
 		return result, nil
 

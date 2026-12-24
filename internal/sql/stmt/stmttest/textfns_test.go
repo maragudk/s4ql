@@ -71,6 +71,6 @@ func TestSequence_textFns(t *testing.T) {
 				}
 			}
 		}
-		is.Equal(t, 17, len(refusals))
+		is.Equal(t, 19, len(refusals))
 	})
 }

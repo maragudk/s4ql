@@ -710,8 +710,8 @@ func Operators(e stmt.Expression) []stmt.Expression {
 	return ops
 }
 
-// EvaluationKinds are the kinds of an evaluation error of the evaluator, but for abs of the smallest integer, which fails in
-// SQLite as in s4ql, and so in every query that computes it.
+// EvaluationKinds are the kinds of an evaluation error of the evaluator, but for abs of the smallest
+// integer, which fails in SQLite as in s4ql, and so in every query that computes it.
 var EvaluationKinds = []error{expr.ErrOverflow, expr.ErrDivisionByZero, expr.ErrNotFinite, expr.ErrRandomLength, expr.ErrInvalidText}
 
 // Quirk of the operator n of arithmetic, of the kind of evaluation error, one of [EvaluationKinds],
@@ -913,15 +913,15 @@ type Failure struct {
 	Changed int
 }
 
-// Own is the message of the error of SQLite's own that the failure f of an expression gives, since SQLite fails there
-// too: of a text or a blob that is too long, and of abs of the smallest integer. It is "" for one that
-// is an evaluation error of s4ql alone.
+// Own is the error of SQLite's own that the failure f of an expression gives, with its codes, such as
+// "1/1: integer overflow", since SQLite fails there too: of a text or a blob that is too long, and of
+// abs of the smallest integer. It is "" for one that is an evaluation error of s4ql alone.
 func (f Failure) Own() string {
 	switch f.Kind {
 	case expr.ErrTooLong:
-		return "string or blob too big"
+		return "18/18: string or blob too big"
 	case expr.ErrAbsolute:
-		return "integer overflow"
+		return "1/1: integer overflow"
 	}
 	return ""
 }

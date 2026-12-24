@@ -886,13 +886,13 @@ func (p *pair) constantOrder(c stmttest.Call, s stmt.Statement, args []any, got 
 
 // gave reports whether the answer got of the engine is the failure f of an expression, as the rules
 // of order find it: SQLite's own error where it has one, as [stmttest.Failure.Own] says, whose message names no
-// operator, or the evaluation error of the kind of f at its operator and offset.
+// operator, or the evaluation error of the kind of f at its operator, or its function, and offset.
 func gave(got answer, f *stmttest.Failure) bool {
 	if own := f.Own(); own != "" {
-		return strings.HasSuffix(got.err, ": "+own)
+		return got.err == own
 	}
 	return got.err == evaluationError && got.eval != nil &&
-		got.eval.Kind == f.Kind && got.eval.Op.String() == f.Op.String() && got.eval.Span.Start == f.Offset
+		got.eval.Kind == f.Kind && got.eval.Op.String() == f.Op.String() && got.eval.Function == f.Function && got.eval.Span.Start == f.Offset
 }
 
 // changedBefore reports whether the update u, with the arguments args, which failed with the
