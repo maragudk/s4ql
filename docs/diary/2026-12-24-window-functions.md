@@ -287,3 +287,53 @@ The order of the cases in `run.model` in `/internal/engine/simulation_test.go`.
 ### Future work
 
 None beyond that of step 4.
+
+## Step 6: The merge with names and positions, and the last reviews
+
+**Author:** window-functions builder
+
+### Prompt Context
+
+**Verbatim prompt:** none of its own. `main` moved again while step 5 was under way, with `group by` and `order by` by alias or position (#391). During the step the lead wrote: "Lead here, a correction to my last note, no reply needed: the review panel is two reviewers, one Claude sub-agent on Opus and one OpenAI reviewer (codex). No Fable reviewer, no Gemini, no second OpenAI. Carry on."
+
+**Interpretation:** decide what a window function is as a term of ORDER BY and GROUP BY by its position, by its alias after a `*`, and inside a larger term, and check it as the rest.
+
+**Inferred intent:** the two features work together on `main`, and not only each on its own.
+
+### What I did
+
+I merged `main` a second time. `order by 2` takes a `row_number()` at that position, and an alias after a `*` finds it. A `count(*) over ()` in ORDER BY is refused with one message, whether by its text, its alias, or its position. After a `*` only the engine can tell, so `orderKeys` in `/internal/engine/results.go` refuses it there. GROUP BY by the position of a window function is refused by the pass, and by its alias it gives SQLite's `misuse of aliased window function`.
+
+`listedOut` in `/internal/sql/stmt/stmttest/windowmodel.go` resolves names with `Named` and writes a `*` as its columns, so the model holds both. The profile `windows` writes one in four of the terms that the select list has as a position, and one select over rows in eight has a `*`.
+
+### Why
+
+Git merged most of the two features without a conflict, and neither side had tested the other.
+
+### What worked
+
+Forty statements that mix names, positions, and windows, run on both engines and printed side by side before any fix, showed every fault of the merge in one run.
+
+### What didn't work
+
+- `numbersRows` took the number of a result column for its place among the items, which differ once a `*` stands before it. `select *, row_number() over (order by n, k) as x from p order by x limit 3` was refused as an order that can tie. The case could not come up while an alias after a `*` was refused.
+- The scope of an alias is now computed a second time in `newResultList`, and I had marked only the first as a window function. `where z is null and (nope is null and q is null)`, with `z` a window's alias, gave `no such column: q` in place of `misuse of aliased window function z`.
+- I refused a larger term of ORDER BY that names the alias of a window function. The review found that SQLite takes a column of that name first there, so `select g, count(*) over () as n from p group by g order by max(n) desc, g limit 2` was refused for a false reason. The pass now refuses only a term with the call itself.
+- One of 3,000 seeds of `TestSimulation` reported `the engine gives columns ... rows ["4,0,1,1" "4,null,10,10"], and SQLite for the text 1/1: integer overflow` for `select count(*) over (), g, sum(h), sum(h) from laps group by g order by g limit 2`. SQLite read the rows of a group by an index, and the running total overflowed in that order only. The model computes the total in the order of the access and agreed with the engine, so `judgeWindow` now counts such a statement and accepts it.
+- One of 1,000 seeds had shown that `CountDistinctModel.choose` kept a forced index where a condition with NULL leaves nothing to read. The model of joins already had that rule.
+
+### What I learned
+
+ORDER BY takes an alias before a column where the name is the whole term, and a column before an alias inside a larger term.
+
+### What was tricky
+
+Two reviews before this merge, the ninth and the tenth of the branch, found 23 points between them, all in the oracle, the tests, and the messages. Most of them were places where the oracle would have accepted a wrong answer, such as an excuse for the sign of a zero that covered every column and not only the grouped ones.
+
+### What warrants review
+
+`listedOut` in the model, and the excuse for an overflow in `judgeWindow`, which holds for a grouped `sum` alone.
+
+### Future work
+
+None beyond that of step 4.

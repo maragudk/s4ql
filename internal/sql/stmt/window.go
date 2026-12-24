@@ -121,6 +121,8 @@ func windowForm(c *ast.FuncCall, core *ast.SimpleSelect) string {
 		return "named window; write its PARTITION BY, ORDER BY, and frame in the parentheses of OVER"
 	case c.Filter != nil && aggregate && (!supported || c.Over.Window != nil && (c.Over.Window.OrderBy != nil || c.Over.Window.Frame != nil)):
 		return other()
+	case c.Filter != nil && aggregate && c.Over.Window != nil && c.Over.Window.Partition.Present():
+		return "FILTER beside a PARTITION BY; write the condition in the WHERE of a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY, and take a partition that it does not give as one without values"
 	case c.Filter != nil:
 		return "FILTER beside OVER; write the condition in the WHERE of a statement of its own"
 	}
@@ -196,6 +198,9 @@ func (r *recognizer) noWindow(c *ast.FuncCall) {
 		r.reject(windowInReturning)
 	}
 	if r.inResult && !r.inSort && !r.inHaving && !r.inAgg {
+		if r.core != nil && r.core.OrderBy != nil {
+			r.reject("window function in an expression; select it as a column of its own, and compute with it in the application, which also orders and limits the rows if they come in the order of the expression")
+		}
 		r.reject("window function in an expression; select it as a column of its own, and compute with it in the application")
 	}
 	r.reject("window function outside the select list; select it as a column of its own, and filter or compute with it in the application")
@@ -204,12 +209,12 @@ func (r *recognizer) noWindow(c *ast.FuncCall) {
 // WindowCountInOrder refuses count(*) over () as a term of ORDER BY, by its text, its alias, or its position.
 const WindowCountInOrder = "count(*) over () in ORDER BY; leave it out, since every row has the same count"
 
-// noWindowOrder refuses the term x of an ORDER BY, which is next and no name alone, if it has a call over a
-// window or the alias of one in results.
-func (r *recognizer) noWindowOrder(x ast.Expr, results []ResultColumn) {
+// noWindowOrder refuses the term x of an ORDER BY, which is next, if it has a call over a window. An alias of
+// one inside a larger term can be a column too, which only the table tells.
+func (r *recognizer) noWindowOrder(x ast.Expr) {
 	c, ok := x.(*ast.FuncCall)
 	if !ok || !callsWindow(c) || !r.isNext(c.Name) {
-		if usesWindow(x, results) {
+		if usesWindow(x) {
 			r.reject("expression with a window function in ORDER BY; leave out the term, with any LIMIT, and order and limit the rows in the application")
 		}
 		return
@@ -223,27 +228,20 @@ func (r *recognizer) noWindowOrder(x ast.Expr, results []ResultColumn) {
 	if asciiLower(dequote(c.Name)) == "count" {
 		r.reject(WindowCountInOrder)
 	}
+	if r.core != nil && r.core.GroupBy != nil {
+		r.windowPlace(r.core, false, WindowRowNumber)
+	}
 	r.reject("window function in ORDER BY; select it with an alias, and order by the alias")
 }
 
-// usesWindow reports whether x has a call over a window, or the alias of one in results, outside every
-// subquery.
-func usesWindow(x ast.Expr, results []ResultColumn) bool {
+// usesWindow reports whether x has a call over a window outside every subquery.
+func usesWindow(x ast.Expr) bool {
 	found := false
 	ast.Walk(x, func(n ast.Node) bool {
-		switch c := n.(type) {
-		case *ast.FuncCall:
-			found = found || callsWindow(c)
-		case *ast.ColumnRef:
-			k := 0
-			if !c.Table.Present() {
-				k = aliasOf(results, asciiLower(dequote(c.Column)))
-			}
-			found = found || k > 0 && results[k-1].Value.Expression.Kind == ExprWindow
-		case *ast.SimpleSelect:
-			return false
-		}
-		return !found
+		c, ok := n.(*ast.FuncCall)
+		found = found || ok && callsWindow(c)
+		_, inner := n.(*ast.SimpleSelect)
+		return !found && !inner
 	})
 	return found
 }

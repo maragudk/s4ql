@@ -7306,8 +7306,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		all := number.FindAllString(v, -1)
 		return !slices.ContainsFunc(all, func(w string) bool { return w != all[0] })
 	}
-	// byNumber is a select in the order of a row_number, whose alias is n1 in the profile [stmttest.Windows].
-	byNumber := regexp.MustCompile(` from .* order by .*\bn1\b`)
+	// byNumber is a select in the order of a row_number, whose alias is n1 in the profile [stmttest.Windows], or
+	// in that of a position, which can be one.
+	byNumber := regexp.MustCompile(` from .* order by ([^()"]*, )?(n1|\d+)\b`)
 	clean := cleanRuns{simulate: simulate}
 	shard := testshard.Get(t)
 	for i, b := range bugs {

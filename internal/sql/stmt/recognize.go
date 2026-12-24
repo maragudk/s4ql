@@ -1790,7 +1790,7 @@ func (r *recognizer) orderBy(o *ast.OrderBy, s *Select, aggregate bool, advice s
 			r.accept(term)
 			c, ok := r.positionTerm(term, s, seen)
 			if !ok {
-				r.noWindowOrder(term.X, s.Results)
+				r.noWindowOrder(term.X)
 				r.refuseConstant(term.X)
 				var h int
 				c.Expression, h = r.sortExpression(term.X)
@@ -1958,7 +1958,7 @@ func (r *recognizer) orderColumn(o *ast.OrderingTerm, seen map[string]bool, s *S
 	}
 	x, ok := o.X.(*ast.ColumnRef)
 	if !ok {
-		r.noWindowOrder(o.X, s.Results)
+		r.noWindowOrder(o.X)
 		r.refuseConstant(o.X)
 		switch withoutParentheses(o.X).(type) {
 		case *ast.Collate:

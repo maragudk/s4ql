@@ -189,7 +189,7 @@ The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small s
 | `lag`, `rank`, and every other window function, and an aggregate over a window with `order by` or a frame, such as a running sum | The rows with the terms of the window in `order by`, and the value in the application |
 | `count(*) over (partition by g)`, `sum(n) over ()`, and other aggregates over a window without `order by` | The aggregate in a statement of its own, in the same transaction, with `group by g` |
 | An aggregate over a window beside `group by`, such as `sum(count(*)) over ()` | The value in the application, from the groups |
-| `filter (where ...)` beside `over`, without `order by` and a frame | The condition in the `where` of a statement of its own |
+| `filter (where ...)` beside `over`, without `order by` and a frame | The condition in the `where` of a statement of its own; with `partition by`, a partition that it does not give has no values |
 | `over w` and `window w as (...)` | The window in the parentheses of `over` |
 | `row_number()` without `over` or without `order by` in its window, or with an `order by` that can tie | An `order by` that ends with the primary key of each table |
 | A frame, a constant term, and `row_number(*)` | The same without it; for a constant that is the whole `order by`, the primary key |
@@ -198,14 +198,14 @@ The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small s
 | A term with an aggregate, without `group by` | 1, and the aggregate as a column of its own, since there is one row |
 | `nulls last` and `nulls first` in a window | `n is null, n` and `n is not null, n` |
 | A term with `randomblob` | The value as a column, and the number in the application |
-| `row_number() over (...) - 1`, and in `where`, `having`, `set`, and other places outside the select list | The number as a column of its own, and the computation or the filter in the application |
+| `row_number() over (...) - 1`, and in `where`, `having`, `set`, and other places outside the select list | The number as a column of its own, and the computation or the filter in the application, with the order and the `limit` where they are those of the expression |
 | A window function in `returning` | The statement without it, and the count or the number in the application |
 | `order by row_number() over (...)` | The number with an alias in the select list, and `order by` the alias |
 | `order by count(*) over ()`, or its alias or position | The same without that term |
-| A larger term with a window function in `order by`, such as `order by 0 - rn` | The same without that term and any `limit`, and the order in the application |
+| A larger term with a window function in `order by`, such as `order by 0 - row_number() over (...)` | The same without that term and any `limit`, and the order in the application |
 | The position of a `count(*) over ()` in `group by`, which SQLite refuses too | The same without that term |
 | `select max(k), count(*) over ()` without `group by` | The same without the window function, since there is one row |
-| `row_number()` with `group by` | The terms of its window in `order by`, and the number in the application |
+| `row_number()` with `group by`, also in `order by` | The terms of its window in `order by`, and the number in the application |
 | `select distinct` with `count(*) over ()` | The count in a statement of its own, in the same transaction; with `group by`, the same without `distinct` |
 | `select distinct` with `row_number()` | The same without `distinct`; with `partition by`, the duplicates are dropped in the application |
 | A window function in a scalar subquery | A statement of its own, whose value is bound |
@@ -217,6 +217,7 @@ The [simulation](../../internal/engine/README.md#how-it-is-tested) draws small s
 - **The order without `order by`.** For `select k, row_number() over (order by n, k) from p`, SQLite happens to give the rows in the order of the window. s4ql gives them in the order that it drew. The numbers are the same.
 - **A length that random bytes decide.** A row is refused as over the length limit where the bytes of a `randomblob` choose a value, and everything that it is computed from, its conditions too, could be too long. For `nullif(hex(randomblob(k)), '')` with a window function, whose `randomblob` has no literal length, that is every row. Under a `limit`, so is a row where the length of such a `randomblob` is null or less than 1.
 - **A window function outside the select list.** For `select k from p where row_number() over (order by k) = 1`, SQLite gives `misuse of window function row_number()`, and for `count(*) over ()` in a `returning`, `misuse of window function count()`. s4ql refuses both with what to write instead.
+- **The alias of a window function in a subquery.** For `select k, row_number() over (order by k) as rn from p where exists (select rn, bogus from c)`, SQLite gives `misuse of aliased window function rn`. s4ql takes `rn` as a name of the statement around the subquery, which it refuses, and gives `no such column: bogus` before that.
 - **An order that can tie.** For `select row_number() over (order by n) from p`, SQLite numbers the rows with one `n` by its plan. s4ql refuses it.
 - **A row near the length limit.** SQLite's sorters make a record of a row, which holds a long value once or more, by its plan. For `select k, s, row_number() over (order by s, k) from p`, s4ql refuses a row whose longest possible record is over the limit, also where SQLite's plan makes none that long, and also a row beyond the `limit` of the statement. It can do so from an `s` of a third of the limit on. The limit is a billion bytes unless `sqlite3_limit` lowers it.
 

@@ -107,7 +107,7 @@ const (
 	// attrWindows is the number of window functions of a select. Only a select with one has it.
 	attrWindows = "statement.windows"
 	// attrWindowRows is the number of rows that the window functions of a select see, all of which the
-	// statement holds before it gives the first: those that passed the conditions, or the groups, before
+	// statement reads before it gives the first: those that passed the conditions, or the groups, before
 	// the LIMIT, of which [attrRows] are left. Only a select with a window function has it.
 	attrWindowRows = "statement.windows.rows"
 	// attrRowsRead is the number of rows that the statement read from the cache, whether or not its

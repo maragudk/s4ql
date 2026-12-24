@@ -167,6 +167,9 @@ func TestEngine_window(t *testing.T) {
 			"select a.*, row_number() over (order by b.v, a.k, b.k) as y from p a join c b on b.p = a.k order by y desc limit 2",
 			"select a.*, count(*) over (), row_number() over (order by b.v, a.k, b.k) from p a join c b on b.p = a.k order by 7 desc limit 2",
 			"select g as x, count(*) over () from p group by x order by x",
+			// Inside a larger term the name is that of the column.
+			"select g, count(*) over () as n from p group by g order by max(n) desc, g limit 2",
+			"select n + 1, count(*) over () as n from p group by n + 1 order by n + 1",
 			"select n / 2, count(*) over (), count(*) as c from p group by 1 order by 3 desc, 1",
 		)
 	})
@@ -601,6 +604,28 @@ func TestEngine_windowAdvice(t *testing.T) {
 				}
 				return each(func(_ int, row []string) []string { return append(row, counts[row[1]]) })(rows)
 			}},
+		{refused: "select k, 0 - row_number() over (order by k) as score from p order by score limit 3",
+			what: operand + ", which also orders and limits the rows if they come in the order of the expression", at: "row",
+			rewrite: "select k, row_number() over (order by k) from p", apply: func(rows []string) []string {
+				// p has eight rows, whose numbers are their keys.
+				rows = slices.Sorted(slices.Values(rows))
+				slices.Reverse(rows)
+				return each(func(_ int, row []string) []string { return []string{row[0], "-" + row[1]} })(rows[:3])
+			}},
+		{refused: "select g, count(*) filter (where n > 2) over (partition by g) from p order by k",
+			what: "FILTER beside a PARTITION BY; write the condition in the WHERE of a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY, and take a partition that it does not give as one without values", at: "count",
+			rewrite: "select g, count(*) from p where n > 2 group by g", apply: func(rows []string) []string {
+				var counted []string
+				for _, g := range []string{`"a"`, `"b"`, "null", `"a"`, "null", `"A"`, `"a"`, `"b"`} {
+					i := slices.IndexFunc(rows, func(row string) bool { return strings.HasPrefix(row, g+",") })
+					if i < 0 {
+						counted = append(counted, g+",0")
+						continue
+					}
+					counted = append(counted, rows[i])
+				}
+				return counted
+			}},
 		{refused: "select k, count(*) filter (where n = 3) over () from p order by k", what: filter, at: "count",
 			rewrite: "select k from p order by k", apply: func(rows []string) []string {
 				n := d.i.query("select count(*) from p where n = 3").rows[0]
@@ -635,7 +660,7 @@ func TestEngine_windowAdvice(t *testing.T) {
 		{refused: "select a, b, row_number() over (order by b) from m where a = 6 order by b",
 			what: "row_number under an ORDER BY that can tie; add a to the ORDER BY of its window", at: "row",
 			rewrite: "select a, b, row_number() over (order by b, a) from m where a = 6 order by b"},
-		{refused: "select k, row_number() over (order by k) * 10 from p order by k", what: operand, at: "row",
+		{refused: "select k, row_number() over (order by k) * 10 from p order by k", what: operand + ", which also orders and limits the rows if they come in the order of the expression", at: "row",
 			rewrite: "select k, row_number() over (order by k) from p order by k", apply: each(func(_ int, row []string) []string {
 				return []string{row[0], row[1] + "0"}
 			})},
@@ -754,8 +779,8 @@ func TestEngine_windowAdvice(t *testing.T) {
 		{refused: "select c.*, count(*) over () from p join c on c.p = p.k order by 4, c.k",
 			what: "count(*) over () in ORDER BY; leave it out, since every row has the same count", at: "4,",
 			rewrite: "select c.*, count(*) over () from p join c on c.p = p.k order by c.k"},
-		{refused: "select k, row_number() over (order by k) as rn from p order by 0 - rn limit 3",
-			what: "expression with a window function in ORDER BY; leave out the term, with any LIMIT, and order and limit the rows in the application", at: "0 - rn",
+		{refused: "select k, row_number() over (order by k) as rn from p order by 0 - row_number() over (order by k) limit 3",
+			what: "expression with a window function in ORDER BY; leave out the term, with any LIMIT, and order and limit the rows in the application", at: "0 - row",
 			rewrite: "select k, row_number() over (order by k) as rn from p", apply: func(rows []string) []string {
 				// p has eight rows, whose numbers sort as text.
 				rows = slices.Sorted(slices.Values(rows))
