@@ -104,6 +104,19 @@ const (
 	// the conditions, of which [attrRows] are left. Only a select with DISTINCT over a table has it.
 	// Its [attrOrder] says how equal rows came together: delivered by a key, or sorted in a spool.
 	attrDistinctRows = "statement.distinct.rows"
+	// attrBodies is how each common table expression and each subquery in FROM of a select ran, merged
+	// into the select around it or streamed, the innermost first, joined by commas. Only a select with
+	// one has it. [attrTable], [attrAccess], [attrIndex], and the attributes of a join are then those of
+	// the innermost select, which is the one that reads a table, and the others those of the select
+	// that gives the rows. The access is none also where no row of a body was asked for.
+	attrBodies = "statement.bodies"
+	// attrBodiesRows is the number of rows that the streamed bodies gave, together. The difference
+	// from [attrRows] tells how much the selects around them left out.
+	attrBodiesRows = "statement.bodies.rows"
+	// attrBodiesDirection is the direction that the engine drew for each streamed body, as
+	// [attrDirection], the innermost first, joined by commas, and empty for one whose order no draw
+	// decides. A statement without a draw for one has none.
+	attrBodiesDirection = "statement.bodies.direction"
 	// attrRowsRead is the number of rows that the statement read from the cache, whether or not its
 	// conditions held for them: by its scan or its get, by its subqueries, and, for an update, also
 	// the row that it reads to check a NULL for a column that does not take it, and each row again that
@@ -120,8 +133,8 @@ const (
 	// access, so beside [attrAccess] and [attrRowsRead] it tells a statement that reads more rows than it
 	// needs because it looks for a text by its pattern alone.
 	attrLikes = "statement.likes"
-	// attrSubqueries is the number of subqueries of a select, an update, or a delete, scalar or of
-	// EXISTS, which a statement without one does not have.
+	// attrSubqueries is the number of subqueries of a select, an update, or a delete, scalar, of
+	// EXISTS, or of IN, which a statement without one does not have.
 	attrSubqueries = "statement.subqueries"
 	// attrSubqueriesFound is the number of the subqueries of the statement that found a row, of
 	// those that it computed: 0 for a subquery whose value is NULL, or of EXISTS 0, because it found
@@ -137,17 +150,25 @@ const (
 	// the words of [attrAccess], in the order of the text, joined by commas: none also for a subquery
 	// of LIMIT 0, which reads nothing, and skipped for one in an OR that no row reached, which the
 	// statement did not compute. One in an OR that fails the statement has its access too, or none if it
-	// failed before it read.
+	// failed before it read. The subquery of IN can join tables, whose accesses a + joins,
+	// in the order of the text.
 	attrSubqueriesAccess = "statement.subqueries.access"
 	// attrSubqueriesIndex is the name of the index that each subquery of the statement read by,
 	// in the order of the text, joined by commas, empty for one that read by no index. A statement
-	// whose subqueries read by none has none.
+	// whose subqueries read by none has none. A + joins the indexes of the tables of a join, each empty for
+	// a table that is read by no index.
 	attrSubqueriesIndex = "statement.subqueries.index"
 	// attrSubqueriesOrder is how the rows of each subquery of the statement came in the order of
 	// its ORDER BY, in the words of [attrOrder], in the order of the text, joined by commas, empty for
 	// one without ORDER BY, for one of EXISTS, whose ORDER BY is not built, and for one of LIMIT 0,
 	// which reads nothing. A statement whose subqueries have no order has none.
 	attrSubqueriesOrder = "statement.subqueries.order"
+	// attrInValues is the number of distinct values that the subqueries of IN and NOT IN of the statement
+	// gave, together, without NULL, which it keeps until it ends. A statement that computed none has
+	// neither it nor attrInNull.
+	attrInValues = "statement.in.values"
+	// attrInNull is whether one of those subqueries gave a NULL: a NOT IN of it is true for no row.
+	attrInNull = "statement.in.null"
 	// attrNothing is whether a statement of IF NOT EXISTS or IF EXISTS did nothing because its object
 	// was there, or not there, as SQLite does nothing then: true, or false for one that went on to do
 	// what the plain statement does, also if it then failed, as in a read-only transaction. A
@@ -262,8 +283,16 @@ type report struct {
 	// its rows.
 	distinct *distinct
 	drawn    bool
+	// bodies says how each body of a select ran, as [attrBodies] says, and source is the scan of the
+	// select that gives the rows, once the access is chosen, which leads to those of the bodies.
+	bodies []string
+	source *scan
+	// ofBodies are the attributes that [report.readsBodies] gives once the statement has ended.
+	ofBodies []slog.Attr
 
 	spool core.SpoolUsage
+	// sets of the subqueries of IN that the statement holds open.
+	sets  []*valueSet
 	e     *Engine
 	start time.Duration
 	// moment of the statement, which the report carries, since every path of a statement has the
@@ -339,10 +368,17 @@ func (r *report) of(s stmt.Statement) {
 		r.kind, r.table, r.subqueries = "delete", s.Table.Value, len(s.Subqueries)
 		r.count(s.Where, nil, s.Subqueries)
 	case *stmt.Select:
-		r.kind, r.table, r.subqueries = "select", s.Table.Value, len(s.Subqueries)
-		r.grouped = len(s.GroupBy) > 0
-		r.count(s.On(), nil, nil)
-		r.count(s.Where, s.Having, s.Subqueries)
+		r.kind, r.grouped = "select", len(s.GroupBy) > 0
+		for {
+			r.subqueries += len(s.Subqueries)
+			r.count(s.On(), nil, nil)
+			r.count(s.Where, s.Having, s.Subqueries)
+			if s.Body == nil {
+				break
+			}
+			s = s.Body.Select
+		}
+		r.table = s.Table.Value
 	}
 }
 
@@ -370,6 +406,7 @@ func (r *report) count(conditions []stmt.Condition, having []stmt.Expression, su
 		r.count(nil, e.Operands, nil)
 	}
 	for _, s := range subqueries {
+		r.count(s.On(), nil, nil)
 		r.count(s.Where, s.Having, nil)
 	}
 }
@@ -382,12 +419,71 @@ func (r *report) reads(rd reader, built any) {
 	if s == nil {
 		return
 	}
+	if q, ok := built.(*named); ok {
+		r.bodies = q.bodies
+	}
+	r.source = s
 	r.join, r.distinct, r.drawn = s.join, s.distinct, s.distinct.drawn(s.access)
 	r.access, r.index, r.order = s.access.describe()
 	r.reader, r.before, r.read = rd, rd.rowsRead(), s.subqueries
 	for _, sub := range s.subqueries {
 		r.before -= sub.rows
 	}
+}
+
+// readsBodies records, at the end of a select that streams a body, what the bodies read: how the innermost
+// reads its table, and what the subqueries of each read. It gives the attributes of the bodies.
+func (r *report) readsBodies() []slog.Attr {
+	if r.bodies == nil {
+		return nil
+	}
+	attrs := []slog.Attr{slog.String(attrBodies, strings.Join(r.bodies, ","))}
+	s := r.source
+	if s == nil || !s.streams {
+		return attrs
+	}
+	var rows int64
+	var directions []string
+	drawn, streamed := false, 0
+	for s != nil && s.streams {
+		body := s.body
+		rows += body.given
+		s = body.scanned()
+		direction := ""
+		if s != nil && body.how.drawn && (body.grouped || s.access.order != delivered || s.distinct.drawn(s.access)) && (s.distinct == nil || s.distinct.drawn(s.access)) {
+			drawn, direction = true, "forward"
+			if body.how.backward {
+				direction = "backward"
+			}
+		}
+		directions = append(directions, direction)
+		if s != nil {
+			r.read = slices.Concat(s.subqueries, r.read)
+		}
+		r.access, r.index = "none", ""
+		if s != nil && !s.streams {
+			r.access, r.index, _ = s.access.describe()
+			r.join = s.join
+		} else if body.src != nil && s == nil {
+			// The innermost has no FROM.
+			r.access = ""
+		}
+	}
+	attrs = append(attrs, slog.Int64(attrBodiesRows, rows))
+	if drawn {
+		for _, how := range r.bodies {
+			// A body around the innermost that is not run hides those in it.
+			if how == "streamed" {
+				streamed++
+			}
+		}
+		for len(directions) < streamed {
+			directions = append(directions, "")
+		}
+		slices.Reverse(directions)
+		attrs = append(attrs, slog.String(attrBodiesDirection, strings.Join(directions, ",")))
+	}
+	return attrs
 }
 
 // describe the access as the event of a statement names it: its kind as [attrAccess] says, the name
@@ -502,17 +598,19 @@ func (j *nestedLoop) attrs() []slog.Attr {
 
 // subqueryAttrs of what the subqueries of the statement read: [attrSubqueriesFound],
 // [attrSubqueriesRowsRead], [attrSubqueriesAccess], and [attrSubqueriesIndex] and
-// [attrSubqueriesOrder] where a subquery has an index or an order.
+// [attrSubqueriesOrder] where a subquery has an index or an order, and [attrInValues] and [attrInNull]
+// where one is of IN.
 func (r *report) subqueryAttrs() []slog.Attr {
 	var found int
-	var rows int64
+	var rows, values int64
 	var access, index, order []string
-	indexed, ordered := false, false
+	indexed, ordered, set, null := false, false, false, false
 	for _, sub := range r.read {
 		if sub.found {
 			found++
 		}
 		rows += sub.rows
+		set, null, values = set || sub.set, null || sub.null, values+sub.values
 		access, index, order = append(access, sub.access), append(index, sub.index), append(order, sub.order)
 		indexed, ordered = indexed || sub.index != "", ordered || sub.order != ""
 	}
@@ -522,6 +620,9 @@ func (r *report) subqueryAttrs() []slog.Attr {
 	}
 	if ordered {
 		attrs = append(attrs, slog.String(attrSubqueriesOrder, strings.Join(order, ",")))
+	}
+	if set {
+		attrs = append(attrs, slog.Int64(attrInValues, values), slog.Bool(attrInNull, null))
 	}
 	return attrs
 }
@@ -563,7 +664,12 @@ func (r *report) end(ctx context.Context, err error) {
 	if r.ended {
 		return
 	}
-	r.ended = true
+	r.ended, r.ofBodies = true, r.readsBodies()
+	for _, s := range r.sets {
+		// The statement has its outcome, which a failure to remove its values does not change.
+		_ = s.close(ctx)
+	}
+	r.sets = nil
 	ctx = r.trace(ctx)
 	if r.span == nil {
 		// The engine has no tracer: the event alone, with nothing built for a span.
@@ -590,6 +696,7 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	if r.kind != "" {
 		attrs = append(attrs, slog.String(attrKind, r.kind), slog.String(attrTable, r.table))
 	}
+	attrs = append(attrs, r.ofBodies...)
 	if level == slog.LevelDebug {
 		attrs = append(attrs, slog.String(attrSQL, r.sql))
 	}

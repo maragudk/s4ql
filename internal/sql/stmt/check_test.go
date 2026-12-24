@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -61,6 +62,23 @@ func (o outcome) String() string {
 		"syntax error where SQLite does not say", "not supported where SQLite does not say"}[o]
 }
 
+// aliasedGroups reports whether a select of s names an alias in its GROUP BY.
+func aliasedGroups(s stmt.Statement) bool {
+	var within func(s *stmt.Select) bool
+	within = func(s *stmt.Select) bool {
+		return s.AliasedGroups() || s.Body != nil && within(s.Body.Select) || slices.ContainsFunc(s.Subqueries, func(s stmt.Select) bool { return within(&s) })
+	}
+	switch s := s.(type) {
+	case *stmt.Select:
+		return within(s)
+	case *stmt.Update:
+		return slices.ContainsFunc(s.Subqueries, func(s stmt.Select) bool { return within(&s) })
+	case *stmt.Delete:
+		return slices.ContainsFunc(s.Subqueries, func(s stmt.Select) bool { return within(&s) })
+	}
+	return false
+}
+
 // verify the answer of [stmt.Check] on src against SQLite: text that is not UTF-8 or that has a NUL
 // byte is not supported, at its first such byte; a syntax error of SQLite is given exactly, with its
 // result codes; a text that SQLite parses is never a syntax error; a "not supported" error has the
@@ -69,11 +87,11 @@ func (o outcome) String() string {
 func verify(t testing.TB, src string) (outcome, stmt.Statement) {
 	t.Helper()
 	s, err := stmt.Check(src)
-	// A select whose GROUP BY names an alias holds a pointer to what is left to do.
+	// A select whose GROUP BY names an alias holds a pointer to what is left to do, and a body is one.
 	shown := func(s stmt.Statement, err error) string {
 		return regexp.MustCompile(`0x[0-9a-f]{6,}`).ReplaceAllString(fmt.Sprint(s, err), "pointer")
 	}
-	if s2, err2 := stmt.Check(src); shown(s2, err2) != shown(s, err) {
+	if s2, err2 := stmt.Check(src); shown(s2, err2) != shown(s, err) || !aliasedGroups(s) && !reflect.DeepEqual(s2, s) {
 		t.Fatalf("%q: two calls give %v %v and %v %v", src, s, err, s2, err2)
 	}
 	var se *sqlerr.Error
@@ -133,6 +151,11 @@ func verify(t testing.TB, src string) (outcome, stmt.Statement) {
 		// SQLite counts the values of rows of literals while it parses, which stops it early too.
 		if v.Message != i.RowsError().Message {
 			t.Fatalf("%q: is supported with the error %q of its rows, SQLite gives %+v", src, i.RowsError(), v)
+		}
+	} else if sel, ok := s.(*stmt.Select); ok && sel.WithError() != nil && v.Kind == oracle.NotSaid && v.Reason == oracle.StoppedEarly {
+		// SQLite finds two common table expressions of one name while it parses, which stops it early too.
+		if v.Message != sel.WithError().Message {
+			t.Fatalf("%q: is supported with the error %q of its WITH, SQLite gives %+v", src, sel.WithError(), v)
 		}
 	} else if v.Kind != oracle.Parses {
 		t.Fatalf("%q: is supported, SQLite gives %+v", src, v)
@@ -327,7 +350,7 @@ func TestCheck_corpus(t *testing.T) {
 	if slow() {
 		sqls = every(sqls, 10)
 	}
-	excused(t, verifyAll(t, sqls), 62, 232)
+	excused(t, verifyAll(t, sqls), 62, 231)
 }
 
 // TestCheck_corpusMutants checks the pass against SQLite on one-token mutants of the corpus.
@@ -340,7 +363,7 @@ func TestCheck_corpusMutants(t *testing.T) {
 	for i, sql := range entries {
 		sqls = append(sqls, parsetest.Mutants(sql, *seed+uint64(i), 1)...)
 	}
-	excused(t, verifyAll(t, sqls), 78, 178)
+	excused(t, verifyAll(t, sqls), 78, 177)
 }
 
 var grammarCount = flag.Int("grammar", 20000, "sentences of the grammar in TestCheck_grammar")
@@ -1078,11 +1101,11 @@ var checkCases = []checkCase{
 	{name: "indexed by", src: "select * from t indexed by i", err: "s4ql: not supported: INDEXED BY (at offset 16)"},
 	{name: "not indexed", src: "select * from t not indexed", err: "s4ql: not supported: NOT INDEXED (at offset 16)"},
 	{name: "a table in parentheses", src: "select * from (t)", err: "s4ql: not supported: join in parentheses; write the tables one after another without them (at offset 14)"},
-	{name: "a subquery", src: "select * from (select 1)", err: "s4ql: not supported: subquery in FROM (at offset 14)"},
+	{name: "a subquery", src: "select * from (select 1)", want: &stmt.Select{Span: stmt.Span{Start: 0, End: 24}, Body: &stmt.Body{Select: &stmt.Select{Span: stmt.Span{Start: 15, End: 23}, Results: []stmt.ResultColumn{{Value: lit(stmt.Integer(1), 22, 23), Text: "1"}}}}}},
 	{name: "a table-valued function", src: "select * from json_each('[]')", err: "s4ql: not supported: table-valued function (at offset 14)"},
 	{name: "a compound", src: "select * from t union select * from t", err: "s4ql: not supported: compound SELECT (at offset 16)"},
 	{name: "values", src: "values (1)", err: "s4ql: not supported: VALUES as a statement; write SELECT with the values of one row, without FROM, once for each row (at offset 0)"},
-	{name: "with", src: "with c as (select 1) select * from c", err: "s4ql: not supported: WITH clause; run its SELECT as a statement of its own and give what it reads as arguments (at offset 0)"},
+	{name: "with", src: "with c as (select 1) select * from c", want: &stmt.Select{Span: stmt.Span{Start: 0, End: 36}, Table: name("c", "c", 35), Body: &stmt.Body{Name: name("c", "c", 5), Select: &stmt.Select{Span: stmt.Span{Start: 11, End: 19}, Results: []stmt.ResultColumn{{Value: lit(stmt.Integer(1), 18, 19), Text: "1"}}}}}},
 	{name: "on after the table", src: "select * from t on 1", err: "s4ql: not supported: ON clause (at offset 16)"},
 
 	// DROP.
@@ -1365,7 +1388,7 @@ var checkCases = []checkCase{
 	{name: "OR of comparisons as a value", src: "select k, v = 1 or w = 2 from t", err: "s4ql: not supported: OR as a value; select each condition as a result column of its own (at offset 10)"},
 	{name: "IS of a value other than NULL as a result column", src: "select v is 1 from t", err: "s4ql: not supported: IS with a value other than NULL (at offset 12)"},
 	{name: "IS DISTINCT FROM as a result column", src: "select v is distinct from w from t", err: "s4ql: not supported: IS DISTINCT FROM (at offset 12)"},
-	{name: "IN of a subquery as a result column", src: "select v in (select k from u) from t", err: "s4ql: not supported: IN of a subquery (at offset 7)"},
+	{name: "IN of a subquery as a result column", src: "select v in (select k from u) from t", err: "s4ql: not supported: IN of a subquery as a value; run the subquery as a statement of its own first, and write its values in the list (at offset 7)"},
 	{name: "a scalar subquery compared as a result column", src: "select v = (select k from u) from t", err: "s4ql: not supported: subquery (at offset 11)"},
 	{name: "an alias in the select list of EXISTS", src: "select exists (select k as n from u) from t", err: "s4ql: not supported: alias in a subquery (at offset 24)"},
 	{name: "EXISTS in the subquery of EXISTS", src: "select exists (select k from u where exists (select k from u)) from t", err: "s4ql: not supported: subquery in a subquery (at offset 37)"},
@@ -1403,18 +1426,18 @@ var checkCases = []checkCase{
 		want: &stmt.Insert{Span: stmt.Span{Start: 0, End: 90}, Table: name("t", "t", 12), Values: []stmt.Term{lit(stmt.Integer(1), 22, 23), lit(stmt.Integer(2), 25, 26)}, Conflict: doUpdate(28, 90, []stmt.Name{name("k", "k", 41)}, []stmt.Assignment{set(name("v", "v", 58), lit(stmt.Integer(1), 62, 63))}, condExprIn(exc(70, "v", 79), stmt.OpIn, lit(stmt.Integer(1), 85, 86), ex(ec("v", 88), 88, 89)))}},
 	{name: "IN in the WHERE of EXISTS and of a scalar subquery", src: "select k from t where exists (select * from u where x in (1, ?)) and k = (select x from u where x not in (2))",
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 109}, Table: name("t", "t", 14), Columns: []stmt.Name{name("k", "k", 7)}, Where: []stmt.Condition{condExists(1, 22, 64), cond(name("k", "k", 69), stmt.OpEqual, sub(2, 73, 109))}, Subqueries: []stmt.Select{{Span: stmt.Span{Start: 30, End: 63}, Table: name("u", "u", 44), Where: []stmt.Condition{condIn(name("x", "x", 52), stmt.OpIn, lit(stmt.Integer(1), 58, 59), param(1, 61))}}, {Span: stmt.Span{Start: 74, End: 108}, Table: name("u", "u", 88), Columns: []stmt.Name{name("x", "x", 81)}, Where: []stmt.Condition{condIn(name("x", "x", 96), stmt.OpNotIn, lit(stmt.Integer(2), 106, 107))}}}}},
-	{name: "an empty IN list", src: "select k from t where k in ()", err: "s4ql: not supported: empty IN list (at offset 28)"},
-	{name: "an empty NOT IN list as a result column", src: "select k not in () from t", err: "s4ql: not supported: empty IN list (at offset 17)"},
+	{name: "an empty IN list", src: "select k from t where k in ()", err: "s4ql: not supported: empty IN list; write 0 for IN and 1 for NOT IN, or as a condition 1 = 0 and 1 = 1 (at offset 28)"},
+	{name: "an empty NOT IN list as a result column", src: "select k not in () from t", err: "s4ql: not supported: empty IN list; write 0 for IN and 1 for NOT IN, or as a condition 1 = 0 and 1 = 1 (at offset 17)"},
 	{name: "a subquery in an IN list", src: "select k from t where k in ((select x from u), 1)", err: "s4ql: not supported: subquery in an IN list (at offset 28)"},
 	{name: "a subquery after a sign in an IN list", src: "select k from t where k in (1, -(select x from u))", err: "s4ql: not supported: subquery in an IN list (at offset 31)"},
 	{name: "a subquery in an IN list of a result column", src: "select k in (1, (select x from u)) from t", err: "s4ql: not supported: subquery in an IN list (at offset 16)"},
-	{name: "IN of a table", src: "select k from t where k in u", err: "s4ql: not supported: IN of a table (at offset 22)"},
-	{name: "NOT IN of a table-valued function", src: "select k from t where k not in json_each(1)", err: "s4ql: not supported: IN of a table (at offset 22)"},
-	{name: "IN of a table as a result column", src: "select k in u from t", err: "s4ql: not supported: IN of a table (at offset 7)"},
+	{name: "IN of a table", src: "select k from t where k in u", err: "s4ql: not supported: IN of a table; write IN (SELECT ... FROM ...) with the column of the table (at offset 22)"},
+	{name: "NOT IN of a table-valued function", src: "select k from t where k not in json_each(1)", err: "s4ql: not supported: IN of a table-valued function; write its values in the list, as in x IN (?, ?) (at offset 22)"},
+	{name: "IN of a table as a result column", src: "select k in u from t", err: "s4ql: not supported: IN of a table; run a SELECT of its column as a statement of its own first, and write the values in the list (at offset 7)"},
 	{name: "a row value before IN", src: "select k from t where (k, v) in ((1, 2))", err: "s4ql: not supported: row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN, or ((a <> 1 OR b <> 2) AND (a <> 3 OR b <> 4)) for NOT IN (at offset 22)"},
 	{name: "a row value before IN of VALUES", src: "select k from t where (k, v) in (values (1, 2), (3, 4))", err: "s4ql: not supported: row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN, or ((a <> 1 OR b <> 2) AND (a <> 3 OR b <> 4)) for NOT IN (at offset 22)"},
-	{name: "a row value before IN of VALUES and a subquery", src: "select k from t where (k, v) in (values (1, 2) except select 1, 2)", err: "s4ql: not supported: IN of a subquery (at offset 22)"},
-	{name: "a row value before IN of a subquery", src: "select k from t where (k, v) in (select 1, 2)", err: "s4ql: not supported: IN of a subquery (at offset 22)"},
+	{name: "a row value before IN of VALUES and a subquery", src: "select k from t where (k, v) in (values (1, 2) except select 1, 2)", err: "s4ql: not supported: row value before IN; run the subquery as a statement of its own first, and compare its columns with those of each row, as in (a = ? AND b = ?) OR (a = ? AND b = ?) (at offset 22)"},
+	{name: "a row value before IN of a subquery", src: "select k from t where (k, v) in (select 1, 2)", err: "s4ql: not supported: row value before IN; run the subquery as a statement of its own first, and compare its columns with those of each row, as in (a = ? AND b = ?) OR (a = ? AND b = ?) (at offset 22)"},
 	{name: "a row value in an IN list", src: "select k from t where k in ((1, 2))", err: "s4ql: not supported: row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN, or ((a <> 1 OR b <> 2) AND (a <> 3 OR b <> 4)) for NOT IN (at offset 28)"},
 	{name: "a parameter before IN", src: "select k from t where ? in (k, v)",
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 33}, Table: name("t", "t", 14), Columns: []stmt.Name{name("k", "k", 7)}, Where: []stmt.Condition{{Tested: param(1, 22), Operator: stmt.OpIn, List: []stmt.Term{ex(ec("k", 28), 28, 29), ex(ec("v", 31), 31, 32)}}}}},
@@ -1433,7 +1456,7 @@ var checkCases = []checkCase{
 	{name: "IN in parentheses as an operand in SET", src: "update t set v = (k in (1)) + 1", err: "s4ql: not supported: IN as an operand (at offset 18)"},
 	{name: "IN in SET", src: "update t set v = k in (1)", err: "s4ql: not supported: IN (at offset 17)"},
 	{name: "IN in parentheses in SET", src: "update t set v = (k in (1))", err: "s4ql: not supported: IN (at offset 18)"},
-	{name: "IN of a subquery in parentheses in SET", src: "update t set v = (k in (select x from u))", err: "s4ql: not supported: IN of a subquery (at offset 18)"},
+	{name: "IN of a subquery in parentheses in SET", src: "update t set v = (k in (select x from u))", err: "s4ql: not supported: IN of a subquery in SET; select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction (at offset 18)"},
 	{name: "IN in VALUES", src: "insert into t values (1 in (1))", err: "s4ql: not supported: IN; compute the value in the application and pass it as a ? (at offset 22)"},
 	{name: "IN in ORDER BY", src: "select k from t order by k in (1)", err: "s4ql: not supported: expression in ORDER BY; add it to the select list with an alias that is no column, and order by the alias (at offset 25)"},
 	{name: "IN in RETURNING", src: "delete from t returning k in (1)",
@@ -2083,7 +2106,7 @@ var checkCases = []checkCase{
 	{name: "a subquery as the operand of CASE", src: "select case (select k from u) when 1 then 1 end from t", err: "s4ql: not supported: subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN (at offset 12)"},
 	{name: "EXISTS in the condition of a CASE", src: "select case when exists (select k from u) then 1 end from t", err: "s4ql: not supported: subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN (at offset 17)"},
 	{name: "NOT EXISTS in the condition of a CASE", src: "select case when not exists (select k from u) then 1 end from t", err: "s4ql: not supported: subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN (at offset 17)"},
-	{name: "IN of a select in the condition of a CASE", src: "select case when v in (select k from u) then 1 end from t", err: "s4ql: not supported: subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN (at offset 17)"},
+	{name: "IN of a select in the condition of a CASE", src: "select case when v in (select k from u) then 1 end from t", err: "s4ql: not supported: IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own first, and write them in the list, or, if it names a column of this statement, run it for each row with the values of the row as arguments, and compute the CASE or the function in the application (at offset 17)"},
 	{name: "a comparison as a value of coalesce", src: "select coalesce(v = 1, 0) from t", err: "s4ql: not supported: condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END (at offset 16)"},
 	{name: "a comparison after THEN", src: "select case when v = 1 then v > 0 end from t", err: "s4ql: not supported: condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END (at offset 28)"},
 	{name: "a test for NULL after ELSE", src: "select case when v = 1 then 1 else v is null end from t", err: "s4ql: not supported: condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END (at offset 35)"},
@@ -2097,8 +2120,8 @@ var checkCases = []checkCase{
 	{name: "NOT BETWEEN in the condition of a CASE", src: "select case when v not between 1 and 2 then 1 end from t", err: "s4ql: not supported: NOT BETWEEN in a condition of CASE or iif; write a WHEN with < and a WHEN with >, with the same THEN (at offset 17)"},
 	{name: "EXISTS as a value of coalesce", src: "select coalesce(exists (select k from u), 0) from t", err: "s4ql: not supported: subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN (at offset 16)"},
 	{name: "NOT EXISTS as a value of coalesce", src: "select coalesce(not exists (select k from u), 0) from t", err: "s4ql: not supported: subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN (at offset 16)"},
-	{name: "IN of a select beside the operand of CASE", src: "select case v when v in (select k from u) then 1 end from t", err: "s4ql: not supported: subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN (at offset 19)"},
-	{name: "IN of a table in the condition of iif", src: "select iif(v in u, 1, 0) from t", err: "s4ql: not supported: subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN (at offset 11)"},
+	{name: "IN of a select beside the operand of CASE", src: "select case v when v in (select k from u) then 1 end from t", err: "s4ql: not supported: IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own first, and write them in the list, with the test as CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END, or, if it names a column of this statement, run it for each row with the values of the row as arguments, and compute the CASE or the function in the application (at offset 19)"},
+	{name: "IN of a table in the condition of iif", src: "select iif(v in u, 1, 0) from t", err: "s4ql: not supported: IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own first, and write them in the list, or, if it names a column of this statement, run it for each row with the values of the row as arguments, and compute the CASE or the function in the application (at offset 11)"},
 	{name: "a negated subquery before IS in the condition of a CASE", src: "select case when -(select k from u) is null then 1 end from t", err: "s4ql: not supported: subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN (at offset 18)"},
 	{name: "TRUE as the condition of iif", src: "select iif(true, 1, 0) from t", err: "s4ql: not supported: TRUE or FALSE as a condition of CASE or iif; write 1 = 1 or 1 = 0, or \"true\" <> 0 for a column of that name (at offset 11)"},
 	{name: "a subquery in a coalesce in a default", src: "create table t (k int primary key, v int default (coalesce((select 1), 1))) strict, without rowid", err: "s4ql: not supported: subquery in a DEFAULT (at offset 59)"},
@@ -2126,6 +2149,9 @@ var checkCases = []checkCase{
 	{name: "a text of a CASE in max in arithmetic", src: "select max(case when v = 1 then 'a' end) + 1 from t", err: "s4ql: not supported: text in arithmetic (at offset 7)"},
 	{name: "a CASE in VALUES", src: "insert into t values (case when 1 = 1 then 1 end)",
 		want: insertOf(49, nil, ex(ecase(stmt.ExprCase, 22, 48, ecmp(stmt.OpEqual, 32, 37, ev(stmt.Integer(1), 32, 33), ev(stmt.Integer(1), 36, 37)), ev(stmt.Integer(1), 43, 44)), 22, 48))},
+	{name: "IN of a select in VALUES", src: "insert into t values (1 in (select k from u))", err: "s4ql: not supported: IN of a subquery in VALUES; compute the value in the application and pass it as a ? (at offset 22)"},
+	{name: "IN of a select in the condition of a CASE in VALUES", src: "insert into t values (case when 1 in (select k from u) then 1 end)", err: "s4ql: not supported: IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own, in the same transaction, and write them in the list (at offset 32)"},
+	{name: "IN of a table in a coalesce in VALUES", src: "insert into t values (coalesce(1 in u, 2))", err: "s4ql: not supported: IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own, in the same transaction, and write them in the list, with the test as CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END (at offset 31)"},
 	{name: "a subquery in a coalesce in VALUES", src: "insert into t values (coalesce((select 1), 2))", err: "s4ql: not supported: subquery in CASE or a function; run it on its own, in the same transaction, and pass its value as a ? (at offset 31)"},
 	{name: "OR in parentheses in a CASE in VALUES", src: "insert into t values (case when 1 = 2 and (1 = 2 or 1 = 1) then 1 end)", err: "s4ql: not supported: OR in a condition of CASE or iif; write a WHEN for each side, with the same THEN (at offset 42)"},
 	{name: "a coalesce in VALUES", src: "insert into t values (coalesce(1, 2))",
@@ -2142,13 +2168,18 @@ var checkCases = []checkCase{
 	{name: "a default of a CASE of several types", src: "create table t (k int primary key, v int default (case when 1 = 1 then 1 else 1.5 end)) strict, without rowid", err: "s4ql: not supported: DEFAULT of values of several types; write every one with the type of the column, such as 0.0 instead of 0 for a REAL column (at offset 49)"},
 	{name: "case in where", src: "select * from t where v = case when 1 then 1 end", err: "s4ql: not supported: condition of CASE or iif without a comparison; write <> 0 after an integer, or <> 0.0 after a real (at offset 36)"},
 	{name: "a cast in where", src: "select * from t where v = cast(1 as int)", err: "s4ql: not supported: CAST (at offset 26)"},
-	{name: "an in with a parameter after and", src: "select * from t where v = 1 and w in (select v from u where v = ?)", err: "s4ql: not supported: IN of a subquery (at offset 32)"},
+	{name: "an in with a parameter after and", src: "select * from t where v = 1 and w in (select v from u where v = ?)",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 66}, Table: name("t", "t", 14), Where: []stmt.Condition{
+			cond(name("v", "v", 22), stmt.OpEqual, lit(stmt.Integer(1), 26, 27)), condSet(name("w", "w", 32), stmt.OpIn, 1, 37, 66)},
+			Subqueries: []stmt.Select{{Span: stmt.Span{Start: 38, End: 65}, Set: true, Table: name("u", "u", 52), Columns: []stmt.Name{name("v", "v", 45)},
+				Where: []stmt.Condition{cond(name("v", "v", 60), stmt.OpEqual, param(1, 64))}}}}},
 	{name: "a comma between conditions", src: "select * from t where v = 1, w = 2", err: `near ",": syntax error`},
 	{name: "and at the end", src: "select * from t where v = 1 and", err: "incomplete input"},
 	{name: "two operators", src: "select * from t where v == == 1", err: `near "==": syntax error`},
 	{name: "a join before where", src: "select * from t, u where v = 1", err: "s4ql: not supported: comma join (at offset 15)"},
 	{name: "indexed by before where", src: "select * from t indexed by i where v = 1", err: "s4ql: not supported: INDEXED BY (at offset 16)"},
-	{name: "a where in a subquery in FROM", src: "select * from (select * from u where v = 1)", err: "s4ql: not supported: subquery in FROM (at offset 14)"},
+	{name: "a where in a subquery in FROM", src: "select * from (select * from u where v = 1)", want: &stmt.Select{Span: stmt.Span{Start: 0, End: 43},
+		Body: &stmt.Body{Select: &stmt.Select{Span: stmt.Span{Start: 15, End: 42}, Table: name("u", "u", 29), Where: []stmt.Condition{{Column: name("v", "v", 37), Operator: stmt.OpEqual, Value: lit(stmt.Integer(1), 41, 42)}}}}}},
 	{name: "a where in an insert", src: "insert into t select * from u where v = 1", err: "s4ql: not supported: INSERT with SELECT; read the rows with SELECT and insert them with one INSERT of several rows (at offset 14)"},
 	{name: "a where in create table as", src: "create table t as select * from u where v = 1", err: "s4ql: not supported: CREATE TABLE AS (at offset 15)"},
 
@@ -2987,9 +3018,53 @@ var checkCases = []checkCase{
 	{name: "a subquery on the left in the where of a subquery", src: "select * from t where k = (select k from u where (select x from w) < x)", err: "s4ql: not supported: subquery in a subquery (at offset 49)"},
 	{name: "a subquery after a sign in the where of a subquery", src: "select * from t where k = (select k from u where x = -(select x from w))", err: "s4ql: not supported: subquery after a sign (at offset 54)"},
 	{name: "a subquery after is in the where of a subquery", src: "select * from t where k = (select k from u where x is (select x from w))", err: "s4ql: not supported: IS with a value other than NULL (at offset 54)"},
-	{name: "a subquery in from in a subquery", src: "select * from t where k = (select k from (select k from u))", err: "s4ql: not supported: subquery in FROM (at offset 41)"},
-	{name: "in with a subquery", src: "select * from t where k in (select k from u)", err: "s4ql: not supported: IN of a subquery (at offset 22)"},
-	{name: "not in with a subquery", src: "select * from t where k not in (select k from u)", err: "s4ql: not supported: IN of a subquery (at offset 22)"},
+	{name: "a subquery in from in a subquery", src: "select * from t where k = (select k from (select k from u))", err: "s4ql: not supported: subquery in FROM of a subquery; run the outer subquery in a statement of its own, and give its value as an argument (at offset 41)"},
+	{name: "in with a subquery", src: "select * from t where k in (select k from u)",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 44}, Table: name("t", "t", 14), Where: []stmt.Condition{condSet(name("k", "k", 22), stmt.OpIn, 1, 27, 44)},
+			Subqueries: []stmt.Select{{Span: stmt.Span{Start: 28, End: 43}, Set: true, Table: name("u", "u", 42), Columns: []stmt.Name{name("k", "k", 35)}}}}},
+	{name: "not in with a subquery", src: "select * from t where k not in (select k from u)",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 48}, Table: name("t", "t", 14), Where: []stmt.Condition{condSet(name("k", "k", 22), stmt.OpNotIn, 1, 31, 48)},
+			Subqueries: []stmt.Select{{Span: stmt.Span{Start: 32, End: 47}, Set: true, Table: name("u", "u", 46), Columns: []stmt.Name{name("k", "k", 39)}}}}},
+	{name: "in with a subquery of an expression, after an expression, with the parameters of each in the order of the text",
+		src: "delete from t where k + ? in (select v + ? from u where w > ?) and k = ?",
+		want: &stmt.Delete{Span: stmt.Span{Start: 0, End: 72}, Table: name("t", "t", 12), Where: []stmt.Condition{
+			{Expression: eop(stmt.ExprAdd, 20, 25, ec("k", 20), ep(1, 24)), Operator: stmt.OpIn, Value: sub(1, 29, 62)}, cond(name("k", "k", 67), stmt.OpEqual, param(4, 71))},
+			Subqueries: []stmt.Select{{Span: stmt.Span{Start: 30, End: 61}, Set: true, Table: name("u", "u", 48),
+				Results: []stmt.ResultColumn{{Value: ex(eop(stmt.ExprAdd, 37, 42, ec("v", 37), ep(2, 41)), 37, 42), Text: "v + ?"}},
+				Where:   []stmt.Condition{cond(name("w", "w", 56), stmt.OpGreater, param(3, 60))}}}}},
+	{name: "in with a subquery of two columns, which SQLite refuses once it has the names", src: "update t set v = 1 where k in (select k, x from u)",
+		want: &stmt.Update{Span: stmt.Span{Start: 0, End: 50}, Table: name("t", "t", 7), Set: []stmt.Assignment{set(name("v", "v", 13), lit(stmt.Integer(1), 17, 18))},
+			Where:      []stmt.Condition{condSet(name("k", "k", 25), stmt.OpIn, 1, 30, 50)},
+			Subqueries: []stmt.Select{{Span: stmt.Span{Start: 31, End: 49}, Set: true, Table: name("u", "u", 48), Columns: []stmt.Name{name("k", "k", 38), name("x", "x", 41)}}}}},
+	{name: "in with a subquery in having", src: "select k from t group by k having k in (select k from u where v = ?) or k = ?",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 77}, Table: name("t", "t", 14), Results: []stmt.ResultColumn{{Column: name("k", "k", 7)}}, GroupBy: []stmt.Expression{ec("k", 25)}, GroupOffsets: []int{25}, GroupResults: []int{0},
+			Having: []stmt.Expression{{Kind: stmt.ExprOr, Span: stmt.Span{Start: 34, End: 77}, Operands: []stmt.Expression{
+				{Kind: stmt.ExprIn, Operator: stmt.OpIn, Subquery: 1, Operands: []stmt.Expression{ec("k", 34)}, Span: stmt.Span{Start: 34, End: 68}},
+				{Kind: stmt.ExprCompare, Operator: stmt.OpEqual, Operands: []stmt.Expression{ec("k", 72), ep(2, 76)}, Span: stmt.Span{Start: 72, End: 77}}}}},
+			Subqueries: []stmt.Select{{Span: stmt.Span{Start: 40, End: 67}, Set: true, Table: name("u", "u", 54), Columns: []stmt.Name{name("k", "k", 47)},
+				Where: []stmt.Condition{cond(name("v", "v", 62), stmt.OpEqual, param(1, 66))}}}}},
+	{name: "a row value before in with a subquery", src: "select * from t where (k, v) in (select k, v from u)", err: "s4ql: not supported: row value before IN; run the subquery as a statement of its own first, and compare its columns with those of each row, as in (a = ? AND b = ?) OR (a = ? AND b = ?) (at offset 22)"},
+	{name: "a row value before not in with a subquery", src: "select * from t where (k, v) not in (select k, v from u)", err: "s4ql: not supported: row value before IN; run the subquery as a statement of its own first, and compare its columns with those of each row, as in (a <> ? OR b <> ?) AND (a <> ? OR b <> ?) (at offset 22)"},
+	{name: "in with a subquery in a scalar subquery", src: "select * from t where k = (select k from u where x in (select x from w))", err: "s4ql: not supported: IN of a subquery in a subquery; run the inner SELECT as a statement of its own first, and write its values in the list (at offset 49)"},
+	{name: "in with a subquery in exists", src: "select * from t where exists (select k from u where x in (select x from w))", err: "s4ql: not supported: IN of a subquery in a subquery; run the inner SELECT as a statement of its own first, and write its values in the list (at offset 52)"},
+	{name: "in with a subquery in one of in", src: "select * from t where k in (select k from u where x in (select x from w))", err: "s4ql: not supported: IN of a subquery in a subquery; run the inner SELECT as a statement of its own first, and write its values in the list (at offset 50)"},
+	{name: "a scalar subquery in one of in", src: "select * from t where k in (select k from u where x = (select x from w))", err: "s4ql: not supported: subquery in a subquery; run the inner SELECT as a statement of its own first, and write what it gives as arguments (at offset 54)"},
+	{name: "exists in a subquery of in", src: "select * from t where k in (select k from u where exists (select x from w))", err: "s4ql: not supported: subquery in a subquery; run the inner SELECT as a statement of its own first, and write what it gives as arguments (at offset 50)"},
+	{name: "in with a subquery in do update", src: "insert into t values (1) on conflict (k) do update set v = 1 where k in (select k from u)", err: "s4ql: not supported: IN of a subquery in DO UPDATE; run the subquery as a statement of its own first, and write its values in the list (at offset 67)"},
+	{name: "in with a subquery in set", src: "update t set v = k in (select k from u)", err: "s4ql: not supported: IN of a subquery in SET; select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction (at offset 17)"},
+	{name: "in with a union", src: "select * from t where k in (select k from u union all select k from w)", err: "s4ql: not supported: compound SELECT in a subquery of IN; write one IN for each SELECT, joined by OR (at offset 22)"},
+	{name: "not in with a union", src: "select * from t where k not in (select k from u union select k from w)", err: "s4ql: not supported: compound SELECT in a subquery of NOT IN; write one NOT IN for each SELECT, joined by AND (at offset 22)"},
+	{name: "in with a union and a limit", src: "select * from t where k in (select k from u union select k from w limit 1)", err: "s4ql: not supported: compound SELECT in a subquery of IN; run each SELECT as a statement of its own first, combine their rows in the application, and write the values in the list (at offset 22)"},
+	{name: "in with an except", src: "select * from t where k in (select k from u except select k from w)", err: "s4ql: not supported: compound SELECT in a subquery of IN; run each SELECT as a statement of its own first, combine their rows in the application, and write the values in the list (at offset 22)"},
+	{name: "in with values", src: "select * from t where k in (values (1), (2))", err: "s4ql: not supported: IN of VALUES; write the values in the list, as in x IN (1, 2) (at offset 22)"},
+	{name: "in with a select without from", src: "select * from t where k in (select 1)", err: "s4ql: not supported: IN of a SELECT without FROM; write the value in the list, as in x IN (1) (at offset 22)"},
+	{name: "in with a select without from and with where", src: "select * from t where k in (select 1 where 1 = 0)", err: "s4ql: not supported: IN of a SELECT without FROM and with WHERE, GROUP BY, HAVING, or LIMIT; decide in the application whether it gives its value, and write the value, if it does, in the list, as in x IN (1) (at offset 22)"},
+	{name: "in with a select without from and with having", src: "select * from t where k in (select 1 having count(*) > 1)", err: "s4ql: not supported: IN of a SELECT without FROM and with WHERE, GROUP BY, HAVING, or LIMIT; decide in the application whether it gives its value, and write the value, if it does, in the list, as in x IN (1) (at offset 22)"},
+	{name: "in with a select without from and with limit", src: "select * from t where k in (select 1 limit 0)", err: "s4ql: not supported: IN of a SELECT without FROM and with WHERE, GROUP BY, HAVING, or LIMIT; decide in the application whether it gives its value, and write the value, if it does, in the list, as in x IN (1) (at offset 22)"},
+	{name: "in with a table in do update", src: "insert into t values (1) on conflict (k) do update set v = 1 where k in u", err: "s4ql: not supported: IN of a table; run a SELECT of its column as a statement of its own first, and write the values in the list (at offset 67)"},
+	{name: "in with a table in a subquery of in", src: "select * from t where k in (select k from u where x in w)", err: "s4ql: not supported: IN of a table; run a SELECT of its column as a statement of its own first, and write the values in the list (at offset 50)"},
+	{name: "in with a subquery in having with not", src: "select k from t group by k having not k in (select k from u)", err: "s4ql: not supported: NOT operator; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites (at offset 34)"},
+	{name: "in with a subquery that orders by an aggregate without a limit", src: "select * from t where k in (select k from u group by k order by count(*))", err: "s4ql: not supported: ORDER BY an aggregate in a subquery of IN without LIMIT; leave out ORDER BY, which decides nothing there (at offset 55)"},
 	{name: "not exists", src: "select * from t where not exists (select k from u)", err: "s4ql: not supported: NOT operator; write (SELECT count(*) FROM ... WHERE ...) = 0 (at offset 22)"},
 	{name: "a subquery in the select list", src: "select (select k from u) from t", err: "s4ql: not supported: subquery (at offset 7)"},
 	{name: "a subquery of a column in set", src: "update t set v = (select k from u)", err: "s4ql: not supported: subquery (at offset 17)"},
@@ -3001,6 +3076,10 @@ var checkCases = []checkCase{
 	{name: "a subquery after a sign in returning", src: "delete from t returning -(select k from u)", err: "s4ql: not supported: subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed, and return each column of the changed row that it names, to pass the value as a ? (at offset 25)"},
 	{name: "NOT EXISTS in returning", src: "delete from t returning not exists (select k from u)", err: "s4ql: not supported: subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed, and return each column of the changed row that it names, to pass the value as a ? (at offset 24)"},
 	{name: "NOT of a subquery in returning", src: "delete from t returning not (select k from u)", err: "s4ql: not supported: subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed, and return each column of the changed row that it names, to pass the value as a ? (at offset 24)"},
+	{name: "IN of a subquery in the condition of a CASE in returning", src: "delete from t returning case when v in (select k from u) then 1 end", err: "s4ql: not supported: subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed, and return each column of the changed row that it names, to pass the value as a ? (at offset 34)"},
+	{name: "IN of a subquery in a coalesce in returning", src: "delete from t returning coalesce(v in (select k from u), 1)", err: "s4ql: not supported: subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed, and return each column of the changed row that it names, to pass the value as a ? (at offset 33)"},
+	{name: "IN of a table in iif in returning", src: "delete from t returning iif(v in u, 1, 2)", err: "s4ql: not supported: subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed, and return each column of the changed row that it names, to pass the value as a ? (at offset 28)"},
+	{name: "EXISTS in the condition of a CASE in returning", src: "delete from t returning case when exists (select k from u) then 1 end", err: "s4ql: not supported: subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed, and return each column of the changed row that it names, to pass the value as a ? (at offset 34)"},
 	{name: "NOT NOT EXISTS in returning", src: "delete from t returning not not exists (select k from u)", err: "s4ql: not supported: subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed, and return each column of the changed row that it names, to pass the value as a ? (at offset 24)"},
 	{name: "NOT of IN of a subquery in returning", src: "delete from t returning not (v in (select k from u))", err: "s4ql: not supported: subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed, and return each column of the changed row that it names, to pass the value as a ? (at offset 24)"},
 	{name: "sum of an or in returning", src: "delete from t returning sum(k = 1 or k = 2)", err: "s4ql: not supported: OR as a value; return each condition as a result column of its own (at offset 28)"},
@@ -3935,6 +4014,12 @@ func condIn(column stmt.Name, op stmt.Operator, list ...stmt.Term) stmt.Conditio
 	return stmt.Condition{Column: column, Operator: op, List: list}
 }
 
+// condSet is a condition of a WHERE that tests the column with IN or NOT IN, op, of the subquery k in
+// parentheses at [start, end).
+func condSet(column stmt.Name, op stmt.Operator, k, start, end int) stmt.Condition {
+	return stmt.Condition{Column: column, Operator: op, Value: sub(k, start, end)}
+}
+
 // condExprIn is a condition of a WHERE that tests the expression e with IN or NOT IN, op, of the
 // elements of list.
 func condExprIn(e stmt.Expression, op stmt.Operator, list ...stmt.Term) stmt.Condition {
@@ -4084,7 +4169,7 @@ func TestCheck(t *testing.T) {
 				copied.SQL = s.(*stmt.CreateIndex).SQL
 				want = &copied
 			}
-			is.Equal(t, fmt.Sprintf("%#v", want), fmt.Sprintf("%#v", s))
+			is.True(t, reflect.DeepEqual(want, s), fmt.Sprintf("want %#v, got %#v", want, s))
 			verify(t, c.src)
 		})
 	}

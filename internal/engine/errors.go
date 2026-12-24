@@ -175,6 +175,14 @@ func checkType(t *s4qlpb.CreateTable, position int, v *s4qlpb.Value, e Expr, use
 		holds = v.HasText()
 	case s4qlpb.Type_TYPE_BLOB:
 		holds = v.HasBlob()
+	case expr.ColumnNumber, expr.ColumnMixed:
+		// Of a body, whose values no value meets, not even NULL.
+		what, err := valueName(e, v)
+		if err != nil {
+			return err
+		}
+		class := columnClass(c.GetType())
+		return unmet(fmt.Sprintf("%v %v %v", what, use, columnName(t, position)), class, class)
 	default:
 		return internalError("a column of type %v", c.GetType())
 	}

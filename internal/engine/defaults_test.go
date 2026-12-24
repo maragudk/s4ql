@@ -72,7 +72,8 @@ func (r result) is(want string) {
 func (d *duo) run(src string, args ...any) result {
 	d.t.Helper()
 	var got answer
-	query := strings.HasPrefix(strings.ToLower(strings.TrimSpace(src)), "select")
+	first := strings.ToLower(strings.TrimSpace(src))
+	query := strings.HasPrefix(first, "select") || strings.HasPrefix(first, "with")
 	if query {
 		got = d.i.queryValues(src, values(args))
 	} else {
