@@ -61,3 +61,4 @@ A syntax error after two names of one `with` comes before `duplicate WITH table 
 - What the model does not hold: columns of blobs in a body, `exists` in a list, two columns of one name, and an expression that a merge would make larger than 1,000 terms.
 - `pair.checkBody`, which judges the bodies of `FuzzSQL` that no profile wrote, compares the rows without their order and takes any overflow or `string or blob too big` that SQLite alone gives.
 - Mutation testing of the new code, in the workflow in CI.
+- **The advice for a left join without a lookup in a merged body.** Where the equality that would find the right table is in the `on` of a later inner join of the body, the refusal calls it the `WHERE`, because a merge moves that `on` there. If it is the only condition of that `on`, moving it as the advice says leaves the later join without one. The other rewrite of the same message, `JOIN`, works.

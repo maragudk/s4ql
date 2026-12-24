@@ -520,8 +520,8 @@ func TestConn_differential(t *testing.T) {
 			// Include each error.
 			times = 4
 		case stmttest.CTE:
-			// Include each form of a body.
-			times = 4
+			// Include each form of a body, and each error over one.
+			times = 6
 		case stmttest.ValuesExprs:
 			// Include each error, and each advice that is followed.
 			times = 6

@@ -1549,6 +1549,9 @@ func (b *BodyModel) kinds(o JoinOutcome, ran []*bodyRows, known bool, count func
 	for _, g := range b.segments[:last] {
 		count("streamed body with " + g.form())
 	}
+	if len(b.segments[0].tables) > 2 {
+		count("join of three tables or more in " + b.how())
+	}
 	if b.shadows {
 		count("CTE that shadows a table for a later one")
 	}

@@ -1719,3 +1719,6 @@
 72	reached: cte: streamed body with an aggregate
 50	reached: cte: streamed body with no clause
 36	reached: cte: streamed body with no table
+6	reached: cte: join of three tables or more in a merged body
+36	reached: cte: join of three tables or more in a streamed body
+10	reached: cte: join of three tables or more in bodies of both kinds

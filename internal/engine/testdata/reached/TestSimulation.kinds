@@ -1384,3 +1384,6 @@
 529	selects over a body in a write transaction compared with SQLite
 677	selects over a body of their own compared with SQLite
 43	selects over a body of their own refused or failed, checked by the rules
+13	cte: join of three tables or more in a merged body
+52	cte: join of three tables or more in a streamed body
+17	cte: join of three tables or more in bodies of both kinds

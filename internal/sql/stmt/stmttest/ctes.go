@@ -37,9 +37,9 @@ func newCTESequence(r Rand) *cteSequence {
 	for k := range 7 + r.IntN(6) {
 		g, h, text := pick("1", "1", "2", "3", "null"), pick("1", "1", "2", "3", "-1", "4"), pick("'a'", "'a'", "'b'", "'B'", "null")
 		switch n := r.IntN(24); {
-		case n == 0:
-			h = "9223372036854775807"
 		case n < 3:
+			h = "9223372036854775807"
+		case n < 5:
 			h = "0"
 		}
 		s.setup = append(s.setup, fmt.Sprintf("insert into items values (%v, %v, %v, %v) on conflict (k) do nothing", k+1, g, h, text))
@@ -148,10 +148,17 @@ func newCTEDraw(r Rand) *cteDraw {
 	}
 	from := cteFrom{joinTerm: joinTerm{text: d.table}, qualifier: d.table, keyed: true,
 		columns: []cteColumn{{name: "k", key: true}, {name: "g"}, {name: "h"}, {name: "s", text: true}}}
-	if d.one(8) {
-		from.text = d.pick("items as i join owners as o on o.k = i.g", "items as i left join owners as o on o.k = i.g", "owners as o left join items as i on i.g = o.k and i.h > 0")
+	if d.one(6) {
+		const inner, left, owners = "items as i join owners as o on o.k = i.g", "items as i left join owners as o on o.k = i.g", "owners as o left join items as i on i.g = o.k and i.h > 0"
+		from.text = d.pick(inner, inner, left, left, owners, owners,
+			inner+" join items as p on p.g = o.k", inner+" left join owners as p on p.g = i.g and 6 / p.h > 1", left+" join owners as p on p.k = i.h and p.h > i.h",
+			left+" left join items as p on p.k = o.h", owners+" left join items as p on p.g = o.k and p.h > i.k", owners+" join items as p on p.k = i.k and p.g = o.k")
 		from.columns, from.qualified = nil, true
-		for _, t := range []string{"i.", "o."} {
+		tables := []string{"i.", "o."}
+		if strings.Contains(from.text, " as p ") {
+			tables = append(tables, "p.")
+		}
+		for _, t := range tables {
 			from.columns = append(from.columns, cteColumn{name: t + "k", key: true}, cteColumn{name: t + "g"}, cteColumn{name: t + "h"}, cteColumn{name: t + "s", text: true})
 		}
 	}
@@ -159,7 +166,7 @@ func newCTEDraw(r Rand) *cteDraw {
 	// A join reads both tables, so that no common table expression can have the name of one.
 	shadowed := from.qualified
 	for level := range levels {
-		if level == 0 && !from.qualified && d.one(16) {
+		if level == 0 && !from.qualified && d.one(10) {
 			d.last = joinTerm{text: "select 1 as a, " + d.pick("'q'", "'b'") + " as b, " + d.pick("6 / ?", "2", "?") + " as c"}.with(int64(d.r.IntN(4)))
 			from.columns, from.keyed, from.one = []cteColumn{{name: "a"}, {name: "b", text: true}, {name: "c"}}, true, true
 			continue
@@ -423,7 +430,7 @@ func (d *cteDraw) level(from cteFrom, inner bool) (joinTerm, cteFrom) {
 	verb := "select "
 	var where, group, having, by []joinTerm
 	limit := ""
-	for range []int{0, 0, 1, 1, 1, 2}[r.IntN(6)] {
+	for range []int{0, 1, 1, 1, 1, 2}[r.IntN(6)] {
 		where = append(where, l.condition())
 	}
 	if i := slices.IndexFunc(from.columns, func(c cteColumn) bool { return c.divides }); i >= 0 && !d.one(3) {
@@ -572,8 +579,8 @@ func (d *cteDraw) level(from cteFrom, inner bool) (joinTerm, cteFrom) {
 		}
 		// ORDER BY takes the alias of another value that has the name of a term for the alias.
 		hides := slices.ContainsFunc(group, func(g joinTerm) bool { return slices.Contains(l.aliases, g.text) })
-		if grouped && !hides && d.one(2) {
-			limited := d.one(2)
+		if grouped && !hides && !d.one(3) {
+			limited := !d.one(3)
 			if limited || !inner {
 				if d.one(3) {
 					by = append(by, joinTerm{text: "count(*)" + down()})

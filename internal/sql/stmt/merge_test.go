@@ -67,6 +67,8 @@ func TestSelect_Merge(t *testing.T) {
 			"select k from t where (k = 1 or k > (select min(k) from u)) and (exists (select 2 from u) or k < (select max(k) from u))", 0},
 		{"should leave an OR in the ON of a left join", "select k from (select t.k, u.v from t left join u on u.k = t.k and (u.v = 1 or t.v = 2)) where v = 2 or k = 1", []string{"k", "v"},
 			"select t.k from t left join u on u.k = t.k and (u.v = 1 or t.v = 2) where (u.v = 2 or t.k = 1)", 0},
+		{"should put the ON of each inner join of the body after its WHERE and before the conditions of the select, and leave that of a left join", "select k from (select t.k, w.v from t join u on u.k = t.k left join w on w.k = u.k and w.v > 1 join z on z.k = t.v where t.v = 2) where v = 3", []string{"k", "v"},
+			`select "t"."k" from "t" join "u" on  left join "w" on "w"."k" = "u"."k" and "w"."v" > 1 join "z" on  where "t"."v" = 2 and "u"."k" = "t"."k" and "z"."k" = "t"."v" and "w"."v" = 3`, 0},
 		{"should put a value of the body in a CASE", "select case when w = 1 then w else 0 end from (select k + 1 as w from t)", []string{"w"}, "select case when k + 1 = 1 then k + 1 else 0 end from t", 0},
 		{"should give each use of an EXISTS a subquery of its own, and an EXISTS that nothing names none", "select e, e from (select exists (select 1 from u) as e, exists (select 2 from u) as f from t)", []string{"e", "f"},
 			"select exists (select 1 from u), exists (select 1 from u) from t", 0},

@@ -1174,7 +1174,9 @@
 4	reached: cte: error of a streamed body that is not run
 26	reached: cte: error of a streamed body: s4ql: division by zero
 5	reached: cte: error of a streamed body: s4ql: integer overflow
-6	reached: cte: error over a merged body: s4ql: division by zero
+# 6 until 2026-12-24, a third of the 18 of an earlier generator. The one with OR and CASE reached it 6 times,
+# and the one with joins of three tables 4 times.
+1	reached: cte: error over a merged body: s4ql: division by zero
 8	reached: cte: error over a streamed body: s4ql: division by zero
 104	reached: cte: list of names that gives a column the name of another
 17	reached: cte: refused by the rules: LIMIT over a body whose rows can tie
@@ -1209,3 +1211,6 @@
 70	reached: cte: streamed body with an aggregate
 53	reached: cte: streamed body with no clause
 46	reached: cte: streamed body with no table
+12	reached: cte: join of three tables or more in a merged body
+53	reached: cte: join of three tables or more in a streamed body
+14	reached: cte: join of three tables or more in bodies of both kinds
