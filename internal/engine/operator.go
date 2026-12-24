@@ -2319,6 +2319,8 @@ type build struct {
 	// agg is the [Aggregate] node of an aggregate query, whose WHERE resolves names with
 	// aggregates allowed before failing with `misuse of aggregate`, or nil.
 	agg *Aggregate
+	// aggRefusal, when non-nil, ends the walk over WHERE at the first aggregate, as [resolver] says.
+	aggRefusal error
 	// none reports whether the statement reads nothing whatever its conditions, as with LIMIT 0.
 	none bool
 	// first gets the class of the first column of the subquery of IN that is built, whose ORDER BY
@@ -2920,7 +2922,8 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 			_, err := lookup(name, allowAgg)
 			return err
 		},
-		allowAgg: b.agg != nil,
+		allowAgg:   b.agg != nil,
+		aggRefusal: b.aggRefusal,
 	}
 	where, back := b.how.bugs.onFirst(where)
 	conditions, err := b.walkSide(ctx, n, where, outer, lookup)
@@ -3005,6 +3008,9 @@ func (b build) walkSide(ctx context.Context, n *resolver, where []Condition, out
 			case c.Tested != nil:
 			case c.Expression.Present():
 				if err := n.resolve(c.Expression); err != nil {
+					if err == n.aggRefusal {
+						return nil, err
+					}
 					n.pending = err
 				}
 			case colErr != nil:
@@ -4328,16 +4334,17 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		}
 	}
 	if b.subs != nil {
-		if b.subs.mayMisuseAggregate() {
-			if err := b.refusedNames(); err != nil {
-				return nil, err
-			}
+		if b.subs.outerAggregates() {
+			return nil, b.refusedNames()
 		}
 		if err := b.subs.aggregateMisuse(f); err != nil {
 			return nil, err
 		}
 		if err := b.subs.widths(f, set); err != nil {
 			return nil, err
+		}
+		if b.subs.mayMisuseAggregate() {
+			return nil, b.refusedNames()
 		}
 	}
 	ret, err := buildReturning(ctx, b, t, returning)

@@ -151,7 +151,11 @@ func (n *resolver) likeCall(op stmt.Operator, pattern stmt.Expression, resolve f
 	if err == nil && len(escape) > 0 {
 		err = n.resolve(escape[0])
 	}
-	if err != nil {
+	switch err {
+	case nil:
+	case n.aggRefusal:
+		return err
+	default:
 		n.pending = err
 	}
 	return nil

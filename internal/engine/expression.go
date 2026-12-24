@@ -55,7 +55,10 @@ func isText(e stmt.Expression) bool {
 type resolver struct {
 	lookup   func(stmt.Name, bool) error
 	allowAgg bool
-	pending  error
+	// aggRefusal, when non-nil, ends the walk at the first aggregate: in the WHERE of a subquery with an
+	// aggregate of outer columns alone, where SQLite takes that for one of the statement around it.
+	aggRefusal error
+	pending    error
 	// set looks the names of the subquery of IN of an expression up, given the pending error, which it
 	// gives back where nothing comes before it; nil where no expression has one.
 	set func(e stmt.Expression, pending error) error
@@ -101,6 +104,9 @@ func (n *resolver) resolve(e stmt.Expression) error {
 		}
 		return nil
 	case stmt.ExprAggregate:
+		if n.aggRefusal != nil {
+			return n.aggRefusal
+		}
 		saved := n.allowAgg
 		if e.Aggregate == stmt.AggCountDistinct && len(e.Operands) > 1 {
 			// SQLite knows no function of the name with so many arguments, so it is no aggregate.
@@ -121,6 +127,9 @@ func (n *resolver) resolve(e stmt.Expression) error {
 	case stmt.ExprCall, stmt.ExprIsNull:
 		for _, o := range e.Operands {
 			if err := n.resolve(o); err != nil {
+				if err == n.aggRefusal {
+					return err
+				}
 				n.pending = err
 				break
 			}

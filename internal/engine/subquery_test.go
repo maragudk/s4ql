@@ -849,7 +849,7 @@ func TestEngine_subquery(t *testing.T) {
 		w.same(false, "select exists (select k / ? from u), exists (select * from u order by k limit ?), exists (select * from u order by k limit ?)", int64(0), int64(0), int64(1))
 	})
 
-	t.Run("should give SQLite's errors of the names of EXISTS, in its order, and refuse a correlated name", func(t *testing.T) {
+	t.Run("should give SQLite's errors of the names of EXISTS, in its order, and refuse a correlated ORDER BY and alias", func(t *testing.T) {
 		w := newSelectListTrio(t, 0)
 		for _, src := range []string{
 			"select exists (select * from nope)",
@@ -931,19 +931,18 @@ func TestEngine_subquery(t *testing.T) {
 		} {
 			w.same(false, src)
 		}
-		w.refused("correlated subquery", "s)", "select exists (select * from u where x = s) from t")
-		w.refused("correlated subquery", "s from u", "select exists (select s from u) from t")
-		w.refused("correlated subquery", "s || 'x' from u", "select exists (select s || 'x' from u) from t")
-		w.refused("correlated subquery", "s)", "select k from t where exists (select * from u where x = s)")
-		w.refused("correlated subquery", "i limit", "select k from t where exists (select * from u order by i limit 1)")
-		w.refused("correlated subquery", "n)", "select s as n from t where exists (select * from u where x = n)")
-		// The first correlated name in the text, of the select list before the WHERE.
-		w.refused("correlated subquery", "s)", "select exists (select * from u where x = s) from t where exists (select * from u where x = r)")
-		// Under ValueFirst, the left expression's correlated column comes before the right column.
-		w.refused("correlated subquery", "i + 1", "select k from t where exists (select * from u where i + 1 = r)")
-		w.refused("correlated subquery", "i + 1", "select k from t where k = (select k from u where i + 1 = r)")
-		w.refused("correlated subquery", "i + 1", "select k from t where exists (select * from u where i + 1 = i)")
-		w.refused("correlated subquery", "s ||", "select k from t where exists (select * from u where s || 'a' = s)")
+		for _, src := range []string{
+			"select exists (select * from u where x = s) from t",
+			"select exists (select s from u) from t",
+			"select exists (select s || 'x' from u) from t",
+			"select k from t where exists (select * from u where x = s)",
+			"select k from t where exists (select * from u where i + 1 = i)",
+			"select k from t where exists (select * from u where s || 'a' = s)",
+		} {
+			w.same(false, src)
+		}
+		w.refused("column outside a subquery in its ORDER BY; leave it out, as it orders nothing", "i limit", "select k from t where exists (select * from u order by i limit 1)")
+		w.refused("alias of the select list in a subquery; write the column or the expression that it names in its place", "n)", "select s as n from t where exists (select * from u where x = n)")
 	})
 
 	t.Run("should refuse a value of EXISTS of another type than its column, and its LIMIT, before any value is computed, and give SQLite's errors of lengths", func(t *testing.T) {
@@ -1872,7 +1871,10 @@ func (p *pair) reachSubquery(c stmttest.Call, got answer) {
 	switch {
 	case got.err == "not supported":
 		outcome = "not supported"
-		for _, refusal := range []string{"correlated subquery", "second subquery of * of more than one column", "for LIMIT", "compared with the column", "LIMIT without ORDER BY", "LIMIT under an ORDER BY that can tie"} {
+		if stmttest.IsCorrelatedRefusal(got.message) {
+			count(kind + " with a subquery refused: correlated subquery")
+		}
+		for _, refusal := range []string{"second subquery of * of more than one column", "for LIMIT", "compared with the column", "LIMIT without ORDER BY", "LIMIT under an ORDER BY that can tie"} {
 			if strings.Contains(got.message, refusal) {
 				count(kind + " with a subquery refused: " + refusal)
 			}

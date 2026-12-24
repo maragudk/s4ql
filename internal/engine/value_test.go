@@ -412,16 +412,12 @@ func TestEngine_values(t *testing.T) {
 			{"select k from t where (select * from u) is null", "subquery of * of more than one column beside a value (at offset 22)"},
 			{"update t set a = 1 where (select * from u) = (select * from u)", "subquery of * of more than one column beside a value (at offset 25)"},
 			{"delete from t where (select * from u) in (1)", "subquery of * of more than one column beside a value (at offset 20)"},
-			{"select k from t where (select a from u where n = 1) = 10", "correlated subquery (at offset 45)"},
-			{"select n, count(*) from t group by n having (select count(*) from u) > 0", "subquery (at offset 44)"},
+			{"select n, count(*) from t group by n having (select count(*) from u) > 0", "subquery in HAVING; write the SELECT with its GROUP BY, without this condition, as a subquery in FROM, as in SELECT * FROM (SELECT ... GROUP BY ...) AS x WHERE x.v = (SELECT ...) (at offset 44)"},
 			{"insert into t values (1, 1, 1.0, 'n', x'', 1) on conflict (k) do update set a = 1 where (select count(*) from u) > 0", "subquery (at offset 88)"},
-			{"select o.k from t o join u i on i.k = o.n and i.k = (select o.k from u)", ""},
 		} {
 			got := d.i.execOrQuery(c.src, make([]any, strings.Count(c.src, "?")))
 			is.Equal(t, "not supported", got.err, c.src)
-			if c.want != "" {
-				is.Equal(t, "s4ql: not supported: "+c.want, got.message, c.src)
-			}
+			is.Equal(t, "s4ql: not supported: "+c.want, got.message, c.src)
 		}
 	})
 
@@ -830,7 +826,7 @@ func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.S
 	counted := func() { o.setChanges(t, i.changes) }
 	if got.err == "not supported" {
 		counted()
-		for _, part := range []string{" compared with ", "correlated subquery", " beside a value ", " for the column ", ": alias in WHERE ", ": values of several types in "} {
+		for _, part := range []string{" compared with ", "correlated subquery", " in a subquery; write ", " outside a subquery ", " beside a value ", " for the column ", ": alias in WHERE ", ": values of several types in "} {
 			if strings.Contains(got.message, part) {
 				return excusedValueClass, ""
 			}

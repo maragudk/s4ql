@@ -105,6 +105,11 @@ func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 	for s := q; s.Body != nil; s = s.Body.Select {
 		levels = append(levels, s.Body.Select)
 	}
+	for _, s := range levels {
+		if namesOutside(s, table) {
+			return nil, errors.New("a subquery that names a column outside it")
+		}
+	}
 	slices.Reverse(levels)
 	b.levels = len(levels)
 	var columns []bodyColumn

@@ -339,14 +339,14 @@ func (m *JoinModel) computeLateral(i int, values []*string) error {
 	return nil
 }
 
-// sortedBefore gives the outcome of a select that sorts and fails with failed: the engine computes a subquery of the
+// sortedBefore gives the outcome of a select of one table that sorts and fails: the engine computes a subquery of the
 // select list that no term of ORDER BY names when it gives the row, after the sort, and SQLite before it.
-func (m *JoinModel) sortedBefore(drawn []bool, failed JoinOutcome) (JoinOutcome, error) {
+func (m *JoinModel) sortedBefore(drawn []bool) (JoinOutcome, error) {
 	soft := *m
 	soft.soft = true
 	got, err := soft.Outcome(drawn)
 	if err != nil || got.Err != "" {
-		return failed, err
+		return got, err
 	}
 	for i, row := range got.Rows {
 		if raised := raisedPattern.FindString(row); raised != "" {
@@ -625,8 +625,55 @@ func (m *JoinModel) lateralForms(count func(string)) {
 	}
 }
 
+// Lateral reports whether s has a form that runs with a correlated subquery, whether or not its own is one:
+// a subquery as the value of a result column or of SET, or NOT EXISTS; or whether it is [Correlated]. table is
+// as for that.
+func Lateral(s stmt.Statement, table func(stmt.Name) []TableColumn) bool {
+	var results []stmt.ResultColumn
+	var set []stmt.Assignment
+	var on []stmt.Condition
+	switch s := s.(type) {
+	case *stmt.Select:
+		results, on = s.Results, s.On()
+	case *stmt.Update:
+		set = s.Set
+	case *stmt.Delete:
+	default:
+		return false
+	}
+	where, _ := whereOf(s)
+	return slices.ContainsFunc(results, func(r stmt.ResultColumn) bool { return r.Value.Expression.Kind == stmt.ExprSubquery }) ||
+		slices.ContainsFunc(set, func(a stmt.Assignment) bool { return a.Value.Subquery > 0 }) ||
+		slices.ContainsFunc(Leaves(slices.Concat(on, where)), func(c stmt.Condition) bool { return c.Not }) ||
+		Correlated(s, table)
+}
+
+// namesOutside reports whether a subquery of s has a name that none of its tables has, as table gives them, and
+// no alias of its own.
+func namesOutside(s *stmt.Select, table func(stmt.Name) JoinTable) bool {
+	return slices.ContainsFunc(s.Subqueries, func(q stmt.Select) bool {
+		if q.Table.Raw == "" {
+			return false
+		}
+		tables := []JoinTable{table(q.Table)}
+		for _, j := range q.Joins {
+			tables = append(tables, table(j.Table))
+		}
+		if slices.ContainsFunc(tables, func(t JoinTable) bool { return t.Columns == nil }) {
+			return false
+		}
+		inner, outside := newJoinModel(&q, tables), false
+		q.WithArguments(func(n stmt.Name) int {
+			outside = outside || !inner.knows(n) && !slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Alias.Raw != "" && r.Alias.Fold() == n.Fold() })
+			return 0
+		})
+		return outside
+	})
+}
+
 // Correlated reports whether a subquery of the select, the update, or the delete s names a column of the
-// statement, whose tables and those of its subqueries table gives.
+// statement, whose tables and those of its subqueries table gives. One of a table that table does not know
+// names none.
 func Correlated(s stmt.Statement, table func(stmt.Name) []TableColumn) bool {
 	sel := &stmt.Select{}
 	switch s := s.(type) {
@@ -649,6 +696,9 @@ func Correlated(s stmt.Statement, table func(stmt.Name) []TableColumn) bool {
 	}
 	outer := of(sel)
 	return slices.ContainsFunc(sel.Subqueries, func(q stmt.Select) bool {
+		if table(q.Table) == nil {
+			return false
+		}
 		inner, correlated := of(&q), false
 		q.WithArguments(func(n stmt.Name) int {
 			correlated = correlated || !inner.knows(n) && outer.knows(n)

@@ -696,8 +696,6 @@ func TestEngine_orRewrites(t *testing.T) {
 		{"select n from t group by n having not count(*) > 1", opposite, "select n from t group by n having count(*) <= 1"},
 		{"select k from t where not (a = 10 or s = 'y')", "NOT operator; write the opposite of each condition, with OR for AND and AND for OR", "select k from t where a <> 10 and s <> 'y'"},
 		{"select k from t where not (a = 10 and s = 'x')", "NOT operator; write the opposite of each condition, with OR for AND and AND for OR", "select k from t where a <> 10 or s <> 'x'"},
-		{"select k from t where not exists (select * from u where a = 99) or k = 1", "NOT operator; write (SELECT count(*) FROM ... WHERE ...) = 0", "select k from t where (select count(*) from u where a = 99) = 0 or k = 1"},
-		{"select k from t where not exists (select * from u) or k = 1", "NOT operator; write (SELECT count(*) FROM ... WHERE ...) = 0", "select k from t where (select count(*) from u) = 0 or k = 1"},
 		{"select k from t where not not (a = 10)", "NOT operator; leave out both NOTs", "select k from t where a = 10"},
 		{"select k from t where not not a or n = 0", "NOT operator; compare the value with 0, as in v <> 0", "select k from t where a <> 0 or n = 0"},
 		{"select k, not not n from t", "NOT operator; compare the value with 0, as in v <> 0", "select k, n <> 0 from t"},
@@ -713,6 +711,8 @@ func TestEngine_orRewrites(t *testing.T) {
 		{"select k, not (a = 10 or n = 2) from t", "NOT operator; select each condition as a result column of its own", "select k, a = 10, n = 2 from t"},
 		{"select k, not exists (select * from u) from t", "NOT operator; select EXISTS (...), which is 0 where NOT EXISTS is 1", "select k, exists (select * from u) from t"},
 		{"select k from t where (a = 10 or n = 2) = 1", "OR as an operand; write it as a condition of its own, or its opposite where the comparison needs it false", "select k from t where a = 10 or n = 2"},
+		{"select n from t group by n having not exists (select * from e)", "NOT EXISTS in HAVING; write the SELECT with its GROUP BY, without this condition, as a subquery in FROM, as in SELECT * FROM (SELECT ... GROUP BY ...) AS x WHERE NOT EXISTS (...)",
+			"select * from (select n from t group by n) as x where not exists (select * from e)"},
 		{"select k, a = 10 or n = 2 from t", "OR as a value; select each condition as a result column of its own", "select k, a = 10, n = 2 from t"},
 	} {
 		d := newDuo(t, 0, orSetUp...)
@@ -897,10 +897,6 @@ func TestEngine_orRewritesOutside(t *testing.T) {
 			func(rows [][]string) []string { return sorted(rows, ofBoth(2)) }, true},
 		{"select a, count(*) from t group by a order by not (a = 10 or a = 30), a", "NOT operator" + sort, "select a, count(*), a = 10, a = 30 from t group by a order by a",
 			func(rows [][]string) []string { return sorted(rows, ofNot(2)) }, true},
-		{"select n from t group by n having not exists (select * from e)", "NOT operator; select EXISTS (...) in a statement of its own first", "select exists (select * from e)",
-			func(rows [][]string) []string {
-				return []string{"0", "1", "2", "3"}[:4*map[string]int{"0": 1}[rows[0][0]]]
-			}, false},
 	} {
 		d := newDuo(t, 0, orSetUp...)
 		got := d.i.query(c.refused)
@@ -1193,6 +1189,11 @@ func (p *pair) checkFilterWrite(c stmttest.Call, s stmt.Statement) string {
 		}
 		if failure := judgeOrWrite(w, got, event); failure != "" {
 			return fail("%v", failure)
+		}
+		if n == 0 && p.correlated {
+			if failure := judgeLateralAdvice(c, got, func(kind string) { p.count("correlated: " + kind) }); failure != "" {
+				return failure
+			}
 		}
 		if n == 0 {
 			w.Kinds(func(kind string) { p.count(p.formOf(s) + kind) })

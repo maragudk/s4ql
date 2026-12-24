@@ -436,7 +436,7 @@ func TestNameRefusals(t *testing.T) {
 				"select (g * 2) * 3 as n, (g * 2) * 3, max(k) from a group by n, g * 2 order by n", ""},
 			{"select k from a where exists (select h from b order by h + 1) order by k", "expression in ORDER BY; leave out the term, which decides nothing in EXISTS", "h + 1",
 				"select k from a where exists (select h from b) order by k", ""},
-			{"select k from a order by (select max(h) from b), k", "subquery in ORDER BY; leave out the term, or order and limit the rows in the application if the subquery reads a column of the statement", "(select", "select k from a order by k", ""},
+			{"select k from a order by (select max(h) from b), k", "subquery in ORDER BY; leave out the term, or, if the subquery names a column of the statement, select it with an alias, and order by the alias", "(select", "select k from a order by k", ""},
 		} {
 			got := d.i.query(test.src)
 			is.Equal(t, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", test.what, strings.LastIndex(test.src, test.at)), got.message, test.src)

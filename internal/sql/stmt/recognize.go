@@ -91,6 +91,8 @@ type reading struct {
 	// EXISTS, whose select list is any that a select takes, and inResult whether it reads a result
 	// column of a select list, where a condition gives a value, as [recognizer.result] says.
 	exists, inResult bool
+	// existsCondition reports whether the subquery of EXISTS that the recognizer is about to read is a condition.
+	existsCondition bool
 	// inReturning reports whether it reads a result column of a RETURNING.
 	inReturning bool
 	// inGroupBy and inHaving report whether it reads a term of GROUP BY or a condition of HAVING, as the
@@ -1354,13 +1356,13 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	var columns []Name
 	var results []ResultColumn
 	height := 1
-	exists := r.exists
-	r.exists = false
+	exists, existsCondition := r.exists, r.existsCondition
+	r.exists, r.existsCondition = false, false
 	distinct, distinctAt := r.distinct(core, exists)
 	if r.inner.Present() {
 		// A subquery of several columns has a refusal of its own.
 		if exists || len(core.Columns) == 1 {
-			r.rejectJoinIn(core, exists)
+			r.rejectJoinIn(core, existsCondition)
 		}
 		// An inner SELECT has its own aggregate scope, but shares the statement's
 		// counts of parameters and aggregate calls.
@@ -2496,6 +2498,7 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 			// SQLite takes EXISTS there, whose subquery can name the columns of both rows.
 			r.unexpected()
 		}
+		r.existsCondition = true
 		k, span, height := r.existsSubquery(e, "WHERE deeper than SQLite's limit")
 		return Condition{Operator: OpExists, Value: Term{Subquery: k, Span: span}}, height
 	case *ast.Unary:

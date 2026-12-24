@@ -1234,7 +1234,7 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 		s, _ := stmt.Check(a.src)
 		supported := call.Supported || s != nil
 		if kind == "" && supported && a.answer.err == "not supported" && (typeRefusal(a.src, a.answer.message) || strings.Contains(a.answer.message, ", for LIMIT, which takes ") || subqueryRefused(s, a.answer.message) ||
-			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || stmttest.HasValueExpressions(s) || listedStatement(s) || r.modelled(s) || returnsMore(s) || r.filterChange(s) && stmttest.HasSet(s)) {
+			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || stmttest.HasValueExpressions(s) || listedStatement(s) || r.modelled(s) || returnsMore(s) || r.filterChange(s) && (stmttest.HasSet(s) || r.q.Profile() == stmttest.CorrelatedSubqueries)) {
 			// The refusal of a value of another type than its column, after the insert or the select
 			// found its table and its columns, or of an argument of LIMIT, of slice 13, after those, or of
 			// a scalar subquery, of slice 15, as [subqueryRefused] says, or of a LIMIT whose ORDER BY can
@@ -1359,7 +1359,7 @@ func subqueryKinds(a *attempt, s stmt.Statement, kind string) []string {
 		switch m := a.answer.message; {
 		case subqueryRowsOf(a.answer):
 			kinds = append(kinds, kind+" with subqueries that failed with ErrSubqueryRows")
-		case strings.Contains(m, ": correlated subquery "):
+		case stmttest.IsCorrelatedRefusal(m):
 			kinds = append(kinds, "statements with a correlated subquery, refused")
 		case strings.Contains(m, ": subquery ") && strings.Contains(m, " compared with the column "):
 			kinds = append(kinds, "statements with a subquery of another type than its column, refused")
@@ -1430,10 +1430,10 @@ func subqueryFinds(own string) []string {
 
 // subqueryRefused reports whether message is s4ql's refusal of the statement s with a scalar
 // subquery, of slice 15, that the rule of [subqueryRule] gives by the state of the database beside
-// the refusals of a type: of a correlated subquery, and of a second subquery of * of more than one
+// the refusals of a type: of a name outside its subquery, and of a second subquery of * of more than one
 // column in an update or a delete.
 func subqueryRefused(s stmt.Statement, message string) bool {
-	return s != nil && subqueried(s) && (strings.Contains(message, ": correlated subquery (at offset ") || strings.Contains(message, ": second subquery of * of more than one column (at offset "))
+	return s != nil && subqueried(s) && (stmttest.IsCorrelatedRefusal(message) || strings.Contains(message, ": second subquery of * of more than one column (at offset "))
 }
 
 // hasClause reports whether s is a create table or a create index with IF NOT EXISTS, or a drop
@@ -4444,7 +4444,8 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 // that [ordersStar] knows, a select with an OR or a LIKE of the profiles of OR and LIKE, a SELECT DISTINCT of the profile of
 // DISTINCT, a count(distinct x) of its own or a SELECT DISTINCT beside those, a select over a body or a join
 // of that of common table expressions, a join or a select with a condition between values of that of the
-// time, or a select of a table of that of keys of several columns, which [run.model] judges.
+// time, or a select of a table of those of keys of several columns and of correlated subqueries, which
+// [run.model] judges.
 func (r *run) modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
 	switch r.q.Profile() {
@@ -4461,7 +4462,7 @@ func (r *run) modelled(s stmt.Statement) bool {
 		return countsDistinct(s) || distincts(s)
 	case stmttest.Time:
 		return ok && (joins(s) || testsValue(s))
-	case stmttest.Keys:
+	case stmttest.Keys, stmttest.CorrelatedSubqueries:
 		return ok && sel.HasTable()
 	case stmttest.CTE:
 		return ok && (sel.Body != nil || joins(s))
@@ -4470,8 +4471,11 @@ func (r *run) modelled(s stmt.Statement) bool {
 }
 
 // filterChange reports whether s is an update or a delete with an OR, a LIKE, or IN of a subquery, of the profiles of
-// those, which [run.filterWrite] judges.
+// those, or one with a subquery of that of correlated ones, which [run.filterWrite] judges.
 func (r *run) filterChange(s stmt.Statement) bool {
+	if r.q.Profile() == stmttest.CorrelatedSubqueries {
+		return isChange(s) && s != nil && len(subqueriesIn(s)) > 0
+	}
 	return isChange(s) && filtersOf(r.q.Profile()) != "" && stmttest.FormOf(s) != ""
 }
 
@@ -4568,14 +4572,23 @@ func (r *run) filterWrite(o *oracle, a *attempt, s stmt.Statement, src string, a
 	}
 	known := a != nil && (a.state == succeeded || a.state == sqliteFailed || a.typeRefused || a.answer.err == evaluationError)
 	// The refusal of a subquery of IN comes before the error of a write in a read-only transaction.
-	refused := known && a.answer.err == "not supported" && stmttest.HasSet(s)
+	correlated := r.q.Profile() == stmttest.CorrelatedSubqueries
+	refused := known && a.answer.err == "not supported" && (stmttest.HasSet(s) || correlated)
 	if err := o.prepare(r.t, src); err != nil || readOnly && !refused {
 		if want := o.run(r.t, src, args...); !known || a.answer.err != want.err {
 			return fmt.Sprintf("the engine does not give the error of SQLite, %v", want)
 		}
 		return ""
 	}
+	if refused && correlated {
+		if failure := judgeLateralAdvice(a.call, a.answer, func(kind string) { r.event(prefix + kind) }); failure != "" {
+			return failure
+		}
+	}
 	w, err := orWriteOf(r.t, o, src, args, s, r.forcedIndex(o, a, s))
+	if err != nil && refused && correlated {
+		return ""
+	}
 	if err != nil {
 		return fmt.Sprintf("the model of joins does not hold the write: %v", err)
 	}
@@ -4716,6 +4729,8 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 		return modelNames{"select over a body", "selects over a body", "cte: "}
 	case stmttest.InSubquery:
 		return modelNames{"join", "joins", "in: "}
+	case stmttest.CorrelatedSubqueries:
+		return modelNames{"select", "selects", "correlated: "}
 	case stmttest.ReturningExprs:
 		return modelNames{"join", "joins", "returning: "}
 	case stmttest.ValuesExprs:
@@ -4728,10 +4743,15 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 // against SQLite on the database of o, the state that it saw, as [judgeJoin], [judgeDistinct],
 // [judgeCountDistinct], and [judgeBody] say, by the path that its engine is forced to. A select of the
 // profile of the time, whose functions and types the model of joins does not hold, is compared with
-// SQLite's answer to its text, as [judgeValues] and [pair.unmodelled] say. It gives what is wrong, or "".
+// SQLite's answer to its text, as [judgeValues] and [pair.unmodelled] say, and so is one of the profile of
+// correlated subqueries that [holdsLateral] says the model does not hold. It gives what is wrong, or "".
 func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	r.t.Helper()
-	if r.q.Profile() == stmttest.Time {
+	correlated := r.q.Profile() == stmttest.CorrelatedSubqueries
+	if beyond := correlated && !holdsLateral(r.t, o, a.call, s); beyond || r.q.Profile() == stmttest.Time {
+		if beyond && a.answer.err == "not supported" {
+			return judgeLateralAdvice(a.call, a.answer, func(kind string) { r.event("correlated: " + kind) })
+		}
 		if a.answer.err == "not supported" {
 			return fmt.Sprintf("%q: the engine refuses it: %v", a.src, a.answer.message)
 		}
@@ -4739,6 +4759,10 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 		p := &pair{t: r.t, i: &instance{changes: changes}, o: o}
 		if _, failure := judgeValues(r.t, p.i, o, a.call, s, a.answer, r.computed(a), false); failure != "" {
 			return failure
+		}
+		if beyond {
+			r.event("correlated: select beyond the model")
+			return p.unmodelled(a.call, a.answer, o.prepare(r.t, a.src) == nil && !s.Distinct && s.Body == nil && stmttest.TotalJoinOrder(s, o.joinTables(r.t, s)))
 		}
 		return p.unmodelled(a.call, a.answer, s.OrderBy != nil)
 	}
@@ -5722,11 +5746,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.CorrelatedSubqueries, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.CorrelatedSubqueries, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}}, 0.25},
 }
 

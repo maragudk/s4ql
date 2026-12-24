@@ -750,16 +750,18 @@ func TestEngine_inSubqueryWithKeyOfSeveralColumns(t *testing.T) {
 		}
 	})
 
-	t.Run("should say to write the keys of the rows that a correlated subquery finds as conditions, since IN takes no row value", func(t *testing.T) {
-		const list = ", and write them in WHERE, as in (a = ? AND b = ?) OR (a = ? AND b = ?), or 1 = 0 without one"
-		d := keyTables(t)
-		d.refused("correlated subquery in IN; select the keys of the rows to change first, with a join of the two tables"+list, "m.w",
+	t.Run("should change the rows that a correlated subquery finds", func(t *testing.T) {
+		for _, src := range []string{
 			"delete from m where a in (select k from s where s.n = m.w)",
-			"select distinct m.b, m.a from m join s on s.k = m.a and s.n = m.w", "delete from m where (b = 'x' and a = 1) or (b = 'x' and a = 2)")
-		d.refused("correlated subquery in NOT IN; select the keys of the rows to change first, with a LEFT JOIN of the two tables and (x = c OR x IS NULL OR c IS NULL) in ON, for x NOT IN (SELECT c ...), and the primary key of the table of the subquery IS NULL in WHERE"+list, "m.a",
-			"update m set w = 0 where w not in (select n from s where s.k = m.a)")
-		d.refused("correlated subquery in IN; select the rows without this condition first, without an OR around it, run the subquery as a statement of its own for each of them, with the values of the row as arguments, and write the primary keys of the rows to change in WHERE, as in (a = ? AND b = ?) OR (a = ? AND b = ?), or 1 = 0 without one", "m.w",
-			"delete from m where a in (select max(k) from s where s.n = m.w)")
+			"update m set w = 0 where w not in (select n from s where s.k = m.a)",
+			"delete from m where a in (select max(k) from s where s.n = m.w)",
+			"delete from m where not exists (select 1 from s where s.k = m.a and s.n = m.w) returning b, a",
+			"update m set w = (select max(s.n) from s where s.k = m.a) where b = 'x'",
+		} {
+			d := keyTables(t)
+			d.run(src).ok()
+			d.same()
+		}
 	})
 }
 

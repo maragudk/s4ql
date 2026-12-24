@@ -13,24 +13,10 @@ import (
 // subquery, a scalar subquery in the select list or in SET, or NOT EXISTS.
 func lateral(t testing.TB, o *oracle, s stmt.Statement) bool {
 	t.Helper()
-	var results []stmt.ResultColumn
-	var set []stmt.Assignment
-	switch s := s.(type) {
-	case *stmt.Select:
-		results = s.Results
-	case *stmt.Update:
-		set = s.Set
-	case *stmt.Delete:
-	default:
-		return false
-	}
-	return slices.ContainsFunc(results, func(r stmt.ResultColumn) bool { return r.Value.Expression.Kind == stmt.ExprSubquery }) ||
-		slices.ContainsFunc(set, func(a stmt.Assignment) bool { return a.Value.Subquery > 0 }) ||
-		slices.ContainsFunc(stmttest.Leaves(onAndWhere(s)), func(c stmt.Condition) bool { return c.Not }) ||
-		stmttest.Correlated(s, func(n stmt.Name) []stmttest.TableColumn {
-			_, columns := o.columns(t, n.Value)
-			return columns
-		})
+	return stmttest.Lateral(s, func(n stmt.Name) []stmttest.TableColumn {
+		_, columns := o.columns(t, n.Value)
+		return columns
+	})
 }
 
 // checkLateral runs the call c of the statement s, which [lateral] reports, on both instances of the pair and
@@ -43,25 +29,19 @@ func (p *pair) checkLateral(c stmttest.Call, s stmt.Statement) string {
 	args := oracleArgs(c.Args)
 	sel, isSelect := s.(*stmt.Select)
 	if len(args) == s.Parameters() && !slices.ContainsFunc(unnamed(c.Args), func(a any) bool { return refusal(a) != "" }) && o.prepare(t, c.Src) == nil {
-		var err error
-		switch {
-		case isSelect && sel.Table.Raw == "", !isSelect && p.readOnly:
-			err = fmt.Errorf("no table to read")
-		case isSelect && sel.Distinct:
-			err = fmt.Errorf("DISTINCT")
-		case isSelect:
-			_, err = stmttest.PlanJoin(o.named(t, sel), args, o.joinTables(t, sel), nil, o.joinRows(t))
-		default:
-			_, err = orWriteOf(t, o, c.Src, args, s, nil)
+		held := false
+		if isSelect {
+			held = holdsLateral(t, o, c, sel)
+		} else if !p.readOnly {
+			_, err := orWriteOf(t, o, c.Src, args, s, nil)
+			held = err == nil
 		}
-		if err == nil && (p.correlated || !p.typeRefused(c, s)) {
-			if isSelect {
-				if c.Query {
-					return p.checkJoinModel(c, sel)
-				}
-			} else {
-				return p.checkFilterWrite(c, s)
-			}
+		switch {
+		case !held, !p.correlated && p.typeRefused(c, s):
+		case !isSelect:
+			return p.checkFilterWrite(c, s)
+		case c.Query:
+			return p.checkJoinModel(c, sel)
 		}
 	}
 	failure := p.checkValues(c, s)
@@ -72,12 +52,33 @@ func (p *pair) checkLateral(c stmttest.Call, s stmt.Statement) string {
 		}
 	}
 	if failure == "" && p.last.err == "not supported" && p.correlated {
-		if c.Refusal == "" {
-			return fmt.Sprintf("%q with %#v: the engine refuses it: %v", c.Src, c.Args, p.last.message)
-		}
-		failure = judgeAdvice(c, p.last, func(kind string) { p.count("correlated: " + kind) })
+		failure = judgeLateralAdvice(c, p.last, func(kind string) { p.count("correlated: " + kind) })
 	}
 	return failure
+}
+
+// holdsLateral reports whether [stmttest.JoinModel] holds the select s of the call c on the tables of o.
+// It holds one that SQLite does not prepare, which has SQLite's error.
+func holdsLateral(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select) bool {
+	t.Helper()
+	args := oracleArgs(c.Args)
+	if s.Table.Raw == "" || s.Distinct || s.Body != nil || len(args) != s.Parameters() {
+		return false
+	}
+	if o.prepare(t, c.Src) != nil {
+		return true
+	}
+	_, err := stmttest.PlanJoin(o.named(t, s), args, o.joinTables(t, s), nil, o.joinRows(t))
+	return err == nil
+}
+
+// judgeLateralAdvice is [judgeAdvice] for a statement of [stmttest.CorrelatedSubqueries], which draws each
+// refusal with its advice.
+func judgeLateralAdvice(c stmttest.Call, got answer, count func(string)) string {
+	if got.err == "not supported" && c.Refusal == "" {
+		return fmt.Sprintf("%q with %#v: the engine refuses it: %v", c.Src, c.Args, got.message)
+	}
+	return judgeAdvice(c, got, count)
 }
 
 // typeRefused reports whether the instance refuses the statement s of the call c for its types, which no model

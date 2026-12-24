@@ -628,7 +628,7 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 		if set == nil {
 			changing.Columns = sel.Columns
 		}
-		rules := w.model
+		rules, path := w.model, forced
 		if forced != nil {
 			// The access of the rules decides, whatever access is forced.
 			if rules, err = planJoin(sel, args, []JoinTable{table}, nil, query, HasLike(s)); err != nil {
@@ -641,7 +641,7 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 			}
 		}
 		if changing != nil {
-			values, err := planJoin(changing, args, []JoinTable{table}, forced, query, HasLike(s))
+			values, err := planJoinBy(changing, args, []JoinTable{table}, forced, path, query, HasLike(s))
 			if err != nil {
 				return nil, err
 			}

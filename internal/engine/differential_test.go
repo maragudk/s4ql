@@ -1694,7 +1694,7 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	if s, err := stmt.Check(src); err == nil && returnsMore(s) {
 		return p.checkReturning(c, s)
 	}
-	if s, err := stmt.Check(src); err == nil && lateral(t, o, s) {
+	if s, err := stmt.Check(src); err == nil && lateral(t, o, s) && (p.correlated || o.prepare(t, src) == nil) {
 		return p.checkLateral(c, s)
 	}
 	if s, err := stmt.Check(src); err == nil && stmttest.FormOf(s) != "" && !distincts(s) {
@@ -5739,8 +5739,8 @@ func TestPair_sortTooBig(t *testing.T) {
 // TestPair_subqueryTooLong pins the rule of a literal longer than the length limit in a scalar
 // subquery of slice 15, under a limit of 1,000 bytes: an update or a delete is refused with SQLite's
 // error and excused; a select with a blob literal, which SQLite turns into NULL and gives rows for,
-// is refused with SQLite's error too and excused as such; and a correlated subquery is refused for
-// its name first.
+// is refused with SQLite's error too and excused as such; and a delete with a correlated subquery is
+// refused with SQLite's error by the rules of writes.
 func TestPair_subqueryTooLong(t *testing.T) {
 	long := strings.Repeat("x", 1001)
 	setup := []string{
@@ -5780,12 +5780,11 @@ func TestPair_subqueryTooLong(t *testing.T) {
 		is.Equal(t, 1, y["excused: "+excusedLongCondition])
 	})
 
-	t.Run("should refuse a correlated subquery with a long literal for its name, before the length", func(t *testing.T) {
-		p, y := newSetUp(t)
+	t.Run("should refuse a correlated subquery with a long literal as SQLite does", func(t *testing.T) {
+		p, _ := newSetUp(t)
 		src := "delete from t where k = (select a from u where v = '" + long + "')"
 		is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
-		is.Equal(t, "s4ql: not supported: correlated subquery (at offset 47)", p.last.message)
-		is.Equal(t, 1, y["excused: "+excusedType])
+		is.Equal(t, tooBig, p.last.err)
 	})
 }
 

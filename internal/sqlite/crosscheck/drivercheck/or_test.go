@@ -43,10 +43,9 @@ func (p *pair) filterOutcome(src string, c call, s stmt.Statement, args, raw []a
 	tb := p.tb
 	tb.Helper()
 	before, _ := stages(c)
-	first := firstStatement(src)
 	// The refusal of a subquery of IN comes before the error of a write in a read-only transaction.
-	if p.tx != nil && p.tx.readOnly && (!r.notSupported() || !stmttest.HasSet(s)) {
-		_, err := o.ExecContext(tb.Context(), first, raw...)
+	if p.tx != nil && p.tx.readOnly && (!r.notSupported() || !stmttest.HasSet(s) && !p.lateral(s, o)) {
+		_, err := o.ExecContext(tb.Context(), firstStatement(src), raw...)
 		if err == nil || r.failed != before || r.err != mattnText(tb, err) {
 			return fmt.Sprintf("SQLite gives %v in the read-only transaction", err)
 		}
@@ -87,6 +86,15 @@ func (p *pair) filterOutcome(src string, c call, s stmt.Statement, args, raw []a
 		is.NotError(tb, err)
 		return ""
 	}
+	return p.writeOutcome(src, c, s, raw, r, o, w)
+}
+
+// writeOutcome judges the run r of the call c of src, the update or the delete s, with the arguments raw, on o, as
+// SQLite runs it, or, where SQLite fails, as it runs the write of the rows of w by their keys, unless w is nil.
+func (p *pair) writeOutcome(src string, c call, s stmt.Statement, raw []any, r outcome, o runner, w *stmttest.OrWrite) string {
+	tb := p.tb
+	tb.Helper()
+	first := firstStatement(src)
 	// One run, prepared where it runs, as in [pair.listedWrite].
 	single := c
 	switch c {
@@ -102,7 +110,7 @@ func (p *pair) filterOutcome(src string, c call, s stmt.Statement, args, raw []a
 		return run(tb, o, single, text, [][]any{args}, mattnText)
 	}
 	want := runOne(first, raw)
-	if want.failed != "" && want.err != "no rows" {
+	if want.failed != "" && want.err != "no rows" && w != nil {
 		p.joinReached(src)("write that SQLite fails in its own order")
 		want = runOne(w.Keyed, raw[:len(w.Args)])
 	}

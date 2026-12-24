@@ -134,6 +134,12 @@ func ArithmeticRefusals(table string, columns []TableColumn, s stmt.Statement, a
 	return refusals
 }
 
+// IsCorrelatedRefusal reports whether message is one of [CorrelatedRefusals] or [OuterAggregateRefusals].
+func IsCorrelatedRefusal(message string) bool {
+	return strings.Contains(message, ": alias of the select list in a subquery; ") || strings.Contains(message, "olumn outside a subquery ") || strings.Contains(message, "olumn outside a subquery; ") ||
+		strings.Contains(message, ": aggregate of columns outside a subquery alone, ")
+}
+
 // CorrelatedRefusals of the select, the update, or the delete s, of a table of the columns: what s4ql can refuse
 // a subquery for that names what only the statement around it has, which SQLite reads as that. They are an
 // alias of the select list of s, and a column of its table in the ORDER BY or alone in the GROUP BY of the
@@ -182,6 +188,67 @@ func CorrelatedRefusals(s stmt.Statement, columns []TableColumn, columnsOf func(
 		}
 		if q.Distinct && len(q.Columns) == 1 && outside(q.Columns[0]) {
 			refuse("DISTINCT of a column outside a subquery; leave DISTINCT out, and write ORDER BY with the primary key of the table of the subquery and LIMIT 1", q.DistinctAt)
+		}
+	}
+	return refusals
+}
+
+// OuterAggregateRefusals of s, as [CorrelatedRefusals] takes it: what s4ql refuses a scalar subquery without a
+// GROUP BY for that has an aggregate of columns of the statement around it alone, in its select list or its
+// HAVING, which SQLite takes for an aggregate of that statement.
+func OuterAggregateRefusals(s stmt.Statement, columns []TableColumn, columnsOf func(name string) (string, []TableColumn)) []string {
+	outer := map[string]bool{}
+	if sel, ok := s.(*stmt.Select); ok {
+		for _, r := range sel.Results {
+			outer[r.Alias.Fold()] = r.Alias != (stmt.Name{})
+		}
+	}
+	var refusals []string
+	_, subs := whereOf(s)
+	for _, q := range subs {
+		_, inner := columnsOf(q.Table.Value)
+		if inner == nil || q.Joins != nil || q.GroupBy != nil {
+			continue
+		}
+		outside := func(n stmt.Name) bool {
+			return ColumnOf(inner, n) < 0 && (ColumnOf(columns, n) >= 0 || outer[n.Fold()])
+		}
+		alone, first := false, -1
+		named := func(names []stmt.Name) {
+			for _, n := range names {
+				if outside(n) && (first < 0 || n.Offset < first) {
+					first = n.Offset
+				}
+			}
+		}
+		var walk func(e stmt.Expression)
+		walk = func(e stmt.Expression) {
+			if e.Kind == stmt.ExprAggregate {
+				names := expressionNames(e)
+				alone = alone || names != nil && !slices.ContainsFunc(names, func(n stmt.Name) bool { return !outside(n) })
+			}
+			for _, o := range e.Operands {
+				walk(o)
+			}
+		}
+		for _, r := range q.Results {
+			named(expressionNames(r.Value.Expression))
+			walk(r.Value.Expression)
+		}
+		listed := first >= 0
+		if !listed {
+			for _, c := range Leaves(q.Where) {
+				named(conditionNames(c))
+			}
+		}
+		for _, h := range q.Having {
+			if !listed {
+				named(expressionNames(h))
+			}
+			walk(h)
+		}
+		if alone {
+			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: aggregate of columns outside a subquery alone, which is one of the rows of the statement around it; select it there (at offset %v)", first))
 		}
 	}
 	return refusals

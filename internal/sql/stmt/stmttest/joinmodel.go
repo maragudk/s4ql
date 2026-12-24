@@ -183,6 +183,11 @@ func PlanJoin(q *stmt.Select, args []any, tables []JoinTable, forced *Access, qu
 // planJoin is [PlanJoin] for a statement whose tables can have columns of every type if likes, as one with
 // a LIKE can.
 func planJoin(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery, likes bool) (*JoinModel, error) {
+	return planJoinBy(q, args, tables, forced, forced, query, likes)
+}
+
+// planJoinBy is [planJoin] with path as the access that the correlated subqueries of q are forced to.
+func planJoinBy(q *stmt.Select, args []any, tables []JoinTable, forced, path *Access, query JoinQuery, likes bool) (*JoinModel, error) {
 	// The alias of a value ties every row, and no sort reads it.
 	ordered := *q
 	ordered.OrderBy = slices.DeleteFunc(slices.Clone(q.OrderBy), func(o stmt.OrderColumn) bool {
@@ -194,7 +199,7 @@ func planJoin(q *stmt.Select, args []any, tables []JoinTable, forced *Access, qu
 	})
 	q = &ordered
 	m := newJoinModel(q, tables)
-	m.args, m.query, m.forced, m.path, m.likes = args, query, forced != nil && forced.Full, forced, likes
+	m.args, m.query, m.forced, m.path, m.likes = args, query, forced != nil && forced.Full, path, likes
 	if q.Limited() {
 		n, ok := BoundValue(q.Limit, args).(int64)
 		if !ok {
@@ -1775,8 +1780,8 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 			return "", err
 		}
 	}
-	if m.correlated && m.Order == "sorted" && want.Err != "" {
-		if want, err = m.sortedBefore(drawn, want); err != nil {
+	if m.correlated && m.one && m.Order == "sorted" && want.Err != "" {
+		if want, err = m.sortedBefore(drawn); err != nil {
 			return "", err
 		}
 	}

@@ -2245,15 +2245,13 @@ func TestJoinChainAdvice(t *testing.T) {
 		d := chained(t)
 		const joined = "select a.k from a join b on b.g=a.g join c on c.g=b.h order by a.k"
 		for _, tc := range []struct{ refused, keys, follow string }{
-			{"select a.k from a where exists (select b.k from b join c on c.g=b.h where b.g=a.g) order by a.k", joined, "select k from a where k in (?) order by k"},
-			{"select count(*) from a where exists (select b.k from b join c on c.g=b.h where b.g=a.g)", joined, "select count(*) from a where k in (?)"},
 			{"select a.k, exists (select b.k from b join c on c.g=b.h where b.g=a.g) from a order by a.k", joined, "select k, k in (?) from a order by k"},
 			{"select a.k from a where 2<(select count(*) from b join c on c.g=b.h where b.g=a.g) order by a.k",
 				"select a.k from a join b on b.g=a.g join c on c.g=b.h group by a.k having count(*)>2 order by a.k", "select k from a where k in (?) order by k"},
 			{"select a.k from a where 0=(select count(*) from b join c on c.g=b.h where b.g=a.g) order by a.k",
 				"select a.k from a left join b on b.g=a.g left join c on c.g=b.h group by a.k having count(c.k)=0 order by a.k", "select k from a where k in (?) order by k"},
-			{"update a set x=8 where exists (select b.k from b join c on c.g=b.h where b.g=a.g)", joined, "update a set x=8 where k in (?)"},
-			{"delete from a where exists (select b.k from b join c on c.g=b.h where b.g=a.g)", joined, "delete from a where k in (?)"},
+			{"update a set x=8 where 0<(select count(*) from b join c on c.g=b.h where b.g=a.g)", joined, "update a set x=8 where k in (?)"},
+			{"delete from a where 0<(select count(*) from b join c on c.g=b.h where b.g=a.g)", joined, "delete from a where k in (?)"},
 		} {
 			_, err := stmt.Check(tc.refused)
 			is.True(t, err != nil && strings.Contains(err.Error(), " that names a table outside it; read the keys of the outer rows first by a SELECT of the same transaction that joins the tables, with LEFT JOIN where a row without a match counts, and write them as parameters"), fmt.Sprint(tc.refused, err))

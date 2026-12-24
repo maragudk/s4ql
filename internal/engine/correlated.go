@@ -97,6 +97,18 @@ func (in *inner) aliases() map[string]bool {
 	return aliases
 }
 
+// outerAggregate refuses an aggregate of columns outside a subquery alone, where names are those that only the
+// statement around it has.
+func outerAggregate(names []outsideName) *stmt.NotSupportedError {
+	return &stmt.NotSupportedError{What: "aggregate of columns outside a subquery alone, which is one of the rows of the statement around it; select it there", Offset: names[0].name.Offset}
+}
+
+// outerAggregates reports whether a subquery has an aggregate that [outerAggregate] refuses. SQLite takes it for
+// one of the statement, whose misuse it gives in an order of its own.
+func (s *subqueries) outerAggregates() bool {
+	return slices.ContainsFunc(s.all(), func(in *inner) bool { return in.lateral != nil && in.list != nil && in.list.scope.outerAgg })
+}
+
 // refuse the subquery for what the text has at the offset, unless it is refused for something before it.
 func (l *lateral) refuse(what string, offset int) {
 	if l.refused == nil || offset < l.refused.Offset {
@@ -147,7 +159,8 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 			}
 		}
 		if in.list != nil && in.list.scope.outerAgg {
-			l.refuse("aggregate of columns outside a subquery alone, which is one of the rows of the statement around it; select it there", names[0].name.Offset)
+			refused := outerAggregate(names)
+			l.refuse(refused.What, refused.Offset)
 		}
 	}
 
@@ -507,7 +520,6 @@ func (s *subqueries) ownRows(set []Assignment, t *s4qlpb.CreateTable) error {
 // setSubquery is a subquery that is the value of an assignment, with the class and the name in a message of
 // its value, and its lateral where it is correlated.
 type setSubquery struct {
-	sub     *Subquery
 	class   class
 	name    string
 	lateral *lateral
@@ -527,7 +539,7 @@ func (u *update) bindSubqueries(b build) error {
 		if u.subqueries == nil {
 			u.subqueries = map[int]*setSubquery{}
 		}
-		u.subqueries[i] = &setSubquery{sub: sub, class: class, name: strings.TrimSuffix(name, ","), lateral: b.subs.lateralOf(sub)}
+		u.subqueries[i] = &setSubquery{class: class, name: strings.TrimSuffix(name, ","), lateral: b.subs.lateralOf(sub)}
 	}
 	return nil
 }
@@ -535,8 +547,10 @@ func (u *update) bindSubqueries(b build) error {
 // assigned gives the subqueries of SET that [build.compute] computes, or leaves for each row.
 func (u *update) assigned() []assigned {
 	var all []assigned
-	for i, sub := range u.subqueries {
-		all = append(all, assigned{number: sub.sub.Number, offset: sub.sub.Offset, into: func(v *s4qlpb.Value) { u.values[i] = v }})
+	for i, e := range u.exprs {
+		if sub, ok := e.(*Subquery); ok {
+			all = append(all, assigned{number: sub.Number, offset: sub.Offset, into: func(v *s4qlpb.Value) { u.values[i] = v }})
+		}
 	}
 	return all
 }

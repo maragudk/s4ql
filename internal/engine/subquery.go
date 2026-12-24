@@ -480,7 +480,7 @@ func (s *subqueries) itsNames(ctx context.Context, b build, in *inner) error {
 	// Resolve the inner SELECT and WHERE with their own aliases and aggregate
 	// scope. Only an unresolved name can refer to the outer query.
 	outerBuild := b
-	b.agg, b.list = in.agg, nil
+	b.agg, b.list, b.aggRefusal = in.agg, nil, nil
 	switch {
 	case in.agg != nil:
 		list, err := newResultList(ctx, b, in.project, t, s.outer)
@@ -488,6 +488,10 @@ func (s *subqueries) itsNames(ctx context.Context, b build, in *inner) error {
 			return err
 		}
 		in.list, b.list = list, list
+		if names, _ := s.outside(in, of); names != nil && in.agg.GroupBy == nil && list.scope.outerAgg {
+			// GROUP BY keeps aggregates allowed in SQLite's walk over WHERE.
+			b.aggRefusal = outerAggregate(names)
+		}
 	case in.exists:
 		// SQLite resolves the select list of EXISTS, in the order of the text, and does not compute it.
 		found := func(name stmt.Name) bool {

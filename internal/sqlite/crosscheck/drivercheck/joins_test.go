@@ -58,7 +58,7 @@ func (p *pair) judgeAdvice(got outcome) string {
 	} else if p.join.Supported {
 		// An index may serve the join by now.
 		return ""
-	} else if p.sets && strings.HasPrefix(got.err, "1/1: no such table: ") {
+	} else if (p.sets || p.correlated) && strings.HasPrefix(got.err, "1/1: no such table: ") {
 		// The rollback of a transaction took the table, and [pair.compare] compares the error with SQLite's.
 		return ""
 	}
@@ -76,6 +76,7 @@ func (p *pair) judgeAdvice(got outcome) string {
 		reached = func(kind string) { p.y.reached(p.advice + kind) }
 	case p.returnings:
 		reached = p.returningReached
+	case p.correlated:
 	case p.filters == "":
 		reached = func(kind string) { p.y.reached(p.join.AdviceKind(prefixOf(false, p.body), kind)) }
 	}
@@ -85,6 +86,9 @@ func (p *pair) judgeAdvice(got outcome) string {
 // joinReached counts what the text src reached, of a select over a body, of a DISTINCT, or of an OR or a LIKE where
 // it has one or stands for one, and else of a count(distinct x) in the profile of those.
 func (p *pair) joinReached(src string) func(string) {
+	if p.correlated {
+		return func(kind string) { p.y.reached("correlated: " + kind) }
+	}
 	s, _ := stmt.Check(src)
 	sel, _ := s.(*stmt.Select)
 	body := sel != nil && sel.Body != nil || s == nil && p.body
@@ -286,10 +290,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 	if p.timed {
 		return p.timeJoinOutcome(src, c, s, args, raw, r, o)
 	}
-	side := func(n stmt.Name) stmttest.JoinTable {
-		columns, indexes := p.tableOf(n.Value, o)
-		return stmttest.JoinTable{Columns: columns, Indexes: indexes, Others: p.tablesOf(o)}
-	}
+	side := func(n stmt.Name) stmttest.JoinTable { return p.sideOf(n, o) }
 	tables := []stmttest.JoinTable{side(s.Table)}
 	for _, j := range s.Joins {
 		tables = append(tables, side(j.Table))
@@ -413,6 +414,83 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		reached("advice followed: " + p.join.Follows)
 	}
 	return p.listedColumns(src, c, args, raw, r, o)
+}
+
+// lateral reports whether s, on the tables of o, is a statement that [pair.lateralOutcome] judges, as
+// [stmttest.Lateral] says.
+func (p *pair) lateral(s stmt.Statement, o runner) bool {
+	return s != nil && stmttest.Lateral(s, func(n stmt.Name) []stmttest.TableColumn {
+		_, columns := p.columnsIn(o, n.Value)
+		return columns
+	})
+}
+
+// lateralOutcome judges the run r of the call c of src, the statement s that [pair.lateral] reports, with
+// the arguments args as SQLite binds them, and raw as the call gave them, on o: an update or a delete by
+// [pair.filterOutcome], a select that [stmttest.JoinModel] holds by [pair.joinOutcome], and another by
+// SQLite's rows. It gives what is wrong, or "".
+func (p *pair) lateralOutcome(src string, c call, s stmt.Statement, args, raw []any, r outcome, o runner) string {
+	sel, ok := s.(*stmt.Select)
+	before, at := stages(c)
+	if r.notSupported() && r.failed == before && (p.correlated && p.join.Refusal != "" || !p.correlated && (stmttest.IsCorrelatedRefusal(r.err) || strings.Contains(r.err, " compared with "))) {
+		// In its profile, [pair.judgeAdvice] compares the refusal with the one that it draws.
+		p.y.excused(excusedListedRefusal)
+		return ""
+	}
+	text := strings.ToLower(src)
+	_, evaluated := stmttest.EvaluationOf(r.err)
+	// fails reports whether the run fails with an error of s4ql alone that the text can have.
+	fails := (r.failed == at || r.failed == before) && (evaluated && strings.ContainsAny(text, "+-*/") || r.err == "1/1: integer overflow" && strings.Contains(text, "sum(") ||
+		strings.HasPrefix(r.err, "s4ql: subquery used as a value gave more than one row ") && strings.Contains(text, "select"))
+	if !ok {
+		if _, err := p.filterWrite(src, s, args, o); err == nil || p.tx != nil && p.tx.readOnly {
+			return p.filterOutcome(src, c, s, args, raw, r, o)
+		}
+		if fails {
+			p.y.excused(excusedEvaluation)
+			return ""
+		}
+		p.joinReached(src)("write beyond the model")
+		return p.writeOutcome(src, c, s, raw, r, o, nil)
+	}
+	if sel.HasTable() && !sel.Distinct && sel.Body == nil {
+		tables := []stmttest.JoinTable{p.sideOf(sel.Table, o)}
+		for _, j := range sel.Joins {
+			tables = append(tables, p.sideOf(j.Table, o))
+		}
+		m, err := stmttest.PlanJoin(stmttest.Named(sel, stmttest.ColumnsOf(tables)...), args, tables, nil, p.joinQuery(o))
+		if err == nil && r.affected == "" {
+			return p.joinOutcome(src, c, sel, args, raw, r, o)
+		}
+		if err == nil {
+			// Exec gives no rows for the model to judge, and none of its errors either.
+			want, err := m.Outcome(nil)
+			if refusal := m.Refusal(); err != nil || refusal != "" || want.Err != "" {
+				return fmt.Sprintf("Exec runs a statement that the rules refuse with %q, or that fails with %q (%v)", refusal, want.Err, err)
+			}
+			return p.unorderedOutcome(src, c, args, raw, r, o, "correlated: select through Exec")
+		}
+	}
+	if r.notSupported() {
+		return "no rule refuses the select"
+	}
+	if fails {
+		p.y.excused(excusedEvaluation)
+		return ""
+	}
+	if failure := p.unorderedOutcome(src, c, args, raw, r, o, "correlated: select beyond the model"); failure != "" {
+		return failure
+	}
+	if p.join.Follows != "" && p.join.Src == src && r.failed == "" {
+		p.joinReached(src)("advice followed: " + p.join.Follows)
+	}
+	return ""
+}
+
+// sideOf gives the table of the name n on o, for a model of joins.
+func (p *pair) sideOf(n stmt.Name, o runner) stmttest.JoinTable {
+	columns, indexes := p.tableOf(n.Value, o)
+	return stmttest.JoinTable{Columns: columns, Indexes: indexes, Others: p.tablesOf(o)}
 }
 
 // unorderedOutcome judges the run r of a SELECT DISTINCT or a select over a body that no profile wrote for
