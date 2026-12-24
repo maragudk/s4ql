@@ -49,7 +49,7 @@ import (
 // [build.compute] says, and given in every row.
 
 // maxResultColumns is SQLite's limit on the number of result columns in a select list and the
-// number of terms in an ORDER BY clause.
+// number of terms in an ORDER BY or a GROUP BY clause.
 const maxResultColumns = 2000
 
 // tooManyOrderTerms is SQLite's `too many terms in ORDER BY clause`, for an ORDER BY of more than
@@ -151,20 +151,10 @@ func (b build) firstSubqueryTable(ctx context.Context, conditions []Condition) e
 	if b.subs.count() == 0 {
 		return nil
 	}
-	on := map[int]bool{}
-	for _, c := range leaves(conditions) {
-		for _, e := range append([]Expr{c.Tested, c.Value}, c.List...) {
-			switch e := e.(type) {
-			case *Subquery:
-				on[e.Number] = c.On
-			case *Exists:
-				on[e.Number] = c.On
-			}
-		}
-	}
+	b.subs.placeOn(conditions)
 	first := 0
 	for i := range b.subs.list {
-		if !on[i+1] {
+		if !b.subs.list[i].on {
 			first = i
 			break
 		}
@@ -214,6 +204,8 @@ type resultList struct {
 	keys    []groupKey
 	keyed   []bool
 	results []ResultColumn
+	// starts are the indexes in items of the first item of each result column.
+	starts []int
 	// items give the columns of each row, one for each column of the query: `*` has one for each
 	// column of the table.
 	items   []resultItem
@@ -227,8 +219,10 @@ type resultList struct {
 	// inOn reports whether the condition whose names are looked up is one of ON, and not of WHERE.
 	inOn bool
 	// scope of the expressions of a scalar subquery's select list and HAVING.
-	scope                 expressionScope
-	aggregateAliasInWhere bool
+	scope expressionScope
+	// aggregateAliasMisused reports whether an alias of an aggregate stands in WHERE, in ON, or inside a
+	// term of GROUP BY.
+	aggregateAliasMisused bool
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
 	// aggTerms holds the bound aggregate inputs for an aggregate query, in the order of
@@ -320,6 +314,7 @@ type resultItem struct {
 func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.CreateTable) (*resultList, error) {
 	of := columnPositions(t)
 	columns := tableColumns(t)
+	values := b.subs.values(outer)
 	r := &resultList{results: p.Results, aliases: map[string]resultAlias{}, bugs: b.how.bugs}
 	lookupColumn := func(name stmt.Name, _ bool) error {
 		_, ok := b.subs.lookup(of, outer, name)
@@ -330,7 +325,10 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 	}
 	for _, c := range p.Results {
 		name := c.Alias.Value
-		var scope expressionScope
+		// aliased is the scope of an alias of the result column, which has no outer column
+		// where it stands for a value of the outer query.
+		var scope, aliased expressionScope
+		r.starts = append(r.starts, len(r.items))
 		switch {
 		case c.Star:
 			if b.agg != nil && !b.agg.InvalidHaving {
@@ -360,6 +358,12 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 				column = columns[position]
 			}
 			scope.local, scope.outer = position >= 0, position < 0
+			aliased = scope
+			if scope.outer {
+				alias, _ := b.subs.lookupOuter(outer, c.Column)
+				_, value := values[c.Column.Fold()]
+				aliased = expressionScope{outer: !value, agg: alias.agg}
+			}
 			if c.Alias != (stmt.Name{}) && !r.bugs.aliasLost {
 				column.Name = name
 			}
@@ -369,15 +373,15 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 			item := resultItem{position: -1, key: -1}
 			switch v := c.Value.(type) {
 			case *Arithmetic:
-				if b.agg == nil && v.Expression.HasAggregate() {
+				if b.agg == nil && !b.returning && v.Expression.HasAggregate() {
 					return nil, internalError("an aggregate result column without an aggregate node")
 				}
-				n := &resolver{lookup: lookupColumn, allowAgg: b.agg != nil}
+				n := &resolver{lookup: lookupColumn, allowAgg: b.agg != nil || b.returning}
 				if err := n.all(v.Expression); err != nil {
 					return nil, err
 				}
 				if outer != nil || c.Alias != (stmt.Name{}) {
-					scope = aliasScope(v.Expression, of, nil)
+					scope, aliased = aliasScope(v.Expression, of, nil), aliasScope(v.Expression, of, values)
 				}
 				item.arithmetic = v
 			case *Integer, *Real, *Text, *Blob, *Null, *Parameter:
@@ -405,7 +409,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 		if c.Alias != (stmt.Name{}) {
 			fold := c.Alias.Fold()
 			if _, ok := r.aliases[fold]; !ok {
-				r.aliases[fold] = resultAlias{name: c.Alias.Value, expressionScope: scope}
+				r.aliases[fold] = resultAlias{name: c.Alias.Value, expressionScope: aliased}
 			}
 		}
 	}
@@ -462,19 +466,12 @@ func (r *resultList) existsItems() []*resultItem {
 	return items
 }
 
-// item of the result column of the number k, from 1, which is not `*` and has no `*` before it: the
-// index of its item, which is k-1. The statement pass refuses an ORDER BY of an alias after `*`, so
-// the result column that an ORDER BY names has none.
+// item of the result column of the number k, from 1, which is not `*`: the index of its item.
 func (r *resultList) item(k int) (int, error) {
-	if k < 1 || k > len(r.results) {
+	if k < 1 || k > len(r.results) || r.results[k-1].Star {
 		return 0, internalError("an ORDER BY of the result column %v of %v", k, len(r.results))
 	}
-	for _, c := range r.results[:k] {
-		if c.Star {
-			return 0, internalError("an ORDER BY of the result column %v, at or after *", k)
-		}
-	}
-	return k - 1, nil
+	return r.starts[k-1], nil
 }
 
 // lookup the name of a condition of the WHERE or the ON of the statement in the table whose columns are of:
@@ -486,6 +483,10 @@ func (r *resultList) lookup(of map[string]int, name stmt.Name, allowAgg bool) (i
 	if position, ok := of[name.Fold()]; ok {
 		return position, nil
 	}
+	if r.bugs.nameAmbiguous && ambiguousColumn(of, name) {
+		// The planted bug.
+		return firstOf(of, name), nil
+	}
 	alias, ok := r.aliases[name.Fold()]
 	if !ok || ambiguousColumn(of, name) {
 		return 0, missingColumn(of, name)
@@ -493,7 +494,7 @@ func (r *resultList) lookup(of map[string]int, name stmt.Name, allowAgg bool) (i
 	if !allowAgg && alias.agg {
 		return -1, misuseAliasedAggregate(alias.name)
 	}
-	r.aggregateAliasInWhere = r.aggregateAliasInWhere || alias.agg
+	r.aggregateAliasMisused = r.aggregateAliasMisused || alias.agg
 	clause := "WHERE"
 	if r.inOn {
 		clause = "ON"
@@ -503,8 +504,18 @@ func (r *resultList) lookup(of map[string]int, name stmt.Name, allowAgg bool) (i
 }
 
 func (r *resultList) refuseAlias(name stmt.Name, clause string) {
-	if r.aliasRefusal == nil || name.Offset < r.aliasRefusal.Offset {
-		r.aliasRefusal = &stmt.NotSupportedError{What: "alias in " + clause, Offset: name.Offset}
+	what := "alias in " + clause
+	if clause == "GROUP BY" || clause == "ORDER BY" {
+		// Alone, an alias is a term there.
+		what = "alias in an expression of " + clause + "; write the expression that it names in its place"
+	}
+	r.refuse(&stmt.NotSupportedError{What: what, Offset: name.Offset})
+}
+
+// refuse records the refusal of a name if it is the first in the text so far.
+func (r *resultList) refuse(refusal *stmt.NotSupportedError) {
+	if r.aliasRefusal == nil || refusal.Offset < r.aliasRefusal.Offset {
+		r.aliasRefusal = refusal
 	}
 }
 
@@ -522,7 +533,13 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 	// computed is the position in a row of a sort of the value of the next expression, after the
 	// columns of the table.
 	computed := len(t.GetColumns())
-	for _, c := range o.Columns {
+	for i, c := range o.Columns {
+		if c.Position != 0 {
+			if err := o.misplaced(i); err != nil {
+				return nil, nil, nil, err
+			}
+			continue
+		}
 		var position int
 		var item *resultItem
 		switch c.Result {
@@ -553,6 +570,9 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 	}
 	if len(o.Columns) > maxResultColumns {
 		return nil, nil, nil, tooManyOrderTerms()
+	}
+	if err := o.beyond(); err != nil {
+		return nil, nil, nil, err
 	}
 	if computed == len(t.GetColumns()) {
 		if len(total) == 0 {
@@ -606,7 +626,7 @@ func (r *resultList) valueLengths(b build) error {
 			if err != nil {
 				return err
 			}
-			if err := checkLength(v, limit); err != nil {
+			if err := checkValueLength(it.plain, v, args, limit); err != nil {
 				return err
 			}
 			it.value = v
@@ -653,11 +673,11 @@ func expressionLengths(e stmt.Expression, args []*s4qlpb.Value, limit int) error
 		switch v := e.Value.(type) {
 		case stmt.Text:
 			if len(v) > limit {
-				return tooBig()
+				return literalTooBig(args, limit)
 			}
 		case stmt.Blob:
 			if len(v) > limit {
-				return tooBig()
+				return literalTooBig(args, limit)
 			}
 		}
 		return nil
@@ -695,6 +715,13 @@ func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 		if err != nil {
 			return err
 		}
+		if it.key >= 0 && expressionClass(e, bound).several() {
+			// The rows of a DISTINCT have a key for each value of the list that depends on the row.
+			if b.order.distinct != nil {
+				return severalIn("DISTINCT", e.Span.Start)
+			}
+			return severalIn("ORDER BY", e.Span.Start)
+		}
 		it.bound = bound
 	}
 	return nil
@@ -715,13 +742,18 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			columns[e.Column.Fold()] = expr.Column{Position: len(agg.Aggregates) + i, Type: t.GetColumns()[pos].GetType()}
 		}
 	}
-	// SQLite copies the first key into the last matching result.
-	// Other occurrences use the row selected by the last min/max.
+	// SQLite copies the first key into the last matching result, or into the
+	// one at the position that is the term. Other occurrences use the row selected by the last min/max.
 	last := make(map[int]int)
 	if r.inputs != nil {
 		for i, it := range r.items {
 			if it.arithmetic != nil {
 				last[it.arithmetic.Expression.Group] = i
+			}
+		}
+		for i, n := range agg.GroupResults {
+			if n > 0 {
+				last[i+1] = n - 1
 			}
 		}
 		if err := r.inputs.bind(b, t, agg, of, r); err != nil {
@@ -793,7 +825,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 				return err
 			}
 			it.position = s.Position
-			it.resultClass = boundClass(e, s.Type)
+			it.resultClass = slotClass(e, s)
 			continue
 		}
 		if r.bugs.notNullIsNull && e.Kind == stmt.ExprIsNull {
@@ -837,7 +869,13 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			if err != nil {
 				return err
 			}
+			if expressionClass(*k.expression, bound).several() {
+				return severalIn("ORDER BY", k.expression.Span.Start)
+			}
 			k.bound = bound
+		}
+		if k.result > 0 && r.items[k.result-1].resultClass.several() {
+			return severalIn("ORDER BY", r.items[k.result-1].arithmetic.Expression.Span.Start)
 		}
 	}
 	for i := range agg.Aggregates {
@@ -857,7 +895,7 @@ func bindAggregateTerm(b build, t *s4qlpb.CreateTable, of map[string]int, at Agg
 			return aggInput{}, expr.Slot{}, internalError("count(*) with an argument")
 		}
 		return aggInput{agg: stmt.AggCountStar, col: -1}, expr.Slot{Position: slot, Type: expr.TypeInteger}, nil
-	case stmt.AggCount, stmt.AggMin, stmt.AggMax, stmt.AggSum, stmt.AggAvg:
+	case stmt.AggCount, stmt.AggCountDistinct, stmt.AggMin, stmt.AggMax, stmt.AggSum, stmt.AggAvg:
 		if !at.Argument.Present() {
 			return aggInput{}, expr.Slot{}, internalError("aggregate %v without an argument", at.Aggregate)
 		}
@@ -897,12 +935,12 @@ func bindAggregateTerm(b build, t *s4qlpb.CreateTable, of map[string]int, at Agg
 		s = bound.Slot(slot)
 	}
 	switch at.Aggregate {
-	case stmt.AggCount:
+	case stmt.AggCount, stmt.AggCountDistinct:
 		s = expr.Slot{Position: slot, Type: expr.TypeInteger}
 	case stmt.AggSum, stmt.AggAvg:
-		typ := s.Type
-		if typ == expr.TypeNull && isText(arg) {
-			typ = expr.TypeText
+		typ, _ := s.Values()
+		if typ == expr.TypeMixed {
+			return aggInput{}, expr.Slot{}, severalIn(at.Aggregate.String(), at.Span.Start)
 		}
 		if typ == expr.TypeText || typ == expr.TypeBlob {
 			return aggInput{}, expr.Slot{}, &stmt.NotSupportedError{What: typ.String() + " in " + at.Aggregate.String(), Offset: at.Span.Start}
@@ -910,8 +948,18 @@ func bindAggregateTerm(b build, t *s4qlpb.CreateTable, of map[string]int, at Agg
 		if at.Aggregate == stmt.AggAvg {
 			s = expr.Slot{Position: slot, Type: expr.TypeReal}
 		}
+	case stmt.AggMin, stmt.AggMax:
+		if typ, _ := s.Values(); typ == expr.TypeNumber || typ == expr.TypeMixed {
+			return aggInput{}, expr.Slot{}, severalIn(at.Aggregate.String(), at.Span.Start)
+		}
 	}
 	return in, s, nil
+}
+
+// severalIn is "not supported" for values of several types in what compares, orders, or groups by them, at the
+// offset.
+func severalIn(what string, offset int) error {
+	return &stmt.NotSupportedError{What: "values of several types in " + what + expr.OneType, Offset: offset}
 }
 
 // exprTypeOfValue maps a bound [*s4qlpb.Value] to its [expr.Type].
@@ -970,31 +1018,8 @@ func (p *resultRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 			}
 			out := make([]*s4qlpb.Value, len(p.list.items))
 			for i, it := range p.list.items {
-				switch {
-				case it.key >= 0:
-					out[i] = row[it.key]
-				case it.position >= 0:
-					out[i] = row[it.position]
-				case it.bound != nil:
-					evalRow := row
-					if p.list.bugs.aggExprFromFirst && len(p.list.group) == 0 && it.arithmetic.Expression.HasAggregate() && len(p.list.aggTerms) > 0 && len(row) == 2*len(p.list.aggTerms) {
-						// The planted bug: compute expressions over aggregate results from the first row's results.
-						evalRow = row[len(p.list.aggTerms):]
-					}
-					v, err := it.bound.Eval(evalRow)
-					if err != nil {
-						yield(nil, fromExpr(err))
-						return
-					}
-					out[i] = v.Proto()
-					if p.list.bugs.nullComparesZero && out[i].HasNull() && it.arithmetic.Expression.Kind == stmt.ExprCompare {
-						// The planted bug: NULL of a comparison as false.
-						out[i] = truth(false)
-					}
-				case it.value != nil:
-					out[i] = it.value
-				default:
-					yield(nil, internalError("a result column without a value"))
+				if out[i], err = p.list.valueOf(it, row); err != nil {
+					yield(nil, err)
 					return
 				}
 			}
@@ -1010,6 +1035,34 @@ func (p *resultRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 			}
 		}
 	}
+}
+
+// valueOf the item it of the list for the row, which it computes unless a sort has.
+func (r *resultList) valueOf(it resultItem, row []*s4qlpb.Value) (*s4qlpb.Value, error) {
+	switch {
+	case it.key >= 0:
+		return row[it.key], nil
+	case it.position >= 0:
+		return row[it.position], nil
+	case it.bound != nil:
+		if r.bugs.aggExprFromFirst && len(r.group) == 0 && it.arithmetic.Expression.HasAggregate() && len(r.aggTerms) > 0 && len(row) == 2*len(r.aggTerms) {
+			// The planted bug: compute expressions over aggregate results from the first row's results.
+			row = row[len(r.aggTerms):]
+		}
+		v, err := it.bound.Eval(row)
+		if err != nil {
+			return nil, fromExpr(err)
+		}
+		out := v.Proto()
+		if r.bugs.nullComparesZero && out.HasNull() && it.arithmetic.Expression.Kind == stmt.ExprCompare {
+			// The planted bug: NULL of a comparison as false.
+			out = truth(false)
+		}
+		return out, nil
+	case it.value != nil:
+		return it.value, nil
+	}
+	return nil, internalError("a result column without a value")
 }
 
 // sortKey of a [spooledRows]: the column of the row at position, or the expression of item, whose value

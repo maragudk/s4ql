@@ -5,6 +5,7 @@ package coretest
 import (
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/core/internal/testonly"
+	"maragu.dev/s4ql/internal/s4qlpb"
 )
 
 // SyncOff is o with SQLite's syncs of the cache to disk off, as [core.SyncOff] makes it. A test that
@@ -22,4 +23,9 @@ func PlantHandover(o *core.Options, name string) bool {
 // PlantReadSpool sets a named read spool fault and reports whether it recognized the name.
 func PlantReadSpool(o *core.Options, name string) bool {
 	return core.PlantReadSpool(o, name, testonly.Key{})
+}
+
+// PlantRecompute makes replay change the rows of each change with recompute before it applies them.
+func PlantRecompute(o *core.Options, recompute func(annotations []string, rows *s4qlpb.UpsertRows)) {
+	core.PlantRecompute(o, recompute, testonly.Key{})
 }

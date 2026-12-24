@@ -15,25 +15,39 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// joined reports whether s is a select from two tables, or one with an OR or a LIKE, which [pair.joinOutcome]
+// joined reports whether s is a select from two tables or more, or one with an OR or a LIKE, which [pair.joinOutcome]
 // judges.
 func joined(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && (sel.Join.On != nil || sel.Table.Raw != "" && stmttest.HasFilter(sel))
+	return ok && (sel.Joins != nil || sel.Table.Raw != "" && stmttest.HasFilter(sel))
+}
+
+// ordersStar reports whether s is a select of one table with a * and an ORDER BY that the profile of joins
+// drew for its names, which [pair.joinOutcome] judges.
+func (p *pair) ordersStar(s stmt.Statement) bool {
+	q, ok := s.(*stmt.Select)
+	return ok && p.join.Names && q.Joins == nil && q.OrderBy != nil && q.Table.Fold() == "posts" && q.Columns == nil && (q.Results == nil || slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Star }))
 }
 
 // valued reports whether s is a select of the profile of the time with a condition between values or with
 // GROUP BY, whose WHERE [stmttest.PlanGroups] does not hold, which [pair.timeJoinOutcome] judges as it
-// does a join.
+// does a join, or one that [pair.ordersStar] knows.
 func (p *pair) valued(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && p.timed && (len(sel.GroupBy) > 0 || slices.ContainsFunc(sel.Where, stmt.Condition.TestsValue))
+	return ok && p.timed && (len(sel.GroupBy) > 0 || slices.ContainsFunc(sel.Where, stmt.Condition.TestsValue)) || p.ordersStar(s)
 }
 
 // modelled reports whether s is a join or a SELECT DISTINCT, whose model [pair.joinOutcome] judges it by.
 func modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
 	return ok && (sel.Distinct || joined(s))
+}
+
+// modelled reports whether [pair.joinOutcome] judges s: it is [modelled], or, in the profile of
+// count(distinct x), has one of its own, or, in that of keys of several columns, is a select of a table.
+func (p *pair) modelled(s stmt.Statement) bool {
+	sel, ok := s.(*stmt.Select)
+	return modelled(s) || ok && (p.countDistinct && stmttest.CountsDistinct(sel) || p.keys && sel.HasTable())
 }
 
 // judgeAdvice of the outcome got of the generated join or SELECT DISTINCT that runs, as [stmttest.Call.JudgeAdvice] says.
@@ -49,8 +63,16 @@ func (p *pair) judgeAdvice(got outcome) string {
 	switch {
 	case p.timed:
 		reached = p.timeReached
+	case p.countDistinct:
+		reached = func(kind string) { p.y.reached("countdistinct: " + kind) }
+	case p.exprs:
+		reached = func(kind string) { p.y.reached("values: " + kind) }
 	case p.distinct:
 		reached = func(kind string) { p.y.reached(prefixOf(true) + kind) }
+	case p.keys, p.advice == stmttest.Conditional.AdviceKind():
+		reached = func(kind string) { p.y.reached(p.advice + kind) }
+	case p.returnings:
+		reached = p.returningReached
 	case p.filters == "":
 		reached = func(kind string) { p.y.reached(p.join.AdviceKind(prefixOf(false), kind)) }
 	}
@@ -58,7 +80,7 @@ func (p *pair) judgeAdvice(got outcome) string {
 }
 
 // joinReached counts what the text src reached, of a DISTINCT, an OR, or a LIKE where it has one or stands
-// for one.
+// for one, and else of a count(distinct x) in the profile of those.
 func (p *pair) joinReached(src string) func(string) {
 	s, _ := stmt.Check(src)
 	sel, _ := s.(*stmt.Select)
@@ -69,6 +91,10 @@ func (p *pair) joinReached(src string) func(string) {
 		what = p.filters + ": "
 	case s != nil && stmttest.HasFilter(s):
 		what = stmttest.FilterWord(s) + ": "
+	case p.countDistinct || p.keys && sel != nil && stmttest.CountsDistinct(sel):
+		what = "countdistinct: "
+	case p.keys:
+		what = p.advice
 	}
 	return func(kind string) { p.y.reached(what + kind) }
 }
@@ -179,7 +205,7 @@ func (p *pair) timeQuirk(src string, s *stmt.Select, args []any, e *expr.Error, 
 	var roots []stmt.Expression
 	var walk func(q *stmt.Select)
 	walk = func(q *stmt.Select) {
-		for _, c := range slices.Concat(q.Where, q.Join.On) {
+		for _, c := range slices.Concat(q.Where, q.On()) {
 			roots = append(roots, c.Expression, c.Tested.Expression, c.Value.Expression)
 			for _, t := range c.List {
 				roots = append(roots, t.Expression)
@@ -236,6 +262,7 @@ func prefixOf(distinct bool) string {
 // joinOutcome judges the run r of the call c of src, the join or the SELECT DISTINCT s, with the arguments
 // args as SQLite binds them, and raw as the call gave them, on o, by [stmttest.JoinModel] or
 // [stmttest.DistinctModel], with its columns as SQLite has them. A QueryRow reads up to the first row. It gives what is wrong, or "".
+// It judges a select with a count(distinct x) of the profile of those by [stmttest.CountDistinctModel].
 func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
@@ -243,23 +270,20 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		return p.timeJoinOutcome(src, c, s, args, raw, r, o)
 	}
 	side := func(n stmt.Name) stmttest.JoinTable {
-		if n.Raw == "" {
-			return stmttest.JoinTable{}
-		}
 		columns, indexes := p.tableOf(n.Value, o)
 		return stmttest.JoinTable{Columns: columns, Indexes: indexes}
+	}
+	tables := []stmttest.JoinTable{side(s.Table)}
+	for _, j := range s.Joins {
+		tables = append(tables, side(j.Table))
 	}
 	var m interface {
 		Judge(got stmttest.JoinOutcome, count func(kind string)) (string, error)
 	}
 	var early bool
 	if s.Distinct {
-		var inner *stmttest.JoinTable
-		if joined(s) {
-			inner = new(side(s.Join.Table))
-		}
-		d, err := stmttest.PlanDistinct(s, args, side(s.Table), inner, nil, p.joinQuery(o))
-		if err != nil && p.distinct {
+		d, err := stmttest.PlanDistinct(s, args, tables, nil, p.joinQuery(o))
+		if err != nil && (p.distinct || p.keys) {
 			return fmt.Sprintf("the model of DISTINCT does not hold it: %v", err)
 		}
 		if err == nil && r.affected != "" {
@@ -279,12 +303,44 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			return p.distinctOutcome(src, c, args, raw, r, o)
 		}
 		m, early = d, d.Early()
+	} else if (p.countDistinct || p.keys) && stmttest.CountsDistinct(s) {
+		d, err := stmttest.PlanCountDistinct(s, args, tables, nil, p.joinQuery(o))
+		if err != nil {
+			return fmt.Sprintf("the model of count(distinct x) does not hold it: %v", err)
+		}
+		if r.affected != "" {
+			// Exec gives no rows for the model to judge.
+			switch want, err := d.Failure(r.event["statement.direction"] == "backward"); {
+			case err != nil:
+				return fmt.Sprintf("the model fails: %v", err)
+			case want != "":
+				return fmt.Sprintf("Exec runs a statement that fails with %q", want)
+			}
+			if why := p.execChanges(r, o); why != "" {
+				return why
+			}
+			return p.listedColumns(src, c, args, raw, r, o)
+		}
+		m, early = d, d.Early()
 	} else {
-		j, err := stmttest.PlanJoin(s, args, side(s.Table), side(s.Join.Table), nil, p.joinQuery(o))
+		columns := stmttest.ColumnsOf(tables)
+		if p.join.Names && p.join.Src == src && r.failed == "" {
+			names := "joins: names: "
+			if len(s.Joins) > 1 {
+				names = "joins: chain: names: "
+			}
+			for _, kind := range stmttest.NameKinds(src, s, columns...) {
+				p.y.reached(names + kind)
+			}
+		}
+		j, err := stmttest.PlanJoin(stmttest.Named(s, columns...), args, tables, nil, p.joinQuery(o))
 		if err != nil {
 			return fmt.Sprintf("the model of joins does not hold it: %v", err)
 		}
 		m, early = j, j.Failed != ""
+	}
+	if p.keys && r.event == nil {
+		return "the statement has no event"
 	}
 	reached := p.joinReached(src)
 	got := stmttest.JoinOutcome{Event: r.event, First: c == callQueryRow}

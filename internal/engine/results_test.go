@@ -229,8 +229,6 @@ func TestEngine_selectList(t *testing.T) {
 		w.same(false, "select i + 1 as k from t where k = 2")
 		w.same(false, "select i + 1 as k from t where k = (select k from u where x = 'b')")
 		// A column of * of the name of a later alias would win over it, which only the table tells.
-		w.refused("alias after * in ORDER BY", "i limit", "select *, k as i from t order by i limit 2")
-		w.refused("alias after * in ORDER BY", "k desc", "select *, 0 - k as k from t where k > 1 order by k desc")
 		w.refused("alias in WHERE", "n >", "select i + 1 as n, k from t where n > 5")
 		w.refused("alias in WHERE", "key +", "select k as key from t where key + 1 > 2")
 		w.refused("alias in WHERE", "n is", `select i * 2 as "N" from t where n is not null`)
@@ -528,7 +526,7 @@ func TestEngine_selectList(t *testing.T) {
 		w.refused("ORDER BY without FROM", "order", "select 1 as n order by n")
 		w.refused("LIMIT without FROM", "limit", "select 1 limit 1")
 		w.refused("aggregate without FROM", ";", "select count(*);")
-		w.refused("function other than lower, hex, randomblob, and those of date and time", "abs", "select 1, abs(-1) where 1")
+		w.refused("function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time", "abs", "select 1, abs(-1) where 1")
 		w.refused("alias without AS", "n", "select 1 n")
 		w.same(true, "select distinct 1, 1")
 		w.refused("parentheses", "(1 = 1)", "select (1 = 1) + 1")

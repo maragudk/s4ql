@@ -1,6 +1,15 @@
 package core
 
-import "maragu.dev/s4ql/internal/core/internal/testonly"
+import (
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+
+	"maragu.dev/s4ql/internal/core/internal/testonly"
+	"maragu.dev/s4ql/internal/format"
+	"maragu.dev/s4ql/internal/s4qlpb"
+)
 
 // bugs that tests plant in this package, to show that their checks find them. Each field
 // switches on one wrong decision, at the one place where the right one is made, and the comment at
@@ -14,6 +23,9 @@ type bugs struct {
 	leaseKept bool
 	// positionKept retains the last writer position when catching up again.
 	positionKept bool
+	// replayFirstColumn makes the replay take rows with the same first column of their primary key for one
+	// row, so that the last of them replaces the others.
+	replayFirstColumn bool
 	// spoolReverseTies returns equal keys in reverse insertion order.
 	spoolReverseTies bool
 	// spoolFirstDirection loses descending directions after the first key.
@@ -35,6 +47,12 @@ type bugs struct {
 	sortUncharged bool
 	// returningUncharged charges nothing for those of [DB.NewReturningSpool] while they are in Go.
 	returningUncharged bool
+	// valueSetUncharged charges nothing for the values of a [ValueSet].
+	valueSetUncharged bool
+	// valueSetKept keeps the charge of the values that [ValueSet.Reset] drops.
+	valueSetKept bool
+	// valueSetForgotten drops the values of a [ValueSet] that are in Go when it moves to its database.
+	valueSetForgotten bool
 	// renewOutsideLock makes the renewal read the manifest's version under the manifest lock and
 	// swap after releasing it, so that a renewal and a commit can be in flight from one version.
 	renewOutsideLock bool
@@ -143,15 +161,71 @@ type bugs struct {
 	// closeHidesStop makes [Tx.Rollback] and [ReadTx.Close] return nil once [DB.Close] has begun,
 	// also after a stop for another cause before it.
 	closeHidesStop bool
+	// recompute, if it is not nil, changes the rows of each change that replay applies, which it gets
+	// with the annotations of the commit object, as a replay does that computes the values of a statement
+	// again in place of taking those of the log.
+	recompute *func(annotations []string, rows *s4qlpb.UpsertRows)
 }
 
-// PlantHandover sets a lease or cache position fault for tests with the package key.
+// PlantRecompute sets what changes the rows that replay applies, for tests with the package key.
+func PlantRecompute(o *Options, recompute func(annotations []string, rows *s4qlpb.UpsertRows), _ testonly.Key) {
+	o.bugs.recompute = &recompute
+}
+
+// recomputed gives what [format.CommitReader.Next] of r gives, with the rows of each change as
+// recompute changes them. It reads the commit object to its end at the first call, since the
+// annotations come after the changes.
+func recomputed(r *format.CommitReader, recompute func(annotations []string, rows *s4qlpb.UpsertRows)) func() (*s4qlpb.Change, *s4qlpb.Annotation, error) {
+	var changes []*s4qlpb.Change
+	var annotations []*s4qlpb.Annotation
+	read := false
+	return func() (*s4qlpb.Change, *s4qlpb.Annotation, error) {
+		if !read {
+			var texts []string
+			for {
+				change, annotation, err := r.Next()
+				if errors.Is(err, io.EOF) {
+					break
+				}
+				if err != nil {
+					return nil, nil, err
+				}
+				if annotation != nil {
+					annotations, texts = append(annotations, annotation), append(texts, annotation.GetStatement().GetSql())
+					continue
+				}
+				changes = append(changes, change)
+			}
+			read = true
+			for _, change := range changes {
+				if change.HasUpsertRows() {
+					recompute(texts, change.GetUpsertRows())
+				}
+			}
+		}
+		if len(changes) > 0 {
+			change := changes[0]
+			changes = changes[1:]
+			return change, nil, nil
+		}
+		if len(annotations) > 0 {
+			annotation := annotations[0]
+			annotations = annotations[1:]
+			return nil, annotation, nil
+		}
+		return nil, nil, io.EOF
+	}
+}
+
+// PlantHandover sets a lease, cache position, or replay fault for tests with the package key.
 func PlantHandover(o *Options, name string, _ testonly.Key) bool {
 	switch name {
 	case "leaseKept":
 		o.bugs.leaseKept = true
 	case "positionKept":
 		o.bugs.positionKept = true
+	case "replayFirstColumn":
+		o.bugs.replayFirstColumn = true
 	default:
 		return false
 	}
@@ -182,8 +256,30 @@ func PlantReadSpool(o *Options, name string, _ testonly.Key) bool {
 		o.bugs.sortUncharged = true
 	case "returningUncharged":
 		o.bugs.returningUncharged = true
+	case "valueSetUncharged":
+		o.bugs.valueSetUncharged = true
+	case "valueSetKept":
+		o.bugs.valueSetKept = true
+	case "valueSetForgotten":
+		o.bugs.valueSetForgotten = true
 	default:
 		return false
 	}
 	return true
+}
+
+// dropByFirstColumn deletes the rows of the table of ur that have the first column of the primary key of one
+// of its rows: the planted bug replayFirstColumn.
+func dropByFirstColumn(c *conn, ur *s4qlpb.UpsertRows) error {
+	t, err := existingTable(c, ur.GetTable(), "upserts rows of")
+	if err != nil {
+		return err
+	}
+	at := slices.Index(ur.GetColumns(), uint32(t.key[0]))
+	for _, row := range ur.GetRows() {
+		if err := c.exec(fmt.Sprint("delete from main.", quote(t.name), " where ", quote(t.columns[t.key[0]].name), " = ?"), values(row.GetValues()[at:at+1])...); err != nil {
+			return err
+		}
+	}
+	return nil
 }

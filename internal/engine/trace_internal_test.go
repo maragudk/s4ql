@@ -36,6 +36,7 @@ func TestSpanQueryText(t *testing.T) {
 		{"should keep a text without literals as it is", "select c1 from t1 where c1 = ?", "select c1 from t1 where c1 = ?", true},
 		{"should replace an integer, a string, a real, and a blob each by ?", "insert into t values (1, 'a''b', 1.5e3, x'0aff')", "insert into t values (?, ?, ?, ?)", true},
 		{"should replace a hexadecimal integer and a number with digit separators", "select 0x1F, 1_000, .5 from t", "select ?, ?, ? from t", true},
+		{"should replace a position in GROUP BY and in ORDER BY, which is a literal too", "select g, count(*) from t group by 1 order by 2 desc, 1", "select g, count(*) from t group by ? order by ? desc, ?", true},
 		{"should keep the sign of a number in front of its ?", "update t set c = -5 where k = +7", "update t set c = -? where k = +?", true},
 		{"should keep NULL, TRUE, FALSE, and the keywords of the clock", "select null, true, false, current_timestamp from t where c is not null", "select null, true, false, current_timestamp from t where c is not null", true},
 		{"should keep the parameters of every plain form", "select ?, ?0, ?90, :azAZ09_, @_, $C3 from t", "select ?, ?0, ?90, :azAZ09_, @_, $C3 from t", true},

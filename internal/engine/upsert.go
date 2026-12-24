@@ -3,8 +3,10 @@ package engine
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
@@ -101,8 +103,8 @@ func combinedConditions(where []Condition) []Condition {
 	return conditions
 }
 
-// conflictNames of the clause c of an upsert into the table t, whose primary key is the column at the
-// position key: SQLite's errors of its names, in SQLite's order, or the positions of the columns of
+// conflictNames of the clause c of an upsert into the table t, whose primary key is the columns at the
+// positions key: SQLite's errors of its names, in SQLite's order, or the positions of the columns of
 // SET. First come the columns of the target, in their order, with `no such column` for one that the
 // table does not have, and then `ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE
 // constraint` for a target that is not the key. Then come the assignments of SET, in the order of the
@@ -110,7 +112,7 @@ func combinedConditions(where []Condition) []Condition {
 // WHERE, one walk, as [build.walkConditions] says. The walks are those of [resolver], with a column
 // of excluded as a column, so one that the table does not have is `no such column: excluded.c`. The
 // bugs b are those planted in it.
-func conflictNames(ctx context.Context, t *s4qlpb.CreateTable, key int, c *Conflict, b bugs) ([]int, error) {
+func conflictNames(ctx context.Context, t *s4qlpb.CreateTable, key []int, c *Conflict, b bugs) ([]int, error) {
 	of := columnPositions(t)
 	var target []int
 	for _, name := range c.Target {
@@ -121,7 +123,7 @@ func conflictNames(ctx context.Context, t *s4qlpb.CreateTable, key int, c *Confl
 		target = append(target, position)
 	}
 	// The planted bug anyTarget takes any target as the key.
-	if (len(target) != 1 || target[0] != key) && !b.anyTarget {
+	if !sameColumns(target, key) && !b.anyTarget {
 		return nil, conflictTarget()
 	}
 	positions, err := checkSetNames(t, of, c.Set)
@@ -139,30 +141,35 @@ func conflictNames(ctx context.Context, t *s4qlpb.CreateTable, key int, c *Confl
 	return positions, nil
 }
 
+// sameColumns reports whether the two sets of positions, each without one twice, hold the same columns
+// in any order, as SQLite matches a conflict target to a constraint of uniqueness.
+func sameColumns(a, b []int) bool {
+	return len(a) == len(b) && !slices.ContainsFunc(a, func(position int) bool { return !slices.Contains(b, position) })
+}
+
 // doUpdate of the clause c of an upsert into the table t, whose names and SET column positions
 // [conflictNames] checked, in the transaction of w: the [update] that sets the columns of SET in a
 // row of the combined table of t, and the [filter] of the conditions of WHERE on such a row, or nil
 // if c has none. It fails with SQLite's error for the first value of SET, and then of WHERE, in the
 // order of the text, that is longer than the limit of b, as an update gives it; and then, in a write
 // transaction, with "not supported" for the values of another type than what they meet, as an update
-// does, SET before WHERE, and then with "not supported" for a value of the proposed row of another type
-// than its column, as row checks it, so that every refusal comes before anything is computed; and then
-// with the evaluation error of each part without a column, as
-// [build.parts] computes them before the insert, in the order of the text, where the table has a row
-// of the key or not, also SQLite's `string or blob too big` for a text that is too long. A part
-// inside an expression with a column is computed again with it, on the row of the conflict. In a
+// does, SET before WHERE, and then with what row gives, which refuses a value of the proposed row of
+// another type than its column and one of the RETURNING, so that every refusal comes before anything is
+// computed, and then computes the defaults of its first row; and then with the evaluation error of each
+// part without a column, as [build.parts] computes them before the insert, in the order of the text, where
+// the table has a row of the key or not, also SQLite's `string or blob too big` for a text that is too
+// long. A part inside an expression with a column is computed again with it, on the row of the conflict. In a
 // [readOnly] transaction, SQLite refuses the write before it looks at a value, so the expressions
 // are neither checked nor computed there, and the update and the filter are built only for their
 // lengths.
 func (b build) doUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, c *Conflict, positions []int, row func() error) (*update, *filter, error) {
 	both := combinedTable(t)
 	of := columnPositions(both)
-	key := int(t.GetPrimaryKey()[0])
 	set := make([]Assignment, len(c.Set))
 	for i, a := range c.Set {
 		set[i] = Assignment{Column: a.Column, Value: combinedValue(a.Value)}
 	}
-	u, err := b.newUpdate(w, both, key, positions, set, nil)
+	u, err := b.newUpdate(w, both, primaryKey(t), positions, set, nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -227,7 +234,9 @@ func (b build) doUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, c 
 // expression without a column, and each largest operator or call without a column inside an
 // expression with a column, bound in the combined table both. A part with a call of randomblob is
 // computed for each row, as SQLite computes it, so it is no part here, but the largest parts without
-// one inside it are. The first error fails the statement,
+// one inside it are. A part of a CASE or a function that gives one of its arguments is one only where it
+// is computed for every row, as [stmt.Expression.Always] says, and of conditions joined by AND the first
+// alone is one, since they are no expression of their own. The first error fails the statement,
 // also SQLite's `string or blob too big` for a text longer than the length limit. A literal or a
 // parameter alone is no part: its length is checked when it is bound, and it computes nothing.
 func (b build) parts(both *s4qlpb.CreateTable, set []Assignment, f *Filter) error {
@@ -236,10 +245,10 @@ func (b build) parts(both *s4qlpb.CreateTable, set []Assignment, f *Filter) erro
 	add = func(e stmt.Expression) {
 		switch {
 		case len(e.Operands) == 0:
-		case !e.PerRow():
+		case !e.PerRow() && e.Kind != stmt.ExprAnd:
 			parts = append(parts, e)
 		default:
-			for _, o := range e.Operands {
+			for _, o := range e.Operands[:e.Always()] {
 				add(o)
 			}
 		}
@@ -272,14 +281,14 @@ func (b build) parts(both *s4qlpb.CreateTable, set []Assignment, f *Filter) erro
 	return nil
 }
 
-// upsert is the sink of an insert with ON CONFLICT into a table whose primary key is one column: for
-// each row, the insert of the row, which it checks as an [insert] does, where the table has no row of
-// its key, and otherwise nothing for DO NOTHING, or, for DO UPDATE, the change of the row of the key
-// that the table holds, if the conditions of where hold for it, with the values of set. A row whose
-// record is too long gets `string or blob too big` before the upsert looks for its key, as SQLite
-// builds the record first, also where the table has a row of the key, and so does the row that DO
-// UPDATE changes, when the upsert writes it. Its RETURNING gives the row that it inserts, or the row
-// that it changes, with the values after the change, and none where it changes nothing.
+// upsert is the sink of an insert with ON CONFLICT: for each row, the insert of the row, which it checks
+// as an [insert] does, where the table has no row of its key, and otherwise nothing for DO NOTHING, or,
+// for DO UPDATE, the change of the row of the key that the table holds, if the conditions of where hold
+// for it, with the values of set. A row whose record is too long gets `string or blob too big` before
+// the upsert looks for its key, as SQLite builds the record first, also where the table has a row of
+// the key, and so does the row that DO UPDATE changes, when the upsert writes it. Its RETURNING gives
+// the row that it inserts, or the row that it changes, with the values after the change, and none where
+// it changes nothing.
 type upsert struct {
 	insert
 	// nothing reports whether the clause says DO NOTHING.
@@ -299,17 +308,18 @@ type upsert struct {
 // number of rows that it inserted and changed, a row as often as it did.
 func (u *upsert) run(ctx context.Context) (int64, error) {
 	u.plantRows()
+	defer u.discardHeld(ctx)
 	var changed int64
 	n := 0
 	for row, err := range u.src.rows(ctx) {
 		if err == nil {
-			row, err = u.complete(n, row)
+			row, err = u.complete(ctx, n, row)
 		}
 		var c int64
 		if err == nil {
-			c, err = u.upsert(ctx, row)
+			c, err = u.upsert(ctx, n, row)
 		}
-		if err != nil && u.planted.rowsKeptOnError && n > 0 {
+		if err != nil && (u.planted.rowsKeptOnError || u.wrong.valuesKeptOnError && errors.Is(err, expr.ErrEvaluation)) && n > 0 {
 			// The planted bug.
 			break
 		}
@@ -331,12 +341,12 @@ func (u *upsert) run(ctx context.Context) (int64, error) {
 	return changed, nil
 }
 
-// upsert the row, and give the number of rows that it inserted or changed, 1 or 0.
-func (u *upsert) upsert(ctx context.Context, row []*s4qlpb.Value) (int64, error) {
+// upsert the n-th row, and give the number of rows that it inserted or changed, 1 or 0.
+func (u *upsert) upsert(ctx context.Context, n int, row []*s4qlpb.Value) (int64, error) {
 	name := u.table.GetTable()
 	if u.bugs.countNoInsert {
 		// The planted bug: a row that meets no row of its key is counted and given, and not inserted.
-		old, err := u.w.get(ctx, name, []*s4qlpb.Value{row[u.key]})
+		old, err := u.w.get(ctx, name, valuesAt(row, u.key))
 		if err != nil {
 			return 0, err
 		}
@@ -344,7 +354,19 @@ func (u *upsert) upsert(ctx context.Context, row []*s4qlpb.Value) (int64, error)
 			return 1, u.ret.add(ctx, row)
 		}
 	}
-	inserted, err := u.w.insertNew(ctx, name, row)
+	key, inserted := valuesAt(row, u.key), false
+	var err error
+	if u.bugs.keyConflictFirst {
+		// The planted bug: the row meets one that has the first column of its key.
+		var part []*s4qlpb.Value
+		if part, err = firstOfPart(ctx, u.w, name, key); part != nil {
+			key = valuesAt(part, u.key)
+		} else if err == nil {
+			inserted, err = u.w.insertNew(ctx, name, row)
+		}
+	} else {
+		inserted, err = u.w.insertNew(ctx, name, row)
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -360,13 +382,17 @@ func (u *upsert) upsert(ctx context.Context, row []*s4qlpb.Value) (int64, error)
 		return 1, u.ret.add(ctx, row)
 	}
 	if u.nothing {
+		if u.bugs.returningNothing {
+			// The planted bug.
+			return 0, u.ret.add(ctx, row)
+		}
 		if u.bugs.nothingWrites {
 			// The planted bug: DO NOTHING writes the row over the row of its key.
 			return 0, u.w.upsert(ctx, name, row)
 		}
 		return 0, nil
 	}
-	old, err := u.w.get(ctx, name, []*s4qlpb.Value{row[u.key]})
+	old, err := u.w.get(ctx, name, key)
 	if err != nil {
 		return 0, err
 	}
@@ -377,6 +403,13 @@ func (u *upsert) upsert(ctx context.Context, row []*s4qlpb.Value) (int64, error)
 	if u.bugs.excludedNoDefault {
 		// The planted bug: excluded.c of a column whose default the insert computed is NULL.
 		proposed = proposedWithoutDefaults(row, u.defaults)
+	}
+	if u.bugs.valuesExcludedNull && u.values != nil {
+		// The planted bug: excluded.c of a column that an expression gives is NULL.
+		proposed = slices.Clone(proposed)
+		for _, v := range u.values[n] {
+			proposed[v.position] = null()
+		}
 	}
 	if u.bugs.excludedOld {
 		// The planted bug: excluded.c is the column of the row of the table.

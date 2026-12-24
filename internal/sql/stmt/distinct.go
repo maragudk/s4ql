@@ -110,12 +110,16 @@ func (r *recognizer) distinctOrder(o *ast.OrderBy, s *Select, limited bool) ([]O
 		if i > 0 {
 			r.take(o.Commas[i-1])
 		}
-		switch term.X.(type) {
+		_, _, literal := integerLiteral(term.X)
+		switch x := term.X.(type) {
+		case *ast.Unary:
+			_, _, literal = integerLiteral(x.X)
+			literal = literal && x.Op.Kind == token.Minus
 		case *ast.ColumnRef, *ast.Collate, *ast.Paren, *ast.Literal, *ast.Variable:
-			c := r.orderColumn(term, seen, results)
-			c.Result = aliasOf(results, c.Name.Fold())
-			seen[orderTarget(results, c.Name.Fold())] = true
-			columns = append(columns, c)
+			literal = true
+		}
+		if literal || positionInDisguise(term.X) {
+			columns = append(columns, r.orderColumn(term, seen, s, "write it without parentheses"))
 			continue
 		}
 		at := r.at()
@@ -125,10 +129,7 @@ func (r *recognizer) distinctOrder(o *ast.OrderBy, s *Select, limited bool) ([]O
 		}
 		e, h := r.sortExpression(term.X)
 		height = max(height, h)
-		if term.Order.Present() {
-			r.take(term.Order)
-		}
-		c := OrderColumn{Expression: e, Descending: term.Order.Kind == token.Desc}
+		c := OrderColumn{Expression: e, Descending: r.descending(term)}
 		c.Result = r.resultOf(results, e)
 		switch {
 		case c.Result == 0:
@@ -178,13 +179,16 @@ func readsAlias(results []ResultColumn, e Expression) bool {
 // distinctInCall names DISTINCT or ALL, the token t, in the parentheses of a call of the aggregate of
 // the name, or of another function for an empty name, with what to write instead.
 func distinctInCall(t ast.Token, name string) string {
+	const read = "select the values with SELECT DISTINCT, beside any GROUP BY terms, and "
 	switch {
 	case t.Kind == token.All:
 		return "ALL in a call; leave out ALL"
-	case name == "count":
-		return "DISTINCT in count; select the values with SELECT DISTINCT where they are not NULL, and count the rows"
 	case name == "sum" || name == "avg":
-		return "DISTINCT in sum or avg; select the values with SELECT DISTINCT, and add or average them in the application"
+		return "DISTINCT in sum or avg; " + read + "add or average those that are not NULL in the application"
+	case name == "total":
+		return "DISTINCT in total; " + read + "add those that are not NULL in the application"
+	case name == "group_concat" || name == "string_agg":
+		return "DISTINCT in group_concat or string_agg; " + read + "join those that are not NULL in the application"
 	}
 	return "DISTINCT in a call; leave out DISTINCT"
 }

@@ -707,7 +707,7 @@ var TextRefused = []string{
 	"update %[1]v set %[2]v = lower(1)",                               // number as an argument
 	"update %[1]v set %[2]v = hex(null)",                              // NULL as an argument
 	"select * from %[1]v where lower(x'41') = %[2]v",                  // blob as an argument
-	"update %[1]v set %[2]v = upper(%[2]v)",                           // function other than lower, hex, randomblob, and those of date and time
+	"update %[1]v set %[2]v = upper(%[2]v)",                           // function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time
 	"select * from %[1]v where %[2]v = lower()",                       // wrong number of arguments
 	"delete from %[1]v where %[2]v = hex(%[2]v, %[2]v)",               // wrong number of arguments
 	"select * from %[1]v where %[2]v = hex(*)",                        // * as an argument
@@ -718,9 +718,9 @@ var TextRefused = []string{
 	"update %[1]v set %[2]v = (%[2]v || 'a') * 2",                     // text in arithmetic
 	"select * from %[1]v where %[2]v = lower((%[2]v))",                // parentheses
 	"update %[1]v set %[2]v = 'a' || (hex(%[2]v))",                    // parentheses
-	"delete from %[1]v returning lower(%[2]v)",                        // result column other than a column or *
+	"delete from %[1]v returning lower(%[2]v)",                        // runs
 	"select * from %[1]v where lower(%[2]v) is null",                  // function call
-	"insert into %[1]v values ('a' || 'b')",                           // binary operator
+	"insert into %[1]v values ('a' || 1)",                             // number in a concatenation
 	"select * from %[1]v where 'a' || 'b' is null",                    // binary operator
 	"select * from %[1]v where %[2]v || time('now', 'utc') = 'a'",     // modifier of a date and time function
 }

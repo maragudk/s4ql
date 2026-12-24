@@ -4,7 +4,7 @@
 
 **The order,** decided by the lead from the research:
 
-1. [`coalesce` and `case`](expressions.md), which are not supported today and have no rewrite. A `left join` to a grouped CTE needs `coalesce`, since a missing group gives NULL.
+1. [`coalesce` and `case`](expressions.md#case-coalesce-ifnull-nullif-and-iif), built on 2026-12-23. A `left join` to a grouped CTE needs `coalesce`, since a missing group gives NULL.
 2. A CTE or a subquery alone in `from`.
 3. A CTE as a join's first table, after joins of three or more tables have landed.
 4. A CTE as a later table of a join, or used twice. This needs a spool with a lookup, and is the open case of an inner table without a key in [joins.md](joins.md).

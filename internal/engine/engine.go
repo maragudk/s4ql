@@ -100,12 +100,16 @@ type Engine struct {
 	newSpool func(context.Context, []bool, *core.SpoolUsage) (*core.ReadSpool, error)
 	// newBufferedSpool is newSpool with the rows in Go up to a limit of bytes.
 	newBufferedSpool func(ctx context.Context, descending []bool, usage *core.SpoolUsage, limit int64, compare func(a, b *s4qlpb.Value) (int, error)) (*core.ReadSpool, error)
-	// sortBuffer is the limit of newBufferedSpool for a sort by the alias of an expression.
+	// newValueSet makes the set of the values that a count(distinct x) has counted, with up to limit
+	// bytes of them in Go.
+	newValueSet func(usage *core.SpoolUsage, limit int64) (*core.ValueSet, error)
+	// sortBuffer is the limit of newBufferedSpool for a sort by the alias of an expression, and of
+	// newValueSet.
 	sortBuffer int64
-	// newReturning makes the spool of the rows of a RETURNING, which holds up to
-	// returningMemory bytes of them in memory, as the limit of the statement counts
-	// them. A database for a single row nearly doubles the time of its statement in
-	// a transaction.
+	// newReturning makes the spool of the rows of a RETURNING, or of the values that an insert computes
+	// before it writes its first row. The spool holds up to returningMemory bytes of them in memory, as
+	// the limit of the statement counts them. A database for a single row nearly doubles the time of
+	// its statement in a transaction.
 	newReturning    func(*core.SpoolUsage, int64) (*core.ReadSpool, error)
 	returningMemory int64
 	db              database
@@ -135,6 +139,7 @@ type Engine struct {
 func New(d *core.DB, h host.Host, options Options) *Engine {
 	e := newEngine(coreDB{d: d}, h, options)
 	e.newSpool, e.newBufferedSpool = d.NewReadSpool, d.NewBufferedReadSpool
+	e.newValueSet = d.NewValueSet
 	e.newReturning, e.returningMemory = d.NewReturningSpool, defaultReturningMemory
 	return e
 }
@@ -191,8 +196,10 @@ func (e *Engine) queryReading(q *Query) reading {
 		return how
 	}
 	how := e.reading(true)
-	if p, ok := q.Root.(*Project); q.Joined && a == nil && (!ok || !p.Distinct) {
-		how.innerBackward = e.reading(true).backward
+	if p, ok := q.Root.(*Project); a == nil && (!ok || !p.Distinct) {
+		for range q.Joins {
+			how.innerBackward = append(how.innerBackward, e.reading(true).backward)
+		}
 	}
 	return how
 }
@@ -333,20 +340,22 @@ func (c *Conn) begin(ctx context.Context) (writeTx, error) {
 //
 // An update and a delete change the rows that a select with their WHERE would give, each once, in
 // the order of the key, and count each, also a row whose values an update does not change. They
-// fail, in this order, with SQLite's `no such table`, with `no such column` for a column of SET, the
-// first in the order of the text, and then for one of WHERE, as for a select, with `string or blob
-// too big` for an argument or a literal alone of SET and then of WHERE that is longer than the limit;
-// in a write transaction, with `string or blob too big` for a literal inside an expression of SET,
-// and with "not supported" for the first value of SET, in the order of the table, of another type
-// than its column; then, condition by condition in the order of the text, also in a read-only
-// transaction, with `string or blob too big` for a literal inside an expression of WHERE and with
-// "not supported" for a value of WHERE of another type than its column; all of these before anything
-// is computed. Then they fail with SQLite's error
-// of a read-only transaction, with SQLite's `NOT NULL constraint failed` for the first column of SET,
-// in the order of the table, that does not take NULL and gets it, if the update finds a row, and then,
-// row by row, with `string or blob too big` for a
-// row that is longer than the limit and with SQLite's error of a key that exists, for an update that
-// gives a row the key of another.
+// fail, in this order, with SQLite's `no such table`, with `no such column` for a column of SET,
+// the first in the order of the text, and then for one of WHERE, as for a select, with `string or
+// blob too big` for an argument or a literal alone of SET and then of WHERE that is longer than the
+// limit; in a write transaction, with `string or blob too big` for a literal inside an expression
+// of SET, and with "not supported" for the first value of SET, in the order of the table, of
+// another type than its column; then, condition by condition in the order of the text, with `string
+// or blob too big` for a literal inside an expression of WHERE and, also in a read-only
+// transaction, with "not supported" for a value of WHERE of another type than its column; all of
+// these before anything is computed. Then they fail with SQLite's error of a read-only transaction,
+// with SQLite's `NOT NULL constraint failed` for the first column of SET, in the order of the
+// table, that does not take NULL and gets it, if the update finds a row, and then, row by row, with
+// `string or blob too big` for a row that is longer than the limit and with SQLite's error of a key
+// that exists, for an update that gives a row the key of another.
+//
+// A read-only transaction gives its error in place of the `string or blob too big` of a literal in an
+// insert, an update, or a delete, since SQLite measures a literal when it runs the statement.
 //
 // A select, an update, or a delete with a scalar subquery in its WHERE gives the errors of its
 // subquery where SQLite gives them: in a select, `no such table` for the table of a subquery after
@@ -771,7 +780,7 @@ func (e *Engine) order(p Plan) reading {
 // for a statement without one.
 func returnedOf(s sink, order reading) *returned {
 	ret := returnsOf(s)
-	if ret == nil {
+	if ret == nil || ret.dropped {
 		return nil
 	}
 	return newReturned(ret, order)
@@ -843,9 +852,10 @@ func (c *Conn) nothingToWrite(ctx context.Context, r *report, p Plan, args []*s4
 // of a statement that fails after it has started to write. SQLite gives its errors of the check,
 // such as `NOT NULL constraint failed`, when it steps the statement, so they set the count of changes
 // as failed does; "not supported" for a value of another type leaves the count, as every "not
-// supported" does.
+// supported" does. A check that computes more values than the spool limit takes sets the count, as a
+// run that passes the limit does.
 func checked(failed Result, err error) Result {
-	if _, ok := errors.AsType[*sqlerr.Error](err); ok {
+	if _, ok := errors.AsType[*sqlerr.Error](err); ok || errors.Is(err, core.ErrSpoolLimit) {
 		return failed
 	}
 	return Result{}
@@ -881,17 +891,18 @@ func (c *Conn) checkOutside(ctx context.Context, r *report, p Plan, args []*s4ql
 	if !ok {
 		return internalError("the checks outside of a sink of type %T", s)
 	}
-	name, key := i.table.GetTable(), i.key
+	name := i.table.GetTable()
+	defer i.discardHeld(ctx)
 	for n, row := range i.src.data {
-		if row, err = i.complete(n, row); err != nil {
+		if row, err = i.complete(ctx, n, row); err != nil {
 			return err
 		}
-		existing, err := rt.get(ctx, name, []*s4qlpb.Value{row[key]})
+		existing, err := rt.get(ctx, name, valuesAt(row, i.key))
 		if err != nil {
 			return err
 		}
 		if existing != nil {
-			return uniqueFailed(name, i.table.GetColumns()[key].GetName())
+			return uniqueFailed(i.table, i.key)
 		}
 	}
 	return nil
@@ -944,6 +955,10 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 			r.end(ctx, err)
 		}
 	}()
+	q, err = q.resolved(ctx, tx, c.e.bugs.nameBugs)
+	if err != nil {
+		return nil, err
+	}
 	how := c.e.queryReading(q)
 	how.usage = &r.spool
 	ctx = r.spool.Context(ctx)

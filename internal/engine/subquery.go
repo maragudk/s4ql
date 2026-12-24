@@ -71,6 +71,22 @@ func (s *subqueries) outerAliases(aliases map[string]resultAlias) {
 	}
 }
 
+// values gives the aliases of the statement, on the table outer, that a subquery sees and that hold no column,
+// so that an aggregate of one is of the subquery. An aggregate that one stands for is none in a larger expression.
+func (s *subqueries) values(outer *s4qlpb.CreateTable) map[string]resultAlias {
+	values := map[string]resultAlias{}
+	if s == nil || outer == nil {
+		return values
+	}
+	of := columnPositions(outer)
+	for fold, alias := range s.aliases {
+		if _, column := of[fold]; !column && !ambiguousColumn(of, stmt.Name{Value: fold}) && !alias.local && !alias.outer {
+			values[fold] = resultAlias{name: alias.name}
+		}
+	}
+	return values
+}
+
 // inner is a subquery that is being built: its plan, its parts, and what each step of the build has
 // found.
 type inner struct {
@@ -93,12 +109,14 @@ type inner struct {
 	// its LIMIT and its count.
 	conditions []condition
 	by         orderBy
-	// outside refuses the ORDER BY of a DISTINCT, or is nil.
+	// outside refuses the ORDER BY, of a DISTINCT or of a column twice, or is nil.
 	outside *stmt.NotSupportedError
 	count   *s4qlpb.Value
 	n       int64
 	// named is set once its names are looked up.
 	named bool
+	// on is set for a subquery of the ON of a join, whose table SQLite finds after those of WHERE.
+	on bool
 	// exists is set for the subquery of EXISTS, which an [*Exists] names, and whose select list is not
 	// computed.
 	exists bool
@@ -145,18 +163,44 @@ func newSubqueries(qs []*Query) *subqueries {
 	return s
 }
 
+// placeOn marks the subqueries that the conditions of ON hold, among the conditions of a select.
+func (s *subqueries) placeOn(conditions []Condition) {
+	if s == nil {
+		return
+	}
+	for _, c := range leaves(conditions) {
+		for _, e := range append([]Expr{c.Tested, c.Value}, c.List...) {
+			var number int
+			switch e := e.(type) {
+			case *Subquery:
+				number = e.Number
+			case *Exists:
+				number = e.Number
+			}
+			if number > 0 && number <= len(s.list) {
+				s.list[number-1].on = c.On
+			}
+		}
+	}
+}
+
 // tables of the subqueries of a select, whose table is outer: each subquery looks its table up, in
-// the order of the text, and fails with SQLite's `no such table` for one that does not exist, or with
-// its `too many columns in result set` for a select list of more than 2,000 columns, as
-// [inner.find] says. Each then has its width.
+// the order of the text but for those of ON, which come last, and fails with SQLite's `no such table`
+// for one that does not exist, or with its `too many columns in result set` for a select list of more
+// than 2,000 columns, as [inner.find] says. Each then has its width.
 func (s *subqueries) tables(ctx context.Context, r reader, outer *s4qlpb.CreateTable) error {
 	if s == nil {
 		return nil
 	}
 	s.outer = outer
-	for _, in := range s.list {
-		if err := in.find(ctx, r); err != nil {
-			return err
+	for _, late := range []bool{false, true} {
+		for _, in := range s.list {
+			if in.on != late {
+				continue
+			}
+			if err := in.find(ctx, r); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -357,6 +401,7 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 	}
 	t := in.s.table
 	of := columnPositions(t)
+	in.order = resolvedOrder(in.project, in.order, t, false, b.how.bugs.nameBugs)
 	// Resolve the inner SELECT and WHERE with their own aliases and aggregate
 	// scope. Only an unresolved name can refer to the outer query.
 	outerBuild := b
@@ -421,18 +466,27 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 			if in.by.limited {
 				in.by.columns = columns
 				if len(in.list.keys) > core.MaxSpoolKeys {
-					return &stmt.NotSupportedError{What: "more than 999 sort keys including group tie-breakers", Offset: in.agg.GroupBy[0].Span.Start}
+					return &stmt.NotSupportedError{What: "more than 999 sort keys including group tie-breakers", Offset: in.agg.GroupOffsets[0]}
 				}
 			}
 		}
 		return in.by.group(t, in.agg, in.list, s.outer, outerBuild)
 	}
 	if in.order != nil {
-		columns, err := orderColumns(t, s.outer, in.order, s)
+		columns, err := orderColumns(t, s.outer, in.order, s, in.project.Results)
 		if err != nil {
 			return err
 		}
 		in.by.columns = columns
+		if !in.exists {
+			err := orderedTwice(t, in.order, nil)
+			if e, ok := err.(*stmt.NotSupportedError); ok {
+				in.outside, err = e, nil
+			}
+			if err != nil {
+				return err
+			}
+		}
 	}
 	if in.project.Distinct && !in.exists {
 		return in.nameDistinct()
@@ -482,11 +536,11 @@ func (in *inner) correlatedUngrouped() bool {
 }
 
 // mayMisuseAggregate checks for a refusal before RETURNING. With GROUP BY
-// only an aggregate alias in WHERE or a call belonging to the outer query
-// can cause an earlier misuse.
+// only an aggregate alias in WHERE or inside a term of GROUP BY, or a call
+// belonging to the outer query, can cause an earlier misuse.
 func (s *subqueries) mayMisuseAggregate() bool {
 	for _, in := range s.all() {
-		if in.correlatedUngrouped() || in.list != nil && (in.list.aggregateAliasInWhere || in.list.scope.outerAgg) {
+		if in.correlatedUngrouped() || in.list != nil && (in.list.aggregateAliasMisused || in.list.scope.outerAgg) {
 			return true
 		}
 	}
@@ -514,11 +568,12 @@ func (s *subqueries) aggregateMisuse(f *Filter) error {
 		if in.agg != nil && in.filter != nil {
 			err = aggregateInFilter(in.filter)
 		}
-		// An aggregate subquery's result alias in its WHERE expands to an aggregate in SQLite and
+		// An aggregate subquery's result alias in its WHERE or a term of its GROUP BY expands to an aggregate in SQLite and
 		// competes with another subquery's misuse or width error in plan order on UPDATE/DELETE.
-		aliasMisuse := in.agg != nil && in.list != nil && in.list.aggregateAliasInWhere
-		hasMisuse := err != nil || aliasMisuse
-		if hasMisuse && (seenMisuse || wide) || in.width > 1 && seenMisuse {
+		// So does an aggregate of the statement in a grouped subquery.
+		later := in.agg != nil && in.list != nil && (in.list.aggregateAliasMisused || in.agg.GroupBy != nil && in.list.scope.outerAgg)
+		hasMisuse := err != nil || later
+		if err != nil && later || hasMisuse && (seenMisuse || wide) || in.width > 1 && seenMisuse {
 			return &stmt.NotSupportedError{What: "competing subquery errors in WHERE", Offset: sub.Offset}
 		}
 		if err != nil {
@@ -644,7 +699,7 @@ func (s *subqueries) types(b build, sub *Subquery, t *s4qlpb.CreateTable, positi
 	if comparable(result, tested) {
 		return nil
 	}
-	return fmt.Errorf("%w: %v compared with %v", stmt.ErrNotSupported, what, name)
+	return unmet(fmt.Sprintf("%v compared with %v", what, name), result, tested)
 }
 
 // existsTypes of the subquery of EXISTS in, of the statement of the build b, where the statement

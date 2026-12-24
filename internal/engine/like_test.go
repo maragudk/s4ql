@@ -576,6 +576,8 @@ func TestEngine_likeAdvice(t *testing.T) {
 				return v[0] + "," + map[string]string{"00": "0", "01": "1", "10": "1", "11": "2"}[v[1]+v[2]]
 			})},
 		{"select sum(s like 'a%') from t", "LIKE as an operand" + sum, "select count(*) from t where s like 'a%'", nil},
+		{"select sum(case when s like 'a%' then n end) from t", "LIKE in a condition of CASE or iif; write a statement for each value, with the LIKE in its WHERE", "select sum(n) from t where s like 'a%'", nil},
+		{"select k from t where case when s like 'a%' then 1 else 2 end = 2", "LIKE in a condition of CASE or iif; write a statement for each value, with the LIKE in its WHERE", "select k from t where s not like 'a%' or s is null", nil},
 		{"select count(s like 'a%') from t", "LIKE as an operand; select each condition as a result column of its own, and group and aggregate the rows outside the statement", "select k, s like 'a%' from t",
 			func(rows []string) []string {
 				return []string{fmt.Sprint(len(slices.DeleteFunc(rows, func(row string) bool { return strings.HasSuffix(row, "null") })))}
@@ -659,6 +661,9 @@ func TestEngine_likeAdvice(t *testing.T) {
 		}},
 		{"insert into t (k, n) values (50, 'abc' like 'A%')", "LIKE in VALUES; select it in a statement of its own first, and pass its value as a ?", []string{
 			"select 'abc' like 'A%'", "insert into t (k, n) values (50, KEYS)",
+		}},
+		{"insert into t (k, n) values (50, case when 'abc' like 'A%' then 3 end)", "LIKE in VALUES; select it in a statement of its own first, and pass its value as a ?", []string{
+			"select 'abc' like 'A%'", "insert into t (k, n) values (50, case when KEYS = 1 then 3 end)",
 		}},
 		{"create table v (k int primary key, v int default ('abc' like 'A%')) strict, without rowid", "LIKE in a DEFAULT; write the value that it gives, 0, 1, or NULL", []string{
 			"create table v (k int primary key, v int default 1) strict, without rowid", "insert into v (k) values (1)",

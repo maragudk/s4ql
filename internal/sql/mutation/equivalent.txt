@@ -422,8 +422,6 @@ internal/engine/operator.go buildSink condition: c.GetNullable() => true
 # The sinks of slices 5 and 6.
 internal/engine/engine.go readOnly.insertNew boolean: false => true
 	A sink of a readOnly is built and checked, and never run, so its insertNew is never called.
-internal/engine/operator.go insert.checkNotNull condition: position == i.key => false
-	The table of an insert is the core's, which refuses a table whose primary key takes NULL, as the format does, so the column of the key is never nullable.
 internal/engine/operator.go buildSink condition: p.Columns != nil => true
 	Without a list of columns, the loop over the list does nothing, and the positions stay nil, as without the block.
 
@@ -642,9 +640,9 @@ internal/engine/or.go all condition: err != nil => false
 # The UPDATE and DELETE of slice 8 in the engine, internal/engine.
 internal/engine/engine.go readOnly.delete boolean: false => true
 	A sink of a readOnly is built and checked, and never run, so its delete is never called.
-internal/engine/operator.go update.check condition: position != u.key => true
+internal/engine/operator.go update.check condition: !slices.Contains(u.key, position) => true
 	The table of an update is the core's, which refuses a table whose primary key takes NULL, as the format does, so the column of the key is never nullable.
-internal/engine/operator.go update.runIn swap arguments: compare(row[u.key], old[u.key]) => compare(old[u.key], row[u.key])
+internal/engine/operator.go update.runIn swap arguments: sameValues(row, old, u.key) => sameValues(old, row, u.key)
 	Only whether the two keys are equal is read, which the order of the arguments does not change.
 internal/engine/tx.go Conn.writeIn element: changeNothing: c.e.bugs.changeNothing, =>
 	The planted bug changeNothing is then not planted in a write of a transaction that spans statements, and is found by the statements of their own.
@@ -1159,17 +1157,17 @@ internal/engine/engine.go Conn.write remove statement: r.rows = n => #3
 	In the planted bug rowsOfFailed, only the attribute statement.rows of the event of the statement whose commit failed changes; the bug, the rows and the success of a commit that failed, stays, and TestSimulation_plantedBugs finds it by a write that is not in the log, which reads no event.
 internal/engine/engine.go Conn.write element: , SetsChanges: setsChanges(p) => #2
 	In the planted bug rowsOfFailed, the result of the statement whose commit failed then sets no count of changes, so the simulation compares no count for it (run.statement reads one only where SetsChanges is set); the bug, the rows and the success of a commit that failed, stays, and TestSimulation_plantedBugs finds it by its own violation, a write that is not in the log.
-internal/engine/returning.go buildReturning remove statement: ret.positions = append(ret.positions, key) =>
+internal/engine/returning.go buildReturning remove statement: ret.positions = append(ret.positions, key...) =>
 	The planted bug starKeyFirst then gives * without the column of the key, another wrong set of columns, which TestDifferential_plantedBugs finds by the rows, as it finds starKeyFirst.
-internal/engine/returning.go buildReturning condition: i != key => true
+internal/engine/returning.go buildReturning condition: !slices.Contains(key, i) => true
 	The planted bug starKeyFirst then gives * with the key first and again in its place, another wrong set of columns, which TestDifferential_plantedBugs finds by the rows.
-internal/engine/returning.go buildReturning condition: i != key => false
+internal/engine/returning.go buildReturning condition: !slices.Contains(key, i) => false
 	The planted bug starKeyFirst then gives * as the key alone, another wrong set of columns, which TestDifferential_plantedBugs finds by the rows.
-internal/engine/returning.go buildReturning operator: i != key => i == key
+internal/engine/returning.go buildReturning negation: !slices.Contains(key, i) => slices.Contains(key, i)
 	The planted bug starKeyFirst then gives * as the key twice, another wrong set of columns, which TestDifferential_plantedBugs finds by the rows.
 internal/engine/returning.go buildReturning remove statement: ret.positions = append(ret.positions, i) =>
 	The planted bug starKeyFirst then gives * as the key alone, another wrong set of columns, which TestDifferential_plantedBugs finds by the rows.
-internal/engine/returning.go returning.add condition: v.HasReal() => true
+internal/engine/returning.go stored condition: v.HasReal() => true
 	GetReal of a value that holds no real, or of nil for NULL, is +0.0, whose sign bit is clear, so math.Signbit(f) is false and the value is given as it is.
 internal/engine/tx.go Conn.writeIn remove statement: planted.oldValues, planted.deleteNone, planted.starKeyFirst = c.e.bugs.oldValues, c.e.bugs.deleteNone, c.e.bugs.starKeyFirst =>
 	The planted bugs oldValues, deleteNone, and starKeyFirst left out of a write in a transaction, which statements of their own find, as for skipUnique and convertReal.
@@ -1199,13 +1197,13 @@ internal/engine/bugs.go changedOneByOne condition: err != nil => false
 	The planted bug ownChanges then goes on past an error of the read of the rows, which the runs of the planted bugs do not meet; the bug, the subqueries computed again after each change, stays, and the tests find it as before.
 internal/engine/bugs.go changedOneByOne remove statement: return int64(len(done)), err =>
 	As the mutant above: an error of the read of the rows, which the runs of the planted bugs do not meet.
-internal/engine/bugs.go changedOneByOne condition: !slices.ContainsFunc(done, func(v *s4qlpb.Value) bool { n, _ := compare(v, row[key]); return n == 0 }) => false
+internal/engine/bugs.go changedOneByOne condition: !slices.ContainsFunc(done, func(v []*s4qlpb.Value) bool { return slices.EqualFunc(v, valuesAt(row, key), equalValues) }) => false
 	The planted bug ownChanges then changes no row, which the tests of the planted bugs find.
-internal/engine/bugs.go changedOneByOne negation: !slices.ContainsFunc(done, func(v *s4qlpb.Value) bool { n, _ := compare(v, row[key]); return n == 0 }) => slices.ContainsFunc(done, func(v *s4qlpb.Value) bool { n, _ := compare(v, row[key]); return n == 0 })
+internal/engine/bugs.go changedOneByOne negation: !slices.ContainsFunc(done, func(v []*s4qlpb.Value) bool { return slices.EqualFunc(v, valuesAt(row, key), equalValues) }) => slices.ContainsFunc(done, func(v []*s4qlpb.Value) bool { return slices.EqualFunc(v, valuesAt(row, key), equalValues) })
 	The first row is not among the rows changed, of which there are none, so the planted bug ownChanges then changes no row, which the tests of the planted bugs find.
-internal/engine/bugs.go changedOneByOne swap arguments: compare(v, row[key]) => compare(row[key], v)
-	Two values are equal in either order.
-internal/engine/bugs.go changedOneByOne remove statement: next = row[key] =>
+internal/engine/bugs.go changedOneByOne swap arguments: slices.EqualFunc(v, valuesAt(row, key), equalValues) => slices.EqualFunc(valuesAt(row, key), v, equalValues)
+	Two keys are equal in either order.
+internal/engine/bugs.go changedOneByOne remove statement: next = valuesAt(row, key) =>
 	The planted bug ownChanges then changes no row, which the tests of the planted bugs find.
 internal/engine/bugs.go changedOneByOne remove statement: break =>
 	The planted bug ownChanges then changes the last row that it did not change first, not the first, and still computes the subqueries again after each change, which the tests of the planted bugs find as they find ownChanges.
@@ -1315,35 +1313,39 @@ internal/expr/expr.go Check condition: err != nil => false #3
 	typeOf fails only at a parameter, for an argument of the wrong kind or none, and Check calls it only for an expression without a parameter.
 internal/expr/expr.go Check remove statement: return nil, err => #3
 	As the mutant above: typeOf gives no error for an expression without a parameter.
-internal/expr/expr.go Program.add constant: return 0, internalError("a literal of %T %v", e.Value, p) => return 1, internalError("a literal of %T %v", e.Value, p)
-	An index beside an error: every caller of Program.add returns the error and reads no index.
-internal/expr/expr.go Program.add constant: return 0, internalError("a parameter numbered %v", e.Parameter) => return 1, internalError("a parameter numbered %v", e.Parameter)
-	An index beside an error: every caller of Program.add returns the error and reads no index.
-internal/expr/expr.go Program.add constant: 0 => 1
-	An index beside an error: every caller of Program.add returns the error and reads no index.
-internal/expr/expr.go Program.add constant: return 0, internalError("a column of type %v", c.Type) => return 1, internalError("a column of type %v", c.Type)
-	An index beside an error: every caller of Program.add returns the error and reads no index.
-internal/expr/expr.go Program.add constant: return 0, internalError("a column at position %v", c.Position) => return 1, internalError("a column at position %v", c.Position)
-	An index beside an error: every caller of Program.add returns the error and reads no index.
-internal/expr/expr.go Program.add constant: return 0, internalError("an expression of kind %v", int(e.Kind)) => return 1, internalError("an expression of kind %v", int(e.Kind))
-	An index beside an error: every caller of Program.add returns the error and reads no index.
-internal/expr/expr.go Program.add constant: return 0, internalError("%v with %v operands", e.Kind, len(e.Operands)) => return 1, internalError("%v with %v operands", e.Kind, len(e.Operands))
-	An index beside an error: every caller of Program.add returns the error and reads no index.
-internal/expr/expr.go Program.add constant: return 0, err => return 1, err
-	An index beside an error: every caller of Program.add returns the error and reads no index.
-internal/expr/expr.go Program.add constant: return 0, err => return 1, err #2
-	An index beside an error: every caller of Program.add returns the error and reads no index.
-internal/expr/expr.go Program.add constant: return 0, &stmt.NotSupportedError{What: what, Offset: e.Span.Start} => return 1, &stmt.NotSupportedError{What: what, Offset: e.Span.Start}
-	An index beside an error: every caller of Program.add returns the error and reads no index.
-internal/expr/expr.go Program.add constant: return 0, &stmt.NotSupportedError{What: what, Offset: e.Span.Start} => return 1, &stmt.NotSupportedError{What: what, Offset: e.Span.Start} #2
-	An index beside an error: every caller of Program.add returns the error and reads no index.
+internal/expr/expr.go Program.addNode constant: return 0, internalError("a literal of %T %v", e.Value, p) => return 1, internalError("a literal of %T %v", e.Value, p)
+	An index beside an error: every caller of Program.addNode returns the error and reads no index.
+internal/expr/expr.go Program.addNode constant: return 0, internalError("a parameter numbered %v", e.Parameter) => return 1, internalError("a parameter numbered %v", e.Parameter)
+	An index beside an error: every caller of Program.addNode returns the error and reads no index.
+internal/expr/expr.go Program.addNode constant: 0 => 1
+	An index beside an error: every caller of Program.addNode returns the error and reads no index.
+internal/expr/expr.go Program.addNode constant: return 0, internalError("a column of type %v", c.Type) => return 1, internalError("a column of type %v", c.Type)
+	An index beside an error: every caller of Program.addNode returns the error and reads no index.
+internal/expr/expr.go Program.addNode constant: return 0, internalError("a column at position %v", c.Position) => return 1, internalError("a column at position %v", c.Position)
+	An index beside an error: every caller of Program.addNode returns the error and reads no index.
+internal/expr/expr.go Program.addNode constant: return 0, internalError("an expression of kind %v", int(e.Kind)) => return 1, internalError("an expression of kind %v", int(e.Kind))
+	An index beside an error: every caller of Program.addNode returns the error and reads no index.
+internal/expr/expr.go Program.addNode constant: return 0, internalError("%v with %v operands", e.Kind, len(e.Operands)) => return 1, internalError("%v with %v operands", e.Kind, len(e.Operands))
+	An index beside an error: every caller of Program.addNode returns the error and reads no index.
+internal/expr/expr.go Program.addNode constant: return 0, err => return 1, err
+	An index beside an error: every caller of Program.addNode returns the error and reads no index.
+internal/expr/expr.go Program.addNode constant: return 0, err => return 1, err #2
+	An index beside an error: every caller of Program.addNode returns the error and reads no index.
+internal/expr/expr.go Program.addNode constant: return 0, &stmt.NotSupportedError{What: what, Offset: e.Span.Start} => return 1, &stmt.NotSupportedError{What: what, Offset: e.Span.Start}
+	An index beside an error: every caller of Program.addNode returns the error and reads no index.
+internal/expr/expr.go Program.addNode constant: return 0, &stmt.NotSupportedError{What: what, Offset: e.Span.Start} => return 1, &stmt.NotSupportedError{What: what, Offset: e.Span.Start} #2
+	An index beside an error: every caller of Program.addNode returns the error and reads no index.
 internal/expr/expr.go Program.Bind swap arguments: max(limit, 30) => max(30, limit)
 	max is symmetric.
-internal/expr/expr.go Program.typeOf constant: return 0, internalError("parameter %v of %v arguments", n.index+1, len(args)) => return 1, internalError("parameter %v of %v arguments", n.index+1, len(args))
+internal/expr/expr.go Program.typeOf constant: return 0, 0, internalError("parameter %v of %v arguments", n.index+1, len(args)) => return 1, 0, internalError("parameter %v of %v arguments", n.index+1, len(args))
+	A type beside an error: Bind and Check return the error and read no type.
+internal/expr/expr.go Program.typeOf constant: return 0, 0, internalError("parameter %v of %v arguments", n.index+1, len(args)) => return 0, 1, internalError("parameter %v of %v arguments", n.index+1, len(args))
 	A type beside an error: Bind and Check return the error and read no type.
 internal/expr/expr.go Program.typeOf constant: 0 => 1
 	A type beside an error: Bind and Check return the error and read no type.
-internal/expr/expr.go Program.typeOf constant: return 0, internalError("argument %v of no kind", n.index+1) => return 1, internalError("argument %v of no kind", n.index+1)
+internal/expr/expr.go Program.typeOf constant: return 0, 0, internalError("argument %v of no kind", n.index+1) => return 1, 0, internalError("argument %v of no kind", n.index+1)
+	A type beside an error: Bind and Check return the error and read no type.
+internal/expr/expr.go Program.typeOf constant: return 0, 0, internalError("argument %v of no kind", n.index+1) => return 0, 1, internalError("argument %v of no kind", n.index+1)
 	A type beside an error: Bind and Check return the error and read no type.
 internal/expr/expr.go Bound.evalNode condition: err != nil => false #2
 	An error of evalNode comes with the zero Value, which is NULL, so the negation returns the error at the check of NULL anyway.
@@ -1448,8 +1450,6 @@ internal/engine/operator.go condition.holds boolean: true => false
 	nullCompares left out of a comparison of two columns: the NULL comparison is then false, as without the bug, and its comparisons of arithmetic find it.
 internal/engine/operator.go update.newRow remove statement: return row, nil => #2
 	The check of NOT NULL then runs also for an update of plain values, where update.check has refused every such NULL before the update reads a row.
-internal/engine/operator.go update.checkNotNull condition: position == u.key => false
-	The column of the primary key is never Nullable in a plan, so the check of Nullable after it refuses the NULL key as well.
 internal/engine/operator.go update.runIn condition: errors.Is(err, expr.ErrEvaluation) => true
 	Only with the planted bug evalStops, which then also stops and succeeds at every other error of a new row, another wrong answer, which the tests of the planted bugs find.
 internal/engine/operator.go update.runIn condition: errors.Is(err, expr.ErrEvaluation) => !errors.Is(err, expr.ErrEvaluation)
@@ -1490,7 +1490,7 @@ internal/engine/operator.go build.arithmetic condition: c.constant != nil => tru
 	Only with the planted bug constantsServeNothing, which then marks also a condition with a side computed for each row, which serves no access anyway.
 internal/engine/operator.go build.arithmetic condition: !fc.ValueFirst => true
 	A value written first is then bound a second time, after the tested side, to an equal bound expression; its refusals came the first time.
-internal/engine/operator.go build.arithmetic swap arguments: comparable(tested, class) => comparable(class, tested)
+internal/engine/operator.go build.arithmetic swap arguments: comparable(tested, values) => comparable(values, tested)
 	comparable is symmetric.
 internal/engine/operator.go build.newUpdate constant: -1 => -2
 	The mark of a value that copies no column is only tested for being negative.
@@ -1700,7 +1700,7 @@ internal/engine/operator.go elements element: Column: fc.Column, =>
 	build.values and build.types, which read the elements, take the name of the tested column in their messages from its position in the table.
 
 # The planted bugs of groups and aggregates, in aggregate.sameGroup, aggregate.rows, build.ordered,
-# and resultRows.rows. Each mutant is reached only with its bug planted, and changes which wrong
+# and resultList.valueOf. Each mutant is reached only with its bug planted, and changes which wrong
 # answers the bug gives; TestSimulation_plantedBugs still finds the bug.
 internal/engine/operator.go aggregate.sameGroup operator: i > 0 => i >= 0
 	The planted bug groupNullTail then also splits the groups of a NULL in the first key, as groupNull does, another wrong answer.
@@ -1722,7 +1722,7 @@ internal/engine/operator.go build.ordered operator: len(a.group) > 0 => len(a.gr
 	The case also needs a LIMIT, which an aggregate without GROUP BY never has: the pass refuses it.
 internal/engine/operator.go build.ordered condition: len(a.group) > 0 => true #2
 	The planted bug groupErrorFirst then also reads ahead of the one row of an aggregate without GROUP BY, which has nothing after it; its tests find it with GROUP BY as before.
-internal/engine/results.go resultRows.rows operator: 2*len(p.list.aggTerms) => 2/len(p.list.aggTerms)
+internal/engine/results.go resultList.valueOf operator: 2*len(r.aggTerms) => 2/len(r.aggTerms)
 	The planted bug aggExprFromFirst then acts only where the query has one aggregate, for which 2*1 and 2/1 agree; its tests find it there as before.
 
 # The planted bug convertReal, in insert.checkTypes.

@@ -19,8 +19,7 @@ import (
 type DistinctModel struct {
 	q    *stmt.Select
 	args []any
-	// visits is the statement without DISTINCT, ORDER BY, and LIMIT. A statement over one table is one
-	// of a join with a table that has no column.
+	// visits is the statement without DISTINCT, ORDER BY, and LIMIT.
 	visits *JoinModel
 	joined bool
 	// columns are the result columns, with * as the columns that it stands for.
@@ -55,21 +54,18 @@ type distinctTerm struct {
 // varies reports whether the column can differ from row to row.
 func (c distinctColumn) varies() bool { return c.side >= 0 || c.expression.PerRow() }
 
-// PlanDistinct models the SELECT DISTINCT q of the table outer, joined with inner unless it is nil, as
-// [PlanJoin] models a join. An error is a statement that it does not model, or one of query.
-func PlanDistinct(q *stmt.Select, args []any, outer JoinTable, inner *JoinTable, forced *Access, query JoinQuery) (*DistinctModel, error) {
+// PlanDistinct models the SELECT DISTINCT q of the tables, in the order of the text, as [PlanJoin] models
+// a join. An error is a statement that it does not model, or one of query.
+func PlanDistinct(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery) (*DistinctModel, error) {
+	q = Named(q, ColumnsOf(tables)...)
 	plain := *q
 	plain.Distinct, plain.OrderBy, plain.Limit = false, nil, stmt.Term{}
-	joined := inner != nil
-	d := &DistinctModel{q: q, args: args, joined: joined, limit: -1}
-	if inner == nil {
-		inner = &JoinTable{}
-	}
-	m := newJoinModel(&plain, outer, *inner)
+	d := &DistinctModel{q: q, args: args, joined: len(tables) > 1, limit: -1}
+	m := newJoinModel(&plain, tables)
 	d.visits, m.args, m.query, m.forced = m, args, query, forced != nil && forced.Full
 	m.reals = true
 	switch {
-	case outer.Columns == nil || joined && inner.Columns == nil:
+	case slices.ContainsFunc(tables, func(t JoinTable) bool { return t.Columns == nil }):
 		return nil, errors.New("a table that SQLite does not have")
 	case !q.Distinct:
 		return nil, errors.New("a select without DISTINCT")
@@ -151,7 +147,10 @@ func (d *DistinctModel) result() error {
 			return err
 		}
 	}
+	// starts are the places in d.columns of the result columns.
+	var starts []int
 	for _, r := range d.q.Results {
+		starts = append(starts, len(d.columns))
 		switch {
 		case r.Star:
 			star(r.StarTable)
@@ -172,8 +171,22 @@ func (d *DistinctModel) result() error {
 			d.columns[i].same = i
 		}
 	}
+	// terms are the columns of the tables and, on the side -1, the result columns that the ORDER BY names.
+	terms := map[[2]int]bool{}
+	twice := func(term [2]int, offset int) bool {
+		if terms[term] {
+			// s4ql says so before it says that another term is outside the list.
+			d.refusal, d.refusedAt = "column named twice in ORDER BY; leave out the later one", offset
+			return true
+		}
+		terms[term] = true
+		return false
+	}
 	for _, o := range d.q.OrderBy {
 		at := o.Result - 1
+		if at >= 0 && starts != nil {
+			at = starts[at]
+		}
 		if at < 0 && !o.Expression.Present() {
 			side, position, err := m.resolve(o.Name)
 			if err != nil {
@@ -181,12 +194,26 @@ func (d *DistinctModel) result() error {
 			}
 			at = slices.IndexFunc(d.columns, func(c distinctColumn) bool { return c.side == side && c.position == position })
 			if at < 0 {
-				d.refusal, d.refusedAt = fmt.Sprintf("ORDER BY %v outside the list of SELECT DISTINCT; ", name(side, position)), o.Name.Offset
-				return nil
+				if twice([2]int{side, position}, o.Name.Offset) {
+					return nil
+				}
+				if d.refusal == "" {
+					d.refusal, d.refusedAt = fmt.Sprintf("ORDER BY %v outside the list of SELECT DISTINCT; ", name(side, position)), o.Name.Offset
+				}
+				continue
 			}
 		}
 		if at < 0 {
 			return errors.New("an ORDER BY of an expression outside the list")
+		}
+		// One value in two result columns makes two terms, and one column of a table one. s4ql takes a
+		// value that is written out again.
+		once := [2]int{-1, at}
+		if c := d.columns[at]; c.side >= 0 {
+			once = [2]int{c.side, c.position}
+		}
+		if !o.Expression.Present() && twice(once, o.Name.Offset) {
+			return nil
 		}
 		at = d.columns[at].same
 		if d.columns[at].varies() && !d.orders(at) {
@@ -236,8 +263,13 @@ func (d *DistinctModel) refuse() {
 		}
 		of(c.expression)
 		for side := range m.tables {
-			key := slices.IndexFunc(d.columns, func(c distinctColumn) bool { return c.side == side && c.position == m.key(side) })
-			tied = tied || sides[side] && (key < 0 || !d.orders(key))
+			if !sides[side] {
+				continue
+			}
+			for _, position := range KeyOf(m.tables[side].Columns) {
+				key := slices.IndexFunc(d.columns, func(c distinctColumn) bool { return c.side == side && c.position == position })
+				tied = tied || key < 0 || !d.orders(key)
+			}
 		}
 	}
 	if !tied {
@@ -275,8 +307,14 @@ func (d *DistinctModel) choose(forced *Access) error {
 			return nil
 		}
 	}
-	if v, ok := pinOf(columns, terms, m.key(0), false); ok && forced == nil {
-		d.access = Access{Get: true, Pins: []any{v}}
+	var get []any
+	for _, position := range KeyOf(columns) {
+		if v, ok := pinOf(columns, terms, position, false); ok {
+			get = append(get, v)
+		}
+	}
+	if len(get) == len(KeyOf(columns)) && forced == nil {
+		d.access = Access{Get: true, Pins: get}
 		return nil
 	}
 	best := -1
@@ -353,7 +391,7 @@ func (d *DistinctModel) delivers(key []IndexKeyColumn, pinned func(position int)
 	holds := func(position int) bool {
 		return pinned(position) || slices.ContainsFunc(begins, func(k IndexKeyColumn) bool { return k.Position == position })
 	}
-	if holds(d.visits.key(0)) {
+	if !slices.ContainsFunc(KeyOf(d.visits.tables[0].Columns), func(position int) bool { return !holds(position) }) {
 		return true, backward, turns
 	}
 	for _, c := range d.columns {
@@ -382,7 +420,7 @@ func DistinctRefusal(message string) bool {
 func (d *DistinctModel) visited(backward bool) (JoinOutcome, error) {
 	m := d.visits
 	if d.joined || m.Failed != "" {
-		return m.Outcome([2]bool{})
+		return m.Outcome(nil)
 	}
 	list, err := m.list()
 	if err != nil {
@@ -589,7 +627,9 @@ func (d *DistinctModel) over() string {
 	switch {
 	case !d.joined:
 		return "a table"
-	case d.q.Join.Left:
+	case len(d.q.Joins) > 1:
+		return "several joins"
+	case d.q.Joins[0].Left:
 		return "a left join"
 	}
 	return "an inner join"
@@ -799,7 +839,7 @@ func (d *DistinctModel) scalars(count func(string)) error {
 // unmatched counts a DISTINCT over a left join with a row of NULLs that equals the row of a match, among
 // the rows that it compared.
 func (d *DistinctModel) unmatched(rows []distinctRow, count func(string)) error {
-	if !d.joined || !d.q.Join.Left || d.q.Results == nil && d.q.Columns == nil {
+	if len(d.q.Joins) != 1 || !d.q.Joins[0].Left || d.q.Results == nil && d.q.Columns == nil {
 		return nil
 	}
 	m, q := *d.visits, *d.visits.q
@@ -810,7 +850,7 @@ func (d *DistinctModel) unmatched(rows []distinctRow, count func(string)) error 
 		q.Columns = append(slices.Clone(q.Columns), key)
 	}
 	m.q = &q
-	all, err := m.Outcome([2]bool{})
+	all, err := m.Outcome(nil)
 	if err != nil {
 		return err
 	}

@@ -513,15 +513,21 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Aggregates:
 			// Include ungrouped maxima which ignore NULL inputs.
 			times = 23
-		case stmttest.Joins, stmttest.Or, stmttest.Like:
+		case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like:
 			// Include a bound from the outer row, and each error of a join.
 			times = 6
-		case stmttest.Distinct:
+		case stmttest.Distinct, stmttest.CountDistinct:
 			// Include each error.
 			times = 4
-		case stmttest.Time:
-			// Include each form in each place in both kinds of transactions.
+		case stmttest.ValuesExprs:
+			// Include each error, and each advice that is followed.
+			times = 6
+		case stmttest.Time, stmttest.ReturningExprs:
+			// Include each form in each place in both kinds of transactions, or each error of each statement.
 			times = 4
+		case stmttest.Conditional, stmttest.Keys:
+			// Include an upsert that chooses, and each advice that is followed.
+			times = 6
 		}
 		for k := range n * times {
 			// Other seeds of each profile than those of [TestDifferential].
@@ -558,9 +564,11 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	r := q.Stream("transactions")
 	p := newPair(t, i, y)
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
-	p.filters = filtersOf(q.Profile())
-	p.joins = q.Profile() == stmttest.Joins || p.filters != ""
-	p.distinct = q.Profile() == stmttest.Distinct
+	p.joins, p.filters, p.advice = q.Profile().DrawsJoins(), filtersOf(q.Profile()), q.Profile().AdviceKind()
+	p.distinct, p.countDistinct = q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CountDistinct
+	p.keys = q.Profile() == stmttest.Keys
+	p.returnings = q.Profile() == stmttest.ReturningExprs
+	p.exprs = q.Profile() == stmttest.ValuesExprs
 	defer p.other.close()
 	var log []string
 	fail := func(format string, args ...any) {
@@ -626,6 +634,9 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 		log = append(log, fmt.Sprintf("%v -- with %#v%v", c.Src, c.Args, atTime(c)))
 		reads := p.i.clock.count()
 		if failure := p.stepAt(c); failure != "" {
+			fail("%v", failure)
+		}
+		if failure := p.reachChoices(c); failure != "" {
 			fail("%v", failure)
 		}
 		if s, _ := stmt.Check(c.Src); open == "write" && p.last.err == "" && i.changes > 0 && changesRows(c.Src) {

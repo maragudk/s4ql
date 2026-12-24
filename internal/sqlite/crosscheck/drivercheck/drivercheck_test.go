@@ -399,6 +399,13 @@ func (p *pair) returningWidth(s stmt.Statement, o runner) int {
 		return len(r.Columns)
 	}
 	_, columns := p.columnsIn(o, table.Value)
+	if r.Results != nil {
+		width := 0
+		for _, c := range r.Results {
+			width += map[bool]int{false: 1, true: max(len(columns), 1)}[c.Star]
+		}
+		return width
+	}
 	return max(len(columns), 1)
 }
 
@@ -686,10 +693,11 @@ func (w *world) options(prefix, cache string) s4ql.Options {
 }
 
 // open an instance of s4ql with the options, as [s4ql.Open] does but on the host h, and wait until it
-// serves. The test closes it, or the cleanup does when the test fails first.
-func open(tb testing.TB, h host.Host, o s4ql.Options) *sql.DB {
+// serves. Its queries read in the directions of the seed directions, or, if that is nil, in those that
+// each draws from the host. The test closes it, or the cleanup does when the test fails first.
+func open(tb testing.TB, h host.Host, directions *uint64, o s4ql.Options) *sql.DB {
 	tb.Helper()
-	db, err := hostopen.Open(tb.Context(), h, o)
+	db, err := hostopen.Open(tb.Context(), h, directions, o)
 	is.NotError(tb, err)
 	tb.Cleanup(func() { _ = db.Close() })
 	is.NotError(tb, db.PingContext(tb.Context()))
@@ -794,7 +802,17 @@ func statementKind(src string) string {
 func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	tb := p.tb
 	tb.Helper()
-	if s, _ := stmt.Check(src); p.y == nil || modelled(s) || p.valued(s) || filterChange(s) {
+	if p.advice == stmttest.Conditional.AdviceKind() {
+		// The models of what a statement reaches do not know a CASE.
+		if s, _ := stmt.Check(src); p.y != nil && s != nil && got.failed == "" {
+			stmttest.CountChoices(s, -1, func(kind string) { p.y.reached(p.advice + kind) })
+			if p.join.Follows != "" {
+				p.y.reached(p.advice + "advice followed: " + p.join.Follows)
+			}
+		}
+		return
+	}
+	if s, _ := stmt.Check(src); p.y == nil || p.modelled(s) || p.valued(s) || filterChange(s) {
 		return
 	}
 	count := func(what string) { p.y["reached: "+what]++ }
@@ -911,7 +929,8 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 		return
 	}
 	insert, ok := s.(*stmt.Insert)
-	if !ok {
+	if !ok || stmttest.HasValueExpressions(s) {
+		// What an insert with expressions in VALUES reaches is counted by [pair.valuesOutcome].
 		return
 	}
 	if insert.More != nil {
@@ -1046,7 +1065,7 @@ func (p *pair) reachUpsert(src string, s *stmt.Insert, runs [][]any, got outcome
 	conflict := false
 	if p.tx == nil || !p.tx.readOnly {
 		restore := keepChanges(tb, o)
-		q, qArgs := stmttest.UpsertConflictQuery(s, src, upsertKey(columns), boundArgs(args))
+		q, qArgs := stmttest.UpsertConflictQuery(s, src, stmttest.KeyNames(columns), boundArgs(args))
 		_, inserted, failed := upsertProbe(tb, o, q, qArgs)
 		restore()
 		switch {
@@ -1093,7 +1112,8 @@ func (p *pair) reachUpsert(src string, s *stmt.Insert, runs [][]any, got outcome
 // by RETURNING.
 func (p *pair) reachReturning(s stmt.Statement, runs [][]any, got outcome, o runner, kind func(outcome) string, count func(string)) {
 	r := returningOf(s)
-	if !r.Present() {
+	if !r.Present() || r.Results != nil {
+		// [stmttest.ReturningWrite.Kinds] counts one with more than columns.
 		return
 	}
 	statement := map[bool]string{true: "insert", false: "update"}[isInsert(s)]
@@ -1551,7 +1571,7 @@ func messageKind(err string) string {
 		"wrong number of arguments", "attempt to write a readonly database", "there is already a table named", "there is already an index named",
 		"no such index", "row value misused", "sub-select returns", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified",
 		"too many columns in result set", "misuse of aggregate function", "misuse of aggregate:", "misuse of aliased aggregate",
-		"all VALUES must have the same number of terms",
+		"all VALUES must have the same number of terms", "BY term out of range", "aggregate functions are not allowed in the GROUP BY clause",
 		"s4ql: integer overflow", "s4ql: division by zero", "s4ql: real result that is not finite", "s4ql: subquery used as a value gave more than one row",
 	} {
 		if strings.Contains(err, kind) {
@@ -1568,7 +1588,7 @@ var prepareKinds = []string{
 	"no such table", "already exists", "has no column named", "no such column", "values were supplied", " values for ", "duplicate column name", "too many columns on",
 	"there is already a table named", "there is already an index named", "no such index", "row value misused", "sub-select returns",
 	"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified", "too many columns in result set", "misuse of aggregate function",
-	"all VALUES must have the same number of terms",
+	"all VALUES must have the same number of terms", "BY term out of range", "aggregate functions are not allowed in the GROUP BY clause",
 }
 
 // The kinds of the texts that the comparison excuses, under which [tally.excused] counts them.
@@ -1715,12 +1735,22 @@ type pair struct {
 	supports []bool
 	// join is the generated call that runs, whose refusal and advice [pair.judgeAdvice] checks.
 	join stmttest.Call
+	// advice is the start of the kinds of that advice, as [stmttest.Profile.AdviceKind] gives it.
+	advice string
 	// distinct is whether that call is one of the profile of DISTINCT.
 	distinct bool
+	// countDistinct is whether the pair runs a sequence of the profile of count(distinct x).
+	countDistinct bool
 	// timed is set for a sequence of [stmttest.Time].
 	timed bool
+	// exprs is set for a sequence of [stmttest.ValuesExprs].
+	exprs bool
 	// filters is the name of the profile of OR or of that of LIKE, if it generates the calls, or "".
 	filters string
+	// keys is set for a sequence of [stmttest.Keys].
+	keys bool
+	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
+	returnings bool
 	// created are the names of the tables that a text created, as their values, so that the
 	// comparison of the tables also asks for those that SQLite no longer has.
 	created map[string]bool
@@ -1735,6 +1765,9 @@ type pair struct {
 	clock *clock
 	ticks uint64
 	still bool
+	// directions is the seed of the directions in which the queries of the next instance of s4ql
+	// read, or nil for a pair whose queries each draw one from the host.
+	directions *uint64
 }
 
 // transaction that is open on both sides of a pair, which the calls run in.
@@ -1776,9 +1809,16 @@ func (t *transaction) kind() string {
 // outcomes counted in y.
 func newPair(tb testing.TB, w *world, pinned bool, y tally) *pair {
 	tb.Helper()
-	p := &pair{tb: tb, w: w, prefix: fmt.Sprint("db", w.prefixes.Add(1)), cache: filepath.Join(tb.TempDir(), "cache"), pinned: pinned, created: map[string]bool{}, found: map[string]bool{}, y: y}
+	return newDirectedPair(tb, w, pinned, nil, y)
+}
+
+// newDirectedPair is [newPair], whose queries of s4ql read in the directions of the seed directions,
+// if it is not nil, so that the pair runs the same calls in the same directions again.
+func newDirectedPair(tb testing.TB, w *world, pinned bool, directions *uint64, y tally) *pair {
+	tb.Helper()
+	p := &pair{tb: tb, w: w, prefix: fmt.Sprint("db", w.prefixes.Add(1)), cache: filepath.Join(tb.TempDir(), "cache"), pinned: pinned, created: map[string]bool{}, found: map[string]bool{}, y: y, directions: directions}
 	p.clock = newClock(tb)
-	p.s4ql = open(tb, p.clock, w.options(p.prefix, p.cache))
+	p.s4ql = p.open()
 	var err error
 	// A file, so that every connection of the pool reaches the same database. Its transactions begin
 	// with `begin immediate`, so that they take the place of the writer when they begin, as those of
@@ -1797,6 +1837,17 @@ func newPair(tb testing.TB, w *world, pinned bool, y tally) *pair {
 		p.pin()
 	}
 	return p
+}
+
+// open the next instance of s4ql of the pair. Each instance of a pair with a seed of the directions has
+// a seed of its own, so that one after a restart does not repeat the directions of the one before.
+func (p *pair) open() *sql.DB {
+	p.tb.Helper()
+	db := open(p.tb, p.clock, p.directions, p.w.options(p.prefix, p.cache))
+	if p.directions != nil {
+		p.directions = new(*p.directions + 1)
+	}
+	return db
 }
 
 // pin a connection of each side, which the texts run on, until the test ends or the instance of
@@ -2043,7 +2094,7 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 	t := p.tx
 	st, _ := stmt.Check(src)
 	fails := func(err error, failed, where string) string {
-		if !modelled(st) {
+		if !p.modelled(st) {
 			return p.reopened(src, args, err, where)
 		}
 		// The directions that s4ql draws again decide which rows a join computes under a LIMIT, and which of
@@ -2167,10 +2218,14 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 	firstSQL, replay := firstStatement(src), runs
 	if st, _ := stmt.Check(src); st != nil {
 		var failure string
-		if filterChange(st) {
+		if returnsMore(st) {
+			failure = p.returningOpenWrite(src, st, runs[0], got, o)
+		} else if filterChange(st) {
 			var raw []any
 			firstSQL, raw, failure = p.filterOpenWrite(src, st, runs[0], got, o)
 			replay = [][]any{raw}
+		} else if stmttest.HasValueExpressions(st) {
+			failure = p.valuesOpen(src, st.(*stmt.Insert), runs[0], o)
 		} else if listedStatement(st) || p.valued(st) {
 			var terms []stmt.Term
 			terms, failure = p.listedOpenWrite(src, st, runs[0], got, o)
@@ -3080,7 +3135,7 @@ func upsertMissingName(columns []stmttest.TableColumn, s *stmt.Insert) (name stm
 			return n, stmttest.NameMissing, true
 		}
 	}
-	if len(s.Conflict.Target) != 1 || !columns[stmttest.ColumnOf(columns, s.Conflict.Target[0])].PrimaryKey {
+	if len(s.Conflict.Target) != len(stmttest.KeyOf(columns)) || slices.ContainsFunc(s.Conflict.Target, func(n stmt.Name) bool { return !columns[stmttest.ColumnOf(columns, n)].PrimaryKey }) {
 		return s.Conflict.Target[0], stmttest.NameMissing, false
 	}
 	both := stmttest.UpsertColumns(columns)
@@ -4080,7 +4135,7 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 	}
 	defer keepChanges(tb, o)()
 	bound := boundArgs(args)
-	key := upsertKey(columns)
+	key := stmttest.KeyNames(columns)
 	// The rule evaluates an operator with a column or a call of randomblob only on a conflict, where
 	// SQLite takes the proposed row, which the rule checks before it computes such an operator.
 	conflict := false
@@ -4098,7 +4153,7 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 				}
 				at, kinds = true, []error{e.Kind}
 			}
-			if !conflict && n.PerRow() {
+			if !conflict && !stmttest.Once(site.Root, n) {
 				continue
 			}
 			for _, kind := range kinds {
@@ -4114,16 +4169,6 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 		}
 	}
 	return false, at
-}
-
-// upsertKey of the table of the columns: the name of its primary key, or "".
-func upsertKey(columns []stmttest.TableColumn) string {
-	for _, c := range columns {
-		if c.PrimaryKey {
-			return c.Name
-		}
-	}
-	return ""
 }
 
 // upsertProbe runs the query q with the arguments args on o, in a savepoint that is rolled back, or,
@@ -4650,7 +4695,7 @@ func (p *pair) columnsIn(o runner, name string) (string, []stmttest.TableColumn)
 		is.NotError(tb, rows.Scan(&table, &c.Name, &c.Type, &pk, &notNull, &c.Default))
 		// The key of a table WITHOUT ROWID never takes NULL, also when SQLite reports it without NOT
 		// NULL.
-		c.PrimaryKey = pk == 1
+		c.PrimaryKey, c.Place = pk > 0, pk
 		c.Nullable = !c.PrimaryKey && notNull == 0
 		columns = append(columns, c)
 	}
@@ -4874,7 +4919,7 @@ func (p *pair) restart(empty bool) {
 	if empty {
 		p.cache = filepath.Join(tb.TempDir(), "cache")
 	}
-	p.s4ql = open(tb, p.clock, p.w.options(p.prefix, p.cache))
+	p.s4ql = p.open()
 	p.s = p.s4ql
 	if p.pinned {
 		// SQLite's connection is pinned again too, so that both counts of changes start at 0.
@@ -5054,7 +5099,7 @@ var sequences = map[string][]step{
 		{callQuery, "select random()", "query: query failed with s4ql: not supported: random other than randomblob (at offset 7)"},
 		{callQuery, "select randomblob(2.5)", "query: query failed with s4ql: not supported: real as the length of randomblob (at offset 18)"},
 		{callQuery, "select randomblob(h) from t5", "query: query failed with s4ql: not supported: column of type TEXT as the length of randomblob (at offset 18)"},
-		{callExec, "insert into t5 (k, b) values (4, randomblob(4))", "exec: exec failed with s4ql: not supported: function call (at offset 33)"},
+		{callExec, "insert into t5 (k, b) values (4, randomblob(4))", "exec: 1 affected, last insert id 0"},
 		{callBegin, "", "begin"},
 		{callExec, "update t5 set b = randomblob(8) where k = 2", "exec: 1 affected, last insert id 0"},
 		{callBeside, "select hex(b) from t5", ""},
@@ -5295,9 +5340,9 @@ var sequences = map[string][]step{
 		{callExec, "", "exec: exec failed with s4ql: not supported: a text that holds no statement"},
 		{callPrepareQuery, " ; -- nothing", "prepare, query: prepare failed with s4ql: not supported: a text that holds no statement"},
 		{callExecArgument, "insert into t1 (v1) values (1)", "exec with an argument: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
-		{callExec, "insert into t1 (v1) values (?1)", "exec: exec failed with s4ql: not supported: numbered parameter (at offset 28)"},
-		{callExecArgument, "insert into t1 (v1) values (:v)", "exec with an argument: exec failed with s4ql: not supported: named parameter (at offset 28)"},
-		{callExecArgument, "insert into t1 (v1) values (-?)", "exec with an argument: exec failed with s4ql: not supported: parameter after a sign (at offset 29)"},
+		{callExec, "insert into t1 (v1) values (?1)", "exec: exec failed with s4ql: not supported: numbered parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)"},
+		{callExecArgument, "insert into t1 (v1) values (:v)", "exec with an argument: exec failed with s4ql: not supported: named parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)"},
+		{callExecArgument, "insert into t1 (v1) values (+?)", "exec with an argument: exec failed with s4ql: not supported: + sign; leave it out, which gives the same value (at offset 28)"},
 		{callBegin, "", "begin"},
 		{callQuery, "select * from t1", `query: columns "v1" of types "INT", rows `},
 	},
@@ -5404,7 +5449,7 @@ var sequences = map[string][]step{
 		{callPrepareExecRuns, "insert into t1 (v1) values (3)", "prepare, exec several times: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters; then: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters; then: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
 		// SQLite gives the error when it prepares the text, and s4ql in each run of the statement.
 		{callPrepareExecRuns, "insert into t9 (v1) values (?)", "prepare, exec several times: exec failed with 1/1: no such table: t9; then: exec failed with 1/1: no such table: t9; then: exec failed with 1/1: no such table: t9"},
-		{callPrepareExecRuns, "insert into t1 (v1) values (?1)", "prepare, exec several times: prepare failed with s4ql: not supported: numbered parameter (at offset 28)"},
+		{callPrepareExecRuns, "insert into t1 (v1) values (?1)", "prepare, exec several times: prepare failed with s4ql: not supported: numbered parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)"},
 		{callPrepareExecRuns, "insert into t1 (v1) values (? ?)", `prepare, exec several times: prepare failed with 1/1: near "?": syntax error`},
 		{callQuery, "select * from t1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
 	},
@@ -7903,7 +7948,8 @@ func withNils(r stmttest.Rand, args []any) []any {
 // table is compared after each; one that is open at the end commits or rolls back. Of the seeds of
 // a profile, every second sequence runs on pinned connections, and every other one through the
 // pool, and half of them then restart the instance of s4ql, with an empty cache or with its own, and
-// compare every table again.
+// compare every table again. The queries of s4ql read in directions that follow from seed, so a
+// sequence gives y the same counts in every run.
 func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	t.Helper()
 	q, err := stmttest.NewSequence(seed)
@@ -7916,11 +7962,13 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	// The variant of the sequence, its pinned connections and its restart, comes from the number of
 	// the seed among the seeds of its profile, so that each profile runs with every variant.
 	k := seed / stmttest.Slots
-	p := newPair(t, w, k%2 == 0, y)
+	p := newDirectedPair(t, w, k%2 == 0, &seed, y)
 	p.timed = q.Profile() == stmttest.Time
 	if q.Profile() == stmttest.Or || q.Profile() == stmttest.Like {
 		p.filters = q.Profile().Name
 	}
+	p.exprs = q.Profile() == stmttest.ValuesExprs
+	p.returnings = q.Profile() == stmttest.ReturningExprs
 	var log []string
 	fail := func(failure string) {
 		t.Helper()
@@ -7929,9 +7977,11 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	// One call in begins outside a transaction is a begin: one in ten for the odds of most profiles,
 	// [stmttest.Profile.Transactions] 4, and one in five for 2.
 	begins := 5 * q.Profile().Transactions / 2
+	p.countDistinct = q.Profile() == stmttest.CountDistinct
+	p.keys = q.Profile() == stmttest.Keys
 	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {
-		next := q.Next()
+		next := q.NextOfColumns()
 		c := pick(r, next.Query, p.tx != nil, p.tx != nil && p.tx.sRows != nil, begins)
 		if next.Statements > 0 && (c == callPrepareExec || c == callPrepareExecRuns || c == callStmtExec) && r.IntN(3) != 0 {
 			// A text of several statements runs through Exec, as glue's migrations do, two times in three of
@@ -7961,7 +8011,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		}
 		log = append(log, fmt.Sprintf("%v: %v -- with %#v", c, src, runs))
 		if src == next.Src {
-			p.join, p.distinct = next, q.Profile() == stmttest.Distinct
+			p.join, p.distinct, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile().AdviceKind()
 		}
 		_, failure := p.stepRuns(src, c, supported, runs)
 		p.supports, p.join, p.distinct = nil, stmttest.Call{}, false
@@ -8044,11 +8094,7 @@ func TestGenerated(t *testing.T) {
 		// in the profile of arithmetic: about 15 sequences in 1,000 write one outside a transaction and
 		// 7 in one, the first at the 202nd and the 233rd. The 400 first sequences hold 4 and 3, so the
 		// profile runs up to 400, and [pair.compareChanged] reads each table back. The sequences after
-		// those of [generatedOf] are compared as every other, and not counted: s4ql draws the
-		// directions of its scans from its host, a statement with arithmetic fails on a row or not by
-		// which rows a scan meets first, and the rest of its sequence then differs, its calls and its
-		// tables, so that the counts of 400 sequences, the excuses among them, differ by a few between
-		// two runs.
+		// those of [generatedOf] are compared as every other, and not counted.
 		for k := generatedOf(stmttest.Arithmetic); k < 400; k++ {
 			sequence(t, stmttest.Arithmetic, k, false)
 		}
@@ -8093,9 +8139,8 @@ func TestGenerated(t *testing.T) {
 	}
 
 	// The excuses are pinned exactly, since they tell how much of the test escapes the comparison with
-	// SQLite, but for that of an evaluation error: a QueryRow of a select with arithmetic and without
-	// ORDER BY reads up to its first row in the direction that s4ql draws from its host, and fails on a
-	// row or not by which rows it reads, so its count may differ between two runs.
+	// SQLite, but for that of an evaluation error, which the profiles are required to reach, with a floor
+	// in TestGenerated.kinds.
 	path := filepath.Join("testdata", "reached", t.Name())
 	reached := stmttest.Reached{Kinds: path + ".kinds", Counts: path + ".tsv", Doc: "What each profile of TestGenerated of the driver check reaches.",
 		Exact: func(kind string) bool {
@@ -8106,6 +8151,28 @@ func TestGenerated(t *testing.T) {
 	for _, failure := range failures {
 		t.Error(failure)
 	}
+}
+
+func TestGenerated_replay(t *testing.T) {
+	t.Run("should reach the same kinds as often when a sequence runs again", func(t *testing.T) {
+		w := newWorld(t)
+		// The tally of a join names the directions that s4ql draws for its loops.
+		directions := 0
+		for k := range uint64(6) {
+			var runs [2]tally
+			for i := range runs {
+				runs[i] = tally{}
+				generated(t, w, stmttest.Joins.Seed(k), 48, runs[i])
+			}
+			for kind, n := range runs[0] {
+				if strings.HasPrefix(kind, "reached: joins: loops ") {
+					directions += n
+				}
+			}
+			is.Equal(t, fmt.Sprint(runs[0]), fmt.Sprint(runs[1]), fmt.Sprint("joins-", k))
+		}
+		is.True(t, directions >= 3, fmt.Sprint("the sequences reach ", directions, " joins whose directions are drawn"))
+	})
 }
 
 // generatedOf the profile p: the number of sequences of it that [TestGenerated] runs. The mixed
@@ -8178,18 +8245,24 @@ func generatedOf(p *stmttest.Profile) uint64 {
 		return 600
 	case stmttest.Inserts:
 		return 60
-	case stmttest.Joins:
+	case stmttest.Joins, stmttest.Joins3:
 		// Include each error of a join, and each advice that is followed.
 		return 200
-	case stmttest.Distinct:
+	case stmttest.Distinct, stmttest.CountDistinct:
 		// Include each error, and each advice that is followed.
 		return 100
 	case stmttest.Time:
 		// Include each form in each place, and each advice that is followed.
 		return 80
-	case stmttest.Or, stmttest.Like:
+	case stmttest.Or, stmttest.Like, stmttest.ValuesExprs:
 		// Include each advice that is followed, and a write that fails.
 		return 200
+	case stmttest.Conditional, stmttest.ReturningExprs:
+		// Include each advice that is followed, and an upsert that chooses or each error.
+		return 100
+	case stmttest.Keys:
+		// Include each advice that is followed.
+		return 150
 	}
 	return 13
 }

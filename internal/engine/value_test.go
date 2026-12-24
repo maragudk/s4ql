@@ -733,10 +733,10 @@ func testsValue(s stmt.Statement) bool {
 	return slices.ContainsFunc(where, stmt.Condition.TestsValue)
 }
 
-// joins reports whether s reads two tables.
+// joins reports whether s reads two tables or more.
 func joins(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && sel.Join.On != nil
+	return ok && sel.Joins != nil
 }
 
 // checkValues runs the call c of the statement s, a join or one which [testsValue] reports, on the instances of the
@@ -764,7 +764,11 @@ func (p *pair) checkValues(c stmttest.Call, s stmt.Statement) string {
 		path.Full = true
 	}
 	p.other.e.SetPath(path)
-	other, _ := run(p.other)
+	other := got
+	if _, ok := s.(*stmt.Select); ok || !p.walking {
+		// A write of a text of several runs on the other instance only with the text.
+		other, _ = run(p.other)
+	}
 	if own := (got.err == evaluationError || got.err == tooBig || other.err == evaluationError || other.err == tooBig); !own && other.String() != got.String() {
 		return fmt.Sprintf("%q with %#v: the engine gives %v, and by the path %+v %v", c.Src, c.Args, got, path, other)
 	}
@@ -826,7 +830,7 @@ func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.S
 	counted := func() { o.setChanges(t, i.changes) }
 	if got.err == "not supported" {
 		counted()
-		for _, part := range []string{" compared with ", "correlated subquery", " beside a value ", " for the column ", ": alias in WHERE "} {
+		for _, part := range []string{" compared with ", "correlated subquery", " beside a value ", " for the column ", ": alias in WHERE ", ": values of several types in "} {
 			if strings.Contains(got.message, part) {
 				return excusedValueClass, ""
 			}
@@ -944,7 +948,7 @@ func conditionsOf(s stmt.Statement) int {
 	_, where := tableWhere(s)
 	n += len(where)
 	if sel, ok := s.(*stmt.Select); ok {
-		n += len(sel.Join.On)
+		n += len(sel.On())
 	}
 	for _, q := range subqueriesIn(s) {
 		n += len(q.Where)

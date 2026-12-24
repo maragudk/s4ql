@@ -150,11 +150,11 @@ func TestExec(t *testing.T) {
 
 		// The text of a parameter of another form than ?, which SQLite's parser accepts.
 		_, err = db.ExecContext(t.Context(), "insert into t1 (v1) values (?1)", 1)
-		is.Equal(t, "numbered parameter (at offset 28)", notSupported(t, err))
+		is.Equal(t, "numbered parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)", notSupported(t, err))
 		_, err = db.ExecContext(t.Context(), "insert into t1 (v1) values (:v)", sql.Named("v", 1))
-		is.Equal(t, "named parameter (at offset 28)", notSupported(t, err))
-		_, err = db.ExecContext(t.Context(), "insert into t1 (v1) values (-?)", 1)
-		is.Equal(t, "parameter after a sign (at offset 29)", notSupported(t, err))
+		is.Equal(t, "named parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)", notSupported(t, err))
+		_, err = db.ExecContext(t.Context(), "insert into t1 (v1) values (-(-1))")
+		is.Equal(t, "parentheses; compute the value in the application and pass it as a ? (at offset 29)", notSupported(t, err))
 
 		// Transactions as SQL text, also in a transaction, which stays open.
 		texts := []string{"begin", "begin immediate", "commit", "end", "rollback", "savepoint s1", "release s1"}
@@ -229,7 +229,7 @@ func TestExec(t *testing.T) {
 		_, err := db.PrepareContext(t.Context(), "insert into t1 (v1) values (? ?)")
 		is.Equal(t, `near "?": syntax error`, failed(t, err).Error())
 		_, err = db.PrepareContext(t.Context(), "insert into t1 (v1) values (?1)")
-		is.Equal(t, "numbered parameter (at offset 28)", notSupported(t, err))
+		is.Equal(t, "numbered parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)", notSupported(t, err))
 
 		// Nothing was committed after the create table of t1, which still holds no row.
 		is.EqualSlice(t, []int64{}, values(t, db, select1))
@@ -431,8 +431,8 @@ func TestPrepare(t *testing.T) {
 			is.NotError(t, err, src)
 			is.NotError(t, p.Close())
 		}
-		_, err = db.PrepareContext(t.Context(), "select * from t1 order by 1")
-		is.Equal(t, "ordering term other than a column (at offset 26)", notSupported(t, err))
+		_, err = db.PrepareContext(t.Context(), "select * from t1 order by 1 + 1")
+		is.Equal(t, "value in ORDER BY; leave out the term, which orders nothing (at offset 26)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "select * from t1 limit -1")
 		is.Equal(t, "negative LIMIT (at offset 23)", notSupported(t, err))
 		// A statement with RETURNING is prepared, and one with a column of RETURNING that the pass does
@@ -440,8 +440,8 @@ func TestPrepare(t *testing.T) {
 		p, err := db.PrepareContext(t.Context(), "insert into t1 (v1) values (?) returning v1")
 		is.NotError(t, err)
 		is.NotError(t, p.Close())
-		_, err = db.PrepareContext(t.Context(), "delete from t1 returning v1 + 1")
-		is.Equal(t, "result column other than a column or * (at offset 25)", notSupported(t, err))
+		_, err = db.PrepareContext(t.Context(), "delete from t1 returning t1.*")
+		is.Equal(t, "* of a table in RETURNING; write * (at offset 25)", notSupported(t, err))
 		// A statement with an arithmetic expression is prepared, and one with a token of an expression
 		// that the pass does not support is refused for that token.
 		for _, src := range []string{"update t1 set v1 = v1 + 1", "select * from t1 where v1 * 2 = ?"} {
@@ -459,7 +459,7 @@ func TestPrepare(t *testing.T) {
 		_, err = db.PrepareContext(t.Context(), "delete from t1 where v1 = (select v1, v1 from t1)")
 		is.Equal(t, "subquery of more than one column (at offset 38)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "insert into t1 (v1) values ($v)")
-		is.Equal(t, "named parameter (at offset 28)", notSupported(t, err))
+		is.Equal(t, "named parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "create table t2 (v2 int(10) primary key) strict, without rowid")
 		is.Equal(t, "column type other than INT, INTEGER, REAL, TEXT, or BLOB (at offset 23)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "insert into t1 (v1) values (1e999)")
@@ -467,7 +467,7 @@ func TestPrepare(t *testing.T) {
 		_, err = db.PrepareContext(t.Context(), "create table t2 (v1 int primary key, v2 text null) strict, without rowid")
 		is.Equal(t, "NULL constraint (at offset 45)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "insert into t1 (v1) values (-null)")
-		is.Equal(t, "NULL after a sign (at offset 29)", notSupported(t, err))
+		is.Equal(t, "NULL after a sign; compute the value in the application and pass it as a ? (at offset 29)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "insert into t1 (v1, V1) values (1, 2)")
 		is.Equal(t, "column named twice (at offset 20)", notSupported(t, err))
 		// An index that s4ql does not support is refused from the text alone, and one that it supports,
@@ -1694,8 +1694,8 @@ func TestUpdateDelete(t *testing.T) {
 		}
 		_, err := db.ExecContext(t.Context(), "update u set s = ? where k = ?", "x")
 		is.Equal(t, "s4ql: wrong number of arguments: 1 for a statement with 2 parameters", fmt.Sprint(err))
-		_, err = db.PrepareContext(t.Context(), "update u set s = 'x' returning s as x")
-		is.Equal(t, "alias (at offset 33)", notSupported(t, err))
+		_, err = db.PrepareContext(t.Context(), "update u set s = 'x' returning s x")
+		is.Equal(t, "alias without AS in RETURNING; write AS before it (at offset 33)", notSupported(t, err))
 		is.Equal(t, "k INT, s TEXT, r REAL: 1 a 1.5; 2 <nil> 2.5; 3 c 3.5", rowsText(t, db, "select * from u"))
 	})
 
@@ -2003,13 +2003,13 @@ func TestDefaults(t *testing.T) {
 		for src, want := range map[string]string{
 			"create table d (k int primary key, v real default 1) strict, without rowid":                              "DEFAULT of another type than its column (at offset 50)",
 			"create table d (k int primary key, v real default (1 + 1)) strict, without rowid":                        "DEFAULT of another type than its column (at offset 50)",
-			"create table d (k int primary key, v int default (abs(1))) strict, without rowid":                        "function other than lower, hex, randomblob, and those of date and time (at offset 50)",
+			"create table d (k int primary key, v int default (abs(1))) strict, without rowid":                        "function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time (at offset 50)",
 			"create table d (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid": "modifier of a date and time function; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT (at offset 73)",
 			"create table d (k int primary key, v int default (random())) strict, without rowid":                      "random other than randomblob (at offset 50)",
 			"create table d (k int primary key, v int default (1 = 1)) strict, without rowid":                         "comparison in a DEFAULT (at offset 50)",
 			"create table d (k int primary key, v int default current_time) strict, without rowid":                    "DEFAULT of another type than its column (at offset 49)",
 			"create table d (k int primary key, v text default (date('now', '+1 day'))) strict, without rowid":        "modifier of a date and time function; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT (at offset 63)",
-			"insert into d default values": "DEFAULT VALUES; name one column and give its default in VALUES, or an argument that you compute if the default is an expression, and leave the others out (at offset 14)",
+			"insert into d default values": "DEFAULT VALUES; name one column and give its default in VALUES, and leave the others out (at offset 14)",
 		} {
 			_, err := db.PrepareContext(t.Context(), src)
 			is.Equal(t, want, notSupported(t, err), src)
@@ -4997,6 +4997,57 @@ func TestInsertRows(t *testing.T) {
 	})
 }
 
+func TestValues(t *testing.T) {
+	const table = "create table users (id text primary key, created int not null, email text not null, n int, at text not null default current_timestamp) strict, without rowid"
+
+	t.Run("should compute the values of an insert as SQLite does, through Exec, Query, Prepare, and a transaction, and replay them into an empty cache", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, table)
+		o := newOracle(t, table)
+		const src = "insert into users (id, created, email, n) values ('u_' || ?, ? * 1000, lower(?), ? + 1), (lower(hex(?)), 7 / 2, 'x' || 'y', -?) on conflict (id) do update set email = excluded.email || '!', n = excluded.n returning id, created, email, n"
+		p, err := db.PrepareContext(t.Context(), src)
+		is.NotError(t, err)
+		for _, args := range [][]any{
+			{"1", int64(5), "ANN@EXAMPLE.COM", int64(1), []byte{0xab}, int64(2)},
+			{"2", int64(6), "Bob@example.com", nil, []byte{0xab}, int64(math.MaxInt64)},
+		} {
+			want, se := o.rows(t, src, args...)
+			is.True(t, se == nil)
+			got, err := rowsInOrder(t, preparedQuerier{p}, src, args...)
+			is.NotError(t, err)
+			is.EqualSlice(t, slices.Sorted(slices.Values(want)), slices.Sorted(slices.Values(got)))
+		}
+		is.NotError(t, p.Close())
+
+		// The time and the random bytes are the host's, and each of them is of its column's type.
+		res, err := db.ExecContext(t.Context(), "insert into users (id, created, email) values ('m_' || lower(hex(randomblob(16))), unixepoch(), current_timestamp), ('m_' || lower(hex(randomblob(16))), unixepoch(), datetime('now'))")
+		is.Equal(t, int64(2), affected(t, res, err))
+		is.Equal(t, "count(*) INT, count(distinct) INT: 2 1", "count(*) INT, count(distinct) INT: "+orderedText(t, db, "select count(*), max(created) - min(created) + 1 from users where id > 'm_' and id < 'n' and email = at"))
+
+		// A row that fails takes back its statement, and not its transaction.
+		tx := begin(t, db, nil)
+		_, err = tx.ExecContext(t.Context(), "insert into users (id, created, email) values ('t_' || ?, 1 + 1, 'z')", "1")
+		is.NotError(t, err)
+		_, err = tx.ExecContext(t.Context(), "insert into users (id, created, email) values ('t_' || 2, 1, 'z')")
+		is.Error(t, s4ql.ErrNotSupported, err)
+		_, err = tx.ExecContext(t.Context(), "insert into users (id, created, email) values ('t_2', 1, 'z'), ('t_3', 1 / ?, 'z')", 0)
+		is.Error(t, s4ql.ErrEvaluation, err)
+		is.Equal(t, "s4ql: division by zero in / (at offset 71)", err.Error())
+		_, err = tx.ExecContext(t.Context(), "insert into users (id, created, email) values ('t_2', ? + 1, 'z')", nil)
+		sqliteError(t, 19, 1299, "NOT NULL constraint failed: users.created", err)
+		is.NotError(t, tx.Commit())
+		is.Equal(t, "id TEXT, created INT: t_1 2", rowsText(t, db, "select id, created from users where id > 't' and id < 'u'"))
+
+		_, err = db.ExecContext(t.Context(), "insert into users (id, created, email) values ('a', created + 1, 'z')")
+		sqliteError(t, 1, 1, "no such column: created", err)
+
+		want := rowsText(t, db, "select * from users")
+		is.NotError(t, db.Close())
+		is.Equal(t, want, rowsText(t, w.serve(t, "b"), "select * from users"))
+	})
+}
+
 // orderedText of the rows of the query src on db with args, which must succeed: each row as its
 // values, in the order that the query gives them.
 func orderedText(t *testing.T, db querier, src string, args ...any) string {
@@ -5114,7 +5165,7 @@ func TestSelectList(t *testing.T) {
 		is.NotError(t, rows.Close())
 	})
 
-	t.Run("should refuse an alias in WHERE, an alias without AS, an alias as a string, an aggregate, DISTINCT, and an expression in RETURNING, after SQLite's errors of names", func(t *testing.T) {
+	t.Run("should refuse an alias in WHERE, an alias without AS, an alias as a string, an aggregate, DISTINCT, and a subquery in RETURNING, after SQLite's errors of names", func(t *testing.T) {
 		w := newWorld(t)
 		db := w.serve(t, "a")
 		exec(t, db, table, one)
@@ -5124,7 +5175,7 @@ func TestSelectList(t *testing.T) {
 			{"select n + 1 as 'm' from items", "single-quoted name (at offset 16)"},
 			{"select total(n) from items", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
 			{"select distinct n from items order by k", "ORDER BY k outside the list of SELECT DISTINCT; add k to the list, and drop the duplicates in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(k) (at offset 38)"},
-			{"delete from items returning k + 1", "result column other than a column or * (at offset 28)"},
+			{"delete from items returning (select k from items)", "subquery in RETURNING; run it as a SELECT of its own after the statement, in the same transaction, where it sees every row that the statement changed, and return each column of the changed row that it names, to pass the value as a ? (at offset 28)"},
 		} {
 			_, err := db.QueryContext(t.Context(), c.src)
 			is.Equal(t, c.want, notSupported(t, err), c.src)
@@ -5681,7 +5732,7 @@ func TestRandomblob(t *testing.T) {
 			"select randomblob(id) from goqite":              "column of type TEXT as the length of randomblob (at offset 18)",
 			"select random()":                                "random other than randomblob (at offset 7)",
 			"select randomblob(4) || 'x'":                    "blob in a concatenation (at offset 7)",
-			"insert into goqite (id) values (randomblob(4))": "function call (at offset 32)",
+			"insert into goqite (id) values (randomblob(4))": "an expression of type blob for the column goqite.id of type TEXT",
 		} {
 			_, err := db.ExecContext(t.Context(), src)
 			is.Equal(t, want, notSupported(t, err), src)
@@ -5766,7 +5817,7 @@ func TestIn(t *testing.T) {
 			{"select id from users where id in ()", "empty IN list (at offset 34)"},
 			{"select id from users where id in (select id from users)", "IN of a subquery (at offset 27)"},
 			{"select id from users where id in users", "IN of a table (at offset 27)"},
-			{"select id from users where (id, name) in ((1, 'ada'))", "row value (at offset 27)"},
+			{"select id from users where (id, name) in ((1, 'ada'))", "row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN, or ((a <> 1 OR b <> 2) AND (a <> 3 OR b <> 4)) for NOT IN (at offset 27)"},
 			{"select id from users where id in (1) = 1", "IN as an operand (at offset 27)"},
 			{"select id from users where id in (1, 'ada')", "a string literal compared with the column users.id of type INT"},
 		} {
@@ -5911,7 +5962,7 @@ func TestCountStar(t *testing.T) {
 			{"select count(*), * from users", "* beside an aggregate (at offset 17)"},
 			{"select count() from users", "count without * (at offset 13)"},
 			{"select count(id, grp) from users", "wrong number of arguments (at offset 15)"},
-			{"select count(distinct id) from users", "DISTINCT in count; select the values with SELECT DISTINCT where they are not NULL, and count the rows (at offset 13)"},
+			{"select sum(distinct id) from users", "DISTINCT in sum or avg; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add or average those that are not NULL in the application (at offset 11)"},
 			{"select count(*) filter (where id > 0) from users", "FILTER clause (at offset 16)"},
 			{"select count(*) over () from users", "OVER clause (at offset 16)"},
 			{"select total(id) from users", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
@@ -5923,9 +5974,8 @@ func TestCountStar(t *testing.T) {
 			{"select count(*) from users order by id", "ORDER BY with an aggregate (at offset 27)"},
 			{"select count(*) from users limit 1", "LIMIT with an aggregate (at offset 27)"},
 			{"select count(*) as n from users where n > 0", "alias in WHERE (at offset 38)"},
-			{"insert into empty values (1, count(*))", "function call (at offset 29)"},
-			{"delete from empty returning count(*)", "result column other than a column or * (at offset 28)"},
-			{"create table w (k int primary key, v int default (count(*))) strict, without rowid", "function other than lower, hex, randomblob, and those of date and time (at offset 50)"},
+			{"insert into empty values (1, count(*))", "aggregate in VALUES; select it from its table in a statement of its own, in the same transaction, and pass the value as a ? (at offset 29)"},
+			{"create table w (k int primary key, v int default (count(*))) strict, without rowid", "function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time (at offset 50)"},
 		} {
 			_, err := db.ExecContext(t.Context(), c.src)
 			is.Equal(t, c.want, notSupported(t, err), c.src)
@@ -6764,6 +6814,66 @@ func TestJoinSpoolLimit(t *testing.T) {
 	is.EqualSlice(t, []int64{1, 2, 3}, values(t, tx, "select a.k"+from+" order by a.k,b.k"))
 	is.NotError(t, tx.Commit())
 	is.EqualSlice(t, []int64{3}, values(t, db, "select count(*)"+from))
+}
+
+func TestCountDistinct(t *testing.T) {
+	w := newWorld(t)
+	o := w.options("a")
+	// Three numbers fit, and the 20 of the table do not.
+	o.SpoolLimit = 100
+	db, err := s4ql.OpenStore(t.Context(), w.host, w.client(), o, coreOptions())
+	is.NotError(t, err)
+	defer func() { is.NotError(t, db.Close()) }()
+	is.NotError(t, db.PingContext(t.Context()))
+	exec(t, db, "create table t (k int primary key, g int) strict, without rowid")
+	for k := range 20 {
+		exec(t, db, fmt.Sprintf("insert into t values (%v, %v)", k, k%3))
+	}
+	tx := begin(t, db, nil)
+	for _, r := range []querier{db, tx} {
+		is.EqualSlice(t, []int64{3}, values(t, r, "select count(distinct g) from t"))
+		is.EqualSlice(t, []int64{3}, values(t, r, "select count(distinct k) from t where k < 3"))
+		_, err = query(t.Context(), r, "select count(distinct k) from t")
+		is.Error(t, s4ql.ErrSpoolLimit, err)
+	}
+	// The transaction goes on after the refusal.
+	res, err := tx.ExecContext(t.Context(), "delete from t where k > (select count(distinct g) from t)")
+	is.NotError(t, err)
+	n, err := res.RowsAffected()
+	is.NotError(t, err)
+	is.Equal(t, int64(16), n)
+	is.NotError(t, tx.Commit())
+	is.EqualSlice(t, []int64{4}, values(t, db, "select count(*) from t"))
+}
+
+func TestKeyOfSeveralColumns(t *testing.T) {
+	t.Run("should find, join, page, change, and upsert rows by a key of two columns, and replay them into an empty cache", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, "create table members (role text not null, person int, team text, primary key (team, person)) strict, without rowid",
+			"create table teams (name text primary key) strict, without rowid", "insert into teams values ('red'), ('blue')")
+		const set = "insert into members (team, person, role) values (?, ?, ?) on conflict (person, team) do update set role = excluded.role returning role"
+		for _, m := range [][]any{{"red", 2, "guest"}, {"blue", 1, "owner"}, {"red", 1, "owner"}, {"red", 3, "guest"}, {"red", 2, "admin"}} {
+			is.Equal(t, fmt.Sprint("role TEXT: ", m[2]), rowsText(t, db, set, m...))
+		}
+		_, err := db.ExecContext(t.Context(), "insert into members (team, person, role) values ('red', 1, 'x')")
+		is.Equal(t, "UNIQUE constraint failed: members.team, members.person", fmt.Sprint(err))
+		_, err = db.ExecContext(t.Context(), "insert into members (team, role) values ('red', 'x')")
+		is.Equal(t, "NOT NULL constraint failed: members.person", fmt.Sprint(err))
+
+		is.Equal(t, "role TEXT: admin", rowsText(t, db, "select role from members where person = ? and team = ?", 2, "red"))
+		is.Equal(t, "2; 3", orderedText(t, db, "select person from members where team = ? and person > ? order by team, person limit 2", "red", 1))
+		is.Equal(t, "blue 1; red 1; red 2; red 3", orderedText(t, db, "select t.name, m.person from teams t join members m on m.team = t.name order by t.name, m.team, m.person"))
+		res, err := db.ExecContext(t.Context(), "update members set person = person + 10 where team = 'red' and person >= 2")
+		is.Equal(t, int64(2), affected(t, res, err))
+		res, err = db.ExecContext(t.Context(), "delete from members where team = 'red' and person = 13")
+		is.Equal(t, int64(1), affected(t, res, err))
+
+		const want = "owner 1 blue; owner 1 red; admin 12 red"
+		is.Equal(t, want, orderedText(t, db, "select * from members order by team, person"))
+		is.NotError(t, db.Close())
+		is.Equal(t, want, orderedText(t, w.serve(t, "b"), "select * from members order by team, person"))
+	})
 }
 
 func TestReadSpoolAlias(t *testing.T) {

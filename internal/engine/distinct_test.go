@@ -294,9 +294,6 @@ func TestEngine_distinctAdvice(t *testing.T) {
 		{"select k from p where a = (select distinct a from p order by s, r limit 1) order by k", "ORDER BY s outside the list of SELECT DISTINCT; read the value in a statement of its own, and bind it", "s, r", "", nil},
 		{"select k from p where a = (select distinct a from p order by s desc limit 1) order by k", "ORDER BY s outside the list of SELECT DISTINCT; write GROUP BY in place of DISTINCT and ORDER BY min(s) desc, a", "s desc", "select k from p where a = (select a from p group by a order by min(s) desc, a limit 1) order by k", nil},
 		{"select distinct c.*, p.a + 1 as x from p join c on c.p = p.k limit 9", "LIMIT on SELECT DISTINCT without ORDER BY; write result column 4 before the *, and add ORDER BY c.k, x", "9", "select distinct p.a + 1 as x, c.* from p join c on c.p = p.k order by c.k, x limit 9", lastFirst},
-		{"select count(distinct a) from p", "DISTINCT in count; select the values with SELECT DISTINCT where they are not NULL, and count the rows", "distinct", "select distinct a from p where a is not null", func(rows []string) []string { return []string{fmt.Sprint(len(rows))} }},
-		{"select sum(distinct a) from p", "DISTINCT in sum or avg; select the values with SELECT DISTINCT, and add or average them in the application", "distinct", "select distinct a from p where a is not null", sumOf},
-		{"select min(distinct a) from p", "DISTINCT in a call; leave out DISTINCT", "distinct", "select min(a) from p", nil},
 		{"select max(all a) from p", "ALL in a call; leave out ALL", "all", "select max(a) from p", nil},
 	} {
 		t.Run(tc.refused, func(t *testing.T) {
@@ -418,12 +415,6 @@ func TestEngine_distinctAdvice_generated(t *testing.T) {
 			}
 		}
 		tail := pick("", " limit 2", " limit 3")
-		// starred is whether the statement orders by an alias after a *, which the plain select refuses too.
-		star := slices.IndexFunc(list, func(item string) bool { return strings.HasSuffix(item, "*") })
-		starred := star >= 0 && slices.ContainsFunc(list[max(star, 0):], func(item string) bool {
-			_, alias, ok := strings.Cut(item, " as ")
-			return ok && slices.ContainsFunc(by, func(term string) bool { return strings.TrimSuffix(term, " desc") == alias })
-		})
 		grouped, moved, dropped, front, listed := false, false, 0, 0, len(list)
 		write := func() string {
 			src := "select distinct " + strings.Join(list, ", ") + " from " + from
@@ -475,8 +466,8 @@ func TestEngine_distinctAdvice_generated(t *testing.T) {
 				}
 				break
 			}
-			if !strings.Contains(message, "SELECT DISTINCT") && step == 0 || message == "alias after * in ORDER BY" && starred {
-				// A form that the plain select has refused too, such as an alias after a *.
+			if !strings.Contains(message, "SELECT DISTINCT") && step == 0 {
+				// A form that the plain select has refused too.
 				steps["other refusals"]++
 				break
 			}
@@ -738,15 +729,11 @@ func judgeDistinct(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 		}
 		return ""
 	}
-	outer := o.joinTable(t, s.Table)
-	var inner *stmttest.JoinTable
-	if joins(s) {
-		inner = new(o.joinTable(t, s.Join.Table))
-	}
-	if forced != nil && forced.Index != "" && !slices.ContainsFunc(outer.Indexes, func(ix stmttest.TableIndex) bool { return ix.Name == forced.Index }) {
+	tables := o.joinTables(t, s)
+	if forced != nil && forced.Index != "" && !slices.ContainsFunc(tables[0].Indexes, func(ix stmttest.TableIndex) bool { return ix.Name == forced.Index }) {
 		forced = nil
 	}
-	m, err := stmttest.PlanDistinct(s, args, outer, inner, forced, o.joinRows(t))
+	m, err := stmttest.PlanDistinct(s, args, tables, forced, o.joinRows(t))
 	if err != nil {
 		return fail("the model of DISTINCT does not hold the statement: %v", err)
 	}
@@ -815,14 +802,10 @@ func (p *pair) checkDistinct(c stmttest.Call, s *stmt.Select) string {
 	args := oracleArgs(c.Args)
 	kind, failure := checkArguments(c, a)
 	_, tableColumns := p.o.columns(t, s.Table.Value)
-	if kind == "" && c.Query && (a.err != "not supported" || stmttest.DistinctRefusal(a.message) || stmttest.JoinRefusal(a.message) || columnsAlone(s) && !strings.Contains(a.message, "over the length limit") && !strings.Contains(a.message, "more than 999 columns") && a.message != stmttest.TwiceRule(tableColumns, s)) {
+	if kind == "" && c.Query && (a.err != "not supported" || stmttest.DistinctRefusal(a.message) || stmttest.JoinRefusal(a.message) && !strings.Contains(a.message, ": column named twice in ") || columnsAlone(s) && !strings.Contains(a.message, "over the length limit") && !strings.Contains(a.message, "more than 999 columns") && a.message != stmttest.TwiceRule(tableColumns, s)) {
 		// The model has no refusal of a type, which a statement of columns alone does not get either.
 		if want := p.o.run(t, c.Src, args...); want.err == "" || a.err != want.err {
-			var inner *stmttest.JoinTable
-			if joins(s) {
-				inner = new(p.o.joinTable(t, s.Join.Table))
-			}
-			if _, err := stmttest.PlanDistinct(s, args, p.o.joinTable(t, s.Table), inner, nil, p.o.joinRows(t)); err == nil {
+			if _, err := stmttest.PlanDistinct(s, args, p.o.joinTables(t, s), nil, p.o.joinRows(t)); err == nil {
 				return p.checkDistinctModel(c, s)
 			}
 		}

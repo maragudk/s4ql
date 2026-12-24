@@ -72,6 +72,8 @@ type InsertWalk struct {
 	// Changes is the number of rows that it inserts or changes, and Updated how many of them its DO
 	// UPDATE changes, both 0 if it fails.
 	Changes, Updated int64
+	// UpdatedRows are the numbers, from 0, of the rows whose DO UPDATE changes one.
+	UpdatedRows []int
 	// Failed is the number, from 1, of the row that fails, or 0, and Err its error, or "" where
 	// stop gave the row up for an evaluation error.
 	Failed int
@@ -81,13 +83,13 @@ type InsertWalk struct {
 }
 
 // WalkInsert walks the rows of an insert, as [InsertRows] gives them, into the table whose key is the
-// column of the name key, by running the insert of each in SQLite. run runs a statement there and
+// columns of the names key, by running the insert of each in SQLite. run runs a statement there and
 // gives its rows, SQLite's count of changes, and its error, or "". stop, if not nil, reports for a row,
 // before it runs, whether s4ql fails on it where SQLite does not, and with which error, or "" for an
 // evaluation error. WalkInsert
 // leaves the database as it was, by a savepoint, and the count of changes as the last statement set
 // it.
-func WalkInsert(rows []InsertRow, key string, run func(src string, args []any) ([]string, int64, string), stop func(r InsertRow) (bool, string)) (InsertWalk, error) {
+func WalkInsert(rows []InsertRow, key []string, run func(src string, args []any) ([]string, int64, string), stop func(r InsertRow) (bool, string)) (InsertWalk, error) {
 	var w InsertWalk
 	must := func(src string) error {
 		if _, _, err := run(src, nil); err != "" {
@@ -139,10 +141,13 @@ func WalkInsert(rows []InsertRow, key string, run func(src string, args []any) (
 		w.Rows, w.Changes = append(w.Rows, given...), w.Changes+n
 		if conflict {
 			w.Updated += n
+			if n > 0 {
+				w.UpdatedRows = append(w.UpdatedRows, i)
+			}
 		}
 	}
 	if w.Failed > 0 {
-		w.Rows, w.Changes, w.Updated = nil, 0, 0
+		w.Rows, w.Changes, w.Updated, w.UpdatedRows = nil, 0, 0, nil
 	}
 	if err := must("rollback to s4ql_rows"); err != nil {
 		return w, err
@@ -151,7 +156,7 @@ func WalkInsert(rows []InsertRow, key string, run func(src string, args []any) (
 }
 
 // InsertConflictQuery is [UpsertConflictQuery] of the row r, also for an insert without ON CONFLICT.
-func InsertConflictQuery(r InsertRow, key string) (string, []any) {
+func InsertConflictQuery(r InsertRow, key []string) (string, []any) {
 	n := 0
 	for _, v := range r.S.Values {
 		if v.Parameter > 0 {
@@ -159,7 +164,7 @@ func InsertConflictQuery(r InsertRow, key string) (string, []any) {
 		}
 	}
 	end := r.S.Values[len(r.S.Values)-1].Span.End
-	return r.Src[:end] + ") on conflict (" + Quote(key) + ") do nothing", r.Args[:n]
+	return r.Src[:end] + ") on conflict (" + quotedList(key) + ") do nothing", r.Args[:n]
 }
 
 // InsertShape names the shape of an insert of several rows for a count of what a test reaches: its

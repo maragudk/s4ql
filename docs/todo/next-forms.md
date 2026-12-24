@@ -1,0 +1,20 @@
+# The next forms
+
+**Agreed** with Markus on 2026-12-23. The forms are built in this order as builders are free. The first, second, and fourth started that day. The counts are of the 24 sampled applications in [next-forms-2026-12-23.md](../research/next-forms-2026-12-23.md).
+
+1. `in (select ...)` and `not in (select ...)`, uncorrelated. 19 applications, 11 in writes. Branch `in-subquery`.
+2. `like` and `not like`, with `escape`. 14. Branch `like`.
+3. Correlated subqueries: `exists`, `not exists`, and a scalar in the select list or in `set`. About 12.
+4. Text functions and `cast`: `length` first, then `substr`, `replace`, `trim`, `instr`, and `upper`. About 12.
+5. `union` and `union all`, after [CTEs](cte.md). 11.
+6. Window functions, only `row_number` and `count(*) over ()`. 9.
+
+**Stay refused,** each with a message that names the rewrite: `offset` (13; the lead noted that page numbers have no clean rewrite), the JSON functions (11), named parameters, `between`, `not`, `collate nocase`, and the rest of what the research's table marks "refuse with rewrite".
+
+**Also started** that day, decided by the lead as details of agreed work:
+
+- Expressions in `values`. Branch `values-exprs`.
+- Expressions in `returning`. Branch `returning-exprs`.
+- `group by` and `order by` by alias or position, and SQLite's order of name resolution in joins. Branch `names-order`.
+
+**A fault** the research found, to fix with the refusal messages: the refusal of a correlated `not exists` advises `(select count(*) ...) = 0`, which is refused too. A `left join` with `is null` runs.

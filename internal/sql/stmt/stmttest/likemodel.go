@@ -27,7 +27,7 @@ func HasLike(s stmt.Statement) bool {
 	}
 	switch s := s.(type) {
 	case *stmt.Select:
-		return in(s.Where) || in(s.Join.On) || inside(s.Subqueries) || slices.ContainsFunc(slices.Concat(s.Having, s.GroupBy), hasLike) ||
+		return in(s.Where) || in(s.On()) || inside(s.Subqueries) || slices.ContainsFunc(slices.Concat(s.Having, s.GroupBy), hasLike) ||
 			slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return hasLike(r.Value.Expression) })
 	case *stmt.Update:
 		return in(s.Where) || inside(s.Subqueries)
@@ -83,7 +83,7 @@ func (m *JoinModel) holdsLike() error {
 			}
 		}
 	}
-	for _, c := range Leaves(slices.Concat(m.q.Where, m.q.Join.On)) {
+	for _, c := range Leaves(slices.Concat(m.q.Where, m.q.On())) {
 		like := isLike(c.Operator)
 		if c.Column.Raw != "" && !like {
 			see(c.Column)
@@ -196,7 +196,7 @@ func LikeConstants(s stmt.Statement, args []any, later bool) (texts []string, bo
 	var results []stmt.ResultColumn
 	switch s := s.(type) {
 	case *stmt.Select:
-		where, results = slices.Concat(s.Where, s.Join.On), s.Results
+		where, results = slices.Concat(s.Where, s.On()), s.Results
 		if !none(s.Limit) {
 			subqueries = s.Subqueries
 		}
@@ -240,7 +240,7 @@ func LikeInOr(s stmt.Statement) bool {
 	var subqueries []stmt.Select
 	switch s := s.(type) {
 	case *stmt.Select:
-		where, subqueries = slices.Concat(s.Where, s.Join.On), s.Subqueries
+		where, subqueries = slices.Concat(s.Where, s.On()), s.Subqueries
 	case *stmt.Update:
 		where, subqueries = s.Where, s.Subqueries
 	case *stmt.Delete:
@@ -264,7 +264,7 @@ func LikeInOr(s stmt.Statement) bool {
 // likeKinds counts what the LIKEs of the select, whose rows are known, reached.
 func (m *JoinModel) likeKinds(count func(string)) {
 	for c := range m.each() {
-		if !isLike(c.Operator) || !c.left && !c.right {
+		if !isLike(c.Operator) || c.constant() {
 			continue
 		}
 		op, where := strings.ToLower(c.Operator.String()), m.place(c)
@@ -295,10 +295,10 @@ func (m *JoinModel) likeShapes(count func(string)) {
 				count("like in an or")
 			} else {
 				count("like in " + place)
-				if c.left && c.right {
+				if !m.one && c.named[0] && c.named[1] {
 					count("like over both tables")
 				}
-				if !c.left && !c.right {
+				if c.constant() {
 					count("like between values that is " + c.outcome)
 				}
 			}

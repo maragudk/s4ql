@@ -218,7 +218,7 @@ Built by the builder of branch `exact-constant-text` on 2026-12-01, in test code
 
 Within the lead's brief of 2026-12-23:
 
-- **Where it runs.** As a condition in the `where` of a `select`, an `update`, a `delete`, and a subquery, in the `on` of an inner or left join, in `having`, and in the `where` of `do update`, alone, beside `and`, and in an `or`. As a value, it is a whole result column or a key of `group by`. It runs in no `set`, `values`, `returning`, or `default`, and never as an operand.
+- **Where it runs.** As a condition in the `where` of a `select`, an `update`, a `delete`, and a subquery, in the `on` of an inner or left join, in `having`, and in the `where` of `do update`, alone, beside `and`, and in an `or`. As a value, it is a whole result column, also of `returning`, or a key of `group by`, also by its alias or position. It runs in no `set`, `values`, or `default`, in no condition of a `case` or `iif`, and never as an operand.
 - **Operands of every type.** An operand is a column, a literal, a `?`, or an expression of arithmetic or text. A number and a blob are read as text, as SQLite reads them. A comparison refuses two types, and `like` does not: SQLite defines `like` on text alone, so the engine gives SQLite's answer, and converts nothing in storage.
 - **A filter.** A `like` serves no access and no lookup of a join. A statement whose only condition is a `like` reads the whole table.
 - **Case.** The ASCII letters fold, and no others. SQLite's `case_sensitive_like` cannot be set in s4ql, so it is always off. `collate` changes nothing for SQLite's `like`, and is refused beside it.
@@ -227,13 +227,13 @@ Within the lead's brief of 2026-12-23:
 - **NULL and the escape character.** An escape character that is NULL gives NULL. One that is not one character is an error, also where another operand is NULL.
 - **The matcher does not recurse,** unlike SQLite's. It goes back only to the last `%`, so its work is at most the length of the pattern times the length of the text.
 - **Telemetry.** `statement.likes` counts the `like`s in the conditions, and nothing else is new. With `statement.rows_read` far above `statement.rows`, it finds the statements that read rows only to test a pattern.
-- **Refusals.** `glob`, `regexp`, and `match`, also after `not`, the functions `like` and `glob`, `collate`, a subquery as an operand, `not x like p`, `x like p is null`, and `like` as an operand are refused, each with its rewrite in the message. The [names of the checks](../../internal/sql/stmt/README.md#names-of-the-checks) have the exact messages, and `TestEngine_likeAdvice` follows each.
+- **Refusals.** `glob`, `regexp`, and `match`, also after `not`, the functions `like` and `glob`, `collate`, a subquery as an operand, `not x like p`, `x like p is null`, `like` as an operand, and `like` in a condition of a `case` or `iif` are refused, each with its rewrite in the message. The [names of the checks](../../internal/sql/stmt/README.md#names-of-the-checks) have the exact messages, and `TestEngine_likeAdvice` follows each.
 
 ### Generated checks and planted bugs
 
 The profile `like` of the generator writes `like` on two tables of its own, `words` and `marks`: in selects of one table, in groups, in joins, in updates and deletes, and in refused forms, whose advice the next call follows. `TestDifferential`, `TestConn_differential`, `TestSimulation`, and the driver's `TestGenerated` run it, as they run `or`. The [generator's README](../../internal/sql/stmt/stmttest/README.md#like) has the details.
 
-- **Slot 31.** Slots 25 to 30 were left to the pieces of work built beside this one, and give `mixed` until a profile takes them. A profile can now name its slot, and two profiles on one slot panic at the start.
+- **Slot 31.** The slots before it are those of the pieces of work built beside this one.
 - **The oracle** is the model of joins, as for `or`, and SQLite computes each `like` itself in the model's query. SQLite computes the pattern before the operand before `like`, so the model writes a `case` over the `typeof` of each computed operand, which makes SQLite compute them in the order of the text. The errors of `like` are SQLite's own.
 - **No pattern is too long.** The profile writes none above the lowered length limit, and hand-written tests cover a pattern of more than 50,000 bytes.
 - **Ten planted bugs** cover the case of ASCII and of other letters, `_` on a character of several bytes, `%` on no character, the escape character and its error, NULL, the two sides swapped, a number as text, and a pattern that matches the start of a text. The [engine's README](../../internal/engine/README.md#how-it-is-tested) lists them, and [its results](../../internal/engine/README.md#results) say how many of 1,000 seeds find each.
@@ -263,5 +263,6 @@ insert into u values (1, 'apple'), (2, 'pear');
 ### Next and open
 
 - **Open.** A lookup by a prefix. SQLite turns `s like 'ab%'` into a range of an index only where the index is `nocase` or `case_sensitive_like` is on, so never for a plain index. s4ql has no index whose order folds the case of ASCII. A lookup would need a literal or an argument as the pattern, with no wildcard and no escape in its prefix, and a `text` column. It would then read one range for each of the 2^n spellings of a prefix of n letters, or the one range that holds them all, and it needs a rule for the order of the rows. Today a caller who wants the prefix in exactly its case writes the range, `s >= 'ab' and s < 'ac'`, which an index serves.
+- **Open.** `like` in a condition of a `case` or `iif`, as in `sum(case when s like 'a%' then 1 else 0 end)`. It is refused, with a statement for each value as its rewrite. The evaluator computes it already. It needs the order of the names, and cases in the generated checks.
 - **Open.** A match cannot be cancelled within one row. The limits of the pattern and of a text bound its work.
 - **Open.** The profile draws no wrong escape character in a subquery. Hand-written tests and the search hold those statements. `judgeValues`, which judges the statements that no model holds, takes the error of a constant `like` in a subquery of an `or` without showing that a row reaches it. It also refuses a few correct answers where such a statement fails for two causes at once.

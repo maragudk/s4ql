@@ -42,8 +42,11 @@ type CreateTable struct {
 	Table       stmt.Name
 	IfNotExists bool
 	Columns     []ColumnDef
-	// PrimaryKey holds the positions in Columns of the columns of the primary key, in key order.
+	// PrimaryKey holds the positions in Columns of the columns of the primary key, in key order, without
+	// those of Key that Columns does not have. Key holds the names of the table constraint PRIMARY KEY,
+	// or nil where a column says PRIMARY KEY itself.
 	PrimaryKey []int
+	Key        []stmt.Name
 	// SQL is the text that SQLite keeps for the table, as [stmt.CreateTable] gives it, which
 	// decides whether SQLite refuses the statement as too big. [Format] does not print it.
 	SQL string
@@ -132,10 +135,14 @@ type Update struct {
 
 // Returning of an [Insert], an [Update], or a [Delete]: the columns of each row that the statement
 // gives, Columns, in their order, each as often as it is named, or, if Star, `*`: every column, in
-// the order of the table, as a [Project] gives the columns of a query.
+// the order of the table, as a [Project] gives the columns of a query. Results holds any other list,
+// as [Project.Results] does, and none of its values has a subquery. Qualified reports whether a column
+// names its table, as [Scan.Qualified] does.
 type Returning struct {
-	Star    bool
-	Columns []stmt.Name
+	Star      bool
+	Columns   []stmt.Name
+	Results   []ResultColumn
+	Qualified bool
 }
 
 // Assignment of an [Update]: the column of the name, as the statement writes it, gets Value.
@@ -166,12 +173,15 @@ type Delete struct {
 // NULL without a row, or an error at its second row. A subquery reads the state that
 // the statement reads, once, before the statement gives or changes any row.
 type Query struct {
-	Joined     bool // The outer scan has an inner lookup.
+	Joins      int // How many tables the query joins to the first.
 	Root       Node
 	Subqueries []*Query
+	// aliased is the select of a query whose GROUP BY names an alias of its select list, which
+	// [Query.resolved] resolves before the query is built, or nil.
+	aliased *stmt.Select
 }
 
-// Scan reads one table and, with Inner, looks up the second table for each row.
+// Scan reads one table and, with Inner, looks up the next table for each row.
 // Left is set on the inner scan of a left join, and On then holds the conditions
 // of its ON, which decide which rows match. ON of an inner join filters as WHERE
 // does, so its conditions are in the [Filter] above, after those of WHERE.
@@ -194,17 +204,23 @@ type Scan struct {
 type Order struct {
 	Source  Node
 	Columns []OrderColumn
+	// width is the number of result columns once [resolvedOrder] has set it, for the error of a
+	// position.
+	width int
 }
 
 // OrderColumn is a name or an expression of an [Order], ascending with
 // NULL before every value, or, if Descending, descending, with NULL after every value. Result is the
-// number, from 1, of the result column of the [Project] above whose alias the name is, which it
-// orders by in place of a column of the table, or 0 for a column of the table.
+// number, from 1, of the result column of the [Project] above whose alias or position the name is, which it
+// orders by in place of a column of the table, or 0 for a column of the table. Position is that of a
+// result column that only the table tells, as [stmt.OrderColumn] has it, or 0. [resolvedOrder]
+// resolves it.
 type OrderColumn struct {
 	Group      int
 	Expression stmt.Expression
 	Column     stmt.Name
 	Result     int
+	Position   int
 	Descending bool
 }
 
@@ -233,13 +249,20 @@ type Aggregate struct {
 	Source     Node
 	Aggregates []AggregateTerm
 	GroupBy    []stmt.Expression
-	Extremum   int // one-based aggregate selecting the representative row
-	Having     []stmt.Expression
+	// GroupOffsets are those of the terms of GroupBy, as [stmt.Select.GroupOffsets] says.
+	GroupOffsets []int
+	// GroupResults are the result columns of the terms of GroupBy, as [stmt.Select.GroupResults] says.
+	GroupResults []int
+	Extremum     int // one-based aggregate selecting the representative row
+	Having       []stmt.Expression
 	// InvalidHaving records HAVING on a non-aggregate query for name resolution.
 	InvalidHaving bool
+	// Refused is what is not supported in the grouping terms, of which one is an alias, or nil. It comes
+	// after SQLite's errors of the names, as every refusal does that depends on the table.
+	Refused *stmt.NotSupportedError
 }
 
-// AggregateTerm is one distinct aggregate computed by an [Aggregate] node: count(*), count(x),
+// AggregateTerm is one distinct aggregate computed by an [Aggregate] node: count(*), count(x), count(distinct x),
 // min(x), max(x), sum(x), or avg(x), with Argument holding x for the 1-argument forms and the zero
 // [stmt.Expression] for [stmt.AggCountStar]. Span covers the term's first
 // occurrence in the statement text and is ignored when comparing terms for equality.
@@ -249,12 +272,12 @@ type AggregateTerm struct {
 	Span      stmt.Span
 }
 
-// String of the aggregate term as [Format] prints it: count(*), count(x), min(x), max(x), sum(x), or avg(x).
+// String of the aggregate term as [Format] prints it: count(*), count(x), count(distinct x), min(x), max(x), sum(x), or avg(x).
 func (a AggregateTerm) String() string {
 	if a.Aggregate == stmt.AggCountStar {
 		return "count(*)"
 	}
-	return fmt.Sprint(a.Aggregate, "(", formatArithmetic(a.Argument), ")")
+	return a.Aggregate.Call(formatArithmetic(a.Argument))
 }
 
 // Condition of a [Filter]: the column of the name, as the statement writes it, or the arithmetic of
@@ -286,11 +309,17 @@ type Condition struct {
 	// operator.
 	List       []Expr
 	ValueFirst bool
-	// On reports whether the condition is one of ON, for the messages that name its clause.
-	On bool
+	// On reports whether the condition is one of ON, for the messages that name its clause, and Join is
+	// the number of its join then, from 1.
+	On   bool
+	Join int
 	// Sides of [stmt.OpOr], in the order of the text, each the conditions that AND joins there. The
-	// condition has nothing else then but On, which its sides have too. Nil for every other operator.
+	// condition has nothing else then but On and Join, which its sides have too. Nil for every other operator.
 	Sides [][]Condition
+	// Grouped reports whether the condition is the first of several in parentheses, as
+	// [stmt.Condition.Grouped] says, or of an ON after a WHERE or another ON, where SQLite ends the walk over the
+	// names at the operator that joins them if a name before it is missing.
+	Grouped bool
 }
 
 // leaves of the conditions, in the order of the text: each condition that is not [stmt.OpOr], and in
@@ -312,12 +341,12 @@ func leaves(conditions []Condition) []Condition {
 	return ls
 }
 
-// setOn marks the conditions, and those of their sides, as conditions of ON.
-func setOn(conditions []Condition) {
+// setOn marks the conditions, and those of their sides, as conditions of the ON of the join of the number.
+func setOn(conditions []Condition, join int) {
 	for i := range conditions {
-		conditions[i].On = true
+		conditions[i].On, conditions[i].Join = true, join
 		for _, side := range conditions[i].Sides {
-			setOn(side)
+			setOn(side, join)
 		}
 	}
 }
@@ -351,7 +380,7 @@ type Project struct {
 	Star    bool
 	Columns []stmt.Name
 	Results []ResultColumn
-	// Stars holds the offsets of the stars of a join, as [stmt.Join] has them.
+	// Stars holds the offsets of the stars of a join, as [stmt.Select] has them.
 	Stars      []int
 	Distinct   bool
 	DistinctAt int
@@ -472,7 +501,7 @@ func (*Arithmetic) expr()  {}
 func NewPlan(s stmt.Statement) Plan {
 	switch s := s.(type) {
 	case *stmt.CreateTable:
-		p := &CreateTable{Table: s.Table, IfNotExists: s.IfNotExists, PrimaryKey: []int{s.Key()}, SQL: s.SQL}
+		p := &CreateTable{Table: s.Table, IfNotExists: s.IfNotExists, PrimaryKey: s.Key(), Key: s.PrimaryKey, SQL: s.SQL}
 		for _, c := range s.Columns {
 			column := ColumnDef{Name: c.Name, Type: columnType(c.Type), Nullable: !c.PrimaryKey && !c.NotNull, NotConstant: c.Default.NotConstant}
 			if c.Default.Value != nil || c.Default.Expression.Present() {
@@ -507,7 +536,7 @@ func NewPlan(s stmt.Statement) Plan {
 		return &Delete{Table: s.Table, Source: rowsOf(s.Table, s.Where), Returning: returningOf(s.Returning), Subqueries: subqueriesOf(s.Subqueries)}
 	case *stmt.Select:
 		q := queryOf(s)
-		q.Joined = s.Join.On != nil
+		q.Joins = len(s.Joins)
 		q.Subqueries = subqueriesOf(s.Subqueries)
 		return q
 	}
@@ -518,18 +547,32 @@ func NewPlan(s stmt.Statement) Plan {
 // a [*Values], and has no clause after its select list, which would change its rows; its subqueries
 // are those of EXISTS in its select list.
 func queryOf(s *stmt.Select) *Query {
+	q := &Query{Root: rootOf(s)}
+	if s.AliasedGroups() {
+		q.aliased = s
+	}
+	return q
+}
+
+// rootOf the plan of the select s, as [queryOf] says.
+func rootOf(s *stmt.Select) Node {
 	var source Node = &Values{Rows: [][]Expr{{}}}
 	switch {
 	case s.HasTable():
 		scan := &Scan{Table: s.Table, Alias: s.Alias, Qualified: s.Qualified}
 		source = scan
 		conditions := conditionsOf(s.Where)
-		if j := s.Join; j.On != nil {
-			scan.Inner = &Scan{Table: j.Table, Alias: j.Alias}
+		last := scan
+		for n, j := range s.Joins {
+			last.Inner = &Scan{Table: j.Table, Alias: j.Alias}
+			last = last.Inner
 			on := conditionsOf(j.On)
-			setOn(on)
+			setOn(on, n+1)
+			if len(on) > 1 && (s.Where != nil || n > 0) {
+				on[0].Grouped = true
+			}
 			if j.Left {
-				scan.Inner.Left, scan.Inner.On = true, on
+				last.Left, last.On = true, on
 			} else {
 				// SQLite appends inner-join constraints to WHERE.
 				conditions = append(conditions, on...)
@@ -544,12 +587,12 @@ func queryOf(s *stmt.Select) *Query {
 	if s.HasAggregate() || s.GroupBy != nil || s.Having != nil {
 		terms := collectAggregates(s.Results, s.Having, s.OrderBy)
 		extremum := aggregateTermIndex(terms, aggregateTermOf(s.GroupExtremum)) + 1
-		source = &Aggregate{Source: source, Aggregates: terms, Extremum: extremum, GroupBy: s.GroupBy, Having: s.Having, InvalidHaving: s.GroupBy == nil && !s.HasAggregate()}
+		source = &Aggregate{Source: source, Aggregates: terms, Extremum: extremum, GroupBy: s.GroupBy, GroupOffsets: s.GroupOffsets, GroupResults: s.GroupResults, Having: s.Having, InvalidHaving: s.GroupBy == nil && !s.HasAggregate()}
 	}
 	if s.OrderBy != nil {
 		o := &Order{Source: source}
 		for _, c := range s.OrderBy {
-			o.Columns = append(o.Columns, OrderColumn{Group: c.Group, Expression: c.Expression, Column: c.Name, Result: c.Result, Descending: c.Descending})
+			o.Columns = append(o.Columns, OrderColumn{Group: c.Group, Expression: c.Expression, Column: c.Name, Result: c.Result, Position: c.Position, Descending: c.Descending})
 		}
 		source = o
 	}
@@ -557,17 +600,9 @@ func queryOf(s *stmt.Select) *Query {
 		source = &Limit{Source: source, Count: term(s.Limit), Offset: s.Limit.Span.Start}
 	}
 	if s.Results != nil {
-		p := &Project{Source: source, Stars: s.Join.Stars, Distinct: s.Distinct, DistinctAt: s.DistinctAt}
-		for _, r := range s.Results {
-			c := ResultColumn{Star: r.Star, StarTable: r.StarTable, Column: r.Column, Alias: r.Alias, Text: r.Text}
-			if !r.Star && r.Column == (stmt.Name{}) {
-				c.Value = term(r.Value)
-			}
-			p.Results = append(p.Results, c)
-		}
-		return &Query{Root: p}
+		return &Project{Source: source, Stars: s.Stars, Results: resultColumnsOf(s.Results), Distinct: s.Distinct, DistinctAt: s.DistinctAt}
 	}
-	return &Query{Root: &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns, Stars: s.Join.Stars, Distinct: s.Distinct, DistinctAt: s.DistinctAt}}
+	return &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns, Stars: s.Stars, Distinct: s.Distinct, DistinctAt: s.DistinctAt}
 }
 
 // aggregate of the query, or nil for a plain select, and the number
@@ -630,7 +665,8 @@ func collectAggregates(results []stmt.ResultColumn, having []stmt.Expression, or
 // aggregateTermOf an [stmt.ExprAggregate] expression e.
 func aggregateTermOf(e stmt.Expression) AggregateTerm {
 	t := AggregateTerm{Aggregate: e.Aggregate, Span: e.Span}
-	if len(e.Operands) == 1 {
+	if len(e.Operands) > 0 {
+		// A count(distinct x, y) fails before its plan runs.
 		t.Argument = e.Operands[0]
 	}
 	return t
@@ -675,7 +711,20 @@ func returningOf(r stmt.Returning) *Returning {
 	if !r.Present() {
 		return nil
 	}
-	return &Returning{Star: r.Columns == nil, Columns: r.Columns}
+	return &Returning{Star: r.Columns == nil && r.Results == nil, Columns: r.Columns, Results: resultColumnsOf(r.Results), Qualified: r.Qualified}
+}
+
+// resultColumnsOf the result columns of a select list or of a RETURNING, in their order, or nil for none.
+func resultColumnsOf(results []stmt.ResultColumn) []ResultColumn {
+	var columns []ResultColumn
+	for _, r := range results {
+		c := ResultColumn{Star: r.Star, StarTable: r.StarTable, Column: r.Column, Alias: r.Alias, Text: r.Text}
+		if !r.Star && r.Column == (stmt.Name{}) {
+			c.Value = term(r.Value)
+		}
+		columns = append(columns, c)
+	}
+	return columns
 }
 
 // rowsOf the table that the conditions of a WHERE hold for: a [*Scan] of the table, or a [*Filter]
@@ -692,7 +741,7 @@ func rowsOf(table stmt.Name, where []stmt.Condition) Node {
 func conditionsOf(where []stmt.Condition) []Condition {
 	var conditions []Condition
 	for _, c := range where {
-		condition := Condition{Column: c.Column, Expression: c.Expression, Operator: c.Operator, ValueFirst: c.ValueFirst}
+		condition := Condition{Column: c.Column, Expression: c.Expression, Operator: c.Operator, ValueFirst: c.ValueFirst, Grouped: c.Grouped}
 		switch {
 		case !c.TestsValue():
 		case c.Tested.Expression.Random():
@@ -913,8 +962,11 @@ func formatNode(b *strings.Builder, n Node, depth int) {
 			} else {
 				fmt.Fprint(b, " ", c.Column.Raw)
 			}
-			if c.Result > 0 {
+			switch {
+			case c.Result > 0:
 				fmt.Fprint(b, " (result ", c.Result, ")")
+			case c.Position != 0:
+				b.WriteString(" (position)")
 			}
 			if c.Descending {
 				b.WriteString(" desc")
@@ -936,26 +988,7 @@ func formatNode(b *strings.Builder, n Node, depth int) {
 		case len(n.Columns) > 0:
 			b.WriteString(" " + names(n.Columns))
 		case n.Results != nil:
-			for i, r := range n.Results {
-				if i > 0 {
-					b.WriteString(",")
-				}
-				switch {
-				case r.Star:
-					b.WriteString(" ")
-					if r.StarTable.Raw != "" {
-						b.WriteString(r.StarTable.Raw + ".")
-					}
-					b.WriteString("*")
-				case r.Value == nil:
-					b.WriteString(" " + r.Column.Raw)
-				default:
-					b.WriteString(" " + formatExpr(r.Value))
-				}
-				if r.Alias != (stmt.Name{}) {
-					b.WriteString(" as " + r.Alias.Raw)
-				}
-			}
+			b.WriteString(" " + formatResults(n.Results))
 		}
 		b.WriteString("\n")
 		formatNode(b, n.Source, depth+1)
@@ -1037,6 +1070,32 @@ func formatSubqueries(b *strings.Builder, qs []*Query) {
 	}
 }
 
+// formatResults of a select list or of a RETURNING: each result column with its alias, and a comma
+// between two.
+func formatResults(results []ResultColumn) string {
+	var b strings.Builder
+	for i, r := range results {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		switch {
+		case r.Star:
+			if r.StarTable.Raw != "" {
+				b.WriteString(r.StarTable.Raw + ".")
+			}
+			b.WriteString("*")
+		case r.Value == nil:
+			b.WriteString(r.Column.Raw)
+		default:
+			b.WriteString(formatExpr(r.Value))
+		}
+		if r.Alias != (stmt.Name{}) {
+			b.WriteString(" as " + r.Alias.Raw)
+		}
+	}
+	return b.String()
+}
+
 // formatReturning of an insert, an update, or a delete: " returning" and its columns, or "" for a
 // statement without RETURNING.
 func formatReturning(r *Returning) string {
@@ -1045,6 +1104,8 @@ func formatReturning(r *Returning) string {
 		return ""
 	case r.Star:
 		return " returning *"
+	case r.Results != nil:
+		return " returning " + formatResults(r.Results)
 	}
 	return " returning " + names(r.Columns)
 }
@@ -1098,10 +1159,17 @@ func formatExpr(e Expr) string {
 
 // formatArithmetic of the expression e: a literal as [formatExpr] prints it, a parameter by its
 // number, a column as the statement writes it, excluded.c as it writes its two names, a negation
-// with a - before its operand, a call with its argument, and every binary operator and comparison in
-// parentheses, so that the text shows the tree, and a test for NULL after its operand. OR and AND have
-// all their operands in one pair of parentheses.
+// with a - before its operand, a call with its arguments, a CASE as a statement writes it, and every
+// binary operator and comparison in parentheses, so that the text shows the tree, and a test for NULL
+// after its operand. OR and AND have all their operands in one pair of parentheses.
 func formatArithmetic(e stmt.Expression) string {
+	list := func(es []stmt.Expression, separator string) string {
+		texts := make([]string, len(es))
+		for i, o := range es {
+			texts[i] = formatArithmetic(o)
+		}
+		return strings.Join(texts, separator)
+	}
 	switch e.Kind {
 	case stmt.ExprValue:
 		return formatExpr(term(stmt.Term{Value: e.Value}))
@@ -1116,13 +1184,32 @@ func formatArithmetic(e stmt.Expression) string {
 	case stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat:
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Kind, " ", formatArithmetic(e.Operands[1]), ")")
 	case stmt.ExprCall:
-		if e.Function.Current() {
-			return fmt.Sprint(e.Function, "()")
+		return fmt.Sprint(e.Function, "(", list(e.Operands, ", "), ")")
+	case stmt.ExprCase, stmt.ExprMatch:
+		var b strings.Builder
+		b.WriteString("case ")
+		operands := e.Operands
+		if e.Kind == stmt.ExprMatch {
+			b.WriteString(formatArithmetic(operands[0]) + " ")
+			operands = operands[1:]
 		}
-		return fmt.Sprint(e.Function, "(", formatArithmetic(e.Operands[0]), ")")
+		for ; len(operands) > 1; operands = operands[2:] {
+			b.WriteString("when " + formatArithmetic(operands[0]) + " then " + formatArithmetic(operands[1]) + " ")
+		}
+		if len(operands) > 0 {
+			b.WriteString("else " + formatArithmetic(operands[0]) + " ")
+		}
+		return b.String() + "end"
 	case stmt.ExprAggregate:
 		if e.Aggregate == stmt.AggCountStar {
 			return e.Name.Raw + "(*)"
+		}
+		if e.Aggregate == stmt.AggCountDistinct {
+			var args []string
+			for _, o := range e.Operands {
+				args = append(args, formatArithmetic(o))
+			}
+			return fmt.Sprint(e.Name.Raw, "(distinct ", strings.Join(args, ", "), ")")
 		}
 		return fmt.Sprint(e.Name.Raw, "(", formatArithmetic(e.Operands[0]), ")")
 	case stmt.ExprCompare:
@@ -1130,11 +1217,7 @@ func formatArithmetic(e stmt.Expression) string {
 	case stmt.ExprIsNull:
 		return fmt.Sprint(formatArithmetic(e.Operands[0]), " ", e.Operator)
 	case stmt.ExprOr, stmt.ExprAnd:
-		operands := make([]string, len(e.Operands))
-		for i, o := range e.Operands {
-			operands[i] = formatArithmetic(o)
-		}
-		return fmt.Sprint("(", strings.Join(operands, " "+strings.ToLower(e.Kind.String())+" "), ")")
+		return fmt.Sprint("(", list(e.Operands, " "+strings.ToLower(e.Kind.String())+" "), ")")
 	case stmt.ExprLike:
 		escape := ""
 		if len(e.Operands) > 2 {
@@ -1142,11 +1225,7 @@ func formatArithmetic(e stmt.Expression) string {
 		}
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " ", formatArithmetic(e.Operands[1]), escape, ")")
 	case stmt.ExprIn:
-		list := make([]string, len(e.Operands)-1)
-		for i, o := range e.Operands[1:] {
-			list[i] = formatArithmetic(o)
-		}
-		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " (", strings.Join(list, ", "), "))")
+		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " (", list(e.Operands[1:], ", "), "))")
 	}
 	panic(fmt.Sprintf("engine: an expression of kind %v", int(e.Kind)))
 }

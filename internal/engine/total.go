@@ -2,12 +2,12 @@ package engine
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/s4qlpb"
-	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
@@ -29,33 +29,61 @@ import (
 // statement: the types of its values and the argument of its LIMIT; see [build.ordered] and
 // [build.change]. The subqueries come first, in the order of the text, and then the select.
 
-// totalOrder refuses the LIMIT l of a query of the table t, whose ORDER BY has the columns by, or none
+// totalOrder refuses the LIMIT l of a query of the scan s, whose ORDER BY has the columns by, or none
 // for a query without ORDER BY, unless the order is total, as the comment above says: "not supported",
 // at the count of the LIMIT, with what to write instead. It is nil for a query without LIMIT, l nil.
-func totalOrder(t *s4qlpb.CreateTable, by []core.KeyColumn, l *Limit) error {
+// An alias of the select list, results, can hide a column of the key, which the advice then writes with
+// its table.
+func totalOrder(s *scan, by []core.KeyColumn, l *Limit, results []ResultColumn) error {
+	t, joins := s.table, s.join.count()
 	if l == nil {
 		return nil
 	}
 	if holdsPrimaryKey(t, by) {
 		return nil
 	}
-	var key []string
+	// key holds the columns of the key, and missing those that the order does not hold.
+	var key, missing []string
 	for _, position := range t.GetPrimaryKey() {
-		key = append(key, strings.ReplaceAll(t.GetColumns()[position].GetName(), "\x00", "."))
+		// In a join and in a select that qualifies its columns, the name of the table comes first.
+		words := strings.Split(t.GetColumns()[position].GetName(), "\x00")
+		if len(words) == 1 && hides(results, words[0]) {
+			words = []string{s.name, words[0]}
+		}
+		for i, word := range words {
+			words[i] = identifier(word)
+		}
+		name := strings.Join(words, ".")
+		key = append(key, name)
+		if !slices.ContainsFunc(by, func(c core.KeyColumn) bool { return c.Position == int(position) }) {
+			missing = append(missing, name)
+		}
 	}
 	named := strings.Join(key, ", ")
-	if len(key) > 1 && strings.ContainsRune(t.GetColumns()[0].GetName(), 0) {
-		return &stmt.NotSupportedError{Offset: l.Offset, What: fmt.Sprintf("LIMIT on a join without ORDER BY on both primary keys; include %v", named)}
-	}
-	if len(key) > 1 {
-		named = "(" + named + ")"
+	if joins > 0 {
+		which := "both"
+		if joins > 1 {
+			which = "all"
+		}
+		return &stmt.NotSupportedError{Offset: l.Offset, What: fmt.Sprintf("LIMIT on a join without ORDER BY on %v primary keys; include %v", which, named)}
 	}
 	if by == nil {
 		return &stmt.NotSupportedError{Offset: l.Offset,
 			What: fmt.Sprintf("LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of %v, such as its primary key %v", t.GetTable(), named)}
 	}
+	if len(missing) < len(key) {
+		return &stmt.NotSupportedError{Offset: l.Offset,
+			What: fmt.Sprintf("LIMIT under an ORDER BY that can tie; add %v to the ORDER BY, so that it holds the primary key %v of %v", strings.Join(missing, ", "), named, t.GetTable())}
+	}
 	return &stmt.NotSupportedError{Offset: l.Offset,
 		What: fmt.Sprintf("LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v", t.GetTable(), named)}
+}
+
+// hides reports whether the bare name of the column is an alias of the select list that ORDER BY does not
+// take for the column, or may not, beside a star.
+func hides(results []ResultColumn, column string) bool {
+	i := slices.IndexFunc(results, func(r ResultColumn) bool { return r.Alias.Raw != "" && r.Alias.Fold() == fold(column) })
+	return i >= 0 && (results[i].Column.Fold() != fold(column) || slices.ContainsFunc(results, func(r ResultColumn) bool { return r.Star }))
 }
 
 func holdsPrimaryKey(t *s4qlpb.CreateTable, by []core.KeyColumn) bool {
@@ -84,7 +112,8 @@ func (s *subqueries) total() error {
 			// No order decides whether there is a row.
 			continue
 		}
-		if err := in.by.total(in.s.table, in.by.columns, in.limit); err != nil {
+		// An alias in its select list comes only with an aggregate, whose order this does not judge.
+		if err := in.by.total(in.s, in.by.columns, in.limit, nil); err != nil {
 			return err
 		}
 	}
@@ -93,9 +122,9 @@ func (s *subqueries) total() error {
 
 // total checks a limit against just the explicit ORDER BY. The scan's
 // additional grouping columns do not make a partial order total.
-func (o orderBy) total(t *s4qlpb.CreateTable, by []core.KeyColumn, l *Limit) error {
+func (o orderBy) total(s *scan, by []core.KeyColumn, l *Limit, results []ResultColumn) error {
 	if !o.grouped {
-		return totalOrder(t, by, l)
+		return totalOrder(s, by, l, results)
 	}
 	if l != nil && o.explicit < len(o.columns) {
 		return &stmt.NotSupportedError{What: "LIMIT without ORDER BY on every GROUP BY column", Offset: l.Offset}
@@ -110,22 +139,35 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 		return nil
 	}
 	of := columnPositions(t)
-	var aggregateAlias, outerAggregateAlias bool
-	for _, e := range a.GroupBy {
-		names := resolver{lookup: func(n stmt.Name, _ bool) error {
+	// aggregateAlias reports whether a term is an alias of an aggregate. Inside a larger term, SQLite lets one pass here.
+	var aggregateAlias bool
+	values := b.subs.values(outer)
+	aliases := maps.Clone(values)
+	maps.Copy(aliases, list.aliases)
+	for i, e := range a.GroupBy {
+		if err := misplacedGroup(e, i, len(list.results)); err != nil {
+			return err
+		}
+		names := resolver{allowAgg: true, lookup: func(n stmt.Name, allowAgg bool) error {
 			if _, ok := of[n.Fold()]; ok {
 				return nil
 			}
 			if ambiguousColumn(of, n) {
 				return missingColumn(of, n)
 			}
-			if alias, ok := list.aliases[n.Fold()]; ok {
-				aggregateAlias = aggregateAlias || alias.agg
-				list.refuseAlias(n, "GROUP BY")
+			if alias, ok := list.aliases[n.Fold()]; ok && !a.copied(i) {
+				if !allowAgg && alias.agg {
+					return misuseAliasedAggregate(alias.name)
+				}
+				list.aggregateAliasMisused = list.aggregateAliasMisused || alias.agg
+				aggregateAlias = aggregateAlias || alias.agg && e.Kind == stmt.ExprColumn
+				if a.Refused == nil {
+					list.refuseAlias(n, "GROUP BY")
+				}
 				return nil
 			}
 			if alias, found := b.subs.lookupOuter(outer, n); found {
-				outerAggregateAlias = outerAggregateAlias || alias.agg
+				aggregateAlias = aggregateAlias || alias.agg && e.Kind == stmt.ExprColumn
 				return nil
 			}
 			return missingScopedColumn(of, outer, n)
@@ -133,6 +175,13 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 		if err := names.all(e); err != nil {
 			return err
 		}
+		list.scope.outerAgg = list.scope.outerAgg || aliasScope(e, of, aliases).outerAgg
+	}
+	if err := failedGroups(a, of, aliases, values, len(list.results)); err != nil {
+		return err
+	}
+	if a.Refused != nil {
+		list.refuse(a.Refused)
 	}
 	o.grouped = true
 	// SQLite counts ORDER BY fields in both sorter records even in
@@ -148,7 +197,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	}
 	if b.joined || slices.ContainsFunc(a.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn }) {
 		if len(a.GroupBy) > core.MaxSpoolKeys {
-			return &stmt.NotSupportedError{What: "more than 999 grouping keys", Offset: a.GroupBy[core.MaxSpoolKeys].Span.Start}
+			return &stmt.NotSupportedError{What: "more than 999 grouping keys", Offset: a.GroupOffsets[core.MaxSpoolKeys]}
 		}
 		list.inputs = &groupInputs{keys: a.GroupBy, width: len(t.GetColumns()), sortKeys: keys, extremum: a.Extremum}
 		// Computed keys occupy slots after the table columns. Only the
@@ -178,7 +227,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	if len(list.keys) == 0 && (separate || list.inputs == nil && len(keys) > 1) {
 		list.record = &groupResultRecord{
 			keys: keys, limited: o.limited || outer != nil, limit: b.limit,
-			optional: !separate, offset: a.GroupBy[0].Span.Start,
+			optional: !separate, offset: a.GroupOffsets[0],
 		}
 	}
 	o.explicit = len(o.columns)
@@ -194,11 +243,8 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	}
 	// SQLite rejects an aggregate in GROUP BY after resolving every
 	// grouping term, before returning to the outer name walk.
-	if outerAggregateAlias {
-		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "aggregate functions are not allowed in the GROUP BY clause", Offset: -1}
-	}
 	if aggregateAlias {
-		return b.refusedNames()
+		return aggregateInGroupBy()
 	}
 	return nil
 }

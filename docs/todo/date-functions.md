@@ -40,10 +40,10 @@ Each refusal below has a message of its own and comes before any value is comput
 - `time value other than 'now'` for any other second argument, at the argument: a date text, a number, a parameter, a column, `' now'`, and `('now')`.
 - `modifier of a date and time function` for a third argument or more, at the first of them: `'utc'`, `'localtime'`, `'+1 day'`, and `'subsec'`.
 - `timediff`, at the name.
-- `function other than lower, hex, randomblob, and those of date and time` for every other function. It was `function other than lower or hex` before this step, and `randomblob` joined the name with [randomness](randomness.md).
+- `function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time` for every other function. It was `function other than lower or hex` before this step, and `randomblob` joined the name with [randomness](randomness.md).
 - **Inside a call,** the format is refused first, then the time value, then the first modifier: `strftime(1, 'x')` is `number as an argument`, and `strftime('%Y', 'now()', 'utc')` is `time value other than 'now'`.
 - **A format of another type** is refused as for `lower`. The pass gives `number as an argument`, `NULL as an argument`, and `blob as an argument` for a literal. The evaluator gives `argument 1 in a call of strftime, which is an integer`, and the same for a real and a blob, and `column of type INT in a call of strftime`, and the same for INTEGER, REAL, and BLOB. SQLite writes such a format as text.
-- **The other places:** `date or time in VALUES`, `date or time in RETURNING`, `date or time in the select list of a subquery`, and `index on an expression`. A `default` refused it as `function that a DEFAULT does not take` until 2026-12-04.
+- **The other places:** `date or time in VALUES`, `date or time in the select list of a subquery`, and `index on an expression`. A `default` refused it as `function that a DEFAULT does not take` until 2026-12-04, and `returning` as `date or time in RETURNING` until [2026-12-23](writing.md#expressions-in-returning-2026-12-23).
 - **SQLite's errors.** A syntax error is SQLite's, such as `incomplete input` for `select strftime('%Y', 'now'`. SQLite has no error for the number of arguments of `strftime` below 1,001. With 1,001 it gives `too many arguments on function strftime`, but the pass has refused the third argument first.
 
 ### How it is checked

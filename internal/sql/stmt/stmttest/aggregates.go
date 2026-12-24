@@ -7,6 +7,7 @@ import (
 	"math"
 	"math/big"
 	"slices"
+	"strconv"
 	"strings"
 
 	"maragu.dev/s4ql/internal/expr"
@@ -23,7 +24,8 @@ import (
 // forms of [AggregateRefused]. Every draw of the generator is from [Sequence.rAggregates].
 
 // AggregateRefused are texts that the statement pass refuses for their aggregate, each with the
-// name of a table for %[1]v and of a column for %[2]v where the text uses them.
+// name of a table for %[1]v and of a column for %[2]v where the text uses them. The one with
+// count(distinct x) runs.
 var AggregateRefused = []string{
 	"select sum(*) from %[1]v",
 	"select avg(*) from %[1]v",
@@ -37,7 +39,7 @@ var AggregateRefused = []string{
 	"select %[2]v = max(%[2]v) from %[1]v",                                           // column beside an aggregate
 	"select count() from %[1]v",                                                      // count without *
 	"select count(%[2]v, %[2]v) from %[1]v",                                          // wrong number of arguments
-	"select count(distinct %[2]v) from %[1]v",                                        // DISTINCT in count
+	"select count(distinct %[2]v) from %[1]v",                                        // count(distinct x), which runs
 	"select distinct count(*) from %[1]v",                                            // DISTINCT with an aggregate
 	"select min(all %[2]v) from %[1]v",                                               // ALL in a call
 	"select count(*) filter (where %[2]v is not null) from %[1]v",                    // FILTER clause
@@ -57,10 +59,10 @@ var AggregateRefused = []string{
 	"select count(*) from %[1]v order by %[2]v",                                           // ORDER BY with an aggregate
 	"select count(*) as n from %[1]v order by n limit 1",                                  // LIMIT without GROUP BY
 	"select count(*) from %[1]v limit 1",                                                  // LIMIT with an aggregate
-	"insert into %[1]v (%[2]v) values (count(*))",                                         // function call
-	"delete from %[1]v returning count(*)",                                                // result column other than a column or *
+	"insert into %[1]v (%[2]v) values (count(*))",                                         // aggregate in VALUES
+	"delete from %[1]v returning count(*)",                                                // SQLite's misuse of aggregate
 	"create table %[1]v (%[2]v int primary key default (count(*))) strict, without rowid", // function call
-	"create table %[1]v (%[2]v int primary key default (min(1))) strict, without rowid",   // function other than lower, hex, randomblob, and those of date and time
+	"create table %[1]v (%[2]v int primary key default (min(1))) strict, without rowid",   // function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time
 	"select (count(*)) from %[1]v",                                                        // parentheses
 	"select min((%[2]v)) from %[1]v",                                                      // parentheses
 	"select min(randomblob(4)), min(randomblob(4)) from %[1]v",                            // duplicate aggregate with randomblob
@@ -1382,6 +1384,19 @@ func AggregateInput(from, passing, read string) string {
 // Separate queries keep an overflow from masking an earlier infinity.
 func AggregateFailure(results []stmt.ResultColumn, args []any, input string, bound []any, query func(string, []any) ([]string, error)) (*Failure, error) {
 	calls, _, _, _, _ := AggregateCalls(results)
+	if terms := AggregateTerms(results); slices.ContainsFunc(terms, hasChoice) {
+		rw := NewRowWalk(1_000_000_000)
+		code, params := rw.Values(terms, args)
+		codes, err := query("select code from (select "+code+" as code"+input+") where code is not null limit 1", slices.Concat(params, bound))
+		if err != nil {
+			return nil, err
+		}
+		if len(codes) > 0 {
+			n, err := strconv.Atoi(codes[0])
+			f := rw.Failure(n)
+			return &f, err
+		}
+	}
 	for _, c := range calls {
 		if c.Aggregate != stmt.AggSum && c.Aggregate != stmt.AggAvg {
 			continue
@@ -1441,10 +1456,10 @@ func CompetingWriteRefusal(s stmt.Statement, columnsOf func(name string) (string
 // CompetingSubqueryRefusal returns s4ql's refusal when s has two scalar subqueries in WHERE that
 // compete at prepare time (two aggregate subqueries with aggregate or aliased-aggregate misuse in
 // their WHERE, or on an UPDATE/DELETE one such subquery and a wide * subquery of more than one
-// column), or "".
+// column, or both misuses in one subquery), or "".
 func CompetingSubqueryRefusal(s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) string {
 	where, subs := whereOf(s)
-	if len(subs) < 2 || HasAggregateIn(s) {
+	if HasAggregateIn(s) {
 		return ""
 	}
 	_, isSelect := s.(*stmt.Select)
@@ -1456,12 +1471,13 @@ func CompetingSubqueryRefusal(s stmt.Statement, columnsOf func(name string) (str
 		q := subs[c.Value.Subquery-1]
 		_, inner := columnsOf(q.Table.Value)
 		aggregate := q.HasAggregate() || len(q.GroupBy) > 0
-		hasMisuse := aggregate && (HasAggregateIn(&q) || hasAggregateWhereAlias(&q, inner))
+		plain, aliased := aggregate && HasAggregateIn(&q), aggregate && hasAggregateAlias(&q, inner)
+		hasMisuse := plain || aliased
 		isWide := false
 		if !isSelect && !aggregate && q.Columns == nil {
 			isWide = len(inner) > 1
 		}
-		if hasMisuse && (seenMisuse || seenWide) || isWide && seenMisuse {
+		if !isSelect && plain && aliased || hasMisuse && (seenMisuse || seenWide) || isWide && seenMisuse {
 			return fmt.Sprintf("s4ql: not supported: competing subquery errors in WHERE (at offset %v)", c.Value.Span.Start)
 		}
 		seenMisuse = seenMisuse || hasMisuse
@@ -1470,7 +1486,8 @@ func CompetingSubqueryRefusal(s stmt.Statement, columnsOf func(name string) (str
 	return ""
 }
 
-func hasAggregateWhereAlias(q *stmt.Select, inner []TableColumn) bool {
+// hasAggregateAlias reports whether WHERE, or a larger term of GROUP BY, has an alias of an aggregate of q.
+func hasAggregateAlias(q *stmt.Select, inner []TableColumn) bool {
 	if inner == nil {
 		return false
 	}
@@ -1492,6 +1509,13 @@ func hasAggregateWhereAlias(q *stmt.Select, inner []TableColumn) bool {
 		}
 		for _, n := range conditionNames(wc) {
 			if ColumnOf(inner, n) < 0 && aliases[n.Fold()] {
+				return true
+			}
+		}
+	}
+	for _, key := range q.GroupBy {
+		for _, n := range expressionNames(key) {
+			if key.Kind != stmt.ExprColumn && ColumnOf(inner, n) < 0 && aliases[n.Fold()] {
 				return true
 			}
 		}
@@ -1662,7 +1686,7 @@ func correlatedAggregatePrepare(outer []TableColumn, s stmt.Statement, columnsOf
 						}
 					}
 				}
-				foundProjectCorrelated = foundProjectCorrelated || ungrouped || outerCall || hasAggregateWhereAlias(&q, inner)
+				foundProjectCorrelated = foundProjectCorrelated || ungrouped || outerCall || hasAggregateAlias(&q, inner)
 			}
 		}
 		if c.ValueFirst && !checkOuterSide() {

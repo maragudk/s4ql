@@ -21,6 +21,8 @@ type moment struct {
 	like expr.LikeFunc
 	at   time.Time
 	read bool
+	// fault planted in the expressions, for the tests of this package: see [bugs.fault].
+	fault expr.Fault
 }
 
 // newMoment of a statement that starts, which calls [Options.started], if it is set.
@@ -28,7 +30,7 @@ func (e *Engine) newMoment() moment {
 	if e.started != nil {
 		(*e.started)()
 	}
-	return moment{host: e.host, planted: e.plantedClock(), like: e.bugs.like()}
+	return moment{host: e.host, planted: e.plantedClock(), fault: e.bugs.fault(), like: e.bugs.like()}
 }
 
 // env of the statement for its expressions: [moment.now] for its time, and the host's random bytes,
@@ -38,7 +40,7 @@ func (m *moment) env() expr.Env {
 	if m.planted != nil {
 		now = m.planted(now)
 	}
-	return expr.Env{Now: now, Random: m.host.Random, Like: m.like}
+	return expr.Env{Now: now, Random: m.host.Random, Fault: m.fault, Like: m.like}
 }
 
 // now gives the time of the statement, which it reads from the host at its first call.

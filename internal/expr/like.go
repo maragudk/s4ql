@@ -196,7 +196,7 @@ func (b Bound) like(n *node, row []*s4qlpb.Value) (Value, error) {
 			return Value{}, err
 		}
 	}
-	v, err := b.match(x, pattern, escape, len(n.list) > 1)
+	v, err := b.matcher(x, pattern, escape, len(n.list) > 1)
 	switch {
 	case err != nil:
 		return Value{}, &Error{Kind: err, Op: n.kind, Span: n.span}

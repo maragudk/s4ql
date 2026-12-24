@@ -119,6 +119,27 @@ func checkArgument(number int, a *s4qlpb.Value) error {
 	return fmt.Errorf("%w: argument %v, which %v", stmt.ErrNotSupported, number, which)
 }
 
+// checkValueLength is [checkLength] of the value v of e, a literal or a parameter of a statement with the
+// arguments args. SQLite measures a literal when it steps the statement, after it has bound every
+// argument, so the error of one is a [stepError] unless an argument is too long as well.
+func checkValueLength(e Expr, v *s4qlpb.Value, args []*s4qlpb.Value, limit int) error {
+	err := checkLength(v, limit)
+	if _, argument := e.(*Parameter); err == nil || argument {
+		return err
+	}
+	return literalTooBig(args, limit)
+}
+
+// literalTooBig is the error of a literal that is longer than the limit: see [checkValueLength].
+func literalTooBig(args []*s4qlpb.Value, limit int) error {
+	for _, a := range args {
+		if err := checkLength(a, limit); err != nil {
+			return err
+		}
+	}
+	return &stepError{err: tooBig()}
+}
+
 // checkLength of the value v: SQLite's error for a text or a blob that is longer than limit bytes,
 // which SQLite gives when it binds such an argument.
 func checkLength(v *s4qlpb.Value, limit int) error {
@@ -193,7 +214,8 @@ func limitCount(e Expr, v *s4qlpb.Value) (int64, error) {
 	return 0, fmt.Errorf("%w: argument %v, which is %v, for LIMIT, which takes an integer from 0", stmt.ErrNotSupported, p.Number, which)
 }
 
-// kindName of the kind of the value v, in a sentence: "an integer", "a real", "text", or "a blob".
+// kindName of the kind of the value v, in a sentence: "an integer", "a real", "text",
+// "a blob", or "NULL".
 func kindName(v *s4qlpb.Value) string {
 	switch v.WhichKind() {
 	case s4qlpb.Value_Integer_case:
@@ -204,6 +226,8 @@ func kindName(v *s4qlpb.Value) string {
 		return "text"
 	case s4qlpb.Value_Blob_case:
 		return "a blob"
+	case s4qlpb.Value_Null_case:
+		return "NULL"
 	}
 	return fmt.Sprint("a value of kind ", v.WhichKind())
 }
@@ -305,11 +329,16 @@ func notNullFailed(table, column string) error {
 		Message: "NOT NULL constraint failed: " + table + "." + column, Offset: -1}
 }
 
-// uniqueFailed is `UNIQUE constraint failed: %s.%s`, for a primary key of one column, with the names
-// as the table stores them.
-func uniqueFailed(table, column string) error {
+// uniqueFailed is `UNIQUE constraint failed: %s.%s, %s.%s`, for the primary key of the table t, which
+// is the columns at the positions key, in the order of the key and with the names as the table stores
+// them.
+func uniqueFailed(t *s4qlpb.CreateTable, key []int) error {
+	names := make([]string, len(key))
+	for i, position := range key {
+		names[i] = t.GetTable() + "." + t.GetColumns()[position].GetName()
+	}
 	return &sqlerr.Error{Code: sqlerr.CodeConstraint, ExtendedCode: sqlerr.CodeConstraintPrimaryKey,
-		Message: "UNIQUE constraint failed: " + table + "." + column, Offset: -1}
+		Message: "UNIQUE constraint failed: " + strings.Join(names, ", "), Offset: -1}
 }
 
 // tooBig is `string or blob too big`, which SQLite gives for a text or a blob, and a row, that is
@@ -420,6 +449,12 @@ func noSuchSetColumn(name stmt.Name) error {
 // aggregate appears in WHERE or SET of a non-aggregate query, update, delete, or upsert.
 func misuseAggregateFunction(name stmt.Name) error {
 	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "misuse of aggregate function " + name.Value + "()", Offset: name.Offset}
+}
+
+// wrongArgumentCount is `wrong number of arguments to function %s()`, which SQLite gives for a call of
+// a function that takes another number of arguments.
+func wrongArgumentCount(name stmt.Name) error {
+	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "wrong number of arguments to function " + name.Value + "()", Offset: name.Offset}
 }
 
 // misuseAggregate is `misuse of aggregate: %s()`, which SQLite gives when an aggregate appears in

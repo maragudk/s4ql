@@ -213,7 +213,13 @@ func (r *resultList) spooling() bool {
 func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o *Order) ([]core.KeyColumn, error) {
 	of := columnPositions(t)
 	var columns []core.KeyColumn
-	for _, c := range o.Columns {
+	for i, c := range o.Columns {
+		if c.Position != 0 {
+			if err := o.misplaced(i); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		k := groupKey{group: c.Group, descending: c.Descending, result: c.Result}
 		switch {
 		case c.Expression.Present():
@@ -245,6 +251,9 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 			if c.Result == 0 && c.Group == 0 {
 				k.expression = &c.Expression
 			}
+		case c.Result > 0 && (r.items[c.Result-1].plain != nil || r.items[c.Result-1].exists != nil):
+			// The groups are not what SQLite takes, and have its error.
+			continue
 		case c.Result > 0 && r.items[c.Result-1].arithmetic != nil:
 			// The result supplies this key.
 			if r.bugs.groupRankAlias && c.Group == 0 {
@@ -280,7 +289,7 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 	if len(o.Columns) > maxResultColumns {
 		return nil, tooManyOrderTerms()
 	}
-	return columns, nil
+	return columns, o.beyond()
 }
 
 // spoolGroups reads each group forward. Only the final tie-breakers turn
@@ -597,6 +606,9 @@ func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[
 		if err != nil {
 			return err
 		}
+		if expressionClass(key, bound).several() {
+			return severalIn("GROUP BY", key.Span.Start)
+		}
 		g.bound = append(g.bound, bound)
 		if key.Kind == stmt.ExprColumn {
 			g.restore[of[key.Column.Fold()]] = i
@@ -653,7 +665,7 @@ func (b build) groupedRows(src source) *aggregate {
 	r := b.list
 	g := r.inputs
 	if g == nil {
-		return r.aggregate(src, b.how.bugs)
+		return b.countingDistinct(r.aggregate(src, b.how.bugs))
 	}
 	g.source, g.engine, g.usage, g.limit = src, b.how.e, b.how.usage, b.limit
 	if b.joined && b.how.bugs.joinUncharged {
@@ -674,7 +686,7 @@ func (b build) groupedRows(src source) *aggregate {
 		// The planted bug adds a descending arrival number to the key.
 		g.dirs = append(g.dirs, true)
 	}
-	a := r.aggregate(g, b.how.bugs)
+	a := b.countingDistinct(r.aggregate(g, b.how.bugs))
 	if r.bugs.groupHavingIgnored {
 		// The planted bug loses the predicate on the completed group.
 		a.having.group = nil

@@ -48,7 +48,7 @@ func ArgumentClass(v any) string {
 // meets reports whether values of the classes a and b meet by the rule of exact types: where they
 // are one class, or either is that of NULL.
 func meets(a, b string) bool {
-	return a == b || a == "null" || b == "null"
+	return !several(a) && !several(b) && (a == b || a == "null" || b == "null")
 }
 
 // numeric reports whether no class of the classes is text or a blob, which arithmetic never meets.
@@ -186,7 +186,7 @@ func CorrelatedRefusal(where []stmt.Condition, subs []stmt.Select, columnsOf fun
 		for _, ob := range sub.OrderBy {
 			if ob.Expression.Present() {
 				addNames(expressionNames(ob.Expression))
-			} else if ob.Result == 0 {
+			} else if ob.Result == 0 && ob.Position == 0 {
 				names = append(names, ob.Name)
 			}
 		}
@@ -264,6 +264,7 @@ func whereRefusals(name string, columns []TableColumn, where []stmt.Condition, s
 		if c.Expression.Present() {
 			var refused []string
 			tested, refused = expressionClass(c.Expression, columns, args)
+			arithmetic = arithmeticOf(c.Expression, tested)
 			refusals, operands = append(refusals, refused...), len(refused) == 0
 			testedName = "an expression of type " + tested
 		} else if c.TestsValue() {
@@ -288,7 +289,7 @@ func whereRefusals(name string, columns []TableColumn, where []stmt.Condition, s
 			position := ColumnOf(columns, v.Expression.Column)
 			value, valueName = ColumnClass(columns[position].Type), columnNamed(name, columns[position])
 			if !meets(value, tested) {
-				refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v compared with %v", valueName, testedName))
+				refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v compared with %v%v", valueName, testedName, oneType(value, tested)))
 			}
 			continue
 		default:
@@ -304,7 +305,7 @@ func whereRefusals(name string, columns []TableColumn, where []stmt.Condition, s
 			continue
 		}
 		if !meets(value, tested) || arithmetic && !numeric(value, tested) {
-			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v compared with %v", valueName, testedName))
+			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v compared with %v%v", valueName, testedName, oneType(value, tested)))
 		}
 	}
 	return refusals
@@ -323,9 +324,13 @@ type side struct {
 // columnsOf gives, a literal, or a parameter, with the arguments args.
 func termSide(v stmt.Term, columns []TableColumn, subs []stmt.Select, args []any, columnsOf func(string) (string, []TableColumn)) side {
 	switch {
+	case v.Expression.Kind == stmt.ExprColumn && ColumnOf(columns, v.Expression.Column) >= 0:
+		// An element of IN, beside an expression.
+		class := ColumnClass(columns[ColumnOf(columns, v.Expression.Column)].Type)
+		return side{class: class, name: "an expression of type " + class}
 	case v.Expression.Present():
 		class, refused := expressionClass(v.Expression, columns, args)
-		return side{class: class, name: "an expression of type " + class, arithmetic: isArithmetic(v.Expression), refusals: refused}
+		return side{class: class, name: "an expression of type " + class, arithmetic: arithmeticOf(v.Expression, class), refusals: refused}
 	case v.Subquery > 0:
 		q := subs[v.Subquery-1]
 		inner, innerColumns := columnsOf(q.Table.Value)
@@ -389,8 +394,8 @@ func setRefusals(name string, columns []TableColumn, set []stmt.Assignment, args
 		default:
 			value, valueName = ArgumentClass(BoundValue(v, args)), plainName(v, args)
 		}
-		if !meets(value, ColumnClass(columns[position].Type)) || isArithmetic(a.Value.Expression) && !numeric(ColumnClass(columns[position].Type)) {
-			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v for %v", valueName, into))
+		if !meets(value, ColumnClass(columns[position].Type)) || arithmeticOf(a.Value.Expression, value) && !numeric(ColumnClass(columns[position].Type)) {
+			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v for %v%v", valueName, into, oneType(value)))
 		}
 	}
 	return refusals
@@ -429,6 +434,9 @@ func currentClass(e stmt.Expression) string {
 func expressionClass(e stmt.Expression, columns []TableColumn, args []any) (string, []string) {
 	if class := currentClass(e); class != "" {
 		return class, nil
+	}
+	if hasChoice(e) {
+		return choiceClass(e, "", columns, args)
 	}
 	if e.Kind == stmt.ExprCall && e.Function == stmt.FuncRandomblob {
 		if refusals := lengthRefusals(e.Operands[0], columns, args); len(refusals) > 0 {
@@ -498,6 +506,10 @@ func expressionClass(e stmt.Expression, columns []TableColumn, args []any) (stri
 // concatenation", "in a call of lower", or "in a call of hex". They are the refusals of each column and
 // each argument of a type that its place does not take, in the order of the text.
 func textRefusals(e stmt.Expression, place string, columns []TableColumn, args []any) []string {
+	if hasChoice(e) {
+		_, refusals := choiceClass(e, place, columns, args)
+		return refusals
+	}
 	hex := place == "in a call of hex"
 	switch e.Kind {
 	case stmt.ExprConcat:
@@ -549,6 +561,10 @@ func textRefusals(e stmt.Expression, place string, columns []TableColumn, args [
 // NULL, a length that the evaluator fails.
 func lengthRefusals(e stmt.Expression, columns []TableColumn, args []any) []string {
 	const place = "as the length of randomblob"
+	if hasChoice(e) {
+		_, refusals := choiceClass(e, place, columns, args)
+		return refusals
+	}
 	switch e.Kind {
 	case stmt.ExprValue:
 		return nil
@@ -622,8 +638,8 @@ func ArithmeticRefusal(message string) bool {
 	if OrderRefusal(message) {
 		return true
 	}
-	for _, part := range []string{" in arithmetic (at offset ", " in arithmetic, which is ", " compared with an expression of type ", "s4ql: not supported: an expression of type ",
-		" compared with the column ", " for the column ", "s4ql: not supported: correlated subquery (at offset ", ", for LIMIT, which takes an integer from 0",
+	for _, part := range []string{" in arithmetic (at offset ", " in arithmetic, which is ", "s4ql: not supported: an expression of type ",
+		" compared with ", " for the column ", "s4ql: not supported: correlated subquery (at offset ", ", for LIMIT, which takes an integer from 0",
 		" in a concatenation (at offset ", " in a concatenation, which is ", " in a call of lower (at offset ", " in a call of lower, which is ",
 		" in a call of hex (at offset ", " in a call of hex, which is ", " in a call of strftime (at offset ", " in a call of strftime, which is ",
 		" as the length of randomblob (at offset ", " as the length of randomblob, which is "} {
@@ -741,12 +757,15 @@ func Quirk(n stmt.Expression, kind error, args []any) (string, []any) {
 // select that gives a row where SQLite shows the quirk of n, as [Quirk] says, for a row of the table
 // of the site that every condition of guard holds for, or, where the root of the site has no column
 // and no call of randomblob, as [stmt.Expression.PerRow] says, for its one value, which needs no row; but in the select list of a select from a table, which
-// computes it only for a row that guard holds for, it needs such a row too. The conditions of guard
+// computes it only for a row that guard holds for, it needs such a row too; and that the root computes n
+// for, as [ComputedWhere] says. The conditions of guard
 // are of the table of the site, those of the statement or of the subquery of the site, and a subquery
 // among their values is written as the subquery of the statement is, unless subqueries gives the
 // value that the engine computed for it, by its number from 1.
 func QuirkQuery(s stmt.Statement, site ArithmeticSite, n stmt.Expression, kind error, guard []stmt.Condition, subqueries []stmt.Term, args []any) (string, []any) {
 	condition, bound := Quirk(n, kind, args)
+	reached, reachedArgs := ComputedWhere(site.Root, n, args)
+	condition, bound = condition+reached, append(bound, reachedArgs...)
 	if !site.Root.PerRow() && (site.Result == 0 || !s.(*stmt.Select).HasTable()) {
 		return "select 1 where " + condition, bound
 	}
@@ -1049,28 +1068,13 @@ func UpsertPartsFailure(s *stmt.Insert, args []any, limit int, query func(src st
 func (w *walk) rows(a *WriteAccess, table stmt.Name, where []stmt.Condition, set []stmt.Assignment, update, returning bool, args []any,
 	query func(string, []any) ([]string, error)) (*Failure, bool, error) {
 
-	key := -1
-	for i, c := range a.Columns {
-		if c.PrimaryKey {
-			if key >= 0 {
-				return nil, false, errors.New("a table whose primary key has more than one column")
-			}
-			key = i
-		}
-	}
-	if key < 0 {
+	key := KeyOf(a.Columns)
+	if key == nil {
 		return nil, false, errors.New("a table without a primary key")
 	}
-	read := []IndexKeyColumn{{Position: key}}
-	if a.Access.Index != "" {
-		i := slices.IndexFunc(a.Indexes, func(ix TableIndex) bool { return ix.Name == a.Access.Index })
-		if i < 0 {
-			return nil, false, fmt.Errorf("an access by the index %v, which the table does not have", a.Access.Index)
-		}
-		read = slices.Clone(a.Indexes[i].Columns)
-		if !slices.ContainsFunc(read, func(c IndexKeyColumn) bool { return c.Position == key }) {
-			read = append(read, IndexKeyColumn{Position: key})
-		}
+	read, ok := AccessKey(a.Columns, a.Indexes, a.Access)
+	if !ok {
+		return nil, false, fmt.Errorf("an access by the index %v, which the table does not have", a.Access.Index)
 	}
 	positions := make([]int, len(set))
 	perRow := false
@@ -1089,7 +1093,7 @@ func (w *walk) rows(a *WriteAccess, table stmt.Name, where []stmt.Condition, set
 	onePass := update && !returning && !a.TwoPass && !slices.ContainsFunc(positions, func(p int) bool {
 		return slices.ContainsFunc(read, func(c IndexKeyColumn) bool { return c.Position == p })
 	})
-	change := []IndexKeyColumn{{Position: key}}
+	change, _ := AccessKey(a.Columns, nil, Access{})
 	if onePass {
 		change = read
 	}
@@ -1099,7 +1103,7 @@ func (w *walk) rows(a *WriteAccess, table stmt.Name, where []stmt.Condition, set
 	if update && !perRow {
 		for p, c := range a.Columns {
 			i := slices.Index(positions, p)
-			if i < 0 || c.Nullable && p != key {
+			if i < 0 || c.Nullable && !c.PrimaryKey {
 				continue
 			}
 			text, bound := TermText(set[i].Value, nil, args)
@@ -1117,7 +1121,7 @@ func (w *walk) rows(a *WriteAccess, table stmt.Name, where []stmt.Condition, set
 	conditions, conditionArgs := w.where(where, args)
 	changes, changeArgs := "null", []any(nil)
 	if update {
-		changes, changeArgs = w.set(a.Columns, set, positions, key, perRow, args)
+		changes, changeArgs = w.set(a.Columns, set, positions, perRow, args)
 	}
 	rangeText, rangeArgs := whereText(a.Range, nil, args)
 	order := func(key []IndexKeyColumn) string {
@@ -1134,7 +1138,8 @@ func (w *walk) rows(a *WriteAccess, table stmt.Name, where []stmt.Condition, set
 	// Two queries, neither of which puts a whole row in a record, which could be longer than the
 	// length limit: the WHERE of each row in the order of the access, and the change of each row that
 	// it holds for in the order of the change.
-	name, primary := Quote(table.Value), Quote(a.Columns[key].Name)
+	// The key of a row is the texts of its columns.
+	name, primary := Quote(table.Value), quotedList(KeyNames(a.Columns))
 	type row struct {
 		read          int
 		where, change int // 0 for NULL
@@ -1278,6 +1283,10 @@ func (w *walk) failure(code int) Failure {
 // [stmt.ExprAggregate] nodes are treated as finalized aggregate values and their arguments are not
 // walked.
 func (w *walk) operators(e stmt.Expression, args []any, text *strings.Builder, bound *[]any, intoAgg bool) {
+	if e.Chooses() || e.Kind == stmt.ExprAnd {
+		w.lazyOperators(e, args, text, bound, intoAgg)
+		return
+	}
 	if len(e.Operands) == 0 || !intoAgg && e.Kind == stmt.ExprAggregate {
 		return
 	}
@@ -1322,7 +1331,8 @@ func (w *walk) constants(set []stmt.Assignment, where []stmt.Condition, args []a
 }
 
 // computedOnce is [walk.constants], and, if parts, also takes each largest operator or call without a
-// column of an expression with one, in the order in which it is computed, as DO UPDATE computes them.
+// column of an expression with one, in the order in which it is computed, as DO UPDATE computes them. Of
+// conditions joined by AND, which are no part of their own, that is the first alone.
 func (w *walk) computedOnce(set []stmt.Assignment, where []stmt.Condition, parts bool, args []any, query func(string, []any) ([]string, error)) (*Failure, error) {
 	var text strings.Builder
 	var bound []any
@@ -1330,10 +1340,10 @@ func (w *walk) computedOnce(set []stmt.Assignment, where []stmt.Condition, parts
 	add = func(e stmt.Expression) {
 		switch {
 		case !e.Present():
-		case !e.PerRow():
+		case !e.PerRow() && e.Kind != stmt.ExprAnd:
 			w.operators(e, args, &text, &bound, true)
 		case parts:
-			for _, o := range e.Operands {
+			for _, o := range e.Operands[:e.Always()] {
 				add(o)
 			}
 		}
@@ -1472,7 +1482,7 @@ func (w *walk) where(where []stmt.Condition, args []any) (string, []any) {
 // code of the step of the first operator with a column that fails, and then, if perRow, of the first
 // column that it sets, at its position of positions, in the order of the table, that gets NULL and
 // does not take it, as [walk] says; or NULL.
-func (w *walk) set(columns []TableColumn, set []stmt.Assignment, positions []int, key int, perRow bool, args []any) (string, []any) {
+func (w *walk) set(columns []TableColumn, set []stmt.Assignment, positions []int, perRow bool, args []any) (string, []any) {
 	var text strings.Builder
 	var bound []any
 	for _, a := range set {
@@ -1482,7 +1492,7 @@ func (w *walk) set(columns []TableColumn, set []stmt.Assignment, positions []int
 	}
 	for p, c := range columns {
 		i := slices.Index(positions, p)
-		if !perRow || i < 0 || c.Nullable && p != key {
+		if !perRow || i < 0 || c.Nullable && !c.PrimaryKey {
 			continue
 		}
 		value, valueArgs := TermText(set[i].Value, nil, args)

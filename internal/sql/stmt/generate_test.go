@@ -288,14 +288,16 @@ func difference(a, b stmt.Statement) string {
 			}
 		}
 	}
+	var results func(a, b []stmt.ResultColumn)
 	returning := func(a, b stmt.Returning) {
 		if a.Present() != b.Present() {
 			diffs = append(diffs, "returning or none")
 			return
 		}
 		names(a.Columns, b.Columns, "returned column")
+		results(a.Results, b.Results)
 	}
-	results := func(a, b []stmt.ResultColumn) {
+	results = func(a, b []stmt.ResultColumn) {
 		switch {
 		case (a == nil) != (b == nil):
 			diffs = append(diffs, "results or none")
@@ -352,6 +354,7 @@ func difference(a, b stmt.Statement) string {
 			}
 		}
 		names(an, bn, "column")
+		names(a.PrimaryKey, b.PrimaryKey, "column of PRIMARY KEY")
 	case *stmt.Insert:
 		b := b.(*stmt.Insert)
 		if a.Table.Value != b.Table.Value {
@@ -838,7 +841,9 @@ var nearMisses = map[string][]string{
 		"create table %[1]v (%[2]v %[4]v primary key, , w int not null) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key, unique (%[2]v)) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key, check (%[2]v > 0)) strict, without rowid",
-		"create table %[1]v (%[2]v %[4]v, primary key (%[2]v)) strict, without rowid",
+		"create table %[1]v (%[2]v %[4]v, primary key (%[2]v desc)) strict, without rowid",
+		"create table %[1]v (%[2]v %[4]v, primary key (%[2]v, %[2]v)) strict, without rowid",
+		"create table %[1]v (%[2]v %[4]v, constraint c primary key (%[2]v)) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key) strict",
 		"create table %[1]v (%[2]v %[4]v primary key) without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key)",
@@ -866,11 +871,11 @@ var nearMisses = map[string][]string{
 		"insert into %[1]v (%[2]v) values (%[3]v), (%[3]v) union values (%[3]v)",
 		"insert into %[1]v values (%[3]v), (%[3]v) union values (%[3]v)",
 		"insert into %[1]v values (%[3]v, - null)",
-		"insert into %[1]v values (%[3]v, nullif(1, 1))",
-		"insert into %[1]v values (%[3]v, 1 + 1)",
+		"insert into %[1]v values (%[3]v, max(1, 1))",
+		"insert into %[1]v values (%[3]v, 1 %% 1)",
 		"insert into %[1]v values (%[3]v, ?1)",
 		"insert into %[1]v values (?, :a)",
-		"insert into %[1]v values (%[3]v, -?)",
+		"insert into %[1]v values (%[3]v, +?)",
 		"insert into %[1]v (%[2]v, w) values (%[3]v, (1))",
 		"insert into %[1]v (%[2]v, w) select %[3]v, 1",
 		"insert into %[1]v select %[3]v",
@@ -878,30 +883,30 @@ var nearMisses = map[string][]string{
 		"insert into %[1]v values (%[3]v,)",
 		"insert into %[1]v () values (%[3]v)",
 		"insert into %[1]v values ()",
-		"insert into %[1]v values (%[3]v) returning %[2]v + 1",
-		"insert into %[1]v values (%[3]v) returning *, *",
+		"insert into %[1]v values (%[3]v) returning (%[2]v)",
+		"insert into %[1]v values (%[3]v) returning *, (%[3]v)",
 		"insert into %[1]v (%[2]v, [w]) values (%[3]v, 1)",
 		"insert into %[1]v (%[2]v, '') values (%[3]v, 1)",
 		"insert into %[1]v (%[2]v) values ((%[3]v))",
 		"insert into %[1]v (%[2]v) values (+%[3]v)",
-		"insert into %[1]v (%[2]v) values (%[3]v + 0)",
+		"insert into %[1]v (%[2]v) values (%[3]v & 0)",
 		"insert into %[1]v (%[2]v) values (- (%[3]v))",
 		"insert into %[1]v (%[2]v) values (%[3]v collate binary)",
 		"insert into %[1]v (%[2]v) values (cast(%[3]v as int))",
 		"insert into %[1]v (%[2]v) values (?1)",
 		"insert into %[1]v (%[2]v) values (:a)",
-		"insert into %[1]v (%[2]v) values (-?)",
+		"insert into %[1]v (%[2]v) values (+?)",
 		"insert into %[1]v (%[2]v) values (?, ?2)",
 		"insert into %[1]v (%[2]v) select %[3]v",
 		"insert into %[1]v (%[2]v) values (%[3]v) union select 1",
-		"insert into %[1]v (%[2]v) values (%[3]v) returning %[2]v as x",
+		"insert into %[1]v (%[2]v) values (%[3]v) returning %[2]v as 'x'",
 		"insert into %[1]v (%[2]v) values (%[3]v) returning %[2]v x",
-		"insert into %[1]v (%[2]v) values (%[3]v) returning %[1]v.%[2]v",
+		"insert into %[1]v (%[2]v) values (%[3]v) returning main.%[1]v.%[2]v",
 		"insert into %[1]v (%[2]v) values (%[3]v) returning %[1]v.*",
-		"insert into %[1]v (%[2]v) values (%[3]v) returning *, %[2]v",
-		"insert into %[1]v (%[2]v) values (%[3]v) returning %[2]v, *",
-		"insert into %[1]v (%[2]v) values (%[3]v) returning %[3]v",
-		"insert into %[1]v (%[2]v) values (%[3]v) returning ?",
+		"insert into %[1]v (%[2]v) values (%[3]v) returning *, abs(%[2]v)",
+		"insert into %[1]v (%[2]v) values (%[3]v) returning %[2]v, %[1]v.*",
+		"insert into %[1]v (%[2]v) values (%[3]v) returning (%[3]v)",
+		"insert into %[1]v (%[2]v) values (%[3]v) returning ?1",
 		"insert into %[1]v (%[2]v) values (%[3]v) returning",
 		"insert into %[1]v (%[2]v) values (%[3]v) returning %[2]v,",
 		"insert into %[1]v (%[2]v) values (%[3]v) returning %[2]v returning %[2]v",
@@ -913,9 +918,9 @@ var nearMisses = map[string][]string{
 		"insert into %[1]v (%[2]v) values (%[3]v) on conflict (%[2]v) do update set %[2]v = 1",
 		"insert into %[1]v default values",
 		"insert into %[1]v (%[2]v) values (%[3]v); select 1",
-		"insert into %[1]v (%[2]v) values (%[3]v || %[3]v)",
-		"insert into %[1]v (%[2]v) values (%[3]v %[3]v)",
-		"insert into %[1]v (%[2]v) values (%[3]vx)",
+		"insert into %[1]v (%[2]v) values (%[3]v || upper('a'))",
+		"insert into %[1]v (%[2]v) values (%[3]v 'x')",
+		"insert into %[1]v (%[2]v) values (%[3]v[x])",
 		"insert into %[1]v (%[2]v) values (%[3]v')",
 		"insert into %[1]v (%[2]v) values ('a)",
 		"insert into %[1]v (%[2]v) values ('a'')",
@@ -943,7 +948,7 @@ var nearMisses = map[string][]string{
 		"insert into %[1]v (%[2]v) values (cast(null as int))",
 		"insert into %[1]v (%[2]v) values (true)",
 		"insert into %[1]v (%[2]v) values (- false)",
-		`insert into %[1]v (%[2]v) values ("a")`,
+		`insert into %[1]v (%[2]v) values ([a])`,
 		"insert into %[1]v (%[2]v) values (cast('a' as text))",
 		"insert into %[1]v (%[2]v) values ((select %[2]v from %[1]v))",
 		"insert into %[1]v (%[2]v) values (%[3]v) returning (select %[2]v from %[1]v)",
@@ -983,7 +988,7 @@ var nearMisses = map[string][]string{
 		"select * from %[1]v group by 1",
 		"select * from %[1]v group by 1 having 1",
 		"select * from %[1]v window w as ()",
-		"select * from %[1]v order by 1",
+		"select * from %[1]v order by 0x1",
 		"select * from %[1]v limit 1 offset 1",
 		"select * from %[1]v union select * from %[1]v",
 		"select * from %[1]v union all select * from %[1]v",
@@ -1037,9 +1042,9 @@ var nearMisses = map[string][]string{
 		"select * from %[1]v where %[2]v = 1 and",
 		"select * from %[1]v where %[2]v",
 		"select * from %[1]v where %[2]v = 1 returning *",
-		"select %[2]v from %[1]v order by 1",
-		"select * from %[1]v order by 0",
-		"select * from %[1]v order by -1",
+		"select %[2]v from %[1]v order by (1)",
+		"select * from %[1]v order by +1",
+		"select * from %[1]v order by -(1)",
 		"select * from %[1]v order by %[2]v + 1",
 		"select * from %[1]v order by (%[2]v)",
 		"select * from %[1]v order by -%[2]v",
@@ -1155,11 +1160,11 @@ var nearMisses = map[string][]string{
 		"update %[1]v set w = 1, (%[2]v) = %[3]v",
 		"update %[1]v set %[2]v = %[3]v from u",
 		"update %[1]v set %[2]v = %[3]v from u where u.w = 1",
-		"update %[1]v set %[2]v = %[3]v returning %[2]v as x",
+		"update %[1]v set %[2]v = %[3]v returning %[2]v x",
 		"update %[1]v set %[2]v = %[3]v returning abs(%[2]v)",
 		"update %[1]v set %[2]v = %[3]v returning (%[2]v)",
-		"update %[1]v set %[2]v = %[3]v where %[2]v = 1 returning %[2]v, *",
-		"update %[1]v set %[2]v = %[3]v where %[2]v = 1 returning %[1]v.%[2]v",
+		"update %[1]v set %[2]v = %[3]v where %[2]v = 1 returning %[2]v, exists (select %[2]v from %[1]v)",
+		"update %[1]v set %[2]v = %[3]v where %[2]v = 1 returning %[2]v = 1 or %[2]v = 2",
 		"update %[1]v set %[2]v = %[3]v returning %[2]v where %[2]v = 1",
 		"update or replace %[1]v set %[2]v = %[3]v returning *",
 		"update %[1]v set %[2]v = %[3]v limit 1",
@@ -1184,7 +1189,7 @@ var nearMisses = map[string][]string{
 		"update %[1]v set %[2]v = cast(%[3]v as int)",
 		"update %[1]v set %[2]v = %[3]v || null",
 		"update %[1]v set %[2]v = %[3]v is null",
-		"update %[1]v set %[2]v = coalesce(%[3]v, 1)",
+		"update %[1]v set %[2]v = max(%[3]v, 1)",
 		"update %[1]v set %[2]v = (select 1)",
 		"update %[1]v set %[2]v = (select %[2]v from %[1]v)",
 		"update %[1]v set %[2]v = %[3]v where %[2]v = (select %[2]v from %[1]v where %[2]v = (select 1))",
@@ -1231,7 +1236,7 @@ var nearMisses = map[string][]string{
 		"delete from %[1]v returning %[1]v.*",
 		"delete from %[1]v returning %[2]v collate nocase",
 		"delete from %[1]v where %[2]v = %[3]v returning (%[2]v)",
-		"delete from %[1]v where %[2]v = %[3]v returning %[3]v",
+		"delete from %[1]v where %[2]v = %[3]v returning cast(%[3]v as text)",
 		"delete from %[1]v returning * where %[2]v = %[3]v",
 		"delete from %[1]v returning",
 		"delete from %[1]v limit 1",
@@ -1376,7 +1381,7 @@ func TestGenerate_nearMisses(t *testing.T) {
 		table, column, value, typ := "", "v", "", ""
 		switch s := s.(type) {
 		case *stmt.CreateTable:
-			key := s.Columns[s.Key()]
+			key := s.Columns[s.Key()[0]]
 			table, column, typ = s.Table.Raw, key.Name.Raw, key.Type.String()
 		case *stmt.Insert:
 			table, value = s.Table.Raw, src[s.Values[0].Span.Start:s.Values[0].Span.End]
@@ -1413,5 +1418,5 @@ func TestGenerate_nearMisses(t *testing.T) {
 		}
 	}
 	t.Logf("%v near misses: %v", c[syntaxError]+c[notSupported]+c[syntaxNotSaid]+c[notSupportedNotSaid], c)
-	excused(t, c, 0, 2275)
+	excused(t, c, 0, 2291)
 }

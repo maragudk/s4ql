@@ -19,10 +19,10 @@ import (
 // that stays open while another statement runs on a different connection.
 type eventLog struct{}
 
-// eventContext gives a context whose statement puts the attributes of its event into event, if src has
-// a GROUP BY, a DISTINCT, a join, an OR, or a LIKE, whose drawn directions the event names.
+// eventContext gives a context whose statement puts the attributes of its event into event, if src is
+// a select, or has a GROUP BY, a DISTINCT, a join, an OR, a LIKE, or an ORDER BY, whose drawn directions the event names.
 func eventContext(ctx context.Context, src string, event *map[string]string) context.Context {
-	if text := strings.ToLower(src); !strings.Contains(text, "group") && !strings.Contains(text, "join") && !strings.Contains(text, "distinct") && !strings.Contains(text, " or ") && !strings.Contains(text, " like ") {
+	if text := strings.ToLower(src); !strings.HasPrefix(text, "select ") && !strings.Contains(text, "group") && !strings.Contains(text, "join") && !strings.Contains(text, "distinct") && !strings.Contains(text, " or ") && !strings.Contains(text, " like ") && !strings.Contains(text, " order ") {
 		return ctx
 	}
 	*event = map[string]string{}
@@ -46,6 +46,7 @@ func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select,
 	p.tb.Helper()
 	q = stmttest.ScalarGroups(src, q)
 	cols, ix := p.tableOf(q.Table.Value, o)
+	q = *stmttest.Named(&q, cols)
 	plan, err := stmttest.PlanGroups(&q, args, cols, ix, nil, false)
 	is.NotError(p.tb, err)
 	result, err := plan.Groups(src, &q, args, cols, false, 2, p.walkQuery(o))
@@ -72,7 +73,11 @@ func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select,
 // of every row before an error. QueryRow stops at its first result.
 func (p *pair) grouped(src string, c call, q *stmt.Select, args, raw []any, r outcome, o runner) string {
 	p.tb.Helper()
+	if stmttest.HasExpression(&stmt.Select{Table: q.Table, Where: q.Where}) {
+		return p.groupedAfterComputed(src, c, r, raw, o)
+	}
 	cols, ix := p.tableOf(q.Table.Value, o)
+	q = stmttest.Named(q, cols)
 	plan, err := stmttest.PlanGroups(q, args, cols, ix, nil, false)
 	is.NotError(p.tb, err)
 	maxRows := math.MaxInt
@@ -108,6 +113,42 @@ func (p *pair) grouped(src string, c call, q *stmt.Select, args, raw []any, r ou
 	}
 	if _, at := stages(c); at == "rows" {
 		plan.GroupKinds(q, result, back, p.groupWrote(o), p.y.reached)
+	}
+	return ""
+}
+
+// groupedAfterComputed judges the outcome r of a grouped query whose WHERE computes a value, which the plan
+// of the groups does not hold: its rows must be SQLite's, with its values of their Go types, in any order,
+// and one of them for a query row. An error is not judged, but for an internal one.
+func (p *pair) groupedAfterComputed(src string, c call, r outcome, raw []any, o runner) string {
+	p.tb.Helper()
+	if strings.Contains(r.err, "internal error") {
+		return r.err
+	}
+	if r.failed != "" {
+		return ""
+	}
+	want := run(p.tb, o, callQuery, src, [][]any{raw}, mattnText)
+	if want.failed != "" {
+		return fmt.Sprintf("SQLite gives %v", want)
+	}
+	got, rows := r.rows, want.rows
+	if len(r.scans) == len(r.rows) {
+		got, rows = r.pairs(), want.pairs()
+	}
+	left := slices.Clone(rows)
+	for _, row := range got {
+		i := slices.Index(left, row)
+		if i < 0 {
+			return fmt.Sprintf("the row %v is none of SQLite's %v, or one too many", row, rows)
+		}
+		left = slices.Delete(left, i, i+1)
+	}
+	if c == callQueryRow && len(got) == 1 {
+		return ""
+	}
+	if len(left) > 0 {
+		return fmt.Sprintf("SQLite's rows %v are missing from %v", left, got)
 	}
 	return ""
 }

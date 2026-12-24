@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
@@ -21,7 +22,8 @@ import (
 // parameter: the "not supported" that s4ql's rules give for its select list and its EXISTS, besides
 // those of [ArithmeticRefusals], whatever their order. They are, for each value of the select list of
 // s and of the select of each EXISTS, the refusals of its operands, as [expressionClass] gives them,
-// and of a comparison whose operands are of sorts that do not meet, as [compareRefusals] says; the
+// and of a comparison whose operands are of sorts that do not meet, as [compareRefusals] says, and the
+// same of the other clauses that hold expressions, as [clauseRefusals] says; the
 // refusals of the WHERE of the select of each EXISTS are among [ArithmeticRefusals]; a correlated
 // name of the select of an EXISTS, one that its table does not have, which SQLite reads as one of the
 // table of s; and a name of the WHERE of s that is no column of its table and so an alias of its
@@ -45,12 +47,25 @@ func SelectListRefusals(table string, columns []TableColumn, s stmt.Statement, a
 		}
 		refusals = append(refusals, listRefusals(sel.Results, columns, args)...)
 		for _, key := range sel.GroupBy {
+			if key.Kind == stmt.ExprColumn && ColumnOf(columns, key.Column) < 0 {
+				refusals = append(refusals, aliasedGroupRefusal(sel, key.Column)...)
+				continue
+			}
 			for _, n := range expressionNames(key) {
 				if ColumnOf(columns, n) < 0 && outerAliases[n.Fold()] {
-					refusals = append(refusals, fmt.Sprintf("s4ql: not supported: alias in GROUP BY (at offset %v)", n.Offset))
+					refusals = append(refusals, fmt.Sprintf("s4ql: not supported: alias in an expression of GROUP BY; write the expression that it names in its place (at offset %v)", n.Offset))
 				}
 			}
+			refusals = append(refusals, severalIn("GROUP BY", key, columns, args)...)
 		}
+		for _, o := range sel.OrderBy {
+			e := o.Expression
+			if o.Result > 0 {
+				e = sel.Results[o.Result-1].Value.Expression
+			}
+			refusals = append(refusals, severalIn("ORDER BY", e, columns, args)...)
+		}
+		refusals = append(refusals, clauseRefusals(sel, columns, args)...)
 		for _, c := range where {
 			if c.Operator == stmt.OpExists {
 				continue
@@ -99,6 +114,7 @@ func SelectListRefusals(table string, columns []TableColumn, s stmt.Statement, a
 			continue
 		}
 		refusals = append(refusals, listRefusals(q.Results, inner, args)...)
+		refusals = append(refusals, clauseRefusals(&q, inner, args)...)
 		var innerAliases map[string]bool
 		for _, r := range q.Results {
 			if r.Alias != (stmt.Name{}) {
@@ -181,6 +197,31 @@ func listRefusals(results []stmt.ResultColumn, columns []TableColumn, args []any
 	return refusals
 }
 
+// clauseRefusals of the expressions of the GROUP BY, the HAVING, and the ORDER BY of the select q over the
+// columns, with the arguments args, as [listRefusals] gives those of its select list.
+func clauseRefusals(q *stmt.Select, columns []TableColumn, args []any) []string {
+	var values []stmt.ResultColumn
+	var add func(e stmt.Expression)
+	add = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprAnd || e.Kind == stmt.ExprOr {
+			for _, side := range e.Operands {
+				add(side)
+			}
+			return
+		}
+		if e.Kind != stmt.ExprColumn {
+			values = append(values, stmt.ResultColumn{Value: stmt.Term{Expression: e}})
+		}
+	}
+	for _, e := range slices.Concat(q.GroupBy, q.Having) {
+		add(e)
+	}
+	for _, o := range q.OrderBy {
+		add(o.Expression)
+	}
+	return listRefusals(values, columns, args)
+}
+
 // compareRefusals of the comparison e over the columns, with the arguments args: the refusals of the
 // operands of its operands, and where there are none, s4ql's refusal of operands whose sorts do not
 // meet, at the offset of e. The sort of an operand is the class of its values, as
@@ -192,6 +233,10 @@ func compareRefusals(e stmt.Expression, columns []TableColumn, args []any) []str
 	right, more := operandSort(e.Operands[1], columns, args)
 	if refusals = append(refusals, more...); len(refusals) > 0 {
 		return refusals
+	}
+	mixed := left == "integers and reals" || left == "values of several types" || right == "integers and reals" || right == "values of several types"
+	if mixed {
+		return []string{fmt.Sprintf("s4ql: not supported: %v compared with %v%v (at offset %v)", left, right, expr.OneType, e.Span.Start)}
 	}
 	number := func(s string) bool { return s == "an integer" || s == "a real" || s == "arithmetic of NULL" }
 	if left == right || left == "NULL" || right == "NULL" || left == "arithmetic of NULL" && number(right) || right == "arithmetic of NULL" && number(left) {
@@ -230,7 +275,15 @@ func inRefusals(e stmt.Expression, columns []TableColumn, args []any) []string {
 // argument that is NULL; text, a concatenation or a call, is "text" also where it is NULL. It also
 // gives the refusals of the operands of e, as [expressionClass] gives them.
 func operandSort(e stmt.Expression, columns []TableColumn, args []any) (string, []string) {
-	names := map[string]string{"integer": "an integer", "real": "a real", "text": "text", "blob": "a blob", "null": "arithmetic of NULL"}
+	names := map[string]string{"integer": "an integer", "real": "a real", "text": "text", "blob": "a blob", "null": "arithmetic of NULL",
+		"integer or real": "integers and reals", severalKinds: "values of several types"}
+	if hasChoice(e) {
+		class, refusals := choiceClass(e, "", columns, args)
+		if class == "null" && !arithmeticOf(e, class) {
+			return "NULL", refusals
+		}
+		return names[class], refusals
+	}
 	switch e.Kind {
 	case stmt.ExprValue:
 		if _, ok := e.Value.(stmt.Null); ok {
@@ -300,7 +353,7 @@ func aggregateClass(e stmt.Expression, columns []TableColumn, args []any) (class
 	if len(argRefusals) > 0 {
 		return "", "", argRefusals
 	}
-	if e.Aggregate == stmt.AggCount {
+	if e.Aggregate == stmt.AggCount || e.Aggregate == stmt.AggCountDistinct {
 		return "integer", "an integer", nil
 	}
 	classes := map[string]string{
@@ -310,8 +363,14 @@ func aggregateClass(e stmt.Expression, columns []TableColumn, args []any) (class
 		"a blob":             "blob",
 		"arithmetic of NULL": "null",
 		"NULL":               "null",
+
+		"integers and reals":      "integer or real",
+		"values of several types": severalKinds,
 	}
 	argClass := classes[argSort]
+	if argClass == severalKinds || argClass == "integer or real" && e.Aggregate != stmt.AggSum && e.Aggregate != stmt.AggAvg {
+		return "", "", []string{fmt.Sprintf("s4ql: not supported: values of several types in %v%v (at offset %v)", e.Aggregate, expr.OneType, e.Span.Start)}
+	}
 	if e.Aggregate == stmt.AggSum || e.Aggregate == stmt.AggAvg {
 		if argClass == "text" || argClass == "blob" {
 			return "", "", []string{fmt.Sprintf("s4ql: not supported: %s in %s (at offset %d)", argClass, e.Aggregate, e.Span.Start)}
@@ -324,17 +383,18 @@ func aggregateClass(e stmt.Expression, columns []TableColumn, args []any) (class
 }
 
 // SelectListRefused are texts that the statement pass refuses in the select list, or around it, each
-// with the name of a table for %[1]v and of a column for %[2]v. The one with DISTINCT runs.
+// with the name of a table for %[1]v and of a column for %[2]v. The one with DISTINCT and the one that
+// orders by an alias after * run.
 var SelectListRefused = []string{
 	"select %[2]v + 1 n from %[1]v",                                  // alias without AS
 	"select %[2]v as 'n' from %[1]v",                                 // single-quoted name
-	"select *, %[2]v as n from %[1]v order by n",                     // alias after * in ORDER BY
+	"select *, %[2]v as n from %[1]v order by n",                     // runs
 	"select 1 where 1",                                               // WHERE without FROM
 	"select 1 as n order by n",                                       // ORDER BY without FROM
 	"select 1 limit 1",                                               // LIMIT without FROM
 	"select (%[2]v) from %[1]v",                                      // parentheses
 	"select (%[2]v = 1) from %[1]v",                                  // parentheses
-	"select upper(%[2]v) from %[1]v",                                 // function other than lower, hex, randomblob, and those of date and time
+	"select upper(%[2]v) from %[1]v",                                 // function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time
 	"select distinct %[2]v from %[1]v",                               // runs
 	"select not exists (select * from %[1]v)",                        // NOT operator
 	"select %[2]v = 1 and %[2]v = 2 from %[1]v",                      // AND as a value
@@ -347,9 +407,9 @@ var SelectListRefused = []string{
 	"select exists (select %[2]v as x from %[1]v)",                   // alias in a subquery
 	"select exists (select 1)",                                       // SELECT without FROM
 	"select exists (select * from %[1]v where exists (select 1))",    // subquery in a subquery
-	"delete from %[1]v returning exists (select * from %[1]v)",       // result column other than a column or *
+	"delete from %[1]v returning exists (select * from %[1]v)",       // subquery in RETURNING
 	"update %[1]v set %[2]v = exists (select * from %[1]v)",          // EXISTS
-	"select * from %[1]v order by exists (select * from %[1]v)",      // ordering term other than a column
+	"select * from %[1]v order by exists (select * from %[1]v)",      // subquery in ORDER BY
 	"select %[2]v from %[1]v where not exists (select * from %[1]v)", // NOT operator
 }
 
@@ -812,8 +872,8 @@ func (q *Sequence) aliasOrder(table stmt.Name, columns []stmt.OrderColumn, limit
 		by = append(by, stmt.OrderColumn{Name: stmt.Name{Raw: q.spell(r, key)}, Descending: r.IntN(2) == 0})
 	}
 	// The statement pass refuses a term of ORDER BY that orders by what an earlier one orders by, and
-	// one of the name of an alias after *; but for faults of the area, those are left out, and so is
-	// the key, at the end, of the name of an alias of an expression.
+	// only the table tells what the name of an alias after * orders by; but for faults of the area,
+	// those are left out, and so is the key, at the end, of the name of an alias of an expression.
 	var kept []stmt.OrderColumn
 	seen := map[string]bool{}
 	for i, c := range by {
@@ -822,6 +882,7 @@ func (q *Sequence) aliasOrder(table stmt.Name, columns []stmt.OrderColumn, limit
 		case (seen[id] || afterStar) && !q.fault(r, areaSelectList, 8):
 			continue
 		case seen[id] || afterStar:
+			// Call.Supported counts an alias after * among the faults, whatever the table says.
 			q.refused = true
 		case i == len(by)-1 && len(by) > len(columns) && strings.HasPrefix(id, "alias ") && nameOf(c.Name.Raw, 0).Fold() == key && !q.fault(r, areaSelectList, 4):
 			continue
@@ -932,20 +993,12 @@ func ExistsWalk(a *WriteAccess, q *stmt.Select, args []any, limit int, query fun
 	if a.Access.None {
 		return false, nil, nil
 	}
-	key := slices.IndexFunc(a.Columns, func(c TableColumn) bool { return c.PrimaryKey })
-	if key < 0 {
+	if KeyOf(a.Columns) == nil {
 		return false, nil, errors.New("a table without a primary key")
 	}
-	read := []IndexKeyColumn{{Position: key}}
-	if a.Access.Index != "" {
-		i := slices.IndexFunc(a.Indexes, func(ix TableIndex) bool { return ix.Name == a.Access.Index })
-		if i < 0 {
-			return false, nil, fmt.Errorf("an access by the index %v, which the table does not have", a.Access.Index)
-		}
-		read = slices.Clone(a.Indexes[i].Columns)
-		if !slices.ContainsFunc(read, func(c IndexKeyColumn) bool { return c.Position == key }) {
-			read = append(read, IndexKeyColumn{Position: key})
-		}
+	read, ok := AccessKey(a.Columns, a.Indexes, a.Access)
+	if !ok {
+		return false, nil, fmt.Errorf("an access by the index %v, which the table does not have", a.Access.Index)
 	}
 	var by []string
 	for _, c := range read {

@@ -220,7 +220,7 @@ func TestJoinModel_Judge_like(t *testing.T) {
 		} {
 			s, err := stmt.Check(src)
 			is.NotError(t, err)
-			_, err = stmttest.PlanJoin(s.(*stmt.Select), nil, table, stmttest.JoinTable{}, nil, joinQuery(t))
+			_, err = stmttest.PlanJoin(s.(*stmt.Select), nil, []stmttest.JoinTable{table}, nil, joinQuery(t))
 			is.Equal(t, ok, err == nil, src)
 		}
 	})
