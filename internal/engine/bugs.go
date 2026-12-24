@@ -618,6 +618,30 @@ type bugs struct {
 	likeNumber bool
 	// likePrefix makes a pattern of LIKE match the start of a text.
 	likePrefix bool
+	// lengthBytes makes length count the bytes of a text.
+	lengthBytes bool
+	// substrZero makes substr count its positions from 0.
+	substrZero bool
+	// substrStart makes substr count a negative position from the start.
+	substrStart bool
+	// upperUnicode makes upper change letters beyond ASCII too.
+	upperUnicode bool
+	// trimSpaces makes trim, ltrim, and rtrim take spaces off where they are given other characters.
+	trimSpaces bool
+	// replaceEmpty makes replace find the empty text before every character.
+	replaceEmpty bool
+	// castRounds makes a cast of a text to an integer round the number.
+	castRounds bool
+	// castHex makes a cast of a text to an integer read a number in hexadecimal.
+	castHex bool
+	// instrBytes makes instr count the bytes of a text.
+	instrBytes bool
+	// nullArgument makes a function that is NULL for a NULL give a value for it, but abs of a NULL and substr of one.
+	nullArgument bool
+	// extremeNull makes min and max of several arguments pass over a NULL.
+	extremeNull bool
+	// roundEven makes round take a half to the even integer.
+	roundEven bool
 
 	rowBugs
 	nameBugs
@@ -627,6 +651,184 @@ type bugs struct {
 	setBugs
 	returningBugs
 	valueBugs
+	uniqueBugs
+}
+
+// uniqueBugs are the planted bugs of constraints of uniqueness and of unique indexes, which change nothing
+// for a table without one. Those of a write are planted in the writer of the statement, [uniqueFaults].
+type uniqueBugs struct {
+	// uniquePlain makes CREATE UNIQUE INDEX create an index that is not unique.
+	uniquePlain bool
+	// uniqueBuildBlind makes CREATE UNIQUE INDEX on a table with two rows of the same values create an
+	// index that is not unique.
+	uniqueBuildBlind bool
+	// uniqueInsertReplaces makes an insert of a row with the unique values of another row delete that one.
+	uniqueInsertReplaces bool
+	// uniqueUpdateReplaces makes an update that gives a row the unique values of another delete that one.
+	uniqueUpdateReplaces bool
+	// uniqueStatementBlind makes a row of an insert with the unique values of an earlier row of the same
+	// statement delete that one.
+	uniqueStatementBlind bool
+	// uniqueNullsEqual takes two NULLs for the same value.
+	uniqueNullsEqual bool
+	// uniqueFirstColumn compares the first of several unique columns alone.
+	uniqueFirstColumn bool
+	// uniqueSelfCollides makes an update fail that leaves a row its key and the values of a set of unique
+	// columns, none of them NULL, since the row meets itself.
+	uniqueSelfCollides bool
+	// uniqueAsKey gives the result code of a primary key for the other unique columns.
+	uniqueAsKey bool
+	// uniqueOldestFirst gives the error of the constraint that was made first, the key before all others.
+	uniqueOldestFirst bool
+	// uniqueKeyOrder makes an update of a unique column change its rows in the order of the primary key.
+	uniqueKeyOrder bool
+	// uniqueTargetIsKey makes DO UPDATE change the row of the key that the insert proposes, whatever its
+	// target.
+	uniqueTargetIsKey bool
+	// uniqueAnyIsKey makes ON CONFLICT DO NOTHING without a target one of the primary key alone.
+	uniqueAnyIsKey bool
+	// uniqueOrderTotal takes an ORDER BY for total once it holds the columns of a unique index, and leaves
+	// out what comes after them, also for the rows with NULL there.
+	uniqueOrderTotal bool
+}
+
+// totalAfter is the ORDER BY by without the columns after those of a unique index of the indexes, for the
+// planted bug uniqueOrderTotal.
+func (uniqueBugs) totalAfter(indexes []*s4qlpb.CreateIndex, by []core.KeyColumn) []core.KeyColumn {
+	for n := range by {
+		if slices.ContainsFunc(indexes, func(ix *s4qlpb.CreateIndex) bool {
+			return ix.GetUnique() && !slices.ContainsFunc(ix.GetColumns(), func(c *s4qlpb.IndexColumn) bool {
+				return !slices.ContainsFunc(by[:n+1], func(k core.KeyColumn) bool { return k.Position == int(c.GetColumn()) })
+			})
+		}) {
+			return by[:n+1]
+		}
+	}
+	return by
+}
+
+// uniqueFaults is the writer of one statement with the planted bugs of a write of [uniqueBugs].
+type uniqueFaults struct {
+	writer
+	bugs uniqueBugs
+	// updates is whether the statement is an update.
+	updates bool
+	// written holds the keys of the rows that the statement wrote.
+	written map[string]bool
+}
+
+// plantUnique is w for a statement, with the planted bugs of a write if there is one.
+func (b uniqueBugs) plantUnique(w writer, updates bool) writer {
+	if _, lookups := w.(readOnly); lookups || b == (uniqueBugs{}) {
+		return w
+	}
+	return &uniqueFaults{writer: w, bugs: b, updates: updates, written: map[string]bool{}}
+}
+
+func (f *uniqueFaults) createIndex(ctx context.Context, ci *s4qlpb.CreateIndex) error {
+	err := f.writer.createIndex(ctx, ci)
+	if f.bugs.uniqueBuildBlind && collided(err) != nil {
+		plain := proto.CloneOf(ci)
+		plain.ClearUnique()
+		return f.writer.createIndex(ctx, plain)
+	}
+	return err
+}
+
+func (f *uniqueFaults) upsert(ctx context.Context, name string, row []*s4qlpb.Value) error {
+	_, err := f.write(ctx, name, row, core.Conflict{}, func() (bool, error) { return true, f.writer.upsert(ctx, name, row) })
+	return err
+}
+
+func (f *uniqueFaults) insertNew(ctx context.Context, name string, row []*s4qlpb.Value, on core.Conflict) (bool, error) {
+	return f.write(ctx, name, row, on, func() (bool, error) { return f.writer.insertNew(ctx, name, row, on) })
+}
+
+// write the row by the call do, with the planted bugs.
+func (f *uniqueFaults) write(ctx context.Context, name string, row []*s4qlpb.Value, on core.Conflict, do func() (bool, error)) (bool, error) {
+	t, err := f.table(ctx, name)
+	if err != nil {
+		return false, err
+	}
+	sets, err := uniqueSets(ctx, f, t)
+	if err != nil {
+		return false, err
+	}
+	key := valuesAt(row, sets[0].columns)
+	fail := func(s uniqueSet) (bool, error) {
+		if on.Any || len(on.Target) > 0 && sameColumns(on.Target, s.columns) {
+			return false, nil
+		}
+		return false, uniqueFailed(&core.UniqueError{PrimaryKey: s.index == "", Message: s.failure(t)})
+	}
+	for _, s := range sets[1:] {
+		holds := func(columns []int, nulls bool) (bool, error) {
+			for other, err := range f.scan(ctx, name, core.IndexScan{}) {
+				if err != nil {
+					return false, err
+				}
+				if self := slices.EqualFunc(valuesAt(other, sets[0].columns), key, equalValues); self != f.bugs.uniqueSelfCollides {
+					continue
+				}
+				if !slices.ContainsFunc(columns, func(p int) bool {
+					if row[p].HasNull() || other[p].HasNull() {
+						return !nulls || row[p].HasNull() != other[p].HasNull()
+					}
+					return !equalValues(row[p], other[p])
+				}) {
+					return true, nil
+				}
+			}
+			return false, nil
+		}
+		columns := s.columns
+		if f.bugs.uniqueFirstColumn {
+			columns = columns[:1]
+		}
+		if f.bugs.uniqueFirstColumn || f.bugs.uniqueNullsEqual || f.bugs.uniqueSelfCollides && f.updates {
+			if found, err := holds(columns, f.bugs.uniqueNullsEqual); err != nil {
+				return false, err
+			} else if found {
+				return fail(s)
+			}
+		}
+	}
+	wrote, err := do()
+	failed := collided(err)
+	replaces := f.bugs.uniqueInsertReplaces && !f.updates || f.bugs.uniqueUpdateReplaces && f.updates
+	switch {
+	case failed == nil:
+	case replaces || f.bugs.uniqueStatementBlind && !f.updates:
+		for _, s := range sets[1:] {
+			holder, err := s.holder(ctx, f, t, row)
+			if err != nil {
+				return false, err
+			}
+			if holder == nil || !replaces && !f.written[fmt.Sprint(valuesAt(holder, sets[0].columns))] {
+				continue
+			}
+			if _, err := f.delete(ctx, name, valuesAt(holder, sets[0].columns)); err != nil {
+				return false, err
+			}
+		}
+		wrote, err = do()
+	case f.bugs.uniqueAsKey:
+		return false, uniqueFailed(&core.UniqueError{PrimaryKey: true, Message: failed.Message})
+	case f.bugs.uniqueOldestFirst:
+		for _, s := range sets {
+			holder, err := s.holder(ctx, f, t, row)
+			if err != nil {
+				return false, err
+			}
+			if holder != nil && !slices.EqualFunc(valuesAt(holder, sets[0].columns), key, equalValues) || holder != nil && !f.updates {
+				return fail(s)
+			}
+		}
+	}
+	if err == nil && wrote {
+		f.written[fmt.Sprint(key)] = true
+	}
+	return wrote, err
 }
 
 // keyBugs are the planted bugs of a primary key of several columns, which change nothing for one of one
@@ -984,7 +1186,7 @@ func (r *returning) plantItem(i int, it resultItem, row []*s4qlpb.Value) (*s4qlp
 // errLeftOut leaves a row out of a RETURNING, for the planted bugs of [returning.plantItem].
 var errLeftOut = errors.New("left out by a planted bug")
 
-// fault that is planted in the evaluation of a CASE or a function that gives one of its arguments, or 0.
+// fault that is planted in the evaluation of a CASE, a function, or a CAST, or 0.
 func (b bugs) fault() expr.Fault {
 	switch {
 	case b.choiceEager:
@@ -1005,6 +1207,30 @@ func (b bugs) fault() expr.Fault {
 		return expr.FaultNullsEqual
 	case b.caseFirstType:
 		return expr.FaultFirstType
+	case b.lengthBytes:
+		return expr.FaultLengthBytes
+	case b.substrZero:
+		return expr.FaultSubstrZero
+	case b.substrStart:
+		return expr.FaultSubstrStart
+	case b.upperUnicode:
+		return expr.FaultUpperUnicode
+	case b.trimSpaces:
+		return expr.FaultTrimSpaces
+	case b.replaceEmpty:
+		return expr.FaultReplaceEmpty
+	case b.castRounds:
+		return expr.FaultCastRounds
+	case b.castHex:
+		return expr.FaultCastHex
+	case b.instrBytes:
+		return expr.FaultInstrBytes
+	case b.nullArgument:
+		return expr.FaultNullArgument
+	case b.extremeNull:
+		return expr.FaultExtremeNull
+	case b.roundEven:
+		return expr.FaultRoundEven
 	}
 	return 0
 }
@@ -1544,6 +1770,9 @@ func changedOneByOne(ctx context.Context, key []int, f *filter, updatesKey bool,
 			return int64(len(done)), nil
 		}
 		if err := change(next); err != nil {
+			if c, ok := errors.AsType[*updateCollision](err); ok {
+				err = c.failed
+			}
 			return int64(len(done)), err
 		}
 		done = append(done, next)

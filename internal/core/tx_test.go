@@ -237,9 +237,9 @@ func TestTx_Commit(t *testing.T) {
 			state:  "t1(k*0,v): 2,20\nt2(a*0,b*1,c): 1,1,100",
 		},
 		{
-			name:   "should list upserts before deletes for a table, each in the order of the primary key",
+			name:   "should list deletes before upserts for a table, each in the order of the primary key",
 			steps:  []step{upsert("t1", 9, 90), remove("t1", true, 2), upsert("t1", 5, 50), remove("t1", true, 1)},
-			commit: []string{"upsert t1 [0 1] 5,50", "upsert t1 [0 1] 9,90", "delete t1 1", "delete t1 2"},
+			commit: []string{"delete t1 1", "delete t1 2", "upsert t1 [0 1] 5,50", "upsert t1 [0 1] 9,90"},
 			state:  "t1(k*0,v): 5,50 | 9,90\nt2(a*0,b*1,c): 1,1,100",
 		},
 		{
@@ -292,7 +292,7 @@ func TestTx_Commit(t *testing.T) {
 				note("select ?, ?, ?, ?, ?"),
 			},
 			commit: []string{
-				"upsert t1 [0 1] 3,30", "delete t1 1",
+				"delete t1 1", "upsert t1 [0 1] 3,30",
 				"note insert into t1 (k, v) values (?, ?)", "note delete from t1 where k = ?",
 				"note select ?, ?, ?, ?, ?",
 			},
@@ -406,7 +406,7 @@ func TestTx_Commit(t *testing.T) {
 		d := w.serve(t, "a", core.Options{})
 		transact(t, d, createWith(typedTable("t", s4qlpb.Type_TYPE_INT)))
 		transact(t, d, func(t *testing.T, tx *core.Tx) {
-			inserted, err := tx.Insert(t.Context(), "t", row(1))
+			inserted, err := tx.Insert(t.Context(), "t", row(1), core.Conflict{Any: true})
 			is.NotError(t, err)
 			is.True(t, inserted)
 			found, err := tx.Delete(t.Context(), "t", row(1))
@@ -434,7 +434,7 @@ func TestTx_Commit(t *testing.T) {
 			is.Error(t, core.ErrTxDone, tx.CreateTable(t.Context(), tableOf("t1", 1, "k")))
 			is.Error(t, core.ErrTxDone, tx.DropTable(t.Context(), "t1"))
 			is.Error(t, core.ErrTxDone, tx.Upsert(t.Context(), "t1", row(1)))
-			inserted, err := tx.Insert(t.Context(), "t1", row(1))
+			inserted, err := tx.Insert(t.Context(), "t1", row(1), core.Conflict{Any: true})
 			is.Error(t, core.ErrTxDone, err)
 			is.True(t, !inserted, "an insert after the end inserted")
 			_, err = tx.Delete(t.Context(), "t1", row(1))
@@ -463,7 +463,7 @@ func TestTx_Commit(t *testing.T) {
 		is.Error(t, core.ErrTableExists, tx.CreateTable(ctx, tableOf("T1", 1, "k")))
 		is.Error(t, core.ErrNoTable, tx.DropTable(ctx, "t9"))
 		is.Error(t, core.ErrNoTable, tx.Upsert(ctx, "t9", row(1)))
-		inserted, err := tx.Insert(ctx, "t9", row(1))
+		inserted, err := tx.Insert(ctx, "t9", row(1), core.Conflict{Any: true})
 		is.Error(t, core.ErrNoTable, err)
 		is.True(t, !inserted, "an insert into no table inserted")
 		_, err = tx.Delete(ctx, "t9", row(1))
@@ -476,7 +476,7 @@ func TestTx_Commit(t *testing.T) {
 		is.Error(t, core.ErrNoTable, err)
 		is.Error(t, core.ErrNoTable, tx.DropTable(ctx, "s4ql_cache"))
 		is.Error(t, core.ErrNoTable, tx.Upsert(ctx, "s4ql_cache", row(1, 0, "x")))
-		_, err = tx.Insert(ctx, "s4ql_cache", row(1, 0, "x"))
+		_, err = tx.Insert(ctx, "s4ql_cache", row(1, 0, "x"), core.Conflict{Any: true})
 		is.Error(t, core.ErrNoTable, err)
 
 		for _, name := range []string{"s4ql_cache", "s4ql_", "S4QL_x", "s4Ql_touched_1", "sqlite_schema", "SQLITE_x", "sqlite_"} {
@@ -1980,7 +1980,7 @@ func TestTx_Savepoint(t *testing.T) {
 		is.NotError(t, tx.Release(t.Context()))
 		is.NotError(t, tx.Commit(t.Context()))
 		is.Equal(t, "t1(k*0): 2\nt2(k*0): ", read(t, d))
-		is.EqualSlice(t, []string{"upsert t1 [0] 2", "delete t1 1", "create t2(k*0)", "note insert 2"}, w.commits(t)[1])
+		is.EqualSlice(t, []string{"delete t1 1", "upsert t1 [0] 2", "create t2(k*0)", "note insert 2"}, w.commits(t)[1])
 	})
 
 	t.Run("should keep the record of a row that was changed before the savepoint, and make the record anew for a table changed only after it", func(t *testing.T) {
@@ -3168,7 +3168,7 @@ func TestTx_null(t *testing.T) {
 				err := tx.Upsert(ctx, name, refused)
 				is.Error(t, core.ErrInvalid, err, what)
 				is.True(t, strings.Contains(err.Error(), why), what+": "+err.Error())
-				inserted, err := tx.Insert(ctx, name, refused)
+				inserted, err := tx.Insert(ctx, name, refused, core.Conflict{Any: true})
 				is.Error(t, core.ErrInvalid, err, what)
 				is.True(t, strings.Contains(err.Error(), why), what+": "+err.Error())
 				is.True(t, !inserted, what)
@@ -3184,12 +3184,12 @@ func TestTx_null(t *testing.T) {
 			got, err := tx.Get(ctx, name, []*s4qlpb.Value{good})
 			is.NotError(t, err)
 			is.Equal(t, text(taken), text(got))
-			inserted, err := tx.Insert(ctx, name, []*s4qlpb.Value{edges[typ][1], good, null})
+			inserted, err := tx.Insert(ctx, name, []*s4qlpb.Value{edges[typ][1], good, null}, core.Conflict{Any: true})
 			is.NotError(t, err)
 			is.True(t, inserted)
 			m.upsert(name, []*s4qlpb.Value{edges[typ][1], good, null})
 			// A row of a key that the table has is not inserted, and leaves the row as it is.
-			inserted, err = tx.Insert(ctx, name, []*s4qlpb.Value{edges[typ][1], edges[typ][1], edges[typ][1]})
+			inserted, err = tx.Insert(ctx, name, []*s4qlpb.Value{edges[typ][1], edges[typ][1], edges[typ][1]}, core.Conflict{Any: true})
 			is.NotError(t, err)
 			is.True(t, !inserted, "a row of a key that the table has was inserted")
 		}
@@ -3277,7 +3277,7 @@ func TestTx_tooBig(t *testing.T) {
 			for i := range 100000 {
 				r := row(i, bytes.Repeat([]byte{1}, 900))
 				if insert {
-					inserted, err = tx.Insert(ctx, "t", r)
+					inserted, err = tx.Insert(ctx, "t", r, core.Conflict{Any: true})
 				} else {
 					err = tx.Upsert(ctx, "t", r)
 				}
@@ -3827,7 +3827,7 @@ func TestTx_tooBig(t *testing.T) {
 		m := newTx(newState())
 		transact(t, d, func(t *testing.T, tx *core.Tx) {
 			is.NotError(t, tx.CreateTable(ctx, table))
-			inserted, err := tx.Insert(ctx, "t", row(1, "a", []byte{1}))
+			inserted, err := tx.Insert(ctx, "t", row(1, "a", []byte{1}), core.Conflict{Any: true})
 			is.NotError(t, err)
 			is.True(t, inserted)
 		})
@@ -3842,7 +3842,7 @@ func TestTx_tooBig(t *testing.T) {
 		is.NotError(t, err)
 		var took, refused int
 		for n := limit - 20; n <= limit+2; n++ {
-			inserted, err := tx.Insert(ctx, "t", big(1, n))
+			inserted, err := tx.Insert(ctx, "t", big(1, n), core.Conflict{Any: true})
 			if sqliteTakes(t, create, big(1, n)) {
 				is.NotError(t, err, fmt.Sprint(n, " bytes, a key that exists"))
 				is.True(t, !inserted, fmt.Sprint(n, " bytes, a key that exists"))
@@ -3853,7 +3853,7 @@ func TestTx_tooBig(t *testing.T) {
 				refused++
 			}
 			key := int64(n + 10)
-			inserted, err = tx.Insert(ctx, "t", big(key, n))
+			inserted, err = tx.Insert(ctx, "t", big(key, n), core.Conflict{Any: true})
 			if sqliteTakes(t, create, big(key, n)) {
 				is.NotError(t, err, fmt.Sprint(n, " bytes, a new key"))
 				is.True(t, inserted, fmt.Sprint(n, " bytes, a new key"))

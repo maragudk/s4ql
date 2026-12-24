@@ -132,6 +132,41 @@ func TestEngine_addColumn(t *testing.T) {
 		}
 	})
 
+	t.Run("should refuse a default of CAST on a table with rows, take the literal that the refusal says to write, and take it on a table without rows", func(t *testing.T) {
+		for _, c := range []struct{ typ, value, literal string }{
+			{"int", "cast('12' as int)", "12"},
+			{"int", "-cast('3' as integer)", "-3"},
+			{"text", "cast(cast(1.9 as int) as text)", "'1'"},
+			{"text", "cast(x'41' as text)", "'A'"},
+			{"int", "cast(null as int)", "null"},
+			{"blob not null", "cast('ab' as blob)", "x'6162'"},
+		} {
+			d := newDuo(t, 0, addSetup...)
+			src := "alter table t add c " + c.typ + " default (" + c.value + ")"
+			got := d.i.exec(src)
+			is.Equal(t, "not supported", got.err, src)
+			is.Equal(t, "s4ql: not supported: the column c, whose default is a CAST, on the table t, which has rows; write the value that the default gives as a literal", got.message)
+			// SQLite computes the same value from the literal.
+			is.Equal(t, "", d.o.run(t, "savepoint cast").err)
+			is.Equal(t, "", d.o.run(t, src).err)
+			want := d.o.run(t, "select c from t order by k").String()
+			is.Equal(t, "", d.o.run(t, "rollback to cast").err)
+			is.Equal(t, "", d.o.run(t, "release cast").err)
+			d.run("alter table t add c " + c.typ + " default " + c.literal).ok()
+			is.Equal(t, want, d.i.query("select c from t order by k").String())
+			d.run("alter table e add c " + c.typ + " default (" + c.value + ")").ok()
+			d.run("insert into e (k) values (1)").ok()
+			d.same()
+			d.i.restart(true, engine.Options{})
+			d.same()
+		}
+		// SQLite computes no other expression, also under a CAST.
+		d := newDuo(t, 0, addSetup...)
+		for _, value := range []string{"cast(1 + 1 as int)", "cast(length('a') as int)", "abs(-1)", "max(1, 2)"} {
+			d.run("alter table t add c int default (" + value + ")").is("1/1: Cannot add a column with non-constant default")
+		}
+	})
+
 	t.Run("should refuse the 2,001st column with SQLite's error, before the name", func(t *testing.T) {
 		var columns []string
 		for i := range 1999 {
@@ -475,8 +510,8 @@ func TestEngine_alterRewrites(t *testing.T) {
 	t.Run("should keep a value of a column once by the statements that the refusal of UNIQUE says, and add no check or constraint", func(t *testing.T) {
 		p := newIndexPair(t, 0, addSetup...)
 		for src, message := range map[string]string{
-			"alter table t add c int unique":                    "UNIQUE on an added column; add the column without it, without NOT NULL, and without a default, and before each write of a value, look for another row that has it, in the same transaction",
-			"alter table t add c int not null unique default 1": "UNIQUE on an added column; add the column without it, without NOT NULL, and without a default, and before each write of a value, look for another row that has it, in the same transaction",
+			"alter table t add c int unique":                    "UNIQUE on an added column; add the column without it, without NOT NULL, and without a default, and then write CREATE UNIQUE INDEX on it",
+			"alter table t add c int not null unique default 1": "UNIQUE on an added column; add the column without it, without NOT NULL, and without a default, and then write CREATE UNIQUE INDEX on it",
 			"alter table t add constraint x check (a > 0)":      "ALTER TABLE ADD CHECK; check the values in the application, those of the rows that the table has and those of each later write",
 			"alter table t drop constraint x":                   "ALTER TABLE DROP CONSTRAINT, since no table has a constraint with a name",
 		} {
@@ -487,25 +522,24 @@ func TestEngine_alterRewrites(t *testing.T) {
 		}
 		is.Equal(t, "1/1: Cannot add a UNIQUE column", p.o.run(t, "alter table t add c int unique").err)
 
-		// SQLite holds the column unique by an index, and an application on s4ql by looking.
+		// The rows that the table has hold NULL there, which are never equal, and what is written later is held apart.
 		is.Equal(t, "", p.run("alter table t add c int").err)
-		is.Equal(t, "", p.o.run(t, "create unique index u on t (c)").err)
+		is.Equal(t, "", p.run("create unique index u on t (c)").err)
+		var refused int
 		for _, w := range [][2]int64{{1, 7}, {2, 8}, {3, 7}, {1, 7}, {4, 9}, {5, 8}} {
-			k, v := w[0], w[1]
 			src := "update t set c = ? where k = ?"
-			if k > 3 {
+			if w[0] > 3 {
 				src = "insert into t (c, k, a) values (?, ?, 1)"
 			}
-			is.NotError(t, p.i.c.Begin(t.Context()))
-			taken := len(p.i.query("select k from t where c = ? and k <> ?", v, k).rows) > 0
-			if !taken {
-				is.Equal(t, "", p.i.exec(src, v, k).err)
+			if err := p.run(src, w[1], w[0]).err; err != "" {
+				is.Equal(t, "19/2067: UNIQUE constraint failed: t.c", err)
+				refused++
 			}
-			is.NotError(t, p.i.c.Commit(t.Context()))
-			is.Equal(t, taken, p.o.run(t, src, oracleArgs([]any{v, k})...).err != "")
 		}
-		is.Equal(t, "", p.o.run(t, "drop index u").err)
+		is.Equal(t, 2, refused)
 		p.same("the writes")
+		p.i.restart(true, engine.Options{})
+		p.same("a replay of the log into an empty cache")
 	})
 }
 

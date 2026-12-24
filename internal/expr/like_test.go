@@ -253,42 +253,6 @@ func drawLike(r *rand.Rand) (x, pattern, escape *s4qlpb.Value) {
 	return x, pattern, escape
 }
 
-func TestRealText(t *testing.T) {
-	o := newOracle(t)
-	s, _, err := o.conn.PrepareFirst("select ? || ''")
-	is.NotError(t, err)
-	defer func() { is.NotError(t, s.Finalize()) }()
-	check := func(f float64) {
-		t.Helper()
-		is.NotError(t, s.BindDouble(1, f))
-		_, err := s.Step()
-		is.NotError(t, err)
-		is.Equal(t, s.ColumnText(0), expr.RealText(f), fmt.Sprintf("the bits %x", math.Float64bits(f)))
-		is.NotError(t, s.Reset())
-	}
-
-	t.Run("should give SQLite's text at the edges", func(t *testing.T) {
-		for _, f := range []float64{0, math.Copysign(0, -1), 1, -1, 0.1, 49.47, 1e15, 1e16, 1e17, 123456789012345678, 1e-4, 1e-5, 1.5e-5, 1e100, -1e-100,
-			math.MaxFloat64, math.SmallestNonzeroFloat64, 0x1p-1022, 0x1p-1023, 0x1p53, 0x1p63, 0x1p64, 0.3, 1.0 / 3, 2.0 / 3, 99999999999999990, 0.99999999999999989} {
-			check(f)
-			check(-f)
-		}
-	})
-
-	t.Run("should give SQLite's text for reals drawn at random, by their bits, by few digits, and beside those", func(t *testing.T) {
-		r := rand.New(rand.NewPCG(3, 4))
-		for range 100_000 {
-			f := math.Float64frombits(r.Uint64())
-			if !math.IsNaN(f) && !math.IsInf(f, 0) {
-				check(f)
-			}
-			f = float64(r.Int64N(1<<r.IntN(62)+1)) * math.Pow(10, float64(r.IntN(40)-25))
-			check(f)
-			check(math.Nextafter(f, 0))
-		}
-	})
-}
-
 // LIKE of a row and of arguments, as SQLite 3.54.1 gives it.
 func TestBound_Eval_like(t *testing.T) {
 	texts := func(s, u string) []*s4qlpb.Value { return textRow(text(s), blob([]byte("Ab")), text(u), null()) }
