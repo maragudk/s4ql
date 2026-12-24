@@ -797,7 +797,7 @@ func statementKind(src string) string {
 // and of * and of names with NULL among the values of its rows, or, for a QueryRow, of the row that
 // SQLite gives. For every statement, each run that s4ql refuses for a LIMIT, of the statement or of a
 // subquery, as [stmttest.OrderRefusal] tells, by which of the two refusals it is. A join, a SELECT DISTINCT,
-// or a select with an OR or a LIKE is left to [pair.joinOutcome], and an update or a delete with one to
+// a select over a body, or a select with an OR or a LIKE is left to [pair.joinOutcome], and an update or a delete with one to
 // [pair.filterOutcome].
 func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	tb := p.tb
@@ -1571,7 +1571,7 @@ func messageKind(err string) string {
 		"wrong number of arguments", "attempt to write a readonly database", "there is already a table named", "there is already an index named",
 		"no such index", "row value misused", "sub-select returns", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified",
 		"too many columns in result set", "misuse of aggregate function", "misuse of aggregate:", "misuse of aliased aggregate",
-		"all VALUES must have the same number of terms", "BY term out of range", "aggregate functions are not allowed in the GROUP BY clause",
+		"all VALUES must have the same number of terms", "BY term out of range", "aggregate functions are not allowed in the GROUP BY clause", "default value of column", "Cannot add a PRIMARY KEY column",
 		"s4ql: integer overflow", "s4ql: division by zero", "s4ql: real result that is not finite", "s4ql: subquery used as a value gave more than one row",
 	} {
 		if strings.Contains(err, kind) {
@@ -1588,7 +1588,7 @@ var prepareKinds = []string{
 	"no such table", "already exists", "has no column named", "no such column", "values were supplied", " values for ", "duplicate column name", "too many columns on",
 	"there is already a table named", "there is already an index named", "no such index", "row value misused", "sub-select returns",
 	"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified", "too many columns in result set", "misuse of aggregate function",
-	"all VALUES must have the same number of terms", "BY term out of range", "aggregate functions are not allowed in the GROUP BY clause",
+	"all VALUES must have the same number of terms", "BY term out of range", "aggregate functions are not allowed in the GROUP BY clause", "default value of column", "Cannot add a PRIMARY KEY column",
 }
 
 // The kinds of the texts that the comparison excuses, under which [tally.excused] counts them.
@@ -1620,6 +1620,10 @@ const (
 	// type: it is checked against s4ql's rules by [pair.checkRefused], as [stmttest.UpsertRefusals]
 	// gives them, and not run in SQLite.
 	excusedUpsert = "an upsert refused by the rules of its types, checked against s4ql's rules"
+	// excusedAdd is a column that is added to a table whose rows the transaction deleted, and that has no
+	// value for them, which SQLite takes: it is checked against [stmttest.RuleOfAdd] by
+	// [pair.checkRefused], and not run in SQLite.
+	excusedAdd = "a column for a table that the transaction emptied, checked against s4ql's rule"
 	// excusedLevel is a begin with another isolation level than the default and serializable, which
 	// s4ql refuses by its rule, where mattn ignores the level: it is checked against the rule by
 	// [pair.begin], and nothing is begun in SQLite.
@@ -1741,12 +1745,16 @@ type pair struct {
 	distinct bool
 	// countDistinct is whether the pair runs a sequence of the profile of count(distinct x).
 	countDistinct bool
+	// body is whether it is one of the profile of common table expressions.
+	body bool
 	// timed is set for a sequence of [stmttest.Time].
 	timed bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
 	exprs bool
-	// filters is the name of the profile of OR or of that of LIKE, if it generates the calls, or "".
+	// filters is the word before the kinds of the profile of OR, of that of LIKE, or of that of IN of a
+	// subquery, if it generates the calls, or "", and sets reports whether the last does.
 	filters string
+	sets    bool
 	// keys is set for a sequence of [stmttest.Keys].
 	keys bool
 	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
@@ -1795,6 +1803,9 @@ type transaction struct {
 	// table or a drop table succeeded in it, and returned once an insert, an update, or a delete
 	// with RETURNING, of slice 14, succeeded in it.
 	wrote, written, failed, created, dropped, returned bool
+	// filled are the tables, folded, that held a row when the transaction began, but for those that it has
+	// dropped since.
+	filled map[string]bool
 }
 
 // kind of the transaction, as the tally names it.
@@ -2037,6 +2048,9 @@ func (p *pair) note(src string, got outcome, o runner) {
 			if dmlNoRows && (strings.HasPrefix(kind, "insert") || strings.HasPrefix(kind, "update") || strings.HasPrefix(kind, "delete")) && p.changedRows(st, runOut, o) {
 				t.written = true
 			}
+			if dmlNoRows && kind == "droptable" {
+				delete(t.filled, st.(*stmt.DropTable).Table.Fold())
+			}
 		case strings.HasPrefix(kind, "insert"):
 			t.wrote = true
 			if p.changedRows(st, runOut, o) {
@@ -2050,6 +2064,7 @@ func (p *pair) note(src string, got outcome, o runner) {
 			t.created = true
 		case kind == "droptable":
 			t.dropped = true
+			delete(t.filled, st.(*stmt.DropTable).Table.Fold())
 		case kind == "select" && t.wrote && len(runOut.rows) > 0 && p.y != nil:
 			p.y[t.kind()+": select ok with rows after a write of the transaction"]++
 		}
@@ -2471,7 +2486,7 @@ func (p *pair) begin(src string, c call) (outcome, string) {
 		_, err := oTx.ExecContext(ctx, "pragma query_only = 1")
 		is.NotError(tb, err)
 	}
-	p.tx = &transaction{s: sTx, o: oTx, readOnly: opts.ReadOnly}
+	p.tx = &transaction{s: sTx, o: oTx, readOnly: opts.ReadOnly, filled: p.filledTables(oTx)}
 	if p.y != nil {
 		p.y[p.tx.kind()+" begin ok"]++
 		p.y["begin ok"]++
@@ -3268,6 +3283,8 @@ func (p *pair) checkRefused(src string, s stmt.Statement, runs [][]any, got outc
 		switch {
 		case want != "":
 			kind = excusedArgument
+		case addOf(s) != nil:
+			want, kind = p.addRefusal(addOf(s), o), excusedAdd
 		case len(args) == s.Parameters() && upsertOf(s) != nil:
 			// The engine gives the refusals of an upsert in an order of its own too.
 			refusals := p.upsertRefusals(src, upsertOf(s), boundArgs(args), o)
@@ -3302,6 +3319,59 @@ func (p *pair) checkRefused(src string, s stmt.Statement, runs [][]any, got outc
 	}
 	p.y.excused(kind)
 	return ""
+}
+
+// addOf the statement s, if it is an ALTER TABLE ADD COLUMN, or nil.
+func addOf(s stmt.Statement) *stmt.AddColumn {
+	add, _ := s.(*stmt.AddColumn)
+	return add
+}
+
+// addRefusal is the refusal of s by [stmttest.RuleOfAdd], on the table that SQLite has on o, or "".
+func (p *pair) addRefusal(s *stmt.AddColumn, o runner) string {
+	p.tb.Helper()
+	name, columns := p.columnsIn(o, s.Table.Value)
+	st := stmttest.AddState{Table: name}
+	for _, c := range columns {
+		st.Columns = append(st.Columns, c.Name)
+	}
+	if p.tx != nil && name != "" {
+		st.Rows, st.ReadOnly = p.hasRows(o, name), p.tx.readOnly
+		st.Emptied = p.tx.filled[s.Table.Fold()] && !st.Rows
+	}
+	return stmttest.RuleOfAdd(s, st).Refusal
+}
+
+// filledTables are the tables that hold a row on o, by their names folded.
+func (p *pair) filledTables(o runner) map[string]bool {
+	tb := p.tb
+	tb.Helper()
+	rows, err := o.QueryContext(tb.Context(), "select name from sqlite_schema where type = 'table'")
+	is.NotError(tb, err)
+	var names []string
+	for rows.Next() {
+		var name string
+		is.NotError(tb, rows.Scan(&name))
+		names = append(names, name)
+	}
+	is.NotError(tb, rows.Err())
+	is.NotError(tb, rows.Close())
+	filled := map[string]bool{}
+	for _, name := range names {
+		filled[stmt.Name{Value: name}.Fold()] = p.hasRows(o, name)
+	}
+	return filled
+}
+
+// hasRows reports whether the table of the name holds a row on o.
+func (p *pair) hasRows(o runner, name string) bool {
+	p.tb.Helper()
+	rows, err := o.QueryContext(p.tb.Context(), "select 1 from "+stmttest.Quote(name)+" limit 1")
+	is.NotError(p.tb, err)
+	found := rows.Next()
+	is.NotError(p.tb, rows.Err())
+	is.NotError(p.tb, rows.Close())
+	return found
 }
 
 // argumentRefusal is the "not supported" of the first argument of args that s4ql does not support,
@@ -3629,6 +3699,10 @@ func (p *pair) dueRefusal(src string, s stmt.Statement, args []any, r outcome, o
 		return ""
 	}
 	switch {
+	case addOf(s) != nil:
+		if rule := p.addRefusal(addOf(s), o); rule != "" {
+			return fmt.Sprintf("%q: s4ql gives %v, and s4ql's rule refuses it with %q", src, r, rule)
+		}
 	case upsertOf(s) != nil:
 		if refusals := p.upsertRefusals(src, upsertOf(s), boundArgs(args), o); len(refusals) > 0 {
 			return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and the rules refuse it first with one of %q", src, args, r, refusals)
@@ -4513,7 +4587,7 @@ func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runne
 		var wide []stmt.Term
 		for _, c := range where {
 			if q := c.Value.Subquery; q > 0 && c.Operator != stmt.OpExists && !subs[q-1].HasAggregate() && len(subs[q-1].GroupBy) == 0 {
-				if _, columns := p.columnsIn(o, subs[q-1].Table.Value); subs[q-1].Columns == nil && len(columns) > 1 {
+				if _, columns := p.columnsIn(o, subs[q-1].Table.Value); subs[q-1].Columns == nil && subs[q-1].Results == nil && len(columns) > 1 {
 					wide = append(wide, c.Value)
 				}
 			}
@@ -5156,6 +5230,22 @@ var sequences = map[string][]step{
 		{callBeginReadOnly, "", `begin read-only`},
 		{callQueryRow, "select 3 as n", `query row: row ["int64:3"]`},
 		{callBeside, "select 4 as n", `query beside the transaction: columns "n" of types "", rows ["int64:4"]`},
+		{callRollback, "", `rollback`},
+	},
+	// A column that only a table without rows takes, on a table that the same text drops and creates
+	// again, in a transaction that began when the table had a row, and on one that the text empties.
+	"a column on a table that the text makes again": {
+		{callExec, "create table t3 (k int primary key) strict, without rowid", ""},
+		{callExec, "insert into t3 values (1)", ""},
+		{callBegin, "", ""},
+		{callExec, "drop table t3; create table t3 (k int primary key) strict, without rowid; alter table t3 add c int not null", `exec: 1 affected, last insert id 0`},
+		{callRollback, "", `rollback`},
+		{callBegin, "", ""},
+		{callExec, "delete from t3; alter table t3 add c int not null", ""},
+		{callRollback, "", `rollback`},
+		{callBegin, "", ""},
+		{callQueryRow, "drop table t3", ""},
+		{callExec, "create table t3 (k int primary key) strict, without rowid; alter table t3 add c int not null", ""},
 		{callRollback, "", `rollback`},
 	},
 	// A comparison, a test for NULL, and EXISTS as result columns, and EXISTS as a condition of a
@@ -6785,6 +6875,7 @@ func TestPair(t *testing.T) {
 				{src: "update t4 set v2 = 'z' where v4 = (select v1 from t1) and (select v3 from t3) > v1", want: "s4ql: not supported: subquery 2, of the column t3.v3 of type REAL, compared with the column t4.v1 of type INT", kind: excusedSubqueryType},
 				{src: "select v1 from t4 where v1 = (select v1 from t1 limit ?)", args: []any{int64(-1)}, want: "s4ql: not supported: argument 1, which is a negative integer, for LIMIT, which takes an integer from 0", kind: excusedSubqueryLimit},
 				{src: "delete from t4 where v1 = ? and v1 = (select v1 from t1 limit ?)", args: []any{int64(1), "1"}, want: "s4ql: not supported: argument 2, which is text, for LIMIT, which takes an integer from 0", kind: excusedSubqueryLimit},
+				{src: "update t4 set v2 = 'z' where v1 = (select * from t5) and v4 in (select -v1 from t3)", want: "1/1: sub-select returns 5 columns - expected 1"},
 				{src: "update t4 set v2 = 'z' where v1 = (select * from t5) and v4 = (select * from t3)", want: "s4ql: not supported: second subquery of * of more than one column (at offset " + at("update t4 set v2 = 'z' where v1 = (select * from t5) and v4 = (select * from t3)", "(select * from t3)") + ")", kind: excusedWideSubqueries},
 				{src: "select v1 from t4 where v1 = (select v1 from t1 where v1 = 'a')", want: "s4ql: not supported: a string literal compared with the column t1.v1 of type INT", kind: excusedType},
 				{src: `select v1 from t4 where v1 = (select v1 from t1 where "nope" = 1)`, want: `1/1: no such column: "nope" - should this be a string literal in single-quotes?`, kind: excusedQuotedSubquery},
@@ -7484,6 +7575,17 @@ func TestPair(t *testing.T) {
 				is.True(t, failure != "", src)
 			}
 
+			// Negative: s4ql wrongly adding a column to a table that the transaction emptied must fail.
+			_, failure = p.step("", callBegin, false)
+			is.Equal(t, "", failure)
+			emptied := "delete from t4; alter table t4 add v9 int not null"
+			emptiedParts, splitErr := stmt.Split(emptied)
+			is.NotError(t, splitErr)
+			_, _, failure = p.severalWalk(emptied, false, emptiedParts, splitErr, nil, outcome{call: callExec, affected: "1", lastID: "0"}, p.tx.o)
+			is.True(t, strings.Contains(failure, "which its rules for a statement alone refuse with"), failure)
+			_, failure = p.step("", callRollback, false)
+			is.Equal(t, "", failure)
+
 			// Negative: wrong error on select "nope"; select 1 must fail.
 			src := `select "nope"; select 1`
 			parts, splitErr := stmt.Split(src)
@@ -7964,8 +8066,11 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	k := seed / stmttest.Slots
 	p := newDirectedPair(t, w, k%2 == 0, &seed, y)
 	p.timed = q.Profile() == stmttest.Time
-	if q.Profile() == stmttest.Or || q.Profile() == stmttest.Like {
+	switch q.Profile() {
+	case stmttest.Or, stmttest.Like:
 		p.filters = q.Profile().Name
+	case stmttest.InSubquery:
+		p.filters, p.sets = "in", true
 	}
 	p.exprs = q.Profile() == stmttest.ValuesExprs
 	p.returnings = q.Profile() == stmttest.ReturningExprs
@@ -8011,10 +8116,10 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		}
 		log = append(log, fmt.Sprintf("%v: %v -- with %#v", c, src, runs))
 		if src == next.Src {
-			p.join, p.distinct, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile().AdviceKind()
+			p.join, p.distinct, p.body, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE, q.Profile().AdviceKind()
 		}
 		_, failure := p.stepRuns(src, c, supported, runs)
-		p.supports, p.join, p.distinct = nil, stmttest.Call{}, false
+		p.supports, p.join, p.distinct, p.body = nil, stmttest.Call{}, false, false
 		if failure != "" {
 			fail(failure)
 		}
@@ -8254,7 +8359,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Time:
 		// Include each form in each place, and each advice that is followed.
 		return 80
-	case stmttest.Or, stmttest.Like, stmttest.ValuesExprs:
+	case stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.AddColumns:
 		// Include each advice that is followed, and a write that fails.
 		return 200
 	case stmttest.Conditional, stmttest.ReturningExprs:
@@ -8262,6 +8367,9 @@ func generatedOf(p *stmttest.Profile) uint64 {
 		return 100
 	case stmttest.Keys:
 		// Include each advice that is followed.
+		return 150
+	case stmttest.CTE:
+		// Include each error, and each advice that is followed.
 		return 150
 	}
 	return 13
@@ -8797,6 +8905,15 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 			if failure := sub.judge(p, got); failure != "" {
 				return i, outcome{}, failure
 			}
+			if s, err := stmt.Check(text); err == nil && p.tx != nil {
+				if drop, ok := s.(*stmt.DropTable); ok {
+					// A table that a later part creates is not one that the transaction emptied.
+					filled := p.tx.filled
+					p.tx.filled = maps.Clone(filled)
+					delete(p.tx.filled, drop.Table.Fold())
+					defer func() { p.tx.filled = filled }()
+				}
+			}
 			continue
 		}
 		switch {
@@ -8830,9 +8947,9 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 // of a text of several statements, with args, the arguments of its parameters, on o, as SQLite has
 // the tables there before the part runs, or "" if they give none: the check of the text, an
 // argument that s4ql does not support, as [argumentRefusal] gives it, and, as [pair.checkRefused]
-// judges a statement alone, one of the refusals of an upsert, as [pair.upsertRefusals] gives them,
-// one of the refusals of its arithmetic, as [pair.arithmeticRefusals] gives them, or of the type of
-// a value, as [pair.typeRefusal] gives it.
+// judges a statement alone, that of a column that is added, as [pair.addRefusal] gives it, one of the
+// refusals of an upsert, as [pair.upsertRefusals] gives them, one of the refusals of its arithmetic,
+// as [pair.arithmeticRefusals] gives them, or of the type of a value, as [pair.typeRefusal] gives it.
 func (p *pair) refusedAlone(src string, args []any, o runner) string {
 	s, err := stmt.Check(src)
 	switch {
@@ -8842,6 +8959,8 @@ func (p *pair) refusedAlone(src string, args []any, o runner) string {
 		return ""
 	case argumentRefusal(args) != "":
 		return argumentRefusal(args)
+	case addOf(s) != nil:
+		return p.addRefusal(addOf(s), o)
 	case upsertOf(s) != nil:
 		if refusals := p.upsertRefusals(src, upsertOf(s), boundArgs(args), o); len(refusals) > 0 {
 			return refusals[0]

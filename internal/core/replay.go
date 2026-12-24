@@ -12,8 +12,8 @@ import (
 
 // replayed is what [replay] applied from one commit object.
 type replayed struct {
-	// changes is the number of changes: each table created or dropped, each row upserted, and each
-	// row deleted.
+	// changes is the number of changes: each table or index created or dropped, each column added,
+	// each row upserted, and each row deleted.
 	changes int
 	// annotations that the commit object holds, which replay does not use.
 	annotations int
@@ -48,15 +48,17 @@ func (c *countingReader) Read(p []byte) (int, error) {
 // the cache; and [ErrLogBroken] for a commit object that the reader accepts and that
 // does not fit the cache: a table that is there already or is not there, a primary key of more
 // columns than a write takes, a column position outside the table, a row or a key that does not fit
-// the table, a value of the wrong storage class, a row to change or delete that is not there, an
-// index on a table that is not there or on a column outside the table, an index whose name a table
-// or an index has or that is reserved, and an index to drop that is not there. The cache is right
+// the table, a value of the wrong storage class, a row to change or delete that is not there, a
+// column to add that the table has, that is one too many, or that the rows of the table have no value
+// for, an index on a table that is not there or on a column outside the table, an index whose name a
+// table or an index has or that is reserved, and an index to drop that is not there. The cache is right
 // up to the parent, so such a commit object is wrong, and applying a part of it would leave the
 // cache in a state that the log never had. An error of body, of tick, or of the cache is passed on
 // as it is. After any error, the committed state of the cache is as it was.
 //
-// If the rollback leaves the transaction open, [errRollbackOpen] takes precedence over all
-// these errors. The connection must not be used again.
+// An error of the rollback that stops the instance, as [mustStop] says, takes precedence over all
+// these errors: the transaction stayed open, or a read of the cache failed. The connection must not
+// be used again.
 func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs bugs, wrapRollback func(rollback func() error)) (done replayed, err error) {
 	counted := &countingReader{r: body}
 	r := format.NewCommitReader(counted, name)
@@ -84,7 +86,7 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 		}
 		rollback := func() error {
 			rollbackErr := c.rollback()
-			if errors.Is(rollbackErr, errRollbackOpen) && !bugs.ignoreRollbackOpen {
+			if mustStop(rollbackErr) && (!bugs.ignoreRollbackOpen || !errors.Is(rollbackErr, errRollbackOpen)) {
 				// Only the rollback error is wrapped. The original error may invite a retry,
 				// as it does under the planted bug.
 				err = fmt.Errorf("%w, after: %v", rollbackErr, err)
@@ -225,6 +227,9 @@ func apply(c *conn, change *s4qlpb.Change) (int, error) {
 			return 0, err
 		}
 		return 1, c.drop(t)
+
+	case s4qlpb.Change_AddColumn_case:
+		return applyAddColumn(c, change.GetAddColumn())
 
 	case s4qlpb.Change_UpsertRows_case:
 		return applyUpsertRows(c, change.GetUpsertRows())

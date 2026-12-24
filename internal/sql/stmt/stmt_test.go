@@ -407,24 +407,29 @@ func createTyped(table, column string, typ stmt.Type) string {
 func createColumns(table string, columns []stmt.Column) string {
 	var defs []string
 	for _, c := range columns {
-		def := quote(c.Name.Value) + " " + c.Type.String()
-		if c.PrimaryKey {
-			def += " primary key"
-		}
-		if c.NotNull {
-			def += " not null"
-		}
-		switch {
-		case c.Default.Value != nil:
-			def += " default " + literal(c.Default.Value)
-		case c.Default.Expression.Present():
-			def += " default (" + canonicalExpression(c.Default.Expression) + ")"
-		case c.Default.NotConstant:
-			def += ` default ("s4ql no column"` + strings.Repeat(" || ?", c.Default.Parameters) + ")"
-		}
-		defs = append(defs, def)
+		defs = append(defs, columnText(c))
 	}
 	return fmt.Sprintf("create table %v (%v) strict, without rowid", quote(table), strings.Join(defs, ", "))
+}
+
+// columnText of the column c in the canonical form, as [createColumns] says.
+func columnText(c stmt.Column) string {
+	def := quote(c.Name.Value) + " " + c.Type.String()
+	if c.PrimaryKey {
+		def += " primary key"
+	}
+	if c.NotNull {
+		def += " not null"
+	}
+	switch {
+	case c.Default.Value != nil:
+		def += " default " + literal(c.Default.Value)
+	case c.Default.Expression.Present():
+		def += " default (" + canonicalExpression(c.Default.Expression) + ")"
+	case c.Default.NotConstant:
+		def += ` default ("s4ql no column"` + strings.Repeat(" || ?", c.Default.Parameters) + ")"
+	}
+	return def
 }
 
 // createKeyed is the canonical text of s, as [createColumns] writes one whose key a column says. The names
@@ -595,7 +600,16 @@ func canonical(s stmt.Statement) string {
 		if !s.HasTable() {
 			return "select " + list
 		}
-		from := quote(s.Table.Value)
+		from, with := quote(s.Table.Value), ""
+		if b := s.Body; b != nil && s.Table.Raw == "" {
+			from = "(" + canonical(b.Select) + ")"
+		} else if b != nil {
+			with = "with " + from
+			if b.Columns != nil {
+				with += "(" + quoteNames(b.Columns) + ")"
+			}
+			with += " as (" + canonical(b.Select) + ") "
+		}
 		if s.Alias.Raw != "" {
 			from += " as " + quote(s.Alias.Value)
 		}
@@ -609,7 +623,7 @@ func canonical(s stmt.Statement) string {
 			}
 			from += " on " + strings.TrimPrefix(canonicalWhere(j.On, s.Subqueries), " where ")
 		}
-		return fmt.Sprintf("select %v from %v%v%v", list, from, canonicalWhere(s.Where, s.Subqueries)+groupText(s, canonicalExpression), canonicalOrder(s))
+		return with + fmt.Sprintf("select %v from %v%v%v", list, from, canonicalWhere(s.Where, s.Subqueries)+groupText(s, canonicalExpression), canonicalOrder(s))
 	case *stmt.Update:
 		var set []string
 		for _, a := range s.Set {
@@ -642,6 +656,8 @@ func canonical(s stmt.Statement) string {
 			return "drop index if exists " + quote(s.Index.Value)
 		}
 		return "drop index " + quote(s.Index.Value)
+	case *stmt.AddColumn:
+		return "alter table " + quote(s.Table.Value) + " add column " + columnText(s.Column)
 	}
 	panic(fmt.Sprintf("%T", s))
 }
@@ -942,7 +958,7 @@ func conditionsText(where []stmt.Condition, subqueries []stmt.Select, expression
 			conditions = append(conditions, tested+" "+c.Operator.String())
 			continue
 		}
-		if c.Operator == stmt.OpIn || c.Operator == stmt.OpNotIn {
+		if (c.Operator == stmt.OpIn || c.Operator == stmt.OpNotIn) && c.Value.Subquery == 0 {
 			var list []string
 			for _, v := range c.List {
 				list = append(list, term(v))
@@ -1031,6 +1047,29 @@ func canonicalReturning(r stmt.Returning, expression func(stmt.Expression) strin
 	return " returning " + strings.Join(list, ", ")
 }
 
+// havingText of the condition e of a HAVING of a statement whose subqueries are subqueries: as expression
+// writes it where no subquery is in it, and else each AND and OR in it in parentheses, and IN of a
+// subquery with its canonical text.
+func havingText(e stmt.Expression, subqueries []stmt.Select, expression func(stmt.Expression) string) string {
+	var sets func(e stmt.Expression) bool
+	sets = func(e stmt.Expression) bool { return e.Subquery > 0 || slices.ContainsFunc(e.Operands, sets) }
+	switch {
+	case !sets(e):
+		return expression(e)
+	case e.Kind == stmt.ExprIn:
+		return expression(e.Operands[0]) + " " + e.Operator.String() + " (" + canonical(&subqueries[e.Subquery-1]) + ")"
+	}
+	var list []string
+	for _, o := range e.Operands {
+		text := havingText(o, subqueries, expression)
+		if o.Kind == stmt.ExprOr || o.Kind == stmt.ExprAnd {
+			text = "(" + text + ")"
+		}
+		list = append(list, text)
+	}
+	return strings.Join(list, " "+e.Kind.String()+" ")
+}
+
 func groupText(s *stmt.Select, expression func(stmt.Expression) string) string {
 	var text string
 	if len(s.GroupBy) > 0 {
@@ -1042,7 +1081,7 @@ func groupText(s *stmt.Select, expression func(stmt.Expression) string) string {
 	}
 	var conditions []string
 	for _, e := range s.Having {
-		condition := expression(e)
+		condition := havingText(e, s.Subqueries, expression)
 		if e.Kind == stmt.ExprOr && len(s.Having) > 1 {
 			condition = "(" + condition + ")"
 		}
@@ -1139,6 +1178,10 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 		opened = append(opened, d)
 		return d
 	}
+	if sel, ok := s.(*stmt.Select); ok && (sel.Body != nil || sel.Unread != nil || sel.WithError() != nil) {
+		checkBodies(t, open, src, sel)
+		return
+	}
 	checkPositions(t, src, s)
 	s, ok := withGroups(s)
 	if !ok {
@@ -1164,6 +1207,13 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 	}
 	if r := returningOf(s); r.Results != nil || r.Qualified {
 		checkReturningResults(t, open, src, s, r)
+		return
+	}
+	if _, _, subqueries := statementParts(s); slices.ContainsFunc(subqueries, func(q stmt.Select) bool {
+		return q.Set && (q.Joins != nil || q.Qualified || q.Alias.Raw != "" || len(q.Columns) > 1 || len(q.Results) > 1)
+	}) {
+		// The same holds for a join in the subquery of IN. SQLite refuses one of several columns.
+		is.Equal(t, s.Parameters(), c.Parameters(), src)
 		return
 	}
 	if testsValue(s) || needsTable(s) {
@@ -1225,6 +1275,8 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 		checkCreateIndex(t, open, src, s)
 	case *stmt.DropIndex:
 		checkDropIndex(t, open, src, s)
+	case *stmt.AddColumn:
+		checkAddColumn(t, open, src, s)
 	}
 }
 
@@ -1575,6 +1627,77 @@ func checkDropIndex(t testing.TB, open func(testing.TB) *db, src string, s *stmt
 	d := open(t)
 	d.must(createFor(swapCase(s.Index.Value), "v"))
 	missing(d)
+}
+
+// checkAddColumn is [checkMeaning] of an ALTER TABLE ADD COLUMN, for src and for the canonical text:
+// without the table, SQLite gives `no such table: <Value>`; on a table with the name, also in another
+// case, the error of [stmt.AddColumn.ColumnError], with its offset, also for a column of the name;
+// on such a table with a row, that of [stmt.AddColumn.RowsError]; and otherwise it makes the schema
+// of a table that was created with the column after its last one, whose row then holds the default.
+func checkAddColumn(t testing.TB, open func(testing.TB) *db, src string, s *stmt.AddColumn) {
+	t.Helper()
+	c := s.Column
+	key := stmt.Column{Name: stmt.Name{Value: c.Name.Value + " s4ql k"}, Type: stmt.TypeInt, PrimaryKey: true}
+	other := stmt.Column{Name: stmt.Name{Value: swapCase(c.Name.Value) + " x"}, Type: stmt.TypeText}
+	table := swapCase(s.Table.Value)
+	// with gives a database that has the table with the columns, and a row in it if row.
+	with := func(row bool, columns ...stmt.Column) *db {
+		d := open(t)
+		d.defaultLimit = func(string) int { return exprStepLimit(c.Default.Expression.Random(), 1, 1, false) }
+		d.must(createColumns(table, columns))
+		if row {
+			d.must("insert into " + quote(table) + " (" + quote(key.Name.Value) + ") values (1)")
+		}
+		return d
+	}
+	fails := func(src string, err error, want *sqlerr.Error) {
+		t.Helper()
+		is.Equal(t, sqlerr.CodeError, want.Code, src)
+		is.Equal(t, sqlerr.CodeError, want.ExtendedCode, src)
+		sqliteError(t, src, err, 1, want.Message)
+		if se, _ := errors.AsType[*sqlite.Error](err); se.Offset != want.Offset {
+			t.Fatalf("%q: SQLite gives the offset %v, and the statement %v", src, se.Offset, want.Offset)
+		}
+	}
+	names := []string{key.Name.Value, other.Name.Value}
+	for _, sql := range []string{src, canonical(s)} {
+		sqliteError(t, sql, open(t).exec(sql), 1, "no such table: "+s.Table.Value)
+		taken := c
+		taken.Name = stmt.Name{Value: swapCase(c.Name.Value)}
+		taken.PrimaryKey, taken.NotNull, taken.Default = false, false, stmt.Default{}
+		fails(sql, with(true, key, taken).exec(sql), s.ColumnError(table, []string{key.Name.Value, taken.Name.Value}))
+		if e := s.ColumnError(table, names); e != nil {
+			fails(sql, with(false, key, other).exec(sql), e)
+			fails(sql, with(true, key, other).exec(sql), e)
+			continue
+		}
+		d := with(false, key, other)
+		is.Equal(t, 0, d.parameters(sql), sql)
+		d.must(sql)
+		if got, want := d.schema(), with(false, key, other, c).schema(); got != want {
+			t.Fatalf("%q: SQLite records\n%v\nbut for a table that was created with the column\n%v", sql, got, want)
+		}
+		d = with(true, key, other)
+		if e := s.RowsError(); e != nil {
+			fails(sql, d.exec(sql), e)
+			continue
+		}
+		d.must(sql)
+		var want stmt.Value = stmt.Null{}
+		if c.Default.Value != nil {
+			want = c.Default.Value
+		}
+		is.Equal(t, show(withoutNegativeZero(want)), show(d.value("select "+quote(c.Name.Value)+" from "+quote(table))), sql)
+	}
+	is.Equal(t, c.Default.Parameters, s.Parameters(), src)
+}
+
+// withoutNegativeZero is v, or 0.0 for a -0.0, which SQLite stores as 0.0.
+func withoutNegativeZero(v stmt.Value) stmt.Value {
+	if r, ok := v.(stmt.Real); ok && r == 0 {
+		return stmt.Real(0)
+	}
+	return v
 }
 
 // checkCreateTable is [checkMeaning] of a CREATE TABLE: the schema that SQLite records for src is
@@ -4488,8 +4611,8 @@ var subqueryReads [2]atomic.Int64
 // subquery, as the span of the select holds it, run alone with its arguments, on the tables as they
 // are before src: of its column in its first row, or NULL without a row. So the parentheses, the
 // span of each select, and the numbers of the parameters are those of the text, and the value of a
-// subquery is that of its first row before the statement changes any. The canonical text does the
-// same. A select gives the same rows, by the same names, and an update or a delete the same count of
+// subquery is that of its first row before the statement changes any. The subquery of IN is a list of a
+// ? for each of its rows there. The canonical text does the same. A select gives the same rows, by the same names, and an update or a delete the same count of
 // changes, the same rows of RETURNING, and the same rows left in its table. SQLite gives `no such
 // table` for src without any table, and for the table of a subquery that is not the table of the
 // statement without that table. A subquery of * of a table of more than one column gives `row value
@@ -4622,7 +4745,7 @@ func checkSubqueries(t testing.TB, open func(testing.TB) *db, src string, s stmt
 			// SQLite names the fault in a select, and the number of the columns in an update and a
 			// delete, but for != with the subquery on the left, where it names the fault too.
 			want := "row value misused"
-			if !isSelect && (!c.ValueFirst || c.Operator != stmt.OpNotEqual) {
+			if q.Set || !isSelect && (!c.ValueFirst || c.Operator != stmt.OpNotEqual) {
 				want = fmt.Sprintf("sub-select returns %v columns - expected 1", n)
 			}
 			_, _, err := build("").run(src, args)
@@ -4660,6 +4783,20 @@ func checkSubqueries(t testing.TB, open func(testing.TB) *db, src string, s stmt
 		_, rows, err := sub.run(src[q.Span.Start:q.Span.End], args[before:before+own])
 		if err != nil && (!errors.Is(err, errBudgetExceeded) || len(rows) == 0) {
 			t.Fatalf("%q: the subquery %q: %v", src, src[q.Span.Start:q.Span.End], err)
+		}
+		if q.Set {
+			if err != nil {
+				// The values are not all read.
+				return true
+			}
+			values := make([]stmt.Value, len(rows))
+			for i, row := range rows {
+				values[i] = row[0]
+			}
+			text = text[:sp.Start] + "(" + strings.TrimSuffix(strings.Repeat("?, ", len(rows)), ", ") + ")" + text[sp.End:]
+			textArgs = slices.Concat(textArgs[:before], values, textArgs[before+own:])
+			subqueryReads[min(len(rows), 1)].Add(1)
+			continue
 		}
 		var v stmt.Value = stmt.Null{}
 		if exists := leaves(where)[slices.IndexFunc(leaves(where), func(c stmt.Condition) bool { return c.Value.Subquery == k+1 })].Operator == stmt.OpExists; exists {
@@ -4964,7 +5101,8 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 	// statement with an error of its columns, or of its rows, stops SQLite's parse before its end.
 	ct, table := s.(*stmt.CreateTable)
 	insert, rows := s.(*stmt.Insert)
-	if (!table || ct.ColumnsError() == nil) && (!rows || insert.RowsError() == nil) {
+	add, column := s.(*stmt.AddColumn)
+	if (!table || ct.ColumnsError() == nil) && (!rows || insert.RowsError() == nil) && (!column || !add.Column.Default.NotConstant) {
 		tail := oracle.Judge(src).Tail
 		if src[b.End-1] == ';' && tail != b.End || src[b.End-1] != ';' && tail != len(src) {
 			t.Fatalf("%q: span %v, SQLite's tail %v", src, b, tail)
@@ -5068,6 +5206,12 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 		}
 	case *stmt.DropIndex:
 		names = []stmt.Name{s.Index}
+	case *stmt.AddColumn:
+		names = []stmt.Name{s.Table, s.Column.Name}
+		if s.Column.Name.Offset < s.Table.Offset+len(s.Table.Raw) {
+			t.Fatalf("%q: column %q at %v", src, s.Column.Name.Raw, s.Column.Name.Offset)
+		}
+		checkDefault(t, src, b, s.Column)
 	}
 	for _, n := range names {
 		if n.Offset < b.Start || n.Offset+len(n.Raw) > b.End || src[n.Offset:n.Offset+len(n.Raw)] != n.Raw {
@@ -5078,7 +5222,7 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 
 // checkSelectPositions of the select s of src in the bounds b, after as many parameters, whose
 // subqueries are those of subs, or of a subquery, without subqueries of its own, for a nil subs, the
-// subquery of EXISTS if exists: its select list comes first, with the subqueries of its EXISTS, its
+// subquery of EXISTS if exists, or of IN if its Set says so: its select list comes first, with the subqueries of its EXISTS, its
 // conditions after its table, the columns of ORDER BY after them, each after the one before it, and
 // the LIMIT after them, with a ? numbered after those of the conditions and of their subqueries. A
 // subquery has one column, but that of EXISTS, which has any select list. It moves parameters past
@@ -5095,7 +5239,10 @@ func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 	if s.Columns != nil && len(s.Columns) == 0 {
 		t.Fatalf("%q: an empty list of columns", src)
 	}
-	if subs == nil && (!exists && (len(s.Columns) > 1 || s.Results != nil && (len(s.Results) != 1 || !s.HasAggregate() && s.GroupBy == nil)) || s.Subqueries != nil) {
+	if s.Set && subs != nil {
+		t.Fatalf("%q: a statement that is the subquery of IN", src)
+	}
+	if subs == nil && (!exists && !s.Set && (len(s.Columns) > 1 || s.Results != nil && (len(s.Results) != 1 || !s.HasAggregate() && s.GroupBy == nil)) || s.Subqueries != nil) {
 		t.Fatalf("%q: a subquery of %v columns, %v result columns, and %v subqueries", src, len(s.Columns), len(s.Results), len(s.Subqueries))
 	}
 	if s.Distinct && (s.DistinctAt < b.Start || !strings.EqualFold(src[s.DistinctAt:s.DistinctAt+len("distinct")], "distinct")) {
@@ -5113,9 +5260,6 @@ func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 		names = append(names, checkConditions(t, src, b, j.Table.Offset+len(j.Table.Raw), parameters, j.On, subs)...)
 	}
 	names = append(names, checkConditions(t, src, b, s.Table.Offset+len(s.Table.Raw), parameters, s.Where, subs)...)
-	if subs != nil {
-		subs.done(t, src)
-	}
 	end := conditionsEnd(s.Table.Offset+len(s.Table.Raw), s.Where)
 	for _, key := range s.GroupBy {
 		if key.Kind == stmt.ExprValue || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool {
@@ -5127,7 +5271,10 @@ func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 		names = append(names, checkExpression(t, src, b, &end, parameters, key)...)
 	}
 	for _, e := range s.Having {
-		names = append(names, checkExpression(t, src, b, &end, parameters, e)...)
+		names = append(names, checkHaving(t, src, b, &end, parameters, e, subs)...)
+	}
+	if subs != nil {
+		subs.done(t, src)
 	}
 	if s.OrderBy != nil && len(s.OrderBy) == 0 {
 		t.Fatalf("%q: an empty ORDER BY", src)
@@ -5546,6 +5693,59 @@ func checkTerm(t testing.TB, src string, b stmt.Span, end, parameters *int, v st
 	return nil
 }
 
+// checkSet of the term v, the subquery of IN, as [checkTerm] checks another subquery.
+func checkSet(t testing.TB, src string, b stmt.Span, end, parameters *int, v stmt.Term, subs *subqueryState) []stmt.Name {
+	t.Helper()
+	if subs == nil || v.Subquery > len(subs.all) || !subs.all[v.Subquery-1].Set {
+		t.Fatalf("%q: IN of the subquery %v, which is not one of IN", src, v.Subquery)
+	}
+	return checkTerm(t, src, b, end, parameters, v, subs)
+}
+
+// checkHaving of the condition e of a HAVING, as [checkExpression] checks an expression, with the
+// subqueries of IN in it, which are the next ones of subs.
+func checkHaving(t testing.TB, src string, b stmt.Span, end, parameters *int, e stmt.Expression, subs *subqueryState) []stmt.Name {
+	t.Helper()
+	var sets func(e stmt.Expression) bool
+	sets = func(e stmt.Expression) bool { return e.Subquery > 0 || slices.ContainsFunc(e.Operands, sets) }
+	if !sets(e) {
+		return checkExpression(t, src, b, end, parameters, e)
+	}
+	if e.Span.Start < *end || e.Span.End > b.End || e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) || e.Function != 0 {
+		t.Fatalf("%q: the condition %+v after %v", src, e, *end)
+	}
+	var names []stmt.Name
+	switch e.Kind {
+	case stmt.ExprOr, stmt.ExprAnd:
+		if len(e.Operands) < 2 {
+			t.Fatalf("%q: %v of %v operands", src, e.Kind, len(e.Operands))
+		}
+		for _, o := range e.Operands {
+			names = append(names, checkHaving(t, src, e.Span, end, parameters, o, subs)...)
+		}
+	case stmt.ExprIn:
+		if len(e.Operands) != 1 || e.Operator != stmt.OpIn && e.Operator != stmt.OpNotIn || subs == nil || e.Subquery > len(subs.all) {
+			t.Fatalf("%q: IN of the subquery %v of %v operands", src, e.Subquery, len(e.Operands))
+		}
+		x := e.Operands[0]
+		if _, null := x.Value.(stmt.Null); null {
+			*end = x.Span.End
+		} else {
+			names = checkExpression(t, src, e.Span, end, parameters, x)
+		}
+		q := subs.all[e.Subquery-1].Span
+		open := strings.LastIndexByte(src[:q.Start], '(')
+		for !onlySpace(src[open+1 : q.Start]) {
+			open = strings.LastIndexByte(src[:open], '(')
+		}
+		names = append(names, checkSet(t, src, b, end, parameters, stmt.Term{Subquery: e.Subquery, Span: stmt.Span{Start: open, End: e.Span.End}}, subs)...)
+	default:
+		t.Fatalf("%q: a subquery in %v", src, e.Kind)
+	}
+	*end = e.Span.End
+	return names
+}
+
 // checkExists of a statement of src in the bounds b, after the end of what comes before it and after
 // as many parameters, at the span sp, of the subquery k of subs: EXISTS, a parenthesis, the select of
 // the next subquery of subs, and a parenthesis, with only spaces and comments between them. It moves
@@ -5652,6 +5852,12 @@ func checkConditions(t testing.TB, src string, b stmt.Span, end int, parameters 
 		case stmt.OpIn, stmt.OpNotIn, stmt.OpLike, stmt.OpNotLike:
 			// The tested side, then the elements of the list, each after the one before it, none a
 			// subquery. That of LIKE holds the pattern, and the escape character if there is one.
+			if v := c.Value; v.Subquery > 0 && c.List == nil && !c.ValueFirst {
+				// IN of a subquery, after the tested side.
+				column(c)
+				names = append(names, checkSet(t, src, b, &end, parameters, v, subs)...)
+				continue
+			}
 			if (c.Operator == stmt.OpLike || c.Operator == stmt.OpNotLike) && len(c.List) > 2 {
 				t.Fatalf("%q: %v with %v operands after it", src, c.Operator, len(c.List))
 			}

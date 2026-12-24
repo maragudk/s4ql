@@ -598,11 +598,11 @@ internal/core/cache.go newTable remove statement: t.inKey[position] = true =>
 	The table of newTable serves only to declare the table in the cache and to give it back: its key columns are then declared not null, which a primary key of a table without rowid is anyway, and the core reads the key from the schema when it looks the table up.
 internal/core/cache.go newTable boolean: true => false
 	The table of newTable serves only to declare the table in the cache and to give it back: its key columns are then declared not null, which a primary key of a table without rowid is anyway, and the core reads the key from the schema when it looks the table up.
-internal/core/cache.go table.createSQL remove statement: b.WriteString(" ") =>
+internal/core/cache.go column.declare remove statement: b.WriteString(" ") =>
 	The name of the column is in double quotes, and SQLite's tokenizer ends it at its closing quote, so the type after it needs no space.
-internal/core/cache.go table.createSQL condition: err != nil => false
+internal/core/cache.go column.declare condition: err != nil => false
 	No test can reach it: typeSQL fails only for a type that the table, which the core checked when it was created or loaded, cannot have.
-internal/core/cache.go table.createSQL remove statement: return "", err =>
+internal/core/cache.go column.declare remove statement: return err =>
 	No test can reach it: typeSQL fails only for a type that the table, which the core checked when it was created or loaded, cannot have.
 internal/core/tx.go Tx.spoolCommit condition: err != nil => false #8
 	The commit writer keeps its first error and gives it again at Close, which fails the commit with the same error.

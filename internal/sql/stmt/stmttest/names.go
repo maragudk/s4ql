@@ -96,8 +96,8 @@ func Named(q *stmt.Select, tables ...[]TableColumn) *stmt.Select {
 		for i, o := range q.OrderBy {
 			at := o.Position - 1
 			if o.Position == 0 {
-				if o.Expression.Present() || o.Name.Qualifier != "" || o.Result > 0 && o.Name.Raw[0] >= '0' && o.Name.Raw[0] <= '9' {
-					// The position of a result column before the first *.
+				if o.Expression.Present() || o.Name.Qualifier != "" || o.Result > 0 && (o.Name.Raw == "" || o.Name.Raw[0] >= '0' && o.Name.Raw[0] <= '9') {
+					// The position of a result column before the first *, or a term of a [BodyModel].
 					continue
 				}
 				at = slices.IndexFunc(names, func(n resultName) bool { return n.name == o.Name.Fold() })

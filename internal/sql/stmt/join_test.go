@@ -150,7 +150,7 @@ func TestJoinRefusals(t *testing.T) {
 		{"select * from a,b", "comma join"},
 		{"select * from a join b", "join without ON"},
 		{"select * from a cross join b", "join without ON"},
-		{"select * from a join (select * from b) as c on c.k=a.k", "subquery in FROM"},
+		{"select * from a join (select * from b) as c on c.k=a.k", "CTE or subquery in FROM beside another table; write its table in its place, with its conditions in WHERE"},
 		{"select * from a where k=(select k from b join c on b.k=c.k)", "join in a subquery" + alone},
 		{"update a set v=1 from b join c on b.k=c.k", "join in UPDATE"},
 		{"delete from a where exists (select * from b join c on b.k=c.k)", "join in DELETE" + alone},

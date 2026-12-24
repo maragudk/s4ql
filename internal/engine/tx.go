@@ -467,10 +467,10 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	planted.operandsReversed, planted.excludedNoDefault, planted.randomOnce = c.e.bugs.operandsReversed, c.e.bugs.excludedNoDefault, c.e.bugs.randomOnce
 	planted.timePerRow, planted.timeDefaultFrozen, planted.timePerDefault = c.e.bugs.timePerRow, c.e.bugs.timeDefaultFrozen, c.e.bugs.timePerDefault
 	planted.timeWithDate, planted.timeYearUnsigned = c.e.bugs.timeWithDate, c.e.bugs.timeYearUnsigned
-	planted.rowBugs, planted.nameBugs, planted.valueBugs, planted.returningBugs = c.e.bugs.rowBugs, c.e.bugs.nameBugs, c.e.bugs.valueBugs, c.e.bugs.returningBugs
+	planted.rowBugs, planted.nameBugs, planted.valueBugs, planted.returningBugs, planted.columnBugs = c.e.bugs.rowBugs, c.e.bugs.nameBugs, c.e.bugs.valueBugs, c.e.bugs.returningBugs, c.e.bugs.columnBugs
 	order := c.e.order(p)
 	how := c.e.reading(false)
-	how.usage = &r.spool
+	how.usage, how.sets = &r.spool, &r.sets
 	ctx = r.spool.Context(ctx)
 	if c.e.bugs.outsideTx || c.e.bugs.aggSubqueryOutsideTx || c.e.bugs.groupScalarOutside {
 		// The planted bug: subqueries (or aggregate subqueries) read the newest committed state on a
@@ -556,7 +556,7 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 		return nil, err
 	}
 	how := c.e.queryReading(q)
-	how.usage = &r.spool
+	how.usage, how.sets = &r.spool, &r.sets
 	ctx = r.spool.Context(ctx)
 	var endTx interface{ end(context.Context) error } = inTx{}
 	if a, _ := q.aggregate(); c.e.bugs.countOutsideTx && a != nil && t.write != nil {

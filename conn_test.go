@@ -1246,6 +1246,12 @@ func rowsText(t *testing.T, db querier, src string, args ...any) string {
 	t.Helper()
 	rows, err := db.QueryContext(t.Context(), src, args...)
 	is.NotError(t, err, src)
+	return textOf(t, rows)
+}
+
+// textOf rows is their text as [rowsText] gives it. It closes them.
+func textOf(t *testing.T, rows *sql.Rows) string {
+	t.Helper()
 	columns, err := rows.Columns()
 	is.NotError(t, err)
 	types, err := rows.ColumnTypes()
@@ -1852,6 +1858,90 @@ func TestIndexes(t *testing.T) {
 		_, err = db.ExecContext(t.Context(), "drop index kept")
 		sqliteError(t, 1, 1, "no such index: kept", err)
 		is.Equal(t, "k INT: 1; 3", rowsText(t, db, "select k from x where s >= 'a'"))
+	})
+}
+
+func TestAddColumn(t *testing.T) {
+	const create = "create table x (k int primary key, s text) strict, without rowid"
+
+	t.Run("should run statements that were prepared before a column was added with the column, on their connection and on another, and after a roll back without it", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, create, "insert into x values (1, 'a')")
+		prepare := func(src string) *sql.Stmt {
+			t.Helper()
+			p, err := db.PrepareContext(t.Context(), src)
+			is.NotError(t, err)
+			t.Cleanup(func() { is.NotError(t, p.Close()) })
+			return p
+		}
+		read := func(p *sql.Stmt, args ...any) string {
+			t.Helper()
+			rows, err := p.QueryContext(t.Context(), args...)
+			is.NotError(t, err)
+			return textOf(t, rows)
+		}
+		all, named, every := prepare("select * from x"), prepare("insert into x (s, k) values (?, ?)"), prepare("insert into x values (?, ?)")
+		add, back := prepare("alter table x add column n int not null default 7"), prepare("insert into x (k) values (?) returning *")
+		_, err := every.ExecContext(t.Context(), 2, "b")
+		is.NotError(t, err)
+		is.Equal(t, "k INT, s TEXT: 1 a; 2 b", read(all))
+
+		tx, err := db.BeginTx(t.Context(), nil)
+		is.NotError(t, err)
+		_, err = tx.StmtContext(t.Context(), add).ExecContext(t.Context())
+		is.NotError(t, err)
+		rows, err := tx.StmtContext(t.Context(), all).QueryContext(t.Context())
+		is.NotError(t, err)
+		is.Equal(t, "k INT, s TEXT, n INT: 1 a 7; 2 b 7", textOf(t, rows))
+		is.Equal(t, "k INT, s TEXT: 1 a; 2 b", read(all))
+		is.NotError(t, tx.Rollback())
+		is.Equal(t, "k INT, s TEXT: 1 a; 2 b", read(all))
+
+		_, err = add.ExecContext(t.Context())
+		is.NotError(t, err)
+		is.Equal(t, "k INT, s TEXT, n INT: 1 a 7; 2 b 7", read(all))
+		_, err = named.ExecContext(t.Context(), "c", 3)
+		is.NotError(t, err)
+		_, err = every.ExecContext(t.Context(), 4, "d")
+		sqliteError(t, 1, 1, "table x has 3 columns but 2 values were supplied", err)
+		is.Equal(t, "k INT, s TEXT, n INT: 5 <nil> 7", read(back, 5))
+		_, err = add.ExecContext(t.Context())
+		sqliteError(t, 1, 1, "duplicate column name: n", err)
+
+		// Another instance replays the column.
+		want := "k INT, s TEXT, n INT: 1 a 7; 2 b 7; 3 c 7; 5 <nil> 7"
+		is.Equal(t, want, read(all))
+		is.NotError(t, db.Close())
+		is.Equal(t, want, rowsText(t, w.serve(t, "b"), "select * from x"))
+	})
+
+	t.Run("should give SQLite's errors, and refuse the other forms of alter table when they are prepared", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, create, "insert into x values (1, 'a')")
+		for src, want := range map[string]string{
+			"alter table nosuch add n int":                    "no such table: nosuch",
+			"alter table x add S int":                         "duplicate column name: S",
+			"alter table x add n int primary key":             "Cannot add a PRIMARY KEY column",
+			"alter table x add n int not null":                "Cannot add a NOT NULL column with default value NULL",
+			"alter table x add n text default current_date":   "Cannot add a column with non-constant default",
+			"alter table x add n int not null default (s)":    "default value of column [n] is not constant",
+			"alter table x add n int default (1) not null, m": "near \",\": syntax error",
+		} {
+			_, err := db.ExecContext(t.Context(), src)
+			sqliteError(t, 1, 1, want, err)
+		}
+		for src, want := range map[string]string{
+			"alter table x rename to y":      "ALTER TABLE RENAME TO; in one transaction, ",
+			"alter table x rename s to z":    "ALTER TABLE RENAME COLUMN; in one transaction, ",
+			"alter table x drop column s":    "ALTER TABLE DROP COLUMN; in one transaction, ",
+			"alter table x add n int unique": "UNIQUE on an added column; ",
+		} {
+			_, err := db.PrepareContext(t.Context(), src)
+			is.True(t, strings.HasPrefix(notSupported(t, err), want), fmt.Sprint(src, ": ", err))
+		}
+		is.Equal(t, "k INT, s TEXT: 1 a", rowsText(t, db, "select * from x"))
 	})
 }
 
@@ -5406,7 +5496,7 @@ func TestSelectList(t *testing.T) {
 		}{
 			{"select not exists (select * from items)", nil, "NOT operator; select EXISTS (...), which is 0 where NOT EXISTS is 1 (at offset 7)"},
 			{"select n = 1 and s = 'a' from items", nil, "AND as a value (at offset 7)"},
-			{"select k in (select k from items) from items", nil, "IN of a subquery (at offset 7)"},
+			{"select k in (select k from items) from items", nil, "IN of a subquery as a value; run the subquery as a statement of its own first, and write its values in the list (at offset 7)"},
 			{"select n = 'a' from items", nil, "an integer compared with text (at offset 7)"},
 			{"select ? = n from items", []any{"a"}, "text compared with an integer (at offset 7)"},
 			{"select exists (select * from items where n = s)", nil, "the column items.s of type TEXT compared with the column items.n of type INT"},
@@ -5814,9 +5904,9 @@ func TestIn(t *testing.T) {
 		is.Equal(t, "s4ql: integer overflow in + (at offset 37)", err.Error())
 
 		for _, c := range []struct{ src, want string }{
-			{"select id from users where id in ()", "empty IN list (at offset 34)"},
-			{"select id from users where id in (select id from users)", "IN of a subquery (at offset 27)"},
-			{"select id from users where id in users", "IN of a table (at offset 27)"},
+			{"select id from users where id in ()", "empty IN list; write 0 for IN and 1 for NOT IN, or as a condition 1 = 0 and 1 = 1 (at offset 34)"},
+			{"select id from users u where id in (select id from users where name = u.name)", "correlated subquery in IN; join its table with the conditions of the subquery and the equality in ON, and write SELECT DISTINCT with the primary key in the list (at offset 70)"},
+			{"select id from users where id in users", "IN of a table; write IN (SELECT ... FROM ...) with the column of the table (at offset 27)"},
 			{"select id from users where (id, name) in ((1, 'ada'))", "row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN, or ((a <> 1 OR b <> 2) AND (a <> 3 OR b <> 4)) for NOT IN (at offset 27)"},
 			{"select id from users where id in (1) = 1", "IN as an operand (at offset 27)"},
 			{"select id from users where id in (1, 'ada')", "a string literal compared with the column users.id of type INT"},
@@ -5824,6 +5914,60 @@ func TestIn(t *testing.T) {
 			_, err := db.ExecContext(t.Context(), c.src)
 			is.Equal(t, c.want, notSupported(t, err), c.src)
 		}
+	})
+}
+
+func TestInSubquery(t *testing.T) {
+	setUp := []string{
+		"create table users (id int primary key, name text not null) strict, without rowid",
+		"create table orders (id int primary key, user_id int, total int not null) strict, without rowid",
+		"create index orders_user_id on orders (user_id)",
+		"insert into users values (1, 'ada'), (2, 'bob'), (3, 'cy')",
+		"insert into orders values (1, 1, 10), (2, 1, 20), (3, 3, 30), (4, null, 40)",
+	}
+
+	t.Run("should filter a select, an update, and a delete, directly, prepared again with other arguments, and in a transaction", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, setUp...)
+
+		is.Equal(t, "name TEXT: ada; cy", rowsText(t, db, "select name from users where id in (select user_id from orders)"))
+		is.Equal(t, "name TEXT: ", rowsText(t, db, "select name from users where id not in (select user_id from orders)"))
+		is.Equal(t, "name TEXT: bob", rowsText(t, db, "select name from users where id not in (select user_id from orders where user_id is not null)"))
+
+		p, err := db.PrepareContext(t.Context(), "select name from users where id in (select user_id from orders where total >= ?) and id <= ?")
+		is.NotError(t, err)
+		for _, c := range []struct {
+			total, id int
+			want      string
+		}{{10, 3, "ada cy"}, {25, 3, "cy"}, {25, 2, ""}} {
+			rows, err := p.QueryContext(t.Context(), c.total, c.id)
+			is.NotError(t, err)
+			var names []string
+			for rows.Next() {
+				var name string
+				is.NotError(t, rows.Scan(&name))
+				names = append(names, name)
+			}
+			is.NotError(t, rows.Err())
+			slices.Sort(names)
+			is.Equal(t, c.want, strings.Join(names, " "))
+		}
+		is.NotError(t, p.Close())
+
+		tx, err := db.BeginTx(t.Context(), nil)
+		is.NotError(t, err)
+		res, err := tx.ExecContext(t.Context(), "delete from orders where user_id in (select id from users where name = ?)", "ada")
+		is.Equal(t, int64(2), affected(t, res, err))
+		// The subquery sees the changes of the transaction, and the table as it is before the update.
+		res, err = tx.ExecContext(t.Context(), "update users set name = 'gone' where id not in (select user_id from orders where user_id is not null) and name in (select name from users)")
+		is.Equal(t, int64(2), affected(t, res, err))
+		is.Equal(t, "id INT: 1; 2", rowsText(t, tx, "select id from users where name = 'gone'"))
+		is.NotError(t, tx.Rollback())
+		is.Equal(t, "id INT: 1; 3", rowsText(t, db, "select id from users where id in (select user_id from orders)"))
+
+		_, err = db.QueryContext(t.Context(), "select id from users where id in (select id, user_id from orders)")
+		sqliteError(t, 1, 1, "sub-select returns 2 columns - expected 1", err)
 	})
 }
 

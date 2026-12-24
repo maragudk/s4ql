@@ -126,6 +126,20 @@ func TestCheckCreateTable(t *testing.T) {
 	}
 }
 
+func TestCheckAddColumn(t *testing.T) {
+	t.Run("should accept a column with a default, without one, and with a default that is computed", func(t *testing.T) {
+		for _, dflt := range []*s4qlpb.Expression{nil, literal(text("a")), literal(null()), goqiteID()} {
+			is.NotError(t, format.CheckAddColumn(addColumn("t", "c", s4qlpb.Type_TYPE_TEXT, dflt).GetAddColumn()))
+		}
+	})
+
+	t.Run("should refuse nil, no column, and a default of another type as malformed", func(t *testing.T) {
+		assertRefusal(t, format.CheckAddColumn(nil), format.ErrMalformed, "malformed: change has no kind")
+		assertRefusal(t, format.CheckAddColumn(s4qlpb.AddColumn_builder{Table: new("t")}.Build()), format.ErrMalformed, "malformed: change.add_column has no column")
+		assertRefusal(t, format.CheckAddColumn(addColumn("t", "c", s4qlpb.Type_TYPE_INT, literal(text("a"))).GetAddColumn()), format.ErrMalformed, "change.add_column.column.default")
+	})
+}
+
 func TestCheckCreateIndex(t *testing.T) {
 	t.Run("should accept a valid create index", func(t *testing.T) {
 		is.NotError(t, format.CheckCreateIndex(createIndex("i", "t", descending(1), ascending(0)).GetCreateIndex()))

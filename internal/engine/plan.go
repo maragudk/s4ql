@@ -7,7 +7,9 @@ import (
 	"strconv"
 	"strings"
 
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
@@ -15,8 +17,8 @@ import (
 // the statement writes them, and nothing of the catalogue: the operators look the names up in the
 // transaction that runs the plan, which is where SQLite's errors about names come from.
 //
-// A plan is a [*CreateTable], a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*Insert], an
-// [*Update], a [*Delete], or a [*Query]. An insert, an update, a delete, and a query read their
+// A plan is a [*CreateTable], a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*AddColumn],
+// an [*Insert], an [*Update], a [*Delete], or a [*Query]. An insert, an update, a delete, and a query read their
 // rows from a tree of [Node]s.
 type Plan interface {
 	plan()
@@ -91,6 +93,20 @@ type CreateIndex struct {
 type DropIndex struct {
 	Index    stmt.Name
 	IfExists bool
+}
+
+// AddColumn adds a column to a table, which must exist and have no column of its name, after its last
+// column. SQLite refuses a column that is its PrimaryKey, once it has checked everything else that
+// it checks before the rows of the table. WithRows is the error that SQLite gives for the column on
+// a table that has a row, as [stmt.AddColumn.RowsError] gives it, or nil; [Format] does not print it.
+type AddColumn struct {
+	Table      stmt.Name
+	Column     ColumnDef
+	PrimaryKey bool
+	WithRows   error
+	// SQL is the text of the column, as [stmt.AddColumn] gives it, which decides whether SQLite takes
+	// the statement under the length limit. [Format] does not print it.
+	SQL string
 }
 
 // Insert inserts the rows of Source into a table, each as a new row. Source gives a value for each
@@ -172,13 +188,26 @@ type Delete struct {
 // or a subquery of EXISTS, which an [*Exists] names. A scalar subquery gives its only value,
 // NULL without a row, or an error at its second row. A subquery reads the state that
 // the statement reads, once, before the statement gives or changes any row.
+//
+// Set reports whether the query is the subquery of IN, whose rows are the elements. It is a query of any
+// shape of its own but with no subquery.
 type Query struct {
+	Set        bool
 	Joins      int // How many tables the query joins to the first.
 	Root       Node
 	Subqueries []*Query
 	// aliased is the select of a query whose GROUP BY names an alias of its select list, which
 	// [Query.resolved] resolves before the query is built, or nil.
 	aliased *stmt.Select
+
+	// Body is what the scan of the query reads in place of a table, or nil. The query of a body, and a
+	// query with one, has the Select that it is planned from.
+	Body   *Body
+	Select *stmt.Select
+	// Unread holds the numbers of the parameters of the common table expressions that nothing reads,
+	// and WithError is SQLite's error for the names of those of the statement, or nil.
+	Unread    []int
+	WithError *sqlerr.Error
 }
 
 // Scan reads one table and, with Inner, looks up the next table for each row.
@@ -305,8 +334,8 @@ type Condition struct {
 	Value    Expr
 	// List holds the elements of [stmt.OpIn] and [stmt.OpNotIn], in the order of the text, or the
 	// pattern of [stmt.OpLike] and [stmt.OpNotLike] and then the escape character, if there is one, each
-	// a literal, a [*Parameter], or an [*Arithmetic], and Value is nil then. It is nil for every other
-	// operator.
+	// a literal, a [*Parameter], or an [*Arithmetic], and Value is nil then. It is nil for IN of a
+	// subquery, which Value names, and for every other operator.
 	List       []Expr
 	ValueFirst bool
 	// On reports whether the condition is one of ON, for the messages that name its clause, and Join is
@@ -463,6 +492,7 @@ func (*CreateTable) plan() {}
 func (*DropTable) plan()   {}
 func (*CreateIndex) plan() {}
 func (*DropIndex) plan()   {}
+func (*AddColumn) plan()   {}
 func (*Insert) plan()      {}
 func (*Update) plan()      {}
 func (*Delete) plan()      {}
@@ -503,11 +533,7 @@ func NewPlan(s stmt.Statement) Plan {
 	case *stmt.CreateTable:
 		p := &CreateTable{Table: s.Table, IfNotExists: s.IfNotExists, PrimaryKey: s.Key(), Key: s.PrimaryKey, SQL: s.SQL}
 		for _, c := range s.Columns {
-			column := ColumnDef{Name: c.Name, Type: columnType(c.Type), Nullable: !c.PrimaryKey && !c.NotNull, NotConstant: c.Default.NotConstant}
-			if c.Default.Value != nil || c.Default.Expression.Present() {
-				column.Default = term(stmt.Term{Value: c.Default.Value, Expression: c.Default.Expression})
-			}
-			p.Columns = append(p.Columns, column)
+			p.Columns = append(p.Columns, columnDef(c))
 		}
 		return p
 	case *stmt.DropTable:
@@ -516,6 +542,12 @@ func NewPlan(s stmt.Statement) Plan {
 		return &CreateIndex{Index: s.Index, IfNotExists: s.IfNotExists, Table: s.Table, Columns: s.Columns, SQL: s.SQL}
 	case *stmt.DropIndex:
 		return &DropIndex{Index: s.Index, IfExists: s.IfExists}
+	case *stmt.AddColumn:
+		p := &AddColumn{Table: s.Table, Column: columnDef(s.Column), PrimaryKey: s.Column.PrimaryKey, SQL: s.SQL}
+		if err := s.RowsError(); err != nil {
+			p.WithRows = err
+		}
+		return p
 	case *stmt.Insert:
 		v := &Values{}
 		for _, terms := range s.Rows() {
@@ -535,12 +567,22 @@ func NewPlan(s stmt.Statement) Plan {
 	case *stmt.Delete:
 		return &Delete{Table: s.Table, Source: rowsOf(s.Table, s.Where), Returning: returningOf(s.Returning), Subqueries: subqueriesOf(s.Subqueries)}
 	case *stmt.Select:
-		q := queryOf(s)
-		q.Joins = len(s.Joins)
-		q.Subqueries = subqueriesOf(s.Subqueries)
+		q := selectOf(s)
+		q.Unread, q.WithError = s.Unread, s.WithError()
 		return q
 	}
 	panic(fmt.Sprintf("engine: a statement of type %T", s))
+}
+
+// selectOf is the plan of the select s, with its subqueries and its body.
+func selectOf(s *stmt.Select) *Query {
+	q := queryOf(s)
+	q.Joins = len(s.Joins)
+	q.Subqueries = subqueriesOf(s.Subqueries)
+	if s.Body != nil {
+		q.Body, q.Select = bodyOf(s), s
+	}
+	return q
 }
 
 // queryOf the select s, without its subqueries. A select without FROM projects one row of no values,
@@ -701,7 +743,9 @@ func subqueriesOf(ss []stmt.Select) []*Query {
 		if ss[i].Subqueries != nil {
 			panic("engine: a subquery with subqueries")
 		}
-		qs = append(qs, queryOf(&ss[i]))
+		q := queryOf(&ss[i])
+		q.Set = ss[i].Set
+		qs = append(qs, q)
 	}
 	return qs
 }
@@ -758,6 +802,9 @@ func conditionsOf(where []stmt.Condition) []Condition {
 		case stmt.OpExists:
 			condition.Value = &Exists{Number: c.Value.Subquery, Offset: c.Value.Span.Start}
 		case stmt.OpIn, stmt.OpNotIn, stmt.OpLike, stmt.OpNotLike:
+			if c.Value.Subquery > 0 {
+				condition.Value = term(c.Value)
+			}
 			for _, e := range c.List {
 				condition.List = append(condition.List, term(e))
 			}
@@ -808,6 +855,29 @@ func term(t stmt.Term) Expr {
 	panic(fmt.Sprintf("engine: a value of type %T", t.Value))
 }
 
+// columnDef of the column c of a statement.
+func columnDef(c stmt.Column) ColumnDef {
+	column := ColumnDef{Name: c.Name, Type: columnType(c.Type), Nullable: !c.PrimaryKey && !c.NotNull, NotConstant: c.Default.NotConstant}
+	if c.Default.Value != nil || c.Default.Expression.Present() {
+		column.Default = term(stmt.Term{Value: c.Default.Value, Expression: c.Default.Expression})
+	}
+	return column
+}
+
+// formatColumn writes the column c of a [CreateTable] or an [AddColumn], as [Format] prints it.
+func formatColumn(b *strings.Builder, c ColumnDef) {
+	fmt.Fprint(b, c.Name.Raw, " ", typeName(c.Type))
+	if c.Nullable {
+		b.WriteString(" NULL")
+	}
+	if c.Default != nil {
+		fmt.Fprint(b, " DEFAULT ", formatExpr(c.Default))
+	}
+	if c.NotConstant {
+		b.WriteString(" DEFAULT not constant")
+	}
+}
+
 // Format the plan p as text: a line for each statement and node, with the nodes that a node reads
 // from indented under it, and every name as the statement writes it. A column of a table that takes
 // NULL has NULL after its type, and every other column is NOT NULL; a column with a default has
@@ -822,16 +892,7 @@ func Format(p Plan) string {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			fmt.Fprint(&b, c.Name.Raw, " ", typeName(c.Type))
-			if c.Nullable {
-				b.WriteString(" NULL")
-			}
-			if c.Default != nil {
-				fmt.Fprint(&b, " DEFAULT ", formatExpr(c.Default))
-			}
-			if c.NotConstant {
-				b.WriteString(" DEFAULT not constant")
-			}
+			formatColumn(&b, c)
 		}
 		b.WriteString(", primary key (")
 		for i, position := range p.PrimaryKey {
@@ -857,6 +918,11 @@ func Format(p Plan) string {
 		b.WriteString(")\n")
 	case *DropIndex:
 		fmt.Fprint(&b, "drop index ", ifClause(p.IfExists, "if exists "), p.Index.Raw, "\n")
+	case *AddColumn:
+		fmt.Fprint(&b, "alter table ", p.Table.Raw, " add column ")
+		formatColumn(&b, p.Column)
+		b.WriteString(ifClause(p.PrimaryKey, " primary key"))
+		b.WriteString("\n")
 	case *Insert:
 		fmt.Fprint(&b, "insert into ", p.Table.Raw)
 		if p.Columns != nil {
@@ -885,6 +951,18 @@ func Format(p Plan) string {
 		b.WriteString("query\n")
 		formatNode(&b, p.Root, 1)
 		formatSubqueries(&b, p.Subqueries)
+		for in := p.Body; in != nil; in = in.Query.Body {
+			b.WriteString(ifClause(in.Merged, "merged ") + ifClause(!in.Merged, "streamed ") + "body")
+			if in.Name.Raw != "" {
+				fmt.Fprint(&b, " ", in.Name.Raw)
+			}
+			if in.Columns != nil {
+				fmt.Fprint(&b, " (", names(in.Columns), ")")
+			}
+			b.WriteString("\n")
+			formatNode(&b, in.Query.Root, 1)
+			formatSubqueries(&b, in.Query.Subqueries)
+		}
 	default:
 		panic(fmt.Sprintf("engine: a plan of type %T", p))
 	}
@@ -895,7 +973,7 @@ func formatNode(b *strings.Builder, n Node, depth int) {
 	b.WriteString(strings.Repeat("  ", depth))
 	switch n := n.(type) {
 	case *Scan:
-		fmt.Fprint(b, "scan ", n.Table.Raw)
+		fmt.Fprint(b, "scan ", ifClause(n.Table.Raw == "", "body"), n.Table.Raw)
 		if n.Alias.Raw != "" {
 			fmt.Fprint(b, " as ", n.Alias.Raw)
 		}
@@ -1225,6 +1303,9 @@ func formatArithmetic(e stmt.Expression) string {
 		}
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " ", formatArithmetic(e.Operands[1]), escape, ")")
 	case stmt.ExprIn:
+		if e.Subquery > 0 {
+			return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " (subquery ", e.Subquery, "))")
+		}
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " (", list(e.Operands[1:], ", "), "))")
 	}
 	panic(fmt.Sprintf("engine: an expression of kind %v", int(e.Kind)))
@@ -1244,6 +1325,9 @@ func typeName(t s4qlpb.Type) string {
 		return "TEXT"
 	case s4qlpb.Type_TYPE_BLOB:
 		return "BLOB"
+	case expr.ColumnNumber, expr.ColumnMixed:
+		// Only a column of a body has one, which a message names.
+		return columnClass(t).String()
 	}
 	panic(fmt.Sprintf("engine: a column of type %v", t))
 }

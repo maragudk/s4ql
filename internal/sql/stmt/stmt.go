@@ -10,8 +10,8 @@
 //     not valid UTF-8, or that has a NUL byte, is not supported either, and is rejected before it is
 //     parsed.
 //   - A supported statement: a [*CreateTable], an [*Insert], a [*Select], an [*Update], a [*Delete],
-//     a [*DropTable], a [*CreateIndex], or a [*DropIndex]. Its [Statement.Parameters] says how many
-//     arguments it takes.
+//     a [*DropTable], a [*CreateIndex], a [*DropIndex], or an [*AddColumn]. Its
+//     [Statement.Parameters] says how many arguments it takes.
 //   - No statement, for a text of only spaces, comments, and semicolons, which SQLite prepares into no
 //     statement and no error.
 //
@@ -20,7 +20,7 @@
 // UPDATE and DELETE of slice 8, the CREATE INDEX and DROP INDEX of slice 9, the IF NOT EXISTS and
 // IF EXISTS of slice 10, the DEFAULT of slice 11, the value on the left of a comparison of slice 12,
 // the ORDER BY and LIMIT of a select of slice 13, the RETURNING of an insert, an update, and a
-// delete of slice 14, and the scalar subquery in a WHERE of slice 15. The README next to this file
+// delete of slice 14, the scalar subquery in a WHERE of slice 15, and ALTER TABLE ADD COLUMN. The README next to this file
 // defines them token for token, and lists the names that a "not supported" error gives.
 //
 // Names compare as SQLite compares them, by [Name.Fold]. What a statement means for a table, such as
@@ -115,7 +115,7 @@ func asciiLower(s string) string {
 }
 
 // Statement that s4ql supports: a [*CreateTable], an [*Insert], a [*Select], an [*Update], a [*Delete],
-// a [*DropTable], a [*CreateIndex], or a [*DropIndex].
+// a [*DropTable], a [*CreateIndex], a [*DropIndex], or an [*AddColumn].
 type Statement interface {
 	// Bounds of the statement in the text, from its first token to the end of its semicolon, or of
 	// its last token if it has none.
@@ -707,16 +707,16 @@ type Expression struct {
 	// operand with the right one, of [ExprIsNull], [OpIsNull] or [OpIsNotNull], of [ExprIn],
 	// [OpIn] or [OpNotIn], and of [ExprLike], [OpLike] or [OpNotLike]. 0 for every other kind.
 	Operator Operator
-	// Subquery of [ExprExists]: the number, from 1, of its select in the Subqueries of the statement.
-	// 0 for every other kind.
+	// Subquery of [ExprExists], and of [ExprIn] of a subquery in a [Select.Having]: the number, from 1, of
+	// its select in the Subqueries of the statement. 0 for every other kind.
 	Subquery int
 	// Operands of an operator or a call, in the order of the text: one for [ExprNegate] and
 	// [ExprIsNull], two, the left and the right, for [ExprAdd], [ExprSubtract], [ExprMultiply],
 	// [ExprDivide], [ExprConcat], and [ExprCompare], the one argument for [ExprCall] and for
 	// [ExprAggregate] of one argument, two or more for a count(distinct x, y), which SQLite refuses only
 	// after a name that it does not find, and for [ExprIn] the operand before IN and then the elements of
-	// its list, one or more. For [ExprLike] the operand before LIKE, the pattern, and the escape character
-	// if it has one. Two or more for [ExprOr] and [ExprAnd], and for a
+	// its list, one or more, or none for IN of a subquery. For [ExprLike] the operand before LIKE, the pattern,
+	// and the escape character if it has one. Two or more for [ExprOr] and [ExprAnd], and for a
 	// call of [FuncCoalesce], two for one of [FuncIfnull] and [FuncNullif]. For [ExprCase], [FuncIif],
 	// and [FuncIf], a condition and its value for each WHEN, and then the value of ELSE if their number
 	// is odd; for [ExprMatch], the operand of CASE before these, with a value to compare it with in place
@@ -1112,6 +1112,11 @@ func (e Expression) HasAggregate() bool {
 	return false
 }
 
+// HasSet reports whether a node of e is IN of a subquery, an [ExprIn] with a Subquery.
+func (e Expression) HasSet() bool {
+	return e.Kind == ExprIn && e.Subquery > 0 || slices.ContainsFunc(e.Operands, Expression.HasSet)
+}
+
 // Equal reports whether e and other have the same structure, operators, functions, aggregates,
 // folded column names, parameter numbers, subqueries, and parsed literal values, ignoring spans
 // and name casing. For real literals, equality compares IEEE 754 bit patterns so -0.0 and +0.0
@@ -1170,6 +1175,18 @@ func (e Expression) parameters() int {
 	return n
 }
 
+// setParameters of e: how many parameters the subqueries of its [ExprIn] have.
+func (e Expression) setParameters(subqueries []Select) int {
+	n := 0
+	if e.Kind == ExprIn && e.Subquery > 0 {
+		n = subqueries[e.Subquery-1].Parameters()
+	}
+	for _, o := range e.Operands {
+		n += o.setParameters(subqueries)
+	}
+	return n
+}
+
 // Select of the rows of one or more tables that meet the conditions of its WHERE clause, or of every row, with
 // the columns that it names, or every column, in the order of its ORDER BY clause, and at most as
 // many as its LIMIT clause says. A select without FROM has no table, and gives one row.
@@ -1189,6 +1206,8 @@ type Select struct {
 	Distinct   bool
 	DistinctAt int
 
+	// Set reports whether the select is the subquery of IN or NOT IN.
+	Set  bool
 	Span Span
 	// Table of the FROM clause, or the zero Name for a select without FROM, as [Select.HasTable]
 	// reports. A select without FROM has no later clauses and no subqueries but
@@ -1196,6 +1215,14 @@ type Select struct {
 	// SQLite gives `no tables specified` for a * in it, and `no such column` for a name, which the pass
 	// does not decide.
 	Table Name
+	// Body that the select reads in place of a table, or nil. Table is then the name of the common
+	// table expression, or the zero Name for a subquery in FROM, and Alias the name after either. A
+	// select with a body has no Join, and is no subquery of a condition or of EXISTS.
+	Body *Body
+	// Unread holds the numbers of the parameters in the common table expressions that nothing reads,
+	// which are else no part of the statement, or of all of them where [Select.WithError] gives an error.
+	// Only the select that is the statement has them.
+	Unread []int
 	// Columns that the select list names, in the order of the text, each as often as the list names
 	// it, or nil for *, which is every column in the order of the table. This holds for a select list
 	// of * alone or of columns alone, none with an alias, without GROUP BY or HAVING. Any other list is in Results, and
@@ -1271,11 +1298,13 @@ type Select struct {
 	// which SQLite takes it for when its own table does not have it, depends on the tables, so it is
 	// not decided here.
 	Subqueries []Select
+	// withError is what [Select.WithError] gives.
+	withError *sqlerr.Error
 }
 
-// HasTable reports whether the select has a FROM clause, and so a table.
+// HasTable reports whether the select has a FROM clause, and so a table or a [Select.Body].
 func (s *Select) HasTable() bool {
-	return s.Table.Raw != ""
+	return s.Table.Raw != "" || s.Body != nil
 }
 
 // Limited reports whether the statement has a LIMIT clause.
@@ -1375,7 +1404,9 @@ type OrderColumn struct {
 // A condition of [OpIn] or [OpNotIn] is IN or NOT IN of a list: it tests Column, Expression,
 // or Tested, the operand before IN, against the elements of List; its Value is
 // the zero Term and ValueFirst is not set. IN holds where the tested side equals an element; NOT IN
-// holds where it equals none and neither it nor an element is NULL.
+// holds where it equals none and neither it nor an element is NULL. For IN of a subquery List is nil,
+// and Value names the subquery, whose rows are the elements. It can have none, and then NOT IN holds
+// for NULL too.
 //
 // A condition of [OpLike] or [OpNotLike] is LIKE or NOT LIKE: it tests Column, Expression, or Tested,
 // the operand before LIKE, against the pattern, the first element of List, with the escape character
@@ -1405,13 +1436,14 @@ type Condition struct {
 	Operator Operator
 	// Value that the column is compared with, a literal or a parameter, as a value of an insert is,
 	// or a scalar subquery, or an expression, with a column or without one, on either side
-	// of the column. For [OpIsNull], [OpIsNotNull], [OpIn], [OpNotIn], [OpLike], and [OpNotLike] it is
-	// the zero Term, which is none of them.
+	// of the column. For [OpIn] and [OpNotIn] of a subquery it names the subquery. For [OpIsNull],
+	// [OpIsNotNull], IN of a list, [OpLike], and [OpNotLike] it is the zero Term, which is none of them.
 	Value Term
 	// List holds the elements of the list of [OpIn] and [OpNotIn], in the order of the text, one or
 	// more, each a literal, a parameter, or an expression, with a column or without one, as a Value of
 	// a comparison may be, but never a subquery; or the pattern of [OpLike] and [OpNotLike], and then
-	// the escape character if the text has ESCAPE, each such a term too. Nil for every other operator.
+	// the escape character if the text has ESCAPE, each such a term too. Nil for IN of a
+	// subquery and for every other operator.
 	List []Term
 	// Sides of [OpOr], in the order of the text, two or more, each one condition or more. A side of one
 	// condition is never itself of [OpOr], whose sides are then those of the outer one. Nil for every
@@ -1449,7 +1481,7 @@ const (
 	OpIsNotNull
 	// OpExists is EXISTS of the subquery of the value of a condition.
 	OpExists
-	// OpIn is IN of a list, and OpNotIn NOT IN of one.
+	// OpIn is IN of a list or of a subquery, and OpNotIn NOT IN of one.
 	OpIn
 	OpNotIn
 	// OpOr is OR of the Sides of a condition.
@@ -1607,6 +1639,66 @@ type DropIndex struct {
 	IfExists bool
 	Index    Name
 }
+
+// AddColumn is ALTER TABLE ADD COLUMN: it adds one column to a table, after its last one. Every row
+// that the table has then holds the default of the column there, or NULL if it has none.
+type AddColumn struct {
+	Span  Span
+	Table Name
+	// Column to add. It may be one that SQLite refuses, with the error of [AddColumn.ColumnError]
+	// or of [AddColumn.RowsError].
+	Column Column
+	// SQL is the text of the column, from its name to the end of the statement without the spaces and
+	// semicolons there, which SQLite writes into the text that it keeps for the table.
+	SQL string
+}
+
+// ColumnError of the statement on the table of the given name, as it was created, with the columns of
+// the given names: the error that SQLite gives for its column when it prepares the statement, once it
+// has found the table, or nil. SQLite refuses, in this order, a column after the 2000th, a column whose
+// name another has, as [Name.Fold] compares names, a default that is not constant, as
+// [Default.NotConstant] says, and PRIMARY KEY. Each has the offset -1.
+func (s *AddColumn) ColumnError(table string, columns []string) *sqlerr.Error {
+	name := s.Column.Name.Value
+	switch {
+	case len(columns) >= maxColumns:
+		// SQLite adds the column to a copy of the table, which has this name in front of that of the table.
+		return addError("too many columns on sqlite_altertab_" + table)
+	case slices.ContainsFunc(columns, func(c string) bool { return Name{Value: c}.Fold() == s.Column.Name.Fold() }):
+		return addError("duplicate column name: " + name)
+	case s.Column.Default.NotConstant:
+		return addError("default value of column [" + name + "] is not constant")
+	case s.Column.PrimaryKey:
+		return addError("Cannot add a PRIMARY KEY column")
+	}
+	return nil
+}
+
+// RowsError of the statement: the error that SQLite gives for its column when it runs the statement
+// on a table that has a row, or nil. A column that is NOT NULL needs a default other than NULL there,
+// and the default is a literal, since SQLite does not compute one for the rows that are there. Each has
+// the offset -1.
+func (s *AddColumn) RowsError() *sqlerr.Error {
+	c := s.Column
+	switch {
+	case c.NotNull && (!c.Default.Present() || c.Default.Value == Null{}):
+		return addError("Cannot add a NOT NULL column with default value NULL")
+	case c.Default.Expression.Present():
+		return addError("Cannot add a column with non-constant default")
+	}
+	return nil
+}
+
+func addError(message string) *sqlerr.Error {
+	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: message, Offset: -1}
+}
+
+// Bounds of the statement in the text.
+func (s *AddColumn) Bounds() Span { return s.Span }
+
+// Parameters of the statement: those of its default that is not constant, as [Default.Parameters]
+// counts them. A statement with one always fails, with an error of [AddColumn.ColumnError].
+func (s *AddColumn) Parameters() int { return s.Column.Default.Parameters }
 
 // Bounds of the statement in the text.
 func (s *CreateTable) Bounds() Span { return s.Span }
@@ -1773,7 +1865,8 @@ func (s *Insert) Parameters() int {
 
 // Parameters of the statement: the number of the parameters of its select list, with those of the
 // subqueries of its EXISTS, then of the values of its conditions that are a parameter, with those of
-// its subqueries, then of GROUP BY, HAVING, and ORDER BY, and one more if its LIMIT is a parameter.
+// its subqueries, then of GROUP BY, HAVING, and ORDER BY, and one more if its LIMIT is a parameter; and
+// those of its [Select.Body] and of the common table expressions that nothing reads.
 func (s *Select) Parameters() int {
 	n := conditionParameters(s.Where, s.Subqueries) + conditionParameters(s.On(), s.Subqueries)
 	for _, c := range s.OrderBy {
@@ -1789,13 +1882,17 @@ func (s *Select) Parameters() int {
 		n += e.parameters()
 	}
 	for _, e := range s.Having {
-		n += e.parameters()
+		n += e.parameters() + e.setParameters(s.Subqueries)
 	}
 	for _, r := range s.Results {
 		n += parametersOf(r.Value, s.Subqueries)
 	}
 	if s.Limit.Parameter > 0 {
 		n++
+	}
+	n += len(s.Unread)
+	if s.Body != nil {
+		n += s.Body.Select.Parameters()
 	}
 	return n
 }
@@ -1851,3 +1948,4 @@ func (s *Delete) setSpan(sp Span)      { s.Span = sp }
 func (s *DropTable) setSpan(sp Span)   { s.Span = sp }
 func (s *CreateIndex) setSpan(sp Span) { s.Span = sp }
 func (s *DropIndex) setSpan(sp Span)   { s.Span = sp }
+func (s *AddColumn) setSpan(sp Span)   { s.Span = sp }

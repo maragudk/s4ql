@@ -63,7 +63,7 @@ The reader and the writer handle the top level of the stream themselves with `pr
 
 ### The kinds of change
 
-- **The kinds follow the roadmap.** A kind is defined when the slice that needs it is built: indexes came with slice 9 as two kinds, `CreateIndex` and `DropIndex`, and `alter table` will become a new kind. Every `insert`, `update`, and `delete` ends up as upserted and deleted rows, so row changes need nothing new. Adding a column with a default will be one change, with no rows repeated.
+- **The kinds follow the roadmap.** A kind is defined when the slice that needs it is built: indexes came with slice 9 as two kinds, `CreateIndex` and `DropIndex`, and `alter table ... add column` as a third, `AddColumn`. Every `insert`, `update`, and `delete` ends up as upserted and deleted rows, so row changes need nothing new.
 - **Each kind has its own message, which holds only what it needs.** Markus asked for this in the review: "DropTable doesn't need columns nor primary key. That's my point."
 - **`CreateTable` holds the table as data, not as SQL text,** so that replay needs no SQL parser.
 - **`DropTable` does not list the rows as deletes.**
@@ -71,6 +71,9 @@ The reader and the writer handle the top level of the stream themselves with `pr
 - **`CreateIndex` holds the definition of an index and none of its entries:** the name of the index in `index`, the `table`, and the `columns`. Replay builds the index from the rows of the table. Markus agreed on 2026-11-20, for slice 9 of the [roadmap](../../docs/roadmap.md#slice-9-indexes), that the log holds only the definition.
 - **A column of an index is an `IndexColumn`, a position and a direction.** `column` is a position in the table's columns, as in `UpsertRows`: a position cannot disagree with the table the way a second copy of a name could. `descending` says that the index holds the column in descending order, and a column in ascending order is without it, as a column that does not take NULL is without `nullable`.
 - **`DropIndex` holds only the name of the index.** A table and an index share their names in SQLite, so the name finds the index.
+- **`AddColumn` holds the `table` and the `column`, a `Column` as in `CreateTable`, and lists no row.** Markus agreed on 2026-12-24 that existing rows take the new column's default by implication of the schema change, without any commit listing their values, and that this default is a constant fixed when the column is added. So a column's default never changes once the column exists: a later form of `alter table` that changes a default must first store the value of the older rows apart from it. The alternatives, a list of every row beside the change and a drop with a create, write a large table again for one integer, and are in the [study](../../docs/research/add-column-2026-12-23.md#4-proposed-design).
+- **`AddColumn` comes before the rows of its table in a commit object.** Its column is always the last, so no position ever moves, and every batch of the commit is of the table with all its columns.
+- **What an `AddColumn` needs of its table is checked at replay, as for an index:** that the table is there, that it has no column of the name, that it has fewer than 2,000, and that it holds no row where the default is not a literal or where the column takes no NULL and has no default other than NULL.
 - **The writer and the reader refuse as malformed a change of an index that no table could make right:** a create index with no name, with no table name, with the name of its own table, as SQLite compares names, with no columns, with a column without a position, or with a column twice, and a drop index with no name (`checkCreateIndex`). SQLite takes a column twice in an index; s4ql's statement pass refuses it, so the format refuses it too.
 - **What needs the table, the format cannot check,** because a commit object stands alone: a column position outside the table, an index on a table that is not there, or a name that another table or index has. The storage core refuses those at replay as a broken log (`applyCreateIndex` in `internal/core`).
 - **A key is its own message, `PrimaryKey`, and not a `Row`,** because it is not a row. Markus asked for this in the review.
@@ -78,6 +81,8 @@ The reader and the writer handle the top level of the stream themselves with `pr
 - **An unknown kind of change is refused, never skipped.** Skipping a `drop table` would silently leave the cache different from the log.
 - **A new kind is a new member of the `oneof`, with a new number.** Old commit objects stay valid, and `buf breaking` accepts the addition. Moving a field that is already there into a `oneof` is unsafe.
 - **The version of the format stayed 0 when indexes came.** `CreateIndex` and `DropIndex` are members 5 and 6 of the `oneof`, and a reader from before refuses a commit object that holds one as needing a newer version.
+
+- **The version of the format stayed 0 when `add column` came.** `AddColumn` is member 7 of the `oneof`, so an older s4ql refuses the log from the first commit object that holds one, as needing a newer version, and a deploy cannot be rolled back past it. An older s4ql whose cache is already past that commit object does not read it again: it serves from the cache, whose tables it knows, and refuses the log only when it builds a cache from it.
 
 ### Rows carry no column names or types
 

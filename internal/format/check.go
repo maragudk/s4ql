@@ -30,6 +30,12 @@ func CheckCreateIndex(ci *s4qlpb.CreateIndex) error {
 	return checkValidChange(s4qlpb.Change_builder{CreateIndex: ci}.Build(), MaxRecordSize)
 }
 
+// CheckAddColumn returns an error wrapping [ErrMalformed] or [ErrNewerVersion] if ac cannot be
+// written as an add-column change of a commit object within [MaxRecordSize].
+func CheckAddColumn(ac *s4qlpb.AddColumn) error {
+	return checkValidChange(s4qlpb.Change_builder{AddColumn: ac}.Build(), MaxRecordSize)
+}
+
 // CheckAnnotation returns an error wrapping [ErrMalformed] or [ErrNewerVersion] if a cannot be
 // written as an annotation of a commit object within [MaxRecordSize].
 func CheckAnnotation(a *s4qlpb.Annotation) error {
@@ -284,6 +290,12 @@ func checkChange(c *s4qlpb.Change) error {
 		}
 		return nil
 
+	case s4qlpb.Change_AddColumn_case:
+		if err := checkAddColumn(c.GetAddColumn()); err != nil {
+			return in(err, "add_column")
+		}
+		return nil
+
 	default:
 		// checkKnown found no field it does not know, so the change holds nothing.
 		return refuse(ErrMalformed, "has no kind")
@@ -304,21 +316,16 @@ func checkCreateTable(ct *s4qlpb.CreateTable) error {
 	// SQLite compares the names of columns without regard to the case of ASCII letters.
 	names := make(map[string]int, len(columns))
 	for i, column := range columns {
-		if err := checkIdentifier(column.GetName()); err != nil {
-			return inElement(in(err, "name"), "columns", i)
+		if err := checkColumnName(column); err != nil {
+			return inElement(err, "columns", i)
 		}
 		folded := asciiLower(column.GetName())
 		if j, ok := names[folded]; ok {
 			return inElement(refuse(ErrMalformed, "has the name %q, as column %v does", column.GetName(), j), "columns", i)
 		}
 		names[folded] = i
-		if column.GetType() == s4qlpb.Type_TYPE_UNSPECIFIED {
-			return inElement(refuse(ErrMalformed, "has no type"), "columns", i)
-		}
-		if column.HasDefault() {
-			if err := checkDefault(column.GetType(), column.GetDefault()); err != nil {
-				return inElement(in(err, "default"), "columns", i)
-			}
+		if err := checkColumnType(column); err != nil {
+			return inElement(err, "columns", i)
 		}
 	}
 
@@ -338,6 +345,45 @@ func checkCreateTable(ct *s4qlpb.CreateTable) error {
 		if columns[position].GetNullable() {
 			return inElement(refuse(ErrMalformed, "is column %v, which takes NULL", position), "primary_key", i)
 		}
+	}
+	return nil
+}
+
+// checkColumnName of a column, which has a name.
+func checkColumnName(c *s4qlpb.Column) error {
+	if err := checkIdentifier(c.GetName()); err != nil {
+		return in(err, "name")
+	}
+	return nil
+}
+
+// checkColumnType of a column: it has a type, and a default only of that type.
+func checkColumnType(c *s4qlpb.Column) error {
+	if c.GetType() == s4qlpb.Type_TYPE_UNSPECIFIED {
+		return refuse(ErrMalformed, "has no type")
+	}
+	if c.HasDefault() {
+		if err := checkDefault(c.GetType(), c.GetDefault()); err != nil {
+			return in(err, "default")
+		}
+	}
+	return nil
+}
+
+// checkAddColumn has the name of a table, and a column with a name, a type, and a default only of
+// that type. What needs the table, such as whether the name is free, is not checked here.
+func checkAddColumn(ac *s4qlpb.AddColumn) error {
+	if err := checkIdentifier(ac.GetTable()); err != nil {
+		return in(err, "table")
+	}
+	if !ac.HasColumn() {
+		return refuse(ErrMalformed, "has no column")
+	}
+	if err := checkColumnName(ac.GetColumn()); err != nil {
+		return in(err, "column")
+	}
+	if err := checkColumnType(ac.GetColumn()); err != nil {
+		return in(err, "column")
 	}
 	return nil
 }

@@ -513,7 +513,7 @@ func (m *JoinModel) shapes(c *joinCondition, count func(string)) {
 	}
 }
 
-// OrWrite is an update or a delete with an OR or a LIKE: what [JoinModel] says of the select of the keys of the rows
+// OrWrite is an update or a delete with an OR, a LIKE, or IN of a subquery: what [JoinModel] says of the select of the keys of the rows
 // with its condition.
 type OrWrite struct {
 	model *JoinModel
@@ -523,8 +523,10 @@ type OrWrite struct {
 	Keyed string
 	Args  []any
 	// Err is the error of the first row that fails, or "".
-	Err  string
-	keys []string
+	Err string
+	// refusal is that of a subquery of IN, or "".
+	refusal string
+	keys    []string
 	// computes reports whether SET has an expression.
 	computes bool
 }
@@ -545,7 +547,7 @@ func OrTable(s stmt.Statement) stmt.Name {
 // query gives.
 func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forced *Access, query JoinQuery) (*OrWrite, error) {
 	sel := &stmt.Select{Table: OrTable(s)}
-	w, word := &OrWrite{}, FilterWord(s)
+	w, word := &OrWrite{}, strings.TrimSuffix(FormOf(s), ": ")
 	var set []stmt.ResultColumn
 	switch s := s.(type) {
 	case *stmt.Update:
@@ -576,6 +578,9 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 	var err error
 	if w.model, err = planJoin(sel, args, []JoinTable{table}, forced, query, HasLike(s)); err != nil {
 		return nil, err
+	}
+	if w.refusal = w.model.Refusal(); w.refusal != "" {
+		return w, nil
 	}
 	got, err := w.model.Outcome(nil)
 	if err != nil {
@@ -671,7 +676,13 @@ func (m *JoinModel) onePass(s *stmt.Update) bool {
 // Judge the error of the engine for the write, or "", its refusal, or "", and the event of the write, or
 // nil, before SQLite runs it. It gives what differs, or "".
 func (w *OrWrite) Judge(err, refused string, event map[string]string) string {
-	if refused != "" || err != w.Err {
+	if w.refusal != "" || refused != "" {
+		if w.refusal == "" || !strings.HasPrefix(asciiFold(strings.TrimPrefix(refused, "s4ql: not supported: ")), asciiFold(w.refusal)) {
+			return fmt.Sprintf("the rules refuse it with %q", w.refusal)
+		}
+		return ""
+	}
+	if err != w.Err {
 		return fmt.Sprintf("the rows of its condition the error %q", w.Err)
 	}
 	if err != "" {
@@ -688,6 +699,13 @@ func (w *OrWrite) Judge(err, refused string, event map[string]string) string {
 
 // Kinds counts with count what the write reached.
 func (w *OrWrite) Kinds(count func(string)) {
+	if w.refusal != "" {
+		count(w.write + " that the rules refuse")
+		return
+	}
+	if HasSet(w.model.q) && w.Err == "" {
+		w.model.bodies(count)
+	}
 	kind := strings.TrimSuffix(w.write, " and RETURNING")
 	switch {
 	case w.Err != "":

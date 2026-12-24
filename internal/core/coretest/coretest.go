@@ -20,6 +20,11 @@ func PlantHandover(o *core.Options, name string) bool {
 	return core.PlantHandover(o, name, testonly.Key{})
 }
 
+// PlantColumn sets a named fault of adding a column and reports whether it recognized the name.
+func PlantColumn(o *core.Options, name string) bool {
+	return core.PlantColumn(o, name, testonly.Key{})
+}
+
 // PlantReadSpool sets a named read spool fault and reports whether it recognized the name.
 func PlantReadSpool(o *core.Options, name string) bool {
 	return core.PlantReadSpool(o, name, testonly.Key{})

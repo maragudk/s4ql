@@ -11,18 +11,19 @@ The function is `stmt.Check(src) (stmt.Statement, error)`. The rule of the proje
 
 ## The typed form
 
-A supported statement is one of eight types. The engine is built on them and never reads the syntax tree.
+A supported statement is one of nine types. The engine is built on them and never reads the syntax tree.
 
 | Type | Fields | Meaning |
 | --- | --- | --- |
 | `CreateTable` | `IfNotExists`, `Table`, `Columns []stmt.Column`, `PrimaryKey []stmt.Name`, `SQL` | Create a table with one or more columns, in the order of the text. One or more columns are its primary key: one that says PRIMARY KEY, or those of the table constraint, whose names `PrimaryKey` holds in the order of the key. A column can have a DEFAULT. The table is STRICT and WITHOUT ROWID. `IfNotExists` reports whether the statement says IF NOT EXISTS. With it, SQLite does nothing and gives no error when a table of the name exists, whatever its columns are, also for a statement with a `ColumnsError()`. When an index has the name, SQLite gives `there is already an index named t1` with the clause as without it. `SQL` is the text that SQLite keeps for the table in `sqlite_schema`: `CREATE TABLE `, and the text from the name of the table to the semicolon, or to the end of the text, with its spaces and comments; the tests compare it with SQLite's. It never holds IF NOT EXISTS, which comes before the name. It holds each DEFAULT as the statement writes it. |
 | `Insert` | `Table`, `Columns []stmt.Name`, `Values []stmt.Term`, `Conflict stmt.Conflict`, `Returning stmt.Returning` | Insert one row. `Columns` is the list of columns of the statement, in the order of the text, and nil when the statement has no list: the values are then for the columns of the table, in the order of the table. `Values` holds the values of the row, in the order of the text. `Conflict` is the ON CONFLICT clause, an upsert, which says what the statement does in place of the insert when the row has the key of a row of the table; see `stmt.Conflict` below and [Upserts](#upserts). It is the zero `Conflict` for a statement without ON CONFLICT. `Returning` is the RETURNING clause, with which the statement gives the row that it inserts, with its values as the table stores them, or the row that its DO UPDATE changes, with the values after the change. It is the zero `Returning` for a statement without RETURNING. |
-| `Select` | `Table`, `Alias`, `Joins []stmt.Join`, `Stars []int`, `Qualified`, `Columns []stmt.Name`, `Results []stmt.ResultColumn`, `Where []stmt.Condition`, `GroupBy []stmt.Expression`, `GroupOffsets []int`, `GroupResults []int`, `GroupExtremum stmt.Expression`, `Having []stmt.Expression`, `OrderBy []stmt.OrderColumn`, `Limit stmt.Term`, `Subqueries []stmt.Select` | Read the rows of one table or a [join](#select) that meet every condition of its WHERE clause, or every row if it has none, in the order of its ORDER BY clause, and at most as many as its LIMIT clause says. `Table` is the zero `Name` for a select without FROM, which gives one row and has no WHERE, ORDER BY, or LIMIT, and no subqueries except those of EXISTS in its select list; `HasTable()` reports which. `Columns` holds the names of a select list of columns alone without aliases, in the order of the text, each as often as the list names it, and is nil for `*` alone, which is every column in the order of the table. Any other select list — with a literal, a parameter, an expression, an alias, or `*` beside another result column — is in `Results`, and `Columns` is then nil too; see `stmt.ResultColumn` below. `Where` holds the conditions of the WHERE clause, in the order of the text, all joined by AND; an OR is one of them. It is nil for a statement without WHERE. A [grouped select](#aggregates) uses `Results` even for columns alone. `GroupBy` lists the grouping expressions and `Having` the conditions on each group. `OrderBy` holds the terms of the ORDER BY clause, in the order of the text, one or more. A name may be the alias of a result column, as `OrderColumn.Result` says. A column need not be one that the select list names. It is nil for a statement without ORDER BY. `Limit` is the count of the LIMIT clause, the most rows that the select gives: a literal `stmt.Integer` from 0 to the largest integer of 64 bits, or a parameter. It is the zero `Term` for a statement without LIMIT. `Subqueries` holds the subqueries of the statement, in the order of the text: those of EXISTS in the select list first, which `ExprExists.Subquery` names, then the scalar subqueries and those of EXISTS in ON and WHERE, which `Term.Subquery` names. It is nil for a statement without a subquery. |
+| `Select` | `Table`, `Alias`, `Body *stmt.Body`, `Unread []int`, `Joins []stmt.Join`, `Stars []int`, `Qualified`, `Columns []stmt.Name`, `Results []stmt.ResultColumn`, `Where []stmt.Condition`, `GroupBy []stmt.Expression`, `GroupOffsets []int`, `GroupResults []int`, `GroupExtremum stmt.Expression`, `Having []stmt.Expression`, `OrderBy []stmt.OrderColumn`, `Limit stmt.Term`, `Subqueries []stmt.Select` | Read the rows of one table, a [join](#select), or the [body](#a-cte-or-a-subquery-in-from) of a CTE or a subquery in FROM that meet every condition of its WHERE clause, or every row if it has none, in the order of its ORDER BY clause, and at most as many as its LIMIT clause says. `Table` is the zero `Name` for a select without FROM, which gives one row and has no WHERE, ORDER BY, or LIMIT, and no subqueries except those of EXISTS in its select list; `HasTable()` reports which. `Body` is the select that is read in place of a table, or nil. `Table` is then the name of the CTE, or the zero `Name` for a subquery in FROM, `HasTable()` is true, and `Joins` is nil. `Unread` holds the numbers of the parameters in the CTEs that nothing reads. `Columns` holds the names of a select list of columns alone without aliases, in the order of the text, each as often as the list names it, and is nil for `*` alone, which is every column in the order of the table. Any other select list — with a literal, a parameter, an expression, an alias, or `*` beside another result column — is in `Results`, and `Columns` is then nil too; see `stmt.ResultColumn` below. `Where` holds the conditions of the WHERE clause, in the order of the text, all joined by AND; an OR is one of them. It is nil for a statement without WHERE. A [grouped select](#aggregates) uses `Results` even for columns alone. `GroupBy` lists the grouping expressions and `Having` the conditions on each group. `OrderBy` holds the terms of the ORDER BY clause, in the order of the text, one or more. A name may be the alias of a result column, as `OrderColumn.Result` says. A column need not be one that the select list names. It is nil for a statement without ORDER BY. `Limit` is the count of the LIMIT clause, the most rows that the select gives: a literal `stmt.Integer` from 0 to the largest integer of 64 bits, or a parameter. It is the zero `Term` for a statement without LIMIT. `Subqueries` holds the subqueries of the statement, in the order of the text: those of EXISTS in the select list first, which `ExprExists.Subquery` names, then the scalar subqueries and those of EXISTS in ON and WHERE, which `Term.Subquery` names. It is nil for a statement without a subquery. |
 | `Update` | `Table`, `Set []stmt.Assignment`, `Where []stmt.Condition`, `Returning stmt.Returning`, `Subqueries []stmt.Select` | Change the rows of one table that meet every condition of its WHERE clause, or every row if it has none: each gets the values of the assignments. `Set` holds the assignments of the SET clause, in the order of the text, one or more. No two of them have one column, as `Name.Fold` compares names. The value of an assignment can be an expression of arithmetic or of text, which can name the columns of the row before the update. `Where` is as for `Select`. `Returning` is the RETURNING clause, with which the statement gives each row that it updates, with the values of the row after the update. It is the zero `Returning` for a statement without RETURNING. `Subqueries` holds the scalar subqueries and those of EXISTS in the WHERE clause, as for `Select`. |
 | `Delete` | `Table`, `Where []stmt.Condition`, `Returning stmt.Returning`, `Subqueries []stmt.Select` | Delete the rows of one table that meet every condition of its WHERE clause, or every row if it has none. `Where` is as for `Select`. `Returning` is the RETURNING clause, with which the statement gives each row that it deletes, with the values that the row had. It is the zero `Returning` for a statement without RETURNING. `Subqueries` holds the scalar subqueries and those of EXISTS in the WHERE clause, as for `Select`. |
 | `DropTable` | `IfExists`, `Table` | Drop one table. `IfExists` reports whether the statement says IF EXISTS. With it, SQLite does nothing and gives no error when no table of the name exists, also when an index has the name. |
 | `CreateIndex` | `IfNotExists`, `Index`, `Table`, `Columns []stmt.IndexColumn`, `SQL` | Create one index, which is not unique, on one table. `IfNotExists` reports whether the statement says IF NOT EXISTS. With it, SQLite does nothing and gives no error when an index of the name exists, on any table, whatever its columns are, also when the table after ON lacks a column of the statement. The errors that SQLite gives before it looks for the index stay: `no such table` and `there is already a table named i`. `Index` is the name of the index, and `Table` the name of the table after ON. `Columns` holds the columns of the index, in the order of the text, from 1 to 2,000. No two of them have one name, as `Name.Fold` compares names. `SQL` is the text that SQLite keeps for the index in `sqlite_schema`: `CREATE INDEX `, and the text from the name of the index to the semicolon, or to the end of the text, dropping one final `;` byte when no semicolon token ends the statement (as in `/*x;` or `--;`), with its spaces and comments; the tests compare it with SQLite's. It never holds IF NOT EXISTS, which comes before the name. |
 | `DropIndex` | `IfExists`, `Index` | Drop one index. `IfExists` reports whether the statement says IF EXISTS. With it, SQLite does nothing and gives no error when no index of the name exists, also when a table has the name. |
+| `AddColumn` | `Table`, `Column stmt.Column` | Add one column to one table, after its last one. Every row that the table has then reads the default of the column there, or NULL. `Column` is as in `CreateTable`, and can be one that SQLite refuses: `ColumnError(table, columns)` gives the error of the column beside those of the table, and `RowsError()` that on a table with a row. |
 
 Every type has `Span`, the bytes of the statement from its first token to the end of its semicolon, or of its last token if it has none.
 
@@ -34,7 +35,7 @@ A `stmt.Conflict` is the ON CONFLICT clause of an insert, an upsert, which is th
 - `Set` holds the assignments of DO UPDATE, as `Update.Set` holds those of an update, and nil for DO NOTHING. A value can name a column of the row that the table holds, as `ExprColumn`, and one of the row that the insert proposes, as `ExprExcluded`. No assignment is to a column of `Target`.
 - `Where` holds the conditions of the WHERE of DO UPDATE, as `Update.Where` holds those of an update, and nil without WHERE. No condition has a subquery. A condition can test a column of excluded on either side, and a test for NULL can test one: its `Column` is then the zero `Name` and its `Expression` the `ExprExcluded`, the one test for NULL whose `Expression` is present.
 
-The parameters of an upsert are numbered in the order of the text, those of VALUES first, then those of `Set`, then those of `Where`, and `Insert.Parameters()` counts them all. A `Conflict` holds no pointer, as no statement does.
+The parameters of an upsert are numbered in the order of the text, those of VALUES first, then those of `Set`, then those of `Where`, and `Insert.Parameters()` counts them all. A `Conflict` holds no pointer.
 
 A `stmt.Column` is a column as CREATE TABLE declares it. It has five fields:
 
@@ -118,7 +119,7 @@ A `stmt.ExpressionKind` is one of twenty constants: `ExprValue`, a literal that 
 
 The tree is SQLite's. `||` binds more tightly than `*` and `/`, which bind more tightly than `+` and `-`, each operator groups to the left, and the `-` of a negation binds most tightly. Parentheses are no nodes: they group, and the `Span` of the parent holds them. A `-` directly before a number is part of the literal, as SQLite codes it, so `-5` is an `ExprValue` with the value -5 and never the negation of 5, and `-9223372036854775808` is the smallest integer. Every other `-` before an operand is an `ExprNegate`.
 
-A node holds its operands by value, in a slice, and not by pointer, such as `*stmt.Expression`. No statement holds a pointer, and the statements are compared and printed by value, so `%#v` of a statement prints its whole tree. A slice makes a `stmt.Expression`, and so a `stmt.Term` and a `stmt.Condition`, not comparable with `==`: the tests compare them by their `%#v`. A later operator, or NOT, is a new kind with its operands in the same slice, and a later function is a new `stmt.Function`, so the type need not change.
+A node holds its operands by value, in a slice, and not by pointer, such as `*stmt.Expression`. No statement holds a pointer but a `Select` with a `Body`, and the statements are compared and printed by value, so `%#v` of any other statement prints its whole tree. A slice makes a `stmt.Expression`, and so a `stmt.Term` and a `stmt.Condition`, not comparable with `==`: the tests compare them by their `%#v`. A later operator, or NOT, is a new kind with its operands in the same slice, and a later function is a new `stmt.Function`, so the type need not change.
 
 Arithmetic and text never meet where the text alone shows it. An operand of `ExprNegate`, `ExprAdd`, `ExprSubtract`, `ExprMultiply`, or `ExprDivide` is never an `ExprConcat` or an `ExprCall` that gives text, and an operand of `ExprConcat` and the argument of an `ExprCall` is never one of those operators, a number literal, or a call of `unixepoch` or `julianday`, which are numbers. So a text node meets arithmetic only at the root of an expression, as the whole value of an assignment or as one side of a comparison, where the types of the engine decide. A parameter and a column are operands of both, and what they hold is for the engine too; see [Text](#text).
 
@@ -171,7 +172,7 @@ A subquery is a `stmt.Select`, of the same type as a select statement:
 
 The parameters of a subquery are numbered with those of the statement, in the order of the text, as SQLite numbers them. In `update goqite set timeout = ? where queue = ? and id = (select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created limit 1) returning id, body, received`, the `?` of SET has the number 1, that of `queue = ?` the number 2, and the three of the subquery the numbers 3, 4, and 5. A `?` of the LIMIT of a select comes after those of its WHERE and of the subqueries in it. `Parameters()` of a statement counts those of its subqueries too, and `Parameters()` of a subquery counts its own.
 
-The subqueries are a list of the statement, and a `Term` names one by a number, as it names an argument by `Parameter`. A `Term` holds no pointer to a select: no statement holds a pointer, and the statements are compared and printed by value. A select inside a select needs a pointer or a list, so it is a list.
+The subqueries are a list of the statement, and a `Term` names one by a number, as it names an argument by `Parameter`. A `Term` holds no pointer to a select, since the statements are compared and printed by value. A select inside a select needs a pointer or a list, so it is a list. `Select.Body` is a pointer all the same, since a select has at most one.
 
 Whether a name of a subquery is a column of its own table or of the table of the statement depends on the tables, so the typed form does not say; see [Subqueries](#subqueries).
 
@@ -442,7 +443,8 @@ SQLite's own errors of a parameter are not reproduced, because every such parame
 ### SELECT
 
 ```
-SELECT result-column [, result-column]... FROM table [[AS] alias]
+[WITH name [(column [, column]...)] AS (select) [, name [(column [, column]...)] AS (select)]...]
+SELECT result-column [, result-column]... FROM {table | cte | (select)} [[AS] alias]
     [[INNER | CROSS | LEFT [OUTER]] JOIN table [[AS] alias] ON conditions]...
     [WHERE conditions]
     [GROUP BY grouping-expression [, grouping-expression]...] [HAVING conditions]
@@ -525,7 +527,7 @@ Not supported as a result column:
 - In a scalar subquery, more than one result column. A grouped query or an aggregate expression can have an alias. See [Subqueries](#subqueries).
 - A comparison, a test for NULL, and EXISTS as anything but the whole value of a result column, and AND, OR, and NOT with them; see [EXISTS and comparisons as values](#exists-and-comparisons-as-values).
 
-DISTINCT is supported, and ALL means the same as nothing; see [DISTINCT](#distinct). The pass refuses a subquery without FROM, INDEXED BY or NOT INDEXED, a table in parentheses, a subquery in FROM, a table-valued function, WINDOW, a compound, WITH, and VALUES. A join requires ON, even for CROSS JOIN. The pass refuses comma joins, RIGHT, FULL, NATURAL, USING, a ninth table, joins in parentheses, and joins inside subqueries. It takes an ON that names a later table, which the [engine](../../engine/README.md#three-tables-or-more) refuses. UPDATE with FROM gives `FROM clause`. SQLite rejects a JOIN after the target of DELETE as a syntax error.
+DISTINCT is supported, and ALL means the same as nothing; see [DISTINCT](#distinct). The pass refuses a subquery without FROM, INDEXED BY or NOT INDEXED, a table in parentheses, a table-valued function, WINDOW, a compound, and VALUES. A CTE or a subquery in FROM is supported where it stands alone; see [below](#a-cte-or-a-subquery-in-from). A join requires ON, even for CROSS JOIN. The pass refuses comma joins, RIGHT, FULL, NATURAL, USING, a ninth table, joins in parentheses, and joins inside subqueries. It takes an ON that names a later table, which the [engine](../../engine/README.md#three-tables-or-more) refuses. UPDATE with FROM gives `FROM clause`. SQLite rejects a JOIN after the target of DELETE as a syntax error.
 
 Not supported in WHERE:
 
@@ -543,7 +545,7 @@ Not supported in WHERE:
 - Every form of a value that INSERT does not support, by the name that it has there, such as `+ sign`, `second sign`, `~ operator`, `numbered parameter`, and `NULL after a sign`. A `-` before a `?` is no such form: `-?` is an expression, and `parameter after a sign` names only the value of an insert.
 - On the left of its column, every form of a value that the right side refuses, by the same name and at the same token: `+ sign`, `hex literal`, `TRUE or FALSE`, `NULL after a sign`, `string after a sign`, `blob after a sign`, `number with a digit separator`, `infinite real number`, `integer outside 64 bits`, `numbered parameter`, and `named parameter`. A value on the left is read as one on the right is, or as an expression: `- -5 = v` is `second sign`, at its second `-`, `~1 < v` is `~ operator`, at the `~`, and `-v = 1` and `-? < v` are supported. Before the piece of work arithmetic, the first three were `unary operator`, at their first token, and `-? < v` was `parameter after a sign`.
 
-An [UPDATE](#update) and a [DELETE](#delete) take the same WHERE with unqualified columns only (slice 8). A [subquery](#subqueries) also requires unqualified columns and refuses another subquery as a value. A WHERE anywhere else is not supported for what holds it: an INSERT with SELECT, CREATE TABLE AS, and a subquery in FROM.
+An [UPDATE](#update) and a [DELETE](#delete) take the same WHERE with unqualified columns only (slice 8). A [subquery](#subqueries) also requires unqualified columns and refuses another subquery as a value. A WHERE anywhere else is not supported for what holds it: an INSERT with SELECT and CREATE TABLE AS.
 
 `Select.OrderBy` holds one or more terms in text order. An `order-column` takes one of these forms.
 
@@ -639,6 +641,17 @@ ORDER BY and LIMIT in an update and in a delete stay syntax errors; see [UPDATE]
 ORDER BY takes the names that a select without DISTINCT takes, and also an expression that a result column repeats, for which `OrderColumn.Result` names that column: `select distinct lower(a) from t order by lower(a)`. The pass refuses any other expression, since which of the equal rows it is read from depends on SQLite's plan. It does not know the columns of a `*`, so the engine refuses a column outside the list.
 
 The pass refuses DISTINCT beside an aggregate, with GROUP BY, with `randomblob` in the list, and in a call. [Not supported](#not-supported) has the names, each of which says what to write instead.
+### A CTE or a subquery in FROM
+
+A SELECT whose FROM is a CTE or a subquery alone has a `stmt.Body`: the `Name` of the CTE or the zero `Name`, the `Columns` of its list of names or nil, and its `Select`. That select can have a `Body` of its own, so the bodies form a chain, of 100 at most. The two forms run alike.
+
+- **Names.** A name in FROM is a CTE if a WITH around it has one of that name, the innermost WITH first. The CTEs of one WITH see each other in both directions. A name with a schema, such as `main.t`, is always a table, and is refused as `schema name`.
+- **`Select.WithError()`** gives the two errors that SQLite has for the CTEs before it looks for a table: `duplicate WITH table name`, and `circular reference` for a CTE that reads itself, directly or through others. A select with an error has the numbers of its parameters in `Unread`, and nothing else of its text.
+- **CTEs that nothing reads** are in no `Body`. The pass checks their form alone, since SQLite does not look their names up, and keeps their parameters in `Select.Unread`.
+- **`Select.Merge`** writes a plain body and the select around it as one select, for the engine, which decides where that is right.
+- **What the pass does not decide.** It knows no tables, so the engine checks that a list of names is as long as the select list, and that a LIMIT around a body has a total order.
+
+The pass refuses WITH RECURSIVE, a hint of MATERIALIZED, `randomblob`, a compound, VALUES, and an ORDER BY without LIMIT in a body, and a CTE or a subquery in FROM beside another table or inside a scalar subquery or EXISTS. WITH before an INSERT, an UPDATE, or a DELETE, and at the start of a subquery, is refused as `WITH clause; ...`. [Not supported](#not-supported) has the names, each of which says what to write instead.
 
 ### UPDATE
 
@@ -766,7 +779,7 @@ Four more facts are for the engine. They were measured with SQLite's shell only,
 
 Not supported in RETURNING:
 
-- A subquery, also EXISTS and IN of a subquery, as `subquery in RETURNING; ...`, at the subquery, at the EXISTS, or at the operand of the IN. SQLite computes it for each row right after it changes that row, so with several rows it reads a table that has only some of the changes.
+- A subquery, also EXISTS and IN of a subquery, alone or in a CASE or a function, as `subquery in RETURNING; ...`, at the subquery, at the EXISTS, or at the operand of the IN. SQLite computes it for each row right after it changes that row, so with several rows it reads a table that has only some of the changes.
 - `*` with the name of a table, as `* of a table in RETURNING; write *`. SQLite gives `RETURNING may not use "TABLE.*" wildcards` when it prepares the statement.
 - An alias without AS, as `alias without AS in RETURNING; write AS before it`, at the alias.
 - A comparison, IN, or AND as an operand or a value, with what to return instead.
@@ -877,7 +890,7 @@ Not supported in the select of a subquery, each at its first token unless the li
 - A result expression without grouping or an aggregate, such as `(select 1)`, `(select k + 1 from u)`, or `(select lower(s) from u)`, gives `result column other than a column or *`.
 - A subquery as the value of a condition of the subquery, on either side of its column, as `subquery in a subquery`, at the parenthesis of the inner subquery: `(select k from u where x = (select x from w))` and `(select k from u where (select x from w) < x)`. After a `-` and after IS, the inner subquery has the names that a subquery has there in the WHERE of a statement, `subquery after a sign` and `IS with a value other than NULL`.
 - A compound select, with UNION, UNION ALL, EXCEPT, or INTERSECT, as `compound SELECT`, at its operator.
-- A subquery in the FROM of the subquery, as `subquery in FROM`, in its ORDER BY, as `subquery in ORDER BY; leave out the term, or order and limit the rows in the application if the subquery reads a column of the statement`, and in its LIMIT, as `LIMIT of an expression`.
+- A subquery in the FROM of the subquery, as `subquery in FROM of a subquery; ...`, a CTE there, as `CTE in a subquery; ...`, a subquery in its ORDER BY, as `subquery in ORDER BY; leave out the term, or order and limit the rows in the application if the subquery reads a column of the statement`, and in its LIMIT, as `LIMIT of an expression`.
 - Everything else that a select refuses, by the name that it has there: WITH is `WITH clause; ...`, an alias on a bare column without grouping is `alias`, a table with a schema is `schema name`, a second table is one of the names that start with `join in a subquery`, at the comma or join operator, OFFSET is `OFFSET`, a column with the name of its table is `column with the name of a table`, a numbered parameter is `numbered parameter`, and VALUES in place of the select is `VALUES`. A select without FROM, `(select k)`, is `SELECT without FROM`, at the closing parenthesis.
 
 Not supported around a subquery in a WHERE, each at its first token unless the list says otherwise:
@@ -888,19 +901,19 @@ Not supported around a subquery in a WHERE, each at its first token unless the l
 - A subquery after IS, as `IS with a value other than NULL`, at the subquery, whatever is before IS. `v is (select k from u)` was `subquery` before slice 15.
 - A subquery alone as a condition, `where (select k from u)`, as `subquery`.
 - A comparison of a comparison with a subquery, `k = (select k from u) = 1`, as `binary operator`, at the first token of the condition.
-- `in (select ...)` and `not in (select ...)`, as `IN of a subquery`, at the first token of the condition, and a subquery in the list of IN, as `subquery in an IN list`; see [IN of a list](#in-of-a-list). `not exists (select ...)` is `NOT operator; write (SELECT count(*) FROM ... WHERE ...) = 0`. `exists (select ...)` is a condition of its own; see [EXISTS and comparisons as values](#exists-and-comparisons-as-values).
+- A subquery in the list of IN, as `subquery in an IN list`; see [IN of a list](#in-of-a-list). `in (select ...)` is a condition of its own; see [IN of a subquery](#in-of-a-subquery). `not exists (select ...)` is `NOT operator; write (SELECT count(*) FROM ... WHERE ...) = 0`. `exists (select ...)` is a condition of its own too; see [EXISTS and comparisons as values](#exists-and-comparisons-as-values).
 - A subquery that makes the WHERE deeper than SQLite's limit, as `WHERE deeper than SQLite's limit`; see [the errors that SQLite raises in grammar actions](#the-errors-that-sqlite-raises-in-grammar-actions).
 
 A subquery anywhere but in a comparison of a WHERE is not supported, by the name that its place gives it, at its parenthesis unless the list says otherwise:
 
-- In FROM, as `subquery in FROM`.
+- In FROM beside another table, as `CTE or subquery in FROM beside another table; ...`.
 - In the select list, as `subquery`, and in RETURNING, as `subquery in RETURNING; ...`.
 - In SET and in VALUES, as `subquery`.
 - In ORDER BY, as `subquery in ORDER BY; leave out the term, or order and limit the rows in the application if the subquery reads a column of the statement`.
 - In LIMIT, as `LIMIT of an expression`.
 - In a DEFAULT, as an operand, `default (1 + (select v from u))`, as `subquery`. A subquery alone in the parentheses of a DEFAULT, `default ((select v from u where w = ?))`, is supported by the pass: SQLite gives `default value of column [v] is not constant` for it while it parses, so the default is `Default.NotConstant`; see [CREATE TABLE](#create-table). What a subquery refuses in itself stays refused there, as `default ((select 1))` is `result column other than a column or *`.
 
-Every form that SQLite takes and the slice does not name stays not supported: IN of a subquery, a subquery outside a comparison of a WHERE and outside EXISTS, a subquery in a subquery, a compound select, and a subquery after a sign.
+Every form that SQLite takes and the slice does not name stays not supported: a subquery outside a comparison of a WHERE, outside EXISTS, and outside IN, a subquery in a subquery, a compound select, and a subquery after a sign.
 
 ### EXISTS and comparisons as values
 
@@ -953,7 +966,22 @@ select_list_value += operand [NOT] IN ( operand { , operand } )
 - The parameters have their numbers in the order of the text: the operand's first, then those of the elements.
 - The height is one more than that of the deepest of the operand and the elements, and one more for NOT IN, which SQLite reads as NOT of IN. A list of one element without a column and without a call of randomblob, which SQLite takes for a constant, SQLite reads as `x == +element`, so that element counts one deeper. The longest list is that of SQLite's limits of parameters and of the length of the text; it has no limit of its own.
 
-Not supported, each at its first token unless the list says otherwise: `empty IN list`, `subquery in an IN list`, and `IN as an operand`, from [the names of the checks](#names-of-the-checks); IN of a subquery as `IN of a subquery` and IN of a table or a table-valued function as `IN of a table`, both at the operand; a row value before IN or in the list, as `row value`; IN as the whole value of SET and of VALUES, as `IN`, in SET also in one pair of parentheses; and IN in parentheses otherwise, in the select list, in VALUES, and in two pairs in SET, as `parentheses`.
+Not supported, each at its first token unless the list says otherwise: `empty IN list; write 0 for IN and 1 for NOT IN, or as a condition 1 = 0 and 1 = 1`, `subquery in an IN list`, and `IN as an operand`, from [the names of the checks](#names-of-the-checks); a row value before IN or in the list, as `row value`; IN as the whole value of SET and of VALUES, as `IN`, in SET also in one pair of parentheses; and IN in parentheses otherwise, in the select list, in VALUES, and in two pairs in SET, as `parentheses`.
+
+### IN of a subquery
+
+```
+condition += operand [NOT] IN ( select )
+```
+
+It stands where IN of a list does as a condition: in ON, in the WHERE of a select, an update, and a delete, and in HAVING, alone, beside AND, and in an OR.
+
+- In ON and WHERE it is a `Condition` of `OpIn` or `OpNotIn` whose `Value` names the subquery, with a nil `List`. In HAVING it is `ExprIn` with the operand before IN as its one operand, and `Subquery` names the subquery.
+- **The select is one of a statement.** The pass reads it as it reads a select on its own, with a join, DISTINCT, GROUP BY, HAVING, ORDER BY, and LIMIT, but without a subquery of its own. Its `Select.Set` is true, and it is one of the `Subqueries` of the statement around it, in the order of the text.
+- **More than one result column is supported by the pass.** SQLite gives `sub-select returns 2 columns - expected 1` once it has resolved the names, so the error is the engine's.
+- The height is one more than that of the deeper of the operand and the select, and one more for NOT IN. The height of the select counts a second time once SQLite resolves its names, as for a scalar subquery. SQLite makes the ON of a join a part of WHERE only then, so ON counts in the second height alone.
+
+What is not supported is in [the names of the checks](#names-of-the-checks), each with what to write instead. The engine's tests [follow each advice](../../engine/README.md#in-of-a-subquery).
 
 ### LIKE
 
@@ -1385,6 +1413,32 @@ Not supported, with IF EXISTS as without it:
 
 Syntax errors, which the pass gives as SQLite gives them: a second index, `drop index i, j`, which is `near ",": syntax error`; a table after the name, `drop index i on t`, which is `near "on": syntax error`; IF EXISTS after the name, `drop index i if exists`, which is `near "if": syntax error`; IF NOT EXISTS in place of IF EXISTS, which is `near "not": syntax error`; IF alone before the name, `drop index if i`, which is `near "i": syntax error`; and IF EXISTS twice, and an index named `exists` after the clause, which are `near "exists": syntax error`.
 
+### ALTER TABLE ADD COLUMN
+
+```
+ALTER TABLE table ADD [COLUMN] column type [NOT NULL] [DEFAULT ...]
+```
+
+- The column is one of [CREATE TABLE](#create-table): the same names, types, and defaults, with NOT NULL and DEFAULT in either order.
+- PRIMARY KEY on the column, and a default that is not constant, are part of the form, since SQLite refuses them with errors of its own, after it has looked for the table and the column.
+- COLUMN after ADD can be left out. A bare word `column` after ADD is that keyword, so a column named `column` needs both: `alter table t add column column int`.
+
+These facts of SQLite are for the engine, and `checkAddColumn` in the tests checks them against SQLite. Each error has the result code 1 and the offset -1.
+
+- SQLite gives these when it prepares the statement, in this order: `no such table: t`, with the value of the name; `too many columns on sqlite_altertab_T`, with the name that the table was created with, for the 2,001st column; `duplicate column name: c`; `default value of column [c] is not constant`; and `Cannot add a PRIMARY KEY column`. `AddColumn.ColumnError` gives the last four.
+- It gives these when it runs the statement, only if the table has a row: `Cannot add a NOT NULL column with default value NULL`, for a NOT NULL column without a default or with DEFAULT NULL, also as `default (null)`; and then `Cannot add a column with non-constant default`, for every default that is an expression, also one without a call, such as `(1 + 2)`, and for `current_timestamp`, `current_date`, and `current_time`. `AddColumn.RowsError` gives them. In a read-only transaction, `attempt to write a readonly database` comes before them.
+- The statement leaves SQLite's count of changes as it was.
+
+Not supported:
+
+- UNIQUE on the column, with what to write in its place, at UNIQUE. SQLite gives `Cannot add a UNIQUE column`.
+- A comment that is open at the end of the column, as in `alter table t add c int -- why` and with the semicolon on the next line, at the comment. SQLite's own answer is an error that does not name the comment.
+- What CREATE TABLE does not support on a column, by the same names.
+- A schema on the name of the table, as `schema name`, and EXPLAIN before the statement.
+- Every other form of ALTER TABLE, each by its own name, with the statements that do the same, at ALTER. The engine's tests run these statements and compare the table with the one that SQLite's form makes.
+
+SQLite has no IF NOT EXISTS here: `alter table t add column if not exists c int` is `near "exists": syntax error`.
+
 ### Names
 
 `table`, `column`, and `index` are names:
@@ -1419,7 +1473,7 @@ The table after ON of a CREATE INDEX follows the rules of a table name: `create 
 
 The parser accepts every statement whose only fault is an error that one of SQLite's grammar actions raises, such as `unknown table option`. Its README lists them.
 
-Four can occur for a statement that the pass supports, a CREATE TABLE:
+Four can occur for a CREATE TABLE that the pass supports:
 
 - `duplicate column name: %s` needs a column with the name of an earlier column.
 - `too many columns on %s` needs more than 2,000 columns.
@@ -1427,6 +1481,7 @@ Four can occur for a statement that the pass supports, a CREATE TABLE:
 - `no such column: %s` needs a table constraint PRIMARY KEY of a column that the table does not have.
 
 SQLite gives `table %s already exists` in place of each when a table of the name exists, so the pass supports the statement and gives the error through `CreateTable.ColumnsError()`; see [CREATE TABLE](#create-table).
+A fourth, `duplicate WITH table name: %s`, can occur for a SELECT, and needs two CTEs of one name in one WITH. SQLite gives it before it looks for any table, and the pass gives it through `Select.WithError()`.
 
 `too many SQL variables` needs more than 32,766 parameters, `SQLITE_MAX_VARIABLE_NUMBER`, which an insert of slice 5 can have, and a WHERE with subqueries of slice 15. SQLite gives it while it parses, at the 32,767th `?`, whatever the database holds. By the rule for such errors, the pass rejects the statement as not supported, as `parameter beyond SQLite's limit`, at that `?`. `TestCheck` checks that an insert of 32,766 parameters is supported and parses in SQLite, and that one of 32,767 is not supported where SQLite stops early.
 
@@ -1519,6 +1574,25 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `second statement` | A statement follows the first one. |
 | `space after a statement that SQLite reads as part of a token` | Of `Split`: a space at the start of a tail that Go's `strings.TrimSpace` removes, and SQLite reads as part of a token. |
 | `space at the end of the text that SQLite reads as part of a token` | Of `Split`: a space at the end of a text with a tail after its first statement that `strings.TrimSpace` removes, in a token other than a comment that stays a comment without it. |
+| `WITH RECURSIVE; leave out RECURSIVE where no CTE reads itself, and read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next` | A WITH says RECURSIVE. SQLite takes it, also where no CTE reads itself, and then the word changes nothing. |
+| `CTE that reads itself; read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next` | The body of a CTE is a compound SELECT that reads the CTE. SQLite takes it, also without RECURSIVE. |
+| `part of a CTE that nothing reads; leave out the CTE` | Anything that a CTE does not take, in a CTE that no FROM of the statement names. The offset is that of the part. |
+| `compound SELECT in a CTE or a subquery in FROM; run each SELECT in a statement of its own, and put the rows together in the application` | A body has UNION, UNION ALL, INTERSECT, or EXCEPT. |
+| `VALUES in a CTE or a subquery in FROM; write SELECT with the values of one row, without FROM` | A body is a VALUES. |
+| `MATERIALIZED; leave out the hint, which changes no row` | A CTE says MATERIALIZED or NOT MATERIALIZED. The offset is that of the first word. |
+| `ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY` | A body has an ORDER BY and no LIMIT. SQLite keeps the order for the rows of the SELECT around it only in some statements. |
+| `ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY, and for an ORDER BY k outside the list of the DISTINCT, write GROUP BY in place of the DISTINCT, with min(k) in the list` | The same for a body with DISTINCT, where another column in the list would give more rows. |
+| `randomblob in a CTE or a subquery in FROM; call it in the SELECT that reads the rows` | A body calls `randomblob`. SQLite computes a column of a body again for each time that the SELECT around it names it, or once, by how it runs the body. |
+| `more than 100 CTEs and subqueries in FROM, each read by the next` | A chain of more than 100 bodies. SQLite refuses about 1,000. The offset is that of the statement. |
+| `CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and give its value as an argument` | The FROM of a scalar subquery or of EXISTS names a CTE. |
+| `CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and write its values in the list` | The same in the FROM of a subquery of IN. |
+| `subquery in FROM of a subquery; run the outer subquery in a statement of its own, and give its value as an argument` | The FROM of a scalar subquery or of EXISTS has a subquery. |
+| `subquery in FROM of a subquery; run the outer subquery in a statement of its own, and write its values in the list` | The same in a subquery of IN. |
+| `CTE or subquery in FROM beside another table; write its table in its place, with its conditions in WHERE` | A join has a CTE or a subquery in FROM without aggregates, GROUP BY, DISTINCT, and LIMIT. |
+| `CTE or subquery in FROM beside another table; write its table in its place, with its conditions in ON` | The same, as the table after LEFT JOIN. |
+| `CTE or subquery in FROM beside another table; join its table to the other, and GROUP BY the primary key of the other, the columns that it groups by, and those that the SELECT names` | A join has one with GROUP BY. |
+| `CTE or subquery in FROM beside another table; run its SELECT and the rest as two statements, and put their rows together in the application` | The same, as the table after LEFT JOIN or where the SELECT around it has DISTINCT, GROUP BY, or an aggregate, or one that reads a join itself. |
+| `CTE or subquery in FROM beside another table; run its SELECT in a statement of its own, and give what it reads as arguments, as in k IN (?, ?)` | A join has one with DISTINCT, LIMIT, or an aggregate without GROUP BY, or without FROM. |
 | `statement` | The recognizer expected a token after the end of the statement. No statement of SQLite's grammar gives this. |
 | `name in brackets` | A name is in `[brackets]`. |
 | `name in backticks` | A name is in backticks. |
@@ -1528,6 +1602,15 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `name of a virtual table of SQLite` | A table name is that of an eponymous virtual table. |
 | `bare name IF after IF NOT EXISTS` | CREATE TABLE IF NOT EXISTS or CREATE INDEX IF NOT EXISTS names the table or the index `if`, bare, in any case of its letters. SQLite keeps the text from the name on, `CREATE TABLE if (...`, which it cannot parse again: it gives `malformed database schema (if) - near "(": syntax error`, or near `"on"` for an index, and creates nothing. The offset is that of the name. |
 | `comment /*; at the end of CREATE INDEX` | CREATE INDEX without a semicolon token ends in the three-byte comment `/*;`. SQLite drops one final `;` byte from the kept text, turning `/*;` into an unclosed `/*` that it cannot parse again: it gives `malformed database schema (i) - near "/": syntax error` (code 11) and creates nothing. The offset is the start of that comment. |
+| `UNIQUE on an added column; add the column without it, without NOT NULL, and without a default, and before each write of a value, look for another row that has it, in the same transaction` | The column of ALTER TABLE ADD COLUMN is UNIQUE. SQLite gives `Cannot add a UNIQUE column`, and s4ql has no unique index yet. The offset is that of UNIQUE. |
+| `comment at the end of ALTER TABLE ADD COLUMN; put it after a semicolon` | The text of the added column ends in a comment that is not closed there: `--` with nothing but spaces after its line, before the semicolon or the end of the text, or a `/*` without its `*/`. SQLite writes the text into the statement that it keeps for the table, without the spaces at its end, so the comment swallows the rest of that statement: it gives `error in table t after add column: incomplete input` when it runs the statement, and adds nothing. The offset is that of the comment. |
+| `ALTER TABLE RENAME TO; in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one` | ALTER TABLE with RENAME TO. The offset of this name and of the next seven is that of ALTER. |
+| `ALTER TABLE RENAME COLUMN; in one transaction, read all rows, drop the table, create it with the new name of the column, insert the rows, and create its indexes again` | ALTER TABLE with RENAME COLUMN, or RENAME and a column. |
+| `ALTER TABLE DROP COLUMN; in one transaction, read all rows, drop the table, create it without the column, insert the rows without its value, and create its indexes again` | ALTER TABLE with DROP COLUMN, or DROP and a column. |
+| `ALTER TABLE ALTER COLUMN SET NOT NULL; in one transaction, read all rows, drop the table, create it with NOT NULL on the column, insert the rows, and create its indexes again` | ALTER TABLE with ALTER COLUMN and SET NOT NULL. |
+| `ALTER TABLE ALTER COLUMN DROP NOT NULL; in one transaction, read all rows, drop the table, create it without NOT NULL on the column, insert the rows, and create its indexes again` | ALTER TABLE with ALTER COLUMN and DROP NOT NULL. |
+| `ALTER TABLE ADD CHECK; check the values in the application, those of the rows that the table has and those of each later write` | ALTER TABLE with ADD CHECK, or ADD CONSTRAINT and a name before CHECK. |
+| `ALTER TABLE DROP CONSTRAINT, since no table has a constraint with a name` | ALTER TABLE with DROP CONSTRAINT. |
 | `reserved index name` | An index name starts with `sqlite_` or `s4ql_`. SQLite gives `object name reserved for internal use` for `sqlite_` in CREATE INDEX, and `index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped` for the index of a primary key in DROP INDEX. |
 | `table constraint` | CREATE TABLE has a table constraint other than PRIMARY KEY. |
 | `CONSTRAINT name of a PRIMARY KEY; leave it out, since a name changes nothing` | A table constraint PRIMARY KEY has a name. The offset is that of the comma before CONSTRAINT. |
@@ -1668,8 +1751,25 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `WHERE without FROM` | A select without FROM has a WHERE, as in `select 1 where ? > 0`. SQLite takes it. The offset is that of the WHERE. |
 | `ORDER BY without FROM` | A select without FROM has an ORDER BY, as in `select 1 as n order by n`. SQLite takes it. The offset is that of the ORDER. |
 | `LIMIT without FROM` | A select without FROM has a LIMIT, as in `select 1 limit 1`. SQLite takes it. The offset is that of the LIMIT. |
-| `empty IN list` | IN or NOT IN has an empty list, `in ()`. SQLite replaces `x IN ()` by 0 and `x NOT IN ()` by 1 while it parses, and drops x unless it calls a function, so that a name in it that no table has is no error. The offset is that of the closing parenthesis. |
+| `empty IN list; write 0 for IN and 1 for NOT IN, or as a condition 1 = 0 and 1 = 1` | IN or NOT IN has an empty list, `in ()`. SQLite replaces `x IN ()` by 0 and `x NOT IN ()` by 1 while it parses, and drops x unless it calls a function, so that a name in it that no table has is no error. The offset is that of the closing parenthesis. |
 | `subquery in an IN list` | An element of the list of IN or NOT IN is a subquery, also after a sign, as in `k in ((select x from u), 1)`. SQLite reads a list of one subquery as IN of that subquery, whose rows it all takes. The offset is that of the element. |
+| `row value before IN; run the subquery as a statement of its own first, and compare its columns with those of each row, as in (a = ? AND b = ?) OR (a = ? AND b = ?)` | A row value is before IN of a subquery, as in `(k, v) in (select k, v from u)`. The offset is that of the row value. Before IN of a list it is `row value`. |
+| `row value before IN; run the subquery as a statement of its own first, and compare its columns with those of each row, as in (a <> ? OR b <> ?) AND (a <> ? OR b <> ?)` | The same before NOT IN. |
+| `IN of a subquery in a subquery; run the inner SELECT as a statement of its own first, and write its values in the list` | IN of a subquery is in the subquery of a comparison, of EXISTS, or of another IN. The offset is that of the operand before IN, as for the rows below. |
+| `IN of a subquery in DO UPDATE; run the subquery as a statement of its own first, and write its values in the list` | The WHERE of DO UPDATE has IN of a subquery, which can name the columns of both rows in SQLite. |
+| `IN of a subquery as a value; run the subquery as a statement of its own first, and write its values in the list` | IN of a subquery is the whole value of a result column. |
+| `IN of a subquery in SET; select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction` | IN of a subquery is the value of an assignment, also in parentheses. |
+| `IN of a subquery in VALUES; compute the value in the application and pass it as a ?` | IN of a subquery is a value of VALUES, also in parentheses. |
+| `compound SELECT in a subquery of IN; write one IN for each SELECT, joined by OR` | The subquery of IN is a UNION or a UNION ALL without ORDER BY and LIMIT. The two forms are equal, also with NULL. |
+| `compound SELECT in a subquery of NOT IN; write one NOT IN for each SELECT, joined by AND` | The same after NOT IN. |
+| `compound SELECT in a subquery of IN; run each SELECT as a statement of its own first, combine their rows in the application, and write the values in the list` | The subquery of IN or NOT IN is any other compound. |
+| `IN of VALUES; write the values in the list, as in x IN (1, 2)` | VALUES stands in place of the select of IN. |
+| `IN of a SELECT without FROM; write the value in the list, as in x IN (1)` | The subquery of IN reads no table, as in `k in (select 1)`. |
+| `IN of a SELECT without FROM and with WHERE, GROUP BY, HAVING, or LIMIT; decide in the application whether it gives its value, and write the value, if it does, in the list, as in x IN (1)` | The same with one of those clauses, as in `k in (select 1 where ?)`, which can give no value. |
+| `IN of a table; write IN (SELECT ... FROM ...) with the column of the table` | A table's name is after IN, as in `k in u`, which SQLite reads as IN of all of its columns. |
+| `IN of a table; run a SELECT of its column as a statement of its own first, and write the values in the list` | The same where IN of a subquery is refused too: as the value of a result column, in DO UPDATE, or in a subquery. |
+| `IN of a table-valued function; write its values in the list, as in x IN (?, ?)` | A call is after IN, as in `k in json_each(?)`. |
+| `ORDER BY an aggregate in a subquery of IN without LIMIT; leave out ORDER BY, which decides nothing there` | The offset is that of the ORDER. |
 | `IN as an operand` | IN or NOT IN, of a list, a subquery, or a table, is an operand of an operator, of a call, of a comparison, or of IS, in the select list, in WHERE, or in SET, as in `select k in (1) + 1 from t`, `where k in (1) = 1`, `where k in (1) is null`, `where (k in (1, 2)) + 1 = 3`, or `set v = (k in (1)) + 1`. In parentheses in the select list it is `value of a condition in parentheses`, as for a comparison. The offset is that of the IN's operand. |
 | `LIKE as an operand; write it as a condition of its own, or its opposite where the comparison needs it false` | LIKE or NOT LIKE is an operand in WHERE or HAVING, as in `(v like 'a') = 1`. The offset is that of its first operand, as in the rows below. |
 | `LIKE tested for NULL; test each operand, the escape character too, as in v IS NULL OR p IS NULL, or v IS NOT NULL AND p IS NOT NULL` | IS NULL or IS NOT NULL in WHERE or ON tests LIKE or NOT LIKE, as in `v like p is null`. |
@@ -1720,12 +1820,14 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `expression in ORDER BY; leave out the term, which decides nothing in EXISTS` | The same in the subquery of EXISTS. |
 | `expression in ORDER BY; leave out the term, which decides nothing in a subquery without LIMIT` | The same in a subquery used as a value, without a LIMIT. More than one row is an error there. |
 | `expression in ORDER BY; read the value in a statement of its own, and bind it` | The same with a LIMIT. |
+| `expression in ORDER BY; read the values in a statement of its own, and write them in the list` | The same in a subquery of IN with LIMIT. |
 | `expression in ORDER BY; write it without parentheses` | A select with DISTINCT orders by an expression in parentheses. |
 | `LIMIT other than an integer` | The count of LIMIT is a real, a string, a blob, or NULL, such as `1.0`, `'5'`, `null`, or `current_date`. SQLite converts a real or a text that holds an integer to it when the select runs, and gives `datatype mismatch` for any other value. |
 | `negative LIMIT` | The count of LIMIT has a `-` before it, whatever follows it, as in `-1`, which SQLite reads as no limit, `-0`, and `-?`. The offset is that of the `-`. |
 | `LIMIT of an expression` | The count of LIMIT is an expression other than a literal, a parameter, a value after a sign, TRUE or FALSE, or parentheses, such as `1 + 1`, `~1`, or a name. |
 | `OFFSET` | LIMIT has OFFSET, or a second number after a comma, `limit 10, 5`, whose first number is the offset. The offset of the error is that of the OFFSET or of the comma. |
 | `subquery in a subquery` | A subquery has a subquery or EXISTS inside it: as the value of a condition of its WHERE (on either side of its column), as an EXISTS condition of its WHERE, or as EXISTS in the select list of the subquery of EXISTS. The offset is that of the parenthesis of the inner subquery or of its EXISTS. |
+| `subquery in a subquery; run the inner SELECT as a statement of its own first, and write what it gives as arguments` | A scalar subquery or EXISTS is in the subquery of IN. |
 | `subquery of more than one column` | The select of a scalar subquery has a second result column. SQLite gives `row value misused` when it prepares the statement, once it has found the tables. The offset is that of the second column. A `*` before another column is `* and another result column`, at the `*`. |
 | `subquery after a sign` | The value of a comparison is a subquery after a `-`. The offset is that of the parenthesis of the subquery. A `+` before a subquery is `+ sign`, at the `+`. |
 | `string in arithmetic` | An operand of `+`, `-`, `*`, or `/` is a string, as in `a + '1'`. SQLite reads the string as a number, `'abc'` as 0. A string after a `-` is `string after a sign`. |
@@ -1816,6 +1918,7 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `value in GROUP BY; read the rows of the group in a statement of their own, and compute it in the application` | The same with a column outside every aggregate in the list, which SQLite reads from one of the rows, that of a `min` or a `max` if the select has one, or with a HAVING, which can name such a column. |
 | `value in GROUP BY; add count(*) to the select list, leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING` | The same without an aggregate in the list. |
 | `value in GROUP BY; read the value in a statement of its own, and bind it` | The same in a subquery used as a value. |
+| `value in GROUP BY; read the values in a statement of its own, and write them in the list` | The same in a subquery of IN. |
 | `EXISTS in a sort key` | An EXISTS subquery in GROUP BY or in the ORDER BY of an aggregate query. |
 | `column outside GROUP BY` | A column in the select list, HAVING, or a sort expression lies outside every aggregate and every matching grouping expression. |
 | `ORDER BY other than a GROUP BY column` | A grouped query orders by a term without an aggregate that fails to match a grouping expression. An alias and a position count as the expression that they stand for. |
@@ -1825,11 +1928,13 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `DISTINCT with randomblob; leave out DISTINCT, and drop the duplicates in the application` | A select with DISTINCT calls `randomblob` in its select list. The list of EXISTS takes it, since it is not computed. |
 | `DISTINCT with randomblob; leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application` | The same with a LIMIT. |
 | `DISTINCT with randomblob; read the value in a statement of its own, and bind it` | The same in a subquery used as a value. |
+| `DISTINCT with randomblob; read the values in a statement of its own, and write them in the list` | The same in a subquery of IN. |
 | `DISTINCT with GROUP BY; leave out DISTINCT` | A select with DISTINCT and GROUP BY repeats every grouping term in its select list, so no two of its rows are equal. |
 | `DISTINCT with GROUP BY; leave out GROUP BY` | A select with DISTINCT, GROUP BY, and neither an aggregate nor HAVING leaves a grouping term out of its select list. |
 | `DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT, and drop the duplicates in the application` | The same with an aggregate or HAVING. No single statement that the pass supports gives those rows. |
 | `DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application` | The same with a LIMIT, which counts the rows that are left. |
 | `DISTINCT with GROUP BY that the select list does not repeat; read the value in a statement of its own, and bind it` | The same in a subquery used as a value, where a second row is an error. |
+| `DISTINCT with GROUP BY that the select list does not repeat; read the values in a statement of its own, and write them in the list` | The same in a subquery of IN with LIMIT. |
 | `ORDER BY outside the list of SELECT DISTINCT; add the term to the list, before any *, with an alias to order by, and drop the duplicates in the application` | The ORDER BY of a select with DISTINCT has an expression that no result column repeats. The engine refuses a column outside the list with a message of its own, since a `*` may hold it. The offset of this name and of the next nine is that of the term. |
 | `ORDER BY outside the list of SELECT DISTINCT; add the term to the list, before any *, with an alias to order by, leave out LIMIT, and drop the duplicates and limit the rows in the application` | The same with a LIMIT. |
 | `ORDER BY outside the list of SELECT DISTINCT; add the term, with the expression in place of each alias that is no column, to the list, before any *, with an alias to order by, and drop the duplicates in the application` | The term has the name of an alias, as in `select distinct a as x from t order by x + 1`. A result column cannot read an alias. |
@@ -1838,6 +1943,8 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `ORDER BY outside the list of SELECT DISTINCT; leave out ORDER BY, which decides nothing in a subquery without LIMIT` | The same in a scalar subquery without a LIMIT, which must find one value. |
 | `ORDER BY outside the list of SELECT DISTINCT; write GROUP BY in place of DISTINCT and ORDER BY min() of the term and then the column of the list` | The same in a scalar subquery with a LIMIT. |
 | `ORDER BY outside the list of SELECT DISTINCT; read the value in a statement of its own, and bind it` | The same where the scalar subquery has a `*`, which GROUP BY does not take, where the ORDER BY has another term, or where the term is a comparison, a test for NULL, or an IN, which `min` does not take, or has no column. |
+| `ORDER BY outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list` | The same in a subquery of IN with LIMIT. |
+| `DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT, which decides nothing in a subquery of IN without LIMIT` | The subquery of IN has DISTINCT, and a GROUP BY of more than its select list. |
 | `ORDER BY an aggregate with DISTINCT; write GROUP BY in place of DISTINCT` | The ORDER BY of a select with DISTINCT has an aggregate. |
 | `ORDER BY an expression after * in the list of SELECT DISTINCT; write the expression before the *` | The ORDER BY of a select with DISTINCT repeats an expression that stands after a `*` in the select list. An alias or the position of it orders by it. Moving it before the `*` moves the positions of the others. |
 | `DISTINCT in sum or avg; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add or average those that are not NULL in the application` | `sum(distinct x)` and `avg(distinct x)`. The offset of this name and of the two of a call is that of DISTINCT or ALL. |
@@ -1845,7 +1952,11 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `DISTINCT in group_concat or string_agg; select the values with SELECT DISTINCT, beside any GROUP BY terms, and join those that are not NULL in the application` | `group_concat(distinct x)` and `string_agg(distinct x)`, with any number of arguments. |
 | `DISTINCT in a call; leave out DISTINCT` | DISTINCT in `min`, `max`, or a function that is no aggregate, where it changes nothing. |
 | `ALL in a call; leave out ALL` | ALL in any call, where it changes nothing. |
-| `subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN` | A scalar subquery, EXISTS, NOT EXISTS, or IN of a select or a table is in a CASE or in an argument of `coalesce`, `ifnull`, `nullif`, `iif`, or `if`, as in `coalesce(v, (select k from u))`. The offset is that of its first token, or of the side that IN tests. |
+| `subquery in CASE or a function; run it on its own and pass its value as an argument, or join its table with LEFT JOIN` | A scalar subquery, EXISTS, or NOT EXISTS is in a CASE or in an argument of `coalesce`, `ifnull`, `nullif`, `iif`, or `if`, as in `coalesce(v, (select k from u))`. The offset is that of its first token. |
+| `IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own first, and write them in the list, or, if it names a column of this statement, run it for each row with the values of the row as arguments, and compute the CASE or the function in the application` | IN of a select or a table is there. The offset is that of the side that IN tests. |
+| `IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own first, and write them in the list, with the test as CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END, or, if it names a column of this statement, run it for each row with the values of the row as arguments, and compute the CASE or the function in the application` | The same where IN is a value there and not a condition. The offset is that of the side that IN tests. |
+| `IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own, in the same transaction, and write them in the list` | IN of a select or a table is a condition there in VALUES. |
+| `IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own, in the same transaction, and write them in the list, with the test as CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END` | The same where IN is a value there and not a condition. |
 | `subquery in CASE or a function; run it on its own, in the same transaction, and pass its value as a ?` | The same in VALUES, as in `insert into t values (coalesce((select 1), 2))`. |
 | `subquery in a DEFAULT` | A subquery is in a CASE or in an argument of such a function in a DEFAULT, as in `default (coalesce((select 1), 1))`. SQLite gives `default value of column [v] is not constant`. The offset is as above. |
 | `condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END` | A comparison, a test for NULL, IN, or another condition stands after THEN or ELSE, as an argument whose value a function may give or compare, as in `coalesce(v = 1, 0)`, or as the operand of CASE or after WHEN beside one, as in `case v when v = 1 then 1 end`, where SQLite compares `v` with 1, 0, or NULL. The offset is that of the condition. |
@@ -2194,15 +2305,19 @@ On the code as it is now, with the default flags:
 
 | Layer | Texts | Rejected before parsing | Syntax error | Syntax error where SQLite does not say | Not supported | Not supported where SQLite does not say | No statement | Supported |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Corpus, and the parts before a byte rejected before parsing | 183,694 | 44,460 | 52,938 | 62 | 54,953 | 232 | 6,437 | 24,612 |
-| One mutant of each corpus entry, and the parts before such a byte | 168,292 | 29,535 | 120,774 | 78 | 10,365 | 178 | 5,995 | 1,367 |
-| 20,000 sentences of the grammar and a mutant of each | 40,000 | 0 | 12,996 | 2,356 | 20,175 | 1,479 | 2,895 | 99 |
-| Five mutants of each of 20,000 statements of the generator | 100,000 | 0 | 82,701 | 34 | 6,361 | 165 | 0 | 10,739 |
-| Near misses of 2,000 statements of the generator | 150,934 | 0 | 24,971 | 0 | 123,672 | 2,291 | 0 | 0 |
+| Corpus, and the parts before a byte rejected before parsing | 183,694 | 44,460 | 52,958 | 42 | 53,226 | 188 | 6,437 | 26,383 |
+| One mutant of each corpus entry, and the parts before such a byte | 168,292 | 29,535 | 120,795 | 57 | 9,954 | 169 | 5,995 | 1,787 |
+| 20,000 sentences of the grammar and a mutant of each | 40,000 | 0 | 12,996 | 2,356 | 20,173 | 1,479 | 2,895 | 101 |
+| Five mutants of each of 20,000 statements of the generator | 100,000 | 0 | 81,639 | 41 | 6,958 | 158 | 0 | 11,204 |
+| Near misses of 2,000 statements of the generator | 149,749 | 0 | 25,456 | 0 | 122,323 | 1,970 | 0 | 0 |
 
 The two columns "where SQLite does not say" are the texts that the oracle excuses from the comparison with SQLite: SQLite stopped before the end of the statement for a reason that is not the grammar, so nothing holds the pass's answer to SQLite's there. With the default flags and all the texts, the tests require the numbers of both columns exactly, each on its own (`excused` in `check_test.go`). A change of the oracle or of the pass that excuses more texts, or that moves a text from one column to the other, fails them, and the numbers may be changed only on purpose, with the reason.
 
-The corpus has 24,612 supported texts since inserts of several rows, of 2026-12-23. Of these, 13,697 are INSERT and 7,839 are SELECT. The count before, 20,683, was older than joins and grouped queries, which had added SELECT statements since, so not all of the difference is of inserts. Five of the inserts have rows of different numbers of values, which SQLite refuses before the end of the statement. They used to count as not supported where SQLite does not say. They are now supported, with the error of `Insert.RowsError()`, and that number fell from 237 to 232.
+Since the last tally, of 24,855 supported texts, ALTER TABLE ADD COLUMN added 1,036 and IN of a subquery the rest, to 26,383.
+
+A CTE or a subquery alone in FROM, of 2026-12-23, added 243 supported texts to the corpus, all SELECT, to 24,855, of which 13,697 are INSERT and 8,081 are SELECT. One of them has two CTEs of one name, which SQLite refuses while it parses, so it left the excused texts, 232 before: the pass gives that error itself.
+
+The corpus had 24,612 supported texts since inserts of several rows, of 2026-12-23. Of these, 13,697 were INSERT and 7,839 were SELECT. The count before, 20,683, was older than joins and grouped queries, which had added SELECT statements since, so not all of the difference is of inserts. Five of the inserts have rows of different numbers of values, which SQLite refuses before the end of the statement. They used to count as not supported where SQLite does not say. They are now supported, with the error of `Insert.RowsError()`, and that number fell from 237 to 232.
 
 Before that, the 20,683 supported texts of the corpus were 5 CREATE TABLE, 283 DROP TABLE, 12,720 INSERT, 4,993 SELECT, 814 UPDATE, 546 DELETE, 1,231 CREATE INDEX, and 91 DROP INDEX, each checked in SQLite, as counted after the piece of work upserts, which added 39 INSERT with ON CONFLICT. The counts of the table and of SELECT, UPDATE, and DELETE had not been updated for the piece of work text functions before that, so the difference from the numbers before upserts is not all of upserts. Before the piece of work arithmetic they were 20,356, with 4,929 SELECT, 595 UPDATE, and 541 DELETE: arithmetic added 13 SELECT, 191 UPDATE, and 1 DELETE with an expression. Before slice 15 they were 20,350, with 4,923 SELECT: slice 15 added 6 SELECT with a subquery. Before slice 14 they were 20,328, with 12,667 INSERT, 591 UPDATE, and 537 DELETE: slice 14 added 14 INSERT, 4 UPDATE, and 4 DELETE with RETURNING. Before slice 13 they were 17,248, with 1,843 SELECT: slice 13 added 3,080 SELECT with ORDER BY or LIMIT. Before slice 12 they were 17,231: slice 12 added 13 SELECT, 1 UPDATE, and 3 DELETE with a value on the left. Before slice 10 they were 17,118: slice 10 added 92 DROP TABLE and 19 DROP INDEX with IF EXISTS, and 1 CREATE TABLE and 1 CREATE INDEX with IF NOT EXISTS. Before slice 9 they were 15,816: slice 9 added the 1,302 CREATE INDEX and DROP INDEX. Before slice 8 they were 14,692: slice 8 added the 1,124 UPDATE and DELETE. Before slice 7 they were 13,454, with 592 SELECT: slice 7 added 1,238 SELECT with WHERE. Before slice 6 they were 12,736, with 3 CREATE TABLE and 11,950 INSERT: slice 6 added 717 INSERT with NULL as a value and 1 CREATE TABLE with a column that takes NULL. Before slice 5 they were 1,198, with 654 INSERT and 350 SELECT. Most of the 11,296 INSERT that slice 5 added have no list of columns or several values, and the 242 SELECT that it added name columns. The 471 INSERT more than before slice 4 have a real, a string, or a blob as their value. The two that were supported before the empty name was rejected are `DROP TABLE ""` and `INSERT INTO ""("") VALUES(1)`.
 
@@ -2313,6 +2428,8 @@ The piece of work arithmetic moved the pinned numbers of the generated tests aga
 - The excused near misses stayed at 2,275: the near misses write no expression, so their statements are those of before, with the same 258 CREATE TABLE. The near misses went from 153,278 to 155,080: a select has 3 forms more, on each of its 222 statements, and an update has 4, on each of its 284. The 11 forms that the pass now supports were replaced by forms that it refuses, which add none.
 - The excused near misses went from 2,275 to 2,291 with keys of several columns: `primary key (v)` as a table constraint is supported, and three forms that are not took its place, with DESC, with a column twice, and with a name. Eight of the 258 CREATE TABLE have a column named `current_time` or the like, for which SQLite gives `non-deterministic functions prohibited in index expressions` in each form.
 - In the corpus, 205 texts went from not supported to supported: 13 SELECT, 191 UPDATE, and 1 DELETE with an expression. So did 31 of its mutants and 14 of the sentences of the grammar and their mutants. The excused numbers of all three did not move. The numbers of `TestCheck_reals` did not move.
+
+ALTER TABLE ADD COLUMN moved the pinned numbers again, on 2026-12-24. The generator writes one in twelve statements as an ADD COLUMN, with `Generator.Adds`, so its statements, their mutants, and their near misses are others, and fewer of them are CREATE TABLE, whose texts are most of the excused ones. `oracle.Judge` settles more ALTER TABLE texts: it creates a table whose quoted name holds a dot, and gives its table another column where the statement adds one named `c`. So the excused texts of the corpus went from 62 to 42 and from 232 to 189, and those of its mutants from 78 to 57 and from 178 to 170. The supported texts of the corpus include 21 ADD COLUMN; the other supported texts that the table has more than before are of the pieces of work since its last count.
 
 `TestCheck_reals` checks 100,000 texts of real literals: SQLite reads 81,351 as reals and 18,649 as infinities, and the pass answers every one as SQLite gives it. For 6,998 of the texts Go's `strconv.ParseFloat` gives another float than SQLite.
 
