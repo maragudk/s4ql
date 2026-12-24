@@ -4777,14 +4777,21 @@ func (r *run) strayed(o *oracle, a *attempt, s stmt.Statement, src string, args 
 	sel, isSelect := s.(*stmt.Select)
 	known := a != nil && (a.state == succeeded || a.state == sqliteFailed || a.typeRefused || a.answer.err == evaluationError)
 	if known && a.answer.err == "not supported" {
+		if len(a.answer.before) > 0 {
+			return fmt.Sprintf("the engine refuses it after the rows %q", a.answer.before)
+		}
 		changes, _ := o.changes(r.t)
 		_, failure := judgeValues(r.t, &instance{changes: changes}, o, a.call, s, a.answer, r.computed(a), false)
+		r.event("correlated subqueries of the generators of other profiles, refused")
 		return failure
 	}
 	if err := o.prepare(r.t, src); !known || err != nil || readOnly && !isSelect {
 		want := o.run(r.t, src, args...)
 		if known && a.answer.err != want.err || !known && want.err != "" {
 			return fmt.Sprintf("the engine does not give the answer of SQLite, %v", want)
+		}
+		if want.err != "" {
+			r.event("correlated subqueries of the generators of other profiles, with SQLite's error")
 		}
 		return ""
 	}
@@ -4793,17 +4800,20 @@ func (r *run) strayed(o *oracle, a *attempt, s stmt.Statement, src string, args 
 	r.mu.Unlock()
 	call.Query = a.query && !a.partial
 	if !isSelect {
-		if w, err := orWriteOf(r.t, o, src, args, s, r.forcedIndex(o, a, s)); err == nil {
+		// The model of a write knows no constraint, whose error is SQLite's.
+		if w, err := orWriteOf(r.t, o, src, args, s, r.forcedIndex(o, a, s)); err == nil && a.state != sqliteFailed {
 			if failure := judgeOrWrite(w, got, event); failure != "" {
 				return failure
 			}
 		}
 		_, failure := judgeValues(r.t, &instance{changes: a.changes}, o, call, s, got, r.computed(a), false)
+		r.event("correlated subqueries of the generators of other profiles, in a write compared with SQLite")
 		return failure
 	}
 	if a.partial {
 		return ""
 	}
+	r.event("correlated subqueries of the generators of other profiles, in a select compared with SQLite")
 	if call.Query && holdsLateral(r.t, o, call, sel) {
 		return judgeJoin(r.t, o, call, sel, got, event, r.forced(a), nil)
 	}

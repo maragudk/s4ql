@@ -136,13 +136,17 @@ func (in *inner) outerAggregate(of map[string]int) bool {
 		return in.list.scope.outerAgg
 	}
 	aliases := map[string]resultAlias{}
-	for fold := range in.aliases() {
-		aliases[fold] = resultAlias{expressionScope: expressionScope{local: true}}
-	}
 	var scope expressionScope
 	for _, c := range in.project.Results {
+		var item expressionScope
 		if a, ok := c.Value.(*Arithmetic); ok {
-			scope.include(aliasScope(a.Expression, of, nil))
+			item = aliasScope(a.Expression, of, nil)
+		} else if c.Value == nil && !c.Star {
+			item = aliasScope(stmt.Expression{Kind: stmt.ExprColumn, Column: c.Column}, of, nil)
+		}
+		scope.include(item)
+		if _, ok := aliases[c.Alias.Fold()]; !ok && c.Alias != (stmt.Name{}) {
+			aliases[c.Alias.Fold()] = resultAlias{expressionScope: item}
 		}
 	}
 	for _, e := range slices.Concat(in.agg.GroupBy, in.agg.Having) {
@@ -213,7 +217,7 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 	if in.agg != nil {
 		for _, e := range in.agg.GroupBy {
 			if _, local := of[e.Column.Fold()]; e.Kind == stmt.ExprColumn && !local && !own[e.Column.Fold()] {
-				l.refuse("column outside a subquery in its GROUP BY; leave it out, or, in place of a GROUP BY of nothing else, write HAVING count(*) > 0 beside an aggregate, and for a scalar subquery of a value x without one, select CASE WHEN count(*) > 0 THEN x END, with its HAVING as the condition", e.Column.Offset)
+				l.refuse("column outside a subquery in its GROUP BY; leave it out, or, in place of a GROUP BY of nothing else, add count(*) > 0 to HAVING beside an aggregate, and for a scalar subquery of a value x without one, select CASE WHEN count(*) > 0 THEN x END, with AND and its HAVING after count(*) > 0", e.Column.Offset)
 			}
 		}
 		if in.outerAggregate(of) {

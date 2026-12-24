@@ -240,6 +240,10 @@ default	1100	366	commits of an insert that computed a default expression
 default	1966	655	commits of more than one statement
 default	3607	1202	commits with a parameter
 default	23637	7879	committed writes
+default	3	1	correlated subqueries of the generators of other profiles, in a select compared with SQLite
+default	6	2	correlated subqueries of the generators of other profiles, in a write compared with SQLite
+default	13	4	correlated subqueries of the generators of other profiles, refused
+default	15	5	correlated subqueries of the generators of other profiles, with SQLite's error
 default	11	3	correlated: EXISTS in WHERE
 default	24	8	correlated: EXISTS in an OR of WHERE
 default	7	2	correlated: IN in ON of a left join
@@ -2437,6 +2441,7 @@ default/subquery	95	31	commits
 default/subquery	25	8	commits of more than one statement
 default/subquery	55	18	commits with a parameter
 default/subquery	216	72	committed writes
+default/subquery	5	1	correlated subqueries of the generators of other profiles, in a write compared with SQLite
 default/subquery	5	1	crash, then a copy of the cache
 default/subquery	3	1	crash, then an empty cache
 default/subquery	11	3	create index: 1/1: index … already exists
@@ -2954,6 +2959,8 @@ default/selectlist	131	43	commits
 default/selectlist	31	10	commits of more than one statement
 default/selectlist	65	21	commits with a parameter
 default/selectlist	199	66	committed writes
+default/selectlist	3	1	correlated subqueries of the generators of other profiles, in a select compared with SQLite
+default/selectlist	3	1	correlated subqueries of the generators of other profiles, with SQLite's error
 default/selectlist	5	1	crash, then a copy of the cache
 default/selectlist	5	1	crash, then an empty cache
 default/selectlist	12	4	create index: 1/1: index … already exists
@@ -3254,6 +3261,8 @@ default/aggregates	1089	363	commits
 default/aggregates	319	106	commits of more than one statement
 default/aggregates	355	118	commits with a parameter
 default/aggregates	2343	781	committed writes
+default/aggregates	11	3	correlated subqueries of the generators of other profiles, refused
+default/aggregates	12	4	correlated subqueries of the generators of other profiles, with SQLite's error
 default/aggregates	301	100	count(*) selects by full table scan
 default/aggregates	16	5	count(*) selects by index equality
 default/aggregates	23	7	count(*) selects by index range
@@ -7445,6 +7454,10 @@ hammer	1759	586	commits of an insert that computed a default expression
 hammer	3549	1183	commits of more than one statement
 hammer	7793	2597	commits with a parameter
 hammer	40211	13403	committed writes
+hammer	17	5	correlated subqueries of the generators of other profiles, in a select compared with SQLite
+hammer	5	1	correlated subqueries of the generators of other profiles, in a write compared with SQLite
+hammer	32	10	correlated subqueries of the generators of other profiles, refused
+hammer	40	13	correlated subqueries of the generators of other profiles, with SQLite's error
 hammer	43	14	correlated: EXISTS in WHERE
 hammer	34	11	correlated: EXISTS in an OR of WHERE
 hammer	19	6	correlated: IN in ON of a left join
@@ -9651,6 +9664,9 @@ hammer/subquery	346	115	commits
 hammer/subquery	118	39	commits of more than one statement
 hammer/subquery	199	66	commits with a parameter
 hammer/subquery	815	271	committed writes
+hammer/subquery	4	1	correlated subqueries of the generators of other profiles, in a write compared with SQLite
+hammer/subquery	24	8	correlated subqueries of the generators of other profiles, refused
+hammer/subquery	3	1	correlated subqueries of the generators of other profiles, with SQLite's error
 hammer/subquery	55	18	create index: 1/1: index … already exists
 hammer/subquery	84	28	create index: 1/1: no such table: …
 hammer/subquery	19	6	create index: 1/1: there is already a table named …
@@ -10191,6 +10207,8 @@ hammer/selectlist	620	206	commits
 hammer/selectlist	137	45	commits of more than one statement
 hammer/selectlist	329	109	commits with a parameter
 hammer/selectlist	976	325	committed writes
+hammer/selectlist	15	5	correlated subqueries of the generators of other profiles, in a select compared with SQLite
+hammer/selectlist	12	4	correlated subqueries of the generators of other profiles, with SQLite's error
 hammer/selectlist	47	15	create index: 1/1: index … already exists
 hammer/selectlist	5	1	create index: 1/1: no such column: …
 hammer/selectlist	84	28	create index: 1/1: no such table: …
@@ -10547,6 +10565,8 @@ hammer/aggregates	3304	1101	commits
 hammer/aggregates	928	309	commits of more than one statement
 hammer/aggregates	1554	518	commits with a parameter
 hammer/aggregates	5879	1959	committed writes
+hammer/aggregates	7	2	correlated subqueries of the generators of other profiles, refused
+hammer/aggregates	25	8	correlated subqueries of the generators of other profiles, with SQLite's error
 hammer/aggregates	1051	350	count(*) selects by full table scan
 hammer/aggregates	60	20	count(*) selects by index equality
 hammer/aggregates	74	24	count(*) selects by index range

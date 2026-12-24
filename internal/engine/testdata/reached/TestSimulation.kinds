@@ -1926,3 +1926,7 @@
 8	correlated: write of its own that fails
 138	correlated: write of the log
 983	correlated: write of the log before a transaction
+6	correlated subqueries of the generators of other profiles, in a select compared with SQLite
+3	correlated subqueries of the generators of other profiles, in a write compared with SQLite
+15	correlated subqueries of the generators of other profiles, refused
+18	correlated subqueries of the generators of other profiles, with SQLite's error

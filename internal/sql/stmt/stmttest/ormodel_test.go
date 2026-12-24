@@ -2,6 +2,7 @@ package stmttest_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -159,6 +160,16 @@ func TestPlanOrWrite(t *testing.T) {
 			is.NotError(t, err)
 			is.Equal(t, fmt.Sprintf("s4ql: integer overflow in + (at offset %v)", strings.Index(src, "1 +")), w.Err)
 		}
+	})
+
+	t.Run("should take no question mark in quotes before WHERE for a parameter", func(t *testing.T) {
+		const src = `update a set g = "?" + 1, h = case when '?' = 'a' then h else g end where k = 1 or k = 2`
+		s, err := stmt.Check(src)
+		is.NotError(t, err)
+		quoted := stmttest.JoinTable{Columns: append(slices.Clone(table.Columns), stmttest.TableColumn{Name: "?", Type: "INT"})}
+		w, err := stmttest.PlanOrWrite(src, s, nil, quoted, nil, joinQuery(t, `alter table a add column "?" int`))
+		is.NotError(t, err)
+		is.Equal(t, 0, len(w.Args))
 	})
 
 	t.Run("should not hold a value of SET without a column", func(t *testing.T) {

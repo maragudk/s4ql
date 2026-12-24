@@ -476,7 +476,7 @@ func (d *correlatedDraw) refused() Call {
 		return refuse("write the inner of two levels as IN with a join", "subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column of the SELECT around it, write that SELECT as x IN (SELECT ...) with a join of the two tables",
 			"select k from authors x where exists (select 1 from posts q where q.p = x.k and exists (select 1 from authors r where r.k = q.g))", "select k from authors x where k in (select q.p from posts q join authors r on r.k = q.g)")
 	case 1:
-		return refuse("write IN for EXISTS of a join", "join in a subquery that names a table outside it; for a condition c = x of the subquery, whose x is outside it, write x IN (SELECT c ...) in place of EXISTS",
+		return refuse("write IN for EXISTS of a join", "join in a subquery that names a table outside it; for a condition c = x of the subquery, whose x is outside it and which no OR holds, write x IN (SELECT c ...) in place of EXISTS",
 			"select k from authors x where exists (select 1 from posts q join authors r on r.k = q.g where q.p = x.k)", "select k from authors x where k in (select q.p from posts q join authors r on r.k = q.g)")
 	case 2:
 		return refuse("write NOT IN for NOT EXISTS of a join", "and x IS NULL OR x NOT IN (SELECT c ...) with c IS NOT NULL in its WHERE in place of NOT EXISTS",

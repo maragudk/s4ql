@@ -4338,7 +4338,7 @@ func (r *recognizer) selectList(core *ast.SimpleSelect) ([]Name, []ResultColumn,
 }
 
 // forbiddenBesideAggregate reports the byte offset and refusal name if rc holds * or a bare column
-// outside every aggregate, with the column, or (0, "") if rc may stand beside an aggregate. A column for which
+// outside every aggregate, with the column, or a refusal "" if rc may stand beside an aggregate. A column for which
 // outside is true has one value for all rows, and may.
 func forbiddenBesideAggregate(rc ResultColumn, start int, outside func(Name) bool) (int, string, Name) {
 	if rc.Star {
@@ -4361,7 +4361,7 @@ func (r *recognizer) besideColumn(what string, n Name, results []ResultColumn) s
 	case !r.inSubquery() || n.Qualifier != "":
 		return what
 	case slices.ContainsFunc(results, func(c ResultColumn) bool { return c.Alias != (Name{}) && c.Alias.Fold() == n.Fold() }):
-		return what + "; write the expression that the alias names in its place"
+		return what + "; where no column of its tables has the name, write the expression that the alias names in its place"
 	}
 	return what + "; write a column that is outside the subquery with its table before it, as in t.c"
 }

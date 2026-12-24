@@ -669,7 +669,21 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 			where = len(src)
 		}
 	}
-	w.Args = args[:strings.Count(src[:where], "?")]
+	// A mark in quotes is no parameter, and one with a number can stand twice.
+	parameters, quote := 0, rune(0)
+	for _, c := range src[:where] {
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '\'' || c == '"':
+			quote = c
+		case c == '?':
+			parameters++
+		}
+	}
+	w.Args = args[:min(parameters, len(args))]
 	w.Keyed = src[:where] + " where " + Quote(key) + " in (" + strings.Join(w.keys, ", ") + ")"
 	if len(w.keys) == 0 {
 		w.Keyed = src[:where] + " where 1 = 0"
