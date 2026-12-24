@@ -1304,6 +1304,7 @@ func TestPair_step_rewrites(t *testing.T) {
 	for _, tc := range []struct{ name, src, differs string }{
 		{"should take a statement that gives the rows of the refused one", "select p.k, case when x.k is not null then 1 end as g from p left join c as x on x.p = p.k", ""},
 		{"should fail for a statement that gives other rows than the refused one", "select p.k, 1 as g from p left join c as x on x.p = p.k", "for the statement of the advice"},
+		{"should fail for a statement that SQLite refuses where it takes the refused one", "select p.k from p left join d on d.p = p.k", "for the statement of the advice"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := newPair(t, newInstance(t, engine.Options{}), tally{})
@@ -1315,4 +1316,9 @@ func TestPair_step_rewrites(t *testing.T) {
 			is.True(t, strings.Contains(got, tc.differs) && (got == "") == (tc.differs == ""), got)
 		})
 	}
+
+	t.Run("should take two statements that SQLite refuses for different tables", func(t *testing.T) {
+		p := newPair(t, newInstance(t, engine.Options{}), tally{})
+		is.Equal(t, "", p.step(stmttest.Call{Src: "select p.k from c as x join p on p.k = x.p", Query: true, Supported: true, Rewrites: refused}))
+	})
 }

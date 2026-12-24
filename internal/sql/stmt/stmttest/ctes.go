@@ -728,7 +728,7 @@ func (s *cteSequence) refused(r Rand) Call {
 			"with x as (select k from items"+where+") select k from x")
 	case 6:
 		if s.form(2) == 0 {
-			return same("name the columns of the body beside another", "with x as (select k, g from items where h > 1) select * from x join owners as o on o.k = x.g", "with its conditions in WHERE; write what its list has for each of its columns, also those that * shows, in every clause, with AS and its name in the SELECT, and GROUP BY positions, not aliases",
+			return same("write the table of the body beside another", "with x as (select k, g from items where h > 1) select * from x join owners as o on o.k = x.g", "with its conditions in WHERE; write what its list has for each of its columns, also those that * shows, in every clause, with AS and its name in the SELECT, and GROUP BY positions, not aliases",
 				"select x.k, x.g, o.* from items as x join owners as o on o.k = x.g where x.h > 1")
 		}
 		return same("write the table of the body beside another", "with x as (select k, g from items where h > 1) select x.k, o.s from x join owners as o on o.k = x.g", "write its table in its place, with its conditions in WHERE",
@@ -740,25 +740,25 @@ func (s *cteSequence) refused(r Rand) Call {
 			return same("write the table of the body in a left join", "select i.k, x.h from items as i left join (select k, h from owners where s = 'a') as x on x.k = i.g", "write its table in its place, with its conditions in ON",
 				"select i.k, x.h from items as i left join owners as x on x.k = i.g and x.s = 'a'")
 		case 1:
-			return same("test the key of the body in a left join", "select i.k from items as i left join (select k, 1 as found from owners where s = 'a') as x on x.k = i.g where x.found is null", "and test k for NULL in its place",
+			return same("write the table of the body in a left join", "select i.k from items as i left join (select k, 1 as found from owners where s = 'a') as x on x.k = i.g where x.found is null", "and test k for NULL in its place",
 				"select i.k from items as i left join owners as x on x.k = i.g and x.s = 'a' where x.k is null")
 		case 2:
-			return refuse("run a body with EXISTS after LEFT JOIN alone", "select i.k, x.e from items as i left join (select k, exists (select 1 from items where g = 1) as e from owners) as x on x.k = i.g", "no general rewrite as one SELECT gives these rows; run its SELECT and the rest as two statements",
+			return refuse("write the table of the body in a left join", "select i.k, x.e from items as i left join (select k, exists (select 1 from items where g = 1) as e from owners) as x on x.k = i.g", "no general rewrite as one SELECT gives these rows; run its SELECT and the rest as two statements",
 				"select k, exists (select 1 from items where g = 1) as e from owners")
 		case 3:
 			value, qualified = "coalesce(g, 0)", "coalesce(x.g, 0)"
 		case 4:
 			value, qualified = "case when s is null then 'none' else s end", "case when x.s is null then 'none' else x.s end"
 		}
-		return same("compute the value of the body only with a row", "select i.k, x.v from items as i left join (select k, "+value+" as v from owners where h > 1) as x on x.k = i.g", "and a value that it computes as CASE WHEN k IS NOT NULL THEN the value END",
+		return same("write the table of the body in a left join", "select i.k, x.v from items as i left join (select k, "+value+" as v from owners where h > 1) as x on x.k = i.g", "and a value that it computes as CASE WHEN k IS NOT NULL THEN the value END",
 			"select i.k, case when x.k is not null then "+qualified+" end as v from items as i left join owners as x on x.k = i.g and x.h > 1")
 	case 8:
 		switch s.form(3) {
 		case 0:
-			return same("join and group with HAVING", "with x as (select g, count(*) as n from items group by g) select o.k, n from owners as o join x on x.g = o.k where n > 1", "with the conditions on an aggregate in HAVING",
+			return same("join and group", "with x as (select g, count(*) as n from items group by g) select o.k, n from owners as o join x on x.g = o.k where n > 1", "with the conditions on an aggregate in HAVING",
 				"select o.k, count(*) as n from items as i join owners as o on o.k = i.g group by o.k having count(*) > 1")
 		case 1:
-			return refuse("run a body that is joined on its aggregate alone", "with x as (select g, count(*) as n from items group by g) select x.g, o.k from x join owners as o on o.k = x.n", "no general rewrite as one SELECT gives these rows; run its SELECT and the rest as two statements",
+			return refuse("join and group", "with x as (select g, count(*) as n from items group by g) select x.g, o.k from x join owners as o on o.k = x.n", "no general rewrite as one SELECT gives these rows; run its SELECT and the rest as two statements",
 				"select g, count(*) as n from items group by g")
 		}
 		return same("join and group", "with x as (select g, count(*) as n from items group by g) select o.k, n from owners as o join x on x.g = o.k", "join its table to the other, with its WHERE and HAVING, and GROUP BY the primary key of the other",

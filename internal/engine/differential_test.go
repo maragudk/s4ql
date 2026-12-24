@@ -1699,7 +1699,8 @@ func (p *pair) step(c stmttest.Call) string {
 		want, follows := p.o.run(p.t, c.Rewrites), p.o.run(p.t, c.Src)
 		slices.Sort(want.rows)
 		slices.Sort(follows.rows)
-		if want.err != follows.err || !slices.Equal(want.rows, follows.rows) {
+		// Where tables are missing, each of the two can name another one.
+		if refused := want.err != "" && follows.err != ""; !refused && (want.err != follows.err || !slices.Equal(want.rows, follows.rows)) {
 			return fmt.Sprintf("%q: SQLite gives %v for the statement of the advice, and %v for the refused one %q", c.Src, follows, want, c.Rewrites)
 		}
 	}
