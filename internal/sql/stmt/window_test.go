@@ -194,8 +194,8 @@ func TestExpression_Window_refusals(t *testing.T) {
 
 		{"select count(*), row_number() over (order by k) from t", beside, 17},
 		{"select count(*) over (partition by a), max(a) from t", beside, 7},
-		{"select max(a), count(a) over () from t", beside, 15},
-		{"select max(a), count(*) filter (where a > 1) over () from t", beside, 15},
+		{"select max(a), count(a) over () from t", over, 15},
+		{"select max(a), count(*) filter (where a > 1) over () from t", over, 15},
 		{"select max(a), rank() over (order by a) from t", beside, 15},
 		{"select sum(max(a)) over () from t", over, 7},
 		{"select max(a) from t order by sum(max(a)) over ()", beside, 30},

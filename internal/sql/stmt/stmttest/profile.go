@@ -207,6 +207,9 @@ type Profile struct {
 	// Conditional makes every call one of [conditionalSequence]: a statement with CASE or a function that
 	// gives one of its arguments, or a write to its tables. The area of these is off without it.
 	Conditional bool
+	// KeyColumns makes every call one of [keySequence]: a statement on a table whose primary key holds
+	// several columns.
+	KeyColumns bool
 	// ReturningExprs makes every call one of [returningSequence]: a write whose RETURNING computes a
 	// value, or a statement on its tables, at the time [Call.At]. The area of the expressions in
 	// RETURNING is off without it.
@@ -219,15 +222,16 @@ type Profile struct {
 	Windows bool
 }
 
-// Slots is the number of seeds after which the profiles repeat: the profile of a seed below 1<<32 is the
-// one at the slot of the seed modulo Slots. A profile that is added takes a slot of its own, and the seeds
-// of the others keep their profiles. A seed of a slot that no profile has is of [Mixed], until a profile
-// takes the slot.
-//
-// The seeds of the slots from Slots on, for the profiles that came after the first Slots, are from 1<<32
-// on: those of the slot n*Slots+i are the seeds of the slot i with n in their upper half. So Slots stays
-// as it is, since another one would move the seeds of every profile.
+// Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one
+// at the slot of the seed modulo Slots, but for the seeds that laterSeeds names, which are of the
+// profiles at the slots from Slots up. A profile that is added takes a slot of its own, so the seeds of the
+// others keep their profiles. A seed of a slot that no profile has is of [Mixed], until a profile takes
+// the slot.
 const Slots = 32
+
+// laterSeeds is the first of 1<<40 seeds that are those of the slots from Slots to twice that, so that a
+// profile in one of these leaves the seeds of the others where they are.
+const laterSeeds = 1 << 62
 
 // The profiles. See [Profiles].
 var (
@@ -442,13 +446,21 @@ var (
 	// names and numbers of values that SQLite refuses; and the forms that s4ql refuses with advice, each
 	// followed by the statement that the advice leads to. Each call has a time of its own, as in Time.
 	ValuesExprs = &Profile{Name: "valuesexprs", slot: 29, Weights: weights(1, 18, 3, 0, 1, 2, 0, 0), Transactions: 4, Parameters: 1, ValuesExprs: true}
+	// Keys writes every statement on two tables with a primary key of several columns, and on their joins
+	// with each other and with a table whose key is one column: inserts of one row and several, upserts on
+	// the key in any order of its columns and on other columns, updates of a part of the key, deletes, and
+	// queries by every column of the key, by a leading part of it, and by such a part and a range, in every
+	// order; with NULL for a column of the key; and the forms that s4ql refuses with advice, each followed by
+	// the statement that the advice leads to.
+	Keys = &Profile{Name: "keys", slot: 33, Weights: weights(1, 7, 14, 0, 5, 2, 0, 0), Transactions: 4, Parameters: 1, KeyColumns: true}
 	// Windows writes count(*) over () and row_number() over (...) on a table of its own and on its joins
-	// with another, and count(*) over () on their groups: windows by columns and expressions, ascending and
-	// descending, with NULL and with ties before the key that ends them, with and without PARTITION BY, one
-	// or several in a list, of which some are equal; with the ORDER BY of the window, another, one of the
-	// alias of a number, n1, and none; with a LIMIT that leaves rows out of the list and not of the count; over
-	// no row; expressions that fail in WHERE, in a window, and in the list; and the forms that s4ql refuses
-	// with advice, each followed by the statement that the advice leads to.
+	// with another, each with a key of one column or of two, and count(*) over () on their groups: windows
+	// by columns and expressions, ascending and descending, with NULL and with ties before the key that ends
+	// them, with and without PARTITION BY, one or several in a list, of which some are equal; with the ORDER
+	// BY of the window, another, one of the alias of a number, n1, and none; with a LIMIT that leaves rows
+	// out of the list and not of the count; over no row; expressions that fail in WHERE, in a window, and in
+	// the list; and the forms that s4ql refuses with advice, each followed by the statement that the advice
+	// leads to.
 	Windows = &Profile{Name: "windows", slot: 35, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Windows: true}
 )
 
@@ -456,13 +468,16 @@ var (
 func (p *Profile) OfJoins() bool { return p.Joins || p.Chains }
 
 // DrawsJoins reports whether p draws joins that [JoinModel] judges against SQLite.
-func (p *Profile) DrawsJoins() bool { return p.OfJoins() || p.Ors || p.Conditional }
+func (p *Profile) DrawsJoins() bool { return p.OfJoins() || p.Ors || p.Conditional || p.KeyColumns }
 
 // AdviceKind is the start of the kinds of what the advice of the refusals of p reaches, as
 // [Call.JudgeAdvice] counts them.
 func (p *Profile) AdviceKind() string {
-	if p.Conditional {
+	switch {
+	case p.Conditional:
 		return "case: "
+	case p.KeyColumns:
+		return "keys: "
 	}
 	return "joins: "
 }
@@ -471,17 +486,17 @@ func (p *Profile) AdviceKind() string {
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
-// that it names, which leaves the slots before it to profiles to come: slots 28 and 31 to 34 are reserved. A
+// that it names, which leaves the slots before it to profiles to come: slots 28, 31, 32, and 34 are reserved. A
 // profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, ValuesExprs, ReturningExprs, Windows}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, ValuesExprs, ReturningExprs, Keys, Windows}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
 			p.slot = next
 		}
-		if p.slot < next {
+		if p.slot < next || p.slot >= 2*Slots {
 			panic("stmttest: the slot of the profile " + p.Name)
 		}
 		next = p.slot + 1
@@ -496,26 +511,28 @@ func weights(createTable, insert, selects, dropTable, update, del, createIndex, 
 		KindUpdate: update, KindDelete: del, KindCreateIndex: createIndex, KindDropIndex: dropIndex}
 }
 
-// ProfileOf the seed: the profile at the slot of the seed, as [Slots] says, and [Mixed] for a slot that
-// no profile has yet. A seed from 1<<32 on of a slot from [Slots] on that no profile has is of the profile
-// at the slot of the seed modulo Slots.
+// ProfileOf the seed: the profile at the slot of the seed, which is the seed modulo [Slots], and Slots
+// more for a seed of the later slots, and [Mixed] for a slot that no profile has yet.
 func ProfileOf(seed uint64) *Profile {
-	of := Mixed
+	slot := seed % Slots
+	if seed >= laterSeeds && seed < laterSeeds+1<<40 {
+		slot += Slots
+	}
 	for _, p := range Profiles {
-		switch {
-		case p.slot >= Slots && p.slot == seed>>32*Slots+seed%Slots:
+		if p.slot == slot {
 			return p
-		case p.slot == seed%Slots:
-			of = p
 		}
 	}
-	return of
+	return Mixed
 }
 
 // Seed number k, from 0, of the profile: the seeds of a profile are those of its slot, so a test
 // that runs the first seeds of each profile runs the same seeds of each when a profile is added.
 func (p *Profile) Seed(k uint64) uint64 {
-	return p.slot/Slots<<32 | k*Slots + p.slot%Slots
+	if p.slot >= Slots {
+		return laterSeeds + k*Slots + p.slot - Slots
+	}
+	return k*Slots + p.slot
 }
 
 // The areas of the generator of a [Sequence]. Each draws its random numbers from a stream of its
@@ -592,6 +609,8 @@ const (
 	areaChains = "chains"
 	// areaConditional draws the calls of [conditionalSequence].
 	areaConditional = "conditional"
+	// areaKeys draws the tables and the calls of [keySequence].
+	areaKeys = "keys"
 	// areaReturningExprs draws the tables and the calls of [returningSequence].
 	areaReturningExprs = "returningexprs"
 	// areaValuesExprs draws the tables and the calls of [valuesSequence].
@@ -662,6 +681,8 @@ func (p *Profile) on(area string) bool {
 		return p.Chains
 	case areaConditional:
 		return p.Conditional
+	case areaKeys:
+		return p.KeyColumns
 	case areaReturningExprs:
 		return p.ReturningExprs
 	case areaValuesExprs:

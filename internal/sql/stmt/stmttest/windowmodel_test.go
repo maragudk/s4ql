@@ -14,6 +14,12 @@ import (
 // planWindow of the text src on the tables of [planCountDistinct].
 func planWindow(t *testing.T, src string, args ...any) *stmttest.WindowModel {
 	t.Helper()
+	return planWindowBy(t, nil, src, args...)
+}
+
+// planWindowBy is [planWindow] of a read forced to an access.
+func planWindowBy(t *testing.T, forced *stmttest.Access, src string, args ...any) *stmttest.WindowModel {
+	t.Helper()
 	s, err := stmt.Check(src)
 	is.NotError(t, err, src)
 	q := s.(*stmt.Select)
@@ -27,7 +33,7 @@ func planWindow(t *testing.T, src string, args ...any) *stmttest.WindowModel {
 	for _, j := range q.Joins {
 		tables = append(tables, table(j.Table.Value))
 	}
-	m, err := stmttest.PlanWindow(q, args, tables, nil, joinQuery(t, "insert into a values (5, null, -1), (6, 7, 1)"))
+	m, err := stmttest.PlanWindow(q, args, tables, forced, joinQuery(t, "insert into a values (5, null, -1), (6, 7, 1)"))
 	is.NotError(t, err, src)
 	return m
 }
@@ -115,6 +121,15 @@ func TestWindowModel_Judge(t *testing.T) {
 			got, err := m.Judge(stmttest.JoinOutcome{Refused: refused}, nil)
 			is.NotError(t, err)
 			is.Equal(t, difference, got != "", refused)
+		}
+	})
+
+	t.Run("should read nothing under a condition with NULL, also by a forced index", func(t *testing.T) {
+		for _, forced := range []*stmttest.Access{nil, {Index: "a_g"}} {
+			for _, group := range []string{"g", "h > 0"} {
+				m := planWindowBy(t, forced, "select count(*) over () from a where h = (select k from b where k > 90 limit 1) group by "+group)
+				is.Equal(t, "none", m.Event()["statement.access"], group)
+			}
 		}
 	})
 

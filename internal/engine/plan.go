@@ -42,8 +42,11 @@ type CreateTable struct {
 	Table       stmt.Name
 	IfNotExists bool
 	Columns     []ColumnDef
-	// PrimaryKey holds the positions in Columns of the columns of the primary key, in key order.
+	// PrimaryKey holds the positions in Columns of the columns of the primary key, in key order, without
+	// those of Key that Columns does not have. Key holds the names of the table constraint PRIMARY KEY,
+	// or nil where a column says PRIMARY KEY itself.
 	PrimaryKey []int
+	Key        []stmt.Name
 	// SQL is the text that SQLite keeps for the table, as [stmt.CreateTable] gives it, which
 	// decides whether SQLite refuses the statement as too big. [Format] does not print it.
 	SQL string
@@ -482,7 +485,7 @@ func (*Arithmetic) expr()  {}
 func NewPlan(s stmt.Statement) Plan {
 	switch s := s.(type) {
 	case *stmt.CreateTable:
-		p := &CreateTable{Table: s.Table, IfNotExists: s.IfNotExists, PrimaryKey: []int{s.Key()}, SQL: s.SQL}
+		p := &CreateTable{Table: s.Table, IfNotExists: s.IfNotExists, PrimaryKey: s.Key(), Key: s.PrimaryKey, SQL: s.SQL}
 		for _, c := range s.Columns {
 			column := ColumnDef{Name: c.Name, Type: columnType(c.Type), Nullable: !c.PrimaryKey && !c.NotNull, NotConstant: c.Default.NotConstant}
 			if c.Default.Value != nil || c.Default.Expression.Present() {

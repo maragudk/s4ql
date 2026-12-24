@@ -59,10 +59,14 @@ func (w *WindowModel) refusalNames(got string) bool {
 	return is(qualified) || len(w.visits.tables) == 1 && is(bare)
 }
 
-// ErrZeros is the error of [PlanWindow] for a select whose GROUP BY computes a real, in a group whose row no
-// min or max of a primary key decides. The sign of a zero is then that of the first row that the access
-// reads, in SQLite too.
-var ErrZeros = errors.New("a term of GROUP BY whose zeros can have two signs")
+// ZerosError is the error of [PlanWindow] for a select whose GROUP BY computes a real that no min or max
+// decides. The sign of a zero is then that of the first row that the access reads, in SQLite too.
+type ZerosError struct {
+	// Results are the places in the select list, from 0, of the columns that hold such a term.
+	Results []int
+}
+
+func (ZerosError) Error() string { return "a term of GROUP BY whose zeros can have two signs" }
 
 // HasWindow reports whether the select q has a window function.
 func HasWindow(q *stmt.Select) bool {
@@ -107,8 +111,10 @@ func PlanWindow(q *stmt.Select, args []any, tables []JoinTable, forced *Access, 
 	if err := errors.Join(w.order(), m.conditions()); err != nil {
 		return nil, err
 	}
-	if err := m.lookup(); err != nil {
-		return nil, err
+	if m.later() == nil {
+		if err := m.lookup(); err != nil {
+			return nil, err
+		}
 	}
 	if w.refuse(); w.refusal != "" {
 		return w, nil
@@ -121,17 +127,25 @@ func PlanWindow(q *stmt.Select, args []any, tables []JoinTable, forced *Access, 
 
 // planGroups models the statement over groups.
 func (w *WindowModel) planGroups(tables []JoinTable, forced *Access, query JoinQuery) error {
-	var zeros error
-	for _, g := range w.q.GroupBy {
-		if g.Kind != stmt.ExprColumn && computesReal(g, tables) {
-			if !extremumDecides(w.q, g, newJoinModel(w.q, tables)) {
-				return ErrZeros
-			}
-			zeros = errors.New("a term of GROUP BY that computes a real")
-		}
+	computes := func(g stmt.Expression) bool { return g.Kind != stmt.ExprColumn && computesReal(g, tables) }
+	undecided := func(g stmt.Expression) bool {
+		return computes(g) && !extremumDecides(w.q, g, newJoinModel(w.q, tables))
 	}
-	if zeros != nil {
+	if slices.ContainsFunc(w.q.GroupBy, undecided) {
+		var zeros ZerosError
+		var holds func(e stmt.Expression) bool
+		holds = func(e stmt.Expression) bool {
+			return slices.ContainsFunc(w.q.GroupBy, func(g stmt.Expression) bool { return e.Equal(g) && undecided(g) }) || slices.ContainsFunc(e.Operands, holds)
+		}
+		for i, r := range w.q.Results {
+			if holds(r.Value.Expression) {
+				zeros.Results = append(zeros.Results, i)
+			}
+		}
 		return zeros
+	}
+	if slices.ContainsFunc(w.q.GroupBy, computes) {
+		return errors.New("a term of GROUP BY that computes a real")
 	}
 	after, before := *w.q, *w.q
 	after.Results, before.Results, before.OrderBy, before.Limit = nil, nil, nil, stmt.Term{}
@@ -172,22 +186,24 @@ func (w *WindowModel) planGroups(tables []JoinTable, forced *Access, query JoinQ
 	return nil
 }
 
-// extremumDecides reports whether the last min or max of the select q is of the primary key of the table
-// that every column of the term g of its GROUP BY is of. Its row then decides g in a group, whatever the
-// access.
+// extremumDecides reports whether the last min or max of the select q decides the term g of its GROUP BY in a
+// group, whatever the access: every column of g is of the table whose only key column the extremum is of,
+// so that one row has it, or is the column of the extremum, whose equal values are the same value unless
+// they are reals.
 func extremumDecides(q *stmt.Select, g stmt.Expression, m *JoinModel) bool {
 	if !q.GroupExtremum.Present() || q.GroupExtremum.Operands[0].Kind != stmt.ExprColumn {
 		return false
 	}
 	of, position, err := m.resolve(q.GroupExtremum.Operands[0].Column)
-	if err != nil || !m.tables[of].Columns[position].PrimaryKey {
+	if err != nil {
 		return false
 	}
+	alone, exact := slices.Equal(KeyOf(m.tables[of].Columns), []int{position}), m.tables[of].Columns[position].Type != "REAL"
 	var same func(e stmt.Expression) bool
 	same = func(e stmt.Expression) bool {
 		if e.Kind == stmt.ExprColumn {
-			side, _, err := m.resolve(e.Column)
-			return err == nil && side == of
+			side, at, err := m.resolve(e.Column)
+			return err == nil && side == of && (alone || exact && at == position)
 		}
 		return !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return !same(o) })
 	}
@@ -251,8 +267,10 @@ func (w *WindowModel) at(side, position int) int {
 // keyed reports whether the expressions have the primary key of each table.
 func (w *WindowModel) keyed(es []stmt.Expression) bool {
 	for side := range w.visits.tables {
-		if !slices.ContainsFunc(es, func(e stmt.Expression) bool { return w.column(e) == w.at(side, w.visits.key(side)) }) {
-			return false
+		for _, position := range KeyOf(w.visits.tables[side].Columns) {
+			if !slices.ContainsFunc(es, func(e stmt.Expression) bool { return w.column(e) == w.at(side, position) }) {
+				return false
+			}
 		}
 	}
 	return true
@@ -299,15 +317,21 @@ func WindowRefusal(message string) bool {
 	return strings.Contains(message, refusedWindow) || strings.Contains(message, refusedTie) || strings.Contains(message, refusedUnordered) || JoinRefusal(message)
 }
 
-// refuse decides whether s4ql refuses the statement: a window or a LIMIT whose order can tie, or a join
-// without a lookup.
+// refuse decides whether s4ql refuses the statement: an ON that names a later table, a window or a LIMIT
+// whose order can tie, or a join without a lookup.
 func (w *WindowModel) refuse() {
-	for _, e := range w.windows {
+	windows := w.windows
+	if w.visits.later() != nil {
+		// The refusal of the condition comes before that of a window.
+		windows = nil
+	}
+	for _, e := range windows {
 		var missing [][2]string
 		for side, t := range w.visits.tables {
-			key := w.visits.key(side)
-			if !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return w.column(o) == w.at(side, key) }) {
-				missing = append(missing, [2]string{w.visits.names[side], t.Columns[key].Name})
+			for _, position := range KeyOf(t.Columns) {
+				if !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return w.column(o) == w.at(side, position) }) {
+					missing = append(missing, [2]string{w.visits.names[side], t.Columns[position].Name})
+				}
 			}
 		}
 		if missing != nil {
@@ -480,12 +504,14 @@ func (w *WindowModel) outcome(backward bool) (windowOutcome, error) {
 		}
 		// The rows that tie come by the primary keys, whatever the access.
 		for side := range w.visits.tables {
-			at := w.at(side, w.visits.key(side))
-			if c := compareDistinct(a.values[at], b.values[at]); c != 0 {
-				if backward {
-					return -c
+			for _, position := range KeyOf(w.visits.tables[side].Columns) {
+				at := w.at(side, position)
+				if c := compareDistinct(a.values[at], b.values[at]); c != 0 {
+					if backward {
+						return -c
+					}
+					return c
 				}
-				return c
 			}
 		}
 		return 0

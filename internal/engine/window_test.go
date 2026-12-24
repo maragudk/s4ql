@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -17,7 +18,8 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// windowDuo of a table p with NULLs and ties in every column but its key, and a table c that joins it.
+// windowDuo of a table p with NULLs and ties in every column but its key, a table c that joins it, and
+// a table m with a key of two columns, each of which ties.
 func windowDuo(t *testing.T, limit int) *duo {
 	t.Helper()
 	return newDuo(t, limit,
@@ -27,6 +29,8 @@ func windowDuo(t *testing.T, limit int) *duo {
 		"create table c (k int primary key, p int, v text) strict, without rowid",
 		"create index cp on c (p)",
 		"create table e (k int primary key, g text) strict, without rowid",
+		"create table m (b text, n int, a int, primary key (a, b)) strict, without rowid",
+		"insert into m values ('x', 2, 1), ('y', 1, 1), ('x', 1, 2), ('z', null, 2), ('y', 2, 6), ('x', 2, 6)",
 		"insert into p values (1, 'a', 3, 1.5, x'00')",
 		"insert into p values (2, 'b', 3, 0.0, x'')",
 		"insert into p values (3, null, 1, -0.0, null)",
@@ -147,6 +151,21 @@ func TestEngine_window(t *testing.T) {
 			"select p.k, c.k, row_number() over (partition by p.k order by c.k desc) from p join c on c.p = p.k order by p.k, c.k",
 			"select p.k, c.k, row_number() over (partition by p.g order by c.k desc, p.k) as rn, count(*) over () from p left join c on c.p = p.k order by p.g, rn",
 			"select p.k, c.k, row_number() over (order by v, p.k, c.k) as rn from p left join c on c.p = p.k where p.k > 1 order by rn limit 3",
+		)
+	})
+
+	t.Run("should number the rows of a table by a primary key of several columns", func(t *testing.T) {
+		ordered(t, windowDuo(t, 0),
+			"select a, b, row_number() over (order by a, b), count(*) over () from m order by a, b",
+			"select a, b, row_number() over (order by b, a desc) as rn from m order by rn desc limit 4",
+			"select a, b, row_number() over (order by n desc, a, b) from m where a > 1 order by b, a limit 3",
+			// The partition holds the rest of the key.
+			"select a, b, row_number() over (partition by a order by b desc) as rn from m order by a, rn",
+			"select a, b, row_number() over (partition by b order by n, a) as rn from m order by rn, b limit 4",
+			"select a, b, row_number() over (partition by b, a order by n) from m order by b desc, a",
+			"select p.k, m.b, row_number() over (partition by p.g order by m.n, m.b, m.a, p.k) as rn, count(*) over () from p left join m on m.a = p.k order by p.g, rn",
+			"select x.a, x.b, y.b, row_number() over (order by y.b, x.b, x.a, y.a) as rn from m as x join m as y on y.a = x.a order by rn limit 7",
+			"select a, count(*) over (), max(b) from m group by a order by a",
 		)
 	})
 
@@ -376,6 +395,11 @@ func TestEngine_windowOrder(t *testing.T) {
 		{"select row_number() over (order by k + 0) from p", "row_number under an ORDER BY that can tie; add k to the ORDER BY of its window", "row_number"},
 		{"select row_number() over (order by p.k) from p join c on c.p = p.k", "row_number under an ORDER BY that can tie; add c.k to the ORDER BY of its window", "row_number"},
 		{"select row_number() over (order by v) from p left join c on c.p = p.k", "row_number under an ORDER BY that can tie; add p.k, c.k to the ORDER BY of its window", "row_number"},
+		{"select row_number() over (order by a) from m", "row_number under an ORDER BY that can tie; add b to the ORDER BY of its window", "row_number"},
+		{"select row_number() over (partition by n order by n desc) from m", "row_number under an ORDER BY that can tie; add a, b to the ORDER BY of its window", "row_number"},
+		{"select row_number() over (order by b) from m where a = 1", "row_number under an ORDER BY that can tie; add a to the ORDER BY of its window", "row_number"},
+		{"select row_number() over (order by m.b, p.k) from p join m on m.a = p.k", "row_number under an ORDER BY that can tie; add m.a to the ORDER BY of its window", "row_number"},
+		{"select a, b, row_number() over (partition by a order by b) as rn from m order by rn, b limit 2", "LIMIT under an ORDER BY that can tie; add a to the ORDER BY, so that it holds the primary key a, b of m", "2"},
 		{"select k, row_number() over (order by k), row_number() over (order by n) from p where k = 1", "row_number under an ORDER BY that can tie; add k to the ORDER BY of its window", "row_number() over (order by n)"},
 		{"select k, count(*) over () from p limit 2", "LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of p, such as its primary key k", "2"},
 		{"select k, row_number() over (order by k) from p order by n limit 2", "LIMIT under an ORDER BY that can tie; add the columns of a unique key of p to the ORDER BY, such as its primary key k", "2"},
@@ -581,6 +605,9 @@ func TestEngine_windowAdvice(t *testing.T) {
 		{refused: "select k, row_number() over (order by n) from p where k in (3, 7) order by k",
 			what: "row_number under an ORDER BY that can tie; add k to the ORDER BY of its window", at: "row",
 			rewrite: "select k, row_number() over (order by n, k) from p where k in (3, 7) order by k"},
+		{refused: "select a, b, row_number() over (order by b) from m where a = 6 order by b",
+			what: "row_number under an ORDER BY that can tie; add a to the ORDER BY of its window", at: "row",
+			rewrite: "select a, b, row_number() over (order by b, a) from m where a = 6 order by b"},
 		{refused: "select k, row_number() over (order by k) * 10 from p order by k", what: operand, at: "row",
 			rewrite: "select k, row_number() over (order by k) from p order by k", apply: each(func(_ int, row []string) []string {
 				return []string{row[0], row[1] + "0"}
@@ -639,6 +666,10 @@ func TestEngine_windowAdvice(t *testing.T) {
 		{refused: "select k, count(*) over w from p where k = 1 window w as ()", what: "named window; write its PARTITION BY, ORDER BY, and frame in the parentheses of OVER", at: "count",
 			rewrite: "select k, count(*) over () from p where k = 1"},
 		{refused: "select max(k), count(*) over (partition by g) from p", what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row, and apply a LIMIT in the application", at: "count",
+			rewrite: "select max(k) from p", apply: each(func(_ int, row []string) []string { return append(row, "1") })},
+		{refused: "select max(k), sum(n) over () from p", what: "window function over an aggregate without GROUP BY; select the aggregate, and for min or max a column of its row with IS NOT NULL, ORDER BY, and LIMIT 1, each in a statement of its own, in the same transaction, and compute the value and apply a LIMIT in the application", at: "sum",
+			rewrite: "select k, n from p where k is not null order by k desc limit 1"},
+		{refused: "select max(k), ntile(2) over () from p", what: "window function beside an aggregate without GROUP BY; leave it out, since there is one row, and apply a LIMIT in the application", at: "ntile",
 			rewrite: "select max(k) from p", apply: each(func(_ int, row []string) []string { return append(row, "1") })},
 		{refused: "select sum(n) over (order by max(k)) from p", what: "window function over an aggregate without GROUP BY; select the aggregate, and for min or max a column of its row with IS NOT NULL, ORDER BY, and LIMIT 1, each in a statement of its own, in the same transaction, and compute the value and apply a LIMIT in the application", at: "sum",
 			rewrite: "select n from p order by k desc limit 1"},
@@ -856,7 +887,8 @@ func (p *pair) checkWindowModel(c stmttest.Call, s *stmt.Select) string {
 // checkWindow runs the call c of the select s with a window function, which no profile wrote for the
 // model. The model judges it if it holds it. Otherwise its rows are compared with SQLite's, as a multiset
 // where neither a LIMIT nor ORDER BY makes their order total, and an error that s4ql has alone with what
-// the text can fail by. The sign of a zero that GROUP BY computes is excused, since it follows the access.
+// the text can fail by. The sign of a zero that GROUP BY computes is excused where it follows the access, as
+// [stmttest.ZerosError] says.
 func (p *pair) checkWindow(c stmttest.Call, s *stmt.Select) string {
 	t := p.t
 	t.Helper()
@@ -870,10 +902,10 @@ func (p *pair) checkWindow(c stmttest.Call, s *stmt.Select) string {
 	kind, failure := checkArguments(c, got)
 	want := p.o.run(t, c.Src, args...)
 	evaluated := func(err string) bool { return err == tooBig || err == "1/1: integer overflow" }
-	zeros := false
-	if kind == "" && c.Query && (got.err != "not supported" || stmttest.WindowRefusal(got.message)) && (want.err == "" || got.err != want.err || evaluated(want.err)) {
+	var zeros stmttest.ZerosError
+	if kind == "" && c.Query && (got.err != "not supported" || stmttest.WindowRefusal(got.message)) && (want.err == "" || got.err != want.err || want.err == "1/1: integer overflow") {
 		m, err := stmttest.PlanWindow(s, args, p.o.joinTables(t, s), nil, p.o.joinRows(t))
-		zeros = errors.Is(err, stmttest.ErrZeros)
+		errors.As(err, &zeros)
 		if err == nil {
 			// The model can also find while it computes that it does not hold the statement.
 			_, forward := m.Failure(false)
@@ -899,12 +931,17 @@ func (p *pair) checkWindow(c stmttest.Call, s *stmt.Select) string {
 		return slices.Sorted(slices.Values(a.rows))
 	}
 	unsigned := func(a answer) answer {
+		// The values of a row, whose texts are quoted.
+		value := regexp.MustCompile(`"(?:[^"\\]|\\.)*"|[^,]+`)
 		a.rows = slices.Clone(a.rows)
-		for i := range a.rows {
-			a.rows[i] = strings.ReplaceAll(a.rows[i], "real -0,", "real 0,")
-			if row, ok := strings.CutSuffix(a.rows[i], "real -0"); ok {
-				a.rows[i] = row + "real 0"
+		for i, row := range a.rows {
+			row := value.FindAllString(row, -1)
+			for _, at := range zeros.Results {
+				if row[at] == "real -0" {
+					row[at] = "real 0"
+				}
 			}
+			a.rows[i] = strings.Join(row, ",")
 		}
 		return a
 	}
@@ -918,7 +955,7 @@ func (p *pair) checkWindow(c stmttest.Call, s *stmt.Select) string {
 		return fmt.Sprintf("%q with %#v: the engine gives %v (%v), and SQLite %v", c.Src, c.Args, got, got.message, want)
 	case want.err != "":
 		p.y.excused("SQLite's error in a select with a window function and several conditions")
-	case zeros && want.String() != got.String() && unsigned(got).String() == unsigned(want).String() && slices.Equal(rows(unsigned(got)), rows(unsigned(want))):
+	case zeros.Results != nil && want.String() != got.String() && unsigned(got).String() == unsigned(want).String() && slices.Equal(rows(unsigned(got)), rows(unsigned(want))):
 		p.y.excused("the sign of a zero in GROUP BY, which follows the access")
 	case c.Query && (got.String() != want.String() || !slices.Equal(rows(got), rows(want))):
 		return fmt.Sprintf("%q with %#v: the engine gives %v %q, and SQLite %v %q", c.Src, c.Args, got, got.rows, want, want.rows)
@@ -963,6 +1000,7 @@ func TestPair_checkWindow(t *testing.T) {
 			"select x.k, row_number() over (order by x.g) from u as \"x y\" join u as x on x.k = \"x y\".g",
 			"select k, row_number() over (order by g) from u as \"a.b\"",
 			"select \"x, y\".k, row_number() over (order by g) from u as \"x, y\"",
+			"select row_number() over (order by a.k) from u as a join u as b on b.k = a.k and c.k = a.k join u as c on c.k = b.k",
 		} {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true}), src)
 		}
@@ -980,8 +1018,32 @@ func TestPair_checkWindow(t *testing.T) {
 		is.Equal(t, 1, y["excused: the sign of a zero in GROUP BY, which follows the access"])
 
 		// The maximum decides the row of a, and not that of b.
-		p = setUp(t, newInstance(t, engine.Options{}), tally{})
-		is.Equal(t, "", p.step(stmttest.Call{Src: "select (a.k - 2) * 0.0, (b.k - 3) * 0.0, max(a.k), count(*) over () from u as a join u as b on b.g = a.k group by (a.k - 2) * 0.0, (b.k - 3) * 0.0", Query: true}))
+		const pairs = "select (a.k - 2) * 0.0, (b.k - 3) * 0.0, max(a.k), count(*) over () from q as a join q as b on b.g = a.k group by (a.k - 2) * 0.0, (b.k - 3) * 0.0"
+		joined := func(options engine.Options, y tally) string {
+			p := setUp(t, newInstance(t, options), y)
+			for _, src := range []string{
+				"create table q (k int primary key, g int) strict, without rowid",
+				"create index qg on q (g)",
+				"insert into q values (1, 1), (2, 2), (3, 3), (4, 1)",
+			} {
+				is.Equal(t, "", p.step(stmttest.Call{Src: src}))
+			}
+			return p.step(stmttest.Call{Src: pairs, Query: true})
+		}
+		y = tally{}
+		is.Equal(t, "", joined(engine.Options{}, y))
+		is.Equal(t, 0, y["excused: a refusal of a window function that the model does not hold"])
+		s, err := stmt.Check(pairs)
+		is.NotError(t, err)
+		q := stmttest.JoinTable{Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true, Place: 1}, {Name: "g", Type: "INT"}}}
+		_, err = stmttest.PlanWindow(s.(*stmt.Select), nil, []stmttest.JoinTable{q, q}, nil, p.o.joinRows(t))
+		var undecided stmttest.ZerosError
+		is.True(t, errors.As(err, &undecided))
+		is.EqualSlice(t, []int{1}, undecided.Results)
+		var loser engine.Options
+		loser.Plant("groupNoWinner")
+		out := joined(loser, nil)
+		is.True(t, strings.Contains(out, "and SQLite"), out)
 
 		var reversed engine.Options
 		reversed.Plant("groupRankReverse")
@@ -989,17 +1051,21 @@ func TestPair_checkWindow(t *testing.T) {
 		is.Equal(t, "", p.step(stmttest.Call{Src: "create table z (k int primary key, g int, h int) strict, without rowid"}))
 		is.Equal(t, "", p.step(stmttest.Call{Src: "create index zg on z (g desc, h)"}))
 		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into z values (1, -1, 1), (2, 2, 1), (3, 1, 2)"}))
-		out := p.step(stmttest.Call{Src: "select g * 0.0, h, count(*) over () from z group by h, g * 0.0 order by count(*) desc, h, g * 0.0 limit 4", Query: true})
+		out = p.step(stmttest.Call{Src: "select g * 0.0, h, count(*) over () from z group by h, g * 0.0 order by count(*) desc, h, g * 0.0 limit 4", Query: true})
 		is.True(t, strings.Contains(out, "and SQLite"), out)
 
 		var first engine.Options
 		first.Plant("groupNoWinner")
 		p = setUp(t, newInstance(t, first), nil)
+		is.Equal(t, "", p.step(stmttest.Call{Src: "create table o (x int, y int, primary key (x, y)) strict, without rowid"}))
+		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into o values (1, 1), (2, 1), (3, 1), (3, 2)"}))
 		for _, src := range []string{
 			"select (k - 2) * 0.0, max(k), count(*) over () from u group by (k - 2) * 0.0",
 			"select (k - 2) * 0.0, max(k) + 0, count(*) over () from u group by (k - 2) * 0.0",
 			"select (k - 2) * 0.0, count(*) over () from u group by (k - 2) * 0.0 having max(k) > 0",
 			"select (a.k - 2) * 0.0, max(a.k), count(*) over () from u as a join u as b on b.k = a.k group by (a.k - 2) * 0.0",
+			// Every row of the maximum has its value, also where the key has another column.
+			"select (x - 2) * 0.0, max(x), count(*) over () from o group by (x - 2) * 0.0",
 		} {
 			out = p.step(stmttest.Call{Src: src, Query: true})
 			is.True(t, strings.Contains(out, "and SQLite"), out)
@@ -1010,6 +1076,14 @@ func TestPair_checkWindow(t *testing.T) {
 		p = setUp(t, newInstance(t, options), nil)
 		got := p.step(stmttest.Call{Src: "select g * 0.0, count(*) over () from u group by g * 0.0", Query: true})
 		is.True(t, strings.Contains(got, "and SQLite"), got)
+	})
+
+	t.Run("should pass a value over the length limit that both refuse", func(t *testing.T) {
+		p := setUp(t, newInstanceLimited(t, engine.Options{}, nil, 1000), tally{})
+		is.Equal(t, "", p.step(stmttest.Call{Src: "create table l (k int primary key, s text) strict, without rowid"}))
+		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into l values (1, '" + strings.Repeat("x", 600) + "')"}))
+		is.Equal(t, "", p.step(stmttest.Call{Src: "select k, s || s, count(*) over () from l", Query: true}))
+		is.Equal(t, tooBig, p.last.err)
 	})
 
 	t.Run("should find a wrong number where the model does not hold the statement", func(t *testing.T) {

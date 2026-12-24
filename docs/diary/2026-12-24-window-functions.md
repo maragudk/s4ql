@@ -242,3 +242,48 @@ An excuse in an oracle has to say exactly what it excuses. Each of the three tha
 ### Future work
 
 `JoinModel` and the fallback compare rows as a multiset where the `order by` can tie, so an order between unequal keys is checked there only by the model.
+
+## Step 5: Keys of several columns, and the final checks
+
+**Author:** window-functions builder
+
+### Prompt Context
+
+**Verbatim prompt:** none of its own. The brief of step 1 asks for a merge with `main` before the final runs, and `main` had brought primary keys of several columns.
+
+**Interpretation:** a total order of a window now takes every column of each key, in the engine, the model, and the generated statements.
+
+**Inferred intent:** the branch lands on the `main` of today, with checks that know both features.
+
+### What I did
+
+I merged `main`. The engine's rule looped over the primary key already, so `/internal/engine/window.go` did not change. The model in `/internal/sql/stmt/stmttest/windowmodel.go` took the key for one column in three places: the total order, the refusal's names, and the order of rows that tie. In half of its sequences the profile `windows` now gives both of its tables a key of two columns, so a window over their join needs four key columns. Hand-written tests run both functions over a table with such a key, over joins with it, and with a partition that holds the rest of the key.
+
+### Why
+
+A model that knows one key column would have called correct refusals faults, or passed a window that ties.
+
+### What worked
+
+The engine's rule was written for a key of any length from the start.
+
+### What didn't work
+
+- `main` keeps the seeds of the slots from 32 on at `1<<62`, and I had put them at `1<<32`. I took the scheme of `main`, so every seed of `windows` changed, and its digest, its counts, and its planted bugs were measured again.
+- The merged simulation panicked on its first seed with `index out of range [0] with length 0` in `CountDistinctModel.evaluate`. `main` had added a case to `run.model` that sends every `count(distinct x)` to that model, before my case for `windows`. Git merged the two without a conflict, and a `count(distinct x)` beside a window function went to the wrong model.
+
+### What I learned
+
+A shard of the last profile is `n/n` with `n` profiles, so its number moves with each profile that `main` adds: it is `32/32` now.
+
+### What was tricky
+
+`extremumDecides` in the model says that the row of a `min` or `max` of the primary key decides the sign of a zero in a group. One column of a longer key does not decide the row, so it now requires a key of that one column.
+
+### What warrants review
+
+The order of the cases in `run.model` in `/internal/engine/simulation_test.go`.
+
+### Future work
+
+None beyond that of step 4.

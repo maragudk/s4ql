@@ -4439,8 +4439,9 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 
 // modelled reports whether s is a join of a profile whose joins have a model, a select with an OR of the
 // profile of OR, a SELECT DISTINCT of the profile of DISTINCT, a count(distinct x) of its own or a SELECT
-// DISTINCT beside those, a select with a window function of its own or a SELECT DISTINCT beside those, or a join or a select with a condition between values of that of the time, which
-// [run.model] judges.
+// DISTINCT beside those, a select with a window function of its own or a SELECT DISTINCT beside those, a
+// join or a select with a condition between values of that of the time, or a select of a table of that of
+// keys of several columns, which [run.model] judges.
 func (r *run) modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
 	switch r.q.Profile() {
@@ -4458,6 +4459,8 @@ func (r *run) modelled(s stmt.Statement) bool {
 		return hasWindow(s) || distincts(s)
 	case stmttest.Time:
 		return ok && (joins(s) || testsValue(s))
+	case stmttest.Keys:
+		return ok && sel.HasTable()
 	}
 	return false
 }
@@ -4695,6 +4698,14 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 		return modelNames{"join", "joins", "time: "}
 	case stmttest.Or:
 		return modelNames{"join", "joins", "or: "}
+	case stmttest.Keys:
+		switch {
+		case distincts(s):
+			return modelNames{"DISTINCT", "DISTINCTs", "distinct: "}
+		case countsDistinct(s):
+			return modelNames{"count(distinct x)", "count(distinct x)s", "countdistinct: "}
+		}
+		return modelNames{"select", "selects", "keys: "}
 	case stmttest.ReturningExprs:
 		return modelNames{"join", "joins", "returning: "}
 	case stmttest.ValuesExprs:
@@ -4705,10 +4716,9 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 
 // model checks the attempt a of s, a join, a SELECT DISTINCT, a count(distinct x), or a window function,
 // against SQLite on the database of o, the state that it saw, as [judgeJoin], [judgeDistinct],
-// [judgeCountDistinct], and [judgeWindow] say, by
-// the path that its engine is forced to. A select of the profile of the time, whose functions and types the
-// model of joins does not hold, is compared with SQLite's answer to its text, as [judgeValues] and
-// [pair.unmodelled] say. It gives what is wrong, or "".
+// [judgeCountDistinct], and [judgeWindow] say, by the path that its engine is forced to. A select of the
+// profile of the time, whose functions and types the model of joins does not hold, is compared with
+// SQLite's answer to its text, as [judgeValues] and [pair.unmodelled] say. It gives what is wrong, or "".
 func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	r.t.Helper()
 	if r.q.Profile() == stmttest.Time {
@@ -4732,10 +4742,10 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	switch {
 	case s.Distinct:
 		judge = judgeDistinct
-	case r.q.Profile() == stmttest.CountDistinct:
-		judge = judgeCountDistinct
 	case r.q.Profile() == stmttest.Windows:
 		judge = judgeWindow
+	case r.q.Profile() == stmttest.CountDistinct, countsDistinct(s):
+		judge = judgeCountDistinct
 	case r.q.Profile() == stmttest.Or && !stmttest.HasOr(s):
 		prefix = "joins: "
 	}
@@ -5123,6 +5133,7 @@ func coreState(ctx context.Context, d *core.DB) (string, error) {
 			}
 			columns = append(columns, columnText(c.GetName(), declType(c.GetType()), c.GetNullable(), dflt))
 		}
+		columns = append(columns, keyText(keyNames(ct))...)
 		var rows []string
 		for row, err := range r.Scan(ctx, ct.GetTable()) {
 			if err != nil {
@@ -5698,11 +5709,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.ReturningExprs, 40}, {stmttest.ValuesExprs, 40}, {stmttest.Windows, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.ReturningExprs, 40}, {stmttest.ValuesExprs, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.ReturningExprs, 40}, {stmttest.ValuesExprs, 40}, {stmttest.Windows, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.CountDistinct, 40}, {stmttest.ReturningExprs, 40}, {stmttest.ValuesExprs, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}}, 0.25},
 }
 
@@ -6314,6 +6325,31 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		writeFails    = "the write fails with "
 		writeSucceeds = "], and the rows of its condition the error "
 	)
+	// keyReads are the differences of a select of a table with a key of several columns, after those of its
+	// kinds, of one table, a DISTINCT, or a count(distinct x), and then those of the joins in keyJoins.
+	keyJoins := func(differences ...string) []string {
+		finds := joinFinds(both, differences...)
+		for _, find := range joinFinds([]string{""}, differences...) {
+			finds = append(finds, "chain of joins"+strings.TrimPrefix(find, " join"))
+		}
+		return finds
+	}
+	keyReads := func(differences ...string) []string {
+		one := orFinds(differences...)[:4*len(differences)]
+		return slices.Concat(one, distinctFinds(table, anyOrder, differences...), countFinds([]string{"a table", "groups of a table"}, differences[0], differences[1:]...), keyJoins(differences...))
+	}
+	// unmatchedToo are of a left join that loses a match, so that its row of NULLs passes a WHERE that asks for it.
+	unmatchedToo := slices.DeleteFunc(keyJoins("with rows too many"), func(find string) bool { return strings.HasPrefix(find, "inner join") })
+	// lookups and unmatched show other rows of the inner table of a join, which the next join, a WHERE, or a
+	// LIMIT drops.
+	const lookups = `the event of the join has statement.join.table_lookups "`
+	// miswritten are the differences of a write that finds other rows, or of a later one that meets the rows
+	// that it left, and what the log and its replay show of them.
+	miswritten := []string{"changes no row, is in no commit, and changes ", " rows in SQLite, and its caller was told ", " for its key after the statements of the commit", " for it after the statements of the commit",
+		" updated rows, and by its rows it is ", "gives the rows of RETURNING columns "}
+	// misread are what every select can show of such rows.
+	misread := append(keyReads("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error", "with a higher count", "with a lower count"), compared, lookups, unmatched)
+	const exists = "UNIQUE constraint failed: li"
 	// What an insert with expressions in VALUES gives against its rules, and stored is what shows that a
 	// commit or the cache holds other rows than SQLite.
 	const (
@@ -7003,11 +7039,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"valueSetUncharged", hammerWorkload, "hammer", stmttest.CountDistinct, []string{"two copies of the texts of a count(distinct x) exceeded"}},
 		{"valueSetKept", hammerWorkload, "hammer", stmttest.CountDistinct, []string{"two copies of the texts of a count(distinct x) in groups fits but was refused"}},
 		// The bugs of the window functions.
-		{"windowCountAfterLimit", defaultWorkload, "default", stmttest.Windows, windowFinds(anywhere, "with a lower count")},
+		// The rows before the error of a later one have the wrong count too.
+		{"windowCountAfterLimit", defaultWorkload, "default", stmttest.Windows, windowFinds(anywhere, "with a lower count", "with other rows before its error")},
 		// The event of a row_number has the number of the rows too.
-		{"windowCountUnfiltered", defaultWorkload, "default", stmttest.Windows, append(windowFinds(table, "with a higher count"), `the event of the window function has statement.windows.rows "`)},
-		{"windowCountRunning", defaultWorkload, "default", stmttest.Windows, windowFinds(anywhere, "with a lower count")},
-		{"windowCountGroupRows", defaultWorkload, "default", stmttest.Windows, windowFinds(groupsAlone, "with a higher count")},
+		{"windowCountUnfiltered", defaultWorkload, "default", stmttest.Windows, append(windowFinds(table, "with a higher count", "with other rows before its error"), `the event of the window function has statement.windows.rows "`)},
+		{"windowCountRunning", defaultWorkload, "default", stmttest.Windows, windowFinds(anywhere, "with a lower count", "with other rows before its error")},
+		{"windowCountGroupRows", defaultWorkload, "default", stmttest.Windows, windowFinds(groupsAlone, "with a higher count", "with other rows before its error")},
 		{"windowPartitionLost", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowPartitionNull", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowRestartAlways", defaultWorkload, "default", stmttest.Windows, numbered},
@@ -7148,6 +7185,21 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The rows that an instance applies are not those of the log. A later commit may delete or change the
 		// row of a key that was computed again, which is then not there.
 		{"valuesRecomputed", defaultWorkload, "default", stmttest.ValuesExprs, append([]string{"the replay of the log holds", "the log is broken: it deletes a row", "the log is broken: it changes some columns of a row"}, stored...)},
+		// The bugs of a primary key of several columns. A value of one column of the key that pins another is
+		// often of the wrong type for it.
+		{"keyTableOrder", defaultWorkload, "default", stmttest.Keys, slices.Concat([]string{`the event of the join has statement.access "`, `the event of the DISTINCT has statement.access "`, `the event of the count(distinct x) has statement.access "`,
+			"the storage core refused a call that the engine had checked: invalid: a value of kind ", exists}, misread, miswritten)},
+		{"keyFirstFinds", defaultWorkload, "default", stmttest.Keys, append(append([]string{"inner join in delivered order without some rows: the engine gives"}, keyReads("without some rows", "with other rows", "with other rows before its error", "with another error", "with a lower count")...), append(unmatchedToo, compared, lookups, unmatched)...)},
+		{"keyRangePast", defaultWorkload, "default", stmttest.Keys, append(append([]string{"select of one table in delivered order with rows too many: the engine gives"}, keyReads("with rows too many", "with other rows", "with other rows before its error", "with another error", "with a higher count")...), compared)},
+		{"keyConflictFirst", defaultWorkload, "default", stmttest.Keys, append(slices.Clone(miswritten), misread...)},
+		// The old row stays in the engine and in the log. A later update meets it where SQLite meets none.
+		{"keyPartKept", defaultWorkload, "default", stmttest.Keys, slices.Concat([]string{"the replay of the log holds", exists}, misread, miswritten)},
+		{"keyLookupUnique", defaultWorkload, "default", stmttest.Keys, append([]string{"inner join in delivered order without some rows: the engine gives"}, append(keyJoins("without some rows", "with other rows", "with other rows before its error", "with another error"), append(unmatchedToo, lookups, unmatched)...)...)},
+		// The NULL reaches the storage core, or the NULL of a later column is the first that fails the insert.
+		{"keyNullTaken", defaultWorkload, "default", stmttest.Keys, []string{"the storage core refused a call that the engine had checked: invalid: NULL in the primary-key column ", "gives 19/1299: NOT NULL constraint failed: li"}},
+		{"keyDistinctPart", defaultWorkload, "default", stmttest.Keys, distinctFinds(table, []string{"delivered", "sorted"}, "with rows too many", "with other rows", "with other rows before its error")},
+		// The core notices a delete of a row that the replay has dropped, and stops the instance.
+		{"replayFirstColumn", defaultWorkload, "default", stmttest.Keys, slices.Concat([]string{"the replay of the log holds", ": the log is broken: it deletes a row of the table "}, misread, miswritten)},
 	}
 	// forms match the text of a violation that names what a bug of the profile conditional can affect: its
 	// form in the statement, or a table that the profile writes with one.
@@ -7155,7 +7207,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	forms := map[string]string{
 		"choiceEager": anyCase + `|coalesce\(|ifnull\(|nullif\(`, "coalesceLast": `coalesce\(|ifnull\(`, "ifnullTurned": `ifnull\(`, "nullifSecond": `nullif\(`,
 		// The ORDER BY of the statement comes after the FROM, and that of a window before it.
-		"windowStatementOrder": `row_number\(\).* from .* order by `, "windowSecondShared": `row_number\(\).*row_number\(\)`,
+		"windowStatementOrder": `row_number\(\).* from .* order by `, "windowDescAscends": `row_number\(\) over \(([^()]|\([^()]*\))* desc\b`,
 		"caseLastTrue": anyCase, "caseNullTrue": anyCase, "caseElseZero": anyCase, "caseNullsEqual": `\bcase\b`, "caseFirstType": anyCase + `|coalesce\(|ifnull\(`,
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
@@ -7198,7 +7250,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"windowRestartAlways":     "row_number()",
 		"windowStatementOrder":    "row_number()",
 		"windowOutputOrder":       "row_number()",
-		"windowDescAscends":       " desc",
+		"windowDescAscends":       "row_number()",
 		"windowNullsLast":         "row_number()",
 		"windowSecondShared":      "row_number()",
 		"returningOld":            "update ",
@@ -7231,6 +7283,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 				// in a later read of its transaction.
 				form = regexp.MustCompile(forms[bug] + `|of the (table|column) (filled|goods|parts)\b|from filled\b|from (goods|parts)\b.*, of the transaction \d+ \(write\)`)
 			}
+			if b.profile == stmttest.Keys {
+				// The tables of the profile that have a key of several columns.
+				form = regexp.MustCompile(`\b(lines|links)\b`)
+			}
 			grouped := strings.HasPrefix(bug, "group") || strings.HasPrefix(bug, "spool")
 			// The probes of the spools that start in Go name no aggregate.
 			uncharged := strings.HasSuffix(bug, "Uncharged")
@@ -7253,6 +7309,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 				if bug == "orBothSides" && strings.Contains(v, `the engine gives the error ""`) ||
 					bug == "orErrorLost" && (strings.Contains(v, `SQLite the error ""`) || strings.Contains(v, `the rows of its condition the error ""`)) {
 					// The first gives an error that no row has, and the second loses one, and not the other way round.
+					return false
+				}
+				if bug == "windowSecondShared" && oneWindow(v) ||
+					strings.HasPrefix(bug, "windowCount") && strings.Contains(v, " before its error: ") && !strings.Contains(v, "count(*) over ()") {
 					return false
 				}
 				if b.profile == stmttest.Windows && !byNumber.MatchString(v) {

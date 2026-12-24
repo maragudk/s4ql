@@ -427,6 +427,24 @@ func createColumns(table string, columns []stmt.Column) string {
 	return fmt.Sprintf("create table %v (%v) strict, without rowid", quote(table), strings.Join(defs, ", "))
 }
 
+// createKeyed is the canonical text of s, as [createColumns] writes one whose key a column says. The names
+// of a table constraint PRIMARY KEY stay as they are written, since SQLite's error for one that the table
+// does not have says whether it has quotes.
+func createKeyed(s *stmt.CreateTable) string {
+	if s.PrimaryKey == nil {
+		return createColumns(s.Table.Value, s.Columns)
+	}
+	columns := slices.Clone(s.Columns)
+	for i := range columns {
+		columns[i].PrimaryKey = false
+	}
+	var names []string
+	for _, n := range s.PrimaryKey {
+		names = append(names, n.Raw)
+	}
+	return strings.TrimSuffix(createColumns(s.Table.Value, columns), ") strict, without rowid") + ", primary key (" + strings.Join(names, ", ") + ")) strict, without rowid"
+}
+
 // quoteColumn of the name n by its value in double quotes, after its qualifier if it has one.
 func quoteColumn(n stmt.Name) string {
 	if n.Qualifier != "" {
@@ -558,9 +576,9 @@ func canonical(s stmt.Statement) string {
 	switch s := s.(type) {
 	case *stmt.CreateTable:
 		if s.IfNotExists {
-			return strings.Replace(createColumns(s.Table.Value, s.Columns), "create table ", "create table if not exists ", 1)
+			return strings.Replace(createKeyed(s), "create table ", "create table if not exists ", 1)
 		}
-		return createColumns(s.Table.Value, s.Columns)
+		return createKeyed(s)
 	case *stmt.Insert:
 		return insertText(s, canonicalExpression)
 	case *stmt.Select:
@@ -1554,7 +1572,7 @@ func checkCreateTable(t testing.TB, open func(testing.TB) *db, src string, s *st
 	for i, c := range s.Columns {
 		pk, notNull := "integer:0", "integer:0"
 		if c.PrimaryKey {
-			pk = "integer:1"
+			pk = fmt.Sprint("integer:", slices.Index(s.Key(), i)+1)
 		}
 		if c.PrimaryKey || c.NotNull {
 			notNull = "integer:1"
@@ -1689,7 +1707,11 @@ func checkDefaults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.
 				t.Fatalf("%q: %q stores %v in %v, want %v", src, insert, show(got), c.Name.Value, show(want))
 			}
 			if c.PrimaryKey {
-				sqliteError(t, src, d.exec(insert), 1555, "UNIQUE constraint failed: "+s.Table.Value+"."+c.Name.Value)
+				var key []string
+				for _, i := range s.Key() {
+					key = append(key, s.Table.Value+"."+s.Columns[i].Name.Value)
+				}
+				sqliteError(t, src, d.exec(insert), 1555, "UNIQUE constraint failed: "+strings.Join(key, ", "))
 			}
 		}
 	}
@@ -4836,9 +4858,10 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 			checkDefault(t, src, b, c)
 			parameters += c.Default.Parameters
 		}
-		if keys != 1 {
+		if s.PrimaryKey == nil && keys != 1 || s.PrimaryKey != nil && s.ColumnsError() == nil && keys != len(s.PrimaryKey) {
 			t.Fatalf("%q: %v primary keys", src, keys)
 		}
+		names = append(names, s.PrimaryKey...)
 		is.Equal(t, parameters, s.Parameters(), src)
 	case *stmt.Insert:
 		names = append([]stmt.Name{s.Table}, s.Columns...)
@@ -6672,7 +6695,13 @@ func TestOperator_Swapped(t *testing.T) {
 func TestCreateTable_Key(t *testing.T) {
 	t.Run("should give the index of the primary key", func(t *testing.T) {
 		s := &stmt.CreateTable{Columns: []stmt.Column{{NotNull: true}, {PrimaryKey: true}, {NotNull: true}}}
-		is.Equal(t, 1, s.Key())
+		is.EqualSlice(t, []int{1}, s.Key())
+	})
+
+	t.Run("should give the columns of the table constraint in its order, without one that the table does not have", func(t *testing.T) {
+		column := func(name string) stmt.Column { return stmt.Column{Name: stmt.Name{Value: name}} }
+		s := &stmt.CreateTable{Columns: []stmt.Column{column("a"), column("b"), column("C")}, PrimaryKey: []stmt.Name{{Value: "c"}, {Value: "zz"}, {Value: "A"}}}
+		is.EqualSlice(t, []int{2, 0}, s.Key())
 	})
 
 	t.Run("should panic for a table without a primary key, which the pass never gives", func(t *testing.T) {

@@ -267,6 +267,10 @@ func (d *CountDistinctModel) choose(forced *Access) error {
 		scan.Where = append(slices.Clone(conditions), stmt.Condition{Column: stmt.Name{Raw: Quote(t.Columns[0].Name), Value: t.Columns[0].Name}, Operator: stmt.OpEqual, Value: stmt.Term{Value: stmt.Null{}}})
 		forced = nil
 	}
+	if a, ok := ChosenAccess(t.Columns, t.Indexes, &stmt.Select{Table: d.q.Table, Where: conditions}, nil); ok && a.None && forced != nil && !forced.Full {
+		// A condition with NULL leaves a forced index nothing to read either, as [JoinModel.access] says.
+		forced = nil
+	}
 	if d.plan, err = PlanGroups(scan, nil, t.Columns, t.Indexes, forced, false); err != nil || d.plan.Computed {
 		return err
 	}

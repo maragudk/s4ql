@@ -156,7 +156,7 @@ func UpsertSites(c stmt.Conflict) []ArithmeticSite {
 // SQLite shows the quirk, and the row that it inserts where the table has none of the key, which the
 // caller tells apart by [UpsertConflictQuery]. It changes no value, but it writes, so the caller runs
 // it in a savepoint that it rolls back.
-func UpsertQuirkQuery(s *stmt.Insert, src, key string, site ArithmeticSite, n stmt.Expression, kind error, args []any) (string, []any) {
+func UpsertQuirkQuery(s *stmt.Insert, src string, key []string, site ArithmeticSite, n stmt.Expression, kind error, args []any) (string, []any) {
 	condition, bound := Quirk(n, kind, args)
 	reached, reachedArgs := ComputedWhere(site.Root, n, args)
 	condition, bound = condition+reached, append(bound, reachedArgs...)
@@ -174,17 +174,17 @@ func UpsertQuirkQuery(s *stmt.Insert, src, key string, site ArithmeticSite, n st
 		where += " and "
 	}
 	text, valueArgs := UpsertConflictQuery(s, src, key, args)
-	text = strings.TrimSuffix(text, "do nothing") + "do update set " + Quote(key) + " = " + Quote(key) + where + condition + " returning 1"
+	text = strings.TrimSuffix(text, "do nothing") + "do update set " + Quote(key[0]) + " = " + Quote(key[0]) + where + condition + " returning 1"
 	return text, slices.Concat(valueArgs, whereArgs, bound)
 }
 
-// UpsertConflictQuery of the upsert s of the text src, into a table whose key is the column of the
-// name key, with the arguments args: the insert of the row of s with DO NOTHING, and its arguments,
+// UpsertConflictQuery of the upsert s of the text src, into a table whose key is the columns of the
+// names key, with the arguments args: the insert of the row of s with DO NOTHING, and its arguments,
 // which changes a row, as SQLite's count of changes says, where the table has no row of the key of
 // the proposed row, and none where it has one. It returns "" and nil when s has no ON CONFLICT
 // clause or args is shorter than a parameter of VALUES. The caller runs it in a savepoint that it
 // rolls back.
-func UpsertConflictQuery(s *stmt.Insert, src, key string, args []any) (string, []any) {
+func UpsertConflictQuery(s *stmt.Insert, src string, key []string, args []any) (string, []any) {
 	if !s.Conflict.Present() || s.Span.Start < 0 || s.Span.Start > s.Conflict.Span.Start || s.Conflict.Span.Start > len(src) {
 		return "", nil
 	}
@@ -197,7 +197,7 @@ func UpsertConflictQuery(s *stmt.Insert, src, key string, args []any) (string, [
 			valueArgs = append(valueArgs, args[v.Parameter-1])
 		}
 	}
-	return src[s.Span.Start:s.Conflict.Span.Start] + "on conflict (" + Quote(key) + ") do nothing", valueArgs
+	return src[s.Span.Start:s.Conflict.Span.Start] + "on conflict (" + quotedList(key) + ") do nothing", valueArgs
 }
 
 // The upserts that a [Sequence] writes, all of it drawn from the stream of the area of the upserts:

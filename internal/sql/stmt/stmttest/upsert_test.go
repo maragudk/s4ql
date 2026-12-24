@@ -145,10 +145,10 @@ func TestUpsertRefusals(t *testing.T) {
 		insert := s.(*stmt.Insert)
 		sites := stmttest.UpsertSites(insert.Conflict)
 		is.Equal(t, 2, len(sites))
-		q, args := stmttest.UpsertQuirkQuery(insert, src, "k", sites[0], sites[0].Root, expr.ErrOverflow, []any{int64(1), int64(2)})
+		q, args := stmttest.UpsertQuirkQuery(insert, src, []string{"k"}, sites[0], sites[0].Root, expr.ErrOverflow, []any{int64(1), int64(2)})
 		is.Equal(t, `insert into t (k, v) values (?, 3) on conflict ("k") do update set "k" = "k" where "v" > ? and (excluded."v" + "v") < ? and typeof(excluded."v") = 'integer' and typeof(?) = 'integer' and typeof((excluded."v" * ?)) = 'real' returning 1`, q)
 		is.EqualSlice(t, []any{int64(1), int64(0), int64(9), int64(2), int64(2)}, args)
-		q, _ = stmttest.UpsertQuirkQuery(insert, src, "k", sites[1], sites[1].Root, expr.ErrOverflow, []any{int64(1), int64(2)})
+		q, _ = stmttest.UpsertQuirkQuery(insert, src, []string{"k"}, sites[1], sites[1].Root, expr.ErrOverflow, []any{int64(1), int64(2)})
 		is.Equal(t, `insert into t (k, v) values (?, 3) on conflict ("k") do update set "k" = "k" where "v" > ? and typeof(excluded."v") = 'integer' and typeof("v") = 'integer' and typeof((excluded."v" + "v")) = 'real' returning 1`, q)
 	})
 }
@@ -282,7 +282,7 @@ func TestUpsertConflictQuery(t *testing.T) {
 		src := "insert into t (k, v) values (?, ?) on conflict (k) do update set v = ?"
 		s, err := stmt.Check(src)
 		is.NotError(t, err)
-		q, args := stmttest.UpsertConflictQuery(s.(*stmt.Insert), src, "k", []any{int64(1), int64(2), int64(3)})
+		q, args := stmttest.UpsertConflictQuery(s.(*stmt.Insert), src, []string{"k"}, []any{int64(1), int64(2), int64(3)})
 		is.Equal(t, `insert into t (k, v) values (?, ?) on conflict ("k") do nothing`, q)
 		is.EqualSlice(t, []any{int64(1), int64(2)}, args)
 	})
@@ -294,7 +294,7 @@ func TestUpsertConflictQuery(t *testing.T) {
 		} {
 			s, err := stmt.Check(src)
 			is.NotError(t, err, src)
-			q, args := stmttest.UpsertConflictQuery(s.(*stmt.Insert), src, "k", nil)
+			q, args := stmttest.UpsertConflictQuery(s.(*stmt.Insert), src, []string{"k"}, nil)
 			is.Equal(t, "", q, src)
 			is.True(t, args == nil, src)
 		}
@@ -304,7 +304,7 @@ func TestUpsertConflictQuery(t *testing.T) {
 		src := "insert into t (k, v) values (?, ?) on conflict (k) do nothing"
 		s, err := stmt.Check(src)
 		is.NotError(t, err)
-		q, args := stmttest.UpsertConflictQuery(s.(*stmt.Insert), src, "k", []any{int64(1)})
+		q, args := stmttest.UpsertConflictQuery(s.(*stmt.Insert), src, []string{"k"}, []any{int64(1)})
 		is.Equal(t, "", q)
 		is.True(t, args == nil)
 	})

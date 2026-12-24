@@ -1356,66 +1356,183 @@
 75	values: the first row fails: UNIQUE constraint failed
 27	values: the first row fails: evaluation error
 
+# Primary keys of several columns, of the profile keys: a third of what it reaches.
+5	keys: advice followed: add the rest of the key to the ORDER BY
+2	keys: advice followed: create an index
+3	keys: advice followed: order by the whole key
+4	keys: advice followed: write the tables in the other order
+2	keys: groups that a key gives
+3	keys: groups that are sorted
+11	keys: inner join in delivered order
+6	keys: inner join in delivered order backward
+2	keys: inner join in delivered order with LIMIT
+16	keys: inner join in sorted order
+2	keys: inner join in sorted order with LIMIT
+2	keys: inner join that is empty before it reads
+17	keys: inner join that looks up by 1 of 2 columns of the key
+18	keys: inner join that looks up by 1 of 2 columns of the key and a range
+7	keys: inner join that looks up by 1 of 3 columns of the key
+5	keys: inner join that looks up by 1 of 3 columns of the key and a range
+4	keys: inner join that looks up by 2 of 3 columns of the key
+3	keys: inner join that looks up by 2 of 3 columns of the key and a range
+19	keys: inner join that looks up by a key of one column
+2	keys: inner join that looks up by an index
+34	keys: inner join that looks up by every column of the key
+15	keys: inner join with GROUP BY
+13	keys: inner join with an aggregate
+16	keys: inner join with rows
+29	keys: inner join without a row
+8	keys: inner join: several matches of one row by 1 of 2 columns of the key
+4	keys: inner join: several matches of one row by 1 of 2 columns of the key and a range
+6	keys: inner join: several matches of one row by 1 of 3 columns of the key
+2	keys: inner join: several matches of one row by 1 of 3 columns of the key and a range
+2	keys: inner join: several matches of one row by an index
+3	keys: join of 3 tables in delivered order
+3	keys: join of 3 tables in delivered order backward
+8	keys: join of 3 tables in sorted order
+1	keys: join of 3 tables in sorted order with LIMIT
+1	keys: join of 3 tables that is empty before it reads
+26	keys: join of 3 tables that looks up by 1 of 2 columns of the key
+28	keys: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+3	keys: join of 3 tables that looks up by 1 of 3 columns of the key
+8	keys: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+5	keys: join of 3 tables that looks up by 2 of 3 columns of the key
+3	keys: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+19	keys: join of 3 tables that looks up by a key of one column
+43	keys: join of 3 tables that looks up by every column of the key
+12	keys: join of 3 tables with GROUP BY
+7	keys: join of 3 tables with an aggregate
+7	keys: join of 3 tables with rows
+24	keys: join of 3 tables without a row
+27	keys: join of 3 tables: earlier rows without a match
+10	keys: left join in delivered order
+4	keys: left join in delivered order backward
+1	keys: left join in delivered order with LIMIT
+4	keys: left join in sorted order
+2	keys: left join in sorted order with LIMIT
+1	keys: left join that is empty before it reads
+7	keys: left join that looks up by 1 of 2 columns of the key
+10	keys: left join that looks up by 1 of 2 columns of the key and a range
+2	keys: left join that looks up by 1 of 3 columns of the key
+2	keys: left join that looks up by 1 of 3 columns of the key and a range
+2	keys: left join that looks up by 2 of 3 columns of the key
+1	keys: left join that looks up by 2 of 3 columns of the key and a range
+7	keys: left join that looks up by a key of one column
+18	keys: left join that looks up by every column of the key
+6	keys: left join with GROUP BY
+7	keys: left join with an aggregate
+6	keys: left join with rows
+7	keys: left join without a row
+5	keys: left join: several matches of one row by 1 of 2 columns of the key
+3	keys: left join: several matches of one row by 1 of 2 columns of the key and a range
+1	keys: left join: several matches of one row by 1 of 3 columns of the key
+29	keys: left row without a match
+7	keys: refused by the rules: LIMIT under an ORDER BY that can tie
+5	keys: refused by the rules: LIMIT without ORDER BY
+13	keys: refused by the rules: join without a lookup
+7	keys: refused: add the rest of the key to the ORDER BY
+5	keys: refused: create an index
+14	keys: refused: leave ASC out of a PRIMARY KEY
+15	keys: refused: leave DESC out of a PRIMARY KEY
+11	keys: refused: name a column of a PRIMARY KEY once
+5	keys: refused: order by the whole key
+16	keys: refused: write ON CONFLICT in the INSERT
+21	keys: refused: write one PRIMARY KEY
+5	keys: refused: write the tables in the other order
+34	keys: select by 1 of 2 columns of the key
+27	keys: select by 1 of 2 columns of the key and a range
+12	keys: select by 1 of 3 columns of the key
+9	keys: select by 1 of 3 columns of the key and a range
+6	keys: select by 2 of 3 columns of the key
+10	keys: select by 2 of 3 columns of the key and a range
+14	keys: select by a range of the first column of the key
+7	keys: select by an index
+2	keys: select by an index and a range
+53	keys: select by every column of the key
+122	keys: select by every row
+3	keys: select by no row
+27	keys: select in delivered order
+10	keys: select in delivered order backward
+3	keys: select in delivered order backward with LIMIT
+11	keys: select in delivered order with LIMIT
+21	keys: select in sorted order
+6	keys: select in sorted order with LIMIT
+7	keys: select that fails: s4ql: division by zero
+14	keys: select that is empty before it reads
+19	keys: select with GROUP BY
+28	keys: select with an aggregate
+71	keys: select with rows
+5	keys: select with rows before its error
+98	keys: select without a row
+
 # Window functions, of the profile windows: a third of what it reaches.
-6	budget: keys beside a count over a window
-6	budget: rows of a LIMIT beside a count over a window
-6	budget: texts of a window and of its statement
-6	budget: texts of one sort of a window
-6	budget: texts of two windows
-49	windows: LIMIT 0
-340	windows: NULL in the ORDER BY of a window
+7	budget: keys beside a count over a window
+7	budget: rows of a LIMIT beside a count over a window
+7	budget: texts of a window and of its statement
+7	budget: texts of one sort of a window
+7	budget: texts of two windows
+48	windows: LIMIT 0
+306	windows: NULL in the ORDER BY of a window
 8	windows: advice followed: compute with the number in the application
-6	windows: advice followed: end the ORDER BY of the window with both keys
-8	windows: advice followed: end the ORDER BY of the window with the key
-6	windows: advice followed: give the window an ORDER BY
-8	windows: advice followed: leave out DISTINCT before a number
-6	windows: advice followed: leave out the frame
-8	windows: advice followed: leave the count out of ORDER BY
-7	windows: advice followed: order by the alias of the number
-9	windows: advice followed: put NULL last with a term
-7	windows: advice followed: write the window in OVER
-91	windows: count beside a number
-77	windows: count of rows that the LIMIT leaves out
-39	windows: count(*) over () over a left join
-264	windows: count(*) over () over a table
+8	windows: advice followed: end the ORDER BY of a LIMIT with the key
+4	windows: advice followed: end the ORDER BY of a LIMIT with the rest of the key
+6	windows: advice followed: end the ORDER BY of the window with every column of the keys
+5	windows: advice followed: end the ORDER BY of the window with the key
+3	windows: advice followed: end the ORDER BY of the window with the rest of the key
+5	windows: advice followed: give the window an ORDER BY
+12	windows: advice followed: leave out DISTINCT before a number
+3	windows: advice followed: leave out the frame
+6	windows: advice followed: leave the count out of ORDER BY
+10	windows: advice followed: order by the alias of the number
+7	windows: advice followed: put NULL last with a term
+6	windows: advice followed: write the window in OVER
+83	windows: count beside a number
+67	windows: count of rows that the LIMIT leaves out
+35	windows: count(*) over () over a left join
+259	windows: count(*) over () over a table
 25	windows: count(*) over () over an inner join
-16	windows: count(*) over () over groups of a left join
-130	windows: count(*) over () over groups of a table
+15	windows: count(*) over () over groups of a left join
+127	windows: count(*) over () over groups of a table
 13	windows: count(*) over () over groups of an inner join
-123	windows: one window function twice
-175	windows: partition of NULL with several rows
-346	windows: partitions of several rows
-27	windows: refused by the rules: join without a lookup
-32	windows: refused by the rules: left join without a lookup
-21	windows: refused by the rules: row_number under an ORDER BY that can tie
-19	windows: refused: compute a running sum in the application
-16	windows: refused: compute another window function in the application
-17	windows: refused: compute with the number in the application
-21	windows: refused: count in a statement of its own
-8	windows: refused: end the ORDER BY of the window with both keys
-12	windows: refused: end the ORDER BY of the window with the key
-15	windows: refused: give the window an ORDER BY
-13	windows: refused: leave out DISTINCT before a number
-14	windows: refused: leave out the frame
-16	windows: refused: leave the count out of ORDER BY
-18	windows: refused: number the groups in the application
-16	windows: refused: order by the alias of the number
-17	windows: refused: put NULL last with a term
-15	windows: refused: select an aggregate over a partition with GROUP BY
-16	windows: refused: write the window in OVER
-85	windows: row_number over a left join
-636	windows: row_number over a table
-58	windows: row_number over an inner join
-4	windows: rows before the error of a window function
-112	windows: rows in the order of a number
-73	windows: rows that tie in the ORDER BY
-161	windows: rows without an ORDER BY
-211	windows: several windows
-368	windows: window by an expression
-185	windows: window function over no row
-37	windows: window function that fails: s4ql: division by zero
-8	windows: window function that fails: s4ql: integer overflow
-291	windows: window function with LIMIT
-622	windows: window in another order than that of the scan
-448	windows: window whose first term ties
-476	windows: window with a descending term
+118	windows: one window function twice
+148	windows: partition of NULL with several rows
+313	windows: partitions of several rows
+16	windows: refused by the rules: LIMIT under an ORDER BY that can tie
+36	windows: refused by the rules: join without a lookup
+33	windows: refused by the rules: left join without a lookup
+22	windows: refused by the rules: row_number under an ORDER BY that can tie
+14	windows: refused: compute a running sum in the application
+15	windows: refused: compute another window function in the application
+15	windows: refused: compute with the number in the application
+15	windows: refused: count in a statement of its own
+10	windows: refused: end the ORDER BY of a LIMIT with the key
+6	windows: refused: end the ORDER BY of a LIMIT with the rest of the key
+9	windows: refused: end the ORDER BY of the window with every column of the keys
+8	windows: refused: end the ORDER BY of the window with the key
+5	windows: refused: end the ORDER BY of the window with the rest of the key
+12	windows: refused: give the window an ORDER BY
+25	windows: refused: leave out DISTINCT before a number
+10	windows: refused: leave out the frame
+12	windows: refused: leave the count out of ORDER BY
+10	windows: refused: number the groups in the application
+17	windows: refused: order by the alias of the number
+13	windows: refused: put NULL last with a term
+11	windows: refused: select an aggregate over a partition with GROUP BY
+14	windows: refused: write the window in OVER
+89	windows: row_number over a left join
+634	windows: row_number over a table
+63	windows: row_number over an inner join
+6	windows: rows before the error of a window function
+114	windows: rows in the order of a number
+77	windows: rows that tie in the ORDER BY
+174	windows: rows without an ORDER BY
+215	windows: several windows
+363	windows: window by an expression
+212	windows: window function over no row
+3	windows: window function that fails: 1/1: integer overflow
+50	windows: window function that fails: s4ql: division by zero
+17	windows: window function that fails: s4ql: integer overflow
+274	windows: window function with LIMIT
+578	windows: window in another order than that of the scan
+442	windows: window whose first term ties
+444	windows: window with a descending term

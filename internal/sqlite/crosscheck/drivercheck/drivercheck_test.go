@@ -148,8 +148,8 @@ type outcome struct {
 	// before are the rows of a query that failed at Next, each with its scan, as [outcome.pairs]
 	// gives them, that came before its error, which the text of the outcome does not hold.
 	before []string
-	// event holds the attributes of s4ql's event of the last run of a statement with GROUP BY, a
-	// join, an OR, or a window function, as [eventContext] says, or is nil.
+	// event holds the attributes of s4ql's event of the last run of a statement, as [eventContext]
+	// says, or is nil.
 	event map[string]string
 }
 
@@ -1064,7 +1064,7 @@ func (p *pair) reachUpsert(src string, s *stmt.Insert, runs [][]any, got outcome
 	conflict := false
 	if p.tx == nil || !p.tx.readOnly {
 		restore := keepChanges(tb, o)
-		q, qArgs := stmttest.UpsertConflictQuery(s, src, upsertKey(columns), boundArgs(args))
+		q, qArgs := stmttest.UpsertConflictQuery(s, src, stmttest.KeyNames(columns), boundArgs(args))
 		_, inserted, failed := upsertProbe(tb, o, q, qArgs)
 		restore()
 		switch {
@@ -1748,6 +1748,8 @@ type pair struct {
 	windows bool
 	// ors reports whether the profile of OR generates the calls.
 	ors bool
+	// keys is set for a sequence of [stmttest.Keys].
+	keys bool
 	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
 	returnings bool
 	// created are the names of the tables that a text created, as their values, so that the
@@ -3134,7 +3136,7 @@ func upsertMissingName(columns []stmttest.TableColumn, s *stmt.Insert) (name stm
 			return n, stmttest.NameMissing, true
 		}
 	}
-	if len(s.Conflict.Target) != 1 || !columns[stmttest.ColumnOf(columns, s.Conflict.Target[0])].PrimaryKey {
+	if len(s.Conflict.Target) != len(stmttest.KeyOf(columns)) || slices.ContainsFunc(s.Conflict.Target, func(n stmt.Name) bool { return !columns[stmttest.ColumnOf(columns, n)].PrimaryKey }) {
 		return s.Conflict.Target[0], stmttest.NameMissing, false
 	}
 	both := stmttest.UpsertColumns(columns)
@@ -4134,7 +4136,7 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 	}
 	defer keepChanges(tb, o)()
 	bound := boundArgs(args)
-	key := upsertKey(columns)
+	key := stmttest.KeyNames(columns)
 	// The rule evaluates an operator with a column or a call of randomblob only on a conflict, where
 	// SQLite takes the proposed row, which the rule checks before it computes such an operator.
 	conflict := false
@@ -4168,16 +4170,6 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 		}
 	}
 	return false, at
-}
-
-// upsertKey of the table of the columns: the name of its primary key, or "".
-func upsertKey(columns []stmttest.TableColumn) string {
-	for _, c := range columns {
-		if c.PrimaryKey {
-			return c.Name
-		}
-	}
-	return ""
 }
 
 // upsertProbe runs the query q with the arguments args on o, in a savepoint that is rolled back, or,
@@ -4704,7 +4696,7 @@ func (p *pair) columnsIn(o runner, name string) (string, []stmttest.TableColumn)
 		is.NotError(tb, rows.Scan(&table, &c.Name, &c.Type, &pk, &notNull, &c.Default))
 		// The key of a table WITHOUT ROWID never takes NULL, also when SQLite reports it without NOT
 		// NULL.
-		c.PrimaryKey = pk == 1
+		c.PrimaryKey, c.Place = pk > 0, pk
 		c.Nullable = !c.PrimaryKey && notNull == 0
 		columns = append(columns, c)
 	}
@@ -7984,6 +7976,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	// [stmttest.Profile.Transactions] 4, and one in five for 2.
 	begins := 5 * q.Profile().Transactions / 2
 	p.countDistinct, p.windows = q.Profile() == stmttest.CountDistinct, q.Profile() == stmttest.Windows
+	p.keys = q.Profile() == stmttest.Keys
 	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {
 		next := q.NextOfColumns()
@@ -8265,6 +8258,9 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Conditional, stmttest.ReturningExprs:
 		// Include each advice that is followed, and an upsert that chooses or each error.
 		return 100
+	case stmttest.Keys:
+		// Include each advice that is followed.
+		return 150
 	}
 	return 13
 }
