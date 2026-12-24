@@ -443,9 +443,9 @@ A sequence of `keys` does not go through the `Generator` either. `keySequence` i
 
 ### Uniqueness
 
-A sequence of `unique` does not go through the `Generator` either. `uniqueSequence` in `unique.go` writes each call as text. `users` and `seats` have one to three sets of unique columns each beside the primary key, some of which share a column: constraints on a column, constraints after the columns, before the primary key or after it, and unique indexes. Each sequence shuffles the columns.
+A sequence of `unique` does not go through the `Generator` either. `uniqueSequence` in `unique.go` writes each call as text. `users` and `seats` have one to three sets of unique columns each beside the primary key, some of which share a column: constraints on a column, constraints after the columns, before the primary key or after it, and unique indexes. The column `k` of the key is `int` or `integer`, since SQLite makes the index of a key of one `integer` column last. Each sequence shuffles the columns.
 
-- **The values are few,** six for a unique column, with NULL one time in five where the column takes it, so many writes meet a row that has their values. One insert in five has two rows that meet each other.
+- **The values are few,** six for a unique column, with NULL one time in five where the column takes it, so many writes meet a row that has their values. About one insert in five has two rows that meet each other.
 - **`uniqueDraw.conflict` draws every clause of an upsert:** DO NOTHING without a target, and DO NOTHING and DO UPDATE on the key and on each set, whose SET now and then gives the row another key or other unique values.
 - **`uniqueDraw.chain` writes an update that depends on its order:** it gives each of two rows the values of the next. It fails in one order of the two rows and runs in the other, and the index `users_n`, if the table has it, gives them in another order than the key does.
 - **`uniqueDraw.swap` exchanges values** through ones that no row has, or gives the values of a deleted row to a new one, in one call of several statements. In a transaction, the commit then holds rows that take each other's values.

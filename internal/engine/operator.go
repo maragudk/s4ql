@@ -1559,7 +1559,8 @@ func (i *insert) run(ctx context.Context) (n int64, err error) {
 			continue
 		}
 		// SQLite builds the record of the row before it looks for its key, so a row whose record is
-		// too long gets `string or blob too big` before `UNIQUE constraint failed`. The storage
+		// too long gets `string or blob too big` before the `UNIQUE constraint failed` of the key, and after
+		// that of unique columns that SQLite checks before the key. The storage
 		// measures the row as SQLite does, and fails for the unique values of another row, also one
 		// that an earlier row of the source wrote.
 		_, err = i.w.insertNew(ctx, name, row, core.Conflict{})
@@ -1835,8 +1836,9 @@ func (u *update) checkNotNull(row []*s4qlpb.Value) error {
 
 // run the update in the order of the key, or in SQLite's order where that is the order of the key
 // too. Which rows fail does not depend on the order, so a run that changes every row is SQLite's,
-// and one that fails for a row is replayed in SQLite's order, as [update.replays] says. An update
-// that draws, or that sets a unique column, runs in the order of its changes, and is never replayed.
+// and one that fails for a row is replayed in SQLite's order, as [update.replays] says. That does not
+// hold for an update that draws, nor for one that sets a unique column, whose rows can take the values of
+// each other: it runs in the order of its changes, and is never replayed.
 func (u *update) run(ctx context.Context) (int64, error) {
 	o := u.changes
 	if u.mayReplay() || u.bugs.uniqueKeyOrder {

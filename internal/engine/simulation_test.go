@@ -7257,6 +7257,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"returningNothing":        " do nothing returning ",
 		"returningUncharged":      "update spool_probe set g = g || 'y' returning g, g",
 	}
+	// witness holds a substring of the statement of the violations that count as a bug's own, where the text of
+	// the violation says nothing of the statement that the bug breaks.
+	witness := map[string]string{
+		"uniqueInsertReplaces": "insert ", "uniqueUpdateReplaces": "update ", "uniqueSelfCollides": "update ", "uniqueKeyOrder": "update ",
+		"uniqueAnyIsKey": " on conflict do nothing", "uniqueStatementBlind": "insert ", "uniqueBuildBlind": "unique index ",
+	}
 	clean := cleanRuns{simulate: simulate}
 	shard := testshard.Get(t)
 	for i, b := range bugs {
@@ -7341,7 +7347,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 						t.Logf("seed %v finds: %v", seed, v[0])
 					}
 					found++
-					if slices.ContainsFunc(v, func(v string) bool { return inScope(v) && strings.Contains(v, b.finds[0]) }) {
+					if slices.ContainsFunc(v, func(v string) bool {
+						return inScope(v) && strings.Contains(v, b.finds[0]) && strings.Contains(v, witness[bug])
+					}) {
 						own++
 					}
 					if slices.ContainsFunc(v, func(v string) bool {

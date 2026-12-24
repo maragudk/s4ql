@@ -300,7 +300,7 @@ func TestEngine_upsertUnique(t *testing.T) {
 		t.Run("should give SQLite's answer, count, and rows for "+c.src, func(t *testing.T) { uniqueStep(t, c.src, c.want) })
 	}
 
-	t.Run("should refuse to set a column of the target, and take one of the key where the target is another", func(t *testing.T) {
+	t.Run("should refuse to set a column of the target", func(t *testing.T) {
 		d := newDuo(t, 0, uniqueTables...)
 		is.True(t, strings.Contains(d.run("insert into u values ('p', 9, 9, 9, 9, 100) on conflict (a, b) do update set b = 2").got.message, "assignment to a column of the conflict target"))
 		d.same()
@@ -352,7 +352,7 @@ func TestEngine_uniqueAdvice(t *testing.T) {
 	const t2 = "create table t (k int primary key, a int, b int" + tail
 	const rows = "insert into t values (1, 1, 1), (2, 2, 2), (3, null, 3)"
 	const target = "DO UPDATE without a conflict target; name the columns of one key or constraint of uniqueness, as in ON CONFLICT (email) DO UPDATE"
-	const second = "second ON CONFLICT clause; write one ON CONFLICT DO NOTHING if every clause does nothing and together they name the key and every other unique set of the table, and otherwise insert one row at a time and keep the last clause: before the INSERT, in the same transaction, look for the row with the values of each clause before it, in their order, and at the first that there is, run its change as an UPDATE in place of the INSERT, or nothing for DO NOTHING"
+	const second = "second ON CONFLICT clause; write one ON CONFLICT DO NOTHING if every clause does nothing and together they name the key and every other unique set of the table, and otherwise, for one row at a time and in one transaction, look for the row with the values of each clause, in their order, and at the first that there is, run its change as an UPDATE, or nothing for DO NOTHING, and if there is none, the INSERT without a clause"
 	const replace = "INSERT OR REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete every row with another key that has unique values of it, " +
 		"since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL"
 	const duplicate = "insert into t values (4, 1, 4)"
@@ -378,7 +378,7 @@ func TestEngine_uniqueAdvice(t *testing.T) {
 			[]string{rows, duplicate}, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, duplicate}, failed, "select * from t order by k", ""},
 		{"ON CONFLICT IGNORE in a UNIQUE; leave it out, and write ON CONFLICT DO NOTHING in the INSERT, with the columns of the UNIQUE as its target", []string{"create table t (k int primary key, a int unique on conflict ignore, b int" + tail},
 			[]string{rows, "insert into t values (4, 1, 4), (5, 5, 5)"}, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (4, 1, 4), (5, 5, 5) on conflict (a) do nothing"}, "", "select * from t order by k", ""},
-		{"ON CONFLICT REPLACE in a UNIQUE; leave it out, and delete the row with another key that has the values before the INSERT, in the same transaction", []string{"create table t (k int primary key, a int unique on conflict replace, b int" + tail},
+		{"ON CONFLICT REPLACE in a UNIQUE; leave it out, and before the INSERT, for one row at a time and in the same transaction, delete the row with another key that has the values", []string{"create table t (k int primary key, a int unique on conflict replace, b int" + tail},
 			[]string{rows, duplicate}, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "delete from t where a = 1", duplicate}, "", "select * from t order by k", ""},
 		{"ON CONFLICT FAIL in a UNIQUE; leave it out, and insert each row in a statement of its own and stop at the first error, which keeps the rows before it",
 			[]string{"create table t (k int primary key, a int unique on conflict fail, b int" + tail},
@@ -410,7 +410,7 @@ func TestEngine_uniqueAdvice(t *testing.T) {
 		{second, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (4, 1, 4), (2, 5, 5), (6, 6, 6) on conflict (k) do nothing on conflict (a) do nothing"}, nil,
 			[]string{"insert into t values (4, 1, 4), (2, 5, 5), (6, 6, 6) on conflict do nothing"}, "", "select * from t order by k", ""},
 		{second, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (4, 1, 4) on conflict (k) do update set b = 7 on conflict (a) do update set b = excluded.b"}, nil,
-			[]string{"insert into t values (4, 1, 4) on conflict (a) do update set b = excluded.b"}, "", "select * from t order by k", ""},
+			[]string{"update t set b = 4 where a = 1"}, "", "select * from t order by k", ""},
 		{second, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (1, 2, 9) on conflict (k) do update set b = 7 on conflict (a) do update set b = 8"}, nil,
 			[]string{"update t set b = 7 where k = 1"}, "", "select * from t order by k", ""},
 		{replace, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert or replace into t values (2, 1, 9)"}, nil,
@@ -601,6 +601,11 @@ func (p *pair) runUpdate(u *stmt.Update, src string, args []any) (want answer, b
 	first, sqlite := "", ""
 	if ok {
 		if first, _, ok = p.firstError(u, args, order); ok {
+			if key := p.keyOrder(u.Table); order != key {
+				if byKey, _, _ := p.firstError(u, args, key); byKey != first {
+					p.count("unique: update that the order of an index decides, which " + map[bool]string{true: "succeeds", false: "fails"}[first == ""])
+				}
+			}
 			if by, _, planned := p.sqliteOrder(u, args); planned {
 				sqlite, _, _ = p.firstError(u, args, by)
 			}
@@ -658,6 +663,8 @@ func (p *pair) reachUnique(s stmt.Statement, got answer) {
 		p.count("unique: " + what)
 	}
 	if strings.Contains(got.message, "; the UPDATE changes the row that has these values after this one; ") {
+		_, ok := s.(*stmt.Update)
+		is.True(p.t, ok, "the advice of an update for another statement: "+got.message)
 		p.count("unique: update that fails for its own order of rows, with the advice")
 	}
 }

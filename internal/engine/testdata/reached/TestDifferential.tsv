@@ -9369,322 +9369,342 @@ keys	3	1	reached: value on the left UNIQUE constraint failed
 keys	45	15	reached: value on the left of = finds no row
 keys	27	9	reached: value on the left of = finds rows
 keys	6	2	reached: value on the left on a table that a create table if not exists found
-unique	3	=	excused: an update of a unique column that the order of its rows decides, checked row by row in each order
-unique	278	92	insert with a parameter UNIQUE constraint failed
-unique	44	14	insert with a parameter ok
-unique	46	15	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
-unique	15	5	reached: NULL argument into a column that takes NULL ok
-unique	56	18	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
-unique	24	8	reached: NULL literal into a column that takes NULL ok
-unique	37	12	reached: SET of the key UNIQUE constraint failed
-unique	13	4	reached: SET of the key ok, rows changed
-unique	20	6	reached: SET with argument int64 ok, rows changed
-unique	6	2	reached: SET with argument nil ok, rows changed
-unique	4	1	reached: SET with argument string ok, rows changed
-unique	104	34	reached: SET with literal integer ok, rows changed
-unique	28	9	reached: SET with literal null ok, rows changed
-unique	21	7	reached: SET with literal text ok, rows changed
-unique	361	120	reached: WHERE run by a sample of its paths
-unique	363	121	reached: WHERE run by every path
-unique	363	121	reached: WHERE run by every path on a table with an index
-unique	17	5	reached: argument empty string
-unique	286	95	reached: argument int64
-unique	61	20	reached: argument nil
-unique	53	17	reached: argument string
-unique	175	58	reached: arithmetic with a column in SET of a update, UNIQUE constraint failed
-unique	444	148	reached: arithmetic with a column in SET of a update, ok
-unique	80	26	reached: arithmetic: update that computes its key from its row that changed rows
-unique	64	21	reached: arithmetic: update that copies another column alone that changed rows
-unique	335	111	reached: arithmetic: update that sets a column from itself that changed rows
-unique	18	6	reached: arithmetic: update whose SET reads a column that it sets before that changed rows
-unique	730	243	reached: changed both ways
-unique	47	15	reached: chosen a get of a table of several indexes
-unique	343	114	reached: chosen an index with 1 pinned of a table of several indexes
-unique	114	38	reached: chosen every row of a table of several indexes
-unique	13	4	reached: countdistinct: NULL that does not count
-unique	43	14	reached: countdistinct: count(distinct x) over a table
-unique	6	2	reached: countdistinct: count(distinct x) over a table: duplicate dropped
-unique	29	9	reached: create index already exists
-unique	499	166	reached: create index if not exists did its work
-unique	319	106	reached: create index if not exists did nothing: an index of the name exists
-unique	242	80	reached: create index of 1 columns ok
-unique	243	81	reached: create index of 2 columns ok
-unique	38	12	reached: create index of 3 columns ok
-unique	638	212	reached: create index of a column of type INT ok
-unique	204	68	reached: create index of a column of type TEXT ok
-unique	724	241	reached: create index of a column that takes NULL ok
-unique	84	28	reached: create index of a descending column ok
-unique	523	174	reached: create index ok
-unique	40	13	reached: create index that holds the primary key ok
-unique	287	95	reached: create table if not exists did its work
+unique	1	=	excused: an update of a unique column that the order of its rows decides, checked row by row in each order
+unique	239	79	insert with a parameter UNIQUE constraint failed
+unique	62	20	insert with a parameter ok
+unique	35	11	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
+unique	18	6	reached: NULL argument into a column that takes NULL ok
+unique	53	17	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+unique	38	12	reached: NULL literal into a column that takes NULL ok
+unique	45	15	reached: SET of the key UNIQUE constraint failed
+unique	19	6	reached: SET of the key ok, rows changed
+unique	17	5	reached: SET with argument int64 ok, rows changed
+unique	11	3	reached: SET with argument nil ok, rows changed
+unique	5	1	reached: SET with argument string ok, rows changed
+unique	6	2	reached: SET with literal empty text ok, rows changed
+unique	91	30	reached: SET with literal integer ok, rows changed
+unique	27	9	reached: SET with literal null ok, rows changed
+unique	50	16	reached: SET with literal text ok, rows changed
+unique	355	118	reached: WHERE run by a sample of its paths
+unique	373	124	reached: WHERE run by every path
+unique	373	124	reached: WHERE run by every path on a table with an index
+unique	11	3	reached: argument empty string
+unique	269	89	reached: argument int64
+unique	53	17	reached: argument nil
+unique	57	19	reached: argument string
+unique	172	57	reached: arithmetic with a column in SET of a update, UNIQUE constraint failed
+unique	452	150	reached: arithmetic with a column in SET of a update, ok
+unique	95	31	reached: arithmetic: update that computes its key from its row that changed rows
+unique	104	34	reached: arithmetic: update that copies another column alone that changed rows
+unique	346	115	reached: arithmetic: update that sets a column from itself that changed rows
+unique	32	10	reached: arithmetic: update whose SET reads a column that it sets before that changed rows
+unique	745	248	reached: changed both ways
+unique	6	2	reached: chosen a get
+unique	45	15	reached: chosen a get of a table of several indexes
+unique	6	2	reached: chosen an index with 0 pinned and a range
+unique	15	5	reached: chosen an index with 1 pinned
+unique	334	111	reached: chosen an index with 1 pinned of a table of several indexes
+unique	55	18	reached: chosen every row
+unique	119	39	reached: chosen every row of a table of several indexes
+unique	7	2	reached: chosen the primary key with 0 pinned and a range
+unique	9	3	reached: countdistinct: NULL that does not count
+unique	44	14	reached: countdistinct: count(distinct x) over a table
+unique	4	1	reached: countdistinct: count(distinct x) over a table: duplicate dropped
+unique	3	1	reached: countdistinct: duplicate apart from its like
+unique	24	8	reached: create index already exists
+unique	423	141	reached: create index if not exists did its work
+unique	258	86	reached: create index if not exists did nothing: an index of the name exists
+unique	215	71	reached: create index of 1 columns ok
+unique	214	71	reached: create index of 2 columns ok
+unique	17	5	reached: create index of 3 columns ok
+unique	521	173	reached: create index of a column of type INT ok
+unique	9	3	reached: create index of a column of type INTEGER ok
+unique	164	54	reached: create index of a column of type TEXT ok
+unique	612	204	reached: create index of a column that takes NULL ok
+unique	100	33	reached: create index of a descending column ok
+unique	446	148	reached: create index ok
+unique	30	10	reached: create index that holds the primary key ok
+unique	290	96	reached: create table if not exists did its work
 unique	150	50	reached: create table if not exists did nothing: a table of the name exists
-unique	47	15	reached: create table of 3 columns ok
+unique	50	16	reached: create table of 3 columns ok
 unique	240	80	reached: create table of mixed types ok
-unique	135	45	reached: create table of which every column outside the key takes NULL ok
-unique	152	50	reached: create table of which some columns outside the key take NULL ok
-unique	86	28	reached: create table with the key at 0 ok
-unique	54	18	reached: create table with the key at 1 ok
-unique	49	16	reached: create table with the key at 2 ok
-unique	287	95	reached: create table with two columns of a type ok
-unique	6	2	reached: delete WHERE that reads a get of one key ok, rows changed
-unique	6	2	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
-unique	129	43	reached: delete WHERE that reads a scan of every row ok, rows changed
-unique	7	2	reached: delete that changes every row of a table with rows
-unique	104	34	reached: delete that changes no row of a table with rows
-unique	223	74	reached: delete that changes some rows of a table
-unique	7	2	reached: delete with RETURNING * ok
-unique	22	7	reached: delete with RETURNING of names ok
-unique	29	9	reached: delete with RETURNING read by the access that the model chooses
-unique	4	1	reached: delete with RETURNING that gives NULL
-unique	12	4	reached: delete with RETURNING that gives a column of INT
-unique	7	2	reached: delete with RETURNING that gives a column of TEXT
+unique	147	49	reached: create table of which every column outside the key takes NULL ok
+unique	143	47	reached: create table of which some columns outside the key take NULL ok
+unique	88	29	reached: create table with the key at 0 ok
+unique	48	16	reached: create table with the key at 1 ok
+unique	45	15	reached: create table with the key at 2 ok
+unique	290	96	reached: create table with two columns of a type ok
+unique	10	3	reached: delete WHERE that reads a get of one key ok, rows changed
+unique	7	2	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+unique	165	55	reached: delete WHERE that reads a scan of every row ok, rows changed
+unique	6	2	reached: delete WHERE that reads a scan to an upper bound ok, rows changed
+unique	5	1	reached: delete that changes every row of a table with rows
+unique	266	88	reached: delete that changes no row of a table with rows
+unique	288	96	reached: delete that changes some rows of a table
+unique	8	2	reached: delete with RETURNING * ok
+unique	24	8	reached: delete with RETURNING of names ok
+unique	32	10	reached: delete with RETURNING read by the access that the model chooses
+unique	9	3	reached: delete with RETURNING that gives NULL
+unique	15	5	reached: delete with RETURNING that gives a column of INT
+unique	8	2	reached: delete with RETURNING that gives a column of INTEGER
+unique	10	3	reached: delete with RETURNING that gives a column of TEXT
 unique	17	5	reached: delete with RETURNING that gives no row
-unique	5	1	reached: delete with RETURNING that gives one row
-unique	7	2	reached: delete with RETURNING that gives several rows
-unique	29	9	reached: delete with RETURNING through Query ok
+unique	6	2	reached: delete with RETURNING that gives one row
+unique	9	3	reached: delete with RETURNING that gives several rows
+unique	32	10	reached: delete with RETURNING through Query ok
 unique	5	1	reached: delete with RETURNING whose rows came in the order of the key
-unique	106	35	reached: delete with WHERE ok, no row found
-unique	230	76	reached: delete with WHERE ok, rows changed
-unique	86	28	reached: distinct: DISTINCT over a table
+unique	4	1	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+unique	268	89	reached: delete with WHERE ok, no row found
+unique	293	97	reached: delete with WHERE ok, rows changed
+unique	88	29	reached: distinct: DISTINCT over a table
 unique	5	1	reached: distinct: DISTINCT over a table: duplicates dropped
-unique	3	1	reached: distinct: delivered order
+unique	4	1	reached: distinct: delivered order
 unique	4	1	reached: distinct: duplicate next to its first row
 unique	5	1	reached: distinct: duplicate with a NULL
-unique	9	3	reached: distinct: rows that differ in the last column alone
+unique	12	4	reached: distinct: rows that differ in the last column alone
 unique	32	10	reached: drop index if exists did its work
-unique	24	8	reached: drop index if exists did nothing: no index of the name exists
-unique	14	4	reached: drop index no such index
-unique	52	17	reached: drop index ok
-unique	43	14	reached: drop table if exists did its work
-unique	763	254	reached: exact write errors: an update or a delete judged by the rules of order
-unique	9	3	reached: exact write errors: the first failure by the rules of order, due and given
-unique	143	47	reached: insert into INT UNIQUE constraint failed
-unique	64	21	reached: insert into INT ok
-unique	3	1	reached: insert with RETURNING * ok
-unique	5	1	reached: insert with RETURNING of names ok
-unique	4	1	reached: insert with RETURNING that gives NULL
-unique	8	2	reached: insert with RETURNING that gives a column of INT
-unique	5	1	reached: insert with RETURNING that gives a column of TEXT
-unique	7	2	reached: insert with RETURNING that gives one row
-unique	77	25	reached: insert with RETURNING through Query UNIQUE constraint failed
-unique	8	2	reached: insert with RETURNING through Query ok
-unique	42	14	reached: insert with a list in another order UNIQUE constraint failed
-unique	8	2	reached: insert with a list in another order ok
-unique	56	18	reached: insert without a list ok
-unique	17	5	reached: literal empty text
-unique	514	171	reached: literal integer
-unique	80	26	reached: literal null
-unique	86	28	reached: literal text
-unique	726	242	reached: path backward
-unique	726	242	reached: path forward
-unique	118	39	reached: path of an index of a descending column
-unique	809	269	reached: path of an index with 0 pinned
-unique	107	35	reached: path of an index with 0 pinned and a range
-unique	142	47	reached: path of an index with 1 pinned
-unique	11	3	reached: path of an index with 1 pinned and a range
-unique	25	8	reached: path of an index with 2 pinned
-unique	5	1	reached: path of an index with 2 pinned and a range
-unique	285	95	reached: path of every row
-unique	41	13	reached: path of the primary key with 0 pinned and a range
-unique	17	5	reached: path of the primary key with 1 pinned
-unique	4	1	reached: path that reads no row
-unique	4	1	reached: path with a pin of NULL
-unique	6	2	reached: path with a range on a descending column
-unique	470	156	reached: plan of the cache checked
-unique	153	51	reached: replay of indexes into an empty cache
-unique	135	45	reached: restart with indexes in the cache
-unique	6	2	reached: rows: RETURNING in the order of the text
-unique	6	2	reached: rows: RETURNING in the reverse of the order of the text
-unique	53	17	reached: rows: do nothing that writes some of its rows
-unique	32	10	reached: rows: do nothing whose row meets an earlier one
-unique	18	6	reached: rows: do nothing with RETURNING that writes some of its rows
-unique	9	3	reached: rows: do nothing with RETURNING whose row meets an earlier one
-unique	22	7	reached: rows: do nothing with RETURNING with parameters
-unique	32	10	reached: rows: do nothing with RETURNING: ok
-unique	53	17	reached: rows: do nothing with parameters
-unique	8	2	reached: rows: do nothing: fails on a later row
-unique	22	7	reached: rows: do nothing: fails on the first row
-unique	309	103	reached: rows: do nothing: ok
-unique	50	16	reached: rows: do update that changes a row
-unique	33	11	reached: rows: do update whose row meets an earlier one
-unique	8	2	reached: rows: do update with RETURNING that changes a row
+unique	37	12	reached: drop index if exists did nothing: no index of the name exists
+unique	20	6	reached: drop index no such index
+unique	40	13	reached: drop index ok
+unique	46	15	reached: drop table if exists did its work
+unique	776	258	reached: exact write errors: an update or a delete judged by the rules of order
+unique	7	2	reached: exact write errors: the first failure by the rules of order, due and given
+unique	59	19	reached: insert into INT UNIQUE constraint failed
+unique	44	14	reached: insert into INT ok
+unique	59	19	reached: insert into INTEGER UNIQUE constraint failed
+unique	34	11	reached: insert into INTEGER ok
+unique	5	1	reached: insert with RETURNING * ok
+unique	14	4	reached: insert with RETURNING of names ok
+unique	7	2	reached: insert with RETURNING that gives NULL
+unique	19	6	reached: insert with RETURNING that gives a column of INT
+unique	8	2	reached: insert with RETURNING that gives a column of INTEGER
+unique	10	3	reached: insert with RETURNING that gives a column of TEXT
+unique	17	5	reached: insert with RETURNING that gives one row
+unique	75	25	reached: insert with RETURNING through Query UNIQUE constraint failed
+unique	19	6	reached: insert with RETURNING through Query ok
+unique	27	9	reached: insert with a list in another order UNIQUE constraint failed
+unique	22	7	reached: insert with a list in another order ok
+unique	55	18	reached: insert without a list ok
+unique	19	6	reached: literal empty text
+unique	481	160	reached: literal integer
+unique	91	30	reached: literal null
+unique	69	23	reached: literal text
+unique	752	250	reached: path backward
+unique	740	246	reached: path forward
+unique	157	52	reached: path of an index of a descending column
+unique	744	248	reached: path of an index with 0 pinned
+unique	109	36	reached: path of an index with 0 pinned and a range
+unique	117	39	reached: path of an index with 1 pinned
+unique	26	8	reached: path of an index with 1 pinned and a range
+unique	20	6	reached: path of an index with 2 pinned
+unique	356	118	reached: path of every row
+unique	67	22	reached: path of the primary key with 0 pinned and a range
+unique	33	11	reached: path of the primary key with 1 pinned
+unique	10	3	reached: path with a pin of NULL
+unique	12	4	reached: path with a range on a descending column
+unique	473	157	reached: plan of the cache checked
+unique	152	50	reached: replay of indexes into an empty cache
+unique	134	44	reached: restart with indexes in the cache
+unique	10	3	reached: rows: RETURNING in the order of the text
+unique	4	1	reached: rows: RETURNING in the reverse of the order of the text
+unique	75	25	reached: rows: do nothing that writes some of its rows
+unique	45	15	reached: rows: do nothing whose row meets an earlier one
+unique	17	5	reached: rows: do nothing with RETURNING that writes some of its rows
+unique	11	3	reached: rows: do nothing with RETURNING whose row meets an earlier one
+unique	23	7	reached: rows: do nothing with RETURNING with parameters
+unique	34	11	reached: rows: do nothing with RETURNING: ok
+unique	71	23	reached: rows: do nothing with parameters
+unique	9	3	reached: rows: do nothing: fails on a later row
+unique	19	6	reached: rows: do nothing: fails on the first row
+unique	325	108	reached: rows: do nothing: ok
+unique	52	17	reached: rows: do update that changes a row
+unique	3	1	reached: rows: do update that writes some of its rows
+unique	31	10	reached: rows: do update whose row meets an earlier one
+unique	9	3	reached: rows: do update with RETURNING that changes a row
 unique	6	2	reached: rows: do update with RETURNING whose row meets an earlier one
-unique	5	1	reached: rows: do update with RETURNING with parameters
-unique	6	2	reached: rows: do update with RETURNING: fails on a later row
-unique	12	4	reached: rows: do update with RETURNING: fails on the first row
-unique	11	3	reached: rows: do update with RETURNING: ok
-unique	21	7	reached: rows: do update with parameters
-unique	22	7	reached: rows: do update: fails on a later row
-unique	45	15	reached: rows: do update: fails on the first row
-unique	57	19	reached: rows: do update: ok
-unique	20	6	reached: rows: fails before its rows: 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
-unique	29	9	reached: rows: insert with RETURNING: fails on a later row
-unique	28	9	reached: rows: insert with RETURNING: fails on the first row
-unique	6	2	reached: rows: insert with parameters
-unique	103	34	reached: rows: insert: fails on a later row
-unique	132	44	reached: rows: insert: fails on a later row: UNIQUE constraint failed
-unique	100	33	reached: rows: insert: fails on the first row
-unique	128	42	reached: rows: insert: fails on the first row: UNIQUE constraint failed
-unique	6	2	reached: rows: insert: ok
-unique	226	75	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+unique	7	2	reached: rows: do update with RETURNING with parameters
+unique	7	2	reached: rows: do update with RETURNING: fails on a later row
+unique	16	5	reached: rows: do update with RETURNING: fails on the first row
+unique	13	4	reached: rows: do update with RETURNING: ok
+unique	25	8	reached: rows: do update with parameters
+unique	25	8	reached: rows: do update: fails on a later row
+unique	36	12	reached: rows: do update: fails on the first row
+unique	58	19	reached: rows: do update: ok
+unique	17	5	reached: rows: fails before its rows: 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+unique	30	10	reached: rows: insert with RETURNING: fails on a later row
+unique	29	9	reached: rows: insert with RETURNING: fails on the first row
+unique	9	3	reached: rows: insert with parameters
+unique	88	29	reached: rows: insert: fails on a later row
+unique	118	39	reached: rows: insert: fails on a later row: UNIQUE constraint failed
+unique	93	31	reached: rows: insert: fails on the first row
+unique	122	40	reached: rows: insert: fails on the first row: UNIQUE constraint failed
+unique	9	3	reached: rows: insert: ok
+unique	252	84	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 unique	900	300	reached: several statements: a statement that ran on a table that an earlier statement of the text created
-unique	483	161	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
-unique	59	19	reached: several statements: a text of 2 statements that ran to its end
-unique	223	74	reached: several statements: a text of 3 statements that ran to its end
-unique	163	54	reached: several statements: one commit of a text outside a transaction
-unique	106	35	reached: several statements: stopped at a middle statement: a constraint
-unique	14	4	reached: several statements: stopped at the last statement: a constraint
+unique	571	190	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+unique	62	20	reached: several statements: a text of 2 statements that ran to its end
+unique	123	41	reached: several statements: a text of 3 statements that ran to its end
+unique	111	37	reached: several statements: a text of 4 statements that ran to its end
+unique	165	55	reached: several statements: one commit of a text outside a transaction
+unique	107	35	reached: several statements: stopped at a middle statement: a constraint
+unique	13	4	reached: several statements: stopped at the last statement: a constraint
 unique	12	4	reached: unique: advice followed: add the key to the ORDER BY of a unique column
-unique	570	190	reached: unique: create unique index
-unique	21	7	reached: unique: create unique index that fails: UNIQUE constraint failed of a unique set
-unique	29	9	reached: unique: create unique index that fails: already exists
-unique	106	35	reached: unique: delete that changes no row
-unique	230	76	reached: unique: delete that changes rows
-unique	18	6	reached: unique: delivered order
-unique	6	2	reached: unique: do nothing on the columns of a unique set of several rows that changes rows
+unique	400	133	reached: unique: create unique index
+unique	42	14	reached: unique: create unique index that fails: UNIQUE constraint failed of a unique set
+unique	24	8	reached: unique: create unique index that fails: already exists
+unique	268	89	reached: unique: delete that changes no row
+unique	291	97	reached: unique: delete that changes rows
+unique	21	7	reached: unique: delivered order
+unique	3	1	reached: unique: do nothing on the columns of a unique set of several rows that changes no row
+unique	10	3	reached: unique: do nothing on the columns of a unique set of several rows that changes rows
 unique	11	3	reached: unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
-unique	16	5	reached: unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
-unique	7	2	reached: unique: do nothing on the columns of a unique set that changes no row
-unique	12	4	reached: unique: do nothing on the columns of a unique set that changes rows
-unique	10	3	reached: unique: do nothing on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
-unique	8	2	reached: unique: do nothing on the columns of a unique set that fails: UNIQUE constraint failed of the key
+unique	17	5	reached: unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
+unique	5	1	reached: unique: do nothing on the columns of a unique set that changes no row
+unique	9	3	reached: unique: do nothing on the columns of a unique set that changes rows
+unique	12	4	reached: unique: do nothing on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
+unique	9	3	reached: unique: do nothing on the columns of a unique set that fails: UNIQUE constraint failed of the key
 unique	4	1	reached: unique: do nothing on the columns of no set of several rows that fails: ON CONFLICT clause does not match
-unique	8	2	reached: unique: do nothing on the columns of no set that fails: ON CONFLICT clause does not match
-unique	4	1	reached: unique: do nothing on the columns of the key of several rows that changes no row
-unique	6	2	reached: unique: do nothing on the columns of the key of several rows that changes rows
-unique	9	3	reached: unique: do nothing on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
-unique	6	2	reached: unique: do nothing on the columns of the key that changes no row
-unique	6	2	reached: unique: do nothing on the columns of the key that fails: UNIQUE constraint failed of a unique set
-unique	78	26	reached: unique: do nothing without a target of several rows that changes no row
-unique	246	82	reached: unique: do nothing without a target of several rows that changes rows
-unique	1323	441	reached: unique: do nothing without a target that changes no row
-unique	1154	384	reached: unique: do nothing without a target that changes rows
-unique	57	19	reached: unique: do update on the columns of a unique set of several rows that changes rows
-unique	37	12	reached: unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
-unique	28	9	reached: unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
-unique	5	1	reached: unique: do update on the columns of a unique set that changes no row
-unique	37	12	reached: unique: do update on the columns of a unique set that changes rows
-unique	19	6	reached: unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
-unique	21	7	reached: unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of the key
-unique	16	5	reached: unique: do update on the columns of no set of several rows that fails: ON CONFLICT clause does not match
-unique	15	5	reached: unique: do update on the columns of no set that fails: ON CONFLICT clause does not match
-unique	9	3	reached: unique: do update on the columns of the key of several rows that changes rows
-unique	20	6	reached: unique: do update on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
-unique	16	5	reached: unique: do update on the columns of the key that changes rows
-unique	17	5	reached: unique: do update on the columns of the key that fails: UNIQUE constraint failed of a unique set
-unique	76	25	reached: unique: drop index
-unique	25	8	reached: unique: drop index that fails: index of a constraint cannot be dropped
-unique	14	4	reached: unique: drop index that fails: no such index
-unique	31	10	reached: unique: inner join
-unique	10	3	reached: unique: inner join in delivered order
-unique	65	21	reached: unique: inner join that looks up by an index
-unique	22	7	reached: unique: inner join with rows
-unique	33	11	reached: unique: inner join without a row
-unique	27	9	reached: unique: inner join: a NULL that supplies the lookup
-unique	26	8	reached: unique: inner join: lookup by an index
+unique	7	2	reached: unique: do nothing on the columns of no set that fails: ON CONFLICT clause does not match
+unique	6	2	reached: unique: do nothing on the columns of the key of several rows that changes no row
+unique	5	1	reached: unique: do nothing on the columns of the key of several rows that changes rows
+unique	3	1	reached: unique: do nothing on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
+unique	9	3	reached: unique: do nothing on the columns of the key that changes no row
+unique	10	3	reached: unique: do nothing on the columns of the key that changes rows
+unique	4	1	reached: unique: do nothing on the columns of the key that fails: UNIQUE constraint failed of a unique set
+unique	37	12	reached: unique: do nothing without a target of several rows that changes no row
+unique	298	99	reached: unique: do nothing without a target of several rows that changes rows
+unique	1224	408	reached: unique: do nothing without a target that changes no row
+unique	1275	425	reached: unique: do nothing without a target that changes rows
+unique	53	17	reached: unique: do update on the columns of a unique set of several rows that changes rows
+unique	24	8	reached: unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
+unique	39	13	reached: unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
+unique	4	1	reached: unique: do update on the columns of a unique set that changes no row
+unique	35	11	reached: unique: do update on the columns of a unique set that changes rows
+unique	12	4	reached: unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
+unique	26	8	reached: unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of the key
+unique	13	4	reached: unique: do update on the columns of no set of several rows that fails: ON CONFLICT clause does not match
+unique	12	4	reached: unique: do update on the columns of no set that fails: ON CONFLICT clause does not match
+unique	15	5	reached: unique: do update on the columns of the key of several rows that changes rows
+unique	21	7	reached: unique: do update on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
+unique	27	9	reached: unique: do update on the columns of the key that changes rows
+unique	11	3	reached: unique: do update on the columns of the key that fails: UNIQUE constraint failed of a unique set
+unique	77	25	reached: unique: drop index
+unique	27	9	reached: unique: drop index that fails: index of a constraint cannot be dropped
+unique	20	6	reached: unique: drop index that fails: no such index
+unique	38	12	reached: unique: inner join
+unique	7	2	reached: unique: inner join in delivered order
+unique	3	1	reached: unique: inner join in sorted order
+unique	67	22	reached: unique: inner join that looks up by an index
+unique	23	7	reached: unique: inner join with rows
+unique	34	11	reached: unique: inner join without a row
+unique	33	11	reached: unique: inner join: a NULL that supplies the lookup
+unique	33	11	reached: unique: inner join: lookup by an index
 unique	5	1	reached: unique: inner join: lookup by the primary key
-unique	7	2	reached: unique: insert of several rows that changes rows
-unique	207	69	reached: unique: insert of several rows that fails: UNIQUE constraint failed of a unique set
-unique	53	17	reached: unique: insert of several rows that fails: UNIQUE constraint failed of the key
-unique	64	21	reached: unique: insert that changes rows
-unique	89	29	reached: unique: insert that fails: UNIQUE constraint failed of a unique set
-unique	54	18	reached: unique: insert that fails: UNIQUE constraint failed of the key
-unique	50	16	reached: unique: left join
-unique	20	6	reached: unique: left join in delivered order
-unique	8	2	reached: unique: left join in sorted order
-unique	3	1	reached: unique: left join that looks up by a key of one column
-unique	57	19	reached: unique: left join that looks up by an index
-unique	32	10	reached: unique: left join with rows
-unique	45	15	reached: unique: left join: a NULL that supplies the lookup
-unique	46	15	reached: unique: left join: lookup by an index
+unique	4	1	reached: unique: inner join: several matches of one row by an index
+unique	10	3	reached: unique: insert of several rows that changes rows
+unique	153	51	reached: unique: insert of several rows that fails: UNIQUE constraint failed of a unique set
+unique	84	28	reached: unique: insert of several rows that fails: UNIQUE constraint failed of the key
+unique	78	26	reached: unique: insert that changes rows
+unique	58	19	reached: unique: insert that fails: UNIQUE constraint failed of a unique set
+unique	59	19	reached: unique: insert that fails: UNIQUE constraint failed of the key
+unique	39	13	reached: unique: left join
+unique	17	5	reached: unique: left join in delivered order
+unique	9	3	reached: unique: left join in sorted order
+unique	55	18	reached: unique: left join that looks up by an index
+unique	29	9	reached: unique: left join with rows
+unique	36	12	reached: unique: left join: a NULL that supplies the lookup
+unique	35	11	reached: unique: left join: lookup by an index
 unique	4	1	reached: unique: left join: lookup by the primary key
-unique	28	9	reached: unique: left row with a match
-unique	108	36	reached: unique: left row without a match
+unique	5	1	reached: unique: left join: several matches of one row by an index
+unique	19	6	reached: unique: left row with a match
+unique	93	31	reached: unique: left row without a match
 unique	26	8	reached: unique: lookup by two columns
-unique	9	3	reached: unique: loops backward and backward
-unique	4	1	reached: unique: loops backward and forward
-unique	10	3	reached: unique: loops forward and backward
-unique	6	2	reached: unique: loops forward and forward
+unique	8	2	reached: unique: loops backward and backward
+unique	12	4	reached: unique: loops backward and forward
+unique	4	1	reached: unique: loops forward and backward
+unique	3	1	reached: unique: loops forward and forward
 unique	12	4	reached: unique: refused by the rules: LIMIT under an ORDER BY that can tie
 unique	12	4	reached: unique: refused: add the key to the ORDER BY of a unique column
-unique	9	3	reached: unique: refused: leave DESC out of a UNIQUE
+unique	10	3	reached: unique: refused: leave DESC out of a UNIQUE
 unique	10	3	reached: unique: refused: leave UNIQUE out on the key
 unique	15	5	reached: unique: refused: leave a second UNIQUE out
-unique	14	4	reached: unique: refused: leave the name of a UNIQUE out
+unique	16	5	reached: unique: refused: leave the name of a UNIQUE out
 unique	8	2	reached: unique: refused: name the target of DO UPDATE
 unique	14	4	reached: unique: refused: write one ON CONFLICT DO NOTHING
-unique	3	1	reached: unique: select by 1 of 2 columns of the key and a range
-unique	120	40	reached: unique: select by a key of one column
-unique	12	4	reached: unique: select by a range of the first column of the key
-unique	191	63	reached: unique: select by an index
-unique	47	15	reached: unique: select by an index and a range
+unique	4	1	reached: unique: select by 1 of 2 columns of the key and a range
+unique	147	49	reached: unique: select by a key of one column
+unique	9	3	reached: unique: select by a range of the first column of the key
+unique	170	56	reached: unique: select by an index
+unique	51	17	reached: unique: select by an index and a range
 unique	7	2	reached: unique: select by every column of the key
-unique	55	18	reached: unique: select by every row
-unique	3	1	reached: unique: select by no row
-unique	34	11	reached: unique: select in delivered order
-unique	3	1	reached: unique: select in delivered order backward
-unique	24	8	reached: unique: select in delivered order with LIMIT
-unique	32	10	reached: unique: select in sorted order
-unique	29	9	reached: unique: select in sorted order with LIMIT
-unique	96	32	reached: unique: select with GROUP BY
-unique	57	19	reached: unique: select with an aggregate
-unique	80	26	reached: unique: select with rows
-unique	82	27	reached: unique: select without a row
-unique	11	3	reached: unique: sorted order
-unique	281	93	reached: unique: update of a unique column that changes no row
-unique	433	144	reached: unique: update of a unique column that changes rows
-unique	9	3	reached: unique: update of a unique column that fails: NOT NULL constraint failed
-unique	228	76	reached: unique: update of a unique column that fails: UNIQUE constraint failed of a unique set
+unique	59	19	reached: unique: select by every row
+unique	38	12	reached: unique: select in delivered order
+unique	4	1	reached: unique: select in delivered order backward
+unique	5	1	reached: unique: select in delivered order backward with LIMIT
+unique	27	9	reached: unique: select in delivered order with LIMIT
+unique	36	12	reached: unique: select in sorted order
+unique	24	8	reached: unique: select in sorted order with LIMIT
+unique	101	33	reached: unique: select with GROUP BY
+unique	58	19	reached: unique: select with an aggregate
+unique	82	27	reached: unique: select with rows
+unique	74	24	reached: unique: select without a row
+unique	265	88	reached: unique: update of a unique column that changes no row
+unique	466	155	reached: unique: update of a unique column that changes rows
+unique	5	1	reached: unique: update of a unique column that fails: NOT NULL constraint failed
+unique	214	71	reached: unique: update of a unique column that fails: UNIQUE constraint failed of a unique set
 unique	27	9	reached: unique: update of no unique column that changes no row
-unique	39	13	reached: unique: update of no unique column that changes rows
-unique	47	15	reached: unique: update of the key and of a unique column that changes no row
-unique	52	17	reached: unique: update of the key and of a unique column that changes rows
-unique	17	5	reached: unique: update of the key and of a unique column that fails: UNIQUE constraint failed of a unique set
+unique	43	14	reached: unique: update of no unique column that changes rows
+unique	43	14	reached: unique: update of the key and of a unique column that changes no row
+unique	57	19	reached: unique: update of the key and of a unique column that changes rows
+unique	21	7	reached: unique: update of the key and of a unique column that fails: UNIQUE constraint failed of a unique set
 unique	24	8	reached: unique: update of the key and of a unique column that fails: UNIQUE constraint failed of the key
-unique	31	10	reached: unique: update of the key that changes no row
-unique	41	13	reached: unique: update of the key that changes rows
-unique	45	15	reached: unique: update of the key that fails: UNIQUE constraint failed of the key
-unique	151	50	reached: unique: update that fails for its own order of rows, with the advice
-unique	6	2	reached: update WHERE that reads a get of one key ok, rows changed
-unique	6	2	reached: update WHERE that reads a scan from a lower bound ok, rows changed
-unique	98	32	reached: update WHERE that reads a scan of every row ok, rows changed
-unique	5	1	reached: update WHERE that reads a scan to an upper bound ok, rows changed
-unique	30	10	reached: update that changes every row of a table with rows
-unique	220	73	reached: update that changes no row of a table with rows
-unique	154	51	reached: update that changes some rows of a table
-unique	9	3	reached: update with RETURNING * ok
+unique	37	12	reached: unique: update of the key that changes no row
+unique	56	18	reached: unique: update of the key that changes rows
+unique	43	14	reached: unique: update of the key that fails: UNIQUE constraint failed of the key
+unique	153	51	reached: unique: update that fails for its own order of rows, with the advice
+unique	46	15	reached: unique: update that the order of an index decides, which fails
+unique	40	13	reached: unique: update that the order of an index decides, which succeeds
+unique	11	3	reached: update WHERE that reads a get of one key ok, rows changed
+unique	5	1	reached: update WHERE that reads a scan from a lower bound ok, rows changed
+unique	106	35	reached: update WHERE that reads a scan of every row ok, rows changed
+unique	6	2	reached: update WHERE that reads a scan to an upper bound ok, rows changed
+unique	27	9	reached: update that changes every row of a table with rows
+unique	221	73	reached: update that changes no row of a table with rows
+unique	180	60	reached: update that changes some rows of a table
+unique	10	3	reached: update with RETURNING * ok
 unique	28	9	reached: update with RETURNING of names ok
-unique	49	16	reached: update with RETURNING read by the access that the model chooses
-unique	19	6	reached: update with RETURNING that fails on a constraint where its WHERE finds two rows or more
-unique	5	1	reached: update with RETURNING that gives NULL
-unique	12	4	reached: update with RETURNING that gives a column of INT
-unique	7	2	reached: update with RETURNING that gives a column of TEXT
-unique	25	8	reached: update with RETURNING that gives no row
-unique	6	2	reached: update with RETURNING that gives one row
-unique	6	2	reached: update with RETURNING that gives several rows
-unique	29	9	reached: update with RETURNING that sets a column of an index ok
-unique	7	2	reached: update with RETURNING that sets the key UNIQUE constraint failed
-unique	6	2	reached: update with RETURNING that sets the key ok
-unique	22	7	reached: update with RETURNING through Query UNIQUE constraint failed
-unique	37	12	reached: update with RETURNING through Query ok
-unique	18	6	reached: update with RETURNING whose rows came in the order of the key
-unique	14	4	reached: update with RETURNING whose rows came in the reverse of the order of the key
-unique	55	18	reached: update with WHERE UNIQUE constraint failed
-unique	221	73	reached: update with WHERE ok, no row found
-unique	161	53	reached: update with WHERE ok, rows changed
-unique	46	15	reached: update without WHERE UNIQUE constraint failed
-unique	23	7	reached: update without WHERE ok, rows changed
-unique	1336	445	reached: upsert do nothing on a conflict ok
-unique	1166	388	reached: upsert do nothing without a conflict ok
-unique	22	7	reached: upsert do update on a conflict ok
+unique	50	16	reached: update with RETURNING read by the access that the model chooses
+unique	23	7	reached: update with RETURNING that fails on a constraint where its WHERE finds two rows or more
+unique	13	4	reached: update with RETURNING that gives NULL
+unique	21	7	reached: update with RETURNING that gives a column of INT
+unique	10	3	reached: update with RETURNING that gives a column of INTEGER
+unique	13	4	reached: update with RETURNING that gives a column of TEXT
+unique	17	5	reached: update with RETURNING that gives no row
+unique	11	3	reached: update with RETURNING that gives one row
+unique	10	3	reached: update with RETURNING that gives several rows
+unique	32	10	reached: update with RETURNING that sets a column of an index ok
+unique	10	3	reached: update with RETURNING that sets the key UNIQUE constraint failed
+unique	4	1	reached: update with RETURNING that sets the key ok
+unique	26	8	reached: update with RETURNING through Query UNIQUE constraint failed
+unique	38	12	reached: update with RETURNING through Query ok
+unique	23	7	reached: update with RETURNING whose rows came in the order of the key
+unique	20	6	reached: update with RETURNING whose rows came in the reverse of the order of the key
+unique	54	18	reached: update with WHERE UNIQUE constraint failed
+unique	222	74	reached: update with WHERE ok, no row found
+unique	188	62	reached: update with WHERE ok, rows changed
+unique	51	17	reached: update without WHERE UNIQUE constraint failed
+unique	19	6	reached: update without WHERE ok, rows changed
+unique	1240	413	reached: upsert do nothing on a conflict ok
+unique	1295	431	reached: upsert do nothing without a conflict ok
+unique	20	6	reached: upsert do update on a conflict ok
 unique	5	1	reached: upsert do update on a conflict whose WHERE is false
-unique	6	2	reached: upsert do update with WHERE on a conflict ok
+unique	8	2	reached: upsert do update with WHERE on a conflict ok
 unique	9	3	reached: upsert do update with WHERE without a conflict ok
-unique	21	7	reached: upsert do update without a conflict ok
-unique	23	7	reached: upsert that SQLite does not prepare 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
-unique	13	4	reached: upsert with RETURNING on a conflict ok
-unique	21	7	reached: upsert with RETURNING that gives a row
-unique	8	2	reached: upsert with RETURNING that gives no row
-unique	16	5	reached: upsert with RETURNING without a conflict ok
-unique	12	4	reached: upsert with arithmetic in DO UPDATE ok
-unique	20	6	reached: upsert with excluded.c in DO UPDATE ok
+unique	30	10	reached: upsert do update without a conflict ok
+unique	21	7	reached: upsert that SQLite does not prepare 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+unique	11	3	reached: upsert with RETURNING on a conflict ok
+unique	20	6	reached: upsert with RETURNING that gives a row
+unique	9	3	reached: upsert with RETURNING that gives no row
+unique	18	6	reached: upsert with RETURNING without a conflict ok
+unique	9	3	reached: upsert with arithmetic in DO UPDATE ok
+unique	22	7	reached: upsert with excluded.c in DO UPDATE ok

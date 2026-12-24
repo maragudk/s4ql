@@ -1921,6 +1921,7 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	}
 	if byRule && !differs {
 		p.y.excused(excusedUniqueOrder)
+		p.count("unique: update that the order of s4ql decides, and not that of SQLite, which " + map[bool]string{true: "succeeds", false: "fails"}[got.err == ""])
 	}
 	if differs {
 		gap := knownGap(src, got, want)

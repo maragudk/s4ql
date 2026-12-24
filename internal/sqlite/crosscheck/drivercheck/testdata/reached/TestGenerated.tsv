@@ -8496,353 +8496,366 @@ keys	72	24	write transaction: rows left open
 keys	6	2	write transaction: rows of RETURNING left open
 keys	36	12	write transaction: select ok with rows after a write of the transaction
 keys	17	5	write transaction: select while rows are open
-unique	548	182	begin ok
-unique	7	2	beside a write transaction: select ok with rows
-unique	413	137	call begin
+unique	537	179	begin ok
+unique	6	2	beside a write transaction: select ok with rows
+unique	388	129	call begin
 unique	32	10	call begin in a transaction
-unique	13	4	call begin read-only in a transaction
-unique	2914	971	call exec
-unique	620	206	call exec with arguments
-unique	1126	375	call prepare, exec
-unique	574	191	call prepare, exec several times
-unique	122	40	call prepare, exec several times with arguments
-unique	262	87	call prepare, exec with arguments
-unique	207	69	call prepare, query
-unique	69	23	call prepare, query with arguments
-unique	372	124	call query
-unique	235	78	call query row
-unique	80	26	call query row with arguments
-unique	142	47	call query with arguments
-unique	24	8	createindex already exists
-unique	33	11	createindex attempt to write a readonly database
-unique	154	51	createindex no such table
-unique	580	193	createindex ok
-unique	355	118	createtable ok
-unique	6	2	dropindex attempt to write a readonly database
-unique	47	15	dropindex no such index
-unique	69	23	dropindex ok
-unique	59	19	droptable ok
-unique	395	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+unique	16	5	call begin read-only in a transaction
+unique	2883	961	call exec
+unique	608	202	call exec with arguments
+unique	1122	374	call prepare, exec
+unique	594	198	call prepare, exec several times
+unique	152	50	call prepare, exec several times with arguments
+unique	275	91	call prepare, exec with arguments
+unique	222	74	call prepare, query
+unique	82	27	call prepare, query with arguments
+unique	395	131	call query
+unique	215	71	call query row
+unique	74	24	call query row with arguments
+unique	131	43	call query with arguments
+unique	18	6	createindex already exists
+unique	31	10	createindex attempt to write a readonly database
+unique	134	44	createindex no such table
+unique	503	167	createindex ok
+unique	370	123	createtable ok
+unique	4	1	dropindex attempt to write a readonly database
+unique	37	12	dropindex no such index
+unique	80	26	dropindex ok
+unique	61	20	droptable ok
+unique	356	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
 unique	8	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
-unique	37	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
-unique	31	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-unique	65	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-unique	2	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
-unique	93	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
-unique	92	30	insert UNIQUE constraint failed
-unique	419	139	insert no such table
-unique	1473	491	insert ok
-unique	377	125	insert with a parameter UNIQUE constraint failed
-unique	155	51	insert with a parameter no such table
-unique	255	85	insert with a parameter ok
-unique	69	23	other not supported
-unique	39	13	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
-unique	35	11	reached: NULL argument into a column that takes NULL ok
-unique	48	16	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
-unique	172	57	reached: NULL literal into a column that takes NULL attempt to write a readonly database
-unique	1039	346	reached: NULL literal into a column that takes NULL ok
-unique	85	28	reached: SET of the key UNIQUE constraint failed
-unique	46	15	reached: SET of the key ok, rows changed
+unique	42	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+unique	18	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+unique	71	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+unique	6	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+unique	91	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+unique	81	27	insert UNIQUE constraint failed
+unique	368	122	insert no such table
+unique	1484	494	insert ok
+unique	321	107	insert with a parameter UNIQUE constraint failed
+unique	172	57	insert with a parameter no such table
+unique	358	119	insert with a parameter ok
+unique	74	24	other not supported
+unique	38	12	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
+unique	87	29	reached: NULL argument into a column that takes NULL ok
+unique	41	13	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+unique	201	67	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+unique	1135	378	reached: NULL literal into a column that takes NULL ok
+unique	84	28	reached: SET of the key UNIQUE constraint failed
+unique	51	17	reached: SET of the key ok, rows changed
 unique	13	4	reached: SET with argument nil ok, no row found
-unique	21	7	reached: SET with literal null ok, rows changed
-unique	14	4	reached: argument NULL as *[]uint8
-unique	19	6	reached: argument NULL as *float64
-unique	11	3	reached: argument NULL as *int64
-unique	19	6	reached: argument NULL as *sql.NullString
-unique	9	3	reached: argument NULL as *string
-unique	16	5	reached: argument NULL as sql.NullFloat64
-unique	22	7	reached: argument NULL as sql.NullInt64
-unique	12	4	reached: argument NULL as sql.NullString
-unique	20	6	reached: argument NULL as sql.Null[[]uint8]
-unique	42	14	reached: argument empty string
-unique	844	281	reached: argument int64
-unique	11	3	reached: argument nil
-unique	185	61	reached: argument string
-unique	4	1	reached: countdistinct: NULL that does not count
-unique	35	11	reached: countdistinct: count(distinct x) over a table
-unique	5	1	reached: countdistinct: count(distinct x) over a table: duplicate dropped
-unique	3	1	reached: countdistinct: duplicate apart from its like
-unique	5	1	reached: countdistinct: first row of a count(distinct x)
-unique	21	7	reached: create index if not exists attempt to write a readonly database
-unique	426	142	reached: create index if not exists did its work
-unique	32	10	reached: create index if not exists did nothing: an index of the name exists
-unique	104	34	reached: create index if not exists no such table
-unique	21	7	reached: create table if not exists attempt to write a readonly database
-unique	282	94	reached: create table if not exists did its work
+unique	20	6	reached: SET with literal null ok, rows changed
+unique	21	7	reached: argument NULL as *[]uint8
+unique	22	7	reached: argument NULL as *float64
+unique	8	2	reached: argument NULL as *int64
+unique	21	7	reached: argument NULL as *sql.NullString
+unique	12	4	reached: argument NULL as *string
+unique	20	6	reached: argument NULL as sql.NullFloat64
+unique	18	6	reached: argument NULL as sql.NullInt64
+unique	22	7	reached: argument NULL as sql.NullString
+unique	26	8	reached: argument NULL as sql.Null[[]uint8]
+unique	31	10	reached: argument empty string
+unique	987	329	reached: argument int64
+unique	15	5	reached: argument nil
+unique	167	55	reached: argument string
+unique	6	2	reached: countdistinct: NULL that does not count
+unique	37	12	reached: countdistinct: count(distinct x) over a table
+unique	3	1	reached: countdistinct: count(distinct x) over a table: duplicate dropped
+unique	3	1	reached: countdistinct: first row of a count(distinct x)
+unique	24	8	reached: create index if not exists attempt to write a readonly database
+unique	355	118	reached: create index if not exists did its work
+unique	25	8	reached: create index if not exists did nothing: an index of the name exists
+unique	84	28	reached: create index if not exists no such table
+unique	24	8	reached: create table if not exists attempt to write a readonly database
+unique	288	96	reached: create table if not exists did its work
+unique	4	1	reached: create table if not exists did nothing: a table of the name exists
+unique	3	1	reached: delete WHERE that reads a get of one key ok, rows changed
 unique	6	2	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+unique	4	1	reached: delete WHERE that reads a scan to an upper bound ok, rows changed
 unique	6	2	reached: delete with RETURNING * ok
-unique	5	1	reached: delete with RETURNING that gives no row
+unique	6	2	reached: delete with RETURNING that gives no row
 unique	4	1	reached: delete with RETURNING that gives several rows
-unique	11	3	reached: delete with RETURNING through query ok
-unique	24	8	reached: delete with WHERE attempt to write a readonly database
-unique	70	23	reached: delete with WHERE ok, no row found
-unique	44	14	reached: delete with WHERE ok, rows changed
-unique	51	17	reached: distinct: DISTINCT over a table
+unique	3	1	reached: delete with RETURNING through prepare, query ok
+unique	10	3	reached: delete with RETURNING through query ok
+unique	5	1	reached: delete with RETURNING through query, rows left open ok
+unique	25	8	reached: delete with WHERE attempt to write a readonly database
+unique	67	22	reached: delete with WHERE ok, no row found
+unique	58	19	reached: delete with WHERE ok, rows changed
+unique	65	21	reached: distinct: DISTINCT over a table
 unique	15	5	reached: distinct: first row of a DISTINCT
-unique	7	2	reached: distinct: rows that differ in the last column alone
-unique	15	5	reached: drop index if exists did its work
-unique	37	12	reached: drop index if exists did nothing: no index of the name exists
-unique	27	9	reached: drop table if exists did its work
+unique	13	4	reached: distinct: rows that differ in the last column alone
+unique	18	6	reached: drop index if exists did its work
+unique	43	14	reached: drop index if exists did nothing: no index of the name exists
+unique	28	9	reached: drop table if exists did its work
 unique	17	5	reached: drop table if exists did nothing: no table of the name exists
-unique	145	48	reached: insert into INT UNIQUE constraint failed
-unique	283	94	reached: insert into INT attempt to write a readonly database
-unique	1532	510	reached: insert into INT ok
-unique	23	7	reached: insert with RETURNING * UNIQUE constraint failed
-unique	26	8	reached: insert with RETURNING * ok
-unique	14	4	reached: insert with RETURNING through prepare, query ok
-unique	23	7	reached: insert with RETURNING through query ok
-unique	14	4	reached: insert with RETURNING through query row ok
-unique	11	3	reached: insert with RETURNING through query, rows left open ok
-unique	51	17	reached: insert with a list UNIQUE constraint failed
-unique	18	6	reached: insert with a list attempt to write a readonly database
-unique	49	16	reached: insert with a list ok
-unique	94	31	reached: insert without a list UNIQUE constraint failed
-unique	265	88	reached: insert without a list attempt to write a readonly database
-unique	1483	494	reached: insert without a list ok
-unique	121	40	reached: listed: SQLite's error when it prepares the text
-unique	71	23	reached: listed: in a read-only transaction
-unique	151	50	reached: listed: in a write transaction
-unique	242	80	reached: literal empty text
-unique	6797	2265	reached: literal integer
-unique	1252	417	reached: literal null
-unique	1143	381	reached: literal text
-unique	27	9	reached: rows: do nothing whose row meets an earlier one
-unique	7	2	reached: rows: do nothing with RETURNING whose row meets an earlier one
-unique	20	6	reached: rows: do nothing with RETURNING: fails
-unique	19	6	reached: rows: do nothing with RETURNING: ok
-unique	76	25	reached: rows: do nothing: fails
-unique	92	30	reached: rows: do nothing: ok
+unique	66	22	reached: insert into INT UNIQUE constraint failed
+unique	176	58	reached: insert into INT attempt to write a readonly database
+unique	944	314	reached: insert into INT ok
+unique	53	17	reached: insert into INTEGER UNIQUE constraint failed
+unique	130	43	reached: insert into INTEGER attempt to write a readonly database
+unique	670	223	reached: insert into INTEGER ok
+unique	17	5	reached: insert with RETURNING * UNIQUE constraint failed
+unique	31	10	reached: insert with RETURNING * ok
+unique	23	7	reached: insert with RETURNING through prepare, query ok
+unique	32	10	reached: insert with RETURNING through query ok
+unique	11	3	reached: insert with RETURNING through query row ok
+unique	15	5	reached: insert with RETURNING through query, rows left open ok
+unique	38	12	reached: insert with a list UNIQUE constraint failed
+unique	19	6	reached: insert with a list attempt to write a readonly database
+unique	86	28	reached: insert with a list ok
+unique	81	27	reached: insert without a list UNIQUE constraint failed
+unique	287	95	reached: insert without a list attempt to write a readonly database
+unique	1528	509	reached: insert without a list ok
+unique	105	35	reached: listed: SQLite's error when it prepares the text
+unique	91	30	reached: listed: in a read-only transaction
+unique	145	48	reached: listed: in a write transaction
+unique	224	74	reached: literal empty text
+unique	6746	2248	reached: literal integer
+unique	1289	429	reached: literal null
+unique	1181	393	reached: literal text
+unique	35	11	reached: rows: do nothing whose row meets an earlier one
+unique	6	2	reached: rows: do nothing with RETURNING whose row meets an earlier one
+unique	13	4	reached: rows: do nothing with RETURNING: fails
+unique	23	7	reached: rows: do nothing with RETURNING: ok
+unique	112	37	reached: rows: do nothing: fails
+unique	106	35	reached: rows: do nothing: ok
 unique	24	8	reached: rows: do update whose row meets an earlier one
-unique	8	2	reached: rows: do update with RETURNING whose row meets an earlier one
-unique	22	7	reached: rows: do update with RETURNING: fails
-unique	17	5	reached: rows: do update with RETURNING: ok
-unique	110	36	reached: rows: do update: fails
-unique	49	16	reached: rows: do update: ok
-unique	135	45	reached: rows: fails on a later row: UNIQUE constraint failed
-unique	56	18	reached: rows: insert with RETURNING: fails
-unique	324	108	reached: rows: insert: UNIQUE constraint failed
-unique	109	36	reached: rows: insert: attempt to write a readonly database
-unique	268	89	reached: rows: insert: fails
-unique	96	32	reached: rows: insert: no such table
-unique	213	71	reached: rows: insert: ok
-unique	219	73	reached: rows: through exec: fails
-unique	88	29	reached: rows: through exec: ok
+unique	6	2	reached: rows: do update with RETURNING whose row meets an earlier one
+unique	28	9	reached: rows: do update with RETURNING: fails
+unique	16	5	reached: rows: do update with RETURNING: ok
+unique	94	31	reached: rows: do update: fails
+unique	66	22	reached: rows: do update: ok
+unique	120	40	reached: rows: fails on a later row: UNIQUE constraint failed
+unique	54	18	reached: rows: insert with RETURNING: fails
+unique	283	94	reached: rows: insert: UNIQUE constraint failed
+unique	122	40	reached: rows: insert: attempt to write a readonly database
+unique	244	81	reached: rows: insert: fails
+unique	112	37	reached: rows: insert: no such table
+unique	244	81	reached: rows: insert: ok
+unique	185	61	reached: rows: through exec: fails
+unique	79	26	reached: rows: through exec: ok
 unique	16	5	reached: rows: through prepare outside, exec in the transaction: fails
-unique	7	2	reached: rows: through prepare outside, query in the transaction: fails
-unique	140	46	reached: rows: through prepare, exec several times: fails
-unique	36	12	reached: rows: through prepare, exec several times: ok
-unique	79	26	reached: rows: through prepare, exec: fails
-unique	30	10	reached: rows: through prepare, exec: ok
+unique	8	2	reached: rows: through prepare outside, query in the transaction: fails
+unique	161	53	reached: rows: through prepare, exec several times: fails
+unique	69	23	reached: rows: through prepare, exec several times: ok
+unique	88	29	reached: rows: through prepare, exec: fails
+unique	35	11	reached: rows: through prepare, exec: ok
 unique	13	4	reached: rows: through prepare, query: fails
-unique	6	2	reached: rows: through prepare, query: ok
-unique	6	2	reached: rows: through query beside the transaction: fails
-unique	19	6	reached: rows: through query row: fails
-unique	9	3	reached: rows: through query row: ok
-unique	20	6	reached: rows: through query, rows left open: fails
-unique	7	2	reached: rows: through query, rows left open: ok
+unique	12	4	reached: rows: through prepare, query: ok
+unique	16	5	reached: rows: through query row: fails
+unique	6	2	reached: rows: through query row: ok
+unique	24	8	reached: rows: through query, rows left open: fails
+unique	8	2	reached: rows: through query, rows left open: ok
 unique	33	11	reached: rows: through query: fails
-unique	13	4	reached: rows: through query: ok
-unique	41	13	reached: several statements through prepare, exec not supported
+unique	12	4	reached: rows: through query: ok
+unique	40	13	reached: several statements through prepare, exec not supported
 unique	22	7	reached: several statements through prepare, exec several times not supported
-unique	26	8	reached: several statements: 2 statements failed
-unique	38	12	reached: several statements: 2 statements ok
-unique	151	50	reached: several statements: 3 statements ok
-unique	17	5	reached: several statements: 5 statements failed
-unique	49	16	reached: several statements: 5 statements ok
-unique	223	74	reached: several statements: createindex that ran
-unique	129	43	reached: several statements: createtable that ran
-unique	125	41	reached: several statements: delete that ran
-unique	204	68	reached: several statements: failed
-unique	75	25	reached: several statements: failed after a statement ran: UNIQUE constraint failed
-unique	8	2	reached: several statements: failed after a statement ran: attempt to write a readonly database
-unique	70	23	reached: several statements: failed before the last statement: UNIQUE constraint failed
-unique	789	263	reached: several statements: insert that ran
-unique	238	79	reached: several statements: ok
-unique	66	22	reached: several statements: statements that depend on each other first
-unique	269	89	reached: several statements: update that ran
-unique	945	315	reached: table read back after an update or a delete
-unique	324	108	reached: unique: create unique index
-unique	119	39	reached: unique: create unique index that fails
+unique	29	9	reached: several statements: 2 statements failed
+unique	44	14	reached: several statements: 2 statements ok
+unique	65	21	reached: several statements: 3 statements ok
+unique	69	23	reached: several statements: 4 statements ok
+unique	10	3	reached: several statements: 5 statements failed
+unique	63	21	reached: several statements: 5 statements ok
+unique	207	69	reached: several statements: createindex that ran
+unique	143	47	reached: several statements: createtable that ran
+unique	252	84	reached: several statements: delete that ran
+unique	205	68	reached: several statements: failed
+unique	78	26	reached: several statements: failed after a statement ran: UNIQUE constraint failed
+unique	6	2	reached: several statements: failed after a statement ran: attempt to write a readonly database
+unique	69	23	reached: several statements: failed before the last statement: UNIQUE constraint failed
+unique	951	317	reached: several statements: insert that ran
+unique	241	80	reached: several statements: ok
+unique	73	24	reached: several statements: statements that depend on each other first
+unique	251	83	reached: several statements: update that ran
+unique	980	326	reached: table read back after an update or a delete
+unique	240	80	reached: unique: create unique index
+unique	102	34	reached: unique: create unique index that fails
 unique	20	6	reached: unique: create unique index that fails: UNIQUE constraint failed of a unique set
-unique	102	34	reached: unique: delete
-unique	25	8	reached: unique: delete that fails
-unique	13	4	reached: unique: delivered order
-unique	14	4	reached: unique: do nothing on the columns of a unique set
-unique	7	2	reached: unique: do nothing on the columns of a unique set of several rows
-unique	5	1	reached: unique: do nothing on the columns of a unique set of several rows that fails
-unique	10	3	reached: unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
+unique	103	34	reached: unique: delete
+unique	27	9	reached: unique: delete that fails
+unique	19	6	reached: unique: delivered order
+unique	15	5	reached: unique: do nothing on the columns of a unique set
+unique	9	3	reached: unique: do nothing on the columns of a unique set of several rows
+unique	11	3	reached: unique: do nothing on the columns of a unique set of several rows that fails
+unique	7	2	reached: unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
 unique	8	2	reached: unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
-unique	3	1	reached: unique: do nothing on the columns of a unique set that fails
-unique	8	2	reached: unique: do nothing on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
-unique	4	1	reached: unique: do nothing on the columns of no set of several rows that fails
-unique	7	2	reached: unique: do nothing on the columns of no set that fails
-unique	4	1	reached: unique: do nothing on the columns of the key
+unique	6	2	reached: unique: do nothing on the columns of a unique set that fails
+unique	3	1	reached: unique: do nothing on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
+unique	9	3	reached: unique: do nothing on the columns of a unique set that fails: UNIQUE constraint failed of the key
+unique	8	2	reached: unique: do nothing on the columns of no set of several rows that fails
+unique	5	1	reached: unique: do nothing on the columns of no set that fails
+unique	17	5	reached: unique: do nothing on the columns of the key
 unique	7	2	reached: unique: do nothing on the columns of the key of several rows
-unique	9	3	reached: unique: do nothing on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
-unique	1125	375	reached: unique: do nothing without a target
-unique	79	26	reached: unique: do nothing without a target of several rows
-unique	17	5	reached: unique: do nothing without a target of several rows that fails
-unique	168	56	reached: unique: do nothing without a target that fails
-unique	26	8	reached: unique: do update on the columns of a unique set
+unique	5	1	reached: unique: do nothing on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
+unique	1144	381	reached: unique: do nothing without a target
+unique	86	28	reached: unique: do nothing without a target of several rows
+unique	18	6	reached: unique: do nothing without a target of several rows that fails
+unique	183	61	reached: unique: do nothing without a target that fails
+unique	33	11	reached: unique: do update on the columns of a unique set
 unique	46	15	reached: unique: do update on the columns of a unique set of several rows
-unique	13	4	reached: unique: do update on the columns of a unique set of several rows that fails
-unique	18	6	reached: unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
-unique	33	11	reached: unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
-unique	14	4	reached: unique: do update on the columns of a unique set that fails
-unique	10	3	reached: unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
-unique	9	3	reached: unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of the key
-unique	16	5	reached: unique: do update on the columns of no set of several rows that fails
+unique	18	6	reached: unique: do update on the columns of a unique set of several rows that fails
+unique	17	5	reached: unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
+unique	23	7	reached: unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
+unique	11	3	reached: unique: do update on the columns of a unique set that fails
+unique	7	2	reached: unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
+unique	13	4	reached: unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of the key
+unique	12	4	reached: unique: do update on the columns of no set of several rows that fails
 unique	14	4	reached: unique: do update on the columns of no set that fails
-unique	13	4	reached: unique: do update on the columns of the key
-unique	14	4	reached: unique: do update on the columns of the key of several rows
-unique	5	1	reached: unique: do update on the columns of the key of several rows that fails
-unique	10	3	reached: unique: do update on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
-unique	7	2	reached: unique: do update on the columns of the key that fails
-unique	8	2	reached: unique: do update on the columns of the key that fails: UNIQUE constraint failed of a unique set
-unique	54	18	reached: unique: first row of a join
-unique	19	6	reached: unique: inner join
-unique	5	1	reached: unique: inner join in delivered order
+unique	19	6	reached: unique: do update on the columns of the key
+unique	19	6	reached: unique: do update on the columns of the key of several rows
+unique	11	3	reached: unique: do update on the columns of the key of several rows that fails
+unique	7	2	reached: unique: do update on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
+unique	11	3	reached: unique: do update on the columns of the key that fails
+unique	3	1	reached: unique: do update on the columns of the key that fails: UNIQUE constraint failed of a unique set
+unique	45	15	reached: unique: first row of a join
+unique	28	9	reached: unique: inner join
+unique	3	1	reached: unique: inner join in delivered order
 unique	38	12	reached: unique: inner join that looks up by an index
-unique	13	4	reached: unique: inner join with rows
-unique	20	6	reached: unique: inner join without a row
+unique	10	3	reached: unique: inner join with rows
+unique	23	7	reached: unique: inner join without a row
 unique	14	4	reached: unique: inner join: a NULL that supplies the lookup
-unique	14	4	reached: unique: inner join: lookup by an index
-unique	5	1	reached: unique: inner join: lookup by the primary key
-unique	34	11	reached: unique: insert
-unique	18	6	reached: unique: insert of several rows
-unique	47	15	reached: unique: insert of several rows that fails
-unique	140	46	reached: unique: insert of several rows that fails: UNIQUE constraint failed of a unique set
-unique	40	13	reached: unique: insert of several rows that fails: UNIQUE constraint failed of the key
-unique	31	10	reached: unique: insert that fails
-unique	49	16	reached: unique: insert that fails: UNIQUE constraint failed of a unique set
-unique	30	10	reached: unique: insert that fails: UNIQUE constraint failed of the key
-unique	35	11	reached: unique: left join
+unique	25	8	reached: unique: inner join: lookup by an index
+unique	3	1	reached: unique: inner join: lookup by the primary key
+unique	3	1	reached: unique: inner join: several matches of one row by an index
+unique	54	18	reached: unique: insert
+unique	14	4	reached: unique: insert of several rows
+unique	33	11	reached: unique: insert of several rows that fails
+unique	109	36	reached: unique: insert of several rows that fails: UNIQUE constraint failed of a unique set
+unique	58	19	reached: unique: insert of several rows that fails: UNIQUE constraint failed of the key
+unique	28	9	reached: unique: insert that fails
+unique	24	8	reached: unique: insert that fails: UNIQUE constraint failed of a unique set
+unique	29	9	reached: unique: insert that fails: UNIQUE constraint failed of the key
+unique	38	12	reached: unique: left join
 unique	10	3	reached: unique: left join in delivered order
-unique	3	1	reached: unique: left join in sorted order
-unique	33	11	reached: unique: left join that looks up by an index
-unique	20	6	reached: unique: left join with rows
-unique	22	7	reached: unique: left join: a NULL that supplies the lookup
-unique	31	10	reached: unique: left join: lookup by an index
-unique	4	1	reached: unique: left join: lookup by the primary key
-unique	13	4	reached: unique: left row with a match
-unique	64	21	reached: unique: left row without a match
-unique	8	2	reached: unique: lookup by two columns
-unique	4	1	reached: unique: loops backward and backward
-unique	4	1	reached: unique: loops backward and forward
-unique	5	1	reached: unique: loops forward and backward
+unique	7	2	reached: unique: left join in sorted order
+unique	29	9	reached: unique: left join that looks up by an index
+unique	12	4	reached: unique: left join with rows
+unique	29	9	reached: unique: left join: a NULL that supplies the lookup
+unique	33	11	reached: unique: left join: lookup by an index
+unique	5	1	reached: unique: left join: lookup by the primary key
+unique	3	1	reached: unique: left join: several matches of one row by an index
+unique	16	5	reached: unique: left row with a match
+unique	65	21	reached: unique: left row without a match
+unique	21	7	reached: unique: lookup by two columns
+unique	5	1	reached: unique: loops backward and backward
+unique	8	2	reached: unique: loops backward and forward
+unique	6	2	reached: unique: loops forward and backward
 unique	3	1	reached: unique: loops forward and forward
+unique	3	1	reached: unique: refused by the rules: join without a lookup
+unique	3	1	reached: unique: refused by the rules: left join without a lookup
 unique	8	2	reached: unique: refused: add the key to the ORDER BY of a unique column
-unique	13	4	reached: unique: refused: leave DESC out of a UNIQUE
+unique	12	4	reached: unique: refused: leave DESC out of a UNIQUE
 unique	9	3	reached: unique: refused: leave UNIQUE out on the key
-unique	10	3	reached: unique: refused: leave a second UNIQUE out
-unique	15	5	reached: unique: refused: leave the name of a UNIQUE out
-unique	6	2	reached: unique: refused: name the target of DO UPDATE
-unique	15	5	reached: unique: refused: write one ON CONFLICT DO NOTHING
-unique	42	14	reached: unique: select by a key of one column
-unique	4	1	reached: unique: select by a range of the first column of the key
-unique	58	19	reached: unique: select by an index
-unique	9	3	reached: unique: select by an index and a range
-unique	15	5	reached: unique: select by every row
-unique	73	24	reached: unique: select with GROUP BY
-unique	54	18	reached: unique: select with an aggregate
-unique	8	2	reached: unique: sorted order
-unique	268	89	reached: unique: update of a unique column
-unique	75	25	reached: unique: update of a unique column that fails
-unique	62	20	reached: unique: update of a unique column that fails: UNIQUE constraint failed of a unique set
-unique	48	16	reached: unique: update of no unique column
-unique	11	3	reached: unique: update of no unique column that fails
-unique	41	13	reached: unique: update of the key
-unique	57	19	reached: unique: update of the key and of a unique column
-unique	16	5	reached: unique: update of the key and of a unique column that fails
-unique	22	7	reached: unique: update of the key and of a unique column that fails: UNIQUE constraint failed of a unique set
-unique	23	7	reached: unique: update of the key and of a unique column that fails: UNIQUE constraint failed of the key
-unique	18	6	reached: unique: update of the key that fails
-unique	30	10	reached: unique: update of the key that fails: UNIQUE constraint failed of the key
-unique	507	169	reached: unique: update run in the order of s4ql, by the access of an index
-unique	433	144	reached: unique: update run in the order of s4ql, by the access of the key
-unique	7	2	reached: update WHERE that reads a get of one key ok, rows changed
-unique	66	22	reached: update WHERE that reads a scan of every row ok, rows changed
-unique	28	9	reached: update with RETURNING * ok
-unique	32	10	reached: update with RETURNING that gives no row
-unique	17	5	reached: update with RETURNING that gives several rows
-unique	22	7	reached: update with RETURNING through prepare, query ok
-unique	32	10	reached: update with RETURNING through query ok
-unique	7	2	reached: update with RETURNING through query row ok
-unique	17	5	reached: update with RETURNING through query, rows left open ok
-unique	88	29	reached: update with WHERE attempt to write a readonly database
-unique	268	89	reached: update with WHERE ok, no row found
-unique	144	48	reached: update with WHERE ok, rows changed
-unique	4	1	reached: update without WHERE ok, no row found
-unique	68	22	reached: update without WHERE ok, rows changed
-unique	268	89	reached: upsert do nothing on a conflict ok
-unique	875	291	reached: upsert do nothing without a conflict ok
-unique	3	1	reached: upsert do update on a conflict in a write transaction ok
-unique	10	3	reached: upsert do update on a conflict ok
-unique	8	2	reached: upsert do update with WHERE without a conflict ok
-unique	20	6	reached: upsert do update without a conflict ok
-unique	192	64	reached: upsert in a read-only transaction attempt to write a readonly database
-unique	309	103	reached: upsert prepared and run again ok
-unique	21	7	reached: upsert that SQLite does not prepare ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
-unique	9	3	reached: upsert with RETURNING on a conflict ok
-unique	10	3	reached: upsert with RETURNING that gives a row
-unique	9	3	reached: upsert with RETURNING that gives no row
-unique	194	64	read-only transaction begin ok
-unique	67	22	read-only transaction commit ok on a pinned connection
-unique	68	22	read-only transaction commit ok through the pool
-unique	25	8	read-only transaction rollback ok on a pinned connection
-unique	34	11	read-only transaction rollback ok through the pool
-unique	88	29	read-only transaction: call prepare outside, exec in the transaction
-unique	17	5	read-only transaction: call prepare outside, query in the transaction
-unique	28	9	read-only transaction: call prepare, exec several times with arguments
-unique	26	8	read-only transaction: createtable attempt to write a readonly database
-unique	241	80	read-only transaction: insert attempt to write a readonly database
-unique	109	36	read-only transaction: insert no such table
-unique	151	50	read-only transaction: insert with a parameter attempt to write a readonly database
-unique	5	1	read-only transaction: insert with a parameter while rows are open
-unique	70	23	read-only transaction: reached: several statements: failed
-unique	29	9	read-only transaction: rows left open
-unique	39	13	read-only transaction: select ok with rows
+unique	12	4	reached: unique: refused: leave a second UNIQUE out
+unique	18	6	reached: unique: refused: leave the name of a UNIQUE out
+unique	8	2	reached: unique: refused: name the target of DO UPDATE
+unique	13	4	reached: unique: refused: write one ON CONFLICT DO NOTHING
+unique	46	15	reached: unique: select by a key of one column
+unique	3	1	reached: unique: select by a range of the first column of the key
+unique	60	20	reached: unique: select by an index
+unique	11	3	reached: unique: select by an index and a range
+unique	19	6	reached: unique: select by every row
+unique	83	27	reached: unique: select with GROUP BY
+unique	56	18	reached: unique: select with an aggregate
+unique	274	91	reached: unique: update of a unique column
+unique	72	24	reached: unique: update of a unique column that fails
+unique	70	23	reached: unique: update of a unique column that fails: UNIQUE constraint failed of a unique set
+unique	41	13	reached: unique: update of no unique column
+unique	20	6	reached: unique: update of no unique column that fails
+unique	57	19	reached: unique: update of the key
+unique	50	16	reached: unique: update of the key and of a unique column
+unique	22	7	reached: unique: update of the key and of a unique column that fails
+unique	13	4	reached: unique: update of the key and of a unique column that fails: UNIQUE constraint failed of a unique set
+unique	17	5	reached: unique: update of the key and of a unique column that fails: UNIQUE constraint failed of the key
+unique	20	6	reached: unique: update of the key that fails
+unique	33	11	reached: unique: update of the key that fails: UNIQUE constraint failed of the key
+unique	445	148	reached: unique: update run in the order of s4ql, by the access of an index
+unique	512	170	reached: unique: update run in the order of s4ql, by the access of the key
+unique	11	3	reached: update WHERE that reads a get of one key ok, rows changed
+unique	69	23	reached: update WHERE that reads a scan of every row ok, rows changed
+unique	24	8	reached: update with RETURNING * ok
+unique	22	7	reached: update with RETURNING that gives no row
+unique	16	5	reached: update with RETURNING that gives several rows
+unique	17	5	reached: update with RETURNING through prepare, query ok
+unique	29	9	reached: update with RETURNING through query ok
+unique	8	2	reached: update with RETURNING through query row ok
+unique	19	6	reached: update with RETURNING through query, rows left open ok
+unique	103	34	reached: update with WHERE attempt to write a readonly database
+unique	237	79	reached: update with WHERE ok, no row found
+unique	165	55	reached: update with WHERE ok, rows changed
+unique	3	1	reached: update without WHERE ok, no row found
+unique	82	27	reached: update without WHERE ok, rows changed
+unique	218	72	reached: upsert do nothing on a conflict ok
+unique	976	325	reached: upsert do nothing without a conflict ok
+unique	6	2	reached: upsert do update on a conflict in a write transaction ok
+unique	13	4	reached: upsert do update on a conflict ok
+unique	3	1	reached: upsert do update on a conflict whose WHERE is false
+unique	5	1	reached: upsert do update with WHERE on a conflict ok
+unique	7	2	reached: upsert do update with WHERE without a conflict ok
+unique	27	9	reached: upsert do update without a conflict ok
+unique	217	72	reached: upsert in a read-only transaction attempt to write a readonly database
+unique	310	103	reached: upsert prepared and run again ok
+unique	20	6	reached: upsert that SQLite does not prepare ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+unique	12	4	reached: upsert with RETURNING on a conflict ok
+unique	18	6	reached: upsert with RETURNING that gives a row
+unique	10	3	reached: upsert with RETURNING that gives no row
+unique	207	69	read-only transaction begin ok
+unique	66	22	read-only transaction commit ok on a pinned connection
+unique	70	23	read-only transaction commit ok through the pool
+unique	33	11	read-only transaction rollback ok on a pinned connection
+unique	38	12	read-only transaction rollback ok through the pool
+unique	98	32	read-only transaction: call prepare outside, exec in the transaction
+unique	26	8	read-only transaction: call prepare outside, query in the transaction
+unique	33	11	read-only transaction: call prepare, exec several times with arguments
+unique	31	10	read-only transaction: createtable attempt to write a readonly database
+unique	267	89	read-only transaction: insert attempt to write a readonly database
+unique	100	33	read-only transaction: insert no such table
+unique	161	53	read-only transaction: insert with a parameter attempt to write a readonly database
+unique	6	2	read-only transaction: insert with a parameter while rows are open
+unique	74	24	read-only transaction: reached: several statements: failed
+unique	33	11	read-only transaction: rows left open
+unique	49	16	read-only transaction: select ok with rows
 unique	27	9	select no rows
-unique	135	45	select no such table
-unique	462	154	select ok
-unique	240	80	select ok with rows
-unique	354	118	write transaction begin ok
+unique	138	46	select no such table
+unique	469	156	select ok
+unique	261	87	select ok with rows
+unique	330	110	write transaction begin ok
 unique	32	10	write transaction commit ok after a create table
-unique	10	3	write transaction commit ok after a drop table
-unique	129	43	write transaction commit ok after a failed call
-unique	31	10	write transaction commit ok after a statement with RETURNING
-unique	111	37	write transaction commit ok after an insert
+unique	11	3	write transaction commit ok after a drop table
+unique	119	39	write transaction commit ok after a failed call
+unique	36	12	write transaction commit ok after a statement with RETURNING
+unique	119	39	write transaction commit ok after an insert
 unique	95	31	write transaction commit ok on a pinned connection
-unique	140	46	write transaction commit ok through the pool
+unique	123	41	write transaction commit ok through the pool
 unique	11	3	write transaction commit ok while rows are open
-unique	22	7	write transaction rollback ok after a create table
+unique	23	7	write transaction rollback ok after a create table
+unique	4	1	write transaction rollback ok after a drop table
 unique	65	21	write transaction rollback ok after a failed call
-unique	12	4	write transaction rollback ok after a statement with RETURNING
-unique	63	21	write transaction rollback ok after an insert
-unique	61	20	write transaction rollback ok on a pinned connection
+unique	15	5	write transaction rollback ok after a statement with RETURNING
+unique	58	19	write transaction rollback ok after an insert
+unique	54	18	write transaction rollback ok on a pinned connection
 unique	58	19	write transaction rollback ok through the pool
-unique	11	3	write transaction rollback ok while rows are open
-unique	183	61	write transaction: call exec with arguments
+unique	9	3	write transaction rollback ok while rows are open
+unique	160	53	write transaction: call exec with arguments
 unique	40	13	write transaction: call prepare outside, exec in the transaction with arguments
 unique	17	5	write transaction: call prepare outside, query in the transaction with arguments
-unique	33	11	write transaction: call prepare, exec several times with arguments
-unique	81	27	write transaction: call prepare, exec with arguments
-unique	6	2	write transaction: call prepare, query with arguments
-unique	18	6	write transaction: call query beside the transaction
-unique	18	6	write transaction: call query row with arguments
-unique	18	6	write transaction: call query with arguments
-unique	213	71	write transaction: call query, rows left open
-unique	45	15	write transaction: createtable ok
-unique	18	6	write transaction: droptable ok
-unique	25	8	write transaction: insert UNIQUE constraint failed
-unique	114	38	write transaction: insert no such table
-unique	541	180	write transaction: insert ok
-unique	4	1	write transaction: insert while rows are open
-unique	94	31	write transaction: insert with a parameter ok
-unique	45	15	write transaction: reached: several statements: failed
-unique	29	9	write transaction: reached: several statements: failed after a statement ran: UNIQUE constraint failed
-unique	90	30	write transaction: reached: several statements: ok
-unique	66	22	write transaction: rows left open
-unique	19	6	write transaction: rows of RETURNING left open
-unique	53	17	write transaction: select ok with rows after a write of the transaction
-unique	10	3	write transaction: select while rows are open
+unique	40	13	write transaction: call prepare, exec several times with arguments
+unique	82	27	write transaction: call prepare, exec with arguments
+unique	8	2	write transaction: call prepare, query with arguments
+unique	25	8	write transaction: call query beside the transaction
+unique	12	4	write transaction: call query row with arguments
+unique	10	3	write transaction: call query with arguments
+unique	197	65	write transaction: call query, rows left open
+unique	47	15	write transaction: createtable ok
+unique	20	6	write transaction: droptable ok
+unique	27	9	write transaction: insert UNIQUE constraint failed
+unique	98	32	write transaction: insert no such table
+unique	529	176	write transaction: insert ok
+unique	109	36	write transaction: insert with a parameter ok
+unique	44	14	write transaction: reached: several statements: failed
+unique	27	9	write transaction: reached: several statements: failed after a statement ran: UNIQUE constraint failed
+unique	86	28	write transaction: reached: several statements: ok
+unique	68	22	write transaction: rows left open
+unique	21	7	write transaction: rows of RETURNING left open
+unique	52	17	write transaction: select ok with rows after a write of the transaction
+unique	11	3	write transaction: select while rows are open

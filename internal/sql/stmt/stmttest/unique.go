@@ -77,8 +77,9 @@ func (s *uniqueSequence) table(r Rand, name string) uniqueTable {
 	}
 	shuffle(r, t.columns)
 	shuffle(r, pool)
+	sets := 1 + r.IntN(3)
 	for _, set := range pool {
-		if len(t.sets) < 1+r.IntN(3) && !slices.ContainsFunc(t.sets, func(other []string) bool { return slices.Equal(other, set) }) {
+		if len(t.sets) < sets && !slices.ContainsFunc(t.sets, func(other []string) bool { return slices.Equal(other, set) }) {
 			t.sets = append(t.sets, set)
 		}
 	}
@@ -123,9 +124,14 @@ func (s *uniqueSequence) table(r Rand, name string) uniqueTable {
 	}
 	shuffle(r, after)
 	shuffle(r, indexes)
+	// SQLite makes the index of a key of one INTEGER column last, and that of one INT column in its place.
+	key := r.IntN(2) == 0
 	var texts []string
 	for _, name := range t.columns {
 		text := name + map[bool]string{true: " text", false: " int"}[t.isText(name)]
+		if name == "k" && key {
+			text = "k integer"
+		}
 		if slices.Contains(t.notNull, name) {
 			text += " not null"
 		}
@@ -411,10 +417,9 @@ func (d *uniqueDraw) swap() Call {
 	return batch(srcs)
 }
 
-// chain draws an update that gives each of two rows, which no other statement writes, the unique values of the
-// next, so that it fails in one order of the two and succeeds in the other. An index on n, if the table has
-// one, gives them in an order that can be another than that of the key. The text inserts the rows before it and
-// deletes them after it.
+// chain draws an update that gives each of two rows the unique values of the next, so that it fails in one order of the two and succeeds in the other. An index on n, if the table has
+// one, gives them in an order that can be another than that of the key. The text inserts the rows before it, and
+// deletes them after it and, for a text that ended at the update, before.
 func (d *uniqueDraw) chain() Call {
 	t := d.t
 	// The set whose values collide, and its column that the update sets: without a column of the key, and
@@ -442,7 +447,8 @@ func (d *uniqueDraw) chain() Call {
 	}
 	src := "update " + t.name + " set " + name + " = " + name + d.pick(" + 1", " - 1") + " where n " + d.pick("> 6", ">= 7")
 	insert := "insert into " + t.name + " values " + strings.Join(rows, ", ") + " on conflict do nothing"
-	return batch([]string{insert, src, "delete from " + t.name + " where n > 6"})
+	remove := "delete from " + t.name + " where n > 6"
+	return batch([]string{remove, insert, src, remove})
 }
 
 // apart is a row under the key k that shares unique values only with others of the function: those of the

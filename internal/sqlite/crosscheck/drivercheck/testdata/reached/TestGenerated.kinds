@@ -1805,102 +1805,106 @@
 3	reached: keys: select with rows before its error
 5	reached: keys: select without a row
 # Constraints of uniqueness and unique indexes, of the profile unique: a third of what it reaches.
-108	reached: unique: create unique index
-39	reached: unique: create unique index that fails
+80	reached: unique: create unique index
+34	reached: unique: create unique index that fails
 6	reached: unique: create unique index that fails: UNIQUE constraint failed of a unique set
 34	reached: unique: delete
-8	reached: unique: delete that fails
-4	reached: unique: delivered order
-4	reached: unique: do nothing on the columns of a unique set
-2	reached: unique: do nothing on the columns of a unique set of several rows
-1	reached: unique: do nothing on the columns of a unique set of several rows that fails
-3	reached: unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
+9	reached: unique: delete that fails
+6	reached: unique: delivered order
+5	reached: unique: do nothing on the columns of a unique set
+3	reached: unique: do nothing on the columns of a unique set of several rows
+3	reached: unique: do nothing on the columns of a unique set of several rows that fails
+2	reached: unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
 2	reached: unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
-1	reached: unique: do nothing on the columns of a unique set that fails
-2	reached: unique: do nothing on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
-1	reached: unique: do nothing on the columns of no set of several rows that fails
-2	reached: unique: do nothing on the columns of no set that fails
-1	reached: unique: do nothing on the columns of the key
+2	reached: unique: do nothing on the columns of a unique set that fails
+1	reached: unique: do nothing on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
+3	reached: unique: do nothing on the columns of a unique set that fails: UNIQUE constraint failed of the key
+2	reached: unique: do nothing on the columns of no set of several rows that fails
+1	reached: unique: do nothing on the columns of no set that fails
+5	reached: unique: do nothing on the columns of the key
 2	reached: unique: do nothing on the columns of the key of several rows
-3	reached: unique: do nothing on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
-375	reached: unique: do nothing without a target
-26	reached: unique: do nothing without a target of several rows
-5	reached: unique: do nothing without a target of several rows that fails
-56	reached: unique: do nothing without a target that fails
-8	reached: unique: do update on the columns of a unique set
+1	reached: unique: do nothing on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
+381	reached: unique: do nothing without a target
+28	reached: unique: do nothing without a target of several rows
+6	reached: unique: do nothing without a target of several rows that fails
+61	reached: unique: do nothing without a target that fails
+11	reached: unique: do update on the columns of a unique set
 15	reached: unique: do update on the columns of a unique set of several rows
-4	reached: unique: do update on the columns of a unique set of several rows that fails
-6	reached: unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
-11	reached: unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
-4	reached: unique: do update on the columns of a unique set that fails
-3	reached: unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
-3	reached: unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of the key
-5	reached: unique: do update on the columns of no set of several rows that fails
+6	reached: unique: do update on the columns of a unique set of several rows that fails
+5	reached: unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
+7	reached: unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
+3	reached: unique: do update on the columns of a unique set that fails
+2	reached: unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
+4	reached: unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of the key
+4	reached: unique: do update on the columns of no set of several rows that fails
 4	reached: unique: do update on the columns of no set that fails
-4	reached: unique: do update on the columns of the key
-4	reached: unique: do update on the columns of the key of several rows
-1	reached: unique: do update on the columns of the key of several rows that fails
-3	reached: unique: do update on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
-2	reached: unique: do update on the columns of the key that fails
-2	reached: unique: do update on the columns of the key that fails: UNIQUE constraint failed of a unique set
-18	reached: unique: first row of a join
-6	reached: unique: inner join
+6	reached: unique: do update on the columns of the key
+6	reached: unique: do update on the columns of the key of several rows
+3	reached: unique: do update on the columns of the key of several rows that fails
+2	reached: unique: do update on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
+3	reached: unique: do update on the columns of the key that fails
+1	reached: unique: do update on the columns of the key that fails: UNIQUE constraint failed of a unique set
+15	reached: unique: first row of a join
+9	reached: unique: inner join
 1	reached: unique: inner join in delivered order
 12	reached: unique: inner join that looks up by an index
-4	reached: unique: inner join with rows
-6	reached: unique: inner join without a row
+3	reached: unique: inner join with rows
+7	reached: unique: inner join without a row
 4	reached: unique: inner join: a NULL that supplies the lookup
-4	reached: unique: inner join: lookup by an index
+8	reached: unique: inner join: lookup by an index
 1	reached: unique: inner join: lookup by the primary key
-11	reached: unique: insert
-6	reached: unique: insert of several rows
-15	reached: unique: insert of several rows that fails
-46	reached: unique: insert of several rows that fails: UNIQUE constraint failed of a unique set
-13	reached: unique: insert of several rows that fails: UNIQUE constraint failed of the key
-10	reached: unique: insert that fails
-16	reached: unique: insert that fails: UNIQUE constraint failed of a unique set
-10	reached: unique: insert that fails: UNIQUE constraint failed of the key
-11	reached: unique: left join
+1	reached: unique: inner join: several matches of one row by an index
+18	reached: unique: insert
+4	reached: unique: insert of several rows
+11	reached: unique: insert of several rows that fails
+36	reached: unique: insert of several rows that fails: UNIQUE constraint failed of a unique set
+19	reached: unique: insert of several rows that fails: UNIQUE constraint failed of the key
+9	reached: unique: insert that fails
+8	reached: unique: insert that fails: UNIQUE constraint failed of a unique set
+9	reached: unique: insert that fails: UNIQUE constraint failed of the key
+12	reached: unique: left join
 3	reached: unique: left join in delivered order
-1	reached: unique: left join in sorted order
-11	reached: unique: left join that looks up by an index
-6	reached: unique: left join with rows
-7	reached: unique: left join: a NULL that supplies the lookup
-10	reached: unique: left join: lookup by an index
+2	reached: unique: left join in sorted order
+9	reached: unique: left join that looks up by an index
+4	reached: unique: left join with rows
+9	reached: unique: left join: a NULL that supplies the lookup
+11	reached: unique: left join: lookup by an index
 1	reached: unique: left join: lookup by the primary key
-4	reached: unique: left row with a match
+1	reached: unique: left join: several matches of one row by an index
+5	reached: unique: left row with a match
 21	reached: unique: left row without a match
-2	reached: unique: lookup by two columns
+7	reached: unique: lookup by two columns
 1	reached: unique: loops backward and backward
-1	reached: unique: loops backward and forward
-1	reached: unique: loops forward and backward
+2	reached: unique: loops backward and forward
+2	reached: unique: loops forward and backward
 1	reached: unique: loops forward and forward
+1	reached: unique: refused by the rules: join without a lookup
+1	reached: unique: refused by the rules: left join without a lookup
 2	reached: unique: refused: add the key to the ORDER BY of a unique column
 4	reached: unique: refused: leave DESC out of a UNIQUE
 3	reached: unique: refused: leave UNIQUE out on the key
-3	reached: unique: refused: leave a second UNIQUE out
-5	reached: unique: refused: leave the name of a UNIQUE out
+4	reached: unique: refused: leave a second UNIQUE out
+6	reached: unique: refused: leave the name of a UNIQUE out
 2	reached: unique: refused: name the target of DO UPDATE
-5	reached: unique: refused: write one ON CONFLICT DO NOTHING
-14	reached: unique: select by a key of one column
+4	reached: unique: refused: write one ON CONFLICT DO NOTHING
+15	reached: unique: select by a key of one column
 1	reached: unique: select by a range of the first column of the key
-19	reached: unique: select by an index
+20	reached: unique: select by an index
 3	reached: unique: select by an index and a range
-5	reached: unique: select by every row
-24	reached: unique: select with GROUP BY
+6	reached: unique: select by every row
+27	reached: unique: select with GROUP BY
 18	reached: unique: select with an aggregate
-2	reached: unique: sorted order
-89	reached: unique: update of a unique column
-25	reached: unique: update of a unique column that fails
-20	reached: unique: update of a unique column that fails: UNIQUE constraint failed of a unique set
-16	reached: unique: update of no unique column
-3	reached: unique: update of no unique column that fails
-13	reached: unique: update of the key
-19	reached: unique: update of the key and of a unique column
-5	reached: unique: update of the key and of a unique column that fails
-7	reached: unique: update of the key and of a unique column that fails: UNIQUE constraint failed of a unique set
-7	reached: unique: update of the key and of a unique column that fails: UNIQUE constraint failed of the key
+91	reached: unique: update of a unique column
+24	reached: unique: update of a unique column that fails
+23	reached: unique: update of a unique column that fails: UNIQUE constraint failed of a unique set
+13	reached: unique: update of no unique column
+6	reached: unique: update of no unique column that fails
+19	reached: unique: update of the key
+16	reached: unique: update of the key and of a unique column
+7	reached: unique: update of the key and of a unique column that fails
+4	reached: unique: update of the key and of a unique column that fails: UNIQUE constraint failed of a unique set
+5	reached: unique: update of the key and of a unique column that fails: UNIQUE constraint failed of the key
 6	reached: unique: update of the key that fails
-10	reached: unique: update of the key that fails: UNIQUE constraint failed of the key
-169	reached: unique: update run in the order of s4ql, by the access of an index
-144	reached: unique: update run in the order of s4ql, by the access of the key
+11	reached: unique: update of the key that fails: UNIQUE constraint failed of the key
+148	reached: unique: update run in the order of s4ql, by the access of an index
+170	reached: unique: update run in the order of s4ql, by the access of the key
