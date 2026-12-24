@@ -5964,9 +5964,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		writeSucceeds = "], and the rows of its condition the error "
 	)
 	// likeFinds are those of a LIKE that is true of other rows, also between values and in a subquery whose
-	// value or whose row a condition needs, which then empties the statement or no longer does.
+	// value or whose row a condition needs, which then empties the statement or no longer does. An update
+	// that changes other rows, as many as in SQLite, shows in its commit alone.
+	const otherRow = "for its key after the statements of the commit"
 	likeFinds := slices.Concat(orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), changed,
-		[]string{unmatched, writeFails, writeSucceeds, `the event of the join has statement.access "none"`, `", and the model "none"`, `the write reads its rows by the access none`, `, and the model by none "`})
+		[]string{unmatched, writeFails, writeSucceeds, `the event of the join has statement.access "none"`, `", and the model "none"`, `the write reads its rows by the access none`, `, and the model by none "`, otherRow})
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
 	// the profile found the bug on 2026-11-21, with S4QL_ENGINE_SIM_SEEDS=200. Count them again when
@@ -6763,6 +6765,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 					bug == "orErrorLost" && (strings.Contains(v, `SQLite the error ""`) || strings.Contains(v, `the rows of its condition the error ""`)) {
 					// The first gives an error that no row has, and the second loses one, and not the other way round.
 					return false
+				}
+				if strings.HasPrefix(bug, "like") && strings.Contains(v, otherRow) {
+					// The violation of a commit names no statement.
+					return true
 				}
 				if bug == "groupRankZero" && !strings.Contains(v, " order by count(*)") {
 					return false
