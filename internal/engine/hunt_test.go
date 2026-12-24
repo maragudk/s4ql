@@ -1,0 +1,281 @@
+package engine_test
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/engine"
+)
+
+// huntStep is a statement of a case of [TestHunt], with its arguments.
+type huntStep struct {
+	src  string
+	args []any
+	// ordered is set where ORDER BY orders every row, so that the rows are compared in their order.
+	ordered bool
+	// refused is the start of the message with which the engine refuses the statement, after "s4ql:
+	// not supported: ", or "". Its rewrite, if it has one, must then give the rows that SQLite gives
+	// for src.
+	refused string
+	rewrite string
+}
+
+// huntCase is a series of statements in which several features meet, run on tables of its own.
+type huntCase struct {
+	name  string
+	limit int
+	steps []huntStep
+	// finding is the number of the fault that the last step shows, as
+	// docs/research/cross-feature-hunt-2026-12-24.md counts them, or 0. The step then must differ from
+	// SQLite, so that the case fails once the fault is fixed and its number is taken away.
+	finding int
+}
+
+// huntTables are the tables of most cases: with NULL in the columns of every type, keys that no other
+// table has, equal values, and an index for each join.
+var huntTables = []huntStep{
+	{src: "create table u (id int primary key, team int, name text, score real, tag blob, boss int) strict, without rowid"},
+	{src: "create table p (id int primary key, owner int, title text, views int not null default 0, rate real, body blob) strict, without rowid"},
+	{src: "create table t (post int, tag text, n int, id text primary key) strict, without rowid"},
+	{src: "create table e (id int primary key, x int, s text) strict, without rowid"},
+	{src: "create index p_owner on p (owner, views desc)"},
+	{src: "create index t_post on t (post)"},
+	{src: "create index t_tag on t (tag, n)"},
+	{src: "create index u_boss on u (boss)"},
+	{src: "insert into u values (1, 1, 'ann', 1.5, x'00', null), (2, 1, 'Bob', null, null, 1), (3, 2, '', -0.0, x'', 1), " +
+		"(4, null, null, 0.0, x'ff00', 2), (5, 2, 'ann', 1e300, x'00', 9)"},
+	{src: "insert into p values (10, 1, 'a', 5, 0.5, null), (11, 1, 'b', 5, null, x'01'), (12, 2, 'a', 0, -0.0, x'01'), " +
+		"(13, null, null, 7, 0.0, x''), (14, 7, '', -3, 2.0, null), (15, 3, 'B', 5, 0.5, x'01')"},
+	{src: "insert into t values (10, 'x', 1, 'a1'), (10, 'y', null, 'a2'), (11, 'x', 2, 'a3'), (12, null, 3, 'a4'), " +
+		"(null, 'x', 1, 'a5'), (99, 'z', 0, 'a6'), (15, 'y', 1, 'a7')"},
+}
+
+// after the tables of the hunt, the steps.
+func hunted(steps ...huntStep) []huntStep {
+	return append(slices.Clone(huntTables), steps...)
+}
+
+// huntQuery reports whether src gives rows.
+func huntQuery(src string) bool {
+	return strings.HasPrefix(src, "select") || strings.HasPrefix(src, "with") || strings.Contains(src, " returning ")
+}
+
+// hunt runs the step on both and says how they differ, or gives "".
+func (d *duo) hunt(s huntStep) string {
+	d.t.Helper()
+	query := huntQuery(s.src)
+	runs := 1
+	if strings.HasPrefix(s.src, "select") || strings.HasPrefix(s.src, "with") {
+		runs = 4 // in several directions
+	}
+	engineRuns := func(src string) answer {
+		if query {
+			return d.i.queryValues(src, values(s.args))
+		}
+		return d.i.execValues(src, values(s.args))
+	}
+	src := s.src
+	if s.refused != "" {
+		got := engineRuns(s.src)
+		if got.err != "not supported" || !strings.HasPrefix(got.message, "s4ql: not supported: "+s.refused) {
+			return fmt.Sprintf("the engine gives %v %q", got, got.message)
+		}
+		if s.rewrite == "" {
+			return ""
+		}
+		src = s.rewrite
+	}
+	want := d.o.run(d.t, s.src, oracleArgs(s.args)...)
+	if !query {
+		want.columns, want.rows = "", nil
+	}
+	for seed := range runs {
+		d.i.e.SetSeed(uint64(seed + 1))
+		got := engineRuns(src)
+		if s.rewrite != "" {
+			got.columns = want.columns
+		}
+		if got.String() != want.String() {
+			return fmt.Sprintf("the engine gives %v %q, and SQLite %v", got, got.message, want)
+		}
+		if s.ordered && !slices.Equal(got.rows, want.rows) {
+			return fmt.Sprintf("the engine gives the rows in the order %v, and SQLite in %v", got.rows, want.rows)
+		}
+	}
+	if runs > 1 {
+		return ""
+	}
+	if changes, _ := d.o.changes(d.t); changes != d.i.changes {
+		return fmt.Sprintf("the count of changes is %v, and that of SQLite %v", d.i.changes, changes)
+	}
+	if got, want := d.i.state(), d.o.state(d.t); got != want {
+		return fmt.Sprintf("the engine holds\n%v\nand SQLite\n%v", got, want)
+	}
+	return ""
+}
+
+func TestHunt(t *testing.T) {
+	cases := []huntCase{
+		{name: "groups over a left join of three tables with an or in on, count distinct, a case in having, and an aggregate that orders under a limit", steps: hunted(
+			huntStep{ordered: true, src: "select u.team, count(distinct p.title), count(*), sum(p.views) from u left join p on p.owner = u.id and (p.views > 1 or p.title is null) " +
+				"left join t on t.post = p.id group by u.team having case when count(*) > 1 then 1 else 0 end = 1 order by count(*) desc, u.team limit 2"},
+			huntStep{ordered: true, src: "select u.team, count(distinct t.tag) as c from u left join p on p.owner = u.id left join t on t.post = p.id and (t.n = 1 or t.tag = 'y') group by u.team order by c desc, u.team"},
+			huntStep{src: "select nullif(u.team, p.views), sum(coalesce(t.n, 0)), avg(p.rate), min(t.tag), max(u.name) from u left join p on p.owner = u.id left join t on t.post = p.id group by nullif(u.team, p.views)"},
+		)},
+		{name: "distinct over a left join of three tables with expressions of the side of NULLs", steps: hunted(
+			huntStep{src: "select distinct coalesce(p.title, u.name, 'none'), t.tag from u left join p on p.owner = u.id left join t on t.post = p.id"},
+			huntStep{ordered: true, src: "select distinct coalesce(t.n, p.views), iif(t.tag is null, u.team, null) from u left join p on p.owner = u.id left join t on t.post = p.id " +
+				"order by coalesce(t.n, p.views), iif(t.tag is null, u.team, null)"},
+		)},
+		{name: "one table three times, with its unmatched rows", steps: hunted(
+			huntStep{ordered: true, src: "select a.id, b.id, c.id from u a left join u b on b.id = a.boss left join u c on c.id = b.boss where c.id is null order by a.id"},
+			huntStep{src: "select b.*, a.id from u a left join u b on b.id = a.boss"},
+			huntStep{ordered: true, src: "select a.id, count(b.id), count(distinct b.team) from u a left join u b on b.boss = a.id group by a.id having count(b.id) = 0 or count(distinct b.team) > 1 order by a.id"},
+			huntStep{src: "select count(*) from u a left join u b on b.boss = a.id and (b.team = a.team or b.team is null)"},
+		)},
+		{name: "NULL in the list of in, beside or, and as a result", steps: hunted(
+			huntStep{src: "select u.id, u.team in (1, null), u.team not in (1, null), u.name in ('ann', '', null) from u"},
+			huntStep{src: "select u.id from u where team not in (1, null) or name in (null, 'ann') and team is not null"},
+			huntStep{src: "select u.id from u where (team = 1 or team is null) and (name = 'ann' or name is null or score = 0.0)"},
+			huntStep{src: "select case null when null then 'x' else 'y' end, nullif(null, 1), nullif(1, null), ? in (null), coalesce(null, ?)", args: []any{int64(1), nil}},
+		)},
+		{name: "aggregates over an empty table, with a function around them and having", steps: hunted(
+			huntStep{src: "select count(distinct x), sum(x), min(s), coalesce(max(x), -1), ifnull(sum(x), 0) + count(*) from e"},
+			huntStep{src: "select coalesce(max(x), -1) from e having count(*) > 0"},
+			huntStep{src: "select x, count(*) from e group by x"},
+			huntStep{src: "select max(id), 'x', ?, 1 + 1, exists (select * from u) from e", args: []any{int64(5)}},
+		)},
+		{name: "a subquery over the table of the statement, beside or", steps: hunted(
+			huntStep{src: "select count(*) from p where owner = (select id from u where name = 'Bob') or views = (select min(views) from p)"},
+			huntStep{src: "update u set name = name || '!' where name = (select max(name) from u) or name = (select min(name) from u) returning name, id"},
+			huntStep{src: "delete from t where n = (select max(n) from t) or tag = (select tag from t order by id desc limit 1) returning id, n + 0.5"},
+		)},
+		{name: "an update that moves keys through each other", steps: hunted(
+			huntStep{src: "update u set id = id + 1"},
+			huntStep{src: "update u set id = id - 1"},
+			huntStep{src: "update u set id = -id where id > 0 or id = 0 returning id, team"},
+			huntStep{src: "update u set id = case when id = 0 then 100 else id end, team = id returning *"},
+			huntStep{src: "update u set id = 1 where id in (-1, -2)"},
+		)},
+		{name: "an upsert of several rows that meet each other, with a case over excluded and expressions in returning", steps: hunted(
+			huntStep{src: "insert into t (id, post, tag, n) values ('b' || lower(hex(x'0A')), 10 + 1, nullif('x', 'y'), coalesce(null, 3)), ('a1', 10, 'q', null), ('b0a', 1, 'r', 9) on conflict (id) " +
+				"do update set n = case when excluded.n is null then coalesce(n, 0) + 1 else excluded.n end, tag = excluded.tag || coalesce(tag, '-') where n < 4 " +
+				"returning id, n * 2 as d, tag || '!', case when n > 1 then 'big' else 'small' end"},
+			huntStep{src: "insert into p (id) values (1), (2), (1) on conflict (id) do update set views = views + 1 where excluded.views = views returning *, views + 1"},
+			huntStep{src: "insert into p (id, views) values (1, 2), (3, 1), (3, null) on conflict (id) do nothing"},
+			huntStep{src: "insert into p (id) values (1), (3) on conflict (id) do update set views = null"},
+		)},
+		{name: "integers and reals that one count distinct meets", steps: []huntStep{
+			{src: "create table m (id int primary key, i int, k real) strict, without rowid"},
+			{src: "insert into m values (1, 3, null), (2, null, 3.0), (3, 9007199254740993, null), (4, null, 9007199254740992.0), (5, 9223372036854775807, null), " +
+				"(6, null, 9223372036854775807.0), (7, 0, null), (8, null, -0.0), (9, null, 0.5), (10, 9007199254740992, null)"},
+			{src: "select count(distinct coalesce(i, k)) from m"},
+			{src: "select count(distinct coalesce(i, k)) from m where id in (3, 4, 10)"},
+			{src: "select count(distinct coalesce(i, k)) from m where id = 5 or id = 6"},
+			{src: "select sum(coalesce(i, k)), avg(coalesce(i, k)) from m where id in (1, 2, 9)"},
+			{src: "select sum(iif(id = 1, 1, 0.5)), sum(iif(id = 100, 0.5, 1)) from m"},
+			{src: "select coalesce(i, k) + 1, coalesce(i, k) / 2, coalesce(i, k) * 1.0, -coalesce(i, k) from m where id < 5"},
+		}},
+		{name: "zeros of both signs, and reals at the ends", steps: []huntStep{
+			{src: "create table r (k real primary key, i int) strict, without rowid"},
+			{src: "create index r_i on r (i desc, k)"},
+			{src: "insert into r values (0.0, 9223372036854775807), (1e308, -9223372036854775808), (-1e308, 0), (5e-324, -1), (0.1, 1), (-0.1, null)"},
+			{src: "insert into r values (- 0.0, 1), (3.0, 3) on conflict (k) do update set i = excluded.i returning k, i"},
+			{src: "select k from r where k in (-0.0, ?) or k = -0.0", args: []any{0.1}},
+			{src: "select k, k = -0.0, -k, k * 0.0, k * -1, 0.0 - k from r"},
+			{src: "select k from r where i < -9223372036854775807 or i > 0"},
+			{src: "select count(distinct k * 0.0), count(*) from r group by i > 0"},
+			{src: "select k, i from r order by i desc, k limit 3", ordered: true},
+		}},
+		{name: "names of keywords and functions, and aliases that take the names of columns", steps: []huntStep{
+			{src: `create table "order" (id int primary key, "select" int, "count" text, lower text, "date" int, key int, "a b" real) strict, without rowid`},
+			{src: `insert into "order" values (1, 2, 'x', 'Y', 5, 3, 1.5), (2, null, 'x', null, 5, 3, null), (3, 2, null, 'y', 6, 1, 0.5)`},
+			{src: `select "select", count("count"), count(distinct lower), max(lower), "count" from "order" group by "select", "count"`},
+			{src: `select lower(lower), lower, "date", date('now'), date, "a b" from "order"`},
+			{src: `select id as "select", "select" as id from "order" order by "select", id`, ordered: true},
+			{src: `select id as "select", "select" as id from "order" order by "order"."select", "order".id`, ordered: true},
+			{src: `select id as "date", max("date") as id from "order" group by id order by id desc, "date"`, ordered: true},
+			{src: `select count(*) as "date", "date" from "order" group by "date" order by "date" desc`},
+			{src: `select -id as id from "order" order by id, "order".id limit 2`, ordered: true},
+			{src: `select a.id as "select", b."select" as id from "order" a join "order" b on b.id = a."select" order by "select"`},
+		}},
+		{name: "names that two tables have, in every clause", steps: hunted(
+			huntStep{src: "select id from u a join u b on b.id = a.boss"},
+			huntStep{src: "select a.id from u a join u b on b.id = a.boss where name = 'ann'"},
+			huntStep{src: "select a.id from u a join u b on b.id = a.boss order by name"},
+			huntStep{src: "select a.id from u a join u b on b.id = boss"},
+			huntStep{src: "select a.id from u a join u A on a.id = A.boss"},
+			huntStep{src: "select u.id from u a"},
+			huntStep{src: "select title, name from u join p on owner = u.id where views > 1 or team = 2"},
+		)},
+		{name: "one clock for a statement, its defaults, excluded, and returning", steps: []huntStep{
+			{src: "create table c (k int primary key, n int default (1 + 2 * 3), at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ')), d text default current_date, e int default (unixepoch())) strict, without rowid"},
+			{src: "insert into c (k) values (1), (2) returning *"},
+			{src: "insert into c (k, n) values (1, 5), (3, 6) on conflict (k) do update set n = excluded.n + excluded.e - e, d = excluded.d || current_date where e <= excluded.e returning k, n, d = current_date, e = unixepoch()"},
+			{src: "select d, count(*), max(unixepoch() - e), min(e) = unixepoch() from c group by d having max(e) <= unixepoch() order by d", ordered: true},
+			{src: "select a.k, b.k, current_timestamp from c a left join c b on b.k = a.k and b.d = current_date where b.k is null or a.e = unixepoch()"},
+			{src: "delete from c where e <= unixepoch() and at >= current_date returning k, unixepoch() - e, julianday('now') > 2461000.5"},
+		}},
+		{name: "a text too long for the limit in an operand, a side, or a branch that no row reaches", limit: 1000, steps: []huntStep{
+			{src: "create table l (k int primary key, s text, n int) strict, without rowid"},
+			{src: "insert into l values (1, ?, 1), (2, 'a', 2)", args: []any{strings.Repeat("x", 600)}},
+			{src: "select k, case when k = 2 then s || s else 'no' end, coalesce(s, s || s) from l where k > 1 or n = 1 order by k desc", ordered: true},
+			{src: "select a.k, b.k from l a left join l b on b.k = a.k and b.n = 2 and b.s || b.s = 'aa'"},
+			{src: "select a.k, b.k from l a left join l b on b.k = a.k and b.s || b.s = 'aa' and b.n = 2"},
+			{src: "select n, max(s) || max(s) from l group by n having max(s) = 'a'"},
+			{src: "select n, max(s) || max(s) from l group by n"},
+			{src: "insert into l values (3, 'q', 1), (1, 'z', 1) on conflict (k) do update set s = s || s"},
+			{src: "insert into l values (3, 'q', 1), (1, 'z', 1) on conflict (k) do update set s = s || excluded.s returning hex(s)"},
+			{src: "insert into l values (3, 'q', 1), (1, 'z', 1) on conflict (k) do update set s = s || excluded.s returning k"},
+			{src: "update l set s = s || s where k = 2 or n = 1"},
+			{src: "delete from l where k > 0 returning case when k = 1 then 'x' else s end"},
+		}},
+		{name: "the rewrites that refusals name, where NULL decides", steps: hunted(
+			huntStep{src: "select id from u where not (team = 1 and name in ('ann', null) or score is null)", refused: "NOT operator; write the opposite of each condition",
+				rewrite: "select id from u where (team <> 1 or name not in ('ann', null)) and score is not null"},
+			huntStep{src: "select u.id, p.id from u left join p on p.owner = u.id and not exists (select * from t where n = 9)", refused: "NOT operator; write (SELECT count(*)",
+				rewrite: "select u.id, p.id from u left join p on p.owner = u.id and (select count(*) from t where n = 9) = 0"},
+			huntStep{src: "select id, case when team = 1 or name = 'ann' then 'x' else 'y' end from u", refused: "OR in a condition of CASE or iif; write a WHEN for each side",
+				rewrite: "select id, case when team = 1 then 'x' when name = 'ann' then 'x' else 'y' end from u"},
+			huntStep{src: "select id, coalesce(team = 1, 0) from u", refused: "condition as a value of CASE or a function; write CASE WHEN",
+				rewrite: "select id, coalesce(case when team = 1 then 1 when team <> 1 then 0 end, 0) from u"},
+			huntStep{src: "select u.id, p.id from p right join u on p.owner = u.id where p.title is null or p.views > 1", refused: "RIGHT join; swap the tables and write LEFT JOIN",
+				rewrite: "select u.id, p.id from u left join p on p.owner = u.id where p.title is null or p.views > 1"},
+			huntStep{src: "select u.id, p.id, t.id from u join (p left join t on t.post = p.id) on p.owner = u.id", refused: "join in parentheses; write the tables one after another",
+				rewrite: "select u.id, p.id, t.id from u join p on p.owner = u.id left join t on t.post = p.id"},
+			huntStep{src: "select id from p where views = (select distinct views from p order by rate desc limit 1)", refused: "ORDER BY rate outside the list of SELECT DISTINCT; write GROUP BY in place of DISTINCT and ORDER BY min(rate) desc, views",
+				rewrite: "select id from p where views = (select views from p group by views order by min(rate) desc, views limit 1)"},
+		)},
+		{name: "a whole real of a column through a function in returning", finding: 1, steps: []huntStep{
+			{src: "create table t (k int primary key, r real) strict, without rowid"},
+			{src: "insert into t values (1, 3.0) returning r, r + 0.0, -r"},
+			{src: "select coalesce(r, 0.5) from t"},
+			{src: "update t set k = k returning coalesce(r, 0.5)"},
+		}},
+		{name: "a grouping column with its table in one place and without it in another", finding: 2, steps: []huntStep{
+			{src: "create table t (k int primary key, n int) strict, without rowid"},
+			{src: "insert into t values (1, 5), (2, 0), (3, 5)"},
+			{src: "select distinct t.n from t order by n", ordered: true},
+			{src: "select t.n, count(*) from t group by n"},
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			d := newDuo(t, c.limit)
+			for i, s := range c.steps {
+				differs := d.hunt(s)
+				if c.finding > 0 && i == len(c.steps)-1 {
+					is.True(t, differs != "", fmt.Sprintf("finding %v is fixed: take its number away from this case, and mark it in docs/research/cross-feature-hunt-2026-12-24.md: %v", c.finding, s.src))
+					return
+				}
+				is.Equal(t, "", differs, s.src)
+			}
+			d.i.restart(true, engine.Options{})
+			is.Equal(t, d.o.state(t), d.i.state(), "after a replay of the log")
+		})
+	}
+}
