@@ -45,3 +45,93 @@ Nothing yet: no code changed.
 ### Future work
 
 None from this step.
+
+## Step 2: The form in the pass, the evaluator, and the engine
+
+**Author:** in-subquery builder
+
+### Prompt Context
+
+**Verbatim prompt:** as in step 1.
+
+**Interpretation:** build the condition as a filter over a set that is read once.
+
+**Inferred intent:** as in step 1.
+
+### What I did
+
+The statement pass recognizes the form in `/internal/sql/stmt/in.go`, with a refusal and a rewrite for each form around it. `/internal/engine/in.go` builds the body by `build.node`, as a statement, and reads it into a set. `/internal/expr/expr.go` computes it in HAVING through `expr.Env.Set`. The set was a Go map beside a `core.ReadSpool` until `main` got `core.ValueSet` with `count(distinct x)`; after the merge it is that set, which got `core.ValueSet.Has`.
+
+### Why
+
+A body that is built as a statement needs no second implementation of joins, groups, or `distinct`.
+
+### What worked
+
+The merge took code away: the map, the move to the spool, and `core.ReadSpool.Buffered` went.
+
+### What didn't work
+
+`select t.k from t join u on u.k = t.k and t.k = (select k from missing1) where t.k = (select k from missing2)` gave `no such table: missing1`, and SQLite `no such table: missing2`. It is older than this work and held for scalar subqueries and `exists` too. `subqueries.tables` now looks the tables of `on` up last.
+
+### What I learned
+
+SQLite resolves every name of a statement before it counts the columns of a subquery, so an error of the build must wait. `inSet.keep` holds one error of each kind until its turn.
+
+### What was tricky
+
+A write in a read-only transaction: the refusal of the body comes before `attempt to write a readonly database`.
+
+### What warrants review
+
+`subqueries.setNames` and `inSet.keep` in `/internal/engine/in.go`: the order of errors.
+
+### Future work
+
+A correlated subquery in `in`, and lookups by the values together with those of a list.
+
+## Step 3: The generated checks and the planted bugs
+
+**Author:** in-subquery builder
+
+### Prompt Context
+
+**Verbatim prompt:** as in step 1.
+
+**Interpretation:** a profile `insubquery` in slot 32, a model, eleven planted bugs, and a check of the oracle.
+
+**Inferred intent:** as in step 1.
+
+### What I did
+
+`/internal/sql/stmt/stmttest/insubquery.go` draws the statements. `/internal/sql/stmt/stmttest/insubquerymodel.go` plans each body as a statement of its own and writes its values as a list. Slot 32 did not exist, since `stmttest.Slots` is 32 and the slots count from 0, so seeds from 2^40 are now those of the slots 32 to 63. A script compares every row, kind, and digest of the other profiles with `main`: none moved.
+
+Three overlays, outside the tree, each made `TestDifferential` and `TestSimulation` fail within seconds: an engine that takes every condition of the form for true, SQLite failing on each such statement, and a model that forgets a NULL.
+
+### Why
+
+The model must not ask SQLite for the answer to the form itself, and the direct comparison beside it must.
+
+### What worked
+
+A search of my own: 3,000 seeds of 25 statements, in every draw of directions, gave 53,039 equal answers, 15,115 of them with rows, and seven differences, each of a known kind.
+
+### What didn't work
+
+At 1,000 seeds two bugs failed with `finds the bug by another violation`. Seed 1099511641856 of `inEmptyNull` had `the write fails with "s4ql: division by zero in / (at offset 34)", and the rows of its condition the error ""`, and seed 1099511640736 of `inOwnChanges` had `statement.in.values "3", and the model "2"`. Both seeds pass without the bug. The first wrong write there is one whose caller never learned its outcome, of which the simulation compares only the rows that its commit has. What the commit lacks shows in later statements.
+
+### What I learned
+
+A refusal of two types had no rewrite in its message. Reading the brief again found that, not a check.
+
+### What was tricky
+
+Python's `splitlines` splits a line of `testdata/reached` that holds a control character. `split('\n')` does not.
+
+### What warrants review
+
+`laterSeeds` in `/internal/sql/stmt/stmttest/profile.go`, and `setDrift` in `/internal/engine/simulation_test.go`.
+
+### Future work
+
+The simulation could compare the rows that SQLite changes with those of the commit also for a write of unknown outcome. That holds for every profile.
