@@ -187,6 +187,10 @@ func (n *resolver) all(e stmt.Expression) error {
 // its own, its name, where SQLite stops.
 func leftmostOffset(e stmt.Expression) int {
 	for len(e.Operands) > 0 && e.Kind != stmt.ExprCall && e.Kind != stmt.ExprAggregate {
+		if e.Kind == stmt.ExprCase {
+			// SQLite's node of a CASE has no offset, and nothing on its left without an operand.
+			return -1
+		}
 		e = e.Operands[0]
 	}
 	switch v := e.Value.(type) {
@@ -282,7 +286,9 @@ func fromExpr(err error) error {
 // class of a value for the rule of exact types: the kind of the values that a side of a comparison
 // or an assignment gives, which must be the same on both sides. classAny is the class of NULL, which
 // meets every class, and classNumber that of arithmetic whose every value is NULL, which meets every
-// class but text and blobs.
+// class but text and blobs. classNumbers, of integers and reals, and classMixed, of values of several
+// types that are not all numbers, are those of a CASE or a function that gives one of several values, and
+// meet nothing, not even NULL.
 type class int
 
 const (
@@ -292,7 +298,23 @@ const (
 	classText
 	classBlob
 	classNumber
+	classNumbers
+	classMixed
 )
+
+// several reports whether the values of the class c are of several types.
+func (c class) several() bool {
+	return c == classNumbers || c == classMixed
+}
+
+// unmet is "not supported" for what, which names two sides of the classes a and b that do not meet, with
+// what to write instead where one of them has values of several types.
+func unmet(what string, a, b class) error {
+	if a.several() || b.several() {
+		what += expr.OneType
+	}
+	return fmt.Errorf("%w: %v", stmt.ErrNotSupported, what)
+}
 
 // String of the class c, as a message names it: an expression of the class classNumber is "of type
 // null", as the evaluator types it.
@@ -306,6 +328,10 @@ func (c class) String() string {
 		return "text"
 	case classBlob:
 		return "blob"
+	case classNumbers:
+		return "integer or real"
+	case classMixed:
+		return "one of several"
 	}
 	return "null"
 }
@@ -328,9 +354,32 @@ func columnClass(typ s4qlpb.Type) class {
 // expressionClass of the expression e, bound as b: the class of the type of b, and for an expression
 // whose every value is NULL, because an argument of it is NULL, the class of what it is: classText
 // for text, which never meets a number, and classNumber for arithmetic, which never meets text or a
-// blob. A column alone has the class of its column.
+// blob. A column alone has the class of its column. A CASE or a function that gives one of several
+// values has the class of all of them, as [expr.Bound.Values] says.
 func expressionClass(e stmt.Expression, b *expr.Bound) class {
+	if e.Chooses() {
+		return valuesClass(b.Values())
+	}
 	return boundClass(e, b.Type())
+}
+
+// slotClass of the aggregate e, whose results have the slot s.
+func slotClass(e stmt.Expression, s expr.Slot) class {
+	if len(e.Operands) == 1 && e.Operands[0].Chooses() {
+		return valuesClass(s.Values())
+	}
+	return boundClass(e, s.Type)
+}
+
+// valuesClass of the type and the arithmetic of [expr.Bound.Values].
+func valuesClass(typ expr.Type, arithmetic bool) class {
+	switch {
+	case typ == expr.TypeMixed:
+		return classMixed
+	case typ == expr.TypeNull && !arithmetic:
+		return classAny
+	}
+	return boundClass(stmt.Expression{}, typ)
 }
 
 // boundClass of an expression or an aggregate slot with the bound type typ.
@@ -344,6 +393,10 @@ func boundClass(e stmt.Expression, typ expr.Type) class {
 		return classText
 	case expr.TypeBlob:
 		return classBlob
+	case expr.TypeNumber:
+		return classNumbers
+	case expr.TypeMixed:
+		return classMixed
 	}
 	if e.Kind == stmt.ExprAggregate {
 		// A min, max, or sum can be bound as NULL. A NULL literal or parameter
@@ -383,6 +436,9 @@ func valueClass(v *s4qlpb.Value) class {
 // every row whose v is not NULL.
 func comparable(a, b class) bool {
 	number := func(c class) bool { return c == classInteger || c == classReal || c == classNumber }
+	if a.several() || b.several() {
+		return false
+	}
 	return a == b || a == classAny || b == classAny || (a == classNumber && number(b)) || (b == classNumber && number(a))
 }
 
@@ -398,6 +454,8 @@ func valueName(e Expr, v *s4qlpb.Value) (string, error) {
 	switch e := e.(type) {
 	case *Parameter:
 		return fmt.Sprintf("argument %v, which is %v,", e.Number, kindName(v)), nil
+	case *Null:
+		return "NULL", nil
 	case *Integer:
 		return "an integer literal", nil
 	case *Real:

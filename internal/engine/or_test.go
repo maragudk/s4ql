@@ -1105,7 +1105,7 @@ func (p *pair) checkOrWrite(c stmttest.Call, s stmt.Statement) string {
 			return fail("%v", failure)
 		}
 		if n == 0 {
-			w.Kinds(func(kind string) { p.count(stmttest.Conditional(s) + kind) })
+			w.Kinds(func(kind string) { p.count(stmttest.FormOf(s) + kind) })
 		}
 	}
 	if refused && answers[0].err != answers[1].err {
@@ -1136,7 +1136,7 @@ func (p *pair) checkOrWrite(c stmttest.Call, s stmt.Statement) string {
 	}
 	want := o.run(t, c.Src, args...)
 	if want.err != "" && w != nil {
-		p.count(stmttest.Conditional(s) + "write that SQLite fails in its own order")
+		p.count(stmttest.FormOf(s) + "write that SQLite fails in its own order")
 		want = o.run(t, w.Keyed, w.Args...)
 	}
 	if !c.Query {

@@ -536,6 +536,10 @@ func defaultOf(t testing.TB, c *s4qlpb.Column) string {
 // [engine.TreeText] gives the tree of the commit format for it.
 func expressionTree(t testing.TB, e stmt.Expression) string {
 	t.Helper()
+	of := make([]string, len(e.Operands))
+	for i, o := range e.Operands {
+		of[i] = expressionTree(t, o)
+	}
 	switch e.Kind {
 	case stmt.ExprValue:
 		switch v := e.Value.(type) {
@@ -547,17 +551,31 @@ func expressionTree(t testing.TB, e stmt.Expression) string {
 			return strconv.Quote(string(v))
 		case stmt.Blob:
 			return blobText(v)
+		case stmt.Null:
+			return "null"
 		}
 		t.Fatalf("a default with a literal of type %T", e.Value)
 	case stmt.ExprNegate:
-		return "-(" + expressionTree(t, e.Operands[0]) + ")"
+		return "-(" + of[0] + ")"
 	case stmt.ExprCall:
 		if e.Function.Current() {
 			return e.Function.String() + "()"
 		}
-		return e.Function.String() + "(" + expressionTree(t, e.Operands[0]) + ")"
+		return e.Function.String() + "(" + strings.Join(of, ", ") + ")"
 	case stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat:
-		return "(" + expressionTree(t, e.Operands[0]) + " " + e.Kind.String() + " " + expressionTree(t, e.Operands[1]) + ")"
+		return "(" + of[0] + " " + e.Kind.String() + " " + of[1] + ")"
+	case stmt.ExprCompare:
+		return of[0] + " " + e.Operator.String() + " " + of[1]
+	case stmt.ExprIsNull:
+		return of[0] + " " + e.Operator.String()
+	case stmt.ExprIn:
+		return of[0] + " " + e.Operator.String() + " (" + strings.Join(of[1:], ", ") + ")"
+	case stmt.ExprAnd:
+		return strings.Join(of, " and ")
+	case stmt.ExprCase:
+		return engine.CaseText("case", of)
+	case stmt.ExprMatch:
+		return engine.CaseText("case "+of[0], of[1:])
 	}
 	t.Fatalf("a default with a node of kind %v", int(e.Kind))
 	return ""
@@ -1288,6 +1306,9 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 		if failure := p.stepAt(c); failure != "" {
 			return fail("%v", failure)
 		}
+		if failure := p.reachChoices(c); failure != "" {
+			return fail("%v", failure)
+		}
 	}
 	want := p.o.state(t)
 	if got := i.state(); got != want {
@@ -1295,6 +1316,42 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	}
 	if got := p.other.state(); got != want {
 		return fail("at the end the other engine, which reads the rows the other way, holds\n%v\nand SQLite\n%v", got, want)
+	}
+	return ""
+}
+
+// reachChoices counts what the call c, whose answer of the engine is that of the last step, reaches of CASE
+// and the functions that give one of their arguments, for the sequences that are of them, and gives what
+// is wrong with the advice of a refusal, as [judgeAdvice] says, or "".
+func (p *pair) reachChoices(c stmttest.Call) string {
+	p.t.Helper()
+	if p.advice != stmttest.Conditional.AdviceKind() || c.Statements > 0 {
+		return ""
+	}
+	if p.readOnly && strings.Contains(p.last.err, "attempt to write a readonly database") || strings.Contains(p.last.err, "no such table") {
+		// The statement fails before the types of its values are looked at. A table is missing where the
+		// transaction that created it was rolled back.
+		return ""
+	}
+	count := func(kind string) { p.count(p.advice + kind) }
+	if failure := judgeAdvice(c, p.last, count); failure != "" {
+		return fmt.Sprintf("%q, which gives %q: %v", c.Src, p.last.err, failure)
+	}
+	s, _ := stmt.Check(c.Src)
+	if s == nil {
+		return ""
+	}
+	if c.Follows != "" && p.last.err == "" {
+		count("advice followed: " + c.Follows)
+	}
+	switch got := p.last; {
+	case got.eval != nil:
+		stmttest.CountChoices(s, got.eval.Span.Start, count)
+	case got.err == "":
+		stmttest.CountChoices(s, -1, count)
+		if sel, ok := s.(*stmt.Select); ok && !joins(s) && sel.HasTable() && slices.ContainsFunc(stmttest.UntakenFailures(s), func(q stmttest.GroupRow) bool { return p.rows(q.SQL, q.Args) }) {
+			count("an operand that would fail, and that no choice takes")
+		}
 	}
 	return ""
 }
@@ -1370,12 +1427,14 @@ type pair struct {
 	severalFailed bool
 	// lastText is the text of the last call with text of ||, lower, or hex, for [pair.reachOfText].
 	lastText string
-	// joins is set for a sequence of [stmttest.Joins], whose joins [pair.checkJoinModel] judges.
+	// joins is set for a sequence whose joins [pair.checkJoinModel] judges, as
+	// [stmttest.Profile.DrawsJoins] says, and advice is the start of the kinds of its advice.
 	// ors is set for one of [stmttest.Or] or [stmttest.InSubquery], whose statements with an OR or with IN of
 	// a subquery [pair.checkOr] judges by the model.
 	joins, ors bool
 	// sets is set for one of [stmttest.InSubquery].
-	sets bool
+	sets   bool
+	advice string
 	// distinct is set for a sequence of [stmttest.Distinct], as joins is, for [pair.checkDistinctModel].
 	distinct bool
 	// countDistinct is set for a sequence of [stmttest.CountDistinct], for [pair.checkCountDistinctModel].
@@ -1520,7 +1579,7 @@ func timeReached(c stmttest.Call, a answer, count func(kind string)) {
 func (p *pair) of(profile *stmttest.Profile) {
 	p.sets = profile == stmttest.InSubquery
 	p.ors = p.sets || profile == stmttest.Or
-	p.joins = p.ors || profile == stmttest.Joins
+	p.joins, p.advice = profile.DrawsJoins(), profile.AdviceKind()
 	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
 }
 
@@ -1568,7 +1627,7 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 		return p.several(c)
 	}
 	src := c.Src
-	if s, err := stmt.Check(src); err == nil && stmttest.Conditional(s) != "" && !distincts(s) {
+	if s, err := stmt.Check(src); err == nil && stmttest.FormOf(s) != "" && !distincts(s) {
 		return p.checkOr(c, s)
 	}
 	if s, err := stmt.Check(src); err == nil && p.joins && joins(s) && !distincts(s) {
@@ -1615,8 +1674,11 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	p.last = got
 	p.y.add(src, got)
 	p.reach(c, got)
-	if failure := judgeAdvice(c, got, func(kind string) { p.count(c.AdviceKind(p.adviceOf(c), kind)) }); failure != "" {
-		return fmt.Sprintf("%q: %v", src, failure)
+	// [pair.reachChoices] judges the advice of the profile conditional.
+	if p.advice != stmttest.Conditional.AdviceKind() {
+		if failure := judgeAdvice(c, got, func(kind string) { p.count(c.AdviceKind(p.adviceOf(c), kind)) }); failure != "" {
+			return fmt.Sprintf("%q: %v", src, failure)
+		}
 	}
 	if p.ors && c.Follows != "" && got.err == "" {
 		p.count(p.adviceOf(c) + "advice followed: " + c.Follows)
@@ -2286,6 +2348,8 @@ func treeOf(e stmt.Expression) *s4qlpb.Expression {
 			if l == nil {
 				v.Blob = []byte{}
 			}
+		case stmt.Null:
+			v.Null = &s4qlpb.Null{}
 		default:
 			panic(fmt.Sprintf("a default with a literal of type %T", e.Value))
 		}
@@ -2314,6 +2378,39 @@ func treeOf(e stmt.Expression) *s4qlpb.Expression {
 		return call(map[stmt.Function]s4qlpb.Function{stmt.FuncDate: s4qlpb.Function_FUNCTION_DATE, stmt.FuncTime: s4qlpb.Function_FUNCTION_TIME,
 			stmt.FuncDatetime: s4qlpb.Function_FUNCTION_DATETIME, stmt.FuncUnixepoch: s4qlpb.Function_FUNCTION_UNIXEPOCH,
 			stmt.FuncJulianday: s4qlpb.Function_FUNCTION_JULIANDAY}[e.Function])
+	case e.Kind == stmt.ExprCall && e.Function == stmt.FuncCoalesce:
+		return call(s4qlpb.Function_FUNCTION_COALESCE)
+	case e.Kind == stmt.ExprCall && e.Function == stmt.FuncIfnull:
+		return call(s4qlpb.Function_FUNCTION_IFNULL)
+	case e.Kind == stmt.ExprCall && e.Function == stmt.FuncNullif:
+		return call(s4qlpb.Function_FUNCTION_NULLIF)
+	case e.Kind == stmt.ExprCall && e.Function == stmt.FuncIif:
+		return call(s4qlpb.Function_FUNCTION_IIF)
+	case e.Kind == stmt.ExprCall && e.Function == stmt.FuncIf:
+		return call(s4qlpb.Function_FUNCTION_IF)
+	case e.Kind == stmt.ExprCompare && e.Operator >= stmt.OpEqual && e.Operator <= stmt.OpGreaterOrEqual:
+		return operation(map[stmt.Operator]s4qlpb.Operator{
+			stmt.OpEqual:          s4qlpb.Operator_OPERATOR_EQUAL,
+			stmt.OpNotEqual:       s4qlpb.Operator_OPERATOR_NOT_EQUAL,
+			stmt.OpLess:           s4qlpb.Operator_OPERATOR_LESS,
+			stmt.OpLessOrEqual:    s4qlpb.Operator_OPERATOR_LESS_OR_EQUAL,
+			stmt.OpGreater:        s4qlpb.Operator_OPERATOR_GREATER,
+			stmt.OpGreaterOrEqual: s4qlpb.Operator_OPERATOR_GREATER_OR_EQUAL,
+		}[e.Operator])
+	case e.Kind == stmt.ExprIsNull && e.Operator == stmt.OpIsNull:
+		return operation(s4qlpb.Operator_OPERATOR_IS_NULL)
+	case e.Kind == stmt.ExprIsNull:
+		return operation(s4qlpb.Operator_OPERATOR_IS_NOT_NULL)
+	case e.Kind == stmt.ExprIn && e.Operator == stmt.OpIn:
+		return operation(s4qlpb.Operator_OPERATOR_IN)
+	case e.Kind == stmt.ExprIn:
+		return operation(s4qlpb.Operator_OPERATOR_NOT_IN)
+	case e.Kind == stmt.ExprAnd:
+		return operation(s4qlpb.Operator_OPERATOR_AND)
+	case e.Kind == stmt.ExprCase:
+		return operation(s4qlpb.Operator_OPERATOR_CASE)
+	case e.Kind == stmt.ExprMatch:
+		return operation(s4qlpb.Operator_OPERATOR_CASE_OF)
 	}
 	panic(fmt.Sprintf("a default with a node of kind %v", int(e.Kind)))
 }
@@ -4912,6 +5009,9 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Time:
 		// Include each form in each place.
 		n *= 2
+	case stmttest.Conditional:
+		// Include each form in each place, and each advice that is followed.
+		n *= 3
 	}
 	return uint64(n)
 }
@@ -6083,6 +6183,29 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"create table d (k int primary key, v blob default (randomblob(1.5))) strict, without rowid",
 	} {
 		add(src, i%2 == 0)
+	}
+	// CASE and the functions that give one of their arguments, in each place, with an operand that fails and
+	// that no choice takes, and with values of several types.
+	for i, src := range []string{
+		"select k, coalesce(s, 'none'), ifnull(k, 0), nullif(k, 1), iif(k > 1, s, 'one'), if(k = 1, 'one') from ts",
+		"select case when k = 1 then 'one' when k > 1 then s else 'less' end, case k when 1 then 'one' when null then 'none' end from ts",
+		"select coalesce(k, 1 / (1 - 1)), iif(k = 0, 1 / k, 0), case when k > 0 then 1 else 1 / (k - k) end from ts",
+		"select k from ts where coalesce(s, '') = '' and case k when 2 then 1 end is null",
+		"select k from ts where case when k > 1 and s = 'a' then 0 else 1 end = 1 order by k",
+		"select sum(case when k > 1 then 1 else 0 end), max(coalesce(s, 'none')), count(nullif(k, 1)), avg(iif(k > 1, 1, 0.5)) from ts",
+		"select case when k > 1 then 'more' end as c, count(*) from ts group by case when k > 1 then 'more' end having coalesce(max(k), 0) > 0 order by c",
+		"select case when k > 1 then k else 0.5 end as c from ts order by c",
+		"select x.k, coalesce(y.s, 'none') from ts as x left join ts as y on y.k = x.k and case when y.k > 1 then 1 else 0 end = 1",
+		"select x.k from ts as x left join ts as y on y.k = coalesce(x.k, 0)",
+		"update ts set s = case when k = 1 then nullif(s, s) else coalesce(s, 'none') end where ifnull(s, 'none') <> 'x' returning *",
+		"delete from ts where nullif(k, 1) > 0 returning k, iif(k > 2, 'more', 'less')",
+		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = coalesce(nullif(excluded.s, s), 'same') where iif(k > 0, 1, 0) = 1 returning s",
+		"create table d (k int primary key, v text default (case when 1 < 2 then coalesce(null, 'a') else 'b' end), w int default (iif(1 = 2, 1 / (1 - 1), nullif(3, 4)))) strict, without rowid",
+		"create table d (k int primary key, v int default (coalesce(1, 'a'))) strict, without rowid",
+		"select case when k = 1 or k = 2 then 1 end from ts",
+		"select coalesce(k), ifnull(k), nullif(k, 1, 2), iif(k) from ts",
+	} {
+		add(src, i%2 == 1 && !strings.Contains(src, " join "))
 	}
 	// Two calls of strftime in one statement, of which the second would read a later time than the
 	// first if it read the clock again, as the clock of the instance moves within a statement; each

@@ -19,7 +19,7 @@ import (
 // judges.
 func joined(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && (sel.Join.On != nil || stmttest.Conditional(sel) != "")
+	return ok && (sel.Join.On != nil || stmttest.FormOf(sel) != "")
 }
 
 // valued reports whether s is a select of the profile of the time with a condition between values or with
@@ -63,6 +63,8 @@ func (p *pair) judgeAdvice(got outcome) string {
 		reached = func(kind string) { p.y.reached("countdistinct: " + kind) }
 	case p.distinct:
 		reached = func(kind string) { p.y.reached(prefixOf(true) + kind) }
+	case p.advice == stmttest.Conditional.AdviceKind():
+		reached = func(kind string) { p.y.reached(p.advice + kind) }
 	case !p.ors:
 		reached = func(kind string) { p.y.reached(p.join.AdviceKind(prefixOf(false), kind)) }
 	}
@@ -78,7 +80,7 @@ func (p *pair) joinReached(src string) func(string) {
 	if sel == nil || !sel.Distinct || p.sets {
 		form := ""
 		if s != nil {
-			form = stmttest.Conditional(s)
+			form = stmttest.FormOf(s)
 		}
 		switch {
 		case form != "":

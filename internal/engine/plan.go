@@ -1102,10 +1102,17 @@ func formatExpr(e Expr) string {
 
 // formatArithmetic of the expression e: a literal as [formatExpr] prints it, a parameter by its
 // number, a column as the statement writes it, excluded.c as it writes its two names, a negation
-// with a - before its operand, a call with its argument, and every binary operator and comparison in
-// parentheses, so that the text shows the tree, and a test for NULL after its operand. OR and AND have
-// all their operands in one pair of parentheses.
+// with a - before its operand, a call with its arguments, a CASE as a statement writes it, and every
+// binary operator and comparison in parentheses, so that the text shows the tree, and a test for NULL
+// after its operand. OR and AND have all their operands in one pair of parentheses.
 func formatArithmetic(e stmt.Expression) string {
+	list := func(es []stmt.Expression, separator string) string {
+		texts := make([]string, len(es))
+		for i, o := range es {
+			texts[i] = formatArithmetic(o)
+		}
+		return strings.Join(texts, separator)
+	}
 	switch e.Kind {
 	case stmt.ExprValue:
 		return formatExpr(term(stmt.Term{Value: e.Value}))
@@ -1120,10 +1127,22 @@ func formatArithmetic(e stmt.Expression) string {
 	case stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat:
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Kind, " ", formatArithmetic(e.Operands[1]), ")")
 	case stmt.ExprCall:
-		if e.Function.Current() {
-			return fmt.Sprint(e.Function, "()")
+		return fmt.Sprint(e.Function, "(", list(e.Operands, ", "), ")")
+	case stmt.ExprCase, stmt.ExprMatch:
+		var b strings.Builder
+		b.WriteString("case ")
+		operands := e.Operands
+		if e.Kind == stmt.ExprMatch {
+			b.WriteString(formatArithmetic(operands[0]) + " ")
+			operands = operands[1:]
 		}
-		return fmt.Sprint(e.Function, "(", formatArithmetic(e.Operands[0]), ")")
+		for ; len(operands) > 1; operands = operands[2:] {
+			b.WriteString("when " + formatArithmetic(operands[0]) + " then " + formatArithmetic(operands[1]) + " ")
+		}
+		if len(operands) > 0 {
+			b.WriteString("else " + formatArithmetic(operands[0]) + " ")
+		}
+		return b.String() + "end"
 	case stmt.ExprAggregate:
 		if e.Aggregate == stmt.AggCountStar {
 			return e.Name.Raw + "(*)"
@@ -1141,20 +1160,12 @@ func formatArithmetic(e stmt.Expression) string {
 	case stmt.ExprIsNull:
 		return fmt.Sprint(formatArithmetic(e.Operands[0]), " ", e.Operator)
 	case stmt.ExprOr, stmt.ExprAnd:
-		operands := make([]string, len(e.Operands))
-		for i, o := range e.Operands {
-			operands[i] = formatArithmetic(o)
-		}
-		return fmt.Sprint("(", strings.Join(operands, " "+strings.ToLower(e.Kind.String())+" "), ")")
+		return fmt.Sprint("(", list(e.Operands, " "+strings.ToLower(e.Kind.String())+" "), ")")
 	case stmt.ExprIn:
 		if e.Subquery > 0 {
 			return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " (subquery ", e.Subquery, "))")
 		}
-		list := make([]string, len(e.Operands)-1)
-		for i, o := range e.Operands[1:] {
-			list[i] = formatArithmetic(o)
-		}
-		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " (", strings.Join(list, ", "), "))")
+		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " (", list(e.Operands[1:], ", "), "))")
 	}
 	panic(fmt.Sprintf("engine: an expression of kind %v", int(e.Kind)))
 }

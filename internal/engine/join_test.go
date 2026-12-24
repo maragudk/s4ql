@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -1323,7 +1324,14 @@ func TestLeftJoinEmpty(t *testing.T) {
 func (o *oracle) joinRows(t testing.TB) stmttest.JoinQuery {
 	return func(src string, args []any) ([]string, error) {
 		t.Helper()
+		// The length limit is that of the values of the statement, not of the text of its model.
+		if o.limit != 0 {
+			is.NotError(t, o.c.SetLengthLimit(math.MaxInt32))
+		}
 		s, err := o.c.Prepare(src)
+		if o.limit != 0 {
+			is.NotError(t, o.c.SetLengthLimit(o.limit))
+		}
 		if err != nil {
 			t.Fatalf("SQLite does not prepare the model of a join, %q: %v", src, err)
 		}
@@ -1508,7 +1516,7 @@ func judgeAdvice(c stmttest.Call, got answer, count func(string)) string {
 func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 	p.t.Helper()
 	prefix, what := "joins: ", "join"
-	if form := stmttest.Conditional(s); form != "" {
+	if form := stmttest.FormOf(s); form != "" {
 		prefix, what = form, "select"
 	}
 	return p.checkModel(c, prefix, what, func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
@@ -1551,6 +1559,15 @@ func (p *pair) checkModel(c stmttest.Call, prefix, what string, judge func(got a
 			p.y.add(c.Src, got)
 		} else {
 			count = nil
+		}
+		if len(c.Src) > p.o.limit && p.o.limit != 0 {
+			// The name of a result column can be longer than the length limit, and the model names none.
+			if err := p.o.prepare(t, c.Src); err != nil {
+				if want := sqliteAnswer(t, err).err; got.err != want {
+					return fmt.Sprintf("%q: the engine gives %v, and SQLite %v", c.Src, got, want)
+				}
+				continue
+			}
 		}
 		if failure := judge(got, event, forced, count); failure != "" {
 			return failure

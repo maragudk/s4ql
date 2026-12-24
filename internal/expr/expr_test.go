@@ -1150,6 +1150,8 @@ func TestCheck(t *testing.T) {
 	})
 
 	t.Run("should give an internal error that names the fault for a tree that the pass never gives", func(t *testing.T) {
+		compared := stmt.Expression{Kind: stmt.ExprCompare, Operator: stmt.OpEqual, Operands: []stmt.Expression{
+			{Kind: stmt.ExprValue, Value: stmt.Integer(1)}, {Kind: stmt.ExprValue, Value: stmt.Integer(1)}}}
 		column := stmt.Expression{Kind: stmt.ExprColumn, Column: stmt.Name{Value: "a"}}
 		text := stmt.Expression{Kind: stmt.ExprValue, Value: stmt.Text("a")}
 		for _, c := range []struct {
@@ -1190,6 +1192,11 @@ func TestCheck(t *testing.T) {
 			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncDate, Operands: []stmt.Expression{column}}, "a call of function 5 with 1 operands"},
 			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.Function(99), Operands: []stmt.Expression{column}}, "a call of function 99 with 1 operands"},
 			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.Function(99)}, "a call of function 99 with 0 operands"},
+			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncCoalesce, Operands: []stmt.Expression{column}}, "coalesce with 1 operands"},
+			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncIfnull, Operands: []stmt.Expression{column, column, column}}, "ifnull with 3 operands"},
+			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncIif, Operands: []stmt.Expression{column, column}}, "a column as a condition"},
+			{stmt.Expression{Kind: stmt.ExprMatch, Operands: []stmt.Expression{column, column}}, "CASE with 2 operands"},
+			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncCoalesce, Operands: []stmt.Expression{compared, column}}, "comparison of the operator 1 at the root"},
 			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncRandomblob, Operands: []stmt.Expression{{Kind: stmt.ExprValue, Value: stmt.Text("1")}}},
 				"a literal of stmt.Text as the length of randomblob"},
 			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncRandomblob, Operands: []stmt.Expression{{Kind: stmt.ExprValue, Value: stmt.Real(2)}}},
@@ -1273,6 +1280,14 @@ func TestProgram_Type(t *testing.T) {
 		{name: "should give a real for one of two arguments that is a real", src: "? * ?", args: []*s4qlpb.Value{integer(1), float(2)}, bound: expr.TypeReal},
 		{name: "should give a blob for randomblob", src: "randomblob(a)", typ: expr.TypeBlob, bound: expr.TypeBlob},
 		{name: "should give a blob for randomblob of a NULL argument, which it never gives NULL for", src: "randomblob(-?)", args: []*s4qlpb.Value{null()}, bound: expr.TypeBlob},
+		{name: "should give an integer for coalesce of integers and NULL", src: "coalesce(a, null, 1)", typ: expr.TypeInteger, bound: expr.TypeInteger},
+		{name: "should give a number for coalesce of an integer and a real", src: "coalesce(a, 1.5)", typ: expr.TypeNumber, bound: expr.TypeNumber},
+		{name: "should give several types for a CASE of a text and an integer", src: "case when a = 1 then s else a end", typ: expr.TypeMixed, bound: expr.TypeMixed},
+		{name: "should give a number for arithmetic of an integer and a number", src: "a + coalesce(a, 1.5)", typ: expr.TypeNumber, bound: expr.TypeNumber},
+		{name: "should give a real for arithmetic of a real and a number", src: "coalesce(a, 1.5) * c", typ: expr.TypeReal, bound: expr.TypeReal},
+		{name: "should give the type of the first argument for nullif", src: "nullif(c, null)", typ: expr.TypeReal, bound: expr.TypeReal},
+		{name: "should give the type of the other choice beside an argument that is NULL", src: "ifnull(?, x)", args: []*s4qlpb.Value{null()}, bound: expr.TypeBlob},
+		{name: "should give NULL for choices that are all NULL", src: "iif(a = 1, ?, null)", args: []*s4qlpb.Value{null()}, bound: expr.TypeNull},
 		{name: "should give text for hex of randomblob", src: "hex(randomblob(?))", args: []*s4qlpb.Value{integer(4)}, bound: expr.TypeText},
 	}
 	for _, test := range tests {
@@ -1685,6 +1700,9 @@ func TestBound_Eval_allocations(t *testing.T) {
 			{"hex(x)", textRow(null(), blob(make([]byte, 100)), null(), null()), nil, 1},
 			{"hex(?)", textRow(null(), null(), null(), null()), []*s4qlpb.Value{text("é")}, 1},
 			{"hex(?)", textRow(null(), null(), null(), null()), []*s4qlpb.Value{null()}, 0},
+			{"case s when 'b' then t when 'a' then s else 'c' end", textRow(text("a"), null(), text("c"), null()), nil, 0},
+			{"iif(s = 'b' and t is null, 'x', coalesce(null, t, s))", textRow(text("a"), null(), text("c"), null()), nil, 0},
+			{"nullif(s, t)", textRow(text("a"), null(), text("c"), null()), nil, 0},
 			{"hex(x'0102')", textRow(null(), null(), null(), null()), nil, 1},
 			{"'m_' || lower(hex(x))", textRow(null(), blob([]byte{1, 0x23}), null(), null()), nil, 2},
 			{"'m_' || lower(hex(x))", textRow(null(), blob([]byte{1, 0xab}), null(), null()), nil, 3},

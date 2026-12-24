@@ -172,7 +172,7 @@ func TestPlanOrWrite_sets(t *testing.T) {
 	})
 }
 
-func TestConditional(t *testing.T) {
+func TestFormOf(t *testing.T) {
 	for _, test := range []struct{ src, want string }{
 		{"select k from a where k in (select k from b) or k = 1", "in: "},
 		{"update a set g = 1 where k in (select k from b)", "in: "},
@@ -184,6 +184,6 @@ func TestConditional(t *testing.T) {
 	} {
 		s, err := stmt.Check(test.src)
 		is.NotError(t, err)
-		is.Equal(t, test.want, stmttest.Conditional(s), test.src)
+		is.Equal(t, test.want, stmttest.FormOf(s), test.src)
 	}
 }

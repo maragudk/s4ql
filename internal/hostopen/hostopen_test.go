@@ -30,7 +30,7 @@ func TestOpen(t *testing.T) {
 		s3test.Isolate(t)
 		s3 := s3test.NewServer(t)
 		at := time.Date(2001, 2, 3, 4, 5, 6, 789_999_999, time.UTC)
-		db, err := hostopen.Open(t.Context(), standing{Host: host.New(), at: at}, s4ql.Options{
+		db, err := hostopen.Open(t.Context(), standing{Host: host.New(), at: at}, nil, s4ql.Options{
 			Bucket: "bucket", Prefix: "db", Endpoint: s3.URL, Region: "us-east-1", AccessKeyID: "test", SecretAccessKey: "test",
 			PathStyle: true, CacheDir: t.TempDir(), CloseTimeout: time.Minute,
 		})
@@ -46,7 +46,7 @@ func TestOpen(t *testing.T) {
 	t.Run("should give each row that one statement changes its own bytes of the production host's randomblob", func(t *testing.T) {
 		s3test.Isolate(t)
 		s3 := s3test.NewServer(t)
-		db, err := hostopen.Open(t.Context(), host.New(), s4ql.Options{
+		db, err := hostopen.Open(t.Context(), host.New(), nil, s4ql.Options{
 			Bucket: "bucket", Prefix: "db", Endpoint: s3.URL, Region: "us-east-1", AccessKeyID: "test", SecretAccessKey: "test",
 			PathStyle: true, CacheDir: t.TempDir(), CloseTimeout: time.Minute,
 		})
@@ -70,7 +70,7 @@ func TestOpen(t *testing.T) {
 	})
 
 	t.Run("should fail for options of another type than s4ql's", func(t *testing.T) {
-		_, err := hostopen.Open(t.Context(), host.New(), &s4ql.Options{})
+		_, err := hostopen.Open(t.Context(), host.New(), nil, &s4ql.Options{})
 		is.Equal(t, "s4ql: open: options of type *s4ql.Options", err.Error())
 	})
 }
@@ -80,7 +80,7 @@ func TestSet(t *testing.T) {
 		var recovered any
 		func() {
 			defer func() { recovered = recover() }()
-			hostopen.Set(func(context.Context, host.Host, any) (*sql.DB, error) {
+			hostopen.Set(func(context.Context, host.Host, *uint64, any) (*sql.DB, error) {
 				return nil, nil
 			})
 		}()

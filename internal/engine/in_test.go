@@ -623,6 +623,29 @@ func TestEngine_inSubquery(t *testing.T) {
 		}
 	})
 
+	t.Run("should give SQLite's rows with CASE and the functions that choose on both sides", func(t *testing.T) {
+		d := newDuo(t, 0, inSubquerySetUp...)
+		for _, src := range []string{
+			"select k from t where case when n > 1 then a else k end in (select a from u) order by k",
+			"select k from t where a in (select case when a > 5 then a else 1 end from u) order by k",
+			"select k from t where a in (select distinct coalesce(a, 20) from u where case when k > 1 then 1 else 0 end = 1) order by k",
+			"select k from t where coalesce(a, 10) not in (select coalesce(a, 7) from u) order by k",
+			"select k from t where s in (select case when a > 5 then s end from u) order by k",
+			"select k from t where s not in (select nullif(s, 'z') from u) order by k",
+			"select a, count(*) from t group by a having iif(a > 5, a, 1) in (select a from u) order by a",
+			"select a, count(*) from t group by a having max(k) in (select max(case when a > 5 then k else 1 end) from u) order by a",
+		} {
+			d.run(src).ok()
+		}
+		for _, src := range []string{
+			"update t set n = coalesce(a, 1) where iif(a > 15, a, 10) in (select ifnull(a, 20) from u)",
+			"delete from t where coalesce(a, 1) in (select ifnull(a, 1) from u)",
+		} {
+			d.run(src).ok()
+			d.same()
+		}
+	})
+
 	t.Run("should give SQLite's rows of an update and a delete, whose subquery sees the table as it was before the statement", func(t *testing.T) {
 		for _, src := range []string{
 			"update t set a = a + 1 where k in (select k from u)",
@@ -1299,6 +1322,23 @@ func TestEngine_inSubqueryRefusals(t *testing.T) {
 				is.Equal(t, "", got.err, got.message)
 				is.EqualSlice(t, slices.Sorted(slices.Values(want.rows)), slices.Sorted(slices.Values(got.rows)), refused)
 			}
+		}
+	})
+
+	t.Run("should refuse values of several types on either side, and say to give them one", func(t *testing.T) {
+		d := newDuo(t, 0, inSubquerySetUp...)
+		const one = "; write every value that CASE or the function gives with one type, such as 0.0 instead of 0 beside a real"
+		for _, test := range []struct{ src, message, instead string }{
+			{"select k from t where case when n > 1 then r else 2 end in (select r from u)", "subquery 1, of the column u.r of type REAL, compared with an expression of type integer or real", "select k from t where case when n > 1 then r else 2.0 end in (select r from u)"},
+			{"select k from t where r in (select case when a > 5 then r else 0 end from u)", "subquery 1, of an expression of type integer or real, compared with the column t.r of type REAL", "select k from t where r in (select case when a > 5 then r else 0.0 end from u)"},
+			{"select r from t group by r having case when r > 1.0 then r else 0 end in (select r from u)", "integers and reals compared with a real", "select r from t group by r having case when r > 1.0 then r else 0.0 end in (select r from u)"},
+			{"select r from t group by r having r in (select case when a > 5 then r else 0 end from u)", "a real compared with integers and reals", "select r from t group by r having r in (select case when a > 5 then r else 0.0 end from u)"},
+		} {
+			got := d.i.query(test.src)
+			is.Equal(t, "not supported", got.err, test.src)
+			message, _, _ := strings.Cut(got.message, " (at offset ")
+			is.Equal(t, "s4ql: not supported: "+test.message+one, message, test.src)
+			is.Equal(t, d.o.run(t, test.src).String(), d.i.query(test.instead).String(), test.instead)
 		}
 	})
 

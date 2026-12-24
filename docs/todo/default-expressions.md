@@ -37,7 +37,7 @@ Each with s4ql's `not supported` error, by a name of its own. The names are rows
 
 - A default whose type is not its column's, such as `v real default (1 + 1)` and `v int default ('x')`: `DEFAULT of another type than its column`, at the opening parenthesis.
 - An expression of more than 10,000 literals, operators, and calls (`stmt.MaxDefaultNodes`, the format's bound): `DEFAULT of more than 10,000 literals, operators, and calls`.
-- A function that s4ql does not have, such as `upper(...)` and `abs(...)`: `function other than lower, hex, randomblob, and those of date and time`.
+- A function that s4ql does not have, such as `upper(...)` and `abs(...)`: `function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time`.
 - A function that expressions have and that `defaultFunctions` does not list: `function that a DEFAULT does not take`. No statement gets this message today, since the list holds every function of the pass. It waits for the next function that expressions get before a decision puts it among the functions of a default, and `TestRecognize_defaultFunctions` reaches it by taking `hex` out of the list.
 - A comparison, such as `default (1 = 1)`: `comparison in a DEFAULT`. `and`: `AND in a DEFAULT`. `or`: `OR in a DEFAULT`. `is null` and `is not null`: `IS`. `not`, so also `not exists`: `NOT operator`.
 - What an expression refuses anywhere keeps its name: `parentheses` for `((1))`, `+ sign`, `hex literal`, `division by zero` for a literal zero as the divisor, `string in arithmetic`, `number in a concatenation`, `number as an argument`, `numbered parameter`, `named parameter`, and `subquery` for a subquery as an operand.
@@ -120,7 +120,7 @@ goqite's own table is `strict` only, and `without rowid` stays s4ql's requiremen
 
 Each with s4ql's `not supported` error when the table is created, by the name that it has outside a default.
 
-- Every other function, such as `upper('a')` and `abs(1)`: `function other than lower, hex, randomblob, and those of date and time`.
+- Every other function, such as `upper('a')` and `abs(1)`: `function other than lower, hex, randomblob, coalesce, ifnull, nullif, iif, and those of date and time`.
 - `strftime` with a time value other than `'now'`, such as `strftime('%Y', '2026-01-01')`: `time value other than 'now'`. With a modifier, such as `strftime('%Y', 'now', 'utc')`: `modifier of a date and time function`. Both hold for `date` and the others too, and each message says what to write instead. Without a format: `strftime without a format`.
 - `timediff('now', 'now')`: `timediff`.
 - `random()`: `random other than randomblob`.
@@ -235,6 +235,15 @@ An independent review of the pull request found no wrong answer, no broken rule,
 - **The path of a refusal of a tree 101 deep** was its whole path, about 2.5 KB: it is now its first and last eight steps, and the number between.
 - **The old default in field 4 is refused "as newer"**, and **the count of arguments comes before "not constant"**: no action, as the review says.
 - **The cache's encoding** stays: the tree in the table's own `create table`.
+
+## `case` and the functions that give one of their arguments, in a default
+
+Built on 2026-12-23, with the rest of [the step](expressions.md#case-coalesce-ifnull-nullif-and-iif). A default may hold `case`, `coalesce`, `ifnull`, `nullif`, `iif`, and `if`, with conditions inside them.
+
+- **NULL is stored where one of them may give it,** and as a side of a comparison or of `in`. A literal NULL anywhere else stays refused, and so does a default whose every value is NULL.
+- **The types are judged when the table is created.** A default that may give a value of another type than its column is refused, also where the values that it gives today would do: `default (iif(1 = 1, 1, 'a'))` on an `int` column. A comparison that may meet two types is refused with advice of its own, since a default has no argument that decides it.
+- **A default may give NULL for a column that takes none,** as `default (nullif(1, 1))` on a `not null` column. The insert then fails with SQLite's `NOT NULL constraint failed`, as for `strftime`.
+- **The vectors** have a fourth section of 3,463 trees for them, with each operand that is not taken and would fail.
 
 ## The review of #326 (`strftime` and `randomblob`), and the round after it
 

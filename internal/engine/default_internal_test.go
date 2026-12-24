@@ -28,6 +28,13 @@ func TestStoredDefault(t *testing.T) {
 		return stmt.Expression{Kind: stmt.ExprCall, Function: f, Operands: []stmt.Expression{x}}
 	}
 	current := func(f stmt.Function) stmt.Expression { return stmt.Expression{Kind: stmt.ExprCall, Function: f} }
+	calls := func(f stmt.Function, operands ...stmt.Expression) stmt.Expression {
+		return stmt.Expression{Kind: stmt.ExprCall, Function: f, Operands: operands}
+	}
+	compares := func(o stmt.Operator, a, b stmt.Expression) stmt.Expression {
+		return stmt.Expression{Kind: stmt.ExprCompare, Operator: o, Operands: []stmt.Expression{a, b}}
+	}
+	null := value(stmt.Null{})
 	// The kind of a literal and its value, written here and not by the library, whose text of a
 	// message is not stable.
 	text := func(v *s4qlpb.Value) string {
@@ -40,6 +47,8 @@ func TestStoredDefault(t *testing.T) {
 			return fmt.Sprintf("text:%q", v.GetText())
 		case s4qlpb.Value_Blob_case:
 			return fmt.Sprintf("blob:%q", v.GetBlob())
+		case s4qlpb.Value_Null_case:
+			return "null"
 		}
 		return fmt.Sprint("kind:", v.WhichKind())
 	}
@@ -64,6 +73,16 @@ func TestStoredDefault(t *testing.T) {
 			{current(stmt.FuncDatetime), "datetime()"},
 			{op(stmt.ExprSubtract, current(stmt.FuncUnixepoch), value(stmt.Integer(86400))), "(unixepoch() - integer:86400)"},
 			{op(stmt.ExprNegate, current(stmt.FuncJulianday)), "-(julianday())"},
+			{calls(stmt.FuncCoalesce, null, value(stmt.Integer(1)), value(stmt.Integer(2))), "coalesce(null, integer:1, integer:2)"},
+			{calls(stmt.FuncIfnull, null, value(stmt.Text("a"))), `ifnull(null, text:"a")`},
+			{calls(stmt.FuncNullif, value(stmt.Integer(1)), value(stmt.Integer(2))), "nullif(integer:1, integer:2)"},
+			{calls(stmt.FuncIif, compares(stmt.OpLess, value(stmt.Integer(1)), value(stmt.Integer(2))), value(stmt.Real(1.5))), "iif(integer:1 < integer:2, real:1.5)"},
+			{calls(stmt.FuncIf, compares(stmt.OpGreaterOrEqual, null, value(stmt.Integer(2))), value(stmt.Integer(1)), null), "if(null >= integer:2, integer:1, null)"},
+			{op(stmt.ExprCase, compares(stmt.OpEqual, value(stmt.Integer(1)), value(stmt.Integer(2))), value(stmt.Text("a")), compares(stmt.OpNotEqual, value(stmt.Integer(1)), null), null), `case when integer:1 = integer:2 then text:"a" when integer:1 != null then null end`},
+			{op(stmt.ExprCase, op(stmt.ExprAnd, compares(stmt.OpLessOrEqual, value(stmt.Integer(1)), value(stmt.Integer(2))), compares(stmt.OpGreater, value(stmt.Integer(3)), value(stmt.Integer(4))), compares(stmt.OpGreater, value(stmt.Integer(5)), value(stmt.Integer(6)))), value(stmt.Integer(1)), value(stmt.Integer(0))), "case when integer:1 <= integer:2 and integer:3 > integer:4 and integer:5 > integer:6 then integer:1 else integer:0 end"},
+			{op(stmt.ExprMatch, value(stmt.Integer(1)), value(stmt.Integer(2)), value(stmt.Text("a")), null, value(stmt.Text("b")), value(stmt.Text("c"))), `case integer:1 when integer:2 then text:"a" when null then text:"b" else text:"c" end`},
+			{op(stmt.ExprCase, stmt.Expression{Kind: stmt.ExprIn, Operator: stmt.OpIn, Operands: []stmt.Expression{value(stmt.Integer(1)), value(stmt.Integer(2)), null}}, value(stmt.Integer(1)), stmt.Expression{Kind: stmt.ExprIn, Operator: stmt.OpNotIn, Operands: []stmt.Expression{null, value(stmt.Integer(2))}}, value(stmt.Integer(3))), "case when integer:1 IN (integer:2, null) then integer:1 when null NOT IN (integer:2) then integer:3 end"},
+			{op(stmt.ExprCase, stmt.Expression{Kind: stmt.ExprIsNull, Operator: stmt.OpIsNull, Operands: []stmt.Expression{op(stmt.ExprNegate, value(stmt.Integer(1)))}}, value(stmt.Integer(1)), stmt.Expression{Kind: stmt.ExprIsNull, Operator: stmt.OpIsNotNull, Operands: []stmt.Expression{op(stmt.ExprNegate, value(stmt.Integer(2)))}}, value(stmt.Integer(3))), "case when -(integer:1) IS NULL then integer:1 when -(integer:2) IS NOT NULL then integer:3 end"},
 			{op(stmt.ExprConcat, value(stmt.Text("m_")), call(stmt.FuncLower, call(stmt.FuncHex, call(stmt.FuncRandomblob, value(stmt.Integer(16)))))), `(text:"m_" || lower(hex(randomblob(integer:16))))`},
 			{op(stmt.ExprSubtract, op(stmt.ExprSubtract, value(stmt.Integer(9)), value(stmt.Integer(10))), value(stmt.Integer(1))), "((integer:9 - integer:10) - integer:1)"},
 			{op(stmt.ExprSubtract, value(stmt.Integer(9)), op(stmt.ExprSubtract, value(stmt.Integer(10)), value(stmt.Integer(1)))), "(integer:9 - (integer:10 - integer:1))"},
@@ -96,6 +115,10 @@ func TestStoredDefault(t *testing.T) {
 				typ, argument = "int", ""
 			case stmt.FuncJulianday:
 				typ, argument = "real", ""
+			case stmt.FuncCoalesce, stmt.FuncIfnull, stmt.FuncNullif:
+				argument = "'a', 'b'"
+			case stmt.FuncIif, stmt.FuncIf:
+				argument = "1 = 1, 'a'"
 			}
 			_, err := stmt.Check("create table t (k int primary key, v " + typ + " default (" + f.String() + "(" + argument + "))) strict, without rowid")
 			is.NotError(t, err, f.String())
@@ -128,8 +151,10 @@ func TestStoredDefault(t *testing.T) {
 			op(stmt.ExprAdd, value(stmt.Integer(1)), value(stmt.Null{})),
 			{Kind: stmt.ExprColumn, Column: stmt.Name{Raw: "v", Value: "v"}},
 			op(stmt.ExprAdd, value(stmt.Integer(1)), stmt.Expression{Kind: stmt.ExprParameter, Parameter: 1}),
-			{Kind: stmt.ExprCompare, Operator: stmt.OpEqual, Operands: []stmt.Expression{value(stmt.Integer(1)), value(stmt.Integer(1))}},
-			call(stmt.FuncJulianday+1, value(stmt.Text("a"))),
+			call(stmt.FuncLower, null),
+			compares(stmt.OpExists, value(stmt.Integer(1)), value(stmt.Integer(1))),
+			calls(stmt.FuncCoalesce, null, op(stmt.ExprNegate, null)),
+			call(stmt.Function(99), value(stmt.Text("a"))),
 		} {
 			_, err := storedDefault(e)
 			is.True(t, errors.Is(err, ErrInternal), fmt.Sprintf("%#v: %v", e, err))
@@ -164,6 +189,19 @@ func TestDefaultExpression(t *testing.T) {
 			"a NULL inside":                    operation(s4qlpb.Operator_OPERATOR_NEGATE, s4qlpb.Expression_builder{Literal: null()}.Build()),
 			"a literal of no kind":             operation(s4qlpb.Operator_OPERATOR_NEGATE, s4qlpb.Expression_builder{Literal: &s4qlpb.Value{}}.Build()),
 			"a node of no kind":                {},
+			"a NULL alone":                     s4qlpb.Expression_builder{Literal: null()}.Build(),
+			"a NULL inside a call":             call(s4qlpb.Function_FUNCTION_HEX, s4qlpb.Expression_builder{Literal: null()}.Build()),
+			"a NULL inside AND":                operation(s4qlpb.Operator_OPERATOR_AND, s4qlpb.Expression_builder{Literal: null()}.Build(), literal(1)),
+			"a coalesce of one argument":       call(s4qlpb.Function_FUNCTION_COALESCE, literal(1)),
+			"an ifnull of three arguments":     call(s4qlpb.Function_FUNCTION_IFNULL, literal(1), literal(2), literal(3)),
+			"a nullif of three arguments":      call(s4qlpb.Function_FUNCTION_NULLIF, literal(1), literal(2), literal(3)),
+			"an iif of one argument":           call(s4qlpb.Function_FUNCTION_IIF, literal(1)),
+			"a comparison of three operands":   operation(s4qlpb.Operator_OPERATOR_EQUAL, literal(1), literal(2), literal(3)),
+			"a test for NULL of two operands":  operation(s4qlpb.Operator_OPERATOR_IS_NULL, literal(1), literal(2)),
+			"an IN of no list":                 operation(s4qlpb.Operator_OPERATOR_IN, literal(1)),
+			"an AND of one operand":            operation(s4qlpb.Operator_OPERATOR_AND, literal(1)),
+			"a CASE of one operand":            operation(s4qlpb.Operator_OPERATOR_CASE, literal(1)),
+			"a CASE of a value and one WHEN":   operation(s4qlpb.Operator_OPERATOR_CASE_OF, literal(1), literal(2)),
 			"a node of no kind as an operand":  operation(s4qlpb.Operator_OPERATOR_NEGATE, &s4qlpb.Expression{}),
 			"a node of no kind as an argument": call(s4qlpb.Function_FUNCTION_LOWER, &s4qlpb.Expression{}),
 		} {
@@ -178,6 +216,7 @@ func TestDefaultExpression(t *testing.T) {
 // fails with the same error, in every later version. A change of a line of this test is a change of
 // a stored meaning, which takes a new value of the enumeration, and a new line here, instead.
 func TestDefault_meanings(t *testing.T) {
+	operators, functions := map[int32]bool{}, map[int32]bool{}
 	integer := func(v int64) *s4qlpb.Expression {
 		return s4qlpb.Expression_builder{Literal: s4qlpb.Value_builder{Integer: new(v)}.Build()}.Build()
 	}
@@ -195,6 +234,28 @@ func TestDefault_meanings(t *testing.T) {
 	}
 	call := func(number int32, arguments ...*s4qlpb.Expression) *s4qlpb.Expression {
 		return s4qlpb.Expression_builder{Call: s4qlpb.Call_builder{Function: new(s4qlpb.Function(number)), Arguments: arguments}.Build()}.Build()
+	}
+	none := s4qlpb.Expression_builder{Literal: null()}.Build()
+	fails := operation(5, integer(1), integer(0))
+	compared := func(e *s4qlpb.Expression) *s4qlpb.Expression { return operation(7, e, integer(1)) }
+	yes, no, unknown := compared(integer(1)), compared(integer(2)), compared(none)
+	// truths of the operators of the numbers on the operands: 1 for true and 0 for false or NULL, of each.
+	// An operator and its opposite both give 0 where they are NULL.
+	truths := func(numbers ...int32) func(...*s4qlpb.Expression) *s4qlpb.Expression {
+		return func(operands ...*s4qlpb.Expression) *s4qlpb.Expression {
+			var all *s4qlpb.Expression
+			for _, n := range numbers {
+				o := operation(n, operands...)
+				one := operation(18, o, text("1"), text("0"))
+				operators[n] = true
+				if all == nil {
+					all = one
+				} else {
+					all = operation(6, all, one)
+				}
+			}
+			return all
+		}
 	}
 	const smallest, largest = math.MinInt64, math.MaxInt64
 	// The length limit of the computation, under which a text of 1001 bytes is too long.
@@ -240,7 +301,6 @@ func TestDefault_meanings(t *testing.T) {
 		}
 	}
 
-	operators, functions := map[int32]bool{}, map[int32]bool{}
 	for _, c := range []struct {
 		name string
 		tree *s4qlpb.Expression
@@ -339,6 +399,53 @@ func TestDefault_meanings(t *testing.T) {
 		{name: "unixepoch() after 9999", tree: call(8), at: after, fail: expr.ErrTimeRange},
 		{name: "julianday() after 9999", tree: call(9), at: after, fail: expr.ErrTimeRange},
 		{name: "unixepoch() - 86400", tree: operation(3, call(8), integer(86400)), want: "integer 1796303655"},
+		// FUNCTION_COALESCE = 10: the first argument that is not NULL, and no argument after it.
+		{name: "coalesce(NULL, 2, 1 / 0)", tree: call(10, none, integer(2), fails), want: "integer 2"},
+		{name: "coalesce(NULL, NULL)", tree: call(10, none, none), want: "null"},
+		{name: "coalesce(NULL, 1 / 0, 2)", tree: call(10, none, fails, integer(2)), fail: expr.ErrDivisionByZero},
+		// FUNCTION_IFNULL = 11.
+		{name: "ifnull('a', 'b')", tree: call(11, text("a"), text("b")), want: `text "a"`},
+		{name: "ifnull(NULL, 'b')", tree: call(11, none, text("b")), want: `text "b"`},
+		{name: "ifnull(1, 1 / 0)", tree: call(11, integer(1), fails), want: "integer 1"},
+		// FUNCTION_NULLIF = 12: both arguments are computed, and NULL equals nothing.
+		{name: "nullif(1, 2)", tree: call(12, integer(1), integer(2)), want: "integer 1"},
+		{name: "nullif(2, 2)", tree: call(12, integer(2), integer(2)), want: "null"},
+		{name: "nullif(1, NULL)", tree: call(12, integer(1), none), want: "integer 1"},
+		{name: "nullif(NULL, 1 / 0)", tree: call(12, none, fails), fail: expr.ErrDivisionByZero},
+		{name: "nullif('a', 'A')", tree: call(12, text("a"), text("A")), want: `text "a"`},
+		// FUNCTION_IIF = 13 and FUNCTION_IF = 14.
+		{name: "iif(1 = 1, 'a', 'b')", tree: call(13, yes, text("a"), text("b")), want: `text "a"`},
+		{name: "iif(1 = 2, 1 / 0, 7)", tree: call(13, no, fails, integer(7)), want: "integer 7"},
+		{name: "iif(1 = NULL, 'a')", tree: call(13, unknown, text("a")), want: "null"},
+		{name: "iif(1 = 2, 'a', 1 = 1, 'b', 'c')", tree: call(13, no, text("a"), yes, text("b"), text("c")), want: `text "b"`},
+		{name: "if(1 = 2, 'a', 'b')", tree: call(14, no, text("a"), text("b")), want: `text "b"`},
+		{name: "if(1 = 1, 'a')", tree: call(14, yes, text("a")), want: `text "a"`},
+		// OPERATOR_EQUAL = 7 to OPERATOR_GREATER_OR_EQUAL = 12, each true, and false or NULL.
+		{name: "the six comparisons of 1 and 2", tree: truths(7, 8, 9, 10, 11, 12)(integer(1), integer(2)), want: `text "011100"`},
+		{name: "the six comparisons of 2 and 2", tree: truths(7, 8, 9, 10, 11, 12)(integer(2), integer(2)), want: `text "100101"`},
+		{name: "the six comparisons of 'b' and 'B'", tree: truths(7, 8, 9, 10, 11, 12)(text("b"), text("B")), want: `text "010011"`},
+		{name: "the six comparisons of 1 and NULL", tree: truths(7, 8, 9, 10, 11, 12)(integer(1), none), want: `text "000000"`},
+		// OPERATOR_IS_NULL = 13 and OPERATOR_IS_NOT_NULL = 14.
+		{name: "the tests of NULL for NULL", tree: truths(13, 14)(call(10, none, none)), want: `text "10"`},
+		{name: "the tests of 1 for NULL", tree: truths(13, 14)(call(10, none, integer(1))), want: `text "01"`},
+		// OPERATOR_IN = 15 and OPERATOR_NOT_IN = 16.
+		{name: "2 in and not in (1, 2)", tree: truths(15, 16)(integer(2), integer(1), integer(2)), want: `text "10"`},
+		{name: "2 in and not in (1, 3)", tree: truths(15, 16)(integer(2), integer(1), integer(3)), want: `text "01"`},
+		{name: "2 in and not in (1, NULL)", tree: truths(15, 16)(integer(2), integer(1), none), want: `text "00"`},
+		{name: "2 in and not in (NULL, 2)", tree: truths(15, 16)(integer(2), none, integer(2)), want: `text "10"`},
+		// OPERATOR_AND = 17: no operand after the first that is false or NULL.
+		{name: "yes and yes and yes", tree: truths(17)(yes, yes, yes), want: `text "1"`},
+		{name: "yes and no and an error", tree: truths(17)(yes, no, compared(fails)), want: `text "0"`},
+		{name: "yes and an error", tree: truths(17)(yes, compared(fails)), fail: expr.ErrDivisionByZero},
+		// OPERATOR_CASE = 18: the first WHEN that is true decides.
+		{name: "case when no then 1 / 0 when yes then 2 when yes then 3 else 1 / 0 end", tree: operation(18, no, fails, yes, integer(2), yes, integer(3), fails), want: "integer 2"},
+		{name: "case when NULL then 1 end", tree: operation(18, unknown, integer(1)), want: "null"},
+		{name: "case when no then 1 else 5 end", tree: operation(18, no, integer(1), integer(5)), want: "integer 5"},
+		// OPERATOR_CASE_OF = 19: NULL is equal to nothing.
+		{name: "case 2 when 1 then 'a' when 2 then 'b' else 'c' end", tree: operation(19, integer(2), integer(1), text("a"), integer(2), text("b"), text("c")), want: `text "b"`},
+		{name: "case NULL when NULL then 'a' else 'c' end", tree: operation(19, none, none, text("a"), text("c")), want: `text "c"`},
+		{name: "case 2 when 2 then 1 when 1 / 0 then 3 end", tree: operation(19, integer(2), integer(2), integer(1), fails, integer(3)), want: "integer 1"},
+		{name: "case 2 when 1 then 1 end", tree: operation(19, integer(2), integer(1), integer(1)), want: "null"},
 	} {
 		if o := c.tree.GetOperation(); c.tree.HasOperation() {
 			operators[int32(o.GetOperator())] = true
@@ -427,6 +534,9 @@ func TestDefault_typings(t *testing.T) {
 	}
 	taken := 0
 	for f, function := range storedFunctions {
+		if (stmt.Expression{Kind: stmt.ExprCall, Function: f}).Chooses() {
+			continue
+		}
 		for _, a := range arguments {
 			x := stmt.Expression{Kind: stmt.ExprCall, Function: f, Operands: []stmt.Expression{{Kind: stmt.ExprValue, Value: a.value}}}
 			literal, err := eval(term(stmt.Term{Value: a.value}), nil)
@@ -464,6 +574,53 @@ func TestDefault_typings(t *testing.T) {
 	}
 	// lower and strftime of text, hex of text and of a blob, and randomblob of an integer.
 	is.Equal(t, 5, taken)
+
+	// A function that chooses gives the type of its arguments, where that is one.
+	call := func(f stmt.Function, operands []stmt.Expression) stmt.Expression {
+		return stmt.Expression{Kind: stmt.ExprCall, Function: f, Operands: operands}
+	}
+	taken = 0
+	for f := range storedFunctions {
+		if !(stmt.Expression{Kind: stmt.ExprCall, Function: f}).Chooses() {
+			continue
+		}
+		for _, a := range arguments {
+			for _, b := range arguments {
+				texts := []string{a.text, b.text}
+				operands := []stmt.Expression{{Kind: stmt.ExprValue, Value: a.value}, {Kind: stmt.ExprValue, Value: b.value}}
+				if f == stmt.FuncIif || f == stmt.FuncIf {
+					texts = append([]string{"1 = 1"}, texts...)
+					one := stmt.Expression{Kind: stmt.ExprValue, Value: stmt.Integer(1)}
+					operands = append([]stmt.Expression{{Kind: stmt.ExprCompare, Operator: stmt.OpEqual, Operands: []stmt.Expression{one, one}}}, operands...)
+				}
+				x := call(f, operands)
+				tree, err := storedDefault(x)
+				is.NotError(t, err)
+				for _, c := range types {
+					name := fmt.Sprintf("%v(%v) as the default of a column of type %v", f, strings.Join(texts, ", "), c.name)
+					ct := s4qlpb.CreateTable_builder{Table: new("t"), Columns: []*s4qlpb.Column{
+						s4qlpb.Column_builder{Name: new("k"), Type: new(s4qlpb.Type_TYPE_INT)}.Build(),
+						s4qlpb.Column_builder{Name: new("v"), Type: new(c.typ), Nullable: new(true), Default: tree}.Build(),
+					}, PrimaryKey: []uint32{0}}.Build()
+					inFormat := format.CheckCreateTable(ct) == nil
+					_, err := stmt.Check("create table t (k int primary key, v " + c.name + " default (" + f.String() + "(" + strings.Join(texts, ", ") + "))) strict, without rowid")
+					is.Equal(t, inFormat, err == nil, fmt.Sprint(name, ": the format and the pass: ", err))
+					program, err := expr.Check(x, func(stmt.Name) (expr.Column, error) { return expr.Column{}, errors.New("a column") })
+					inEvaluator := false
+					if err == nil {
+						typ, ok := program.Type()
+						inEvaluator = ok && typ == c.class
+					}
+					is.Equal(t, inFormat, inEvaluator, name+": the format and the evaluator")
+					if inFormat {
+						taken++
+					}
+				}
+			}
+		}
+	}
+	// Each of the five functions with two arguments of each of the four types.
+	is.Equal(t, 5*4, taken)
 }
 
 // withoutSpans is the expression e with the spans of its nodes cleared.

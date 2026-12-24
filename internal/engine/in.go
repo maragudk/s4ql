@@ -469,10 +469,10 @@ func (s *subqueries) setAt(number int, op stmt.Operator) (*inner, error) {
 	return in, nil
 }
 
-// convert gives what to write instead of a comparison with e whose types do not meet, if e is the subquery
-// of IN, or "".
-func (s *subqueries) convert(e Expr) string {
-	if sub, ok := e.(*Subquery); ok {
+// convert gives what to write instead of a comparison with e whose classes a and b do not meet, if e is the
+// subquery of IN and each class is of one type, or "".
+func (s *subqueries) convert(e Expr, a, b class) string {
+	if sub, ok := e.(*Subquery); ok && !a.several() && !b.several() {
 		if in, err := s.at(sub, nil); err == nil && in.set != nil {
 			return expr.ConvertSet
 		}
@@ -518,6 +518,10 @@ func (s *inSet) Type() expr.Type {
 		return expr.TypeText
 	case classBlob:
 		return expr.TypeBlob
+	case classNumbers:
+		return expr.TypeNumber
+	case classMixed:
+		return expr.TypeMixed
 	}
 	return expr.TypeNull
 }

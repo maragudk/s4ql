@@ -658,6 +658,16 @@ var plantable = map[string]func(b *bugs){
 	"inLimitDropped":          func(b *bugs) { b.inLimitDropped = true },
 	"inErrorLost":             func(b *bugs) { b.inErrorLost = true },
 	"inHavingEarly":           func(b *bugs) { b.inHavingEarly = true },
+
+	"choiceEager":    func(b *bugs) { b.choiceEager = true },
+	"coalesceLast":   func(b *bugs) { b.coalesceLast = true },
+	"ifnullTurned":   func(b *bugs) { b.ifnullTurned = true },
+	"nullifSecond":   func(b *bugs) { b.nullifSecond = true },
+	"caseLastTrue":   func(b *bugs) { b.caseLastTrue = true },
+	"caseNullTrue":   func(b *bugs) { b.caseNullTrue = true },
+	"caseElseZero":   func(b *bugs) { b.caseElseZero = true },
+	"caseNullsEqual": func(b *bugs) { b.caseNullsEqual = true },
+	"caseFirstType":  func(b *bugs) { b.caseFirstType = true },
 }
 
 // The names of the event and of its attributes, for the tests of the telemetry.

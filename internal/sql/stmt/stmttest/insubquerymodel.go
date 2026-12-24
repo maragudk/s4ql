@@ -30,9 +30,9 @@ func HasSet(s stmt.Statement) bool {
 	return false
 }
 
-// Conditional gives the prefix of the kinds of the statement s that [JoinModel] and [OrWrite] judge for its
+// FormOf gives the prefix of the kinds of the statement s that [JoinModel] and [OrWrite] judge for its
 // conditions: "in: " for one with IN of a subquery, "or: " for another one with an OR, and "" for any other.
-func Conditional(s stmt.Statement) string {
+func FormOf(s stmt.Statement) string {
 	switch {
 	case HasSet(s):
 		return "in: "

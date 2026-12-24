@@ -15,7 +15,7 @@ import (
 func orChange(s stmt.Statement) bool {
 	switch s.(type) {
 	case *stmt.Update, *stmt.Delete:
-		return stmttest.Conditional(s) != ""
+		return stmttest.FormOf(s) != ""
 	}
 	return false
 }

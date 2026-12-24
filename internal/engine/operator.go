@@ -1651,7 +1651,7 @@ func (u *update) checkTypes() error {
 				return internalError("a computed value of SET of type %T", u.exprs[i])
 			}
 			if c := expressionClass(arithmetic.Expression, u.computed[i]); !comparable(into, c) {
-				return fmt.Errorf("%w: %v for %v", stmt.ErrNotSupported, expressionName(c), columnName(u.table, position))
+				return unmet(fmt.Sprintf("%v for %v", expressionName(c), columnName(u.table, position)), c, into)
 			}
 		default:
 			if err := checkType(u.table, position, u.values[i], u.exprs[i], "for"); err != nil {
@@ -3258,7 +3258,7 @@ func (b build) types(f *Filter, s *scan, conditions []condition) error {
 				if err != nil {
 					return err
 				}
-				return fmt.Errorf("%w: %v compared with %v", stmt.ErrNotSupported, what, expressionName(tested))
+				return unmet(fmt.Sprintf("%v compared with %v", what, expressionName(tested)), tested, tested)
 			}
 			continue
 		}
@@ -3288,7 +3288,7 @@ func (b build) fixedTypes(fc Condition, t *s4qlpb.CreateTable, c *condition) err
 			return err
 		}
 		if !comparable(tested, class) {
-			return fmt.Errorf("%w: %v compared with %v%v", stmt.ErrNotSupported, what, strings.TrimSuffix(name, ","), b.subs.convert(e))
+			return unmet(fmt.Sprintf("%v compared with %v%v", what, strings.TrimSuffix(name, ","), b.subs.convert(e, tested, class)), tested, class)
 		}
 		if _, ok := e.(*Subquery); ok {
 			c.inLoop = true
@@ -3335,13 +3335,8 @@ func (b build) side(e Expr, t *s4qlpb.CreateTable, c *condition, constant **expr
 	case *Subquery:
 		return b.subs.bind(b, e)
 	}
-	class := valueClass(c.value)
-	if class == classAny {
-		// NULL meets every class, so no message names it.
-		return class, "", nil
-	}
 	name, err := valueName(e, c.value)
-	return class, name, err
+	return valueClass(c.value), name, err
 }
 
 // arithmetic of the condition fc of the table t, whose value is the expression value or not an
@@ -3390,19 +3385,19 @@ func (b build) arithmetic(fc Condition, t *s4qlpb.CreateTable, c *condition, val
 	if bound == nil {
 		bound = c.constant
 	}
-	class := expressionClass(value.Expression, bound)
-	var meets bool
+	values := expressionClass(value.Expression, bound)
+	var tested class
 	var name string
 	if c.test != nil {
-		tested := expressionClass(fc.Expression, c.test)
-		meets, name = comparable(tested, class), expressionName(tested)
+		tested = expressionClass(fc.Expression, c.test)
+		name = expressionName(tested)
 	} else {
-		meets, name = comparable(columnClass(t.GetColumns()[c.position].GetType()), class), columnName(t, c.position)
+		tested, name = columnClass(t.GetColumns()[c.position].GetType()), columnName(t, c.position)
 	}
-	if meets {
+	if comparable(tested, values) {
 		return nil
 	}
-	return fmt.Errorf("%w: %v compared with %v", stmt.ErrNotSupported, expressionName(class), name)
+	return unmet(fmt.Sprintf("%v compared with %v", expressionName(values), name), tested, values)
 }
 
 // reach the rows of the scan s for a filter of the conditions and the ORDER BY of the build: give the
