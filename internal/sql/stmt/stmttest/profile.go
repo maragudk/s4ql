@@ -201,6 +201,9 @@ type Profile struct {
 	// Ors makes every call one of [orSequence]: a statement with an OR, or a write to its tables. The
 	// area of OR is off without it.
 	Ors bool
+	// Conditional makes every call one of [conditionalSequence]: a statement with CASE or a function that
+	// gives one of its arguments, or a write to its tables. The area of these is off without it.
+	Conditional bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one at
@@ -399,23 +402,41 @@ var (
 	// and the forms that s4ql refuses with advice, each followed by the statement that the advice leads
 	// to. Its tables are those of Joins.
 	Or = &Profile{Name: "or", Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Ors: true}
+	// Conditional writes CASE, coalesce, ifnull, nullif, and iif on two tables of its own and on a join of
+	// two others: in the select list, WHERE, ON, GROUP BY, HAVING, ORDER BY, the arguments of aggregates, SET, an
+	// upsert, and a default; with operators that fail in a branch that is taken for some rows; and the
+	// forms that s4ql refuses with advice, each followed by the statement that the advice leads to.
+	Conditional = &Profile{Name: "conditional", Weights: weights(2, 5, 16, 1, 4, 1, 0, 0), Transactions: 4, Parameters: 1, Conditional: true}
 )
+
+// DrawsJoins reports whether p draws joins that [JoinModel] judges against SQLite.
+func (p *Profile) DrawsJoins() bool { return p.Joins || p.Ors || p.Conditional }
+
+// AdviceKind is the start of the kinds of what the advice of the refusals of p reaches, as
+// [Call.JudgeAdvice] counts them.
+func (p *Profile) AdviceKind() string {
+	if p.Conditional {
+		return "case: "
+	}
+	return "joins: "
+}
 
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
-// Profiles, each at the slot of its place in the list, but for [CountDistinct] at slot 27: slots 25 and 26
-// are reserved, for profiles that come before it. Another is added at the end. While a slot below that of
-// a profile is free, it sets its slot, as [CountDistinct] does. None is taken out or moved, since the
-// seeds of each profile are those of its slot: see [Profile.Seed].
+// Profiles, each at the slot of its place in the list, but for [Conditional] at slot 26 and [CountDistinct]
+// at slot 27: slot 25 is reserved, for a profile that comes before them. Another is added at the end. While a
+// slot below that of a profile is free, it sets its slot, as these two do. None is taken out or moved, since
+// the seeds of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, CountDistinct}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Conditional, CountDistinct}
 	if len(ps) > Slots {
 		panic("stmttest: more profiles than slots")
 	}
 	for i, p := range ps {
 		p.slot = uint64(i)
 	}
+	Conditional.slot = 26
 	CountDistinct.slot = 27
 	return ps
 }()
@@ -514,6 +535,8 @@ const (
 	areaRows = "rows"
 	// areaOrs draws the tables and the calls of [orSequence].
 	areaOrs = "ors"
+	// areaConditional draws the calls of [conditionalSequence].
+	areaConditional = "conditional"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -574,6 +597,8 @@ func (p *Profile) on(area string) bool {
 		return p.Rows > 0
 	case areaOrs:
 		return p.Ors
+	case areaConditional:
+		return p.Conditional
 	}
 	return true
 }

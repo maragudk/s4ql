@@ -226,61 +226,114 @@ const MaxDefaultDepth = maxDepth
 // integers; [TypeText] for || and for a call of lower, hex, strftime, date, time, or datetime;
 // [TypeInteger] for a call of unixepoch, and [TypeReal] for one of julianday; and [TypeBlob] for a call
 // of randomblob. Count gives [TypeInteger], avg gives [TypeReal], min and max take their argument's
-// type, and sum takes its argument's numeric type. The type is that of the values that are not
+// type, and sum takes its argument's numeric type. A CASE or a function that chooses, as
+// [Expression.Chooses] says, has the type that all its choices but NULL have, if it is one. The type is
+// that of the values that are not
 // NULL: strftime gives NULL for some formats,
 // which ||, lower, and strftime pass on. A parameter, a column, a comparison, and an expression with
 // one of them where it decides the type have none. [TypeInteger] stands for both INT and INTEGER,
 // which hold the same values.
 func TypeOf(e Expression) Type {
+	switch e.types() {
+	case hasInteger:
+		return TypeInteger
+	case hasReal:
+		return TypeReal
+	case hasText:
+		return TypeText
+	case hasBlob:
+		return TypeBlob
+	}
+	return 0
+}
+
+// types is the set of the types of the values of an expression that are not NULL, by what its text
+// shows. The empty set is that of an expression whose every value is NULL.
+type types uint8
+
+const (
+	hasInteger types = 1 << iota
+	hasReal
+	hasText
+	hasBlob
+	// notShown is that of an expression whose type a parameter, a column, or a condition decides.
+	notShown
+)
+
+// one reports whether the set has one type or none.
+func (t types) one() bool {
+	return t&(t-1) == 0
+}
+
+// types of the values of e, as [TypeOf] says. Arithmetic of nothing but NULL is an integer.
+func (e Expression) types() types {
 	switch e.Kind {
 	case ExprValue:
 		switch e.Value.(type) {
 		case Integer:
-			return TypeInteger
+			return hasInteger
 		case Real:
-			return TypeReal
+			return hasReal
 		case Text:
-			return TypeText
+			return hasText
 		case Blob:
-			return TypeBlob
+			return hasBlob
+		case Null:
+			return 0
 		}
-	case ExprNegate:
-		return TypeOf(e.Operands[0])
-	case ExprAdd, ExprSubtract, ExprMultiply, ExprDivide:
-		switch left, right := TypeOf(e.Operands[0]), TypeOf(e.Operands[1]); {
-		case left == TypeInteger && right == TypeInteger:
-			return TypeInteger
-		case (left == TypeInteger || left == TypeReal) && (right == TypeInteger || right == TypeReal):
-			return TypeReal
+	case ExprNegate, ExprAdd, ExprSubtract, ExprMultiply, ExprDivide:
+		var all types
+		real := false
+		for _, o := range e.Operands {
+			t := o.types()
+			all |= t
+			real = real || t == hasReal
 		}
+		switch {
+		case all&^(hasInteger|hasReal) != 0:
+			return notShown
+		case real:
+			return hasReal
+		case all == 0:
+			return hasInteger
+		}
+		return all
 	case ExprConcat:
-		return TypeText
-	case ExprCall:
+		return hasText
+	case ExprCase, ExprMatch, ExprCall:
 		switch e.Function {
 		case FuncLower, FuncHex, FuncStrftime, FuncDate, FuncTime, FuncDatetime:
-			return TypeText
+			return hasText
 		case FuncUnixepoch:
-			return TypeInteger
+			return hasInteger
 		case FuncJulianday:
-			return TypeReal
+			return hasReal
 		case FuncRandomblob:
-			return TypeBlob
+			return hasBlob
 		}
+		if !e.Chooses() {
+			break
+		}
+		var all types
+		for _, i := range e.Choices() {
+			all |= e.Operands[i].types()
+		}
+		return all
 	case ExprAggregate:
 		switch e.Aggregate {
 		case AggCountStar, AggCount, AggCountDistinct:
-			return TypeInteger
+			return hasInteger
 		case AggAvg:
-			return TypeReal
+			return hasReal
 		case AggMin, AggMax:
-			return TypeOf(e.Operands[0])
+			return e.Operands[0].types()
 		case AggSum:
-			if typ := TypeOf(e.Operands[0]); typ == TypeInteger || typ == TypeReal {
-				return typ
+			if t := e.Operands[0].types(); t != 0 && t&^(hasInteger|hasReal) == 0 {
+				return t
 			}
 		}
 	}
-	return 0
+	return notShown
 }
 
 // nodes of e: itself and those of its operands.
@@ -559,6 +612,12 @@ func parametersOf(t Term, subqueries []Select) int {
 // operand of a comparison, of a test for NULL, or of IN is any other expression, and may be the
 // literal NULL, which is no operand elsewhere.
 //
+// A CASE, [ExprCase] and [ExprMatch], and a call of [FuncCoalesce], [FuncIfnull], [FuncNullif],
+// [FuncIif], or [FuncIf] choose one of their operands, and stand wherever each value that they may give
+// may stand; see [Expression.Choices]. Such a value may be the literal NULL, also where NULL is no
+// operand otherwise. Their conditions are those of a WHERE: a comparison, a test for NULL, IN or NOT IN
+// of a list, or [ExprAnd] of several, and none of them is a subquery or EXISTS.
+//
 // A - directly before a number is part of the literal, as SQLite codes it, so `-5` is the value -5
 // and never the negation of 5, and `-9223372036854775808` is the smallest integer of 64 bits. Every
 // other - before an operand is [ExprNegate].
@@ -571,7 +630,8 @@ type Expression struct {
 	// Value of the literal of [ExprValue]: an [Integer] or a [Real], with its sign, as an operand of
 	// arithmetic; a [Text] as an operand of || or the argument of a function; a [Blob] as the
 	// argument of [FuncHex]; or any of them or [Null] as an operand of [ExprCompare], [ExprIsNull],
-	// [ExprIn], or [ExprAggregate]. [Null] nowhere else. Nil for every other kind.
+	// [ExprIn], or [ExprAggregate], or as a value that a CASE or a function chooses. [Null] nowhere
+	// else. Nil for every other kind.
 	Value Value
 	// Parameter of [ExprParameter]: its number, from 1, numbered with every other parameter of the
 	// statement in the order of the text. 0 for every other kind.
@@ -602,7 +662,11 @@ type Expression struct {
 	// [ExprDivide], [ExprConcat], and [ExprCompare], the one argument for [ExprCall] and for
 	// [ExprAggregate] of one argument, two or more for a count(distinct x, y), which SQLite refuses only
 	// after a name that it does not find, and for [ExprIn] the operand before IN and then the elements of
-	// its list, one or more. Nil for a literal, a parameter, a column, excluded.c, [ExprExists],
+	// its list, one or more. Two or more for [ExprOr] and [ExprAnd], and for a
+	// call of [FuncCoalesce], two for one of [FuncIfnull] and [FuncNullif]. For [ExprCase], [FuncIif],
+	// and [FuncIf], a condition and its value for each WHEN, and then the value of ELSE if their number
+	// is odd; for [ExprMatch], the operand of CASE before these, with a value to compare it with in place
+	// of each condition. Nil for a literal, a parameter, a column, excluded.c, [ExprExists],
 	// [AggCountStar], and a call of a function of [Function.Current].
 	Operands []Expression
 	// Span of the node in the text, from its first token to the end of its last, without parentheses
@@ -633,8 +697,9 @@ const (
 	ExprDivide
 	// ExprConcat is ||, the concatenation of text.
 	ExprConcat
-	// ExprCall is a call of its Function with its one argument, or with none for a function of
-	// [Function.Current].
+	// ExprCall is a call of its Function with its arguments: none for a function of [Function.Current],
+	// two or more for one of [Function.Chooses], but for [FuncIfnull] and [FuncNullif], which take two,
+	// and one for every other.
 	ExprCall
 	// ExprExcluded is excluded.c, the value of the column c of the row that an insert proposes, in
 	// the DO UPDATE of its [Conflict].
@@ -654,19 +719,29 @@ const (
 	// ExprAggregate is an aggregate function call, of its Aggregate, as in count(*), count(x),
 	// count(distinct x), min(x), max(x), sum(x), or avg(x).
 	ExprAggregate
-	// ExprOr is OR of its operands, two or more, and ExprAnd AND of them, each a condition, in a
-	// [Select.Having] only: ExprOr is true where an operand is, else NULL where one is, and else false;
-	// ExprAnd is that of its first operand that is not true, NULL or false, and else true. An operand of an
-	// ExprOr is none itself, and neither is one of an ExprAnd an ExprAnd.
+	// ExprOr is OR of its operands, two or more, and ExprAnd AND of them, each a condition: ExprOr in a
+	// [Select.Having] only, and ExprAnd there and as a condition of [ExprCase], [FuncIif], or [FuncIf].
+	// ExprOr is true where an operand is, else NULL where one is, and else false; ExprAnd is that of its
+	// first operand that is not true, NULL or false, and else true, and no operand after that one is
+	// computed. An operand of an ExprOr is none itself, and neither is one of an ExprAnd an ExprAnd.
 	ExprOr
 	ExprAnd
+	// ExprCase is CASE WHEN c THEN x ... ELSE y END: the value after the first condition that is true,
+	// or else that of ELSE, or NULL without one. Nothing after the first true condition is computed but
+	// its value.
+	ExprCase
+	// ExprMatch is CASE v WHEN w THEN x ... ELSE y END: [ExprCase] with the conditions v = w, but that v
+	// is computed once.
+	ExprMatch
 )
 
 // String of the kind: the operator as SQL writes it, such as + or - for both a negation and a
 // subtraction, or "value", "parameter", "column", "call", "excluded", "comparison", "IS NULL",
-// "EXISTS", "IN", "aggregate", "OR", or "AND", or "" for no kind.
+// "EXISTS", "IN", "aggregate", "OR", "AND", or "CASE" for both forms of it, or "" for no kind.
 func (k ExpressionKind) String() string {
 	switch k {
+	case ExprCase, ExprMatch:
+		return "CASE"
 	case ExprOr:
 		return "OR"
 	case ExprAnd:
@@ -740,12 +815,31 @@ const (
 	// FuncJulianday is the time of the statement as a real, its Julian day number, which SQL writes
 	// julianday() and julianday('now'). It has no argument here.
 	FuncJulianday
+	// FuncCoalesce is coalesce(x, y, ...), the first of its arguments, two or more, that is not NULL, or
+	// NULL. The arguments after it are not computed.
+	FuncCoalesce
+	// FuncIfnull is ifnull(x, y), coalesce of two arguments.
+	FuncIfnull
+	// FuncNullif is nullif(x, y): NULL where x = y, and x otherwise, also where either is NULL.
+	FuncNullif
+	// FuncIif is iif(c, x, ...), which is CASE WHEN c THEN x ... END with an ELSE where the number of its
+	// arguments, two or more, is odd.
+	FuncIif
+	// FuncIf is if(c, x, ...), [FuncIif] by another name, which SQLite does not take for the same
+	// expression as iif where it compares a result column with a term of GROUP BY.
+	FuncIf
 )
 
 // Current reports whether f gives the time of the statement and takes no argument: date, time,
 // datetime, unixepoch, and julianday. strftime gives it too, by its format.
 func (f Function) Current() bool {
 	return f >= FuncDate && f <= FuncJulianday
+}
+
+// Chooses reports whether the function gives one of its arguments, or NULL: [FuncCoalesce],
+// [FuncIfnull], [FuncNullif], [FuncIif], or [FuncIf].
+func (f Function) Chooses() bool {
+	return f >= FuncCoalesce && f <= FuncIf
 }
 
 // String of the function: its name as SQL writes it, such as lower, or "" for no function.
@@ -769,6 +863,16 @@ func (f Function) String() string {
 		return "unixepoch"
 	case FuncJulianday:
 		return "julianday"
+	case FuncCoalesce:
+		return "coalesce"
+	case FuncIfnull:
+		return "ifnull"
+	case FuncNullif:
+		return "nullif"
+	case FuncIif:
+		return "iif"
+	case FuncIf:
+		return "if"
 	}
 	return ""
 }
@@ -824,6 +928,55 @@ func (a Aggregate) String() string {
 		return "avg"
 	}
 	return ""
+}
+
+// Chooses reports whether e gives the value of one of its operands, or NULL: whether it is a CASE or a
+// call of a function that [Function.Chooses] says. [Expression.Choices] has the operands.
+func (e Expression) Chooses() bool {
+	return e.Kind == ExprCase || e.Kind == ExprMatch || e.Kind == ExprCall && e.Function.Chooses()
+}
+
+// Choices of e, which [Expression.Chooses]: the places in its Operands of those whose value it may give,
+// in the order of the text. The others are its conditions, the operand of CASE and the values that it is
+// compared with, and the second argument of nullif.
+func (e Expression) Choices() []int {
+	n := len(e.Operands)
+	first := 1
+	switch {
+	case e.Function == FuncNullif:
+		return []int{0}
+	case e.Function == FuncCoalesce || e.Function == FuncIfnull:
+		choices := make([]int, n)
+		for i := range choices {
+			choices[i] = i
+		}
+		return choices
+	case e.Kind == ExprMatch:
+		first = 2
+	}
+	var choices []int
+	for i := first; i < n; i += 2 {
+		choices = append(choices, i)
+	}
+	if (n-first)%2 == 0 {
+		choices = append(choices, n-1)
+	}
+	return choices
+}
+
+// Always gives how many operands of e, from the first, are computed whenever e is: every one, or for
+// an e that [Expression.Chooses], and for AND, the first alone, and both of nullif. Of CASE v WHEN w,
+// v and the first w always are.
+func (e Expression) Always() int {
+	switch {
+	case e.Function == FuncNullif:
+		return 2
+	case e.Kind == ExprMatch:
+		return 2
+	case e.Chooses(), e.Kind == ExprAnd:
+		return 1
+	}
+	return len(e.Operands)
 }
 
 // Present reports whether e is an expression, and not the zero Expression.

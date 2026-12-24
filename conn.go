@@ -72,9 +72,11 @@ var (
 // which runs on the host h, with the cache in the cache directory of o, for the driver d. Of o it
 // uses the prefix, the cache directory, the timeout of a close, the logger, the tracer provider,
 // and the endpoint, the bucket, and the prefix for the identity of the database; co are the options
-// of the storage core, whose logger, tracer, and identity it sets. maxOpen is the bound of the pool
-// that the instance opens with, 0 for none, which it logs. It fails only on local problems.
-func newConnector(ctx context.Context, h host.Host, s store.Store, o Options, co core.Options, d driver.Driver, maxOpen int) (*connector, error) {
+// of the storage core, whose logger, tracer, and identity it sets. directions is the seed of the
+// directions in which the queries read, or nil to draw each from the host, as [engine.Options] says.
+// maxOpen is the bound of the pool that the instance opens with, 0 for none, which it logs. It fails
+// only on local problems.
+func newConnector(ctx context.Context, h host.Host, s store.Store, o Options, co core.Options, directions *uint64, d driver.Driver, maxOpen int) (*connector, error) {
 	if o.CacheDir == "" {
 		return nil, errors.New("s4ql: open: the options name no cache directory")
 	}
@@ -106,7 +108,7 @@ func newConnector(ctx context.Context, h host.Host, s store.Store, o Options, co
 	return &connector{
 		host:         h,
 		db:           db,
-		engine:       engine.New(db, h, engine.Options{Logger: o.Logger, Tracer: co.Tracer}),
+		engine:       engine.New(db, h, engine.Options{Logger: o.Logger, Tracer: co.Tracer, Directions: directions}),
 		driver:       d,
 		log:          log,
 		closeTimeout: o.CloseTimeout,
@@ -122,8 +124,8 @@ type ownedStore interface {
 
 // ownedConnector is [newConnector] on a store that the connector owns: the close of the connector
 // closes s after the instance, and s is closed at once if the connector cannot be made.
-func ownedConnector(ctx context.Context, h host.Host, s ownedStore, o Options, co core.Options, d driver.Driver, maxOpen int) (*connector, error) {
-	c, err := newConnector(ctx, h, s, o, co, d, maxOpen)
+func ownedConnector(ctx context.Context, h host.Host, s ownedStore, o Options, co core.Options, directions *uint64, d driver.Driver, maxOpen int) (*connector, error) {
+	c, err := newConnector(ctx, h, s, o, co, directions, d, maxOpen)
 	if err != nil {
 		_ = s.Close()
 		return nil, err

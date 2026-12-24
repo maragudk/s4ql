@@ -554,8 +554,51 @@ type bugs struct {
 	orOnWhere bool
 	// orEager computes the constants and the subqueries in an OR before any row reaches them.
 	orEager bool
+	// choiceEager computes every operand of a CASE or a function that gives one of its arguments, also one that it does not take.
+	choiceEager bool
+	// coalesceLast makes coalesce and ifnull give their last argument that is not NULL.
+	coalesceLast bool
+	// ifnullTurned makes ifnull give its second argument where the first is not NULL, and NULL where it is.
+	ifnullTurned bool
+	// nullifSecond makes nullif give its second argument in place of its first.
+	nullifSecond bool
+	// caseLastTrue makes a CASE take its last branch that is true.
+	caseLastTrue bool
+	// caseNullTrue makes a condition of a CASE or iif that is NULL true.
+	caseNullTrue bool
+	// caseElseZero makes a CASE without an ELSE give 0 or the empty text where no branch is true.
+	caseElseZero bool
+	// caseNullsEqual makes a CASE with an operand that is NULL take the branch of a NULL.
+	caseNullsEqual bool
+	// caseFirstType gives the integers and reals of one CASE or function in the type of the first of them.
+	caseFirstType bool
 
 	rowBugs
+}
+
+// fault that is planted in the evaluation of a CASE or a function that gives one of its arguments, or 0.
+func (b bugs) fault() expr.Fault {
+	switch {
+	case b.choiceEager:
+		return expr.FaultEager
+	case b.coalesceLast:
+		return expr.FaultLastNotNull
+	case b.ifnullTurned:
+		return expr.FaultIfnullTurned
+	case b.nullifSecond:
+		return expr.FaultNullifSecond
+	case b.caseLastTrue:
+		return expr.FaultLastTrue
+	case b.caseNullTrue:
+		return expr.FaultNullTrue
+	case b.caseElseZero:
+		return expr.FaultElseZero
+	case b.caseNullsEqual:
+		return expr.FaultNullsEqual
+	case b.caseFirstType:
+		return expr.FaultFirstType
+	}
+	return 0
 }
 
 // rowBugs are the planted bugs of an insert of several rows, which change nothing for one row.

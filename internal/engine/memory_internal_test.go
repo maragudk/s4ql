@@ -553,7 +553,31 @@ func TreeText(e *s4qlpb.Expression, text func(*s4qlpb.Value) string) string {
 			s4qlpb.Operator_OPERATOR_DIVIDE:      "/",
 			s4qlpb.Operator_OPERATOR_CONCATENATE: "||",
 		}[e.GetOperation().GetOperator()]
+		condition, isCondition := map[s4qlpb.Operator]string{
+			s4qlpb.Operator_OPERATOR_EQUAL:            "=",
+			s4qlpb.Operator_OPERATOR_NOT_EQUAL:        "!=",
+			s4qlpb.Operator_OPERATOR_LESS:             "<",
+			s4qlpb.Operator_OPERATOR_LESS_OR_EQUAL:    "<=",
+			s4qlpb.Operator_OPERATOR_GREATER:          ">",
+			s4qlpb.Operator_OPERATOR_GREATER_OR_EQUAL: ">=",
+		}[e.GetOperation().GetOperator()]
 		switch {
+		case isCondition && len(operands) == 2:
+			return operands[0] + " " + condition + " " + operands[1]
+		case e.GetOperation().GetOperator() == s4qlpb.Operator_OPERATOR_IS_NULL && len(operands) == 1:
+			return operands[0] + " IS NULL"
+		case e.GetOperation().GetOperator() == s4qlpb.Operator_OPERATOR_IS_NOT_NULL && len(operands) == 1:
+			return operands[0] + " IS NOT NULL"
+		case e.GetOperation().GetOperator() == s4qlpb.Operator_OPERATOR_IN && len(operands) > 1:
+			return operands[0] + " IN (" + strings.Join(operands[1:], ", ") + ")"
+		case e.GetOperation().GetOperator() == s4qlpb.Operator_OPERATOR_NOT_IN && len(operands) > 1:
+			return operands[0] + " NOT IN (" + strings.Join(operands[1:], ", ") + ")"
+		case e.GetOperation().GetOperator() == s4qlpb.Operator_OPERATOR_AND:
+			return strings.Join(operands, " and ")
+		case e.GetOperation().GetOperator() == s4qlpb.Operator_OPERATOR_CASE:
+			return CaseText("case", operands)
+		case e.GetOperation().GetOperator() == s4qlpb.Operator_OPERATOR_CASE_OF && len(operands) > 0:
+			return CaseText("case "+operands[0], operands[1:])
 		case e.GetOperation().GetOperator() == s4qlpb.Operator_OPERATOR_NEGATE && len(operands) == 1:
 			return "-(" + operands[0] + ")"
 		case ok && len(operands) == 2:
@@ -576,7 +600,27 @@ func TreeText(e *s4qlpb.Expression, text func(*s4qlpb.Value) string) string {
 		if ok && len(arguments) <= 1 {
 			return function + "(" + strings.Join(arguments, "") + ")"
 		}
+		if function, ok := map[s4qlpb.Function]string{
+			s4qlpb.Function_FUNCTION_COALESCE: "coalesce",
+			s4qlpb.Function_FUNCTION_IFNULL:   "ifnull",
+			s4qlpb.Function_FUNCTION_NULLIF:   "nullif",
+			s4qlpb.Function_FUNCTION_IIF:      "iif",
+			s4qlpb.Function_FUNCTION_IF:       "if",
+		}[e.GetCall().GetFunction()]; ok {
+			return function + "(" + strings.Join(arguments, ", ") + ")"
+		}
 		return fmt.Sprintf("the function %v of %v", e.GetCall().GetFunction(), arguments)
 	}
 	return fmt.Sprintf("a node of the kind %v", e.WhichKind())
+}
+
+// CaseText is the text of a CASE that starts with head, of the texts of its pairs and of its ELSE.
+func CaseText(head string, operands []string) string {
+	for ; len(operands) > 1; operands = operands[2:] {
+		head += " when " + operands[0] + " then " + operands[1]
+	}
+	if len(operands) == 1 {
+		head += " else " + operands[0]
+	}
+	return head + " end"
 }

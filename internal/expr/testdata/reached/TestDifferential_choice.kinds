@@ -1,0 +1,61 @@
+# What the seeds of TestDifferential_choice of the evaluator must reach: see stmttest.Reached.
+# A line is the least number of the total of a kind over all seeds, a tab, and the kind. The numbers
+# are a third of the totals of 2026-12-23, and a recount does not change them.
+#
+# "CASE: ..." is a CASE without an operand, "CASE of a value: ..." one with an operand, and the others
+# the functions by their names: which operand gives the value, a condition that is NULL, or a value or
+# an operand of CASE that is, and, as "an operand that is not computed would fail", an operand after
+# the one that decides whose error SQLite does not give either. "AND: ..." is what a condition of
+# several gives. "case: ..." is the outcome of a whole case, of which "case: SQLite fails for an operand
+# that is not taken" is a text above the length limit in a constant part, which SQLite computes first.
+3039	AND: NULL
+95	AND: an operand that is not computed would fail
+1617	AND: false
+197	AND: true
+2716	CASE of a value: ELSE
+316	CASE of a value: a later WHEN
+87	CASE of a value: an operand that is not computed would fail
+1369	CASE of a value: no ELSE
+448	CASE of a value: the first WHEN
+5678	CASE of a value: with NULL
+2115	CASE: ELSE
+2385	CASE: a condition that is NULL
+579	CASE: a later WHEN
+81	CASE: an operand that is not computed would fail
+1090	CASE: no ELSE
+775	CASE: the first WHEN
+3	case: SQLite fails for an operand that is not taken
+847	case: blob
+151	case: division by zero
+19	case: element of IN longer than the record limit
+792	case: integer
+143	case: integer overflow
+2609	case: null
+516	case: real
+58	case: real result that is not finite
+1010	case: text
+42	case: text or blob longer than the length limit
+1157	case: types refused
+1022	coalesce: a later argument
+45	coalesce: an operand that is not computed would fail
+304	coalesce: every argument NULL
+2129	coalesce: the first argument
+796	if: ELSE
+680	if: a condition that is NULL
+102	if: a later WHEN
+21	if: an operand that is not computed would fail
+407	if: no ELSE
+278	if: the first WHEN
+813	ifnull: a later argument
+17	ifnull: an operand that is not computed would fail
+567	ifnull: every argument NULL
+2183	ifnull: the first argument
+820	iif: ELSE
+684	iif: a condition that is NULL
+103	iif: a later WHEN
+24	iif: an operand that is not computed would fail
+429	iif: no ELSE
+294	iif: the first WHEN
+333	nullif: equal
+1025	nullif: not equal
+2133	nullif: with NULL

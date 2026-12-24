@@ -522,6 +522,9 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Time:
 			// Include each form in each place in both kinds of transactions.
 			times = 4
+		case stmttest.Conditional:
+			// Include an upsert that chooses, and each advice that is followed.
+			times = 6
 		}
 		for k := range n * times {
 			// Other seeds of each profile than those of [TestDifferential].
@@ -558,7 +561,7 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	r := q.Stream("transactions")
 	p := newPair(t, i, y)
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
-	p.joins, p.ors = q.Profile() == stmttest.Joins || q.Profile() == stmttest.Or, q.Profile() == stmttest.Or
+	p.joins, p.ors, p.advice = q.Profile().DrawsJoins(), q.Profile() == stmttest.Or, q.Profile().AdviceKind()
 	p.distinct, p.countDistinct = q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CountDistinct
 	defer p.other.close()
 	var log []string
@@ -625,6 +628,9 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 		log = append(log, fmt.Sprintf("%v -- with %#v%v", c.Src, c.Args, atTime(c)))
 		reads := p.i.clock.count()
 		if failure := p.stepAt(c); failure != "" {
+			fail("%v", failure)
+		}
+		if failure := p.reachChoices(c); failure != "" {
 			fail("%v", failure)
 		}
 		if s, _ := stmt.Check(c.Src); open == "write" && p.last.err == "" && i.changes > 0 && changesRows(c.Src) {

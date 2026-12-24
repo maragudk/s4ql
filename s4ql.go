@@ -407,15 +407,16 @@ func Register(name string, options Options) {
 	sql.Register(name, &opener{connect: options.connector})
 }
 
-// init sets the function of [hostopen.Open]: [Open] on a host that its caller gives, for tests.
+// init sets the function of [hostopen.Open]: [Open] on a host and with a seed of the directions of
+// its queries that its caller gives, for tests.
 func init() {
-	hostopen.Set(func(ctx context.Context, h host.Host, options any) (*sql.DB, error) {
+	hostopen.Set(func(ctx context.Context, h host.Host, directions *uint64, options any) (*sql.DB, error) {
 		o, ok := options.(Options)
 		if !ok {
 			return nil, fmt.Errorf("s4ql: open: options of type %T", options)
 		}
 		return (&opener{connect: func(ctx context.Context, d driver.Driver, maxOpen int) (*connector, error) {
-			return o.connectorOn(ctx, h, d, maxOpen)
+			return o.connectorOn(ctx, h, directions, d, maxOpen)
 		}}).openDB(ctx)
 	})
 }
@@ -423,11 +424,11 @@ func init() {
 // connector of a new instance of the database of the options, on the production host and on S3,
 // for the driver d, whose pool has the bound maxOpen.
 func (o Options) connector(ctx context.Context, d driver.Driver, maxOpen int) (*connector, error) {
-	return o.connectorOn(ctx, host.New(), d, maxOpen)
+	return o.connectorOn(ctx, host.New(), nil, d, maxOpen)
 }
 
-// connectorOn is [Options.connector] on the host h.
-func (o Options) connectorOn(ctx context.Context, h host.Host, d driver.Driver, maxOpen int) (*connector, error) {
+// connectorOn is [Options.connector] on the host h, with the seed directions of [newConnector].
+func (o Options) connectorOn(ctx context.Context, h host.Host, directions *uint64, d driver.Driver, maxOpen int) (*connector, error) {
 	if o.Bucket == "" {
 		return nil, errors.New("s4ql: open: the options name no bucket")
 	}
@@ -444,7 +445,7 @@ func (o Options) connectorOn(ctx context.Context, h host.Host, d driver.Driver, 
 	if err != nil {
 		return nil, fmt.Errorf("s4ql: open: %w", err)
 	}
-	return ownedConnector(ctx, h, s, o, core.Options{}, d, maxOpen)
+	return ownedConnector(ctx, h, s, o, core.Options{}, directions, d, maxOpen)
 }
 
 // tracer of the instance of the options: that of the scope of s4ql on the tracer provider of the
