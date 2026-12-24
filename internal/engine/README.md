@@ -2281,19 +2281,19 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `orOuterLoop` | 205 of 1,000, 94 of them by its own violation, "the event of the join has statement.join.unmatched" | none, a bug of `or` | 0 |
 | `orOnWhere` | 501 of 1,000, 185 of them by its own violation, "left join in the drawn order without some rows" | none, a bug of `or` | 0 |
 | `orEager` | 809 of 1,000, 298 of them by its own violation, "select of one table in the drawn order with another error" | none, a bug of `or` | 0 |
-| `returningOld` | @@returningOld@@ | none, a bug of `returning` | 0 |
-| `returningGone` | @@returningGone@@ | none, a bug of `returning` | 0 |
-| `returningNothing` | @@returningNothing@@ | none, a bug of `returning` | 0 |
-| `returningClock` | @@returningClock@@ | none, a bug of `returning` | 0 |
-| `returningDrawsOnce` | @@returningDrawsOnce@@ | none, a bug of `returning` | 0 |
-| `returningErrorKept` | @@returningErrorKept@@ | none, a bug of `returning` | 0 |
-| `returningErrorLate` | @@returningErrorLate@@ | none, a bug of `returning` | 0 |
-| `returningDivisionNull` | @@returningDivisionNull@@ | none, a bug of `returning` | 0 |
-| `returningConstantLate` | @@returningConstantLate@@ | none, a bug of `returning` | 0 |
-| `returningPartEarly` | @@returningPartEarly@@ | none, a bug of `returning` | 0 |
-| `returningExecBlind` | @@returningExecBlind@@ | none, a bug of `returning` | 0 |
-| `returningAliasLost` | @@returningAliasLost@@ | none, a bug of `returning` | 0 |
-| `returningStarLast` | @@returningStarLast@@ | none, a bug of `returning` | 0 |
+| `returningOld` | 505 of 1,000, 487 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
+| `returningGone` | 914 of 1,000, 896 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
+| `returningNothing` | 446 of 1,000, 424 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
+| `returningClock` | 771 of 1,000, 511 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
+| `returningDrawsOnce` | 113 of 1,000, 80 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
+| `returningErrorKept` | 897 of 1,000, 895 of them by its own violation, "the engine gives the error" | none, a bug of `returning` | 0 |
+| `returningErrorLate` | 620 of 1,000, 587 of them by its own violation, "its event has the row" | none, a bug of `returning` | 0 |
+| `returningDivisionNull` | 156 of 1,000, 154 of them by its own violation, "the engine gives the error" | none, a bug of `returning` | 0 |
+| `returningConstantLate` | 369 of 1,000, 183 of them by its own violation, "the engine gives the error" | none, a bug of `returning` | 0 |
+| `returningPartEarly` | 229 of 1,000, 99 of them by its own violation, "the engine gives the error" | none, a bug of `returning` | 0 |
+| `returningExecBlind` | 184 of 1,000, 182 of them by its own violation, "the engine gives the error" | none, a bug of `returning` | 0 |
+| `returningAliasLost` | 950 of 1,000, 950 of them by its own violation, "the engine names the columns" | none, a bug of `returning` | 0 |
+| `returningStarLast` | 903 of 1,000, 903 of them by its own violation, "the engine names the columns" | none, a bug of `returning` | 0 |
 | `defaultKept` | 933 of 1,000, 931 by a wrong row of `relay` and two by stale defaults on generated tables | none, a bug of lease transfers | 0 |
 | `leaseKept` | 995 of 1,000, 988 by a successful read on the spare and seven by a missing table | none, a bug of lease transfers | 0 |
 | `positionKept` | 1,000 of 1,000, each by a read that reports a different cache file after catch-up | none, a bug of lease transfers | 0 |
@@ -2302,7 +2302,7 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `indexesKept` | 905 of 1,000, 379 by a missing `relay_v` and 526 by the wrong path for `relay` | none, a bug of lease transfers | 0 |
 | `columnsKept` | 931 of 1,000, each by column descriptions that differ from SQLite's | none, a bug of lease transfers | 0 |
 
-We measured the first 200 seeds on 2026-11-21 and repeated the checks for slice 14 on 2026-11-23 with `S4QL_ENGINE_SIM_SEEDS=200`. With `S4QL_ENGINE_SIM_SEEDS=1000`, we measured several statements on 2026-11-26, slice 15, `firstOfSeveral`, and arithmetic on 2026-11-30 after subqueries began failing at the second row and the generators began targeting those rows, upserts on 2026-12-03, the select list on 2026-12-04, and defaults and `randomblob` on 2026-12-08. We ran the seven bugs of `turns` on 2026-12-21 at 1,000 seeds each. On 2026-12-22 we ran all 71 bugs of the `aggregates` profile, `keyFailsLate`, `listBeforeLimit`, three of `returning`, and the fifteen bugs of joins. On 2026-12-23 we ran the twelve bugs of DISTINCT, the twelve of the time, and the nine of inserts of several rows. On the same day we ran `keepValue`, `noRowMatches`, and `swapSubqueries` again, and the ten bugs of `or`.
+We measured the first 200 seeds on 2026-11-21 and repeated the checks for slice 14 on 2026-11-23 with `S4QL_ENGINE_SIM_SEEDS=200`. With `S4QL_ENGINE_SIM_SEEDS=1000`, we measured several statements on 2026-11-26, slice 15, `firstOfSeveral`, and arithmetic on 2026-11-30 after subqueries began failing at the second row and the generators began targeting those rows, upserts on 2026-12-03, the select list on 2026-12-04, and defaults and `randomblob` on 2026-12-08. We ran the seven bugs of `turns` on 2026-12-21 at 1,000 seeds each. On 2026-12-22 we ran all 71 bugs of the `aggregates` profile, `keyFailsLate`, `listBeforeLimit`, three of `returning`, and the fifteen bugs of joins. On 2026-12-23 we ran the twelve bugs of DISTINCT, the twelve of the time, and the nine of inserts of several rows. On the same day we ran `keepValue`, `noRowMatches`, and `swapSubqueries` again, and the ten bugs of `or`. On 2026-12-24 we ran the thirteen of the expressions in `returning`.
 
 For the first three bugs of `turns`, we also tried the same 1,000 seeds of `computed` in default and hammer. Neither found `defaultKept` or `leaseKept`. With `positionKept`, 186 seeds in default and 403 in hammer showed a violation. These two counts include any violation, and each detecting seed passed without the bug. Even hammer's single instance can fall behind its own log. If a manifest swap succeeds after the caller gives up, [the lease task](../core/lease.go) discovers the commit and catches up the cache before serving again.
 

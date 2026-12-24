@@ -139,3 +139,50 @@ A refusal of a type must come before anything is computed, and `NOT NULL` of a s
 ### Future work
 
 None from this step.
+
+## Step 4: The search, the counts, and the long runs
+
+**Author:** fabrik:builder
+
+### Prompt Context
+
+**Verbatim prompt:** The brief's list of runs, among them a search of several thousand statements against SQLite, "your planted bugs at 1,000 seeds", and "no row of another profile in the count files under `testdata/reached`: show it by script".
+
+**Interpretation:** Verify the final code at the sizes of the nightly, and record what the profile reaches.
+
+**Inferred intent:** The tests of a feature are only worth what they find.
+
+### What I did
+
+I ran 30,000 generated writes with an expression in `returning` against SQLite, and 15,000 more with a length limit of 1,000 and long texts. I recounted what the four generated checks reach, added the kinds of the profile, and ran the thirteen planted bugs at 1,000 seeds each.
+
+### Why
+
+A review reads a rule. A search asks SQLite.
+
+### What worked
+
+The first search found no difference. The second found only the known ones about lengths, and ten statements of one kind that `/docs/todo/in-list.md` knew and this feature's list did not: s4ql refuses an element of `in` within two bytes of the length limit, also where SQLite builds no table of the list. Each planted bug is found by more than a tenth of the seeds. `returningDrawsOnce` is the rarest, with 113 of 1,000.
+
+### What didn't work
+
+- `returningNothing` and `returningClock` failed at 1,000 seeds, although they passed at 60, with "seed 5150 finds the bug by another violation" and "seed 14142 finds the bug by another violation". Both are symptoms that the bug does cause: the row that `do nothing` passes over fails first, and a later clock is read back by a select of the same transaction. The two are now in the lists.
+- `TestConn_differential` required the kind "refused for its types" of the profile in transactions, which the profile does not reach there. I had written the kinds before the recount.
+- `make lint` failed with "QF1001: could apply De Morgan's law" in `returning.eachEarly`, a condition that came with the last fixes of the review. It is written the other way now, with the same meaning.
+- `make test-engine-race RACESHARD=1/3` ran into its timeout of 20 minutes with the machine's load above 60.
+
+### What I learned
+
+Statements of other profiles have expressions in `returning` too. They were refused before and change rows now, so a few counts of other profiles moved although no sequence did.
+
+### What was tricky
+
+A full recount moves about a hundred rows of other profiles by one or two. Only the rows that a check compares exactly, or whose kind is gone, were changed.
+
+### What warrants review
+
+`git diff 40f0cdd7 -- internal/engine/testdata/reached`, without the rows of `returningexprs`.
+
+### Future work
+
+Mutation testing of the changed code, as a round of its own.
