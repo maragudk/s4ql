@@ -99,3 +99,51 @@ The names of a table constraint must stay as they are written, since SQLite's er
 ### Future work
 
 `unique (a, b)` can use `keyColumns`, `sameColumns`, and `valuesAt`. Lookups by the elements of an `in` on the last column of the key stay open in `/docs/todo/in-list.md`.
+
+## Step 2: The merge of `main` and the reviews
+
+**Author:** composite keys builder
+
+### Prompt Context
+
+**Verbatim prompt:** the brief of step 1.
+**Interpretation:** Take in what landed on `main` meanwhile, have three model families review the branch, and fix what is right.
+**Inferred intent:** The branch merges without surprises, and its refusals can be followed literally.
+
+### What I did
+
+I merged `main` with joins of three or more tables (#384) and #386. The profile then draws a join of all three of its tables one time in three, and the planted bug `keyLookupUnique` went into the chain of loops.
+
+Three rounds of `fabrik:code-review` followed: codex on `gpt-6.3-astra` and Claude on Opus each time. Gemini could not take part, so a second Opus reviewer stood in for it.
+
+### Why
+
+The brief asks for another round whenever the engine's code changes after one.
+
+### What worked
+
+The reviewers followed the advice of each refusal and pasted it into a longer statement. That found what my tests, which followed each piece of advice alone, had not.
+
+### What didn't work
+
+- agy failed with `RESOURCE_EXHAUSTED (code 429): Individual quota reached`, with a reset in 132 hours.
+- All three reviewers of the first round reported that `TestEquivalent` failed: nine entries of `/internal/sql/mutation/equivalent.txt` named expressions that the branch had rewritten. Seven have a successor. The two on `NOT NULL` are not equivalent any more, since the check of a key's column now stands before that of `Nullable`, so they are gone.
+- The advice of a `limit` named a column that an alias of the select list hides, as in `select v as b from t order by a limit 1`, and following it gave the same refusal again. It now writes `t.b`.
+- My first rewrite of a row value before `in` had no parentheses around the `or`. In `v = 4 and (a, b) in (...)` it ran and found other rows. This was the one serious finding, and it was in a fix of the first round.
+- The first message for `collate` told `collate nocase` to leave `collate binary` out, and the one for `on conflict replace` could not be followed by a table whose every column is in the key.
+
+### What I learned
+
+Advice is pasted into the place of what it replaces, so an `or` in it needs its own parentheses, and a test of it needs a second condition beside it.
+
+### What was tricky
+
+A chain of joins can hide a wrong lookup in the middle: the next join drops the row, the answer is right, and only `statement.join.table_lookups` differs from the model. The accepted symptoms of the bugs that find other rows have that count now.
+
+### What warrants review
+
+`hides` in `/internal/engine/total.go`, and `orderRuleOf` in `/internal/sql/stmt/stmttest/rule.go`, which has the same rule for the tests. The advice in the table of `/internal/sql/stmt/README.md`.
+
+### Future work
+
+`on conflict replace` and `collate nocase` as constraints of a column still get a bare message, as before. `(a, b) not in (...)` names the form for `in`, whose opposite takes a second refusal to reach.

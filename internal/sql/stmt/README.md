@@ -1490,13 +1490,14 @@ A test checks that every name the pass gives in any test is in these tables.
 | `parentheses around a column of a PRIMARY KEY; write the name without them` | A column of a table constraint PRIMARY KEY is in parentheses. |
 | `single-quoted name in a PRIMARY KEY; write it bare or in double quotes` | A column of a table constraint PRIMARY KEY is a string in single quotes, which SQLite reads as a name. |
 | `COLLATE BINARY in a PRIMARY KEY; leave it out, since it changes nothing` | A column of a table constraint PRIMARY KEY has the collation BINARY, that of every column. |
-| `COLLATE other than BINARY in a PRIMARY KEY; for a key without case, store lower(a) in it` | A column of a table constraint PRIMARY KEY has another collation, such as NOCASE or RTRIM. |
+| `COLLATE NOCASE in a PRIMARY KEY; store the text in lower case, with the text as written in another column if you need it, and compare the key with lower(?)` | A column of a table constraint PRIMARY KEY has the collation NOCASE. |
+| `COLLATE in a PRIMARY KEY` | A column of a table constraint PRIMARY KEY has another collation, such as RTRIM. |
 | `more than 250 columns in a PRIMARY KEY` | A table constraint PRIMARY KEY names more columns than s4ql takes, for which SQLite's limit on the depth of an expression decides. The offset is that of the 251st. |
 | `ON CONFLICT ABORT in a PRIMARY KEY; leave it out, since it changes nothing` | A table constraint PRIMARY KEY says ABORT, what an insert does without it. |
 | `ON CONFLICT IGNORE in a PRIMARY KEY; leave it out, and write ON CONFLICT (key) DO NOTHING in the INSERT` | A table constraint PRIMARY KEY says that an insert leaves a row out whose key exists. |
-| `ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and write ON CONFLICT (key) DO UPDATE SET with every other column in the INSERT, or DO NOTHING if the key has every column` | A table constraint PRIMARY KEY says that an insert puts its row in the place of one whose key exists. |
+| `ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column` | A table constraint PRIMARY KEY says that an insert puts its row in the place of one whose key exists. SQLite does so for an update too, which has no rewrite, as with IGNORE. |
 | `ON CONFLICT FAIL in a PRIMARY KEY; leave it out, and insert each row in a statement of its own and stop at the first error, which keeps the rows before it` | A table constraint PRIMARY KEY says that an insert keeps the rows before one whose key exists. |
-| `ON CONFLICT ROLLBACK in a PRIMARY KEY; leave it out, and roll the transaction back when an INSERT fails` | A table constraint PRIMARY KEY says that an insert of a key that exists rolls its transaction back. |
+| `ON CONFLICT ROLLBACK in a PRIMARY KEY; leave it out, and roll the transaction back when an INSERT or UPDATE fails for the key` | A table constraint PRIMARY KEY says that an insert of a key that exists rolls its transaction back. |
 | `column without a type` | The column has no type. |
 | `column type other than INT, INTEGER, REAL, TEXT, or BLOB` | The column's type is not one of the bare words `int`, `integer`, `real`, `text`, and `blob`. |
 | `NULL constraint` | A column says NULL, without NOT before it. SQLite reads it as no constraint. |
@@ -1765,7 +1766,7 @@ Any other field of an accepted node has the name of the node's type.
 | `parameter` | `Variable` |
 | `column reference` | `ColumnRef` |
 | `parentheses` | `Paren` |
-| `row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), or ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN` | `Row` |
+| `row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN, or ((a <> 1 OR b <> 2) AND (a <> 3 OR b <> 4)) for NOT IN` | `Row` |
 | `subquery` | `Subquery` |
 | `EXISTS` | `Exists` |
 | `unary operator` | `Unary` |

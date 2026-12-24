@@ -282,19 +282,20 @@ func (r *recognizer) tablePrimaryKey(k *ast.TablePrimaryKey, key bool) []Name {
 		case "ignore":
 			r.reject("ON CONFLICT IGNORE in a PRIMARY KEY; leave it out, and write ON CONFLICT (key) DO NOTHING in the INSERT")
 		case "replace":
-			r.reject("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and write ON CONFLICT (key) DO UPDATE SET with every other column in the INSERT, or DO NOTHING if the key has every column")
+			r.reject("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column")
 		case "fail":
 			r.reject("ON CONFLICT FAIL in a PRIMARY KEY; leave it out, and insert each row in a statement of its own and stop at the first error, which keeps the rows before it")
 		}
-		r.reject("ON CONFLICT ROLLBACK in a PRIMARY KEY; leave it out, and roll the transaction back when an INSERT fails")
+		r.reject("ON CONFLICT ROLLBACK in a PRIMARY KEY; leave it out, and roll the transaction back when an INSERT or UPDATE fails for the key")
 	}
 	return names
 }
 
 // keyColumns of a table constraint PRIMARY KEY: one or more bare names, or names in double quotes, of
-// which no two are of one column, and at most 250. SQLite takes more, but refuses a condition with a
-// term for each of 1,000. It reads a string in single quotes there as a name too, and leaves a column
-// out that the list has already; the pass supports neither.
+// which no two are of one column, and at most 250. SQLite takes more, but it limits the depth of an
+// expression to 1,000, and a condition on the whole key has a term for each column. SQLite also takes a
+// string in single quotes as a name, parentheses and a collation around a name, and a column that the
+// list has already, which it leaves out; the pass supports none of them.
 func (r *recognizer) keyColumns(terms []*ast.OrderingTerm, commas []ast.Token) []Name {
 	var names []Name
 	seen := map[string]bool{}
@@ -307,22 +308,22 @@ func (r *recognizer) keyColumns(terms []*ast.OrderingTerm, commas []ast.Token) [
 		}
 		r.accept(o)
 		x, ok := o.X.(*ast.ColumnRef)
-		if !ok {
+		if !ok && namesColumn(o.X) {
 			switch x := o.X.(type) {
-			case *ast.Literal:
-				if x.Value.Kind == token.String {
-					r.reject("single-quoted name in a PRIMARY KEY; write it bare or in double quotes")
-				}
 			case *ast.Collate:
-				if asciiLower(dequote(x.Name)) == "binary" {
+				switch asciiLower(strings.Trim(x.Name.Text, "\"'`[]")) {
+				case "binary":
 					r.reject("COLLATE BINARY in a PRIMARY KEY; leave it out, since it changes nothing")
+				case "nocase":
+					r.reject("COLLATE NOCASE in a PRIMARY KEY; store the text in lower case, with the text as written in another column if you need it, and compare the key with lower(?)")
 				}
-				r.reject("COLLATE other than BINARY in a PRIMARY KEY; for a key without case, store lower(a) in it")
+				r.reject("COLLATE in a PRIMARY KEY")
 			case *ast.Paren:
-				if _, ok := x.X.(*ast.ColumnRef); ok {
-					r.reject("parentheses around a column of a PRIMARY KEY; write the name without them")
-				}
+				r.reject("parentheses around a column of a PRIMARY KEY; write the name without them")
 			}
+			r.reject("single-quoted name in a PRIMARY KEY; write it bare or in double quotes")
+		}
+		if !ok {
 			// SQLite gives `expressions prohibited in PRIMARY KEY and UNIQUE constraints`.
 			r.reject("expression in a PRIMARY KEY")
 		}
@@ -346,6 +347,22 @@ func (r *recognizer) keyColumns(terms []*ast.OrderingTerm, commas []ast.Token) [
 		names, seen[n.Fold()] = append(names, n), true
 	}
 	return names
+}
+
+// namesColumn reports whether SQLite takes the expression e in a key for the name of a column: a name, or
+// a string, also in parentheses or with a collation.
+func namesColumn(e ast.Expr) bool {
+	switch e := e.(type) {
+	case *ast.ColumnRef:
+		return true
+	case *ast.Literal:
+		return e.Value.Kind == token.String
+	case *ast.Collate:
+		return namesColumn(e.X)
+	case *ast.Paren:
+		return namesColumn(e.X)
+	}
+	return false
 }
 
 // columnTypes are the types of a column, by their bare word in lower case.

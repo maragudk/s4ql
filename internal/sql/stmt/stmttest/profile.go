@@ -212,9 +212,9 @@ type Profile struct {
 	KeyColumns bool
 }
 
-// Slots is the number of seeds after which the profiles repeat: the profile of a seed below laterSeeds
-// is the one at the slot of the seed modulo Slots, and the profiles at the slots from Slots up have
-// seeds of their own from there. A profile that is added takes a slot of its own, so the seeds of the
+// Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one
+// at the slot of the seed modulo Slots, but for the seeds that laterSeeds names, which are of the
+// profiles at the slots from Slots up. A profile that is added takes a slot of its own, so the seeds of the
 // others keep their profiles. A seed of a slot that no profile has is of [Mixed], until a profile takes
 // the slot.
 const Slots = 32

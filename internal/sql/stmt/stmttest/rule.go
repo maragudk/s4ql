@@ -2130,7 +2130,7 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 			return r.Alias.Raw != "" && r.Alias.Fold() == asciiFold(columns[position].Name)
 		})
 		if at >= 0 && qualifier == "" && (ColumnOf(columns, q.Results[at].Column) != position || slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Star })) {
-			// An alias of the select list hides the column, or stands beside a star.
+			// An alias of the select list hides the column, or can, beside a star.
 			text = nameInAdvice(name) + "." + text
 			if q.Alias.Raw != "" {
 				text = nameInAdvice(q.Alias.Value) + "." + nameInAdvice(columns[position].Name)

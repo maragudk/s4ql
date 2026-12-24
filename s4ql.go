@@ -104,10 +104,10 @@
 // type is not supported, also where SQLite would convert it, such as the integer 1 for a REAL
 // column; that is known only when the statement runs and finds its table. A column that is not of
 // the primary key and is not declared NOT NULL takes NULL, in a column of any type, and gets NULL when
-// an insert leaves it out. NULL in any other column fails with SQLite's error. A query gives an
-// int64, a float64, a string, or a []byte, which is the application's own, or nil for NULL, which
-// scans into a value of [database/sql.Null], a pointer, or an any. A real that is -0.0 is stored, and
-// given back, as 0.0, as SQLite stores it.
+// an insert leaves it out and it has no default. NULL in any other column fails with SQLite's error. A
+// query gives an int64, a float64, a string, or a []byte, which is the application's own, or nil for
+// NULL, which scans into a value of [database/sql.Null], a pointer, or an any. A real that is -0.0 is
+// stored, and given back, as 0.0, as SQLite stores it.
 //
 // [database/sql.Result.RowsAffected] is SQLite's count of changes on the connection: an insert, an
 // update, and a delete set it, an update and a delete to every row that they find, also one whose

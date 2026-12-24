@@ -6812,17 +6812,17 @@ func TestKeyOfSeveralColumns(t *testing.T) {
 		is.Equal(t, "NOT NULL constraint failed: members.person", fmt.Sprint(err))
 
 		is.Equal(t, "role TEXT: admin", rowsText(t, db, "select role from members where person = ? and team = ?", 2, "red"))
-		is.Equal(t, "person INT: 2; 3", rowsText(t, db, "select person from members where team = ? and person > ? order by team, person limit 2", "red", 1))
-		is.Equal(t, "name TEXT, person INT: blue 1; red 1; red 2; red 3", rowsText(t, db, "select t.name, m.person from teams t join members m on m.team = t.name order by t.name, m.team, m.person"))
+		is.Equal(t, "2; 3", orderedText(t, db, "select person from members where team = ? and person > ? order by team, person limit 2", "red", 1))
+		is.Equal(t, "blue 1; red 1; red 2; red 3", orderedText(t, db, "select t.name, m.person from teams t join members m on m.team = t.name order by t.name, m.team, m.person"))
 		res, err := db.ExecContext(t.Context(), "update members set person = person + 10 where team = 'red' and person >= 2")
 		is.Equal(t, int64(2), affected(t, res, err))
 		res, err = db.ExecContext(t.Context(), "delete from members where team = 'red' and person = 13")
 		is.Equal(t, int64(1), affected(t, res, err))
 
-		const want = "role TEXT, person INT, team TEXT: admin 12 red; owner 1 blue; owner 1 red"
-		is.Equal(t, want, rowsText(t, db, "select * from members order by team, person"))
+		const want = "owner 1 blue; owner 1 red; admin 12 red"
+		is.Equal(t, want, orderedText(t, db, "select * from members order by team, person"))
 		is.NotError(t, db.Close())
-		is.Equal(t, want, rowsText(t, w.serve(t, "b"), "select * from members order by team, person"))
+		is.Equal(t, want, orderedText(t, w.serve(t, "b"), "select * from members order by team, person"))
 	})
 }
 

@@ -98,7 +98,7 @@ func nodeName(n ast.Node) string {
 		}
 	case *ast.InSelect:
 		_, row := n.X.(*ast.Row)
-		if _, values := n.Select.First.(*ast.Values); row && values {
+		if _, values := n.Select.First.(*ast.Values); row && values && n.Select.Compounds == nil {
 			return nodeNames["Row"]
 		}
 	}
@@ -138,7 +138,7 @@ var nodeNames = map[string]string{
 	"Variable":  "parameter",
 	"ColumnRef": "column reference",
 	"Paren":     "parentheses",
-	"Row":       "row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), or ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN",
+	"Row":       "row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN, or ((a <> 1 OR b <> 2) AND (a <> 3 OR b <> 4)) for NOT IN",
 	"Subquery":  "subquery",
 	"Exists":    "EXISTS",
 	"Unary":     "unary operator",

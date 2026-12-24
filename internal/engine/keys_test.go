@@ -148,10 +148,10 @@ func TestEngine_createTableWithKeyOfSeveralColumns(t *testing.T) {
 		d.refused("ON CONFLICT IGNORE in a PRIMARY KEY; leave it out, and write ON CONFLICT (key) DO NOTHING in the INSERT", "on conflict",
 			"create table h (a int, b int, primary key (a, b) on conflict ignore) strict, without rowid", "create table h (a int, b int, primary key (a, b)) strict, without rowid",
 			"insert into h values (1, 1)", "insert into h values (1, 1) on conflict (a, b) do nothing")
-		d.refused("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and write ON CONFLICT (key) DO UPDATE SET with every other column in the INSERT, or DO NOTHING if the key has every column", "on conflict",
+		d.refused("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column", "on conflict",
 			"create table o (a int, b int, v int, primary key (a, b) on conflict replace) strict, without rowid", "create table o (a int, b int, v int, primary key (a, b)) strict, without rowid",
 			"insert into o values (1, 1, 1)", "insert into o values (1, 1, 2) on conflict (a, b) do update set v = excluded.v")
-		d.refused("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and write ON CONFLICT (key) DO UPDATE SET with every other column in the INSERT, or DO NOTHING if the key has every column", "on conflict",
+		d.refused("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column", "on conflict",
 			"create table l2 (a int, b int, primary key (a, b) on conflict replace) strict, without rowid", "create table l2 (a int, b int, primary key (a, b)) strict, without rowid",
 			"insert into l2 values (1, 1)", "insert into l2 values (1, 1) on conflict (a, b) do nothing")
 		d.refused("ON CONFLICT ABORT in a PRIMARY KEY; leave it out, since it changes nothing", "on conflict",
@@ -159,8 +159,12 @@ func TestEngine_createTableWithKeyOfSeveralColumns(t *testing.T) {
 		d.refused("ON CONFLICT FAIL in a PRIMARY KEY; leave it out, and insert each row in a statement of its own and stop at the first error, which keeps the rows before it", "on conflict",
 			"create table w (a int, b int, primary key (a, b) on conflict fail) strict, without rowid", "create table w (a int, b int, primary key (a, b)) strict, without rowid", "insert into w values (1, 1)")
 		d.run("insert into w values (1, 1)").is("19/1555: UNIQUE constraint failed: w.a, w.b")
-		d.refused("ON CONFLICT ROLLBACK in a PRIMARY KEY; leave it out, and roll the transaction back when an INSERT fails", "on conflict",
-			"create table x (a int, b int, primary key (a, b) on conflict rollback) strict, without rowid", "create table x (a int, b int, primary key (a, b)) strict, without rowid")
+		d.refused("ON CONFLICT ROLLBACK in a PRIMARY KEY; leave it out, and roll the transaction back when an INSERT or UPDATE fails for the key", "on conflict",
+			"create table x (a int, b int, primary key (a, b) on conflict rollback) strict, without rowid", "create table x (a int, b int, primary key (a, b)) strict, without rowid", "insert into x values (1, 1)")
+		d.run("insert into x values (1, 1)").is("19/1555: UNIQUE constraint failed: x.a, x.b")
+		d.refused("COLLATE NOCASE in a PRIMARY KEY; store the text in lower case, with the text as written in another column if you need it, and compare the key with lower(?)", "a collate",
+			"create table z (a text, b int, name text, primary key (a collate nocase, b)) strict, without rowid", "create table z (a text, b int, name text, primary key (a, b)) strict, without rowid",
+			"insert into z values ('abc', 1, 'AbC')", "select name from z where a = lower('ABC') and b = 1")
 		d.refused("TRUE or FALSE in a PRIMARY KEY; write a column of that name in double quotes", "true",
 			`create table y ("true" int, b int, primary key (true, b)) strict, without rowid`, `create table y ("true" int, b int, primary key ("true", b)) strict, without rowid`)
 		d.refused("parentheses around a column of a PRIMARY KEY; write the name without them", "(b)",
@@ -506,16 +510,41 @@ func TestEngine_joinWithKeyOfSeveralColumns(t *testing.T) {
 	})
 }
 
+func TestEngine_conflictOfKeyOfSeveralColumns(t *testing.T) {
+	t.Run("should give by the rewrite of ON CONFLICT in a PRIMARY KEY the rows that SQLite gives by the clause", func(t *testing.T) {
+		for _, c := range []struct{ action, columns, second, conflict string }{
+			{"abort", ", v int default 7, w int", "(a, b, w) values (1, 1, 5)", ""},
+			{"fail", ", v int default 7, w int", "(a, b, w) values (1, 1, 5)", ""},
+			{"rollback", ", v int default 7, w int", "(a, b, w) values (1, 1, 5)", ""},
+			{"ignore", ", v int default 7, w int", "(a, b, w) values (1, 1, 5), (2, 1, 6)", " on conflict (b, a) do nothing"},
+			// The column that the insert leaves out gets its default.
+			{"replace", ", v int default 7, w int", "(a, b, w) values (1, 1, 5), (2, 1, 6)", " on conflict (b, a) do update set v = excluded.v, w = excluded.w"},
+			{"replace", "", "values (1, 1), (2, 1)", " on conflict (b, a) do nothing"},
+		} {
+			i, o := newInstance(t, engine.Options{}), newOracle(t)
+			create := "create table t (a int, b int" + c.columns + ", primary key (b, a)%v) strict, without rowid"
+			first := "insert into t (a, b) values (1, 1), (1, 2)"
+			is.Equal(t, "", o.run(t, fmt.Sprintf(create, " on conflict "+c.action)).err)
+			is.Equal(t, "", i.exec(fmt.Sprintf(create, "")).err)
+			is.Equal(t, "", o.run(t, first).err)
+			is.Equal(t, "", i.exec(first).err)
+			is.Equal(t, o.run(t, "insert into t "+c.second).err, i.exec("insert into t "+c.second+c.conflict).err, c.action)
+			is.EqualSlice(t, o.run(t, "select * from t order by b, a").rows, i.query("select * from t order by b, a").rows, c.action)
+		}
+	})
+}
+
 func TestEngine_refusedRowValueWithKeyOfSeveralColumns(t *testing.T) {
 	t.Run("should refuse a row value, and give SQLite's rows for it by the conditions that the message names", func(t *testing.T) {
 		d := newDuo(t, 0, "create table t (a int, b int, v int, primary key (a, b)) strict, without rowid",
 			"insert into t values (0, 3, 0), (1, 1, 1), (1, 2, 2), (1, 3, 3), (2, 1, 4), (2, 2, 5), (3, 0, 6)")
-		const refusal = "row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), or ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN"
+		const refusal = "row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN, or ((a <> 1 OR b <> 2) AND (a <> 3 OR b <> 4)) for NOT IN"
 		for _, c := range []struct{ where, rewrite string }{
 			{"(a, b) = (1, 2)", "a = 1 AND b = 2"},
 			{"(a, b) > (1, 2)", "a >= 1 AND (a > 1 OR b > 2)"},
 			{"(a, b) in ((1, 2), (3, 4))", "((a = 1 AND b = 2) OR (a = 3 AND b = 4))"},
 			{"(a, b) in (values (1, 2), (3, 0))", "((a = 1 AND b = 2) OR (a = 3 AND b = 0))"},
+			{"(a, b) not in ((1, 2), (3, 0))", "((a <> 1 OR b <> 2) AND (a <> 3 OR b <> 0))"},
 			// Beside another condition.
 			{"v < 6 and (a, b) = (1, 2)", "v < 6 and a = 1 AND b = 2"},
 			{"v < 6 and (a, b) > (1, 2)", "v < 6 and a >= 1 AND (a > 1 OR b > 2)"},
