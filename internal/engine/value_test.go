@@ -864,7 +864,7 @@ func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.S
 			return excusedValueError, ""
 		case got.err == tooBig:
 			return excusedValueError, ""
-		case (want.err == "" || evaluated(want.err) || likeFailed(want.err)) && (failsAlways(t, o, s, args, false) == got.err || failsAlways(t, o, s, args, true) == got.err):
+		case (want.err == "" || evaluated(want.err) || likeFailed(want.err) || strings.Contains(want.err, " constraint failed: ")) && (failsAlways(t, o, s, args, false) == got.err || failsAlways(t, o, s, args, true) == got.err):
 			// s4ql checks a pattern and an escape character without a column before any row.
 			return "an error of a LIKE that no row of SQLite reaches", ""
 		case computed == nil && subqueries && evaluated(got.err) && evaluated(want.err) && (!strict || subqueryFails(t, o, src, args, s, got.err)):
@@ -880,7 +880,7 @@ func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.S
 	if want.err != "" && computed == nil && subqueries {
 		counted()
 		_, ok := s.(*stmt.Select)
-		if (ok && evaluated(want.err) || likeFailed(want.err) && got.result.Changes == 0) && stmttest.HasOr(s) {
+		if ok && evaluated(want.err) && stmttest.HasOr(s) || likeFailed(want.err) && got.result.Changes == 0 && stmttest.SubqueriesInOr(s) {
 			// SQLite tests a side with a subquery after the others. [stmttest.JoinModel] judges the order of
 			// the sides for each select that it holds, before this one.
 			return "SQLite's error of a side of an OR that s4ql does not reach", ""

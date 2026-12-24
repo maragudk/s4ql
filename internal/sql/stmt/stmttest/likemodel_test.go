@@ -54,6 +54,8 @@ func TestLikeConstants(t *testing.T) {
 		{"select a.k from a join b on b.k = a.k and b.g like lower('A') where a.g not like ?", []string{"null like ?", "null like lower(?)"}},
 		{"select k from a where k = (select k from b where g like '1')", []string{"null like ?"}},
 		{"select k from a where exists (select * from b where g like '1')", []string{"null like ?"}},
+		{"select k, exists (select * from b where g like '1') from a", []string{"null like ?"}},
+		{"select k, exists (select * from b where g like '1') from a order by k limit 0", nil},
 		{"select k from a where k = 1 or k = (select k from b where g like '1')", nil},
 		{"select k from a where k = 1 or exists (select * from b where g like '1')", nil},
 		{"select k from a where k = (select k from b where g like '1') order by k limit 0", nil},
@@ -83,6 +85,23 @@ func TestLikeConstants_later(t *testing.T) {
 		is.EqualSlice(t, []string{"null like ? escape ?"}, texts)
 		is.EqualSlice(t, []any{"1", "a"}, bound[0])
 	})
+}
+
+func TestSubqueriesInOr(t *testing.T) {
+	for src, want := range map[string]bool{
+		"select k from a where k = 1 or exists (select * from b)":                                true,
+		"delete from a where k = 1 or k = (select max(k) from b)":                                true,
+		"update a set g = 1 where (k = 1 or k = 2) and k = (select max(k) from b)":               false,
+		"select k from a where (k = 1 or exists (select * from b)) and exists (select * from a)": false,
+		"select k, exists (select * from b) from a where k = 1 or k = 2":                         false,
+		"select k from a": true,
+	} {
+		t.Run("should tell whether every subquery is in an OR: "+src, func(t *testing.T) {
+			s, err := stmt.Check(src)
+			is.NotError(t, err)
+			is.Equal(t, want, stmttest.SubqueriesInOr(s))
+		})
+	}
 }
 
 func TestJoinModel_Judge_like(t *testing.T) {
@@ -145,6 +164,16 @@ func TestJoinModel_Judge_like(t *testing.T) {
 		query := joinQuery(t, "update b set h = 10 where k = 3")
 		for _, order := range []string{"", " order by k desc"} {
 			m := planJoin(t, "select k from a where k = (select k from b where h like '%' escape h"+order+")", nil, query)
+			failure, err := m.Judge(stmttest.JoinOutcome{Err: stmttest.JoinTwoRows + " (at offset 26)"}, nil)
+			is.NotError(t, err)
+			is.Equal(t, "", failure)
+		}
+	})
+
+	t.Run("should take the rows of a subquery by the primary key where an index has its columns", func(t *testing.T) {
+		query := joinQuery(t, "update b set g = -1 where k = 3")
+		for _, order := range []string{"", " order by k"} {
+			m := planJoin(t, "select k from a where k = (select k from b where g like '%' escape g"+order+")", nil, query)
 			failure, err := m.Judge(stmttest.JoinOutcome{Err: stmttest.JoinTwoRows + " (at offset 26)"}, nil)
 			is.NotError(t, err)
 			is.Equal(t, "", failure)

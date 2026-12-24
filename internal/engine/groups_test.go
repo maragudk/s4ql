@@ -479,6 +479,8 @@ func TestEngine_groupRow(t *testing.T) {
 			"select v * 0.0, v * 0.0, min(k), max(k), min(t.k) from t group by v * 0.0",
 			"select v * 0.0, v * 0.0, max(T.k), min(k), max(k) from t group by v * 0.0",
 			"select v * 0.0, v * 0.0, min(k + 1), max(k), min(x.K + 1) from t as x group by v * 0.0",
+			"select v * 0.0, v * 0.0, min(k), max(k) from t group by v * 0.0 order by min(t.k)",
+			"select v * 0.0, v * 0.0, min(k), max(k) from t group by v * 0.0 having min(t.k) > 0",
 			"select v * 0.0, v * 0.0, min(k), max(t.k), min(t.k) from t join u on u.g = t.k group by v * 0.0",
 		} {
 			d.run(src).ok()

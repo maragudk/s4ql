@@ -1238,7 +1238,7 @@ func (r *recognizer) sortExpression(x ast.Expr) (Expression, int) {
 	return r.expression(x, "expression deeper than SQLite's limit", anywhere)
 }
 
-// sameColumn reports whether a and b, two names in the select list of one select, are of one column,
+// sameColumn reports whether a and b, two names outside the subqueries of one select, are of one column,
 // where each names one: k and t.k are, since a k beside the k of t is ambiguous if it can be another.
 func sameColumn(a, b Name) bool {
 	if a.Qualifier == "" || b.Qualifier == "" {
@@ -3251,6 +3251,9 @@ func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 	} else {
 		x := e.X
 		if like, ok := withoutParentheses(x).(*ast.Like); ok {
+			for p, ok := x.(*ast.Paren); ok; p, ok = p.X.(*ast.Paren) {
+				r.take(p.LParen)
+			}
 			x = like
 		}
 		switch x := x.(type) {

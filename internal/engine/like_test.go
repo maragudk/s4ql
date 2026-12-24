@@ -705,6 +705,9 @@ func TestJudgeValues_like(t *testing.T) {
 		{"select k from t where k = (select max(k) from u where s like 'a' escape 'ab') order by k limit 0", "", true},
 		{"select k from empty where k = 1 or k = (select max(k) from u where s like 'a' escape 'ab')", "", true},
 		{"delete from empty where k = 1 or k = (select max(k) from u where s like 'a' escape 'ab')", "", true},
+		{"delete from t where (k = 1 or k = 2) and k = (select max(k) from t where s like 'a' escape s)", "", false},
+		{"select k, exists (select * from empty where s like 'a' escape 'ab') from t", likeEscape, true},
+		{"insert into t (k, n) values (20, null) on conflict (k) do update set s = 'b' where excluded.s like 'a' escape 'ab'", likeEscape, true},
 	} {
 		t.Run(fmt.Sprintf("should accept (%v) the error %q of %v", c.accepted, c.err, c.src), func(t *testing.T) {
 			s, err := stmt.Check(c.src)

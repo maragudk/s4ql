@@ -677,6 +677,12 @@ func (m *JoinModel) compute() error {
 			sub.OrderBy = nil
 		}
 		text, bound := subqueryText(sub, m.args)
+		if !sub.Limited() && likesAlone(sub.Where) {
+			// The engine reads every row by the primary key then, where SQLite takes an index that has the
+			// columns.
+			table := " from " + Quote(sub.Table.Value)
+			text = strings.Replace(text, table, table+" indexed by "+Quote("sqlite_autoindex_"+sub.Table.Value+"_1"), 1)
+		}
 		// The engine computes its constants first, and stops at the second row.
 		src, failure := "select * from "+text+" limit 2", ""
 		if BoundValue(sub.Limit, m.args) != int64(0) {

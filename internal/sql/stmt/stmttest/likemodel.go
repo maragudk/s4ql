@@ -166,10 +166,15 @@ func likeConstants(c stmt.Condition, args []any) (string, []any) {
 	return text, bound
 }
 
+// likesAlone reports whether where has a LIKE or a NOT LIKE and no other condition.
+func likesAlone(where []stmt.Condition) bool {
+	return len(where) > 0 && !slices.ContainsFunc(where, func(c stmt.Condition) bool { return !isLike(c.Operator) })
+}
+
 // LikeConstants gives a condition of SQLite, and its arguments, for each LIKE and NOT LIKE of s that s4ql
 // checks whatever the rows are, with the arguments args of s: it fails where the pattern or the escape
-// character fails for every row. Such a LIKE is in a WHERE or an ON and in no OR, and so is the subquery
-// that has it, unless that or s gives no row by its LIMIT. If later, it gives instead those of the subqueries
+// character fails for every row. Such a LIKE is in a WHERE or an ON and in no OR, and the subquery that has
+// it is there too or in the select list, unless that or s gives no row by its LIMIT. If later, it gives instead those of the subqueries
 // in an OR, which s4ql checks when the first row reaches the subquery.
 func LikeConstants(s stmt.Statement, args []any, later bool) (texts []string, bound [][]any) {
 	add := func(cs []stmt.Condition) {
@@ -183,9 +188,10 @@ func LikeConstants(s stmt.Statement, args []any, later bool) (texts []string, bo
 	none := func(limit stmt.Term) bool { return BoundValue(limit, args) == int64(0) }
 	var where []stmt.Condition
 	var subqueries []stmt.Select
+	var results []stmt.ResultColumn
 	switch s := s.(type) {
 	case *stmt.Select:
-		where = slices.Concat(s.Where, s.Join.On)
+		where, results = slices.Concat(s.Where, s.Join.On), s.Results
 		if !none(s.Limit) {
 			subqueries = s.Subqueries
 		}
@@ -197,19 +203,49 @@ func LikeConstants(s stmt.Statement, args []any, later bool) (texts []string, bo
 		where = s.Conflict.Where
 	}
 	if later {
-		where = slices.DeleteFunc(slices.Clone(where), func(c stmt.Condition) bool { return c.Sides == nil })
-		where = Leaves(where)
+		where, results = insideOr(where), nil
 	} else {
 		add(where)
 	}
 	for i, q := range subqueries {
-		if !none(q.Limit) && slices.ContainsFunc(where, func(c stmt.Condition) bool {
-			return c.Tested.Subquery == i+1 || c.Value.Subquery == i+1 || c.Value.Expression.Subquery == i+1
-		}) {
+		if !none(q.Limit) && (usesSubquery(where, i+1) || slices.ContainsFunc(results, func(r stmt.ResultColumn) bool { return r.Value.Expression.Subquery == i+1 })) {
 			add(q.Where)
 		}
 	}
 	return texts, bound
+}
+
+// insideOr gives the conditions of where that are in an OR.
+func insideOr(where []stmt.Condition) []stmt.Condition {
+	return Leaves(slices.DeleteFunc(slices.Clone(where), func(c stmt.Condition) bool { return c.Sides == nil }))
+}
+
+// usesSubquery reports whether one of the conditions has the subquery of the number n.
+func usesSubquery(conditions []stmt.Condition, n int) bool {
+	return slices.ContainsFunc(conditions, func(c stmt.Condition) bool {
+		return c.Tested.Subquery == n || c.Value.Subquery == n || c.Value.Expression.Subquery == n
+	})
+}
+
+// SubqueriesInOr reports whether every subquery of s is in an OR, so that s4ql computes none that no row
+// reaches.
+func SubqueriesInOr(s stmt.Statement) bool {
+	var where []stmt.Condition
+	var subqueries []stmt.Select
+	switch s := s.(type) {
+	case *stmt.Select:
+		where, subqueries = slices.Concat(s.Where, s.Join.On), s.Subqueries
+	case *stmt.Update:
+		where, subqueries = s.Where, s.Subqueries
+	case *stmt.Delete:
+		where, subqueries = s.Where, s.Subqueries
+	}
+	for i := range subqueries {
+		if !usesSubquery(insideOr(where), i+1) {
+			return false
+		}
+	}
+	return true
 }
 
 // likeKinds counts what the LIKEs of the select, whose rows are known, reached.
